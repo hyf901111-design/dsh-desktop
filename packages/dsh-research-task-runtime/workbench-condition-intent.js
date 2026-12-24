@@ -68,6 +68,23 @@ export function conditionIntent(config,request){
  const text=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
  if(!want.test(text)||exclude.test(text))return
  const terms=[...text.matchAll(compare)]
+ // A source-level magnitude floor (全球 ≥ 3 级地震) can precede a
+ // distinct highlighting request. Discard only the exact inclusion
+ // bound already enforced by that query, never a second view predicate.
+ if(config.profile==='usgs-earthquakes'&&terms.length>=2&&config.requests?.length===1&&
+    config.requests[0]?.source==='usgs-earthquakes'&&ops.get(terms[0][0])==='gte'){
+  const [first,next]=terms
+  const before=text.slice(0,first.index)
+  const between=text.slice(first.index+first[0].length,next.index)
+  const n=/^(\d+(?:\.\d+)?)级?(?:的)?(?:地震|事件|记录|[，,。;；])/u.exec(between)
+  if(n&&/(?:全球|全世界|世界范围|世界各地|全地球|震级|M)$/iu.test(before)&&!want.test(before)&&
+     /[，,。;；]/u.test(between)&&want.test(between)){
+   if(/或/u.test(between))return
+   let floor
+   try{floor=JSON.parse(config.requests[0].parameters_json).minMagnitude}catch{return}
+   if(Number(n[1])===floor)terms.shift()
+  }
+ }
  if(!terms.length||terms.length>3)return
  const fields=fieldsFor(config,text)
  if(!fields?.length)return

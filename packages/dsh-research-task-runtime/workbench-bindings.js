@@ -361,7 +361,7 @@ function separatePanels(panels,menu,raw){
  const allowed={
   'met-hourly':['trace','heat','pair','focus','slope','turn','shift','series','rank'],
   'github-repositories':['rank','series','inspect','matrix','scatter','offset','bins'],
-  'usgs-earthquakes':['rank','series','inspect','matrix','scatter','bins','offset'],
+  'usgs-earthquakes':['rank','series','inspect','matrix','scatter','bins','map','offset'],
   'npm-downloads':['rank','series','offset','bins','inspect']
  }[id]
  const seen=new Set()

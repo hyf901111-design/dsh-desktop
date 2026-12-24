@@ -93,6 +93,21 @@ export function compositionData(data) {
     link!==undefined&&!text(link)||fields.some(f=>!numeric(f.field))||
     !distinct([identity,...fields.map(f=>f.field),...detail,...(description===undefined?[]:[description])]))return []
   const record={detail,description,eventTime,link}
+  // Only locate records with an explicit, unambiguous event schema.
+  // Ordinary numerical columns, unverified places and missing coordinates
+  // must never become locations or be filled from a place name.
+  if(eventTime!==undefined&&typeof descriptor.windowEnd==='string'&&descriptor.windowEnd.endsWith('Z')){
+   const lat=columns.indexOf('纬度（°）'),lon=columns.indexOf('经度（°）'),time=columns.indexOf('原始时间（UTC）')
+   const end=Date.parse(descriptor.windowEnd),day=86400000
+   if(detail.includes(lat)&&detail.includes(lon)&&time>=0&&finite(end)){
+    const locations=rows.map(r=>({
+     lat:r[lat],lon:r[lon],
+     ratio:typeof r[time]==='string'&&r[time].endsWith('Z')?1-(end-Date.parse(r[time]))/day:NaN
+    }))
+    if(locations.every(({lat,lon,ratio},i)=>finite(lat)&&Math.abs(lat)<=90&&finite(lon)&&Math.abs(lon)<=180&&
+      finite(ratio)&&ratio>=0&&ratio<=1&&(!i||ratio<=locations[i-1].ratio)))record.locations=locations
+   }
+  }
   return fields.flatMap(({name,unit,field})=>{
    const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
    return series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]

@@ -67,7 +67,7 @@ export function readingGuidance(views){
  const id=views.length===1?views[0].publicData?.profile:''
  const help={
   'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。scatter 看数值关系，offset 比参照差额。',
-  'usgs-earthquakes':'inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
+  'usgs-earthquakes':'map 震中分布、时间轴与可点选的详情，inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
   'met-hourly':'trace 以一个光标查看同一时刻所有地点的气温、风速，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
  }
@@ -105,7 +105,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','scatter','inspect','offset','where'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -126,6 +126,8 @@ function measurementReading(panel,text){
  if(!project&&!counts&&!events&&!hourly)return
  const onlyTable=/(?:只[做要看用需]|仅[看需]|直接|先看|先给|优先)(?:一[张个份])?.{0,4}(?:原表|原数|表格|明细|清单)|(?:原表|表格|明细)优先/u.test(text)
  const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
+ const places=events&&/(?:世界|全球|地震|震中)?地图|震中(?:位置|分布|坐标)|空间分布|地理分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text)&&
+  !/(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止).{0,6}(?:地图|地理|位置|震中)/u.test(text)
  const histogram=/分布|直方图|分组计数/u.test(text)
  const scatter=/散点|关系|关联|相关性/u.test(text)
  const offsets=/差距|相差|比.{0,7}[多少高低]|差额|参照|基准|差值|差多少|差异/u.test(text)
@@ -135,7 +137,11 @@ function measurementReading(panel,text){
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
  let rows=authored
- if((project||events)&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
+ if(places&&!/(?:优先|首先|第一眼|重点|只看).{0,7}(?:散点|直方图|表格|震级分布|深度分布)/u.test(text)&&
+   !/(?:分[为成]?|分别|单独).{0,6}(?:卡片|组件|张卡|两块)/u.test(text)){
+  rows=['map']
+ }
+ if((project||events)&&!places&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
     !authored?.some(line=>line.includes('matrix'))){
   rows=[inspect?'matrix | inspect':'matrix']
  }
@@ -167,7 +173,7 @@ function compositionPlan(panel,request,neighbors){
   const context=['github-repositories','usgs-earthquakes'].includes(kind)&&
    /介绍|仓库链接|事件页|许可证|推送时间|原文|点[击选开]|详情|地点/u.test(request)
   const rows=['where']
-  if(context)rows.push('inspect')
+  if(context&&kind!=='usgs-earthquakes')rows.push('inspect')
   else if(extra?.length&&extra.length<=2&&/(?:同时|还想|也想|另[加放]|保留|下方).{0,8}(?:折线|曲线|走势|分布|极值|散点|色阶|对比条|排名)/u.test(request)){
    rows.push(extra.join(' | '))
   }
@@ -266,6 +272,11 @@ export function requestsWindow(request){
 // fixed history, date picker or live refresh into a second overview.
 export function panelComposition(panel,request,neighbors){
  const plan=compositionPlan(panel,request,neighbors)
+ if(plan&&panel.publicData?.profile==='usgs-earthquakes'&&
+   /(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止|不显示).{0,6}(?:地图|地理分布|震中分布|位置图)/u.test(request)){
+  const rows=plan.rows.map(line=>line.split(' | ').filter(word=>word!=='map').join(' | ')).filter(Boolean)
+  return {...plan,rows:rows.length?rows:['inspect'],noMap:true}
+ }
  const kind=panel.publicData?.profile,variant=panel.artifact?.variant
  const possible=kind==='met-hourly'||panel.type==='chart'&&
   !['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&kind!=='crypto-activity'
@@ -289,7 +300,7 @@ export function composeOutput(output,reading){
      model.data.type==='market'&&model.data.variant!=='table')return output
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

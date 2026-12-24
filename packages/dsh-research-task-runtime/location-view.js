@@ -1,0 +1,199 @@
+export const locationStyle=`
+.map-slot{flex:2.1 1 min(330px,100%)}
+.places-layout{display:flex;gap:8px 19px;flex-wrap:wrap;align-items:flex-start}
+.earth-view{flex:2.3 1 min(352px,100%);min-width:0;max-width:610px;margin-inline:auto}
+.earth-detail{flex:1 1 min(219px,100%)}
+.earth-heading,.earth-limits,.earth-legend,.earth-legend span{display:flex;align-items:center;gap:4px 9px;flex-wrap:wrap}
+.earth-heading,.earth-limits{justify-content:space-between}
+.earth-heading{font-size:12px;margin-bottom:5px}
+.earth-heading button{padding:2px 6px}
+.earth-map{
+ position:relative;isolation:isolate;aspect-ratio:2/1;background:color-mix(in srgb,var(--ink) 4%,var(--paper));
+ border-radius:4px;margin:0 11px;touch-action:pan-y
+}
+.earth-map svg{display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden}
+.earth-grid{stroke:var(--rule);fill:none;stroke-width:.65;vector-effect:non-scaling-stroke}
+.earth-land{fill:color-mix(in srgb,var(--muted) 28%,var(--paper));fill-rule:evenodd;stroke:var(--muted);stroke-opacity:.32;stroke-width:.48;vector-effect:non-scaling-stroke}
+.earth-signal{position:absolute;width:19px;height:19px;border-radius:50%;padding:0;transform:translate(-50%,-50%);z-index:1}
+.earth-signal::before,.earth-key{content:'';width:8px;height:8px;display:inline-block;background:var(--pin);border-radius:50%;border:1px solid var(--paper)}
+.earth-signal::before{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:var(--size);height:var(--size)}
+.earth-signal.missing::before{background:var(--paper);border:1px dashed var(--muted)}
+.earth-scale .earth-key:first-child{width:6px;height:6px}
+.earth-scale .earth-key:last-child{width:13px;height:13px}
+.earth-signal,.earth-key{--pin:var(--sherlock-chart-1)}
+.earth-signal[data-hit=true]{z-index:2}
+.earth-signal[data-hit=false],.earth-key.faint{--pin:var(--muted);opacity:.68}
+.earth-signal[data-hit=unknown]::before,.earth-key.unknown{background:var(--paper);border-color:var(--muted)}
+.earth-map .earth-signal[aria-pressed=true],.earth-map .earth-signal:focus-visible,.earth-map .earth-signal:hover{
+ z-index:3;opacity:1;outline:1.5px solid var(--sherlock-text);outline-offset:-2px;background:color-mix(in srgb,var(--paper) 38%,transparent)
+}
+.earth-map .earth-signal:hover{z-index:4}
+.earth-map .preview{z-index:5;max-width:min(265px,85%);font-size:11px}
+.earth-legend{margin:6px 11px 0;font-size:11px;color:var(--muted)}
+.earth-legend span{gap:3px}
+.earth-legend small{margin-left:auto;font-size:10px}
+.earth-time{position:relative;height:24px;border-bottom:1px solid var(--rule);margin:5px 8px 0}
+.earth-time i{position:absolute;bottom:0;width:3px;border-radius:2px 2px 0 0;transform:translateX(-50%);background:var(--ink)}
+.earth-time i.faint{background:var(--muted);opacity:.44}
+.earth-time i.selected{z-index:1;background:var(--sherlock-text);width:5px}
+.earth-limits{font-size:11px;color:var(--muted);margin-top:3px}
+.earth-status{font-size:12px;margin-bottom:7px;font-weight:550}
+.earth-status[data-hit=true]{color:var(--sherlock-link,var(--primary))}
+.earth-selected{display:none}
+@container (max-width:598px){
+ .earth-selected{display:grid;gap:1px;font-size:12px;padding:1px 0 5px}
+ .earth-selected b{overflow-wrap:anywhere}
+ .earth-heading{margin-bottom:2px}
+ .earth-time{height:17px}
+ .earth-map .preview{max-width:95%}
+}
+@container query (min-width:540px){
+ .predicate-top:has(.predicate-description){justify-content:flex-start}
+ .predicate-top .predicate-description{margin-right:auto}
+}
+`
+
+// Original coordinates and event keys survive every view switch. Moving
+// the map seam changes only the projection, never the returned records.
+export function drawLocations(slot,ctx,land,options) {
+ const {el,btn,vec,choose,d,person,data,named,measures,withUnit}=ctx
+ const {pacific,toggle,detail,result}=options
+ const entries=d.record.locations
+ const indices=entries.map((_,i)=>i)
+ const labels=entries.map((_,i)=>d.series[i].name+' · '+data.rows[i][d.record.eventTime])
+ const stamp=i=>labels[i]+'\n'+measures.map(m=>m.name+' '+withUnit(m.series[i].values[0],m.unit)).join('　')
+ const levels=d.series.map(s=>s.values[0])
+ const numeric=levels.filter(Number.isFinite)
+ const low=Math.min(...numeric),high=Math.max(...numeric)
+ const variable=high>low&&Number.isFinite(high-low)
+ // Use area for the selected measure and a separate ring for the
+ // current record. Changing selection must not inflate its magnitude.
+ const diameter=v=>!Number.isFinite(v)?8:!variable?9:
+  Math.sqrt(36+133*((v-low)/(high-low)))
+ const status=i=>!result?'all':result.status[i]===null?'unknown':String(result.status[i])
+ const outcome=i=>!result?'':status(i)==='unknown'?'缺测':result.status[i]?'符合':'未满足'
+ const root=el(slot,'div','places-layout')
+ const body=el(root,'div','earth-view')
+ const head=el(body,'div','earth-heading')
+ const heading=el(head,'strong','',result?'符合条件的震中':'震中位置')
+ const hits=result?.hits??indices
+ if(result){
+  const at=hits.indexOf(person)
+  heading.textContent=!hits.length?'本期无明确符合项':at<0?'符合 '+hits.length+' 条':'第 '+(at+1)+' / '+hits.length+' 条符合'
+  if(hits.length>1||hits.length&&at<0){
+   const next=btn(head,'link',at<0?'定位符合项':'下一条符合项',()=>choose(hits[(at+1)%hits.length]),'world-next')
+   named(next,'查看符合条件的 '+labels[hits[(at+1)%hits.length]])
+  }
+ }
+ const center=btn(head,'link',pacific?'切换至大西洋':'切换至太平洋',toggle,'earth-center')
+ named(center,'切换经度中线，'+center.textContent)
+ const current=el(body,'div','earth-selected')
+ el(current,'b','',d.series[person].name)
+ el(current,'span','hint',[...measures.map(m=>m.name+' '+withUnit(m.series[person].values[0],m.unit)),
+  data.rows[person][d.record.eventTime],outcome(person)].filter(Boolean).join(' · '))
+ const map=el(body,'div','earth-map')
+ const svg=vec(map,'svg',{viewBox:'0 0 2880 1440','aria-hidden':true})
+ const grid=[]
+ for(let x=240;x<2880;x+=240)grid.push('M'+x+' 0v1440')
+ for(let y=240;y<1440;y+=240)grid.push('M0 '+y+'h2880')
+ vec(svg,'path',{d:grid.join(''),class:'earth-grid'})
+ for(const shift of pacific?[-1440,1440]:[0]){
+  vec(svg,'path',{d:land,transform:'translate('+shift+' 0)',class:'earth-land'})
+ }
+ const preview=el(map,'span','preview')
+ preview.hidden=true
+ const points=entries.map(({lon,lat})=>({x:((lon+(pacific?360:180))%360)/360,y:(90-lat)/180}))
+ const show=i=>{
+  const {x,y}=points[i]
+  preview.textContent=stamp(i)+(result?' · '+outcome(i):'')
+  preview.style.left=Math.max(.02,Math.min(.98,x))*100+'%'
+  preview.style.top=y>.5?'4px':'auto'
+  preview.style.bottom=y>.5?'auto':'4px'
+  preview.style.transform='translateX(-'+x*100+'%)'
+  preview.hidden=false
+ }
+ const hide=()=>{preview.hidden=true}
+ // Use one tab stop for the whole group. An overlap can also be explored
+ // in time order from the keyboard or through the full record selector.
+ const keys=e=>{
+  if(e.metaKey||e.altKey||e.ctrlKey||e.shiftKey)return
+  const target={Home:entries.length-1,End:0,ArrowLeft:person+1,ArrowRight:person-1}
+  if(!Object.hasOwn(target,e.key))return
+  e.preventDefault()
+  const i=target[e.key]
+  if(entries[i])choose(i)
+ }
+ map.tabIndex=0
+ map.dataset.key='earth-map'
+ map.setAttribute('role','group')
+ map.setAttribute('aria-label','震中位置，左右键按时间切换事件。'+stamp(person))
+ map.addEventListener('keydown',keys)
+ for(const [i,{x,y}] of points.entries()){
+  const key=result?.status[i]?'where-hit-'+i:'earth-pin-'+i
+  const mark=btn(map,'earth-signal','',()=>{
+   // Repeated clicks on a dense or coincident location cycle through
+   // the actual neighbours rather than moving a point off its location.
+   const {width,height}=map.getBoundingClientRect()
+   const near=indices.filter(j=>Math.hypot((points[j].x-x)*width,(points[j].y-y)*height)<=6)
+   if(person===i&&near.length>1)return choose(near[(near.indexOf(i)+1)%near.length])
+   choose(i)
+  },key)
+  mark.dataset.hit=status(i)
+  mark.dataset.row=String(i)
+  mark.style.left=x*100+'%'
+  mark.style.top=y*100+'%'
+  mark.style.setProperty('--size',diameter(levels[i])+'px')
+  if(!Number.isFinite(levels[i]))mark.classList.add('missing')
+  mark.tabIndex=-1
+  mark.setAttribute('aria-pressed',String(person===i))
+  mark.setAttribute('aria-label',stamp(i)+(result?' · '+outcome(i):''))
+  mark.addEventListener('pointerenter',()=>show(i))
+  mark.addEventListener('pointerleave',hide)
+ }
+ const key=el(body,'div','earth-legend')
+ const legend=(name,style='')=>{
+  const label=el(key,'span')
+  el(label,'i','earth-key '+style)
+  el(label,'span','',name)
+ }
+ if(result){
+  legend('符合')
+  legend('未满足','faint')
+  if(result.unknown.length)legend('缺测','unknown')
+ }else legend(entries.length+' 起事件')
+ if(variable){
+  const size=el(key,'span','earth-scale')
+  el(size,'i','earth-key')
+  el(size,'span','',d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
+  el(size,'i','earth-key')
+ }
+ if(numeric.length<entries.length)el(key,'span','','空心为缺测')
+ el(key,'small','','陆地轮廓 Natural Earth')
+ const time=el(body,'div','earth-time')
+ const stamps=entries.map(loc=>loc.ratio)
+ for(const [i,t]of stamps.entries()){
+  const pin=el(time,'i',(i===person?'selected':result&&!result.status[i]?'faint':''))
+  pin.style.left=t*100+'%'
+  pin.style.height=i===person?'96%':'62%'
+ }
+ const locate=e=>{
+  const bounds=time.getBoundingClientRect()
+  const t=(e.clientX-bounds.left)/bounds.width
+  return stamps.reduce((nearest,x,i)=>Math.abs(x-t)<Math.abs(stamps[nearest]-t)?i:nearest,0)
+ }
+ time.style.cursor='pointer'
+ time.addEventListener('pointermove',e=>show(locate(e)))
+ time.addEventListener('pointerleave',hide)
+ time.addEventListener('click',e=>choose(locate(e)))
+ const ends=el(body,'div','earth-limits')
+ for(const item of ['24 小时前','发生时刻','截至时点'])el(ends,'span','',item)
+ if(detail){
+  const aside=el(root,'div','earth-detail')
+  if(result){
+   const verdict=el(aside,'div','earth-status',outcome(person)+' · '+result.rows.map(row=>
+    row.a.name+' '+withUnit(row.a.values[person],row.a.unit)).join(' ／ '))
+   verdict.dataset.hit=status(person)
+  }
+  detail(aside)
+ }
+}

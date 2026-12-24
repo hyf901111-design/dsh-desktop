@@ -182,9 +182,10 @@ export function drawCondition(p,space,state,context) {
  el(total,'b','',hits.length+' / '+labels.length)
  el(total,'span','hint',time?'期符合':'项符合')
  if(unknown.length)el(total,'span','hint',' · '+unknown.length+' 项待核')
- btn(head,'mode','调整条件',editRules,'where-edit')
  const label=row=>row.a.name+' '+signs[row.op]+' '+(row.other?row.other.name:exact(row.b[0],row.a.unit))
- el(p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))
+ el(context.locations?head:p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))
+ btn(head,'mode','调整条件',editRules,'where-edit')
+ if(!time&&context.locations){context.locations(p,evaluation);return}
  const verdict=v=>v===null?'缺测':v?'符合':'未满足'
  const jump=j=>{
   if(j===undefined)return

@@ -143,6 +143,50 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('locates only observed USGS events and keeps their coordinates, time, depth and link through a change of view',async()=>{
+    const text='用 USGS 最近24小时全球≥3级地震做一页工作台，最近50条。地图标出深度低于30公里的事件，调整条件并点开事件页，每30分钟更新。'
+    await observation(text,'震中位置与深度',async({data,control,view,host})=>{
+      const {identity,windowEnd}=data.exploration
+      const signals=host.locator('.earth-signal')
+      const times=host.locator('.earth-time i')
+      const check=async(pacific,limit)=>{
+        const points=await signals.evaluateAll(items=>items.map(i=>[Number(i.dataset.row),
+          parseFloat(i.style.left),parseFloat(i.style.top),i.dataset.hit]))
+        const instants=await times.evaluateAll(items=>items.map(i=>parseFloat(i.style.left)))
+        expect(points).toHaveLength(data.rows.length)
+        expect(instants).toHaveLength(data.rows.length)
+        for(const [i,r] of data.rows.entries()){
+          const [index,x,y,status]=points[i]
+          expect(index).toBe(i)
+          expect(x).toBeCloseTo((r[5]+(pacific?360:180))%360/3.6,3)
+          expect(y).toBeCloseTo((90-r[4])/1.8,3)
+          expect(instants[i]).toBeCloseTo(100-(Date.parse(windowEnd)-Date.parse(r[7]))/864000,3)
+          expect(status).toBe(Number.isFinite(r[2])?String(r[2]<limit):'unknown')
+        }
+      }
+      await check(true,30)
+      const before=await view()
+      await control('earth-center').click()
+      expect((await view()).s).toBe(before.s)
+      await check(false,30)
+      await control('earth-map').press('End')
+      expect((await view()).s).toBe(data.rows[0][identity])
+      await control('earth-map').press('Home')
+      expect((await view()).s).toBe(data.rows.at(-1)[identity])
+      expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks.at(-1))
+      await control('where-edit').click()
+      const limit=data.rows.find(r=>Number.isFinite(r[2]))[2]
+      await control('where-value-0').fill(String(limit))
+      await control('where-apply').click()
+      await check(false,limit)
+      const chosen=await view()
+      await control('angle-bins').click()
+      expect((await view()).s).toBe(chosen.s)
+      await control('analysis').click()
+      expect(await view()).toEqual(chosen)
+    })
+  },65000)
+
   it('evaluates editable predicates from the requested units on each actual forecast hour',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间。标出广州气温低于16℃且深圳风速不超过5米每秒的时段，每小时更新','通勤条件',
       async({data,control,view,host})=>{

@@ -1,6 +1,8 @@
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
+import { drawLocations, locationStyle } from './location-view.js'
+import { landOutline } from './land-outline.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
 import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
@@ -231,7 +233,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -283,7 +285,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
-  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选'
+  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
@@ -299,6 +301,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key==='where')return !!scope
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
+  if(key==='map')return model.reading.noMap!==true&&!!d.record?.locations&&!!drawPlaces
   if(key==='matrix')return allColumns.length>1
   if(key==='scatter')return multi&&!temporal&&measures.length>1
   if(['offset','bins'].includes(key))return multi
@@ -375,16 +378,20 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const byTask=()=>alternate&&rows.join(';')===defaults.join(';')
  const primary=kind(rows[0].split(' | ')[0])
  const stream=initial.record?.eventTime!==undefined
- let follow=stream&&['lead','rank','inspect','bins','scatter','matrix'].includes(primary)
+ const mapped=available.includes('map')
+ // Center the Pacific by default to keep nearby events on opposite
+ // sides of the date line together. Only the projection changes.
+ let pacific=true
+ let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
  let moved=''
- if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix'].includes(primary)){
+ if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix','map'].includes(primary)){
   const values=stats(measures[active],current)
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
  }
  if(primary==='where'&&scope){
   const result=scope.score(filter.rules)
-  const j=clock?result?.hits[0]:result?.hits.at(-1)
+  const j=clock||stream?result?.hits[0]:result?.hits.at(-1)
   if(j!==undefined){
    if(temporal){current=j;person=result.rows[0].a.s}
    else person=j
@@ -393,6 +400,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
+ if(mapped)el(root,'style','',placeCss)
  const top=el(root,'header'),controls=el(top,'div','controls')
  const toggles=el(top,'div','switches')
  const settings=el(root,'div','settings')
@@ -467,6 +475,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(available.includes('scatter'))state.x=measures[axis]?.name
   if(available.includes('pair')&&d.series[peer])state.p=identity(d.series[peer])
   if(follow)state.follow=true
+  if(mapped&&!pacific)state.pacific=false
   if(ascending&&available.includes('matrix'))state.asc=true
   if(expanded&&tableView())state.open=true
   if(alternate&&pairFirst!==defaultPair)state.pair=pairFirst
@@ -1114,6 +1123,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     visible=rows.filter(line=>(line==='pair')===pairFirst)
    }
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
+   const observation={node,el,btn,named,pick,vec,fmt,withUnit,pigment,scale,choose,navigate,
+    d,s,measures,active,current,person,data,bins,axis,setAxis,hasInspect:kinds.includes('inspect')}
+   const locations=(slot,result)=>drawPlaces(slot,observation,land,{
+    result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
+    detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
+   })
    if(observations&&data.asOf)el(body,'div','instrument-time',data.asOf)
    if(moved)el(body,'div','hint',moved).setAttribute('role','status')
    if(rangeOpen)drawBrush(body,{source:full[active],person,from,to,change:changeWindow,
@@ -1156,18 +1171,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        focusKey('where-edit')
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
-      renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit})
+      renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
+       locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')heat(slot,s)
      else if(part==='focus')focus(slot,s)
      else if(part==='turn')turn(slot,s,!kinds.includes('focus')&&!kinds.includes('pair'))
-     else draw(slot,part,{node,el,btn,named,pick,vec,fmt,withUnit,pigment,scale,choose,navigate,
-      d,s,measures,active,current,person,data,bins,axis,setAxis,hasInspect:kinds.includes('inspect')})
+     else if(part==='map')locations(slot,scope?.score(filter.rules))
+     else draw(slot,part,observation)
     }
    }
-   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','scatter','where','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
    if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
   }
   if(key){
@@ -1201,11 +1217,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(!moved)moved=clock&&state.t&&current<0?'所选时刻不在本期预报内，已回到首个有效时刻。':''
   if(current<0)current=tickDefault(d)
   follow=stream&&state.follow===true
+  pacific=state.pacific!==false
   person=d.series.findIndex(r=>identity(r)===state.s)
   expanded=state.open===true&&person>=0
   if(stream&&person<0&&!follow){
-   moved='所选事件已离开当前范围，现显示本批'+d.name+'最高项。'
-   follow=true
+   const hits=scope?.score(filter.rules)?.hits
+   if(hits?.length){
+    person=hits[0]
+    moved='所选事件已离开当前范围，现显示最新的符合项。'
+   }else{
+    moved='所选事件已离开当前范围，现显示本批'+d.name+'最高项。'
+    follow=true
+   }
   }
   if(follow||person<0)person=d.record?(stats(d,current).ranked[0]?.i??0):0
   peer=d.series.findIndex(r=>identity(r)===state.p)
@@ -1246,13 +1269,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
 }
 
-export const COMPOSITION_RUNTIME=[
+// Ship the land outline and interactive map only to dated event previews.
+export const COMPOSITION_RUNTIME=Object.freeze({common:[
  '<script data-composition-runtime>(',mountComposition.toString(),')(',
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
- cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString(),')</script>'
-].join('')
+ cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString()
+].join(''),places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
  if(typeof html!=='string'||!html.includes('"reading":{"rows":')||
@@ -1261,5 +1285,5 @@ export function enhanceComposition(html) {
  // Host recipes are appended after the saved body in older templates.
  // Run after the inert source tag in both generations of saved output.
  return html.replace(/<script id="sherlock-template-data" type="application\/json">[^<]*<\/script>/u,
-   tag=>tag+COMPOSITION_RUNTIME)
+   tag=>tag+COMPOSITION_RUNTIME.common+(!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }

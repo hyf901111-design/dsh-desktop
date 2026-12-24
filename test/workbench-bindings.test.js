@@ -198,6 +198,12 @@ it('collects complementary lenses from a single observed source without changing
  expect(detail.panels[0].publicData).toEqual(one.publicData)
  expect(detail.panels[0]).not.toHaveProperty('variant')
  expect(panelComposition(one,originalRequest,plan.panels).rows).toEqual(one.compose)
+ const locate=originalRequest.replace('想看最大事件','优先用地图看最大事件')
+ expect(panelComposition(one,locate,plan.panels).rows).toEqual(['map'])
+ const omit=panelComposition({...one,compose:['map']},originalRequest+'不要地图。',plan.panels)
+ expect(omit).toMatchObject({rows:['inspect'],noMap:true})
+ const nonSpatial=panelComposition(one,originalRequest.replace('发生在哪','震级的频数分布'),plan.panels)
+ expect(nonSpatial.rows).toEqual(one.compose)
  const {views,note}=planningBindings(originalRequest)
  const {system}=bindingPlanningContext({},[],views,note)
  expect(system).toContain('一个 panel')
@@ -320,6 +326,19 @@ it('understands a draggable time window without changing the source dates or ref
  expect(changed.publicData).toEqual(weather.publicData)
  expect(changed.publicData.intervalMinutes).toBe(60)
  expect(panelComposition(changed,met+'，区间可调整').brush).toBe(true)
+})
+
+it('separates the observed USGS query floor from a later view threshold',()=>{
+ for(const floor of ['全球≥3级地震','全球震级不低于3.0的地震','全球M>=3级地震']){
+  const text='用 USGS 最近24小时'+floor+'做工作台，最近50条。地图标出深度低于30公里的事件，每30分钟更新。'
+  const [view]=planningBindings(text).views
+  const query=view?.publicData
+  expect(query?.profile,floor).toBe('usgs-earthquakes')
+  expect(conditionIntent(query,text)?.rows).toEqual([{a:['深度','km',''],op:'lt',b:30}])
+  expect(conditionIntent(query,text.replace('3','4'))).toBeUndefined()
+  expect(conditionIntent(query,text.replace('。地图','或地图'))).toBeUndefined()
+  expect(conditionIntent(query,text.replace('公里','英里'))).toBeUndefined()
+ }
 })
 
 it('grounds editable conditions only in explicit predicates with verified labels and units',()=>{
