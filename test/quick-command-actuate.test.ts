@@ -1228,6 +1228,36 @@ it('takes a fronted keyword from a request for search results without changing t
   }finally{await page.close()}
 })
 
+it('keeps an unquoted topic separate from a subsequent explicit list search',async()=>{
+  const {page,probe,run,ui,state,navigate,interpret}=await fixture('integrations')
+  const field=page.locator('.ig-search input[name=query]')
+  try {
+    const request='我想看到周报，赶紧在插件中心列表里搜一下'
+    const peer=request.replace('，','')
+    await expect(ui.run({text:request},new AbortController().signal,vi.fn())).rejects.toThrow()
+    for(const [a,b] of [[request,peer.replace('周报','月报')],[request,peer.replace('插件中心','定时任务')],
+      [peer.replace('插件中心','定时任务')],[request+'吗'],[request+'然后点第一个'],
+      [request.replace('周报','类型和状态')],[request.replace('周报','所有应用')],
+      [request.replace('周报','周，报')],[request.replace('周报','周报的任务')],
+      [request.replace('周报','含周报的条目')],[request.replace('周报','明天再说')],
+      ['同事说'+request],[request+'先别动'],['我想看到周报']]){
+      await run(a!,b??a!).catch(()=>{})
+      expect(await field.inputValue(),a).toBe('')
+    }
+    const calls=interpret.mock.calls.length
+    await run(request+'。',peer)
+    expect(await field.inputValue()).toBe('周报')
+    await run('我要找到春季的海岛，请在这个列表中搜索')
+    expect(await field.inputValue()).toBe('春季的海岛')
+    await run('我想找到会议记录马上在列表里搜一下')
+    expect(await field.inputValue()).toBe('会议记录')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).toHaveBeenCalledTimes(calls)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks a fronted list predicate against the explicit search clause in both readings', async()=>{
   const {page,run,probe,state,navigate}=await fixture('scheduled')
   const field=page.locator('.st-search input')
