@@ -487,6 +487,32 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
  return {...args,title:plainTitle(args.title),panels}
 }
 
+// A schema or binding error is atomic. Keep the offer visible for a
+// correction instead of dropping back to discovery + inline snapshots.
+// Never infer failure from a chat message, a timeout or a partial result.
+export function rejectedBindingPlan(raw,reads,events){
+ if(!reads?.length||reads.length>2||!reads.every(e=>e.type==='tool/call'&&e.data?.name==='research_workbench_create'))return
+ const plan=planningBindings(raw)
+ if(!plan.views.length)return
+ const ids=new Set(plan.views.map(v=>v.id))
+ for(const e of reads){
+  const {callId,arguments:args}=e.data
+  if(!callId)return
+  let parsed
+  try{parsed=typeof args==='string'?JSON.parse(args):args}catch{return}
+  if(!Array.isArray(parsed?.panels)||!parsed.panels.length||parsed.panels.length>30||
+    !parsed.panels.every(p=>ids.has(p?.binding)&&Object.keys(p).every(k=>basicKeys.includes(k)||k==='variant')))return
+  const results=events.filter(r=>r.type==='tool/result'&&r.data?.message?.source?.callId===callId)
+  if(results.length!==1)return
+  const content=results[0].data.message.content
+  if(content?.length!==1||content[0]?.type!=='tool-result'||content[0].isError!==true)return
+  const msg=content[0].content
+  if(msg?.length!==1||msg[0]?.type!=='text'||typeof msg[0].text!=='string'||
+     !/^(?:Error: )?(?:本次规划未受理，尚未创建任何卡片|同一来源视图已在本轮使用|已选择来源绑定，保留该卡|invalid arguments: "panels\[\d+\]\.variant" is not a declared property)/u.test(msg[0].text))return
+ }
+ return {...plan,note:[plan.note,'此前提交没有创建组件。请按刚才的错误只修正面板写法，保留完整范围、指定来源和刷新需求，重新提交一次。用同一份原数交互，不要重复取数另做快照。'].filter(Boolean).join('\n')}
+}
+
 // Only descriptions shrink. The first request keeps every authorized tool and
 // the full ordinary shape for panels outside this offer. Later requests retain
 // the source directory and the existing recovery and validation guidance.
