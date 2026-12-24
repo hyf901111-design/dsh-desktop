@@ -264,7 +264,7 @@ it('waits for a possible self-correction only once and frees an independent requ
   vi.useFakeTimers()
   try {
     const brake = new PendingBrake()
-    for (const [early, later] of [['我','我说'], ['刚才','刚才那个说'], ['说','说错'], ['我','我说说错'],
+    for (const [early, later] of [['我','我刚才'], ['刚才','刚才那个'], ['说','说错'], ['我说','我说说错'],
       ['说错','说错错了'],['说','说反反了'],['刚才那个说','刚才那个说错错'],
       ['但','但是不去'],['不过','不过我先不切'],['可是','可是不打开'],['还是','还是不点']] as const) {
       brake.onset()
@@ -278,6 +278,7 @@ it('waits for a possible self-correction only once and frees an independent requ
       expect(brake.pending).toBeUndefined()
     }
     for (const [start, full] of [['我','我想看看文件'], ['刚才','刚才那张表'], ['别','别的呢'],
+      ['我说','我说的是报表'],['刚才那个说','刚才那个说明书'],['我说错','我说错了几个字'],
       ['但','但是把右边栏展开'],['还是','还是打开笔记'],['不过','不过我想先查询']] as const) {
       brake.onset()
       brake.partial(start)
@@ -287,6 +288,28 @@ it('waits for a possible self-correction only once and frees an independent requ
     }
     expect(vi.getTimerCount()).toBe(0)
   } finally { vi.useRealTimers() }
+})
+
+it('bridges the pause before a correction verb once, even when partials alternate',()=>{
+  vi.useFakeTimers()
+  const brake=new PendingBrake()
+  try {
+    for(const [head,verb,echo] of [['我','我说','我说说错'],['刚才','刚才那个说','刚才那个说反反']] as const){
+      brake.onset()
+      const waiting=brake.pending
+      brake.partial(head)
+      vi.advanceTimersByTime(602)
+      brake.partial(verb)
+      for(const word of [echo,head,verb,echo]){
+        vi.advanceTimersByTime(155)
+        brake.partial(word)
+        expect(brake.pending,word).toBe(waiting)
+      }
+      vi.advanceTimersByTime(300)
+      expect(brake.pending).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    }
+  }finally{brake.release();vi.useRealTimers()}
 })
 
 it('keeps a possible stop brief and lets an unrelated continuation release it',()=>{
@@ -388,6 +411,9 @@ it('keeps a pending control reversible while a cancellation object or overlappin
     [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
     [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
     [[[416,'不'],[3,'不要'],[560,'不要动']],'不要动了'],
+    [[[315,'我'],[604,'我说'],[13,'我说说错'],[183,'我说错'],[130,'我说错']],'我说错了'],
+    [[[315,'我'],[598,'我说'],[207,'我说说错'],[112,'我说说错']],'我说错了，先别做'],
+    [[[291,'刚才'],[583,'刚才那个说'],[366,'刚才那个说反']],'刚才那个说反了'],
     [[[220,'先'],[332,'先不'],[135,'先不要'],[497,'先不要再']],'先不要再做了'],
     [[[310,'不用'],[577,'不用改']],'不用改了'],
     [[[0,'先'],[195,'先取消'],[560,'先取消刚'],[190,'先取消刚才的']],'先取消刚才的操作'],

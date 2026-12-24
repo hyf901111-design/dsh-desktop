@@ -85,6 +85,12 @@ export class PendingBrake {
       return this.wait('clause', 1020)
     if (/^先?(?:算[了啦]不|[等停]一下[一下])$/u.test(prefix))
       return this.wait('clause', 880)
+    // A speaker can pause after 我 or 刚才. Start the second and last
+    // interval when 说 first arrives. A duplicated 说/错/反 is still
+    // that same interval, even if the rolling decoder drops the verb
+    // and restores it. Only an actual retraction can cancel the action.
+    if (/^我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?$/u.test(prefix))
+      return this.wait('clause', 880)
     // A pronoun can precede the first verb by several decoder updates.
     // Only extend once, even when a partial repeats or revises itself.
     // A provisional 憋 can still become 别 on the final. It buys time
@@ -95,9 +101,7 @@ export class PendingBrake {
     // releases it immediately. Repeats cannot renew the hold.
     if (/^(?:先(?:停一?|等一?)?|(?:暂时|先|还是)?不)$/u.test(prefix) ||
         /^(?:先)?[别憋鳖](?:再)?(?:(?:做|作|坐|点|动|改|停|执行|操作)了?)?$/u.test(prefix) ||
-        // A rolling window can briefly duplicate 错/反 before the
-        // recognizer restores 说错了. Never release on that overlap.
-        /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
+        /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?)$/u.test(prefix) ||
         /^(?:但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?(?:不(?:去|过去?|切换?|跳|进|打[开]?|开|看|点|选|改|做|弄|用)?)?$/u.test(prefix))
       this.wait('word', 880)
     else if (/^(?:先)?(?:算|取|别|别点|别做|别改|别执|别执行|停|停一|等|等一)$/u.test(prefix))
