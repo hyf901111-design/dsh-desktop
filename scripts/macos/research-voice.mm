@@ -210,6 +210,11 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // 取消 plus a request to leave the current state intact still vetoes
+  // the first clause. Do not treat 取消筛选 or a quoted field as a stop.
+  if ([intent containsString:@"取消"] && [intent rangeOfString:
+      @"取消(?:了|吧|掉|这步|这个操作|刚才的操作)?(?:先|就|还是|请)?(?:保持|保留|维持)(?:原样|原状|现状|不变)(?:就好|就行|吧|啊|呀)?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A spoken stop can follow a complete task filter. Keep this ahead
   // of the closed-list exceptions. Explicit dictation was split above.
   if ([intent containsString:@"别"] && [intent rangeOfString:
@@ -612,6 +617,28 @@ static double ListLeadPause(NSString *words, double span) {
   return std::min(.68, 2.6 * span / compact.length);
 }
 
+// A standalone tab choice, a single task filter or “把…收起来” can
+// sound complete just before an objection. Give the speaker up to
+// three syllables to continue at their own pace. Do not extend explicit
+// endings, a second filter, a full report or a different kind of action.
+// This function can only postpone endAudio. It never rewrites speech.
+static double SelectorGrace(NSString *words, double span) {
+  if (span <= .32 || words.length < 3 || words.length > 46) return 0;
+  NSString *s = ClauseWords(words);
+  if (s.length < 3 || 3 * span <= .32 * s.length) return 0;
+  static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
+       "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
+       "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
+       "(?:的?(?:[这那]个)?(?:标签页?|页签|选项卡?|分类|[这那]一栏))?|"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
+       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
+       "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  if (![single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return 0;
+  return std::min(.68, 3 * span / s.length);
+}
+
 // A pause after the rejected option can precede an explicit correction.
 // A clipped status or type may have its final syllable revised by Speech.
 // Neither pattern supplies text or releases a vetoed recording.
@@ -647,7 +674,10 @@ static bool HesitantCommand(NSString *words) {
     if ([bare firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
     // A speaker can pause on the correction itself, before naming the
     // replacement. Retain the complete veto for the local review.
-    if ([compact hasSuffix:@"不对"] || [compact hasSuffix:@"口误"] ||
+    // “核对…对不对” ends a question. It is not a dangling “不对”.
+    // Still apply the ordinary caution and read-only checks at the end.
+    const bool checking = [compact hasSuffix:@"对不对"];
+    if (([compact hasSuffix:@"不对"] && !checking) || [compact hasSuffix:@"口误"] ||
         [compact hasSuffix:@"说错了"] || [compact hasSuffix:@"说反了"]) return true;
   }
   // A pause between card dimensions can otherwise commit the first
@@ -1774,7 +1804,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       !session.caution && ClosedNavigation(words);
     // Bound the extra wait by actual quiet input. A fresh speech buffer
     // restarts the ordinary timer. Never defer the session length limit.
-    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject) {
+    if (session->streamed && !backgroundPause && elapsed < 89 && (!needsObject || closedNavigation)) {
       os_unfair_lock_lock(&session->audioLock);
       const CommandAudio &clip = session->clip;
       const bool eligible = clip.eligible();
@@ -1782,7 +1812,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const double span = eligible ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
       if (eligible && silence < .68 &&
-          ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) || silence < ListLeadPause(clause, span))) return;
+          ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
+           silence < ListLeadPause(clause, span) || silence < SelectorGrace(clause, span))) return;
     }
     const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech

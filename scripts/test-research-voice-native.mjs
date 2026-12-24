@@ -753,10 +753,11 @@ test('a self-correction of a switching verb is an objection even when the first 
 
 test('a final spoken objection outranks a complete filter and preserves explicit dictation',()=>{
   for(const lead of ['把任务状态筛成已暂停','请点一下已开启','把表格打开']){
-    for (const tail of ['别执行','别操作','不过别执行','但是别操作了','千万别执行啊','还是别做了','先别动手'])
+    for (const tail of ['别执行','别操作','不过别执行','但是别操作了','千万别执行啊','还是别做了','先别动手',
+      '取消，保持原样','取消这个操作，先维持现状','取消了，保留原状吧'])
       assert.equal(native.__testConflict(lead+'，'+tail,lead),true,lead+tail)
   }
-  for(const words of ['在搜索框里输入别执行','在输入框填写不过别操作','帮我输入“别执行”'])
+  for(const words of ['在搜索框里输入别执行','在输入框填写不过别操作','帮我输入“别执行”','在输入框里键入取消保持原样'])
     assert.equal(native.__testConflict(words,words),false,words)
 })
 
@@ -1334,6 +1335,52 @@ test('uses sampled silence for closed list controls without authorizing actions 
     await flush()
     assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[phrase])
     native.cancel(id)
+  }
+})
+
+test('uses spoken pace to hold a reversible first clause for a correction or withdrawal',async()=>{
+  const speech=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[first,span,tail]] of [
+    ['选择已完成标签',1760,'，取消，保持原样'],
+    ['给我切换到应用那个选项卡',2960,'，先别动'],
+    ['把左侧边栏收起来',2140,'，等一下，先别动'],
+    ['选经验记忆记',1540,'，我刚刚说错了，改选文件资料'],
+    ['请把状态就调成已开启',2420,'，再把类型设为组件任务'],
+    ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
+    ['状态选全部',1360,'，搜索工作坊'],
+    ['切到已暂停那个页签',2300,''],
+    ['点一下技能分类',1740,''],
+    ['把类型直接设为全局任务',2780,''],
+    ['把右边栏展开',1320,''],
+  ].entries()){
+    const id='command-cloud-instruction-grace-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      speech(span)
+      native.__testResult(id,first,false,false)
+      silence(560)
+      native.__testTick(id,span/1000+.56,.56,true,0)
+      await flush()
+      const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+      assert.equal(ends().length,0,first)
+      const full=first+tail
+      if(tail){
+        speech(900)
+        native.__testResult(id,full,false,false)
+        silence(740)
+        native.__testTick(id,span/1000+2.20,.74,true,0)
+      }else{
+        silence(160)
+        native.__testTick(id,span/1000+.72,.72,true,0)
+      }
+      await flush()
+      const withheld=/别|取消|说错/.test(tail)
+      assert.deepEqual(ends().map(e=>e.type),[withheld?'command-reset':'command-end'],full)
+      if(withheld)assert.equal(ends()[0].witness,full)
+    } finally {native.cancel(id)}
   }
 })
 
