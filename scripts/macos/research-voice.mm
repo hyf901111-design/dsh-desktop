@@ -619,10 +619,12 @@ static bool ClosedTaskFilters(NSString *words) {
   if (words.length > 56 || (![words containsString:@"类型"] && ![words containsString:@"状态"])) return false;
   static NSRegularExpression *const pattern = [] {
     NSString *lead = @"(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?";
-    NSString *verb = @"(?:切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选择?|选成)";
+    NSString *verb = @"(?:就|先|直接)?(?:切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选择?|选成)";
     NSString *status = [NSString stringWithFormat:@"%@状态%@(?:全部|已开启|已完成|已暂停)",lead,verb];
     NSString *type = [NSString stringWithFormat:@"%@类型%@(?:全部类型|全局任务|组件任务)",lead,verb];
-    NSString *link = @"(?:[，,]?(?:然后再?|再|接着|同时|并且)[，,]?|[，,])";
+    // Speech often omits punctuation between conditions. A second
+    // explicit field, verb and matching value still have to be present.
+    NSString *link = @"(?:[，,]?(?:然后再?|再|接着|同时|并且)[，,]?|[，,])?";
     NSString *request = [NSString stringWithFormat:@"^(?:%@(?:%@%@)?|%@(?:%@%@)?)[。！!]?$",
                          status,link,type,type,link,status];
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
