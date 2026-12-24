@@ -30,7 +30,9 @@ const unsafeName = (name: string) => unsafe.test(name) ||
 export function groupedValues(words: string) {
   if (!distributiveEdit(words)) return
   const sentence = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
-  const body = sentence.replace(/^(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
+  // A recognizer can omit the initial interjection. Consume it only
+  // outside an explicit 把/将 clause, never inside a target or amount.
+  const body = sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:对了)?|对了),?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
   if (body === sentence) return
   const axis = setAddress.exec(body)
   const header = axis ?? namedScope.exec(body)

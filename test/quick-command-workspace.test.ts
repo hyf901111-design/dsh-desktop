@@ -3785,6 +3785,36 @@ it.each([false,true])('matches each record to its own spoken amount under one na
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('keeps an opening interjection outside a fully addressed group of assignments, transposed %s',async rotate=>{
+  const rows=[['网点','到货量','下单量'],['白杨',42,26],['河西',58,61],['云湖',75,43]]
+  const f=spokenMatrix(rows,rotate)
+  const axis=rotate?'列':'行'
+  const request='诶，赶紧把云湖那'+axis+'的下单量调到82，河西改为45！'
+  const peer='赶紧把云湖那'+axis+'的下单量调到八十二河西改为四十五'
+  await f.say(request,peer)
+  expect(await f.say('云湖的下单量是多少')).toContain('82')
+  expect(await f.say('河西的下单量是多少')).toContain('45')
+  expect(await f.say('云湖的到货量是多少')).toContain('75')
+  expect(await f.say('白杨的下单量是多少')).toContain('26')
+  const byField='啊对了，快把到货量这一'+(rotate?'行':'列')+'白杨改成54，云湖设为33。'
+  await f.say(byField,byField.replace('啊对了，',''))
+  expect(await f.say('白杨的到货量是多少')).toContain('54')
+  expect(await f.say('云湖的到货量是多少')).toContain('33')
+  expect(f.model).not.toHaveBeenCalled()
+  const change=request.replace('82','19')
+  const before=f.snapshot()
+  for(const bad of [change+'先别改',change+'吗',change.replace('诶','有人说'),change.replace('诶','检查一下'),
+    change.replace('45',''),change.replace('河西','西河'),change.replace('河西','云湖'),change.replace(axis,rotate?'行':'列')]){
+    await f.say(bad).catch(()=>undefined)
+    await f.say(change,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await f.say(change,peer).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+  // An inspection may be routed to read-only intent recognition.
+  for(const call of f.model.mock.calls)expect(String(call[0])).toContain('"readOnly":true')
+})
+
 it.each([false,true])('accepts repeated and elided row locators only under the same spoken measure, transposed %s', async rotate=>{
   const data=[['社区','到货量','预订量'],['西关',54,32],['枫林',56,43],['海港',45,11]]
   const axis=rotate?'列':'行'
