@@ -1,0 +1,206 @@
+import { namedFinancialIndices } from './financial-index-catalog.js'
+import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
+import { namedEconomies } from './workbench-economies.js'
+import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
+import { panelTimeScope } from './workbench-refresh-scope.js'
+import { worldBankWindow } from './workbench-world-bank.js'
+
+// A menu of *individual* capabilities, never a completed dashboard. The model
+// owns composition, titles, order, tabs and any work outside the menu. No URL,
+// quote, observation or calculation is accepted in a binding.
+const query=(source,args)=>({source,parameters_json:JSON.stringify(args)})
+function sourceView(id,description,config={}){
+ const {type}=PUBLIC_DATA_PROFILES[id]
+ return {id,type,description,publicData:{profile:id,...config}}
+}
+
+const macroConcepts=[
+ ['NY.GDP.MKTP.KD.ZG','实际 GDP 年增速',/(?:实际|不变价)?\s*(?:GDP|国内生产总值)\s*(?:年度?|的)?\s*(?:增速|增长率|增长速度|增长|growth)/iu],
+ ['NY.GDP.MKTP.CD','名义 GDP（美元）',/(?:名义|当年价|现价|nominal)\s*(?:GDP|国内生产总值)/iu],
+ ['NY.GDP.PCAP.CD','人均 GDP（美元）',/人均\s*(?:GDP|国内生产总值)|GDP per capita/iu],
+ ['SL.UEM.TOTL.ZS','失业率',/失业率|unemployment rate/iu],
+ ['FP.CPI.TOTL.ZG','年通胀率',/通货?膨胀率|通胀率|CPI\s*(?:年|同比|年度)?(?:增长率|增速|涨幅|涨跌幅)|inflation rate/iu],
+ ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population/iu]
+]
+function annualViews(text){
+ if(!/世界银行|世行|world bank|WDI\b/iu.test(text) ||
+    /季度|月度|(?:19|20)\d\d年\s*\d+\s*月|预测|展望|购买力平价|PPP|失业人数|劳动力参与率|环比|人口增长率|年均|复合增长|同比增量/iu.test(text))return []
+ const period=/(?:^|\D)((?:19|20)\d\d)\s*年?\s*(?:到|至|[-–—~～]|to|through)\s*((?:19|20)\d\d)(?!\d)/iu.exec(text)
+ if(!period)return []
+ const start=Number(period[1]),end=Number(period[2])
+ const countries=namedEconomies(text)
+ const concepts=macroConcepts.filter(([, ,re])=>re.test(text))
+ if(!countries.length || concepts.length!==1 ||
+    concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
+ const [[indicator,measure]]=concepts
+ const params={country:countries.join(';'),indicator,start,end}
+ try { worldBankWindow(params,'table') } catch { return [] }
+ const options={requests:[query('world-bank',params)]}
+ const label='世界银行 '+countries.join('/')+' '+start+'–'+end+' '+measure+'，固定历史 · '
+ const views=[]
+ if(end>start)views.push(sourceView('world-bank-trend',label+'历年走势',options))
+ if(countries.length>1 && countries.length<=5)views.push(sourceView('world-bank-gap',label+'逐年两两差值',options))
+ views.push(sourceView('world-bank-table',label+'原始年度明细',options))
+ return views
+}
+
+function ecbViews(text){
+ if(!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text) ||
+    !/(?:美元|USD)/iu.test(text)||!/(?:欧元|EUR)/iu.test(text)||!/(人民币|CNY)/iu.test(text)||
+    /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周/iu.test(text))return []
+ const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(自然日|交易日|工作日|公布日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
+ if(!span)return []
+ const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
+ const key=/^(月|month)/iu.test(span[2])?n+'m':/^(?:周|星期|week)/iu.test(span[2])?(7*n)+'d':
+  /^(自然日|天|日|day)/iu.test(span[2])?n+'d':''
+ if(!['1m','2m','7d','14d','30d','60d'].includes(key))return []
+ const note='欧洲央行 EUR/CNY 和 USD/CNY，'+span[0]+'，按日公布 · '
+ return [sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',{window:key}),
+  sourceView('ecb-cny-comparison',note+'相对首日变化与原值明细',{window:key})]
+}
+
+const native=(id,description,widget,options,extra)=>({id,type:'financial-widget',description,library:{id:'builtin-'+widget,options},...extra})
+const windowPattern=/(?:最近|过去的?|近|last\s+|past\s+)\s*(\d{1,4}|[一二两三四五六七八九十]+)\s*个?\s*(交易日|自然日|日|天|周|星期|月|年|trading days?\b|days?\b|weeks?\b|months?\b|years?\b)/iu
+function priceViews(text,symbols,venue){
+ if(!symbols.length || symbols.length>12 ||
+    !/走势|趋势|(?:日|周)?\s*K\s*线|日线|量价|成交量|曲线|价格变化|daily (?:chart|price)|trend|candles?/iu.test(text) ||
+    /复权|分时|分钟|小时|周\s*[K线]|月\s*[K线]|实时逐笔|分钟|叠加|同图|折线|均线|技术指标|(?:[一二两三四五六七八九十\d]+)\s*年(?:内|的走势)|(?:RSI|BOLL|KDJ|MACD)\b/iu.test(text))return []
+ const spans=[...text.matchAll(new RegExp(windowPattern,'giu'))]
+ if(spans.length>1)return []
+ const window=spans[0]?.[0] ?? (/近几[天日]|过去几[天日]/u.test(text)?'近7天':'')
+ if(spans.length && /年|year/iu.test(spans[0][2]))return []
+ const name=s=>s.market==='CRYPTO'?s.code:s.name
+ const one=(id,choices)=>{
+  const description=venue+' '+choices.map(name).join('/')+(choices.length>1?' 可切换标的':'')+' · '+window+'日K线及成交量'
+  return native(id,description,'quote',{symbols:choices,dataSource:choices[0].market==='CRYPTO'?'kraken':'backup',
+   period:'1d',adjustment:'none',indicators:['MA','VOL'],refreshMinutes:1,refreshEnabled:true},{window})
+ }
+ const views=symbols.map(s=>one('daily-'+s.code.split('/')[0],[s]))
+ if(symbols.length>1&&!/(?:分别|各自|不能|不可|不必|不用|不许|不要|禁止|无需|不需要).{0,10}(?:展示|一张|切换)|每(?:只|个|种).{0,8}一张/u.test(text)){
+  views.unshift(one(symbols[0].market==='CRYPTO'?'coin-picker':'index-picker',symbols))
+ }
+ return views
+}
+
+function indexViews(text,live){
+ const symbols=namedFinancialIndices(text)
+ if(!symbols.length||symbols.length>12||/基金|ETF|联接|期货|期权|估值|成分股|股息率|市盈率|市净率|成交占比|换手率|总市值|市值加权|股指衍生|市占率/iu.test(text))return []
+ const names=symbols.map(s=>s.name).join('/')
+ const views=[]
+ if(live){
+  views.push(native('indices',names+' · 最新点位、涨跌及行情时间','indices',
+   {symbols,dataSource:'backup',refreshEnabled:true,refreshMinutes:1}))
+  if(symbols.every(s=>['SH','SZ'].includes(s.market)))views.push(...priceViews(text,symbols,'沪深行情'))
+ }
+ const years=[...text.matchAll(/(?:^|[^\d])((?:19|20)\d{2})\s*(?:年|(?!\d))/gu)]
+ if(years.length!==1||!/(?:每个?月|逐月|月度|各月|月末|按月|月涨跌|月收益|monthly|month.end)/iu.test(text)||
+    /(?:同比|月均|月初|最高点|最低点|月内|[上下]半年|[一二三四五六七八九十两\d]\s*月|季度|[Qq][1-4]|\d{4}[./-]\d)/u.test(text)||
+    symbols.length>4||!symbols.every(s=>['SH','SZ'].includes(s.market)))return views
+ const monthlyYear=Number(years[0][1])
+ if(monthlyYear<1991||monthlyYear>=new Date().getUTCFullYear())return views
+ const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear}))}
+ const label='腾讯财经 '+names+' '+monthlyYear+' 年固定历史 · '
+ views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含上年末基准',opts),
+  sourceView('index-monthly-table',label+'月末点位与涨跌幅原值',opts))
+ return views
+}
+
+function cryptoViews(text){
+ if(!/数字(?:资产|货币)|加密|比特币|以太坊|币种|虚拟币|美元|Kraken|\b(?:crypto|USD|BTC|ETH)\b/iu.test(text) ||
+    /USDT|USDC|稳定币|[欧英日]元|人民币|永续|合约|期权|期货|市值|链上|资金费率|做市|深度|其他交易所|小时|分钟|分时/iu.test(text))return []
+ const pairs=financialCryptoCodes.map(financialCryptoPair).flatMap(pair=>{
+  const hits=pair.aliases.map(alias=>text.search(new RegExp(/^[A-Z]/u.test(alias)?
+   '(?<![A-Z0-9])'+alias+'(?![A-Z0-9])':alias,'iu'))).filter(i=>i>=0)
+  return hits.length?[{...pair,position:Math.min(...hits)}]:[]
+ }).sort((a,b)=>a.position-b.position)
+ if(!pairs.length)return []
+ const views=[]
+ if(pairs.length>1){
+  const opts={requests:[query('kraken-ticker',{pairs:pairs.map(p=>p.krakenCode)})]}
+  const label='Kraken '+pairs.map(p=>p.base).join('/')+' 美元现货 · 每分钟更新 · '
+  views.push(sourceView('crypto-quotes',label+'现价、日内涨跌、近24小时量额与笔数',opts),
+   sourceView('crypto-activity',label+'按近24小时成交额估算排名',opts))
+ }
+ return views.concat(priceViews(text,pairs.map(p=>p.symbol),'Kraken'))
+}
+
+// Offer only matching public capabilities. Clarifying a scope, requesting
+// custom calculations or using an attachment must not forfeit the ordinary
+// tools. A user-specified cadence must not be replaced with a product default.
+export function workbenchBindings(raw){
+ if(typeof raw!=='string'||raw.length>2000)return []
+ const text=raw.normalize('NFKC')
+ if(/https?:|[\x60|]|\uFFFC|\t|上传|附件|文档|原型|粘贴|我给的|仅供示例|离线|禁止联网|不联网|(?:不要|不许|不得|无需|不用|不能|不允许)联网|自定义数据源|指定来源|内部数据|插件|读取文件|\b(?:API|MCP|CSV|PDF|xlsx?|offline|attachment)\b/iu.test(text)||
+    /东方财富|火山|通联|同花顺|彭博|路透|新浪|雅虎|万得|币安|欧易|人民银行|中国银行|外汇交易中心|国际货币基金|国家统计局|交易所官网|\b(?:wind|bloomberg|reuters|tushare|eastmoney|bitfinex|binance|okx|coinbase|fred|imf|oecd)\b/iu.test(text)||
+    /(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return []
+ // Do not turn a mention in an exclusion, an alternative or an unknown
+ // mandatory source into a positive suggestion.
+ if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return []
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI))/iu.test(text))return []
+ const scope=panelTimeScope(text,'最新行情')
+ const live=scope==='tracking'||scope!=='fixed'&&!/(?:^|\D)(?:19|20)\d{2}(?!\d)/u.test(text)
+ const views=annualViews(text)
+ if(!/世界银行|世行|world bank|WDI\b/iu.test(text)){
+  if(live)views.push(...ecbViews(text))
+  if(!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text)){
+   views.push(...indexViews(text,live))
+   if(live && !/腾讯/iu.test(text))views.push(...cryptoViews(text))
+  }
+ }
+ return views
+}
+
+export function expandWorkbenchBindings(args,raw){
+ if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
+ if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
+  throw Error('来源绑定仅适用于真实来源自定义面板。')
+ const menu=workbenchBindings(raw)
+ const ids=new Set()
+ const panels=args.panels.map(p=>{
+  if(p?.binding===undefined)return p
+  const item=menu.find(v=>v.id===p.binding)
+  if(!item)throw Error('本轮没有该来源绑定。保留原需求，请使用普通面板配置。')
+  if(ids.has(item.id))throw Error('同一来源视图已在本轮使用。请合并重复卡，独立视图请按需要另行配置。')
+  ids.add(item.id)
+  if(Object.keys(p).some(key=>!['binding','type','title','prompt','layout','size'].includes(key)))
+   throw Error('已选择来源绑定，保留该卡的 binding、type、title 和布局即可。自定义内容或取数配置请移除 binding。')
+  if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
+  const {binding,title,prompt,type,...layout}=p
+  const name=item.window&&!windowPattern.test(title)?title+' · '+item.window:title
+  // The library contract uses the wording to distinguish switchable price
+  // charts from an overlay. A model label cannot invent a different request.
+  const text=[name,item.description,prompt].filter(Boolean).join('\n')
+  return {...layout,title:name,prompt:text,type:item.type,
+   ...(item.library?{library:item.library}:{publicData:item.publicData})}
+ })
+ return {...args,panels}
+}
+
+// Only descriptions shrink. The first request keeps every authorized tool and
+// the full ordinary shape for panels outside this offer. Later requests retain
+// the source directory and the existing recovery and validation guidance.
+function compactSchema(schema){
+ if(Array.isArray(schema))return schema.map(compactSchema)
+ if(!schema || typeof schema!=='object')return schema
+ return Object.fromEntries(Object.entries(schema).filter(([key,val])=>
+  !(key==='description' && typeof val==='string' && val.length>96)).map(([k,v])=>[k,compactSchema(v)]))
+}
+
+export function bindingPlanningContext(request,tools,views){
+ const offer=views.map(v=>v.id+' ('+v.type+') '+v.description).join('\n')
+ const guidance=[
+  '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
+  offer,
+  '匹配时在本次回复中简述阅读入口并直接调用 research_workbench_create，一次填写 title 与完整 panels。已适配的面板只填 {binding:上面的编号,type:括号内类型,title:简短标题}，必要时加 layout 或 size。宿主按绑定取真实数据、保留日期和来源。此时无需预查行情、重写参数或抄数据。',
+  '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
+  '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'
+ ].join('\n')
+ return {...request,system:[request.system,guidance].filter(Boolean).join('\n'),
+  tools:tools.map(tool=>{
+   if(tool.name!=='research_workbench_create')return tool
+   const parameters=compactSchema(tool.parameters)
+   const panel=parameters?.properties?.panels?.items?.properties
+   if(panel)panel.binding={type:'string',enum:views.map(v=>v.id),description:'当前任务可直接取数的视图编号，仅当覆盖所需口径时填写。'}
+   return {...tool,parameters,description:'按本轮要求创建工作台。提交 title 与完整 panels，支持宿主来源绑定和普通面板混合。'}
+  })}
+}

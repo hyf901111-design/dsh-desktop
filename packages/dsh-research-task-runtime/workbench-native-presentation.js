@@ -468,6 +468,12 @@ export function preserveRequestedNativePresentation(panel, originalRequest) {
     if (!requested || panel.library || panel.publicData || panel.profile || panel.requests) return panel;
     const [type, variant] = requested.split('.');
     const source = panel.artifact;
+    // FinancialPriceChart paints an OHLC candle for every non-intraday bar.
+    // A live single-symbol chart already fulfills a candlestick request.
+    // Retain the normal widget capability check in validateWorkbench.
+    if (requested==='chart.candlestick' && panel.type==='financial-widget' &&
+        source?.type==='financial-widget' && source.widget==='quote' &&
+        source.period!=='1m' && source.symbols?.length===1) return panel;
     const chartRequest=originalRequest+'\n'+panel.prompt;
     if(type==='table'&&(panel.type==='view'&&source?.type==='view'||panel.type==='market'&&source?.variant==='table'))return panel;
     if (source && type === 'chart' && ['candlestick','scatter'].includes(variant)) {

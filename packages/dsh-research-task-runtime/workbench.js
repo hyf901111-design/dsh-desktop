@@ -13,6 +13,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
+import { expandWorkbenchBindings } from './workbench-bindings.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
 import {delimitedTableIntegrityIssue,resolveDelimitedDatasetReferences} from './delimited-evidence.js';
@@ -281,6 +282,15 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const comparisonReferenceTime = new Date();
         const authoredMessageId = originalHumanRequest?.resumedFromMessageId ?? originalHumanRequest?.messageId;
         const originalImageMessageId = authoredMessageId && workbenchRequestImages(planningSession, authoredMessageId).length ? authoredMessageId : undefined;
+        if (Array.isArray(args?.panels) && args.panels.some(panel=>panel?.binding!==undefined)) {
+            if (!originalHumanRequest?.researchComposer || originalHumanRequest.resumedFromMessageId ||
+                !originalRequest || originalImageMessageId || originalHumanRequest.text!==originalRequest ||
+                sharedPlans.has(planningSession?.id) || planningDataIntent(originalRequest).simulation ||
+                workbenchOfflineRequest(originalRequest) ||
+                !ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query'))
+                throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
+            args=expandWorkbenchBindings(args,originalRequest);
+        }
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
@@ -698,6 +708,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             panels: { type: 'array', required: true, description: '必填。自定义工作台提交1–30个含title/prompt/type的完整面板，size可省略由宿主按内容排版；已取得内容直接提交content，已有规范组件可提交artifact；完整共同记录用sharedDatasets+view。仅内置preset使用空数组[]。', items: { type: 'object', additionalProperties: false, properties: {
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact、共同数据 view 或可直接挂载的 library 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },
                         note: {type:'string',description:'可选，2000 字以内的规划补充说明。经核对的成品附注写入 content.note 或受支持的 artifact.note。'},
+                        binding: {type:'string',description:'仅限本轮提供的来源视图编号，其余面板省略。'},
                         type: { type: 'string', enum: types, required: true, description: '按用户要完成的判断和实际字段选择呈现，保留明确指定的图形。常规趋势、比较、分布、关系、构成和流向用 chart 的对应变体；金融专用数据可用匹配字段的 market 模板。明确日期的事件用 timeline 或 calendar，带起止时间的排期用 gantt，状态和动作按需用 tasks、progress、approval 或 alerts。核账用可排序、可搜索的 table；view 必须同时提供完整 sharedDatasets 和每卡 view，不作占位。需要逐行展开或超出原生能力的业务交互可用自包含 html；模拟场景保留deferred与sharedContext，真实记录保留来源和数据性质。' }, size: { type: 'string', enum: ['small', 'medium', 'large', 'wide'], description: '可省略，由宿主按内容选择尺寸。通用组件初始规格：small 320×220、medium 656×220、large 656×456；金融 market 组件由宿主以 Figma 源节点为基线按内容密度确定几何，此字段只作画布预设。按内容密度选规格，内容放不下则拆分组件或提供完整阅读入口。字体不缩小。' },
                         layout: {type:'string',enum:['standard','wide'],description:'可选的语义阅读布局；排程、宽对照、图表与独立详情并排时用wide跨整行，其余standard。不要所有面板选同一宽度；手动尺寸优先。'},
                         view: {...DATASET_VIEW_SCHEMA,description:'共同记录引用。交互列表/排程用 panel.type:view；图用 panel.type:chart 和一个 records 区，label 为分类字段。横向排名 fields 第一项为排序指标；散点按 X、Y，气泡按 X、Y、面积声明数值字段且各字段有原单位。整体指标用 panel.type:kpi 和全表汇总集。单点事件用 panel.type:timeline 和一个 schedule 区，end 同 start。一张卡只提供一种 content、view 或 artifact。'},

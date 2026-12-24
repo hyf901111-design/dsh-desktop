@@ -1,0 +1,80 @@
+import { expect, it } from 'vitest'
+import { expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
+import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
+
+// Only language, symbol IDs and request configuration here. The public
+// projections have separate opt-in live checks. No observation fixtures.
+const ids=text=>workbenchBindings(text).map(m=>m.id)
+function plan(text,choices){
+  const menu=workbenchBindings(text)
+  const panels=choices.map(([binding,title])=>({binding,title,type:menu.find(m=>m.id===binding)?.type}))
+  const expanded=expandWorkbenchBindings({title:'行情与历史比较',panels,requestId:'archive-window',originalRequest:text},text)
+  return validateWorkbench(expanded)
+}
+
+it.each([
+  '不要用世界银行，看看 2010–2020 年美国与德国的总人口',
+  '不要用 Kraken，换个地方看看 BTC 和 ETH 的美元价格',
+  '用欧洲央行看美元和欧元兑人民币上一季度的分时汇率',
+  '按附件中的上证指数数据离线生成趋势图',
+  '每5分钟刷新一次沪深300和中证1000',
+  '只使用纽交所数据跟踪上证指数与沪深300',
+  '跟踪 BTC/USDT 与 ETH/USDT 的实时价格',
+  '比较 2024 年三月到六月的上证指数月度涨跌',
+  '每周复盘上证指数 ETF 和沪深300基金持仓',
+  '只保留 BTC ETH 最新价格的静态快照，不要持续更新',
+  '用世界银行数据比较中美 2018 至 2023 年人均 GDP 增速',
+  '世界银行按年度看美国与日本 2010-2020 年实际 GDP 增速和失业率'
+])('leaves unsupported evidence and timing to ordinary planning: %s',text=>{
+  expect(ids(text)).toEqual([])
+})
+
+it('recognizes country names and identifiers while avoiding embedded and duplicate codes',()=>{
+  expect(namedEconomies('安哥拉和南苏丹，South Sudan and Egypt')).toEqual(['AGO','SSD','EGY'])
+  expect(namedEconomies('中国香港、香港、新加坡')).toEqual(['HKG','SGP'])
+  expect(namedEconomies('Germany, Japan AND USA, GDP PER CAPITA')).toEqual(['DEU','JPN','USA'])
+})
+
+it('expands one official series and keeps country order across projections',()=>{
+  const text='用世界银行的失业率，回看2008 至 2022年丹麦、芬兰、挪威、瑞典的趋势、差异和年度明细。'
+  const views=workbenchBindings(text)
+  expect(views.map(v=>v.id)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+  for(const {publicData} of views){
+    expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual({
+      country:'DNK;FIN;NOR;SWE',indicator:'SL.UEM.TOTL.ZS',start:2008,end:2022
+    })
+  }
+})
+
+it('keeps completed months fixed and separately enables requested quotes',()=>{
+  expect(ids('只要2021各月的月末点位，比较中证1000与上证50')).toEqual(['index-monthly-returns','index-monthly-table'])
+  const request='把中证1000、上证50和创业板指放到一个看板上，既要日常盯盘，下面也要比较 2021 年各月涨跌和月末点位。'
+  const {panels}=plan(request,[['indices','指数行情'],['index-monthly-returns','月收益对照'],['index-monthly-table','月末明细']])
+  expect(panels[0].artifact.refreshEnabled).toBe(true)
+  expect(panels[0].artifact.symbols.map(s=>s.code)).toEqual(['000852','000016','399006'])
+  for(const p of panels.slice(1)){
+    expect(p.publicData.intervalMinutes).toBe(0)
+    expect(p.publicData.requests.map(r=>JSON.parse(r.parameters_json).monthlyYear)).toEqual([2021,2021,2021])
+  }
+})
+
+it('retains selectable native OHLC and volume with the authored window',()=>{
+  const request='用 Kraken 连续看 ADA、LTC、DOT 和瑞波币的美元现价和成交量，切换币种看近14天日K线。'
+  const result=plan(request,[['crypto-quotes','现价与成交量'],['coin-picker','每日 K 线']])
+  const chart=result.panels[1].artifact
+  expect(chart.title).toContain('近14天')
+  expect(chart.widget).toBe('quote')
+  expect(chart.period).toBe('1d')
+  expect(chart.symbolChoices.map(s=>s.code)).toEqual(['ADA/USD','LTC/USD','DOT/USD','XRP/USD'])
+  expect(chart.symbols).toHaveLength(1)
+  expect(workbenchScopeDeficits(result)).toEqual([])
+})
+
+it('does not accept stale, duplicate or contradictory shortcuts',()=>{
+  const request='日常看沪深300实时行情'
+  const p={title:'行情',type:'financial-widget',binding:'indices'}
+  expect(()=>expandWorkbenchBindings({panels:[p]},'只核对上传的附件')).toThrow(/本轮/)
+  expect(()=>expandWorkbenchBindings({panels:[p,p]},request)).toThrow(/重复/)
+  expect(()=>expandWorkbenchBindings({panels:[{...p,publicData:{}}]},request)).toThrow(/配置/)
+})

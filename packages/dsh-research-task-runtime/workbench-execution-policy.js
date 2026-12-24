@@ -13,6 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
+import { workbenchBindings, bindingPlanningContext } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -590,6 +591,15 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         system:[request.system,pastedGuidance,readingGuidance,preferPasted&&'先按已给原表直接提交所需卡片，保留附带的出处链接。用户所需字段或证据在原表中缺失时，直接读取给出的相关原文，或搜索补充来源。',PLANNING_PROGRESS_GUIDANCE].filter(Boolean).join('\n')};
     }
     const standalone=!simulation && !documentPaths && !prototypeSource && !hasPastedTable
+    // A binding is a shortcut to an already authorized capability. Keep the
+    // full source/evidence flow after a read, retry, resume or user override.
+    if (standalone && state.directBoard && state.projectSources && !human.resumedFromMessageId &&
+        !pastedBlocks.length && !availableSources.length && currentUser>=0 &&
+        !events.slice(currentUser+1).some(e=>['tool/call','tool/code-dispatch'].includes(e.type)) &&
+        tools.some(t=>t.name==='public_data_query')) {
+      const views=workbenchBindings(human.text)
+      if(views.length)return bindingPlanningContext(request,tools,views)
+    }
     const brief=standalone && !offline && simpleNewsBrief(human.text)
     if (brief) {
       const create=tools.find(tool=>tool.name===CREATE_TOOL)
