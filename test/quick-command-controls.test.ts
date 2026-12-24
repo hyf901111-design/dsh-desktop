@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest'
 import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
-import { viewForm } from '../src/main/quick-command/interface-form'
+import { literalFilter, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfacePlan } from '../src/main/quick-command/interface-intent'
 import { listCorrection } from '../src/main/quick-command/list-correction'
@@ -74,6 +74,29 @@ it('requires one verbatim task selector when speech merges 选已 into 悬疑',(
         let result
         try{result=viewForm(wrong,other,'scheduled')}catch{}
         expect(result,wrong).toBeFalsy()
+      }
+    }
+  }
+})
+
+it('binds a spoken request to change a selector to the following explicit choice in the same turn',()=>{
+  for(const [role,field,page] of [
+    ['任务状态','status','scheduled'],['任务类型','type','scheduled'],['分类','category','integrations']
+  ] as const){
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const request='帮我换一下'+role+'，我想选'+label+'。'
+      const peer='帮我换一下'+role+'我想选'+label
+      for(const form of [request,peer,'请调整一下'+role+'，就选择'+label+'吧','麻烦换个'+role+'，选中'+label])
+        expect(literalFilter(form),form).toEqual({field,id})
+      expect(viewForm(request,peer,page)?.cells).toEqual([{field,id}])
+      for(const bad of [peer+'吗',peer+'？',peer+'先别点',peer+'还是算了',peer+'再清空搜索',
+        '刚才他说'+peer,'不要'+peer,'想知道怎么'+peer,'我想选'+label,'换一下'+role,'换一下'+role+label,
+        peer.replace('我想选','我不想选'),peer.replace(role,role==='任务状态'?'任务类型':'任务状态'),
+        peer.replace('想选','想选别的'),peer.replace(label,'未知')]){
+        expect(literalFilter(bad),bad).toBeFalsy()
+        let accepted
+        try{accepted=viewForm(request,bad,page)}catch{}
+        expect(accepted,bad).toBeFalsy()
       }
     }
   }
