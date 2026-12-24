@@ -17,6 +17,46 @@ export const compositionGuidance =
  '有多个数值列的非时间表可用 matrix 逐列设计。首列对象编号 0，后续列按原表从 1 编号，用 matrix: 2=bar 1=value 3=dot 指定顺序与视觉，value 原数、bar 从零起、dot 区间点、tint 色深。各列可点击排序，2–5 列。'+
  '时间序列支持选日期，明细表支持切换数值列，普通类别数据只用当期元素。用户明确要看的图或表可让原图优先。'
 
+// Infer the dimensions from verified bindings or the retained artifact.
+// The currency order and country set are supplied by the source contract,
+// never by an example in the prompt. A table included for auditing should
+// not receive the vocabulary for longitudinal comparisons.
+function guidanceForShape(views) {
+ const profile=v=>v.publicData?.profile
+ const params=v=>{
+  try{return JSON.parse(v.publicData.requests[0].parameters_json)||{}}catch{return {}}
+ }
+ const tip='compose 选填，每行一个字符串，| 并排两个元素。按问题选择，省略时由数据和需求决定首屏。'
+ const crypto=views.some(v=>profile(v)==='crypto-quotes')
+ if(crypto&&views.every(v=>v.type!=='chart'||profile(v)==='crypto-activity')){
+  const market=views.find(v=>profile(v)==='crypto-quotes')
+  const count=params(market).pairs?.length
+  if(count===1)return '报价和量额已有同排精确数值。单个标的无需另设排名。'
+  return tip+'报价表可用 matrix 自定列序与标记，列号为美元价(1)、日内涨跌(2)、成交额估算(3)、笔数(4)，格式为列号=该列的 value 原数、bar 从零起的条、dot 区间点或 tint 色深，在 matrix: 后用空格分隔各列。需要看两列关系可换 scatter。活跃度图自带金额排行，避免重复排序卡。'
+ }
+ const charts=views.filter(v=>v.type==='chart')
+ if(!charts.length)return
+ const count=v=>{
+  const p=profile(v)
+  if(p==='world-bank-trend'||p==='world-bank-gap')return typeof params(v).country==='string'?params(v).country.split(';').length:undefined
+  if(p==='ecb-cny-comparison')return v.publicData.amounts?.length??2
+  if(p==='index-monthly-returns')return v.publicData.requests?.length
+  if(['line','groupedBar','area'].includes(v.artifact?.variant))return v.artifact.series?.length
+ }
+ const sizes=charts.map(count)
+ if(!sizes.every(n=>Number.isInteger(n)&&n>0))return
+ const single=sizes.every(n=>n===1)
+ const gap=charts.some(v=>profile(v)==='world-bank-gap')
+ const relative=charts.some(v=>profile(v)==='ecb-cny-comparison')
+ return tip+'仅用于走势图，可选日期、切回原图查原数。focus 点选轨迹，turn 定位高低点。'+
+  (single?'只有一条序列，可把空间留给拐点或原图，不做对象间比较。':
+    '多条时 trace 同步读数，pair 更换两项看差距与换位，heat 按日期看分化，slope 比较首末，lead 当期最高、low 最低、gap 当期最大值与最小值之差。'+
+    '要逐项排布用 series: 或 rank:（降序）后接空格分隔的 name value bar span spark'+(relative?'':' change')+'，自定名称、数值、条、区间位置、走势'+(relative?'':'、较期初差')+'的取舍与顺序。')+
+  (gap?'逐年差值图已支持选对象、换参照与查原数，省略其 compose。':'')+
+  (relative?'图中相对期初变化和原始汇率口径不同。':'')+
+  (views.some(v=>['world-bank-table','index-monthly-table'].includes(profile(v)))?'图已带原数，仅当要独立核对表时再单列明细。':'')
+}
+
 // Keep the model's choice local to the actual columns and task. Offering
 // an entire chart vocabulary for a single cross-section encourages duplicate
 // cards and makes it too easy to suggest a time series that does not exist.
@@ -32,6 +72,8 @@ export function readingGuidance(views){
   return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
    'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]
  }
+ const scoped=guidanceForShape(views)
+ if(scoped)return scoped
  return views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?
   compositionGuidance+(views.some(v=>v.publicData?.profile==='crypto-quotes')?
    '多币种报价按行用 matrix 同看美元价(1)、日内涨跌(2)、成交额估算(3)、笔数(4)。如另有活跃度图，两张卡不要重复做排名。':''):''

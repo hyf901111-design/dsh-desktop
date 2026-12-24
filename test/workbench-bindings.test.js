@@ -202,6 +202,23 @@ it('keeps the amount, currency and natural-day period of ECB conversions explici
    expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
 })
 
+it('only proposes comparisons available for the requested series and period',()=>{
+  const advice=text=>bindingPlanningContext({},[],workbenchBindings(text)).system
+  const one=advice('按世界银行 CPI 年通胀率，找日本 1995 到 2024 年通胀的低点和高点')
+  expect(one).toContain('focus')
+  expect(one).toContain('turn')
+  expect(one).not.toMatch(/\b(?:rank|pair|lead|gap|matrix|scatter)\b|例如/u)
+  const three=advice('世界银行 2009–2024 年英国、德国、法国实际 GDP 年增速，比较高低互换与原数')
+  expect(three).toMatch(/trace.*pair/u)
+  expect(three).not.toMatch(/matrix|scatter|bins|例如/u)
+  const fx=advice('按欧洲央行参考汇率追踪美元、英镑、欧元兑人民币的表现，比较最近一个月各自变化')
+  expect(fx).toContain('相对期初变化')
+  expect(fx).not.toMatch(/ spark change|matrix|bins/u)
+  const spot=advice('持续看 BTC、SOL 的美元价格和近 7 天走势')
+  expect(spot).toContain('matrix')
+  expect(spot).not.toMatch(/turn|focus|lead \||pair |例如/u)
+})
+
 it('explains native checks separately from the candle interval',()=>{
   const menu=workbenchBindings('持续看 BTC、SOL 的美元价格和近 7 天走势')
   const {system}=bindingPlanningContext({},[],menu)
