@@ -1119,6 +1119,28 @@ it('resolves the entire request before leaving, then reads only the selected and
   } finally { await page.close() }
 })
 
+it('keeps Latin tab spacing separate from a literal and corroborates short task filters before navigating',async()=>{
+  const {page,run,navigate,probe,interpret}=await fixture()
+  try{
+    const plugin='去插件中心， M C P 分类，搜报表。',tasks='去定时任务，状态筛已暂停，搜一下夜间。'
+    for(const [raw,heard] of [[plugin,'去插件中心MCP分类搜表格'],[plugin,'去插件中心应用分类搜报表'],
+       [plugin,'去插件中心MCP分类搜报表先别动'],[tasks,'去定时任务状态筛已完成搜一下夜间'],
+       [tasks,'去定时任务状态下已暂停搜一下间'],[tasks,'去定时任务状态筛已暂停搜一下夜间然后启动']]){
+      await expect(run(raw!,heard!)).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(plugin,'去插件中心MCP分类搜报表')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('报表')
+    expect((await probe({})).selected).toMatchObject({category:'mcp'})
+    await run(tasks,'去定时任务状态筛已暂停搜一下夜间')
+    expect((await probe({})).selected).toMatchObject({status:'paused'})
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    expect(navigate.mock.calls.map(([page])=>page)).toEqual(['plugin','scheduled'])
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('verifies a requested page, named scope, search verb and exact keyword before navigating',async()=>{
   const {page,run,probe,state,navigate,interpret}=await fixture()
   try{

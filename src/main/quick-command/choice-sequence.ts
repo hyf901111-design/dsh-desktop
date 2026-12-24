@@ -191,7 +191,10 @@ function pageFilter(prefix: string): Selection | null | undefined {
   if(!page)return
   const owner=page[1]??page[2]!
   const tail=page[3]!.replace(/^(?:帮我|给我|请你?)/u,'')
-  const typed=literalFilter(tail.replace(/^把?筛选状态(?=改[成为]|设为|调到)/u,'状态'))
+  const typed=literalFilter(tail.replace(/^把?筛选状态(?=改[成为]|设为|调到)/u,'状态')
+    // A named field before a separate lookup can use the shorter 筛.
+    // Do not consume it inside a search term or an actual task name.
+    .replace(/^((?:把|将)?(?:任务)?(?:状态|类型))筛(?:选)?(?=已开启$|已暂停$|已完成$|全部$|全部类型$|组件任务$|全局任务$)/u,'$1筛成'))
   if (typed !== undefined) {
     if (!typed || (owner==='插件中心' ? typed.field!=='category' : typed.field!=='status' && typed.field!=='type')) return null
     return {go:owner==='插件中心'?'plugin':'scheduled',change:{field:typed.field,value:typed.id} as InterfaceChange}
@@ -442,8 +445,14 @@ function searchWithin(raw: string, urgency?: string) {
   if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
   const picked = pickedTabSearch(raw.trim().replace(/[。！!]$/u,''))
   if (picked) return picked
-  const phrase = raw.trim().replace(/[。！!]$/u,'')
-    .replace(/m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP')
+  // The recognizers can insert spaces either side of a Latin tab label.
+  // Restrict normalization to the control before the first operation. The
+  // part following 搜/查/… is user data even when it also mentions MCP.
+  const cleaned = raw.trim().replace(/[。！!]$/u,'')
+  const marker = cleaned.search(/搜|收|检索|查|找|so/iu)
+  if (marker<0) return
+  const phrase = cleaned.slice(0,marker)
+    .replace(/ *m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP') + cleaned.slice(marker)
   const route = /^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:去|进入|打开|切换?到|前往)(插件中心|定时任务|知识库)[，,]?(?:然后|接着|再)?[，,]?/u.exec(phrase)
   const input = phrase.slice(route?.[0].length ?? 0)
   const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
