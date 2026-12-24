@@ -331,6 +331,21 @@ export function currentCard(view: CanvasInspection, address: string) {
   return {selection, matches}
 }
 
+// Expand only the terminal two-axis assignment. Require both units of
+// meaning (width/height in either order) and two explicitly linked values.
+// Keep the entire address for the regular name, corner or selection check.
+const sizeValue = '([1-9]\\d{0,4}|[一二两三四五六七八九十百千零]{1,10})(?:(?:个)?(?:像素|px))?'
+const orderedSize = new RegExp('^(.{1,72}?(?:卡片|组件)的?)([宽高])度?(?:和|与)?([宽高])度?' +
+  '(?:分别|依次|都|一起)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  sizeValue + '(?:和|与|、|乘以|×)' + sizeValue + '(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+export function orderedDimensions(raw: string) {
+  if (raw.length > 128 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) ||
+      /[\r\n]|不是|保留|或者|还是|保持|标题|名称|名字|命名|改名|撤销/u.test(raw)) return
+  const pair = orderedSize.exec(raw.normalize('NFKC').replace(/\s+/gu,''))
+  if (!pair || pair[2] === pair[3] || pair[1]!.includes('别')) return
+  return pair[1]! + pair[2] + '改为' + pair[4] + pair[3] + '改为' + pair[5]
+}
+
 // Apply both axes together. The board resolver owns the exact name,
 // and each completed reading has to produce the same validated update.
 export function namedDimensions(view: CanvasInspection, raw: string,

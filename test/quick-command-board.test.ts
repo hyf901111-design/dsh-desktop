@@ -71,6 +71,33 @@ it('commits both dimensions of one literal title together without using the curr
     expect(board.state.artifacts).toEqual(saved)
   }
 })
+it('binds a pair of stated sizes in spoken order to the full literal title, independent of the selection', async()=>{
+  for(const axis of ['宽高','高度和宽度']){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    const start='麻烦把门店客流那张卡片的'+axis
+    const values=axis==='宽高'?'310和215':'215像素和310'
+    await run(start+'分别改成'+values+'像素。',start+'分别改成'+values.replace('310','三百一十').replace('215','二百一十五')+'像素')
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id==='a'?{...n,width:310,height:215}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('keeps both ordered dimensions unmodified on a partial, conflict, question or ambiguous title',async()=>{
+  const {board,run}=setup()
+  const edit='把门店客流那张卡片的宽高都改成310和215像素'
+  for(const bad of [edit.replace('宽高','高宽'),edit.replace('和215','和225'),edit.replace('宽高','宽宽'),
+    edit.replace('310','3 10'),edit.replace('门店客流','本周汇总'),edit.replace('和','或'),
+    edit.replace('和215',''),edit+'行不？',edit+'改成别的',edit.replace('和','到'),edit+'算了']){
+    await run(edit,bad).catch(()=>undefined)
+  }
+  for(const conflict of ['门店客流','门店客流那张','门店客流那张卡片','把门店客流']){
+    board.state.artifacts[2]!.title=conflict
+    await run(edit).catch(()=>undefined)
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it('rejects an ambiguous title, missing dimension or collision without a partial board update',async()=>{
   const {board,run}=setup()
   const edit='把门店客流卡片的高度改为215宽度改为310'
@@ -238,6 +265,8 @@ it.each([
   ['请把当前组件宽度调到315像素，同时把高度设成215像素', '请把当前组件宽度调到315像素同时把高度设成215像素'],
   ['右上那张卡片宽度改成315，接着再将高度也调至215', '右上那张卡片宽度改成315接着再将高度也调至215'],
   ['把右上卡片的高度改成215，宽度改成315吧。', '把右上卡片的高度改成215宽度改成315吧'],
+  ['把当前卡片的宽高都调到315和215像素。', '把当前卡片的宽高都调到三百一十五和二百一十五像素'],
+  ['右上那张卡片的高宽分别设为215像素和315像素', '右上那张卡片的高宽分别设为215像素和315像素'],
 ])('combines two explicitly linked dimensions into one board change (%s)', async (words, local) => {
   const {board, run, model} = setup()
   const before = structuredClone(board.state.artifacts)
