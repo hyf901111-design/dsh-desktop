@@ -688,6 +688,20 @@ static double AddressedPause(NSString *words, double span) {
   NSString *s = ClauseWords(words);
   if (s.length < 2 || span < .21 * s.length) return 0;
   const double pace = span / s.length;
+  // A topic can precede its predicate by a full pause. Apple may still
+  // be finalizing the role noun (状态那… / 关键词…) at the first quiet
+  // sample. Limit the extra budget to unassigned roles and vocatives.
+  // Never turn a fragment into a command or match inside a literal.
+  static NSRegularExpression *const topic = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[嘿喂诶哎]?(?:小助手|搭档|助理|塞壬)|"
+       "(?:请你?|帮我|麻烦你?|给我|替我|先|把|将|在){0,3}(?:"
+       "(?:任务)?(?:状态|类型|分类|类别)(?:[这那]一?[栏项列个]?|筛选栏)|"
+       "[左右](?:侧|边|侧边|边栏|侧边栏)[这那](?:里|边|一?[栏块列])?|"
+       "(?:改|换)(?:一?下|一?个)(?:关键[词字]?|(?:搜索|检索|查询)[词字])|"
+       "(?:刚才|刚刚|上一步)的?[那这](?:一?[个次处步])?(?:编辑?|修改|操作)))$"
+      options:0 error:nil];
+  if (s.length <= 22 && [topic firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.82, 3.8 * pace);
   static NSRegularExpression *const table = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:我(?:正在|正|在)?)?看着?(?:这张)?表格?呢?$" options:0 error:nil];
   if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])

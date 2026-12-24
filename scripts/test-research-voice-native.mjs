@@ -1851,7 +1851,25 @@ test('uses the speaker’s pace for a short table preface, addressed filter or p
   const audio = ms => native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer))
   const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
-  for(const [i,[prefix,ms,gap,continuation]] of [
+  for(const [i,[prefix,ms,gap,continuation,blocked]] of [
+    ['状态那一栏',1530,740,'，给我看已开启'],
+    ['任务类型这一项',1820,705,'，换为全局任务'],
+    ['嘿，搭档',1110,650,'，请把右侧边栏展开吧'],
+    ['换个关键词',1300,735,'，查一下季度报告'],
+    ['刚才那个编辑',1700,660,'，往回撤一步'],
+    ['左侧那里',1240,670,'，给我展开吧'],
+    ['右边那列',1270,690,'，给我展开吧'],
+    ['右边那一栏',1360,680,null],
+    ['搜索关键词',1200,490,''],
+    ['我说的是状态那一栏',2100,490,'',true],
+    ['状态那一栏选已完成',1100,490,''],
+    ['换个关键词查年度报告',2570,490,''],
+    ['把左侧那里展开吧',921,490,''],
+    ['状态那',1350,730,'一栏请换为已开启'],
+    ['换一下关键',1260,730,'词，请搜年终总结'],
+    ['刚才那个编',1200,690,'辑，帮忙还原原样'],
+    ['我在读刚才那个编辑',2410,480,''],
+    ['调到搜索框那里',1020,490,''],
     ['看表呢',1240,660,'，把北苑那行的订单数设为23'],
     ['看表',850,680,'，海淀的客流量是多少'],
     ['麻烦你帮我从知识库转到插件中心',3620,740,'，好吗'],
@@ -1891,7 +1909,7 @@ test('uses the speaker’s pace for a short table preface, addressed filter or p
       }
       await flush()
       assert.equal(ends().length,1,prefix)
-      assert.equal(ends()[0].type,'command-end',prefix)
+      assert.equal(ends()[0].type,blocked?'command-reset':'command-end',prefix)
       if(continuation){
         native.__testResult(id,prefix+continuation,true,false)
         await flush()
