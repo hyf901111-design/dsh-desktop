@@ -23,6 +23,41 @@ const tasks: InterfaceSnapshot = {
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
+it('compares the full filter and keyword ending before assigning the selected tab and its query',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for(const [view,prefix,word,ending,field,value,expected]of [
+    [apps,'你把分类改成技能，再把搜索词改成','剪辑','吧','category','skills','剪辑'],
+    [apps,'请将类别改为插件，接着将检索词换成','本周活动','吧','category','plugins','本周活动'],
+    [apps,'您把类别改成应用，关键词设为','日志','呗','category','apps','日志'],
+    [tasks,'将任务状态设为已完成，然后将关键词换成','例会','吧','status','completed','例会'],
+    [tasks,'请把任务类型换成全部类型，再检索词设为','返工安排','吧','type','all','返工安排'],
+    [tasks,'将类型换成组件任务，再把关键字设为','借','呗','type','component','借呗'],
+    [tasks,'你把状态改为已开启，再把搜索词改成','海边酒','吧','status','enabled','海边酒吧'],
+  ]as const){
+    const first=prefix+word+ending+'。'
+    const second=first.replace(/[，。]/gu,'')
+    expect(interfaceVeto(first)).toBe(false)
+    expect(listBatch(first,second,view)?.steps,first).toEqual([{field,value},{field:'search',value:expected}])
+    for(const peer of [undefined,second.slice(0,-1),second+'算了',second+'？',second+'点第一项',second+'先停',
+      second+'然后发给同事',second.replace(word,'下周策划'),second.replace(/改|换|设/u,'别改'),second+'是什么'])
+      expect(()=>listBatch(first,peer,view),peer).toThrow()
+  }
+  const multi='把类型调成全局任务，然后状态筛选为已暂停，接着检索词换成月结吧'
+  expect(listBatch(multi,multi.replace(/，/gu,''),tasks)?.steps).toEqual([
+    {field:'type',value:'global'},{field:'status',value:'paused'},{field:'search',value:'月结'},
+  ])
+  for(const other of [multi.replace('全局任务','组件任务'),multi.replace('已暂停','已开启'),multi.replace('吧','')])
+    expect(()=>listBatch(multi,other,tasks)).toThrow()
+  const typed='把分类改成技能，再把搜索框输入剪辑吧'
+  expect(listBatch(typed,typed.replace('，',''),apps)?.steps.at(-1)).toEqual({field:'search',value:'剪辑吧'})
+  for(const q of ['分类改为技能，搜索词改成原文吧这个词','状态改成已完成，再把检索词换成对账吧还是算了',
+    '分类改成应用，关键字改成交接吧是什么意思','类别改成技能，检索词换成发票吧然后发给同事',
+    '把状态改成已暂停，把搜索词改成了么','类型改为组件任务，再把检索词换成进展假如']){
+    const view=/分类|类别/u.test(q)?apps:tasks
+    expect(()=>listBatch(q,q,view)).toThrow()
+  }
+})
+
 it('keeps list search closings outside the keyword only after a complete agreeing filter',()=>{
   const a='你把状态改成已暂停，再在列表里搜一下东区就行'
   const b=a.replace('，','')

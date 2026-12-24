@@ -657,7 +657,42 @@ function sameSearchStep(literal:string, other:string, steps:Atom[]) {
   if (heard.endsWith('再收'+term) && heard.slice(0,-end.length).replace(/[，,]$/u,'') === first) return steps
 }
 
+// Parse both sides before removing punctuation or a sentence particle.
+// In particular “检索词换成…” is a keyword assignment, never a lookup
+// for “词换成…”. A dictated field and quoted text stay literal.
+function filterKeyword(raw: string, surface: string) {
+  if (surface !== 'integrations' && surface !== 'scheduled') return
+  if (raw.length > 120 || /[\r\n?？]/u.test(raw)) return
+  const text = raw.trim().replace(/[。！!]$/u, '')
+  const m = /[，,、]?(?:然后再?|接着|再)?[，,、]?(?:把|将)?(?:搜索词|检索词|关键[词字])(?:改[成为]|换成|设(?:置)?[成为])([\p{Script=Han}a-zA-Z0-9_-]{1,35})$/u.exec(text)
+  if (!m) return
+  const prefix = text.slice(0,m.index).replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start,'')
+  if (!/^(?:任务状态|状态|任务类型|类型|分类|类别)/u.test(prefix)) return
+  const word = m[1]!
+  if (/要不|要是|是否|可能|比如|如果|假如|假设|(?:同事|别人|[他她你我])说|下次|稍后|新建|授权|算啦|等会|等下|不[许要想用]|没让|先停/u.test(word)) throw Error(noScope)
+  const value = spokenSearchEnd(word)
+  const fields = prefix.split(/(?:[，,、]?(?:然后再?|接着|再|同时|并且)[，,、]?|[，,、])(?:把|将)?/u)
+  const facets: Cell[] = []
+  for (const field of fields) {
+    const facet = option(field.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为'), surface)
+    if (!facet?.exact || facet.cell.keep || !['type','status','category'].includes(facet.cell.field) ||
+        facets.some(item => item.field === facet.cell.field)) throw Error(noScope)
+    facets.push(facet.cell)
+  }
+  if (!replacementTerm(value,true) || /就是|才对|的意思|对不对|什么|怎么|[么吗呢]$|这[个组]词|就[好行]|[几两一二三四五六七八九十\d]个?字$/u.test(value) ||
+      /[吧呗]/u.test(value) && !searchWordEnding.test(value))
+    throw Error(noScope)
+  return { words:text.replace(/[，,、]/gu,''), facets, value }
+}
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  const keyword = filterKeyword(raw, surface)
+  const peer = local && filterKeyword(local, surface)
+  if (keyword || peer) {
+    if (!keyword || !peer || keyword.words !== peer.words || keyword.value !== peer.value ||
+        JSON.stringify(keyword.facets) !== JSON.stringify(peer.facets))
+      throw Error(noScope)
+    return [...keyword.facets, { field:'search', id:keyword.value }]
+  }
   if (!local && aside.test(raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, ''))) throw Error(noScope)
   if (local && surface === 'scheduled') {
     // A field-specific "全部" must bind to its own selector. If both
