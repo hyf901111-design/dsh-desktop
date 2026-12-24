@@ -422,6 +422,43 @@ it('does not use a restarted correction verb to accelerate an ordinary action or
   }
 })
 
+it('permits an overlapped public correction only with an intact objection and matching first remote option',async()=>{
+  for(const [from,to] of [['文件资料','经验记忆'],['经验记忆','文件资料'],['应用','技能'],['已开启','已完成']] as const){
+    const old='请选'+from
+    const role=old+'这一栏'
+    const corrected=role+'刚才那个说错了选一下'
+    const final=corrected+to+'标签页'
+    const parts=[old,old+'正',old+'正义',role,role+'一栏刚才',role+'刚才那那个',corrected,
+      corrected+'一下'+to[0],corrected+to+to+'标签',final]
+    for(const fault of ['ok','cancel','changed target','different verb','different objection','missing objection',
+        'remote','short remote','partial','different reader','late reversal','other page','replaced page','abort']){
+      const turn=new ChoiceAudio()
+      const signal=new AbortController()
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>{
+        if(fault==='abort')signal.abort()
+        if(fault==='late reversal')turn.observe('local',final+'不对')
+        if(fault==='replaced page')turn.observe('remote','切到知识库')
+        return fault==='different reader'?final.replace('说错了','说反了'):final+'。'
+      })}
+      turn.push(Buffer.alloc(8600),8600)
+      turn.observe('remote',fault==='remote'?role.replace(from,to):fault==='short remote'?old:role)
+      for(const part of parts){
+        if(fault==='partial'&&part===final)continue
+        if(part===corrected){
+          if(fault==='cancel')turn.observe('local',role+'刚才那个说错了取消')
+          if(fault==='changed target')turn.observe('local',corrected+from)
+          if(fault==='different verb')turn.observe('local',corrected.replace('选一下','点一下')+to)
+          if(fault==='different objection')turn.observe('local',corrected.replace('说错了','说反了'))
+          if(fault==='missing objection')turn.observe('local',role+'选一下'+to)
+          if(fault==='other page')turn.observe('local','去插件中心')
+        }
+        turn.observe('local',part)
+      }
+      expect(await turn.revise(reader,final,signal.signal),fault).toBe(fault==='ok'?'点击'+to+'标签':undefined)
+    }
+  }
+})
+
 it('requires a clean local preview after overlaps in a selector role, correction and repeated verb',async()=>{
   const tab='请切到经验记忆那一栏'
   const fix=tab+'刚才那个说反了'

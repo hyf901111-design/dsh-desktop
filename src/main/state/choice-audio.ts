@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
+import { choiceRevision, RevisionTrace, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
@@ -100,6 +100,7 @@ export class ChoiceAudio {
   private frames: Uint8Array[] = []
   private reviewedDevice?: string
   private readonly rowTrace = new RowReviewTrace()
+  private readonly revisionTrace = new RevisionTrace()
 
   rowConfirmed(device:string,hosted:string) {
     return !!device && device === this.reviewedDevice && this.rowTrace.compatible(device, hosted) &&
@@ -201,6 +202,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     this.rowTrace.observe(text)
+    this.revisionTrace.observe(source,text)
     this.observeSidebar(source,text)
     if (this.blocked) return
     if (source === 'local' && this.correctionWitness !== undefined) this.correctionWitness = revisionWords(text)
@@ -374,7 +376,9 @@ export class ChoiceAudio {
     const choice = choiceRevision(final)
     if (!choice || !reader.ready || signal.aborted || !this.frames.length) return
     const expected = revisionPrefix(choice.words)
-    const consistent = () => !this.blocked && !this.pendingLabel && !!this.local &&
+    const consistent = () => this.blocked
+      ? this.revisionTrace.agrees(choice.words)
+      : !this.pendingLabel && !!this.local &&
       (this.correctionWitness === undefined || this.correctionWitness === choice.words) &&
       (this.retry === 'correction' ? expected === revisionWords(this.local) :
         !this.retry && expected.startsWith(revisionWords(this.local))) &&

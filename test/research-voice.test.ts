@@ -2378,6 +2378,43 @@ describe('Siren choice corroboration', () => {
       }finally{f.panel.dispose()}
     }
   })
+  it('rechecks overlapping fragments after an explicit correction without crossing a live page boundary',async()=>{
+    const first='请选文件资料这一栏'
+    const rest=first+'刚才那个说错了选一下'
+    const final=rest+'经验记忆标签页'
+    for(const variant of ['complete','changed','extra','no remote','remote replaced','lost target','declined','stopped']){
+      const {f,run,binding,editor,control}=pairedCapture(async()=>{
+        if(variant==='changed')binding.sessionId='changed'
+        return variant==='extra'?final+'不要了':final+'。'
+      })
+      try{
+        binding.mode='knowledge'
+        startPhrase(f,'请选文件资料')
+        if(variant!=='no remote')f.turns[0]!.receive({type:'partial',text:variant==='remote replaced'?'请选经验记忆':first})
+        for(const text of [first,first+'一栏刚才',first+'刚才那那个',first+'一栏刚才那个',
+            rest,rest+'一下经验',rest+'经验记忆经验',rest+'经验记忆经验记忆标']){
+          f.emit({type:'partial',text})
+        }
+        if(variant==='declined')f.emit({type:'partial',text:rest+'先等等'})
+        if(variant==='stopped')f.emit({type:'partial',text:rest+'取消'})
+        const pause=final.slice(0,-1)
+        f.emit({type:'partial',text:pause})
+        f.emit({type:'command-reset',witness:pause,peer:'',reviewTail:Buffer.alloc(4600)})
+        f.emit({type:'state',state:'transcribing'})
+        if(variant!=='lost target')f.emit({type:'partial',text:final})
+        f.emit({type:'utterance',text:final})
+        if(variant==='complete'){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:720})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击经验记忆标签'})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,32))
+          expect(run,variant).not.toHaveBeenCalled()
+        }
+        for(const other of [editor,control,f.run])expect(other).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')

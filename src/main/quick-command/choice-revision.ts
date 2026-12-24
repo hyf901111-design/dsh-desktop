@@ -185,6 +185,89 @@ const tabSuffix = '(?:的?(?:(?:这个|那个)?(?:标签页?|选项卡?|按钮|�
 const corrected = selectVerb + noun + tabSuffix +
   '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)(?:请|改|改为|改成)?'
 const selfCorrection = new RegExp('^先?' + corrected + selectVerb + noun + tabSuffix + '$', 'u')
+// A complete self-correction can outlast a rollback in the fast path.
+// Keep a bounded trace only for a public selector. Never use it to
+// authorize an ordinary tap, decide a name or supply the objection.
+const twoActions = new RegExp(lead + corrected + selectVerb + noun + tabSuffix + '$','u')
+const initialTap = /^(?:请|麻|劳|帮|替|给|先|再|现|点|选|切|换)/u
+const repeatableRole = ['这一栏','那一栏','一下','标签页','选项卡','这个','那个','我说','刚才','刚刚']
+
+function overlappingWords(prefix: string, final: string, parts: string[]) {
+  if (final.startsWith(prefix)) return prefix
+  // A window can start over in the middle of a noun. The duplicate
+  // must immediately repeat the complete or partial public fragment.
+  // Never discard another label, a verb or any syllable of a negation.
+  for (const part of parts) {
+    const start = final.indexOf(part)
+    if (start < 0) continue
+    for (let i = 0; i < part.length; i++) {
+      const offset = start + i
+      for (let len = 1; len <= part.length - i; len++) {
+        const at = offset + len
+        if (prefix.length <= at || !prefix.startsWith(final.slice(0,at))) continue
+        const duplicate = part.slice(i,i+len)
+        const extra = prefix.slice(at,at+len)
+        if (duplicate !== extra && !(prefix.length < at+len && duplicate.startsWith(extra))) continue
+        const restored = prefix.slice(0,at) + prefix.slice(at+extra.length)
+        if (final.startsWith(restored)) return restored
+      }
+    }
+  }
+}
+
+export class RevisionTrace {
+  private readings?: Record<'local'|'remote',string[]> = {local:[],remote:[]}
+
+  observe(side:'local'|'remote',raw:string) {
+    if (!this.readings) return
+    const seen = this.readings[side]
+    const part = raw.length<=76 ? revisionWords(raw) : ''
+    if (part === seen.at(-1)) return
+    const address=side==='local' && part.startsWith('秦选') && seen.some(v=>v.startsWith('请选'))
+    if (!part || seen.length>=56 || (!initialTap.test(part) && !address) || !/^[\p{Script=Han}a-z1]{1,64}$/u.test(part) ||
+        /别|不要|不用|暂停一下|停下|算了|取消|等[一等]|撤回|撤销|先停|算啦|改回|等等|稍后|刚才说|听说|不是/u.test(part)) {
+      this.readings = undefined
+      return
+    }
+    seen.push(part)
+  }
+
+  agrees(final:string) {
+    if (!this.readings) return false
+    const {local,remote} = this.readings
+    const m = twoActions.exec(final)
+    if (!m || !m[1] || !m[2] || !sameSelector('页签',m[1],m[2]) ||
+        local.at(-1)!==final || !remote.length || !/(?:标签页?|选项卡?|按钮|页签|[这那]一?栏)$/u.test(final)) return false
+    const before = final.slice(0,final.indexOf(m[1])+m[1].length)
+    if (!remote.at(-1)!.startsWith(before) ||
+        !remote.every((r,i)=>final.startsWith(r)&&(!i||r.startsWith(remote[i-1]!)))) return false
+    const parts = [m[1],m[2],...repeatableRole]
+    let progress = 0, overlap = false
+    for (const [i,raw] of local.entries()) {
+      if (progress===final.length) return false
+      let part = raw
+      // Temporary address or role syllables are relevant only while
+      // those very words are unfinished. Require the literal selector
+      // on the other channel and a literal restoration on this one.
+      if (part.startsWith('秦选') && final.startsWith('请选') && progress>=2 && progress<before.length &&
+          part.length<=before.length+1) part='请'+part.slice(1)
+      if (part===before+'正' || part===before+'正义') {
+        if (progress<before.length || progress>before.length+2 ||
+            !final.startsWith(before+'这一栏') || !remote.at(-1)!.startsWith(before+'这一') ||
+            !local.slice(i+1).some(v=>v.startsWith(before+'这一栏')&&v!==final)) return false
+        part=before+(part.endsWith('义')?'这一':'这')
+      }
+      const normalized = overlappingWords(part,final,parts)
+      if (!normalized) return false
+      if (normalized.length<progress &&
+          (progress>=before.length || progress-normalized.length!==1)) return false
+      if (normalized!==raw) overlap=true
+      progress = Math.max(progress, normalized.length)
+    }
+    return overlap
+  }
+}
+
 const correctionLead = new RegExp(lead + corrected + '(?:点击|点按|点|选择|选中|选)(?:一下?)?$', 'u')
 const negativeTap = new RegExp('^(?:先)?(?:别|不要)' + action + noun + tabSuffix + '(?:请|改|改为|改成)?[点选]$', 'u')
 const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
