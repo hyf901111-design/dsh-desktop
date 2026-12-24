@@ -140,7 +140,7 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
   '算了','算了取消','哎呀算了吧','别点了','取消刚才的操作','不用了，别执行',
   '我说反了','我刚才说错了，别改了','刚才那个说错了','说错了先别操作','取消，保持原样','别做了','别改了',
   '但是不去了','还是不点了','不过，我先不切了','可是不打开了','不去了',
-  '别执行','先不用操作','不要执行了'])(
+  '别执行','先不用操作','不要执行了','不要动了','先不要再点了','嗯，暂时不用改了','不要弄了吧'])(
   'brakes on explicit partial %s before the cloud final and discards dictated continuations',
   async (phrase) => {
     const t = control()
@@ -150,7 +150,8 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
       for (const text of ['停', '暂停', '取消', '他说先停一下', '输入等一下我就来', '把标题改成停一下',
         '帮我算一下','算了几项','统计一下取消数','他说算了','把标题改成不用了','取消筛选','搜索取消刚才的操作',
         '在搜索框里输入我说错了','我说错了几个数字','我说反了吗','他刚才那个说错了','取消已开启的筛选',
-        '但是他不去了','但是不去了吗','输入还是不点了','不过我想先看一下','但是不去那儿']) {
+        '但是他不去了','但是不去了吗','输入还是不点了','不过我想先看一下','但是不去那儿',
+        '不要动','不要动原表','不要动刚才那个高度','他说不要动了','输入不要动了','不要动了吗']) {
         t.emit({ type: 'partial', text })
         expect(t.running()?.aborted).toBe(false)
       }
@@ -165,6 +166,23 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
     } finally {
       t.c.dispose()
     }
+  },
+)
+
+it.each(['不要动','先不用改','不要再点','不要动刚改的表格','不要动了吗','不用改小标题'])(
+  'leaves room for an object after a negative verb, then rechecks the whole utterance %s', async phrase=>{
+    const t=control()
+    try {
+      t.speak('打开研究看板')
+      await vi.waitFor(()=>expect(t.running()?.aborted).toBe(false))
+      const task=t.running()
+      for(const part of ['不','不要','不要动',phrase]){
+        t.emit({type:'partial',text:part})
+        expect(task?.aborted).toBe(false)
+      }
+      t.speak(phrase)
+      expect(task?.aborted).toBe(['不要动','先不用改','不要再点'].includes(phrase))
+    } finally { t.c.dispose() }
   },
 )
 
@@ -369,6 +387,9 @@ it('keeps a pending control reversible while a cancellation object or overlappin
   for(const [parts,finish] of [
     [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
     [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
+    [[[416,'不'],[3,'不要'],[560,'不要动']],'不要动了'],
+    [[[220,'先'],[332,'先不'],[135,'先不要'],[497,'先不要再']],'先不要再做了'],
+    [[[310,'不用'],[577,'不用改']],'不用改了'],
     [[[0,'先'],[195,'先取消'],[560,'先取消刚'],[190,'先取消刚才的']],'先取消刚才的操作'],
     [[[0,'算'],[280,'算了不']],'算了不用了'],
     [[[0,'嗯算了不']],'嗯，算了不用了'],
@@ -409,6 +430,7 @@ it('cannot prolong a cancellation indefinitely or use a cancellation prefix to s
     for(const [head,independent] of [
       ['取消','取消筛选'],['取消保','取消保护模式'],['算了不','算了不少订单'],
       ['先等一下一','先等一下一个任务完成'],['取消刚','取消刚才选中的标签'],
+      ['不要','不要动原表'],['不用改','不用改第一列'],['先不要','先不要查表'],
     ] as const){
       brake.onset()
       const held=brake.pending

@@ -72,9 +72,9 @@ function independentNavigation({text,preferClient}: {text:string;preferClient?:b
 // A partial can revoke permission but never grant it. Short prefixes
 // like “停”, “取消”, “暂停” can start ordinary filter questions. Dictation,
 // quoted text and negative qualifiers later in the same sentence are data.
-function interruptAtStart(raw: string) {
+function interruptAtStart(raw: string, final: boolean) {
   const s=withoutAddress(cleanSpeech(raw),true).normalize('NFKC').trim()
-  return interruptPrefix(s)
+  return interruptPrefix(s,final)
 }
 
 type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
@@ -354,7 +354,7 @@ export class CommandController {
         const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
         const cancelled =
           this.utterance === 'cancelled' ||
-          ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text)) &&
+          ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text,true)) &&
             !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
         this.utterance = undefined
         this.cue=undefined
@@ -447,9 +447,9 @@ export class CommandController {
     }
   }
 
-  private brakeOnSpeech(words:string) {
+  private brakeOnSpeech(words:string, final = false) {
     if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
-        !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
+        !this.execution.clientFocused?.() || !interruptAtStart(words,final)) return false
     this.utterance='interrupted'
     this.cue=undefined
     this.heardAt=this.markedAt=undefined

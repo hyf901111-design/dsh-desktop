@@ -19,10 +19,10 @@ const explain = /(?:按钮|开关|图标|控件).{0,9}(?:干[什么啥]|做[什�
 // Strip it for intent detection only. The controller keeps both originals.
 const brake =
   /^(?:(?:哎|诶|欸|唉|哎呀|嗯|喂)[\s，,、。.]*){0,2}(?:麻烦你?|请你?|你)?(?:先)?(?:停一下|停下来|别动了?|别再点了?|打住|等一下|等等|停止操作|不要继续|别继续|别往下做|stop(?: now| it)?|hold on)(?:$|[\s,!。！？、，.吧啊呀]+|(?=教我|我想自己|我自己|先别|帮我指|给我指|你指))/iu
-export function interruptPrefix(text: string) {
+export function interruptPrefix(text: string, final = false) {
   // A withdrawal cannot be stripped to authorize a subsequent action.
   // Keep it separate from the leading brake used in a teaching request.
-  return brake.test(text.replace(/^(?:啊|呃)[\s，,、。.]*/u,'')) || retractedAction(text) ||
+  return brake.test(text.replace(/^(?:啊|呃)[\s，,、。.]*/u,'')) || retractedAction(text,final) ||
     // The next verb may arrive in the same update as the withdrawal.
     // Revoke the previous click only. The new words grant no action.
     /^(?:嗯|啊|哎呀?|呃)?我?(?:刚才|刚刚|刚)?(?:那个|这个)?说[错反]了(?:请|帮我)?(?:改[点选]|点|选|切到|切换到|换成)/u.test(text.replace(/\s+/gu,'')) ||

@@ -78,6 +78,11 @@ export class PendingBrake {
     // partial. Hold once, never interpret any of these as a cancellation.
     if (/^先?取消(?:[保维](?:持原?)?|刚(?:才(?:的?[操指命]?)?)?)?$/u.test(prefix))
       return this.wait('clause', 1440)
+    // 不 → 不要 can be followed by a long decoder gap before 动了.
+    // Hold once at the negation, release on a concrete object such as
+    // 不要动原表, and never renew the deadline on repeated partials.
+    if (/^(?:请你?|麻烦你?)?(?:暂时|先|还是)?不[要用]再?(?:[动做弄改点]|操作?|执行?)?$/u.test(prefix))
+      return this.wait('clause', 1020)
     if (/^先?(?:算[了啦]不|[等停]一下[一下])$/u.test(prefix))
       return this.wait('clause', 880)
     // A pronoun can precede the first verb by several decoder updates.
@@ -88,14 +93,14 @@ export class PendingBrake {
     // The first partial of 先别动 or 先停一下 may be just 先. It
     // cannot release the prior turn. A distinct verb (先查, 先打开…)
     // releases it immediately. Repeats cannot renew the hold.
-    if (/^先(?:停一?|等一?)?$/u.test(prefix) ||
+    if (/^(?:先(?:停一?|等一?)?|(?:暂时|先|还是)?不)$/u.test(prefix) ||
         /^(?:先)?[别憋鳖](?:再)?(?:(?:做|作|坐|点|动|改|停|执行|操作)了?)?$/u.test(prefix) ||
         // A rolling window can briefly duplicate 错/反 before the
         // recognizer restores 说错了. Never release on that overlap.
         /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
         /^(?:但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?(?:不(?:去|过去?|切换?|跳|进|打[开]?|开|看|点|选|改|做|弄|用)?)?$/u.test(prefix))
       this.wait('word', 880)
-    else if (/^(?:先)?(?:算|取|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))
+    else if (/^(?:先)?(?:算|取|别|别点|别做|别改|别执|别执行|停|停一|等|等一)$/u.test(prefix))
       this.wait('word', 540)
     else this.release()
   }
