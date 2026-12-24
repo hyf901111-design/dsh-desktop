@@ -211,8 +211,46 @@ export function prepareRequest(sourceId, p = {}) {
     endpoint = url('https://earthquake.usgs.gov/fdsnws/event/1/query', { format: 'geojson', starttime: start.toISOString(), endtime: end.toISOString(), minmagnitude: magnitude, limit, orderby: 'time' });
     normalize = data => { const records = data.features.map(f => ({ id: f.id, time: new Date(f.properties.time).toISOString(), magnitude: num(f.properties.mag), place: clean(f.properties.place), longitude: num(f.geometry?.coordinates?.[0]), latitude: num(f.geometry?.coordinates?.[1]), depth: num(f.geometry?.coordinates?.[2]), url: f.properties.url })); return { records, units: { magnitude: '源震级类型见USGS事件', depth: 'km', latitude: 'degree', longitude: 'degree' }, dataTime: latest(records), coverage: { start: start.toISOString(), end: end.toISOString() } }; };
   } else if (sourceId === 'crossref') {
-    endpoint = url('https://api.crossref.org/works', { query: text(p, 'query'), rows: limit, select: 'DOI,title,author,published,publisher,URL,type' });
-    normalize = data => ({ records: data.message.items.map(r => { const parts = r.published?.['date-parts']?.[0]; return { doi: r.DOI, title: clean(r.title?.[0]), authors: (r.author ?? []).map(a => clean([a.given, a.family].filter(Boolean).join(' '))).slice(0, 20), publisher: clean(r.publisher), url: doiLink(r.DOI), type: r.type, time: parts?.map((v, i) => String(v).padStart(i ? 2 : 4, '0')).join('-') ?? null }; }), units: {}, dataTime: null, timeMeaning: 'records.time为来源出版日期，可能只到年/月；无统一数据时点' });
+    // Topical queries use Crossref's relevance ranking. Sorting these by
+    // publication time alone loses topic precision. Only a journal identity
+    // enables the latest/closed-year path. Recompute today's cutoff on replay.
+    const journal = Object.hasOwn(p, 'issn');
+    if ((journal && Object.hasOwn(p,'query')) || (!journal && Object.hasOwn(p,'year')))
+      fail('请选择主题相关度检索，或只用 ISSN 跟踪指定期刊。固定出版年仅适用于期刊。');
+    const selection = 'DOI,title,author,published,publisher,URL,type';
+    let issue;
+    if (journal) {
+      const issn = token(p,'issn',/^\d{4}-\d{3}[\dX]$/);
+      const year = Object.hasOwn(p, 'year') ? integer(p, 'year', 1600, new Date().getUTCFullYear()-1) : undefined;
+      const through = year ? year+'-12-31' : new Date().toISOString().slice(0,10);
+      const filter = ['type:journal-article','issn:'+issn,...(year?['from-pub-date:'+year+'-01-01']:[]),'until-pub-date:'+through];
+      endpoint = url('https://api.crossref.org/works', {filter:filter.join(','),sort:'published',order:'desc',
+        rows:limit,select:selection+',container-title,ISSN'});
+      issue = {issn,through,limit,...(year?{year}:{})};
+    } else endpoint = url('https://api.crossref.org/works', {query:text(p,'query'),rows:limit,select:selection});
+    normalize = data => {
+      // Crossref XML metadata can still contain one level of character
+      // entities in the JSON API. Decode only text after stripping markup.
+      const entity={amp:'&',quot:'"',apos:"'",nbsp:' ',lt:'<',gt:'>'};
+      const label=value=>clean(value).replace(/&(amp|quot|apos|nbsp|lt|gt);/g,(_,key)=>entity[key]);
+      const records = data.message.items.map(r=>{
+        const parts=r.published?.['date-parts']?.[0];
+        const time=parts?.map((v,i)=>String(v).padStart(i?2:4,'0')).join('-')??null;
+        const authors=(r.author??[]).map(a=>label(a.name||[a.given,a.family].filter(Boolean).join(' '))).filter(Boolean);
+        const item={doi:r.DOI,title:label(r.title?.[0]),authors:authors.slice(0,20),publisher:label(r.publisher),
+          url:doiLink(r.DOI),type:r.type,time};
+        if(!issue)return item;
+        if(!r.ISSN?.includes(issue.issn)||item.type!=='journal-article'||!item.doi||!time||
+            !/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u.test(time)||time>issue.through||
+            issue.year&&time.slice(0,4)!==String(issue.year))throw Error('journal scope mismatch');
+        return {...item,journal:label(r['container-title']?.[0]),issn:issue.issn,authorCount:authors.length};
+      });
+      const count=data.message['total-results'];
+      if(issue&&(records.length>limit||!Number.isInteger(count)||count<records.length||new Set(records.map(r=>r.doi.toLowerCase())).size!==records.length))
+        throw Error('invalid journal response');
+      return {records,units:{},dataTime:null,timeMeaning:'records.time为来源出版日期，可能只到年/月；无统一数据时点',
+        ...(issue?{coverage:{...issue,total:count,order:'published-desc'}}:{})};
+    };
   } else if (sourceId === 'github-repo') {
     const repo = token(p, 'repo', /^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/); endpoint = `https://api.github.com/repos/${repo}`;
     normalize = d => { if (typeof d.full_name !== 'string') throw Error('invalid repository'); return ({ records: [{ name: d.full_name, description: clean(d.description), stars: num(d.stargazers_count), forks: num(d.forks_count), openIssues: num(d.open_issues_count), language: d.language, url: d.html_url, time: d.updated_at, pushedAt: d.pushed_at, license: d.license?.spdx_id ?? null }], units: { stars: 'stars', forks: 'forks', openIssues: 'issues (包含PR)' }, dataTime: d.updated_at ?? null, timeMeaning: '仓库更新时间，不是计数的实测时间；计数为本次快照' }); };
@@ -342,7 +380,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       if (hit && hit.expiresAt > now()) return { ...structuredClone(hit.result), cacheHit: true, nextRefreshSeconds: Math.ceil((hit.expiresAt - now()) / 1000) };
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
       if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
-      const spacing = source.id === 'github-repo' ? 60000 : source.id === 'crossref' ? 250 : 1000;
+      const spacing = source.id === 'github-repo' ? 60000 : 1000;
       const delay = (lastCall.get(providerId) ?? 0) + spacing - now();
       if (delay > 0) await new Promise((resolve, reject) => { const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, delay); const abort = () => { clearTimeout(timer); reject(signal.reason); }; signal?.addEventListener('abort', abort, { once: true }); });
       signal?.throwIfAborted(); lastCall.set(providerId, now());
