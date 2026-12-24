@@ -161,8 +161,15 @@ export function introducedHeader(words:string) {
   if (!lead) return
   const body = words.slice(lead[0].length).replace(/[。!]$/u,'')
   if (/^(?:把|将|对于|先|再|不要|请)|看|查|问|检查|确认|试试|如果|说|建议|还有|还是|和|或者|比较|是否|行吗|应该|适合/u.test(body)) return
-  const parsed = literalHeader(lead[2]! + body)
-  if (parsed && body.startsWith(parsed.target)) return { ...parsed, prefix:lead[1]! }
+  // A recognizer may put the pause after the name instead of after
+  // “改一下表头”. Prove that the comma is exactly at the verb boundary.
+  // Both hearings must retain the full instruction, including the verb.
+  const clause = body.replace(/,(?=改成|改为|重命名为|换成|替换成)/u, '')
+  const parsed = literalHeader(lead[2]! + clause)
+  if (!parsed || !body.startsWith(parsed.target)) return
+  if (clause !== body && (lead[0] !== lead[1] || body[parsed.target.length] !== ',')) return
+  if (/等一等|等下|等我|此后|晚些|暂缓|先缓|停一停|不急|好了没|了没有?$|还没|先放|先留|先等等|缓一缓/u.test(parsed.value)) return
+  return { ...parsed, prefix:lead[1]!, wording:lead[1]! + clause }
 }
 export function literalHeader(line: string) {
   // Quotation marks are not normally spoken. Parse "表头 A 改成 B"

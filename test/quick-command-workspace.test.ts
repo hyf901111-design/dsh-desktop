@@ -2345,6 +2345,34 @@ it('binds an introductory header edit to the following complete replacement on t
     expect(same.snapshot()).toEqual(start)
   }
 })
+it('allows a pause after the complete old header but never joins fragments of either name',async()=>{
+  for (const transpose of [false,true]) {
+    const f=shipmentTable(transpose)
+    const before=f.snapshot()
+    const role=transpose?'行名':'列名'
+    const scope='请改一下'+role
+    const original=scope+'，计划量改成累计计划量。'
+    const paused=scope+'计划量，改成累计计划量。'
+    for (const wrong of ['计，划量改成累计计划量','计划量改成累，计计划量','计划量，改成累计返工量',
+      '计划量，换成累计计划量','计划量，，改成累计计划量','计划量，改成累计计划量等一等',
+      '计划量，改成累计计划量还是返工量','计划量，先查看','计划量，改成累计计划量再把额度加十']) {
+      await expect(f.say(original,scope+wrong),wrong).rejects.toThrow()
+      await expect(f.say(scope+wrong,original),wrong).rejects.toThrow()
+    }
+    await expect(f.run(paused)).rejects.toThrow()
+    await expect(f.say(paused,original,true)).rejects.toThrow()
+    for (const ending of ['等一等','先缓一缓','好了没有','了没','不急','先放着','先留着']) {
+      const deferred=paused.slice(0,-1)+ending
+      await expect(f.say(deferred,deferred),ending).rejects.toThrow()
+    }
+    expect(f.snapshot()).toEqual(before)
+    await f.say(transpose ? original : paused, transpose ? paused : original)
+    expect(f.cells(transpose?'A2':'B1')[0]?.[0]?.value).toBe('累计计划量')
+    expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+    expect(f.snapshot().revision).toBe(before.revision+1)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
 it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
   for (const phrase of [
     '麻烦把表格里计划量这一列的名字改成每周计划量吧。',
