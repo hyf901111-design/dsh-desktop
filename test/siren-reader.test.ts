@@ -826,6 +826,28 @@ describe('Siren early choice boundary', () => {
       expect(fixedNavigation(text),text).toBeUndefined()
   })
 
+  it('keeps the named side and intent in addressed sidebar requests, excluding reports and second actions',()=>{
+    for(const [edge,panel] of [['左','left'],['右','right']] as const){
+      for(const [phrase,open]of [
+        ['嘿，快把'+edge+'边的边栏给我展开一下！',true],
+        ['帮我打开'+edge+'侧的侧边栏吧',true],
+        ['麻烦把'+edge+'边的侧栏先折叠起来',false],
+        ['赶紧把'+edge+'侧边栏收了，我现在要赶工。',false],
+        ['快点将'+edge+'侧栏收起来我得接着干活',false],
+        ['给我把'+edge+'边栏收了吧，我要赶时间',false],
+      ] as const){
+        expect(fixedNavigation(phrase)?.target,phrase).toEqual({kind:'panel',panel,open})
+        for (const text of [phrase+'吧？','他说'+phrase,phrase+'先别动',phrase+'然后去插件中心','别'+phrase])
+          expect(fixedNavigation(text),text).toBeUndefined()
+      }
+      for(const text of ['我把'+edge+'侧栏收了，我要赶工',edge+'边栏收了，我得接着干活',
+        '你快把'+edge+'侧栏收了没有','赶紧把'+edge+'侧栏收了，我现在要搜索',
+        '赶紧把'+edge+'侧栏收了，我现在要赶工你别动','赶紧把'+edge+'侧栏收了我现在要赶工吗',
+        '请把'+edge+'边的边栏里的消息给我展开','我刚把'+edge+'边的边栏展开了','请把'+edge+'侧的边栏和底部面板展开'])
+        expect(fixedNavigation(text),text).toBeUndefined()
+    }
+  })
+
   it('cannot turn a bare name, title, creation, browser, condition or an extra step into an early destination', () => {
     for (const text of [
       '表格',

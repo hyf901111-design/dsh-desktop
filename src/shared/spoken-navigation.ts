@@ -449,7 +449,7 @@ function panelSequence(words:string):string[]|undefined {
 // here, even if the more general spoken planner can understand them.
 const publicPages = ['工作首页','首页','笔记','电子表格','表格','演示文稿','研究看板','知识库','插件中心','定时任务','计划任务','图像工厂','聊天']
 export const publicPageName = '(?:' + publicPages.join('|') + ')'
-const paneName = '(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)'
+const paneName = '(?:[左右](?:[边侧]的)?(?:侧边?栏|边栏)|右侧屏|底部面板)'
 const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
 // A destination can follow a first-person request to take the speaker
 // somewhere. Consume the entire location and any repeated imperative.
@@ -485,7 +485,12 @@ const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + p
   '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就|立刻){0,2}' +
   '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|(?:执行)?跳转(?:过去|操作)?)$','u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
-const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点)?(' + paneAction + ')(?:一下)?$', 'u')
+const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点|先|给我|替我|帮我)?(' + paneAction + ')(?:一下)?$', 'u')
+// 收了 can also report a past action. A reason after it only belongs
+// to a request with an explicit imperative and no other object.
+const closeForWork = new RegExp('^(?:(?:请你?|麻烦你?|帮我|给我|替我|你?(?:马上|赶紧|立刻|快点?))[，,]?){1,3}' +
+  '(?:把|将)(' + paneName + ')(?:收了|收起来?|折叠起来|关掉|隐藏)[吧呀啊呗]?[，,]?' +
+  '我(?:现在)?(?:要|得)(?:赶工|赶时间|赶进度|接着(?:干活|工作))$', 'u')
 
 function navigationBody(words: string) {
   // 来回 and 来去 can describe movement. Only strip a separate
@@ -521,8 +526,9 @@ export function fixedNavigationPhrase(text: string) {
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   const reversed = pane ? undefined : paneFirst.exec(body)
-  const target = pane?.[2] ?? reversed?.[1]
-  const action = pane?.[1] ?? reversed?.[2]
+  const close = !pane && !reversed ? closeForWork.exec(words) : undefined
+  const target = (pane?.[2] ?? reversed?.[1] ?? close?.[1])?.replace(/^([左右])[侧边]的/u,'$1')
+  const action = pane?.[1] ?? reversed?.[2] ?? (close && '收起')
   if (target && action)
     return { kind: 'pane', phrase: (/^(?:展开|打开|显示)/u.test(action) ? '打开' : '关闭') + target } as const
 }
