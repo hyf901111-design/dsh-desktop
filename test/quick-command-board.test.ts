@@ -354,6 +354,8 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
   '把刚才改的那一步给我撤了就好。','刚刚做的这一步帮我撤回来吧','请把刚才改过的那下撤掉就行',
   '撤销刚才做的那次操作','把刚才做的那项给我撤回来',
   '把刚才改的撤了，回到原样。','把刚刚那步改动撤回来，恢复原样',
+  '请把看板上刚才那一次调整给撤了，别的都不动。','把刚才画布上改的这一步给我撤回',
+  '撤掉刚刚在看板上做的那一下','帮我撤销画板里刚才改过的那一项，其他保持原样。',
   '只撤销最后一步，之前的操作都保留。','前面的修改保持原样，就撤销最近那一次',
   '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
@@ -374,6 +376,9 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
 )
 
 it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名字','别把刚才改的撤了恢复原状',
+  '请把看板上刚才那几次调整给撤了，别的都不动。','撤回之前在看板上改的第二步',
+  '把刚才画布上改的这一步给我撤回，别的也撤了','不要撤掉刚刚在看板上做的那一下',
+  '请把看板上刚才那一次调整给撤了，别的不动吗？','撤销刚才在表格里改的那一下',
   '撤销刚才做的那几步','把刚才做的那下给我撤回来了吗','刚才做的那项先别撤回',
   '上一次做的那次操作和今天的都撤了','撤销刚才做的那次付款','撤销刚才做的那项任务',
   '撤销刚才的编辑操作吗','把刚才改的两次都撤了','昨天说把刚才改的撤了','撤销上一步的编辑操作，恢复出厂设置',
@@ -396,6 +401,19 @@ it('keeps earlier board edits even when the new edge and the earlier edge belong
   expect(board.state.artifacts).not.toEqual(middle)
   await expect(run('只撤销最后一步，之前的操作都保留。','前面的修改保持原样，就撤销最近那一次')).resolves.toContain('撤销')
   expect(board.state.artifacts).toEqual(middle)
+  expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
+})
+it('requires a new edit receipt after a failed board edit, even with an explicit board qualifier',async()=>{
+  const {board,run}=setup()
+  const undo='把刚才看板上改的那一下给我撤了。'
+  await run('把右下卡片的高度改为235像素')
+  await expect(run('把左上卡片的高度改为210像素','把右上卡片的高度改为210像素')).rejects.toThrow()
+  await expect(run(undo)).rejects.toThrow()
+  expect(board.calls.some(c=>c.method==='undo')).toBe(false)
+  const saved=structuredClone(board.state.artifacts)
+  await run('把左上卡片的高度改为210像素')
+  await expect(run(undo,undo.replace('那一下','那一项'))).resolves.toContain('撤销')
+  expect(board.state.artifacts).toEqual(saved)
   expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
 })
 it('accepts different classifiers for one just-completed board edit only with matching witnesses',async()=>{

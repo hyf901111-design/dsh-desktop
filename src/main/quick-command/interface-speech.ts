@@ -536,8 +536,21 @@ const editUndo = '(?:撤销|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
 const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)的(?:样子|状态)))?'
 const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
   editUndo + editWhen + '|' + editWhen + '(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
+// A board qualifier can precede or follow the time. It does not name
+// an operation by itself. Resolve it only via the fresh edit receipt,
+// including when the user asks to leave every other change alone.
+const onBoard = '在?(?:当前|这个)?(?:研究)?(?:看板|画布|画板)(?:上|里|中)的?'
+const justNow = '(?:刚才|刚刚)'
+const boardEdit = '(?:' + onBoard + justNow + '|' + justNow + onBoard + ')' +
+  '(?:(?:做|改|修改|更改|编辑|调整)(?:过|完)?的' + oneEdit + '|的?' + oneEdit + '的?(?:调整|更改|改动|编辑|修改))'
+const scopedBoardEdit = new RegExp('^(?:请你?|麻烦你?|帮我|给我|先|只){0,3}(?:' +
+  editUndo + boardEdit + '|(?:把|将)?' + boardEdit + '(?:给我?|帮我)?' + editUndo +
+  ')(?:(?:其他|其它|别的|其余)(?:都)?(?:不动|别动|保持原样|保留))?(?:就好|就行)?[吧哈啊呗]?$', 'u')
 export function implicitBoardUndo(text: string) {
-  return latestEditOnly(text,'board') || text.length <= 48 && recentEdit.test(text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,''))
+  if (latestEditOnly(text,'board')) return true
+  if (text.length > 48 || !/撤|退/u.test(text)) return false
+  const words = text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
+  return recentEdit.test(words) || scopedBoardEdit.test(words)
 }
 export const undoBoard=(text:string)=>implicitBoardUndo(text)||lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet
