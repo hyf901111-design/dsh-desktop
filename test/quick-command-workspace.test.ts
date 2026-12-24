@@ -1002,6 +1002,39 @@ it('keeps earlier sheet edits when both readings ask to undo just the latest one
   }
 })
 
+it.each([false,true])('reverts only the latest matching table content change, rotated %s',async rotated=>{
+  const make=()=>spokenMatrix([['仓库','入库量'],['新城',38],['临江',42]],rotated)
+  const change='把临江的入库量改成81'
+  const phrase='请把刚才改过的表格数据撤销一下，保持其他内容不变。'
+  const f=make()
+  await f.say('把新城的入库量改成73')
+  for (const text of [phrase,'撤销刚刚那笔表格修改，谢谢！','麻烦把刚刚修改表格内容撤销一下',
+    '帮我撤销刚才修改的表格内容吧','把刚才改的表格数值撤掉，其他的都照旧']){
+    expect(workAdmission(text,'spreadsheet'),text).toBe(true)
+    await f.say(change)
+    const local=text.replace(/[，。！]/gu,'')
+    await expect(f.say(text,local),text).resolves.toContain('已撤销')
+    expect(await f.say('临江的入库量是多少')).toContain('42')
+    expect(await f.say('新城的入库量是多少')).toContain('73')
+    await expect(f.say(text,local)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of ['expired','batch','看着表格呢撤销刚才那一步','请撤销刚刚那笔表格修改',
+    '撤销刚才的修改',phrase.replace('数据','格式'),phrase.replace('刚才','之前'),
+    phrase.replace('表格','表格第二行'),phrase.replace('表格','另一张表格'),phrase.replace('表格','看板'),
+    phrase.replace('撤销','别撤销'),phrase.replace('，保持其他内容不变',''),phrase.replace('。','？'),
+    '他说'+phrase,'如果要'+phrase,phrase+'再上一步也撤销',phrase+'先别弄',phrase+'然后保存']){
+    const g=make()
+    await g.say(other==='batch'?'把新城和临江的入库量各加五':change)
+    const before=g.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await expect(g.say(phrase,clock||other==='batch'?phrase:other),other).rejects.toThrow()}
+    finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
+
 it('resolves a spoken current-sheet lead only against a fresh single-cell edit',async()=>{
   const words='看着表呢？撤销刚才那一下改的。'
   const local='看着表呢撤销刚才那一下改的'

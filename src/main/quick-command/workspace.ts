@@ -13,6 +13,7 @@ import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader, axisChange } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
+import { sheetContentUndo } from './recent-edit'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
@@ -143,6 +144,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
       if((kind==='distinctCell' || kind==='singleCell') && !request.local)return
+      if(kind==='singleCell' && sheetContentUndo(text)!==sheetContentUndo(counterpart))return
       if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }

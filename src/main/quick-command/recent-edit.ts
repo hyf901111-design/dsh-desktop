@@ -8,6 +8,21 @@ const unit = '(?:一|1)(?:次|步|笔)'
 const when = '(?:(?:最后|最近|刚刚|刚才)的?[那这]?' + unit + '|(?:最近|刚刚|刚才)的?[那这](?:次|步|笔)|上一步|上一次)'
 const edit = '(?:修改|更改|改动|编辑)'
 const reverse = '(?:撤销|撤回(?:来|去)?|撤掉)(?:一下)?'
+// “刚才改的表格内容” names the last content change, not a worksheet
+// rename, formatting, or the whole undo stack. Require an unambiguous
+// write to a single cell. Keep every qualifier to compare the two reads.
+const content = '(?:刚才|刚刚)(?:(?:改|修改|更改)(?:过)?的?表格(?:内容|数据|数值)|[那这][一1]?笔表格(?:修改|改动|更改))'
+const revert = '(?:撤销|撤掉)(?:一下)?'
+const rest = '(?:其他|其它|其余)(?:的|内容|数据|部分)?'
+const contentChange = new RegExp('^' + politeness + '(?:' +
+  revert + content + '|(?:把|将)' + content + '(?:帮我|给我)?' + revert +
+  ')(?:就行|就好|吧)?(?:谢谢你?|保持' + rest + '不变|' + rest + '(?:都)?(?:保持不变|照旧|不变))?$', 'u')
+export function sheetContentUndo(raw:string) {
+  if (raw.length > 52 || !raw.includes('表格') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
+  const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if (contentChange.test(text)) return text
+}
+
 // A field used in place of a card name constrains both the property
 // and the age of the receipt. Reject a competing card name at commit.
 const property = /^(?:请你?|麻烦你?|帮我|给我|把|将|只){0,4}(?:刚才|刚刚|刚)(?:改|修改|调|调整|设置)(?:过)?(?:卡片的?)?(高度|宽度|标题|名称)的(?:最后|那|这)[一1]步(?:请你?|替我|帮我|给我)?(?:撤销|撤回|撤掉|撤了)(?:一下)?(?:吧|就行|就好)?$/u
