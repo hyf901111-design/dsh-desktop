@@ -223,12 +223,16 @@ it('grounds a full public page and tab pair before launching even when the secon
     expect((await probe({})).selected?.category).toBe('apps')
     await run('麻烦帮我把定时任务打开再帮我只看已开启的任务')
     expect((await state()).filter).toBe('enabled')
+    await run('先去插件中心，选分类应用','先去插件中心选分类应用')
+    expect((await probe({})).selected?.category).toBe('apps')
+    await run('去知识库，选标签经验记忆。','去芝士库选标签经验记忆')
+    expect((await probe({})).selected?.library).toBe('memory')
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   }finally{await page.close()}
 })
 
 it('never starts the launch when the trailing click is unknown, unrelated or disputed', async () => {
-  const { page, run, navigate, state } = await fixture('knowledge')
+  const { page, run, navigate, state, probe } = await fixture('knowledge')
   try {
     for (const phrase of ['打开定时任务，然后点击技能标签','打开插件中心，然后点击不认识的标签',
       '打开定时任务，再点刚才你标出的那个','打开定时任务，然后点击已完成标签再发送']) {
@@ -236,6 +240,14 @@ it('never starts the launch when the trailing click is unknown, unrelated or dis
     }
     await expect(run('打开定时任务，点击已完成标签','打开定时任务，点击已暂停标签')).rejects.toThrow()
     await expect(run('打开定时任务，点击已完成标签','打开定时任务')).rejects.toThrow()
+    for(const near of ['去知识库选标签技能','去芝士库选标签文件资料','去芝士库点标签经验记忆','去芝士库选标签经验记忆吧？',
+      '去芝士库选标签经验记忆然后搜月报','去芝士库选标签经验记忆不对','去只是哭选标签经验记忆','去芝士库选标签经燕记忆']){
+      await expect(run('去知识库，选标签经验记忆。',near)).rejects.toThrow()
+    }
+    await expect(run('去芝士库选标签经验记忆','去芝士库选标签经验记忆')).rejects.toThrow()
+    await expect(run('进入资料间，点一下标签经验记忆')).rejects.toThrow()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    expect((await probe({})).selected?.library).toBe('files')
     expect(navigate).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({text:'保留原稿', violations:[]})
   } finally { await page.close() }

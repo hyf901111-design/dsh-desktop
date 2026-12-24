@@ -92,9 +92,10 @@ const tabRole = '(' + tabNames.join('|') + ')(?:[这那]个)?(标签页?|页签|
 const tabRequest = new RegExp('^(?:把|将)?' + tabPage + tabRole + '(?:调出来|翻出来|打开|切出来)$', 'u')
 const showTab = new RegExp('^(?:打开|切换?到|去|进入|转到|调出)' + tabPage +
   '(?:[，,]?(?:然后|再)?(?:帮我|给我)?(?:瞧瞧|看看|看一下))?' + tabRole + '$', 'u')
-const pairHead =
+const pairStart =
   '^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先|现在|赶紧|快点?)[，,]?){0,4}' +
-  '(?:打开|点开|进入|切换?到|回到|转到|前往|去)(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
+  '(?:打开|点开|进入|切换?到|回到|转到|前往|去)'
+const pairHead = pairStart + '(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
   '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?'
 const explicitPair = new RegExp(pairHead +
   '(?:点击|点按|点|按下|选择|选中|选|切换?到)(?:一下|下)?[，,]?(' + tabNames.join('|') + ')' +
@@ -104,6 +105,15 @@ const explicitPair = new RegExp(pairHead +
 const subpagePair = new RegExp(pairHead +
   '(?:进入|进到|转到|回到)(' + tabNames.join('|') + ')' +
   '的?(?:[这那](?:一?个|一)?)?(页|页面|标签页?|页签|选项卡)$', 'u')
+const selectRole = '(?:点击|点按|点|选择|选中|选)(?:一下|下)?[，,]?(标签页?|页签|选项卡|分类|类别|(?:任务)?状态)[，,]?'
+const roleFirst = new RegExp(pairHead + selectRole + '(' + tabNames.join('|') + ')$', 'u')
+const unknownPair = new RegExp(pairStart + '.{2,36}?' + selectRole, 'u')
+function pageOption(words:string) {
+  const m = explicitPair.exec(words) ?? subpagePair.exec(words)
+  if (m) return tabSelection(m[1]!,m[2]!,m[3])
+  const named = roleFirst.exec(words)
+  if (named) return tabSelection(named[1]!,named[3]!,named[2])
+}
 const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u
 
 // This is shared by the ordinary plan and the two-local-reader fast
@@ -112,8 +122,8 @@ const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开
 export function publicTabPair(raw: string): Selection | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw)) return
   const words = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'')
-  const m = explicitPair.exec(words) ?? subpagePair.exec(words)
-  if (m) return tabSelection(m[1]!,m[2]!,m[3])
+  const selection = pageOption(words)
+  if (selection !== undefined) return selection
   // With an explicit connector, allow the same closed page grammar
   // used by single commands (把…打开, 进一下…). The second clause must
   // independently name one public selector on that page. No query,
@@ -126,8 +136,8 @@ export function publicTabPair(raw: string): Selection | null | undefined {
   if (!owner) return
   const tail = joined[2]!
   const request = '打开' + owner + '，' + tail
-  const next = explicitPair.exec(request) ?? subpagePair.exec(request)
-  if (next) return tabSelection(owner, next[2]!, next[3])
+  const next = pageOption(request)
+  if (next !== undefined) return next
   const tasks = taskDisplay.exec(tail.replace(/^(?:帮我|给我|请你?)/u,''))
   if (tasks) return tabSelection(owner, tasks[1]!)
   const filter = literalFilter(tail)
@@ -142,6 +152,7 @@ function tabSelection(page: string, label: string, role?: string): Selection | n
   const go = page === '知识库' ? 'knowledge' : page === '插件中心' ? 'plugin' : 'scheduled'
   const field = go === 'knowledge' ? 'library' : go === 'plugin' ? 'category' : 'status'
   if (role?.includes('类') && field !== 'category') return null
+  if (role?.endsWith('状态') && field !== 'status') return null
   const value = Object.entries(interfaceFields[field]).find(([,name]) => name === label)?.[0]
   return value ? {go, change:{field, value} as InterfaceChange} : null
 }
@@ -309,7 +320,7 @@ function corroboratedPage(literal: string, other: string) {
   if (other.length > 160 || /[\r\n?？]/u.test(other)) return
   const parsed = clauses(literal)
   if (!parsed || parsed.query || parsed.report) return
-  const result = selection(parsed.prefix)
+  const result = publicTabPair(literal) ?? selection(parsed.prefix)
   if (!result?.go) return
   const compact = (s: string) => s.replace(/[\s，,。；;！!]/gu, '')
   const a = compact(literal), b = compact(other)
@@ -318,7 +329,12 @@ function corroboratedPage(literal: string, other: string) {
   const end = page.index + page[0].length
   if (a.slice(0, page.index) !== b.slice(0, page.index) || a.slice(end) !== b.slice(end)) return
   const heard = b.slice(page.index, end)
-  if ([...page[0]].filter((ch, i) => ch !== heard[i]).length === 1 && sameLabel(heard, page[0])) return result
+  const single = [...page[0]].filter((ch, i) => ch !== heard[i]).length === 1
+  // One word can span two syllables. Only a fully specified public
+  // role and value may pin that word to the named page. Keep the
+  // complete page suffix and require an exact pronunciation throughout.
+  const word = roleFirst.test(a) && heard.slice(2) === page[0].slice(2)
+  if ((single || word) && sameLabel(heard, page[0])) return result
 }
 
 // “搜索矿填入…” is ambiguous, even if both readers wrote 矿. Require
@@ -494,6 +510,10 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
       throw Error('没有听清同一页面和标签，未切换')
     return tab
   }
+  // An unresolved destination is not permission to click a same-name
+  // control on the current page. Reject before generic label matching.
+  if ([text,local].some(s => s && s.length <= 120 && unknownPair.test(s.replace(/ /gu,''))))
+    throw Error('没有确认目标页面和选项，未操作')
   // A trailing urgency word could belong to a search term. Require a
   // separate clause in at least one reading and an identical spoken tail
   // in the other. Never shorten a literal on the basis of its spelling.

@@ -818,6 +818,10 @@ it('binds a second destination to a named subpage before routing, excluding unqu
     ['把知识库打开','然后进到经验记忆那页','knowledge','library','memory'],
     ['麻烦打开插件中心','再转到应用那个标签页','plugin','category','apps'],
     ['切到定时任务','回到已开启那一页','scheduled','status','enabled'],
+    ['切到插件中心','选分类应用','plugin','category','apps'],
+    ['打开定时任务','选择任务状态已完成','scheduled','status','completed'],
+    ['去知识库','点一下标签文件资料','knowledge','library','files'],
+    ['先把知识库打开','接着选页签经验记忆','knowledge','library','memory'],
   ] as const) {
     const whole = first+'，'+second
     expect(publicTabPair(whole),whole).toEqual({go,change:{field,value}})
@@ -826,6 +830,8 @@ it('binds a second destination to a named subpage before routing, excluding unqu
       expect(()=>choiceSequence(whole,peer),peer).toThrow()
   }
   for (const s of ['去插件中心进入应用','打开知识库进入技能那页','打开知识库进入经验记忆的第二页',
+    '去知识库选分类文件资料','去插件中心点状态技能','打开定时任务然后选择分类已开启','去插件中心选分类应用吗',
+    '去知识库选标签应用','去插件中心选择任务状态已完成','选分类插件','去插件中心选分类应用再选分类技能',
     '切到知识库再进入已开启那页','打开插件中心进入应用后清空','到定时任务再进入右侧的资料页'])
     expect(publicTabPair(s),s).toBeFalsy()
 })
