@@ -1,0 +1,122 @@
+import {observedEquities} from './workbench-equity-selection.js'
+
+const documentation='https://tushare.pro/document/2?doc_id=33'
+const required=['revenue','n_income','n_income_attr_p']
+const incomeFields=['ts_code','ann_date','f_ann_date','end_date','report_type',...required]
+const amount=value=>Math.round(value*1e4)/1e4
+const ratio=(newer,older)=>amount((newer/older-1)*100)
+const date=value=>{
+ if(typeof value!=='string'||!/^\d{8}$/u.test(value))return
+ const iso=value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(-2)
+ if(Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().slice(0,10)===iso)return iso
+}
+
+// Only closed annual periods on one consolidated income basis. A request for
+// restatements, mixed statements, rolling updates or a specific data source
+// stays with the general planner. This path never calls an account itself.
+export function incomeWindow(raw){
+ if(typeof raw!=='string'||raw.length>1200||!/(?:年报|年度报告|年度财报|年度利润表)/u.test(raw)||
+    !/营业收入|营收/u.test(raw)||!/归(?:属于母公司|母).*?净利/u.test(raw)||
+    !/净利率|净利润率|同比|增速|增长|复合/u.test(raw)||
+    /修订|更正|重述|追溯|母公司报表|快报|预告|总收入|营业总收入|扣非|季报|半年报|英文|港股|美股|境外|银行|保险|证券公司|公告原文|逐页|链接到|最近|最新|动态|滚动|定期更新|实时|每年(?:自动)?(?:更新|跟踪|刷新)|预测|未来|示例|拟合|文件|上传|指定|模拟|沙盘|原型|练手|历史假设|外币|美元|港币|预算|季度|PDF|[A-Z]{2,}\.[A-Z]{2,}/iu.test(raw))return
+ const years=[...raw.matchAll(/(?<!\d)((?:19|20)\d{2})(?!\d)/gu)]
+ if(years.length!==2||!/^\s*年?\s*(?:[-~–—至到]|一直到|截至)\s*$/u.test(raw.slice(years[0].index+4,years[1].index)))return
+ const [start,end]=years.map(y=>Number(y[0]))
+ if(start<1990||end>=new Date().getUTCFullYear()||end<=start||end-start>9)return
+ return {start,end,years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
+}
+
+export function incomeReadHint(scope,tool){
+ const {start,end}=scope
+ return '本轮若是 2 至 4 家沪深 A 股公司的固定年报对比，宿主可以直接从原表计算。先核实各证券代码，使用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位数字，仅核对名称，不展示或使用当前行情。'+
+  '同时通过当轮可用的 Tushare 读取工具 '+tool+' 逐家公司查询 api_name="income"，params 含 ts_code（六位代码.SH 或 .SZ）、start_date="'+start+'0101"、end_date="'+(end+1)+'1231"、report_type="1"，fields="'+incomeFields.join(',')+'"，limit=200。日期覆盖区间后的年报披露。'+
+  '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图，不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
+}
+
+function seriesFor(entry,symbol,years){
+ const {args,response}=entry
+ const code=symbol.code+'.'+symbol.market
+ if(args?.api_name!=='income'||args.params?.ts_code!==code||String(args.params.report_type)!=='1'||
+    response?.api!=='income'||response.source!=='Tushare'||response.sourceUrl!==documentation||
+    response.pagination?.possiblyMore!==false||!Array.isArray(response.records)||
+    response.records.length!==response.pagination.returned||!Array.isArray(response.fields)||!incomeFields.every(f=>response.fields.includes(f)))return
+ const byYear=new Map()
+ for(const row of response.records){
+  if(row?.ts_code!==code||!date(row.end_date)||String(row.report_type)!=='1')return
+  const year=row.end_date.slice(0,4)
+  if(!years.includes(year)||!row.end_date.endsWith('1231'))continue
+  const release=date(row.f_ann_date||row.ann_date)
+  if(!release||release<date(row.end_date)||!required.every(f=>Number.isFinite(row[f]))||row.revenue<=0)return
+  const prev=byYear.get(year)
+  // Provider pages may repeat a filing. Drop only exact copies. The source
+  // task must investigate conflicting figures or different disclosure dates.
+  if(prev&&(prev.release!==release||required.some(f=>prev[f]!==row[f])))return
+  byYear.set(year,{release,year,revenue:row.revenue,n_income:row.n_income,n_income_attr_p:row.n_income_attr_p,
+   margin:amount(row.n_income/row.revenue*100),parentMargin:amount(row.n_income_attr_p/row.revenue*100)})
+ }
+ if(byYear.size!==years.length)return
+ const rows=years.map(y=>byYear.get(y))
+ return {code,name:symbol.name,rows}
+}
+
+// The read tool name comes from the parent's authorized built-in registry,
+// never from a model field. Retain all companies or fall back as a group.
+export function incomeViews(raw,observed,tool){
+ const scope=incomeWindow(raw)
+ if(!scope||!tool||!Array.isArray(observed))return []
+ const symbols=observedEquities(raw,observed)
+ const entries=observed.filter(e=>e.tool===tool&&e.args?.api_name==='income')
+ if(!symbols||symbols.length<2||symbols.length>4||entries.length!==symbols.length)return []
+ const companies=symbols.map(symbol=>{
+  const entry=entries.find(v=>v.args.params?.ts_code===symbol.code+'.'+symbol.market)
+  return entry&&seriesFor(entry,symbol,scope.years)
+ })
+ if(!companies.every(Boolean))return []
+ const {start,end,years}=scope,period=start+'–'+end+' 年报'
+ const subject=companies.map(s=>s.name).join('、')
+ const maxRelease=companies.flatMap(c=>c.rows.map(d=>d.release)).sort().at(-1)
+ const provider='Tushare · 合并利润表'
+ const basis='合并报表，营业收入采用 revenue。净利率按含少数股东损益的净利润除以营业收入，归母净利率单列。'
+ const base={version:1,asOf:period+' · 历史快照 · 末次披露 '+maxRelease,
+  sources:[{label:provider,url:documentation},{label:'腾讯财经 · 仅核对证券简称',url:'https://gu.qq.com/'}]}
+ const parent=/归母(?:净利率|净利润率)/u.test(raw)&&!/合并净利率|含少数股东/u.test(raw)
+ const column=parent?'parentMargin':'margin'
+ const view=(id,description,artifact)=>({id,type:artifact.type,description:period+' · '+subject+' · '+description,artifact})
+ const growth=companies.map(c=>({name:c.name,values:c.rows.slice(1).map((row,i)=>ratio(row.revenue,c.rows[i].revenue))}))
+ const profile=companies.flatMap(c=>{
+  const first=c.rows[0],last=c.rows.at(-1)
+  const annual=amount((Math.pow(last.revenue/first.revenue,1/(years.length-1))-1)*100)
+  return [
+   {label:c.name+' · 营收复合增速',value:annual,unit:'%',change:years.length-1+' 年复合',
+    '期初营业收入（元）':first.revenue,'期末营业收入（元）':last.revenue,'累计增长（%）':ratio(last.revenue,first.revenue)},
+   {label:c.name+' · '+(parent?'归母净利率':'合并净利率'),value:last[column],unit:'%',change:end+' 年报',
+    '合并净利润（元）':last.n_income,'归母净利润（元）':last.n_income_attr_p,'营业收入（元）':last.revenue}
+  ]
+ })
+ return [
+  view('income-summary','各公司营收复合年增长率和末年'+(parent?'归母':'合并')+'净利率',{
+   ...base,type:'kpi',subject,range:period,items:profile,sources:base.sources.map(({label,url})=>({name:label,url})),
+   note:basis+'营收复合年增长率按首末年营业收入之比的 '+(end-start)+' 次方根减一。'
+  }),
+  view('income-growth','区间内各年营收同比，首年为基期，分组柱形图',{
+   ...base,type:'chart',variant:'groupedBar',unit:'%',labels:years.slice(1),series:growth,
+   detailColumns:['报告期',...companies.map(c=>c.name+' 营业收入（元）')],
+   detailRows:years.slice(1).map((year,i)=>[year,...companies.map(c=>c.rows[i+1].revenue)]),
+   note:'本年营业收入除以上年营业收入减一。以 '+start+' 年为基期，不引入区间外报告。'
+  }),
+  view('income-margin','各年'+(parent?'归母':'合并')+'净利率走势，支持矩阵核对',{
+   ...base,type:'chart',variant:'line',unit:'%',labels:years,note:basis,
+   series:companies.map(c=>({name:c.name,values:c.rows.map(r=>r[column])})),
+   detailColumns:['报告期',...companies.flatMap(c=>[c.name+(parent?' 归母净利润（元）':' 合并净利润（元）'),c.name+' 营业收入（元）'])],
+   detailRows:years.map((year,i)=>[year,...companies.flatMap(c=>[c.rows[i][parent?'n_income_attr_p':'n_income'],c.rows[i].revenue])])
+  }),
+  view('income-ledger','逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
+   ...base,type:'market',variant:'table',note:basis+'币种为人民币。披露日取实际公告日，若未披露该字段则用公告日期。',
+   columns:['公司','年报','营业收入（元）','归母净利润（元）','合并净利润（元）','净利率（%）','归母净利率（%）','披露日','证券代码'],
+   rows:years.flatMap((year,i)=>companies.map(c=>{
+    const r=c.rows[i]
+    return [c.name,year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,c.code]
+   }))
+  })
+ ]
+}

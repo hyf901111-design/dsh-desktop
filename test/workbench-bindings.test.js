@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { bindingPlanningContext, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
+import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 
 // Only language, symbol IDs and request configuration here. The public
@@ -98,6 +99,15 @@ it('keeps the original journal name as plain text without interpreting markup',(
   expect(result.title).toBe('Computer Speech & Language 期刊追踪')
   expect(result.panels[0].title).toBe(result.title)
   expect(expandWorkbenchBindings(args,raw.replace('&','&amp;')).title).toBe(title)
+})
+
+it('only considers a closed, unambiguous annual income request and never binds unobserved reports',()=>{
+  const text='复盘美的集团和格力电器 2020 至 2024 年报，比较营业收入增长和归母净利润，列出每年的净利率与出处。'
+  expect(incomeWindow(text)?.years).toEqual(['2020','2021','2022','2023','2024'])
+  expect(ids(text)).toEqual([])
+  for(const other of [text.replace('至','和'),text.replace('年报','半年报'),text.replace('营业收入','营业总收入'),
+   text+'附盈利预测',text+'按重述后的口径',text+'每年自动更新',text+'含扣非口径',text+'请用美元表示'])
+   expect(incomeWindow(other)).toBeUndefined()
 })
 
 it('keeps the amount, currency and natural-day period of ECB conversions explicit',()=>{

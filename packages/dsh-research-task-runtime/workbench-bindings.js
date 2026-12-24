@@ -6,6 +6,7 @@ import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
+import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -186,10 +187,19 @@ export function pairedEquityViews(raw,observed){
    {window:scope.window})]
 }
 
-export function workbenchBindings(raw,observed){
+export function annualStatementOffer(raw,observed,tool){
+ const text=eligibleText(raw)
+ if(!tool||typeof text!=='string'||/来源限定|独家|公开源|只从|不要(?!更新|刷新)|不通过|仅用|只能|不用(?!更新|刷新)|不准|不接|不访问|不走|仅从|限定为|不要查|仅使用|只使用|自有|只能选|我自己的/u.test(text))return
+ const scope=incomeWindow(text)
+ if(scope)return {hint:incomeReadHint(scope,tool),views:incomeViews(text,observed,tool)}
+}
+
+export function workbenchBindings(raw,observed,tool){
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
  if(/Crossref|\bISSN\b/iu.test(text))return journalViews(text)
+ const statements=annualStatementOffer(raw,observed,tool)?.views
+ if(statements?.length)return statements
  const equities=observed?.length?pairedEquityViews(raw,observed):[]
  if(equities.length)return equities
  const scope=panelTimeScope(text,'最新行情')
@@ -205,11 +215,11 @@ export function workbenchBindings(raw,observed){
  return views
 }
 
-export function expandWorkbenchBindings(args,raw,observed){
+export function expandWorkbenchBindings(args,raw,observed,tool){
  if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
- const menu=workbenchBindings(raw,observed)
+ const menu=workbenchBindings(raw,observed,tool)
  // The workbench title is plain text, not HTML. Restore only a literal &
  // present in the user's request. Leave intentional entity examples intact.
  const plainTitle=t=>typeof t==='string'&&raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
@@ -229,6 +239,7 @@ export function expandWorkbenchBindings(args,raw,observed){
   // The library contract uses the wording to distinguish switchable price
   // charts from an overlay. A model label cannot invent a different request.
   const text=[name,item.description,prompt].filter(Boolean).join('\n')
+  if(item.artifact)return {...layout,title:name,prompt:text,type:item.type,artifact:{...item.artifact,title:name}}
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
  })

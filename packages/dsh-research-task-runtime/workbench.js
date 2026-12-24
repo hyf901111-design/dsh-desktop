@@ -336,7 +336,11 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
-        if(useBindings)args=expandWorkbenchBindings(args,originalRequest,observedSources);
+        if(useBindings){
+            const incomeReader=observedSources?.length&&sourceSchemas.find(s=>s.name.startsWith('ework__')&&
+                ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
+            args=expandWorkbenchBindings(args,originalRequest,observedSources,incomeReader?.name);
+        }
         const sourceViewReferences=new Map();
         const replayTools=workbenchReplayTools(ctx.get?.('eworkIntegrations')?.snapshot?.tools,sourceSchemas);
         if (args.panels?.some(panel => panel?.sourceView !== undefined)) {

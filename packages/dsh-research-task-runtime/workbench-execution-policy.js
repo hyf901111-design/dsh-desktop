@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { workbenchBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews } from './workbench-bindings.js'
+import { workbenchBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -598,6 +598,14 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         !pastedBlocks.length && currentUser>=0 &&
         tools.some(t=>t.name==='public_data_query')) {
       const reads=events.slice(currentUser+1).filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
+        const reader=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
+          ctx.tools?.get?.(t.name,agent)?.[builtinTushareRead]===true)
+        const offer=annualStatementOffer(human.text,observedSources,reader?.name)
+        if(offer&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],offer.hint)
+        if(offer?.views.length)return bindingPlanningContext(request,tools,offer.views,
+          '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。')
+      }
       if(!availableSources.length&&!reads.length){
         const views=workbenchBindings(human.text)
         if(views.length)return bindingPlanningContext(request,tools,views)
