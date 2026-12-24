@@ -174,7 +174,7 @@ export async function confirmChoiceFirst(
   const done = new AbortController()
   const signal = AbortSignal.any([reading, done.signal])
   try {
-    const cloud = transcribe(signal)
+    const cloud = transcribe(signal, 'verify-choice')
     const other = Promise.resolve()
       .then(async (): Promise<ChoiceReading> => {
         if (

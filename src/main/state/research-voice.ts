@@ -467,7 +467,8 @@ export class ResearchVoiceController {
         if (capture.state === 'listening' && event.witness && typeof event.peer === 'string')
           capture.commands?.review(event.witness, event.peer, event.reviewTail)
         else capture.commands?.reset(true)
-      } else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
+      } else if (capture.state === 'listening')
+        capture.commands?.frame(event.commandPcm, event.type === 'command-end', event.quietAfterSample)
       return
     }
     if (event.type === 'state') {
@@ -503,10 +504,10 @@ export class ResearchVoiceController {
       const read = capture.commands?.detach(utterance.text, event.commandPcm)
       if (read) {
         let used = false
-        const consume: CommandTranscriber = signal => {
+        const consume: CommandTranscriber = (signal, pending) => {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
-          return read(signal)
+          return read(signal, pending)
         }
         if (read.localRevision) consume.localRevision = true
         if (read.amountConflict) consume.amountConflict = signal => {

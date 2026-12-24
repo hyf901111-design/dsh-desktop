@@ -133,7 +133,9 @@ export type OpenHostedVoice = (
   signal: AbortSignal, receive: (event: HostedVoiceEvent) => void
 ) => Promise<HostedComposerVoice | undefined>
 export type CommandTranscriber = {
-  (signal: AbortSignal): Promise<string | undefined>
+  // Keep a provisional local decode only when the controller has
+  // accepted the final as eligible for independent confirmation.
+  (signal: AbortSignal, pending?: 'verify-choice'): Promise<string | undefined>
   // Only corroborate the two complete readings of an already parsed
   // fixed UI choice. No audio or extra transcript leaves the main side.
   confirmChoice?: (words: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) => Promise<boolean>

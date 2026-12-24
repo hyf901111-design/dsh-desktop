@@ -292,7 +292,7 @@ export class CommandVoice {
     this.frame(tail, true)
   }
 
-  frame(pcm: Uint8Array | undefined, last: boolean) {
+  frame(pcm: Uint8Array | undefined, last: boolean, quietAfterSample?: number) {
     if (this.invalid || this.ended) return
     if (pcm?.length && !last) this.vetoed = false
     if (
@@ -320,6 +320,10 @@ export class CommandVoice {
       this.choice?.push(pcm, this.bytes)
     }
     if (!this.proof && !this.revision) this.flush()
+    const canOverlap = this.current && !this.current.closed && !this.held && !this.invalid &&
+      !this.vetoed && !this.guard && !this.reading && !this.proof && !this.questionHeld &&
+      !this.guideHold && !this.attribution.reported && this.prefix === this.approvedPrefix
+    this.choice?.pause(canOverlap ? quietAfterSample : undefined, last, this.prefix, this.reader)
     this.ended = last
     if (last && this.current && !this.held && !this.current.closed) {
       this.current.finish()
@@ -455,13 +459,15 @@ export class CommandVoice {
       evidence = this.directions
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
+    if (valid && choice && stream && !stream.closed) this.choice = undefined
     this.reset()
     if (!valid) return
     const verified = (text?: string) => {
       if (attribution.reported || (text && reportedCommand(text))) return ''
       return proof && (!text || sceneProof(text) !== proof) ? '' : text
     }
-    const read: CommandTranscriber = async (signal) => {
+    const read: CommandTranscriber = async (signal, pending) => {
+      if (pending !== 'verify-choice' || signal.aborted) choice?.cancelEarly()
       if (signal.aborted) {
         stream?.cancel()
         return ''
@@ -472,7 +478,11 @@ export class CommandVoice {
           writeReady(stream, frames)
           stream.finish()
         }
-        return verified(evidence.reconcile(await stream.read(signal), finalText))
+        try {
+          return verified(evidence.reconcile(await stream.read(signal), finalText))
+        } finally {
+          choice?.cancelEarly()
+        }
       }
       if (!this.active()) return verified()
       const late = this.take()
@@ -499,6 +509,7 @@ export class CommandVoice {
   }
 
   reset(vetoed = false) {
+    this.choice?.cancelEarly()
     this.choice = undefined
     this.revision = undefined
     this.vetoed = vetoed

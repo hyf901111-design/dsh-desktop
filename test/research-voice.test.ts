@@ -735,6 +735,99 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it('can read a complete public choice during sampled silence but waits for the local final and the same pause', async()=>{
+    const text='点击已完成标签'
+    const {f,reader,run,editor}=pairedCapture(async()=>text)
+    try {
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text:'点击已'})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400,2),quietAfterSample:8400})
+      await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200),quietAfterSample:8400})
+      expect(first.finished).toBe(false)
+      expect(run).not.toHaveBeenCalled()
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(1600),quietAfterSample:8400})
+      f.emit({type:'state',state:'transcribing'})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      f.emit({type:'utterance',text})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(reader.decode.mock.calls[0]![0].byteLength).toBe(9600)
+      expect(editor).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+  it.each(['more audio','new marker','absent','veto','new words','stopped'])(
+    'retires a speculative local reading after %s',async reason=>{
+      const text='点击已完成标签'
+      const {f,reader,run}=pairedCapture(async pcm=>pcm.length===9600?text:'点击已暂停标签')
+      try {
+        startPhrase(f,text)
+        const first=f.turns[0]!
+        first.receive({type:'partial',text:'点击已'})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:5200})
+        await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+        const stop=reader.decode.mock.calls[0]![1]
+        if(reason==='more audio') f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+        if(reason==='new words') f.emit({type:'partial',text:text+'然后'})
+        if(reason==='veto') first.receive({type:'partial',text:'点击已暂停'})
+        if(reason==='stopped') f.emit({type:'command-reset'})
+        if(reason!=='stopped') {
+          const quietAfterSample=reason==='absent'?undefined:reason==='new marker'?11300:5200
+          f.emit({type:'command-end',commandPcm:Buffer.alloc(6400),quietAfterSample})
+          f.emit({type:'state',state:'transcribing'})
+          f.emit({type:'utterance',text})
+        }
+        await vi.waitFor(()=>expect(stop.aborted).toBe(true))
+        if(['new marker','absent','more audio'].includes(reason)){
+          await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledTimes(2))
+          expect(reader.decode.mock.calls[1]![0].byteLength).toBe(reason==='more audio'?19200:16000)
+        }
+        expect(run).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    })
+  it('does not start an early read for free text, untrusted samples, an incomplete name or a late retraction',async()=>{
+    for (const [text,mark] of [['搜索月底报表',4800],['输入打开表格',5300],['点击已',3400],['打开表格',0],
+      ['打开表格',Number.NaN],['打开表格',-2],['打开表格',.5],['打开表格',undefined],['点击已完成标签然后',8000]] as const) {
+      const {f,reader,run}=pairedCapture(async()=>text)
+      try {
+        startPhrase(f,text)
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:mark})
+        expect(reader.decode).not.toHaveBeenCalled()
+        expect(run).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    }
+  })
+
+  it.each(['negative','binding','cloud','dispose'])('does not accept a late pause result after a %s change',async cause=>{
+    const text='点击已完成标签'
+    let resolve!:(s:string)=>void
+    const {f,reader,run,binding}=pairedCapture(()=>new Promise(done=>{resolve=done}))
+    try {
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text:'点击已'})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:5200})
+      await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+      if(cause==='dispose') f.panel.dispose()
+      else {
+        if(cause==='binding') binding.generation='new'
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200),quietAfterSample:5200})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:cause==='negative'?text+'先别动':text})
+        if(cause==='cloud'){
+          await vi.waitFor(()=>expect(first.finished).toBe(true))
+          first.receive({type:'final',text:'停止操作'})
+        }
+      }
+      await vi.waitFor(()=>expect(reader.decode.mock.calls[0]![1].aborted).toBe(true))
+      resolve(text)
+      await new Promise(done=>setImmediate(done))
+      expect(run).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
   it('checks reader health on the next audio even if a hosted spare already exists', async () => {
     const text = '打开表格'
     const { f, reader, control, say } = pairedCapture(async () => text)

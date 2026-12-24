@@ -1,4 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
+import { fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters } from '../quick-command/choice-confirmation'
 import { choiceRevision, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
@@ -39,6 +40,41 @@ export class ChoiceAudio {
   private requestStem?: string
   private pendingLabel?: string
   private prefixReady?: () => void
+  private triedDuringPause = false
+  private early?: {
+    sample: number
+    phrase: string
+    abort: AbortController
+    result: Promise<string | undefined>
+  }
+
+  cancelEarly() {
+    this.early?.abort.abort()
+    this.early = undefined
+  }
+
+  // Compute at most once during silence. No timers, extra streams or
+  // actions. The native meter must attest to the same uninterrupted
+  // silence on every later frame, including command-end. Old native
+  // modules and unmarked frames always use the complete recording.
+  pause(sample: number | undefined, last: boolean, phrase: string, reader?: CommandReader) {
+    if (this.early && (sample !== this.early.sample || words(phrase) !== this.early.phrase)) this.cancelEarly()
+    if (last || !sample || !Number.isSafeInteger(sample) || sample < 1 || this.triedDuringPause ||
+        !reader?.ready || !this.frames.length || !phrase || phrase.length > 64) return
+    const preview = prefixWords(phrase)
+    if (!this.matchesDevice(preview) || !preview.startsWith(this.remote)) return
+    const abort = new AbortController()
+    try {
+      if (!fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) && !fixedCategory(phrase)) return
+      const pcm = Buffer.concat(this.frames)
+      if (pcm.length < 6400) return
+      this.triedDuringPause = true
+      const result = reader.decode(pcm, abort.signal).catch(() => undefined)
+      this.early = { sample, phrase: words(phrase), abort, result }
+    } catch {
+      abort.abort()
+    }
+  }
 
   push(pcm: Uint8Array, total: number) {
     if (total > maxChoiceBytes) {
@@ -53,6 +89,8 @@ export class ChoiceAudio {
     const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
     const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
+    if (this.early && (source === 'local' ? words(text) !== this.early.phrase :
+        !prefixWords(this.early.phrase).startsWith(part))) this.cancelEarly()
     // During a correction Apple can repeat the first character of a
     // label, briefly retract its last character and then restore it.
     // Hold the original label as a constraint. A later partial must
@@ -100,6 +138,7 @@ export class ChoiceAudio {
   }
 
   private block() {
+    this.cancelEarly()
     this.blocked = true
     this.prefixReady?.()
   }
@@ -154,20 +193,22 @@ export class ChoiceAudio {
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) {
     const expected = words(final)
     const preview = prefixWords(final)
+    if (this.early && this.early.phrase !== expected) this.cancelEarly()
+    const early = this.early
     if (
-      !reader.ready ||
+      (!early && !reader.ready) ||
       !this.matchesDevice(preview) ||
       signal.aborted ||
       !this.frames.length ||
       expected !== words(accepted)
     )
       return false
-    const pending = reader.decode(Buffer.concat(this.frames), signal)
+    const pending = early?.result ?? reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []
     const other = await pending
-    if (!other || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
+    if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
-    return this.matchesDevice(preview) && !signal.aborted && this.remote.length >= 2 &&
+    return this.matchesDevice(preview) && !early?.abort.signal.aborted && !signal.aborted && this.remote.length >= 2 &&
       (preview.startsWith(this.remote) || !!visibleLabel?.(this.remote))
   }
 
