@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {readingGuidance} from './workbench-composition.js'
+import {readingGuidance, requestsWindow} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -233,6 +233,14 @@ export function workbenchBindings(raw,observed,tool){
 // non-overlapping ways of answering THIS question. Keep the full resolver
 // available for older plans, genuinely separate charts and manual edits.
 export function planningBindings(raw){
+ const result=planningOptions(raw)
+ if(!requestsWindow(raw)||!result.views.some(v=>
+   ['met-hourly','ecb-cny-comparison','world-bank-trend','world-bank-gap','index-monthly-returns'].includes(v.publicData?.profile)))return result
+ const range='时间序列的研读视图可拖选任意时段，区间内的差值、极值、排名和条件命中一起变化。保留数据原口径和全部原数。按需在同一张图内组合已有视角，不再单独生成控制器。'
+ return {...result,note:[result.note,range].filter(Boolean).join('\n')}
+}
+
+function planningOptions(raw){
  const views=workbenchBindings(raw)
  const text=eligibleText(raw)
  if(!views.length)return {views}

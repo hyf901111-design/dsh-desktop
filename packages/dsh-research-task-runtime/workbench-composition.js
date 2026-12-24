@@ -157,7 +157,7 @@ function measurementReading(panel,text){
 // Make choices about the question and the geometry independently. A request
 // for an actual chart/table stays on that view. Multiple cards with the same
 // data shape should earn their place by supporting different actions.
-export function panelComposition(panel,request,neighbors){
+function compositionPlan(panel,request,neighbors){
  const type=panel.type,variant=panel.artifact?.variant
  const rules=conditionIntent(panel.publicData,request)
  if(rules){
@@ -239,6 +239,32 @@ export function panelComposition(panel,request,neighbors){
  return {rows,first:explicit||paths?'original':'composed'}
 }
 
+const spanNoun='(?:时间段|时段|区间|(?:日期|时间|年份|年度|观察|比较|对照|分析)(?:范围|区间|窗口)|年份段|起[讫止](?:点|年份?|日期)|两个?(?:日期|年份?)|两期)'
+const dragDates=new RegExp('(?:拖[动拽拉]?选|框选|刷选|划选|拉出).{0,6}(?:'+spanNoun+'|一段|年份|日期|时间|几[年天期])','u')
+const changeDates=new RegExp('(?:自己|自由|手动|随时|自行|交互).{0,4}(?:调[整节]?|选[取择]?|切换|设定|定|指定|改[变动]?).{0,4}'+spanNoun+
+ '|(?:任意|自选|自定义|可调[整节]?|可切换|可拖动).{0,3}'+spanNoun+
+ '|'+spanNoun+'.{0,5}(?:可调[整节]?|可以?自选|拖[动拽拉]?选|可切换)','u')
+
+export function requestsWindow(request){
+ return typeof request==='string'&&request.split(/[。；，,;\n]/u).some(clause=>{
+  if(/(?:不要|不用|无需|不需要|不想|(?<!分)别|取消|省[去掉]).{0,8}(?:区间|窗口|框选|划选|拖[动拽拉]?选|时间范围|自选)/u.test(clause))return false
+  return dragDates.test(clause)||changeDates.test(clause)||/拖动(?:时间)?起(?:止|讫)[点端日年]|\b(?:brush(?:ing)?|drag[- ]to[- ]select|interactive range|range selector)\b/iu.test(clause)
+ })
+}
+
+// Windowing is an operation on dated observations, independent of the
+// arrangement the model chose. Do not turn an ordinary request for a
+// fixed history, date picker or live refresh into a second overview.
+export function panelComposition(panel,request,neighbors){
+ const plan=compositionPlan(panel,request,neighbors)
+ const kind=panel.publicData?.profile,variant=panel.artifact?.variant
+ const possible=kind==='met-hourly'||panel.type==='chart'&&
+  !['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&kind!=='crypto-activity'
+ if(!possible||!requestsWindow(request))return plan
+ const first=/(?:先看|首先|第一眼|优先|默认).{0,5}(?:原图|原表|原始数据|原始明细)/u.test(request)?'original':'composed'
+ return {...plan,rows:plan?.rows??['trace'],first,brush:true}
+}
+
 // Store the reading separately from the data and recipe. The same program
 // can be replayed on a refresh, but no action can alter a source field.
 export function composeOutput(output,reading){
@@ -254,7 +280,7 @@ export function composeOutput(output,reading){
      model.data.type==='market'&&model.data.variant!=='table')return output
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

@@ -4,6 +4,7 @@ import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view
 import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
+import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
 const css=`
 :host{
@@ -86,11 +87,11 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .narrow{display:none}
 .track{position:relative;display:block;height:2px;background:var(--rule);margin-inline:5px}
 .bar .track{height:9px;margin-inline:0;background:var(--soft)}
-.fill,.join{position:absolute;top:0;bottom:0;background:var(--ink);border-radius:2px}
+.track>.fill,.track>.join{position:absolute;top:0;bottom:0;background:var(--ink);border-radius:2px}
 .zero{position:absolute;top:-3px;bottom:-3px;border-left:1px solid var(--muted)}
-.dot{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--ink);border:1.5px solid var(--paper);top:50%;transform:translate(-50%,-50%)}
-.start{background:var(--paper);border:1.5px solid var(--ink)}
-.spark,.span,.bar{align-self:center}
+.track>.dot{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--ink);border:1.5px solid var(--paper);top:50%;transform:translate(-50%,-50%)}
+.track>.start{background:var(--paper);border:1.5px solid var(--ink)}
+.row>:is(.spark,.span,.bar){align-self:center}
 .mini{display:block;height:30px;width:100%}
 @container (max-width:390px){
  .record-list{display:block}
@@ -129,7 +130,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .focal b,.turnpoint b{font-size:15px;line-height:1.4}
 .plot{display:flex;gap:6px;margin-block:10px 3px;cursor:crosshair}
 .range{flex-direction:column;padding-block:2px;flex:none;max-width:23%}
-.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
+svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .extremes{display:flex;flex-wrap:wrap;gap:8px}
 .turn>select,.turn>strong{display:block;margin:0 0 6px}
 .turnpoint{display:grid;gap:2px;flex:1 1 106px;padding:6px 8px;border:1px solid var(--rule)}
@@ -194,6 +195,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 ${observationStyle}
 ${columnStyle}
 ${conditionStyle}
+${dateBrushStyle}
 /* document */
 @layer ework-workbench.ework-workbench{
  body[data-reading-mounted]:is([data-chart-template],[data-reading-active]){display:flex!important;flex-direction:column!important;height:auto!important;overflow:auto!important}
@@ -205,14 +207,15 @@ ${conditionStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
  try{model=JSON.parse(source.textContent)}catch{return}
  const proposed=clean(model?.reading?.rows)
  if(!proposed)return
- const measures=parse(model.data)
+ const full=parse(model.data)
+ let measures=full
  if(!measures.length)return
  const data=model.data,chart=data.type==='chart'
  const node=document.createElement('section')
@@ -263,7 +266,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
  const clock=!!initial.clock,observations=clock||!!initial.record
  const allColumns=columns(measures,'*')
- const scope=conditionSpace(measures)
+ let scope=conditionSpace(measures)
  const defaultsFilter=cleanRules(model.reading.rules)
  const filter={rules:defaultsFilter,defaults:defaultsFilter,draft:undefined}
  const can=(key,d=initial)=>{
@@ -371,10 +374,62 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const selected=()=>measures[active]
  const identity=r=>r?.key??r?.name
  const tickDefault=d=>clock?0:d.ticks.length-1
+ // Use immutable observations for the overview, and a single date
+ // window for every calculation and interaction below it. Keep the
+ // original table and chart (including their full source links) intact.
+ const stamps=initial.ticks,last=stamps.length-1
+ const adjustable=last>=2&&!!sliceWindow(full,0,last)
+ const preset=adjustable&&model.reading.brush===true
+ const anchored=chart&&initial.series.every(r=>r.values[0]===0)&&
+  (/相对首个|相对期初|共同基期/u.test(data.note||'')||
+   (Array.isArray(data.detailColumns)&&data.detailColumns.some(c=>typeof c==='string'&&c.includes('较期初'))))
+ let rangeOpen=preset,from=0,to=last
+ // A point clipped by a temporary window remains the preferred date
+ // until the reader explicitly picks another one. Never serialize an
+ // array offset that could refer to another date after a refresh.
+ let clipped
+ const sliced=()=>from!==0||to!==last
+ function setWindow(a,b){
+  const next=adjustable&&sliceWindow(full,a,b)
+  if(!next)return false
+  from=a;to=b
+  measures=next
+  scope=conditionSpace(next)
+  return true
+ }
+ function focusWindow(a,b){
+  const at=clipped??from+current
+  const pinned=clipped===undefined&&current===tickDefault(selected())
+  if(!setWindow(a,b))return
+  current=pinned?tickDefault(selected()):Math.max(0,Math.min(to-from,at-from))
+  clipped=!pinned&&sliced()&&(at<from||at>to||current===tickDefault(selected()))?at:undefined
+  moved=''
+  return true
+ }
+ function changeWindow(a,b){
+  if(!focusWindow(a,b))return
+  paint()
+  live.textContent='研读区间 '+stamps[from]+' 至 '+stamps[to]+'，共 '+(to-from+1)+' 期'
+  record()
+ }
+ function restoreWindow(state){
+  clipped=undefined
+  rangeOpen=adjustable&&(typeof state.zoom==='boolean'?state.zoom:preset)
+  if(!adjustable)return
+  setWindow(0,last)
+  if(!Array.isArray(state.span)||state.span.length!==2||!state.span.every(t=>typeof t==='string'))return
+  const [start,end]=state.span.map(t=>stamps.indexOf(t))
+  if(!setWindow(start,end))moved='所选区间已不在当前数据中，现显示全部时段。'
+  const i=stamps.indexOf(state.anchor)
+  if(sliced()&&i>=0&&(i<from||i>to||i===(clock?from:to)))clipped=i
+ }
  const setAxis=i=>{axis=i;paint();record()}
  const save=()=>{
   const d=selected()
   const state={v:1,m:d.name,t:current===tickDefault(d)?'':d.ticks[current],s:identity(d.series[person]),o:original}
+  if(adjustable&&rangeOpen!==preset)state.zoom=rangeOpen
+  if(sliced())state.span=[stamps[from],stamps[to]]
+  if(clipped!==undefined)state.anchor=stamps[clipped]
   if(d.column&&measures.some(m=>m!==d&&m.name===d.name))state.col=d.column
   if(rows.some(line=>line.includes('scatter')))state.x=measures[axis]?.name
   if(rows.some(line=>line.includes('pair')))state.p=identity(d.series[peer])
@@ -398,7 +453,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(i===peer)peer=person
    person=i
   }
-  if(j>=0&&j<d.ticks.length)current=j
+  if(j>=0&&j<d.ticks.length){
+   current=j
+   clipped=sliced()&&j===tickDefault(d)?from+j:undefined
+  }
   paint()
   const row=d.series[person]
   live.textContent=d.ticks[current]+' '+row.name+' '+withUnit(row.values[current],d.unit)
@@ -790,7 +848,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(box,'span','hint','与'+other.name+'相差 '+withUnit(Math.abs(r.level-other.level),s.differenceUnit))
   }
   if(!chart){
-   const record=data.rows[temporal?current:person]
+   const record=data.rows[temporal?from+current:person]
    const dl=el(box,'dl','record')
    record.forEach((v,i)=>{
     if(!i)return
@@ -818,7 +876,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const used=new Set()
   const head=el(settings,'div','toolbar')
   el(head,'strong','','调整显示顺序与内容')
-  btn(head,'link','恢复建议',()=>{filter.rules=defaultsFilter;filter.draft=undefined;sortBy(initial);revise(defaults)},'reset')
+  btn(head,'link','恢复建议',()=>{
+   filter.rules=defaultsFilter
+   filter.draft=undefined
+   if(adjustable){
+    focusWindow(0,last)
+    rangeOpen=preset
+   }
+   sortBy(initial)
+   revise(defaults)
+  },'reset')
   rows.forEach((line,i)=>{
    const parts=line.split(' | ')
    const stack=el(settings,'div','stack')
@@ -880,7 +947,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    b.setAttribute('aria-pressed',String(original===mode))
   }
   toggle(false,'analysis',temporal?'研读':'比较')
-  toggle(true,'original',chart?'原图':'原表')
+  toggle(true,'original',(chart?'原图':'原表')+(sliced()?' · 全期':''))
   const edit=btn(toggles,'link',editing?'完成':'编排',()=>{
    editing=!editing
    original=false
@@ -902,6 +969,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
   named(btn(dates,'square','›',()=>choose(person,current+1),'next'),clock?'下一小时':'下一期').disabled=current===d.ticks.length-1
   if(current!==tickDefault(d))btn(dates,'link',clock?'首时刻':'末期',()=>choose(person,tickDefault(d)),'latest')
+  if(adjustable){
+   const text=sliced()?(to-from+1)+'/'+stamps.length+' 期':'区间'
+   const range=btn(controls,'period-toggle',text,()=>{rangeOpen=!rangeOpen;paint();record()},'date-range')
+   named(range,(rangeOpen?'收起':'调整')+'研读区间，'+stamps[from]+' 至 '+stamps[to])
+   range.setAttribute('aria-expanded',String(rangeOpen))
+  }
  }
  function paint(){
   resize?.disconnect()
@@ -936,6 +1009,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
    if(observations&&data.asOf)el(body,'div','instrument-time',data.asOf)
    if(moved)el(body,'div','hint',moved).setAttribute('role','status')
+   if(rangeOpen)drawBrush(body,{source:full[active],person,from,to,change:changeWindow,
+    el,vec,btn,pick,pigment,withUnit,differenceUnit:s.differenceUnit,normalized:anchored&&sliced()})
+   else if(sliced()){
+    const hint=el(body,'div','toolbar')
+    el(hint,'span','hint',stamps[from]+' 至 '+stamps[to]+(anchored?' · 基准 '+stamps[0]:''))
+    btn(hint,'link','全部时段',()=>changeWindow(0,last),'date-clear')
+   }
    for(const line of visible){
     const band=el(body,'div','band')
     for(const recipe of line.split(' | ')){
@@ -997,6 +1077,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  node.addEventListener('sherlock-chart-restore',e=>{
   const state=e.detail
   if(state?.v!==1||typeof state.o!=='boolean'||!['m','s','t'].every(k=>typeof state[k]==='string'))return
+  moved=''
+  restoreWindow(state)
   active=Math.max(0,measures.findIndex(m=>m.name===state.m&&(state.col===undefined||m.column===state.col)))
   rows=fit(clean(state.r)||defaults)
   filter.rules=cleanRules(state.q)??defaultsFilter
@@ -1005,7 +1087,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   adjustSort()
   const d=selected()
   current=state.t?d.ticks.indexOf(state.t):-1
-  moved=clock&&state.t&&current<0?'所选时刻不在本期预报内，已回到首个有效时刻。':''
+  if(!moved)moved=clock&&state.t&&current<0?'所选时刻不在本期预报内，已回到首个有效时刻。':''
   if(current<0)current=tickDefault(d)
   follow=stream&&state.follow===true
   person=d.series.findIndex(r=>identity(r)===state.s)
@@ -1043,7 +1125,7 @@ export const COMPOSITION_RUNTIME=[
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
- cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),')</script>'
+ cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),')</script>'
 ].join('')
 
 export function enhanceComposition(html) {

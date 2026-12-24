@@ -327,7 +327,10 @@ export function drawObservation(p,part,ctx){
 
  if(part!=='trace')return
  const cap=domain(d.series.flatMap(r=>r.values).filter(finite))
- if(!cap)return
+ if(!cap){
+  el(group,'span','period-empty','所选时段没有可用观测，请扩大区间或查看原始数据。')
+  return
+ }
  const [lo,hi]=cap
  const total=d.ticks.length,last=total-1,horizontal=i=>i/last,vertical=v=>1-scale(v,lo,hi)
  const paint=i=>pigment(i)
@@ -335,7 +338,9 @@ export function drawObservation(p,part,ctx){
  const {chart,axis:bottom,tip,hide}=box(tick(hi),tick(lo),tick(lo+(hi-lo)/2))
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
  const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
- axisTick(0);axisTick(Math.floor(last/2),'center-tick');axisTick(last)
+ axisTick(0)
+ if(last>1)axisTick(Math.floor(last/2),'center-tick')
+ axisTick(last)
  const tracks=vec(chart,'svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':true})
  const x=i=>1000*horizontal(i),y=v=>200*vertical(v)
  for(const row of [...s.people].sort((a,b)=>Number(a.i===person)-Number(b.i===person))){

@@ -208,6 +208,32 @@ it('keeps the amount, currency and natural-day period of ECB conversions explici
    expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
 })
 
+it('understands a draggable time window without changing the source dates or refresh interval',()=>{
+ const q='世界银行2016到2024年中国、美国、日本实际GDP年增速。'
+ const trend=text=>planningBindings(q+text).views.find(v=>v.id==='world-bank-trend')
+ const baseline=trend('')
+ for(const action of ['希望能自己调区间','让人自由选日期范围','想用鼠标拖选几年来看',
+   '帮我做个自选时段','我想拖动起止点','日期范围可切换','可以任意挑两年','interactive range selector']){
+  const view=trend(action)
+  expect(view?.publicData,action).toEqual(baseline.publicData)
+  const panel={type:view.type,publicData:view.publicData,title:'增速',compose:['heat','pair']}
+  expect(panelComposition(panel,q+action)).toMatchObject({brush:true,rows:panel.compose,first:'composed'})
+  expect(planningBindings(q+action).note).toContain('拖选')
+  expect(panelComposition(panel,q+action+'，优先看原图').first).toBe('original')
+ }
+ const plain={type:baseline.type,publicData:baseline.publicData,title:'年增长率',compose:['trace']}
+ for(const no of ['按固定区间回顾','我要每年都能选来查','不用拖选一段时间','不要自选区间，留原图',
+   '要可以拖动窗口大小','我想自己调整图的位置','能切换参照对象','能不能每天更新']){
+  expect(panelComposition(plain,q+no)?.brush,no).toBeUndefined()
+ }
+ const met='用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新'
+ const weather=planningBindings(met).views[0]
+ const changed=planningBindings(met+'，区间可调整').views[0]
+ expect(changed.publicData).toEqual(weather.publicData)
+ expect(changed.publicData.intervalMinutes).toBe(60)
+ expect(panelComposition(changed,met+'，区间可调整').brush).toBe(true)
+})
+
 it('grounds editable conditions only in explicit predicates with verified labels and units',()=>{
  const topic='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速，标出'
  const parse=text=>{

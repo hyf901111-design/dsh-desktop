@@ -42,7 +42,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await f.locator('html[data-workbench-style="'+theme+'"]').waitFor({state:'attached'})
         const fits=()=>f.locator('body').evaluate(body=>body.scrollWidth<=innerWidth+1)
         expect(await fits()).toBe(true)
-        await check(f,data,width)
+        await check(f,data,width,page)
         expect(await fits()).toBe(true)
         expect(errors).toEqual([])
       }finally{await page.close()}
@@ -187,6 +187,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const hits=()=>host.locator('.predicate-matches button').allTextContents()
       const match=predicate=>data.detailRows.flatMap(([year,c,u,j])=>[c,u,j].every(Number.isFinite)&&predicate(c,u,j)?[year]:[])
       expect(await hits()).toEqual(match((c,u,j)=>c>u&&j<0))
+      await control('date-range').click()
+      await control('date').selectOption('3')
+      for(const end of ['3','2']){
+        await control('date-to').selectOption(end)
+        await control('date-clear').click()
+        expect(await control('date').inputValue()).toBe('3')
+      }
+      await control('date-to').selectOption('2')
+      await control('date').selectOption('1')
+      await control('date-clear').click()
+      expect(await control('date').inputValue()).toBe('1')
+      await control('date-range').click()
+      expect(await hits()).toEqual(match((c,u,j)=>c>u&&j<0))
       await control('where-edit').click()
       // China remains the left operand. Switch its peer to Japan.
       await control('where-peer-0').selectOption('2')
@@ -205,11 +218,76 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('brushes one real date window across ranks, relative changes, heat, crossings and the original',async()=>{
+    const text='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速。我要自己拖选一段时间看换位、日期色阶和相对各自起点的变化。'
+    const [v]=planningBindings(text).views
+    expect(v?.id).toBe('world-bank-trend')
+    const panel={type:v.type,publicData:v.publicData,title:'换位与增速',compose:['pair','heat','rank: name value change']}
+    const reading=panelComposition(panel,text)
+    expect(reading.brush).toBe(true)
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const before=await f.locator('#sherlock-template-data').textContent()
+      const last=data.labels.length-1
+      const drag=async(a,b)=>{
+        const plot=host.locator('.period-scrub')
+        await plot.scrollIntoViewIfNeeded()
+        const box=await plot.boundingBox()
+        const point=i=>box.x+box.width*i/last
+        const y=box.y+box.height/2
+        await page.mouse.move(point(a),y)
+        await page.mouse.down()
+        await page.mouse.move(point(b),y,{steps:5})
+        await page.mouse.up()
+      }
+      const check=async(left,right)=>{
+        expect((await state()).span).toEqual([data.labels[left],data.labels[right]])
+        expect(await control('date').locator('option').allTextContents()).toEqual(data.labels.slice(left,right+1))
+        const n=right-left+1
+        expect(await host.locator('.tile').count()).toBe(n*data.series.length)
+        const values=data.series[0].values
+        const delta=values[right]-values[left]
+        expect(await host.locator('.period-info b').textContent()).toContain(delta.toLocaleString('zh-CN',{maximumFractionDigits:2})+' 百分点')
+        const differences=values.map((v,i)=>v-data.series[1].values[i]).slice(left,right+1)
+        const flips=differences.slice(1).filter((v,t)=>v*differences[t]<0).length
+        expect(await host.locator('.events').textContent()).toContain(flips?'互换 '+flips+' 次':'未见高低互换')
+        expect(await control('date-from').locator('option').nth(right).isDisabled()).toBe(true)
+        expect(await control('date-to').locator('option').nth(left).isDisabled()).toBe(true)
+      }
+      await drag(last-1,2)
+      await check(2,last-1)
+      await drag(2,1)
+      await check(1,last-1)
+      await control('date-from').selectOption('3')
+      await check(3,last-1)
+      await control('date-range').click()
+      await control('original').click()
+      expect((await state()).o).toBe(true)
+      await control('analysis').click()
+      expect((await state()).span).toEqual([data.labels[3],data.labels[last-1]])
+      await control('date-clear').click()
+      expect((await state()).span).toBeUndefined()
+      expect(await control('date').locator('option').count()).toBe(data.labels.length)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(before)
+    })
+  },65000)
+
   it('reads actual MET forecasts along one time cursor with synchronized values',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新','两地通勤预报',
       async({data,control,view,host})=>{
         expect(await control('date').inputValue()).toBe('0')
         expect(await host.locator('.field svg path').count()).toBe(data.exploration.labels.length)
+        const reader=control('trace-reader')
+        const bounds=await reader.boundingBox()
+        const frame=await host.boundingBox()
+        expect(bounds.width).toBeGreaterThan(frame.width/2)
+        await reader.click({position:{x:bounds.width*.6,y:bounds.height/2}})
+        expect((await view()).t).toBe(data.rows[Math.round((data.rows.length-1)*.6)][0])
+        await control('latest').click()
         await control('next').click()
         await control('measure').selectOption('1')
         await control('trace-1').click()
@@ -224,6 +302,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         await control('latest').click()
         expect(await control('date').inputValue()).toBe('0')
+        await control('date-range').click()
+        await control('date-from').selectOption('3')
+        await control('date-to').selectOption('9')
+        expect((await view()).span).toEqual([data.rows[3][0],data.rows[9][0]])
+        await control('trace-reader').press('End')
+        expect((await view()).t).toBe(data.rows[9][0])
+        for(const [i,v] of data.rows[9].slice(1).entries()){
+          const td=control('trace-'+Math.floor(i/2)).locator(':scope > *').nth(i%2+1)
+          expect(await td.textContent()).toBe(v.toLocaleString('zh-CN'))
+        }
+        await control('date-clear').click()
+        expect((await view()).t).toBe(data.rows[9][0])
       })
   },65000)
 
@@ -453,6 +543,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const source=await raw()
       expect(await visible()).toEqual(['sort-1','sort-2','sort-4'])
       const fields=compositionData(data)
+      const columns=host.locator('.field-row .field-value.dot')
+      expect(await columns.count()).toBe(data.rows.length)
+      expect(await columns.evaluateAll(items=>items.every(el=>{
+        const box=el.getBoundingClientRect()
+        const row=el.closest('.field-row').getBoundingClientRect()
+        return box.width>row.width*.17 && box.left>=row.left-1 && box.right<=row.right+1 &&
+          box.top>=row.top-1 && box.bottom<=row.bottom+1 && el.scrollWidth<=el.clientWidth+1
+      }))).toBe(true)
       expect(fields.some(m=>m.column===5)).toBe(false) // asset-specific units
       for(const k of [4,2,1]){
         const m=fields.find(m=>m.column===k)
