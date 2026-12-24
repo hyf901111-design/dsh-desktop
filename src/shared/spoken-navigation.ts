@@ -504,14 +504,28 @@ function navigationBody(words: string) {
 // Require at least the start of a built-in name. Return no completion.
 const pageOpeningPattern = new RegExp(pageOpening, 'u')
 const unfinishedPlace = new RegExp('^' + publicPageName + '[这那]一?$', 'u')
-export function pendingPageName(text: string) {
-  if (text.length > 36 || /[\r\n?？]/u.test(text)) return false
-  const body = navigationBody(text.replace(/ /gu,''))
+function pageFragment(body: string, streaming: boolean) {
   const lead = pageOpeningPattern.exec(body)
   if (!lead) return false
   const name = body.slice(lead[0].length)
-  return !!name && (unfinishedPlace.test(name) ||
+  if (streaming && name.length < 2 && /^(?:去|到|进)(?:一下)?$/u.test(lead[0])) return false
+  return !!name && ((!streaming && unfinishedPlace.test(name)) ||
     publicPages.some(page => page.length > name.length && page.startsWith(name)))
+}
+export function pendingPageName(text: string) {
+  return text.length <= 36 && !/[\r\n?？]/u.test(text) && pageFragment(navigationBody(text.replace(/ /gu,'')),false)
+}
+
+// Streaming only. An adverb by itself, a bare verb or a title cannot
+// start a read. 去/到/进 also occur in casual remarks, so wait for two
+// characters of a built-in name there. Never supply a missing character.
+const panePrefix = new RegExp('^' + paneAction + '(?:一下)?(?:[左右](?:侧边?|边|[边侧]的)|底部面?)$', 'u')
+export function navigationPrefix(text: string) {
+  if (text.length > 36 || /[\r\n?？]|^我(?:要|想)/u.test(text)) return false
+  const body = navigationBody(text.replace(/ /gu,''))
+  // 打开左侧的… can introduce an arbitrary item on the rail.
+  if (panePrefix.test(body)) return !body.startsWith('打开') || /(?:侧边|底部面)$/u.test(body)
+  return pageFragment(body,true)
 }
 
 export function fixedNavigationPhrase(text: string) {

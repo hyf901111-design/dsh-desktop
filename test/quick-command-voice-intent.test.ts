@@ -387,6 +387,43 @@ it('keeps natural client requests streaming as polite prefixes grow but not afte
     expect(gate.canStream(sample,true),sample).toBe(false)
 })
 
+it('starts a focused read on a named destination after a spoken lead-in, never on urgency alone',()=>{
+  const gate = new VoiceIntent()
+  for (const sample of [
+    '立刻去研究', '赶紧进入表', '快点切换到电子', '直接跳到定时', '来吧，收起右边',
+    '马上显示一下右侧', '顺手展开左侧边', '接下来展开底部面', '请马上前往演示',
+  ]) {
+    gate.reset()
+    expect(gate.canStream(sample,true),sample).toBe(false)
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(sample,false),sample).toBe(false)
+    expect(gate.canStream(sample,true),sample).toBe(true)
+  }
+  for (const sample of [
+    '马上去','赶紧进入','立刻去研','顺手把左','接下来展开','马上去研究院','快点打开窗户','快点打开左侧',
+    '直接跳到定时就可以了','来吧，收起右边是什么','赶紧进入表格吗？','马上去研究密码',
+    '同事说马上去研究','要是马上去研究','先别立刻去研究','我在练习，赶紧进入表',
+    '赶紧进入表，算了','赶紧进入表，先别动','马上显示一下右侧的验证码',
+  ]) expect(gate.canStream(sample,true),sample).toBe(false)
+  for (const sample of ['立刻去研究','快点切换到电子','直接跳到定时','赶紧进入表'])
+    expect(directedSpeech(sample,false,true),sample).toBe(false)
+})
+
+it('keeps questions about a spoken navigation command out of both reads and fallback actions',()=>{
+  const gate = new VoiceIntent()
+  for(const sample of ['打开研究看板是什么意思','马上去定时任务是啥意思啊？','来吧，收起右边是什么',
+    '麻烦你展开右侧边栏，会怎样','请进入电子表格有什么用','切回聊天是什么？','进入表格什么意思',
+    '现在就转到首页是啥意思','直接去定时任务, 会怎么样啊','塞壬，打开表格是什么意思']) {
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(sample,true,()=>true),sample).toBe(false)
+    expect(directedSpeech(sample,true,true),sample).toBe(false)
+    expect(gate.accept(sample,1000,undefined,false,undefined,true,()=>true),sample).toBeUndefined()
+    expect(confirmedTranscript(sample,'打开研究看板',true),sample).toBeUndefined()
+  }
+  for (const sample of ['输入“打开研究看板是什么意思”','搜索“进入表格有什么用”','麻烦进入知识库'])
+    expect(directedSpeech(sample,false,true),sample).toBe(true)
+})
+
 it('uses a complete, focused UI request for both streaming and final admission',()=>{
   for (const text of ['咱们去设置瞅一眼吧', '帮我看看刚才编辑过的项目', '查一下我们以前聊过的资产配置的会话',
     '你给我开个空白笔记', '笔记本，您可不可以替我切过去吗？']) {

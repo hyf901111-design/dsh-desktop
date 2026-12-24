@@ -3039,8 +3039,35 @@ it('holds audio during a partial rollback and resumes only after the prefix is a
   await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开笔记']))
 })
 
+it('streams only a focused destination prefix and drops a question even if both finals omit it',async()=>{
+  const f = commandCapture()
+  try {
+    startPhrase(f,'立刻去')
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(f.turns.flatMap(t=>t.frames)).toHaveLength(0)
+    f.emit({type:'partial',text:'立刻去研究'})
+    await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+    expect(f.run).not.toHaveBeenCalled()
+    const request='立刻去研究看板'
+    f.emit({type:'partial',text:request+'是什么意思'})
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+    f.emit({type:'partial',text:request})
+    pause(f,request)
+    f.turns[0]!.receive({type:'final',text:request+'。'})
+    await vi.waitFor(()=>expect(f.turns[0]!.signal.aborted).toBe(true))
+    expect(f.turns.flatMap(t=>t.frames)).toHaveLength(1)
+    expect(f.run).not.toHaveBeenCalled()
+    f.speak('打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>!t.signal.aborted && t.finished)).toBe(true))
+    f.turns.find(t=>!t.signal.aborted && t.finished)!.receive({type:'final',text:'打开笔记。'})
+    await vi.waitFor(()=>expect(f.run.mock.calls.map(([text])=>text)).toEqual(['打开笔记。']))
+  } finally {
+    f.panel.dispose()
+  }
+})
+
 it('does not revive a withdrawn stream even when the final loses the withdrawal', async () => {
-  for (const revision of ['不要打开表格','打开表格吗']) {
+  for (const revision of ['不要打开表格','打开表格吗','打开表格是什么意思','塞壬，打开表格, 是啥意思']) {
     const f = commandCapture()
     startPhrase(f, '打开表格')
     const stream = f.turns[0]!

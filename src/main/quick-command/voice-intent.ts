@@ -11,7 +11,7 @@ import { catalogAppRequest, clientCommands, clientTranscript } from '../../share
 import { repairVoiceLabel } from './voice-labels'
 import { commandWebsite } from './web'
 import { canPlanClient, clientSpeechAttempt } from './client-plan'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { fixedNavigationPhrase, navigationPrefix, withdrawnRequest } from '../../shared/spoken-navigation'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
@@ -41,8 +41,17 @@ const privateSpeech = /密码(?!管理器)|验证码|助记词|口令|私钥|密
 const addressedToOthers = /^(?:大家好|同事们|你们|同学们|各位|(?:老|小)[\p{Script=Han}]{1,2})[，,、]?(?:请你?|麻烦你?|帮我|给我)/u
 const reported = /(?:有人|别人|同事|[他她]们?)(?:刚刚?|曾经)?(?:说|问|让|叫|请|要求|建议)|(?:说|问|要求|建议|叫)(?:我|你|他|她|大家)(?:能|可|要|帮|给|把|去|先|再|打开|关闭)|(?:(?<![念读]给)我听|听见|听到|转述|你觉得|他说|她说|我说|你说|说过|说了|的时候)/u
 const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说[错反]了|口误)/u
+// “打开研究看板是什么意思” mentions the command. Keep quoted
+// fields, search terms and actual control explanations independent.
+export function navigationQuestion(text: string) {
+  if (text.length > 80 || !/[什啥怎]/u.test(text)) return false
+  // A preceding 现在 can already have been removed as a polite lead.
+  const words = withoutAddress(text,true).replace(/ /gu,'').replace(/^就[，,]?/u,'')
+  const request = /^(.+?)[，,]?(?:是(?:什么|啥)|是?(?:什么|啥)意思|(?:有|是)?什么用|会(?:怎样|怎么样))(?:呢|啊|呀)?[?？。.!！]?$/u.exec(words)?.[1]
+  return !!request && (navigationPrefix(request) || !!fixedNavigationPhrase(request))
+}
 function vetoSpeech(body: string,query=false) {
-  if (privateSpeech.test(body)) return true
+  if (privateSpeech.test(body) || navigationQuestion(body)) return true
   // Words after a field verb are literal dictation, not a retraction.
   const instruction = body.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
   return withdrawnRequest(instruction) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
@@ -275,6 +284,7 @@ export class VoiceIntent {
     if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
+    if (navigationQuestion(body)) return false
     const control=preferClient&&controlWords(request)
     if(preferClient&&(inspectionProof(request)||officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
@@ -285,6 +295,7 @@ export class VoiceIntent {
     if(preferClient && (work()||guidePrefix(request)))return true
     // Start sending speech while the named destination is still forming.
     // Do not relax the local veto or accept a partial as an instruction.
+    if (preferClient && !question.test(body) && !narration.test(body) && navigationPrefix(body)) return true
     if (preferClient && !question.test(body) && !narration.test(body) &&
         /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|带我|让我|我想|我要)(?:先|再|直接|顺便|帮我|给我|过去|回去)*(?:换到|切回|转到|去|看一下|瞧瞧|看看|拉开|调出|合上|藏起|收起|展开|切到|回到|进入|打开)(?:工作[首主]|定时|[左右]侧|右边栏|左边栏|底部|知[识事]|最近项|笔记|研究|看板|演示|图像|表格|聊天|设置|应用程|管理我|管理用|探索|插件|主题壁|[主首]页)/u.test(request) &&
         !/问|觉得|听|会不会|(?:过去|以后|过会|等会|稍后|待会)再|要是|如果|是否|手机|号码|密钥|证件/u.test(body)) return true
