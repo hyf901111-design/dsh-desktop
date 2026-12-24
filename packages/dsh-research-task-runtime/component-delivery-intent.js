@@ -14,6 +14,9 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // document edits and quoted instructions keep their original intent.
     const chatAction=action===clause?action:action.replace(/^(?:插入|放入|放)(?=\s*(?:[一两二三四五六七八九十\d]+\s*[张个份]\s*)?(?:(?:新的?|原生|可交互|可编辑)\s*)*(?:表格|图表|卡片|组件|柱状图|折线图)(?:组件|卡片)?\s*(?:$|[，,。；;！？!?：:]|用来|用于|展示|并|然后|以便|标题))/u,'添加')
     return chatAction
+      // 一块 is a natural counter for a board. Normalize only direct requests
+      // for that surface, never “一块数据”, a quote or a screenshot of a board.
+      .replace(/^((?:(?:请|麻烦|帮我|给我|我想|替我|顺便|先|再|别|不要|不用|无需|不必|暂不)\s*)*(?:做|搭|建|弄|搞|来))\s*一?块(?=[^，,。；;！？!?\t\n“”「」]{0,48}?(?:看板|仪表盘|监控面板)(?:\s*$|用于|用来|展示|方便|跟踪|追踪|吧|：|:))/u,'$1一个')
       // A source qualifier may precede bare 建. Normalize only direct requests
       // naming the board as the result, keeping leading negation and the raw input.
       .replace(/^((?:(?:请|麻烦|帮我|给我|为我|替我|先|再|不要|不用|无需|别|暂不|禁止)\s*)*)(?:仅|只)?(?:使用|利用|根据|基于|依据|参照|按照|按|用)[^，,。；;！？!?：:\t\r\n“”「」]{0,48}?(?:资料|材料|数据|原型|记录|台账|清单|报告|附件|文件|底稿|明细|表格|表)[ ]*(?:来)?建(?=(?:一[张个套])?[\p{L}\p{N} -]{0,24}?(?:工作台|看板|仪表盘)(?:[，,。；;！？!?：:]|$))/u,'$1创建')
@@ -182,6 +185,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   const otherDeliverable = /(?:代码(?:片段|示例)?|脚本|图片|图像|插画|照片|海报|摘要|名称)(?:给我)?(?:吧|即可)?$/u
   const creationQuestion = /(?:生成|创建|绘制|制作)[^，。；;\n]{0,50}(?:需要多久|要多久|多长时间|要几分钟|要多少时间|为什么.{0,6}慢|的成功率(?:是|有)?多少)/u
   const targets=shortBoardCard ? [boardPlacement && namedBoard && scope === 'creation' ? 'workbench' : 'component'] : []
+  // On a research surface, an expressly retained or periodically refreshed
+  // reading collection with source and display requirements is a delivery.
+  // Merely opening, reading or querying a board does not authorize creation.
+  const collection=scope==='research'&&
+    /(?:保留为|保存为|留作|存为)(?:历史|长期|研究|永久)?(?:资料|档案|快照|记录)|(?:每天|每日|每周|每月|定期|持续)(?:自动)?(?:更新|跟踪|追踪|刷新)/u.test(request)&&
+    /(?:ISSN|Crossref|期刊|论文|新闻|公告|研报|文献)/iu.test(request)&&
+    /(?:展示|列出|显示|保留|标题.{0,14}(?:链接|打开|跳转|DOI)|作者.{0,10}(?:日期|时间))/iu.test(request)&&
+    !/(?:为什么|如何|怎样|怎么|是否|能否|已有|现有|当前|原有|之前|刚才|这块|这个|那块|只读|仅查看|不要|不必|不需要|不用|无需|[？?]|手动容器|独立网页|导出)/u.test(request)&&
+    !authoredClauses.some(creationDenied)
   let addsToCurrentBoard = false
   const text = deliveryClauses(request).filter(clause => {
     // Past creation describes an existing object; it is not a new action.
@@ -205,7 +217,8 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const namesBoardOutput = explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
-    const accepted=create&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const placedCollection=collection&&/^(?:(?:请|帮我|我想|想|希望|需要)\s*)+在(?:研究)?(?:看板|工作台|画布)(?:上|里|内|中)(?:读|阅读|跟踪|追踪|关注|浏览|监测)/u.test(action.trim())
+    const accepted=(create||placedCollection)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
       targets.push(explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
