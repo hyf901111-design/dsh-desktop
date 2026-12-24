@@ -103,6 +103,8 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 }
 
 export function interfaceVeto(raw:string){
+  // A scoped reset must not absorb a second request to remove records.
+  if (/(?:把|将)(?:这些|所有|当前的?|那些|全部)?(?:任务|插件|文件|条目|记录)(?:也|都|全|一并|顺便|给我){0,3}(?:清[空除掉理了]|删[除掉了])/u.test(compact(raw))) return true
   if (verifyComparison(raw)) return false
   if(/^(?:刚才|刚刚|方才|昨天|之前|我听)[\p{Script=Han}]{1,7}(?:说|提到|讲)[，,]?要?(?:把|将|切换|打开|展开|关闭|收起)/u.test(compact(raw)))return true
   const plain = compact(qualifiedInterface(raw) ?? raw)

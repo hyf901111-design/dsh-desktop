@@ -1308,6 +1308,37 @@ it('takes a fronted keyword from a request for search results without changing t
   }finally{await page.close()}
 })
 
+it('only clears the current search for an explicit polite reset, keeping the active task tab',async()=>{
+  const {page,probe,run,state,navigate}=await fixture()
+  const field=page.locator('.st-search input')
+  try {
+    await run('切换到已完成标签')
+    await run('搜索秋季检查')
+    expect((await probe({})).selected?.status).toBe('completed')
+    expect(await field.inputValue()).toBe('秋季检查')
+    navigate.mockClear()
+    const ask='能不能顺便把搜索框里的字都清了'
+    for (const [a,b] of [
+      ['搜索框里的字都清了吗？'], ['能不能告诉我搜索框里的字怎么清？'],
+      ['能帮我看看搜索框里的字清了没？'], ['我说的是'+ask+'？'],
+      [ask+'，算了先别动'], [ask+'，顺手把任务也清了'],
+      ['清空搜索框，再把所有任务都删掉'], ['把任务清了，顺便清空搜索框'],
+      [ask+'？', '能不能把任务状态也清掉'],[ask+'？', '搜索框里的字都清了吗？'],
+    ]) {
+      await run(a!,b??a!).catch(()=>{})
+      expect(await field.inputValue(),a).toBe('秋季检查')
+    }
+    for (const words of [ask,'可以帮我把搜索栏里的内容清空吗','能不能把搜索框里那些字全清掉']) {
+      await run('搜索秋季检查')
+      await run(words+'？',words)
+      expect(await field.inputValue(),words).toBe('')
+    }
+    expect((await probe({})).selected?.status).toBe('completed')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a polite request to find a term only in a named list, not an information question',async()=>{
   const {page,probe,ui,run,navigate,state}=await fixture()
   const field=page.locator('.st-search input')

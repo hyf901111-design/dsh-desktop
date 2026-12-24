@@ -264,7 +264,21 @@ function precedingTerm(raw: string) {
   return { term, category, key:phrase.replace(/[，,]/gu,'') }
 }
 
+// A question about whether the field is empty is a read. Only a complete
+// request directed at the search text can clear it, never the other filters.
+function politeClear(raw: string) {
+  if (raw.length > 56 || /[\r\n]/u.test(raw)) return
+  const text = raw.replace(/ /gu, '').replace(/[?？。！!]$/u, '')
+  if (/^(?:你|您)?(?:能不能|可不可以|可以|能否|能)(?:顺便|帮我|给我|替我){0,2}(?:把|将)(?:当前的?|这个)?搜索[框栏](?:里面|里|中|内)(?:的|[这那]些)?(?:文字|字|内容|关键[字词])(?:都|全都?|全部)?(?:清[空掉除理了]|抹掉|去掉)(?:一下)?(?:吗|吧|呗)?$/u.test(text))
+    return text
+}
+
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const clear = politeClear(a), peer = b && politeClear(b)
+  if (clear || peer) {
+    if (!clear || clear !== peer || view.busy || !view.fields.search) throw Error(invalid)
+    return [{field:'search', value:''}]
+  }
   const repeat = b && repeatedLookup(a,b)
   if (repeat) {
     if (!view.fields.search || !scopedTerm(view, '再', repeat)) throw Error(invalid)
