@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
+import { choiceRevision, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
@@ -102,6 +102,7 @@ export class ChoiceAudio {
   private blocked = false
   private retry?: 'pending' | 'restored' | 'correction'
   private repeatedControl = false
+  private correctionWitness?: string
   private requestStem?: string
   private pendingLabel?: string
   private spellingStart?: number
@@ -157,6 +158,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     if (this.blocked) return
+    if (source === 'local' && this.correctionWitness !== undefined) this.correctionWitness = revisionWords(text)
     const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
     const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
@@ -195,6 +197,25 @@ export class ChoiceAudio {
         this.local = this.requestStem = stem
         this.retry = 'pending'
         return
+      }
+      if ((!this.retry || this.retry === 'correction') && !part.startsWith(this.local)) {
+        const hold = !this.retry && heldRetraction(this.local,part)
+        if (hold && this.pendingLabel === this.local) {
+          this.cancelEarly()
+          this.pendingLabel = hold
+          this.correctionWitness = revisionWords(text)
+          this.retry = 'correction'
+          return
+        }
+        const tap = correctedTapOverlap(this.pendingLabel ?? this.local,part)
+        if (tap && (!this.pendingLabel || tap.prefix.startsWith(this.pendingLabel))) {
+          this.cancelEarly()
+          this.local = tap.prefix
+          this.correctionWitness = revisionWords(text)
+          this.pendingLabel = tap.restored ? undefined : tap.prefix
+          this.retry = 'correction'
+          return
+        }
       }
       const rolling = rollingStatus(part,this.pendingLabel)
       if (rolling) {
@@ -304,6 +325,7 @@ export class ChoiceAudio {
     if (!choice || !reader.ready || signal.aborted || !this.frames.length) return
     const expected = revisionPrefix(choice.words)
     const consistent = () => !this.blocked && !this.pendingLabel && !!this.local &&
+      (this.correctionWitness === undefined || this.correctionWitness === choice.words) &&
       (this.retry === 'correction' ? expected === revisionWords(this.local) :
         !this.retry && expected.startsWith(revisionWords(this.local))) &&
       choice.words.startsWith(revisionWords(this.remote))

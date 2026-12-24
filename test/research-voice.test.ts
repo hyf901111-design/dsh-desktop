@@ -1936,6 +1936,46 @@ describe('Siren choice corroboration', () => {
       }
     })
 
+  it('requires a complete device preview and both finals after the second selection verb changes length',async()=>{
+    const before='劳驾选已暂停这一栏',clause=before+'刚才那个说错了',verb=clause+'点击'
+    const final=verb+'已开启那一栏'
+    const echo=[before,before+'一栏刚才',before+'一栏那',clause]
+    const contraction=[...echo,verb,clause+'点',clause+'点已开',verb+'已开']
+    const expansion=[clause,clause+'点已',verb+'已']
+    for(const [parts,other,allowed] of [
+      [[...expansion,final],final,true],[[...contraction,final],final,true],
+      [expansion,final,false],[contraction,final,false],
+      [[...contraction,final],final.replace('点击','点'),false],
+      [[...expansion,final],final.replace('说错了','说反了'),false],
+      [[...expansion,final+'不对',final],final,false],
+      [[...contraction,clause+'点已完成',final],final,false],
+      [[...echo,clause+'点已完',verb+'已开',final],final,false],
+      [[before,before+'一栏刚才',before+'一栏这',final],final,false],
+      [[clause+'点',clause+'选',final],final,false],
+      [[...expansion,final.replace('开启','开启开启')],final,false]
+    ] as const){
+      const {f,binding,run,editor,control}=pairedCapture(async()=>other)
+      binding.mode='scheduled'
+      try{
+        startPhrase(f,parts[0]!)
+        for(const text of parts.slice(1))f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness:final,peer:'',reviewTail:Buffer.alloc(4200)})
+        f.emit({type:'state',state:'transcribing'})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:final})
+        if(allowed){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击已开启标签',readOnly:false})
+        }else{
+          await new Promise(resolve=>setImmediate(resolve))
+          expect(run,parts.join('|')).not.toHaveBeenCalled()
+        }
+        for(const fn of [editor,control,f.run])expect(fn).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('holds echoed correction and tap fragments until a clean preview and both full readings restore them',async()=>{
     const lead='请切到已开启刚才那个说错了'
     const tap=lead+'选一下'

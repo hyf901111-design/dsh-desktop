@@ -82,7 +82,7 @@ export function controlOverlap(previous: string, next: string) {
 // The device may issue 点一下 → 点一 → 点一下一 or echo the start
 // of a verb before revealing a target. Only hold an anchored request
 // prefix, never shorten existing evidence or modify a final.
-const lead = '^(?:请你?|麻烦你?|帮我|给我|替我|再|先|然后|接着|接下来|现在|顺手){0,4}'
+const lead = '^(?:请你?|麻烦你?|劳驾|帮我|给我|替我|再|先|然后|接着|接下来|现在|顺手){0,4}'
 const assignStart = new RegExp(lead + '把$', 'u')
 const assignEcho = new RegExp(lead + '把(?:任务)?(状态|类型)(?:切换?|改|调|设)([成到为])\\2(\\p{Script=Han}{0,3})$', 'u')
 const assignLead = new RegExp(lead + '把(?:任务)?(?:状态|类型)', 'u')
@@ -397,6 +397,39 @@ export function restoredSelection(previous: string, next: string) {
 }
 const namedSelector = new RegExp(lead + selectVerb + noun + '的?$', 'iu')
 const beforeCorrection = new RegExp(lead + selectVerb + noun + tabSuffix + '$','iu')
+
+// Preserve a retraction when overlapping speech windows repeat the
+// preceding role but temporarily hide 刚才/刚刚. Only the literal return
+// of that same phrase can discharge this constraint.
+export function heldRetraction(previous: string, next: string) {
+  const prior = /^(.+[这那]一栏)我?刚(?:才|刚)$/u.exec(previous)
+  if (!prior || !beforeCorrection.test(prior[1]!)) return
+  const repeated = prior[1] + '一栏'
+  const fragment = next.slice(repeated.length)
+  if (next.startsWith(repeated) && /^[那这]个?$/u.test(fragment)) return previous + fragment
+}
+
+// At the *second* selection the tap can change length as a noun arrives
+// (点已 → 点击已, or 点击 → 点 → 点文件). Retain the longer verb and
+// the entire noun prefix. This does not infer the target from 已, or
+// change the text of either final. Require a subsequent full correction
+// on this selector before considering an independent acoustic reading.
+const correctedTap = new RegExp('(' + lead + corrected + ')(点[击按]?|选[择中]?)([\\p{Script=Han}a-z]{0,4})$', 'iu')
+export function correctedTapOverlap(previous: string, next: string) {
+  if (previous.length > 64 || next.length > 64 || !/[错反]了|口误|不对/u.test(previous)) return
+  const match = correctedTap.exec(previous)
+  if (!match) return
+  const stem = match[1]!, verb = match.at(-2)!, tail = match.at(-1)!
+  const current = correctedTap.exec(next)
+  if (!current || current[1] !== stem) return
+  const action = current.at(-2)!, fragment = current.at(-1)!
+  if (action.length === verb.length || action[0] !== verb[0] || !fragment.startsWith(tail)) return
+  const longer = verb.length > 1 ? verb : action
+  const prefix = stem + longer
+  if (![...labels.keys()].some(label =>
+    label.startsWith(fragment.toLowerCase()) && choiceRevision(prefix + label))) return
+  return { prefix: prefix + fragment, restored: action === longer }
+}
 // A sliding preview can echo the end of the switch or the beginning
 // of the retraction. Hold the whole original selector and every word
 // of the objection. Only a subsequent clean prefix may release it.
