@@ -3,6 +3,9 @@ export const WORKBENCH_TABS_GUIDANCE = '页面组织也是交付内容：用户�
 export function validateWorkbenchTabs(value, panelCount, originalRequest='') {
  const requested=String(originalRequest).match(/(?:具备|包含|需要|创建|分成|分为|用|有)?\s*([1-9]\d?|[一二三四五六七八九十两])\s*个\s*(?:页签|标签页)/u)
  const count=requested ? Number(requested[1])||({'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10}[requested[1]]) : null
+ // A planner may serialize an absent optional array as []. Never
+ // interpret that as an instruction to flatten requested pages.
+ if(Array.isArray(value)&&!value.length&&!/(?:页签|标签页|分[页栏]|选项卡|\btabs?\b)/iu.test(originalRequest))return undefined
  if(value===undefined){
   if(count&&!/(?:不需要|不要|无需|不用).{0,8}(?:页签|标签页)/u.test(originalRequest))throw Error(`用户要求 ${count} 个页签。请提交 tabs:[{name:"名称",panelIndexes:[0,1]}]，不能用平铺面板或文字说明代替实际页签。`)
   return undefined
