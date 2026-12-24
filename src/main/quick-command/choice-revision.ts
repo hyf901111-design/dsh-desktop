@@ -306,6 +306,27 @@ export function choiceRevision(text: string) {
   }
 }
 
+// A recognizer can retract the verb across a status boundary. Retain
+// the longest constraint, even if the next window has only the noun.
+// This is not a transcription. A subsequent literal preview must still
+// restore the verb and both labels before either final can be used.
+export function rollingStatus(part: string, held?: string) {
+  if (part.length > 64) return
+  const first = /^悬疑([开完暂]?)$/u.exec(part)
+  if (first) {
+    if (held && !/^选已[开完暂]?$/u.test(held)) return
+    return held && !first[1] ? held : '选已' + first[1]
+  }
+  if (!held) return
+  if (held.startsWith('选已')) {
+    const bare = /^(已(?:暂停|开启|完成))\1?(不(?:对[点选]?)?)?$/u.exec(part)
+    if (bare) return '选' + bare[1] + (bare[2] ?? '')
+  } else if (/悬疑已[开完暂]$/u.test(part) && /选已(?:暂停|开启|完成)$/u.test(held) &&
+             part.replace('悬疑已','选已') === held.slice(0,-1)) {
+    return held
+  }
+}
+
 // In a device preview 选已 can momentarily become 悬疑 and then be
 // repeated literally. Only hold this transition between different status
 // labels. Never swallow a bare 暂停, a complete objection or a final.

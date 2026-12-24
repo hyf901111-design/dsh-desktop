@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
@@ -194,6 +194,15 @@ export class ChoiceAudio {
             !(filter && this.requestStem && filter.startsWith(this.requestStem))) return this.block()
         this.local = this.requestStem = stem
         this.retry = 'pending'
+        return
+      }
+      const rolling = rollingStatus(part,this.pendingLabel)
+      if (rolling) {
+        if ((this.retry && this.retry !== 'correction') || !rolling.startsWith(this.local) ||
+            (this.pendingLabel && !rolling.startsWith(this.pendingLabel))) return this.block()
+        this.cancelEarly()
+        this.pendingLabel = rolling
+        this.retry = 'correction'
         return
       }
       const echo = correctionOverlap(part)

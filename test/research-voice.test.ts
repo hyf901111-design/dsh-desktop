@@ -1865,7 +1865,25 @@ describe('Siren choice corroboration', () => {
     const clause='选文件资料不对点一下', switched=clause+'经验记忆那个标签'
     const merged=['选文','选文文件','选文件','选文件资料',clause,clause.slice(0,-1),clause+'一']
     const reversed='请点经验记忆说错了选一下文件资料'
+    const first='选已开启不对选已完成标签'
+    const drift=['悬疑','悬疑开','悬疑','已开启','已开启已开启不对','已开启已开启不对选']
+    const old='别点全部', secondStatus=old+'选已暂停标签'
+    const rolling=[old,old+'选',old+'悬疑',old+'悬疑选已暂停',old+'悬疑已暂',old+'全部选已暂停']
     for (const [mode,series,witness,final,other,expected] of [
+      ['scheduled',[...drift,first],first.slice(0,-1),first,first,'点击已完成标签'],
+      ['scheduled',drift,first,first,first,''],
+      ['scheduled',[...drift,first.slice(0,-1)],first,first,first,''],
+      ['scheduled',[...drift,first],first,first,first.replace('已开启','已暂停'),''],
+      ['scheduled',[...drift,first],first,first,first.replace('已完成','已暂停'),''],
+      ['scheduled',[...drift,first],first,first,first.replace('选已','悬疑'),''],
+      ['scheduled',[...drift,first+'别选',first],first,first,first,''],
+      ['scheduled',['悬疑暂','悬疑','已开启',first],first,first,first,''],
+      ['scheduled',['悬疑开','已开启已完成不对',first],first,first,first,''],
+      ['scheduled',['悬疑开','已开启已开启不要选',first],first,first,first,''],
+      ['integrations',[...drift,first],first,first,first,''],
+      ['scheduled',[...rolling,secondStatus],secondStatus,secondStatus,secondStatus,'点击已暂停标签'],
+      ['scheduled',[...rolling,old+'悬疑已完',secondStatus],secondStatus,secondStatus,secondStatus,''],
+      ['scheduled',rolling.slice(0,-1),secondStatus,secondStatus,secondStatus,''],
       ['knowledge',[...merged,switched],switched.slice(0,-1),switched,switched,'点击经验记忆标签'],
       ['knowledge',['请点经','请点经经验','请点经验',reversed],reversed,reversed,reversed,'点击文件资料标签'],
       ['knowledge',['请点经','请点','请点经验',reversed],reversed,reversed,reversed,'点击文件资料标签'],
