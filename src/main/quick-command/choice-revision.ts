@@ -376,6 +376,12 @@ export function heldReplacement(previous: string, next: string) {
 // name fragment, and only a complete correction may use this recovery.
 export function restoredSelection(previous: string, next: string) {
   if (previous.length > 64 || next.length > 64) return false
+  // A provisional 接 can resolve to 切到 before the first option.
+  // Keep the exact courtesy prefix. Neither preview may name a target.
+  // The caller requires a complete, explicitly corrected preview and
+  // two matching finals, and disables the fast path for ordinary taps.
+  if (/^(?:帮我|替我|给我|请你?|麻烦你?)接$/u.test(previous))
+    return next === previous.slice(0,-1) + '切到'
   const restart = restartedSelection.exec(previous)
   const match = restart ?? clippedSwitch.exec(previous)
   if (!match) return false

@@ -346,6 +346,8 @@ it('requires a unique status across overlapping prefixes and two unmodified fina
 
 it('reserves a resegmented action for a complete restored correction on the same selector',async()=>{
   const scenarios = [
+    ['帮我接','帮我切到','帮我切到文件资料这一栏说错了点一下经验记忆按钮','经验记忆'],
+    ['麻烦你接','麻烦你切到','麻烦你切到应用口误选技能标签页','技能'],
     ['麻烦选中选文件','麻烦选文件','麻烦选文件资料口误点经验记忆标签','经验记忆'],
     ['请点击点技能','请点技能','请点技能说反了点应用按钮','应用'],
     ['选应用不对切插','选应用不对切到插','选应用不对切到插件标签页','插件'],
@@ -370,6 +372,32 @@ it('reserves a resegmented action for a complete restored correction on the same
       expect(await turn.revise(reader,whole,live),sequence.join('/')).toBe(ok?'点击'+target+'标签':undefined)
     }
   }
+})
+
+it('only holds a provisional switch before either preview has a target', async()=>{
+  const whole='给我切到已开启口误选已暂停标签'
+  for(const [first,second] of [
+    ['给我接到','给我切到'],['给我接已开启','给我切到'],
+    ['给我接','给我切到已开启'],['给我接','给我换到'],
+    ['给我别接','给我切到'],['给我接','给我先切到'],
+    ['给我接','帮我切到'],['给我接','给我切到已完成'],
+  ] as const){
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(5200),5200)
+    for(const p of [first,second,whole])turn.observe('local',p)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>whole)}
+    expect(await turn.revise(reader,whole,live),first+'/'+second).toBeUndefined()
+    expect(reader.decode).not.toHaveBeenCalled()
+  }
+  const turn=new ChoiceAudio(),ordinary='请切到插件'
+  turn.push(Buffer.alloc(6400),6400)
+  for(const p of ['请接','请切到',ordinary])turn.observe('local',p)
+  turn.observe('remote',ordinary)
+  const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>ordinary)}
+  turn.pause(16384,false,ordinary,reader)
+  expect(await turn.confirm(reader,ordinary,ordinary,live)).toBe(false)
+  expect(turn.lateCandidate(ordinary,ordinary)).toBe(false)
+  expect(reader.decode).not.toHaveBeenCalled()
 })
 
 it('does not use a restarted correction verb to accelerate an ordinary action or overwrite an objection', async()=>{
