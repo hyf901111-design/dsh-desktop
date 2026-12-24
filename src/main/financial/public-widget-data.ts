@@ -167,10 +167,25 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     if(!rows.size&&failure)throw failure
     return rows
    }
+   // Only mainland A shares have the verified CNY amount convention below.
+   // Never approximate turnover as last price times volume or read the
+   // index/HK/US fields at these offsets.
+   const equityTurnover=(s:SymbolRef,raw:string|undefined)=>{
+    if(!(s.market==='SH'&&/^6\d{5}$/.test(s.code)||s.market==='SZ'&&/^[03]\d{5}$/.test(s.code))||
+       !raw||!/^\d{1,16}(?:\.\d{1,6})?$/.test(raw))return {}
+    const turnoverCny=Number(raw)
+    return turnoverCny<=Number.MAX_SAFE_INTEGER?{turnoverCny}:{}
+   }
    const parseQuote=(s:SymbolRef,fields:string[]|undefined)=>{
     if(!fields||!(s.market==='US'?(fields[2]===quoteCode(s.code)||fields[2]?.startsWith(quoteCode(s.code)+'.')):fields[2]===s.code))throw Error('暂无该证券可用行情')
     const price=number(fields[3]),asOf=tradingDate(fields[30]??'');if(price===null||price<=0||!asOf)throw Error('暂无该证券有效行情')
-    return {...s,price,priceChange:number(fields[31]),changePercent:number(fields[32]),asOf,quotedAt:quoteTimestamp(fields[30]??'',s.market),quality:'公开报价 · 时效未确认',source:'腾讯财经'}
+    // The amount in the price/lot/amount tuple is in yuan. The separate
+    // volume and ten-thousand-yuan totals cross-check its shape and scale.
+    const tuple=fields[35]?.split('/'),total=number(fields[37]),amount=number(tuple?.[2])
+    const turnover=tuple?.length===3&&number(tuple[0])===price&&number(tuple[1])!==null&&
+     number(tuple[1])===number(fields[36])&&total!==null&&total>=0&&amount!==null&&
+     Math.abs(total*10000-amount)<=10000?equityTurnover(s,tuple[2]):{}
+    return {...s,...turnover,price,priceChange:number(fields[31]),changePercent:number(fields[32]),asOf,quotedAt:quoteTimestamp(fields[30]??'',s.market),quality:'公开报价 · 时效未确认',source:'腾讯财经'}
    }
    const sinaQuotes=async(symbols:SymbolRef[])=>{
     const rows=new Map<string,string[]>()
@@ -186,7 +201,7 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const price=number(fields?.[3]),previous=number(fields?.[2]),asOf=tradingDate(fields?.[30]??''),quotedAt=quoteTimestamp((fields?.[30]??'')+' '+(fields?.[31]??''),s.market)
     if(price===null||price<=0||!asOf||!quotedAt)throw Error('暂无该证券有效行情')
     const priceChange=previous!==null&&previous>0?price-previous:null
-    return {...s,price,priceChange,changePercent:priceChange!==null?priceChange/previous!*100:null,asOf,quotedAt,source:'新浪财经',quality:'公开报价 · 时效未确认'}
+    return {...s,...equityTurnover(s,fields?.[9]),price,priceChange,changePercent:priceChange!==null?priceChange/previous!*100:null,asOf,quotedAt,source:'新浪财经',quality:'公开报价 · 时效未确认'}
    }
    const history=async(s:SymbolRef,period:string,adjustment:string)=>{
     let id=symbolId(s)
