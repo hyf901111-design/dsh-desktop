@@ -675,6 +675,21 @@ static double AddressedPause(NSString *words, double span) {
   if ([transfer firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.82, 3.6 * pace);
 
+  // Speech can render “三百一十…五” as 310 while the ones digit is
+  // still to come. A slow, single assignment ending at a place-value
+  // boundary gets a short grace period. Never supply a digit or change
+  // the transcript. Units, particles and completed pairs need no grace.
+  if (([s hasSuffix:@"0"] || [s hasSuffix:@"十"] || [s hasSuffix:@"百"] || [s hasSuffix:@"千"]) &&
+      ([s containsString:@"把"] || [s containsString:@"将"])) {
+    static NSRegularExpression *const roundValue = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:请你?|麻烦你?|帮忙|帮我|替我|给我|快点?|马上|赶紧|立刻|先|现在){0,4}[把将]"
+         "(?:[A-Za-z]{1,3}[1-9][0-9]{0,6}|(?!.*(?:再把|再将|然后|接着|[改调设换][为成到].+[改调设换]|搜索|输入))"
+         "[\\p{Han}]{2,22})(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)"
+         "(?:[1-9][0-9]{0,7}0|[一二三四五六七八九零两百十千]{0,8}[十百千])$" options:0 error:nil];
+    if ([roundValue firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.76, 3 * pace);
+  }
+
   // Only the first explicitly addressed assignment can reserve a
   // beat for a second one. A bare option or a rapid edit ends normally.
   if (pace < .25 || !([s containsString:@"把"] || [s containsString:@"将"])) return 0;

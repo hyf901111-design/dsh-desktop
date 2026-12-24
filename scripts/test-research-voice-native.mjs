@@ -1799,6 +1799,51 @@ test('uses the speaker’s pace for a short table preface, addressed filter or p
   }
 })
 
+test('keeps a slow round amount until its ones digit or a real end of speech',async()=>{
+  const feed=(ms,voice)=>native.__testCommandAudio(16000,voice?
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer):
+    Buffer.alloc(16*ms*4))
+  for(const [i,[head,first,last,ms,hold]] of [
+    ['请将东湖那行订购数调到','240','246吧',4360,true],
+    ['把南山的预算改成','90','94',3180,true],
+    ['把C4改成','160','169',2600,true],
+    ['把访问量这一列的江北设为','三百二十','三百二十六',4540,true],
+    ['把北湖的客流量换成','200',null,4120,true],
+    ['把北湖的客流量换成','207',null,4120,false],
+    ['把北湖的客流量换成','200吧',null,4120,false],
+    ['把销量改成','80',null,920,false],
+    ['请把B2改成90再把C2改成','300',null,5260,false],
+    ['在列表里搜索','160',null,3120,false],
+  ].entries()){
+    const id='command-cloud-round-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset'].includes(e.type))
+      feed(ms,true)
+      native.__testResult(id,head+first,false,false)
+      feed(580,false)
+      native.__testTick(id,ms/1000+.58,.58,true,0)
+      await flush()
+      assert.equal(ends().length,hold?0:1,head+first)
+      if(last){
+        feed(530,true)
+        native.__testResult(id,head+last,false,false)
+        feed(510,false)
+        native.__testTick(id,ms/1000+1.62,.51,true,0)
+      }else if(hold){
+        feed(240,false)
+        native.__testTick(id,ms/1000+.82,.82,true,0)
+      }
+      await flush()
+      assert.deepEqual(ends().map(e=>e.type),['command-end'],head)
+      native.__testResult(id,head+(last??first),true,false)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[head+(last??first)])
+    }finally{native.cancel(id)}
+  }
+})
+
 test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
   const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
