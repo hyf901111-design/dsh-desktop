@@ -1443,6 +1443,46 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
   }
 })
 
+test('ends two fully assigned opposite sidebars on sampled quiet without shortening a missing object or a veto',async()=>{
+  const speech=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[words,complete]] of [
+    ['请你把右边栏展开来，然后把左侧栏折叠',true],
+    ['替我把左侧边栏展开一下，把右侧边栏收起',true],
+    ['将左侧栏隐藏接着把右边栏打开',true],
+    ['把右边栏打开再把左侧栏展开',true],
+    ['把右边栏展开来然后打开',false],
+    ['把右边栏展开来然后把左侧栏打开，',false],
+    ['把右边栏展开来然后把左侧栏文件夹打开',false],
+    ['把左侧栏折叠再把左侧栏打开',false],
+    ['把左侧栏展开然后别把右侧栏打开',false],
+    ['把左侧栏展开然后把右侧栏收起然后打开',false],
+    ['把左侧栏展开然后把右侧栏收起，再',false],
+    ['把左侧栏展开然后把右侧栏收起再帮我打开',false],
+  ].entries()) {
+    const id='command-cloud-complete-panes-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      speech(3380)
+      native.__testResult(id,words,false,false)
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','utterance'].includes(e.type))
+      silence(400)
+      native.__testTick(id,3.78,.40,true,0)
+      await flush()
+      assert.equal(ends().length,0,words)
+      native.__testTick(id,4.02,.64,true,0)
+      await flush()
+      assert.equal(ends().length,0,words+' without new PCM')
+      silence(200)
+      native.__testTick(id,4.08,.70,true,0)
+      await flush()
+      assert.deepEqual(ends().map(e=>e.type),complete?['command-end']:[],words)
+    } finally {native.cancel(id)}
+  }
+})
+
 test('does not extend a quick navigation, a final particle or an already specified second step',async()=>{
   for (const [i,[text,span]] of [
     ['请帮我切换到定时任务',1430],['切换到表格',1800],['去插件中心吧',1720],

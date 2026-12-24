@@ -574,6 +574,26 @@ static bool ClosedNavigation(NSString *words) {
   return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
 }
 
+// A verb at the end normally waits for an object. In two complete
+// 把… clauses the objects have both been named. This only sets the
+// silence budget. Final transcripts still go through the UI planner.
+static bool AssignedSidebars(NSString *words) {
+  if (words.length < 12 || words.length > 60 ||
+      ![words containsString:@"左"] || ![words containsString:@"右"]) return false;
+  static NSRegularExpression *const pair = [] {
+    NSString *subject = @"(?:把|将)([左右])(?:侧边?栏|边栏)";
+    NSString *command = [NSString stringWithFormat:
+        @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|先|现在)[，,]?){0,4}"
+         "%@(?:展开来?|打开|显示|收起来?|隐藏|折叠|关掉|关闭)(?:一下)?"
+         "[，,]?(?:然后再?|再|接着|同时|并且)?[，,]?(?:帮我|给我|替我)?"
+         "%@(?:展开|打开|收起|折叠|关掉|关闭)$",subject,subject];
+    return [NSRegularExpression regularExpressionWithPattern:command options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  NSTextCheckingResult *hit = [pair firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  return hit && [s characterAtIndex:[hit rangeAtIndex:1].location] != [s characterAtIndex:[hit rangeAtIndex:2].location];
+}
+
 // Only detect a possible boundary after complete filter assignments.
 // Never consume just the first half of an unfinished second condition.
 static bool ClosedTaskFilters(NSString *words) {
@@ -1908,7 +1928,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                       options:NSRegularExpressionSearch].location == NSNotFound &&
         ClientObservationCandidate(clause);
       const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || (punctuation && !needsObject);
-      if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
+      const bool pairedPanes = needsObject && silence >= .58 && quiet && !punctuation &&
+        !session.caution && !session.pauseAfterRewrite && AssignedSidebars(clause);
+      if (pairedPanes || silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
       }
