@@ -131,6 +131,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('reconciles annual gaps against every operand before switching references',async()=>{
+    const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
+    const result=await preparePublicDataPanel({type:'chart',title:'增速差距',reading:{rows:['lead | low','gap','pair']},
+      publicData:{profile:'world-bank-gap',requests:[{source:'world-bank',parameters_json:JSON.stringify(params)}]}},client)
+    const {data}=result
+    expect(readTemplateModel(JSON.parse(result.output)).data).toEqual(data)
+    const [measure]=compositionData(data)
+    expect(measure.pairedSource).toBe(true)
+    expect(measure.unit).toBe('%')
+    const absent={...data,detailRows:data.detailRows.slice(1)}
+    expect(compositionData(absent)[0].alreadyDifferenced).toBe(true)
+    await verify(result,async(f,data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('script#sherlock-template-data').textContent()
+      expect(await host.locator('.alternative').count()).toBe(3)
+      expect(await host.locator('.summary').count()).toBe(0)
+      if(width>600)expect(await host.locator('.tick:visible').allTextContents()).toEqual(data.labels)
+      for(const [a,b] of [[1,2],[0,2],[0,1]]){
+        await action('spread-'+a+'-'+b).click()
+        const [left,right]=[measure.series[a],measure.series[b]]
+        expect(await state()).toMatchObject({s:left.name,p:right.name})
+        const deltas=data.detailRows.map(r=>r[a+1]-r[b+1])
+        expect(deltas).toEqual(data.series.find(s=>s.name===left.name+' − '+right.name).values)
+        for(const [jump,select] of [['nearest',Math.min],['furthest',Math.max]]){
+          const index=deltas.map(Math.abs).lastIndexOf(select(...deltas.map(Math.abs)))
+          await action(jump).click()
+          expect((await state()).t).toBe(index===deltas.length-1?'':data.labels[index])
+          expect(await host.locator('.difference').innerText()).toContain('百分点')
+          expect(await host.locator('.difference').innerText()).toContain((deltas[index]>0?left:right).name+'高出')
+          expect(await action('bridge-'+index).getAttribute('aria-pressed')).toBe('true')
+        }
+        await action('swap').click()
+        expect(await state()).toMatchObject({s:right.name,p:left.name})
+      }
+      expect(await f.locator('script#sherlock-template-data').textContent()).toBe(original)
+    })
+  },60000)
+
   it('navigates World Bank annual differences without detaching the active year from the chart',async()=>{
     const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const result=await preparePublicDataPanel({type:'chart',title:'实际 GDP 年增速差距',publicData:{
@@ -233,6 +273,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
     })
   },60000)
+
+  it('carries the selected fixing between single-series inspection and a pair comparison',async()=>{
+    const rows=['focus','turn','pair']
+    const result=await preparePublicDataPanel({type:'chart',title:'相对期初涨跌',reading:{rows},
+      publicData:{profile:'ecb-cny-comparison',window:'1m'}},client)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      await action('prev').click()
+      const fixed=(await state()).t
+      expect(fixed).toBe(data.labels.at(-2))
+      expect(await host.locator('.bridge').count()).toBe(0)
+      await action('view-pair').click()
+      await action('swap').click()
+      const chosen=await state()
+      expect(chosen).toMatchObject({s:data.series[1].name,pair:true,t:fixed})
+      await action('view-trace').click()
+      expect(await state()).toMatchObject({s:chosen.s,t:fixed})
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),chosen)
+      expect(await state()).toEqual(chosen)
+      expect(await action('view-pair').getAttribute('aria-pressed')).toBe('true')
+      await action('edit').click()
+      await action('order-0-1').click()
+      await action('edit').click()
+      expect(await host.locator('.perspectives').count()).toBe(0)
+      expect(await host.locator('.bridge').isVisible()).toBe(true)
+      expect(await host.locator('.trace').first().isVisible()).toBe(true)
+    })
+  },55000)
 
   it('places the latest ECB quote inside each verified range with inspectable source fields',async()=>{
     const result=await preparePublicDataPanel({type:'kpi',title:'人民币参考汇率',

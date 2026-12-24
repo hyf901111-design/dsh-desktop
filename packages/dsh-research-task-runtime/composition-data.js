@@ -23,7 +23,37 @@ export function compositionData(data) {
      data.y2Unit||data.secondaryUnit||data.axes||data.stacked)return []
   const labels=data.labels,unit=typeof data.unit==='string'?data.unit:''
   if(!unique(labels)||data.series.some(r=>r.values.length!==labels.length))return []
-  if(chronological(labels))return block('',unit,labels,data.series)
+  if(chronological(labels)){
+   const original=block('',unit,labels,data.series)
+   if(!original.length||!data.series.every(r=>r.name.includes(' − ')))return original
+   // A set of differences is not a set of observations. Recover the operands
+   // only when the full dated detail reconciles with every plotted pair.
+   // Otherwise allow reading individual traces but never subtract them again.
+   original[0].alreadyDifferenced=true
+   const cols=data.detailColumns,raw=data.detailRows
+   if(!Array.isArray(cols)||cols.length<3||cols.length>9||!unique(cols)||!Array.isArray(raw)||
+      raw.length!==labels.length||raw.some((r,j)=>!Array.isArray(r)||r.length!==cols.length||
+        r[0]!==labels[j]||!r.slice(1).every(cell)))return original
+   const fields=cols.slice(1).map(c=>/^(.+?)（([^（）]+)）$/u.exec(c))
+   if(fields.some(f=>!f||f[2]!==fields[0]?.[2]))return original
+   const input=fields[0][2]
+   const scale=input==='%'?(unit==='百分点'?1:0):unit===input?1:
+    unit==='亿美元'&&input==='美元'?1e8:unit==='万人'&&input==='人'?1e4:0
+   if(!scale||fields.length*(fields.length-1)/2!==data.series.length)return original
+   const entries=new Map(data.series.map(r=>[r.name,r.values]))
+   for(let a=0;a<fields.length;a++)for(let b=a+1;b<fields.length;b++){
+    const deltas=entries.get(fields[a][1]+' − '+fields[b][1])
+    if(!deltas||!raw.every((r,i)=>{
+     const left=r[a+1],right=r[b+1]
+     return left===null||right===null?deltas[i]===null:(left-right)/scale===deltas[i]
+    }))return original
+   }
+   const operands=fields.map((f,i)=>({name:f[1],values:raw.map(r=>r[i+1]===null?null:r[i+1]/scale)}))
+   const recovered=block('',scale===1?input:unit,labels,operands)
+   if(!recovered.length)return original
+   recovered[0].pairedSource=true
+   return recovered
+  }
   if(data.series.length!==1||labels.length<2)return []
   return block(data.series[0].name,unit,[''],labels.map((name,i)=>({name,values:[data.series[0].values[i]]})))
  }

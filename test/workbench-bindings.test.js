@@ -22,6 +22,9 @@ it('keeps authored reading order through binding expansion and panel recovery',(
  expect(panelComposition({...panels[0]},originalRequest,panels)).toEqual({rows:panels[0].compose,first:'composed'})
  expect(panelComposition({...panels[2]},originalRequest,panels)?.first).toBe('original')
  expect(panelComposition({...panels[0]},'请用折线图',panels)?.first).toBe('original')
+ expect(panelComposition({...panels[0]},'我想看三条轨迹和差距',panels)?.first).toBe('original')
+ expect(panelComposition({...panels[1]},'我想看三条轨迹和差距',panels)?.first).toBe('composed')
+ expect(panelComposition({...panels[0],compose:['focus']},'一张图里看哪年换位，还要自己切换参照',panels)?.rows).toEqual(['pair'])
 })
 
 it('registers the full board schema with the installed tool compiler before a session can start',async()=>{

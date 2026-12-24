@@ -53,6 +53,9 @@ export function panelComposition(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ const paths=temporal&&profile!=='world-bank-gap'&&/(?:多|几|两|[二三四五六七八九十\d]+)条.{0,7}(?:轨迹|趋势|走势|曲线)/u.test(text)
+ const interactivePair=temporal&&/(?:反超|赶超|高低互换|名次互换|换位|切换参照|(?:参照|基准).{0,5}(?:改成|切换|换成)|交换对象)/u.test(text)&&
+   /(?:同[一张幅]|[一单]张|[一单]个|[一单]幅).{0,4}(?:图|组件)|自己.{0,4}(?:把|切换|选择)|能反复切换/u.test(request??'')
  const explicit=table?/原始|逐[年月日行]|明细|表格|对账|原表|查表|原数|台账|底表|清单/u.test(text):
    /折线|趋势线|[曲柱条]形?图|散点|面积图|折线图|走势图|直方图|条形|柱状|瀑布|热[力度]图|K线|蜡烛图|原图/iu.test(title)||
    /(?:只要|只看|保留|给我|画|展示|显示|用|放|[一二两三四五六\d]条).{0,7}(?:折线|趋势线|K线|曲线|条形图|柱状图|面积图|走势图|原图)/iu.test(request??'')
@@ -60,8 +63,8 @@ export function panelComposition(panel,request,neighbors){
  const own=neighbors?.findIndex(other=>other===panel||other.title===panel.title)??-1
  const same=authored&&own>0&&neighbors.slice(0,own).some(other=>other.type===type&&other.compose&&
     JSON.stringify(cleanComposition(other.compose))===JSON.stringify(authored))
- let rows=authored
- if(!rows||same){
+ let rows=interactivePair&&!explicit&&!paths?['pair']:authored
+ if(!rows||same&&!interactivePair){
   if(table) {
    if(!/比较|对比|排行|最大|最高|最低|谁|活跃|差异|涨跌|成交|动向|强弱/u.test(text))return
    rows=[/最低|最少/u.test(text)?'low':'lead','rank: name bar value']
@@ -86,7 +89,7 @@ export function panelComposition(panel,request,neighbors){
    rows=['series: name spark value change']
   }else return
  }
- return {rows,first:explicit?'original':'composed'}
+ return {rows,first:explicit||paths?'original':'composed'}
 }
 
 // Store the reading separately from the data and recipe. The same program

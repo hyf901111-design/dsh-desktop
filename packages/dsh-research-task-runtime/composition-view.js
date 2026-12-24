@@ -40,6 +40,8 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .dates{gap:1px;max-width:100%}
 .dates select{border-color:transparent;background:transparent;font-size:13px}
 .switches{margin-inline-start:auto;gap:2px}
+.perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
+.perspectives button[aria-pressed=true]{color:var(--primary);font-weight:610}
 .mode{color:var(--muted);min-height:26px}
 .mode[aria-pressed=true]{color:var(--sherlock-text);font-weight:610;background:var(--soft)}
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
@@ -142,22 +144,49 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .peer:last-child{justify-content:flex-end}
 .peer b{white-space:normal}
 .comparison{--up:var(--sherlock-chart-1);--down:var(--sherlock-chart-2)}
-.difference,.events{display:flex;align-items:baseline;gap:5px 14px;flex-wrap:wrap;margin-top:10px}
+.difference,.events,.extremes{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-top:7px}
 .difference strong{font-size:16px}
-.events{font-size:12px;gap:5px}
+.events,.extremes{font-size:12px;gap:4px}
+.extremes+.events{margin-top:2px}
 .events .hint{margin-right:6px}
-.bridge{display:flex;gap:8px;align-items:stretch;height:clamp(94px,24cqi,152px);margin-block:8px 4px}
+.bridge{display:flex;gap:10px;align-items:stretch;height:clamp(105px,21cqi,160px);margin-block:10px 7px}
 .delta-bars{display:flex;position:relative;flex:1}
-.delta-bars::before{content:'';position:absolute;inset:50% 0 auto;border-top:1px solid var(--muted)}
-.mark{position:relative;flex:1;padding:0;border-radius:2px}
-.mark[aria-pressed=true]{outline:1px solid var(--sherlock-text)}
-.mark i{position:absolute;left:14%;right:14%;min-height:1px;pointer-events:none}
-.dense .mark i{inset-inline:0}
-.mark .above{bottom:50%;background:var(--up);border-radius:2px 2px 0 0}
-.mark .below{top:50%;background:var(--down);border-radius:0 0 2px 2px}
-.mark .even{height:2px;top:50%;background:var(--sherlock-text)}
+.delta-bars::before{content:'';position:absolute;inset:var(--zero,50%) 0 auto;border-top:1px solid var(--muted)}
+.mark{position:relative;flex:1;padding:0;border-radius:3px}
+.mark[aria-pressed=true]{background:var(--wash);box-shadow:inset 0 0 0 1px var(--primary)}
+.mark i{position:absolute;left:16%;right:16%;max-width:66px;margin-inline:auto;min-height:1px;pointer-events:none}
+.mark .above{bottom:calc(100% - var(--zero));background:var(--up);border-radius:2px 2px 0 0}
+.mark .below{top:var(--zero);background:var(--down);border-radius:0 0 2px 2px}
+.mark .even{height:2px;top:var(--zero);background:var(--sherlock-text)}
 .mark .missing{top:0;bottom:0;background:repeating-linear-gradient(-45deg,transparent,transparent 3px,var(--rule) 3px,var(--rule) 4px)}
-@container (max-width:340px){.peers{gap:4px}.peer{flex-direction:column;align-items:start}.peer:last-child{align-items:end}}
+.mark .stamp{position:absolute;text-align:center;inset-inline:0;font-size:11px;line-height:15px;white-space:nowrap;color:var(--muted);pointer-events:none}
+.mark[aria-pressed=true] .stamp{color:var(--sherlock-text);font-weight:600}
+.dense .mark i{inset-inline:0}
+.delta-bars{container-type:inline-size}
+@container (max-width:520px){.mark:not(.few) .stamp{display:none}}
+@container (max-width:290px){.mark .stamp{display:none}}
+.spreads{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;border-top:1px solid var(--rule);margin-top:6px;padding-top:5px;order:1}
+.comparison{display:flex;flex-direction:column}
+.alternative{font-size:12px;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 7px}
+.alternative b{font-size:13px}
+.pair-slot{flex:3 1 min(340px,100%)}
+.comparison .range{padding-block:0;position:relative;justify-content:space-between;font-variant-numeric:tabular-nums}
+.range .middle{position:absolute;top:var(--zero);transform:translateY(-50%)}
+.axis.bar-legend{gap:10px;justify-content:space-between}
+.bar-legend .hint{text-align:center}
+.tick{position:absolute;top:calc(100% + 4px);font-size:11px;line-height:16px;color:var(--muted);pointer-events:none;white-space:nowrap;left:50%;translate:-50%}
+.mark[aria-pressed=true] .tick{font-weight:610;color:var(--sherlock-text)}
+.bridge:not(.labeled) .tick{display:none}
+.bridge.labeled{margin-bottom:21px}
+.bridge.labeled+.bar-legend{display:none}
+@container (max-width:425px){
+ .spreads>.hint{width:100%}
+ .alternative{font-size:12px;padding:4px 3px;gap:3px}
+ .peers{gap:4px}.peer{gap:2px 7px}.peer:last-child{justify-content:flex-end}
+ .difference{gap:2px 10px}
+ .extremes{gap:1px}
+}
+@container (max-width:320px){.peers .peer{flex-direction:column;align-items:start}.peers .peer:last-child{align-items:end}}
 /* document */
 @layer ework-workbench.ework-workbench{
  body[data-reading-mounted]:is([data-chart-template],[data-reading-active]){display:flex!important;flex-direction:column!important;height:auto!important;overflow:auto!important}
@@ -225,6 +254,7 @@ export function mountComposition(parse,stats,difference,clean,css){
  const initial=measures[0],temporal=initial.ticks.length>1
  const can=(key,d=initial)=>{
   const multi=d.series.length>1
+  if(d.alreadyDifferenced&&['lead','low','gap','pair','shift','rank','slope'].includes(key))return false
   if(['lead','low','gap','rank'].includes(key))return multi
   if(key==='pair')return temporal&&multi
   if(key==='slope')return temporal&&multi&&d.series.length<=10
@@ -243,8 +273,32 @@ export function mountComposition(parse,stats,difference,clean,css){
   }).join(' | ')).filter(Boolean)
   return result.length?result:temporal?['focus','turn']:['series: name bar value']
  }
- const defaults=fit(proposed)
+ // Adjust the suggested view only. An explicit arrangement saved by the
+ // reader remains authoritative. Two objects have just one possible gap;
+ // repeating that same number next to their comparison wastes the first row.
+ function suggest(){
+  if(initial.pairedSource)return ['pair']
+  const base=fit(proposed)
+  const all=base.flatMap(line=>line.split(' | ').map(kind))
+  const normalized=temporal&&initial.series.every(r=>r.values[0]===0)
+  const repeated=initial.series.length===2&&all.includes('pair')
+  const result=base.map(line=>line.split(' | ').filter(t=>{
+   if(repeated&&['lead','low','gap'].includes(t))return false
+   if(all.includes('series')&&all.includes('rank')&&kind(t)==='series')return false
+   if(all.includes('heat')&&all.includes('focus')&&all.includes('series')&&t==='heat')return false
+   return true
+  }).map(t=>normalized&&t.includes(': ')?t.split(' ').filter(f=>f!=='change').join(' '):t).join(' | ')).filter(Boolean)
+  return result.length?result:base
+ }
+ const defaults=suggest()
  let rows=defaults,active=0,current=initial.ticks.length-1,person=0,peer=1
+ // A one-series trace and a two-series difference are independent tasks.
+ // Let the reader switch between them while keeping the date and subjects.
+ // A custom layout (including explicitly side-by-side charts) stays intact.
+ const alternate=defaults.includes('pair')&&defaults.some(line=>line.split(' | ').includes('focus'))
+ const defaultPair=defaults[0]==='pair'
+ let pairFirst=defaultPair
+ const byTask=()=>alternate&&rows.join(';')===defaults.join(';')
  const primary=kind(rows[0].split(' | ')[0])
  if(['lead','rank','low','shift'].includes(primary)){
   const values=stats(initial,current)
@@ -265,6 +319,7 @@ export function mountComposition(parse,stats,difference,clean,css){
   const d=selected()
   const state={v:1,m:d.name,t:current===d.ticks.length-1?'':d.ticks[current],s:d.series[person].name,o:original}
   if(rows.some(line=>line.includes('pair')))state.p=d.series[peer]?.name
+  if(byTask()&&pairFirst!==defaultPair)state.pair=pairFirst
   if(rows.join(';')!==defaults.join(';'))state.r=rows
   node.setAttribute('data-workbench-chart-view',JSON.stringify(state))
  }
@@ -476,6 +531,11 @@ export function mountComposition(parse,stats,difference,clean,css){
    el(axis,'span','',withUnit(high,s.unit))
   }else el(axis,'span','hint','两期均缺测')
  }
+ const resize=typeof ResizeObserver==='function'?new ResizeObserver(records=>{
+  for(const {target,contentRect} of records){
+   if(target.isConnected)target.parentElement.classList.toggle('labeled',contentRect.width>=Number(target.dataset.ticks))
+  }
+ }):null
  function compare(p,s){
   const d=selected(),a=s.people[person],b=s.people[peer]
   const group=el(p,'div','comparison')
@@ -497,27 +557,80 @@ export function mountComposition(parse,stats,difference,clean,css){
    el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),s.differenceUnit))
    el(summary,'span','hint',s.at+' · '+a.name+' − '+b.name)
   }else el(summary,'span','hint',s.at+' 缺测，无法比较')
+  const samples=values.deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
   const wide=values.deltas.length>60
-  if(values.cap!==null){
+  if(samples.length){
+   // Allocate the vertical range to the observed signs and reserve room
+   // for the labels. Positive-only periods no longer leave half a plot blank.
+   const high=Math.max(0,...samples.map(t=>t.v)),low=Math.min(0,...samples.map(t=>t.v))
+   const domain=high-low
+   const top=high?16:3,space=100-top-(low?16:3)
+   const y=v=>!domain?50:top+space*((high-v)/domain)
    const graph=el(group,'div','bridge')
+   graph.style.setProperty('--zero',y(0)+'%')
    const axis=el(graph,'div','range')
-   const marks=values.cap?[fmt(values.cap,true),'0',fmt(-values.cap)]:['0']
-   for(const v of marks)el(axis,'span','',v)
+   if(high)el(axis,'span','',fmt(high,true))
+   else if(low)el(axis,'span','')
+   if(!domain||!high||!low||y(0)>25&&y(0)<75)el(axis,'span','middle','0')
+   if(low)el(axis,'span','',fmt(low))
    const bars=el(graph,'div','delta-bars')
-   const legend=el(group,'div','axis')
+   const period=d.ticks
+   const years=period.every(t=>/^\d{4}年?$/u.test(t))
+   const month=period.every(t=>/^\d{4}[-/]\d{2}[-/]\d{2}$/u.test(t)&&t.slice(0,4)===period[0].slice(0,4))
+   const label=years?t=>t.slice(0,4):month?t=>t.slice(5):t=>t
+   const labelWidth=years?34:month?40:70
+   bars.dataset.ticks=String(period.length*labelWidth)
+   resize?.observe(bars)
+   const legend=el(group,'div','axis bar-legend')
    el(legend,'span','',d.ticks[0])
-   el(legend,'span','',s.differenceUnit||'差值')
+   el(legend,'span','hint',s.differenceUnit||'差值')
    el(legend,'span','',d.ticks.at(-1))
    if(wide)bars.classList.add('dense')
    values.deltas.forEach((v,j)=>{
-    const mark=btn(bars,'mark','',()=>choose(person,j),'bridge-'+j)
+    const mark=btn(bars,'mark', '',()=>choose(person,j),'bridge-'+j)
     mark.tabIndex=j===current?0:-1
     mark.setAttribute('aria-pressed',String(j===current))
-    named(mark,d.ticks[j]+'，差值 '+withUnit(v,s.differenceUnit,true))
+    named(mark,d.ticks[j]+'，'+a.name+' − '+b.name+'，'+withUnit(v,s.differenceUnit,true))
     mark.addEventListener('keydown',navigate)
+    el(mark,'span','tick',label(period[j]))
     const col=el(mark,'i',!finite(v)?'missing':v>0?'above':v===0?'even':'below')
-    if(finite(v)&&v)col.style.height=(Math.abs(v)/values.cap*48)+'%'
+    if(finite(v)&&v)col.style.height=Math.abs(y(v)-y(0))+'%'
+    if(finite(v)&&values.deltas.length<=10){
+     const repr=fmt(v,true)
+     if(repr.length>7)return
+     if(values.deltas.length<=5&&repr.length<=6)mark.classList.add('few')
+     const tag=el(mark,'span','stamp',repr)
+     const above=v>0||!v&&y(0)>50
+     if(above)tag.style.bottom='calc('+(100-y(v))+'% + 1px)'
+     else tag.style.top='calc('+y(v)+'% + 1px)'
+    }
    })
+   const nearest=samples.reduce((a,b)=>Math.abs(a.v)<Math.abs(b.v)?a:b)
+   const furthest=samples.reduce((a,b)=>Math.abs(a.v)>Math.abs(b.v)?a:b)
+   if(Math.abs(furthest.v)>Math.abs(nearest.v)){
+    const row=el(group,'div','extremes')
+    for(const [hit,title] of [[furthest,'最大差距'],[nearest,'最接近']]){
+     const jump=btn(row,'inline',title+' '+d.ticks[hit.j]+' · '+withUnit(Math.abs(hit.v),s.differenceUnit),
+      ()=>choose(person,hit.j),hit===nearest?'nearest':'furthest')
+     jump.setAttribute('aria-pressed',String(current===hit.j))
+    }
+   }
+  }
+  if(d.pairedSource&&s.people.length>2&&s.people.length<=5){
+   const choices=el(group,'div','spreads')
+   el(choices,'span','hint',s.at+' 各组差距 · '+s.differenceUnit)
+   for(const left of s.people)for(const right of s.people.slice(left.i+1)){
+    const delta=finite(left.level)&&finite(right.level)?Math.abs(left.level-right.level):null
+    const label=left.name+' / '+right.name
+    const select=btn(choices,'alternative','',()=>{
+     peer=right.i
+     choose(left.i,current)
+    },'spread-'+left.i+'-'+right.i)
+    el(select,'span','',label)
+    el(select,'b','',fmt(delta))
+    select.setAttribute('aria-pressed',String([person,peer].includes(left.i)&&[person,peer].includes(right.i)))
+    named(select,'比较'+label+'，'+s.at+' 相差 '+withUnit(delta,s.differenceUnit))
+   }
   }
   const jumps=el(group,'div','events')
   const caption=values.flips.length?'高低互换 '+values.flips.length+' 次':'未见高低互换'
@@ -614,6 +727,7 @@ export function mountComposition(parse,stats,difference,clean,css){
   const valid=clean(next)
   if(!valid)return
   rows=fit(valid)
+  pairFirst=defaultPair
   original=false
   paint()
   record()
@@ -703,6 +817,7 @@ export function mountComposition(parse,stats,difference,clean,css){
   if(current!==d.ticks.length-1)btn(dates,'link','末期',()=>choose(person,d.ticks.length-1),'latest')
  }
  function paint(){
+  resize?.disconnect()
   const key=root.activeElement?.dataset.key
   const oldScroll=[...root.querySelectorAll('.matrix,.record-list')].map(el=>[el.scrollLeft,el.scrollTop])
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
@@ -715,8 +830,20 @@ export function mountComposition(parse,stats,difference,clean,css){
   if(!original){
    if(editing)editor()
    const s=stats(d,current)
-   const kinds=rows.flatMap(line=>line.split(' | ').map(kind))
-   for(const line of rows){
+   let visible=rows
+   if(byTask()&&!editing){
+    const bar=el(body,'div','perspectives')
+    bar.setAttribute('role','group')
+    bar.setAttribute('aria-label','查看角度')
+    for(const pair of [defaultPair,!defaultPair]){
+     const show=()=>{pairFirst=pair;paint();record()}
+     const name=pair?'两项差距':rows.some(r=>r.includes('turn'))?'走势与极值':'单项走势'
+     btn(bar,'',name,show,pair?'view-pair':'view-trace').setAttribute('aria-pressed',String(pairFirst===pair))
+    }
+    visible=rows.filter(line=>(line==='pair')===pairFirst)
+   }
+   const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
+   for(const line of visible){
     const band=el(body,'div','band')
     for(const recipe of line.split(' | ')){
      const part=kind(recipe),slot=el(band,'div','slot '+part+'-slot')
@@ -751,6 +878,7 @@ export function mountComposition(parse,stats,difference,clean,css){
   peer=d.series.findIndex(s=>s.name===state.p)
   if(peer<0||peer===person)peer=person?0:1
   rows=fit(clean(state.r)||defaults)
+  pairFirst=byTask()&&typeof state.pair==='boolean'?state.pair:defaultPair
   original=state.o
   editing=false
   paint()
