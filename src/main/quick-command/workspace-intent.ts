@@ -151,6 +151,11 @@ export function inquiryOnly(request:WorkRequest) {
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
     let words=(controlWords(text)??text).replace(/\s+/gu,'')
+    // An explicit scalar question must stay read-only even when it is
+    // outside the cell parser and a general planner proposes a write.
+    if (request.binding?.mode === 'spreadsheet' &&
+        /(?:改[成到为]|设(?:置)?[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[负零〇一二三四五六七八九十两百千点\d.]+[，,]?(?:[?？]|(?:是不是|对不对|行不行|好不好|(?:了|过|对|好|行|可以)?[吗呢])[?？。!！]?)$/u.test(words))
+      return true
     // 看着表呢 describes the speaker only before a fully parsed group
     // of literal assignments. 看表 / 先看看 still mean inspection.
     if (request.binding?.mode === 'spreadsheet' && /^看着表格?呢/u.test(words)) {

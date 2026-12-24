@@ -5743,6 +5743,60 @@ it('rejects competing splits, homophones, qualifiers, and a missing or inconsist
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('checks one named quantity through interjections, urgency and request particles, transpose %s', async rotate=>{
+  const f=spokenMatrix([['区域','库存','到货量'],['银湖',74,39],['高新',25,56]],rotate)
+  await f.say('嘿，赶紧把银湖那条的到货量改成八十一呗！','嘿赶紧把银湖那条的到货量改成81呗')
+  await f.say('啊，快把高新那个库存改成135嘛！','啊快把高新那个库存改成一百三十五嘛')
+  await f.say('哎，快把高新的库存减十二嘛！','哎快把高新的库存减12嘛')
+  await f.say('麻烦帮忙把银湖的库存加上8就行。','麻烦帮忙把银湖的库存加上八就行')
+  await f.say('嘿，给高新的到货量直接加六啊！','嘿给高新的到货量直接+6啊')
+  expect(await f.say('高新的库存是多少')).toContain('123')
+  expect(await f.say('高新的到货量是多少')).toContain('62')
+  expect(await f.say('银湖的到货量是多少')).toContain('81')
+  expect(await f.say('银湖的库存是多少')).toContain('82')
+  expect(f.model).not.toHaveBeenCalled()
+  // A separate formatting request may still reach the planner. It
+  // cannot be interpreted as a write to an identically named value.
+  const before=f.snapshot()
+  for(const text of ['将高新那个列宽设置为120','把高新的高度调到25','给高新的库存加6，先别动']) {
+    await f.say(text).catch(()=>undefined)
+    expect(f.snapshot(),text).toEqual(before)
+  }
+})
+
+it('preserves a spoken quantity question even when the general planner proposes a write',async()=>{
+  for(const words of ['把高新的库存改成140吗？','把银湖的库存改成八十一了吗','给高新的库存加6？',
+    '把高新的库存减五是不是','把银湖那行库存设成12对吗？']){
+    const f=spokenMatrix([['区域','库存'],['银湖',74],['高新',25]])
+    const initial=f.snapshot(), binding=f.runner.current()
+    expect(inquiryOnly({text:words,binding}),words).toBe(true)
+    expect(inquiryOnly({text:'把高新的库存改成140',local:words,binding}),words).toBe(true)
+    f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',range:'B3',sheetId,cells:[[140]]}]})
+    await f.say(words).catch(()=>undefined)
+    expect(f.snapshot(),words).toEqual(initial)
+  }
+})
+
+it('does not turn quantity questions, corrections or a disputed address into spoken edits', async ()=>{
+  const words='嘿，赶紧把银湖的到货量改成81呗'
+  const f=spokenMatrix([['区域','库存','到货量'],['银湖',74,39],['高新',25,56]])
+  const initial=f.snapshot()
+  const different=[words.replace('银湖','高新'),words.replace('81','82'),
+    words.replace('到货量','库存'),words.replace('改成','减去')]
+  for(const other of [...different,words.replace('81','8 1'),words.replace('呗','吗'),words+'？',
+    words+'先不要改',words+'然后撤销','如果'+words,'帮我看看'+words,'听他说'+words,words+'不对',
+    '先别'+words,'问一下'+words,words+'好不好','银湖到货量加五','嘿，银湖的到货量减7嘛',
+  ]) {
+    await expect(f.say(words,other),other).rejects.toThrow()
+    if(!different.includes(other))await f.say(other).catch(()=>undefined)
+    expect(f.snapshot(),other).toEqual(initial)
+  }
+  const collision=spokenMatrix([['区域','库存','库存直接'],['银湖',74,39],['高新',25,56]])
+  const before=collision.snapshot()
+  await expect(collision.say('嘿，给高新的库存直接减6呗')).rejects.toThrow()
+  expect(collision.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('keeps a pointed record and an observation tied to unambiguous live labels, transpose %s', async rotate=>{
   const rows=[['站点','访问量','浏览量'],['石门',15,96],['银湖',52,43]]
   const f=spokenMatrix(rows,rotate)

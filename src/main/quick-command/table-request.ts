@@ -116,7 +116,9 @@ function recipientDelta(input: string) {
   if (!match) return
   const [,row,qualifier = "",metric,op,digits,ending] = match
   if (intro ? !qualifier && !/帮忙|赶紧|快|马上|立刻/u.test(intro) : qualifier || ending) return
-  const labels = row! + metric!
+  // 直接 modifies an explicit 给…加/减 request. Retain it in the
+  // address until the live sheet can exclude a longer literal heading.
+  const labels = row! + (given ? metric!.replace(/^(.{2,})直接$/u,'$1') : metric!)
   if (intro && /把|将|帮|赶紧|马上|[这那]|[条项]|请|为|求|[行列]|负|直接|分别|或者|改|指令|然后|先|就|算|若/u.test(labels)) return
   if (interrupt.test(labels) || reject.test(labels) ||
       /的|再|也|每|都|和|或|第|直接|算|统计|总和|求和|查|看|读取|加|减|增|公式|如果|不|想|是否|行列|这[行列]|那[行列]|[吗呢]/u.test(labels)) return
@@ -132,7 +134,7 @@ function recipientDelta(input: string) {
 // Keep all operand boundaries intact, including spaces inside digits.
 export function directSign(input: string) {
   if (!input || input.length > 110 || !/[+\-−＋－]/u.test(input)) return
-  const given = recipientDelta(input)?.sign
+  const given = recipientDelta(spokenAmount(input) ?? input)?.sign
   if (given) return given
   return /^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *([+−-]) *\d{1,9}[吧呀啊]?[。!]?$/u.exec(input.normalize('NFKC').trim())?.[1]
 }
@@ -244,8 +246,25 @@ export function readWitness(raw: string, other?: TableRequest) {
   const request = tableRequest(words.slice(0, at) + verb + words.slice(at + 1))
   if (request?.kind === 'value' && request.target.includes('的')) return request
 }
+// Only trim an interjection or a request ending outside a single
+// imperative with a scalar. Preserve the verb, the quantity (including
+// spaces between digits as a veto), the full address and all qualifiers.
+function spokenAmount(input: string) {
+  if (!/[把将给]/u.test(input) || input.length > 96 || /[\r\n]|\d\s+\d/u.test(input)) return
+  const words = input.normalize('NFKC').replace(/ /gu,'')
+  const match = /^(?:[嗯啊哎唉嘿哦],?)?((?:请你?|麻烦你?)?(?:帮我|替我|给我|帮忙|赶紧|快点?|马上|立刻|劳驾)?[把将给]\p{Script=Han}{4,48}?(?:改[成为到]|设[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[零一二三四五六七八九十两百千\d]{1,9})(?:就好|就行|即可)?[嘛呗啦啊呀吧哦]?[。!]?$/u.exec(words)
+  if (!match || match[1] === words.replace(/[。!啊呀吧哦]+$/u,'')) return
+  return match[1]
+}
+
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
+  const spoken = spokenAmount(input)
+  if (spoken) {
+    const plan = parseTableRequest(spoken)
+    if (plan?.kind === 'numbers' && plan.changes.length === 1 &&
+        !plan.distribution && !plan.changes[0]!.limit && numericAddress(plan.changes[0]!.target)) return plan
+  }
   // Segmentation can insert full stops between spoken words. A recovered
   // utterance can only become a typed lookup, never an assignment. Keep
   // numeric boundaries, alternatives, interrupted and reported speech out.
@@ -283,6 +302,14 @@ function joinedAssignment(words: string): TableRequest | undefined {
   return {kind:'numbers', joined:{intro:intro!,verb:verb!}, changes:[{target:target!,op:'set',amount}]}
 }
 
+// Width or height inside a value field is ambiguous with formatting.
+// A single 高/宽 inside a fully addressed record (高新、宽城) is not.
+function layoutTarget(target: string) {
+  if (!/[宽高]/u.test(target)) return false
+  const cell = numericAddress(target)
+  return !cell || /[宽高]/u.test(cell[1]) || /[宽高]度|列宽|行高|字号|像素|卡片|图层/u.test(cell[0])
+}
+
 // In “把…那行库存改为…” the missing 的 has to be inferred. Keep the
 // demonstrative through both readings and defer all name resolution to
 // the current sheet. Only a single explicit assignment can use this form.
@@ -298,7 +325,8 @@ function locatedAssignment(words: string): TableRequest | undefined {
   if (!match) return
   const [,record,locator,measure,value] = match
   const subject = record! + locator! + measure!
-  if (reject.test(subject) || /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|[宽高]度?|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|和|或者/u.test(subject)) return
+  if (reject.test(subject) || layoutTarget(record+'的'+measure) ||
+      /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|和|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
   return {kind:'numbers',locator,...(!command && {recordFirst:true as const}),changes:[{target:record+'的'+measure,op:'set',amount}]}
@@ -504,7 +532,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
     if (
       !m ||
       reject.test(noun === m[1] && parts.length === 1 ? checkAddress(m[1]!) : m[1]!) ||
-      /第.{1,4}[行列页]|单元格|字号|像素|[A-Za-z]+\d+$|[宽高]度?|百分[比之]|时间|日期|保留|列[名宽]|行[名高]|格式|条件/u.test(
+      layoutTarget(m[1]!) ||
+      /第.{1,4}[行列页]|单元格|字号|像素|[A-Za-z]+\d+$|百分[比之]|时间|日期|保留|列[名宽]|行[名高]|格式|条件/u.test(
         m[1]!,
       )
     )
