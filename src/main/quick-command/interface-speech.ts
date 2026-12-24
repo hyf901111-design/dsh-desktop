@@ -537,6 +537,9 @@ const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:' +
   '(?:的?[那这]一?(?:次|步|笔|项))?(?:的?(?:编辑|修改|更改|改动)(?:操作)?|(?:改|修改|更改|编辑)(?:过|完)?的)' +
   '|(?:做|改|修改|更改|编辑|调整)(?:过|完)?的' + oneEdit + ')'
 const editUndo = '(?:撤销掉?|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
+// A one-step request is meaningful only with a recent, specified edit.
+// Keep the entire temporal qualifier and reject a bare OS-level undo.
+const backOneEdit = /^(?:请你?|麻烦你?|帮我|给我|先|把|将){0,4}(?:刚才|刚刚|上一步|上一次)的?(?:[那这]一?[个次步项笔])?的?(?:编辑|改动|修改|更改)(?:操作)?(?:请你?|麻烦你?|帮我|给我|先|只){0,3}(?:往回撤|退回|回退|撤回|撤销)一[步次](?:就成|就好|就行|即可)?[吧啊呗]?$/u
 // A redundant restoration cannot introduce a second object, a different
 // document or another operation. Keep the short-lived receipt requirement.
 const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)的(?:样子|状态)))?'
@@ -556,7 +559,7 @@ export function implicitBoardUndo(text: string) {
   if (latestEditOnly(text,'board') || protectedBoardUndo(text)) return true
   if (text.length > 48 || !/撤|退/u.test(text)) return false
   const words = text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
-  return recentEdit.test(words) || scopedBoardEdit.test(words) || !!latestBoardField(text)
+  return backOneEdit.test(words) || recentEdit.test(words) || scopedBoardEdit.test(words) || !!latestBoardField(text)
 }
 export const undoBoard=(text:string)=>implicitBoardUndo(text)||lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet
