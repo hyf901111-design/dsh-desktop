@@ -195,6 +195,15 @@ const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?
 const reaffirmed = new RegExp('^先?' + selectVerb + noun + tabSuffix +
   '(?:不对|我?说[错反]了|口误)我说的是' + noun + '(?:还是|现在|就)?' +
   selectVerb + noun + tabSuffix + finish + '$','u')
+// A change of the displayed task status is a filter, never a bulk
+// edit of the listed tasks. Retain both names and the entire second
+// verb. The controller also checks the original page and live tabs.
+const statusSwap = new RegExp('^先?(?:不要|别)' + action + noun +
+  '(?:标签页?|页签)?(?:改成|换成|改选)' + noun + '(?:标签页?|页签)?' + finish + '$','u')
+// The negative clause can start with the name. A pause or 了 does
+// not authorize a click. Require another literal selection in full.
+const namedRejection = new RegExp('^' + noun + '(?:标签页?|页签)?(?:先)?(?:别|不要)(?:点|选)了' +
+  '(?:直接|现在|请)?' + action + noun + '(?:标签页?|页签)?' + finish + '$','u')
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
   '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
   noun + finish + '$','u')
@@ -225,6 +234,10 @@ function fieldRevision(input: string) {
   const again = reaffirmed.exec(body)
   if (again && again[2] === again[3])
     return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
+  const changedStatus = statusSwap.exec(body)
+  if (changedStatus) return sameSelector('状态',changedStatus[1]!,changedStatus[2]!)
+  const declined = namedRejection.exec(body)
+  if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)
   const redo = reviseField.exec(body)
