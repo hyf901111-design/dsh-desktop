@@ -20,7 +20,7 @@ for (const [page, field] of Object.entries(sections)) {
 // Neither final, a verb, a stop syllable nor a hosted result uses this.
 const echoes = new Map<string, string>()
 for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', '插件', '技能', '应用', '知识', '看板',
-  '任务', '资料', '记忆', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签',
+  '任务', '资料', '记忆', '首页', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签',
   '组件', '类型', '状态', '全部', '全局', '左侧', '右侧', '侧边']) {
   const [first, last] = noun
   for (const repeat of [noun + noun, noun + first, noun + last, first + noun])
@@ -53,7 +53,7 @@ export function devicePreview(text: string) {
 // never count as a restored public target.
 const repeatedControl = new Map<string, string>()
 for (const word of ['帮我','替我','给我','带我','点击','点按','选择','切换','切去',
-  '切到','打开','调出','进入','前往','那个','这个','一下']) {
+  '切到','打开','调出','进入','前往','显示','展开','折叠','收起','那个','这个','一下']) {
   repeatedControl.set(word.charAt(0) + word, word)
   repeatedControl.set(word + word.charAt(1), word)
   repeatedControl.set(word + word, word)
@@ -64,6 +64,15 @@ function withoutRepeat(prefix: string) {
 }
 export function controlOverlap(previous: string, next: string) {
   if (!previous || previous.length > 64 || next.length > 64) return
+  // Keep an already observed state in full even when the last syllable
+  // disappears. A new target cannot replace it, and only a fresh preview
+  // can discharge the hold. Never infer 暂停 from a clipped 停.
+  if (previous.slice(0,-1) === next && /已(?:完成|开启)$/u.test(previous))
+    return {prefix:previous,restored:false}
+  // An overlapping 一 can occur after the verb in a second clause.
+  // Drop just that echoed syllable, never an ordinal or a following noun.
+  if (previous === next + '一' && /(?:点击|点按|选择|点|选)一下$/u.test(next))
+    return {prefix:next,restored:true}
   const old = withoutRepeat(previous)
   const fresh = withoutRepeat(next)
   if (old !== previous && fresh === next && next.startsWith(old)) return { prefix: next, restored: true }

@@ -263,6 +263,35 @@ it('keeps both whole readings unchanged and lets cancellation or new evidence en
   }
 })
 
+it('holds an incomplete repeated modifier or retracted state until all three readings are complete', async()=>{
+  for (const [prefix, provisional, full] of [
+    ['先去一下定时任务接着选一下一','先去一下定时任务接着选一下','先去一下定时任务接着选一下已暂停那一栏'],
+    ['任务状态给我换成已完成','任务状态给我换成已完','任务状态给我换成已完成吧'],
+    ['把任务状态设为已开启','把任务状态设为已开','把任务状态设为已开启'],
+    ['请把左边栏展开然后显示显示右侧','请把左边栏展开然后显示右侧','请把左边栏展开然后显示右侧边栏'],
+  ] as const){
+    for (const [local,remote,second,allow] of [
+      [[prefix,provisional,full],full,full,true],
+      [[prefix,provisional],full,full,false],
+      [[prefix,provisional,full],full.slice(0,-1),full,false],
+      [[prefix,provisional,full],full+'等等',full,false],
+      [[prefix+'别',provisional,full],full,full,false],
+      [[prefix,provisional,'先别动',full],full,full,false],
+      [[prefix,provisional,full],full,full+'不对',false],
+    ] as const) {
+      const turn=new ChoiceAudio(), end=new AbortController()
+      turn.push(Buffer.alloc(8400),8400)
+      for(const text of local)turn.observe('local',text)
+      turn.observe('remote',remote)
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>second)}
+      const pending=turn.confirm(reader,full,full,end.signal)
+      await new Promise(r=>setImmediate(r))
+      end.abort()
+      expect(await pending,JSON.stringify({local,remote,second})).toBe(allow)
+    }
+  }
+})
+
 it('never extends control overlap to editable values, modifiers, corrections or a changed action', async () => {
   for (const full of ['替我搜索年度总结','替我把工作量改成五','替我打开聊天不对打开笔记',
     '替我把左上卡片改成概览','替我点击应用以后不要动','替我把搜索关键词清掉']) {
@@ -1348,6 +1377,9 @@ describe('Siren early choice boundary', () => {
   it('tolerates a repeated fragment of a UI noun only in a device preview, never in a final, stop or remote revision', async () => {
     for (const [phrase, preview, allow] of [
       ['去插件中心', '去插件中心中', true],
+      ['打开工作首页', '打开工作首页首', true],
+      ['打开工作首页', '打开工作首页首别', false],
+      ['打开工作首页', '打开工作首页停', false],
       ['点击已完成标签', '点击已完成完标标签', true],
       ['展开底部面板', '展开底部面板面', true],
       ['折叠右侧边栏', '折叠右侧侧边栏', true],
