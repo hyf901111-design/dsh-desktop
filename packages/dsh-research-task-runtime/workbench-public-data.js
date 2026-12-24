@@ -6,6 +6,7 @@ import {normalizeCryptoTickerResult} from './crypto-source-results.js'
 import {NEWS_QUERY_MARKER} from './news-query-coverage.js'
 import { ECB_CNY_WINDOWS, materializeEcbCrossRate } from './observed-ecb-cross-rate.js'
 import { acceptArtifactOutput } from './artifact-output.js'
+import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
 
 // These recipes describe the bundled adapter's schema, never model-authored
 // paths, executable code, arbitrary URLs or connector credentials.
@@ -18,6 +19,9 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'ecb-usd-cny': { type: 'chart', variant: 'line', sources: ['ecb-fx'] },
   'ecb-cny-comparison': { type:'chart', variant:'line', sources:['ecb-fx'], ecbView:'comparison' },
   'ecb-cny-summary': { type:'kpi', sources:['ecb-fx'], ecbView:'summary' },
+  'world-bank-trend': { type:'chart', variant:'line', sources:['world-bank'], archive:'trend' },
+  'world-bank-gap': { type:'chart', variant:'groupedBar', sources:['world-bank'], archive:'gap' },
+  'world-bank-table': { type:'table', sources:['world-bank'], archive:'table' },
   news: { type: 'news', sources: ['sina-news'] }
 })
 const object = v => v && typeof v === 'object' && !Array.isArray(v)
@@ -38,7 +42,8 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
   const window = profile.ecbView ? (value.window===undefined?'1m':value.window) : undefined
   if (profile.ecbView && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
-  const intervalMinutes = value.intervalMinutes ?? (ecb ? 1440 : 1)
+  const intervalMinutes = value.intervalMinutes ?? (profile.archive ? 0 : ecb ? 1440 : 1)
+  if (profile.archive && intervalMinutes!==0) throw Error('固定历史区间不自动刷新。滚动跟踪请另选可更新的来源，不要覆盖复盘快照。')
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0 || intervalMinutes > 10080) throw Error('免费源组件刷新频率无效')
   // Eight is the existing data-bound request budget, not a larger metrics grid.
   const inputs = ecb && value.requests === undefined ? ['USD', 'CNY'].map(currency => ({
@@ -51,6 +56,10 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     let parameters
     try { parameters = JSON.parse(request.parameters_json) } catch { throw Error('parameters_json必须为JSON对象字符串') }
     if (!object(parameters)) throw Error('parameters_json必须为JSON对象字符串')
+    if (profile.archive) {
+      const checked = worldBankWindow(parameters, profile.archive)
+      return {source:request.source, parameters_json:JSON.stringify(checked)}
+    }
     if (ecb) {
       const { currency, limit } = parameters
       if (Object.keys(parameters).some(key => !['currency', 'limit'].includes(key)) || !['USD', 'CNY'].includes(currency) ||
@@ -356,7 +365,14 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return outcome.value
   })
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  const {ecbView} = PUBLIC_DATA_PROFILES[publicData.profile]
+  const {ecbView,archive} = PUBLIC_DATA_PROFILES[publicData.profile]
+  if (archive) {
+    const params = JSON.parse(requests[0].args.parameters_json)
+    const {data,partial} = worldBankHistory(panel.title, archive, params, responses[0])
+    const output = acceptArtifactOutput(JSON.stringify(data))
+    if (!output) throw Error('世界银行历史数据未通过组件校验。')
+    return {data, output, fixedHistory:true, partial}
+  }
   if (publicData.profile === 'ecb-usd-cny' || ecbView) {
     const bindingRequests = requests.map(request => ({
       key: JSON.parse(request.args.parameters_json).currency.toLowerCase(), toolId: request.tool, args: request.args

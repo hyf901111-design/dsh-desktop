@@ -47,7 +47,7 @@ function capturePlanningSources(ctx,exec,session,human,onRejected) {
         schemas, tushareDirectory, onRejected }), tushareDirectory, schemas };
 }
 const publicDataRequestsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-    source: { type: 'string', required: true, enum: ['tencent-quotes','tencent-history','kraken-ticker','kraken-candles','sina-news','ecb-fx'] },
+    source: { type: 'string', required: true, enum: ['tencent-quotes','tencent-history','kraken-ticker','kraken-candles','sina-news','ecb-fx','world-bank'] },
     parameters_json: { type: 'string', required: true, description: '原来源参数JSON字符串。腾讯报价symbols数组每请求1–12个，超限分面板；例如 {"symbols":["sh510300"]}。Kraken pair:XBTUSD或ETHUSD，分钟图interval:1,limit:60；腾讯历史symbol:sh510300,limit:20（日线）；新浪limit:12。证券交易所必须确认，不猜后缀。' }
 } } };
 const refreshReceipt = () => ({refreshStatus:'unverified',refreshGuidance:'刷新配置待确认；以实际绑定及成功刷新状态为准，不能由计划承诺自动刷新已生效。'});
@@ -713,7 +713,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         artifact: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }], description: '按已注册模板填写 version:1、type、title 和完整数据字段。timeline 用 items:[{id,title,time,status}] 保留真实日期和状态，无 mode；tasks 必填 asOf（原时点，未给出时明确写来源时点未提供）及 items:[{id,title,completed,due,detail}]，可勾选时用 mode:local。content/view 无法表达时可用 histogram/box、scatter、donut/treemap、waterfall/sankey 等原生 chart artifact。保留数据来源、时点和原单位。deferred 模式省略未取得的数据，null 只在该模式允许。' },
                         publicData: { type: 'object', additionalProperties: false, description: '嵌套于panel的已适配来源配置；必须显式填写publicData.profile，只在prompt写profile无效。例如 {"profile":"quotes-table","requests":[{"source":"tencent-quotes","parameters_json":"{\\"symbols\\":[\\"sh510300\\"]}"}],"intervalMinutes":1}。宿主并行取数、渲染模板并保存自动刷新；无需先query、抄写数据或逐卡模型。与artifact/模拟模式互斥。', properties: {
                             profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，其余panel.type=market。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
-                            intervalMinutes: { type: 'number', description: 'ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
+                            intervalMinutes: { type: 'number', description: 'world-bank 历史快照保持 0。ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
                             window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'仅 ecb-cny-summary 和 ecb-cny-comparison，按最近公布日向前滚动的日历区间，默认1m。' },
                             requests: { ...publicDataRequestsSchema, description: 'ecb-cny-summary 和 ecb-cny-comparison 省略请求，由宿主按窗口读取两个币种。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }

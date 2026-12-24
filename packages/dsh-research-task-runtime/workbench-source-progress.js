@@ -171,6 +171,8 @@ export function workbenchStructuredSourceGuidance(tools, request) {
   const futures = /期货|\bfutures\b/iu.test(request)
   return [
     '按用户指定来源和联网限制执行。先复用本轮已核验且覆盖同一标的、字段和区间的真实记录。没有缺项就直接交付，有缺项只补缺失数据。行情、时间序列及成批记录优先选择适用的结构化来源。',
+    tools.some(tool => tool.name === 'public_data_query') && /世界银行|世行|\b(?:World Bank|WDI)\b/iu.test(request) ?
+      '世界银行完整历史年份可直接调用 research_workbench_create。根据需要提交 world-bank-trend（chart 多国走势）、world-bank-gap（chart 每年两两差，最多5国）和 world-bank-table（table 原始明细）。每卡 publicData 只填 profile 和 requests:[{source:"world-bank",parameters_json:参数的JSON字符串}]。同一查询只取一次，省略预查和逐行抄写。参数为 country（三字代码，以英文分号连接）、indicator、start 和 end（年份数字），国家数×年数不超过100。支持实际GDP年增速 NY.GDP.MKTP.KD.ZG、名义GDP NY.GDP.MKTP.CD、人均GDP NY.GDP.PCAP.CD、人口 SP.POP.TOTL、通胀 FP.CPI.TOTL.ZG、失业率 SL.UEM.TOTL.ZS。仅适合已结束年份的固定复盘，不适用滚动跟踪。其他指标按实际来源查询。' : '',
     tools.some(tool => tool.name === 'public_data_query') && /欧元(?:兑|对)?人民币|EUR\s*\/?\s*CNY|欧元/iu.test(request) && /美元|USD/iu.test(request) && /人民币|CNY/iu.test(request)
       ? '若需欧洲央行欧元、美元兑人民币日参考汇率及滚动波动，直接调用 research_workbench_create。现值、区间振幅及未年化日波动率用 type:"kpi",publicData:{profile:"ecb-cny-summary",window:"1m"}；比较涨跌并核对原始日汇率用 type:"chart",publicData:{profile:"ecb-cny-comparison",window:"1m"}。按实际需要选卡，窗口支持7d/14d/30d/1m/60d/2m。省略 requests，宿主按同一公布日换算，每日更新。无需预查或另算。指定中间价、盘中价、固定历史区间或其他来源时不用此口径。'
       : tools.some(tool => tool.name === 'public_data_query') && /美元(?:兑|对)人民币|USD\s*\/?\s*CNY/iu.test(request) ? '美元兑人民币日参考汇率：如果该口径满足需求和来源约束，直接调用 research_workbench_create 提交一张 type:"chart"、publicData:{"profile":"ecb-usd-cny"} 的面板，宿主用 public_data_query 的 ecb-fx 读取 USD 和 CNY、按同一公布日计算交叉汇率，在同一卡展示走势和明细并按日滚动刷新。一次提交即可；省略预查、脚本计算、逐行抄写和额外概览卡。只有用户需要中间价、盘中价格或指定其他来源时才另查对应口径。' : '',

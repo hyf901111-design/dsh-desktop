@@ -100,7 +100,7 @@ export function prepareRequest(sourceId, p = {}) {
     endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100 });
     normalize = data => {
       if (!Array.isArray(data?.[1]) || Number(data[0]?.pages) > 1) throw Error('invalid indicators');
-      const seen = new Set(), missing = new Set();
+      const seen = new Set(), missing = new Set(), regions = {};
       for (const code of countries) for (let y = start; y <= end; y++) missing.add(code + ':' + y);
       const records = data[1].map(r => {
         const code = r.countryiso3code ?? (countries.length === 1 ? country : undefined);
@@ -108,13 +108,17 @@ export function prepareRequest(sourceId, p = {}) {
         if (!missing.has(key) || seen.has(key) || r.indicator?.id !== undefined && r.indicator.id !== indicator ||
             countries.length > 1 && !r.indicator?.id) throw Error('unexpected country, indicator or year');
         seen.add(key);
+        if (/^[A-Z]{2}$/.test(r.country?.id)) {
+          if (regions[code] && regions[code] !== r.country.id) throw Error('inconsistent country');
+          regions[code] = r.country.id;
+        }
         const value = num(r.value);
         if (value !== null) missing.delete(key);
         return { country: r.country?.value, countryCode: code, indicator: r.indicator?.value, indicatorCode: r.indicator?.id, time: String(r.date), value };
       }).sort((a, b) => a.time.localeCompare(b.time) || countries.indexOf(a.countryCode) - countries.indexOf(b.countryCode));
       return { records, units: { value: WB_UNITS[indicator] ?? '来源未提供单位，先核对指标元数据' },
         dataTime: latest(records.filter(r => r.value !== null)), releasedAt: data[0]?.lastupdated ?? null,
-        coverage: { countries, start, end, missing: [...missing] } };
+        coverage: { countries, start, end, missing: [...missing], regions } };
     };
   } else if (sourceId === 'ecb-fx') {
     const currency = token(p, 'currency', /^[A-Z]{3}$/); if (currency === 'EUR') fail('基准已是EUR，请选择报价货币');

@@ -49,3 +49,33 @@ live('uses the same ECB closes for a rolling reference chart, levels, ranges and
     expect(eurusd).toBe(usd.records.find(r => r.time === day).value)
   })
 }, 60_000)
+
+live('projects one World Bank response into trends, pairwise spreads and a frozen audit table', async () => {
+  const parameters = { country: 'CHN;USA;JPN', indicator: 'NY.GDP.MKTP.KD.ZG', start: 2016, end: 2024 }
+  const request = { source: 'world-bank', parameters_json: JSON.stringify(parameters) }
+  const [trend, gap, table] = await Promise.all(['trend', 'gap', 'table'].map(view =>
+    preparePublicDataPanel({
+      type: view === 'table' ? 'table' : 'chart',
+      title: '实际 GDP 年增速 · ' + view,
+      publicData: { profile: 'world-bank-' + view, requests: [request] }
+    }, client)))
+  const source = await client.query({ operation: 'query', ...request })
+  expect(source.records).toHaveLength(27)
+  for (const card of [trend, gap, table]) {
+    expect(card.fixedHistory).toBe(true)
+    expect(card.recipe).toBeUndefined()
+    expect(card.data.sources[0].url).toBe(source.sourceUrl)
+    expect(card.data.asOf).toContain('历史快照')
+    expect(card.partial).toBeUndefined()
+  }
+  expect(trend.data.unit).toBe('%')
+  expect(gap.data.unit).toBe('百分点')
+  expect(trend.data.detailRows).toEqual(table.data.rows)
+  for (const [i, year] of trend.data.labels.entries()) {
+    const values = parameters.country.split(';').map(id => source.records.find(r => r.countryCode === id && r.time === year).value)
+    expect(table.data.rows[i]).toEqual([year, ...values])
+    expect(trend.data.series.map(s => s.values[i])).toEqual(values)
+    const [a, b, c] = values
+    expect(gap.data.series.map(s => s.values[i])).toEqual([a - b, a - c, b - c])
+  }
+}, 60_000)

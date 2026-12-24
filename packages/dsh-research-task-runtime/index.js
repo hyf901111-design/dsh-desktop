@@ -1641,11 +1641,15 @@ export class ResearchTaskRuntime {
       await this.persist()
       const result = await preparePublicDataPanel(task, this.publicDataClient, task.controller.signal, new Date(this.now()))
       if (task.cancelRequested || terminalState(task.state)) return
-      if (typeof this.adapter.bindData !== 'function') throw Error('宿主自动刷新绑定不可用')
-      await this.adapter.bindData(task, result.recipe, result.output, task.controller.signal)
+      // Fixed intervals are immutable observations, not refreshable quotes.
+      if (!result.fixedHistory) {
+        if (typeof this.adapter.bindData !== 'function') throw Error('宿主自动刷新绑定不可用')
+        await this.adapter.bindData(task, result.recipe, result.output, task.controller.signal)
+      }
       if (task.cancelRequested || terminalState(task.state)) return
       this.appendEvent(task, { type: 'tool-finished', failed: false })
-      await this.finish(task, 'completed', { finalOutput: result.output })
+      const delivery = result.partial ? partialDelivery('incomplete-scope', result.partial) : {}
+      await this.finish(task, 'completed', { finalOutput: result.output, ...delivery })
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return
       await this.finish(task, 'failed', { error: publicProgressText(error.message) || '免费来源暂不可用，请重试。' })
