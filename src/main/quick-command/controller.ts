@@ -20,7 +20,7 @@ import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pairedListTerms, repeatedLookup } from './interface-search'
-import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
+import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, visibleListSwitch } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
@@ -723,6 +723,13 @@ export class CommandController {
             })
             return
           }
+      // A withdrawn or incomplete page search belongs to the UI only.
+      // Do not reinterpret its words as a document edit or app name.
+      if (preferClient && !(spoken && (stopCommand(spoken) || endListening(spoken))) &&
+          (namesDestinationQuery(local) || (spoken && namesDestinationQuery(spoken)))) {
+        if (revision === this.previewRevision) this.displaySpeech('', '没有确认完整的页面和搜索条件，未操作', 1800)
+        return
+      }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (topicRead||workCandidate(local,mode)||mode==='spreadsheet'&&reviewSeriesCue(local)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even

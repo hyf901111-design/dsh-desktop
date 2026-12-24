@@ -291,7 +291,7 @@ function replacement(raw: string) {
   return replacementTerm(match[1]!)
 }
 
-function replacementTerm(term: string, spoken = false) {
+export function replacementTerm(term: string, spoken = false) {
   return plainListTerm(term) && !glue.test(term) &&
     (!/[吧呗]$/u.test(term) || (spoken && searchWordEnding.test(term))) &&
     !/取消|算了|等等|等一下|停下|切换|提交|删除|发送|安装|关闭|撤[回销]|还要|先不|选到|换成|填入|填上|改为|不动|还是|或者|给我|帮我|看看|告诉|一下|就[行好]|[吗呢啦呀啊哦嘛]$/u.test(term)

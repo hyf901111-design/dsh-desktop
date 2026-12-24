@@ -168,6 +168,20 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
   },
 )
 
+it('does not open a catalog item when both readers withheld a search on another page', async () => {
+  const ui = { anticipate:vi.fn(), run:vi.fn(async () => 'unexpected') }
+  const t=control(ui)
+  try {
+    const text='先打开定时任务将类型选全局任务列表里的检索词换成下月任务等我确认'
+    const hosted=vi.fn(async () => text)
+    t.speak(text,hosted)
+    await vi.waitFor(()=>expect(hosted).toHaveBeenCalledOnce())
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(t.run).not.toHaveBeenCalled()
+    expect(ui.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
+
 it('keeps a pending navigation cancellable through a clause break and a late objection',async()=>{
   const t=control()
   let done!:(s:string)=>void

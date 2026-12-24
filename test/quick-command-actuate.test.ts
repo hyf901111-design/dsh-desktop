@@ -1636,6 +1636,54 @@ it('applies both independently named task fields even when all can refer to eith
   } finally {await page.close()}
 })
 
+it('keeps the named destination, selector and literal query in one navigation request', async () => {
+  const {page,run,probe,navigate,state} = await fixture('knowledge')
+  try {
+    const request='帮我去定时任务，状态选已暂停，把那边列表里的检索词改成下季度。'
+    const local=request.replace(/[，。]/gu,'')
+    for (const other of [
+      local.replace('已暂停','已开启'), local.replace('状态','类型'), local.replace('去','别去'),
+      local.replace('定时任务','插件中心'), local.replace('下季度','本季度'), local.replace('下季度','下，季度'),
+      local.replace('下季度',''), local.split('把')[0]!,local+'等一下', local+'然后删除',local+'吗？',
+      local.replace('把那边','把这边'), '听说'+local,local.replace('改成','保持'),
+    ]) await expect(run(request,other),other).rejects.toThrow()
+    for (const invalid of ['先把列表里的关键词换成报告，再去定时任务，状态选已暂停',
+      '去定时任务，状态改成已暂停，搜索词改成西区，先别改', '去定时任务，状态改成已暂停，检索词设为',
+      '去插件中心，任务状态改成全部，搜索词改成地图','前往插件中心，把换成应用，再将关键字改成报表',
+      ...['我还没说完','的意思','了没','停停','我只是问问'].map(v=>local+v)])
+      await expect(run(invalid),invalid).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(request,local)
+    expect(navigate.mock.calls.map(([action])=>action)).toEqual(['scheduled'])
+    expect((await probe({})).selected).toMatchObject({status:'paused'})
+    expect(await page.locator('.st-search input').inputValue()).toBe('下季度')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    await run('打开插件中心，分类设为应用，再把搜索词换成翻译','打开插件中心分类设为应用再把搜索词换成翻译')
+    expect((await probe({})).selected).toMatchObject({category:'apps'})
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('翻译')
+  } finally {await page.close()}
+})
+
+it('separates a spoken particle from a directed search but preserves named words and conflicting readings', async () => {
+  const {page,run,probe,navigate}=await fixture('scheduled')
+  try {
+    const input=page.locator('.st-search input')
+    for(const other of ['您把状态改成已完成再在列表里搜西区','你把状态改成已开启再在列表里搜北区',
+      '你把状态改成已开启再在列表里搜西区等一下','你把状态改成已开启再在列表里搜西区吗？'])
+      await expect(run('你把状态改成已开启，再在列表里搜西区。',other),other).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run('你把状态改成已开启，再在列表里搜西区。','您把状态改成已开启再在列表里搜西区')
+    expect((await probe({})).selected).toMatchObject({status:'enabled'})
+    expect(await input.inputValue()).toBe('西区')
+    expect(navigate).not.toHaveBeenCalled()
+    await run('去定时任务，把状态换成已完成，再搜一下北区嘛。','去定时任务把状态换成已完成再搜一下北区')
+    expect(await input.inputValue()).toBe('北区')
+    await run('去定时任务，把状态换成已开启，再搜一下百度贴吧。')
+    expect(await input.inputValue()).toBe('百度贴吧')
+  } finally {await page.close()}
+})
+
 it('allows a speech boundary after the switch verb but never inside the search term', async () => {
   const {page,run,probe,navigate,state} = await fixture()
   try {

@@ -2,11 +2,11 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { plainListTerm, taskLookup } from './interface-batch'
+import { plainListTerm, replacementTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup } from './interface-search'
-import { resultComplement } from './interface-clauses'
+import { resultComplement, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
@@ -175,7 +175,7 @@ function namedPageTab(raw: string): Selection | null | undefined {
 // Bind the field and its option before admitting “在列表里找…”.
 // A missing/wrong label must not fall through as a single tab click.
 function assignedTab(prefix: string): Selection | null | undefined {
-  const filter=literalFilter(prefix)
+  const filter=literalFilter(prefix.replace(/^[你您](?=[把将](?:任务)?(?:状态|类型|分类|类别))/u,''))
   if (!filter) return filter
   if (!['status','type','category'].includes(filter.field)) return
   return {change:{field:filter.field,value:filter.id} as InterfaceChange}
@@ -201,7 +201,31 @@ function pageFilter(prefix: string): Selection | null | undefined {
   return publicTabPair('打开'+owner+'，'+tail)
 }
 
+// A list on a new page cannot be validated against the current one.
+// Recognize the whole request before the generic single-field planner.
+// A missing value, reversed scope or mismatched role must veto the jump.
+export function namesDestinationQuery(raw: string) {
+  if (raw.length > 240 || !/(?:检索词|搜索词|关键[词字])/u.test(raw) ||
+      !/(?:状态|类型|分类|类别|换成|改[成为]|设(?:置)?[成为])/u.test(raw)) return false
+  return /(?:(?:去|到|打开|进入|前往)(?:定时任务|计划任务|任务中心|插件中心)|[把将](?:定时任务|计划任务|任务中心|插件中心)(?:调出来|打开))/u.test(raw.replace(/ /gu,''))
+}
+
+function destinationQuery(raw: string): Sequence | null | undefined {
+  if (!namesDestinationQuery(raw)) return
+  if (/[\r\n?？]/u.test(raw)) return null
+  const words=raw.trim().replace(/[。！!]$/u,'')
+  const slot=/[，,]?(?:然后再?|接着|并且|再)?[，,]?(?:把|将)?(?:(?:那边的?)?列表(?:里面|里|中|内)?的?)?(?:检索词|搜索词|关键[词字])(?:换成|改[成为]|设(?:置)?[成为])/u.exec(words)
+  if (!slot) return null
+  const prefix=words.slice(0,slot.index).replace(/^(?:你|您)?[把将](?:当前)?页面(?:转|换|切换?)到/u,'转到')
+  const target=pageFilter(prefix)
+  const query=words.slice(slot.index+slot[0].length)
+  if (!target?.go || !replacementTerm(query) || !clearPoliteQuery(query) || extra.test(query) ||
+      commentary.test(query) || deferredQuery.test(query)) return null
+  return {...target,query}
+}
+
 export function sequenceCandidate(raw: string) {
+  if (destinationQuery(raw) !== undefined) return true
   if (taskLookup(raw) !== undefined) return true
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
@@ -268,14 +292,21 @@ function clauses(raw: string) {
   let query: string | undefined
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
+    // A directed search can end with a sentence particle. Do not touch
+    // assigned values, explicit word markers, or names ending in 吧/呗.
+    const directed=/(?:搜索|搜一搜|搜|检索|查找)一下[、，,]?$/u.test(find[0])
+    if (directed && !/(?:这个词|这组词)[吧呗啊嘛]?$/u.test(query))
+      query = /^[\p{L}\d_.-]{2,35}嘛$/u.test(query) ? query.slice(0,-1) : spokenSearchEnd(query)
     // “找找 X 这个词” names a literal. Form values ("输入…") have no
     // such boundary. Consume the marker before comparing both readings.
     if (/列表[里中内](?:找(?:一找|找|一下)?|查找|检索|搜(?:索|一搜)?)(?:一下)?[、，,]?$/u.test(find[0])) {
       const literal = /^([\p{L}\d_.-]{1,32})(?:这个词|这组词)(?:吧|啊|呗)?$/u.exec(query)
       if (literal) query = literal[1]!
     }
-    if (query === '下' || resultComplement.test(query) ||
-        !plainListTerm(query) || extra.test(query) || /停一下|先别|别动|算了/u.test(query)) return
+    const check = directed && searchWordEnding.test(query) ? query.slice(0,-1) : query
+    if (query === '下' || resultComplement.test(query) || !plainListTerm(query) || extra.test(check) ||
+        directed && (commentary.test(query) || deferredQuery.test(query)) ||
+        /停一下|先别|别动|算了/u.test(query)) return
     if (/列表[里中内]找/u.test(find[0]) &&
       (!clearPoliteQuery(query) || /^(?:到|出|下|不到)|[里中]的|第.{1,3}[条项个]|前.{1,3}[条项个]/u.test(query))) return
     if (find[0].includes('查一下') && (query.length < 2 || inquiry.test(query))) return
@@ -397,8 +428,9 @@ function pickedTabSearch(phrase: string) {
   return {blocked:false,key,alias,change:assignment.change,query:term!,report:undefined,go:undefined} as const
 }
 
+const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
+const deferredQuery = /撤|先(?:停|不|等|缓|放)|等(?:一?等|我|一?会)|停一?停|缓一?缓|且慢|待会|之前|以前|如果|的话|照旧|保持|不变|这句话|问问|只是|没说完|有没|了没|可以不|[算停]了|不对|说错|改天|暂时|过[两几些]天|打住|稍后|不用|不改|好不好|行不行/u
 function validTabTerm(term: string) {
-  const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
   return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(term) && !commentary.test(term) &&
     !/^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
 }
@@ -510,6 +542,13 @@ export function disputedTabSearch(device: string, hosted: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
+  if (route !== undefined || secondRoute !== undefined) {
+    if (!route || !secondRoute || route.go !== secondRoute.go || route.change.field !== secondRoute.change.field ||
+        route.change.value !== secondRoute.change.value || route.query !== secondRoute.query)
+      throw Error('没有同时确认目标页面、筛选条件和搜索词，未操作')
+    return route
+  }
   const tasks = taskLookup(text), peer = local ? taskLookup(local) : undefined
   if (tasks !== undefined || peer !== undefined) {
     if (!tasks || !peer || tasks.status !== peer.status || tasks.query !== peer.query)
