@@ -158,9 +158,9 @@ export function pageVerbReview(text: string) {
 const transferRequest = /^(?:你|您)?(?:能不能|能否|可不可以|可以|能)(?=帮我|带我|替我|给我|麻烦你?|帮忙)/u
 const namedPage = '(' + publicPageName + ')(?:页面?|[这那]一?页)?'
 const fromPage = new RegExp('^(?:(?:请你?|帮我|带我|替我|麻烦你?|帮忙|给我|咱们?|快点?|赶紧)[，,]?){0,2}先?(?:离开|切出|从)' +
-  namedPage + '[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
+  namedPage + '(?:出去|出来)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
   '(?:带我|帮我)?(?:去|进入?|前往|转[到去]|跳到|回到?|切换?[到去]|换到|过去(?:看看|看一下|看下))' +
-  namedPage + '(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
+  namedPage + '(?:里[面头]?|那[儿里边])?(?:看看|看一下|操作)?$', 'u')
 function endpoints(text: string) {
   if (text.length > 40 || /[\r\n]/u.test(text)) return
   let words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '')
