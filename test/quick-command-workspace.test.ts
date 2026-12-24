@@ -1008,7 +1008,8 @@ it('resolves a spoken current-sheet lead only against a fresh single-cell edit',
   const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
   const change='把北城的销量改成66'
   const f=make()
-  for(const phrase of [words,local,'看着表格呢，帮我撤回刚才改的那一笔']){
+  for(const phrase of [words,local,'看着表格呢，帮我撤回刚才改的那一笔',
+      '我正看着表格呢，撤销刚才那一步。','我正在看着这张表呢，帮我撤回刚刚这1处改的']){
     expect(workAdmission(phrase,'spreadsheet'),phrase).toBe(true)
     await f.say(change)
     await expect(f.say(phrase,local)).resolves.toContain('已撤销')
@@ -1017,6 +1018,8 @@ it('resolves a spoken current-sheet lead only against a fresh single-cell edit',
   }
   expect(f.model).not.toHaveBeenCalled()
   for(const other of ['看看表呢撤销刚才那一下改的',local+'吗？',local+'和上次那笔',local.replace('刚才','昨天'),
+    '我想看着表格呢撤销刚才那一步','我正看着表格呢要撤销刚才那一步吗','看着表呢撤销刚才那一步然后保存',
+    '看着表呢撤销刚才那一列','我正看着表格呢撤销刚才那一步吗','我正看着表格呢撤销刚才那两步',
     local.replace('表','明细表'),'先别'+local,'看着表呢撤销刚才改的那一行','撤销刚才的修改','expired','batch']){
     const g=make()
     await g.say(other==='batch'?'把南岭和北城的销量各加五':change)
