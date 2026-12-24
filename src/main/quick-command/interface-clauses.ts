@@ -37,6 +37,14 @@ export function searchTail(tail: string) {
   return tail.replace(/^(?:一下子?|下(?=$|[，,。:：「“《‘"']|(?:标题|名称|名字|文件名)?(?:带|含|包含).+的))/u, '')
 }
 
+// A sentence particle after a search verb is outside the keyword.
+// Preserve short names and lexical endings. Do not apply this to a
+// literal assignment, a quoted value or a counted string.
+export const searchWordEnding = /(?:[贴酒网水清餐书氧奶茶]|咖啡|音乐|休闲)吧$|(?:花|借|还)呗$/u
+export function spokenSearchEnd(value: string) {
+  return !searchWordEnding.test(value) && /^[\p{L}\d_.-]{2,60}[呗吧]$/u.test(value) ? value.slice(0,-1) : value
+}
+
 // A trailing inspection is not dictation. Accept a search predicate only
 // when its boundaries are closed. Never use homophones to invent a keyword.
 export function searchLiteral(raw: string) {

@@ -1,7 +1,7 @@
 import { pinyin } from 'pinyin-pro'
 import { safeInterfaceQuery } from '../../shared/command-interface'
 import { sameLabel } from './interface-speech'
-import { searchTail } from './interface-clauses'
+import { explicitSearch, searchTail, spokenSearchEnd } from './interface-clauses'
 
 function countedQuery(text:string) {
   // Treat an explicitly dictated number of characters as a checksum.
@@ -49,7 +49,12 @@ export function extractQuery(text:string){
     ? tail.replace(/^([\p{L}\d_.-]{2,32})[，,]?(?:帮我|替我|给我)(?:找找|查查|搜搜)(?:看)?$/u,'$1')
     : tail
   const rest=searchTail(body).replace(/^(?:关键[词字](?:为|是)?|名字里有|有没有|包含|名叫|带有|叫做?)/u,'').replace(/^[，,:：]+/u,'')
-  let value=rest.replace(/(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)$/u,'')
+  // In a scoped lookup the complete list can disambiguate the ending.
+  // Let groundQuery inspect it before discarding a character.
+  const unquoted=!explicitSearch.test(text) && !/列表(?:里|中|内)$/u.test(text.slice(0,start.index)) &&
+    /^(?:搜(?:索|一搜|搜)?|查找|查一下|查查)$/u.test(start[0])
+  const spoken=unquoted ? spokenSearchEnd(rest) : rest
+  let value=spoken!==rest ? spoken : rest.replace(/(?:这[一二三四五两12345]个字|这个词|相关的|相关|一下|就行|谢谢)$/u,'')
   const quoted=/^(?:“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"|'([^']+)'|《([^》]+)》)$/u.exec(value)
   if(quoted)value=quoted.slice(1).find(Boolean)!
   else if(!value||value==='下'||/[“”「」‘’《》"']/u.test(value))return

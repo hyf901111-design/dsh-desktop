@@ -48,6 +48,67 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('does not turn an unconfirmed second search into a filter followed by a report',async()=>{
+  const {page,run,get,probe,navigate}=await fixture()
+  try {
+    const apply=vi.fn(probe)
+    const ui=new ClientInterface(apply,navigate,()=>true)
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    await run('搜索排班')
+    const head='帮忙把任务状态换成已开启，'
+    for(const tail of ['再查找南城审核呗吗？','然后查找验收吗？','接着查一下东站吗？','查找进度是真的吗？',
+      '再查找','查找一下','然后查一下项目','再查查北湖好吗？','顺便给我检索月度计划吗',
+      '再帮我检索夏季清单好不好','接着给我查找南站取消','接着查查仓库行吗？']){
+      apply.mockClear()
+      await ui.run({text:head+tail,local:(head+tail).replace('，','')},new AbortController().signal,()=>{}).catch(()=>{})
+      expect(apply.mock.calls.some(([r])=>r.change),tail).toBe(false)
+      expect((await get({})).selected,tail).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),tail).toBe('排班')
+    }
+    const uncertain='赶紧把任务状态切到已完成，然后帮我查一下东楼验收行吗？'
+    await run(uncertain,uncertain.replace(/[，？]/gu,'')).catch(()=>{})
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    expect(await field.inputValue()).toBe('排班')
+    const report = await run(head+'再查一下还剩几条任务')
+    expect(report).toContain('当前列表共 0 条任务')
+    expect(report).not.toContain('按全部任务统计')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await field.inputValue()).toBe('排班')
+  } finally {await page.close()}
+})
+
+it('keeps the spoken ending out of list search without cutting words or quoted data',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    const tail='把任务列表里状态改成已完成，再搜一下北岸呗'
+    await run('嘿，你快'+tail+'。','嘿快'+tail.replace('，',''))
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    expect(await field.inputValue()).toBe('北岸')
+    for(const [words,term] of [
+      ['搜一下到货清单呗','到货清单'],['搜一下下月吧','下月'],['搜一下“计划吧”','计划吧'],
+      ['搜一下“看看呗”','看看呗'],['搜索贴吧','贴吧'],['搜一下百度贴吧','百度贴吧'],
+      ['搜一下海边酒吧吧','海边酒吧'],['搜索网吧','网吧'],['搜一下借呗','借呗'],
+      ['搜一下蚂蚁花呗','蚂蚁花呗'],['搜一下花呗呗','花呗'],['搜索跳舞吧这三个字','跳舞吧'],
+      ['把列表筛成已开启的任务，再搜一下冬季呗','冬季'],
+      ['把列表筛成已暂停的，搜一下进度吧','进度'],
+      ['赶紧把任务状态换成已暂停，再搜一下临港验收呗','临港验收'],
+      ['把状态改成已开启，接着搜一搜南方餐吧呗','南方餐吧'],
+      ['把列表筛成已完成的，再搜一下百度贴吧','百度贴吧'],
+    ] as const){
+      await run(words+'。',words.replace('，',''))
+      expect(await field.inputValue(),words).toBe(term)
+    }
+    for(const alt of ['花呗','南岸呗','北岸呗然后打开插件中心','北岸呗等一下']){
+      await run(tail,tail.replace('北岸呗',alt)).catch(()=>{})
+      expect(await field.inputValue(),alt).toBe('百度贴吧')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
+
 it('keeps a requested task subset and replacement search together across both readings',async()=>{
   const {page,run,get,state}=await fixture()
   try{

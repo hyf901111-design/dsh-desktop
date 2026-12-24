@@ -845,9 +845,20 @@ function mismatchedTaskField(text: string) {
   return false
 }
 
+// A second “查…” can be another search. Treat it as a readback
+// only when it names something we can actually report. Otherwise a
+// rejected query could still cause the first selector to change.
+function unresolvedLookup(report: string) {
+  const check = /^(?:[,，。!?！;；、]*)(?:然后|之后|再|顺[便带]|并且|并|也|帮我|给我|替我|接着|请|最后){0,5}查(.*)$/u.exec(report)
+  return !!check && (/^找/u.test(check[1]!) ||
+    !/几[个份条项]|多少|数量|总数|状态|类型|分类|筛选条件|名称|名字|有哪|是否|是不是|对不对/u.test(check[1]!))
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   const a = parse(raw, surface)
   const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
+  if ((a && unresolvedLookup(a.report)) || (b && unresolvedLookup(b.report)))
+    throw Error('没有确认完整的查找要求，已保留原来的列表')
   if (surface === 'scheduled' && local && (!a || !b || (!a.exact && !b.exact))) {
     const paired = pairedTaskSelectors(raw, local)
     if (paired) return paired

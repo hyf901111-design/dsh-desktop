@@ -6,6 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
+import { searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
 import { echoedTaskField, formFilter, literalFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
@@ -157,7 +158,9 @@ function search(text: string): Atom | undefined {
 
 function parseAtom(raw: string, surface: string, taskSearch = false): Atom | undefined {
   const clause = raw.replace(start, '')
-  const body = clause.replace(tail, '')
+  // Do not peel a chain of particles from a literal ending in 吧/呗.
+  const literal = /^(?:只|仅)?(?:搜(?:一搜|索)?|检索|查找)(?:一下)?(.+[吧呗])$/u.exec(clause)
+  const body = (literal ? clause.slice(0,-literal[1]!.length) + spokenSearchEnd(literal[1]!) : clause.replace(tail, ''))
       .replace(/^只筛选出/u,'筛选出')
   if (!body) return
   if (taskSearch) {
@@ -288,9 +291,10 @@ function replacement(raw: string) {
   return replacementTerm(match[1]!)
 }
 
-function replacementTerm(term: string) {
+function replacementTerm(term: string, spoken = false) {
   return plainListTerm(term) && !glue.test(term) &&
-    !/取消|算了|等等|等一下|停下|切换|提交|删除|发送|安装|关闭|撤[回销]|还要|先不|选到|换成|填入|填上|改为|不动|还是|或者|给我|帮我|看看|告诉|一下|就[行好]|[吗呢啦呗吧呀啊哦嘛]$/u.test(term)
+    (!/[吧呗]$/u.test(term) || (spoken && searchWordEnding.test(term))) &&
+    !/取消|算了|等等|等一下|停下|切换|提交|删除|发送|安装|关闭|撤[回销]|还要|先不|选到|换成|填入|填上|改为|不动|还是|或者|给我|帮我|看看|告诉|一下|就[行好]|[吗呢啦呀啊哦嘛]$/u.test(term)
     ? term : false
 }
 
@@ -382,18 +386,21 @@ function boxWitness(literal: string, heard: string, term: string, view: Interfac
 function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '')
+    .replace(/^(?:快点?|赶紧|立刻|马上)(?:把|将)?(?=(?:任务)?(?:类型|状态)|分类|类别)/u,'')
   const assignment = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
   // Keep 下 in 下周/下一期. Only a full 一下 belongs to the verb.
   // Leave longer coordinated filters for the ordinary clause splitter.
-  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为])[\p{Script=Han}a-zA-Z]{2,5}?)(?:再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
+  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为])[\p{Script=Han}a-zA-Z]{2,5}?)(?:然后再?|接着|再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
   if (!match || glue.test(match[1]!)) return
   const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
   const facet = option(field,surface)
-  const term = match[2]!
+  const term = assignment ? match[2]! : spokenSearchEnd(match[2]!)
+  const named = !assignment && searchWordEnding.test(term)
   if (!assignment && (term.length < 2 || !facet?.exact ||
-      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊吧呀哦嘛]$/u.test(term))) return 'incomplete'
+      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊呀哦嘛]$/u.test(term) ||
+      (!named && /吧$/u.test(term)))) return 'incomplete'
   if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
-      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦呗]$|[?？]/u.test(term))
+      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦]$|[?？]/u.test(term) || (!named && /呗$/u.test(term)))
     return 'incomplete'
   return [facet, {cell:{field:'search',id:term},exact:true}]
 }
@@ -523,9 +530,9 @@ export function taskLookup(raw: string) {
   if (!write && /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?!保持|不变|照旧)/u.test(action)) return false
   const find = listing && /^(?:搜索|搜一搜|搜(?!索)|查找|检索)(?:一下)?(.*)$/u.exec(action)
   if (!write && !find) return
-  const term = (write ?? find)![1]!
+  const term = write ? write[1]! : spokenSearchEnd(find![1]!)
   const status = taskStatuses.find(id => interfaceFields.status[id] === head[1])
-  if (!status || !replacementTerm(term) || /[\r\n?？]|撤|别动|不对|先不|或者|之后|换回|改到|还有|稍后|等一等|先停|照旧|保持|不变|说说|刚才|他说|同事说|如果/u.test(words) ||
+  if (!status || !replacementTerm(term,!write) || /[\r\n?？]|撤|别动|不对|先不|或者|之后|换回|改到|还有|稍后|等一等|先停|照旧|保持|不变|说说|刚才|他说|同事说|如果/u.test(words) ||
       (!write && (term.length < 2 || /^(?:词|框|栏|一下|一搜)/u.test(term)))) return false
   return {status, query:term}
 }
@@ -659,8 +666,25 @@ export function assertRetainedQuery(raw:string,local:string|undefined,expectedQu
   if(expectedQuery===undefined && [raw,local??''].some(s=>assertion.test(s.replace(/[\s，,。]/gu,''))))throw Error(noScope)
 }
 
+// A question or retraction after a filter + search belongs to the
+// whole request. Check before any single-control fallback can keep
+// just the filter or treat the veto itself as part of a keyword.
+function disputedFilterLookup(raw: string) {
+  if (raw.length > 160 || !/查|搜|检索/u.test(raw)) return false
+  const text=raw.replace(/[\s，,。.!！]/gu,'')
+  const field=/(?:状态|类型|分类|类别)(?:筛选)?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|选[中为成择]?|筛选?[成为到])/u.exec(text)
+  if (!field) return false
+  const lookup=/(?:搜(?!索[栏框词])|查找|查一下|查查|查下|检索)(.*)$/u.exec(text.slice(field.index+field[0].length))
+  if (!lookup) return false
+  const end=lookup[1]!
+  return /(?:取消|等一?下|等等|先停|不对|算了|别动|先别|先不|不用了|撤[回销]|说错了)(?:吧|啊|了)?[?？]?$/u.test(end) ||
+    (/(?:[吗呢]|好不好|行不行|可不可以)[啊呀]?[?？]?$/u.test(end) &&
+      !/(?:告诉我|看看|读出|报一下|查一下).{0,24}(?:几[个条项]|多少|状态|数量|名字|名称)/u.test(end))
+}
+
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
   const located = pairedReplacement(raw,local)
   if (located) {
     if (view.busy || !view.fields.search) throw Error(noScope)
