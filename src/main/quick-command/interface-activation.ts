@@ -1,3 +1,4 @@
+import { pointingClick } from './spoken-pointing'
 import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
@@ -246,6 +247,7 @@ export function controlIntent(raw: string): ControlLookup | undefined {
   const rail = namedRail(raw)
   if (rail) return { names: [rail], area: 'rail' }
   const input = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'').replace(/(?:吧|谢谢)?[。!.]?$/u,'')
+  if (pointingClick(input)) return { reference: { kind: 'hover' } }
   const choice = spokenChoice(input)
   if (choice) return choice
   const text = input.replace(/^(?:(?:好[的了]?|嗯|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|在客户端|客户端),?){0,6}/u,'')

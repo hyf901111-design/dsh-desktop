@@ -1,3 +1,4 @@
+import { pointingWords } from './spoken-pointing'
 import { controlIntent } from './interface-activation'
 import { retractedAction } from '../../shared/spoken-navigation'
 
@@ -52,7 +53,10 @@ export function guidanceBody(text: string) {
 // ambiguous reference may only cause a clarification, never a model guess.
 export function guideReference(raw:string){
  const text=guidanceBody(raw)
- const hover=/(?:鼠标|光标|指针)(?:现在|正好|正|正在|目前|刚才)?(?:所?指[到向着的]?|悬[在停]|停[在着留]|所在|下面|底下|这[里儿个]|那[里儿个])/u.test(text)
+ // Keep stale and garbled physical references out of ordinary field
+ // matching. An old location must not become a current selection.
+ if (/(?:鼠标|指针|光标).{0,7}(?:刚才|刚刚|方才|之前|原来|上次|先前).{0,7}(?:指|悬|停|放在|下面|底下|所在)/u.test(text))return 'ambiguous'
+ const hover=/(?:鼠标|光标|指针)(?:现在|正好|正|正在|目前|刚才)?(?:所?指[到向着的]?|悬[在停]|停[在着留]|所在|下面|底下|这[里儿个]|那[里儿个])/u.test(pointingWords(text))
  const highlight=/(?:刚[才刚]?|方才|之前|上次|前面|刚才你).{0,8}(?:圈[的着出过起了]|标[的记注出过了]|指[的着过了给]|高亮)|(?:蓝色?圈|蓝色?框).{0,5}(?:里面?|那个|这个|圈|标|住)/u.test(text)
  return hover&&highlight?'ambiguous':hover?'hover':highlight?'highlight':undefined
 }
@@ -60,7 +64,7 @@ export function guideReference(raw:string){
 // command authority. Never send a free-form extension on this basis.
 export function guidePrefix(raw:string){
  if(!raw||raw.length>46)return false
- const text=raw.replace(/[\s，,。]/gu,'')
+ const text=pointingWords(raw.replace(/[\s，,。]/gu,''))
  return /^(?:嗯|哎|那|这个|麻烦你?|请你?|帮我|你看){0,3}(?:(?:我|我的)?(?:鼠标|指针|光标)(?:现在|正好|正|正在|目前)?(?:所?指[到向着]?|悬停在|停[在着]|所在)的(?:这个|那个)?(?:按钮|图标|控件|开关|入口|选项|页签|下拉框|搜索框)|(?:刚才你|刚刚你|你刚才|你刚刚)(?:给我|帮我)?(?:圈|标|指)(?:出|出来|起来|过)?的(?:这个|那个)(?:按钮|图标|控件|开关|入口|选项|页签|下拉框|搜索框)?)(?:是(?:用来?|做|干)?|有|能|能不能)?$/u.test(text)
 }
 // “Can you …?” and “Can you not …?” share an acoustic prefix.

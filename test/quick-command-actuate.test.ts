@@ -461,6 +461,30 @@ it('can choose a numbered tab but never a task action or the draft send button',
   } finally { await page.close() }
 })
 
+it('requires a current pointer, consistent option and complete request across spoken word orders', async () => {
+  const {page,run,state,interpret,navigate}=await fixture()
+  try {
+    await page.evaluate(()=>{(window as any).stopListening=(window as any).listen()})
+    await page.locator('[data-filter=paused]').hover()
+    const heardAt=Date.now()
+    for(const text of [
+      '先别点光标停留在的这个按钮',
+      '把鼠标刚才现在指向的这个选项改成已暂停',
+      '帮我把我鼠标之前所指的按钮切换到已暂停',
+      '把鼠标指针现在所指的这个标签切到已完成',
+      '帮我点按鼠标刚才指着的那个',
+      '点一下指针悬停在的控件，再删除',
+    ])await expect(run(text,text,heardAt)).rejects.toThrow()
+    const words='鼠标指针现在悬停在的那个页签，帮我点一下，谢谢'
+    await expect(run(words,'点击你刚才圈出的那个',heardAt)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({filter:'all',focus:'draft',violations:[]})
+    expect(await run(words,'帮我点一下鼠标停留在的那个标签页',heardAt)).toContain('已暂停')
+    expect(await state()).toMatchObject({filter:'paused',focus:'draft',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('rejects a pointer that left and returned between the first audio frame and a later result',async()=>{
  const {page,run,state}=await fixture()
  try {

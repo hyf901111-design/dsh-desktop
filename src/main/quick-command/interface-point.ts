@@ -7,6 +7,7 @@ import {
 } from '../../shared/command-interface'
 import type { GuideSlot } from '../../shared/command-guide'
 import { pinyin } from 'pinyin-pro'
+import { pointingWords } from './spoken-pointing'
 import { guideReference } from './guide-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -32,11 +33,11 @@ export function controlDescription(slot: GuideSlot, control?: ControlSelection) 
 // a fully specified, reversible view choice from the existing UI contract.
 export function pointedChoice(raw: string) {
   if (raw.length > 90) return
-  const s = raw.normalize('NFKC').replace(/[\s,。！!]/gu, '')
+  const s = pointingWords(raw.normalize('NFKC').replace(/[\s,。！!]/gu, ''))
   const kind = guideReference(s)
   if (!kind || kind === 'ambiguous') return
   const m =
-    /^(?:嗯|好[的了]?|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|把|将){0,7}(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下)|(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?)(?:给我|帮我)?(?:圈|标|指)(?:出|出来|起来|过|了|着)?)(?:的)?(?:这|那)?(?:一?个)?(下拉框|下拉菜单|筛选框|按钮|选项|控件|标签|分类|页签)?(?:帮我|给我)?(?:换[成为到]|改[成为]|设[成为]|设置[成为]|切[换]?到|调[成为到]|选[择成中]?)([\p{Script=Han}a-zA-Z]{1,9}?)(?:吧|哈|一下|就行了?|谢谢)?$/u.exec(
+    /^(?:来|嗯|好[的了]?|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|把|将){0,7}(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下)|(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?)(?:给我|帮我)?(?:圈|标|指)(?:出|出来|起来|过|了|着)?)(?:的)?(?:这|那)?(?:一?个)?(下拉框|下拉菜单|筛选框|按钮|选项卡?|控件|标签页?|分类|页签)?(?:帮我|给我)?(?:换[成为到]|改[成为]|设[成为]|设置[成为]|切[换]?到|调[成为到]|选[择成中]?)([\p{Script=Han}a-zA-Z]{1,9}?)(?:吧|哈|一下|就行了?|谢谢)?$/u.exec(
       s,
     )
   if (!m) return
