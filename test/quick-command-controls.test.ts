@@ -133,6 +133,36 @@ it('keeps every named task selector and the whole search literal in both reading
 
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
+it('requires the full query and selector in both readings even if a pause disappears', () => {
+  for (const [filter, edit] of [
+    ['状态选已完成', { field: 'status', value: 'completed' }],
+    ['再把类型改成组件任务', { field: 'type', value: 'component' }],
+    ['把任务状态设为已暂停', { field: 'status', value: 'paused' }],
+  ] as const) {
+    for (const term of ['月度更新', '下周课程', 'Q3-2026']) {
+      const phrase = '帮我把列表里的关键词换成' + term + '，' + filter
+      const { field, value } = edit
+      const plan = [{ field: 'search', value: term }, edit] as const
+      const peer = phrase.replace('，', '')
+      expect(listBatch(phrase, peer, tasks)?.steps).toEqual(plan)
+      expect(() => assertTaskEdits(peer, plan)).not.toThrow()
+      for (const cell of plan) expect(() => assertTaskEdits(peer, [cell])).toThrow()
+      for (const other of [undefined, peer.replace(term, '项目'), peer + '再执行它', peer.replace(filter, '')])
+        expect(() => listBatch(phrase, other, tasks)).toThrow()
+      expect(() => listBatch(phrase, peer, { ...tasks, busy: true })).toThrow()
+      expect(() => listBatch(phrase, peer, { ...tasks, fields: { search: [] } })).toThrow()
+      expect(() => listBatch(phrase, peer, { ...tasks, fields: { [field]: [value] } })).toThrow()
+    }
+  }
+
+  const brief = '把列表里搜索词改成结算状态选全部'
+  expect(listBatch('嘿，助手，' + brief + '，就好。', brief + '就好', tasks)?.steps)
+    .toEqual([{ field: 'search', value: '结算' }, { field: 'status', value: 'all' }])
+  for (const phrase of [brief, brief + '这几个字', brief + '先别办了', brief.replace('状态', '或状态') + '就行',
+    brief.replace('状态', '的状态'), brief.replace('全部', '全部类型'), brief.replace('选全部', '换到未知')])
+    expect(() => listBatch(phrase, phrase, tasks)).toThrow()
+})
+
 it('checks both readings before a scoped keyword edit or a named result view',()=>{
   for(const [raw,value] of [
     ['请把任务状态切到已完成，然后把列表搜索词直接换成发票','发票'],

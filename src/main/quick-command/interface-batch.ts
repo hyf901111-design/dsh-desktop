@@ -670,6 +670,43 @@ function spokenTaskTerm(verb:string,term:string) {
   return segments.containing(0)?.segment==='下'&&(segments.containing(1)?.segment.length??0)>=2?word.slice(1):word
 }
 
+// Split on the named filter before matching any single-field replacement.
+// ASR can drop the pause after the keyword. Without a separator in either
+// reading, require an explicit list target and a closing imperative in both.
+function queryBeforeFilter(raw: string) {
+  if (raw.length > 128 || /[\r\n?？]/u.test(raw)) return
+  const text = raw.trim().replace(/[。.!！]$/u, '')
+    .replace(/^(?:嗨|诶|嘿|喂)[，, ]*(?:搭档|助手|搭子)[，, ]*/u, '')
+  const prefix = /(?:搜索词|检索词|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])/u.exec(text)
+  if (!prefix) return
+  const rest = text.slice(prefix.index + prefix[0].length)
+  const edge = /(?:把|将)?(?:任务)?(?:状态|类型)(?:筛选)?(?=切|换|改|设|选|筛|调|挑)/u.exec(rest)
+  if (!edge) return
+  const left = rest.slice(0, edge.index)
+  const word = left.replace(/[，, ]*(?:(?:然后再?|之后再|再|接着|并且|同时|顺便)[，, ]*)?$/u, '')
+  const head = text.slice(0, prefix.index + prefix[0].length)
+  const cells = currentKeyword(head + word, 'scheduled')?.cells
+  const clause = rest.slice(edge.index)
+  const target = clause.replace(/[，, ]*(?:就好|就行|谢谢你?|[吧呀啊]|赶紧(?:给我?)?办了|现在就做)$/u, '')
+  const filter = taskAssignment(target)
+  if (!filter?.literal || cells?.length !== 1 || cells[0]!.field !== 'search' ||
+      cells[0]!.id !== word || !taskSearchCells(filter.cell, word) ||
+      /[的或和与]$|那[个条]|然后|换[到为成]|听说|再把|[这那]句|引用|的意思|或者|改成|这[几个]字/u.test(word))
+    return false
+  const boundary = left !== word || /^[把将]/u.test(target)
+  const ending = clause.slice(target.length).replace(/[，, ]/gu, '')
+  return { cells: [cells[0]!, filter.cell], boundary, list: head.includes('列表'), ending }
+}
+
+function pairedQueryFirst(raw: string, local: string | undefined) {
+  const a = queryBeforeFilter(raw), b = local ? queryBeforeFilter(local) : undefined
+  if (a === undefined && b === undefined) return
+  if (!a || !b || a.ending !== b.ending || JSON.stringify(a.cells) !== JSON.stringify(b.cells) ||
+      (!a.boundary && !b.boundary && (!a.list || !b.list || !a.ending)))
+    throw Error(noScope)
+  return a.cells
+}
+
 function linkedTaskEdits(raw:string) {
   if(raw.length>122||/[\r\n?？]|[，,]\s*$/u.test(raw))return
   const text=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
@@ -696,9 +733,11 @@ function linkedTaskEdits(raw:string) {
 // A fallback may recognize a valid single selector in one hearing even
 // when the other contains two. Require both fields before any write.
 export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[]) {
-  const pair=linkedTaskEdits(raw)
-  if(!pair)return
-  for(const {cell} of [pair.first,pair.second]){
+  const first = queryBeforeFilter(raw)
+  if (first === false) throw Error(noScope)
+  const pair = first ? undefined : linkedTaskEdits(raw)
+  const required = first?.cells ?? (pair ? [pair.first.cell, pair.second.cell] : [])
+  for (const cell of required) {
     if(!changes.some(c=>c.field===cell.field&&c.value===cell.id))throw Error(noScope)
   }
 }
@@ -783,7 +822,7 @@ export function categoryKeyword(text: string) {
 
 export function batchCandidate(text: string, surface: string) {
   if(currentKeyword(text,surface))return true
-  if (surface==='scheduled' && (linkedTaskEdits(text)||taskFilterLookup(text)!==undefined)) return true
+  if (surface==='scheduled' && (queryBeforeFilter(text) !== undefined || linkedTaskEdits(text)||taskFilterLookup(text)!==undefined)) return true
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true
   if (surface === 'scheduled' && politeAssignments(text)) return true
@@ -998,6 +1037,8 @@ export function needsTaskLookup(raw:string) {
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
+  const first=view.surface==='scheduled'?pairedQueryFirst(raw,local):undefined
+  if(first)return batchPlan(first,view)
   const located = pairedReplacement(raw,local,view.facts.search === '已输入搜索词')
   if (located) {
     if (view.busy || !view.fields.search) throw Error(noScope)
@@ -1046,6 +1087,10 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
       assertRetainedQuery(raw, local)
     return
   }
+  return batchPlan(cells,view)
+}
+
+function batchPlan(cells:Cell[],view:InterfaceSnapshot) {
   if (view.busy) throw Error(noScope)
   // The integrations tab controller clears the previous query on tab
   // change. Do not submit a literal to the old category and then lose it.
