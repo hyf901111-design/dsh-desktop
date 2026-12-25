@@ -13,7 +13,7 @@ const receipt=process.env.EWORK_VERIFY_INCOME_RECEIPT
 it.runIf(receipt)('indexes every annual comparison cell back to the received amount and filing date',()=>{
  const {events,request}=JSON.parse(readFileSync(receipt,'utf8'))
  const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
- const tool=schemas.find(s=>s.name.startsWith('ework__')&&String(s.arguments).includes('report_type')).name
+ const tool=schemas.find(s=>s.name.startsWith('ework__')&&JSON.parse(s.arguments).api_name==='income'&&JSON.parse(s.arguments).params?.ts_code).name
  const messageId=events.find(e=>e.type==='user/message').data.id
  const records=captureWorkbenchObservedSources({session:{events},messageId,schemas})
  const offer=items=>annualStatementOffer(request,items,tool).views

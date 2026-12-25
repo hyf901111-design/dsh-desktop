@@ -45,13 +45,17 @@ export function incomeReadHint(scope,tool){
 function seriesFor(entry,symbol,years){
  const {args,response}=entry
  const code=symbol.code+'.'+symbol.market
- if(args?.api_name!=='income'||args.params?.ts_code!==code||String(args.params.report_type)!=='1'||
+ // A query without a report filter can still return a complete, uniform
+ // consolidated series. Verify every row below, including other dates.
+ const consolidated=v=>v===1||v==='1'
+ if(args?.api_name!=='income'||args.params?.ts_code!==code||
+    args.params.report_type!==undefined&&!consolidated(args.params.report_type)||
     response?.api!=='income'||response.source!=='Tushare'||response.sourceUrl!==documentation||
     response.pagination?.possiblyMore!==false||!Array.isArray(response.records)||
     response.records.length!==response.pagination.returned||!Array.isArray(response.fields)||!incomeFields.every(f=>response.fields.includes(f)))return
  const byYear=new Map()
  for(const row of response.records){
-  if(row?.ts_code!==code||!date(row.end_date)||String(row.report_type)!=='1')return
+  if(row?.ts_code!==code||!date(row.end_date)||!consolidated(row.report_type))return
   const year=row.end_date.slice(0,4)
   if(!years.includes(year)||!row.end_date.endsWith('1231'))continue
   const release=date(row.f_ann_date||row.ann_date)
