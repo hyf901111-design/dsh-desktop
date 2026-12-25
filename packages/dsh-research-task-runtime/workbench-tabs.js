@@ -67,6 +67,26 @@ export function cleanViewTabs(value){
 }
 
 export function requestedViewTabs(request){
+ return internalViewList(request)?.tabs
+}
+
+// Separate an explicit sequence of in-card views from the securities the
+// user named. Only remove a complete, presentation-only clause. All other
+// clauses, including unmatched instruments and source restrictions, stay.
+export function priceRequestContent(raw){
+ if(typeof raw!=='string'||!/(?:页签|标签页|选项卡|\btabs?\b)/iu.test(raw))return raw
+ const parsed=internalViewList(raw)
+ if(!parsed?.complete||!parsed.tabs.includes('movement')||
+    parsed.tabs.some(key=>!['raw','movement','matrix'].includes(key)))return raw
+ const {text,match}=parsed
+ const prefix=text.slice(0,match.index),suffix=text.slice(match.index+match[0].length)
+ if(suffix&&!/^[。;!?]/u.test(suffix))return raw
+ const scope=/(?:^|[,。;!?])(?:(?:同)?一[张个])?(?:卡片?|面板|组件)(?:里面?|内|中)的?(?:用|有|做|设|分成?)?$/u.exec(prefix)
+ if(!scope)return raw
+ return prefix.slice(0,scope.index)+suffix
+}
+
+function internalViewList(request){
  if(typeof request!=='string'||request.length>2500)return
  const {internal,board}=tabScope(request)
  if(!internal||board)return
@@ -85,7 +105,9 @@ export function requestedViewTabs(request){
   }
   list.push(id)
  }
- return (!count||count===list.length)?cleanViewTabs(list):undefined
+ if(count&&count!==list.length)return
+ const tabs=cleanViewTabs(list)
+ if(tabs)return {tabs,text,match,complete:list.length===words.length}
 }
 
 export function validateWorkbenchTabs(value, panelCount, originalRequest='') {

@@ -1,3 +1,5 @@
+import { priceRequestContent } from './workbench-tabs.js'
+
 // A provider's changePercent has its own basis. Only bind a named
 // comparison when its denominator and percentage operation are clear.
 const bases=[
@@ -49,7 +51,7 @@ export function priceReference(raw){
 // outside the main enumeration. Unresolved names require another read.
 export function coversPriceSubjects(raw,symbols){
  if(!symbols?.length)return false
- let text=raw.normalize('NFKC').replace(/\s/gu,'')
+ let text=priceRequestContent(raw).normalize('NFKC').replace(/\s/gu,'')
  for(const {name,code} of symbols)text=text.replaceAll(name,'\u0001').replaceAll(code,'\u0001')
  if(/(?:再|另外?|还|也|顺便|最后)(?:也|请|再)?(?:查|看看?|比较|对[比照]|带上|加上?|包括|算上|还有|盯|跟踪|新增|补上|帮我加)(?![\u0001]|[:为的]?[\u0001])|(?:外加|加上|漏了|还有|以及|别漏[掉了]?|还包括)(?!\u0001)/u.test(text))return false
  const names=text.split(/[,;。:、\n]/u)

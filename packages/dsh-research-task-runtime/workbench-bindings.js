@@ -296,6 +296,29 @@ function failedRead(events,call,reason){
   result.content?.length===1&&result.content[0]?.type==='text'&&result.content[0].text==='Error: '+reason
 }
 
+// The clock is context, never a source for market data. A read-only
+// date check must have finished before the single verified quote query.
+// Keep every other shell invocation on the ordinary planning path.
+function clockBeforeQuote(call,last,events){
+ const {name,arguments:input,turn,step,callId}=call.data
+ if(name!=='bash'||!callId||!Number.isInteger(turn)||!Number.isInteger(step)||
+    turn!==last.data.turn||step>=last.data.step||!events.includes(call))return false
+ const args=typeof input==='string'?JSON.parse(input):input
+ if(!args||typeof args.command!=='string'||Object.keys(args).some(k=>!['command','description'].includes(k)))return false
+ const command=/^date +(["'])\+%Y-%m-%d %H:%M:%S(?: %Z)?\1( *; *pwd)?$/u.exec(args.command)
+ if(!command)return false
+ const hit=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
+ if(hit.length!==1||events.indexOf(hit[0])<=events.indexOf(call)||events.indexOf(hit[0])>=events.indexOf(last))return false
+ const {message,turn:t,step:s}=hit[0].data
+ if(t!==turn||s!==step||message.role!=='user'||message.source.kind!=='tool'||message.content?.length!==1)return false
+ const result=message.content[0]
+ if(result?.type!=='tool-result'||result.isError!==false||result.toolCallId!==callId||
+    result.content?.length!==1||result.content[0]?.type!=='text')return false
+ const lines=result.content[0].text.trimEnd().split('\n')
+ if(lines.length!==(command[2]?2:1)||command[2]&&!/^\/[^\p{C}]{0,1024}$/u.test(lines[1]))return false
+ return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?: [A-Z+-][A-Z0-9]{1,8})?$/u.test(lines[0])
+}
+
 export function bindingOfferReads(raw,reads,events,observed){
  if(!observed?.length||reads.length<2||reads.length>9||reads.some(e=>e.type!=='tool/call'))return reads
  const last=reads.at(-1),argsOf=e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
@@ -310,6 +333,14 @@ export function bindingOfferReads(raw,reads,events,observed){
   }
   const query=argsOf(last)
   if(query?.operation!=='query')return reads
+  if(query.source==='tencent-quotes'&&observed.length===1){
+   const context=reads.filter(e=>e.data?.name==='bash')
+   if(context.length===1&&clockBeforeQuote(context[0],last,events)){
+    const before=reads.filter(e=>e!==context[0])
+    const offer=pricePlanningOffer(raw,before,observed)
+    if(offer?.views[0]?.id==='equity-prices'&&offer.suggestion?.complete)return before
+   }
+  }
   if(query.source==='tencent-history'&&failedRead(events,last,'该工具不在本轮已授权的范围内。')){
    const before=reads.slice(0,-1),view=pricePlanningOffer(raw,before,observed)?.views[0]
    if(view?.id!=='equity-drawdown'||before.some(e=>e.data.turn!==last.data.turn||e.data.step>=last.data.step))return reads

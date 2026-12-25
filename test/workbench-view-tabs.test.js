@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {requestedViewTabs,cleanViewTabs} from '../packages/dsh-research-task-runtime/workbench-tabs.js'
+import {requestedViewTabs,cleanViewTabs,priceRequestContent} from '../packages/dsh-research-task-runtime/workbench-tabs.js'
 
 it('retains the sequence of internal view requests separately from dashboard pages',()=>{
  for(const [text,tabs] of [
@@ -16,6 +16,22 @@ it('retains the sequence of internal view requests separately from dashboard pag
   ['同一个组件内的页签依次看年度对比、逐年差距和原数。',['annual','pair','raw']],
   ['同一个组件内的三个页签看事件详情、地图和原表。',['inspect','map','raw']]
  ])expect(requestedViewTabs(text),text).toEqual(tabs)
+})
+
+it('separates a complete quote tab list without discarding a security or a time constraint',()=>{
+ const start='给我做个银行股研究工作台'
+ const views='一张卡片内三个页签，先看原始报价，然后看涨跌排行，最后看报价对照'
+ const rest='盯招商银行、兴业银行、平安银行，按最新价相对今开的涨跌幅从高到低排。'
+ const ask=start+'，'+views+'。'+rest
+ expect(priceRequestContent(ask)).toBe(start+'。'+rest.replace('，',','))
+ for(const extra of ['和中国银行','，时间用上周','，时间在右','，还要走势图','，外加光大银行']){
+  const mixed=ask.replace(views,views+extra)
+  expect(priceRequestContent(mixed)).toBe(mixed)
+ }
+ for (const suffix of ['再看建设银行。','另取分钟线。','只在交易时段自动刷新。'])
+  expect(priceRequestContent(ask+suffix)).toContain(suffix)
+ const board=ask.replace('一张卡片内','工作台上')
+ expect(priceRequestContent(board)).toBe(board)
 })
 
 it('does not shrink a board, swallow an unknown operation or insert a named chart blindly',()=>{
