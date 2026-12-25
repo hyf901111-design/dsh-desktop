@@ -138,6 +138,87 @@ ${WORKBENCH_TABLE_COLUMNS_CSS}
 ${WORKBENCH_MODE_CSS}
 body .terminal-table-toolbar{display:flex!important;align-items:center!important;gap:12px!important;margin-bottom:6px!important}body .terminal-table-toolbar input{flex:1 1 160px!important;min-width:80px!important}body .terminal-table-toolbar [data-market-count]{flex:none!important;white-space:nowrap!important}
 ${OPEN_TERMINAL_LAYOUT_CSS}
+/* Period buttons stay a single right-hand group. Let their whole
+   group wrap before it competes with an instrument or record label. */
+body[data-sherlock-market] .market-candle-controls .market-candle-ranges,
+body[data-sherlock-market] .price-volume-controls{
+ margin-inline-start:auto!important;justify-content:flex-end!important;max-width:100%!important;gap:3px!important
+}
+body[data-sherlock-market] :is(.market-candle-ranges,.price-volume-controls) button{
+ padding:3px 6px!important;white-space:nowrap!important
+}
+body[data-sherlock-market] :is(.market-ohlc,.price-volume-readout){
+ font-size:12px!important;line-height:19px!important;white-space:normal!important;overflow:visible!important;
+ font-variant-numeric:tabular-nums
+}
+body[data-layout-profile="openterminal"] .ot-price-volume .ot-price-volume-toolbar>.price-volume-controls{
+ margin:0 0 0 auto!important
+}
+body[data-layout-profile="openterminal"] .ot-price-volume .ot-price-volume-toolbar>span{
+ font-size:11px!important;overflow-wrap:anywhere;white-space:normal!important
+}
+@media(min-width:621px){
+ body[data-layout-profile="openterminal"] .ot-price-volume .ot-price-volume-layout{
+  grid-template-columns:minmax(0,1fr) minmax(254px,.57fr)!important
+ }
+}
+@media(max-width:330px){
+ body[data-sherlock-market] :is(.market-candle-ranges,.price-volume-controls) button{
+  padding:2px 4px!important;font-size:11px!important
+ }
+}
+body[data-layout-profile="openterminal"] .ot-price-volume-toolbar time{
+ display:inline-block;white-space:nowrap;font-variant-numeric:tabular-nums
+}
+body[data-layout-profile="openterminal"][data-sherlock-market="price-volume"] .ot-chart-snapshot{
+ gap:3px 12px!important
+}
+body[data-layout-profile="openterminal"][data-sherlock-market="price-volume"] .ot-chart-snapshot>span{
+ font-size:11px!important
+}
+body[data-layout-profile="openterminal"] .ot-chart-snapshot>*{
+ min-width:0!important;overflow-wrap:anywhere
+}
+body[data-layout-profile="openterminal"] .ot-chart-snapshot>[data-tone] small:first-child{
+ white-space:nowrap
+}
+body[data-sherlock-market] .market-ohlc [data-close=rise] b,
+body[data-sherlock-market="price-volume"] .ot-chart-snapshot>[data-tone=positive]{
+ color:color-mix(in srgb,var(--sherlock-market-positive) 64%,var(--sherlock-text))!important
+}
+body[data-sherlock-market] .market-ohlc [data-close=fall] b,
+body[data-sherlock-market="price-volume"] .ot-chart-snapshot>[data-tone=negative]{
+ color:color-mix(in srgb,var(--sherlock-market-negative) 64%,var(--sherlock-text))!important
+}
+@media(max-width:754px){
+ body[data-layout-profile="openterminal"][data-sherlock-market="price-volume"] .ot-chart-snapshot{
+  display:grid!important;grid-template-columns:minmax(0,1fr) fit-content(48%)!important
+ }
+ body[data-layout-profile="openterminal"] .ot-chart-snapshot>span{grid-area:1 / 2}
+ body[data-layout-profile="openterminal"] .ot-chart-extremes{justify-self:end}
+}
+@media(max-width:411px){
+ body[data-layout-profile="openterminal"][data-sherlock-market="price-volume"] .ot-chart-snapshot{
+  display:flex!important;gap:2px 14px!important
+ }
+ body[data-layout-profile="openterminal"] .ot-chart-snapshot>span{order:4!important}
+}
+body[data-sherlock-market="price-volume"] .price-volume>details table{
+ min-width:0!important;table-layout:auto!important;font-variant-numeric:tabular-nums
+}
+body[data-sherlock-market="price-volume"] .price-volume>details :is(td,th):not(:first-child){
+ text-align:right!important
+}
+@media(max-width:419px){
+ body[data-sherlock-market="price-volume"] .price-volume>details :is(td,th){
+  padding:2px 4px!important;font-size:11px!important;white-space:nowrap!important
+ }
+ body[data-sherlock-market="price-volume"] .price-volume>details td time{white-space:pre-line}
+}
+body[data-sherlock-market="price-volume"] .price-volume-legend span::first-letter{font-weight:700}
+body[data-sherlock-market="price-volume"] .price-volume-legend span:first-child::first-letter{color:var(--sherlock-chart-1)}
+body[data-sherlock-market="price-volume"] .price-volume-legend span:last-child::first-letter{color:var(--sherlock-chart-2)}
+
 }`
 
 export function applyWorkbenchPresentation(html) {

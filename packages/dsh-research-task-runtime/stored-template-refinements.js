@@ -14,7 +14,7 @@ import {advancedChartView} from './advanced-chart-view.js';
 import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
 import {FINANCIAL_PERFORMANCE_RUNTIME} from './financial-series.js';
-import {priceVolumeRuntime} from './market-price-volume.js';
+import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.js';
 import {valuationBandRuntime} from './market-valuation-band.js';
 import {equityDrawdownRuntime} from './market-equity-drawdown.js';
 import {trendRuntime,trendAxisLabels} from './market-trend-runtime.js';
@@ -110,6 +110,7 @@ export function refineStoredTemplateHtml(html){
   }else if(seriesVariant==='price-volume'){
    if(!values(data.prices)||data.prices.some(x=>x<=0)||!Array.isArray(data.volumes)||data.volumes.length!==labels.length||data.volumes.some(x=>x!==null&&(!finite(x)||x<0))||!data.volumes.some(finite)||!unit(data.priceUnit)||!unit(data.volumeUnit))return html;
    args=[labels,data.prices,data.volumes,data.priceUnit,data.volumeUnit];
+   if(!html.includes(PRICE_VOLUME_PANEL_CSS))html+=`<style data-price-volume-viewport="v2">${PRICE_VOLUME_PANEL_CSS}</style>`;
   }else if(seriesVariant==='valuation-band'){
    const quantiles=['p10','p25','p50','p75','p90'].map(key=>data.bands?.[key]);
    if(!values(data.values)||data.values.some(x=>x<=0)||quantiles.some((x,i)=>!finite(x)||x<=0||i>0&&x<quantiles[i-1])||!unit(data.unit))return html;

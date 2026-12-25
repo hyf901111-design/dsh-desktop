@@ -64,6 +64,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }finally{await page.close()}
   },30000)
 
+  // Exercise the exact provider receipts through the host preview. Retain
+  // both the date window and axis limits until the user picks a new range.
+  for(const [profile,source,params,layoutProfile] of [
+    ['candlestick','tencent-history',{symbol:'sh600519',limit:100}],
+    ['price-volume','kraken-candles',{pair:'ETHUSD',interval:60,limit:72}],
+    ['price-volume','kraken-candles',{pair:'XBTUSD',interval:60,limit:96},'openterminal'],
+  ])it('keeps the period group at the right and reads the selected source values in '+(layoutProfile||profile),async()=>{
+    const candle=profile==='candlestick',n=candle?5:15
+    const panel={type:'market',title:params.symbol||params.pair,publicData:{
+      profile,requests:[{source,parameters_json:JSON.stringify(params)}],
+      intervalMinutes:candle?1440:60,...(layoutProfile?{layoutProfile}:{})
+    }}
+    const result=await preparePublicDataPanel(panel,client)
+    await verify(result,async(f,data,width,page)=>{
+      if(width===354)await page.setViewportSize({width:270,height:446})
+      const chart=f.locator(candle?'canvas':'.price-volume svg').first()
+      const attr=candle?'data-candle-range':'data-price-volume-range'
+      const range=count=>f.locator('['+attr+'="'+count+'"]')
+      const state=async()=>JSON.parse(await chart.getAttribute('data-workbench-chart-view'))
+      const read=f.locator(candle?'.market-ohlc':'.price-volume-readout')
+      const when=()=>read.locator('time').evaluate(e=>e.dateTime||e.textContent)
+      const dates=candle?data.candles.map(r=>r.date):data.labels
+      await range(n).click()
+      const controls=f.locator(candle?'.market-candle-controls':layoutProfile?'.ot-price-volume-toolbar':'.price-volume-controls')
+      const toolRect=await controls.boundingBox(),last=await controls.locator('button:visible').last().boundingBox()
+      expect(Math.abs(last.x+last.width-toolRect.x-toolRect.width)).toBeLessThanOrEqual(1)
+      expect((await read.boundingBox()).y-toolRect.y-toolRect.height).toBeGreaterThanOrEqual(5)
+      const view=await state()
+      expect(view).toMatchObject({start:dates.at(-n),end:dates.at(-1)})
+      expect(await when()).toBe(view.end)
+      if(candle){
+        const ma=data.candles.slice(-60).reduce((sum,r)=>sum+r.close,0)/60
+        expect(view.lo).toBeLessThan(ma)
+        expect(view.hi).toBeGreaterThan(ma)
+        expect(await f.locator('.market-ma').innerText()).toContain('MA60 '+Number(ma.toFixed(3)))
+        expect(await f.locator('.market-candle-coverage').innerText()).toContain(n+' 个交易日')
+      }else{
+        expect(await read.locator('b').last().textContent()).toBe(String(data.volumes.at(-1)))
+        if(layoutProfile){
+          expect(await f.locator('.ot-record-scroll tbody tr:visible').count()).toBe(n)
+          const values=data.prices.slice(-n)
+          expect(await f.locator('.ot-chart-extremes dd').allTextContents()).toEqual([Math.max(...values),Math.min(...values)].map(String))
+          expect(await f.locator('.ot-price-volume-toolbar time').evaluateAll(ts=>ts.map(t=>t.dateTime))).toEqual([view.start,view.end])
+        }else expect(await f.locator('details tbody tr').count()).toBe(dates.length)
+      }
+      await chart.press('Home')
+      expect(await when()).toBe(view.start)
+      await chart.press('End')
+      expect(await when()).toBe(view.end)
+      await range('all').click()
+      expect((await state()).start).toBe(dates[0])
+      await chart.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),view)
+      expect(await state()).toEqual(view)
+      expect(await range(n).getAttribute('aria-pressed')).toBe('true')
+    })
+  },60000)
+
   async function verify({data,output},check){
     const html=JSON.parse(output).html
     for(const [width,theme] of [[740,'light'],[354,'dark']]){
