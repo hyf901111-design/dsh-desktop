@@ -7,7 +7,7 @@ import { casualMention, pastPreamble, recalledSpeech, reportedAfterthought, repo
 // The timing word in a no-action lead can vary or be misheard
 // (真的 / 正在). It has no effect without both a literal negation
 // and action verb, and a separate introduction to reported speech.
-const preamble = /^(?:嗯|那(?!时|会|阵|个)|哎呀?|你?(?:先)?(?:别|不要|不用)(?:真的?|正在|现在|立刻|马上|立即|直接|急着)?(?:动|操作|执行|做)){0,3}/u
+const preamble = /^(?:嗯|那(?!时|会|阵|个)|哎呀?|(?:请你?|你)?(?:先)?(?:别|不要|不用)(?:真的?|正在|现在|立刻|马上|立即|直接|急着)?(?:动|操作|执行|做)){0,3}/u
 const introductions = [
   casualMention,
   recalledSpeech,
@@ -39,6 +39,18 @@ function readingCue(verb: string, subject: string) {
 
 function quotation(words: string) {
   let body = words.replace(preamble, '')
+  // A reported question often ends in a request not to act, followed
+  // by the example after a pause. Carry the veto for that one example.
+  // Finding the cue inside a dictated value or an ordinary stop is not
+  // sufficient. A completed example consumes the scope immediately.
+  const inquiry = /^(?:刚才|刚刚|之前)?(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|在|也)?问(?:我|你|我们)?(?:应该|要|该)?(?:怎么|如何)(?:操作|用|做|说|控制|使用|切换)/u.exec(body)
+  const handsOff = /^(?:请你?|你)?(?:先|暂时)?(?:别|不要|不用)(?:真的?|直接|立刻)?(?:动|操作|执行|做)了?$/u
+  if (inquiry) {
+    const rest = body.slice(inquiry[0].length)
+    return {found:true,intro:!rest || handsOff.test(rest)}
+  }
+  const report = reportedSpeaker.exec(body)
+  if (report && handsOff.test(body.slice(report[0].length))) return {found:true,intro:true}
   // After an explicit no-action request, a single unreliable syllable
   // following "我照着…" must not turn a quotation into a fresh command.
   const lead = words.slice(0, words.length - body.length)

@@ -3226,6 +3226,37 @@ it('holds a first-person recollection before a late objection, including dropped
   }finally{f.panel.dispose()}
 })
 
+it('protects a reported question across a pause without extending a complete example or a plain stop',async()=>{
+  for(const words of ['同事问我怎么操作，先别动','朋友刚问怎么用，暂时不用操作','刚才有人问我怎么做，别执行',
+    '同事说，先别操作','请先别动，朋友问我应该怎么用']){
+    const q=new CommandQuotation()
+    expect(q.finish(words,0),words).toBe(true)
+    q.onset(310)
+    expect(q.observe('帮我',1370),words).toBe(true)
+    expect(q.finish('帮我换回文件资料标签',4220),words).toBe(true)
+    expect(q.finish('切到应用选项卡',4540),words).toBe(false)
+  }
+  for(const text of ['同事问我怎么操作，切到应用这个标签','朋友问我怎么用，先别动，点开笔记',
+    '别执行','先别动','怎么操作','帮我搜索同事问我怎么操作','我不认识那位同事']){
+    const q=new CommandQuotation()
+    q.finish(text,0)
+    expect(q.finish('切到应用标签',1000),text).toBe(false)
+  }
+  const f=commandCapture()
+  try{
+    for(const text of ['同事问我怎么操作，先别动','帮我切回插件那个页签']){
+      startPhrase(f,text)
+      pause(f,text)
+      await new Promise(r=>setImmediate(r))
+    }
+    expect(f.turns.every(t=>!t.frames.length&&!t.finished)).toBe(true)
+    expect(f.run).not.toHaveBeenCalled()
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+  }finally{f.panel.dispose()}
+})
+
 it('treats a casual mention as a quotation even when a no-action lead was split off',async()=>{
   for(const parts of [
     ['哦对别动','现在只是说说点击已暂停的事儿','别操作了'],
