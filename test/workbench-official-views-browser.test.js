@@ -1717,6 +1717,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const pane=f.locator('.market-table-wrap')
         const next=f.locator('button[aria-label="查看右侧列"]')
         const previous=f.locator('button[aria-label="查看左侧列"]')
+        // The whole heading is a click target. A short table and its
+        // optional readout share the available height without a blank band.
+        await page.setViewportSize({width:390,height:492})
+        const rowReader=f.locator('details[data-row-reader]')
+        await expect.poll(()=>rowReader.evaluate(el=>el.open)).toBe(true)
+        const inspect=async()=>pane.evaluate(el=>{
+          const t=el.querySelector('table'),details=document.querySelector('[data-row-reader]')
+          const rect=o=>o.getBoundingClientRect()
+          const header=t.querySelector('thead'),selected=t.querySelector('tbody tr[aria-selected=true]')
+          return {
+            hit:Math.min(...[...header.querySelectorAll('th button')].map(b=>b.offsetHeight)),
+            overflow:details.scrollHeight-details.clientHeight,
+            gap:rect(details).top-rect(t).bottom,
+            visible:!!selected&&rect(selected).top>=rect(el).top+header.offsetHeight-1&&rect(selected).bottom<=rect(el).bottom+1
+          }
+        })
+        await expect.poll(async()=>Math.abs((await inspect()).gap)).toBeLessThanOrEqual(8)
+        expect((await inspect()).hit).toBeGreaterThanOrEqual(24)
+        expect((await inspect()).overflow).toBeLessThanOrEqual(1)
+        await page.setViewportSize({width:230,height:237})
+        const summary=rowReader.locator('summary')
+        await expect.poll(()=>rowReader.evaluate(el=>el.open)).toBe(false)
+        await summary.click()
+        await expect.poll(async()=>(await inspect()).visible).toBe(true)
+        await summary.click()
+        await page.setViewportSize({width:390,height:492})
+        expect(await rowReader.evaluate(el=>el.open)).toBe(false)
         const groups=async()=>pane.evaluate(el=>{
           const headers=[...el.querySelectorAll('th')],bound=el.getBoundingClientRect()
           const first=headers[0].getBoundingClientRect(),visible=[],partial=[]

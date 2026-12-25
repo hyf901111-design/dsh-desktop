@@ -218,7 +218,8 @@ export function refineComponentReadingFooter(html){
    fittedWidth=width
    slices=[]
    pane.removeAttribute('data-reader-sets')
-   if(width<192||fields.length<3||fields.length>32||table.hasAttribute('data-forecast-table')||
+   const forecast=table.hasAttribute('data-forecast-table')
+   if(width<(forecast?176:192)||fields.length<3||fields.length>32||
       table.querySelector('colgroup')||table.scrollWidth<=width+2)return
    pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
@@ -235,7 +236,10 @@ export function refineComponentReadingFooter(html){
    for(let i=1;i<fields.length;){
     const from=i
     let used=0
-    while(i<fields.length&&used+widths[i]<=room)used+=widths[i++]
+    // Keep the two clocks together, then show all hourly readings
+    // beside the frozen time when that set fits on one page.
+    const end=forecast&&i===1&&fields.length>3&&widths.slice(2).reduce((a,b)=>a+b,0)<=room?2:fields.length
+    while(i<end&&used+widths[i]<=room)used+=widths[i++]
     const extra=room-used,count=i-from
     for(let j=from;j<i;j++)sizes.push(widths[j]+Math.floor(extra/count)+(j-from<extra%count?1:0))
     const start=room*slices.length
@@ -323,14 +327,35 @@ export function refineComponentReadingFooter(html){
    controls.hidden=!overflow
    pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
    updateControls()
-   const free=pane.clientHeight-table.offsetHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)
+   // Keep the selected record next to a short table. The auto margin
+   // below details holds the remaining space even while it is closed.
+   // If the card is too short for one whole row and the sticky header,
+   // keep both readable and let the surrounding document scroll.
+   const row=table.querySelector('tbody tr:not([hidden])')
+   const minimum=(table.tHead?.offsetHeight||0)+(row?.offsetHeight||0)
+   pane.style.setProperty('--reader-minimum',minimum+'px')
+   const margin=parseFloat(getComputedStyle(details).marginBottom)||0
+   const body=document.body
+   const space=margin+pane.clientHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)-
+    Math.max(0,body.scrollHeight-body.clientHeight)
+   const free=space-table.offsetHeight
    if(!userSelected){
     // Never shrink the visible row set just to fit an automatic disclosure.
     const open=!!grid.children.length&&free>=(overflow?80:116)
     if(details.open!==open)details.open=open
     const room=Math.max(0,Math.floor(free-12))
     grid.style.maxHeight=open?'min(40vh,'+room+'px)':''
-   }else grid.style.maxHeight=''
+   }else grid.style.maxHeight='min(40vh,'+Math.max(54,Math.floor(space-minimum-2))+'px)'
+   // On a resize or row change, reveal the record associated with the
+   // readout below the sticky headers. Ordinary scrolling remains free
+   // and the user's horizontal column group does not change.
+   const selected=table.querySelector('tbody tr[aria-selected="true"]:not([hidden])')
+   if(selected?.offsetHeight&&(details.open||selected.matches(':focus'))){
+    const bounds=pane.getBoundingClientRect(),current=selected.getBoundingClientRect()
+    const top=bounds.top+(table.tHead?.offsetHeight||0)
+    if(current.top<top-0.5)pane.scrollTop-=Math.ceil(top-current.top)
+    else if(current.bottom>bounds.bottom+0.5)pane.scrollTop+=Math.ceil(current.bottom-bounds.bottom)
+   }
   }
   const resize=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(layout)}}
   const show=()=>{
@@ -347,7 +372,7 @@ export function refineComponentReadingFooter(html){
    resize()
   }
   const observer=new ResizeObserver(resize)
-  observer.observe(pane);observer.observe(table)
+  observer.observe(pane);observer.observe(table);observer.observe(document.body)
   const invalidate=()=>{fittedWidth=-1;resize()}
   new MutationObserver(invalidate).observe(table,{attributes:true,attributeFilter:['data-workbench-chart-view','data-table-rounded']})
   document.fonts?.ready.then(invalidate)
@@ -403,6 +428,18 @@ export function refineComponentReadingFooter(html){
     body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
     body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
     body [data-row-reader]{flex:none;min-width:0}
+    body[data-sherlock-market="table"]:has(>[data-row-reader]){overflow-y:auto!important}
+    body[data-sherlock-market="table"]>.market-table-wrap:has(~ [data-row-reader]){flex-grow:0!important;min-height:var(--reader-minimum,0px)!important}
+    body[data-sherlock-market="table"]>details[data-row-reader]{margin-block-end:auto!important;max-height:none!important}
+    body[data-sherlock-market="table"]>.market-table-wrap th:has(>button[data-column]){padding-block:0!important}
+    body[data-sherlock-market="table"]>.market-table-wrap th>button[data-column]{min-height:28px!important;vertical-align:middle!important}
+    /* In a very narrow card the range is also available from the
+       pager. Let the page size and number keep their native arrows. */
+    @media(max-width:278px){
+     body[data-sherlock-market="table"]>.terminal-table-pagination>span{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)}
+     body[data-sherlock-market="table"]>.terminal-table-pagination>select:first-of-type{margin-inline-end:auto!important}
+     body[data-sherlock-market="table"]>.terminal-table-pagination>button{flex-shrink:0!important;min-width:24px!important}
+    }
     body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
     body [data-row-reader]>summary:before{flex:none}
     body .table-reading-key{min-width:0;color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
