@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bindingPlanningContext, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { bindingPlanningContext, checkProjectComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench-condition-intent.js'
 import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
@@ -545,6 +545,48 @@ it('keeps USGS magnitude floors independent of declared depth bands',()=>{
  }
  for(const recipe of ['depth','depth: null','depth: -2','depth: 2.0001','depth: 12 10','depth: 1 2 2','depth: 1 2 3 4 5','depth: 1 1001'])
   expect(cleanComposition([recipe])).toBeUndefined()
+})
+
+it('binds explicit project pairs without inferring registry identities from repo slugs or list order',()=>{
+ const a='在研究里比较 GitHub Star 排名与 npm 最近七天下载量的排名，'
+ const input='apache/echarts 对应 echarts、d3/d3 对应 d3、chartjs/Chart.js 对应 chart.js'
+ const {views,note}=planningBindings(a+input+'。每天更新。')
+ expect(views).toHaveLength(1)
+ const v=views[0]
+ expect(v.id).toBe('repository-packages')
+ expect(note).toContain('反序')
+ expect(v.publicData.intervalMinutes).toBe(1440)
+ expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json))).toEqual([
+  {repo:'apache/echarts'},{package:'echarts',period:'last-week'},
+  {repo:'d3/d3'},{package:'d3',period:'last-week'},
+  {repo:'chartjs/Chart.js'},{package:'chart.js',period:'last-week'}
+ ])
+ expect(validatePublicDataPanel(v.publicData,'market')).toEqual(v.publicData)
+ expect(panelComposition(v,a+input)?.rows).toEqual(['order'])
+ const s='看 GitHub 星标和 npm 近30天的下载量有没有反转。vercel/next.js → next，babel/babel ↔ @babel/core。仅手动刷新。'
+ const other=planningBindings(s).views[0]?.publicData
+ expect(other?.intervalMinutes).toBe(0)
+ expect(other?.requests.map(r=>JSON.parse(r.parameters_json))).toEqual([
+  {repo:'vercel/next.js'},{package:'next',period:'last-month'},
+  {repo:'babel/babel'},{package:'@babel/core',period:'last-month'}
+ ])
+ for(const rest of [
+  'apache/echarts、d3/d3 和 echarts、d3',
+  'apache/echarts 对应 echarts，d3/d3',
+  input+'、vega/vega',input+'，还要看 vega',input+' 和 @babel/core',
+  input+'，加上其他热门项目',input+'，再查 Forks',input+' 再查过去三十天',input+'。每天早上8点刷新',
+  input+'，GitHub 每15分钟检查，npm 每天更新',input+' 要两张单独的表',
+  input+'、apache/ECharts → vega',input+'、vega/vega → echarts',input+'，不看 d3'
+ ])expect(planningBindings(a+rest).views,rest).toEqual([])
+ const r=v.publicData.requests
+ expect(()=>checkProjectComparison([v],a+input+'。每日更新。')).not.toThrow()
+ expect(()=>checkProjectComparison([v],a+input+'。只取一次。')).toThrow()
+ expect(()=>checkProjectComparison([v],a+'看一下有哪些库')).toThrow()
+ const requests=[r[0],r[3],r[2],r[1],...r.slice(4)]
+ expect(()=>checkProjectComparison([{...v.publicData,requests}],a+input+'。每日更新。')).toThrow()
+ for(const requests of [r.slice(0,2),r.slice(1),[r[0],r[2],r[1],r[3]],r.concat(other.requests),r.concat(r)]){
+  expect(()=>validatePublicDataPanel({...v.publicData,requests},'market')).toThrow()
+ }
 })
 
 it('keeps the annual detail inside a requested single trend only when it has the same source and no independent use',()=>{

@@ -13,7 +13,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { expandWorkbenchBindings } from './workbench-bindings.js';
+import { checkProjectComparison, expandWorkbenchBindings } from './workbench-bindings.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
@@ -280,6 +280,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
         const originalRequest = originalHumanRequest && workbenchSourceText(planningSession, originalHumanRequest);
+        checkProjectComparison(args?.panels,originalRequest);
         if(!originalHumanRequest&&args.sharedDatasets?.some?.(dataset=>dataset?.pastedTable!==undefined))
             throw Error('原始表格只能引用本轮用户消息。');
         const comparisonReferenceTime = new Date();

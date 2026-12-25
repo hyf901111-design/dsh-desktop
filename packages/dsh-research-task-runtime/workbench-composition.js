@@ -90,6 +90,7 @@ export function readingGuidance(views){
   'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。age 按最后推送时间从早到晚排列，age: recent 最新在前，order 查看两项指标是否同序、定位反例，scatter 看数值关系，offset 比参照差额。',
   'usgs-earthquakes':'map 震中分布、时间轴与可点选的详情，inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
+  'repository-packages':'用 order 分列展示 Stars 和 npm 下载排名，点选连接两站的同一项、查看反序对和原数。',
   'met-hourly':'trace 以一个光标查看同一时刻所有地点的'+forecast+'，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
  }
  if(Object.hasOwn(help,id)){
@@ -204,8 +205,10 @@ function measurementReading(panel,text){
  const profile=panel.publicData?.profile
  const project=profile==='github-repositories',counts=profile==='npm-downloads'
  const events=profile==='usgs-earthquakes',hourly=profile==='met-hourly'
- if(!project&&!counts&&!events&&!hourly)return
+ const paired=profile==='repository-packages'
+ if(!project&&!counts&&!events&&!hourly&&!paired)return
  const onlyTable=/(?:只[做要看用需]|仅[看需]|直接|先看|先给|优先)(?:一[张个份])?.{0,4}(?:原表|原数|表格|明细|清单)|(?:原表|表格|明细)优先/u.test(text)
+ if(paired)return {rows:['order'],first:onlyTable?'original':'composed'}
  const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
  const places=events&&/(?:世界|全球|地震|震中)?地图|震中(?:位置|分布|坐标)|空间分布|地理分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text)&&
   !/(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止).{0,6}(?:地图|地理|位置|震中)/u.test(text)

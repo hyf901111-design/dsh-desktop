@@ -93,6 +93,14 @@ export function compositionData(data) {
     link!==undefined&&!text(link)||fields.some(f=>!numeric(f.field))||
     !distinct([identity,...fields.map(f=>f.field),...detail,...(description===undefined?[]:[description])]))return []
   const record={detail,description,eventTime,link}
+  const registry=descriptor.registry
+  if(link==='原仓库'&&columns[0]==='仓库'&&registry&&column(registry.column)&&
+     detail.includes(registry.column)&&columns[registry.column]==='npm 包名'&&
+     [1,7,30].includes(registry.days)&&fields.length===2&&fields[0].name==='Stars'&&fields[1].name==='下载量'&&
+     rows.every((r,i)=>valueText(r[registry.column])&&data.rowLinks?.[i]==='https://github.com/'+r[0])&&
+     distinct(rows.map(r=>r[registry.column]))){
+   record.registry={column:registry.column,days:registry.days}
+  }
   // Never substitute the update timestamp for an absent push. Older
   // receipts report retrieval to the minute. Compare exact published
   // times for ranking, then count only clock minutes for the label.

@@ -736,6 +736,61 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },90000)
 
+  it('joins real GitHub and npm records only by explicit pair and keeps both destinations operable',async()=>{
+    const text='给我做个研究看板，GitHub Stars 和 npm 最近一周下载次数按排名连线。apache/echarts ↔ echarts，chartjs/Chart.js ↔ chart.js，d3/d3 ↔ d3。每天更新。'
+    await observation(text,'仓库和包的排名对照',async({f,data,host,control,view,width})=>{
+      const rows=data.rows
+      expect(rows.map(r=>[r[0].toLowerCase(),r[2]])).toEqual([['apache/echarts','echarts'],['chartjs/chart.js','chart.js'],['d3/d3','d3']])
+      expect(data.sources).toHaveLength(rows.length*2)
+      expect(new Set(rows.map(r=>r[4]+' '+r[5])).size).toBe(1)
+      const sorted=column=>rows.map((_,i)=>i).sort((a,b)=>rows[b][column]-rows[a][column])
+      const reversals=sorted(1).flatMap(i=>sorted(1).filter(j=>rows[i][1]>rows[j][1]&&rows[i][3]<rows[j][3]).map(j=>[i,j]))
+      const original=await view()
+      const verify=async reversed=>{
+        for(const side of ['left','right']){
+          const prefix='order-'+side+'-'
+          const pkg=(side==='right')!==reversed
+          const list=await host.locator('button[data-key^="'+prefix+'"]').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.key.split('-').at(-1))))
+          expect(list).toEqual(sorted(pkg?3:1))
+          for(const i of list){
+            const full=rows[i][pkg?2:0]
+            const link=host.locator('a[slot="source-link-'+prefix+i+'"]')
+            expect(await link.getAttribute('href')).toBe((pkg?'https://www.npmjs.com/package/':'https://github.com/')+full)
+            expect(await link.getAttribute('aria-label')).toContain(full)
+            await link.click({trial:true})
+            expect((await control(prefix+i).textContent()).replaceAll(',','')).toBe(String(rows[i][pkg?3:1]))
+          }
+        }
+        expect(await host.locator('.order-lines path').count()).toBe(rows.length)
+        expect(await host.locator('.order-grid').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+        expect(await f.locator('.market-table-wrap a[href]').count()).toBe(rows.length*2)
+      }
+      await verify(false)
+      if(reversals.length){
+        const [i,j]=reversals[0]
+        expect(original).toMatchObject({s:rows[i][6],against:rows[j][6]})
+        const summary=(await host.locator('.order-verdict').textContent()).replaceAll(',','').replaceAll(' ','')
+        expect(summary).toContain('Stars多'+(rows[i][1]-rows[j][1]))
+        expect(summary).toContain('下载量少'+(rows[j][3]-rows[i][3]))
+      }
+      await control('order-swap').click()
+      await verify(true)
+      await control('order-swap').click()
+      expect(await view()).toEqual(original)
+      const [first,next]=sorted(1)
+      await control('order-left-'+first).press('ArrowDown')
+      expect(await control('order-left-'+next).evaluate(n=>n.matches(':focus'))).toBe(true)
+      await control('order-left-'+next).press('Enter')
+      expect((await view()).s).toBe(rows[next][6])
+      for(const i of sorted(3)){
+        await control('order-right-'+i).click()
+        expect((await view()).s).toBe(rows[i][6])
+        expect(await control('order-left-'+i).getAttribute('aria-pressed')).toBe('true')
+      }
+      if(width<500)expect(await host.locator('.order-verdict').isVisible()).toBe(true)
+    })
+  },120000)
+
   it('pins the published extrema to their own years and recomputes them in a narrow selection',async()=>{
     const text='想在一张图里看世界银行 1995 到 2024 年日本的消费价格通胀率，标出最高、最低的年份，区间可调。'
     const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')

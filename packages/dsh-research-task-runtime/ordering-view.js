@@ -24,6 +24,61 @@ export const orderingStyle=`
 .push-rail i::before{content:'';position:absolute;left:-3px;top:-2px;width:7px;height:7px;border-radius:50%;background:var(--ink)}
 .activity-line[aria-pressed=false] .push-rail i{opacity:.54}
 .order-question{justify-content:start;gap:4px 13px}
+.catalogue{gap:6px}
+.catalogue .order-question{min-height:28px;gap:4px 10px}
+.analysis:has(.catalogue){gap:6px}
+.catalogue .order-grid{gap:1px 0}
+.catalogue .order-header.right{text-align:right}
+.catalogue .order-header .measure{font-weight:620}
+.catalogue .order-question .flag{font-size:15px}
+.catalogue .order-question .link{margin-inline-start:auto}
+.catalogue .order-header{min-width:0;flex-wrap:wrap;gap:0 5px;line-height:1.5}
+.catalogue .order-header .provider{font-size:12px;color:var(--muted);font-weight:500}
+.order-swap{grid-row:1;grid-column:2;justify-self:center;align-self:center;font-size:19px;padding:0;line-height:1;width:34px;min-height:28px;color:var(--muted)}
+.order-node{position:relative;display:grid;grid-template-columns:1.2em minmax(0,1fr) auto;gap:0 6px;
+ align-items:center;border-bottom:1px solid var(--rule);padding:7px;min-height:48px;font-size:13px}
+.order-node .number{font-weight:560;color:var(--muted);font-size:12px}
+.order-node slot{display:block;min-width:0}
+.order-node ::slotted(a){display:block;position:relative;z-index:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+ font-size:13px;line-height:26px;font-weight:540;text-decoration:none;color:inherit}
+.order-node ::slotted(a:hover){text-decoration:underline;text-underline-offset:3px}
+.order-node ::slotted(a:focus-visible){outline:2px solid var(--primary);outline-offset:-2px}
+.order-node button{grid-column:3;min-height:0;font-weight:600;font-size:14px;line-height:1.4;white-space:nowrap;padding:0;justify-self:end}
+.order-node button::before{content:'';position:absolute;inset:0}
+.order-node button:is([aria-pressed=true],:enabled:hover){background:transparent}
+.order-node.current{color:var(--sherlock-link,var(--primary));background:var(--wash)}
+.order-node.current .number{color:inherit}
+.order-node.related{background:var(--soft)}
+.order-node.hover{box-shadow:inset 0 -2px var(--ink)}
+.order-node:has(button:focus-visible){outline:2px solid var(--primary);outline-offset:-2px}
+.order-node button:focus-visible{outline:none}
+.order-lines .hover{opacity:1;stroke-width:3.2;stroke:var(--ink)}
+.order-verdict{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.order-verdict .contrast{max-width:100%;word-break:normal}
+.order-verdict .contrast b{margin-left:5px;font-weight:620}
+.order-verdict .order-subjects{display:inline;line-height:1.6}
+.order-verdict .order-versus{padding:0 6px;color:var(--muted)}
+.order-verdict .primary{color:var(--sherlock-link,var(--primary))}
+@container ordering (max-width:560px){
+ .catalogue .order-grid{grid-template-columns:minmax(0,1fr) 15% minmax(0,1fr)}
+ .catalogue .order-node{padding:3px 6px 6px;grid-template-columns:1em minmax(0,1fr);gap:0 3px}
+ .order-node button{grid-column:2;justify-self:start;font-size:13px}
+ .order-group.right .order-node{text-align:right}
+ .order-group.right .order-node button{justify-self:end}
+ .order-verdict .order-subjects{width:100%}
+}
+@container ordering (max-width:370px){
+ .catalogue .order-question{gap:2px 7px}
+ .catalogue .order-question .flag{font-size:14px}
+ .catalogue .order-header .measure{font-size:12px}
+ .catalogue .order-node{padding-inline:3px}
+ .catalogue .order-node button{grid-column:1/-1;justify-self:end;font-size:12px}
+ .catalogue .order-node ::slotted(a){font-size:12px}
+ .catalogue .order-node .number{text-align:left}
+ .catalogue .order-header .provider{width:100%}
+ .catalogue .order-header.right .provider{text-align:right}
+ .order-verdict{gap:2px 8px}
+}
 .order-question .flag{font-weight:610;color:var(--sherlock-link,var(--primary))}
 .order-counter{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .order-counter ::slotted(a){white-space:normal;overflow-wrap:anywhere;font-size:13px}
@@ -89,7 +144,8 @@ export function rankAgreement(left,right){
 export function drawOrdering(p,part,ctx,agreement,options){
  const {d,s,measures,axis,setAxis,person,choose,el,vec,btn,named,pick,pigment,withUnit,data,sourceLink}=ctx
  const {recent,sort,other,compare}=options
- const project=d.record?.push
+ const registry=d.record?.registry
+ const project=d.record?.push||registry
  const name=i=>s.people[i].name
  const label=(m,i)=>withUnit(m.series[i].values[0],m.unit)
  const pickRow=i=>choose(i)
@@ -150,14 +206,19 @@ export function drawOrdering(p,part,ctx,agreement,options){
  const right=measures[axis],left=d
  const vals=m=>m.series.map(r=>r.values[0])
  const {a,b,same,equal,opposite}=agreement(vals(left),vals(right))
- const host=el(p,'div','ordering')
+ const host=el(p,'div',registry?'ordering catalogue':'ordering')
  const title=m=>m.name+(m.unit?' · '+m.unit:'')
  const info=el(host,'div','order-question')
  const count=a.length*(a.length-1)/2
  if(!count)el(info,'span','hint','这两个指标的完整记录不足两条。')
  else{
-  el(info,'strong','',count+' 对中 '+same+' 对同序')
-  if(opposite.length)el(info,'span','flag',opposite.length+' 对反序')
+  if(registry){
+   el(info,'strong',opposite.length?'flag':'',opposite.length?opposite.length+' 对名次反转':equal?'没有名次反转':'排名一致')
+   if(same)el(info,'span','hint',same+' 对同序')
+  }else{
+   el(info,'strong','',count+' 对中 '+same+' 对同序')
+   if(opposite.length)el(info,'span','flag',opposite.length+' 对反序')
+  }
   if(equal)el(info,'span','hint',equal+' 对含同值')
  }
  const excluded=s.people.length-a.length
@@ -165,7 +226,9 @@ export function drawOrdering(p,part,ctx,agreement,options){
  const first=opposite.findIndex(([i,j])=>i===person&&j===other)
  if(opposite.length){
   const k=(first+1)%opposite.length
-  const button=btn(info,'link',first<0?'查看反例':opposite.length>1?'下一对反例':'收起反例',()=>{
+  const action=registry?(first<0?'看反转':opposite.length>1?'下一对':'单项查看'):
+   first<0?'查看反例':opposite.length>1?'下一对反例':'收起反例'
+  const button=btn(info,'link',action,()=>{
    if(first>=0&&opposite.length===1)pickRow(person)
    else compare(...opposite[k])
   },'order-opposite')
@@ -173,22 +236,62 @@ export function drawOrdering(p,part,ctx,agreement,options){
  }
  const panel=el(host,'div','order-grid')
  const primary=el(panel,'div','order-header')
- pick(primary,measures.map(m=>title(m)+' ↓'),measures.indexOf(left),'左侧排序指标',options.setPrimary,'order-primary')
  const compareHead=el(panel,'div','order-header right')
- if(measures.length>2){
-  const choices=measures.filter(m=>m!==left)
-  pick(compareHead,choices.map(m=>title(m)+' ↓'),choices.indexOf(right),'另一项排序指标',k=>setAxis(measures.indexOf(choices[k])),'order-measure')
- }else el(compareHead,'span','',title(right)+' ↓')
+ if(registry){
+  const head=(section,m)=>{
+   el(section,'span','provider',m===measures[0]?'GitHub':'npm')
+   el(section,'span','measure',m===measures[0]?'Stars ↓':registry.days+' 天下载次数 ↓')
+  }
+  head(primary,left)
+  head(compareHead,right)
+  const swap=btn(panel,'order-swap','⇄',()=>options.setPrimary(axis),'order-swap')
+  named(swap,'交换左右排名')
+  swap.title='交换左右排名'
+ }else{
+  pick(primary,measures.map(m=>title(m)+' ↓'),measures.indexOf(left),'左侧排序指标',options.setPrimary,'order-primary')
+  if(measures.length>2){
+   const choices=measures.filter(m=>m!==left)
+   pick(compareHead,choices.map(m=>title(m)+' ↓'),choices.indexOf(right),'另一项排序指标',k=>setAxis(measures.indexOf(choices[k])),'order-measure')
+  }else el(compareHead,'span','',title(right)+' ↓')
+ }
  const lines=el(panel,'div','order-lines')
  const svg=vec(lines,'svg',{viewBox:'0 0 100 100',preserveAspectRatio:'none','aria-hidden':true})
  const active=i=>i===person||first>=0&&i===other
  const short=i=>project?name(i).split('/').at(-1):name(i)
  const tag=i=>a.some(r=>r.i!==i&&short(i)===short(r.i))?name(i):short(i)
+ const items=new Map(a.map(r=>[r.i,[]]))
  for(const [u,v] of [a,b].entries()){
   const col=el(panel,'div','order-group'+(u?' right':''))
   const metric=u?right:left
   for(const {i,rank} of v){
-   const key=btn(col,'order-entry','',()=>pickRow(i),'order-'+(u?'right':'left')+'-'+i)
+   const id='order-'+(u?'right':'left')+'-'+i
+   if(registry){
+    const pkg=metric===measures[1]
+    const full=pkg?data.rows[i][registry.column]:name(i)
+    const row=el(col,'div','order-node'+(i===person?' current':active(i)?' related':''))
+    row.title=full
+    el(row,'span','number',String(rank))
+    if(!sourceLink(row,i,id,full,pkg,pkg?full:tag(i)))el(row,'span','',full)
+    const value=btn(row,'order-pick',withUnit(metric.series[i].values[0],''),()=>pickRow(i),id)
+    named(value,'选中 '+full+'，'+metric.name+' 第 '+rank+'，'+label(metric,i))
+    value.title='选中 '+full
+    value.setAttribute('aria-pressed',String(i===person))
+    value.addEventListener('keydown',event=>{
+     const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
+     if(!step||event.altKey||event.shiftKey||event.ctrlKey||event.metaKey)return
+     event.preventDefault()
+     const list=[...col.querySelectorAll('.order-pick')]
+     list[list.indexOf(value)+step]?.focus()
+    })
+    const toggle=on=>items.get(i).forEach(e=>e.classList.toggle('hover',on))
+    row.addEventListener('pointerenter',()=>toggle(true))
+    row.addEventListener('pointerleave',()=>toggle(false))
+    row.addEventListener('focusin',()=>toggle(true))
+    row.addEventListener('focusout',()=>toggle(false))
+    items.get(i).push(row)
+    continue
+   }
+   const key=btn(col,'order-entry','',()=>pickRow(i),id)
    const text=el(key,'strong')
    el(text,'span','number',String(rank))
    text.append(document.createTextNode(tag(i)))
@@ -202,9 +305,35 @@ export function drawOrdering(p,part,ctx,agreement,options){
  const y=(list,i)=>100*(list.findIndex(row=>row.i===i)+.5)/list.length
  for(const {i} of a.slice().sort((r,t)=>Number(active(r.i))-Number(active(t.i)))){
   const start=y(a,i),end=y(b,i)
-  vec(svg,'path',{d:'M0 '+start+' C38 '+start+' 62 '+end+' 100 '+end,
+  const path=vec(svg,'path',{d:'M0 '+start+' C38 '+start+' 62 '+end+' 100 '+end,
    'vector-effect':'non-scaling-stroke',fill:'none',stroke:active(i)?pigment(i===person?0:1):'var(--muted)',
    'stroke-width':active(i)?2.8:1.35,opacity:active(i)?1:.45})
+  if(registry)items.get(i).push(path)
+ }
+ if(registry){
+  const verdict=el(host,'div','order-verdict')
+  verdict.setAttribute('role','status')
+  const desc=el(verdict,'span','order-subjects')
+  if(first>=0){
+   el(desc,'b','primary',tag(person))
+   el(desc,'span','order-versus','比')
+   el(desc,'b','',tag(other))
+   for(const m of [left,right]){
+    const diff=m.series[person].values[0]-m.series[other].values[0]
+    const text=el(verdict,'span','contrast',m.name)
+    el(text,'b','',(diff>0?'多 ':'少 ')+withUnit(Math.abs(diff),m.unit))
+   }
+  }else{
+   el(desc,'b','primary',name(person))
+   el(desc,'span','order-versus','↔')
+   el(desc,'b','',data.rows[person][registry.column])
+   for(const [j,list] of [a,b].entries()){
+    const rank=list.find(r=>r.i===person)?.rank
+    if(rank)el(verdict,'span','contrast',[left,right][j].name+' 第 '+rank)
+   }
+  }
+  el(host,'div','hint','点数字选中两端，点名称打开原站。'+(equal?'并列项不计同序或反序。':''))
+  return
  }
  const show=i=>{
   const line=el(host,'div','chosen-observation')

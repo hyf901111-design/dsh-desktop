@@ -64,7 +64,7 @@ function repositories(text){
   description:repos.join('、')+' · GitHub 仓库实际计数和详情，切换 Stars、Forks，查看最后推送时间、语言、许可证与简介，点开原仓库。'}
 }
 
-function downloads(text){
+function downloadWindow(text){
  if(!/下载|downloads/iu.test(text)||/环比|逐日|每天的|每天各|趋势|增速|版本|[上本]周|本月|每[周月]的|[一两二三四五六七八九十\d]年|依赖树|总用户/u.test(text))return
  const windows=[
   ['last-day',/最近(?:一|1)天|最新(?:一|1)天|上一(?:个)?统计日|last-day/iu],
@@ -72,14 +72,43 @@ function downloads(text){
   ['last-month',/(?:最近|过去|近)\s*(?:一个月|[三3]十\s*[天日]|30\s*[天日])|last-month/iu]
  ].filter(([,pattern])=>pattern.test(text))
  if(windows.length!==1)return
- const period=windows[0][0]
+ return windows[0]
+}
+
+// Mixed lists do not imply a join. Require a one-to-one mapping in
+// the request, including owner names and scopes. The npm time window
+// applies to downloads only. Stars are always a point-in-time reading.
+function projectComparison(text){
+ const window=downloadWindow(text)
+ if(!window||!/stars?\b|星标/iu.test(text)||!/排名|排序|反序|反转|次序|名次|顺序|排行|换位|位次|rank/iu.test(text))return
+ if(/(?:另外|另[加做]|分别|分开|单独|两[张个]|各自|独立).{0,10}(?:组件|图|卡片?|表|面板|视图)|其他|更多|等等|还[有要]|额外|除外|不[用要看]|提交|贡献|许可证|语言|开放项|最后推送|趋势|增[速量长]|新增|比值|占比|比例|折线|散点|相关系数|每周|逐日|按天/u.test(text))return
+ const pairs=[]
+ const rest=text.replace(/(?<![\w./@-])([a-z0-9_.-]{1,80}\/[a-z0-9_.-]{1,100}?)\s*(?:对应(?:的)?|映射到|配对|[→↔]|<?[-=]>|[:=])\s*(?:npm(?:\s+|\s*(?:包名?|:)\s*))?((?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100})(?![\w./@-])/giu,
+  (_,repo,pkg)=>{
+   pairs.push([repo,pkg.replace(/\.$/u,'')])
+   return ' '
+  })
+  .replace(window[1],' ')
+  .replace(/\b(?:github|npm|stars?|rank(?:ings?)?|downloads?|vs|and|package[s]?)\b/giu,' ')
+  .replace(/(?:每隔?|间隔)\s*\d+\s*(?:分钟|小时|天)/gu,' ')
+ if(pairs.length<2||pairs.some(([repo])=>/\.git$/iu.test(repo))||/[a-z0-9_/@%]|对应|↔|→/iu.test(rest))return
+ const period=window[0]
+ return {profile:'repository-packages',requests:pairs.flatMap(([repo,pkg])=>[
+   query('github-repo',{repo}),query('npm-downloads',{package:pkg,period})]),
+  description:pairs.map(([a,b])=>a+' ↔ '+b).join('、')+' · GitHub Stars 与 npm '+period+' 下载量分别排名，连接同一项，点选反序对、核对各自原数和原站。'}
+}
+
+function downloads(text){
+ const window=downloadWindow(text)
+ if(!window)return
+ const period=window[0]
  // A numeric coverage target is not a package. Keep digits inside
  // package names and every other potential identifier for validation.
  const scoped=countShareRequest(text)?text
   .replace(/(?<![\w.+@/-])(?:100|[1-9]\d?)\s*%/gu,' ')
   .replace(/(?:前\s*|\btop\s+)[1-9]\d?(?=\s|[项个名包位占，,。；;]|$)/giu,' ')
   .replace(/(?<![\w.@/-])[1-9]成(?=[，,。；;\s]|$)/gu,' '):text
- const tokens=scoped.replace(windows[0][1],' ').replace(/\bnpm\b/giu,' ').replace(/\b(?:and|vs\.?|downloads?|packages?)\b/giu,' ')
+ const tokens=scoped.replace(window[1],' ').replace(/\bnpm\b/giu,' ').replace(/\b(?:and|vs\.?|downloads?|packages?)\b/giu,' ')
   .replace(/(?:每隔?|间隔)\s*\d+\s*(?:分钟|小时|天)/gu,' ').replace(/\s+\/\s+/gu,' ')
  const names=[...tokens.matchAll(/(?:@[a-z\d_.-]+\/)?[a-z\d_-][a-z\d_.-]*/giu)]
  const items=names.map(m=>m[0].replace(/\.$/u,''))
@@ -176,8 +205,9 @@ export function measurementOffer(raw,eligible){
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
  const kind=sourceNames.filter(re=>re.test(text))
- if(kind.length!==1)return
- const result=[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
+ const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]
+ if(kind.length!==1&&!both)return
+ const result=both?projectComparison(text):[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
  if(!result)return
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.

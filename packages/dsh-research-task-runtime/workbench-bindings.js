@@ -12,6 +12,7 @@ import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn } from './workbench-journals.js'
 import { measurementOffer } from './workbench-measurement-intent.js'
+import { measurementPanel } from './workbench-measurements.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -226,7 +227,7 @@ export function annualStatementOffer(raw,observed,tool){
 
 export function workbenchBindings(raw,observed,tool){
  const measured=measurementOffer(raw,eligibleText)
- if(measured)return [measured]
+ if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
  if(/Crossref|\bISSN(?:\b|(?=\d))/iu.test(text))return journalViews(text)
@@ -308,6 +309,9 @@ function planningOptions(raw){
    !/(?:另[设做加放]|单独|独立|并排|分别|分开|再加|两两|差距|差值|单列|[两二三四2-4]张)/u.test(raw)
   const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
   return {views:compact?[search]:views,note}
+ }
+ if(views.length===1&&views[0].id==='repository-packages'){
+  return {views,note:'仓库和包逐对绑定，原数分列、排名连线、反序定位与两站入口都在一个组件内。只需提交一张 type="market"、binding="repository-packages" 的面板；省略 compose、独立取数和静态附卡。'}
  }
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
   const primary=panelComposition(views[0],raw)?.rows[0]
@@ -596,6 +600,22 @@ function groupTitle(label,item){
  const source=repo?'GitHub':'npm'
  const name=label.includes(source)?'':source+' '
  return before+name+keys.length+(repo?' 个仓库':' 个包')+after
+}
+
+// A direct profile and a binding must respect the same explicit join.
+// Even if each address is valid, changing the pairing changes the answer.
+export function checkProjectComparison(panels,raw){
+ if(!Array.isArray(panels))return
+ const direct=panels.filter(p=>p?.profile==='repository-packages'||p?.publicData?.profile==='repository-packages')
+ if(!direct.length)return
+ const expected=workbenchBindings(raw).find(v=>v.id==='repository-packages')?.publicData
+ for(const panel of direct){
+  const config=panel.publicData??panel
+  const normalized=measurementPanel({profile:config.profile,requests:config.requests,
+   intervalMinutes:panel.intervalMinutes??config.intervalMinutes})
+  if(!expected||!isDeepStrictEqual(normalized,expected))
+   throw Error('仓库、npm 包的逐项对应关系或更新周期不匹配。已有对应关系请直接用本轮 binding，未指定时先核实，不按名称猜配。')
+ }
 }
 
 export function expandWorkbenchBindings(args,raw,observed,tool){

@@ -357,7 +357,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let shareGoal=''
  const byDepth=proposed.flatMap(r=>r.split(' | ')).find(t=>t.startsWith('depth: '))
  let depthRecipe=byDepth,depthMap=false
- const fractions=ratios&&ratioView&&!temporal?ratios(measures):undefined
+ const fractions=ratios&&ratioView&&!temporal&&!initial.record?.registry?ratios(measures):undefined
  let formula=''
  const fieldForShare=d=>countFields.includes(d)?d:countFields[0]
  const shareOnly=()=>rows.length===1&&rows[0].split(' | ').every(k=>['share','inspect'].includes(kind(k)))&&rows[0].includes('share')
@@ -480,6 +480,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   return list.sort((a,b)=>recent?times[b]-times[a]:times[a]-times[b])[0]
  }
  if(primary==='age')person=firstPush()
+ else if(primary==='order'&&initial.record?.registry){
+  const values=i=>measures[i].series.map(s=>s.values[0])
+  const {a,opposite}=agreement(values(active),values(axis))
+  person=opposite[0]?.[0]??a[0]?.i??0
+  other=opposite[0]?.[1]??-1
+  peer=person?0:1
+ }
  else if(primary==='peaks'){
   const point=stats(initial,current).people.find(r=>finite(r.high))
   if(point){person=point.i;current=useLow?point.lowIndex:point.highIndex;peer=person?0:1}
@@ -1386,15 +1393,29 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  // Keep links in the light DOM so the host can check scheme, trusted
  // activation and target on the original, already validated table.
- const sourceLink=(slot,i,key,caption)=>{
-  const d=selected(),href=data.rowLinks?.[i]
-  if(!d.record?.link||typeof href!=='string')return
-  const src=[...document.querySelectorAll('.market-table-wrap tbody td:first-child a[href]')].find(a=>a.getAttribute('href')===href)
+ const sourceLink=(slot,i,key,caption,registry=false,compact)=>{
+  const d=selected(),col=registry?d.record?.registry?.column:0
+  const href=registry?'https://www.npmjs.com/package/'+data.rows[i][col]:data.rowLinks?.[i]
+  if(!d.record?.link||!Number.isInteger(col)||typeof href!=='string')return
+  const src=[...document.querySelectorAll('.market-table-wrap tbody td:nth-child('+(col+1)+') a[href]')].find(a=>a.getAttribute('href')===href)
   if(!src)return
   const anchor=src.cloneNode(false)
-  anchor.textContent=(caption||d.record.link)+' ↗'
+  if(compact&&caption){
+   // Keep the link glyph and its target on narrow cards. Shorten
+   // owner/repo only if the slug is unique across this comparison.
+   anchor.style.display='flex'
+   anchor.style.gap='3px'
+   const label=el(anchor,'span','',caption)
+   label.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis'
+   el(anchor,'span','','↗').setAttribute('aria-hidden','true')
+   if(compact!==caption)onResize(anchor,()=>{
+    label.textContent=caption
+    if(label.scrollWidth>label.clientWidth+1)label.textContent=compact
+   })
+  }else anchor.textContent=(caption||d.record.link)+' ↗'
   anchor.slot='source-link-'+key
-  anchor.setAttribute('aria-label','打开'+d.series[i].name+'的'+d.record.link)
+  if(caption)anchor.title=caption
+  anchor.setAttribute('aria-label',registry?'打开 npm 包 '+data.rows[i][col]:'打开'+d.series[i].name+'的'+d.record.link)
   node.append(anchor)
   el(slot,'slot').name=anchor.slot
   return true
@@ -1453,7 +1474,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const inline=(shareOnly()||rows.length===1&&['ratio','depth'].includes(kind(rows[0])))&&!controls.childElementCount
     const stamp=el(inline?controls:body,'div','instrument-time')
     if(inline)controls.hidden=false
-    if(clock&&data.asOf.includes('；')){
+    if(d.record?.registry&&data.asOf.includes(' · npm ')){
+     const [git,registry]=data.asOf.split(' · npm ')
+     el(stamp,'span','',git+' · ')
+     el(stamp,'span','','npm '+registry)
+    }else if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf
    }
@@ -1513,7 +1538,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
       recent,other,
       sort:r=>{recent=r;choose(firstPush())},
-      setPrimary:i=>{if(i===axis)axis=active;active=i;choose(person)},
+      setPrimary:i=>{
+       if(i===axis)axis=active
+       active=i
+       if(d.record?.registry&&other>=0)choose(other,undefined,person)
+       else choose(person)
+      },
       compare:(i,j)=>choose(i,undefined,j)
      })
      else if(part==='ratio'){

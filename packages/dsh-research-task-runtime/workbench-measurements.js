@@ -4,6 +4,7 @@
 const specs={
  'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
  'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
+ 'repository-packages':{source:['github-repo','npm-downloads'],max:16,minMinutes:60,standard:1440},
  'usgs-earthquakes':{source:'usgs-earthquakes',max:1,minMinutes:5,standard:30},
  'met-hourly':{source:'met-weather',max:6,minMinutes:60,standard:60},
 }
@@ -34,11 +35,13 @@ export const hourlyFieldsOf=config=>config.hourlyFields??['air_temperature','win
 export function measurementPanel(config){
  check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
  const {profile}=config
- const {source,max,minMinutes,standard}=specs[profile]
+ const {source:sources,max,minMinutes,standard}=specs[profile]
  const intervalMinutes=config.intervalMinutes??standard
  check(intervalMinutes===0||Number.isInteger(intervalMinutes)&&intervalMinutes>=minMinutes&&intervalMinutes<=10080,
   '此来源的自动检查间隔至少为 '+minMinutes+' 分钟，快照使用 0。')
  check(Array.isArray(config.requests)&&config.requests.length&&config.requests.length<=max,'此来源支持 1–'+max+' 项请求。')
+ const paired=Array.isArray(sources)
+ if(paired)check(config.requests.length>=4&&config.requests.length%2===0,'至少需要两组逐项匹配的仓库和包名。')
  const hourly=profile==='met-hourly'
  if(config.hourlyFields!==undefined){
   const fields=config.hourlyFields
@@ -51,20 +54,22 @@ export function measurementPanel(config){
  check(config.locations===undefined||hourly&&Array.isArray(config.locations)&&config.locations.length===config.requests.length&&
   unique(config.locations)&&config.locations.every(s=>clean(s,48)&&s===s.trim()&&!/[<>]/u.test(s)),'地点名需与坐标逐项对应。')
  const identities=[],ranges=new Set()
- const requests=config.requests.map(r=>{
-  check(only(r,['source','parameters_json'])&&r.source===source&&clean(r.parameters_json,1200),'要求同一来源的标准查询。')
+ const requests=config.requests.map((r,i)=>{
+  const source=paired?sources[i%2]:sources
+  check(only(r,['source','parameters_json'])&&r.source===source&&clean(r.parameters_json,1200),
+   paired?'请按 GitHub 仓库、npm 包的顺序逐对请求。':'要求同一来源的标准查询。')
   let p
   try{p=JSON.parse(r.parameters_json)}catch{throw Error('来源 parameters_json 需为有效的参数对象。')}
   let args
   if(source==='github-repo'){
    check(only(p,['repo'])&&repoName(p.repo),'请填写明确的 GitHub owner/repo。')
    args={repo:p.repo}
-   identities.push(p.repo.toLowerCase())
+   identities.push('git:'+p.repo.toLowerCase())
   }else if(source==='npm-downloads'){
    check(only(p,['package','period'])&&clean(p.package,214)&&/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(p.package)&&
     !['.','..'].includes(p.package)&&typeof p.period==='string'&&Object.hasOwn(periodDays,p.period),'请指定 npm 包和 last-day、last-week 或 last-month。')
    args={package:p.package,period:p.period}
-   identities.push(p.package)
+   identities.push('npm:'+p.package)
    ranges.add(p.period)
   }else if(source==='usgs-earthquakes'){
    check(only(p,['limit','minMagnitude'])&&positive(p.limit)&&p.limit<=100&&Number.isFinite(p.minMagnitude)&&
@@ -128,6 +133,29 @@ function packages(samples){
   asOf:[...intervals][0]+' · UTC',
   note:'npm 最近 '+periodDays[samples[0].p.period]+' 个已有统计的日期，包含首尾日。下载次数不代表独立用户数，也可能包括自动化下载。',
   exploration:axis([column(1,'下载量','次')],{identity:0,detail:[],order:'high',through:rows[0][3]})}
+}
+
+// Keep the two provider receipts separate. The order in settings is
+// fixed by the explicit (repository, package) pairs, never by ranking
+// or similarity. Validate every source before publishing any row.
+function projectRows(samples,ids){
+ const git=samples.filter((_,i)=>i%2===0),npm=samples.filter((_,i)=>i%2===1)
+ const repos=repositories(git,ids,stampOf(git)),downloads=packages(npm)
+ const period=periodDays[npm[0].p.period]
+ return {columns:['仓库','Stars','npm 包名','下载量（次）','统计开始','统计结束','仓库编号'],
+  rows:repos.rows.map((r,i)=>[r[0],r[1],...downloads.rows[i],r[9]]),
+  rowLinks:repos.rowLinks,sources:[...repos.sources,...downloads.sources],
+  asOf:repos.asOf+' · npm '+downloads.asOf,
+  note:'按指定的仓库和包一一对应。Stars 是获取时的计数。'+downloads.note,
+  exploration:axis([column(1,'Stars'),column(3,'下载量','次')],{
+   identity:6,detail:[2,4,5],link:'原仓库',order:'high',through:downloads.exploration.through,
+   registry:{column:2,days:period,observed:git.map(s=>s.r.receivedAt)}
+  })}
+}
+function stampOf(samples){
+ const received=samples.map(({r})=>r.receivedAt).sort()
+ const first=dateTime(received[0]),last=dateTime(received.at(-1))
+ return first===last?last:first+' 至 '+last
 }
 
 function earthquakes({p,r},local){
@@ -206,7 +234,8 @@ function hourlyForecast(samples,locations,local,keys){
 }
 
 export function measurementProjection(panel,settings,responses){
- const repositoryIds=settings.profile==='github-repositories'?responses.map(r=>r.records[0]?.repositoryId):undefined
+ const repositoryIds=['github-repositories','repository-packages'].includes(settings.profile)?
+  responses.filter((_,i)=>settings.requests[i]?.source==='github-repo').map(r=>r.records[0]?.repositoryId):undefined
  const mapping={version:1,type:panel.type,variant:'table',title:panel.title,
   observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{})}}
  const keyed=Object.fromEntries(responses.map((v,i)=>['q'+i,v]))
@@ -224,9 +253,9 @@ export function measurementRows(mapping,results){
    (r.records.length||source==='usgs-earthquakes'&&r.quality==='empty-result'),'未取得该来源的完整查询结果。')
   return {r,p:JSON.parse(parameters_json)}
  })
- const received=samples.map(({r})=>r.receivedAt).sort(),local=timeZone==='Asia/Shanghai'
- const first=dateTime(received[0]),last=dateTime(received.at(-1))
- const view=profile==='github-repositories'?repositories(samples,repositoryIds,first===last?last:first+' 至 '+last):
+ const local=timeZone==='Asia/Shanghai'
+ const view=profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
+  profile==='repository-packages'?projectRows(samples,repositoryIds):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))
  return {version:1,type:'market',variant:'table',title:mapping.title,...view}
@@ -243,4 +272,7 @@ export function assertObservationProgress(prior,next){
  if(b.windowEnd&&a.windowEnd)
   check(seconds(b.windowEnd)>=seconds(a.windowEnd),'本次查询窗口较早，已保留较新的记录。')
  if(b.through&&a.through)check(b.through>=a.through,'统计截止日早于上次，已保留较新的统计。')
+ if(a.registry?.observed)check(b.registry?.observed?.length===a.registry.observed.length&&
+  b.registry.observed.every((date,i)=>seconds(date)>=seconds(a.registry.observed[i])),
+  '仓库获取时间较早，已保留原来的排名。')
 }
