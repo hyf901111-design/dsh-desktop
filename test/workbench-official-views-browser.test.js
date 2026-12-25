@@ -6,7 +6,7 @@ import { createPublicDataClient } from '../packages/dsh-research-task-runtime/pu
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
-import { planningBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { planningBindings, workbenchBindings, pricePlanningOffer } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
@@ -763,6 +763,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const observed=[{tool:'public_data_query',args,response}]
     const [v]=workbenchBindings(text,observed)
     expect(v?.id).toBe('equity-prices')
+    const {managedSkillInvocationName}=await import('../packages/dsh-integration-runtime/skill-policy.js')
+    const call=(name,args)=>({type:'tool/call',data:{name,arguments:JSON.stringify(args)}})
+    const reads=[
+      call('public_data_query',{operation:'catalog'}),
+      call('skill',{name:managedSkillInvocationName({id:'builtin:ework-finance-analysis'})})
+    ]
+    expect(pricePlanningOffer(text,reads,[])?.hint).toContain('tencent-quotes')
+    expect(pricePlanningOffer(text,reads,observed)).toBeUndefined()
+    reads.push(call('public_data_query',args))
+    expect(pricePlanningOffer(text,reads,observed)?.views).toEqual([v])
+    expect(pricePlanningOffer(text,reads,[])).toBeUndefined()
+    expect(pricePlanningOffer(text,[...reads,reads.at(-1)],observed)).toBeUndefined()
+    expect(pricePlanningOffer(text,[...reads,call('research_workbench_create',{})],observed)).toBeUndefined()
     expect(workbenchBindings(text.replace('海尔智家','宁德时代'),observed)).toEqual([])
     expect(workbenchBindings(text.replace('海尔智家','海尔智家、宁德时代'),observed)).toEqual([])
     for(const extra of ['，另外也查宁德时代','，再看看比亚迪','，这四只股票都要','，今天9:30的价格']){

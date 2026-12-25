@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
@@ -215,7 +216,7 @@ export function priceComparison(raw,observed){
  const minutes=measurementInterval(text)
  if(minutes===null)return
  const intervalMinutes=minutes??1
- const hint='仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。不要先查目录或手算。名称不符先核实。'
+ const hint='仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
  const symbols=observedEquities(text,observed)
  if(!symbols||symbols.length<2||!coversPriceSubjects(text,symbols))return {hint,views:[]}
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
@@ -225,6 +226,38 @@ export function priceComparison(raw,observed){
  return {hint,views:[sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })]}
+}
+
+// The native registry advertises these bundled skills under their wire
+// names. Reading a guide contributes no observations, even on a retry.
+function bundledNames(slug){
+ return new Set([slug,'ework-skill-'+createHash('sha256').update('builtin:'+slug).digest('hex').slice(0,16)])
+}
+const publicGuide=bundledNames('ework-free-data-sources')
+const quoteGuides=new Set([...publicGuide,...bundledNames('ework-finance-analysis')])
+const guide=(args,names)=>names.has(args?.name)&&isDeepStrictEqual(args,{name:args.name})
+
+export function pricePlanningOffer(raw,reads,observed){
+ if(!Array.isArray(reads)||reads.length>8)return
+ let requested
+ for(const event of reads){
+  if(event.type!=='tool/call')return
+  const {name,arguments:input}=event.data??{}
+  if(name==='research_workbench_source_catalog')continue
+  let args
+  try{args=typeof input==='string'?JSON.parse(input):input}catch{return}
+  if(name==='skill'&&guide(args,quoteGuides))continue
+  if(name!=='public_data_query')return
+  if(args?.operation==='catalog')continue
+  if(requested||args?.operation!=='query'||args.source!=='tencent-quotes')return
+  requested=args
+ }
+ // Match the one actual query, not just the catalog or an arbitrary
+ // previous batch containing the same company names.
+ if(!requested)return observed?.length?undefined:priceComparison(raw)
+ if(observed?.length!==1||!isDeepStrictEqual(observed[0]?.args,requested))return
+ const offer=priceComparison(raw,observed)
+ if(offer?.views.length)return offer
 }
 
 export function equityBindingScope(raw){
@@ -399,7 +432,7 @@ export function continuePublicBindings(raw,reads,observed){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
    if(e.data.name==='skill'){
-    if(!isDeepStrictEqual(args,{name:'ework-free-data-sources'}))return
+    if(!guide(args,publicGuide))return
     continue
    }
    if(args?.operation==='catalog')continue
