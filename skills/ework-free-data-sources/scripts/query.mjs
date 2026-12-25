@@ -449,6 +449,24 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
     if (providerId === 'api.github.com') reserveRepositoryRead(providerId);
     lastCall.set(providerId, now());
   }
+  // A few WDI connections stall before the server returns any headers.
+  // Give one fresh connection the remainder of the *same* time budget.
+  // Never retry a status code, a partial body, an invalid response or a
+  // caller cancellation. Both requests use the same provider queue.
+  async function bankHeaders(endpoint, options, budget, providerId) {
+    const first = new AbortController();
+    const signal = AbortSignal.any([options.signal, first.signal]);
+    const timer = setTimeout(() => first.abort(), Math.min(6000, Math.floor(budget / 3)));
+    try {
+      return await fetcher(endpoint, { ...options, signal });
+    } catch (error) {
+      if (!first.signal.aborted || options.signal.aborted) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await pace(providerId, options.signal);
+    return fetcher(endpoint, options);
+  }
   function remainingRepositoryBudget(response, providerId) {
     if (response.headers.get('x-ratelimit-remaining') !== '0') return;
     const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
@@ -532,7 +550,10 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const github = source.id === 'github-repo';
         const options = { method: 'GET', headers, redirect: github ? 'manual' : 'error', signal: controller.signal };
         if(forecast && hit?.lastModified)options.headers={...headers,'if-modified-since':hit.lastModified};
-        let response = await fetcher(endpoint, options), moved;
+        let response = source.id === 'world-bank' && budget >= 3500
+          ? await bankHeaders(endpoint, options, budget, providerId)
+          : await fetcher(endpoint, options);
+        let moved;
         if(forecast && hit?.lastModified && response.status===304){
           hit.expiresAt=now()+ttlFor(response)*1000;
           hit.result.revalidatedAt=new Date(now()).toISOString();
