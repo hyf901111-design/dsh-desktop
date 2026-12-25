@@ -84,7 +84,11 @@ export function withdrawnRequest(text: string) {
   // Punctuation (including a missing comma) and segmentation are unstable
   // while someone interrupts an instruction. Only a dictation payload can
   // own the words after its field verb.
-  const request = text.replace(/\s+/gu,'').split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+  // The words “输入的字” refer to the existing contents of a search
+  // box when followed by a clearing verb. Keep any trailing retraction.
+  const request = text.replace(/\s+/gu,'')
+    .replace(/((?:搜索|检索|查找)(?:栏|框|条)(?:里面?|中|内)?)(?:输入|填入)(?=(?:过|了)?的?(?:字|文字|内容|词|关键[字词])(?:都|全部|给我|帮我|先|直接|彻底){0,3}(?:清[空除掉了]|清干净|抹掉|删[除掉]))/gu,'$1已有')
+    .split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
     // The status 已暂停 and the scope 在这个列表 can straddle a lost
     // comma. Preserve every other 停在这, including a subsequent stop.
     .replace(/已暂停(?=在这个列表[里中内](?:搜|检索|查找|找).)/gu,'已暂停，')
@@ -96,14 +100,10 @@ export function withdrawnRequest(text: string) {
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
   // A second recipient, a delayed instruction or a question about the
   // instruction applies to the entire turn. Never commit its first selector.
-  if (/^(?:嗯|啊|诶|那个|对了|请你?|先|麻烦你?|我们?|你){0,4}(?:(?:前面|先前|早先)(?:你|我|[他她]们?)?(?:提到|说过|讲过)|(?:过一?会儿?|过一阵子?|待会儿?|晚点儿?|回头|稍后|等会儿?)(?:再|才))/u.test(compact)) return true
+  if (/^(?:嗯|啊|诶|那个|对了|请你?|先|麻烦你?|我们?|你){0,4}(?:(?:考虑|想想看|考虑考虑)(?:一?下|再说)|(?:可不可以|能不能|可以|能|帮我|给我)?(?:复述|重述|重复|转述|念出)(?:下|一[遍下])|(?:前面|先前|早先)(?:你|我|[他她]们?)?(?:提到|说过|讲过)|(?:明天|后天|下周|过一?会儿?|过一阵子?|待会儿?|晚点儿?|回头|稍后|等会儿?)(?:再|才))/u.test(compact)) return true
   if (/(?:还是|暂时|先|就|这次|现在)?不(?:搜(?:索)?|检索|查找?|筛选?|切换?|选|改|清空|点|打开)了[啊哦哈吧啦]?$/u.test(compact) ||
-      /(?:的话呢|会(?:直接|自动|马上)?执行吗|会生效吗|会怎样呢?)$/u.test(compact) ||
-      /(?:同时|然后|接着|顺便|另外|再帮我|并且?)(?:再|也|请|你|帮我|给我|直接){0,3}(?:告诉|通知|转发给|发给|分享给|发送给|发到|发送到).+/u.test(compact)) return true
-  // In “清空搜索栏里输入的内容会执行吗”, 输入 modifies a noun, so
-  // splitting at it would lose the question. Keep true dictation opaque.
-  if (/(?:搜索|检索)(?:栏|框|条)(?:里面?|中|内)?$/u.test(compact) &&
-      /输入(?:过|了)?的?(?:字|文字|内容|词|关键[字词])(?:都|全部|给我|帮我|先|直接|彻底){0,3}(?:清[空除掉]|删[除掉])(?:了)?(?:的话呢|会(?:直接|自动|马上)?执行吗|会生效吗|会怎样呢?)$/u.test(text.replace(/[\s，,。！？!?、；;]/gu,''))) return true
+      /(?:合不合适|对不对|的话呢|会(?:直接|自动|马上)?执行吗|会生效吗|会怎样呢?)$/u.test(compact) ||
+      /(?:同时|然后|接着|顺便|另外|再帮我|并且?)(?:再|也|请|你|帮我|给我|直接){0,3}(?:运行|启用|停用|执行|删除|卸载|导出|告诉(?!我(?!们))|通知|转发给|发给|分享给|发送给|发到|发送到).+/u.test(compact)) return true
   // Denial can precede a perfectly formed request. Test the opening
   // only. The same words can be the literal subject of a search.
   if (/^(?:嗯|诶|哎|唉|嘿|喂|对了|那个|等下|不是|不对|刚才|刚刚|方才|之前|上次|其实|我们?|[他她]们?|你们?|人家|也|可|还|根本|并|真的|又|压根){0,8}(?:没(?:有)?|从没(?:有)?)(?:说|讲|提到|让你|请你|要求|吩咐|指示)/u.test(compact)) return true

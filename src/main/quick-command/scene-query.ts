@@ -60,14 +60,14 @@ function alternative(word: string, names: string[]) {
 // arbitrary dictated text. In a complete, explicitly targeted filter,
 // accept a shorter reading only at a word boundary of a real result.
 function spokenKeyword(word: string, names: string[], readings: string[]) {
-  if (word.length < 3 || !/^个|[啊呀哦哈]$/u.test(word)) return
+  if (word.length < 3 || !/^个|[啊呀哦哈呗]$/u.test(word) || /[花借]呗$/u.test(word)) return
   const before = readings.map(raw => {
-    const phrase = raw.trim().replace(/[。！!]+$/u, '').replace(/[吧呗]$/u, '')
+    const phrase = raw.trim().replace(/[。！!]+$/u, '').replace(word.endsWith('呗') ? /吧$/u : /[吧呗]$/u, '')
     if (!phrase.endsWith(word)) return ''
     return phrase.slice(0, -word.length).replace(/[，,]$/u, '')
   })
   if (!before.every(head => /(?:搜(?:索|一搜|搜)?|查找|检索|找)(?:一下|下)?$/u.test(head))) return
-  const hasSuffix = /[啊呀哦哈]$/u.test(word)
+  const hasSuffix = /[啊呀哦哈呗]$/u.test(word)
   const stem = hasSuffix ? word.slice(0,-1) : word
   const classifier = /^个(?!人|体|税|性|别|股|头|案|数|资|位|子|唱|中|展)/u.test(stem) &&
     before.every(head => /(?:搜|找)$/u.test(head))
@@ -206,7 +206,7 @@ export async function groundQuery(
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
     (view.facts.search === '搜索框为空' || (category && category.value !== view.selected?.category))
   const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb,
-    scoped ? [request.text, request.local] : undefined)
+    scoped || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)

@@ -2,7 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { plainListTerm, replacementTerm, taskLookup } from './interface-batch'
+import { categoryKeyword, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup, listInquiry as inquiry, clearPoliteQuery } from './interface-search'
@@ -240,7 +240,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // Reserve the whole request when a later clause has this shape.
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|那一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
-  const action = prefix.replace(/^(?:(?:你|您|我想要?|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|快点?)[，,]?){0,5}/u,'')
+  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|快点?)[，,]?){0,5}/u,'')
   const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?打开)(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
@@ -507,6 +507,7 @@ function validTabTerm(term: string) {
 // A bare inquiry about a tab, its state or its search feature is inert.
 function searchWithin(raw: string, urgency?: string) {
   if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
+  if (raw.includes('列表搜索词') && categoryKeyword(raw)) return
   const picked = pickedTabSearch(raw.trim().replace(/[。！!]$/u,''))
   if (picked) return picked
   // The recognizers can insert spaces either side of a Latin tab label.
@@ -641,10 +642,27 @@ function closedLookup(text: string, query?: string) {
   return hit[1]
 }
 
+// A Latin spelling is not itself a search verb. Accept it only in the
+// same verb slot as a fully parsed page + selector + Chinese lookup.
+// No repair inside a keyword, across clauses or between two aliases.
+function sameLookupVerb(heard: string, other: string, query?: string) {
+  if(!query || !/^[a-zA-Z0-9\p{Script=Han}_-]{1,35}$/u.test(query)) return false
+  const prefix=(raw:string,verb:string)=>{
+    const value=raw.trim().replace(/[。！!]$/u,'')
+    const ending=verb+query
+    if(/[\r\n?？]/u.test(raw)||!value.endsWith(ending))return
+    return value.slice(0,-ending.length).replace(/[，, ]/gu,'')
+  }
+  const head=prefix(heard,'搜')
+  return !!head && /(?:分类|类别|任务|里|中|内)$/u.test(head) && prefix(other,'so')===head
+}
+
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
+  if (route && local && secondRoute===undefined && sameLookupVerb(text,local,route.query)) return route
+  if (secondRoute && local && route===undefined && sameLookupVerb(local,text,secondRoute.query)) return secondRoute
   if (route !== undefined || secondRoute !== undefined) {
     if (!route || !secondRoute || route.go !== secondRoute.go || route.change.field !== secondRoute.change.field ||
         route.change.value !== secondRoute.change.value || route.query !== secondRoute.query)

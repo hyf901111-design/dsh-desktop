@@ -71,12 +71,15 @@ it('does not perform an earlier control when the same turn ends in cancellation'
 it('holds a reported, deferred or withdrawn command as a single turn',()=>{
   for(const words of ['领导刚刚在群聊里说帮我打开研究看板','她希望你选中已完成',
     '前面我提到搜索框里面的字清空','请过一会儿再切到笔记','在列表里检索文档的话呢',
+    '请明天再把关键词改成例会','你能复述一下先清空搜索框吗','分类改成应用然后检索词设为讨论并运行它',
+    '先将搜索栏里输入的内容清掉吧，还是不搜了',
     '搜索栏里面输入的字清空会执行吗','先选中应用再将关键词换成产品然后告诉大家',
     '在这个列表里搜节假日，还是不搜了。']){
     expect(withdrawnRequest(words),words).toBe(true)
     expect(interfaceVeto(words),words).toBe(true)
   }
   for(const words of ['列表里搜「领导说」','输入前面提到的内容','在列表里找「过一会儿再说」',
+    '请切到技能分类然后告诉我第三项是否已启用','把任务状态设为已完成然后告诉我结果',
     '在搜索框输入会执行吗','输入他想让你选择应用然后告诉大家','在列表里搜“还是不搜了”'])
     expect(withdrawnRequest(words),words).toBe(false)
 })

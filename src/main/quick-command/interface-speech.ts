@@ -255,6 +255,10 @@ export function clearOnly(text:string){
     .replace(/搜索框里(?:输入|填入)的(?=内容|文字)/gu,'搜索框里的')
     .replace(/(\p{Script=Han}{2})(?=别动|别改|不要换|不用动)/gu,word=>sameLabel(word,'页签')?'页签':word)
   if(raw.length>120)return
+  // Require a named search input and an unambiguous clearing action.
+  // Never let its object ("里面那些字") become the next query literal.
+  if(/^(?:(?:请你?|麻烦你?|劳驾|帮我|替我|给我|先|就|再|然后|接着|现在|当前|立刻|你|我|把|将){0,7})(?:搜索|检索|查找)(?:框|栏)(?:里面?|中|内)(?:的|(?:输入|填入|填|输)的|[这那]些)?(?:文字|关键[字词]|内容|字)(?:全都|都|给我|帮我)?(?:清干净|清掉|清了|清空|清除|抹掉)(?:一下|下)?(?:吧|呗|啊|就好|就行)?$/u.test(raw))
+    return '清空搜索词'
   const protectedPart=preserveClause.exec(raw)?.[0]
   if(!protectedPart)return singleClear(raw)==='搜索词'?'清空搜索词':undefined
   const field=singleClear(raw.replace(protectedPart,''))

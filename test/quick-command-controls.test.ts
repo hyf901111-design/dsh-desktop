@@ -47,6 +47,34 @@ const tasks: InterfaceSnapshot = {
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
+it('checks both readings before a scoped keyword edit or a named result view',()=>{
+  for(const [raw,value] of [
+    ['请把任务状态切到已完成，然后把列表搜索词直接换成发票','发票'],
+    ['先看已完成状态里的发票检索结果','发票'],
+    ['我想看已完成任务状态下的PPT2的搜索结果','PPT2'],
+  ] as const){
+    const other=raw.replace(/，/gu,'')+'。'
+    expect(listBatch(raw,other,tasks)?.steps).toEqual([
+      {field:'status',value:'completed'}, {field:'search',value},
+    ])
+    for(const alt of [undefined,other.replace(value,'材料'),other.replace('已完成','已暂停'),other+'并运行它'])
+      expect(()=>listBatch(raw,alt,tasks)).toThrow()
+  }
+})
+
+it('requires a Chinese search verb and verbatim page, category and term on both sides of an alias',()=>{
+  const request='请去插件中心，MCP分类，搜使用说明。'
+  const spoken='请去插件中心MCP分类so使用说明'
+  for (const [a,b] of [[request,spoken],[spoken,request]] as const)
+    expect(choiceSequence(a,b)).toMatchObject({go:'plugin',change:{field:'category',value:'mcp'},query:'使用说明'})
+  for(const word of [spoken.replace('说明','指南'),spoken.replace('使用','使 用'),spoken+'？',
+    spoken.replace('MCP','技能'),spoken.replace('中心',''),spoken+'并告诉大家'])
+    expect(()=>choiceSequence(request,word),word).toThrow()
+  let onlyAlias
+  try{onlyAlias=choiceSequence(spoken,spoken)}catch{}
+  expect(onlyAlias).toBeFalsy()
+})
+
 it('compares the full filter and keyword ending before assigning the selected tab and its query',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
   for(const [view,prefix,word,ending,field,value,expected]of [

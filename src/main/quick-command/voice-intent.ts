@@ -59,7 +59,7 @@ function vetoSpeech(body: string,query=false) {
   if (privateSpeech.test(body) || navigationQuestion(body)) return true
   // Words after a field verb are literal dictation, not a retraction.
   const instruction = body.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
-  return withdrawnRequest(instruction) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
+  return withdrawnRequest(body) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
 }
 
 function guideSpeech(text: string) {

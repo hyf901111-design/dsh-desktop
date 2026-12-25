@@ -90,6 +90,26 @@ function selectorFirst(text: string, preview = false) {
   if (matches.length === 1) return matches[0]![0]
 }
 
+// A role and one exact label may flank the imperative in either order.
+// Do not extract a verb from an arbitrary sentence: a row, a side tab,
+// an additional operation or a past-tense report invalidates the match.
+function namedOption(text: string): ControlLookup | undefined {
+  if (text.length>60 || !/标签|选项卡|页签|分类|类别|状态/u.test(text)) return
+  const subject=text.replace(/^来吧,?(?=(?:点|选))/u,'').replace(choiceIntro,'').replace(/^(?:[哎嘿],?)?(?:你,?)?(?:赶紧|立刻|快点?|请你?|帮我|给我|替我|现在就?){0,3}/u,'')
+    .replace(/,?(?:就行|就好|吧|呗|呀|哈|啊)$/u,'')
+  const first=/^(?:我,?)?(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(subject)
+  const field=/^我?[把将在从]?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|之中|中|内|这儿|这里)?的?,?(?:给我|帮我)?/u.exec(subject)
+  const rest=field&&subject.slice(field[0].length)
+  const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?),?(?:给我|帮我)?(?:选上|选中|点一下)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
+  const label=first?.[2]??tail
+  const role=first?.[1]??field?.[1]
+  if(!role||!label)return
+  const name=/^(?:分类|类别)$/u.test(role)?'category':role.endsWith('状态')?'status':undefined
+  const options=[...choiceLabels].filter(([id,title])=>
+    (!name||id.startsWith(name+'.'))&&title.toLowerCase()===label)
+  if(options.length===1)return {names:[options[0]![0]],area:'center'}
+}
+
 // “选” is not a general synonym for a click. It can select only a
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
@@ -98,17 +118,8 @@ function spokenChoice(text: string): ControlLookup | undefined {
   // This lead-in is valid only before the action on a closed tab name.
   // It must not grant access to a row, pointer or generic button.
   const body = text.replace(/^来吧,?(?=(?:切换?到|点|选))/u,'').replace(choiceIntro, '')
-  // A spoken role precedes its label in “选分类里的应用”. Bind only
-  // one known center option. This never names a rail button, a user tab,
-  // an arbitrary control or a destination on another page.
-  const role=/^(?:点击|点按|点|选择|选中|选)(?:一下|下)?,?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?(?:[这那]个)?,?([\p{Script=Han}a-z]{2,4}?)(?:吧|呗)?$/u.exec(body)
-  if(role){
-    const field=role[1]!.startsWith('类')?'category':role[1]!.endsWith('状态')?'status':undefined
-    const options=[...choiceLabels].filter(([name,title])=>
-      (!field||name.startsWith(field+'.'))&&title.toLowerCase()===role[2])
-    if(options.length===1)return {names:[options[0]![0]],area:'center'}
-    return
-  }
+  const direct=namedOption(text)
+  if(direct)return direct
   // “这里” qualifies the current surface. Do not navigate to another
   // page (and reset its search) in order to satisfy this instruction.
   const here = /^(?:在)?插件中心(?:这里|这儿|这边|里面|里),?(?:请你?|给我|替我|帮我)?(?:显示|切换?到|选中|选择|选|换到)(插件|应用|技能|mcp)(?:[这那]一?个?)?(?:分类|类别|类|标签页?|页签)(?:吧|呗)?(?:,?(?:马上|赶紧|现在就|立刻)切换?)?$/u.exec(body)

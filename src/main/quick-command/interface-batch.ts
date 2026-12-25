@@ -632,7 +632,46 @@ function taskFilterLookup(raw: string): Cell[] | false | undefined {
   return [cells[0]!, {field:'search', id:term}]
 }
 
+// Bind the entire spoken edit to the current list before either part
+// is applied. The keyword remains a user literal, including case, and
+// cannot be assembled from fragments of different transcriptions.
+function currentKeyword(raw: string,surface: string) {
+  if (raw.length>114 || /[\r\n?？]/u.test(raw) ||
+      (surface!=='integrations'&&surface!=='scheduled')) return
+  const text=raw.trim().replace(/[。！!]$/u,'')
+    .replace(/^(?:(?:[嗯哎嘿]|请你?|麻烦你?|帮我|给我|替我|劳驾|你|我|现在就?|赶紧|先|然后|接着|再|马上|立刻)[，,。]?){0,5}/u,'')
+  const matched=/^(?:[把将]?[，,。]?(?:当前)?((?:任务)?(?:状态|类型)|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)[，,。]?(?:然后再?|接着|再|并且|并)?[，,。]?)?[把将]?(?:(?:当前|这个)?列表[，,。]?(?:里面?|内|中)?的?)?(?:搜索词|搜索内容|检索词|检索内容|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])([a-zA-Z0-9_\p{Script=Han}-]{1,35})$/iu.exec(text)
+  // A fully specified result view is also an imperative. Bare labels,
+  // answers about earlier searches and ambiguous type/status pairs are not.
+  const desired=matched?null:/^(?:想要?|要)?看(?:到)?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部)((?:任务)?状态|分类|类别)(?:里面?|中|内|下)的?([a-zA-Z0-9_\p{Script=Han}-]{2,35}?)的?(?:检索|搜索)结果$/iu.exec(text)
+  if(!matched&&!desired)return
+  const role=matched?.[1]??desired?.[2],label=matched?.[2]??desired?.[1]
+  const term=matched?.[3]??desired?.[3]
+  // “里有…” is the membership form handled by the existing result
+  // reader. Here 有 could also be the start of a literal such as 有道.
+  if (desired && term?.startsWith('有')) return
+  if(!term||!replacementTerm(term)||/假如|假设|可能|要是|转述|之前|刚才|已经|别改|等会|一会|明天再|发给|下次|改回|新建|对不对|怎么|要不|如果|是否|什么|[这那]个|有没|可以|不是|不想|不用|密码|授权|改动|点击|先别|别动|卸载|不要|停下|收起|关闭|启用|停用|执行|等下|算了|改天|稍后|时候|立刻|马上|现在就|这个词|[了过]没?$|并运行|[啊呗哦呀哈吧呢么吗啦]$/u.test(term))return
+  const cells:Cell[]=[]
+  if(role&&label){
+    const name=label.replace(/ /gu,'').toUpperCase()
+    const key=/^(?:分类|类别)$/u.test(role)?'category':role.endsWith('状态')?'status':'type'
+    if((surface==='integrations')!==(key==='category'))return
+    const id=Object.entries(interfaceFields[key]).find(([,v])=>v===name)?.[0]
+    if(!id)return
+    cells.push({field:key,id})
+  }
+  cells.push({field:'search',id:term})
+  return {cells,words:text.replace(/[，,。]/gu,'')}
+}
+
+// Disambiguate 分类 + 列表搜索词 from a page jump followed by 搜.
+// Only an exact paired assignment on a visible category can claim it.
+export function categoryKeyword(text: string) {
+  return currentKeyword(text,'integrations')?.cells[0]?.field==='category'
+}
+
 export function batchCandidate(text: string, surface: string) {
+  if(currentKeyword(text,surface))return true
   if (surface==='scheduled' && taskFilterLookup(text)!==undefined) return true
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true
@@ -733,6 +772,11 @@ function filterKeyword(raw: string, surface: string) {
   return { words:text.replace(/[，,、]/gu,''), facets, value }
 }
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  const request=currentKeyword(raw,surface),heard=local&&currentKeyword(local,surface)
+  if(request||heard){
+    if(!request||!heard||JSON.stringify(request)!==JSON.stringify(heard))throw Error(noScope)
+    return request.cells
+  }
   if (surface === 'scheduled' && local) {
     const left = taskFilterLookup(raw), right = taskFilterLookup(local)
     if (left !== undefined || right !== undefined) {
