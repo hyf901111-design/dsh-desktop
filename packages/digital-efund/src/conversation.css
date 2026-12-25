@@ -202,28 +202,19 @@ header > [data-act='close'] {
 .team-faces {
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 6px;
   margin-bottom: 10px;
 }
 .team-faces svg {
   width: 36px;
   height: 36px;
 }
-.team-faces svg + svg {
-  margin-left: -2px;
-}
-.team-faces svg:nth-child(2) {
-  width: 42px;
-  height: 42px;
-  z-index: 1;
-}
 #feedback,
 #direct {
   flex: none;
   margin-top: 6px;
   position: relative;
-}
-.composer textarea::placeholder {
-  color: color-mix(in srgb, var(--muted) 85%, var(--compose-fg));
 }
 #feedback .say {
   display: contents;

@@ -1,16 +1,19 @@
 import React from 'react'
+import { MessagingIcon } from './icons'
 
 // Small native-size illustrations keep fine differences readable below the
 // resolution of a rendered head. Hair and garments use the 3D model itself.
 export function StepIcon({ index }: { index: number }) {
   const paths = [
     'M8.5 4.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0ZM8 10h8a3 3 0 0 1 3 3v4h-3l-.7 5H8.7L8 17H5v-4a3 3 0 0 1 3-3Z',
-    'M4 17c-1-1-2-4-1-8C4 4 8 2 12 3c6-1 11 5 9 13l-2 2v-5c-4-1-6-4-7-6-1 3-5 6-8 6v4Zm1-4 1 4c2 6 10 6 12 0l1-4',
-    'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 10v1m6-1v1m-6 4q3 3 6 0',
+    'M2.6 12C1.8 5 6.5 1.5 12 2.3c5.8-.8 10.2 3.3 9.4 10.2l-.6 4a2 2 0 0 1-1.7 1.7C17.9 21 15.3 22 12 22s-5.9-1-7.1-3.8a2 2 0 0 1-1.7-1.7ZM6 12v1.5a6 6 0 0 0 12 0v-1.9q-4.4-.8-6.3-4.1Q10 10.8 6 12Z',
+    '',
     'M8.5 3.5 2 7l2.5 5 2-1v9.5h11V11l2 1L22 7l-6.5-3.5a3.5 3.5 0 0 1-7 0Z',
   ]
-  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round"><path d={paths[index]} /></svg>
+  if (index === 2) return <MessagingIcon name="smile" />
+  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+    <path d={paths[index]} fillRule="evenodd" />
+  </svg>
 }
 
 export function GenderIcon({ index }: { index: number }) {

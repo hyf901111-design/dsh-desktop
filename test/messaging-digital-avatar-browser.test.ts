@@ -48,7 +48,7 @@ it('edits the primary office model in four steps, saves the portable look and ke
           {seats.map(person=><PersonRow key={person.id} person={person} onClick={()=>{}} />)}
         </div>
         {id&&<AssistantSettings key={id} accountId="tester" assistantId={id} request={request}
-          cloudKnowledgeAvailable={false} primaryAssistantName={main.name} saved={()=>show()} dismiss={()=>show()}/>}
+          cloudKnowledgeAvailable={true} primaryAssistantName={main.name} saved={()=>show()} dismiss={()=>show()}/>}
       </>)
     }
     show()
@@ -104,15 +104,15 @@ it('edits the primary office model in four steps, saves the portable look and ke
         canvas.width = edge * 6
         canvas.height = edge
         ctx.drawImage(image, 0, 0)
-        const counts = [0, 0, 0, 0, 0, 0]
+        let opaque = 0
         const pixels = ctx.getImageData(0, 0, canvas.width, edge).data
         for (let i = 0; i < pixels.length / 4; i++) {
-          if (pixels[i * 4 + 3] < 128) continue
+          if (pixels[i * 4 + 3]! < 128) continue
           const x = i % edge, y = Math.floor(i / canvas.width)
           if (x === 0 || y === 0 || x === edge - 1 || y === edge - 1) throw Error('Clipped haircut ' + hair)
-          counts[Math.floor((i % canvas.width) / edge)]++
+          opaque++
         }
-        areas.push(counts.reduce((a, b) => a + b) / (6 * edge * edge))
+        areas.push(opaque / (6 * edge * edge))
       }
       return areas
     })
@@ -169,6 +169,21 @@ it('edits the primary office model in four steps, saves the portable look and ke
     await button('放大形象').click()
     await button('向右旋转').click()
     await panelShot('zoom')
+    const preview = await stage.locator('canvas').elementHandle()
+    await button('编辑群聊记忆').click()
+    const notes = page.getByRole('textbox', { name: '群聊记忆内容' })
+    await notes.waitFor()
+    expect(await notes.evaluate((el: HTMLElement) =>
+      el === document.activeElement && el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true)
+    await button('会议纪要').click()
+    await button('数据引用').click()
+    expect(await notes.inputValue()).toMatch(/会议纪要.*\n.*引用数据/)
+    await page.keyboard.press('Escape')
+    await button('继续编辑').click()
+    expect(await notes.inputValue()).toContain('会议纪要')
+    await button('取消').click()
+    expect(await stage.locator('canvas').evaluate((el: HTMLElement, before: HTMLElement) => el === before, preview)).toBe(true)
+    expect(Number(await stage.getAttribute('data-zoom'))).toBeGreaterThan(0)
     await button('重置预览').click()
     expect(await stage.getAttribute('data-zoom')).toBe('0')
     await page.setViewportSize({width:510,height:580})

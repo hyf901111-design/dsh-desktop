@@ -223,6 +223,15 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       })
       expect(style).toEqual(['blur(22px) saturate(1.45)', color, 46])
     }
+    const placeholder = (field: any) => field.evaluate((el: HTMLTextAreaElement) => getComputedStyle(el, '::placeholder').color)
+    expect(await placeholder(text)).toBe('rgb(146, 150, 157)')
+    expect(await placeholder(entry)).toBe('rgb(157, 159, 163)')
+    const welcome = pane.locator('.team-faces svg')
+    await welcome.first().waitFor()
+    expect(await welcome.evaluateAll((heads: SVGElement[]) => heads.map(head => {
+      const style = getComputedStyle(head)
+      return [style.width, style.height, style.backgroundColor, style.borderRadius, style.boxShadow]
+    }))).toEqual(Array(3).fill(['36px', '36px', 'rgba(0, 0, 0, 0)', '0px', 'none']))
     await glass('rgba(37, 38, 41, 0.62)')
     await nativeField(pane.locator('#feedback'), arrow, 'rgb(54, 54, 54)')
     await text.fill('只验证主题切换时草稿保留')
@@ -233,6 +242,17 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const settings = page.getByRole('button', { name: '主智能体设置', exact: true })
     const officeView = scene.locator('#view')
     await settings.hover()
+    await settings.locator('[data-render="model"] img').waitFor()
+    expect(await settings.evaluate((el: HTMLButtonElement) => {
+      const bar = el.closest('.af-header')?.getBoundingClientRect()
+      const button = el.getBoundingClientRect()
+      const strip = el.querySelector('img')!
+      const cell = strip.parentElement!
+      return [!!bar && button.top >= bar.top && button.bottom <= bar.bottom && bar.right - button.right < 24,
+        getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow,
+        Math.round(strip.getBoundingClientRect().width / cell.getBoundingClientRect().width),
+        strip.offsetHeight / cell.offsetHeight]
+    })).toEqual([true, 'rgba(0, 0, 0, 0)', 'none', 6, 1])
     await capture('twin-entry')
     const ownPortrait = scene.locator('#portraits svg').first()
     const initialPortrait = await ownPortrait.getAttribute('data-figure')
@@ -285,6 +305,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       document.documentElement.dataset.odysseyTheme = 'light'
     })
     await theme('light')
+    expect(await placeholder(text)).toBe('rgb(115, 118, 123)')
+    expect(await placeholder(entry)).toBe('rgb(115, 118, 123)')
     await expect.poll(async () => (await brightness()).background).toBeGreaterThan(184)
     expect((await brightness()).office).toBeGreaterThan(night.office + 10)
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
@@ -621,6 +643,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await page.locator('#original').waitFor()
     expect(await page.locator('#original').inputValue()).toBe('原来的草稿')
     expect(await page.locator('iframe[data-digital-office]').count()).toBe(0)
+    expect(await settings.count()).toBe(0)
     await page.evaluate(() => (window as any).openOffice())
     await pane.locator('.amendment').first().waitFor()
     expect(await text.inputValue()).toBe('')

@@ -235,8 +235,8 @@ export function PersonRow({ person, detail, selected, disabled, onClick, assista
   </div> : row
 }
 
-export function Modal({ name, dismiss, children, className = '', actions }: {
-  name: string; dismiss: () => void; children: ReactNode; className?: string; actions?: ReactNode
+export function Modal({ name, dismiss, children, className = '', actions, heading, closeIcon = 'close' }: {
+  name: string; dismiss: () => void; children: ReactNode; className?: string; actions?: ReactNode; heading?: ReactNode; closeIcon?: IconName
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -249,7 +249,7 @@ export function Modal({ name, dismiss, children, className = '', actions }: {
     onCancel={event => { event.preventDefault(); dismiss() }}
     onClick={event => { if (event.target === event.currentTarget) dismiss() }}>
     <div className="im-dialog-body">
-      <header><strong>{name}</strong>{actions}<IconButton label="关闭" icon="close" onClick={dismiss} /></header>
+      <header>{heading ?? <strong>{name}</strong>}{actions}<IconButton label="关闭" icon={closeIcon} onClick={dismiss} /></header>
       {children}
     </div>
   </dialog>

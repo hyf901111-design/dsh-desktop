@@ -5,6 +5,7 @@ import { MESSAGING_ATHENA } from '../../shared/messaging'
 import type { OfficeSettings } from '../app-factory/digital-office'
 import type { TwinSource } from '../explore-twin'
 import { AssistantSettings } from './assistant-settings'
+import { MessagingIcon } from './icons'
 import { DigitalAvatar } from './digital-avatar'
 
 // The button and the editor both live in the trusted client. The office
@@ -27,16 +28,10 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved }: {
   }
   return <>
     <button ref={trigger} type="button" className="im-office-twin" data-dark={dark}
-      aria-label="主智能体设置" aria-haspopup="dialog" aria-expanded={editing}
+      aria-label="主智能体设置" title="主智能体设置" aria-haspopup="dialog" aria-expanded={editing}
       onClick={() => { if (current() && source.getSnapshot()?.accountId === accountId) setEditing(true) }}>
       <DigitalAvatar person={person} />
-      <span aria-hidden="true">
-        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor"
-          strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m8.2 2-.5 2a7 7 0 0 0-1.8 1l-2-.6-1.8 3.2 1.5 1.3a7 7 0 0 0 0 2.2l-1.5 1.3 1.8 3.2 2-.6a7 7 0 0 0 1.8 1l.5 2h3.6l.5-2a7 7 0 0 0 1.8-1l2 .6 1.8-3.2-1.5-1.3a7 7 0 0 0 0-2.2l1.5-1.3-1.8-3.2-2 .6a7 7 0 0 0-1.8-1l-.5-2z" />
-          <circle cx="10" cy="10" r="2.8" />
-        </svg>
-      </span>
+      <span aria-hidden="true"><MessagingIcon name="settings" /></span>
     </button>
     {editing && createPortal(<div className="im-workspace im-office-editor" data-dark={dark}>
       <AssistantSettings accountId={accountId} assistantId={MESSAGING_ATHENA} request={source.request}
@@ -48,10 +43,10 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved }: {
 }
 
 export function officeTwin(source: TwinSource): OfficeSettings {
-  return (container, accountId, current, dark, saved) => {
-    const mount = container.ownerDocument.createElement('div')
+  return (topbar, accountId, current, dark, saved) => {
+    const mount = topbar.ownerDocument.createElement('div')
     mount.style.display = 'contents'
-    container.append(mount)
+    topbar.append(mount)
     const root = createRoot(mount)
     const theme = (dark: boolean) => root.render(<OfficeTwin doc={mount.ownerDocument}
       current={current} saved={saved} source={source} accountId={accountId} dark={dark} />)

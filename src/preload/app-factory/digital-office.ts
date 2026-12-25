@@ -3,7 +3,7 @@ import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
 export type OfficeSettings = (
-  container: HTMLElement,
+  topbar: HTMLElement,
   accountId: string,
   current: () => boolean,
   dark: boolean,
@@ -238,7 +238,7 @@ export function mountDigitalOffice(
   current: () => boolean,
   request: OfficeRequest,
   drafts = new OfficeDrafts(),
-  settings?: OfficeSettings,
+  settings?: { topbar: HTMLElement; mount: OfficeSettings },
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -283,7 +283,7 @@ export function mountDigitalOffice(
     twin?.dispose()
     owner = id
     const valid = () => owner === id && active()
-    twin = id ? settings(container, id, valid, workspaceColorScheme(doc) === 'dark', () => {
+    twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
       if (valid()) scene.port.postMessage('profileChanged')
     }) : undefined
   }

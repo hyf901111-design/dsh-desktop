@@ -22,7 +22,7 @@ html[data-odyssey-native-window-move] .od-app-factory > .af-header,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webkit-app-region:no-drag;touch-action:none; }
 .od-app-factory:has(> .af-shade, > .af-publish-overlay, > .af-editor-menu) .af-header { --odyssey-popup-window-drag:no-drag; }
-.od-app-factory .af-header img { width:20px;height:20px; }
+:where(.od-app-factory .af-header) img { width:20px;height:20px; }
 .od-app-factory .af-dialog button { border:0;background:var(--af-control);color:var(--af-text);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer; }
 .od-app-factory .af-dialog button:hover { background:var(--af-hover); }
 .od-app-factory :is(.af-welcome,.af-dialog) button:focus-visible { outline:2px solid var(--af-focus);outline-offset:2px; }

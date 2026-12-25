@@ -4,6 +4,7 @@
   --input-lines: 63px;
   --compose-fg: #252525;
   --compose-muted: #696b6d;
+  --compose-placeholder: #73767b;
   --compose-bg: #f9f9f9;
   --compose-icon: #fff;
   --ui-font:
@@ -16,6 +17,7 @@
 :root[data-odyssey-theme='dark'] {
   --compose-fg: #e5e5e5;
   --compose-muted: #a0a0a0;
+  --compose-placeholder: #9d9fa3;
   --compose-bg: #292929;
   --compose-icon: #19191a;
   --compose-hover: rgb(255 255 255 / 10%);
@@ -85,7 +87,7 @@ input,
   scrollbar-width: thin;
 }
 .composer textarea::placeholder {
-  color: var(--compose-muted);
+  color: var(--compose-placeholder);
 }
 .send {
   height: 30px;

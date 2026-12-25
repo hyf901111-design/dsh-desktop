@@ -371,7 +371,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const office = installedOffices.get(p)
       if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
-        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data), officeDrafts, officeSettings)
+        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
+          officeDrafts, officeSettings ? { topbar: header, mount: officeSettings } : undefined)
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)

@@ -77,9 +77,7 @@ export function FigurePreview({ person, closeUp = false, edit, disabled }: {
   }
   return <div className="im-figure-stage" data-close={zoom > .05} data-zoom={Math.round(zoom * 100)}>
     {edit && <button type="button" className="im-edit-figure" disabled={disabled} aria-haspopup="dialog" onClick={edit}>
-      <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-        <path d="m3 17 1-4 9-9a2.12 2.12 0 0 1 3 3L7 16zM11.5 5.5l3 3" />
-      </svg>编辑形象
+      <MessagingIcon name="pencil" />编辑形象
     </button>}
     {fallback ? <div className="im-figure-fallback"><DigitalAvatar person={person} /><span>当前设备仅显示头像预览</span></div> : <>
       <div className="im-figure-sample" title="联系人头像"><DigitalAvatar person={person} /></div>
@@ -107,15 +105,13 @@ export function FigurePreview({ person, closeUp = false, edit, disabled }: {
           }
         }} />
       <div className="im-figure-rotate">
-        <button type="button" aria-label="向左旋转" title="向左旋转" onClick={() => rotate(angle.current - Math.PI / 6)}><MessagingIcon name="right" /></button>
-        <button type="button" aria-label="缩小形象" title="缩小" disabled={zoom === 0} onClick={() => zoomBy(-.25)}>−</button>
+        <button type="button" aria-label="向左旋转" title="向左旋转" onClick={() => rotate(angle.current - Math.PI / 6)}><MessagingIcon name="chevron" /></button>
+        <button type="button" aria-label="缩小形象" title="缩小" disabled={zoom === 0} onClick={() => zoomBy(-.25)}><MessagingIcon name="minus" /></button>
         <button type="button" aria-label="重置预览" title="拖动旋转，滚轮缩放，双击复位" onClick={reset}>
-          <svg viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" aria-hidden="true">
-            <path d="M2 6V3h3M11 3h3v3M2 10v3h3m6 0h3v-3" />
-          </svg>
+          <MessagingIcon name="fit" />
         </button>
-        <button type="button" aria-label="放大形象" title="放大" disabled={zoom === 1} onClick={() => zoomBy(.25)}>+</button>
-        <button type="button" aria-label="向右旋转" title="向右旋转" onClick={() => rotate(angle.current + Math.PI / 6)}><MessagingIcon name="right" /></button>
+        <button type="button" aria-label="放大形象" title="放大" disabled={zoom === 1} onClick={() => zoomBy(.25)}><MessagingIcon name="add" /></button>
+        <button type="button" aria-label="向右旋转" title="向右旋转" onClick={() => rotate(angle.current + Math.PI / 6)}><MessagingIcon name="chevron" /></button>
       </div>
     </>}
   </div>
@@ -213,7 +209,7 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
       </button>)}
     </ChoiceGroup>
   }
-  return <Modal name="编辑数字形象" className="im-figure-editor" dismiss={() => { if (!saving) dismiss() }}>
+  return <Modal name="编辑数字形象" closeIcon="dismiss" className="im-figure-editor" dismiss={() => { if (!saving) dismiss() }}>
     <div className="im-figure-layout">
       <FigurePreview person={person} closeUp={step === 1 || step === 2} />
       <fieldset disabled={saving}>

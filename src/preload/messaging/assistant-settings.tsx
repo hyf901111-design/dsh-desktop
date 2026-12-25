@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { deepSeekFlash } from '../../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
-import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
-import type { MessagingDirectory, AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
+import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
+import type { MessagingDirectory, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { assistantBrief, assistantPersona, assistantPlanDraft, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
@@ -10,6 +10,9 @@ import { PlanPreview, SimpleBrief, SkillSyncNote } from './assistant-simple'
 import { FigureEditor, FigurePreview } from './figure-editor'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
+import { GroupMemory, PersonalMemory, useMemoryPage } from './assistant-memory'
+
+export { AssistantMemorySettings } from './assistant-memory'
 
 type ProfileAction = 'athena-skills' | 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant' | 'plan-assistant'
 export type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
@@ -59,7 +62,7 @@ function AssistantSelect({ compactLabel, ...props }: React.SelectHTMLAttributes<
   return <span className="im-assistant-select">
     <select {...props} />
     {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true"><span>{compactLabel}</span></span>}
-    <MessagingIcon name="right" />
+    <MessagingIcon name="chevron" />
   </span>
 }
 
@@ -111,19 +114,8 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-const resourcePaths = {
-  permissions: 'M10 2l6.4 2.5V10q0 4.3-6.4 8-6.4-3.7-6.4-8V4.5L10 2Zm-3.2 7.5 2.1 2.1 4.1-4.1',
-  memory: 'M3 9a7 7 0 1 1 2.1 6M3 5.3v4.3h4.3M10 6.5v4l2.6 1.6',
-  skills: 'M8 3 9.8 8l5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8L8 3ZM15 2v5m-2.5-2.5h5M15 13v4m-2-2h4',
-  library: 'M2 3.7Q5 2.2 10 4q5-1.8 8-.3v12.5Q15 15 10 17q-5-2-8-.8ZM10 4v13'
-}
-function ResourceIcon({name}: {name: keyof typeof resourcePaths}) {
-  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-    strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d={resourcePaths[name]} /></svg>
-}
-
 function AssistantResourceMenu({ label, title, action, caption, children, icon }: {
-  icon?: keyof typeof resourcePaths
+  icon?: 'skills' | 'permissions'
   label: string; title: string; action: string; caption: string; children: React.ReactNode
 }) {
   const id = useId()
@@ -186,9 +178,9 @@ function AssistantResourceMenu({ label, title, action, caption, children, icon }
     menu.current.hidePopover()
     trigger.current?.focus({ preventScroll: true })
   }}>
-    <span>{icon && <ResourceIcon name={icon} />}{label}</span>
+    <span>{icon && <MessagingIcon name={icon} />}{label}</span>
     <button type="button" ref={trigger} aria-label={action} aria-description={caption} aria-expanded={open} aria-controls={id}>
-      <span>{caption}</span> <MessagingIcon name="right" />
+      <span>{caption}</span> <MessagingIcon name="chevron" />
     </button>
     <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label={title}>
       {open && children}
@@ -314,116 +306,6 @@ function PermissionSwitch({ label, enabled, disabled, toggle }: {
   </button>
 }
 
-const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
-
-export function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back, backLabel = '返回设置', onToggle, onSaved }: {
-  accountId: string
-  assistantId: string
-  request: ProfileRequest
-  accountSync?: MessagingSnapshot['assistantAccountSync']
-  back(): void
-  backLabel?: string
-  onToggle?(): void
-  onSaved?(document: AssistantMemoryDocument): void
-}) {
-  const [memory, setMemory] = useState<AssistantMemoryDocument>()
-  const [draft, setDraft] = useState<string>()
-  const [search, setSearch] = useState('')
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState('')
-  const [loadAttempt, setLoadAttempt] = useState(0)
-  const editing = draft !== undefined
-  const terms = search.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean)
-  const matching = memory?.rows.filter(row => {
-    const text = `${row.title} ${row.content} ${memoryKindLabels[row.kind] ?? ''}`.normalize('NFKC').toLowerCase()
-    return terms.every(term => text.includes(term))
-  }) ?? []
-  const syncRevision = accountSync?.revision
-  useEffect(() => {
-    if (editing || working) return
-    let current = true
-    void request({ action: 'athena-memory', accountId, assistantId, command: { type: 'document-read' } }).then(value => {
-      if (current) setMemory(value)
-    }, failure => {
-      if (current) setError(failure instanceof Error ? failure.message : '暂时无法读取记忆。')
-    })
-    return () => { current = false }
-  }, [accountId, assistantId, editing, loadAttempt, request, syncRevision, working])
-
-  async function change(command: AssistantMemoryCommand) {
-    setWorking(true)
-    setError('')
-    try {
-      const updated = await request({ action: 'athena-memory', accountId, assistantId, command })
-      setMemory(updated)
-      if (!updated.error || command.type === 'settings') onSaved?.(updated)
-      if (command.type === 'settings') onToggle?.()
-      if (command.type === 'document-save' && !updated.error) setDraft(undefined)
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '暂时无法保存记忆。')
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  const close = () => { if (!working) back() }
-  const retry = () => {
-    setError('')
-    setMemory(undefined)
-    setDraft(undefined)
-    setLoadAttempt(value => value + 1)
-  }
-  return <Modal name="智能体记忆" className="im-assistant-settings im-assistant-memory" dismiss={close}>
-    {memory ? <form onSubmit={event => {
-      event.preventDefault()
-      if (editing && !working && draft !== memory.content)
-        void change({ type: 'document-save', content: draft, expectedHash: memory.hash })
-    }}>
-      <div className="im-assistant-memory-switch-row">
-        <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p>
-          {accountSync && <p>{accountSync.status === 'pending' ? '记忆正在等待账号同步。' : '记忆开关和已保存的长期记忆会随账号同步。'}</p>}</div>
-        <button type="button" role="switch" aria-label="使用记忆" aria-checked={memory.enabled}
-          className="im-assistant-switch" disabled={working}
-          onClick={() => void change({ type: 'settings', use: !memory.enabled })} />
-      </div>
-      {editing ? <label className="im-assistant-memory-edit">
-        <span>编辑记忆</span>
-        <textarea aria-label="记忆内容" autoFocus spellCheck={false} value={draft} disabled={working}
-          onChange={event => setDraft(event.currentTarget.value)} aria-describedby="im-assistant-memory-format" />
-        <span id="im-assistant-memory-format">使用 Markdown 编辑，用 --- 分隔不同记忆。</span>
-      </label> : <>
-        {memory.rows.length > 0 && <input type="search" className="im-assistant-memory-search" aria-label="搜索记忆"
-          placeholder="搜索记忆" value={search} onChange={event => setSearch(event.currentTarget.value)} />}
-        <div className="im-assistant-memory-preview" aria-label="记忆内容">
-          {matching.length ? matching.map(row => <article key={row.id}>
-            <strong>{row.title}</strong>
-            {row.lastConfirmedAt > 0 && <small>{memoryKindLabels[row.kind]} · {new Date(row.lastConfirmedAt).toLocaleDateString()}</small>}
-            <p>{row.content}</p>
-          </article>) : <p>{terms.length ? '没有匹配的记忆。' : '还没有记忆。'}</p>}
-        </div>
-      </>}
-      {(error || memory.error) && <p role="alert" className="im-contact-error">{error || memory.error}</p>}
-      <footer>
-        {editing ? <>
-          {(error || memory.error) && <button type="button" className="im-secondary" disabled={working}
-            onClick={retry}>放弃修改并重读</button>}
-          <button type="button" className="im-secondary" disabled={working} onClick={() => { setDraft(undefined); setError('') }}>取消编辑</button>
-          <button type="submit" className="im-primary" disabled={working || draft === memory.content}>{working ? '正在保存…' : '保存记忆'}</button>
-        </> : <>
-          <button type="button" className="im-secondary" disabled={working} onClick={close}>{backLabel}</button>
-          <button type="button" className="im-primary" disabled={working} onClick={() => { setError(''); setDraft(memory.content) }}>编辑</button>
-        </>}
-      </footer>
-    </form> : <>
-      <p className={error ? 'im-contact-error' : 'im-dialog-text'} role={error ? 'alert' : 'status'}>{error || '正在读取记忆…'}</p>
-      <footer>
-        <button type="button" className="im-secondary" onClick={close}>{backLabel}</button>
-        {error && <button type="button" className="im-primary" onClick={retry}>重试</button>}
-      </footer>
-    </>}
-  </Modal>
-}
-
 export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved, section }: {
   accountId: string
   assistantId?: string
@@ -438,7 +320,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   saved: (created?: MessagingConversation) => void
 }) {
   const creating = assistantId === undefined
-  const [showMemory, setShowMemory] = useState(false)
+  const memory = useMemoryPage()
+  const origin = useRef<{ trigger: HTMLButtonElement; top: number }>()
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? {
     ...DEFAULT_ATHENA_PROFILE, groupMentionEnabled: false, groupPermissions: { readFiles: false, device: false, share: false, screenshot: false }
   } : undefined)
@@ -487,11 +370,16 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     return () => { mounted.current = false }
   }, [])
 
-  if (showMemory && assistantId) return <AssistantMemorySettings
-    accountId={accountId} assistantId={assistantId} request={request} accountSync={accountSync}
-    onToggle={() => setPendingMemory(undefined)} back={() => setShowMemory(false)} />
+  useLayoutEffect(() => {
+    const previous = origin.current
+    if (memory.page || !previous) return
+    if (fields.current) fields.current.scrollTop = previous.top
+    previous.trigger.focus({ preventScroll: true })
+    origin.current = undefined
+  }, [memory.page])
 
   const close = () => {
+    if (memory.page) return memory.back()
     if (saving) return
     if (retryMemory) saved(retryMemory.created)
     else dismiss()
@@ -594,7 +482,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     </footer>
   </Modal>
   const libraryField = <label>
-    <span id={knowledgeHint + '-label'}>{primary && <ResourceIcon name="library" />}知识库</span>
+    <span id={knowledgeHint + '-label'}>{primary && <MessagingIcon name="library" />}知识库</span>
     <AssistantSelect aria-labelledby={knowledgeHint + '-label'} aria-describedby={knowledgeHint}
       compactLabel={allKnowledge ? '全部知识库' : selectedLocalFolder?.name} title={selectedLocalFolder?.name}
       value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
@@ -611,12 +499,40 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}（需主人在线）</option>)}
     </AssistantSelect>
   </label>
-  const memoryField = !creating && !section && <div className="im-assistant-resource-field">
-    <span>{primary && <ResourceIcon name="memory" />}长期记忆</span>
-    <button type="button" aria-label="查看与编辑记忆" aria-haspopup="dialog" onClick={() => setShowMemory(true)}>
-      <span>{pendingMemory === undefined ? '查看与编辑' : pendingMemory ? '待开启' : '待关闭'}</span> <MessagingIcon name="right" />
-    </button>
-  </div>
+  const memoryField = (group: boolean) => {
+    const label = group ? '群聊记忆' : '长期记忆'
+    const caption = group ? profile.groupSharedMemory?.trim() ? '已设置 · 各群通用' : '团队约定 · 选填'
+      : pendingMemory === undefined ? '个人偏好与习惯' : pendingMemory ? '待开启' : '待关闭'
+    return <div className="im-assistant-resource-field">
+      <span>{primary && <MessagingIcon name={group ? 'people' : 'memory'} />}{label}</span>
+      <button type="button" aria-label={group ? '编辑群聊记忆' : '查看与编辑记忆'} aria-description={caption}
+        onClick={event => {
+          origin.current = { trigger: event.currentTarget, top: fields.current?.scrollTop ?? 0 }
+          if (group) memory.open('group', profile.groupSharedMemory ?? '')
+          else memory.open('personal')
+        }}>
+        <span>{primary ? caption : group ? profile.groupSharedMemory ? '已设置' : '选填' : '查看与编辑'}</span>
+        <MessagingIcon name="chevron" />
+      </button>
+    </div>
+  }
+  const personalField = !creating && !section && memoryField(false)
+  const groupField = !!(cloudKnowledgeAvailable || profile.groupSharedMemory || initialProfile?.groupSharedMemory) && memoryField(true)
+  const saveGroup = async (groupSharedMemory: string) => {
+    const next = { ...profile, groupSharedMemory }
+    if (creating) { setProfile(next); return }
+    if (!initialProfile) throw Error('未读取到原有设置，请重新打开。')
+    // Save just this field. Leave changes to the role, avatar and permissions
+    // on the settings page, and keep their original base for the merge.
+    const base = { ...initialProfile, groupSharedMemory }
+    try {
+      await request({ action: 'save-athena-profile', accountId, assistantId, initialProfile, profile: base })
+    } catch (failure) {
+      throw Error(settingsError(failure, '暂时无法保存群聊记忆，请重试。'))
+    }
+    setInitialProfile(base)
+    setProfile(profile === initialProfile ? base : next)
+  }
   const skillsField = <AssistantResourceMenu icon={primary ? 'skills' : undefined} label="技能" title="智能体技能" action="设置技能"
     caption={skillCount ? '已选 ' + skillCount + ' 项' : '设置技能'}>
     <AssistantSkillList skillCatalog={skillCatalog} snapshots={initialProfile?.instructionSkills} shared={profile.groupMentionEnabled !== false}
@@ -642,13 +558,22 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     <button type="button" aria-pressed={simple} disabled={busy} onClick={() => switchMode(true)}>简单模式</button>
     <button type="button" aria-pressed={!simple} disabled={busy} onClick={() => switchMode(false)}>标准模式</button>
   </div>
-  return <Modal name={title} className={primary ? 'im-assistant-settings im-twin-settings' : 'im-assistant-settings'}
-    actions={primary && modes} dismiss={close}>
-    {!primary && modes}
-    <form onSubmit={event => { event.preventDefault(); void submit() }}>
+  const detail = memory.page === 'personal' ? '长期记忆' : '群聊记忆'
+  const heading = memory.page && <div className="im-settings-path">
+    <button type="button" aria-label="返回设置" disabled={memory.working} onClick={memory.back}>
+      <MessagingIcon name="chevron" />{title}
+    </button>
+    <strong>{detail}</strong>
+  </div>
+  const classes = 'im-assistant-settings' + (primary ? ' im-twin-settings' : '') + (memory.page ? ' im-assistant-memory' : '')
+  return <Modal name={!memory.page ? title : memory.page === 'personal' ? '智能体记忆' : detail}
+    className={classes} heading={heading || undefined} closeIcon="dismiss"
+    actions={primary && !memory.page && modes} dismiss={close}>
+    {!primary && !memory.page && modes}
+    <form onSubmit={event => { event.preventDefault(); if (!memory.page) void submit() }}>
       {primary && <FigurePreview person={{ id: accountId, character: profile.character, appearance: profile.appearance }}
-        disabled={busy} edit={() => { setError(''); setShowAvatars(true) }} />}
-      <div ref={fields} className="im-assistant-settings-fields">
+        disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }} />}
+      <div ref={fields} className="im-assistant-settings-fields" hidden={!!memory.page}>
         {accountSync?.status === 'pending' && <p className="im-dialog-text" role="status">智能体资料正在等待账号同步。</p>}
         <fieldset disabled={busy}>
           {simple ? plan ? <PlanPreview plan={{ ...plan, settings: proposed }} primary={primary} accountId={accountId}
@@ -665,9 +590,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                   <span>助手名称</span>
                   {primary ? <span className="im-twin-name" title={profile.name + ' · 随账号名称更新'}>
                     <input readOnly aria-readonly="true" value={profile.name} />
-                    <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.35">
-                      <rect x="3" y="7" width="10" height="7.5" rx="2" /><path d="M5 7V4.7a3 3 0 0 1 6 0V7M8 10v1.8" />
-                    </svg>
+                    <MessagingIcon name="lock" />
                   </span> : <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
                     onChange={event => setProfile({ ...profile, name: event.target.value })} />}
                 </label>
@@ -682,15 +605,15 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               </div>}
               <label>
                 <span>角色设定</span>
-                <textarea value={profile.persona} rows={4} maxLength={ATHENA_PERSONA_LIMIT}
+                <textarea value={profile.persona} rows={primary ? 3 : 4} maxLength={ATHENA_PERSONA_LIMIT}
                   placeholder="例如，作为我的研究助理，先给结论，再列依据。"
                   onChange={event => { setBrief(undefined); setProfile({ ...profile, persona: event.target.value }) }} />
               </label>
             </>}
             {section !== 'profile' && <>
               <div className="im-assistant-resources">
-                {primary ? <>{permissionsField}{memoryField}{skillsField}{libraryField}</>
-                  : <>{libraryField}{memoryField}{skillsField}{permissionsField}</>}
+                {primary ? <>{permissionsField}{personalField}{groupField}{skillsField}{libraryField}</>
+                  : <>{libraryField}{personalField}{groupField}{skillsField}{permissionsField}</>}
               </div>
               <p id={knowledgeHint}>{selectedLocalFolder && '查询本机资料需你的电脑在线。'}{allKnowledge
                 ? '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
@@ -702,20 +625,14 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 保存时将{pendingMemory ? '开启' : '关闭'}长期记忆，已有记忆会保留。
                 <button type="button" onClick={() => setPendingMemory(undefined)}>撤销</button>
               </div>}
-              {(cloudKnowledgeAvailable || profile.groupSharedMemory) && <details className="im-assistant-group-notes">
-                <summary>群聊共享记忆</summary>
-                <label>
-                  <span>记忆内容</span>
-                  <textarea value={profile.groupSharedMemory ?? ''} rows={3} maxLength={ATHENA_GROUP_MEMORY_LIMIT}
-                    aria-describedby={knowledgeHint + '-group-note'}
-                    onChange={event => setProfile({ ...profile, groupSharedMemory: event.currentTarget.value })} />
-                </label>
-                <p id={knowledgeHint + '-group-note'}>只填写可以公开的信息。群成员可能在回复里看到这些内容。</p>
-              </details>}
             </>}
           </>}
         </fieldset>
       </div>
+      {memory.page === 'personal' && assistantId ? <PersonalMemory editor={memory} accountId={accountId}
+        assistantId={assistantId} request={request} accountSync={accountSync} onToggle={() => setPendingMemory(undefined)} />
+        : memory.page === 'group' ? <GroupMemory editor={memory} enabled={profile.groupMentionEnabled !== false}
+          creating={creating} save={saveGroup} /> : <>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       <footer>
         {!simple && remove && <button className="im-secondary im-assistant-remove" type="button" disabled={busy} onClick={remove}>
@@ -728,6 +645,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
           {planning ? '正在配置…' : simple && !plan ? '智能配置' : saving ? '正在保存…' : creating ? plan ? '确认添加' : '添加' : plan ? '保存并应用' : '保存'}
         </button>
       </footer>
+      </>}
     </form>
   </Modal>
 }
