@@ -259,14 +259,21 @@ ${editorStyle}
 .matrix{display:grid;align-items:center;grid-template-columns:minmax(52px,var(--left)) minmax(max(80px,calc(var(--count)*11px)),1fr) minmax(var(--end),max-content);row-gap:4px;overflow:auto;max-height:max(240px,60vh);scrollbar-width:thin}
 .matrix .periods{grid-column:1/-1;grid-row:1;padding-inline:var(--left) var(--end)}
 .matrix .category{grid-column:1;position:sticky;left:0;z-index:1;background:var(--paper);padding-right:6px;align-self:stretch;display:flex;align-items:center}
-.matrix b{grid-column:3;padding-left:6px;position:sticky;right:0;background:var(--paper)}
+.matrix b{grid-column:3;padding-left:6px;position:sticky;right:0;background:var(--paper);text-align:right}
+.matrix .row-key{grid-column:1;grid-row:1;background:var(--paper);position:sticky;left:0;z-index:1}
+.matrix .periods.years{grid-column:2;padding:0;gap:2px;white-space:nowrap}
+.years .at,.matrix .category.selected{color:var(--action);font-weight:610}
+.years:not(.fitted)>:not(:first-child,:last-child){display:none}
+.matrix .years.fitted{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));text-align:center}
+.matrix .read-unit{grid-column:3;grid-row:1;text-align:right;background:var(--paper);position:sticky;right:0}
 .tiles{grid-column:2;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:2px}
 .tile{--tint:var(--cool);width:100%;height:clamp(23px,5.8vh,32px);border-radius:2px;padding:0;background:color-mix(in srgb,var(--tint) var(--shade),var(--base))}
 .negative{--tint:var(--warm)}
 .tile.missing{background:repeating-linear-gradient(-45deg,var(--soft),var(--soft) 3px,var(--rule) 3px,var(--rule) 4px)}
-.tile.at,.tile:enabled:hover{outline:1px solid var(--sherlock-text);outline-offset:-1px}
+.tile.at{outline:1px solid color-mix(in srgb,var(--sherlock-text) 48%,transparent);outline-offset:-1px}
+.tile:enabled:hover{outline:1px solid var(--sherlock-text);outline-offset:-1px}
 .tile:enabled:hover{background-color:color-mix(in srgb,var(--tint) var(--shade,20%),var(--base))}
-.tile[aria-current=true]{box-shadow:inset 0 0 0 3px var(--paper);outline-width:2px}
+.tile[aria-current=true]{box-shadow:inset 0 0 0 3px var(--paper);outline:2px solid var(--sherlock-text);outline-offset:-2px}
 .tile:focus-visible{outline:2px dashed var(--sherlock-text)}
 .pair{display:grid;width:100%;grid-template-columns:var(--left) minmax(50px,1fr) var(--end);gap:10px;align-items:center;padding:7px 4px;min-height:38px}
 .slope .axis{padding-inline:calc(var(--left) + 15px) calc(var(--end) + 15px)}
@@ -329,7 +336,7 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  padding-top:8px;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}
 .source-values dt{color:var(--muted);font-size:12px}
 .source-values dd{margin-top:2px;font-weight:520}
-.source-values .measured dd{font-weight:650;color:var(--primary)}
+.source-values .measured dd{font-weight:650;color:var(--action)}
 @container (max-width:305px){
  .switches{margin-inline-start:0}
  .pair{grid-template-columns:1fr auto;gap:8px}
@@ -1010,10 +1017,22 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const matrix=el(panel,'div','matrix')
   matrix.style.setProperty('--count',n)
   const axes=el(matrix,'div','periods')
-  el(axes,'span','',d.ticks[0])
-  el(axes,'span','',d.ticks.at(-1))
+  if(d.ticks.every(t=>/^\d{4}$/u.test(t))){
+   // Use the exact grid track occupied by the tiles. A long country
+   // name or wide reading can otherwise displace the first/last year.
+   axes.classList.add('years')
+   el(matrix,'span','row-key hint',d.ledger?data.columns[0]:'')
+   d.ticks.forEach((tick,i)=>el(axes,'span',i===current?'at':'',tick))
+   const fit=()=>axes.classList.toggle('fitted',axes.clientWidth>=36*n-2)
+   fit()
+   onResize(axes,fit)
+   if(d.unit&&d.unit.length<=3)el(matrix,'span','read-unit hint',d.unit)
+  }else{
+   el(axes,'span','',d.ticks[0])
+   el(axes,'span','',d.ticks.at(-1))
+  }
   for(const r of s.people){
-   const label=el(matrix,'span','category',r.name)
+   const label=el(matrix,'span',r.i===person?'category selected':'category',r.name)
    label.title=r.name
    const row=el(matrix,'div','tiles')
    r.values.forEach((v,j)=>{

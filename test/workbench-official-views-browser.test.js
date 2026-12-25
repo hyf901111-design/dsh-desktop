@@ -835,6 +835,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             await control(tab).click()
             expect(await host.locator('.rate-basis').textContent()).toContain(formula)
             if(tab==='angle-heat'){
+              const matrix=host.locator('.heat .matrix')
+              const aligned=await matrix.evaluate(node=>{
+                const all=name=>[...node.querySelectorAll(name)].map(n=>n.getBoundingClientRect())
+                const names=all('.category'),values=all('.num'),rows=all('.tiles')
+                const labels=all('.years span').filter(r=>r.width)
+                const tiles=[...node.querySelector('.tiles').children].map(n=>n.getBoundingClientRect())
+                const mid=r=>r.y+r.height/2
+                return {count:labels.length,
+                  aligned:names.length===values.length&&names.length===rows.length&&names.every((r,i)=>
+                    Math.abs(mid(r)-mid(rows[i]))<1&&Math.abs(mid(r)-mid(values[i]))<1),
+                  dates:labels.length===tiles.length?labels.every((r,i)=>
+                    Math.abs(r.x+r.width/2-tiles[i].x-tiles[i].width/2)<1):labels.length===2}
+              })
+              expect(aligned.aligned&&aligned.dates).toBe(true)
+              if(width>=700&&metric.ticks.length<=9)expect(aligned.count).toBe(metric.ticks.length)
               for(const [company,name] of names.entries())for(const [tick,year] of metric.ticks.entries()){
                 const action=control('heat-'+company+'-'+tick)
                 await action.click()
