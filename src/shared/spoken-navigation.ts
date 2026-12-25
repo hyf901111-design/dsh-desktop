@@ -514,8 +514,16 @@ const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改�
 // With a demonstrative or a purpose clause, “那个笔记” and “看看表格”
 // can refer to a document. Only standalone workspace names are unambiguous.
 export const workspaceName = '(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)'
-const namedWorkspace = new RegExp('^(?:(?:把|将)当前(?:页面|界面)(?:换成|改成)|开到|过去看(?:看|一下)|(?:打开|点开)那个)(' +
+const namedWorkspace = new RegExp('^(?:(?:把|将)当前(?:页面|界面)(?:换成|改成|转到|换到|切换?到|跳到)|开到|过去看(?:看|一下)|(?:打开|点开)那个)(' +
   workspaceName + ')$', 'u')
+// A possessive belongs to a built-in workspace only if its object is
+// the view itself. Never shorten “知识库的页面标题” or “笔记的页面”.
+const viewNoun = '(?:的|[这那]个)(?:页面|界面)'
+const workspaceView = new RegExp('^(?:(?:打开|调出|进入?|前往|转到|切换?到|去)(?:一下|下)?|' +
+  '(?:把|将)当前(?:页面|界面)(?:转到|换到|切换?到|跳到))(' + workspaceName + ')' + viewNoun + '$', 'u')
+const workspaceFirst = new RegExp('^去?[把将](' + workspaceName + ')' + viewNoun +
+  '(?:给我)?(?:打开|调出来)(?:一下)?$', 'u')
+const lookInside = new RegExp('^(?:去|进到?|进入|到)(' + workspaceName + ')里头(?:看看|看一下)$','u')
 // An emphatic tail like “现在就弄” has no destination of its own.
 // Require a complete page action, a known workspace and a request
 // for help. Do not apply to arbitrary names, searches or documents.
@@ -587,6 +595,7 @@ export function fixedNavigationPhrase(text: string) {
   // Never discard another destination, a page number or document content.
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
   const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
+    workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)

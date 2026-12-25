@@ -583,12 +583,17 @@ static bool ClosedNavigation(NSString *words) {
   // the usual long pause. Keep commas at the end and extra clauses out.
   static NSRegularExpression *const pattern = [] {
     NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
+    NSString *workspace = @"(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)";
+    NSString *view = @"(?:的|[这那]个)(?:页面|界面)";
     NSString *action = @"(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)";
     NSString *request = [NSString stringWithFormat:
         @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|直接|赶紧|立刻|快点?)[，,]?){0,4}"
          "(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
+         "(?:打开|调出|进入?|前往|转到|切换?到|去)(?:一下|下)?%@%@|"
+         "[把将]当前(?:页面|界面)(?:转到|换到|切换?到|跳到)%@(?:%@)?|"
+         "去?[把将]%@%@(?:给我)?(?:打开|调出来)(?:一下)?|"
          "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[吧呀啊呗]?[。！!]?$",
-        NavigationPage, NavigationPage, action, pane, pane, action];
+        NavigationPage, workspace, view, workspace, view, workspace, view, NavigationPage, action, pane, pane, action];
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
   }();
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
