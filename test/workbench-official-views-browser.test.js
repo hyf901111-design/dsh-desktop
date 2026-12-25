@@ -3562,6 +3562,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       try{
         if(width<400)await page.setViewportSize({width:270,height:321})
         expect(await host.locator('.fx-line[aria-pressed]').count()).toBe(3)
+        expect(await host.locator('.fx-window').evaluate(el=>{
+          const rect=s=>el.querySelector(s).getBoundingClientRect()
+          const levels=rect('.fx-values'),chart=rect('.fx-detail'),bounds=rect('.fx-extrema')
+          const audit=rect('.fx-formula')
+          if(el.clientWidth<620)return levels.bottom<chart.top&&chart.bottom<bounds.top&&bounds.bottom<audit.top
+          return Math.abs(levels.top-chart.top)<1&&levels.right+10<=chart.left&&bounds.top>levels.bottom&&
+            Math.abs(bounds.bottom-chart.bottom)<1&&audit.top>bounds.bottom
+        })).toBe(true)
         for(const [i,{currency,amount:units}] of panel.publicData.amounts.entries()){
           const j=cols.indexOf('EUR/'+currency)
           const values=rows.map(row=>units*row[amount]/(currency==='EUR'?1:row[j]))
