@@ -28,6 +28,23 @@ const chairs = ['m0', 'm2', 'm4', 'm6', 'm5', 'm1', 'm3', 'm7'].map((id) => byId
 const speaker = byId.get('screen')!
 const standing = ['south-west', 'board', 'south-east'].map((id) => byId.get(id)!)
 const seats = [...windowSeats, ...chairs, speaker, ...standing]
+// When meeting with just a few people, avoid lining up along one side.
+// Include people still walking to a chair so a second arrival can take
+// the opposite side. Keep full-room aisle and bench priorities intact.
+function facingSeats(group: Worker[], vacant: Place[]) {
+  if (group.length > 4) return vacant
+  const reserved = group.map((w) => w.destination).filter(inRoom)
+  const balance = reserved.reduce((sum, seat) => sum + Math.round(Math.cos(seat.yaw)), 0)
+  if (!balance) return vacant
+  const opposite = vacant.filter(
+    (seat) => seat.kind === 'meeting' && Math.cos(seat.yaw) * Math.sign(balance) < -0.9,
+  )
+  if (!opposite.length) return vacant
+  const first = reserved[0]
+  if (reserved.length === 1) opposite.sort((a, b) => Math.abs(a.x - first.x) - Math.abs(b.x - first.x))
+  return [...opposite, ...vacant.filter((p) => !opposite.includes(p))]
+}
+
 export class Meeting {
   private next = 0
   private gathered = 0
@@ -67,7 +84,10 @@ export class Meeting {
     ]
     // A colleague still finishing an errand is not available yet. Keep
     // the aisle to the bench clear for them as well, even on a new round.
-    const vacant = order.filter((p) => !reserved.has(p))
+    const vacant = facingSeats(
+      this.group,
+      order.filter((p) => !reserved.has(p)),
+    )
     const options = vacant.filter((p) =>
       p.id === 'south-east' ? vacant.length === 1 : p.id !== 'board' || vacant.length <= 2,
     )
