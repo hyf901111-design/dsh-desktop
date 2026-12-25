@@ -7,8 +7,13 @@ type Job = { person: Person; view: View; listeners: Set<(image: string) => void>
 const queue = new Map<string, Job>()
 const cache = new Map<string, string>()
 let scheduled = false
-export const portraitKey = (person: Person, view: View) =>
-  JSON.stringify([view, person.id, person.character, person.appearance])
+export function portraitKey(person: Person, view: View) {
+  const a = person.appearance
+  // An outfit tile is just the garment. Changing trousers, a haircut or
+  // glasses must not invalidate the six jackets already in view.
+  const features = a && view === 'outfit' ? [a.gender, a.height, a.build, a.outfit, a.jacket] : a
+  return JSON.stringify([view, person.id, person.character, features])
+}
 export const cachedThumbnail = (key: string) => cache.get(key)
 
 // Many messages can belong to a single speaker. Sculpt once for all of them

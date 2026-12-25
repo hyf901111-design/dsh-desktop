@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { look, profileSVG, seedOf, type Identity } from './identity'
 import { sculpt } from './sculpt'
+import { menuIcon } from './figure-icons'
 import { Worker } from './life'
 import { animate } from './motion'
 import type { Surfaces } from './surfaces'
@@ -11,10 +12,10 @@ type Person = Pick<Identity, 'id' | 'character' | 'appearance'>
 type View = 'loop' | 'hair' | 'outfit'
 const edge = 112
 
-function model(person: Person, headOnly = false) {
+function model(person: Person, crop: 'head' | 'outfit' | 'full' = 'full') {
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 })
   const style = look(person)
-  const rig = sculpt(style, { paint } as Surfaces, paint, headOnly)
+  const rig = sculpt(style, { paint } as Surfaces, paint, crop)
   const actor = new Worker(0, seedOf(person.id))
   actor.pose = {
     x: 0,
@@ -74,10 +75,10 @@ function release() {
   thumbnails?.renderer.forceContextLoss()
   thumbnails = undefined
 }
-export function fallbackFace(person: Person) {
+export function fallbackFace(person: Person, view: View = 'loop') {
   return (
     'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(profileSVG(person, true))
+    encodeURIComponent(view === 'loop' ? profileSVG(person, true) : menuIcon(look(person), view === 'outfit'))
   )
 }
 
@@ -92,23 +93,39 @@ export function renderThumbnail(person: Person, view: View) {
   renderer.setSize(edge * count, edge, false)
   renderer.autoClear = false
   renderer.clear()
-  const figure = model(person, view !== 'outfit')
+  const figure = model(person, view === 'outfit' ? 'outfit' : 'head')
   const { rig, actor, style } = figure
   scene.add(rig.mesh)
   try {
+    const cut = style.haircut
+    const hairYaw = cut === 6 ? 0.68 : cut === 18 ? -0.14 : 0.24
     actor.phase = 0
     for (let i = 0; i < count; i++) {
       animate(rig, style, actor, 2.7 + i * 0.2)
       // Re-use a constant base direction so cuts can be compared side by side.
       rig.mesh.rotation.y =
-        (view === 'hair' ? 0.26 : view === 'outfit' ? -0.18 : [0, 0, 0.13, 0.25, -0.12, -0.24][i]) -
+        (view === 'hair' ? hairYaw : view === 'outfit' ? -0.18 : [0, 0, 0.13, 0.25, -0.12, -0.24][i]) -
         rig.face.rotation.y
       rig.eyes.scale.y = i === 1 ? 0.05 : 1
-      if (view === 'outfit') aim(camera, rig.face.position.y - 0.27, 1.54)
+      if (view === 'outfit') aim(camera, rig.body.position.y + 0.19, 0.973)
       else {
-        const bun = style.long && style.style === 1
+        const bun = cut === 5 || cut === 14 || cut === 17
         const longer = view === 'hair' && style.long && !bun
-        aim(camera, rig.face.position.y + (bun ? 0.1 : longer ? -0.074 : 0.048), bun ? 0.86 : longer ? .943 : .735)
+        const span =
+          cut === 17 || cut === 18
+            ? 1.01
+            : bun
+              ? 0.89
+              : longer
+                ? 0.946
+                : cut === 13 || cut === 15
+                  ? 0.908
+                  : cut >= 8
+                    ? 0.812
+                    : 0.735
+        const elevation =
+          cut === 17 ? 0.047 : bun ? 0.097 : longer && cut !== 18 ? -0.05 : cut >= 8 ? 0.083 : 0.048
+        aim(camera, rig.face.position.y + elevation, span)
       }
       renderer.setViewport(edge * i, 0, edge, edge)
       renderer.render(scene, camera)
@@ -156,7 +173,7 @@ export function createPreview(canvas: HTMLCanvasElement, person: Person, closeUp
     focus = media.matches ? target : T.MathUtils.damp(focus, target, 14, Math.max(0, now - last) * 0.001)
     const ratio = width / height
     const full = Math.max(2.34, 1.18 / ratio)
-    const face = Math.max(1.07, 0.93 / ratio)
+    const face = Math.max(1.1, (style.haircut === 18 ? 1.07 : 0.93) / ratio)
     aim(
       camera,
       T.MathUtils.lerp(full * 0.45, rig.face.position.y + 0.012, focus),

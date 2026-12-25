@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Kit, PI, sides, TAU, type XYZ } from './kit'
 import type { Surfaces } from './surfaces'
 import type { Look } from './identity'
+import { modernHair } from './hairstyles'
 
 const midnight = 0x202837,
   brass = 0xf6c584
@@ -60,7 +61,11 @@ function lock(k: Kit, rows: Array<[number, number, number, number, number]>, col
     const angle = Math.atan2(b[1] - a[1], b[0] - a[0])
     return Array.from({ length: 7 }, (_, j): XYZ => {
       const t = (TAU * j) / 7
-      return [x - Math.sin(angle) * w * Math.cos(t), y + Math.cos(angle) * w * Math.cos(t), z + h * Math.sin(t)]
+      return [
+        x - Math.sin(angle) * w * Math.cos(t),
+        y + Math.cos(angle) * w * Math.cos(t),
+        z + h * Math.sin(t),
+      ]
     })
   })
   for (let i = 1; i < edges.length; i++)
@@ -74,17 +79,19 @@ function lock(k: Kit, rows: Array<[number, number, number, number, number]>, col
 }
 
 function head(k: Kit, a: Look) {
-  const { skin, hair, long, style } = a
-  const chin = a.face === 0 ? 0.09 : a.face === 1 ? 0.105 + a.cut * 0.004 : 0.139
+  const { skin, hair, face } = a
+  const chin = [0.09, 0.105 + a.cut * 0.004, 0.139, 0.059, 0.081, 0.07][face]
+  const jaw = [0.207, 0.222, 0.237, 0.183, 0.194, 0.199][face]
+  const length = face === 4 ? 0.034 : face === 3 ? 0.009 : 0
   shape(
     k,
     [
-      [-0.224, chin, 0.118, 0.041],
-      [-0.202, chin + 0.057, 0.165, 0.03],
-      [-0.133, a.face === 0 ? 0.207 : a.face === 1 ? 0.222 : 0.237, 0.222, 0.016],
-      [-0.064, 0.246, 0.239, 0.01],
+      [-0.224 - length, chin, 0.118, 0.041],
+      [-0.202 - length * 0.71, chin + 0.057, 0.165, 0.03],
+      [-0.133 - length * 0.34, jaw, 0.222, 0.016],
+      [-0.064, face === 5 ? 0.261 : face === 4 ? 0.228 : 0.246, 0.239, 0.01],
       [0.052, 0.255, 0.246, 0.005],
-      [0.153, 0.247, 0.238],
+      [0.153, face === 3 ? 0.26 : face === 5 ? 0.221 : 0.247, 0.238],
       [0.242, 0.199, 0.189],
     ],
     skin,
@@ -134,6 +141,12 @@ function head(k: Kit, a: Look) {
       hair,
     )
   }
+  hairstyle(k, a)
+  if (a.glasses) frames(k, a)
+}
+
+function hairstyle(k: Kit, a: Look) {
+  const { long, style, hair } = a
   // Layered, faceted locks retain distinct silhouettes at full-room scale.
   const tuft = (
     x: number,
@@ -149,6 +162,7 @@ function head(k: Kit, a: Look) {
   ) => {
     k.at(x, y, z, yaw, 1, 0, roll).ellipsoid(0, 0, 0, w, h, d, tint(hair, gain), undefined, detail)
   }
+  if (a.haircut >= 8) return modernHair(k, a, tuft, lock)
   tuft(0, 0.171, -0.047, 0.294, 0.201, 0.277, 0, 1, 0, true)
   tuft(0, 0.031, -0.119, 0.271, 0.232, 0.193, 0, 0.79, 0, true)
   for (const i of sides) {
@@ -178,7 +192,15 @@ function head(k: Kit, a: Look) {
     tuft(0.009, bun ? 0.304 : 0.144, -0.226, 0.151, bun ? 0.162 : 0.14, 0.146, 0.1, 1.1, 0, true)
     k.cyl(0.008, bun ? 0.255 : 0.097, -0.239, 0.126, 0.038, a.tie)
     if (bun) {
-      k.at(0.019, 0.354, -0.228, 0.12, 1, 0.12, 0.35).ellipsoid(0, 0, 0, 0.137, 0.106, 0.132, tint(hair, 1.35))
+      k.at(0.019, 0.354, -0.228, 0.12, 1, 0.12, 0.35).ellipsoid(
+        0,
+        0,
+        0,
+        0.137,
+        0.106,
+        0.132,
+        tint(hair, 1.35),
+      )
       k.rod([-0.14, 0.251, -0.3], [0.148, 0.302, -0.27], 0.012, brass)
       k.ellipsoid(0.157, 0.305, -0.27, 0.025, 0.025, 0.025, brass)
     }
@@ -285,16 +307,33 @@ function head(k: Kit, a: Look) {
     k.rod([0.167, 0.132, 0.219], [0.24, 0.092, 0.16], 0.009, brass)
     k.rod([0.17, 0.152, 0.22], [0.239, 0.109, 0.161], 0.006, brass)
   }
-  if (a.glasses) {
-    for (const i of sides) {
-      const f = k.at(i * 0.102, 0.018, 0.254, -i * 0.055)
-      const wire = a.glasses === 2 ? 0x61432f : midnight
-      const points: XYZ[] =
-        a.glasses === 2
-          ? Array.from(
-              { length: 12 },
-              (_, j): XYZ => [0.077 * Math.sin((j * TAU) / 12), 0.067 * Math.cos((j * TAU) / 12), 0],
-            )
+}
+
+function frames(k: Kit, a: Look) {
+  const type = a.glasses
+  const wire = [midnight, midnight, 0x61432f, 0xe2b35c, 0x853e49, 0x374152][type]
+  for (const i of sides) {
+    const f = k.at(i * 0.102, 0.018, 0.254, -i * 0.055)
+    const points: XYZ[] =
+      type === 2 || type === 3
+        ? Array.from(
+            { length: 16 },
+            (_, j): XYZ => [
+              0.077 * Math.sin((j * TAU) / 16),
+              (type === 3 ? 0.057 : 0.067) * Math.cos((j * TAU) / 16),
+              0,
+            ],
+          )
+        : type === 4
+          ? [
+              [-0.072 * i, 0.042, 0],
+              [0.014 * i, 0.058, 0],
+              [0.096 * i, 0.069, 0],
+              [0.07 * i, -0.016, 0],
+              [0.038 * i, -0.045, 0],
+              [-0.038 * i, -0.048, 0],
+              [-0.067 * i, -0.023, 0],
+            ]
           : [
               [-0.066, 0.057, 0],
               [0.066, 0.057, 0],
@@ -305,17 +344,23 @@ function head(k: Kit, a: Look) {
               [-0.076, -0.035, 0],
               [-0.081, 0.043, 0],
             ]
-      for (const [j, p] of points.entries())
-        f.rod(p, points[(j + 1) % points.length], p[1] > 0.04 ? 0.009 : 0.0065, wire)
-
-      f.rod([0.077 * i, 0.041, 0.002], [0.261 * i - i * 0.101, 0.042, -0.246], 0.009, midnight)
-      f.box(0.069 * i, 0.048, 0.011, 0.024, 0.011, 0.008, brass)
+    for (const [j, p] of points.entries()) {
+      if (type === 5 && j >= 3 && j <= 5) continue
+      const weight = type === 3 ? 0.0049 : (p[1] > 0.04 ? 0.009 : 0.0065) * (type === 4 ? 1.25 : 1)
+      f.rod(p, points[(j + 1) % points.length], weight, wire)
     }
-    k.box(0, 0.032, 0.258, 0.052, 0.014, 0.016, midnight)
+    f.rod(
+      [0.074 * i, 0.04, 0.002],
+      [0.16 * i, 0.042, -0.246],
+      type === 3 ? 0.005 : 0.009,
+      type >= 3 ? wire : midnight,
+    )
+    if (type !== 3) f.box(0.069 * i, 0.048, 0.011, 0.024, 0.011, 0.008, brass)
   }
+  k.box(0, 0.032, 0.258, 0.057, type === 3 ? 0.009 : 0.014, 0.016, type > 2 ? wire : midnight)
 }
 
-function jacket(k: Kit, a: Look) {
+function jacket(k: Kit, a: Look, displayOnly: boolean) {
   const tailored = a.gender === 1
   const w = tailored ? 0.208 : a.gender === 0 ? 0.224 : 0.216
   const { jacket: coat, shirt, tie, outfit } = a
@@ -323,7 +368,7 @@ function jacket(k: Kit, a: Look) {
     edge = tint(coat, 1.27)
   const business = outfit < 2
   const knit = outfit === 2
-  k.cyl(0, 0.571, 0, 0.09, 0.135, tint(a.skin, 0.93))
+  if (!displayOnly) k.cyl(0, 0.571, 0, 0.09, 0.135, tint(a.skin, 0.93))
   shape(
     k,
     [
@@ -430,6 +475,68 @@ function jacket(k: Kit, a: Look) {
       k.box(0, 0.048, 0.145, 0.009, 0.214, 0.009, dark)
       for (let i = 0; i < 2; i++) k.ellipsoid(0.017, 0.055 + i * 0.073, 0.15, 0.013, 0.013, 0.009, brass)
     }
+  } else if (outfit === 4) {
+    // The hood drapes behind the collar, with two drawstrings at the chest.
+    k.ellipsoid(0, 0.427, -0.143, 0.236, 0.152, 0.105, dark, undefined, true)
+    k.ellipsoid(0, 0.492, -0.086, 0.216, 0.084, 0.151, coat, undefined, true)
+    for (const i of sides) {
+      k.at(0.107 * i, 0.489, 0.041, 0, 1, 0, 0.41 * i).ellipsoid(
+        0,
+        0,
+        0,
+        0.117,
+        0.069,
+        0.127,
+        edge,
+        undefined,
+        true,
+      )
+      k.rod([0.05 * i, 0.474, 0.163], [0.061 * i, 0.292 + i * 0.028, 0.172], 0.009, shirt)
+      k.cyl(0.061 * i, 0.286 + i * 0.028, 0.172, 0.011, 0.026, brass)
+      k.rod([i * 0.13, 0.08, 0.125], [i * 0.094, 0.173, 0.159], 0.009, dark)
+    }
+    fabric(
+      k,
+      [
+        [-0.158, 0.05, 0.123],
+        [-0.094, 0.176, 0.161],
+        [0.094, 0.176, 0.161],
+        [0.158, 0.05, 0.123],
+        [0, 0.04, 0.16],
+      ],
+      edge,
+    )
+  } else if (outfit === 5) {
+    // Follow the changing radius of the torso rather than floating stripes.
+    const stripe = new T.Color(coat).getHSL({ h: 0, s: 0, l: 0 }).l > 0.6 ? 0x31435b : 0xf8edd7
+    for (let j = 0; j < 5; j++) {
+      const y = 0.076 + 0.072 * j
+      const band = (y: number): Profile => {
+        const width =
+          y < 0.115
+            ? 0.009 - (y + 0.028) * 0.196
+            : y < 0.237
+              ? -0.019 + (y - 0.115) * 0.107
+              : -0.006 + (y - 0.237) * 0.202
+        const depth =
+          y < 0.115
+            ? 0.157 - (y + 0.028) * 0.056
+            : y < 0.237
+              ? 0.149 + (y - 0.115) * 0.065
+              : 0.157 - (y - 0.237) * 0.025
+        return [y, w + width + 0.003, depth + 0.003]
+      }
+      shape(k, [band(y), band(y + 0.031)], stripe)
+    }
+    shape(
+      k,
+      [
+        [0.485, 0.177, 0.133],
+        [0.52, 0.128, 0.117],
+        [0.529, 0.104, 0.098],
+      ],
+      dark,
+    )
   } else {
     shape(
       k,
@@ -465,12 +572,19 @@ function jacket(k: Kit, a: Look) {
 
 // Rigid skinning combines a whole articulated figure into one draw. Geometry
 // is authored in the local frame of each joint and is never rebuilt per pose.
-export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandardMaterial, headOnly = false) {
+export function sculpt(
+  style: Look,
+  surfaces: Surfaces,
+  material: T.MeshStandardMaterial,
+  crop: 'head' | 'outfit' | 'full' = 'full',
+) {
+  const outfitOnly = crop === 'outfit'
   const bones: T.Bone[] = [],
     geometries: T.BufferGeometry[] = []
   function part(name: string, paint: (k: Kit) => void) {
     // Portraits have the very same facial joints, without any torso or props.
-    if (headOnly && !['head', 'pony', 'brows', 'blink', 'mouth'].includes(name)) return new T.Bone()
+    if (outfitOnly && !['suit', 'sleeve', 'cuff'].includes(name)) return new T.Bone()
+    if (crop === 'head' && !['head', 'pony', 'brows', 'blink', 'mouth'].includes(name)) return new T.Bone()
     const group = Kit.build(name, surfaces, paint)
     const mesh = group.children[0] as T.Mesh
     const geom = mesh.geometry
@@ -489,7 +603,7 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
     bones.push(bone)
     return bone
   }
-  const body = part('suit', (k) => jacket(k, style))
+  const body = part('suit', (k) => jacket(k, style, outfitOnly))
   const pelvis = part('belt', (k) => {
     k.ellipsoid(0, 0, 0, 0.207, 0.113, 0.146, style.pants, undefined, true)
     k.cyl(0, 0.021, 0, 0.119, 0.039, midnight)
@@ -516,17 +630,45 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
   const brows = part('brows', (k) => {
     const color = tint(style.hair, 0.79)
     for (const i of sides) {
+      if (style.brows >= 3) {
+        const flat = style.brows === 3,
+          arc = style.brows === 4
+        const path: XYZ[] = flat
+          ? [
+              [0.051, 0.005, 0],
+              [0.11, 0.007, 0],
+              [0.164, 0.003, -0.017],
+            ]
+          : arc
+            ? [
+                [0.049, -0.003, 0],
+                [0.081, 0.017, 0.003],
+                [0.114, 0.021, 0],
+                [0.141, 0.012, -0.01],
+                [0.165, -0.008, -0.018],
+              ]
+            : [
+                [0.05, -0.008, 0],
+                [0.114, 0.011, 0],
+                [0.169, 0.027, -0.019],
+              ]
+        for (let j = 1; j < path.length; j++) {
+          const mirror = ([x, y, z]: XYZ): XYZ => [x * i, y, z]
+          k.rod(
+            mirror(path[j - 1]),
+            mirror(path[j]),
+            arc ? 0.008 : 0.013,
+            color,
+            undefined,
+            j === path.length - 1 ? 0.34 : 1,
+            7,
+          )
+        }
+        continue
+      }
       const ht = style.brows === 1 ? 0.016 : style.brows === 2 ? -0.009 : (style.cut - 1.5) * 0.003
       const weight = style.brows === 2 ? 0.016 : style.gender === 1 ? 0.009 : 0.012
-      k.rod(
-        [i * 0.053, 0.003, 0.002],
-        [i * 0.107, 0.008 + ht, 0.001],
-        weight,
-        color,
-        undefined,
-        1,
-        7,
-      )
+      k.rod([i * 0.053, 0.003, 0.002], [i * 0.107, 0.008 + ht, 0.001], weight, color, undefined, 1, 7)
       k.rod(
         [i * 0.107, 0.008 + ht, 0.001],
         [i * 0.154, -0.009 + ht, -0.016],
@@ -541,11 +683,41 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
   const eyes = part('blink', (k) => {
     for (const i of sides) {
       const eye = k.at((0.099 + 0.002 * style.trim) * i, 0, 0, 0, 1, 0, style.eyes === 2 ? i * 0.19 : 0)
-      eye.ellipsoid(0, 0, 0, style.eyes === 1 ? 0.038 : 0.031, style.eyes === 2 ? 0.025 : style.eyes === 1 ? 0.046 : style.gender === 1 ? 0.043 : 0.04, 0.014, 0x261f25, undefined, true)
+      if (style.eyes === 3) {
+        eye.rod([-0.037, -0.007, 0.004], [-0.016, 0.012, 0.009], 0.008, 0x35272b)
+        eye.rod([-0.016, 0.012, 0.009], [0.015, 0.012, 0.009], 0.008, 0x35272b)
+        eye.rod([0.015, 0.012, 0.009], [0.037, -0.007, 0.004], 0.008, 0x35272b, undefined, 0.75)
+        continue
+      }
+      if (style.eyes === 4) {
+        eye.ellipsoid(0, 0, 0, 0.039, 0.031, 0.01, 0xfff0db, undefined, true)
+        eye.ellipsoid(0, 0, 0.006, 0.024, 0.031, 0.009, 0x38242c, undefined, true)
+        eye.rod([-0.031 * i, 0.015, 0.004], [0.001, 0.028, 0.005], 0.006, 0x2c2121)
+        eye.rod([0, 0.028, 0.005], [0.047 * i, 0.018, 0.002], 0.007, 0x2c2121, undefined, 0.48)
+        eye.ellipsoid(-0.008, 0.009, 0.016, 0.007, 0.008, 0.002, 0xfff8ed)
+        continue
+      }
+      if (style.eyes === 5) {
+        eye.ellipsoid(0, 0, 0, 0.02, 0.023, 0.013, 0x271e25, undefined, true)
+        eye.ellipsoid(-0.006, 0.008, 0.013, 0.006, 0.006, 0.002, 0xfff8ed)
+        continue
+      }
+      eye.ellipsoid(
+        0,
+        0,
+        0,
+        style.eyes === 1 ? 0.038 : 0.031,
+        style.eyes === 2 ? 0.025 : style.eyes === 1 ? 0.046 : style.gender === 1 ? 0.043 : 0.04,
+        0.014,
+        0x261f25,
+        undefined,
+        true,
+      )
       eye.ellipsoid(0.003, -0.019, 0.01, 0.018, 0.012, 0.005, 0x724334)
       eye.ellipsoid(-0.009, 0.014, 0.013, 0.01, 0.011, 0.003, 0xfff8eb, undefined, true)
       eye.ellipsoid(0.011, -0.01, 0.014, 0.004, 0.004, 0.002, 0xffefd5)
-      if (style.gender === 1 && style.eyes !== 2) eye.rod([0.006 * i, 0.032, 0.004], [0.036 * i, 0.033, 0], 0.008, 0x30232e, undefined, 0.4)
+      if (style.gender === 1 && style.eyes !== 2)
+        eye.rod([0.006 * i, 0.032, 0.004], [0.036 * i, 0.033, 0], 0.008, 0x30232e, undefined, 0.4)
     }
   })
   const lips = part('mouth', (k) => {
@@ -555,10 +727,35 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
       k.ellipsoid(0, 0.006, 0.004, 0.044, 0.013, 0.004, 0xfff8e9, undefined, true)
       return
     }
+    if (style.smile === 3) {
+      k.ellipsoid(0, -0.004, 0, 0.051, 0.03, 0.008, 0x632736, undefined, true)
+      k.ellipsoid(0, -0.017, 0.006, 0.031, 0.011, 0.004, 0xde7271, undefined, true)
+      return
+    }
+    if (style.smile === 4) {
+      k.rod([-0.038, -0.002, 0], [0.012, -0.003, 0.001], 0.006, color)
+      k.rod([0.011, -0.003, 0.001], [0.047, 0.014, -0.002], 0.007, color, undefined, 0.47)
+      return
+    }
+    if (style.smile === 5) {
+      for (const i of sides) {
+        k.rod([0, -0.003, 0], [0.039 * i, 0.005, -0.001], 0.006, color)
+        k.rod([0.039 * i, 0.005, -0.001], [0.054 * i, 0.019, -0.003], 0.005, color, undefined, 0.6)
+        k.ellipsoid(0.071 * i, 0.009, -0.003, 0.008, 0.009, 0.005, color)
+      }
+      return
+    }
     k.ellipsoid(0, 0, 0, 0.035, 0.009, 0.005, color, undefined, true)
     if (style.smile === 2) return
     for (const i of sides)
-      k.rod([0.027 * i, 0.001, 0], [0.048 * i, 0.009 + style.trim * 0.003, -0.002], 0.006, color, undefined, 0.66)
+      k.rod(
+        [0.027 * i, 0.001, 0],
+        [0.048 * i, 0.009 + style.trim * 0.003, -0.002],
+        0.006,
+        color,
+        undefined,
+        0.66,
+      )
   })
   const limbs = sides.map((i) => ({
     side: i,
@@ -587,6 +784,7 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
         k.cyl(0, 0.74, 0, 0.067, 0.025, tint(style.jacket, 1.27), undefined, 1, 10)
       }
       k.cyl(0, 0.898, 0, 0.059, 0.122, style.shirt, undefined, 0.926, 9)
+      if (outfitOnly) return
       k.cyl(0, 0.96, 0, 0.048, 0.172, style.skin, undefined, 0.92, 8)
       if (i === 1) k.cyl(0, 0.892, 0, 0.062, 0.077, 0x363038)
     }),

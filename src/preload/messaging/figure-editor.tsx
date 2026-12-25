@@ -5,16 +5,20 @@ import { appearanceFor, createPreview, hairColors, jacketColors, skinColors, tro
 import { Modal } from './components'
 import { DigitalAvatar, FigureImage } from './digital-avatar'
 import { MessagingIcon } from './icons'
+import { StepIcon, GenderIcon, TraitIcon, Proportion } from './figure-glyphs'
 
 const steps = ['外形', '发型', '五官', '穿搭']
-const haircuts = ['侧分短发', '中分短发', '利落短发', '蓬松卷发', '齐肩短发', '丸子头', '马尾', '披肩长发']
-const clothes = ['西装', '正装', '针织衫', '休闲装']
+const haircuts = [
+  '侧分短发', '中分短发', '利落短发', '蓬松卷发', '齐肩短发', '丸子头', '马尾', '披肩长发',
+  '圆寸', '背头', '短碎发', '羊毛卷', '齐刘海波波头', '波浪长发', '双丸子头', '双辫', '偏分短发', '半扎发', '侧马尾', '短刺发',
+]
+const clothes = ['西装', '正装', '针织衫', '休闲装', '连帽衫', '条纹衫']
 const faces = [
-  ['face', '脸型', ['鹅蛋脸', '圆脸', '方脸']],
-  ['eyes', '眼睛', ['自然', '圆眼', '细长']],
-  ['brows', '眉毛', ['自然眉', '挑眉', '浓眉']],
-  ['smile', '嘴型', ['微笑', '露齿笑', '平静']],
-  ['glasses', '眼镜', ['不戴', '方框', '圆框']]
+  ['face', '脸型', ['鹅蛋脸', '圆脸', '方脸', '心形脸', '长脸', '菱形脸']],
+  ['eyes', '眼睛', ['自然', '圆眼', '细长', '笑眼', '杏眼', '豆豆眼']],
+  ['brows', '眉毛', ['自然眉', '挑眉', '浓眉', '平眉', '弯眉', '剑眉']],
+  ['smile', '嘴型', ['微笑', '露齿笑', '平静', '开怀笑', '抿嘴笑', '梨涡笑']],
+  ['glasses', '眼镜', ['不戴', '方框', '圆框', '金丝框', '猫眼框', '半框']],
 ] as const
 const details = [['freckles', '雀斑'], ['beard', '胡须'], ['earrings', '耳饰']] as const
 const palette = {
@@ -117,6 +121,39 @@ export function FigurePreview({ person, closeUp = false, edit, disabled }: {
   </div>
 }
 
+function ChoiceGroup({ type, title, selected, columns, children }: {
+  type: string; title: string; selected?: string; columns: number; children: React.ReactNode
+}) {
+  const [hover, setHover] = useState('')
+  const [focus, setFocus] = useState('')
+  const caption = hover || focus || selected
+  const describe = (target: EventTarget) => (target as Element).closest('button')?.getAttribute('aria-label') || ''
+  return <div className="im-figure-group" role="group" aria-label={title} data-field={type}>
+    <div className="im-figure-label" aria-hidden="true">
+      <span>{title}</span>
+      {selected && <small data-preview={caption !== selected}>{caption}</small>}
+    </div>
+    <div className="im-figure-grid" style={{ gridTemplateColumns: 'repeat(' + columns + ',minmax(0,1fr))' }}
+      onPointerOver={event => setHover(describe(event.target))} onPointerLeave={() => setHover('')}
+      onFocus={event => setFocus(event.target.matches(':focus-visible') ? describe(event.target) : '')}
+      onBlur={() => setFocus('')}
+      onKeyDown={event => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+        const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+        const from = buttons.indexOf(event.target as HTMLButtonElement)
+        const by: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: columns, ArrowUp: -columns,
+          Home: -from, End: buttons.length - 1 - from }
+        const delta = by[event.key]
+        if (from < 0 || delta === undefined) return
+        event.preventDefault()
+        setHover('')
+        buttons[from + delta]?.focus()
+      }}>{children}</div>
+  </div>
+}
+
+const hex = (color: number) => '#' + color.toString(16).padStart(6, '0')
+
 export function FigureEditor({ initial, dismiss, apply, saving, error, staged }: {
   initial: Figure; dismiss: () => void; apply: (value: Appearance) => void; saving: boolean; error: string; staged: boolean
 }) {
@@ -136,43 +173,45 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
     jump(index)
     scroll.current?.scrollTo(0, 0)
   }
+  const skin = hex(skinColors[value.skin]!)
   function choices(key: 'gender' | typeof faces[number][0], title: string, labels: readonly string[]) {
-    return <div className="im-figure-line" key={key} role="group" aria-label={title}>
-      <span>{title}</span>
-      <div>{labels.map((label, index) => <button type="button" key={index} aria-pressed={index === value[key]}
-        onClick={() => change({ [key]: index })}>{label}</button>)}</div>
-    </div>
+    const gender = key === 'gender'
+    return <ChoiceGroup key={key} type={key} title={title} selected={gender ? undefined : labels[value[key]]} columns={labels.length}>
+      {labels.map((label, index) => <button type="button" key={index} aria-pressed={index === value[key]} aria-label={label}
+        onClick={() => change({ [key]: index })}>
+        {gender ? <><GenderIcon index={index} />{label}</> : <TraitIcon kind={key} index={index} skin={skin} />}
+      </button>)}
+    </ChoiceGroup>
   }
   function colors(key: keyof typeof palette, title: string) {
     const [colors, labels, order] = palette[key]
-    return <div className="im-figure-colors" role="group" aria-label={title}>
-      <span>{title}</span>
-      <div style={{ gridTemplateColumns: 'repeat(' + (order.length === 20 ? 10 : 9) + ',1fr)' }}>
-        {order.map(i => {
-          const name = labels.split(' ')[i]
-          return <button type="button" key={i} aria-pressed={value[key] === i} aria-label={name} title={name}
-            onClick={() => change({ [key]: i })}>
-            <span style={{ backgroundColor: '#' + colors[i]!.toString(16).padStart(6, '0') }} />
-          </button>
-        })}
-      </div>
-    </div>
+    const names = labels.split(' ')
+    return <ChoiceGroup key={key} title={title} type="color" columns={order.length === 20 ? 10 : Math.min(order.length, 9)}
+      selected={names[value[key]]}>
+      {order.map(i => <button type="button" key={i} aria-pressed={value[key] === i} aria-label={names[i]}
+        onClick={() => change({ [key]: i })}>
+        <span style={{ backgroundColor: hex(colors[i]!) }} />
+      </button>)}
+    </ChoiceGroup>
   }
   function proportions(key: 'build' | 'height', title: string, names: string[]) {
-    return <div className="im-figure-scale" role="group" aria-label={title}>
-      <span>{title}</span>
-      <div>{names.map((name, index) => <button key={name} type="button" aria-pressed={value[key] === index}
-        onClick={() => change({ [key]: index })}>{name}</button>)}</div>
-    </div>
+    return <ChoiceGroup key={key} type={key} title={title} columns={names.length}>
+      {names.map((name, index) => <button key={name} type="button" aria-pressed={value[key] === index}
+        aria-label={name} onClick={() => change({ [key]: index })}>
+        <Proportion index={index} height={key === 'height'} skin={skin} /><span>{name}</span>
+      </button>)}
+    </ChoiceGroup>
   }
   function models(key: 'hair' | 'outfit', names: string[]) {
-    return <div className="im-figure-options" role="group" aria-label={key === 'hair' ? '发型' : '服装'}>
+    const hair = key === 'hair'
+    return <ChoiceGroup key={key} type={key} title={hair ? '发型' : '服装'} selected={hair ? names[value.hair] : undefined}
+      columns={hair ? 5 : 3}>
       {names.map((name, index) => <button key={name} type="button" aria-pressed={value[key] === index}
-        title={name} aria-label={name} onClick={() => change({ [key]: index })}>
+        aria-label={name} onClick={() => change({ [key]: index })}>
         <FigureImage view={key} person={{ ...person, appearance: { ...value, [key]: index } }} />
-        {key === 'outfit' && <span>{name}</span>}
+        {!hair && <span>{name}</span>}
       </button>)}
-    </div>
+    </ChoiceGroup>
   }
   return <Modal name="编辑数字形象" className="im-figure-editor" dismiss={() => { if (!saving) dismiss() }}>
     <div className="im-figure-layout">
@@ -180,7 +219,7 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
       <fieldset disabled={saving}>
         <div className="im-figure-tabs" role="group" aria-label="编辑步骤">
           {steps.map((name, index) => <button type="button" key={name} aria-pressed={index === step} onClick={() => go(index)}>
-            <span>{index + 1}</span>{name}
+            <StepIcon index={index} />{name}
           </button>)}
         </div>
         <div className="im-figure-fields" ref={scroll} data-step={step}>
@@ -193,11 +232,12 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
           {step === 1 && <>{models('hair', haircuts)}{colors('hairColor', '发色')}</>}
           {step === 2 && <>
             {faces.map(([key, title, labels]) => choices(key, title, labels))}
-            <div className="im-figure-line" role="group" aria-label="细节">
-              <span>细节</span>
-              <div>{details.map(([key, title]) => <button type="button" key={key} aria-pressed={value[key]}
-                onClick={() => change({ [key]: !value[key] })}>{value[key] && <MessagingIcon name="check" />}{title}</button>)}</div>
-            </div>
+            <ChoiceGroup type="details" title="细节" columns={3}>
+              {details.map(([key, title]) => <button type="button" key={key} aria-pressed={value[key]} aria-label={title}
+                onClick={() => change({ [key]: !value[key] })}>
+                <TraitIcon kind={key} index={0} skin={skin} />{title}
+              </button>)}
+            </ChoiceGroup>
           </>}
           {step === 3 && <>{models('outfit', clothes)}{colors('jacket', '上装颜色')}{colors('trousers', '下装颜色')}</>}
         </div>
@@ -210,7 +250,7 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
           set(undo[undo.length - 1]!)
           remember(undo.slice(0, -1))
         }}>撤销</button>
-        <button type="button" disabled={saving || value === first} onClick={() => change(first)}>还原</button>
+        <button type="button" disabled={saving || JSON.stringify(value) === JSON.stringify(first)} onClick={() => change(first)}>还原</button>
       </div>
       {step > 0 && <button type="button" className="im-secondary" disabled={saving} onClick={() => go(step - 1)}>上一步</button>}
       {step < 3 && <button type="button" className="im-secondary" disabled={saving} onClick={() => go(step + 1)}>下一步</button>}

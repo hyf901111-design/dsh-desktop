@@ -8,7 +8,7 @@ export const hairColors: number[]
 export const jacketColors: number[]
 export const trouserColors: number[]
 export function renderThumbnail(person: Figure, view: PortraitView): string
-export function fallbackFace(person: Figure): string
+export function fallbackFace(person: Figure, view?: PortraitView): string
 export function createPreview(canvas: HTMLCanvasElement, person: Figure, closeUp: boolean): {
   update(value: Figure): void
   zoom(detail: number): void

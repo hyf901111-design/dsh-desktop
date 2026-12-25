@@ -129,8 +129,9 @@ export function look(person: Model) {
   const a = readAppearance(person.appearance) ?? defaults
   // The hair silhouette is independent of the chosen character's proportions.
   return {
-    long: a.hair >= 4,
-    style: a.hair % 4,
+    haircut: a.hair,
+    long: (a.hair >= 4 && a.hair < 8) || [12, 13, 14, 15, 17, 18].includes(a.hair),
+    style: a.hair < 8 ? a.hair % 4 : a.hair - 4,
     gender: a.gender,
     face: a.face,
     eyes: a.eyes,
@@ -160,7 +161,7 @@ export function profileSVG(person: Model, headOnly: boolean) {
   const face = hex(a.skin),
     hair = hex(a.hair),
     jacket = hex(a.jacket)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${headOnly ? '2 0 28 28' : '0 0 32 32'}" aria-hidden="true"><path fill="${['#b2c8ca', '#e3be8d', '#b7b7ce', '#a1bfaf'][a.style]}" d="M0 0h32v32H0z"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${headOnly ? '2 0 28 28' : '0 0 32 32'}" aria-hidden="true"><path fill="${['#b2c8ca', '#e3be8d', '#b7b7ce', '#a1bfaf'][a.style % 4]}" d="M0 0h32v32H0z"/>
   ${a.long && a.style === 1 ? '<circle fill="' + hair + '" cx="16" cy="5" r="5"/>' : ''}
   <path fill="${hair}" d="M6 12L8 7l7-3 7 2 4 6v${a.long ? 13 : 5}H6Z"/>
   ${headOnly ? '' : `<path fill="${jacket}" d="M3 32l2-6 8-4h6l8 4 2 6z"/>

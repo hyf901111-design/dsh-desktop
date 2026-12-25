@@ -150,7 +150,7 @@ describe('account-bound assistant sync', () => {
       expect((await read()).value.appearance).toEqual(appearance)
       await sync(second, true)
       expect(second.athenaProfile().appearance).toEqual(appearance)
-      const updated = { ...appearance, hair: 2, smile: 0 }
+      const updated = { ...appearance, hair: 19, face: 5, eyes: 5, smile: 5, brows: 5, glasses: 5, outfit: 5 }
       second.saveAthenaProfile({ ...profile, appearance: updated })
       await sync(second, true)
       const { revision } = await read()
@@ -160,7 +160,8 @@ describe('account-bound assistant sync', () => {
       expect(first.athenaProfile()).toMatchObject({ name: 'portrait的数字分身', appearance: updated })
       expect((await read()).value.name).toBe('portrait的数字分身')
       await json(put(syncPath('profile', 'athena:' + randomUUID()), 0, { ...profile, appearance }, 'portrait'), 400)
-      for (const invalid of [{ ...appearance, url: 'unsafe' }, { ...appearance, hair: 8 }, { ...appearance, glasses: -1 },
+      for (const invalid of [{ ...appearance, url: 'unsafe' }, { ...appearance, hair: 20 }, { ...appearance, glasses: -1 },
+        ...['face', 'eyes', 'brows', 'glasses', 'smile', 'outfit'].map(k => ({ ...appearance, [k]: 6 })),
         { ...appearance, face: 1.1 }, { ...appearance, beard: 1 }, { v: 1 }])
         await json(put(path, (await read()).revision, { ...profile, appearance: invalid }, 'portrait'), 400)
       expect((await read()).value.appearance).toEqual(updated)
