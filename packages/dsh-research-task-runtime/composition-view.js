@@ -98,6 +98,10 @@ header .instrument-time{margin:0}
 }
 @container reading (max-width:310px){
  .switches .mode,.switches .link{font-size:11px}
+ .switches .mode[data-brief]{font-size:0;line-height:0;min-width:30px}
+ .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
+ .switches:has([data-brief]) .mode:not([data-brief]){font-size:12px}
+ .switches:has([data-brief]) .link[aria-expanded=true] span{display:none}
 }
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{font-size:20px}
@@ -535,6 +539,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  const top=el(root,'header'),controls=el(top,'div','controls')
  const toggles=el(top,'div','switches')
+ toggles.addEventListener('keydown',e=>{
+  if(!e.target.matches('.mode')||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return
+  const modes=[...toggles.querySelectorAll('.mode')]
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)||!modes.length)return
+  e.preventDefault()
+  const next=e.key==='Home'?0:e.key==='End'?modes.length-1:
+   (modes.indexOf(e.target)+(e.key==='ArrowRight'?1:-1)+modes.length)%modes.length
+  modes[next].focus()
+ })
  const settings=el(root,'div','settings')
  const body=el(root,'div','analysis')
  const live=el(root,'p','sr')
@@ -1344,6 +1357,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const item of list){
    const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
    const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
+   if(!suffix&&list.length>=5&&d.record){
+    const short={'指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送'}
+    if(short[item.label]){
+     b.dataset.brief=short[item.label]
+     named(b,item.label)
+    }
+   }
    if(primary==='peaks'&&layout===defaults){
     const short={analysis:'极值',original:sliced()?'全期图':'走势','original-matrix':sliced()?'全期表':'原数','angle-pair':'差距','angle-trace':'走势'}
     if(short[item.id]){b.dataset.short=short[item.id];named(b,item.label+suffix)}

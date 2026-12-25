@@ -926,6 +926,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await f.locator('.market-table-wrap a[href]').count()).toBe(rows.length*2)
       }
       if(width<400){
+        await page.setViewportSize({width:270,height:321})
+        await expect.poll(()=>host.locator('.switches').evaluate(el=>el.clientHeight<=36&&el.scrollWidth<=el.clientWidth+1)).toBe(true)
+        const firstMode=host.locator('.switches .mode').first()
+        const lastMode=host.locator('.switches .mode').last()
+        await firstMode.press('ArrowLeft')
+        expect(await lastMode.evaluate(n=>n.matches(':focus'))).toBe(true)
+        await lastMode.press('Home')
+        expect(await firstMode.evaluate(n=>n.matches(':focus'))).toBe(true)
+        expect(await view()).toEqual(original)
         await page.setViewportSize({width:312,height:321})
         await expect.poll(()=>host.evaluate(h=>{
           const rows=[...h.shadowRoot.querySelectorAll('.order-node')]
