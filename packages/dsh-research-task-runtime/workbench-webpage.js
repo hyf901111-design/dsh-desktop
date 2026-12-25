@@ -24,7 +24,7 @@ export const WEBPAGE_GUIDANCE = [
 export const WEBPAGE_SCHEMA = {
   type:'object', additionalProperties:false, description:'一份直接嵌入研究看板且可下载的交互网页。适用于用户指定网页或原生控件无法表达的共享状态流程。与其他组件数据字段互斥。',
   properties:{
-    name:{type:'string',required:true,description:'简短、可读的 .html 文件名，不含目录。'},
+    name:{type:'string',required:true,description:'导出时使用的 .html 文件名，不含目录。工具不会按文件名读取项目，手写网页须同时传 html 字段。'},
     stylePreset:{type:'string',enum:['compact-v1'],description:COMPACT_PAGE_GUIDANCE+'用户指定其他设计时可省略并自定义样式。'},
     costComparison:costComparisonSchema,
     observationComparison:{type:'boolean',enum:[true],description:'宿主已识别原表中的日期、各列百分率及明确点名的利差组合时使用。基准日与观察日可以在离线网页切换，曲线、明细与基点差同时更新。'},
@@ -37,7 +37,9 @@ const MAX_BYTES = 256_000
 function preparePageHtml(html, stylePreset) {
   if (stylePreset !== undefined && stylePreset !== 'compact-v1')
     throw Error('网页样式可使用 compact-v1，或省略 stylePreset 自定义样式。')
-  if (typeof html !== 'string' || Buffer.byteLength(html) > MAX_BYTES)
+  if (typeof html !== 'string' || !html.trim())
+    throw Error('缺少 htmlFile.html 正文。name 仅指定导出名，工具不会读取同名文件。请在这次提交中直接填写完整的自包含 HTML。若要定期更新列表，请用已核实的数据源绑定原生组件。')
+  if (Buffer.byteLength(html) > MAX_BYTES)
     throw Error('请提供 256 KB 以内的自包含 HTML 文档。')
   const document = parse(html,{sourceCodeLocationInfo:true})
   const root = document.childNodes.find(node => node.tagName === 'html')
