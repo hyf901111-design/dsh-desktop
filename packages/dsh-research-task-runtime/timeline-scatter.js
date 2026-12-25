@@ -3,7 +3,11 @@ export const samePeriodStyle=`
  display:grid;grid-template-columns:minmax(236px,1.05fr) minmax(226px,1fr);
  gap:10px clamp(14px,3.5cqi,48px);align-items:center;overflow-wrap:anywhere
 }
-.matched-plot{margin:auto;width:min(100%,318px)}
+.matched-plot{margin:auto;width:min(100%,clamp(206px,100vh - 82px,318px))}
+@container reading (min-width:521px) and (max-width:690px){
+ .matched-plot{width:min(100%,clamp(190px,100vh - 115px,318px))}
+ .matched-details{gap:7px}
+}
 .matched-plot svg{display:block;width:100%;overflow:visible;font:12px/1 var(--sherlock-font-sans)}
 .matched-plot .matched-dot{cursor:pointer}
 .matched-plot svg:focus-visible{outline-offset:2px}
@@ -18,6 +22,11 @@ export const samePeriodStyle=`
 .matched-legend{justify-content:center;margin-top:2px}
 .matched-legend::before{content:'';width:19px;border-top:1px dashed currentColor}
 .matched-details{display:grid;align-content:center;gap:11px;margin-right:clamp(0px,2.5cqi,44px)}
+@container reading (min-width:521px){
+ .time-range:not(:empty)+.analysis .matched-plot{width:min(100%,clamp(188px,100vh - 142px,318px))}
+ .time-range:not(:empty)+.analysis .matched-details{gap:7px}
+ .time-range:not(:empty)+.analysis .matched-details .matched-metric{padding-block:2px}
+}
 .matched-insight{order:-1;align-items:baseline;gap:4px 8px}
 .matched-year{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .matched-insight b{font-size:clamp(19px,3.4cqi,26px);line-height:1.2;letter-spacing:-.4px}
@@ -79,7 +88,7 @@ export const samePeriodStyle=`
  @container(min-width:250px) and (max-width:520px){
   .matched-cloud{grid-template-columns:minmax(0,1fr) clamp(93px,35cqi,144px);gap:3px 10px}
   .matched-cloud:has(.matched-dot) .matched-plot{display:contents}
-  .matched-plot svg{grid-area:2/1;max-width:234px;place-self:center}
+  .matched-plot svg{grid-area:2/1;max-width:clamp(146px,100vh - 151px,234px);place-self:center}
   .matched-fields{grid-area:2/2;grid-template-columns:minmax(0,1fr);justify-items:start;gap:6px}
   .matched-fields .matched-metric{max-width:100%;gap:0}
   .matched-title{gap:0 5px}

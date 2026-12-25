@@ -34,7 +34,7 @@ export const timelineRankStyle=`
 .dated-body .tile:hover{outline-width:2px}
 .dated-body .dated-name[aria-pressed=true]{border-radius:0;box-shadow:inset 2px 0 0 var(--primary)}
 @container reading (max-width:390px){
- .analysis:has(.dated-grid) .period-scrub{height:33px}
+ .time-range:has(+.analysis .dated-grid) .period-scrub{height:33px}
  .dated-summary .dated-key .ramp{width:36px}
  .dated-summary:has(.dated-key) strong{display:none}
 }

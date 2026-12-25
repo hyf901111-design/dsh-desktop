@@ -1,8 +1,8 @@
 export const dateBrushStyle=`
 .period-editor{display:grid;gap:5px;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:9px}
-.period-fields{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%}
+.period-fields{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;max-width:100%}
 .period-fields select{width:auto;max-width:min(100%,151px);font-size:12px;min-height:26px}
-.period-fields .link{margin-inline-start:auto}
+.period-fields .link{margin-inline-start:6px;white-space:nowrap}
 .period-scrub{position:relative;height:43px;margin:0 12px;touch-action:pan-y;cursor:crosshair;user-select:none}
 .period-scrub svg{width:100%;height:100%;display:block;overflow:visible;color:var(--muted)}
 .period-glass{position:absolute;inset-block:0;background:color-mix(in srgb,var(--primary) 10%,transparent);pointer-events:none}
@@ -15,7 +15,7 @@ export const dateBrushStyle=`
 .period-empty{padding:12px 0;color:var(--muted)}
 .period-toggle{color:var(--action);min-height:26px}
 .period-toggle[aria-expanded=true]{color:inherit;background:var(--wash)}
-.period-compact{display:flex;align-items:center;padding-bottom:7px;gap:4px}
+.period-compact{display:flex;align-items:center;padding-bottom:7px;gap:4px;max-width:640px;margin-inline-start:auto}
 .period-compact .period-fields{display:contents}
 .period-compact [data-key=date-from]{order:0}
 .period-compact .period-scrub{flex:1;order:1;height:28px;border-radius:4px;margin:0 10px}
@@ -25,9 +25,23 @@ export const dateBrushStyle=`
 .period-compact [data-key=date-clear]{order:3}
 .period-compact .period-fields .hint,.period-compact .period-info,.period-compact svg{display:none}
 .period-compact .period-grip::before{inset:-4px -7px}
+@container reading (min-width:625px){
+ .period-editor:not(.period-compact){
+  grid-template-columns:minmax(0,1fr) minmax(136px,1fr) max-content;align-items:center;gap:5px 18px
+ }
+ .period-editor:not(.period-compact) .period-info{grid-area:1/1;line-height:1.4;overflow-wrap:anywhere}
+ .period-editor:not(.period-compact) .period-info .hint{margin-inline-start:0}
+ .period-editor:not(.period-compact) .period-scrub{grid-area:1/2;height:36px}
+ .period-editor:not(.period-compact) .period-fields{grid-area:1/3}
+ .period-editor>.hint{grid-column:1/-1}
+}
 @container reading (max-width:370px){
- .period-fields.time select{width:calc(50% - 10px);padding-inline:1px}
- .period-fields.time .link{margin:0}
+ .period-editor:has(.period-fields.time){grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:3px;align-items:center}
+ .period-fields.time{display:contents}
+ .period-fields.time select{width:100%;padding-inline:1px}
+ .period-fields.time .link{grid-area:3/3;margin:0;justify-self:end;padding:3px}
+ .period-fields.time~.period-scrub{grid-area:2/1/3/-1;height:33px}
+ .period-fields.time~.period-info{grid-area:3/1/4/-1;margin-inline-end:64px;overflow-wrap:anywhere}
 }
 `
 

@@ -1155,6 +1155,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps view navigation first and date navigation together above the live observations',async()=>{
+    await observation('用 MET Norway 对比北京(39.9042,116.4074)和上海(31.2304,121.4737)未来24小时逐小时气温和风速，北京时间，每小时更新。','逐时预报',
+      async({data,host,control,view,page,width})=>{
+        const viewport=page.viewportSize()
+        const geometry=()=>host.evaluate(async element=>{
+          await document.fonts.ready
+          const pane=element.shadowRoot
+          const bounds=selector=>pane.querySelector(selector).getBoundingClientRect()
+          const top=bounds('header'),tab=bounds('.switches .mode'),group=bounds('.time-tools')
+          const first=bounds('[data-key="prev"]'),date=bounds('[data-key="date"]'),last=bounds('[data-key="next"]')
+          const editor=bounds('.time-range'),info=bounds('.instrument-time')
+          return {
+            left:Math.abs(tab.left-top.left),right:Math.abs(group.right-top.right),
+            ordered:Boolean(pane.querySelector('.switches').compareDocumentPosition(pane.querySelector('.time-tools'))&Node.DOCUMENT_POSITION_FOLLOWING),
+            together:first.right<=date.left+1&&last.left>=date.right-1&&Math.abs(first.y-last.y)<1,
+            separated:info.top>=Math.max(top.bottom,editor.height?editor.bottom:0)+3,
+            overflow:pane.querySelector('header').scrollWidth>top.width+1||document.documentElement.scrollWidth>innerWidth+1,
+            stable:[date.x,date.y,date.width,top.height].map(Math.round)
+          }
+        })
+        const check=async()=>{
+          const box=await geometry()
+          expect(box.left).toBeLessThanOrEqual(1)
+          expect(box.right).toBeLessThanOrEqual(1)
+          expect(box).toMatchObject({ordered:true,together:true,separated:true,overflow:false})
+          return box.stable
+        }
+        try{
+          for(const w of [width,width>600?548:270]){
+            await page.setViewportSize({width:w,height:321})
+            const initial=await check()
+            await control('next').click()
+            expect((await view()).t).toBe(data.rows[1][0])
+            expect(await check()).toEqual(initial)
+            await control('date-range').click()
+            await check()
+            expect(await host.locator('.period-editor').isVisible()).toBe(true)
+            await control('date-range').click()
+            await control('latest').click()
+            // An empty cursor follows the start of the next forecast after refresh.
+            expect((await view()).t).toBe('')
+            expect(await control('date').inputValue()).toBe('0')
+            expect(await control('date').locator('option:checked').textContent()).toBe(data.rows[0][0])
+            expect(await check()).toEqual(initial)
+          }
+        }finally{await page.setViewportSize(viewport)}
+      })
+  },90000)
+
   it('reads actual MET forecasts along one time cursor with synchronized values',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新','两地通勤预报',
       async({data,control,view,host})=>{

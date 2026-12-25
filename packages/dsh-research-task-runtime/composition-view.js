@@ -62,32 +62,61 @@ h3,strong,b,.num{font-weight:610}
 header,.controls,.dates,.switches,.guide,.toolbar,.chips,.details,.focal{
  display:flex;gap:6px;align-items:center;flex-wrap:wrap
 }
-header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:12px}
-header .instrument-time{margin:0}
-@container reading (max-width:380px){
- header .quote-time{font-size:11px;gap:0 2px}
+.switches,.controls,.time-tools{max-width:100%}
+header{
+ gap:6px 16px;justify-content:space-between;font-size:12px;align-items:center;
+ border-bottom:1px solid var(--rule);margin-bottom:11px;padding-bottom:6px
 }
-.controls{flex:1 1 auto}
+.switches{flex:1 0 auto;justify-content:flex-start;gap:1px 4px}
+.controls{flex:0 1 auto;justify-content:flex-end;gap:5px 12px;margin-inline-start:auto}
 .metric{font-size:13px}
-.dates{gap:1px;max-width:100%}
-.dates select{border-color:transparent;background:transparent;font-size:13px}
-.switches{margin-inline-start:auto;gap:2px}
+.time-tools{
+ display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;
+ font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap
+}
+.dates{
+ gap:0;max-width:100%;flex-wrap:nowrap;border:1px solid var(--sherlock-control-border,var(--rule));
+ border-radius:6px;background:var(--sherlock-control-bg);padding:0 1px
+}
+.dates select{
+ color:var(--sherlock-control-text,var(--sherlock-text));border:0;background-color:transparent;
+ min-height:26px;font-size:13px;padding:1px 3px
+}
+.dates .square{flex:none}
+.time-tools>button{flex:none;min-height:26px;padding:3px 5px}
+.time-tools>button[aria-disabled=true]{cursor:default;background:none;color:var(--muted)}
+.time-tools .period-toggle[data-sliced]{background:var(--wash)}
+.time-tools .period-toggle{min-width:42px;text-align:center}
+.period-reset{justify-content:flex-end;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.period-reset .link{white-space:nowrap}
+.period-reset,.period-editor{margin:0 0 10px}
+.period-reset{padding-bottom:7px;border-bottom:1px solid var(--rule)}
+header:has(+.settings:not([hidden])){margin-bottom:0}
+header+.settings{border-top:0}
+header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
+.analysis>.instrument-time{margin:0;line-height:1.4}
+.analysis:has(>.instrument-time){row-gap:7px}
+@container reading (max-width:380px){
+ .time-tools{gap:2px}
+ .time-tools>button{padding-inline:4px}
+ .time-tools .period-toggle{min-width:33px}
+ .time-tools .dates select{font-size:12px;padding-inline:1px}
+ .analysis>.instrument-time{font-size:11px;gap:0 3px}
+ .analysis:has(>.instrument-time){row-gap:5px}
+}
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
 .perspectives button[aria-pressed=true]{color:var(--action);font-weight:610}
-.switches{gap:1px 4px;align-items:center;max-width:100%}
 .switches .mode{border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
 .switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);border-color:var(--primary);font-weight:630}
 .switches .mode:hover{color:var(--action)}
-.switches .link{display:inline-flex;align-items:center;gap:4px;color:var(--sherlock-text);margin-left:3px;border-radius:5px}
+.switches .link{display:inline-flex;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
 .switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
 .switches .link[aria-expanded=true] svg{color:var(--action)}
 @container reading (max-width:548px){
- header{gap:4px;padding-bottom:8px}
- .switches{margin-inline-start:0;order:-1;width:100%;gap:0 2px}
+ .switches{width:100%;gap:0 2px}
  .switches .mode{padding-inline:4px}
- .switches .link{margin-left:auto}
- .controls{gap:4px}
+ .controls{gap:4px 9px}
 }
 @container reading (max-width:404px){
  .switches .link[aria-expanded=false] span{display:none}
@@ -105,6 +134,34 @@ header .instrument-time{margin:0}
 }
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{font-size:20px}
+@container reading (min-width:549px){
+ .switches:has(+.controls:not([hidden])) .link{margin-inline-start:6px}
+ .switches:has(+.controls:not([hidden])) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
+ .switches .mode{font-size:13px}
+}
+header:has(.controls[hidden]){
+ padding-bottom:0
+}
+header:has(.controls[hidden]) .switches{margin-bottom:-1px}
+header:has(.controls[hidden]) .mode{padding-block:3px 6px}
+@container reading (max-width:548px){
+ header{gap:4px;padding-bottom:4px;margin-bottom:7px}
+ .switches .mode{padding-block:2px}
+ header:has(.controls[hidden]) .mode{padding-block:2px 4px}
+}
+@container reading (max-width:300px){
+ .time-tools{gap:1px}
+ .time-tools>button{padding-inline:3px}
+ .time-tools .dates .square{width:24px}
+ .time-tools .dates{padding-inline:0}
+ .time-tools .start-label{font-size:0}
+ .time-tools .start-label::before{content:'起点';font-size:12px}
+}
+@media(max-height:390px){
+ @container reading (min-width:549px){
+  header{margin-bottom:8px}
+ }
+}
 .link,.inline{color:var(--action);font-size:12px;padding:4px}
 .settings,.analysis,.stack,.cells,.band,.details,.record-list,.guide{max-width:100%}
 .settings{display:grid;gap:9px;padding:10px 0 14px;border-block:1px solid var(--rule);margin:0 0 12px;font-size:12px}
@@ -537,8 +594,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(clock&&rainCss)el(root,'style','',rainCss)
  if(paired)el(root,'style','',samePeriodStyle)
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
- const top=el(root,'header'),controls=el(top,'div','controls')
- const toggles=el(top,'div','switches')
+ // Reading order follows the visual order at every card width.
+ const top=el(root,'header'),toggles=el(top,'div','switches')
+ const controls=el(top,'div','controls')
  toggles.addEventListener('keydown',e=>{
   if(!e.target.matches('.mode')||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return
   const modes=[...toggles.querySelectorAll('.mode')]
@@ -549,6 +607,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   modes[next].focus()
  })
  const settings=el(root,'div','settings')
+ const timeRange=el(root,'div','time-range')
  const body=el(root,'div','analysis')
  const live=el(root,'p','sr')
  live.setAttribute('role','status')
@@ -1357,6 +1416,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const item of list){
    const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
    const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
+   if(!suffix&&list.length>=5&&d.ledger){
+    const short={'年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势'}
+    if(short[item.label]){b.dataset.brief=short[item.label];named(b,item.label)}
+   }
    if(!suffix&&list.length>=5&&d.record){
     const short={'指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送'}
     if(short[item.label]){
@@ -1405,23 +1468,45 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }else if(tableView()){
    el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='ledger'){
-   if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t)))return
+   if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+    const dates=el(controls,'div','ledger-years')
+    dates.setAttribute('role','group')
+    dates.setAttribute('aria-label','切换年份')
+    d.ticks.forEach((t,j)=>{
+     const b=btn(dates,'',t,()=>choose(person,j),'year-'+j)
+     b.setAttribute('aria-pressed',String(j===current))
+     b.onkeydown=navigate
+    })
+    return
+   }
   }else if(showMetric&&measures.length>1){
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
   }else if(showMetric&&d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
   if(!temporal)return
-  const dates=el(controls,'div','dates')
+  const timing=el(controls,'div','time-tools')
+  timing.setAttribute('role','group')
+  timing.setAttribute('aria-label',(clock?'选择预报时刻':'选择日期')+(adjustable?'和范围':''))
+  const dates=el(timing,'div','dates')
   named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
   pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
   named(btn(dates,'square','›',()=>choose(person,current+1),'next'),clock?'下一小时':'下一期').disabled=current===d.ticks.length-1
-  if(!(rows.length===1&&kind(rows[0])==='peaks')&&current!==tickDefault(d))btn(dates,'link',clock?'首时刻':'末期',()=>choose(person,tickDefault(d)),'latest')
+  // Keep the date picker fixed while stepping away from the default.
+  if(!(rows.length===1&&kind(rows[0])==='peaks')&&d.ticks.length>1){
+   const atDefault=current===tickDefault(d)
+   const reset=btn(timing,'link',clock?'首时刻':'末期',()=>{
+    if(!atDefault)choose(person,tickDefault(d))
+   },'latest')
+   if(clock)reset.classList.add('start-label')
+   named(reset,(clock?'首时刻':'末期')+' · '+d.ticks[tickDefault(d)])
+   if(atDefault){reset.setAttribute('aria-disabled','true');reset.tabIndex=-1}
+  }
   if(adjustable){
-   const text=sliced()?(to-from+1)+'/'+stamps.length+' 期':'区间'
-   const range=btn(controls,'period-toggle',text,()=>{rangeOpen=!rangeOpen;paint();record()},'date-range')
-   named(range,(rangeOpen?'收起':'调整')+'研读区间，'+stamps[from]+' 至 '+stamps[to])
+   const range=btn(timing,'period-toggle','区间',()=>{rangeOpen=!rangeOpen;paint();record()},'date-range')
+   named(range,(rangeOpen?'收起':'调整')+'研读区间，'+stamps[from]+' 至 '+stamps[to]+'，共 '+(to-from+1)+' 期')
    range.setAttribute('aria-expanded',String(rangeOpen))
+   range.toggleAttribute('data-sliced',sliced())
   }
  }
  // Keep links in the light DOM so the host can check scheme, trusted
@@ -1470,7 +1555,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const auditOpen=root.querySelector('.predicate-guide')?.open
   const ledgerOpen=root.querySelector('.ledger-audit')?.open
   const exact=root.querySelector('.matched-raw')?.open
-  for(const box of [settings,controls,toggles,body])box.replaceChildren()
+  for(const box of [settings,controls,toggles,timeRange,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
   if(!original&&shareOnly()){
@@ -1511,9 +1596,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
    })
    if(observations&&data.asOf){
-    const inline=(shareOnly()||rows.length===1&&['ratio','depth'].includes(kind(rows[0])))&&!controls.childElementCount
-    const stamp=el(inline?controls:body,'div','instrument-time')
-    if(inline)controls.hidden=false
+    const stamp=el(body,'div','instrument-time')
     if(d.record?.quote&&/\d{4}-\d\d-\d\d /u.test(data.asOf)){
      stamp.classList.add('quote-time')
      const head=data.asOf.match(/^.*?\d{4}-\d\d-\d\d /u)[0]
@@ -1528,10 +1611,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     }else stamp.textContent=data.asOf
    }
    if(moved)el(body,'div','hint',moved).setAttribute('role','status')
-   if(rangeOpen)drawBrush(body,{source:full[active],person,from,to,change:changeWindow,
+   if(rangeOpen)drawBrush(timeRange,{source:full[active],person,from,to,change:changeWindow,
     el,vec,btn,pick,pigment,withUnit,differenceUnit:s.differenceUnit,compact:rows.length===1&&kind(rows[0])==='peaks',normalized:anchored&&sliced()})
    else if(sliced()){
-    const hint=el(body,'div','toolbar')
+    const hint=el(timeRange,'div','period-reset')
     el(hint,'span','hint',stamps[from]+' 至 '+stamps[to]+(anchored?' · 基准 '+stamps[0]:''))
     btn(hint,'link','全部时段',()=>changeWindow(0,last),'date-clear')
    }
@@ -1654,6 +1737,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const target=key.startsWith('year-')?'year-'+current:key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
    if(next)next.focus({preventScroll:true})
+   else if(['prev','next','latest'].includes(key)&&controls.querySelector('.dates select'))controls.querySelector('.dates select').focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.querySelector('[aria-pressed=true]'):controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
    root.querySelectorAll(scrollers).forEach((el,i)=>{
     if(oldScroll[i]){el.scrollLeft=oldScroll[i][0];el.scrollTop=oldScroll[i][1]}

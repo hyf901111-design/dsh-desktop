@@ -5,8 +5,8 @@ export const ledgerStyle=`
 .ledger{font-size:13px;overflow-wrap:anywhere}
 .ledger-strip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:0 4px 9px}
 .ledger-strip strong{font-size:clamp(14px,2.6cqi,18px);line-height:1.4;letter-spacing:-.01em}
-.ledger-years{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
-.ledger-years button{padding:4px 7px;font-size:12px;border-radius:4px}
+.ledger-years{display:flex;align-items:center;justify-content:flex-end;max-width:100%;gap:2px;flex-wrap:wrap}
+.ledger-years button{padding:4px clamp(4px,1.2cqi,8px);white-space:nowrap;font-size:12px;border-radius:4px}
 .ledger-years button[aria-pressed=true]{color:var(--action);font-weight:650}
 .ledger-head,.ledger-row{display:grid;grid-template-columns:1.08fr repeat(2,1fr) 1.05fr;align-items:center;gap:clamp(5px,3cqi,22px);text-align:right;width:100%;padding:7px 6px}
 .ledger-head{font-size:12px;color:var(--muted);padding-block:4px}
@@ -36,8 +36,21 @@ export const ledgerStyle=`
  .ledger-field{font-size:12px}
  .ledger-field small,.ledger-delta small{display:block;margin:0}
  .ledger-strip{gap:4px;padding-bottom:4px}
- .ledger-years button{padding-inline:5px}
  .ledger-head{font-size:11px}
+}
+@container ledger (max-width:315px){
+ .ledger-row,.ledger-head{grid-template-columns:minmax(60px,1.08fr) repeat(2,minmax(0,1fr)) minmax(0,1.11fr);padding-inline:3px;gap:4px}
+ .ledger-name{gap:3px}
+ .ledger-name i{width:6px;height:6px}
+ .ledger-head .difference-label{display:none}
+}
+@media(max-height:390px){
+ @container ledger (max-width:610px){
+  .ledger-strip{padding-bottom:2px}
+  .ledger-row{line-height:1.18;min-height:34px;padding-block:3px}
+  .ledger-head{padding-block:2px}
+  .ledger-audit{padding-block:4px}
+ }
 }
 `
 export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
@@ -54,23 +67,12 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   return [1,m.unit]
  }
  const exact=n=>typeof n==='number'?n.toLocaleString('zh-CN',{maximumSignificantDigits:17}):String(n??'缺测')
- const years=ticks.length<=10&&ticks.every(t=>/^\d{4}$/u.test(t))
  const area=el(panel,'div','ledger')
  const top=el(area,'div','ledger-strip')
  const delta=diff(pair(d)),[k,label]=gauge(d,pair(d))
  const who=delta>0?person:peer
  const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '+fmt(Math.abs(delta)/k)+' '+unit(label)
  el(top,'strong','',d.name+' · '+result)
- if(years){
-  const dates=el(top,'div','ledger-years')
-  dates.setAttribute('role','group')
-  dates.setAttribute('aria-label','切换年份')
-  ticks.forEach((t,j)=>{
-   const b=btn(dates,'',t,()=>choose(person,j),'year-'+j)
-   b.setAttribute('aria-pressed',String(j===current))
-   b.onkeydown=navigate
-  })
- }
  const head=el(area,'div','ledger-head')
  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
  for(const i of ids){
@@ -81,7 +83,10 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   else pick(name,series.map(s=>s.name),i,i===person?'第一项':'第二项',
    j=>i===person?choose(j,current):selectPeer(j),'ledger-'+(i===person?'a':'b'))
  }
- el(head,'span','','差额 · 左减右')
+ const deltaTitle=el(head,'span')
+ el(deltaTitle,'span','difference-label','差额 · ')
+ el(deltaTitle,'span','','左减右')
+ named(deltaTitle,'差额，左侧数值减去右侧数值')
  measures.forEach((m,j)=>{
   const values=pair(m),[factor,u]=gauge(m,values)
   const gap=diff(values)
