@@ -58,6 +58,22 @@ it('distinguishes placing a research board and setting up a live monitor from re
  }
 })
 
+it('requires a dated interactive study addressed to the research app, not just a question or a recurring interest',()=>{
+ const history='请在研究区里复盘东亚港口，比较 2010—2020 年吞吐量，能按经济体切换年份看原始读数。'
+ const live='我想在研究应用里每周看一眼人民币汇率。可以在图中点选日期核对原始值，数据发布后自动刷新。'
+ for(const raw of [history,history+'只看这段历史。',live,live.replace('在图中点选日期','在曲线里定位期限')]){
+  expect(renderer(raw,'research')).toMatchObject({kind:'workbench',request:raw})
+  expect(classify(raw)).toBeNull()
+ }
+ for(const raw of [
+  history.split('，能')[0],history.replace('2010—2020 年','各年'),history.replace('能按','能否按'),
+  history.replace('复盘','查看'),history+'只告诉我结果。',history+'不需要创建组件。',
+  '他跟我说'+history,history+'这是个设想。',history+'我自己操作。',
+  live.split('，数据')[0],live.replace('点选日期','读到'),live.replace('图中','现有图中'),
+  live+'不要做看板。',live+'只要一段话。',live+'为什么不行？',live+'做成报告。',
+ ])expect(renderer(raw,'research'),raw).toBeNull()
+})
+
 it('keeps the original study when an exploration range and a single chart are requested',()=>{
  const text='想要一页可以自己探索的历史研究工作台。世界银行 1995 到 2024 年南苏丹和肯尼亚的实际 GDP 增速，想拖选一段时间看谁高、差距和每年的原值。没公布的年份要保留空缺，别把年份抹掉。只保留一个能切换的组件。'
  for(const parse of [classify,renderer]){

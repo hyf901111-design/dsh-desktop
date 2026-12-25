@@ -227,7 +227,21 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   // In the research composer an explicitly requested *new* page can be
   // named by its subject instead of the word "dashboard". Keep this local
   // to the surface and don't rewrite the request the planner receives.
-  const pageRequest=researchSetup&&!/(?:文档|文件|报告|幻灯|演示|海报|网页|网站|首页|登录|登陆|主页|HTML|PPT|转发|有人|(?:他|她|用户|同事|领导|客户)(?:说|问|想|提到|提出|要求)|比如|转述|引述|听说|回忆|举例|复述|原文[：:]|能不能|只看|链接地址|只读|查找|已有|不执行|不要做|不想|如果|送给|(?:页面?|看板|工作台)(?:失败|打不开|无法|不行|出错|有问题)|[吗呢](?:[。！？?!]|$)|页(?:面)?[？?])/iu.test(request)
+  const pageEligible=text=>!/(?:文档|文件|报告|幻灯|演示|海报|网页|网站|首页|登录|登陆|主页|HTML|PPT|转发|有人|(?:他|她|用户|同事|领导|客户)(?:说|问|想|提到|提出|要求)|比如|转述|引述|听说|回忆|举例|复述|原文[：:]|能不能|只看|链接地址|只读|查找|已有|不执行|不要做|不想|如果|送给|(?:页面?|看板|工作台)(?:失败|打不开|无法|不行|出错|有问题)|[吗呢](?:[。！？?!]|$)|页(?:面)?[？?])/iu.test(text)
+  const pageRequest=researchSetup&&pageEligible(request)
+  // A research-composer request may name the destination, the period and
+  // an interaction in three separate clauses. A question, a static answer,
+  // an existing display or the cadence alone do not authorize a new view.
+  const appStudy=researchSetup&&
+    /^(?:(?:请|帮我|麻烦|我想|希望|我要|替我|我需要)\s*)+在研究(?:区|应用|模式|页)?(?:里|中|内|上)\s*(?:帮我|给我)?(?:复盘|比较|对比|跟踪|追踪|监测|观察|每(?:天|日|周|月)(?:都要|都)?(?:扫一眼|看一眼|关注|看|盯)).{2,}/u.test(request.trim())&&
+    pageEligible(request.replace(/只看(?:这段|这个区间的|上述区间的)历史(?:数据)?(?=[。；，,;！!\s]|$)/gu,''))&&
+    !/(?:[？?]|为何|有没有|是否|假定|设想|建议|我自己操作|不能|无法|坏了|不行|失败|报错|出错|修好|哪儿|在哪|告诉我能|是不是|说过|解释|上次|既有|老的|原来|这[个张块幅]|那[个张块幅]|刚做|做过|现成|仅读|仅查看|只(?:要|需|回答|告诉|查询|查一下)|仅需|不用|不必|无需|不要|不想|禁止|取消|停止|暂不|先不|别(?:做|建|执行)|不需要|不可|还没|暂时没有|测试|模板|需求文档|(?:只|用)文字|截图|[吗呢]([。！；，\s]|$))/u.test(request)&&(
+      /(?:19|20)\d\d\s*年?\s*(?:到|至|[-~～—–])\s*(?:19|20)\d\d/u.test(request)&&
+      /(?:可以|可|能|支持|让我)(?:自由|自己|手动)?按(?:国家|地区|行业|经济体|城市|品种|公司|年份|年度|日期)(?:分别|自由|逐一|来回)?(?:查|看|切换|筛选|选择|点选).{0,12}(?:各年|中间|逐年|年份|明细|读数|原始值|单年|历年|详情)/u.test(request)||
+      /(?:每天|每日|每周|每月|定期)/u.test(request)&&
+      /(?:可以|可|能|支持|让我)(?:直接|自己)?在(?:曲线|折线|表格|图表?|列表)(?:里|内|中|上)?(?:选择|点选|定位|切换|筛选|拖选)(?:不同|任意|各个)?(?:期限|日期|交易日|区间|品种|月份|项目|指标|系列)/u.test(request)&&
+      /(?:每天|每日|每周|每月|定期|(?:数据|数据公布|公布|发布|披露|开市|收盘)(?:之后|后|时))\s*(?:要|请)?(?:能|可以)?(?:跟着|自动|及时|同步|定时)?(?:更新|刷新)/u.test(request)
+    )
   function researchPage(action){
     return pageRequest&&(
       /^(?:(?:请|麻烦|帮我|给我|替我|我想)\s*)*在?研究(?:(?:应用|区|模式)[里中内上]?|[里中内上])\s*(?:帮我|给我)?(?:建|搭|做|新建|创建|生成|搭建)一?[个张页][\p{L}\d ·+.-]{1,36}?页(?:面)?(?:吧|即可)?$/u.test(action)||
@@ -262,7 +276,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // identifies the destination, while the human still authorizes the object.
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
-    const page=researchPage(action.trim())||studyBrief&&request.trimStart().startsWith(clause.trimStart())
+    const page=researchPage(action.trim())||(studyBrief||appStudy)&&request.trimStart().startsWith(clause.trimStart())
     const namesBoardOutput = page || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
