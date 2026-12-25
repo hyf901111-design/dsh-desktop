@@ -27,16 +27,19 @@ export function componentRefreshBindings(requests:Array<{connectionId:string;con
 export async function createComponentDataService(options:{file:string;integrations:IntegrationService;canvas:CanvasActionBridge;rpc:(method:string,args:any)=>Promise<any>;owner:()=>string|undefined;isShared:(id:string)=>boolean;personalBoard?:(id:string)=>{sessionId:string;cwd?:string;dedicated?:boolean}|undefined;skillDirectory?:string;publicData?:{validate:(args:any)=>Promise<{sourceId:string;sourceName:string}>;query:(args:any,signal:AbortSignal)=>Promise<any>};onStatusChange?:(sessionId:string,rows:unknown[])=>void}){
  const ajv=new Ajv({strict:false,allErrors:false,validateFormats:false})
  const publicData=options.publicData??createPublicDataClient({root:options.skillDirectory})
- // A component batch must not launch one expensive historical-session scan
- // per card. Share only reads currently in flight, within the same account;
- // every later authorization check still reads fresh host state.
+ // The visible card status poll only needs its owning session. The
+ // unscoped catalog also resolves cold history, titles and projections.
+ // Never share two session lookups or retain a completed grant.
  const identityReads=new Map<string,{owner:string|undefined;promise:Promise<any>}>()
- async function identityList(method:string){
-  const owner=options.owner(),pending=identityReads.get(method)
+ async function identityList(method:'workspace.list'|'session.list',sessionId?:string){
+  if(method==='session.list'&&(!sessionId||typeof sessionId!=='string'))throw Error('组件所属会话不可用，请重新打开看板后重试')
+  const key=method==='session.list'?method+':'+sessionId:method
+  const owner=options.owner(),pending=identityReads.get(key)
   if(pending&&pending.owner===owner)return pending.promise
-  const entry={owner,promise:Promise.resolve().then(()=>options.rpc(method,{}))}
-  identityReads.set(method,entry)
-  try{return await entry.promise}finally{if(identityReads.get(method)===entry)identityReads.delete(method)}
+  const args=method==='session.list'?{identitySessionId:sessionId}:{}
+  const entry={owner,promise:Promise.resolve().then(()=>options.rpc(method,args))}
+  identityReads.set(key,entry)
+  try{return await entry.promise}finally{if(identityReads.get(key)===entry)identityReads.delete(key)}
  }
  // The desktop's dedicated personal-board registry is authoritative for these
  // sessions. Builtin public sources do not need an MCP workspace grant, and
@@ -51,7 +54,8 @@ export async function createComponentDataService(options:{file:string;integratio
   if(options.isShared(sessionId))throw Error('当前数据刷新仅支持个人工作台')
   const personal=allowPersonalBoard&&personalIdentity(sessionId)
   if(personal)return personal.session
-  const sessions=await identityList('session.list')
+  const sessions=await identityList('session.list',sessionId)
+  if(options.isShared(sessionId))throw Error('当前数据刷新仅支持个人工作台')
   const session=sessions.items.find((s:any)=>s.sessionId===sessionId)
   if(!session)throw Error('组件所属会话不可用，请重新打开看板后重试')
   return session

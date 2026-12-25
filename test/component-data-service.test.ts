@@ -15,12 +15,24 @@ it('合并同账号并发身份读取，后续检查重新读取，账号切换�
  const release=()=>pending.shift()!({items:[{sessionId:'s',cwd:'/workspace'}]})
  try{
   const batch=Promise.all([1,2,3].map(()=>service.request('s',{action:'list'})))
-  await Promise.resolve();expect(rpc).toHaveBeenCalledTimes(1);release();await expect(batch).resolves.toEqual([[],[],[]])
+  await Promise.resolve();expect(rpc).toHaveBeenCalledTimes(1)
+  expect(rpc).toHaveBeenCalledWith('session.list',{identitySessionId:'s'})
+  release();await expect(batch).resolves.toEqual([[],[],[]])
   const old=service.request('s',{action:'list'});const rejected=expect(old).rejects.toThrow('账号已变化')
   await Promise.resolve();expect(rpc).toHaveBeenCalledTimes(2)
   owner='bob';const current=service.request('s',{action:'list'})
   await Promise.resolve();expect(rpc).toHaveBeenCalledTimes(3)
   release();await rejected;release();await expect(current).resolves.toEqual([])
+  const same=service.request('s',{action:'list'})
+  const different=service.request('other',{action:'list'})
+  const missing=expect(different).rejects.toThrow('组件所属会话不可用')
+  await Promise.resolve()
+  expect(rpc).toHaveBeenNthCalledWith(4,'session.list',{identitySessionId:'s'})
+  expect(rpc).toHaveBeenNthCalledWith(5,'session.list',{identitySessionId:'other'})
+  release();release()
+  await expect(same).resolves.toEqual([]);await missing
+  await expect(service.request('',{action:'list'})).rejects.toThrow('组件所属会话不可用')
+  expect(rpc).toHaveBeenCalledTimes(5)
  }finally{await service.dispose();await rm(directory,{recursive:true,force:true})}
 })
 
