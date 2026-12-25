@@ -350,12 +350,18 @@ function joinedAssignment(words: string): TableRequest | undefined {
   // words, including 把/将 and the explicit possessive, until both readings
   // agree and the current sheet can exclude a longer literal label.
   const acknowledged = /^((?:好[的嘞呀啊]?|行吧|来吧),?(?:请你?|帮我|给我|替我|麻烦你?)?[把将])(\p{Script=Han}{2,17}的\p{Script=Han}{2,17}?)(改成|改为|改到|调到|设置为|设为|设成|换成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
-  const match = acknowledged ?? /^((?:请你?|麻烦你?|帮我|给我|替我)?(?:改一下|改下|修改一下|把|将))(\p{Script=Han}{4,36}?)(改成|改为|改到|调到|设为|换成|为|到|成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
+  // A leading edit verb can be separated from 为/成/到 by the whole
+  // address. Keep the connector and optional value suffix as evidence:
+  // joinedCell must exclude literal headers that include the suffix.
+  const fronted = /^((?:请你?|麻烦你?|帮我|替我|给我)?(?:改|修改|调整)(?:一下|下)?)(\p{Script=Han}{4,36}?)((?:的(?:数值|数字|值))?[为成到])([零一二三四五六七八九十两百千\d]{1,9})[吧呀啊呗]?[!。]?$/u.exec(words)
+  const match = acknowledged ?? fronted ?? /^((?:请你?|麻烦你?|帮我|给我|替我)?[把将])(\p{Script=Han}{4,36}?)(改成|改为|改到|调到|设为|换成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
   if (!match) return
   const [,lead,spoken,verb,digits] = match
   const intro = lead!.replace(',','')
-  const target = acknowledged ? spoken!.replace('的','') : spoken!
-  if (/[把将]$/u.test(intro!) !== (verb!.length > 1) || reject.test(target!)) return
+  if (fronted && (spoken!.split('的').some(name => name.length < 2) ||
+      /还是|同时|公式|比例|已经/u.test(spoken!))) return
+  const target = acknowledged || fronted ? spoken!.replace('的','') : spoken!
+  if (reject.test(target)) return
   // Explicit locators such as 那条记录中 belong to the existing
   // addressed parser, even when the speaker omitted the possessive.
   if (/[的不别哪这那我你他她看查读算先再都每各和或把将改为给行列加减宽高]|如何|怎么|是否|假如|可能|之前|全[部体]|所有|另外|以及|需要|能否|可否|条件|字号|格式|[零一二三四五六七八九十两百千]/u.test(target!)) return

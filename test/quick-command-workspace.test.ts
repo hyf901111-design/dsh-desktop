@@ -6367,6 +6367,42 @@ it.each([false,true])('verifies both sides of a cell replacement after a spoken 
   }
 })
 
+it.each([false,true])('binds a verb-first scalar to exactly one live record and measure, transpose %s',async rotated=>{
+  const rows=[['库房','盘点量','周转量'],['西塘',81,32],['北江',43,22]]
+  const f=spokenMatrix(rows,rotated)
+  for (const words of ['请改一下西塘的周转量为66','调整北江盘点量的数值到29','改北江的周转量成29',
+    '麻烦你修改一下西塘的盘点量的值为66吧','给我调整一下西塘周转量的数字到66']){
+    expect(workAdmission(words,'spreadsheet'),words).toBe(true)
+    await f.say(words,words.replace('66','六十六').replace('29','二十九')+'。')
+  }
+  for (const [record,value] of [['北江','29'],['西塘','66']])
+    for (const name of ['盘点量','周转量'])expect(await f.say(record+'的'+name+'是多少')).toContain(value)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('rejects uncertain or competing verb-first scalar addresses without guessing',async()=>{
+  const data=[['站点','登记量'],['南湖',29],['长河',117]]
+  const text='改一下南湖的登记量的数值为51'
+  const f=spokenMatrix(data)
+  const before=f.snapshot()
+  for(const other of [text.replace('南湖','南胡'),text.replace('南湖','长河'),text.replace('的数值',''),
+    text.replace('改一下','调整'),text.replace('51','五十'),text.replace('51','5 1'),text+'吨',
+    text+'怎么改',text+'吗？','不要'+text,text+'再发给他',text+'先别动','假如'+text,'别人说'+text,
+    text.replace('的登记量','登记量'),text.replace('51','51.6'),text.replace('的数值','的值')]){
+    await expect(f.say(text,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  for (const rows of [
+    ...['下南湖','南胡','南湖','南湖的登记量','南湖的'].map(n=>[...data,[n,21]]),
+    ...['登记量的数值','登记量的数值为','登记量','登记亮','南湖','南湖的登记量'].map(n=>[['站点','登记量',n],['南湖',29,381],['长河',117,22]])
+  ]){
+    const g=spokenMatrix(rows),saved=g.snapshot()
+    await expect(g.say(text),String(rows)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('binds a joined cell name only at a unique literal row and field boundary, transpose %s', async rotated=>{
   const rows=[['库区','发货量','进货量'],['海岛',25,85],['云谷',27,95]]
   const f=spokenMatrix(rows,rotated)
