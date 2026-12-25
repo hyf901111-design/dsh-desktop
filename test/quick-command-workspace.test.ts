@@ -4942,6 +4942,47 @@ it.each([false,true])('requires a spoken delta and an unambiguous named axis bef
   }
 })
 
+it.each([false,true])('matches a signed quantity to a spoken order, never a bare calculation, rotated %s',async rotated=>{
+  const rows=[['片区','咨询量','预约量'],['南站',31,120],['锦园',81,212]]
+  const f=spokenMatrix(rows,rotated)
+  const sign='请把南站的预约量−15个'
+  const words='请把南站的预约量减去十五个。'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(words,sign)
+  expect(await f.say('南站的预约量是多少')).toContain('105')
+  await f.say('帮我把锦园的咨询量+7','帮我把锦园的咨询量加七吧。')
+  expect(await f.say('锦园的咨询量是多少')).toContain('88')
+  await f.say('把南站的预约量加十二','把南站的预约量＋12。')
+  expect(await f.say('南站的预约量是多少')).toContain('117')
+  const before=f.snapshot()
+  for(const alt of [
+    sign,words.replace('十五','五十'),words.replace('南站','锦园'),words.replace('预约','咨询'),
+    words.replace('减去','加上'),words.replace('减去','改成负'),words.replace('个',''),
+    words.replace('请把',''),words.replace('请把','给'),words+'先别改',words+'是多少',
+    '请把南站的预约量减去十五个，库存也一样','如果'+words,'他说'+words,words+'？',
+  ]){
+    await f.say(sign,alt).catch(()=>{})
+    expect(f.snapshot(),alt).toEqual(before)
+  }
+  for(const [a,b] of [
+    ['南站的预约量-15','南站的预约量减十五'],['南站的预约量-15','把南站的预约量减十五'],
+    ['把南站的预约量减十五','把南站的预约量-15%'],[words,sign.replace('15','1 5')],
+    [words,sign.replace('15','１ ５')],[sign,'请把南站的预约量减去十五个吗'],
+    ['请把南站的预约量-15','请把南站的预约量−15'],['把南站的预约量-15','把南站的预约量减15是多少'],
+  ] as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const collision of [[...rows,['把南站',10,13]],[...rows,['南站',15,20]],
+    rows.map((r,i)=>[...r,i?6:'预约量']),rows.map((r,i)=>[...r,i?6:'南站的预约量'])]){
+    const g=spokenMatrix(collision,rotated)
+    const original=g.snapshot()
+    await g.say(words,sign).catch(()=>{})
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
 it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
   const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
   await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')

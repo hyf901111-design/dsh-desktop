@@ -14,7 +14,12 @@ export function scalarGrouping(input: string) {
 const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]|麻烦你?[一以]下|我想好了|啊对))[,。!]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
 const rowAssignment = /[这那](?:一|1)?[行列]的[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u
 export function addressedAssignment(input: string) {
-  return rowAssignment.test(input.normalize('NFKC').replace(/\s+/gu, ''))
+  const words = input.normalize('NFKC').replace(/\s+/gu, '')
+  // A bare arithmetic expression addressed to one cell can be a
+  // calculation, not an instruction to change it. If ordinary parsing
+  // fails, do not let a planner guess. Explicit questions stay readable.
+  return rowAssignment.test(words) ||
+    /^\p{Script=Han}{2,24}的\p{Script=Han}{2,24}(?:[+−-]|加上?|减去?)[零一二三四五六七八九十两百千\d]{1,9}个?[。!]?$/u.test(words)
 }
 // Only a complete, singular assignment can qualify an introductory
 // “我想好了”. Keep its exact wording until matching both live dimensions.
