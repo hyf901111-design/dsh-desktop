@@ -7,7 +7,7 @@ import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-ca
 import { namedEconomies } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
-import { worldBankWindow } from './workbench-world-bank.js'
+import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
@@ -31,6 +31,7 @@ const macroConcepts=[
  ['NY.GDP.PCAP.CD','人均 GDP（美元）',/人均\s*(?:GDP|国内生产总值)|GDP per capita/iu],
  ['SL.UEM.TOTL.ZS','失业率',/失业率|unemployment rate/iu],
  ['FP.CPI.TOTL.ZG','年通胀率',/通货?膨胀率|通胀率|CPI\s*(?:年|同比|年度)?(?:增长率|增速|涨幅|涨跌幅)|inflation rate/iu],
+ ['SP.DYN.CBRT.IN','粗出生率（每千人）',/粗出生率|(?:人口)?出生率|crude birth rate|\bSP\.DYN\.CBRT\.IN\b/iu],
  ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population/iu]
 ]
 function annualViews(text){
@@ -55,13 +56,14 @@ function annualViews(text){
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ if(indicator==='SP.DYN.CBRT.IN'&&/生育率|死亡率|每万|每百|每十万|百分比|百分之|%|自然增长|出生率(?:的)?(?:变化率|增长率|增幅|同比)/u.test(text))return []
  const params={country:countries.join(';'),indicator,start,end}
  try { worldBankWindow(params,'table') } catch { return [] }
  const options={requests:[query('world-bank',params)]}
  const label='世界银行 '+countries.join('/')+' '+start+'–'+end+' '+measure+'，固定历史 · '
  const views=[]
  if(end>start)views.push(sourceView('world-bank-trend',label+'历年走势',options))
- if(countries.length>1 && countries.length<=5)views.push(sourceView('world-bank-gap',label+'逐年两两差值',options))
+ if(countries.length>1 && countries.length<=5&&countries.length*(countries.length-1)/2*(end-start+1)<=600)views.push(sourceView('world-bank-gap',label+'逐年两两差值',options))
  views.push(sourceView('world-bank-table',label+'原始年度明细',options))
  return views
 }
@@ -476,6 +478,7 @@ export function continuePublicBindings(raw,reads,observed){
  const result=planningBindings(raw,observed)
  if(!result.views.length)return
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
+  .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
  let refetch=false
  try{

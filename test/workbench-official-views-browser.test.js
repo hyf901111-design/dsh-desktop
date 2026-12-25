@@ -694,6 +694,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps every annual observation and both original queries when fixed history crosses a source page',async()=>{
+    const text='用世界银行做中日韩的粗出生率工作台，中国、日本、韩国 1990 至 2023 年，每千人，固定复盘，不自动更新。'
+    const views=workbenchBindings(text)
+    const {worldBankHistory,worldBankBatches}=await import('../packages/dsh-research-task-runtime/workbench-world-bank.js')
+    const params={country:'CHN;JPN;KOR',indicator:'SP.DYN.CBRT.IN',start:1990,end:2023}
+    const batches=worldBankBatches(params)
+    expect(batches).toHaveLength(2)
+    const pages=await Promise.all(batches.map(r=>client.query({operation:'query',...r})))
+    expect(pages.map(p=>p.records.length)).toEqual([90,12])
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+    for(const v of views){
+      const out=await preparePublicDataPanel({title:'粗出生率（每千人）',type:v.type,publicData:v.publicData},client)
+      expect(out.fixedHistory).toBe(true)
+      expect(out.recipe).toBeUndefined()
+      expect(out.data.sources.map(s=>s.url)).toEqual(pages.map(p=>p.sourceUrl))
+      const rows=out.data.detailRows??out.data.rows
+      expect(rows.length).toBe(34)
+      for(const p of pages)for(const r of p.records){
+        const row=rows[Number(r.time)-1990],column=params.country.split(';').indexOf(r.countryCode)+1
+        expect(row[0]).toBe(r.time)
+        expect(row[column]).toBe(r.value??(v.type==='table'?'来源缺失':null))
+      }
+      if(v.type==='chart')expect(out.data.unit).toBe(v.id.endsWith('gap')?'千分点':'‰')
+    }
+    for(const wrong of [pages.slice(1),pages.slice().reverse(),[pages[0],pages[0]]])
+      expect(()=>worldBankHistory('出生率','trend',params,wrong)).toThrow()
+    for(const metric of ['生育率','粗出生率增长率','出生率与死亡率','出生率百分比'])
+      expect(workbenchBindings(text.replace('粗出生率',metric))).toEqual([])
+  },60000)
+
   it('compares two observed economies and a numeric target over the same historical years',async()=>{
     const text='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速。找出中国高于美国且日本低于0%的年份，保留原数。'
     const {views}=planningBindings(text)

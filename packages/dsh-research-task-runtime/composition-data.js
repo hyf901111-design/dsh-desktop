@@ -37,7 +37,7 @@ export function compositionData(data) {
    const fields=cols.slice(1).map(c=>/^(.+?)（([^（）]+)）$/u.exec(c))
    if(fields.some(f=>!f||f[2]!==fields[0]?.[2]))return original
    const input=fields[0][2]
-   const scale=input==='%'?(unit==='百分点'?1:0):unit===input?1:
+   const scale=input==='%'?(unit==='百分点'?1:0):input==='‰'&&unit==='千分点'?1:unit===input?1:
     unit==='亿美元'&&input==='美元'?1e8:unit==='万人'&&input==='人'?1e4:0
    if(!scale||fields.length*(fields.length-1)/2!==data.series.length)return original
    const entries=new Map(data.series.map(r=>[r.name,r.values]))

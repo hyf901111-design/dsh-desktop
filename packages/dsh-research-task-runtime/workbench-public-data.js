@@ -8,7 +8,7 @@ import {NEWS_QUERY_MARKER} from './news-query-coverage.js'
 import { ECB_CNY_WINDOWS, materializeEcbCrossRate } from './observed-ecb-cross-rate.js'
 import { validatedEcbAmounts, ecbInputs } from './workbench-ecb-currencies.js'
 import { acceptArtifactOutput } from './artifact-output.js'
-import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
+import { worldBankHistory, worldBankBatches, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
@@ -375,7 +375,8 @@ async function renderSourcePanel(panel, client, signal, now) {
   const crypto = panel.publicData?.profile === 'crypto-metrics'
   const publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
   if(publicDataNewsTaskRequirement(publicData,panel.type,[panel.title,panel.prompt,panel.publicDataPrompt].filter(Boolean).join('\n')))throw Error('该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。')
-  const requests = publicData.requests.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
+  const queries=publicData.requests.flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
+  const requests = queries.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
   const outcomes = await Promise.allSettled(requests.map(request => client.query(request.args, signal)))
   signal?.throwIfAborted()
   const responses = outcomes.map((outcome,i) => {
@@ -414,7 +415,7 @@ async function renderSourcePanel(panel, client, signal, now) {
   if (archive) {
     const {data,partial} = indexHistory
       ? {data:indexMonthHistory(panel.title,archive,publicData.requests,responses)}
-      : worldBankHistory(panel.title, archive, JSON.parse(requests[0].args.parameters_json), responses[0])
+      : worldBankHistory(panel.title, archive, JSON.parse(publicData.requests[0].parameters_json), responses)
     const output = acceptArtifactOutput(JSON.stringify(data))
     if (!output) throw Error('历史数据未通过组件校验。')
     return {data, output, fixedHistory:true, partial}
