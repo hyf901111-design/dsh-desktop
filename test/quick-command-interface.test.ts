@@ -11,7 +11,7 @@ import { completedViewGuard, unfinishedViewGuard, pairedInspection,clearInCurren
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { shellFacts, shellChanges } from '../src/main/quick-command/interface-shell'
-import { fixedSidebars, pairedPanel } from '../src/main/quick-command/interface-series'
+import { fixedSidebars, lostSidebarScope, pairedPanel } from '../src/main/quick-command/interface-series'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
@@ -3530,6 +3530,30 @@ it('rejects incomplete panel clauses, conflicting edges and a discussion about w
     expect(()=>interfacePlan(t,snapshot()),t).toThrow()
   expect(interfaceVeto(both+'，这样说对吗')).toBe(true)
   expect(interfaceVeto('搜索'+both+'，这样说对吗')).toBe(false)
+})
+
+it('checks both opposite panel assignments even with an elided noun or urgent modifier',async()=>{
+  const s = '把左边的收起来，右边的赶紧展开。'
+  expect(lostSidebarScope(s,'把左边的收起来')).toBe(true)
+  expect(lostSidebarScope('把右边的展开','赶快把右边的展开，回头我还想收起左侧栏。')).toBe(true)
+  expect(lostSidebarScope(s,s.replace('赶紧','马上'))).toBe(false)
+  expect(lostSidebarScope('把左右两侧的面板一起展开','把左边和右边的栏展开')).toBe(false)
+  expect(fixedSidebars(s)).toBe(true)
+  expect(interfacePlan(s,snapshot()).steps).toEqual([
+    {go:{kind:'panel',panel:'left',open:false}},
+    {go:{kind:'panel',panel:'right',open:true}},
+  ])
+  const navigate = vi.fn()
+  const ui = new ClientInterface(async()=>({...snapshot(),shell:{left:true,right:false}}),navigate,()=>true)
+  const run=(text:string,local:string)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  for(const partial of ['把左边的收起来','把左边的收起来，右边的','右边的赶紧展开',s.replace('展开','折叠'),
+    s.replace('右边','左边'),s+'先别操作',s.replace('左边','左边文件的左边')]){
+    await run(partial,s).catch(()=>{})
+    await run(s,partial).catch(()=>{})
+    expect(navigate,partial).not.toHaveBeenCalled()
+  }
+  for (const other of ['看看'+s,'假如'+s,s+'，然后切到插件中心',s+'吗','上周'+s,'我建议'+s,'把右边的收起，接着把右边展开'])
+    expect(fixedSidebars(other),other).toBe(false)
 })
 
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {

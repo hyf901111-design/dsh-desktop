@@ -141,10 +141,41 @@ function bothSides(controls: Control[] | undefined) {
     controls.some(c => c.kind === 'panel' && c.panel === 'right')
 }
 
+// The omitted noun in “左边的收起来，右边的赶紧展开” is scoped
+// to a complete, opposite pair. Keep this out of the single-pane
+// fallback. A location, a document name or a third action invalidates it.
+const sideRole = '([左右])(?:手边|边|侧)的?(?:(?:(?:这|那)(?:一|1)?(?:个|块)?)?(?:侧边栏|侧栏|边栏|面板|栏|侧屏|(?<=侧)屏))?'
+const sideAction = '(展开来?|打开|显示出来|显示|收起来?|折叠(?:起来)?|合上|隐藏)'
+const sideUrgency = '(?:先|也|快点?|赶快|赶紧|马上|立即|立刻|尽快|直接|给我|帮我)?'
+const sideBefore = new RegExp('^[把将]?' + sideRole + sideUrgency + sideAction,'u')
+const sideAfter = new RegExp('^' + sideUrgency + sideAction + '(?:一下)?' + sideRole,'u')
+
+function opposingPanels(raw: string): Control[] | undefined {
+  if (raw.length > 64 || !raw.includes('左') || !raw.includes('右') || /[\r\n?？]/u.test(raw)) return
+  let words = raw.normalize('NFKC').replace(/[\s,。!]/gu,'')
+    .replace(/^(?:你好|那个|哎呀|[嘿喂嗨哎诶欸好嗯啊唉])?(?:搭档|小?助手)?/u,'')
+    .replace(/^(?:(?:你?(?:赶紧|赶快|快点?|马上|立即|立刻|现在就|尽快|直接|帮我|替我|给我)|请你?|麻烦(?:你|帮忙)?|劳驾|现在|先)){0,4}/u,'')
+    .replace(/(?:一下|吧|呗|哈|啊|呀|就好|就行|就现在|谢谢|麻烦了){0,2}$/u,'')
+  const targets: Control[] = []
+  for (let index=0; index<2; index++) {
+    if (index) words = words.replace(/^(?:一下)?(?:然后|接着|接下来|同时|并且|还有|另外|并)?(?:再|也)?(?:顺手|顺便)?/u,'')
+    const first = sideBefore.exec(words)
+    const part = first ?? sideAfter.exec(words)
+    if (!part || (!first && part[0].endsWith('的'))) return
+    const edge = part[first ? 1 : 2]
+    const verb = part[first ? 2 : 1]!
+    targets.push({kind:'panel', panel:edge==='左'?'left':'right', open:/^(?:打开|展开|显示)/u.test(verb)})
+    words = words.slice(part[0].length)
+  }
+  if (!words && bothSides(targets)) return targets
+}
+
 // A request may start with an address or put urgency after a noun. Only
 // let it qualify two explicit opposite edges. Keep every other clause,
 // including a withdrawal, a location or an unfinished second action.
 function addressedSidebars(raw: string) {
+  const pair = opposingPanels(raw)
+  if (pair) return pair
   if (raw.length > 60 || !/两[侧边]|左.*右|右.*左/u.test(raw) || /[\r\n?？了]/u.test(raw)) return
   const text = raw.replace(/\s+/gu, '')
   const body = text
@@ -157,10 +188,27 @@ function addressedSidebars(raw: string) {
   if (bothSides(controls)) return controls
 }
 
-// Eligibility only. Use the two exhaustive local grammars, never the
+// A general one-step shortcut must not execute a clipped first
+// clause. This is veto-only: even an unparseable introduction cannot
+// hide the fact that the other transcript names two different edges.
+export function lostSidebarScope(a: string, b: string) {
+  if (a === b || !/[左右两]/u.test(a+b)) return false
+  const sides = (raw: string) => {
+    const s = raw.replace(/[\s，,。!！]/gu,'')
+    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回/u.test(s)) return 0
+    if (/(?:左右|两)(?:侧|边|手边)(?:的|都|各|栏|面板|收起|展开|折叠)/u.test(s)) return 3
+    return (/左(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 1 : 0) |
+      (/右(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 2 : 0)
+  }
+  const left = sides(a), right = sides(b)
+  return left !== right && (left === 3 || right === 3)
+}
+
+// Eligibility only. Use the exhaustive local grammars, never the
 // general navigation fallback or a model. The ordinary interface planner
 // still has to resolve both settings against the current window.
 export function fixedSidebars(raw: string): boolean {
+  if (opposingPanels(raw)) return true
   if (raw.length > 60 || !/栏|侧屏|面板/u.test(raw) || /[\r\n?？了]|来着|会话|最近|恢复/u.test(raw)) return false
   return bothSides(shellChanges(raw) ?? panelList(raw) ?? addressedSidebars(raw))
 }

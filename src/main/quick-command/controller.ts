@@ -29,7 +29,7 @@ import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
 import { PendingBrake } from './pending-brake'
-import { fixedSidebars, pairedPanel, sidebarCandidate, sidebarWords } from './interface-series'
+import { fixedSidebars, lostSidebarScope, pairedPanel, sidebarCandidate, sidebarWords } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
 import { interfaceCandidate, interfaceVeto, rejectedSelection } from './interface-intent'
@@ -768,6 +768,12 @@ export class CommandController {
         this.failureRevision++
         this.unconfirmedEdit(local,mode)
         if (revision===this.previewRevision) this.displaySpeech('', '后半句没听完整，请重新说一遍', 1800)
+        return
+      }
+      if (preferClient && spoken && !observed?.office && lostSidebarScope(local, spoken) &&
+          !stopCommand(spoken) && !endListening(spoken)) {
+        this.failureRevision++
+        if (revision===this.previewRevision) this.displaySpeech('', '左右两侧的指令没听全，保留原状', 1800)
         return
       }
       // A disputed sidebar reading has no fallback to the model,
