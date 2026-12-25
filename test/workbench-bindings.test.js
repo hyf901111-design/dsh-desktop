@@ -91,6 +91,23 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   expect(cleanComposition([invalid])).toBeUndefined()
 })
 
+it('contracts the full list of bound identifiers but never shortens a subset or loses the full title',()=>{
+ const ids=['ggml-org/whisper.cpp','k2-fsa/sherpa-onnx','modelscope/FunASR','openai/whisper']
+ const request='每天用 GitHub 跟踪 '+ids.join('、')+' 的推送时间、Stars 和 Forks。'
+ const suffix=' · 上次推送时间、Stars 与 Forks 的相对位置'
+ const label=ids.toReversed().join('、')+suffix
+ const attempt=title=>expandWorkbenchBindings({title:'语音项目',panels:[{binding:'github-repositories',title}]},request).panels[0]
+ expect(label.length).toBeGreaterThan(80)
+ const card=attempt(label)
+ expect(card.title).toBe('GitHub 4 个仓库'+suffix)
+ expect(card.prompt).toContain(label)
+ expect(card.publicData.requests.map(q=>JSON.parse(q.parameters_json).repo)).toEqual(ids)
+ for(const preserve of ['推送与关注度',label.replace('openai/whisper','openai/whisper.other'),
+  label.replace('openai/whisper','modelscope/FunASR'),label.replace('、',' vs ')]){
+   expect(attempt(preserve).title).toBe(preserve)
+ }
+})
+
 it('separates cumulative goals from package identifiers, absolute filters and comparisons',()=>{
  const intro='用 npm 看 d3、@observablehq/plot、plotly.js 和 vega-lite 最近一周下载量，每天更新。'
  for(const [phrase,view] of [

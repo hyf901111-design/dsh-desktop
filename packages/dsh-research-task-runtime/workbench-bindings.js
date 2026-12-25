@@ -554,6 +554,31 @@ function readingPanels(args,menu,raw){
  return [{binding:id,title:args.title.trim(),type:'market',layout:'wide',size:'large',compose}]
 }
 
+// A model may enumerate the full group in a source card's short title.
+// Collapse only a contiguous, exact set of identifiers verified by the
+// binding. Never shorten a subset, an unknown name, or an arbitrary title.
+function groupTitle(label,item){
+ const repo=item.id==='github-repositories'
+ if(label.length<=80||label.length>500||!repo&&item.id!=='npm-downloads')return label
+ const keys=item.publicData.requests.map(r=>JSON.parse(r.parameters_json)[repo?'repo':'package'])
+ if(keys.length<2)return label
+ const parts=[...label.matchAll(/[\w@./-]+/gu)]
+ const start=parts.findIndex(v=>keys.includes(v[0]))
+ if(start<0)return label
+ const group=parts.slice(start,start+keys.length)
+ if(!keys.every(s=>group.some(v=>v[0]===s)))return label
+ for(let i=1;i<group.length;i++){
+  const sep=label.slice(group[i-1].index+group[i-1][0].length,group[i].index)
+  if(!/^\s*(?:[、,，/和与及&+]|以及)\s*$/u.test(sep))return label
+ }
+ const end=group.at(-1)
+ const after=label.slice(end.index+end[0].length)
+ const before=label.slice(0,group[0].index)
+ const source=repo?'GitHub':'npm'
+ const name=label.includes(source)?'':source+' '
+ return before+name+keys.length+(repo?' 个仓库':' 个包')+after
+}
+
 export function expandWorkbenchBindings(args,raw,observed,tool){
  if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
@@ -581,10 +606,11 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
   const label=plainTitle(title)
-  const name=item.window&&!windowPattern.test(label)?label+' · '+item.window:label
+  const display=groupTitle(label,item)
+  const name=item.window&&!windowPattern.test(display)?display+' · '+item.window:display
   // The library contract uses the wording to distinguish switchable price
   // charts from an overlay. A model label cannot invent a different request.
-  const text=[name,item.description,prompt].filter(Boolean).join('\n')
+  const text=[name,label!==display&&label,item.description,prompt].filter(Boolean).join('\n')
   if(item.artifact)return {...layout,title:name,prompt:text,type:item.type,artifact:{...item.artifact,title:name}}
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
@@ -648,7 +674,7 @@ export function bindingPlanningContext(request,tools,views,note=''){
   note,
   '若覆盖所需数据，先用简短一句话说明首屏用途，同步调用 research_workbench_create。'+identity+'绑定卡仅填 binding、type、title，可选 compose、layout、size；不填 variant、prompt、note 或数据。无需预查行情。',
   !separate&&views.length===1&&interactiveSources.has(views[0].id)?
-   '本轮 '+views[0].id+' 已经是一个完整交互组件。直接提交 title 和一个 panel（binding="'+views[0].id+'"，type="market"，title 写具体研究对象）。同一份记录的详情、排序、比较、筛选和原表在一个 panel 内完成。'+(note.includes('省略 compose')?'':'按需在此 panel 内选配 compose。'):
+   '本轮 '+views[0].id+' 已经是一个完整交互组件。直接提交 title 和一个 panel（binding="'+views[0].id+'"，type="market"，title 用简短问题或指标名，通常 12–28 字，最长 80 字；不列全名清单）。同一份记录的详情、排序、比较、筛选和原表在一个 panel 内完成。'+(note.includes('省略 compose')?'':'按需在此 panel 内选配 compose。'):
    '一次提交工作台 title 与完整 panels，按用途选择需要的编号和构图。',
   !note.includes('省略 compose')&&readingGuidance(views),
   '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
