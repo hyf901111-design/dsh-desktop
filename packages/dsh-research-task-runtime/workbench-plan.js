@@ -668,6 +668,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
     const seen = new Set();
     const issues = [];
     const ledger = !deferred && !parallel ? authoredFinanceLedger(value.originalRequest) : undefined;
+    const repeatedGroups=value.panels.filter(panel=>panel?.content?.visualization?.kind==='groupedBar').length>1;
     const compilePanel = candidate => {
         if (!candidate || typeof candidate!=='object' || Array.isArray(candidate)) throw Error('每个面板需要有效的 title。');
         // A shared-data view already describes its presentation and has no child prompt to execute.
@@ -715,7 +716,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             }
             const compiled=compileComponentContent(content && typeof content==='object'&&!Array.isArray(content)&&content.title===undefined
                 ? {...content,title:planned.title} : content, {panelTitle:planned.title,panelRequest:planned.prompt,
-                    originalRequest:value.originalRequest,singlePanel:value.panels.length===1});
+                    panelType:p.type,repeatedGroups,originalRequest:value.originalRequest,singlePanel:value.panels.length===1});
             // Capacity snapshots retain the same full model. Acceptance uses
             // the trusted host reader; model HTML is never a bypass token.
             p={...planned,prompt:planned.prompt===undefined?compiled.data.title:planned.prompt,title:compiled.data.title,type:compiled.data.type,artifact:compiled.data};

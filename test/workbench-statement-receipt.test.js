@@ -84,3 +84,45 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
   expect(annualStatementOffer(request,partial,tool).suggestion).toBeUndefined()
  }
 })
+
+it.runIf(receipt)('reads numeric fiscal years and column units without flattening a mixed annual comparison into repeated tables',()=>{
+ const {events,request}=JSON.parse(readFileSync(receipt,'utf8'))
+ const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const records=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ const reader=records.find(r=>r.args.api_name==='income').tool
+ const {rows}=annualStatementOffer(request,records,reader).views[0].artifact
+ const names=[...new Set(rows.map(r=>r[0]))]
+ const periods=[...new Set(rows.map(r=>r[1]))]
+ const recordsByYear=periods.map(year=>rows.filter(r=>r[1]===year))
+ const header={key:'year',label:'年度'}
+ const compare=(title,index,unit)=>({
+  type:'chart',title,content:{
+   rows:recordsByYear.map(group=>({year:Number(group[0][1]),...Object.fromEntries(group.map(r=>[r[0],r[index]]))})),
+   columns:[header,...names.map(key=>({key,label:key,unit}))],
+   visualization:{kind:'groupedBar',label:'year',values:names,unit}
+  }
+ })
+ const trend=compare('逐年营业收入',2,'元')
+ const levels=compare('合并净利率对照',5,'%')
+ const wide=compare('归母与合并净利率原数',6,'%')
+ wide.type='table'
+ wide.content.columns.push({key:'consolidated',label:names[0]+'合并净利率',unit:'%'})
+ wide.content.rows.forEach((row,i)=>{row.consolidated=recordsByYear[i][0][5]})
+ const gap={type:'chart',title:'净利率差距',content:{
+  columns:[header,{key:'gap',label:'净利率差（'+names[0]+'减'+names[1]+'，百分点）'}],
+  rows:recordsByYear.map(group=>({year:Number(group[0][1]),gap:group[0][5]-group[1][5]})),
+  visualization:{kind:'bar',label:'year',values:['gap'],unit:'pp'}
+ }}
+ const panels=[trend,levels,wide,gap],before=JSON.stringify(panels)
+ const plan=raw=>validateWorkbench({requestId:messageId,title:'年度对照',originalRequest:raw,panels}).panels.map(p=>p.artifact)
+ const cards=plan(request)
+ expect(cards.map(x=>x.variant??x.type)).toEqual(['line','groupedBar','table','bar'])
+ expect(cards[0].labels).toEqual(periods)
+ expect(cards[0].detailRows).toEqual(recordsByYear.map(group=>[group[0][1],...group.map(r=>r[2])]))
+ expect(cards[2].columns.at(-1)).toContain('合并净利率（%）')
+ expect(cards[2].rows.map(r=>r.at(-1))).toEqual(recordsByYear.map(group=>group[0][5]))
+ expect(cards[3].series[0].values).toEqual(gap.content.rows.map(r=>r.gap))
+ expect(plan(request+' 使用分组柱图。')[0].variant).toBe('groupedBar')
+ expect(JSON.stringify(panels)).toEqual(before)
+})
