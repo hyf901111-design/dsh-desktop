@@ -54,7 +54,7 @@ export function measurementInterval(text){
 // owner, canonical URL and repository ID for every requested project.
 function shortProjects(text){
  if(typeof text!=='string'||!/GitHub\b/iu.test(text)||!/(?:推送|星标|关注度|stars?|forks?|push)/iu.test(text)||
-    /除外|排除|不要(?:比较|包括|加|看)|去掉|跳过|忽略|其他仓库|提交数|几次|频率|次数|频次|趋势|历史|增速|增长|下载量|访问量|watchers?|contributors?|issues?|releases?|\bnpm\b|Gitee|GitLab|PyPI/iu.test(text))return
+    /除外|排除|不要(?:比较|包括|加|看)|去掉|跳过|忽略|其他仓库|提交数|几次|频率|次数|频次|趋势|历史|增速|增长|涨幅|跌幅|增幅|增量|新增|近[一二两三四五六七八九十0-9]+[日天周月年]|下载量|访问量|watchers?|contributors?|issues?|releases?|\bnpm\b|Gitee|GitLab|PyPI/iu.test(text))return
  const names=[...text.matchAll(/(?<![\w./@-])(?:[a-z\d][\w.-]{0,79}\/)?[a-z][\w.-]{0,99}(?![\w./-])/giu)]
   .filter(([word])=>!/^(?:github|stars?|forks?|push(?:ed)?|spdx|licen[cs]e|readme|url|prs?|open|utc)$/iu.test(word))
  if(names.length<2||names.length>8||names.every(([word])=>word.includes('/'))||
@@ -73,12 +73,24 @@ export function projectHint(text){
  if(names)return '先核对 '+names.map(([name])=>name).join('、')+' 的 GitHub 所有者。对每个已确定的完整仓库名分别调用 public_data_query，operation="query"，source="github-repo"，parameters_json 是只含 repo（owner/repo）的 JSON 字符串。缺少所有者时可先查 GitHub 的公开仓库名搜索，按项目说明和用途辨别。若同名有歧义，先查证，不猜归属。核对齐后宿主可在一个面板里比较最后推送时间和星标数，逐个点回来源。最后一次推送不能表示期间提交次数。'
 }
 
+// A public name lookup only helps choose a candidate. Never substitute
+// search text, star order or the first result for a repository receipt.
+export function projectDiscovery(text){
+ const names=shortProjects(text)
+ if(!names||names.length>5||!/(?:推送|push)/iu.test(text)||
+    fixedPeriod.test(text)||/贡献者|热门|上周|上个月|昨日|实时推送|通知|按天|最近\s*\d+\s*(?:天|日|月)|\bcommit/iu.test(text))return
+ const full=[],short=[]
+ for(const [name] of names)(name.includes('/')?full:short).push(name)
+ if(new Set(names.map(([name])=>name.split('/').at(-1).toLowerCase())).size!==names.length)return
+ return {full,short,urls:short.map(name=>'https://api.github.com/search/repositories?q='+name+'+in:name&sort=stars&order=desc&per_page=5')}
+}
+
 function observedProjects(text,observed){
  const names=shortProjects(text)
  if(!names)return
  const records=observed.filter(c=>c.tool==='public_data_query'&&c.args?.source==='github-repo'&&c.args.operation==='query')
- if(records.length!==names.length)return
- const ids=new Set(),confirmed=[],canonical=new Set()
+ if(records.length!==names.length&&records.length!==names.length+1)return
+ const verified=[]
  for(const {args,response:r} of records){
   let p
   try{p=JSON.parse(args.parameters_json)}catch{return}
@@ -88,12 +100,30 @@ function observedProjects(text,observed){
      !repoName(p.repo)||!repoName(a?.name)||a.url!=='https://github.com/'+a.name||
      // GitHub may redirect an old owner to a new one. Only retain a
      // transfer with an unchanged slug and a unique canonical address.
-     a.name.split('/')[1].toLowerCase()!==p.repo.split('/')[1].toLowerCase()||canonical.has(a.name.toLowerCase())||
-     !Number.isSafeInteger(a.repositoryId)||a.repositoryId<=0||ids.has(a.repositoryId))return
-  canonical.add(a.name.toLowerCase())
-  confirmed.push(p.repo)
-  ids.add(a.repositoryId)
+     a.name.split('/')[1].toLowerCase()!==p.repo.split('/')[1].toLowerCase()||
+     !Number.isSafeInteger(a.repositoryId)||a.repositoryId<=0)return
+  verified.push({args,repo:p.repo,name:a.name,id:a.repositoryId})
  }
+ // A second query may confirm the new owner of an explicitly named
+ // transfer. Collapse only one such check. Both API paths, the canonical
+ // address and the numeric repository ID must agree. Keep the original
+ // requested path for future queries and the canonical link for reading.
+ let transfer
+ if(verified.length===names.length+1){
+  const candidates=verified.filter(v=>v.repo===v.name&&!names.some(([s])=>s.toLowerCase()===v.repo.toLowerCase()))
+  for(const v of candidates){
+   const original=verified.find(w=>w.name===v.name&&w.id===v.id&&w.repo.toLowerCase()!==v.repo.toLowerCase()&&
+    names.some(([s])=>s.toLowerCase()===w.repo.toLowerCase()))
+   if(!original)continue
+   if(transfer)return
+   transfer={extra:v.args,original:original.args}
+  }
+  if(!transfer)return
+ }
+ const targets=verified.filter(v=>v.args!==transfer?.extra)
+ if(new Set(targets.map(v=>v.name.toLowerCase())).size!==names.length||
+    new Set(targets.map(v=>v.id)).size!==names.length)return
+ const confirmed=targets.map(v=>v.repo)
  const used=new Set()
  let resolved=text
  for(const {0:subject,index} of names.reverse()){
@@ -102,7 +132,11 @@ function observedProjects(text,observed){
   used.add(matches[0])
   resolved=resolved.slice(0,index)+matches[0]+resolved.slice(index+subject.length)
  }
- return resolved
+ return {resolved,transfer}
+}
+
+export function observedProjectTransfer(text,observed){
+ return observedProjects(text,observed)?.transfer
 }
 
 // A repository lookup can precede the API queries when the person only
@@ -353,7 +387,7 @@ export function measurementOffer(raw,eligible,observed){
  const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]
  if(kind.length!==1&&!both)return
  if(kind[0]===sourceNames[0]&&!both&&shortProjects(text)){
-  const resolved=observed?.length&&observedProjects(text,observed)
+  const resolved=observed?.length&&observedProjects(text,observed)?.resolved
   if(!resolved)return
   text=resolved
  }

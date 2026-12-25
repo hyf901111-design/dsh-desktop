@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { bindingOfferReads, initialTabContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { bindingOfferReads, initialTabContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -632,6 +632,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'
       ].filter(Boolean).join('\n'),continued.suggestion,
         verifiedBindingChoice(human.text,offerReads,continued.views,continued.suggestion))
+      const discovery=projectDiscoveryContext(request,tools,human.text,reads,observedSources)
+      if(discovery)return discovery
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
         const tabs=initialTabContext(request,tools,human.text,views)

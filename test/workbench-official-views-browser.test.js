@@ -352,6 +352,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(plan.views).toHaveLength(1)
     const [v]=plan.views
     const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {projectDiscoveryContext:discover}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const offered=['public_data_query','web_fetch','research_workbench_source_catalog','web_search'].map(name=>({name}))
+    const first=discover({},offered,text,[])
+    expect(first.tools.map(t=>t.name)).toEqual(offered.slice(0,3).map(t=>t.name))
+    expect(first.system).toContain('https://api.github.com/search/repositories?q=X-ASR+in:name')
+    expect(first.system).toContain(repos.slice(0,3).join('、'))
+    const partial=discover({},offered,text,calls.slice(0,3),records.slice(0,3))
+    expect(partial.system).not.toContain('whisper.cpp')
+    expect(partial.system).toContain('X-ASR')
+    expect(discover({},offered,text,calls,records)).toBeUndefined()
+    expect(discover({},offered,text,calls.slice(0,3),records.slice(0,2))).toBeUndefined()
+    expect(discover({},offered,text,[before[1]])).toBeUndefined()
+    for(const extra of ['。也要看近三周涨幅','。不联网','。请按周统计提交数','。还要分析报告','。不要查 GitHub']){
+      expect(discover({},offered,text+extra,[])).toBeUndefined()
+    }
+    // The real planner also read the canonical path before checking a
+    // user-specified old owner. Both receipts must identify the same repo.
+    const canonical=records[1].response.records[0].name
+    if(canonical!==repos[1]){
+      const args={...records[1].args,parameters_json:JSON.stringify({repo:canonical})}
+      const alias={tool:'public_data_query',args,response:await client.query(args)}
+      const observed=[alias,...records],lookup=[read(alias.tool,args),...calls]
+      expect(alias.response.records[0].repositoryId).toBe(records[1].response.records[0].repositoryId)
+      expect(bindingOfferReads(text,lookup,lookup,observed)).toEqual(calls)
+      expect(bindingOfferReads(text,lookup,lookup,records)).toEqual(lookup)
+      expect(planningBindings(text,observed).views).toEqual(plan.views)
+      expect(planningBindings(text,observed.slice(0,-1)).views).toEqual([])
+    }
     expect(verifiedBindingChoice(text,reads,plan.views,plan.suggestion)).toBe(true)
     expect(verifiedBindingChoice(text,reads.slice(0,-1),plan.views,plan.suggestion)).toBe(false)
     expect(verifiedBindingChoice(text+'还要做一份分析报告。',reads,plan.views,plan.suggestion)).toBe(false)
