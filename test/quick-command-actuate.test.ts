@@ -5,7 +5,7 @@ import { disputedTabSearch, retryChoiceHint } from '../src/main/quick-command/ch
 import { controlIntent, pairedControl } from '../src/main/quick-command/interface-activation'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
-import { categorySwitch } from '../src/main/quick-command/interface-form'
+import { categorySwitch, visibleListSwitch } from '../src/main/quick-command/interface-form'
 import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
 
 let browser: any
@@ -118,6 +118,19 @@ it('opens a colloquially named tab only under its explicit owning page', async (
   } finally {await page.close()}
 })
 
+it('binds a spoken tab role to one literal option only in its visible list',()=>{
+  expect(visibleListSwitch('麻烦帮我切到技能那一栏','integrations')).toBe('category.skills')
+  expect(visibleListSwitch('换到已完成那栏','scheduled')).toBe('status.completed')
+  expect(visibleListSwitch('请切到文件资料这个选项卡','knowledge')).toBe('library.files')
+  for(const text of ['把标签改名为应用','切到技能这页了吗','告诉我切到技能那栏是什么意思','不要切到技能那个标签',
+    '切到应用分类，然后禁用','切换到应用分类还是插件','切到第二栏','切到应用那个标签？','切到应用标签下的搜索框',
+    '切到文件资料分类','切到已完成分类','点应用图标','切到插件中心','切到左边应用那一栏','切到技能标签了'])
+   for(const scope of ['integrations','knowledge','scheduled'])
+    expect(visibleListSwitch(text,scope),text).toBeUndefined()
+  for(const scope of ['knowledge','scheduled','note',undefined])
+   expect(visibleListSwitch('请切换到应用那个标签',scope)).toBeUndefined()
+})
+
 it('switches categories on the mounted page before the next search and leaves explicit launches alone',async()=>{
   const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
   try {
@@ -126,6 +139,8 @@ it('switches categories on the mounted page before the next search and leaves ex
     const before=navigate.mock.calls.length
     for (const [text,id] of [
       ['请帮我切到插件','plugins'],['请你切换到应用','apps'],
+      ['麻烦帮我切到技能那一栏','skills'],['切到MCP页签','mcp'],
+      ['请切换到应用这个选项卡','apps'],['再换到插件分类','plugins'],
       ['先换到技能','skills'],['再切回mcp','mcp'],['然后换回插件吧','plugins'],
     ] as const) {
       expect(interfaceCandidate(text,'integrations'),text).toBe(true)

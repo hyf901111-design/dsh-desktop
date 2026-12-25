@@ -1088,6 +1088,8 @@ describe('Siren choice corroboration', () => {
   it.each([
     ['knowledge','现在切到文件资料'],['knowledge','再切到经验记忆'],
     ['integrations','现在切到技能标签'],['scheduled','然后筛选已暂停的任务'],
+    ['integrations','麻烦帮我切到技能那一栏'],['knowledge','请切到文件资料这个选项卡'],
+    ['integrations','替我切换到应用分类'],['scheduled','换到已完成那栏'],
   ])('races only a visible and corroborated switch in %s for %s',async(mode,words)=>{
     for(const scenario of ['confirmed','missing','moved','different','withdrawn']){
       let scene=scenario==='missing'?undefined:3

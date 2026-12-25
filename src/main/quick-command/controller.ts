@@ -514,8 +514,9 @@ export class CommandController {
     const inspection=!rail&&workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
+    const visibleOption = transcribe?.confirmChoice && visibleListSwitch(local, binding?.mode)
     const form = transcribe?.confirmChoice && (fixedSearchReset(local, binding?.mode) ||
-      !!visibleListSwitch(local, binding?.mode) ||
+      !!visibleOption ||
       (binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
@@ -530,6 +531,7 @@ export class CommandController {
       (boundChoice || library || reaffirmed || pageAndTab || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
+      (!visibleOption || scene !== undefined) &&
       (!pageAndTab || !this.clientUI.visibleChoice || scene !== undefined) &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&

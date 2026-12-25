@@ -500,12 +500,16 @@ export function visibleListSwitch(raw: string, mode?: string) {
   const body = raw.normalize('NFKC').replace(/ /gu,'')
     .replace(/^(?:(?:请你?|帮我|替我|给我|麻烦你?|先|再|然后|现在|接着|接下来|顺手),?){0,4}/u,'')
     .replace(/[。.!]$/u,'')
-  const target = /^(?:切换?到|切回|换到)(.+)$/u.exec(body)?.[1]
+  const target = /^(?:切换?[到回]|换[到回])(.+)$/u.exec(body)?.[1]
   const status = field === 'status' && /^(?:筛选|只看)(.+)的任务$/u.exec(body)?.[1]
   if (!target && !status) return
   for (const [id,label] of Object.entries(interfaceFields[field])) {
     if (id === 'all') continue
-    if (status === label || target === label || target === label + '标签' || target === label + '标签页') return field + '.' + id
+    if (status === label) return field + '.' + id
+    if (!target?.startsWith(label)) continue
+    const role = target.slice(label.length)
+    if (!role || /^(?:(?:[这那]个)?(?:标签页?|选项卡|页签)|[这那]一?栏)$/u.test(role) ||
+        field === 'category' && role === '分类') return field + '.' + id
   }
 }
 
