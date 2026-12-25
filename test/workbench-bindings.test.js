@@ -231,6 +231,19 @@ it('resolves named and shared hourly limits without confusing the forecast horiz
  }
 })
 
+it('distinguishes accumulated precipitation windows from discrete forecasts and separate displays',()=>{
+ const request='下周还会用，帮我搭个每小时更新的通勤工作台。用 MET Norway 按北京时间看杭州（30.2741,120.1551）和宁波（29.8683,121.5440）未来24小时的逐小时降水量。两地下一小时降水量都为0毫米时才算可出发。标出最长连续时段，有几个小时，能选一段查每小时数值。缺报空着。'
+ const {views,note}=planningBindings(request)
+ expect(views.map(v=>v.id)).toEqual(['met-hourly'])
+ expect(note).toContain('最长连续时段')
+ expect(note).toContain('可选段展开逐小时原值')
+ expect(note).toContain('"binding":"met-hourly","type":"market"')
+ expect(planningBindings(request+'另做一张独立表格。').note).not.toContain('立即调用')
+ const {note:instant}=planningBindings('按 MET Norway 比较广州（23.1291,113.2644）和深圳（22.5431,114.0579）未来24小时，北京时间逐时，找出广州气温低于16℃的时段，保留两地气温和风速原值。每小时更新。')
+ expect(instant).toContain('时点')
+ expect(instant).not.toContain('无降水')
+})
+
 it('plans requested weather measurements and applies a joint next-hour condition only to the named places',()=>{
  const text="我今天要在广州和深圳两地跑，做个通勤小工作台。用 MET Norway 看广州(23.1291,113.2644)、深圳(22.5431,114.0579)未来24小时的逐小时降水量和气温。用北京时间，看哪个时间段两边下一小时预报雨量都是 0，每小时更新；没有观测就标缺测，不推算。"
  const [rain]=planningBindings(text).views

@@ -331,6 +331,28 @@ export function planningBindings(raw){
  return {...result,note:[result.note,range].filter(Boolean).join('\n')}
 }
 
+// Match the grain of drawHourConditions. Instantaneous wind, temperature
+// and totals for the *following* hour do not represent the same interval.
+function hourlyAdvice(raw,view,rules){
+ if(view.id!=='met-hourly'||!rules?.rows.length)return
+ const {rows,join}=rules
+ const everyHour=rows.every(r=>r.a[0]==='下一小时降水量'&&r.a[1]==='mm')
+ if(!everyHour)return '逐时预报支持调整条件、查看命中时点、最长连续命中点和原值。风速、气温只代表对应时点，不能声称整小时持续满足。'
+ const spans='可切换所有相邻命中时段，显示最长连续时段、起止和小时数。缺报不计入命中，不跨缺口拼接。'
+ const cities=rows.map(r=>r.a[2])
+ if((join!=='all'&&rows.length!==1)||!rows.every(r=>r.op==='eq'&&r.b===0)||
+    new Set(cities).size!==cities.length)return spans
+ const place=cities.join('、')
+ const actions=place+'逐小时核对下一小时降水量'+(cities.length>1?'均':'')+'为 0 mm。'+spans+
+  '可选段展开逐小时原值，调整条件后重新计算。数据和判断在同一面板联动。'
+ // Preserve explicit extra deliverables and do not dictate their layout.
+ if(separateReadings(raw)||/另(?:外|加|做|放|设)|独立|并排|导出|下载|报告|网页|快照|HTML|自定义|多图|叠加|对比图|折线图|柱状图|地图/iu.test(raw))return actions
+ const name=place.length<=26?place:cities.length+' 地'
+ const example={title:name+'逐小时预报',panels:[{binding:view.id,type:view.type,title:name+(cities.length>1?'同时':'')+'无降水的连续时段',layout:'wide'}]}
+ return actions+'若以上已覆盖需求，立即调用 research_workbench_create，标题可按主题改写：'+JSON.stringify(example)+
+  '\n宿主会按指定范围直接取数。时段统计和逐小时明细均已包含，无需先取快照、手工计算、另写 HTML 或 sharedDatasets。'
+}
+
 function planningOptions(raw){
  const views=workbenchBindings(raw)
  const text=eligibleText(raw)
@@ -373,11 +395,14 @@ function planningOptions(raw){
   }
   return {views:keep([picker]),note:'日线图已有标的切换和成交量。一张即可查看所有指定对象，避免为每项再铺同一张图。'}
  }
- const search=views.find(v=>conditionIntent(v.publicData,raw))
- if(search){
+ for(const search of views){
+  const rules=conditionIntent(search.publicData,raw)
+  if(!rules)continue
   const compact=search.id==='world-bank-trend'&&
    !/(?:另[设做加放]|单独|独立|并排|分别|分开|再加|两两|差距|差值|单列|[两二三四2-4]张)/u.test(raw)
-  const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
+  const action=hourlyAdvice(raw,search,rules)
+  const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'+
+   (action?'\n'+action:'')
   return {views:compact?[search]:views,note}
  }
  if(views.length===1&&views[0].id==='repository-packages'){
@@ -776,27 +801,42 @@ function retryableField(panel,key){
 // A schema or binding error is atomic. Keep the offer visible for a
 // correction instead of dropping back to discovery + inline snapshots.
 // Never infer failure from a chat message, a timeout or a partial result.
-export function rejectedBindingPlan(raw,reads,events){
- if(!reads?.length||reads.length>2||!reads.every(e=>e.type==='tool/call'&&e.data?.name==='research_workbench_create'))return
- const plan=planningBindings(raw)
- if(!plan.views.length)return
+export function rejectedBindingPlan(raw,reads,events,observed){
+ if(!reads?.length)return
+ const attempt=e=>e.type==='tool/call'&&e.data?.name==='research_workbench_create'
+ const start=reads.findIndex(attempt)
+ if(start<0||reads.length-start>2||!reads.slice(start).every(attempt))return
+ // Only keep a preceding public lookup if each query is a verified read
+ // of this offer. Never use the rejected payload as evidence or a recipe.
+ const plan=start?continuePublicBindings(raw,reads.slice(0,start),observed):planningBindings(raw)
+ if(!plan?.views.length)return
  const ids=new Set(plan.views.map(v=>v.id))
- for(const e of reads){
+ let webpage=false
+ for(const e of reads.slice(start)){
   const {callId,arguments:args}=e.data
   if(!callId)return
   let parsed
   try{parsed=typeof args==='string'?JSON.parse(args):args}catch{return}
-  if(!Array.isArray(parsed?.panels)||!parsed.panels.length||parsed.panels.length>30||
-    !parsed.panels.every(p=>ids.has(p?.binding)&&Object.keys(p).every(k=>retryableField(p,k))))return
+  const panels=parsed?.panels
+  if(!Array.isArray(panels)||!panels.length||panels.length>30)return
   const results=events.filter(r=>r.type==='tool/result'&&r.data?.message?.source?.callId===callId)
   if(results.length!==1)return
   const content=results[0].data.message.content
   if(content?.length!==1||content[0]?.type!=='tool-result'||content[0].isError!==true)return
   const msg=content[0].content
-  if(msg?.length!==1||msg[0]?.type!=='text'||typeof msg[0].text!=='string'||
-     !/^(?:Error: )?(?:每个面板需要有效的 title。$|本次规划未受理，尚未创建任何卡片|同一来源视图已在本轮使用|已选择来源绑定，保留该卡|invalid arguments: "panels\[\d+\]\.variant" is not a declared property)/u.test(msg[0].text))return
+  if(msg?.length!==1||msg[0]?.type!=='text'||typeof msg[0].text!=='string')return
+  const error=msg[0].text.replace(/^Error: /u,'')
+  if(error==='网页文件用 type:"files" 和 htmlFile；需持续更新的信息放在绑定数据源的原生卡上。'){
+   if(!panels.some(p=>p?.htmlFile&&p.type!=='files')||!panels.some(p=>ids.has(p?.binding))||
+      panels.some(p=>p?.binding!==undefined&&!ids.has(p.binding)))return
+   webpage=true
+   continue
+  }
+  if(!panels.every(p=>ids.has(p?.binding)&&Object.keys(p).every(k=>retryableField(p,k)))||
+     !/^(?:每个面板需要有效的 title。$|本次规划未受理，尚未创建任何卡片|同一来源视图已在本轮使用|已选择来源绑定，保留该卡|invalid arguments: "panels\[\d+\]\.variant" is not a declared property)/u.test(error))return
  }
- return {...plan,note:[plan.note,'此前提交没有创建组件。请按刚才的错误只修正面板写法，保留完整范围、指定来源和刷新需求，重新提交一次。用同一份原数交互，不要重复取数另做快照。'].filter(Boolean).join('\n')}
+ const fix=webpage?'网页类型不符。绑定已支持的交互直接用原生面板，不把随时间变化的结果复制为网页或静态表。独立要求的网页保留，使用 type="files" 和 htmlFile。':'请按刚才的错误只修正面板写法。'
+ return {...plan,note:[plan.note,'此前提交没有创建组件。'+fix+'保留完整范围、指定来源和刷新需求，重新提交一次。用同一份原数交互，不要重复取数另做快照。'].filter(Boolean).join('\n')}
 }
 
 // Only descriptions shrink. The first request keeps every authorized tool and

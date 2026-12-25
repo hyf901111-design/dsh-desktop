@@ -612,8 +612,9 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
            '已核对本轮证券身份、合并报表口径和完整年度。若涵盖需求，只提交一个 income-ledger，type="market"，layout="wide"，省略 compose。可选年份或公司，按同一科目比较金额及净利率差（百分点），可切换走势与原表查披露日。净利率与归母净利率分列。历史快照，不附加行情或增长速览。':
           '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。',offer.suggestion)
       }
-      const retry=!availableSources.length&&rejectedBindingPlan(human.text,reads,events.slice(currentUser+1))
-      if(retry)return bindingPlanningContext(request,tools,retry.views,retry.note)
+      const retry=(!availableSources.length||reads[0]?.data?.name!==CREATE_TOOL)&&
+        rejectedBindingPlan(human.text,reads,events.slice(currentUser+1),observedSources)
+      if(retry)return bindingPlanningContext(request,tools,retry.views,[sourceDirectory,retry.note].filter(Boolean).join('\n'))
       const continued=continuePublicBindings(human.text,reads,observedSources)
       if(continued)return bindingPlanningContext(request,tools,continued.views,[
         continued.note,sourceDirectory,
