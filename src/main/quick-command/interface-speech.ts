@@ -542,7 +542,7 @@ const editUndo = '(?:撤销掉?|撤回来?|撤掉|撤了|退回|回退)(?:一下
 const backOneEdit = /^(?:请你?|麻烦你?|帮我|给我|先|把|将){0,4}(?:刚才|刚刚|上一步|上一次)的?(?:[那这]一?[个次步项笔])?的?(?:编辑|改动|修改|更改)(?:操作)?(?:请你?|麻烦你?|帮我|给我|先|只){0,3}(?:往回撤|退回|回退|撤回|撤销)一[步次](?:就成|就好|就行|即可)?[吧啊呗]?$/u
 // A redundant restoration cannot introduce a second object, a different
 // document or another operation. Keep the short-lived receipt requirement.
-const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)的(?:样子|状态)))?'
+const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)(?:的(?:样子|状态)|的?(?:看板|画布|画板)(?:的)?状态)))?'
 const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
   editUndo + editWhen + '|' + editWhen + '(?:请你?|麻烦你?)?(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
 // A board qualifier can precede or follow the time. It does not name
