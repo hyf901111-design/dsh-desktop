@@ -1,4 +1,5 @@
-import { troyAppId } from '../../shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
+import officeIcon from '../../../packages/digital-efund/assets/office.svg?inline'
 import troyIcon from '../../../packages/odyssey-troy/art/horse.svg?inline'
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
 import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
@@ -114,8 +115,13 @@ const troy: FactoryApp = {
   description: '伊利亚特篇。第一章在奥德修斯阵营指挥三名同伴夜袭特洛伊。第二章率领特洛伊城邦守军，拦住从斯开亚门攻向王宫的希腊军。'
 }
 
+const office: FactoryApp = {
+  id: digitalEfundAppId, name: '数字易方达', icon: officeIcon,
+  description: '走进三维办公区，与易方达主智能体对话、开会和协作。'
+}
+
 export function listWorkspaceApps(): FactoryApp[] {
-  return [troy, ...listFactoryApps().filter(app => app.id !== troy.id)]
+  return [troy, office, ...listFactoryApps().filter(app => app.id !== troy.id && app.id !== office.id)]
 }
 
 export function getFactoryIconAssignments(currentId?: string) {
@@ -130,6 +136,7 @@ export function getFactoryIconAssignments(currentId?: string) {
 
 export function getFactoryApp(id: FactoryAppId): FactoryApp | undefined {
   if (id === troy.id) return troy
+  if (id === office.id) return office
   const app = listings.get(id)
   return app?.listed ? manifest(app) : undefined
 }

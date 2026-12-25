@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { defaultNavigationShortcuts, filterFactoryShortcuts, moveSidebarShortcut, normalizeNavigationShortcuts, orderedSidebar, replaceNavigationShortcut, type FactoryAppId } from '../src/shared/navigation-shortcuts'
-import { troyAppId } from '../src/shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 import { listWorkspaceApps, listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
 import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
@@ -802,7 +802,9 @@ it('shows Troy once without adding it to the personal catalog or overwriting a l
     expect(listWorkspaceApps().filter(app=>app.id===troyAppId)).toEqual([builtin])
     expect(listFactoryApps().map(app=>app.name)).toEqual(['旧版特洛伊'])
     setFactoryProfile('fresh',owner)
-    expect(listWorkspaceApps()).toEqual([builtin])
+    const office = listWorkspaceApps().find(app => app.id === digitalEfundAppId)!
+    expect(office.name).toBe('数字易方达')
+    expect(listWorkspaceApps()).toEqual([builtin,office])
     expect(listFactoryApps()).toEqual([])
   } finally {
     setFactoryProfile(null,owner)

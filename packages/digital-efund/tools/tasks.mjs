@@ -1,0 +1,710 @@
+import { randomUUID } from 'node:crypto'
+import { Notice, ensure } from './ework.mjs'
+import { assignWork, canReport, inDiscussion, messageFor, objective, revise, writeMinutes } from './meeting.mjs'
+
+// The approval view shows each brief and the sharing scope of a meeting.
+const lenses = [
+  '提出可以直接采用的方案，给出关键步骤和交付内容。',
+  '从证据与数据角度分析，标出需要核实的假设，不虚构来源。',
+  '独立复核可能的风险和反例，提出可操作的改进。',
+  '从执行角度给出优先级、依赖项和验收标准。',
+  '从使用者角度举具体例子，指出最需要解决的痛点。',
+  '给出另一种可行路径，比较适用条件和取舍。',
+  '检查边界情况、遗漏项和验证办法。',
+]
+const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
+const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
+const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
+function publicPart({ id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply }) {
+  return { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply }
+}
+const rounds = (job) => (job.past ? [...job.past, job] : [job])
+const running = (job) => rounds(job).some((r) => r.parts.some(active))
+function publicRound({ round, discussion, minutes, minutesError, assignedAt, summary, reportedAt, parts }) {
+  return {
+    round,
+    discussion: discussion?.map(publicPart),
+    minutes,
+    minutesError,
+    assignedAt,
+    summary,
+    reportedAt,
+    parts: parts.map(publicPart),
+  }
+}
+function view(job) {
+  const { id, target, text, created, mode, auto, summary, summaryError, writing, resumeAt } = job
+  return {
+    id,
+    target,
+    text,
+    created,
+    mode,
+    auto,
+    summary,
+    summaryError,
+    writing,
+    resumeAt,
+    ...publicRound(job),
+    interventions: job.interventions,
+    past: job.past?.map(publicRound),
+    stopped: job.stopped,
+  }
+}
+
+// Both opening the contact room and posting the question spend a write.
+// Reserve each pair until a minute after it completes, shared by every local
+// connection for the account. Leave four writes of headroom for other use.
+export class DeliveryWindow {
+  constructor(now = Date.now) {
+    this.now = now
+    this.holdUntil = 0
+    this.slots = new Set()
+  }
+  next() {
+    const now = this.now()
+    for (const slot of this.slots) if (slot.until <= now) this.slots.delete(slot)
+    if (this.holdUntil > now) return this.holdUntil
+    if (this.slots.size < 18) return 0
+    return Math.min(now + 61000, ...Array.from(this.slots, (slot) => slot.until))
+  }
+  reserve() {
+    const slot = { until: Infinity }
+    this.slots.add(slot)
+    return () => {
+      slot.until = this.now() + 61000
+    }
+  }
+  defer() {
+    this.holdUntil = this.now() + 61000
+  }
+}
+export class Office {
+  constructor(link, directory, budget = new DeliveryWindow()) {
+    this.budget = budget
+    this.link = link
+    this.directory = directory
+    this.version = randomUUID()
+    this.jobs = []
+    this.pending = new Map()
+    this.closed = false
+    this.cursor = undefined
+    this.activeCount = 0
+    this.checkedAt = Date.now()
+    this.updates = 0
+    this.arrival = 0
+  }
+  async close() {
+    this.closed = true
+    clearTimeout(this.timer)
+    clearTimeout(this.resume)
+    this.pending.clear()
+    this.jobs.length = 0
+    await this.link.close()
+  }
+  snapshot() {
+    const { organization, me, agents } = this.directory
+    return {
+      organization,
+      me,
+      agents,
+      version: this.version,
+      jobs: this.jobs.map(view),
+      syncing: this.syncing,
+      expired: this.expired,
+      changed: this.updates,
+    }
+  }
+  async refresh() {
+    if (!this.reloading)
+      this.reloading = this.link
+        .roster()
+        .then((directory) => {
+          ensure(!this.closed && directory.orgId === this.directory.orgId, '易方达组织已切换，请重新登录。', 401)
+          if (JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
+            this.version = randomUUID()
+            this.pending.clear()
+            this.updates++
+          }
+          this.directory = directory
+          this.checkedAt = Date.now()
+        })
+        .finally(() => {
+          this.reloading = null
+        })
+    await this.reloading
+  }
+  draft({ text, target, mode, version, auto }) {
+    ensure(!this.closed && version === this.version, '成员已变化，请刷新后重新选择。', 409)
+    ensure(typeof text === 'string' && text.trim() && text.length <= 7600, '请输入 1 至 7600 个字。')
+    const agents = this.directory.agents.filter((a) => target === '*' || a.id === target)
+    ensure(agents.length, '没有可以接收消息的主智能体。')
+    const team = target === '*',
+      split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
+      meeting = split && mode === 'meeting'
+    ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')
+    const job = {
+      id: randomUUID(),
+      created: Date.now(),
+      text: text.trim(),
+      target,
+      mode: meeting ? 'meeting' : split ? 'split' : 'same',
+      round: meeting ? 'discussion' : undefined,
+      auto: team && agents.length > 1 && auto === true,
+      version,
+      parts: agents.map((agent, i) => ({
+        id: randomUUID(),
+        agent,
+        brief: split
+          ? '分工 ' +
+            (i + 1) +
+            '/' +
+            agents.length +
+            ' · ' +
+            lenses[i % lenses.length] +
+            (i >= lenses.length ? '请结合你的专长给出独立案例。' : '')
+          : '',
+        status: 'queued',
+      })),
+    }
+    // A pending preview has no side effects, and cannot be replayed indefinitely.
+    for (const [key, plan] of this.pending) if (job.created - plan.created > 300000) this.pending.delete(key)
+    if (this.pending.size >= 10) this.pending.delete(this.pending.keys().next().value)
+    this.pending.set(job.id, job)
+    return { plan: view(job) }
+  }
+  preview(id) {
+    const plan = this.pending.get(id)
+    ensure(
+      plan && Date.now() - plan.created < 300000 && plan.version === this.version,
+      '预览已过期，请重新核对接收人。',
+      409,
+    )
+    return plan
+  }
+  async suggest(id) {
+    const plan = this.preview(id)
+    ensure(plan.mode !== 'same' && !this.planning, '请稍后再试。', 409)
+    this.planning = true
+    try {
+      // The planner receives the request and count only. Neither staff names
+      // nor anyone's private conversations are needed to divide the work.
+      const count = Math.min(12, plan.parts.length)
+      const raw = await this.link.complete(JSON.stringify({ task: plan.text, count }), [], 'plan')
+      this.preview(id)
+      let items
+      try {
+        items = JSON.parse(
+          raw
+            .trim()
+            .replace(/^```(?:json)?/i, '')
+            .replace(/```$/, ''),
+        )
+      } catch {}
+      ensure(
+        Array.isArray(items) &&
+          items.length === count &&
+          items.every((t) => typeof t === 'string' && t.trim() && t.length <= 130) &&
+          new Set(items.map((t) => t.trim())).size === count,
+        '分工建议不完整。可以直接编辑当前分工。',
+        502,
+      )
+      const suggestions = plan.parts.map((p, i) => {
+        const task = items[i % count].trim()
+        const role =
+          i < count
+            ? ''
+            : '作为独立复核人，围绕这一项工作，' + lenses[(Math.floor(i / count) - 1) % lenses.length] + ' '
+        return '分工 ' + (i + 1) + '/' + plan.parts.length + ' · ' + role + task
+      })
+      return { suggestions }
+    } finally {
+      this.planning = false
+    }
+  }
+  async command(data) {
+    if (this.expired) throw new Notice('登录已过期，请重新连接。', 401)
+    switch (data.action) {
+      case 'status':
+        return data.changed === this.updates ? { unchanged: true } : this.snapshot()
+      case 'refresh':
+        await this.refresh()
+        break
+      case 'plan':
+        return this.draft(data)
+      case 'suggest':
+        return this.suggest(data.id)
+      case 'send': {
+        if (this.jobs.some((job) => job.id === data.id)) break
+        const plan = this.preview(data.id)
+        ensure(plan.mode !== 'meeting' || data.approveMeeting === true, '请先确认会议范围和要点共享。')
+        const edits = data.briefs
+        if (edits !== undefined) {
+          ensure(
+            plan.mode !== 'same' &&
+              Array.isArray(edits) &&
+              edits.length === plan.parts.length &&
+              edits.every(
+                (e, i) =>
+                  e?.id === plan.parts[i].id && typeof e.text === 'string' && e.text.trim() && e.text.length <= 240,
+              ),
+            '请核对每个分工，单项长度为 1 至 240 字。',
+          )
+        }
+        await this.refresh()
+        if (this.jobs.some((job) => job.id === data.id)) break
+        ensure(
+          !this.closed && plan.version === this.version && this.pending.has(plan.id),
+          '组织名单已变化，请刷新后重新确认。',
+          409,
+        )
+        ensure(
+          !this.jobs.some((j) =>
+            rounds(j).some((r) =>
+              r.parts.some(
+                (p) => (inDiscussion(j) || active(p)) && plan.parts.some((i) => i.agent.id === p.agent.id),
+              ),
+            ),
+          ),
+          '这些主智能体仍在处理上一条消息，请稍候。',
+          409,
+        )
+        if (this.jobs.length >= 60) {
+          const i = this.jobs.findIndex((j) => !inDiscussion(j) && !j.writing && !running(j))
+          ensure(i >= 0, '当前任务较多，请等待部分完成。', 429)
+          this.jobs.splice(i, 1)
+        }
+        this.pending.delete(plan.id)
+        if (edits) plan.parts.forEach((p, i) => (p.brief = edits[i].text.trim()))
+        if (typeof data.auto === 'boolean') plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
+        plan.autoReport = plan.auto
+        plan.created = Date.now()
+        this.jobs.push(plan)
+        this.updates++
+        this.dispatch()
+        break
+      }
+      case 'feedback': {
+        const job = this.jobs.find((j) => j.id === data.id)
+        ensure(job?.mode === 'meeting', '未找到会议。', 404)
+        ensure(typeof data.request === 'string' && /^[\w-]{16,96}$/.test(data.request), '发言编号无效。')
+        const repeated = () => job.interventions?.some((v) => v.id === data.request)
+        if (repeated()) break
+        await this.refresh()
+        if (repeated()) break
+        ensure(
+          !this.closed &&
+            !this.expired &&
+            this.jobs.filter((j) => j.mode === 'meeting').at(-1) === job &&
+            !job.stopped,
+          '会议已关闭，请重新发起。',
+          409,
+        )
+        ensure(
+          job.version === this.version && data.version === this.version,
+          '参会成员已变化，请核对并另开会议。',
+          409,
+        )
+        ensure(
+          !this.jobs.some((j) => j !== job && (inDiscussion(j) || running(j))),
+          '有参会者仍在处理其他任务，请稍后再试。',
+          409,
+        )
+        revise(job, data)
+        this.updates++
+        this.dispatch()
+        break
+      }
+      case 'stop': {
+        const job = this.jobs.find((j) => j.id === data.id)
+        ensure(job, '未找到任务。', 404)
+        // Already accepted messages are never retracted or re-sent.
+        if (
+          inDiscussion(job) ||
+          (job.mode === 'meeting' && (job.writing || job.parts.some(active))) ||
+          job.parts.some((p) => p.status === 'queued' || (p.status === 'sending' && !p.committed))
+        ) {
+          if (inDiscussion(job)) job.round = 'cancelled'
+          job.stopped = true
+          job.writing = false
+          for (const p of job.parts) {
+            if (p.status === 'queued' || (p.status === 'sending' && !p.committed)) {
+              p.status = 'stopped'
+              p.error = ''
+            }
+          }
+          job.auto = false
+          job.resumeAt = 0
+          this.updates++
+          this.dispatch()
+        }
+        break
+      }
+      case 'retry': {
+        const job = this.jobs.find((j) => j.id === data.id)
+        const item = job?.parts.find((p) => p.id === data.part)
+        ensure(
+          item && canReport(job) && ['failed', 'overdue'].includes(item.status) && !job.writing,
+          '当前无需重试。',
+        )
+        await this.refresh()
+        ensure(
+          !job.stopped &&
+            job.parts.includes(item) &&
+            this.directory.agents.some((a) => fingerprint(a) === fingerprint(item.agent)),
+          '主智能体已变化。',
+          409,
+        )
+        ensure(
+          !this.jobs.some((j) =>
+            rounds(j).some((r) =>
+              r.parts.some((p) => (inDiscussion(j) || active(p)) && p.agent.id === item.agent.id),
+            ),
+          ),
+          '这位主智能体还有任务进行中。',
+          409,
+        )
+        if (item.status === 'overdue') {
+          // Already delivered. Only check for the correlated reply again.
+          item.status = 'waiting'
+          item.since = Date.now()
+          this.watch()
+        } else if (item.status === 'failed') {
+          ensure(!item.message || item.message === messageFor(job, item), '原会议内容已变化，请重新发起任务。', 409)
+          item.committed = false
+          item.throttled = 0
+          item.status = 'queued'
+          item.error = ''
+          this.dispatch()
+        }
+        job.summary = ''
+        job.auto = false
+        this.updates++
+        break
+      }
+      case 'summarize': {
+        const job = this.jobs.find((j) => j.id === data.id)
+        ensure(
+          job &&
+            canReport(job) &&
+            job.target === '*' &&
+            !job.writing &&
+            !job.parts.some(active) &&
+            job.parts.some((p) => p.answer),
+          '暂时没有可汇总的答复。',
+        )
+        const parts = job.parts
+        await this.refresh()
+        if (parts === job.parts && !job.stopped && !job.writing && !job.summary) void this.summarize(job)
+        break
+      }
+      default:
+        throw new Notice('不支持的操作。')
+    }
+    return this.snapshot()
+  }
+  dispatch() {
+    if (this.closed || this.expired) return
+    clearTimeout(this.resume)
+    this.resume = undefined
+    for (const job of this.jobs) {
+      let next = 0
+      for (const part of job.parts) {
+        if (part.status !== 'queued') continue
+        // Let each seat finish a committed delivery before asking it again.
+        // Other seats can start the amended task immediately.
+        if (job.past?.some((r) => r.parts.some((p) => p.agent.id === part.agent.id && active(p)))) continue
+        if (!part.agent.mine) {
+          const deadline = this.budget.next()
+          if (deadline) {
+            next = deadline
+            continue
+          }
+        }
+        if (this.activeCount >= 3) break
+        const release = part.agent.mine ? null : this.budget.reserve()
+        this.activeCount++
+        part.status = 'sending'
+        this.updates++
+        void this.run(job, part).finally(() => {
+          release?.()
+          this.activeCount--
+          this.updates++
+          this.finish(job)
+          this.dispatch()
+        })
+      }
+      if (job.resumeAt !== next) {
+        job.resumeAt = next
+        this.updates++
+      }
+      if (next && !this.resume) {
+        this.resume = setTimeout(() => this.dispatch(), Math.max(10, next - this.budget.now() + 5))
+        this.resume.unref?.()
+      }
+    }
+  }
+  async run(job, part) {
+    try {
+      const a = part.agent
+      if (Date.now() - this.checkedAt > 30000) await this.refresh()
+      if (part.status !== 'sending' || this.closed || this.expired) return
+      ensure(
+        this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
+        '主智能体已变化，未发送。',
+        409,
+      )
+      if (a.mine) {
+        const text = (part.message ??= messageFor(job, part))
+        const history =
+          job.target === '*'
+            ? []
+            : this.jobs
+                .filter((j) => j.target === a.id && j.parts[0].answer && j.created < job.created)
+                .slice(-5)
+                .flatMap((j) => [
+                  { role: 'user', content: j.text.slice(0, 3000) },
+                  { role: 'assistant', content: j.parts[0].answer.slice(0, 5000) },
+                ])
+        part.committed = true
+        part.answer = await this.link.complete(text, history, 'answer', part.id)
+        part.status = 'answered'
+        part.answeredAt = Date.now()
+        part.arrival = ++this.arrival
+        return
+      }
+      await this.prepareCursor()
+      if (this.closed || part.status !== 'sending') return
+      const to = await this.link.open(a)
+      if (this.closed || part.status !== 'sending') return
+      if (part.to) ensure(part.to.room === to.room && part.to.sender === to.sender, '原会话已变化，未重复发送。', 409)
+      part.to = to
+      // Resolve the shareable notes after the asynchronous room checks:
+      // a recall while the room was opening can have removed the digest.
+      const text = (part.message ??= messageFor(job, part))
+      part.committed = true
+      await this.link.deliver(to, part.id, text)
+      part.since = Date.now()
+      if (!part.answer && part.status !== 'recalled') part.status = 'waiting'
+      this.watch()
+    } catch (e) {
+      if (e.status === 401) this.expired = true
+      if (part.status === 'stopped' || part.status === 'recalled' || this.closed) return
+      if (e.rateLimited && !part.agent.mine && !part.answer) {
+        this.budget.defer()
+        part.committed = false
+        if (job.stopped || part.superseded) {
+          part.status = 'stopped'
+          return
+        }
+        part.throttled = (part.throttled || 0) + 1
+        if (part.throttled <= 2) {
+          part.status = 'queued'
+          return
+        }
+      }
+      if (!part.answer) {
+        part.status = 'failed'
+        part.error = detail(e)
+      }
+    }
+  }
+  // Establish a high-water mark before the first send. Discard pre-existing
+  // events, never acknowledge the desktop's inbox, and retain only answers to
+  // messages sent by this session. Large accounts use sparse cursor seeks.
+  async prepareCursor() {
+    if (this.cursor !== undefined) return
+    if (!this.preparing)
+      this.preparing = (async () => {
+        let lo = 0,
+          hi = Infinity,
+          step = 0
+        while (!this.closed) {
+          const after = Number.isFinite(hi) ? lo + Math.floor((hi - lo) / 2) : lo + step
+          const rows = await this.link.history(after)
+          if (rows.length) {
+            lo = rows.at(-1).seq
+            if (rows.length < 50) break
+            step = Math.max(step * 2, 1000)
+          } else if (after === lo) break
+          else hi = after
+          if (hi - lo <= 1) break
+        }
+        this.cursor = lo
+      })().finally(() => {
+        this.preparing = null
+      })
+    return this.preparing
+  }
+  accept(entry) {
+    for (const meeting of this.jobs)
+      for (const job of rounds(meeting)) {
+        for (const part of job.discussion ? [...job.discussion, ...job.parts] : job.parts) {
+          if (!part.to || (!part.committed && !part.reply)) continue
+          const msg = entry.message
+          if (entry.id && (entry.deleted || msg?.recalled) && (entry.id === part.reply || entry.id === part.id)) {
+            part.answer = ''
+            part.ownerReply = ''
+            part.status = 'recalled'
+            if (job.discussion?.includes(part)) {
+              // Never reuse a digest after a source has been withdrawn.
+              job.minutes = ''
+              job.minutesError = '有发言已撤回，后续分工不再附带会议要点。'
+              for (const work of job.parts) if (!work.committed) work.message = undefined
+              if (meeting.past?.at(-1) === job && inDiscussion(meeting))
+                for (const pending of meeting.parts) if (!pending.committed) pending.message = undefined
+            }
+            job.summary = ''
+            this.updates++
+          }
+          if (
+            !msg ||
+            msg.recalled ||
+            msg.roomId !== part.to.room ||
+            msg.replyTo !== part.id ||
+            part.status === 'recalled'
+          )
+            continue
+          if (msg.senderId === part.agent.id) {
+            part.ownerReply = String(msg.text ?? '').slice(0, 8000)
+            this.updates++
+          } else if (msg.senderId === part.to.sender) {
+            if (entry.id === part.reply && part.status === 'answered') continue
+            part.reply = entry.id
+            if (msg.groupRunFailed) {
+              part.answer = ''
+              part.status = 'unavailable'
+              part.error = '主智能体未能完成任务。可在原会话查看原因。'
+              this.updates++
+              continue
+            }
+            part.error = ''
+            part.answer = String(msg.text ?? '')
+              .trim()
+              .slice(0, 12000)
+            if (msg.attachments?.length) part.answer += '\n（含附件，可在 EWork 原会话查看）'
+            if (part.answer) {
+              part.status = 'answered'
+              part.answeredAt = Date.now()
+              part.arrival = ++this.arrival
+              this.updates++
+            }
+          }
+        }
+      }
+  }
+  watch() {
+    if (this.timer || this.closed || this.expired) return
+    const waiting = this.jobs.filter((j) => rounds(j).some((r) => r.parts.some((p) => p.status === 'waiting')))
+    if (!waiting.length) return
+    const wait = this.syncing ? 4500 : 1750
+    this.timer = setTimeout(async () => {
+      try {
+        do {
+          const items = await this.link.history(this.cursor)
+          for (const item of items) {
+            this.accept(item)
+            this.cursor = item.seq
+          }
+          if (items.length < 50) break
+        } while (!this.closed)
+        if (this.syncing) {
+          this.syncing = false
+          this.updates++
+        }
+      } catch (e) {
+        if (e.status === 401) this.expired = true
+        this.syncing = true
+        this.updates++
+      }
+      this.timer = undefined
+      for (const job of waiting) {
+        for (const turn of rounds(job))
+          for (const p of turn.parts)
+            if (p.status === 'waiting' && Date.now() - p.since > 180000) {
+              p.status = 'overdue'
+              this.updates++
+            }
+        this.finish(job)
+      }
+      this.dispatch()
+      this.watch()
+    }, wait)
+    this.timer.unref?.()
+  }
+  finish(job) {
+    if (this.closed || this.expired || job.stopped || job.writing || job.parts.some(active) || job.summary) return
+    if (job.round === 'discussion') return void this.conclude(job)
+    if (!canReport(job) || !job.auto) return
+    if (job.parts.some((p) => p.answer)) void this.summarize(job)
+  }
+  async conclude(job) {
+    // Claim the transition synchronously. A send completion and a history
+    // poll may both observe the last answer in the same event-loop turn.
+    job.round = 'minutes'
+    job.resumeAt = 0
+    this.updates++
+    const generation = job.parts
+    const entries = job.parts.filter((p) => p.answer && p.status === 'answered')
+    const proposed = entries.map((p) => p.answer)
+    let minutes = ''
+    try {
+      if (entries.length > 1) minutes = await writeMinutes(this.link, job, entries)
+      else job.minutesError = entries.length ? '只有一份发言，已跳过共享。' : '未收到可用发言，本次会议没有下发分工。'
+    } catch (e) {
+      if (e.status === 401) this.expired = true
+      if (job.parts !== generation) return
+      job.minutesError = '未能生成会议要点，本轮不共享发言，仅发送原定分工。'
+    }
+    if (this.closed || this.expired || job.parts !== generation || job.round !== 'minutes') return
+    if (!entries.every((p, i) => p.answer === proposed[i])) {
+      minutes = ''
+      job.minutesError = '讨论内容已变化，未共享会议要点。'
+    }
+    job.minutes = minutes
+    assignWork(job)
+    this.updates++
+    this.dispatch()
+    this.finish(job)
+  }
+  async summarize(job) {
+    const generation = job.parts
+    job.writing = true
+    job.auto = false
+    job.summaryError = ''
+    this.updates++
+    try {
+      const available = job.parts.filter((p) => p.answer)
+      const n = Math.max(64, Math.floor(24000 / available.length))
+      // Only the current, explicitly approved team replies can be synthesized.
+      const inputs = available.map((p, i) => ({
+        number: i + 1,
+        brief: p.brief.slice(0, Math.min(240, n)),
+        answer: p.answer.slice(0, n),
+      }))
+      const prompt = JSON.stringify({
+        task: objective(job),
+        missing: job.parts.length - available.length,
+        contributions: inputs,
+      })
+      const report = await this.link.complete(prompt, [], 'summary')
+      if (
+        !this.closed &&
+        !job.stopped &&
+        job.parts === generation &&
+        available.every((p, i) => p.answer && p.answer.slice(0, n) === inputs[i].answer)
+      ) {
+        job.summary = report
+        job.reportedAt = Date.now()
+      }
+    } catch (e) {
+      if (e.status === 401) this.expired = true
+      if (job.parts === generation && !job.stopped) job.summaryError = detail(e)
+    } finally {
+      if (job.parts === generation) {
+        job.writing = false
+        this.updates++
+      }
+    }
+  }
+}

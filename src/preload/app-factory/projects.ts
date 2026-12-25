@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import type { OfficePages, OfficeReply } from '../../shared/digital-office'
 import type { TroyJob, TroyReply } from '../../shared/troy-night'
 import type {ChatAppLink, ChatAppOrigin} from '../../shared/chat-app-publication'
 import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope, FactoryConversationScope, FactoryConversationView, FactoryConversationLocation } from '../../shared/app-factory-projects'
@@ -16,6 +17,9 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
 }
 export const factoryProjects = {
   troyNight: (owner:string,job:TroyJob):Promise<TroyReply> => ipcRenderer.invoke('app-factory:troy-night',owner,job),
+  readOffice: (): Promise<OfficePages> => ipcRenderer.invoke('app-factory:digital-office'),
+  office: (owner: string, data: object): Promise<OfficeReply> =>
+    ipcRenderer.invoke('app-factory:digital-office-request', owner, data),
   readTroy: (): Promise<string> => ipcRenderer.invoke('app-factory:troy'),
   listAssets: (owner:string,id:string) => request<FactoryAssetSummary[]>('listAssets',owner,id),
   readAsset: async(owner:string,id:string,assetId:string,releaseId?:string) => {

@@ -1,0 +1,211 @@
+import { esc, type Feedback, type Task } from './collaboration'
+import { portrait } from './identity'
+
+const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+// A draft belongs to one meeting. Updates to its transcript never replace
+// an input element, reset a selection or interrupt an IME composition.
+export class FeedbackBox {
+  private form = get<HTMLFormElement>('feedback')
+  private input = get<HTMLTextAreaElement>('opinion')
+  private edit = get<HTMLButtonElement>('adjust')
+  private submit = get<HTMLButtonElement>('speak')
+  private list = get('assignments')
+  private job?: Task
+  private busy = false
+  private revision = -1
+  private pending?: Feedback
+  private sample = false
+  private create = false
+  private composing = false
+  private changed = 0
+  constructor(
+    signal: AbortSignal,
+    private send: (change: Feedback) => Promise<void>,
+    private reset: () => void,
+  ) {
+    // The client intentionally blocks native form navigation in both frames.
+    this.submit.addEventListener(
+      'click',
+      (event) => {
+        event.preventDefault()
+        void this.post()
+      },
+      { signal },
+    )
+    this.edit.addEventListener('click', () => this.expand(this.list.hidden), { signal })
+    this.input.addEventListener('compositionstart', () => (this.composing = true), { signal })
+    this.input.addEventListener('compositionend', () => (this.composing = false), { signal })
+    this.input.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing || this.composing || e.keyCode === 229 || e.repeat)
+          return
+        e.preventDefault()
+        void this.post()
+      },
+      { signal },
+    )
+    this.form.addEventListener('input', () => this.dirty(), { signal })
+    this.list.addEventListener(
+      'input',
+      (e) => {
+        const input = e.target as HTMLTextAreaElement
+        if (!input.matches('textarea')) return
+        this.resize(input)
+        this.dirty()
+      },
+      { signal },
+    )
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && !e.isComposing && !this.list.hidden) {
+          e.preventDefault()
+          this.expand(false)
+          this.edit.focus()
+        }
+      },
+      { signal },
+    )
+  }
+  private resize(input: HTMLTextAreaElement) {
+    input.style.height = '0px'
+    input.style.height = Math.min(116, input.scrollHeight) + 'px'
+  }
+  private problem(text = '') {
+    const el = get('feedback-error')
+    el.hidden = !text
+    el.textContent = text
+  }
+  private assignments() {
+    return [...this.list.querySelectorAll('textarea')]
+  }
+  private fields() {
+    return this.assignments().flatMap((input, i) => {
+      const current = this.job?.parts[i]
+      const brief = input.value.trim()
+      const different = current && brief !== current.brief
+      input.closest('label')?.toggleAttribute('data-changed', !!different)
+      return different ? [{ agent: current.agent.id, brief }] : []
+    })
+  }
+  private expand(editing: boolean) {
+    if (editing && this.job && !this.list.childElementCount) {
+      this.list.innerHTML = this.job.parts
+        .map(
+          ({ agent, brief }) => `<label class="allocation">
+        <span class="caption"><i class="portrait">${portrait(agent)}</i><strong class="clip">${esc(agent.name)}</strong><span class="clip">${esc(agent.mine ? '我' : agent.owner)}</span></span>
+        <textarea maxlength="240" rows="2" aria-label="${esc(agent.name)}的分工">${esc(brief)}</textarea></label>`,
+        )
+        .join('')
+    }
+    this.list.hidden = !editing
+    get('room-feed').hidden = editing
+    get('room-tabs').hidden = editing || !this.job
+    this.edit.setAttribute('aria-expanded', String(editing))
+    get('meeting').toggleAttribute('data-editing', editing)
+    if (editing) {
+      for (const input of this.assignments()) this.resize(input)
+      this.list.scrollTop = 0
+    }
+    this.buttons()
+  }
+  private buttons() {
+    const n = this.changed
+    this.edit.textContent = (this.list.hidden ? '调整分工' : '返回讨论') + (n ? ' · ' + n : '')
+    this.submit.textContent = this.busy ? '处理中' : this.create ? '预览' : n ? '调整并发言' : '发言'
+    this.submit.disabled = this.busy || (!n && !this.input.value.trim())
+    this.edit.disabled = this.busy
+    this.input.readOnly = this.busy
+  }
+  private dirty() {
+    this.pending = undefined
+    this.problem()
+    this.changed = this.fields().length
+    this.resize(this.input)
+    this.buttons()
+  }
+  clear() {
+    this.input.value = ''
+    this.input.style.removeProperty('height')
+    this.list.replaceChildren()
+    this.changed = 0
+    this.pending = undefined
+    this.problem()
+    this.expand(false)
+  }
+  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean) {
+    const revision = job?.interventions?.length ?? 0
+    const switched = this.job?.id !== job?.id || this.sample !== sample || this.create !== create
+    this.job = job
+    this.sample = sample
+    this.create = create
+    this.form.hidden = !create && (!allowed || !job || !!job.stopped)
+    if (switched || this.form.hidden) this.clear()
+    else if (revision !== this.revision) {
+      const own = this.pending && job?.interventions?.some((v) => v.id === this.pending!.request)
+      const outdated = !own && (this.changed || this.input.value.trim())
+      const text = outdated ? this.input.value : ''
+      this.clear()
+      if (outdated) {
+        this.input.value = text
+        this.dirty()
+        this.problem('已收到新的发言，请重新核对分工。')
+      }
+    }
+    this.revision = revision
+    this.edit.hidden = create
+    this.input.placeholder = create ? '交给大家一起完成…' : job?.summary ? '继续讨论或调整成果…' : '提意见或补充需求…'
+    this.input.setAttribute('aria-label', create ? '新协作任务' : '会议发言')
+    this.input.maxLength = create ? 7000 : 1200
+    get('audience').textContent = create
+      ? '预览后再确认发送'
+      : sample
+        ? '本地演练 · 不对外发送'
+        : job
+          ? '发给 ' + job.parts.length + ' 位，所属用户可见'
+          : ''
+    this.buttons()
+  }
+  private async post() {
+    if (this.form.hidden || this.busy || this.composing || this.submit.disabled) return
+    const edits = this.fields()
+    const text = this.input.value.trim()
+    const job = this.job
+    if (!this.create && !job) return
+    if (!text && !edits.length) return
+    if (edits.some((e) => !e.brief)) {
+      if (this.list.hidden) this.expand(true)
+      this.problem('分工内容不能为空。')
+      this.assignments()
+        .find((input) => !input.value.trim())
+        ?.focus()
+      return
+    }
+    const change = (this.pending ??= {
+      id: job?.id ?? '',
+      text,
+      edits,
+      revision: this.revision,
+      request: crypto.randomUUID(),
+    })
+    this.busy = true
+    this.buttons()
+    this.problem()
+    const fields = this.assignments()
+    fields.forEach((input) => (input.readOnly = true))
+    try {
+      await this.send(change)
+      if (this.job?.id === change.id || (!change.id && !this.job)) {
+        this.clear()
+        this.reset()
+      }
+    } catch (error) {
+      if (this.pending === change) this.problem(error instanceof Error ? error.message : '发言失败，请重试。')
+    } finally {
+      this.busy = false
+      fields.forEach((input) => (input.readOnly = false))
+      this.buttons()
+    }
+  }
+}

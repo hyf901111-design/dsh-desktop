@@ -347,6 +347,19 @@ export class AccountService {
       signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? hostedReadTimeoutMs : 310000)])
     })
   }
+  async officeHostedRequest(path: 'catalog' | 'chat/completions', signal: AbortSignal, body?: string, requestId?: string) {
+    const generation = this.generation
+    try {
+      if (path === 'catalog') return await this.hostedRequest('catalog', signal)
+      if (path !== 'chat/completions' || typeof body !== 'string' || !requestId) {
+        throw Error('办公区模型请求无效。')
+      }
+      return await this.hostedRequest('chat/completions', signal, Buffer.from(body), requestId)
+    } finally {
+      if (path === 'chat/completions' && this.authenticated && generation === this.generation)
+        this.collaborationOptions.onHostedQuotaChanged?.()
+    }
+  }
   async factoryAiModel(signal: AbortSignal): Promise<{ id: string; name: string }> {
     if (!this.accountId) throw Error('请登录 EWork 后使用应用的 AI 功能。')
     const generation = this.generation

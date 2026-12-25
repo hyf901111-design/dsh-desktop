@@ -1,4 +1,4 @@
-import { troyAppId } from '../shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../shared/builtin-workspace-apps'
 import type {ChatAppReviews} from './chat-app-reviews'
 import {validChatSource, validChatSession, type ChatAppOrigin} from '../shared/chat-app-publication'
 import { DatabaseSync } from 'node:sqlite'
@@ -249,8 +249,8 @@ export class FactoryProjectStore {
       db.prepare('DELETE FROM preview_marks WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM project_models WHERE owner=? AND projectId=?').run(owner,id)
       // Deleting the former local project must not delete progress or chats
-      // owned by the built-in game under the same published identity.
-      if (id === troyAppId) {
+      // owned by the installed app under the same published identity.
+      if (id === troyAppId || id === digitalEfundAppId) {
         db.prepare("DELETE FROM app_data WHERE owner=? AND id=? AND scope='draft'").run(owner,id)
         db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=? AND publishedActiveAt IS NULL').run(owner,id)
         db.prepare("UPDATE project_conversations SET draftActiveAt=NULL, lastView='run' WHERE owner=? AND id=?").run(owner,id)

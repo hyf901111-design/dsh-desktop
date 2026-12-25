@@ -1,5 +1,5 @@
 import { renderTroy } from '../scripts/build-odyssey-troy.mjs'
-import { troyAppId } from '../src/shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
@@ -193,7 +193,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       ids.push(await page.locator('[data-home-app-shortcuts]').getByRole('button',{name:title,exact:true,includeHidden:true}).getAttribute('data-home-app'))
     }
     const homeApps=()=>page.locator('button[data-home-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.homeApp))
-    expect(await homeApps()).toEqual([troyAppId,...ids])
+    expect(await homeApps()).toEqual([troyAppId,digitalEfundAppId,...ids])
     expect(await page.locator('button[data-home-app]').last().getAttribute('aria-label')).toBe('创建新应用')
     await page.setViewportSize({width:435,height:730})
     const tray=page.locator('[data-home-app-shortcuts]')
@@ -256,12 +256,12 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await settings.getByLabel('应用名称').fill('高级报价')
     await settings.getByRole('button',{name:'保存',exact:true}).click()
     await home()
-    expect(await homeApps()).toEqual([troyAppId,...ids])
+    expect(await homeApps()).toEqual([troyAppId,digitalEfundAppId,...ids])
     expect(await firstSlot.getAttribute('aria-label')).toBe('高级报价')
     const origin=instance.origin
     await instance.close();instance=await start();page=instance.page
     expect(instance.origin).not.toBe(origin)
-    expect(await homeApps()).toEqual([troyAppId,...ids])
+    expect(await homeApps()).toEqual([troyAppId,digitalEfundAppId,...ids])
     expect(await page.locator('[data-navigation-slot="0"]').getAttribute('aria-label')).toBe('高级报价')
     const topIds=()=>page.locator('[data-workspace-native-view^="factory-app-"]').evaluateAll((buttons:HTMLElement[])=>buttons.map(b=>b.dataset.workspaceNativeView))
     expect(await topIds()).toEqual(ids)
@@ -315,12 +315,12 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       await home()
     }
     owner='second';await page.evaluate(()=> (window as any).reloadIdentity())
-    await expect.poll(homeApps).toEqual([troyAppId])
+    await expect.poll(homeApps).toEqual([troyAppId,digitalEfundAppId])
     expect(await launch('打开会议清单')).toBe('missing-app')
     await expect.poll(topIds).toEqual([])
     expect(await page.locator('[data-navigation-app^="factory-app-"]').count()).toBe(0)
     owner='first';await page.evaluate(()=> (window as any).reloadIdentity())
-    await expect.poll(homeApps).toEqual([troyAppId,...ids])
+    await expect.poll(homeApps).toEqual([troyAppId,digitalEfundAppId,...ids])
     const sidebarIds=()=>page.locator('[data-navigation-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.navigationApp))
     await page.locator('[data-navigation-slot="0"]').click()
     await page.getByRole('button',{name:'应用管理',exact:true}).click()
@@ -350,7 +350,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await success().getByRole('button',{name:'完成'}).click()
     expect(await sidebarIds()).toEqual([ids[0],ids[2]])
     await home()
-    await expect.poll(homeApps).toEqual([troyAppId,ids[0],ids[2]])
+    await expect.poll(homeApps).toEqual([troyAppId,digitalEfundAppId,ids[0],ids[2]])
     expect(await launch('打开团队报价')).toBe('missing-app')
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
@@ -368,11 +368,11 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await page.getByRole('button',{name:'永久删除'}).click()
     await page.getByRole('button',{name:'最近项目'}).waitFor()
     await home()
-    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,ids[1],ids[2]].sort())
+    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,digitalEfundAppId,ids[1],ids[2]].sort())
     await expect.poll(topIds).toEqual([ids[2]])
     expect(await sidebarIds()).toEqual([ids[2]])
     await instance.close();instance=await start();page=instance.page
-    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,ids[1],ids[2]].sort())
+    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,digitalEfundAppId,ids[1],ids[2]].sort())
     await expect.poll(topIds).toEqual([ids[2]])
     expect(await sidebarIds()).toEqual([ids[2]])
     await (await revealShortcut(ids[1]!)).click()
@@ -402,7 +402,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await recovered.getByRole('switch',{name:'上架状态'}).getAttribute('aria-checked')).toBe('false')
     expect(await recovered.getByLabel('应用说明').inputValue()).toBe('按份数计算团队报价')
     await recovered.getByRole('button',{name:'取消'}).click();await home()
-    await expect.poll(homeApps).toEqual([troyAppId,ids[2]])
+    await expect.poll(homeApps).toEqual([troyAppId,digitalEfundAppId,ids[2]])
   } finally {await instance.close();await rm(directory,{recursive:true,force:true})}
 },45000)
 

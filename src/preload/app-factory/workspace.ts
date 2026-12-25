@@ -1,4 +1,6 @@
-import { troyAppId } from '../../shared/builtin-workspace-apps'
+import { mountDigitalOffice } from './digital-office'
+import type { OfficePages } from '../../shared/digital-office'
+import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
 import type { TroyService } from '../../shared/troy-night'
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -102,6 +104,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let pendingPreview: Promise<void> = Promise.resolve()
   const iconRequests = new Set<AbortController>()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
+  let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
   let dismiss: (() => void) | undefined
@@ -169,6 +172,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     closeDialog()
     clearBoard?.(); clearBoard = undefined
     previewMarks?.dispose(); previewMarks=undefined
+    officePreview?.dispose(); officePreview = undefined
     preview?.dispose(); preview = undefined
     pendingPreview=Promise.resolve()
     root.removeAttribute('aria-labelledby')
@@ -353,6 +357,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   // ID alone is insufficient. Only the exact HTML read from the installed
   // built-in can obtain this capability, never an edited draft or import.
+  const installedOffices = new WeakMap<ProjectDraft, OfficePages>()
   const builtInTroy=new WeakMap<ProjectDraft,string>()
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
@@ -362,6 +367,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     frameHost.replaceChildren(opening)
     if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
     pendingPreview=storageQueue.then(async()=>{
+      const office = installedOffices.get(p)
+      if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
+        const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
+        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data))
+        return
+      }
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
       let html = p.html
@@ -528,10 +539,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       doc.body.dataset.appFactoryAppId=p.id
       header.classList.add('workspace-app-topbar')
       header.dataset.workspaceAppView=p.id
-      const heading=button('',()=>showProjectConversations(heading,p),'workspace-app-title af-run-conversations')
-      heading.setAttribute('aria-label','项目对话，'+p.name)
-      heading.title='项目对话'
-      configureFactoryMenuButton(heading)
+      const office = installedOffices.has(p)
+      const heading = button('', () => office ? officePreview?.show() : showProjectConversations(heading,p),
+        'workspace-app-title' + (office ? '' : ' af-run-conversations'))
+      heading.setAttribute('aria-label',(office ? '打开右侧对话，' : '项目对话，')+p.name)
+      heading.title = office ? '打开右侧对话' : '项目对话'
+      if (!office) configureFactoryMenuButton(heading)
       const icon=el('i','af-app-glyph')
       icon.setAttribute('aria-hidden','true')
       icon.style.maskImage='url("'+displayFactoryIcon(p.icon)+'")'
@@ -542,7 +555,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       heading.append(icon,title)
       if(p.hideBackButton!==true)mountRunBack()
       header.append(heading)
-      if (p.id !== troyAppId) header.append(managementButton(p))
+      if (!office && p.id !== troyAppId) header.append(managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
       draftHeader(p,next)
@@ -921,6 +934,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     } finally { opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
+    if (id === digitalEfundAppId) {
+      const app = getFactoryApp(digitalEfundAppId)!
+      const pages = await projects.readOffice()
+      const office = { ...app, owner, html: pages.html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
+      installedOffices.set(office, pages)
+      return office
+    }
     if (id === troyAppId) {
       const app = getFactoryApp(troyAppId)!
       const html = await projects.readTroy()

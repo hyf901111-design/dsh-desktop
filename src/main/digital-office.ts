@@ -1,0 +1,155 @@
+import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
+import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
+import type { OfficeReply } from '../shared/digital-office'
+import type { AccountService } from './account-service'
+import type { MessagingCloudRoute } from './messaging/cloud'
+
+type Account = Pick<
+  AccountService,
+  | 'accountId'
+  | 'generation'
+  | 'authenticated'
+  | 'messagingRequest'
+  | 'officeHostedRequest'
+  | 'subscribeSessionChanged'
+>
+const actions = new Set([
+  'attach',
+  'status',
+  'refresh',
+  'plan',
+  'suggest',
+  'send',
+  'feedback',
+  'stop',
+  'retry',
+  'summarize',
+])
+const loggedOut = () => new Notice('请在客户端登录 EWork 后重新打开数字易方达。', 401)
+const failure = (status: number, error: string): OfficeReply => ({ status, body: { error } })
+
+// Only the local collaboration engine selects a route. Credentials, private
+// profiles, account history and hosted-model streams stay in the main process.
+function transport(account: Account, current: () => boolean): OfficeTransport {
+  return async (url, init) => {
+    if (!current()) throw loggedOut()
+    const parsed = new URL(url)
+    if (parsed.origin !== 'https://updates.evanarts.com' || parsed.hash) throw new Notice('无效的组织服务。')
+    const route = parsed.pathname + parsed.search
+    const { method, signal, body } = init
+    const send = async () => {
+      if (route === '/v1/hosted-ai/catalog' && method === 'GET') return account.officeHostedRequest('catalog', signal)
+      if (route === '/v1/hosted-ai/chat/completions' && method === 'POST' && typeof body === 'string') {
+        const requestId = new Headers(init.headers).get('x-ework-request-id')
+        if (requestId) return account.officeHostedRequest('chat/completions', signal, body, requestId)
+      }
+      if (route.startsWith('/v1/messaging/')) {
+        const path = route.slice('/v1/messaging'.length)
+        const read =
+          path === '/directory' ||
+          path === '/assistant-sync/profile/athena%3Apersonal' ||
+          /^\/history\?after=\d{1,16}$/.test(path)
+        const write = path === '/contacts/assistant-chat' || path === '/messages'
+        if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
+          return account.messagingRequest(path as MessagingCloudRoute, init, signal)
+      }
+      throw new Notice('该操作不可用。', 403)
+    }
+    const response = await send()
+    if (current()) return response
+    await response.body?.cancel().catch(() => {})
+    throw loggedOut()
+  }
+}
+
+type Session = {
+  owner: string
+  generation: number
+  link: EWork
+  ready: Promise<Office>
+  office?: Office
+}
+
+// One coordination session per signed-in account generation. Detaching a
+// tab must not discard replies or send again. Logout immediately aborts work.
+export function createDigitalOffice(account: Account, profile: () => string | null) {
+  let session: Session | undefined
+  let disposed = false
+  function close() {
+    const old = session
+    session = undefined
+    if (old) void (old.office ?? old.link).close().catch(() => {})
+  }
+  const unsubscribe = account.subscribeSessionChanged(close)
+  function open(owner: string, id: string) {
+    const generation = account.generation
+    const current = () =>
+      !disposed &&
+      session === value &&
+      account.authenticated &&
+      account.generation === generation &&
+      account.accountId === id &&
+      profile() === owner
+    const link = new EWork(transport(account, current))
+    const value: Session = {
+      owner,
+      generation,
+      link,
+      ready: Promise.resolve().then(async () => {
+        const directory = await link.attach(id)
+        if (!current()) throw loggedOut()
+        return (value.office = new Office(link, directory))
+      }),
+    }
+    session = value
+    return value
+  }
+  return {
+    dispose() {
+      disposed = true
+      unsubscribe()
+      close()
+    },
+    async request(owner: unknown, data: unknown): Promise<OfficeReply> {
+      let used: Session | undefined
+      try {
+        const id = account.accountId
+        if (disposed || !id || !account.authenticated || typeof owner !== 'string' || !owner || profile() !== owner)
+          throw loggedOut()
+        const action = (data as { action?: unknown } | null)?.action
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          Array.isArray(data) ||
+          typeof action !== 'string' ||
+          !actions.has(action) ||
+          JSON.stringify(data).length > 1048576
+        )
+          return failure(400, '请求不完整。')
+        if (
+          session &&
+          (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
+        )
+          close()
+        if (!session && action !== 'attach') throw loggedOut()
+        used = session ?? open(owner, id)
+        const office = await used.ready
+        if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        const body = action === 'attach' ? { ...office.snapshot(), session: 'client' } : await office.command(data)
+        if (
+          used !== session ||
+          !account.authenticated ||
+          profile() !== owner ||
+          account.generation !== used.generation
+        )
+          throw loggedOut()
+        return { status: 200, body }
+      } catch (error) {
+        if (used && used !== session) return failure(401, '账号已切换。')
+        if (used && (!used.office || (error instanceof Notice && error.status === 401))) close()
+        if (error instanceof Notice) return failure(error.status, error.message)
+        return failure(503, '暂时无法连接办公室，请稍后重试。')
+      }
+    },
+  }
+}

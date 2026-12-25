@@ -1,0 +1,248 @@
+/* Only the resident conversation tab loads these styles. */
+body.conversation {
+  color-scheme: light dark;
+  --paper: #23262b;
+  --gold: #335da3;
+  --edge: #e8e9eb;
+  --background: #fff;
+  --alt: #f4f5f7;
+  --secondary: #595f6b;
+  --focus: #b5c9eb;
+  --outgoing: #e9f0fc;
+  --teal: #16765e;
+  --error: #af4231;
+  --send: #272a2f;
+  --on-send: #fff;
+  color: var(--paper);
+  background: var(--background);
+}
+@media (prefers-color-scheme: dark) {
+  body.conversation {
+    --paper: #e7e9ed;
+    --gold: #a5c8ff;
+    --edge: #37383b;
+    --background: #202123;
+    --alt: #2c2d30;
+    --secondary: #b7bac1;
+    --focus: #506891;
+    --outgoing: #273c58;
+    --teal: #91dbca;
+    --error: #ffbdaa;
+    --send: #e7e9ed;
+    --on-send: #1e2125;
+  }
+}
+body.conversation #meeting,
+#thread #panel,
+#thread #panel header,
+#thread #panel footer {
+  background: var(--background);
+  border-color: var(--edge);
+  color: var(--paper);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+#thread {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+#thread #panel {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  scrollbar-color: var(--focus) transparent;
+}
+#thread #panel .roster {
+  max-height: none;
+  overflow: visible;
+}
+#thread #panel ul {
+  max-height: 42dvh;
+}
+#thread #panel header {
+  gap: 8px;
+}
+#thread #panel footer {
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#thread #panel :is(.member:hover, .member[aria-current='true']),
+.close:hover,
+.select-mode,
+#room-tabs,
+.memo,
+.say,
+.allocation textarea,
+#thread #panel :is(.question, .brief) {
+  background: var(--alt);
+  border-color: var(--edge);
+}
+#thread #panel :is(.me, .member[aria-current='true']),
+.amendment .words {
+  background: var(--outgoing);
+  color: var(--paper);
+}
+#thread #panel .me {
+  margin-left: auto;
+}
+#thread #panel .member[data-unread]::after {
+  background: var(--teal);
+}
+#thread #panel .line {
+  border-color: var(--focus);
+}
+#thread #panel .question::placeholder {
+  color: var(--secondary);
+}
+#thread #panel input[type='checkbox'] {
+  accent-color: var(--gold);
+}
+#thread #panel :is(.muted, .small, .member .muted),
+.caption,
+#meeting #room-type,
+#audience,
+#opinion::placeholder,
+#direct-text::placeholder,
+#room-feed .room-empty,
+#meeting .note,
+#meeting footer button:not(.primary),
+.close {
+  color: var(--secondary);
+}
+#thread #panel :is(.brief, .brief:focus, .brief:hover, summary),
+#meeting
+  :is(#room-topic, .caption strong, .report > div:last-child, .briefing, .words, .memo div, .speech details > div),
+.allocation textarea {
+  color: var(--paper);
+}
+#meeting #room-state,
+#meeting .memo strong,
+.allocation[data-changed] .caption:after,
+#meeting .timeline-label {
+  color: var(--teal);
+}
+#meeting .amendment .change,
+#meeting .older,
+#feedback,
+#meeting footer,
+#meeting #feedback:not([hidden]) + footer:not([hidden]),
+.speech + .speech {
+  border-color: var(--edge);
+}
+#meeting .amendment .change b,
+#meeting .amendment strong,
+#thread #panel .em,
+#meeting .sound,
+#meeting .speech[data-talking] strong {
+  color: var(--gold);
+}
+#meeting .speech[data-talking] .portrait {
+  box-shadow: 0 0 0 2px var(--focus);
+  border-radius: 50%;
+}
+#meeting .caution,
+#feedback-error,
+#thread #panel .error {
+  color: var(--error);
+}
+#meeting .say:focus-within,
+.allocation textarea:focus,
+#thread #panel .brief:is(:focus, :hover),
+#direct:focus-within {
+  border-color: var(--focus);
+}
+#meeting .allocation[data-changed] textarea {
+  border-color: var(--teal);
+}
+#meeting #room-feed,
+#meeting #assignments {
+  scrollbar-color: var(--focus) transparent;
+}
+#thread .select-mode button,
+#meeting #room-tabs button {
+  color: var(--secondary);
+}
+#thread .select-mode button[aria-pressed='true'],
+#meeting #room-tabs button[aria-pressed='true'] {
+  background: var(--background);
+  color: var(--paper);
+  box-shadow: 0 1px 3px #0001;
+  font-weight: 520;
+}
+#thread .primary,
+#thread #direct button,
+#meeting .primary,
+#meeting #speak,
+#meeting #speak:hover {
+  background: var(--send);
+  color: var(--on-send);
+}
+#direct {
+  display: flex;
+  align-items: flex-end;
+  margin: 10px 16px 16px;
+  background: var(--alt);
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  padding: 8px;
+  gap: 6px;
+}
+#direct-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  max-height: 122px;
+  resize: none;
+  scrollbar-width: thin;
+  padding: 7px;
+  font-size: 14px;
+  line-height: 22px;
+  background: transparent;
+}
+#direct button {
+  border-radius: 10px;
+  width: 52px;
+  height: 34px;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+#thread #panel .close {
+  width: 26px;
+  height: 26px;
+}
+#thread #panel .clip {
+  min-width: 0;
+}
+@media (max-width: 380px) {
+  #thread #panel {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  #thread #panel .row {
+    gap: 7px;
+  }
+  #thread #panel footer {
+    gap: 8px;
+  }
+  #thread #panel header .action {
+    font-size: 12px;
+  }
+  #thread #panel ul {
+    max-height: 36dvh;
+  }
+}
+/* The compact overlay in the standalone UI is a bottom sheet. A resident
+   client tab always has its own full-height layout. */
+body.conversation #meeting:has(#feedback:not([hidden])) {
+  height: 100%;
+  max-height: none;
+}
+body.conversation #meeting:has(#feedback:not([hidden])) #room-topic {
+  max-height: 15dvh;
+}

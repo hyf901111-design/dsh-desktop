@@ -1,3 +1,5 @@
+import { officePages } from './packages/digital-efund/tools/bundle.mjs'
+import { resolve } from 'node:path'
 import { renderTroy } from './scripts/build-odyssey-troy.mjs'
 import {buildSync} from 'esbuild'
 import {readFileSync} from 'node:fs'
@@ -18,6 +20,9 @@ export default defineConfig({
     }, {
       name: 'app-factory-offline-apps',
       async generateBundle() {
+        const office = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+        this.emitFile({ type: 'asset', fileName: 'digital-efund.html', source: office.html })
+        this.emitFile({ type: 'asset', fileName: 'digital-efund-conversation.html', source: office.conversation })
         this.emitFile({ type: 'asset', fileName: 'odyssey-troy.html', source: renderTroy() })
         this.emitFile({ type: 'asset', fileName: 'document-compare.html', source: await renderDocumentCompare() })
         for (const side of ['old', 'new']) {

@@ -1,0 +1,819 @@
+import { clientThread } from './client-thread'
+import { desktop } from './desktop'
+import type { Feedback } from './collaboration'
+import { capacity, portrait, standIns, type Identity } from './identity'
+
+import { active, done, inDebate, esc, labels, type Reply, type Task } from './collaboration'
+
+type State = {
+  agents: Identity[]
+  me: string
+  organization: string
+  version: string
+  jobs: Task[]
+  syncing?: boolean
+  changed: number
+}
+type Action = { action: string; [key: string]: unknown }
+type ClientResult = State & { session?: string; plan?: Task; unchanged?: boolean; suggestions?: string[] }
+type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
+export type OfficeState = {
+  visible: Identity[]
+  selected: string
+  working: Set<string>
+  meetings: Task[]
+  connected: boolean
+  problem?: string
+  floor: number
+}
+type Stage = (state: OfficeState) => void
+const node = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const tag = (a: Identity) => (a.mine ? '我的主智能体' : a.owner + '的主智能体')
+const all = '*'
+const local = 'http://127.0.0.1:55483/'
+const key = 'digital-office-tab'
+function replyHtml(part: Reply, task: Task) {
+  const retry =
+    (task.mode !== 'meeting' || task.round === 'work') && (part.status === 'failed' || part.status === 'overdue')
+  return `<div class="line"><div class="row"><button type="button" class="em clip" data-peer="${esc(part.agent.id)}">${esc(part.agent.name)} · ${esc(part.agent.mine ? '我' : part.agent.owner)}</button>
+ <span class="muted small">${esc(labels[part.status])}</span></div>
+ ${part.brief ? '<div class="muted small">' + esc(part.brief) + '</div>' : ''}
+ ${part.answer ? '<div class="answer selectable">' + esc(part.answer) + '</div>' : ''}
+ ${part.answer ? '<button class="action small" data-handoff="' + part.id + '" data-job="' + task.id + '">交给同伴复核</button>' : ''}
+ ${part.ownerReply ? '<div class="answer selectable">' + esc(part.agent.owner) + '（本人）　' + esc(part.ownerReply) + '</div>' : ''}
+ ${part.error ? '<p class="error">' + esc(part.error) + '</p>' : ''}
+ ${retry ? '<button class="action" data-retry="' + part.id + '" data-job="' + task.id + '">' + (part.status === 'overdue' ? '重新检查答复' : '重试此分工') + '</button>' : ''}</div>`
+}
+function taskHtml(task: Task) {
+  const team = task.target === all
+  const count = task.parts.filter((p) => p.answer).length
+  const queued = task.parts.filter((p) => p.status === 'queued').length
+  const stopped = task.parts.filter((p) => p.status === 'stopped').length
+  const attention = task.parts.filter((p) => !active(p) && !p.answer && p.status !== 'stopped').length
+  const batchTime = task.resumeAt ? new Date(task.resumeAt).toLocaleTimeString('zh-CN', { hour12: false }) : ''
+  const contributions = task.parts.map((p) => replyHtml(p, task)).join('')
+  const debate = task.mode === 'meeting' && task.round !== 'work'
+  const ready = !debate && count && !task.parts.some(active)
+  return `<article><div class="me selectable">${esc(task.text)}</div>
+ ${(task.interventions ?? []).map((v) => '<div class="me selectable">第 ' + (v.revision + 1) + ' 轮 · ' + esc(v.text) + (v.edits.length ? ' 调整 ' + v.edits.length + ' 项分工' : '') + '</div>').join('')}
+ ${task.mode === 'meeting' ? '<div class="row"><button class="action" data-meeting="' + task.id + '">查看会议室 ↗</button>' + (task.round === 'minutes' ? '正在整理会议要点…' : task.round === 'cancelled' ? '会议已停止' : task.round === 'work' ? '会后分工' : '会议讨论') + '</div>' : ''}
+ ${team && task.parts.length > 1 ? `<details ${!task.summary && task.parts.length <= 4 ? 'open' : ''} data-ref="${task.id}"><summary>${debate ? '会议发言' : task.mode !== 'same' ? '分工进度' : '全体答复'} · ${count} / ${task.parts.length}${attention ? ' · ' + attention + ' 项待处理' : ''}</summary>${contributions}</details>` : contributions}
+ ${inDebate(task) && !queued ? `<div class="row"><button type="button" class="action" data-stop="${task.id}">停止后续分工</button></div>` : queued ? `<div class="row"><span class="muted">${queued} 位待发${batchTime ? ' · 预计 ' + batchTime + ' 继续' : ''}</span><button type="button" class="action" data-stop="${task.id}">停止待发</button></div>` : ''}
+ ${stopped ? `<p class="muted">已停止 ${stopped} 项，已发出的消息仍会接收答复。</p>` : ''}
+ ${task.writing ? '<div class="muted">正在汇总本次答复…</div>' : ''}
+ ${task.summaryError ? '<p class="error">' + esc(task.summaryError) + '</p>' : ''}
+ ${
+   task.summary
+     ? `<strong class="em">协作成果</strong><div class="answer selectable">${esc(task.summary)}</div>
+ <div class="row"><button class="action" data-copy="${task.id}">复制成果</button><button class="action" data-review="${task.id}">起草下一轮复核</button></div>`
+     : team && ready && !task.writing && task.parts.length > 1
+       ? `<button class="action" data-summary="${task.id}">用 EWork 汇总已有答复</button>`
+       : ''
+ }</article>`
+}
+
+export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: string) => void) {
+  const dock = node('dock'),
+    panel = node('panel'),
+    account = node<HTMLDialogElement>('account'),
+    login = node<HTMLFormElement>('connect')
+  const input = node<HTMLTextAreaElement>('message'),
+    recipient = node<HTMLButtonElement>('recipient'),
+    hint = node('hint')
+  const hosted =
+    !!desktop ||
+    (location.protocol === 'http:' &&
+      location.hostname === '127.0.0.1' &&
+      !!document.querySelector('meta[name="office-service"]'))
+  let session = ''
+  if (hosted && !desktop)
+    try {
+      session = sessionStorage.getItem(key) ?? ''
+    } catch {}
+  let state: State | undefined,
+    to = all,
+    page = 0,
+    view: View = 'closed',
+    draft: Task | undefined
+  let busy = false,
+    refreshing = false,
+    error = '',
+    generation = 0
+  const thread = clientThread(panel, input, () => {
+    if (!busy && view !== 'preview') void prepare()
+  })
+  const messages = new Map<string, string>()
+  const unread = new Map<string, string>()
+  function markRead() {
+    unread.delete(to)
+    updateComposer()
+  }
+  function updateComposer() {
+    const selected = chosen()
+    const ongoing = state?.jobs.find((job) => job.target === to && !done(job))
+    recipient.toggleAttribute('data-working', Boolean(ongoing || unread.size))
+    const status = unread.get(to)
+    let label = selected ? '给' + selected.name + '发消息…' : state ? '交给大家一起完成…' : '和大家说点什么…'
+    if (status) label = status + '，点此查看'
+    if (ongoing)
+      label =
+        ongoing.round === 'minutes'
+          ? '正在整理会议要点…'
+          : ongoing.round === 'discussion'
+            ? '会议讨论中 · 点击会议室查看'
+            : ongoing.writing
+              ? '正在汇总答复…'
+              : to === all
+                ? '协作中 · ' +
+                  ongoing.parts.filter((p) => p.answer).length +
+                  ' / ' +
+                  ongoing.parts.length +
+                  ' 位已回复'
+                : '正在等待答复…'
+    input.placeholder = label
+    const send = node<HTMLButtonElement>('send')
+    send.disabled = busy || view === 'preview'
+    send.setAttribute(
+      'aria-label',
+      view === 'preview' ? (desktop ? '请在右侧对话中确认发送' : '请在上方确认发送') : '预览并发送',
+    )
+  }
+  let handoff: { question: string; answer: string } | undefined
+  const originalBriefs = new Map<string, string>()
+  const roster = () => state?.agents ?? standIns
+  const chosen = () => state?.agents.find((x) => x.id === to)
+  function setSession(value: string) {
+    session = value
+    if (desktop) return
+    try {
+      if (session) sessionStorage.setItem(key, session)
+      else sessionStorage.removeItem(key)
+    } catch {}
+  }
+  function updateStage() {
+    const visible = roster().slice(page * capacity, (page + 1) * capacity)
+    const working = new Set<string>()
+    for (const j of state?.jobs ?? [])
+      for (const part of j.parts)
+        if (part.status === 'sending' || part.status === 'waiting') working.add(part.agent.id)
+    stage({
+      visible,
+      selected: to,
+      working,
+      meetings: state?.jobs.filter((j) => j.mode === 'meeting') ?? [],
+      connected: !!state,
+      problem: desktop && !state ? error : undefined,
+      floor: page + 1,
+    })
+    const selected = chosen()
+    node('who').textContent = selected?.name ?? (state ? '全体 ' + state.agents.length : '全体')
+    const group = visible.length ? visible.slice(0, 3) : []
+    node('portraits').innerHTML = selected ? portrait(selected) : group.map(portrait).join('')
+    recipient.title = selected ? tag(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
+    updateComposer()
+  }
+  function reset() {
+    generation++
+    to = all
+    state = undefined
+    draft = undefined
+    messages.clear()
+    unread.clear()
+    originalBriefs.clear()
+    handoff = undefined
+    input.value = ''
+    setHeight()
+    page = 0
+    setSession('')
+    updateStage()
+    close()
+  }
+  async function call(data: Action): Promise<ClientResult> {
+    const life = generation
+    const response = desktop
+      ? await desktop.request(data)
+      : await fetch('/office', {
+          method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { 'content-type': 'application/json', 'x-office-session': session },
+          body: JSON.stringify(data),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(data.action === 'suggest' ? 125000 : 60000)]),
+        })
+    const value = 'json' in response ? await response.json() : response.body
+    if (life !== generation) throw Error('会话已切换。')
+    if (response.status >= 400) {
+      if (response.status === 401 && data.action !== 'login') reset()
+      throw Error(value.error || '连接暂时不可用。')
+    }
+    return value
+  }
+  function apply(data: ClientResult) {
+    if (data.session) setSession(data.session)
+    if (data.unchanged || !data.agents || (state && state.changed > data.changed)) return
+    if (state && state.version !== data.version) {
+      draft = undefined
+      originalBriefs.clear()
+      for (const id of unread.keys()) if (id !== all && !data.agents.some((a) => a.id === id)) unread.delete(id)
+    }
+    if (state) {
+      for (const job of data.jobs) {
+        const prev = state.jobs.find((j) => j.id === job.id)
+        if (done(job) && (!prev || !done(prev)) && (view !== 'chat' || to !== job.target)) {
+          const feedback = job.summary
+            ? '协作成果已就绪'
+            : job.parts.some((p) => p.answer)
+              ? '已收到答复'
+              : '有任务待处理'
+          unread.set(job.target, feedback)
+        }
+      }
+    }
+    state = data
+    if (to !== all && !chosen()) {
+      to = all
+      input.value = ''
+      view = 'list'
+      error = '此前选择的主智能体已不可用。'
+    }
+    if (chosen()) page = Math.floor(state.agents.findIndex((a) => a.id === to) / capacity)
+    if (page * capacity >= roster().length) page = 0
+    updateStage()
+  }
+  function setHeight() {
+    input.style.height = '24px'
+    const height = Math.max(24, Math.min(104, input.scrollHeight))
+    input.style.height = height + 'px'
+    dock.style.setProperty('--extra', height - 24 + 'px')
+  }
+  function close() {
+    panel.hidden = true
+    panel.replaceChildren()
+    thread?.close()
+    view = 'closed'
+    draft = undefined
+    handoff = undefined
+    error = ''
+    recipient.setAttribute('aria-expanded', 'false')
+    updateComposer()
+    hint.hidden = true
+  }
+  const button = (action: string, text: string, cls = 'action') =>
+    `<button type="button" class="${cls}" data-act="${action}">${text}</button>`
+  function draw(bottom = false) {
+    if (view === 'closed') return
+    const scroll = panel.scrollTop
+    const pinned = panel.scrollHeight - scroll - panel.clientHeight < 45
+    const expanded = new Set([...panel.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-ref')))
+    const oldFilter = panel.querySelector<HTMLInputElement>('#search')?.value
+    const selected = chosen()
+    const jobs = state?.jobs.filter((j) => j.target === to) ?? []
+    const count = roster().length
+    let title = '',
+      html = '',
+      tools = ''
+    if (!state) {
+      title = '办公室预览'
+      html = desktop
+        ? '<p>使用当前 EWork 账号连接主智能体。</p>' + button('login', '重新连接', 'primary')
+        : hosted
+          ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
+          : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
+    } else if (view === 'list') {
+      title = handoff ? '选择复核人' : esc(state.organization) + ' · ' + count + ' 位主智能体'
+      tools = button('refresh', '刷新')
+      const members = state.agents
+        .map(
+          (a) =>
+            `<button type="button" class="member" ${unread.has(a.id) ? 'data-unread' : ''} aria-current="${a.id === to}" data-peer="${esc(a.id)}"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(a.name)}</strong><span class="muted clip">${esc(tag(a))}</span></button>`,
+        )
+        .join('')
+      const floors = Math.ceil(count / capacity)
+      html = `${count > 7 ? '<input id="search" type="search" class="question" placeholder="搜索主智能体或所属用户" aria-label="搜索主智能体或所属用户">' : ''}
+      <button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>
+      ${floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
+      <div class="roster">${members || '<p class="muted">组织里暂时没有已开放对话的主智能体。</p>'}</div>
+      <footer><span class="muted clip">${esc(state.me)}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
+    } else if (view === 'preview' && draft) {
+      const single = draft.target !== all
+      title = single ? '发送给 ' + esc(selected?.name) : '确认协作 · ' + draft.parts.length + ' 位'
+      const shared = draft.parts.some((p) => !p.agent.mine)
+      const meeting = draft.mode === 'meeting'
+      const large = draft.parts.filter((p) => !p.agent.mine).length * (meeting ? 2 : 1) > 18
+      const group = !single && draft.parts.length > 1
+      const modes = [
+        ['meeting', '开会协作'],
+        ['split', '直接分工'],
+        ['same', '同题征询'],
+      ]
+      const rail = group
+        ? `<div class="select-mode">${modes.map(([key, label]) => `<button type="button" data-act="${key}" aria-pressed="${key === draft!.mode}">${label}</button>`).join('')}</div>`
+        : ''
+      const rows = draft.parts
+        .map(
+          (p) =>
+            `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(p.agent.name)}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(p.agent.name + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
+        )
+        .join('')
+      html = `<div class="me selectable">${esc(draft.text)}</div>
+      ${rail}
+      <ul>${rows}</ul>
+      ${group ? `<div class="row">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>自动汇总成果</label></div>` : ''}
+      <p class="muted">${meeting ? '先收集公开建议，再将会议要点和个人分工发给已回应的主智能体。每位最多收到两条消息，所属用户也可见。' : shared ? '通过 EWork 分别发送。所属用户也能查看对应会话。' : '使用你同步的主智能体设定。'}会使用你的模型额度。${large ? '将分批发送，每分钟最多 18 次。' : ''}</p>
+      <footer>${button('edit', '返回修改')}${button('confirm', meeting ? '开会并共享要点' : single ? '确认发送' : '发送给 ' + draft.parts.length + ' 位', 'primary')}</footer>`
+    } else {
+      title = selected ? esc(selected.name) + ' · ' + esc(tag(selected)) : '全体协作'
+      tools = selected ? button('all', '回到全体') : button('list', '选择成员')
+      html = jobs.map(taskHtml).join('')
+      if (!jobs.length)
+        html =
+          '<p class="muted">' +
+          (selected
+            ? selected.mine
+              ? '已连接你同步的主智能体设定，使用 EWork 托管模型。'
+              : '在下方输入消息。所属用户也能查看这段会话。'
+            : '向 ' + count + ' 位主智能体分配任务或征询意见，发送前可以核对分工。') +
+          '</p>'
+      if (state.syncing) html += '<p class="muted">答复同步中，稍后自动重试。</p>'
+    }
+    if (view === 'chat') markRead()
+    else updateComposer()
+    panel.dataset.view = view
+    panel.innerHTML = `<header><strong class="clip">${title}</strong>${tools}<button type="button" class="close" data-act="close" aria-label="收起">×</button></header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
+    panel.hidden = false
+    recipient.setAttribute('aria-expanded', 'true')
+    for (const el of panel.querySelectorAll('details')) if (expanded.has(el.getAttribute('data-ref'))) el.open = true
+    if (oldFilter && panel.querySelector('#search')) {
+      const el = panel.querySelector<HTMLInputElement>('#search')!
+      el.value = oldFilter
+      filter(el)
+    }
+    panel.scrollTop = bottom || (view === 'chat' && pinned) ? panel.scrollHeight : scroll
+    thread?.draw(bottom)
+  }
+  function filter(el: HTMLInputElement) {
+    for (const candidate of panel.querySelectorAll<HTMLButtonElement>('.roster button'))
+      candidate.hidden = !candidate.textContent?.toLowerCase().includes(el.value.toLowerCase().trim())
+  }
+  function display(next: View, bottom = false) {
+    view = next
+    error = ''
+    hint.hidden = true
+    if (view !== 'preview') draft = undefined
+    if (view !== 'list') handoff = undefined
+    panel.scrollTop = 0
+    desktop?.showPane()
+    draw(bottom)
+  }
+  async function attach() {
+    if (!desktop || busy) return
+    busy = true
+    try {
+      apply(await call({ action: 'attach' }))
+      error = ''
+      if (view === 'offline') close()
+    } catch (e) {
+      error = e instanceof Error ? e.message : '尚未连接客户端。'
+      updateStage()
+      if (view !== 'closed') draw()
+    } finally {
+      busy = false
+      updateComposer()
+    }
+  }
+  function connect() {
+    if (desktop) {
+      display('offline')
+      void attach()
+      return
+    }
+    if (!hosted) {
+      display('offline')
+      return
+    }
+    if (account.open) return
+    node('problem').hidden = true
+    account.showModal()
+    login.querySelector('input')?.focus()
+  }
+  function select(id: string) {
+    if (!state) {
+      connect()
+      return
+    }
+    if (id !== all && !state.agents.some((a) => a.id === id)) return
+    messages.set(to, input.value)
+    if (handoff && messages.get(id)?.trim()) {
+      error = '这段对话已有草稿，请先处理草稿。'
+      draw()
+      return
+    }
+    to = id
+    input.value = messages.get(to) ?? ''
+    if (handoff) {
+      const { question, answer } = handoff
+      input.value =
+        '请独立复核下面的方案，指出遗漏或不一致，并给出修订稿。\n\n原任务\n' + question + '\n\n待复核内容\n' + answer
+      handoff = undefined
+    }
+    setHeight()
+    if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
+    updateStage()
+    display('chat', true)
+    if (!desktop) input.focus({ preventScroll: true })
+  }
+  async function act(data: Action, next: View, bottom = false) {
+    if (busy) return
+    busy = true
+    const target = to
+    const original = input.value
+    node<HTMLButtonElement>('send').disabled = true
+    for (const b of panel.querySelectorAll<HTMLButtonElement>('button:not(.close),textarea,input')) b.disabled = true
+    if (data.action === 'suggest') {
+      const button = panel.querySelector('[data-act=suggest]')
+      if (button) button.textContent = '正在拟分工…'
+    }
+    thread?.draw()
+    try {
+      const result = await call(data)
+      if (result.plan && (original !== input.value || target !== to)) return
+      if (result.plan) {
+        draft = result.plan
+        if (draft.mode !== 'same')
+          for (const p of draft.parts) {
+            const key = draft.text + '\n' + p.agent.id
+            if (originalBriefs.has(key)) p.brief = originalBriefs.get(key)!
+          }
+      } else if (result.suggestions) {
+        if (!draft || draft.id !== data.id || view !== 'preview') return
+        const plan = draft
+        plan.parts.forEach((p, i) => {
+          p.brief = result.suggestions![i]
+          originalBriefs.set(plan.text + '\n' + p.agent.id, p.brief)
+        })
+      } else apply(result)
+      if (data.action === 'send') {
+        originalBriefs.clear()
+        if (target === to && input.value === original) {
+          input.value = ''
+          setHeight()
+        }
+        if (messages.get(target) === original) messages.delete(target)
+      }
+      if (data.action === 'send' && data.approveMeeting === true && target === to) {
+        close()
+        input.blur()
+        return
+      }
+      if (target === to && (view !== 'closed' || data.action === 'plan')) display(next, bottom)
+    } catch (e) {
+      error = e instanceof Error ? e.message : '暂时无法连接 EWork。'
+      if (view === 'closed') {
+        view = 'chat'
+        desktop?.showPane()
+      }
+      if (!draft && view === 'preview') view = 'chat'
+      draw()
+      if (!session && hosted) connect()
+    } finally {
+      for (const b of panel.querySelectorAll<HTMLButtonElement>('button:disabled,textarea:disabled,input:disabled'))
+        b.disabled = false
+      busy = false
+      updateComposer()
+      thread?.draw()
+    }
+  }
+  async function prepare(mode = input.value.trim().length > 7000 ? 'split' : 'meeting', auto = true) {
+    if (!state) {
+      connect()
+      return
+    }
+    if (!input.value.trim()) {
+      display('chat', true)
+      input.focus()
+      return
+    }
+    await act({ action: 'plan', target: to, mode, text: input.value, auto, version: state.version }, 'preview')
+  }
+  panel.addEventListener(
+    'input',
+    (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.id === 'search') filter(e.target)
+      if (e.target instanceof HTMLInputElement && e.target.id === 'auto' && draft) draft.auto = e.target.checked
+      if (e.target instanceof HTMLTextAreaElement && draft) {
+        const el = e.target
+        const part = draft.parts.find((p) => p.id === el.dataset.part)
+        if (part) {
+          part.brief = el.value
+          originalBriefs.set(draft.text + '\n' + part.agent.id, el.value)
+        }
+      }
+    },
+    { signal },
+  )
+  panel.addEventListener(
+    'click',
+    async (e) => {
+      const button = (e.target as HTMLElement).closest('button')
+      if (!button) return
+      const { peer, act: action, summary, review, copy, retry, job } = button.dataset
+      if (button.dataset.meeting) {
+        close()
+        openRoom(button.dataset.meeting)
+        return
+      }
+      if (button.dataset.handoff) {
+        const task = state?.jobs.find((j) => j.id === job)
+        const answer = task?.parts.find((p) => p.id === button.dataset.handoff)?.answer
+        if (!answer || !task) return
+        if (answer.length + task.text.length > 7510) {
+          error = '原文较长，请选取需要复核的段落后复制到输入框。'
+          draw()
+          return
+        }
+        handoff = { question: task.text, answer }
+        display('list')
+        return
+      }
+      if (peer) return select(peer)
+      if (button.dataset.stop) return act({ action: 'stop', id: button.dataset.stop }, 'chat')
+      if (retry) return act({ action: 'retry', id: job, part: retry }, 'chat')
+      if (summary) return act({ action: 'summarize', id: summary }, 'chat')
+      if (review || copy) {
+        const task = state?.jobs.find((j) => j.id === (review || copy))
+        if (!task?.summary) return
+        if (copy) {
+          try {
+            await navigator.clipboard.writeText(task.summary)
+            button.textContent = '已复制'
+          } catch {
+            button.textContent = '请选中成果复制'
+          }
+        } else {
+          if (input.value.trim()) {
+            error = '请先处理当前草稿。'
+            draw()
+            return
+          }
+          const next = '请复核上一轮协作成果，指出遗漏并提出修订。\n\n' + task.summary
+          if (next.length > 7600) {
+            error = '成果较长，请选取需要复核的段落后复制到输入框。'
+            draw()
+            return
+          }
+          input.value = next
+          setHeight()
+          thread?.draft()
+          input.focus()
+        }
+        return
+      }
+      switch (action) {
+        case 'close':
+          close()
+          break
+        case 'login':
+          connect()
+          break
+        case 'all':
+          select(all)
+          break
+        case 'list':
+          display('list')
+          break
+        case 'refresh':
+          await act({ action: 'refresh' }, 'list')
+          break
+        case 'prev':
+        case 'next': {
+          const n = Math.ceil(roster().length / capacity)
+          page = (page + (action === 'next' ? 1 : -1) + n) % n
+          if (to !== all) {
+            messages.set(to, input.value)
+            to = all
+            input.value = messages.get(to) ?? ''
+            setHeight()
+          }
+          updateStage()
+          display('list')
+          break
+        }
+        case 'logout':
+          try {
+            await call({ action: 'logout' })
+          } finally {
+            reset()
+          }
+          break
+        case 'meeting':
+        case 'split':
+        case 'same':
+          if (draft?.mode !== action) await prepare(action, draft?.auto)
+          break
+        case 'edit':
+          close()
+          input.focus()
+          break
+        case 'suggest':
+          if (draft) await act({ action: 'suggest', id: draft.id }, 'preview')
+          break
+        case 'confirm':
+          if (draft) {
+            const briefs = draft.mode !== 'same' ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
+            if (briefs?.some((item) => !item.text.trim())) {
+              error = '分工不能为空，或改为同题征询。'
+              draw()
+              return
+            }
+            await act(
+              { action: 'send', id: draft.id, briefs, auto: draft.auto, approveMeeting: draft.mode === 'meeting' },
+              'chat',
+              true,
+            )
+          }
+          break
+      }
+    },
+    { signal },
+  )
+  node('dismiss').addEventListener('click', () => account.close(), { signal })
+  account.addEventListener('close', () => login.reset(), { signal })
+  login.addEventListener(
+    'submit',
+    async (e) => {
+      e.preventDefault()
+      const data = new FormData(login)
+      const btn = node<HTMLButtonElement>('login')
+      if (btn.disabled) return
+      btn.disabled = true
+      btn.textContent = '正在连接…'
+      node('problem').hidden = true
+      const pending = call({ action: 'login', username: data.get('username'), password: data.get('password') })
+      login.querySelector<HTMLInputElement>('[type=password]')!.value = ''
+      data.delete('password')
+      try {
+        apply(await pending)
+        account.close()
+        close()
+        if (!state?.agents.length) display('list')
+        else if (input.value.trim()) display('chat')
+      } catch (error) {
+        node('problem').textContent = error instanceof Error ? error.message : '连接失败。'
+        node('problem').hidden = false
+      } finally {
+        btn.disabled = false
+        btn.textContent = '登录'
+      }
+    },
+    { signal },
+  )
+  node('send').addEventListener(
+    'click',
+    (e) => {
+      e.preventDefault()
+      if (!busy && view !== 'preview') void prepare()
+    },
+    { signal },
+  )
+  recipient.addEventListener(
+    'click',
+    () => {
+      if (!state) return connect()
+      if (!panel.hidden && view === 'list') close()
+      else display('list')
+    },
+    { signal },
+  )
+  input.addEventListener(
+    'input',
+    () => {
+      originalBriefs.clear()
+      setHeight()
+      thread?.draft()
+      if (view === 'preview') close()
+    },
+    { signal },
+  )
+  input.addEventListener(
+    'focus',
+    () => {
+      if (view === 'closed' && state?.jobs.some((j) => j.target === to)) display('chat', true)
+    },
+    { signal },
+  )
+  input.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault()
+        if (view !== 'preview') void prepare()
+      }
+    },
+    { signal },
+  )
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!desktop && !account.open && !dock.contains(e.target as Node) && !busy) close()
+    },
+    { signal },
+  )
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || account.open || e.isComposing) return
+      if (!panel.hidden || dock.contains(document.activeElement)) {
+        e.preventDefault()
+        close()
+        input.blur()
+      }
+    },
+    { signal },
+  )
+  async function sync(refresh = false) {
+    if (!session || !hosted || refreshing || busy || document.hidden) return
+    refreshing = true
+    try {
+      const result = await call(refresh ? { action: 'refresh' } : { action: 'status', changed: state?.changed })
+      if (!result.unchanged) {
+        const version = state?.version
+        apply(result)
+        if (view === 'chat' || (view === 'list' && version !== state?.version)) draw()
+        if (view === 'preview' && !draft) {
+          error = '组织已更新，请核对接收人。'
+          view = 'chat'
+          draw()
+        }
+      }
+    } catch (e) {
+      if (!signal.aborted) {
+        error = e instanceof Error ? e.message : '连接失败。'
+        if (view !== 'closed') draw()
+      }
+    } finally {
+      refreshing = false
+    }
+  }
+  updateStage()
+  if (desktop) void attach()
+  else if (session) void sync(true)
+  else if (location.hash === '#connect') connect()
+  let rounds = 0
+  const timer = window.setInterval(() => {
+    rounds++
+    const working = state?.jobs.some((j) => !done(j))
+    if (working || rounds % 6 === 0) void sync(rounds % 60 === 0)
+  }, 1500)
+  signal.addEventListener('abort', () => clearInterval(timer), { once: true })
+  return {
+    thread,
+    close,
+    attach,
+    async feedback(change: Feedback) {
+      if (!state) throw Error('请先连接 EWork。')
+      const result = await call({
+        action: 'feedback',
+        version: state.version,
+        id: change.id,
+        request: change.request,
+        revision: change.revision,
+        text: change.text,
+        edits: change.edits,
+        approveMeeting: true,
+      })
+      apply(result)
+      if (view === 'chat') draw()
+    },
+    async propose(text: string) {
+      if (!state || busy) throw Error('请稍后重试。')
+      if ((to === all ? input.value : messages.get(all))?.trim()) throw Error('办公室里已有任务草稿，请先处理。')
+      select(all)
+      input.value = text
+      setHeight()
+      await prepare()
+    },
+    showTeam() {
+      select(all)
+    },
+    readMeeting(id: string) {
+      if (state?.jobs.filter((j) => j.target === all).at(-1)?.id === id) {
+        unread.delete(all)
+        updateComposer()
+      }
+    },
+    hover(person: Identity | undefined, x: number, y: number, room = false) {
+      if ((!room && !person?.name) || account.open || (!desktop && view !== 'closed')) {
+        hint.hidden = true
+        return
+      }
+      hint.textContent =
+        room || !person ? '会议室 · 点击查看' : person.name + ' · ' + (person.mine ? '我' : person.owner)
+      hint.hidden = false
+      hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 13)) + 'px'
+      hint.style.top = Math.max(6, y - 42) + 'px'
+    },
+    choose(person: Identity) {
+      select(person.id)
+    },
+  }
+}

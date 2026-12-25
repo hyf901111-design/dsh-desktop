@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dadcdd">
+<title>数字易方达</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/office.css">
+</head>
+<body>
+<main>
+  <canvas id="view" tabindex="0" aria-label="数字易方达三维办公室。拖动旋转，滚轮缩放，右键拖动平移，双击恢复全景。空格键暂停或继续人物活动，按 M 进入会议室。"></canvas>
+  <div id="hint" role="tooltip" hidden></div>
+  <button type="button" id="meeting-pin" hidden></button>
+  <div id="speech-balloon" aria-hidden="true" hidden><b></b><span></span></div>
+  <aside id="meeting" hidden aria-label="会议室">
+    <header>
+      <div><h2>会议室</h2><span id="room-type"></span></div>
+      <button type="button" class="close" data-room="close" aria-label="回到办公室">×</button>
+    </header>
+    <div id="room-topic" class="selectable"></div>
+    <div id="room-state" role="status"></div>
+    <nav id="room-tabs" aria-label="协作进展"></nav>
+    <section id="room-feed" tabindex="0" class="selectable" aria-label="会议记录"></section>
+    <section id="assignments" aria-label="调整分工" hidden></section>
+    <form id="feedback" hidden autocomplete="off">
+      <div class="say"><textarea id="opinion" rows="1" aria-label="会议发言" maxlength="1200" placeholder="提意见或补充需求…" enterkeyhint="send"></textarea>
+      <button type="button" id="speak">发言</button></div>
+      <div class="feedback-tools">
+        <button type="button" id="adjust" aria-expanded="false" aria-controls="assignments">调整分工</button>
+        <span id="audience"></span>
+      </div>
+      <div id="feedback-error" hidden role="alert"></div>
+    </form>
+    <footer id="room-actions"></footer>
+  </aside>
+  <section id="dock" aria-label="主智能体协作">
+    <section id="panel" hidden aria-label="对话"></section>
+    <form id="composer" autocomplete="off">
+      <button type="button" id="recipient" aria-label="选择主智能体" aria-expanded="false"><span id="portraits" aria-hidden="true"></span><span id="who">全体</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
+      <textarea rows="1" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>
+      <button id="send" aria-label="发送" type="button"><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    </form>
+  </section>
+  <dialog id="account" aria-labelledby="accountTitle">
+    <form id="connect" method="dialog">
+      <button id="dismiss" class="close" type="button" aria-label="关闭">×</button>
+      <h2 id="accountTitle">连接 EWork</h2>
+      <p>登录后，办公室会换成易方达组织中可以联系的主智能体。</p>
+      <input name="username" placeholder="EWork 账号" aria-label="EWork 账号" required autocomplete="username" maxlength="64">
+      <input type="password" name="password" placeholder="密码" aria-label="密码" required autocomplete="current-password" maxlength="1024">
+      <div id="problem" role="alert" hidden></div>
+      <button class="primary" id="login">登录</button>
+    </form>
+  </dialog>
+  <div id="loading" role="status" hidden></div>
+  <noscript>请启用 JavaScript 并使用支持 WebGL 2 的浏览器。</noscript>
+</main>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

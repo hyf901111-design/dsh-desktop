@@ -1,0 +1,408 @@
+import * as T from 'three'
+import type { Tour, Subject } from './camera'
+import type { OfficeState } from './chat'
+import type { makeStaff } from './actors'
+import type { FloorProgress } from './meeting'
+import { discussion, done, type Task } from './collaboration'
+import { sound } from './minutes'
+import { desktop } from './desktop'
+import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
+import type { mountChat } from './chat'
+import { Rehearsal, cast } from './rehearsal'
+import { makeDisplay } from './meeting-display'
+
+const get = (id: string) => document.getElementById(id)!
+const anchor = new T.Vector3()
+type ChatActions = ReturnType<typeof mountChat>
+
+export class Room {
+  private panel = get('meeting')
+  private pin = get('meeting-pin')
+  private pane?: MeetingPane
+  private side?: MessagePort
+  private sideVisible = false
+  private focused = false
+  private bubble = get('speech-balloon')
+  private balloonId = ''
+  private balloonPoint = new T.Vector3()
+  private wall: ReturnType<typeof makeDisplay>
+  private state!: OfficeState
+  private selected = ''
+  private guide = false
+  private sample?: Rehearsal
+  private progress?: FloorProgress
+  private signature = '-'
+  private viewed = ''
+  private phase = ''
+  constructor(
+    private tour: Tour,
+    private staff: ReturnType<typeof makeStaff>,
+    wall: T.Group,
+    private chat: () => ChatActions,
+    private request: () => void,
+    signal: AbortSignal,
+    private resume: () => void,
+  ) {
+    this.wall = makeDisplay(wall)
+    const takeControl = () => (this.guide = false)
+    window.addEventListener('pointerdown', takeControl, { signal })
+    window.addEventListener('wheel', takeControl, { signal, passive: true })
+    window.addEventListener(
+      'focusin',
+      (e) => {
+        if ((e.target as Element).closest?.('#dock,dialog')) takeControl()
+      },
+      { signal },
+    )
+    this.pin.addEventListener('click', () => this.open(), { signal })
+    if (desktop) {
+      this.panel.remove()
+      // Speech dots remain attached to each 3D character. No message excerpts
+      // or fallback transcript on the canvas, even while the right tab is closed.
+      this.bubble.remove()
+    } else this.pane = new MeetingPane(signal, (req) => this.handle(req))
+    desktop?.onPane((port) => {
+      this.side?.close()
+      this.side = port
+      this.sideVisible = false
+      port.onmessage = ({ data }) => {
+        if (data?.thread) {
+          if (this.sideVisible && !this.sample) this.chat().thread?.receive(data.thread)
+          return
+        }
+        if (data?.ready) {
+          this.render(true)
+          this.chat().thread?.connect(port)
+          return
+        }
+        if (typeof data?.visible === 'boolean') {
+          this.sideVisible = data.visible
+          if (this.focused) this.tour.reframe()
+          if (data.visible) this.render()
+          return
+        }
+        if (!Number.isSafeInteger(data?.serial) || !data.data?.action) return
+        const reply = (error?: string) => port.postMessage({ kind: 'result', serial: data.serial, error })
+        if (!this.sideVisible) {
+          reply('请展开对话屏。')
+          return
+        }
+        void this.handle(data.data).then(
+          () => reply(),
+          (e) => reply(e instanceof Error ? e.message : '暂时无法处理。'),
+        )
+      }
+    })
+    signal.addEventListener('abort', () => this.side?.close(), { once: true })
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          e.defaultPrevented ||
+          e.isComposing ||
+          e.ctrlKey ||
+          e.altKey ||
+          e.metaKey ||
+          document.querySelector('dialog[open]')
+        )
+          return
+        if (e.key === 'Escape' && this.isOpen) {
+          this.close()
+          e.preventDefault()
+        } else if (
+          e.key.toLowerCase() === 'm' &&
+          !e.repeat &&
+          !(e.target as Element).closest('textarea,input,button,[contenteditable]')
+        ) {
+          if (this.isOpen) this.close()
+          else this.open()
+          e.preventDefault()
+        }
+      },
+      { signal },
+    )
+  }
+  get isOpen() {
+    return this.focused
+  }
+  get preview() {
+    return !!this.sample
+  }
+  private get current() {
+    return this.sample?.task ?? this.state.meetings.at(-1)
+  }
+  private get job() {
+    return this.state.meetings.find((task) => task.id === this.selected) ?? this.current
+  }
+  private async handle(req: PaneRequest) {
+    this.guide = false
+    switch (req.action) {
+      case 'interact':
+        return
+      case 'close':
+        this.close()
+        break
+      case 'focus':
+        this.open(req.id)
+        break
+      case 'retry':
+        await this.chat().attach()
+        break
+      case 'play':
+        this.rehearse()
+        break
+      case 'read':
+        if (req.id) {
+          this.viewed = req.id
+          this.chat().readMeeting(req.id)
+        }
+        break
+      case 'team':
+        this.close()
+        this.chat().showTeam()
+        break
+      case 'end':
+        if (this.sample && req.id === this.sample.task.id) {
+          this.close()
+          this.staff.assign(this.state.visible, this.state.selected, this.state.working, {
+            ...this.sample.task,
+            stopped: true,
+          })
+          this.sample = undefined
+          get('dock').hidden = false
+          this.viewed = ''
+          this.render()
+          this.request()
+        }
+        break
+      case 'post': {
+        const change = req.change
+        if (!change.id && !this.current && this.state.connected) {
+          this.close()
+          await this.chat().propose(change.text)
+          return
+        }
+        if (!this.current || change.id !== this.current.id || this.current.stopped)
+          throw Error('会议已切换，请核对后再发言。')
+        this.viewed = ''
+        this.resume()
+        if (this.sample) {
+          this.sample.respond(change)
+          this.assign()
+        } else await this.chat().feedback(change)
+        return
+      }
+    }
+  }
+  setState(next: OfficeState) {
+    if (this.state && this.state.connected !== next.connected) {
+      this.close()
+      this.sample = undefined
+      get('dock').hidden = false
+      this.pane?.disconnect()
+      this.viewed = ''
+    }
+    this.state = next
+    this.assign()
+  }
+  private assign() {
+    const job = this.current,
+      actors = this.sample ? cast : this.state.visible
+    const busy = this.sample
+      ? new Set(this.sample.task.parts.filter((p) => !p.answer).map((p) => p.agent.id))
+      : this.state.working
+    this.staff.assign(actors, this.state.selected, busy, job)
+    this.signature = '-'
+    if (this.isOpen || this.side) this.render()
+    this.request()
+  }
+  rehearse() {
+    if (this.state.connected && (!desktop || this.state.meetings.length)) return
+    this.close()
+    this.chat().close()
+    this.resume()
+    this.tour.visit.leave()
+    this.sample = new Rehearsal()
+    if (this.state.connected) get('dock').hidden = true
+    this.guide = true
+    this.phase = ''
+    this.assign()
+    get('view').focus({ preventScroll: true })
+  }
+  open(id = '', guided = false) {
+    if (!guided) this.guide = false
+    this.chat().close()
+    this.selected = id
+    const job = this.job
+    if (job && done(job)) {
+      this.viewed = job.id
+      this.chat().readMeeting(job.id)
+    }
+    this.pin.hidden = true
+    this.focused = true
+    this.panel.hidden = !!desktop
+    if (desktop && !guided) desktop.showPane()
+    get('dock').hidden = true
+    this.tour.frameRoom(this.panel, this.subject())
+    this.render(true)
+    if (!guided && this.sideVisible) this.side?.postMessage({ kind: 'focus' })
+    else get('view').focus({ preventScroll: true })
+    this.request()
+  }
+  close(guided = false) {
+    if (!guided) this.guide = false
+    if (!this.isOpen) return
+    this.panel.hidden = true
+    this.focused = false
+    this.selected = ''
+    if (this.side) this.render()
+    get('dock').hidden = !!this.sample && this.state.connected
+    this.tour.leaveRoom()
+    get('view').focus({ preventScroll: true })
+    this.request()
+  }
+  private subject(): Subject {
+    const job = this.job
+    if (!job || job.id !== this.current?.id) return 'meeting'
+    if (job.id === this.progress?.id) {
+      const stage = this.progress.phase
+      if (stage === 'working' || stage === 'complete') return 'work'
+      if (stage === 'returning') return 'returning'
+    }
+    return 'meeting'
+  }
+  private describe(job: Task, short = false) {
+    const current = this.progress?.id === job.id ? this.progress : undefined
+    if (job.stopped) return '已停止'
+    if (job.summary) return '成果已就绪'
+    if (job.writing) return '正在汇总'
+    if (done(job)) return job.parts.some((p) => p.answer) ? '查看交付' : '待处理'
+    const floor =
+      job.parts.length > this.state.visible.length ? (short ? '本层 ' : '第 ' + this.state.floor + ' 层 ') : ''
+    if (current && current.phase === 'gathering')
+      return floor + '集合中  ' + current.present.length + ' / ' + current.total
+    if (job.round === 'minutes') return '整理会议要点'
+    if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
+    if (current?.phase === 'returning') return floor + '回工位  ' + current.seated.length + ' / ' + current.total
+    return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
+  }
+  private activeSpeaker() {
+    const p = this.progress,
+      job = this.current
+    if (
+      !job ||
+      job.stopped ||
+      p?.id !== job.id ||
+      p.speaker === undefined ||
+      (p.revision ?? 0) !== (job.interventions?.length ?? 0)
+    )
+      return
+    return (this.sample ? cast : this.state.visible)[p.speaker]?.id
+  }
+  private label() {
+    const job = this.job
+    if (!job) return ''
+    let label = this.describe(job)
+    if (job.interventions?.length) label = '第 ' + (job.interventions.length + 1) + ' 轮 · ' + label
+    if (job.resumeAt && !job.stopped)
+      label += ' · 下一批 ' + new Date(job.resumeAt).toLocaleTimeString('zh-CN', { hour12: false })
+    return label
+  }
+  private render(reset = false) {
+    if (!this.state) return
+    const job = this.job
+    const value: PaneState = {
+      job,
+      sample: !!this.sample,
+      connected: this.state.connected,
+      canPost: !!job && job === this.current && !job.stopped,
+      focused: this.isOpen,
+      label: this.label(),
+      speaker: this.job === this.current ? this.activeSpeaker() : undefined,
+      problem: this.state.problem,
+    }
+    if (!this.panel.hidden) this.pane?.show(value, reset)
+    this.side?.postMessage({ kind: 'state', value, reset })
+    this.signature = '-'
+  }
+  private status() {
+    const speaker = this.job === this.current ? this.activeSpeaker() : undefined,
+      label = this.label()
+    const key = label + '|' + speaker
+    if (this.signature === key) return
+    this.signature = key
+    if (!this.panel.hidden) this.pane?.indicate(label, speaker)
+    this.side?.postMessage({ kind: 'status', label, speaker })
+  }
+  private balloon() {
+    const job = this.current,
+      who = this.activeSpeaker()
+    if (!job || !who || this.job !== job || !this.staff.head(this.progress!.speaker!, this.balloonPoint)) {
+      this.bubble.hidden = true
+      return
+    }
+    const turn = discussion(job).find((p) => p.agent.id === who)
+    if (!turn?.answer) {
+      this.bubble.hidden = true
+      return
+    }
+    const anchor = this.balloonPoint.project(this.tour.camera)
+    const x = Math.round((1 + anchor.x) * 0.5 * innerWidth),
+      y = Math.round((1 - anchor.y) * 0.5 * innerHeight)
+    const { width, top, left } = this.panel.getBoundingClientRect()
+    const right = width && width < innerWidth * 0.56 ? left : innerWidth
+    const bottom = width && right === innerWidth ? top : innerHeight
+    if (x < 12 || x > right - 12 || y < 82 || y > bottom - 7 || anchor.z > 1 || anchor.z < -1) {
+      this.bubble.hidden = true
+      return
+    }
+    if (this.balloonId !== turn.id) {
+      this.balloonId = turn.id
+      const words = [...turn.answer.replace(/\s+/g, ' ').trim()]
+      this.bubble.querySelector('b')!.textContent = turn.agent.name
+      this.bubble.querySelector('span')!.textContent = words.slice(0, 32).join('') + (words.length > 32 ? '…' : '')
+    }
+    this.bubble.hidden = false
+    const w = this.bubble.offsetWidth
+    const offset = Math.max(8, Math.min(right - w - 8, x - w * 0.5))
+    const transform = 'translate3d(' + Math.round(offset) + 'px,' + (y - 8) + 'px,0) translateY(-100%)'
+    if (this.bubble.style.transform !== transform) {
+      this.bubble.style.transform = transform
+      this.bubble.style.setProperty('--pointer', Math.round(Math.max(12, Math.min(w - 12, x - offset))) + 'px')
+    }
+  }
+  update(progress: FloorProgress | undefined, dt: number) {
+    this.progress = progress
+    const sample = this.sample
+    if (sample && progress?.id === sample.task.id) {
+      if (sample.advance(dt, progress)) this.assign()
+      if (this.guide) {
+        const phase = sample.task.summary ? 'result' : progress.phase
+        if (phase !== this.phase) {
+          if (phase === 'meeting' || phase === 'result') this.open('', true)
+          if (phase === 'returning') this.close(true)
+          this.phase = phase
+        }
+      }
+    }
+    const job = this.current
+    this.wall(job, progress?.id === job?.id ? progress : undefined)
+    if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
+    if (this.isOpen || this.side) this.status()
+    if (!desktop) this.balloon()
+    const hide = !job || this.isOpen || (!sample && done(job) && this.viewed === job.id)
+    if (this.pin.hidden !== hide) this.pin.hidden = hide
+    if (!job || hide) return
+    const description = (sample ? '演练 · ' : '') + this.describe(job, true)
+    if (this.pin.dataset.label !== description) {
+      this.pin.innerHTML = (done(job) ? '<b>✓</b>' : sound) + '<span>' + description + '</span>'
+      this.pin.dataset.label = description
+      this.pin.title = '查看会议室'
+    }
+    anchor.set(-7.615, 3.228, -6.079).project(this.tour.camera)
+    const x = Math.max(94, Math.min(innerWidth - 94, (1 + anchor.x) * 0.5 * innerWidth))
+    const y = Math.max(32, Math.min(innerHeight - 117, (1 - anchor.y) * 0.5 * innerHeight))
+    const position = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0) translate(-50%,-50%)'
+    if (this.pin.style.transform !== position) this.pin.style.transform = position
+  }
+}

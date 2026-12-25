@@ -1,0 +1,146 @@
+import * as T from 'three'
+import { rearOffset } from './layout'
+import type { Surfaces } from './surfaces'
+
+// Fixed local civil-time cues avoid a location permission and keep offline
+// playback identical across machines set to the same clock.
+const night = {
+  background: 0x283443,
+  sky: 0x9dbef2,
+  ground: 0xa48b85,
+  sun: 0x799cff,
+  fill: 0xbfd9ff,
+  ambient: 1.26,
+  key: 1.16,
+  bounce: 0.83,
+  power: 1.22,
+  lamp: 1.24,
+  x: 5,
+  y: 17,
+}
+const dawn = {
+  background: 0xd6ccc3,
+  sky: 0xc1d9fa,
+  ground: 0xc49681,
+  sun: 0xffc394,
+  fill: 0xffedda,
+  ambient: 1.5,
+  key: 3.27,
+  bounce: 0.73,
+  power: 0.56,
+  lamp: 0.89,
+  x: -12,
+  y: 12,
+}
+const noon = {
+  background: 0xd6dedd,
+  sky: 0xe4f1ff,
+  ground: 0xe3cdb7,
+  sun: 0xffeed5,
+  fill: 0xfff4eb,
+  ambient: 1.59,
+  key: 2.28,
+  bounce: 0.75,
+  power: 0.22,
+  lamp: 0.64,
+  x: -4,
+  y: 28,
+}
+const dusk = {
+  background: 0xcdb9ab,
+  sky: 0xa5bdf3,
+  ground: 0xb08472,
+  sun: 0xffad72,
+  fill: 0xffdabb,
+  ambient: 1.35,
+  key: 3.91,
+  bounce: 0.79,
+  power: 0.78,
+  lamp: 1,
+  x: 9,
+  y: 11,
+}
+const keys: [number, typeof noon][] = [
+  [0, night],
+  [5, night],
+  [6.75, dawn],
+  [10, noon],
+  [14, { ...noon, x: 5 }],
+  [17.75, dusk],
+  [20, night],
+  [24, night],
+]
+
+export function daylight(date: Date) {
+  const hour = date.getHours() + (date.getMinutes() + date.getSeconds() / 60) / 60
+  const index = keys.findIndex(([at]) => at > hour)
+  const [start, a] = keys[index - 1],
+    [end, b] = keys[index]
+  const t = T.MathUtils.smoothstep(hour, start, end)
+  const mix = (x: number, y: number) => T.MathUtils.lerp(x, y, t)
+  const color = (x: number, y: number) => new T.Color(x).lerp(new T.Color(y), t)
+  return {
+    background: color(a.background, b.background),
+    sky: color(a.sky, b.sky),
+    ground: color(a.ground, b.ground),
+    sun: color(a.sun, b.sun),
+    fill: color(a.fill, b.fill),
+    ambient: mix(a.ambient, b.ambient),
+    key: mix(a.key, b.key),
+    bounce: mix(a.bounce, b.bounce),
+    power: mix(a.power, b.power),
+    lamp: mix(a.lamp, b.lamp),
+    x: mix(a.x, b.x),
+    y: mix(a.y, b.y),
+  }
+}
+
+export function lighting(scene: T.Scene, surfaces: Surfaces) {
+  const sun = new T.DirectionalLight()
+  sun.castShadow = true
+  sun.shadow.mapSize.setScalar(2048)
+  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 })
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.bias = -0.00015
+  sun.shadow.normalBias = 0.014
+  const hemi = new T.HemisphereLight()
+  const fill = new T.DirectionalLight()
+  fill.position.set(11, 16, 12)
+  sun.target.position.z = rearOffset / 2
+  scene.add(sun, sun.target, hemi, fill)
+  const lamps = [
+    [-7.43, 2.89, -5.91, 10.71, 6.15, 0xfff4e3],
+    [-8.14, 2.738, 2.89, 6.28, 4.95, 0xffdcc1],
+    [-8.26, 2.875, -1.032, 8.948, 5.29, 0xffe7c3],
+    [-3.838, 2.783, 0.095, 7.433, 4.92, 0xffe0ba],
+    [-3.515, 2.663, 6.12, 7.918, 5.383, 0xffebcd],
+    [0.024, 2.736, -5.92, 8.641, 5.603, 0xfff5e7],
+    [1.652, 3.16, 3.146, 12.63, 6.394, 0xfff4e6],
+    [7.238, 3.16, 4.817, 15.841, 7.511, 0xfff6e9],
+    [5.808, 3.154, 10.087, 15.259, 7.859, 0xfff5e1],
+    [6.931, 3.156, -2.141, 15.149, 7.806, 0xfff7e6],
+  ].map(([x, y, z, strength, dist, color]) => {
+    const light = new T.PointLight(color, 1, dist)
+    light.position.set(x, y, z)
+    scene.add(light)
+    return { light, strength }
+  })
+  const background = new T.Color()
+  scene.background = background
+  return (date: Date, inside = false) => {
+    const k = daylight(date)
+    background.copy(k.background)
+    sun.color.copy(k.sun)
+    sun.position.set(k.x, k.y, -17 + rearOffset / 2)
+    sun.intensity = k.key * (inside ? 0.24 : 1)
+    hemi.color.copy(k.sky)
+    hemi.groundColor.copy(k.ground)
+    hemi.intensity = k.ambient + (inside ? 0.416 : 0)
+    fill.color.copy(k.fill)
+    fill.intensity = k.bounce + (inside ? 0.253 : 0)
+    for (const { light, strength } of lamps)
+      light.intensity = strength * (inside ? Math.max(k.power * 0.77, 0.55) : k.power)
+    surfaces.light.color.setScalar(k.lamp)
+    surfaces.skyline.color.copy(k.sky).multiplyScalar(1.63 * (1.36 - k.power))
+  }
+}

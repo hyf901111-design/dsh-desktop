@@ -1,0 +1,168 @@
+import type { OfficeCamera } from './visit'
+import * as T from 'three'
+import type { Surfaces } from './surfaces'
+import { Kit } from './kit'
+import { chair } from './props'
+import { chairJacket } from './workspace'
+import { capacity, look, type Identity, type Look } from './identity'
+import { conference, desks } from './layout'
+import type { Task } from './collaboration'
+import { Floors } from './floors'
+import { sculpt, type Rig } from './sculpt'
+import { animate } from './motion'
+
+type Figure = { person: Identity; style: Look; rig: Rig; shadow: T.Group }
+export function makeStaff(scene: T.Scene, surfaces: Surfaces) {
+  const staff: T.Group = new T.Group()
+  staff.name = '主智能体'
+  scene.add(staff)
+  const coating = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91, metalness: 0 })
+  const seats = [...desks, ...conference].map((place, i) => {
+    const task = place.kind === 'work'
+    const mesh = Kit.build(place.id, surfaces, (k) => {
+      chair(k, task ? [0x7e953b, 0x859541, 0x9ca351, 0x758347][i % 4] : 0x90918a, task)
+      if (task) chairJacket(k, i)
+    })
+    mesh.position.set(place.x, 0, place.z)
+    mesh.rotation.y = place.yaw
+    staff.add(mesh)
+    return { place, mesh }
+  })
+  const selected = Kit.build('当前对话', surfaces, (k) =>
+    k.ring(0, 0, 0, 0.372, 0.018, 0xfbd589, surfaces.light, 1.64),
+  )
+  selected.visible = false
+  staff.add(selected)
+  // One small pulse per pending assignment. It lives in world space so it
+  // follows the worker and is occluded by the room like every other prop.
+  const signal = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1, 1),
+    new T.MeshBasicMaterial({ color: new T.Color(0xffdd91).multiplyScalar(1.62) }),
+    capacity * 3,
+  )
+  signal.count = 0
+  signal.frustumCulled = false
+  signal.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  staff.add(signal)
+  const dot = new T.Matrix4()
+  let figures: Figure[] = []
+  const floors = new Floors()
+  function remove() {
+    for (const { rig, shadow } of figures) {
+      rig.mesh.skeleton.dispose()
+      rig.mesh.geometry.dispose()
+      shadow.traverse((o) => {
+        if (o instanceof T.Mesh) o.geometry.dispose()
+      })
+      staff.remove(rig.mesh, shadow)
+    }
+    figures = []
+  }
+
+  // Hit-test the projected head and torso. A few extra pixels on the head
+  // keep moving targets touchable at a distance without stealing drag input.
+  const projected = new T.Vector3()
+  function pick(camera: OfficeCamera, x: number, y: number, canvas: HTMLCanvasElement) {
+    let near = Infinity,
+      match: Identity | undefined
+    const pixels = canvas.clientHeight
+    const perspective = camera instanceof T.PerspectiveCamera
+    const scale = perspective
+      ? pixels * camera.projectionMatrix.elements[5] * 0.5
+      : pixels / (camera.top - camera.bottom)
+    function hit(local: T.Vector3, person: Figure, r: number) {
+      const mesh = person.rig.mesh
+      projected.copy(local).applyQuaternion(mesh.quaternion).add(mesh.position).project(camera)
+      const dx = x - (projected.x + 1) * canvas.clientWidth * 0.5,
+        dy = y - (1 - projected.y) * canvas.clientHeight * 0.5
+      if (projected.z > 1 || projected.z < -1) return
+      const depth = perspective
+        ? (camera.near * camera.far) / (camera.far - (projected.z + 1) * 0.5 * (camera.far - camera.near))
+        : 1
+      const threshold = Math.max(11, (r * scale) / depth + 3)
+      const score = (dx * dx + dy * dy) / (threshold * threshold)
+      const priority = score + projected.z * 3.75
+      if (score <= 1 && priority < near) {
+        near = priority
+        match = person.person
+      }
+    }
+    for (const fig of figures) {
+      if (!fig.rig.mesh.visible) continue
+      const { face, body } = fig.rig
+      hit(face.position, fig, 0.347)
+      hit(body.position.clone().lerp(face.position, 0.51), fig, 0.328)
+      hit(body.position, fig, 0.266)
+    }
+    return match
+  }
+  function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
+    if (
+      people.length !== figures.length ||
+      people.some((p, i) => figures[i].person.id !== p.id || figures[i].person.character !== p.character)
+    ) {
+      remove()
+      for (const person of people) {
+        const style = look(person)
+        const rig = sculpt(style, surfaces, coating)
+        const shadow = Kit.build('接触影', surfaces, (k) => k.shadow(0, 0, 0, 1.037, 0.779))
+        staff.add(shadow, rig.mesh)
+        figures.push({ person, style, rig, shadow })
+      }
+    }
+    people.forEach((p, i) => (figures[i].person = p))
+    floors.assign(people, key, tasks, job)
+  }
+  function update(dt: number, time: number, yaw: number, eye?: { x: number; z: number }) {
+    signal.count = 0
+    floors.advance(dt)
+    const life = floors.visible
+    const speaker = life.speaker()
+    selected.visible = false
+    for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
+    life.workers.forEach((w, i) => {
+      const { rig, style, shadow } = figures[i]
+      const p = w.pose
+      // In walkthrough mode the camera can cross the same aisle as a
+      // moving colleague. Avoid putting the viewer inside the head mesh.
+      rig.mesh.visible = shadow.visible = !eye || Math.hypot(eye.x - p.x, eye.z - p.z) > 0.83
+      const seat = seats.find((s) => s.place === p.place)
+      if (seat) seat.mesh.rotation.y = p.chair
+      const ground = 0.011
+      if (!rig.mesh.visible) return
+      shadow.position.set(p.x, ground, p.z)
+      if (w.focus) {
+        selected.visible = true
+        selected.position.set(p.x, ground + 0.013, p.z)
+      }
+      animate(rig, style, w, time, speaker)
+      const speaking = !!life.meeting && life.meeting.phase !== 'complete' && speaker === w
+      if (speaking || (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')) {
+        for (let j = -1; j <= 1; j++) {
+          const wave = Math.pow((Math.cos(5 * time - w.phase - j * 1.26) + 1) * 0.5, 3)
+          const r = 0.035 + wave * 0.023
+          dot
+            .makeScale(r, speaking ? 0.083 + wave * 0.091 : r, r)
+            .setPosition(
+              p.x + j * 0.143 * Math.cos(yaw),
+              rig.face.position.y + 0.657 + (speaking ? 0 : wave * 0.081),
+              p.z - j * 0.143 * Math.sin(yaw),
+            )
+          signal.setMatrixAt(signal.count++, dot)
+        }
+      }
+    })
+    if (signal.count) signal.instanceMatrix.needsUpdate = true
+    return life.meeting?.progress()
+  }
+  // Anchor text to the same animated head used for picking, including
+  // seated height, turns, and the speaker leaning toward the table.
+  function head(index: number, target: T.Vector3) {
+    const rig = figures[index]?.rig
+    if (!rig?.mesh.visible) return false
+    target.copy(rig.face.position).applyQuaternion(rig.mesh.quaternion).add(rig.mesh.position)
+    target.y += 0.6
+    return true
+  }
+  return { assign, update, pick, remove, head }
+}

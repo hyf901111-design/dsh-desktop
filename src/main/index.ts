@@ -214,6 +214,7 @@ import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } f
 import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migration'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
+import { createDigitalOffice } from './digital-office'
 import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -972,6 +973,18 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile)
+  app.once('will-quit', () => digitalOffice?.dispose())
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
+    const [html, conversation] = await Promise.all([
+      readFile(join(__dirname, 'digital-efund.html'), 'utf8'),
+      readFile(join(__dirname, 'digital-efund-conversation.html'), 'utf8')
+    ])
+    return { html, conversation }
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office-request', () => mainWindow,
+    (_event, owner: unknown, data: unknown) => digitalOffice?.request(owner, data) ??
+      { status: 503, body: { error: '当前 EWork 服务不可用。' } })
   const troyService = createTroyService(join(userData, 'harness'), factoryProfile, () => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy-night', () => mainWindow,
     (_event, owner: unknown, job: Parameters<typeof troyService>[1]) => troyService(owner, job))
