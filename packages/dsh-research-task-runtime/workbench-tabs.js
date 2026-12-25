@@ -74,6 +74,10 @@ export function priceRequestContent(raw){
  return withoutViewList(raw,'movement',['raw','movement','matrix'])
 }
 
+export function annualRequestContent(raw){
+ return withoutViewList(raw,'annual',['raw','pair','annual'])
+}
+
 export function forecastRequestContent(raw){
  return withoutViewList(raw,'windows',['raw','trace','windows'])
 }

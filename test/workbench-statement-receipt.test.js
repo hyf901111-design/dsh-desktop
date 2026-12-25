@@ -41,6 +41,14 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
  const [first,second]=[...new Set(panel.artifact.rows.map(row=>row[0]))]
  const years=panel.artifact.rows.map(r=>r[1])
  const compare='对比'+first+'、'+second+'从'+years[0]+'年至'+years.at(-1)+'年的年报，逐年核对营收和归母净利润，净利率相差多少个百分点？做一个研究看板。'
+ const count=Number(years.at(-1))-Number(years[0])+1
+ const duration='只保留这'+count+'年'
+ const requestWithTabs='我在复盘'+first+'和'+second+'，做个研究工作台，用'+years[0]+'年到'+years.at(-1)+
+  '年的公开年报比较两家的营业收入和归母净利润。各年归母净利率相差多少个百分点？只做一张卡片，组件内三个页签依次看年度对比、逐年差距和原数。'+duration+'，不要自动更新。'
+ expect(annualStatementOffer(requestWithTabs,[],tool)?.hint).toContain('income')
+ expect(verifiedContext(requestWithTabs).tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ expect(verifiedContext(requestWithTabs.replace(duration,'只保留这'+(count+1)+'年'))?.tools.length).not.toBe(1)
+ expect(annualStatementOffer(requestWithTabs+'不要用这个数据源。',records,tool)).toBeUndefined()
  const exact=verifiedContext(compare)
  expect(exact.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
  expect(exact.tools[0].parameters.properties.panels.items.properties.binding.enum).toEqual(['income-ledger'])

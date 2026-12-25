@@ -1,3 +1,4 @@
+import {annualRequestContent} from './workbench-tabs.js'
 import {observedEquities} from './workbench-equity-selection.js'
 
 const documentation='https://tushare.pro/document/2?doc_id=33'
@@ -52,7 +53,13 @@ export function coversAnnualComparison(text,panel){
  if(!scope?.compare||!rows?.length)return false
  const names=new Map(rows.map(r=>[r[0],r[8]]))
  if(names.size<2||names.size>4||rows.length!==names.size*scope.years.length)return false
- let rest=text.normalize('NFKC').replace(/\s+/gu,'')
+ const count=scope.years.length
+ // Only an exact restatement of this period is redundant.
+ let rest=annualRequestContent(text).normalize('NFKC').replace(/\s+/gu,'')
+  .replace(new RegExp('(?:就)?(?:只)?保留这(?:'+count+'|'+('〇一二三四五六七八九十'[count])+')年','u'),'')
+  .replace(/^(?:我在|我想要?)(?=复盘)/u,'')
+  .replace(/(?:只做|只要|仅做|只需)一(?:张卡片|个组件)/u,'')
+  .replace(/(?:两|二|这两)家(?=的)/u,word=>names.size===2?'':word)
  for(const [name,code] of [...names].sort(([a],[b])=>b.length-a.length)){
   if(typeof name!=='string'||!name||typeof code!=='string'||!/^\d{6}\.(SH|SZ)$/u.test(code))return false
   const number=code.slice(0,6)
@@ -69,7 +76,7 @@ export function coversAnnualComparison(text,panel){
   /^(?:原始数据|原始数字|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|点一下|公开|真实|数据)/u,
   /^(?:研究|工作台|看板|页面|表格|一张|一个|个|创建|搭建|生成|建立|做|建|搭)/u,
   /^(?:请|帮我|给我|我想|我要|想要|想|看看|看|能|可以|按|把|用|来|在|有|的|了|吗|呢)/u,
-  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不)(?:刷新|更新))/u
+  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不)(?:自动)?(?:刷新|更新))/u
  ]
  rest=rest.replaceAll(String(scope.start),' ').replaceAll(String(scope.end),' ')
  while(rest){
@@ -108,6 +115,24 @@ function seriesFor(entry,symbol,years){
  if(byYear.size!==years.length)return
  const rows=years.map(y=>byYear.get(y))
  return {code,name:symbol.name,rows}
+}
+
+// A provider can return one fully specified filing per call instead of
+// a multi-year range. Do not join partial columns, pagination or releases.
+// Each of the requested fiscal years must have its own complete receipt.
+function separateFilings(group,symbol,years){
+ if(group.length!==years.length)return
+ const rows=[]
+ for(const year of years){
+  const end=year+'1231'
+  const entry=group.find(item=>item.args?.params?.period===end)
+  if(!entry||!['1',1].includes(entry.args.params.report_type)||
+     !Array.isArray(entry.response?.records)||!entry.response.records.every(row=>row?.end_date===end))return
+  const filing=seriesFor(entry,symbol,[year])
+  if(!filing)return
+  rows.push(filing.rows[0])
+ }
+ return {code:symbol.code+'.'+symbol.market,name:symbol.name,rows}
 }
 
 // A narrower follow-up may check a single amount in the same filings.
@@ -157,6 +182,7 @@ export function incomeViews(raw,observed,tool,quotePage){
    const company=seriesFor(entry,symbol,scope.years)
    if(company&&group.every(e=>e===entry||agreesWith(e,company)))return company
   }
+  return separateFilings(group,symbol,scope.years)
  })
  if(!companies.every(Boolean))return []
  const {start,end,years}=scope,period=start+'–'+end+' 年报'

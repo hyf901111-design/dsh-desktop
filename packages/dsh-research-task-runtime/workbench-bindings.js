@@ -415,7 +415,7 @@ export function pairedEquityViews(raw,observed){
 
 export function annualStatementOffer(raw,observed,tool){
  const text=eligibleText(raw)
- if(!tool||typeof text!=='string'||/来源限定|独家|公开源|只从|不要(?!更新|刷新)|不通过|仅用|只能|不用(?!更新|刷新)|不准|不接|不访问|不走|仅从|限定为|不要查|仅使用|只使用|自有|只能选|我自己的/u.test(text))return
+ if(!tool||typeof text!=='string'||/来源限定|独家|公开源|只从|不要(?!(?:自动)?(?:更新|刷新))|不通过|仅用|只能|不用(?!(?:自动)?(?:更新|刷新))|不准|不接|不访问|不走|仅从|限定为|不要查|仅使用|只使用|自有|只能选|我自己的/u.test(text))return
  const scope=incomeWindow(text)
  if(!scope)return
  const views=incomeViews(text,observed,tool)
@@ -1211,9 +1211,13 @@ export function projectDiscoveryContext(request,tools,raw,reads,observed=[]){
 // a short receipt-based call for this step only. Asking for the underlying
 // directory restores all normal tools and panel types on the next step.
 export function verifiedBindingChoice(raw,reads,views,suggestion){
- if(!suggestion||views.length!==1||!Array.isArray(reads)||!reads.length||reads.length>10||
-    typeof raw!=='string'||raw.length>350||views[0].separate||
-    extraDelivery.test(raw)||
+ if(!suggestion||views?.length!==1||!Array.isArray(reads)||!reads.length||
+    typeof raw!=='string'||raw.length>350||views[0].separate)return false
+ // Allow one audited filing per year and company, plus the identity
+ // batch and a guide. Extra instructions must survive the scope check.
+ const ledger=views[0].id==='income-ledger'&&suggestion.complete===true&&coversAnnualComparison(raw,views[0])
+ const limit=ledger?Math.max(10,views[0].artifact.rows.length+2):10
+ if(reads.length>limit||(!ledger&&extraDelivery.test(raw))||
     explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
       !(views[0].id==='github-repositories'&&e.data?.name==='web_fetch')&&
       !e.data?.name?.startsWith('ework__')))return false
