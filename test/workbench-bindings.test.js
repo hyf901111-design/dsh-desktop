@@ -109,6 +109,19 @@ it('contracts the full list of bound identifiers but never shortens a subset or 
  }
 })
 
+it('reads the target and the denominator from the request when a generated heading repeats or changes them',()=>{
+ const ask='我想看前端可视化生态，做个工作台盯 npm 里 echarts、d3、chart.js、vega、vega-lite 最近7天的下载量。这五个里按下载量排，凑到总量的 75% 至少要几个？让这个比例能调，能看到累计到哪一个包才够。每天刷新。'
+ const [panel]=planningBindings(ask).views
+ for(const title of ['前端可视化库近7日下载量与75%集中度','关注度 90%','前2项的累计占比']){
+  expect(panelComposition({...panel,title},ask)?.rows).toEqual(['share: 75%'])
+ }
+ const text='用 GitHub 看 ggml-org/whisper.cpp 和 k2-fsa/sherpa-onnx，每百个 Stars 对应多少个 Forks，按比值排。'
+ const [source]=planningBindings(text).views
+ expect(panelComposition({...source,title:'每千个 Forks 对应的 Stars'},text)?.rows[0]).toBe('ratio: 2/1 100')
+ const split=ask.replace('总量的 75%','总量的 70% 和 90%')
+ expect(panelComposition({...panel,title:'下载量集中度 75%'},split)?.rows[0]).not.toMatch(/^share:/)
+})
+
 it('separates cumulative goals from package identifiers, absolute filters and comparisons',()=>{
  const intro='用 npm 看 d3、@observablehq/plot、plotly.js 和 vega-lite 最近一周下载量，每天更新。'
  for(const [phrase,view] of [

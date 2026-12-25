@@ -203,7 +203,13 @@ function projectReadings(text,authored){
 
 // A source supplies the data shape. Choose a first reading from the
 // requested comparison or interaction, then let the reader rearrange it.
-function measurementReading(panel,text){
+function measurementReading(panel,request){
+ const title=panel.title??''
+ const text=title+' '+(request??'')
+ // A model often quotes the target in a heading. Re-parsing both as a
+ // single expression makes one threshold look like two, and may even
+ // reverse the denominator. Use the heading only for unprompted views.
+ const intent=request?.trim()||title
  const profile=panel.publicData?.profile
  const project=profile==='github-repositories',counts=profile==='npm-downloads'
  const events=profile==='usgs-earthquakes',hourly=profile==='met-hourly'
@@ -214,7 +220,7 @@ function measurementReading(panel,text){
  const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
  const places=events&&/(?:世界|全球|地震|震中)?地图|震中(?:位置|分布|坐标)|空间分布|地理分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text)&&
   !/(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止).{0,6}(?:地图|地理|位置|震中)/u.test(text)
- const layers=places&&depthLayers(text)
+ const layers=places&&depthLayers(intent)
  if(layers&&!/(?:分开|单独|独立|另[画加做]|两张).{0,7}(?:卡|图|组件|看板)/u.test(text)){
   return {rows:['depth: '+layers.join(' ')],first:onlyTable?'original':'composed'}
  }
@@ -231,7 +237,7 @@ function measurementReading(panel,text){
  const authored=cleanComposition(panel.compose)
  // One ratio per subject has a different denominator from a share
  // of the whole group. A formula must never introduce another repo.
- const ratio=project&&repositoryRatio(text)
+ const ratio=project&&repositoryRatio(intent)
  if(ratio){
   const rest=authored?.flatMap(line=>line.split(' | ')).filter(word=>/^(?:matrix|scatter|age|order)\b/u.test(word))??[]
   const rows=[ratio,...(inspect?['inspect']:[]),...rest.slice(0,2)]
@@ -240,7 +246,7 @@ function measurementReading(panel,text){
  // A request about concentration uses the sum of the selected
  // counts, not the top value as the denominator. Keep separate
  // panels and explicit first readings in their requested order.
- const share=(project||counts)&&panel.publicData.requests?.length>1&&countShareRequest(text)
+ const share=(project||counts)&&panel.publicData.requests?.length>1&&countShareRequest(intent)
  if(share&&!/(?:分开|单独|独立|另做|另加|分成|分别做|分别放|先看差距|先看排名)/u.test(text)){
   const rows=authored?.some(line=>line.includes('share'))?authored.map(line=>
     line.split(' | ').map(v=>v.split(':')[0]==='share'?share:v).join(' | ')):
@@ -325,7 +331,7 @@ function compositionPlan(panel,request,neighbors){
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
   return {rows,first:tableFirst?'original':'composed'}
  }
- const instrument=type==='market'&&measurementReading(panel,(panel.title??'')+' '+(request??''))
+ const instrument=type==='market'&&measurementReading(panel,request)
  if(instrument)return instrument
  if(!['chart','table','market'].includes(type)||type==='market'&&variant!=='table'&&
     !['quotes-table','crypto-quotes'].includes(panel.publicData?.profile))return
