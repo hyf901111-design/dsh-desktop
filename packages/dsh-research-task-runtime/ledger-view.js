@@ -5,6 +5,7 @@ export const ledgerStyle=`
 .ledger{font-size:13px;overflow-wrap:anywhere}
 .ledger-strip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:0 4px 9px}
 .ledger-strip strong{font-size:clamp(14px,2.6cqi,18px);line-height:1.4;letter-spacing:-.01em}
+.ledger-strip .ledger-basis{color:var(--muted);font-size:12px}
 .ledger-years{display:flex;align-items:center;justify-content:flex-end;max-width:100%;gap:2px;flex-wrap:wrap}
 .ledger-years button{padding:4px clamp(4px,1.2cqi,8px);white-space:nowrap;font-size:12px;border-radius:4px}
 .ledger-years button[aria-pressed=true]{color:var(--action);font-weight:650}
@@ -96,6 +97,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  const who=delta>0?person:peer
  const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '+fmt(Math.abs(delta)/k)+' '+unit(label)
  el(top,'strong','',d.name+' · '+result)
+ if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label)
  const head=el(area,'div','ledger-head')
  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
  for(const i of ids){
@@ -134,14 +136,9 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   })
   const value=el(row,'span','ledger-delta',gap===null?'—':fmt(gap/factor,true))
   if(u==='%'&&gap!==null)el(value,'small','','百分点')
-  row.title='选择'+m.name+'并核对原值'
+  row.title=m.rate?m.name+' = '+m.rate.profit+' ÷ '+m.rate.label+' × 100%':'选择'+m.name+'并核对原值'
  })
- // Only explain a rate with matching annual yuan amounts and a
- // reconciled rate. A label on its own does not establish the formula.
- const numerator=d.unit==='%'&&d.name==='净利率'?'合并净利润':
-  d.unit==='%'&&d.name==='归母净利率'?'归母净利润':''
- const income=numerator?data.columns.indexOf(numerator+'（元）'):-1
- const sales=data.columns.indexOf('营业收入（元）')
+ const {income,profit,sales}=d.rate??{}
  const audit=el(area,'details','ledger-audit')
  const summary=el(audit,'summary')
  el(summary,'strong','',at+' · 核对'+d.name+'原值')
@@ -155,10 +152,9 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   el(line,'b','',!Number.isFinite(series[i].values[current])?'缺测':exact(raw)+(String(raw).endsWith('%')?'':' '+(d.rawUnit??d.unit)))
   for(const col of ledger.metadata)
    el(line,'span','hint',data.columns[col]+' '+(sourceRow[col]??'未提供'))
-  if(income>0&&sales>0&&[sourceRow[income],sourceRow[sales],raw].every(Number.isFinite)&&sourceRow[sales]>0&&
-     Math.round(sourceRow[income]/sourceRow[sales]*100*1e4)/1e4===raw){
+  if(d.rate&&Number.isFinite(raw)){
    const operands=el(line,'div','operands')
-   for(const [name,column] of [[numerator,income],['营业收入',sales]]){
+   for(const [name,column] of [[profit,income],[d.rate.label,sales]]){
     if(column===sales)el(operands,'span','hint','÷')
     const field=el(operands,'span')
     el(field,'small','',name)

@@ -231,10 +231,28 @@ export function compositionData(data) {
      !ticks.some(t=>names.filter(name=>members.get(name).has(t)).length>=2))return []
   // Resolve originals by the source date even when the chart is zoomed.
   const ledger={when,code,metadata,members}
+  // A heading alone does not establish how a rate was computed.
+  // Show a denominator only if one and only one column reconciles
+  // every reported observation, at the filing view's four-decimal scale.
+  for(const m of fields){
+   const profit=m.name==='净利率'?'合并净利润':m.name==='归母净利率'?'归母净利润':''
+   if(!profit||m.unit!=='%')continue
+   const income=columns.indexOf(profit+'（元）')
+   if(income<0)continue
+   const known=rows.filter(r=>Number.isFinite(r[m.column]))
+   if(!known.length)continue
+   const choices=['营业收入','营业总收入'].flatMap(label=>{
+    const sales=columns.indexOf(label+'（元）')
+    if(sales<0||!known.every(r=>Number.isFinite(r[income])&&Number.isFinite(r[sales])&&r[sales]>0&&
+       Math.round(r[income]/r[sales]*100*1e4)/1e4===r[m.column]))return []
+    return [{profit,income,label,sales}]
+   })
+   if(choices.length===1)m.rate=choices[0]
+  }
   return fields.flatMap(m=>block(m.name,m.unit,ticks,names.map(name=>({name,values:ticks.map(t=>{
    const i=members.get(name).get(t)
    return i===undefined?null:m.values[i]
-  })}))).map(b=>({...b,column:m.column,ledger})))
+  })}))).map(b=>({...b,column:m.column,ledger,...(m.rate&&{rate:m.rate})})))
  }
  // Prefer a comparable return to comparing unit prices across assets.
  const change=measures.findIndex(m=>/日内涨跌|涨跌幅|变化率|收益率/u.test(m.name))

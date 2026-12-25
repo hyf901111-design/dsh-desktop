@@ -741,6 +741,58 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('ties both margin definitions, fixed peers and yearly gaps to real annual filings',async()=>{
+    const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {annualStatementOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const records=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const reader=records.find(r=>r.args.api_name==='income').tool
+    const panel=annualStatementOffer(request,records,reader).views.find(v=>v.id==='income-ledger')
+    const data={...panel.artifact,title:panel.description.slice(0,26)}
+    const metrics=compositionData(data)
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(panel,request))
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      for(const [column,profit] of [[5,'合并净利润'],[6,'归母净利润']]){
+        const formula=profit+' ÷ 营业收入'
+        const metric=metrics.find(m=>m.column===column)
+        expect(metric.rate).toMatchObject({profit,label:'营业收入'})
+        await control('ledger-row-'+column).click()
+        expect(await host.locator('.ledger-basis').textContent()).toBe(formula)
+        for(const [i,year] of metric.ticks.entries()){
+          await control('year-'+i).click()
+          expect(await host.locator('.ledger-audit summary').textContent()).toContain(year)
+          const delta=await control('ledger-row-'+column).locator('.ledger-delta').innerText()
+          const values=metric.series.map(s=>s.values[i])
+          expect(Math.abs(parseFloat(delta)-(values[0]-values[1]))).toBeLessThan(.00501)
+        }
+        await control('angle-pair').click()
+        expect(await host.locator('.rate-basis').textContent()).toBe(formula)
+        const names=metric.series.map(s=>s.name)
+        if(names.length===2){
+          expect(await host.locator('.peer select').count()).toBe(0)
+          expect(await host.locator('.fixed-name').allTextContents()).toEqual(names)
+          await control('swap').click()
+          expect(await host.locator('.fixed-name').allTextContents()).toEqual(names.slice().reverse())
+          await control('swap').click()
+        }
+        for(const tab of ['angle-trace','angle-heat']){
+          await control(tab).click()
+          expect(await host.locator('.rate-basis').textContent()).toContain(formula)
+        }
+        await control('analysis').click()
+      }
+      await page.setViewportSize({width:240,height:400})
+      await control('angle-pair').click()
+      expect(await host.locator('.peers').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+      await page.setViewportSize({width,height:416})
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('keeps the filing date and unabridged amounts usable at narrow statement widths',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

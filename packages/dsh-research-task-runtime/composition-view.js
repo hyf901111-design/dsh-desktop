@@ -74,6 +74,14 @@ header{
 }
 .switches{flex:1 0 auto;justify-content:flex-start;gap:2px 4px}
 .controls{flex:0 1 auto;justify-content:flex-end;gap:5px 12px;margin-inline-start:auto}
+:is(.controls,.peers,.ledger-head) select{
+ border:0;border-radius:4px;background-color:transparent;color:inherit;min-height:28px
+}
+:is(.controls,.peers,.ledger-head) select:hover{background-color:var(--wash)}
+.controls>select{padding-inline:5px;field-sizing:content;font-weight:550}
+.controls>select+.time-tools{position:relative}
+.controls>select+.time-tools::before{content:'';height:12px;width:1px;background:var(--rule);position:absolute;inset-inline-start:-6px;top:calc(50% - 6px)}
+@container reading (max-width:500px){.controls>select+.time-tools::before{display:none}}
 .controls :is(.price-bases,.push-sort){display:flex;align-items:center;justify-content:flex-end;gap:2px}
 .controls :is(.price-bases,.push-sort) button{min-height:28px;font-size:12px;white-space:nowrap;padding:3px 6px}
 .controls :is(.price-bases,.push-sort) button[aria-pressed=true]{background:var(--wash);color:var(--action)}
@@ -318,7 +326,20 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .peers{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
 .peer{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
 .peer:last-child{justify-content:flex-end}
-.peer b{white-space:normal}
+.peer b{white-space:normal;font-size:14px}
+.peers .square{width:30px;height:28px;color:var(--action)}
+.peer .fixed-name{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:540;overflow-wrap:anywhere}
+.peer .fixed-name::before{content:'';width:8px;height:8px;flex:none;border-radius:2px;background:var(--up)}
+.peer:last-child .fixed-name::before{background:var(--down)}
+.fixed-peers .peer{gap:2px 8px}
+.fixed-peers .peer:last-child{text-align:right}
+.rate-basis{display:flex;gap:5px 12px;align-items:baseline;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:0 4px 7px}
+.difference .rate-basis{margin:0 0 0 auto}
+@container reading (max-width:495px){
+ .fixed-peers .peer{display:grid;gap:2px}
+ .fixed-peers .peer:last-child{justify-items:end}
+ .difference .rate-basis{flex-basis:100%;margin:0}
+}
 .comparison{--up:var(--sherlock-chart-1);--down:var(--sherlock-chart-2)}
 .difference,.events,.extremes{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-top:7px}
 .difference strong{font-size:16px}
@@ -1043,14 +1064,24 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const group=el(p,'div','comparison')
   const heads=el(group,'div','peers')
   const items=s.people.map(r=>r.name)
+  // Two names have exactly one alternative ordering. Show the amounts
+  // in-place, with a single reversible swap and consistent series colors.
+  const fixed=items.length===2
+  if(fixed||d.ledger){
+   group.style.setProperty('--up',pigment(person))
+   group.style.setProperty('--down',pigment(peer))
+  }
+  if(fixed)heads.classList.add('fixed-peers')
   const left=el(heads,'div','peer')
-  pick(left,items,person,'比较对象',i=>choose(i,current),'subject-a')
+  if(fixed)el(left,'span','fixed-name',a.name)
+  else pick(left,items,person,'比较对象',i=>choose(i,current),'subject-a')
   el(left,'b','',withUnit(a.level,s.unit))
   const swap=()=>{const i=peer;peer=person;choose(i,current)}
   named(btn(heads,'square','⇄',swap,'swap'),'互换两项')
   const right=el(heads,'div','peer')
   const select=i=>{if(i===person)swap();else {peer=i;choose(person,current)}}
-  pick(right,items,peer,'参照对象',select,'subject-b')
+  if(fixed)el(right,'span','fixed-name',b.name)
+  else pick(right,items,peer,'参照对象',select,'subject-b')
   el(right,'b','',withUnit(b.level,s.unit))
   const values=difference(a.values,b.values)
   const summary=el(group,'div','difference')
@@ -1059,6 +1090,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),s.differenceUnit))
    el(summary,'span','hint',s.at+' · '+a.name+' − '+b.name)
   }else el(summary,'span','hint',s.at+' 缺测，无法比较')
+  if(d.rate)el(summary,'span','rate-basis',d.rate.profit+' ÷ '+d.rate.label)
   const samples=values.deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
   const wide=values.deltas.length>60
   if(samples.length){
@@ -1796,6 +1828,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     visible=rows.filter(line=>(line==='pair')===pairFirst)
    }
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
+   if(d.rate&&!kinds.some(k=>k==='ledger'||k==='pair'))
+    el(body,'div','rate-basis',d.name+' = '+d.rate.profit+' ÷ '+d.rate.label+' × 100%')
    const peaks=!editing&&model.reading.together!==true&&layout===defaults&&!clock&&kinds.length===2&&kinds.includes('focus')&&kinds.includes('turn')
    if(peaks)visible=['focus']
    const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
