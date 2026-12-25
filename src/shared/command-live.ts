@@ -14,6 +14,8 @@ export type ScenePulse = {
 }
 export type LiveScene = {
   readonly sequence: number
+  /** The last pulse other than an isolated result refresh. For fixed list tabs only. */
+  readonly listControlsSequence?: number
   readonly targets?: readonly GuideSlot[]
   wait(after: number, deadline: number, signal: AbortSignal): Promise<void>
 }

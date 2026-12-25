@@ -10,6 +10,31 @@ import type { InterfaceSnapshot } from '../src/shared/command-interface'
 import type { CommandTranscriber } from '../src/main/hosted-composer-voice'
 import { PendingBrake } from '../src/main/quick-command/pending-brake'
 
+it('keeps the verified fixed selector across result hydration only, without suppressing new pulses',()=>{
+  const live=new ClientLive()
+  live.setActive(true)
+  const targets=[{name:'library.memory',area:'center'}] as const
+  let serial=0
+  live.receive({serial:++serial,changed:['page'],targets:[...targets]})
+  const arrival=live.listControlsSequence
+  live.receive({serial:++serial,changed:['results']})
+  expect(live.sequence).toBeGreaterThan(arrival)
+  expect(live.listControlsSequence).toBe(arrival)
+  for(const changed of ['modal','page','controls','layout'] as const){
+    live.receive({serial:++serial,changed:['results',changed]})
+    expect(live.listControlsSequence).toBe(live.sequence)
+  }
+  live.receive({serial:++serial,changed:['results'],targets:[...targets]})
+  expect(live.listControlsSequence).toBe(live.sequence)
+  live.receive({serial:++serial,changed:['results'],interrupt:'obscured'})
+  expect(live.targets).toEqual([])
+  expect(live.listControlsSequence).toBe(live.sequence)
+  live.receive({serial:serial+2,changed:['results']})
+  expect(live.listControlsSequence).toBe(live.sequence)
+  live.setActive(false)
+  expect(live.listControlsSequence).toBe(live.sequence)
+})
+
 it('wakes even if the notification arrived during a probe, drops duplicates and brakes for a gap', async () => {
   const live = new ClientLive()
   live.setActive(true)

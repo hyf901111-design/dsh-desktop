@@ -890,7 +890,8 @@ export class CommandController {
               arrival.turn+1===turn&&turn===this.view.turn&&Date.now()-arrival.at<4500&&
               !this.task&&!this.pending.length&&failureRevision===this.failureRevision&&
               sameBinding(arrival.binding,binding)&&sameBinding(binding,workspace?.current())&&
-              this.clientUI.visibleChoice?.(local)===arrival.scene&&this.clientUI.visibleChoice?.(spoken)===arrival.scene&&
+              this.clientUI.listScene?.()===arrival.scene&&
+              this.clientUI.visibleChoice?.(local)!==undefined&&this.clientUI.visibleChoice?.(spoken)!==undefined&&
               listOption(local,binding.mode)&&listOption(local,binding.mode)===listOption(spoken,binding.mode))
             if (
               !spoken ||

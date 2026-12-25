@@ -179,7 +179,7 @@ export class ClientInterface {
   // A scene token alone never authorizes an action. A later selection
   // must match exactly one live control on this same version.
   listScene(){
-    if(this.live?.targets?.length&&this.current())return this.live.sequence
+    if(this.live?.targets?.length&&this.current())return this.live.listControlsSequence ?? this.live.sequence
   }
   canStreamChoice(text: string, followup = false) {
     const targets = this.live?.targets
