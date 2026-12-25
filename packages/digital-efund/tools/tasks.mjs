@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { Notice, ensure } from './ework.mjs'
-import { assignWork, canReport, inDiscussion, messageFor, objective, revise, writeMinutes } from './meeting.mjs'
+import {
+  assignWork,
+  canReport,
+  excerpt,
+  inDiscussion,
+  messageFor,
+  reportInput,
+  revise,
+  writeMinutes,
+} from './meeting.mjs'
+import { briefsFor } from './briefs.mjs'
 
-// The approval view shows each brief and the sharing scope of a meeting.
-const lenses = [
-  '提出可以直接采用的方案，给出关键步骤和交付内容。',
-  '从证据与数据角度分析，标出需要核实的假设，不虚构来源。',
-  '独立复核可能的风险和反例，提出可操作的改进。',
-  '从执行角度给出优先级、依赖项和验收标准。',
-  '从使用者角度举具体例子，指出最需要解决的痛点。',
-  '给出另一种可行路径，比较适用条件和取舍。',
-  '检查边界情况、遗漏项和验证办法。',
-]
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
 const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
@@ -120,7 +120,11 @@ export class Office {
       this.reloading = this.link
         .roster()
         .then((directory) => {
-          ensure(!this.closed && directory.orgId === this.directory.orgId, '易方达组织已切换，请重新登录。', 401)
+          ensure(
+            !this.closed && directory.orgId === this.directory.orgId,
+            '易方达组织已切换，请重新登录。',
+            401,
+          )
           if (JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
             this.version = randomUUID()
             this.pending.clear()
@@ -143,6 +147,7 @@ export class Office {
       split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
       meeting = split && mode === 'meeting'
     ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')
+    const briefs = split ? briefsFor(text, agents.length) : []
     const job = {
       id: randomUUID(),
       created: Date.now(),
@@ -155,15 +160,7 @@ export class Office {
       parts: agents.map((agent, i) => ({
         id: randomUUID(),
         agent,
-        brief: split
-          ? '分工 ' +
-            (i + 1) +
-            '/' +
-            agents.length +
-            ' · ' +
-            lenses[i % lenses.length] +
-            (i >= lenses.length ? '请结合你的专长给出独立案例。' : '')
-          : '',
+        brief: briefs[i] ?? '',
         status: 'queued',
       })),
     }
@@ -189,7 +186,7 @@ export class Office {
     try {
       // The planner receives the request and count only. Neither staff names
       // nor anyone's private conversations are needed to divide the work.
-      const count = Math.min(12, plan.parts.length)
+      const count = Math.min(18, plan.parts.length)
       const raw = await this.link.complete(JSON.stringify({ task: plan.text, count }), [], 'plan')
       this.preview(id)
       let items
@@ -209,14 +206,11 @@ export class Office {
         '分工建议不完整。可以直接编辑当前分工。',
         502,
       )
-      const suggestions = plan.parts.map((p, i) => {
-        const task = items[i % count].trim()
-        const role =
-          i < count
-            ? ''
-            : '作为独立复核人，围绕这一项工作，' + lenses[(Math.floor(i / count) - 1) % lenses.length] + ' '
-        return '分工 ' + (i + 1) + '/' + plan.parts.length + ' · ' + role + task
-      })
+      const suggestions = briefsFor(
+        plan.text,
+        plan.parts.length,
+        items.map((t) => t.trim()),
+      )
       return { suggestions }
     } finally {
       this.planning = false
@@ -246,7 +240,10 @@ export class Office {
               edits.length === plan.parts.length &&
               edits.every(
                 (e, i) =>
-                  e?.id === plan.parts[i].id && typeof e.text === 'string' && e.text.trim() && e.text.length <= 240,
+                  e?.id === plan.parts[i].id &&
+                  typeof e.text === 'string' &&
+                  e.text.trim() &&
+                  e.text.length <= 240,
               ),
             '请核对每个分工，单项长度为 1 至 240 字。',
           )
@@ -276,7 +273,8 @@ export class Office {
         }
         this.pending.delete(plan.id)
         if (edits) plan.parts.forEach((p, i) => (p.brief = edits[i].text.trim()))
-        if (typeof data.auto === 'boolean') plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
+        if (typeof data.auto === 'boolean')
+          plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
         plan.autoReport = plan.auto
         plan.created = Date.now()
         this.jobs.push(plan)
@@ -350,6 +348,8 @@ export class Office {
         await this.refresh()
         ensure(
           !job.stopped &&
+            !job.writing &&
+            ['failed', 'overdue'].includes(item.status) &&
             job.parts.includes(item) &&
             this.directory.agents.some((a) => fingerprint(a) === fingerprint(item.agent)),
           '主智能体已变化。',
@@ -370,7 +370,11 @@ export class Office {
           item.since = Date.now()
           this.watch()
         } else if (item.status === 'failed') {
-          ensure(!item.message || item.message === messageFor(job, item), '原会议内容已变化，请重新发起任务。', 409)
+          ensure(
+            !item.message || item.message === messageFor(job, item),
+            '原会议内容已变化，请重新发起任务。',
+            409,
+          )
           item.committed = false
           item.throttled = 0
           item.status = 'queued'
@@ -378,7 +382,9 @@ export class Office {
           this.dispatch()
         }
         job.summary = ''
-        job.auto = false
+        job.summaryError = ''
+        job.reportedAt = undefined
+        job.auto = job.autoReport
         this.updates++
         break
       }
@@ -477,7 +483,8 @@ export class Office {
       if (this.closed || part.status !== 'sending') return
       const to = await this.link.open(a)
       if (this.closed || part.status !== 'sending') return
-      if (part.to) ensure(part.to.room === to.room && part.to.sender === to.sender, '原会话已变化，未重复发送。', 409)
+      if (part.to)
+        ensure(part.to.room === to.room && part.to.sender === to.sender, '原会话已变化，未重复发送。', 409)
       part.to = to
       // Resolve the shareable notes after the asynchronous room checks:
       // a recall while the room was opening can have removed the digest.
@@ -542,7 +549,11 @@ export class Office {
         for (const part of job.discussion ? [...job.discussion, ...job.parts] : job.parts) {
           if (!part.to || (!part.committed && !part.reply)) continue
           const msg = entry.message
-          if (entry.id && (entry.deleted || msg?.recalled) && (entry.id === part.reply || entry.id === part.id)) {
+          if (
+            entry.id &&
+            (entry.deleted || msg?.recalled) &&
+            (entry.id === part.reply || entry.id === part.id)
+          ) {
             part.answer = ''
             part.ownerReply = ''
             part.status = 'recalled'
@@ -579,9 +590,7 @@ export class Office {
               continue
             }
             part.error = ''
-            part.answer = String(msg.text ?? '')
-              .trim()
-              .slice(0, 12000)
+            part.answer = excerpt(String(msg.text ?? '').trim(), 12000)
             if (msg.attachments?.length) part.answer += '\n（含附件，可在 EWork 原会话查看）'
             if (part.answer) {
               part.status = 'answered'
@@ -595,7 +604,9 @@ export class Office {
   }
   watch() {
     if (this.timer || this.closed || this.expired) return
-    const waiting = this.jobs.filter((j) => rounds(j).some((r) => r.parts.some((p) => p.status === 'waiting')))
+    const waiting = this.jobs.filter((j) =>
+      rounds(j).some((r) => r.parts.some((p) => p.status === 'waiting')),
+    )
     if (!waiting.length) return
     const wait = this.syncing ? 4500 : 1750
     this.timer = setTimeout(async () => {
@@ -633,7 +644,8 @@ export class Office {
     this.timer.unref?.()
   }
   finish(job) {
-    if (this.closed || this.expired || job.stopped || job.writing || job.parts.some(active) || job.summary) return
+    if (this.closed || this.expired || job.stopped || job.writing || job.parts.some(active) || job.summary)
+      return
     if (job.round === 'discussion') return void this.conclude(job)
     if (!canReport(job) || !job.auto) return
     if (job.parts.some((p) => p.answer)) void this.summarize(job)
@@ -650,7 +662,10 @@ export class Office {
     let minutes = ''
     try {
       if (entries.length > 1) minutes = await writeMinutes(this.link, job, entries)
-      else job.minutesError = entries.length ? '只有一份发言，已跳过共享。' : '未收到可用发言，本次会议没有下发分工。'
+      else
+        job.minutesError = entries.length
+          ? '只有一份发言，已跳过共享。'
+          : '未收到可用发言，本次会议没有下发分工。'
     } catch (e) {
       if (e.status === 401) this.expired = true
       if (job.parts !== generation) return
@@ -674,25 +689,14 @@ export class Office {
     job.summaryError = ''
     this.updates++
     try {
-      const available = job.parts.filter((p) => p.answer)
-      const n = Math.max(64, Math.floor(24000 / available.length))
-      // Only the current, explicitly approved team replies can be synthesized.
-      const inputs = available.map((p, i) => ({
-        number: i + 1,
-        brief: p.brief.slice(0, Math.min(240, n)),
-        answer: p.answer.slice(0, n),
-      }))
-      const prompt = JSON.stringify({
-        task: objective(job),
-        missing: job.parts.length - available.length,
-        contributions: inputs,
-      })
+      const answers = generation.map((p) => p.answer)
+      const prompt = JSON.stringify(reportInput(job))
       const report = await this.link.complete(prompt, [], 'summary')
       if (
         !this.closed &&
         !job.stopped &&
         job.parts === generation &&
-        available.every((p, i) => p.answer && p.answer.slice(0, n) === inputs[i].answer)
+        generation.every((p, i) => p.answer === answers[i])
       ) {
         job.summary = report
         job.reportedAt = Date.now()
