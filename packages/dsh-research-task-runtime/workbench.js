@@ -6,14 +6,14 @@ import {workbenchExplicitScope,usesHumanSourceScope} from './workbench-explicit-
 import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workbench-source-policy.js';
 import {captureWorkbenchObservedSources} from './workbench-observed-sources.js';
 import {workbenchTushareDirectory} from './workbench-source-progress.js';
-import {compileObservedSourceView, observedSourceViews, OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCE_VIEW_SCHEMA, OBSERVED_SOURCES_TOOL} from './workbench-source-views.js';
+import {compileObservedSourceView, observedWorkbenchSourceEntries, observedSourceViews, OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCE_VIEW_SCHEMA, OBSERVED_SOURCES_TOOL} from './workbench-source-views.js';
 import {prepareObservedWorkbenchRefresh,resolveObservedWorkbenchDatasets,workbenchReplayTools} from './workbench-observed-refresh.js';
 import {assertPrivateResearchSession} from './board-runtime.js'
 import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from './workbench-webpage.js'
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { checkProjectComparison, expandWorkbenchBindings, livePricePlan } from './workbench-bindings.js';
+import { checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
 import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
@@ -341,12 +341,17 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
-        const livePlan = !useBindings && !documentPaths && args?.panels?.length===1 &&
-            args.panels[0]?.htmlFile && observedSources?.length && canBind() &&
-            livePricePlan(args,originalRequest,observedSources);
-        if(useBindings || livePlan){
-            const incomeReader=observedSources?.length&&sourceSchemas.find(s=>s.name.startsWith('ework__')&&
+        const pagePair = args?.panels?.length===2 && args?.tabs?.length===2;
+        const priceFile = args?.panels?.length===1 && args.panels[0]?.htmlFile;
+        const observedPlan = (pagePair || priceFile) && !useBindings && !documentPaths && observedSources?.length && canBind();
+        const twoPages = observedPlan && pagePair;
+        const incomeReader = (useBindings || twoPages) && observedSources?.length &&
+            sourceSchemas.find(s=>s.name.startsWith('ework__')&&
                 ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
+        const livePlan = twoPages && incomeReader ?
+            liveFinancialPages(args,originalRequest,observedSources,incomeReader.name,observedWorkbenchSourceEntries(observedSources)) :
+            observedPlan && priceFile && livePricePlan(args,originalRequest,observedSources);
+        if(useBindings || livePlan){
             args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name);
         }
         if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);

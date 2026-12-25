@@ -619,6 +619,39 @@ export function financialPagesOffer(raw,observed,tool){
  return {views,hint:'两页均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
 }
 
+// A planner may describe the two source tables without using a binding.
+// Only replace this exact source-only shape. Rebuild both pages from
+// the original request and the matching receipts, never from model-written
+// columns, prices or calculations. A custom view stays with the planner.
+export function liveFinancialPages(args,raw,observed,reader,entries){
+ if(!reader||!raw||raw!==args?.originalRequest||args.dataMode!=='source'||
+    !Array.isArray(args.panels)||args.panels.length!==2||!Array.isArray(args.tabs)||args.tabs.length!==2||
+    !Array.isArray(entries)||!Array.isArray(observed)||entries.length!==observed.length||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','tabs','panels'].includes(k)))return
+ const offer=financialPagesOffer(raw,observed,reader)
+ const plan=offer?.suggestion?.pagesPlan
+ const quote=offer?.views.findIndex(v=>v.id==='equity-prices')
+ if(!plan||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
+ for(const [i,p] of args.panels.entries()){
+  const tab=args.tabs[i]
+  if(!isDeepStrictEqual(tab?.panelIndexes,[i])||Object.keys(tab).some(k=>!['name','panelIndexes'].includes(k))||
+     !['market','financial-widget'].includes(p?.type)||p.artifact?.variant!=='table'||
+     Object.keys(p).some(k=>!['type','layout','prompt','title','artifact'].includes(k)))return
+ }
+ const latest=args.panels[quote],history=args.panels[1-quote].artifact
+ if(latest.type!=='market'||latest.artifact.kind!=='market'||history.kind!=='financial-comparison'||
+    history.fixed!==true||!Array.isArray(history.sourceRefs)||history.sourceRefs.some(ref=>typeof ref!=='string'))return
+ const common=['version','type','kind','variant','asOf','note']
+ if(Object.keys(latest.artifact).some(k=>![...common,'sourceRef','sort','derive','columns','detailFields'].includes(k))||
+    Object.keys(history).some(k=>![...common,'sourceRefs','companies','reportType','periods','filter','metrics','compare','disclosureField','fixed'].includes(k)))return
+ const quotes=entries.filter(e=>e.tool==='public_data_query'&&e.args.source==='tencent-quotes')
+ const reports=entries.filter(e=>e.tool===reader&&e.args.api_name==='income')
+ if(quotes.length!==1||entries.length!==reports.length+1||reports.length<2||
+    latest.artifact.sourceRef!==quotes[0].sourceRef||
+    !isDeepStrictEqual([...history.sourceRefs].sort(),reports.map(e=>e.sourceRef).sort()))return
+ return {...args,...plan}
+}
+
 export function workbenchBindings(raw,observed,tool){
  const pages=observed?.length?financialPagesOffer(raw,observed,tool):undefined
  if(pages?.views.length)return pages.views

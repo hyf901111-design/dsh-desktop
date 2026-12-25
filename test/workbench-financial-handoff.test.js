@@ -1,9 +1,11 @@
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
+import {observedWorkbenchSourceEntries} from '../packages/dsh-research-task-runtime/workbench-source-views.js'
+import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
 import {
  annualStatementOffer,financialPagesOffer,bindingPlanningContext,statementDiscoveryContext,
- statementOfferReads,verifiedBindingChoice,
+ statementOfferReads,verifiedBindingChoice,expandWorkbenchBindings,liveFinancialPages,
 } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 
 // Supply an actual authorized request (request, schemas, events), ending
@@ -52,5 +54,40 @@ it.runIf(input)('restores precisely one verified filing choice when every call i
   const partial=records.filter(r=>r!==row)
   const candidate=pages?financialPagesOffer(request,partial,reader.name):annualStatementOffer(request,partial,reader.name)
   expect(candidate?.views?.length??0).toBe(0)
+ }
+})
+
+it.runIf(input)('uses the actual quote refresh and all verified filings if a two-page plan sent source-only tables',()=>{
+ const {request,reader,attempts,records}=receipt()
+ const offered=financialPagesOffer(request,records,reader.name)
+ const entries=observedWorkbenchSourceEntries(records)
+ const bind=(args,raw=request,items=entries)=>liveFinancialPages(
+   {...args,originalRequest:raw},raw,records,reader.name,items)
+ expect(attempts.length).toBeGreaterThan(0)
+ if(!offered?.suggestion?.pagesPlan){
+  for(const attempt of attempts)expect(bind(attempt)).toBeUndefined()
+  return
+ }
+ const required=offered.views
+ const price=required.findIndex(v=>v.id==='equity-prices')
+ expect(price).toBeGreaterThanOrEqual(0)
+ for(const attempt of attempts){
+  const plan=bind(attempt)
+  expect(plan.panels.map(p=>p.binding)).toEqual(required.map(v=>v.id))
+  const expanded=expandWorkbenchBindings(plan,request,records,reader.name)
+  const result=validateWorkbench({...expanded,requestId:plan.requestId,originalRequest:request})
+  expect(result.panels[price].publicData.intervalMinutes).toBe(1)
+  expect(result.panels[price].publicData.requests).toEqual(required[price].publicData.requests)
+  expect(result.panels[1-price].publicData).toBeUndefined()
+  expect(result.panels[1-price].artifact.rows).toEqual(required[1-price].artifact.rows)
+  expect(bind(attempt,request+'还要每股收益。')).toBeUndefined()
+  for(const item of entries)expect(bind(attempt,request,entries.filter(x=>x!==item))).toBeUndefined()
+  const incomplete=structuredClone(attempt)
+  incomplete.panels[1-price].artifact.sourceRefs.pop()
+  expect(bind(incomplete)).toBeUndefined()
+  const another=structuredClone(attempt)
+  another.panels[price].artifact.sourceRef=entries.find(e=>e.tool===reader.name).sourceRef
+  expect(bind(another)).toBeUndefined()
+  expect(bind({...attempt,tabs:attempt.tabs.slice().reverse()})).toBeUndefined()
  }
 })
