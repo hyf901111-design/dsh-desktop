@@ -3,6 +3,7 @@ import {createPublicFinancialWidgetData} from '../src/main/financial/public-widg
 import {createPublicDataClient} from '../packages/dsh-research-task-runtime/public-data-client.js'
 import {bindingOfferReads,pricePlanningOffer,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import {financialWidgetSpec} from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {financialBarQuote} from '../scripts/lib/financial-widget-client.mjs'
 import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
 
@@ -39,15 +40,18 @@ live('links a verified single name with its rolling daily closes and an ordered 
     expect(match(raw.replace('六十',size))?.views?.[0]?.id,size).toBe('equity-drawdown')
   for(const size of ['1','321','一百五','三百五十'])
     expect(match(raw.replace('六十',size))?.views?.length||0,size).toBe(0)
-  const [view]=offer.views
+  const view=offer?.views[0]
+  if(!view)throw Error('未生成已核实的个股行情视图')
   const plan=validateWorkbench(expandWorkbenchBindings({
    title:'个股观察',requestId:'quote-window-live',originalRequest:raw,
    panels:[{type:view.type,title:'收盘回撤及量价',layout:'wide',binding:view.id}]
   },raw,evidence))
   expect(plan.panels).toHaveLength(1)
-  const spec=plan.panels[0].artifact
-  expect(spec).toMatchObject({type:'financial-widget',widget:'quote',period:'1d',adjustment:'none',study:'close-drawdown',visibleBars:60,
+  const artifact=plan.panels[0]?.artifact
+  expect(artifact).toMatchObject({type:'financial-widget',widget:'quote',period:'1d',adjustment:'none',study:'close-drawdown',visibleBars:60,
     symbols:[{market:'SH',code:'600519',name:response.records[0].name}],refreshEnabled:true})
+  const spec=financialWidgetSpec(artifact)
+  if(!spec || spec.visibleBars!==60)throw Error('日线跨度未保留在组件中')
   const client=createPublicFinancialWidgetData({identity:()=>null})
   const result=await client.query({action:'history',source:spec.dataSource,symbols:spec.symbols,period:spec.period,adjustment:spec.adjustment})
   const sample=result.bars.slice(-60)
@@ -62,6 +66,7 @@ live('links a verified single name with its rolling daily closes and an ordered 
   // Independent quadratic reference over the actual source rows. A
   // trough that precedes a peak can never belong to the same decline.
   const study=closeDrawdown(result.bars,spec.visibleBars)
+  if(!study)throw Error('无法根据来源日线计算收盘回撤')
   expect(study.days).toEqual(sample)
   let worst=0
   for(let j=0;j<sample.length;j++)for(let i=0;i<j;i++)worst=Math.min(worst,(sample[j]!.close/sample[i]!.close-1)*100)
@@ -72,5 +77,5 @@ live('links a verified single name with its rolling daily closes and an ordered 
   }
   expect(closeDrawdown(sample.slice().reverse(),60)).toBeUndefined()
   expect(closeDrawdown(sample.concat(sample.slice(-1)),60)).toBeUndefined()
-  expect(closeDrawdown(sample.slice(2),60).shortfall).toBe(2)
+  expect(closeDrawdown(sample.slice(2),60)?.shortfall).toBe(2)
 },70000)
