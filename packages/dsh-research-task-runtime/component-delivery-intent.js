@@ -213,6 +213,17 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     /(?:能|可以|可|允许|支持|让我|我能|想自己|自己)(?:自由|手动|自己|直接|来回)?(?:切换|点选|拖选|选择|筛选|调整)(?:不同|任意|对照|起止)?(?:年份|年度|报告期|财年|日期|区间|时间段|参照|比较对象|行列|币种|公司|城市)/u.test(request)&&
     !/(?:为什么|为何|如何|怎样|怎么|是否|能否|有没有|能不能|可不可以|[吗呢？?]|刚才|之前|已经|上次|原有|原来|已有|现有|当前|以前|做过|做完|这[个块张]|那[个块张]|只读|检查|只看一下|仅读|仅查看|不要|不必|不需要|不用|无需|别再|先不|手动容器|文件|网页|导出|截图|说明书|修复|优化|编辑|例子|例如|复述|他说|教程|解释|建议|句子|如果|假如|假设|无法|失败|不能|改一下|测试|示例|“|”|「|」|"|\t)/u.test(request)&&
     !authoredClauses.some(creationDenied)
+  // These two forms address the research surface without a creation
+  // verb. Require either a new, counted board as the thing being placed,
+  // or an explicit monitoring instruction with both cadence and display.
+  // Do not treat an existing destination or a report of past action as one.
+  const researchSetup=scope==='research'&&request.length<1800&&
+    !/(?:现有|已有|当前|之前|刚才|原有|上一个|上一张|[这那][张块个](?:的)?(?:研究)?(?:看板|仪表盘|工作台|组件|卡片|图表|画布|页面)|选中|如何|怎样|怎么|为什么|能否|是否可以|可不可以|能不能|请问|例如|例子|举例|教程|步骤|原话|假如|假设|转述|示例|代码|修复|检查|修改|导出|截图|复制|移动|智能容器|手动容器|(?:不|不用|不要|禁止|别|取消)(?:再|立即|现在)?(?:执行|操作|放|摆|建|做|搭)|暂不处理|仅供|“|”|「|」|")/u.test(request)&&
+    !authoredClauses.some(creationDenied)
+  const trackingDisplay=researchSetup&&
+    /(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]|\d+)?\s*(?:分钟|小时|天|日|周|月)|定期)(?:自动)?(?:更新|刷新)/u.test(request)&&
+    /(?:显示|展示|分组|排序|列出|画出|标出|标注|呈现|对照|可视化|矩阵|图表|折线|柱状|公[用共]的?零点)/u.test(request)&&
+    !/(?:[？?]|吗(?:[。！!\s]|$)|(?:不|别|不要|无需|禁止|取消|停止|先不)(?:自动)?(?:更新|刷新|跟踪|盯|监测|追踪))/u.test(request)
   let addsToCurrentBoard = false
   const text = deliveryClauses(request).filter(clause => {
     // Past creation describes an existing object; it is not a new action.
@@ -241,10 +252,14 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const placedCollection=collection&&/^(?:(?:请|帮我|我想|想|希望|需要)\s*)+在(?:研究)?(?:看板|工作台|画布)(?:上|里|内|中)(?:读|阅读|跟踪|追踪|关注|浏览|监测)/u.test(action.trim())
     const study=interactiveStudy&&request.trimStart().startsWith(clause.trimStart())&&
       /^(?:(?:请|麻烦|帮我|给我|我想|我要|希望)\s*)*(?:用|使用|通过)(?:一[个张页块]|[个张页块])?(?:研究)?(?:工作台|看板|仪表盘)(?:来)?(?:看|比较|对比|复盘|分析|观察|追踪|跟踪|监测|研究|展示)(?!看|一下|下).{3,}/u.test(action.trim())
-    const accepted=(create||placedCollection||readingDesk||study)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const setup=researchSetup&&request.trimStart().startsWith(clause.trimStart())&&
+      !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
+        /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
+        trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用)\s*)*研究(?:工作台|看板|仪表盘)(?:请)?(?:帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
+    const accepted=(create||placedCollection||readingDesk||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
-      targets.push(readingDesk ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
+      targets.push(readingDesk || setup ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
       // “在当前看板创建一张图” adds a component. The existing board is the
       // destination of the affirmative verb, rather than an object to replace.
       if (scope === 'research' && explicit?.target === 'component') {

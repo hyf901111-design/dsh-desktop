@@ -7,6 +7,30 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('distinguishes placing a research board and setting up a live monitor from reading an existing one',()=>{
+ const placements=[
+  '在研究里放一张供应链看板，数据取自年报。',
+  '在研究区放一个开源库看板，每百条 Star 对应多少 Fork？按这个数排序。',
+  '帮我在研究区摆一个新的天气仪表盘。每天刷新。',
+  '请在研究应用中放个汇率工作台，能选基准日。'
+ ]
+ const monitor='研究工作台帮我盯腾讯行情里的几家家电公司。用公用的零点，列出每只股票的原值，打开时每分钟更新，不要年报。'
+ const other='用研究看板帮我跟踪几个开源库。每 2 小时刷新，按提交时间排序。'
+ for(const parse of [classify,renderer]){
+  for(const text of [...placements,monitor,other])
+    expect(parse(text,'research')?.kind,text).toBe('workbench')
+  for(const text of [
+   '不要在研究里放一张供应链看板。','如果在研究里放一张供应链看板，有什么好处？',
+   '在研究里放一张已有的团队看板','在研究区放个看板截图','在研究里放一张看板，怎么操作？',
+   '在研究区摆一张这个看板的副本','在研究里放一张供货看板，先不要执行',
+   '我刚才说的是“在研究应用中放个汇率工作台”。','在研究里放一张看板，是刚才的例子。',
+   monitor.replace('研究工作台','现有研究工作台'),monitor.replace('帮我盯','查看'),monitor.replace('每分钟更新','看一次'),
+   monitor.replace('不要年报','不要新建任何看板'),other.replace('每 2 小时刷新','怎么每 2 小时刷新'),
+   '研究工作台帮我盯一下最近有没有新论文？','研究工作台帮我盯着上一个组件，每小时更新，显示原值。'
+  ])expect(parse(text,'research'),text).toBeFalsy()
+ }
+})
+
 it('keeps the original study when an exploration range and a single chart are requested',()=>{
  const text='想要一页可以自己探索的历史研究工作台。世界银行 1995 到 2024 年南苏丹和肯尼亚的实际 GDP 增速，想拖选一段时间看谁高、差距和每年的原值。没公布的年份要保留空缺，别把年份抹掉。只保留一个能切换的组件。'
  for(const parse of [classify,renderer]){
