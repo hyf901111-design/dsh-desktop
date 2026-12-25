@@ -2,7 +2,7 @@ import { namedMeasures,readLastGroup,groupQuestion,spokenSizeCandidate } from '.
 import { samePixels } from './pixel-unit-review'
 import type { Interpret } from './interface-choice'
 import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
-import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
+import { cornerTitlePhrase,boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { latestBoardField, protectedBoardUndo, singleBoardUndo } from './recent-edit'
@@ -502,7 +502,7 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:[嘿诶欸哎嗯啊哦喂](?:对了)?[，,。]?(?:(?:赶紧|快点?|赶快)[，,。]?)?|(?:赶紧|快点?|赶快)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
+  const cue=/^(?:(?:[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?)[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
   if(!cue)return address
   // The greeting and the following imperative can each belong to a
   // longer literal title. Keep the possible boundaries until lookup.
@@ -552,6 +552,20 @@ function frontedProperty(view:Board,raw:string){
 // The first verb announces a rename. Resolve the complete corner
 // before shortening the address, but never touch the new title.
 function repeatedCornerTitle(view:Board,raw:string){
+  // Two verbs may surround the location or follow it. Only collapse
+  // the repeated verb after an explicit corner and card role. The
+  // unmodified title still passes the normal two-reading validator.
+  const follow=cornerTitlePhrase(raw)
+  if(follow){
+    const address=follow[2]!,verb=follow[4]!
+    const full=follow[1]!+address
+    const source=spokenProperty(view,full)
+    const lead=source.slice(0,-address.length)
+    if(!/^(?:请你?|麻烦你?|帮我|替我|给我)?[把将]$/u.test(lead))return
+    const names=new Set([full,source,address,follow[3]!].flatMap(v=>[v,v+verb,reference(v)]).map(normal))
+    if(view.nodes.some(n=>n.title&&names.has(normal(n.title))))throw Error(unique)
+    return address+'的'+follow[5]
+  }
   const hit=/^((?:请你?|麻烦你?|帮我|替我|给我)?(?:修改|改|换)一下)(([左右][上下](?:角|方|边)?)(?:的)?(?:这|那)?(?:一?[张个块])?(?:卡片|组件|卡块))的?((?:标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)$/u.exec(raw)
   if(!hit)return
   const positions=[hit[2]!,hit[3]!]

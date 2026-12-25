@@ -23,6 +23,41 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('checks greeting, direct title and repeated verbs against every live corner before a rename',async()=>{
+  const {board,run,model}=setup()
+  const id=String(randomInt(200,900))
+  const name='收货时点'+id
+  await run('啊，对。赶快把现在这个卡片的标题改成'+name+'。','阿对赶快把现在这个卡片的标题改成'+name)
+  expect(board.state.artifacts[1]).toMatchObject({title:name,excerpt:'原始内容b'})
+  await run('直接把门店客流那张卡片的名字改成到店趋势就行。')
+  expect(board.state.artifacts[3]).toMatchObject({title:'到店趋势',excerpt:'原始内容a'})
+  const phrase='诶，快把左下那张卡片改一改，名字改成备货统计吧。'
+  const before=structuredClone(board.state.artifacts)
+  for(const alter of ['右下','成本统计','别改了']){
+    await run(phrase,alter==='右下'?phrase.replace('左下',alter):phrase.replace('备货统计',alter)).catch(()=>{})
+    expect(board.state.artifacts).toEqual(before)
+  }
+  await run(phrase,phrase.replace(/[，。]/gu,''))
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='c'?{...n,title:'备货统计'}:n))
+  expect(board.calls.filter(r=>r.method==='apply')).toHaveLength(3)
+  expect(model).not.toHaveBeenCalled()
+})
+it('keeps competing card labels and explicit review clauses out of a casual rename',async()=>{
+  for(const [label,request] of [
+    ['直接把门店客流','直接把门店客流那张卡片标题改成客流变化'],
+    ['左上这张卡片改改','帮我把左上这张卡片改改，标题改成客流变化'],
+    ['现在这个卡片','哦对，赶紧把现在这个卡片的名字改成客流变化'],
+    ['门店记录','能不能帮我把左上那张卡片改改，标题改成客流变化？'],
+  ] as const){
+    const {board,run}=setup()
+    board.state.artifacts[0]!.title=label
+    const before=structuredClone(board.state.artifacts)
+    await run(request).catch(()=>{})
+    expect(board.state.artifacts).toEqual(before)
+    expect(board.calls.some(x=>x.method==='apply')).toBe(false)
+  }
+})
+
 it('binds a greeting to the selected card without absorbing it into a longer title',async()=>{
   const {board,run,model}=setup()
   const before=structuredClone(board.state.artifacts)
@@ -656,6 +691,7 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
   '请只撤回刚刚的画布操作，其他内容不要动。','之前的修改别动，帮我撤掉刚才最后调整的那一处。',
   '方才这次调整给我撤销吧，其他的都留着。','哎，刚刚那下编辑帮我退回去吧，之前的留着。','嗯，还是撤掉刚才那一下吧。',
   '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','刚才那一步给我撤回去吧。','刚才这个编辑给我撤销一下吧。','刚才改卡片的这一步撤了吧。',
+  '把刚才改的那步撤掉，我再看看。','哦对，把刚修改的这一步帮我退回来吧。','请将刚刚调整的这一步撤回就行。',
   '请你撤回方才改卡片的那次','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
     const {board,run}=setup()
@@ -697,6 +733,7 @@ it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名�
   '他说把刚才的看板操作撤掉，其他都保持不变','撤掉刚才改的最后两处，其他都别动',
   '把表格上刚才改的最后一处给我撤了，别的都别动。','把刚才那一步撤销掉，别改之前的东西，也别撤了。',
   '把刚才那一步撤销掉，别改之前的宽度。','嘿，把刚才的动作重复一遍，别改之前的东西！',
+  '把刚才改的两步撤掉，我再看看。','把刚改的这一步给我退回来吗？','把刚才改的那步撤掉，再把上一条也撤销。',
   '刚才那一步给我撤回去吗','刚才这个编辑撤了','他刚才那一步给我撤回去吧','刚才改卡片的两步撤了吧',
   '撤了刚才那一步','撤回刚才那一步并且删除消息','上周那个编辑给我撤回去','撤回刚才那一步先不要做',
   '把刚才改的撤了，恢复之前的文档','撤销刚才的编辑操作，不对，先等一下'])(

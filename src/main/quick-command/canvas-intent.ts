@@ -2,7 +2,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { guardedSize, splitConstraint, type Property } from './scene-constraints'
 import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
-import { latestBoardField } from './recent-edit'
+import { latestBoardField, singleBoardUndo } from './recent-edit'
 
 // Descriptions contain no document IDs. The same description must resolve
 // against a complete inspection of the current, still-bound canvas at commit.
@@ -483,7 +483,7 @@ function bodyInquiry(raw: string): CanvasIntent | undefined {
 }
 
 export function canvasIntent(raw:string):CanvasIntent|undefined{
-  if (latestBoardField(raw)) return // Board history owns a property-only undo.
+  if (latestBoardField(raw) || singleBoardUndo(raw)) return // Board history owns a one-field undo.
   const detail=bodyInquiry(raw)
   if(detail)return detail
   // A read-only comparison can be clarified after a pause. Bind the

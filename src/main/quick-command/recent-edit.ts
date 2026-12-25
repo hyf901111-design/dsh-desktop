@@ -127,10 +127,15 @@ const backOne = '(?:撤销掉?|撤掉|撤回[去来]?)(?:一下)?'
 const deicticCardEdit = new RegExp('^[嗯诶哎嘿哦]?' + politeness + '(?:' +
   backOne + lastCardEdit + '|[把将]?' + lastCardEdit + listener + '?(?:' + backOne + '|撤了(?=吧|啊|就好|就行))' +
   ')(?:吧|啊|就行|就好)?$', 'u')
+// A trailing “我再看看” leaves verification to the speaker. Do not
+// extend this to requests to perform a second action or a named edit.
+const returnStep = new RegExp('^(?:[嗯诶哎嘿哦啊](?:对[了啦]?)?)?' + politeness +
+  '[把将](?:刚才|刚刚|刚)(?:改|调整|修改)(?:过)?的[这那][一1]?步' +
+  listener+'?(?:撤回[去来]?|撤销掉?|撤掉|撤了(?=吧|就好|就行)|退回来)(?:一下)?(?:吧|就好|就行)?(?:我再看看)?$', 'u')
 export function singleBoardUndo(raw: string) {
-  if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回去/u.test(raw)) return
+  if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
-  if (singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text)) return text.replace('1','一')
+  if (singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 
 export function protectedBoardUndo(text: string) {
