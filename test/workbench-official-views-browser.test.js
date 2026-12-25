@@ -1245,6 +1245,44 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },70000)
 
+  it('exposes actual WDI transport units and distinguishes empty years from zeros on one cursor',async()=>{
+    const text='复盘世界银行 2000 到 2023 年中国、韩国和日本的港口集装箱吞吐量，三国按年对照，标明缺口，点年份核对各自的数值。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    for(const other of ['机场吞吐量','人均港口集装箱吞吐量','高速铁路运营里程','航空客运量与铁路运营里程','港口集装箱吞吐量 NY.GDP.MKTP.CD']){
+      expect(workbenchBindings(text.replace('港口集装箱吞吐量',other)),other).toEqual([])
+    }
+    const panel={type:'chart',title:'港口集装箱吞吐量',publicData:views[0].publicData,compose:['trace']}
+    const query=panel.publicData.requests[0]
+    expect(JSON.parse(query.parameters_json)).toMatchObject({indicator:'IS.SHP.GOOD.TU',country:'CHN;KOR;JPN'})
+    const receipt=await client.query({operation:'query',...query})
+    const out=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    expect(out.fixedHistory).toBe(true)
+    expect(out.recipe).toBeUndefined()
+    expect(out.data.unit).toBe('TEU')
+    expect(out.data.detailRows).toHaveLength(24)
+    for(const r of receipt.records){
+      const j=Number(r.time)-2000,i=['CHN','KOR','JPN'].indexOf(r.countryCode)
+      expect(out.data.detailRows[j][i+1]).toBe(r.value)
+      expect(out.data.series[i].values[j]).toBe(r.value)
+    }
+    await verify(out,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const reader=host.locator('[data-key="trace-reader"]')
+      for(const j of [0,10,23]){
+        await host.locator('[data-key="date"]').selectOption(String(j))
+        const read=await reader.getAttribute('aria-valuetext')
+        expect(read).toContain(data.labels[j])
+        for(const [i,s] of data.series.entries()){
+          const n=s.values[j]
+          const label=n===null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' TEU'
+          expect(read).toContain(s.name+' '+label)
+          expect(await host.locator('[data-key="trace-'+i+'"]').textContent()).toContain(label)
+        }
+      }
+    })
+  },60000)
+
   it('keeps every annual observation and both original queries when fixed history crosses a source page',async()=>{
     const text='用世界银行做中日韩的粗出生率工作台，中国、日本、韩国 1990 至 2023 年，每千人，固定复盘，不自动更新。'
     const views=workbenchBindings(text)

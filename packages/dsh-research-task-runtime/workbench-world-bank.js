@@ -7,6 +7,12 @@ const indicators = Object.freeze({
   'NY.GDP.MKTP.CD': ['名义 GDP', 'current USD', '亿美元', 1e8],
   'NY.GDP.PCAP.CD': ['人均 GDP', 'current USD/person', '美元/人', 1],
   'SP.DYN.CBRT.IN': ['粗出生率', 'births per 1,000 people', '‰', 1],
+  // WDI transport volumes are not rates. Passengers are attributed to
+  // the carrier's registration country; rail length counts routes.
+  'IS.SHP.GOOD.TU': ['港口集装箱吞吐量（20 英尺标准箱）', 'TEU', 'TEU', 1],
+  'IS.AIR.PSGR': ['航空载客量（按承运人注册地）', 'passengers', '人次', 1],
+  'IS.AIR.GOOD.MT.K1': ['航空货运周转量', 'million ton-km', '百万吨公里', 1],
+  'IS.RRS.TOTL.KM': ['铁路运营线路长度', 'route-km', '公里', 1],
   'SP.POP.TOTL': ['总人口', 'persons', '万人', 1e4]
 })
 const regionNames = new Intl.DisplayNames(['zh-CN'], {type:'region', fallback:'none'})

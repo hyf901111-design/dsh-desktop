@@ -33,6 +33,10 @@ const macroConcepts=[
  ['SL.UEM.TOTL.ZS','失业率',/失业率|unemployment rate/iu],
  ['FP.CPI.TOTL.ZG','年通胀率',/通货?膨胀率|通胀率|CPI\s*(?:年|同比|年度)?(?:增长率|增速|涨幅|涨跌幅)|inflation rate/iu],
  ['SP.DYN.CBRT.IN','粗出生率（每千人）',/粗出生率|(?:人口)?出生率|crude birth rate|\bSP\.DYN\.CBRT\.IN\b/iu],
+ ['IS.SHP.GOOD.TU','港口集装箱吞吐量（TEU）',/港口集装箱吞吐量|集装箱港口吞吐量|container port traffic|\bIS\.SHP\.GOOD\.TU\b/iu],
+ ['IS.AIR.PSGR','航空载客量（按承运人注册地，人次）',/航空(?:运输)?(?:载客量|客运量)|air transport,?\s*passengers carried|\bIS\.AIR\.PSGR\b/iu],
+ ['IS.AIR.GOOD.MT.K1','航空货运周转量（百万吨公里）',/航空货(?:物运输|运)周转量|\bIS\.AIR\.GOOD\.MT\.K1\b/iu],
+ ['IS.RRS.TOTL.KM','铁路运营线路长度（公里）',/铁路(?:营业|运营)里程|铁路(?:运营)?线路长度|rail lines.{0,10}route-km|\bIS\.RRS\.TOTL\.KM\b/iu],
  ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population/iu]
 ]
 function annualViews(text){
@@ -57,6 +61,11 @@ function annualViews(text){
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ // Never silently replace an explicitly different WDI series, a
+ // national subcategory, a flow on a route, or a derived quantity.
+ if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []
+ if(indicator.startsWith('IS.')&&
+    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
  if(indicator==='SP.DYN.CBRT.IN'&&/生育率|死亡率|每万|每百|每十万|百分比|百分之|%|自然增长|出生率(?:的)?(?:变化率|增长率|增幅|同比)/u.test(text))return []
  const params={country:countries.join(';'),indicator,start,end}
  try { worldBankWindow(params,'table') } catch { return [] }
@@ -744,6 +753,11 @@ function planningOptions(raw,observed){
     !/手动|[分独单]列|[并分]排|单独|表[格头]|明细表|[额另再][外给做列]|统计|均值|平均|中位|结论|说明|摘要|原因|报告|导出|全文/u.test(text)){
   return {views:[trend],note:'这一项历年序列可定位真实极值。一次提交一个 world-bank-trend，type="chart"，compose=["focus","turn"]。点高低点跳到对应年份，图内可查全部原数。无需先查记录、手算或再列一张表。'}
  }
+ if(trend&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
+    /(?:按年|逐年|年度|历年|每年).{0,7}(?:对照|比较|对比|核对|查看)/u.test(text)&&
+    /(?:点(?:选|击)?|切换|选(?:择)?|跳到|定位到)(?:各个|任意|不同)?年份/u.test(text)&&
+    !/差距|差值|换位|排名|排序|极值|最高|最低|年均|结论|原因|导出|单独|另外|摘要|表格|明细表|热力|散点|单列|柱状|折线|色阶|多张|另[放做给]|同时显示/u.test(text))
+  return {views:[trend],note:'只提交一个 world-bank-trend，type="chart"，layout="wide"，compose=["trace"]。同一光标查看所选年度各项原值，保留全部年份和缺测，原表在卡内。省略预查、手算和单独的差值表。'}
  if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|(?:只|仅)(?:保留|要|做|放)一[张个](?:能|可以|可)?(?:切换|互动|交互|联动|操作)?的?(?:组件|图表|视图)|不要重复铺|单图)/u.test(text)&&
     !/(?:再|另|单独|额外|独立)(?:放|给|加|做|保留|一).{0,15}(?:明细|表|数据|卡)/u.test(text)){
   return {views:[trend],note:'用一个视图完成，原图自带可展开的全部原数。需要切换参照、比较差距或交叉年份时用 compose=["pair"]，不需要另列差值图或再抄原表。'}

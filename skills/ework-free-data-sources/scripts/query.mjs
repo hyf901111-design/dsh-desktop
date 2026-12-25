@@ -83,7 +83,14 @@ function ecbSeries(days, currency, limit) {
   return { ...days, records, units: { value: currency + ' per EUR' } };
 }
 
-const WB_UNITS = { 'SP.DYN.CBRT.IN': 'births per 1,000 people', 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
+// Transport measures follow WDI indicator metadata (source 2).
+// TEU counts 20-foot equivalents; air freight measures distance × mass.
+const WB_UNITS = {
+  'IS.SHP.GOOD.TU': 'TEU',
+  'IS.AIR.PSGR': 'passengers',
+  'IS.AIR.GOOD.MT.K1': 'million ton-km',
+  'IS.RRS.TOTL.KM': 'route-km',
+  'SP.DYN.CBRT.IN': 'births per 1,000 people', 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
 const chineseIndex = symbol => /^(?:sh000\d{3}|sz399\d{3})$/.test(symbol);
 const quoteUnit = symbol => chineseIndex(symbol) ? 'points' : symbol.startsWith('hk') ? 'HKD' : symbol.startsWith('us') ? 'USD' : 'CNY';
 const krakenUsd = Object.freeze({
