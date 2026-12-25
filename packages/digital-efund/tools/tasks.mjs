@@ -13,8 +13,8 @@ import {
   writeMinutes,
 } from './meeting.mjs'
 import { briefsFor } from './briefs.mjs'
-import { capacityReview, review, lastLimit } from './review.mjs'
-import { capacityTurns } from './checks.mjs'
+import { contributionIssue, review, lastLimit } from './review.mjs'
+import { contributionTurns } from './checks.mjs'
 
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
@@ -23,7 +23,7 @@ function publicPart(
   { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred },
   plan,
 ) {
-  const calculationNote = capacityReview(plan, answer)[0]
+  const calculationNote = contributionIssue(plan, answer)
   return {
     id,
     agent,
@@ -97,7 +97,7 @@ function publicRound(
   }
 }
 function view(job) {
-  const plans = job.target === '*' ? capacityTurns(job) : []
+  const plans = job.target === '*' ? contributionTurns(job) : []
   const { id, target, text, created, mode, auto, summary, summaryError, writing, resumeAt } = job
   return {
     id,

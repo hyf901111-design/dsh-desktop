@@ -52,19 +52,16 @@ export function segmentNames(job) {
   if (names.length === n && names.every((s) => s && s.length <= 10) && new Set(names).size === n) return names
 }
 
-export function scheduleReview(job, answer) {
-  const sources = instructions(job)
-  const text = sources.join('\n')
+// Personal contributions may omit the rest of the agenda. Check only
+// explicit ranges and durations here. Completeness belongs to the final draft.
+function intervalFacts(answer, window, slot) {
   const warnings = new Set()
-  const window = eventWindow(job)
-  const slot = fixedSlot(sources.find((v) => v.trim()) ?? '')
-  answer = scheduleText(answer)
-
-  if (
-    (!window && !slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
-    /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
-  )
-    return []
+  if (window) {
+    const total = window.event.end - window.event.start
+    const totals = /(?:^|[\s,。;:(|])(?:全程|整场|总时长)(?:共计|共|为|是|:)?\s*(\d{1,3})\s*分钟/g
+    for (const hit of answer.matchAll(totals))
+      if (Number(hit[1]) !== total) warnings.add('整场应为 ' + total + ' 分钟，已包含' + window.name + '。')
+  }
   const intervals = []
   const pattern =
     /(?<![\d.])(?<!\d:)(\d{1,3})(?::([0-5]\d))?\s*(?:分钟|分)?\s*(?:–|—|‐|-|~|至|到)\s*(\d{1,3})(?::([0-5]\d)|\s*分钟)(?!\d)\s*(?:\(\s*(?:共|时长)?\s*(\d{1,3})\s*分钟\s*\))?/g
@@ -109,6 +106,22 @@ export function scheduleReview(job, answer) {
       warnings.add(window.name + '应安排在 ' + window.portion.display + '。')
     intervals.push({ start, end, kind: !!m1, interval })
   }
+  return { warnings, intervals }
+}
+
+export function scheduleReview(job, answer) {
+  const sources = instructions(job)
+  const text = sources.join('\n')
+  const window = eventWindow(job)
+  const slot = fixedSlot(sources.find((v) => v.trim()) ?? '')
+  answer = scheduleText(answer)
+
+  if (
+    (!window && !slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
+    /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
+  )
+    return []
+  const { warnings, intervals } = intervalFacts(answer, window, slot)
   const requested = requestedSegments(job)
   if (
     requested &&
@@ -350,6 +363,15 @@ export function incidentReview(job, answer) {
   return ['原始记录为“' + stated[0] + '”，不能写成“' + absent[0] + '”。请逐字保留原始现象。']
 }
 
+// Warnings are attached to the original turn without rewriting its text.
+export function contributionIssue(context, raw) {
+  if (!context || !raw) return
+  const problem = capacityReview(context.capacity, raw)[0]
+  if (problem || !context.window || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
+    return problem
+  return intervalFacts(scheduleText(raw), context.window).warnings.values().next().value
+}
+
 // A maximum is not a requirement to fill every seat. Check only direct
 // claims about the minimum, never alternatives with a changed group size.
 export function capacityReview(plan, raw) {
@@ -378,9 +400,9 @@ export function capacityReview(plan, raw) {
   const labelled = amounts('(?:最少|最低)' + unit + '数', '(?:' + unit + '|(?=[,。;、()!]|$))')
   if ([...quantities, ...labelled].some((n) => n !== count))
     return ['按容量上限，覆盖' + need + target + '至少需要' + count + unit + '，请核对取整。']
-  const costClaims = amounts('(?:最低|最小|总)(?:费用|成本|支出|花费|价款|价)|(?:费用|成本|花费)合计', '元')
+  const costClaims = amounts('(?:最低|最小|总)(?:费用|成本|支出|花费|价款|价|金额)|(?:费用|成本|花费)合计', '元')
   const deficit = amounts('(?:预算)?(?:缺口|超支)|超(?:出|过)?预算|预算(?:还差|不足)', '元')
-  const balance = amounts('预算(?:余额|结余|剩余|余款)|剩余预算', '元')
+  const balance = amounts('预算(?:余额|结余|剩余|余款)|剩余预算|(?:^|[,。;、])余额', '元')
   const saysAffordable =
     /(?<!不|未|无法|不能|未能|没能|难以|不一定|能否|是否)(?:(?:符合|满足)(?:全部|所有|全部的)?(?:预算|硬约束)|(?:全部|所有)要求均?满足|硬约束(?:均|全部)?满足|原要求全部满足|预算(?:充足|足够|够用)|在预算内可行)(?!吗|么|[?？])/.test(
       text,
@@ -398,9 +420,20 @@ export function capacityReview(plan, raw) {
     const difference = delta > 0 ? '缺口' + delta + '元' : '余额' + -delta + '元'
     return [count + unit + '最低费用为' + cost + '元，预算' + plan.budget + '元，' + difference + '。']
   }
+  // “余 6 座” is a total only when it stands on its own. Exclude per-car
+  // figures, hypothetical alternatives, and other classifiers such as 座大楼.
+  const free = amounts('剩余容量|空余容量|余量|可用余量', target)
+  if (/[车辆桌]/.test(unit) && /[人名]/.test(target)) {
+    const edge = '(?=[,。;、()!]|$)'
+    const prefix = '(?:^|[,。;、(])(?:共|共计|合计)?'
+    free.push(
+      ...amounts(prefix + '(?:剩余|空余|还剩|余|剩)', '(?:个?座位|座|个?空位)' + edge),
+      ...amounts(prefix + '(?:剩余|空余|空)座位', '(?:个|人|名)?' + edge),
+    )
+  }
   if (
     amounts('总容量|合计可容纳', target).some((n) => n !== capacity) ||
-    amounts('剩余容量|空余容量|余量|可用余量', target).some((n) => n !== capacity - Number(need))
+    free.some((n) => n !== capacity - Number(need))
   )
     return [
       '按' +
@@ -711,7 +744,8 @@ export function questionReview(job, answer) {
 }
 
 export function review(job, raw, editing = false) {
-  raw = groupedLines(job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text, raw)
+  const latest = job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text
+  raw = groupedLines(latest, raw)
   const text = instructions(job).join('\n')
   const warnings = new Set()
   // Normalize a placeholder only in an otherwise empty table cell when
@@ -783,5 +817,17 @@ export function review(job, raw, editing = false) {
     ...questionReview(job, plain),
   ])
     warnings.add(issue)
+  // An explicit results-only request may be followed by model-written
+  // commentary. Preserve the text and offer the usual user-initiated edit.
+  if (
+    /(?:只|仅)(?:列|给|写|输出|返回|保留)/.test(latest) &&
+    (eventWindow(job) || currentCapacity(job)) &&
+    !/(?:附|补|包含|需|提供|给出|注明|写明)[^，。；\n]{0,10}(?:解释|说明|依据|备注|过程|算式)/.test(
+      latest.replace(/(?:无需|不需要|不要|不必|勿)(?:附上?|补充|提供|给出)?(?:解释|说明|依据|备注|过程|算式)/g, ''),
+    ) &&
+    /\n[ \t]*\((?:注|说明|核算说明|核对说明):[^\n]+[)]\s*$/.test(plain) &&
+    !/待确认|待核实|尚不确定|缺少依据|资料不足|无法确认/.test(plain)
+  )
+    warnings.add('只需列出指定结果。请保留各项数值和单位，去掉末尾的附加说明。')
   return { summary, warnings: [...warnings].slice(0, 3) }
 }

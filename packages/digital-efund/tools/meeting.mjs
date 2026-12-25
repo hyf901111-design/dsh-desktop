@@ -8,12 +8,12 @@ import {
   adviceFocus,
   wantsAdvice,
 } from './briefs.mjs'
-import { arithmetic, currentCapacity, eventWindow, fixedSlot } from './checks.mjs'
+import { arithmetic, contributionTurns, currentCapacity, eventWindow, fixedSlot } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
   tableFacts,
-  capacityReview,
+  contributionIssue,
   numberReview,
   questionReview,
   requestedSegments,
@@ -178,8 +178,10 @@ function checks(job) {
       check +=
         '未指定时请建议一个具体观察期。到期后直接比较两组指标，实验组更好可继续试点，否则停止。写明更好是更低还是更高。不要照抄材料中的虚构百分比。'
   }
-  if (window)
-    check += '分别注明整场与其中的固定时段，按 calculated 校对。只有同级环节首尾相接，整场时间覆盖全部环节。'
+  if (window) {
+    if (track.schedule) check = ''
+    check += '请直接采用 calculated 中两项已核实的时刻。整场覆盖固定环节，只有同级环节才首尾相接。按题面列出其他要求的字段。'
+  }
   const count = recordCount(latest || job.text)
   if (count)
     check +=
@@ -212,15 +214,23 @@ function checks(job) {
 
 export function messageFor(job, part) {
   const task = objective(job)
-  if (job.mode !== 'meeting') return task + (part.brief ? '\n\n' + part.brief : '')
+  const window = job.mode !== 'same' && eventWindow(job)
+  const costOnly =
+    window &&
+    /只.{0,24}(?:费用|预算|开销|成本)/.test(part.brief) &&
+    !/只.{0,12}(?:起止|时段|时长)/.test(part.brief)
+  if (job.mode !== 'meeting') {
+    const brief = part.brief ? '\n\n' + part.brief : ''
+    // Independent answers and private messages receive the original task.
+    // A direct split has no meeting digest to supply these boundaries.
+    if (job.mode === 'split' && window && !costOnly && brief) {
+      const guide = '\n\n只交付分工要求的部分。时间字段直接采用以下核算的起止时刻。\n' + window.calculation
+      if (task.length + guide.length + brief.length <= 8000) return task + brief + guide
+    }
+    return task + brief
+  }
   const guidance = checks(job)
   const { latest } = guidance
-  // Timing guidance belongs to the scheduler. A cost-only assignment still
-  // receives the original request and the same approved minutes.
-  const costOnly =
-    /只.{0,24}(?:费用|预算|开销|成本)/.test(part.brief) &&
-    !/只.{0,12}(?:起止|时段|时长)/.test(part.brief) &&
-    eventWindow(job)
   const check = costOnly ? '按给定数量与单价核算，只写费用相关结果。' : guidance.check
   const calculated = costOnly ? undefined : guidance.calculated
   const discussion = job.round === 'discussion'
@@ -319,20 +329,22 @@ export function revisionInput(job, limit) {
         ' 字左右，绝不超过 ' +
         limit +
         ' 字。'
-      : '按原要求交付唯一一版，纠正所有标出的问题。若是时间表，各时段必须首尾相接。若是表格，校对列名和缺失信息。不得附加解释。',
+      : eventWindow(job)
+        ? '逐项采用 calculated 中的时刻。整场必须包含指定的时段，按原要求交付，省去解释。'
+        : '按原要求交付唯一一版，纠正所有标出的问题。若是时间表，各时段必须首尾相接。若是表格，校对列名和缺失信息。不得附加解释。',
   }
 }
 
 // Preserve the source verbatim on the timeline. Do not seed the next model
 // call with a contradicted amount (even if a later sentence is correct).
 function checkedExcerpt(plan, part, cap) {
-  return capacityReview(plan, part.answer).length
-    ? '数字有冲突，请按本轮条件重新核算。'
-    : excerpt(part.answer, cap)
+  if (contributionIssue(plan, part.answer))
+    return plan.window ? '时间有冲突，请按本轮指定时段重新核对。' : '数字有冲突，请按本轮条件重新核算。'
+  return excerpt(part.answer, cap)
 }
 
 export function reportInput(job) {
-  const capacity = currentCapacity(job)
+  const context = contributionTurns(job).at(-1)
   const task = objective(job)
   const available = job.parts.filter((p) => p.answer)
   const sizes = available.map((p) => p.answer.length).sort((a, b) => a - b)
@@ -347,7 +359,7 @@ export function reportInput(job) {
     absent = []
   for (const [i, p] of job.parts.entries()) {
     const item = { number: i + 1, brief: p.brief.slice(0, Math.min(240, cap)) }
-    if (p.answer) contributions.push({ ...item, answer: checkedExcerpt(capacity, p, cap) })
+    if (p.answer) contributions.push({ ...item, answer: checkedExcerpt(context, p, cap) })
     else absent.push(item)
   }
   const guidance = checks(job)
@@ -382,15 +394,15 @@ export class MinutesIssue extends Notice {}
 // Owner replies, identities, prior chats and the private work round stay out.
 export async function writeMinutes(link, job, entries) {
   const budget = Math.min(640, Math.floor(22000 / entries.length))
-  const capacity = currentCapacity(job)
+  const context = contributionTurns(job).at(-1)
   const guidance = checks(job)
-  if (eventWindow(job))
+  if (context.window)
     guidance.check +=
       '主持人只概括原发言与已知条件。发言互补时直接合并，不设分歧或待核栏目，不把题面已给出的条件改为疑问。'
   const notes = await link.complete(
     JSON.stringify({
       task: objective(job),
-      proposals: entries.map((p) => checkedExcerpt(capacity, p, budget)),
+      proposals: entries.map((p) => checkedExcerpt(context, p, budget)),
       ...guidance,
     }),
     [],

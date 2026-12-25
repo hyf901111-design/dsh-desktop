@@ -174,6 +174,17 @@ export function capacityTurns(job) {
 
 export const currentCapacity = (job) => capacityTurns(job).at(-1)
 
+// Personal answers stay under their original instructions. A reassignment
+// without new instructions leaves the existing clock range intact.
+export function contributionTurns(job) {
+  let window
+  return capacityTurns(job).map((capacity, index) => {
+    const text = index ? job.interventions[index - 1].text?.trim() : job.text
+    if (text) window = eventWindow({ text })
+    return { capacity, window }
+  })
+}
+
 function capacityCheck(plan) {
   if (!plan) return
   const { unit, need, target, count, cost, delta, price, size, capacity } = plan
@@ -251,22 +262,16 @@ export function eventWindow(job) {
   const range = (a, b) => ({ start: a, end: b, display: time(a) + '–' + time(b) })
   const event = range(start, end)
   const portion = range(start + fixed.start, start + fixed.start + fixed.duration)
+  const label =
+    text.match(/(?:活动|会议|培训|分享会|讲座)(?:的)?(?:起止)?(?:时间段?|时段|起止)/)?.[0] ?? '整场时间段'
   return {
     event,
     portion,
     name: fixed.name,
     calculation:
-      '整场活动时间段为' +
-      event.display +
-      '，其中' +
-      fixed.name +
-      '时间段为' +
-      portion.display +
-      '。' +
-      fixed.name +
-      '包含在全程' +
-      fixed.total +
-      '分钟内，不能从整场时长扣除。',
+      `${label}：${event.display}（整场${fixed.total}分钟，含${fixed.name}）。` +
+      `${fixed.name}时间段：${portion.display}（其中${fixed.duration}分钟）。` +
+      '两个时段是包含关系。保留整场的起止时刻。',
   }
 }
 

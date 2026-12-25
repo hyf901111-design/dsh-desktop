@@ -163,6 +163,48 @@ it('checks the amended budget on each turn and repairs a stale total without res
   }
 }, 30000)
 
+it('keeps contradicted seat counts and clock ranges visible but out of direct-split summaries', async () => {
+  const f = officeFixture()
+  const host = f.account.officeHostedRequest
+  const inputs: string[] = []
+  let answer = ''
+  f.account.officeHostedRequest = async (path, signal, body, id) => {
+    if (path === 'catalog') return host(path, signal, body, id)
+    const input: string = JSON.parse(body!).messages.at(-1).content
+    inputs.push(input)
+    const content = input.startsWith('{"task"') ? '已核对' : answer
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Job = { id: string; summary?: string; parts: { answer?: string; calculationNote?: string }[] }
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const run = async (text: string, wrong: string, expected: string) => {
+      answer = wrong
+      const { plan } = (await f.request({
+        action: 'plan', text, version, mode: 'split', auto: true, members: ['reader', 'u0'], target: '*',
+      })).body
+      const { id } = plan as Job
+      expect((await f.request({ action: 'send', id })).status).toBe(200)
+      const current = async () => ((await f.request({ action: 'status' })).body.jobs as Job[]).find(j => j.id === id)
+      await expect.poll(async () => (await current())?.summary, { timeout: 10000 }).toBe('已核对')
+      const parts = (await current())!.parts
+      expect(parts[0]!.answer).toBe(wrong)
+      expect(parts[0]!.calculationNote).toContain(expected)
+      expect(parts[1]!.calculationNote).toBeUndefined()
+      const summary = JSON.parse(inputs.at(-1)!)
+      expect(summary.contributions[0].answer).not.toContain(wrong)
+      expect(summary.contributions[1].answer).toBe(parts[1]!.answer)
+    }
+    await run('共有83人，每辆最多载22人，每辆租金650元，预算上限2800元。', '4辆，余6座，2600元。', '剩余容量5人')
+    await run('培训13:40开始，总时长35分钟，最后8分钟答疑。请列培训时间段和答疑时间段。', '答疑时间段：14:15-14:23', '14:07–14:15')
+    expect(f.delivered).toHaveLength(2)
+    expect(f.delivered[1]).toContain('培训时间段：13:40–14:15')
+    expect(f.delivered[1]).toContain('答疑时间段：14:07–14:15')
+  } finally {
+    f.service.dispose()
+  }
+}, 25000)
+
 it('matches exact single-purpose roles without moving recipients or replacing manual assignments', async () => {
   const f = officeFixture([
     { name: '松涛', owner: '日程协调席' },
