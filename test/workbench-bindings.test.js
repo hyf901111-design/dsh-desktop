@@ -195,6 +195,12 @@ it('plans requested weather measurements and applies a joint next-hour condition
  expect(conditionIntent(rain.publicData,text)).toEqual({join:'all',rows:['广州','深圳'].map(city=>({
   a:['下一小时降水量','mm',city],op:'eq',b:0
  }))})
+ for(const clock of ['按北京时间看','按上海时间展示','使用中国标准时间查看','用东八区时间查','使用 UTC 看']){
+  const q=text.replace('Norway 看广州','Norway '+clock+'广州').replace('用北京时间，','')
+  const [view]=planningBindings(q).views
+  expect(view?.publicData?.locations,clock).toEqual(['广州','深圳'])
+  expect(view.publicData.timeZone).toBe(clock.includes('UTC')?'UTC':'Asia/Shanghai')
+ }
  const reading=panelComposition(rain,text,[rain])
  expect(reading.rows).toEqual(['where'])
  for(const bad of ['两边下一小时预报雨量都是 0.1','两边下一小时预报雨量都是 0 到 2 毫米','某地下一小时预报雨量为 0',

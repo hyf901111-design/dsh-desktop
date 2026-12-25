@@ -145,6 +145,9 @@ function hourly(text){
   }
   at=pair.index+pair[0].length
   prefix=prefix.replace(/(?:MET\s+Norway|挪威气象局)\s*(?:的预报|的天气预报)?\s*(?:看|查|查询|查看)?/iu,',').split(/[,，。；;:：]|对比|比较|观测|观察|查询|想看|看看|跟踪|监测|追踪|预测|显示|展示|预报|地点|城市/u).at(-1).trim()
+  // A timezone can govern the entire request. Keep it for the clock
+  // without treating it or its introductory verb as part of a city.
+  prefix=prefix.replace(/^(?:请)?(?:按|依照|采用|使用|以|用)?\s*(?:北京时间|上海时间|中国标准时间|东八区(?:时间)?|Asia\/Shanghai|UTC(?:\s*\+0?8)?|世界时|格林威治时间)\s*(?:来)?(?:查看|看|查|跟踪|监看|监控|分析|显示|列出)\s*/iu,'')
   // A conjunction may also be a character within a place name. Remove
   // the prefix separating two coordinate groups, not a leading syllable.
   if(locations.length)prefix=prefix.replace(/^(?:以及|还有|[、和与及])/u,'').trim()
