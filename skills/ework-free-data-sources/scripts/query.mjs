@@ -5,7 +5,14 @@ import { resolve } from 'node:path';
 const DIRECTORY = JSON.parse(readFileSync(new URL('../references/sources.json', import.meta.url), 'utf8'));
 const UA = 'EWorkOdyssey/1.1 (https://github.com/awake-ai-lab/sherlock-desktop)';
 const MAX_BYTES = 3_000_000;
-const num = value => value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+// Some feeds round a small negative change to "-0.00". Normalize only
+// signed zero: the tool transport rejects numbers that cannot round-trip
+// through JSON. Keep the independently reported, non-zero change intact.
+const num = value => {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? (Object.is(number, -0) ? 0 : number) : null;
+};
 const clean = value => typeof value === 'string' ? value.replace(/<[^>]*>/g, '').trim().slice(0, 1200) : '';
 // DOI suffixes may contain parentheses. Encode path segments so links survive
 // the native table's Markdown syntax without changing the DOI's identity.
