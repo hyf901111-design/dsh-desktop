@@ -68,10 +68,10 @@ header,.controls,.dates,.switches,.guide,.toolbar,.chips,.details,.focal{
 }
 .switches,.controls,.time-tools{max-width:100%}
 header{
- gap:6px 16px;justify-content:space-between;font-size:12px;align-items:center;
- border-bottom:1px solid var(--rule);margin-bottom:11px;padding-bottom:6px
+ gap:5px 14px;justify-content:space-between;font-size:12px;
+ border-bottom:1px solid var(--rule);margin-bottom:10px;padding-bottom:5px
 }
-.switches{flex:1 0 auto;justify-content:flex-start;gap:1px 4px}
+.switches{flex:1 0 auto;justify-content:flex-start;gap:2px 4px}
 .controls{flex:0 1 auto;justify-content:flex-end;gap:5px 12px;margin-inline-start:auto}
 .metric{font-size:13px}
 .source-period{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:end;overflow-wrap:anywhere}
@@ -79,16 +79,15 @@ header{
  display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;
  font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap
 }
-.dates{
- gap:0;max-width:100%;flex-wrap:nowrap;border:1px solid var(--sherlock-control-border,var(--rule));
- border-radius:6px;background:var(--sherlock-control-bg);padding:0 1px
-}
+/* Date stepping is one group. Reserve fills for hover and active ranges. */
+.dates{gap:0;max-width:100%;flex-wrap:nowrap}
 .dates select{
- color:var(--sherlock-control-text,var(--sherlock-text));border:0;background-color:transparent;
- min-height:26px;font-size:13px;padding:1px 3px
+ color:var(--sherlock-text);background:transparent;border:none;border-radius:4px;
+ min-height:28px;font-size:13px;padding:2px 3px;cursor:pointer;font-weight:550
 }
+.dates select:hover{background-color:var(--wash)}
 .dates .square{flex:none}
-.time-tools>button{flex:none;min-height:26px;padding:3px 5px}
+.time-tools>button{flex:none;min-height:28px;padding:3px 5px}
 .time-tools>button[aria-disabled=true]{cursor:default;background:none;color:var(--muted)}
 .time-tools .period-toggle[data-sliced]{background:var(--wash)}
 .time-tools .period-toggle{min-width:42px;text-align:center}
@@ -111,8 +110,15 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 }
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
 .perspectives button[aria-pressed=true]{color:var(--action);font-weight:610}
-.switches .mode{min-height:28px;min-width:30px;border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
-.switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);border-color:var(--primary);font-weight:630}
+/* Short markers follow the label. They don't consume space when the row wraps. */
+.switches .mode{
+ position:relative;min-height:28px;min-width:30px;white-space:nowrap;line-height:20px;
+ padding:3px 6px 5px;color:var(--muted);border-radius:4px
+}
+.switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);font-weight:630}
+.switches .mode[aria-pressed=true]::after{
+ content:'';position:absolute;inset:auto 10% 0;height:2px;background:var(--primary);pointer-events:none
+}
 .switches .mode:hover{color:var(--action)}
 .switches .link{display:inline-flex;justify-content:center;min-height:28px;min-width:28px;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
@@ -139,27 +145,25 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
  .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
 }
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
-.dates .square{font-size:20px}
+.dates .square{display:flex;align-items:center;justify-content:center;font-size:0;width:28px;height:28px}
+.dates .square::before{
+ content:'';width:7px;height:7px;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+ transform:translateX(1px) rotate(-135deg)
+}
+.dates .square:last-child::before{transform:translateX(-1px) rotate(45deg)}
 @container reading (min-width:549px){
  .switches:has(+.controls:not([hidden])) .link{margin-inline-start:6px}
  .switches:has(+.controls:not([hidden])) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
  .switches .mode{font-size:13px}
 }
-header:has(.controls[hidden]){
- padding-bottom:0
-}
-header:has(.controls[hidden]) .switches{margin-bottom:-1px}
-header:has(.controls[hidden]) .mode{padding-block:3px 6px}
 @container reading (max-width:548px){
  header{gap:4px 10px;padding-bottom:4px;margin-bottom:8px}
- .switches .mode{padding-block:2px}
- header:has(.controls[hidden]) .mode{padding-block:2px 4px}
+ .switches .mode{padding-block:3px 5px}
 }
 @container reading (max-width:300px){
  .time-tools{gap:1px}
  .time-tools>button{padding-inline:3px}
  .time-tools .dates .square{width:24px}
- .time-tools .dates{padding-inline:0}
  .time-tools .start-label{font-size:0}
  .time-tools .start-label::before{content:'起点';font-size:12px}
 }

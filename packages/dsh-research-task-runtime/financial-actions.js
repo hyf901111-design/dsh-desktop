@@ -210,7 +210,6 @@ body .action-controls :is(button,select,input){box-sizing:border-box;min-width:0
 body .action-top,body .action-filters,body .action-switches,body #actionDates{display:flex;align-items:center;gap:6px;min-width:0}
 body .action-switches{gap:3px!important;justify-content:start}
 body .action-switches button{background:transparent!important;color:var(--sherlock-muted)!important;padding:3px 7px!important;border:0!important;white-space:nowrap}
-body .action-switches [aria-pressed=true]{font-weight:650!important;color:var(--sherlock-text)!important;box-shadow:inset 0 -2px var(--sherlock-control-primary)!important;border-radius:0!important}
 body .action-top{flex-wrap:wrap;justify-content:space-between}
 body #actionDates{margin-left:auto;justify-content:flex-end;max-width:100%;gap:6px}
 body #actionDates label{display:flex;align-items:center;gap:5px;min-width:0;color:var(--sherlock-muted);font-size:11px}

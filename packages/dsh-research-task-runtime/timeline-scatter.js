@@ -42,7 +42,7 @@ export const samePeriodStyle=`
 .matched-metric strong{font-size:clamp(16px,2.6cqi,22px);font-weight:570}
 .matched-fields .square{grid-area:1/2;place-self:center;width:30px;height:30px;color:var(--muted);border:1px solid var(--rule)}
 .matched-fields .square svg{width:16px;height:16px}
-.matched-peak{display:inline-block;background:var(--wash);color:var(--sherlock-text);padding:4px 7px;font-size:12px}
+.matched-peak{display:inline-block;min-height:26px;background:var(--wash);color:var(--sherlock-text);padding:4px 7px;font-size:12px}
 .matched-peak:not([aria-current]){color:var(--action)}
 .matched-peak[aria-current]{box-shadow:inset 0 -2px var(--primary)}
 .matched-insight:has([data-preview]) .matched-jumps{display:none}

@@ -407,7 +407,6 @@ body [data-price-views]{justify-content:flex-start}
 body [data-price-dates]{margin-inline-start:auto;justify-content:flex-end}
 body [data-price-layout] [data-price-bar] button{padding:2px 7px!important;min-height:28px!important;background:transparent!important;color:var(--sherlock-muted)!important;border:0!important;font-size:12px!important;white-space:nowrap}
 body [data-price-layout] [data-price-bar] button:hover{background:var(--sherlock-control-bg)!important;color:var(--sherlock-text)!important}
-body [data-price-layout] [data-price-views] button[aria-pressed=true]{box-shadow:inset 0 -2px var(--sherlock-control-primary)!important;border-radius:0!important;font-weight:650!important;color:var(--sherlock-text)!important}
 body [data-price-layout] [data-price-dates] button[aria-pressed=true]{background:var(--sherlock-row-selected)!important;color:var(--sherlock-control-text)!important;font-weight:650!important}
 body [data-price-layout] .price-domain{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0}
 body [data-price-layout] .price-domain p{font-size:11px!important;line-height:16px!important;text-wrap:balance}
@@ -457,7 +456,6 @@ body [data-price-change][data-move=down]{color:color-mix(in srgb,var(--sherlock-
 body [data-price-layout] [data-series-readout]{position:relative}
 body [data-price-layout] [data-price-pan] [data-price-pin]{font-size:11px!important;padding:0 6px!important;width:40px!important;min-width:40px!important;background:var(--sherlock-control-bg)!important;white-space:nowrap!important}
 body [data-price-layout] [data-price-pan] [data-price-pin][aria-pressed=true]{background:var(--sherlock-row-selected)!important}
-body[data-sherlock-market] [data-price-layout] [data-price-views] button[aria-pressed=true]{border-bottom:2px solid var(--sherlock-control-primary)!important;padding-bottom:0!important;box-shadow:none!important}
 @container price (max-width:518px){
  body [data-price-layout] .price-domain p span{display:block}
  body [data-price-layout] .price-domain p span::before{content:''}

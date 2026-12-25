@@ -51,7 +51,7 @@ export const ledgerStyle=`
 /* Keep digits and the sign together. In a narrow column the comparison
    uses a label line with the difference, then two aligned amounts. */
 .ledger-value{font-variant-numeric:tabular-nums;word-break:normal}
-.ledger-years button,.ledger-head button{min-height:26px}
+.ledger-years button,.ledger-head button{min-height:28px}
 @container ledger (max-width:262px){
  .ledger-row,.ledger-head{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;row-gap:4px}
  .ledger-head{font-size:12px}

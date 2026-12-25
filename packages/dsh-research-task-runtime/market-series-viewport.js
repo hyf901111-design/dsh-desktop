@@ -189,7 +189,7 @@ body[data-sherlock-market] .market-study details table{margin:0!important;min-wi
 body[data-sherlock-market] .market-study details>summary::before{top:50%!important;translate:0 -50%}
 body[data-sherlock-market] .market-study details tr[hidden]{display:none!important}
 body[data-sherlock-market] .market-study details tbody tr{cursor:pointer}
-body[data-sherlock-market] .market-study details td .study-date{max-width:100%;white-space:normal!important;overflow-wrap:anywhere;color:var(--terminal-link,var(--sherlock-text))!important;padding:0!important;border:0!important;background:transparent!important;font:inherit!important;text-align:left;min-height:18px!important;height:auto!important;cursor:pointer}
+body[data-sherlock-market] .market-study details td .study-date{max-width:100%;white-space:normal!important;overflow-wrap:anywhere;color:var(--terminal-link,var(--sherlock-text))!important;padding:0!important;border:0!important;background:transparent!important;font:inherit!important;text-align:left;min-height:24px!important;height:auto!important;cursor:pointer}
 body[data-sherlock-market] .market-study details td .study-date:hover{text-decoration:underline}
 body[data-sherlock-market] .market-study details td .study-date:focus-visible{outline:2px solid var(--sherlock-control-primary);outline-offset:1px}
 body[data-sherlock-market] .market-study details tr[aria-current=true] td{background:var(--sherlock-row-selected)!important}

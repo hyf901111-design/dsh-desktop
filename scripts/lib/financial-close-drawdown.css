@@ -12,16 +12,24 @@
  [data-workbench-style=dark] .ew-cw,[data-financial-theme=dark] .ew-cw,body[data-ds-dark-theme] .ew-cw{color-scheme:dark}
  [data-workbench-style=light] .ew-cw,[data-financial-theme=light] .ew-cw{color-scheme:light}
  .ew-cw .ew-cw-controls,.ew-cw-tabs,.ew-cw-date,.ew-cw-interval,.ew-cw-summary,.ew-cw-range,.ew-cw-context{display:flex;align-items:center}
- .ew-cw .ew-cw-controls{flex-wrap:wrap;gap:6px 12px;justify-content:space-between;border-bottom:1px solid var(--fw-border);padding:5px 0 9px}
+ .ew-cw .ew-cw-controls{flex-wrap:wrap;gap:4px 12px;justify-content:space-between;border-bottom:1px solid var(--fw-border);padding:4px 0 5px}
  .ew-cw-tabs,.ew-cw-date{gap:2px;max-width:100%}
- .ew-cw-tabs{padding:2px;background:var(--fw-row);border-radius:7px}
- .ew-cw-date{margin-inline-start:auto}
+ .ew-cw-date{margin-inline-start:auto;gap:0}
  body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-cw{
   & button,& select{height:28px!important;min-width:26px!important;color:var(--fw-text)!important;white-space:nowrap;border-radius:5px!important}
-  & select{font-variant-numeric:tabular-nums!important;padding-left:6px!important;background-color:var(--fw-row)!important}
-  & .ew-cw-date button{font-size:20px!important}
-  & .ew-cw-tabs button{padding:3px 9px!important;color:var(--fw-muted)!important}
-  & .ew-cw-tabs button[aria-selected=true]{color:var(--cw-ink)!important;background:var(--fw-card)!important;font-weight:600!important;box-shadow:0 1px 3px #1015261c!important}
+  & select{font-variant-numeric:tabular-nums!important;font-weight:550!important;padding-left:4px!important}
+  & .ew-cw-date button{display:flex;align-items:center;justify-content:center;width:28px!important;padding:0!important;font-size:0!important}
+  & .ew-cw-date button::before{
+   content:'';width:7px;height:7px;box-sizing:border-box;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+   transform:translateX(1px) rotate(-135deg)
+  }
+  & .ew-cw-date button:last-child::before{transform:translateX(-1px) rotate(45deg)}
+  & .ew-cw-date select:hover{background-color:var(--cw-wash)!important}
+  & .ew-cw-tabs button{position:relative;padding:3px 7px 5px!important;color:var(--fw-muted)!important}
+  & .ew-cw-tabs button[aria-selected=true]{color:var(--fw-text)!important;font-weight:620!important}
+  & .ew-cw-tabs button[aria-selected=true]::after{
+   content:'';position:absolute;inset:auto 10% 0;height:2px;background:var(--cw-ink);pointer-events:none
+  }
   & button:hover:not(:disabled){background-color:var(--cw-wash)!important;color:var(--cw-ink)!important}
   & button.ew-cw-marker{display:grid;gap:3px;text-align:start;height:46px!important;padding:4px 7px!important;background:var(--fw-row)!important}
   & button.ew-cw-marker[aria-pressed=true]{background-color:var(--cw-wash)!important}
@@ -64,7 +72,7 @@
   .ew-cw-details dd{font-size:13px}
  }
  @container financial-widget (width < 365px){
-  .ew-cw .ew-cw-controls{gap:4px;padding-bottom:6px}
+  .ew-cw .ew-cw-controls{gap:4px 8px;padding-block:2px 4px}
   .ew-cw-interval{padding-top:7px;display:grid}
   .ew-cw-summary{margin-block:0 5px}
   .ew-cw-stat{display:flex;gap:10px;align-items:baseline}

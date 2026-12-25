@@ -1799,7 +1799,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const top=bounds('header'),tab=bounds('.switches .mode'),group=bounds('.time-tools')
           const first=bounds('[data-key="prev"]'),date=bounds('[data-key="date"]'),last=bounds('[data-key="next"]')
           const editor=bounds('.time-range'),info=bounds('.instrument-time')
+          const active=pane.querySelector('.switches .mode[aria-pressed=true]')
+          const underline=getComputedStyle(active,'::after')
+          const center=r=>r.y+r.height/2
+          const flat=node=>{
+            const style=getComputedStyle(node)
+            return style.boxShadow==='none'&&style.borderBottomWidth==='0px'
+          }
           return {
+            flat:[active,pane.querySelector('.dates'),pane.querySelector('.dates select')].every(flat),
+            marked:parseFloat(underline.height)>=2&&parseFloat(underline.width)<active.offsetWidth,
+            touch:[tab,date,first,last].every(r=>r.height>=28&&r.width>=24),
+            centered:[first,last].every(r=>Math.abs(center(r)-center(date))<1),
             left:Math.abs(tab.left-top.left),right:Math.abs(group.right-top.right),
             ordered:Boolean(pane.querySelector('.switches').compareDocumentPosition(pane.querySelector('.time-tools'))&Node.DOCUMENT_POSITION_FOLLOWING),
             together:first.right<=date.left+1&&last.left>=date.right-1&&Math.abs(first.y-last.y)<1,
@@ -1812,7 +1823,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const box=await geometry()
           expect(box.left).toBeLessThanOrEqual(1)
           expect(box.right).toBeLessThanOrEqual(1)
-          expect(box).toMatchObject({ordered:true,together:true,separated:true,overflow:false})
+          expect(box).toMatchObject({ordered:true,together:true,separated:true,overflow:false,flat:true,marked:true,touch:true,centered:true})
           return box.stable
         }
         try{
