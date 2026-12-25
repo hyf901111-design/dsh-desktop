@@ -86,7 +86,24 @@ export const observationStyle=`
 .preview{white-space:pre-line;overflow-wrap:anywhere;position:absolute;z-index:4;color:var(--sherlock-text);
  width:max-content;max-width:62%;padding:6px 8px;pointer-events:none;font-size:12px;line-height:1.5;
  border:1px solid var(--rule);background:var(--paper);box-shadow:0 2px 6px #0001;border-radius:6px}
+.trace-gap{position:absolute;inset-block:0;pointer-events:none;container-type:inline-size;
+ background:repeating-linear-gradient(125deg,transparent 0 5px,color-mix(in srgb,var(--muted) 12%,transparent) 5px 6px)}
+.trace-gap>span{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+ justify-content:center;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
+.trace-gap small{font-size:inherit;font-variant-numeric:tabular-nums}
+@container (max-width:74px){.trace-gap small{display:none}}
+@container (max-width:32px){.trace-gap>span{display:none}}
+@media(max-height:370px){
+ .trace-slot .field{height:clamp(96px,calc(100vh - 224px),128px)}
+ .trace-slot .reading-label{padding-block:4px;min-height:27px}
+ .trace-slot .x-axis{margin-top:7px}
+}
 .trace-grid{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(var(--measures),minmax(0,1fr))}
+@container reading (max-width:346px){
+ .trace-grid.one-value{grid-template-columns:minmax(0,1fr) minmax(0,1.32fr)}
+ .trace-grid.one-value .reading-label{padding-inline:4px}
+ .trace-grid.one-value .series-label{gap:4px}
+}
 .reading-label{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:6px 7px;gap:6px}
 div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px solid var(--rule);padding-block:2px 6px}
 .reading-label>:not(:first-child){text-align:right}
@@ -359,6 +376,25 @@ export function drawObservation(p,part,ctx){
  const suffix=['%','‰','℃','°C'].includes(d.unit)?d.unit:''
  const {chart,axis:bottom,tip,hide}=box(valuesY.slice().reverse().map(tick),suffix)
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
+ // A blank across every series is a gap in coverage, not a run of
+ // zeroes. Keep its time slots selectable. A gap in just one series
+ // breaks only that line. Recompute boundaries in the current window.
+ for(let start=0;start<total;){
+  if(d.series.some(r=>finite(r.values[start]))){start++;continue}
+  let end=start
+  while(end<last&&!d.series.some(r=>finite(r.values[end+1])))end++
+  const left=totals?start/total:Math.max(0,(start-.5)/last)
+  const right=totals?(end+1)/total:Math.min(1,(end+.5)/last)
+  const gap=el(chart,'div','trace-gap')
+  gap.style.left=left*100+'%'
+  gap.style.width=(right-left)*100+'%'
+  const dates=start===end?stamp(start):stamp(start)+'–'+stamp(end)
+  gap.setAttribute('role','img')
+  gap.setAttribute('aria-label',dates+'，全部序列缺测')
+  const hint=el(gap,'span','','缺测')
+  if(/^\d{4}(?:–\d{4})?$/u.test(dates))el(hint,'small','',dates)
+  start=end+1
+ }
  const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
  axisTick(0)
  if(last>1)axisTick(Math.floor(last/2),'center-tick')
@@ -427,6 +463,7 @@ export function drawObservation(p,part,ctx){
  const readout=el(group,'div','trace-labels')
  const table=el(readout,'div','trace-grid')
  const columns=d.clock?measures:[d]
+ if(columns.length===1&&!d.clock)table.classList.add('one-value')
  table.style.setProperty('--measures',String(columns.length))
  if(d.clock){
   const top=el(table,'div','reading-label')

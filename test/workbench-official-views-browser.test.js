@@ -1269,6 +1269,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     await verify(out,async(f,data)=>{
       const host=f.locator('[data-reading-composition]')
       const reader=host.locator('[data-key="trace-reader"]')
+      const gaps=[]
+      for(let j=0;j<data.labels.length;j++){
+        if(data.series.some(s=>Number.isFinite(s.values[j])))continue
+        const start=j
+        while(j+1<data.labels.length&&data.series.every(s=>s.values[j+1]===null))j++
+        gaps.push(data.labels[start]+(start===j?'':'–'+data.labels[j])+'，全部序列缺测')
+      }
+      const shaded=()=>host.locator('.trace-gap').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
+      expect(await shaded()).toEqual(gaps)
       for(const j of [0,10,23]){
         await host.locator('[data-key="date"]').selectOption(String(j))
         const read=await reader.getAttribute('aria-valuetext')
