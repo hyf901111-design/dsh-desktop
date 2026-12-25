@@ -28,6 +28,10 @@ export const ledgerStyle=`
 .ledger-audit strong{font-weight:580}
 .ledger-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin:7px 0}
 .ledger-source b{font-size:13px}
+.ledger-source .operands{flex-basis:100%;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;font-variant-numeric:tabular-nums}
+.ledger-source .operands span{display:inline-flex;gap:4px;align-items:baseline;flex-wrap:wrap}
+.ledger-source .operands small{font-size:11px;color:var(--muted)}
+.ledger-source+.ledger-source{padding-top:6px;border-top:1px solid var(--rule)}
 .ledger-note{font-size:12px;color:var(--muted);padding:0 5px}
 .ledger-note ::slotted(a){color:var(--action);text-decoration:none}
 .ledger-note ::slotted(a:hover){text-decoration:underline}
@@ -113,6 +117,12 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   if(u==='%'&&gap!==null)el(value,'small','','百分点')
   row.title='选择'+m.name+'并核对原值'
  })
+ // Only explain a rate with matching annual yuan amounts and a
+ // reconciled rate. A label on its own does not establish the formula.
+ const numerator=d.unit==='%'&&d.name==='净利率'?'合并净利润':
+  d.unit==='%'&&d.name==='归母净利率'?'归母净利润':''
+ const income=numerator?data.columns.indexOf(numerator+'（元）'):-1
+ const sales=data.columns.indexOf('营业收入（元）')
  const audit=el(area,'details','ledger-audit')
  const summary=el(audit,'summary')
  el(summary,'strong','',at+' · 核对'+d.name+'原值')
@@ -126,6 +136,17 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   el(line,'b','',!Number.isFinite(series[i].values[current])?'缺测':exact(raw)+(String(raw).endsWith('%')?'':' '+(d.rawUnit??d.unit)))
   for(const col of ledger.metadata)
    el(line,'span','hint',data.columns[col]+' '+(sourceRow[col]??'未提供'))
+  if(income>0&&sales>0&&[sourceRow[income],sourceRow[sales],raw].every(Number.isFinite)&&sourceRow[sales]>0&&
+     Math.round(sourceRow[income]/sourceRow[sales]*100*1e4)/1e4===raw){
+   const operands=el(line,'div','operands')
+   for(const [name,column] of [[numerator,income],['营业收入',sales]]){
+    if(column===sales)el(operands,'span','hint','÷')
+    const field=el(operands,'span')
+    el(field,'small','',name)
+    el(field,'span','',exact(sourceRow[column])+' 元')
+   }
+   el(operands,'span','hint','× 100%')
+  }
  }
  if(data.note)el(audit,'div','hint',data.note)
  // Reuse only host-validated links already present in this artifact.

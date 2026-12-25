@@ -338,7 +338,13 @@ function compositionPlan(panel,request,neighbors){
    // Keep dedicated audit tables and the model's own useful compositions.
    const simple=!requested||requested.every(line=>line.split(' | ').every(k=>/^(?:lead|low|gap|rank:|matrix|series:)/u.test(k)))
    const rows=simple&&compare?['ledger']:requested??['ledger']
-   return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed'}
+   // A question about a gap has a specific subject, which need not
+   // be the first numeric column in the filing.
+   const margin=/(归母|合并)?净利(?:润)?率(?:各自|分别|之间|的)?(?:相差|差距|差多少|差值|高出|高于|高低|低于|比较)|(?:比较|对比|关注|先看|重点看)(?:两家|两者|各自)?的?(归母|合并)?净利(?:润)?率/u.exec(request)
+   const field=(margin?.[1]||margin?.[2])==='归母'?'归母净利率':'净利率'
+   const metric=margin&&!/(?:无需|不需要|不要|不用|别)(?:再|单独)?(?:比较|对比|看|关注)?(?:归母|合并)?净利(?:润)?率/u.test(request)?
+    metrics.findIndex(m=>m.name===field&&m.unit==='%'):-1
+   return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed',...(metric>0?{metric}:{})}
   }
  }
  const firstHit=type==='chart'&&firstAnnualTarget(panel,request)

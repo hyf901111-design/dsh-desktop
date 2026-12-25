@@ -72,6 +72,32 @@ function seriesFor(entry,symbol,years){
  return {code,name:symbol.name,rows}
 }
 
+// A narrower follow-up may check a single amount in the same filings.
+// It can corroborate a full statement, never replace any missing column,
+// company, report period or disclosure date in the primary evidence.
+function agreesWith(entry,company){
+ const {args,response:r}=entry
+ const fields=r?.fields
+ if(args?.api_name!=='income'||args.params?.ts_code!==company.code||!['1',1].includes(args.params.report_type)||
+    r?.api!=='income'||r.source!=='Tushare'||r.sourceUrl!==documentation||
+    r.pagination?.possiblyMore!==false||!Array.isArray(r.records)||r.records.length!==r.pagination.returned||
+    !Array.isArray(fields)||!fields.includes('ts_code')||!fields.includes('end_date')||
+    !fields.some(f=>f==='ann_date'||f==='f_ann_date'))return false
+ const amounts=required.filter(f=>fields.includes(f))
+ if(!amounts.length)return false
+ const matched=new Set()
+ for(const row of r.records){
+  if(row?.ts_code!==company.code||!date(row.end_date)||
+     ((fields.includes('report_type')||row.report_type!==undefined)&&!['1',1].includes(row.report_type)))return false
+  const item=company.rows.find(d=>d.year+'1231'===row.end_date)
+  if(!item)continue
+  if(item.release!==date(row.f_ann_date||row.ann_date)||
+     required.some(k=>(fields.includes(k)||Object.hasOwn(row,k))&&item[k]!==row[k]))return false
+  matched.add(item.year)
+ }
+ return matched.size===company.rows.length
+}
+
 // The read tool name comes from the parent's authorized built-in registry,
 // never from a model field. Retain all companies or fall back as a group.
 export function incomeViews(raw,observed,tool){
@@ -79,17 +105,21 @@ export function incomeViews(raw,observed,tool){
  if(!scope||!tool||!Array.isArray(observed))return []
  const symbols=observedEquities(raw,observed)
  const entries=observed.filter(e=>e.tool===tool&&e.args?.api_name==='income')
- if(!symbols||symbols.length<2||symbols.length>4||entries.length!==symbols.length)return []
+ if(!symbols||symbols.length<2||symbols.length>4||
+    entries.some(e=>!symbols.some(s=>e.args?.params?.ts_code===s.code+'.'+s.market)))return []
  const companies=symbols.map(symbol=>{
-  const entry=entries.find(v=>v.args.params?.ts_code===symbol.code+'.'+symbol.market)
-  return entry&&seriesFor(entry,symbol,scope.years)
+  const group=entries.filter(e=>e.args.params.ts_code===symbol.code+'.'+symbol.market)
+  for(const entry of group){
+   const company=seriesFor(entry,symbol,scope.years)
+   if(company&&group.every(e=>e===entry||agreesWith(e,company)))return company
+  }
  })
  if(!companies.every(Boolean))return []
  const {start,end,years}=scope,period=start+'–'+end+' 年报'
  const subject=companies.map(s=>s.name).join('、')
  const maxRelease=companies.flatMap(c=>c.rows.map(d=>d.release)).sort().at(-1)
  const provider='Tushare · 合并利润表'
- const basis='合并报表，营业收入采用 revenue。净利率按含少数股东损益的净利润除以营业收入，归母净利率单列。'
+ const basis='合并利润表采用营业收入。净利率的分子包含少数股东损益，归母净利率的分子只计归属母公司股东的净利润。'
  const base={version:1,asOf:period+' · 历史快照 · 末次披露 '+maxRelease,
   sources:[{label:provider,url:documentation},{label:'腾讯财经 · 仅核对证券简称',url:'https://gu.qq.com/'}]}
  const parent=/归母(?:净利率|净利润率)/u.test(raw)&&!/合并净利率|含少数股东/u.test(raw)
