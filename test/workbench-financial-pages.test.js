@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { priceDiscoveryHint } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { priceReference } from '../packages/dsh-research-task-runtime/workbench-price-reference.js'
-import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
+import { annualMovement, incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { financialPageScope } from '../packages/dsh-research-task-runtime/workbench-financial-pages.js'
 
 // This suite tests request language only. End-to-end checks use the user's
@@ -55,4 +55,15 @@ it('scopes an explicit pair of board pages and keeps the negative rolling direct
   text.replace('归母净利润','归母净利润同比增长'),
   '研究工作台。第一页'+report+'第二页跟踪'+quote,
  ])expect(financialPageScope(other),other).toBeUndefined()
+})
+
+it('distinguishes a reported level by year from a change in amounts or a calculated rate',()=>{
+ const topic='给我一个工作台核对2020至2024年报的营业收入变化，逐年看归母净利润和净利率。'
+ expect(annualMovement(topic)).toBe('营业收入')
+ expect(annualMovement(topic.replace('营业收入','归母净利润'))).toBe('归母净利润')
+ expect(annualMovement(topic.replace('营业收入变化','营收的年度变动情况'))).toBe('营业收入')
+ for(const extra of ['变化率','变化量','变动额','变化幅度','变化和归母净利润变化','同比变化','复合增长率'])
+  expect(annualMovement(topic.replace('变化',extra)),extra).toBeUndefined()
+ for(const extra of ['先看原表。','不要变化。','不需要展示营业收入变化。','另算同比。'])
+  expect(annualMovement(topic+extra)).toBeUndefined()
 })

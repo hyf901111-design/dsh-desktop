@@ -1,4 +1,5 @@
 import {requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
+import {annualMovement} from './workbench-income.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
@@ -356,6 +357,11 @@ function compositionPlan(panel,request,neighbors){
    const explicit=/(?:先看|先给|首先|只看|优先|默认|只要|只用|只做|仅需|仅看).{0,6}(?:原表|明细|原始|表格|台账)|不要.{0,5}(?:差额|并排|对比|比较)/u.test(request)
    // Keep dedicated audit tables and the model's own useful compositions.
    const simple=!requested||requested.every(line=>line.split(' | ').every(k=>/^(?:lead|low|gap|rank:|matrix|series:)/u.test(k)))
+   if(!requested&&!ownTable&&!explicit){
+    const movement=annualMovement(request)
+    const metric=movement?metrics.findIndex(m=>m.name===movement):-1
+    if(metric>=0)return {rows:['trace'],first:'composed',...(metric?{metric}:{})}
+   }
    const rows=simple&&compare?['ledger']:requested??['ledger']
    // A question about a gap has a specific subject, which need not
    // be the first numeric column in the filing.

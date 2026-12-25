@@ -10,7 +10,7 @@ import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
-import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
+import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
@@ -530,7 +530,7 @@ export function annualStatementOffer(raw,observed,tool){
  if(!scope)return
  const views=incomeViews(text,observed,tool)
  const suggestion=views.length===1&&views[0].id==='income-ledger'?
-  {board:scope.start+'–'+scope.end+' 年报对照',card:'营业收入、归母净利与净利率差异',complete:coversAnnualComparison(text,views[0])}:undefined
+  {board:scope.start+'–'+scope.end+' 年报对照',card:annualMovement(text)?annualMovement(text)+'变化与年报对照':'营业收入、归母净利与净利率差异',complete:coversAnnualComparison(text,views[0])}:undefined
  return {hint:incomeReadHint(scope,tool),views,suggestion}
 }
 
