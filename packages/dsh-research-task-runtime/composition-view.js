@@ -13,6 +13,7 @@ import { connectDatedRows } from './dated-source-table.js'
 import { mountDatedConversion } from './dated-conversion.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { drawLocations, locationStyle } from './location-view.js'
+import { drawDepthLayers, depthStyle } from './depth-view.js'
 import { landOutline } from './land-outline.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
 import { cleanComposition } from './workbench-composition.js'
@@ -281,7 +282,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -343,7 +344,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
   trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻',ledger:'同期对照',
-  age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',peaks:'各项极值'
+  age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',peaks:'各项极值',depth:'分层震级'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
@@ -354,6 +355,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const canOrder=orderEnabled&&!temporal&&initial.series.length>=2&&initial.series.length<=10&&measures.length>1
  const countFields=coverage&&drawShare&&!temporal?measures.filter(d=>coverage(d)):[]
  let shareGoal=''
+ const byDepth=proposed.flatMap(r=>r.split(' | ')).find(t=>t.startsWith('depth: '))
+ let depthRecipe=byDepth,depthMap=false
  const fractions=ratios&&ratioView&&!temporal?ratios(measures):undefined
  let formula=''
  const fieldForShare=d=>countFields.includes(d)?d:countFields[0]
@@ -377,6 +380,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
   if(key==='map')return model.reading.noMap!==true&&!!d.record?.locations&&!!drawPlaces
+  if(key==='depth')return !!byDepth&&!!depthView&&can('map',d)&&measures.some(m=>m.name==='震级')&&
+   measures.some(m=>m.name==='深度'&&m.unit==='km')
   if(key==='matrix')return allColumns.length>1
   if(key==='scatter')return multi&&(paired||!temporal&&measures.length>1)
   if(['offset','bins'].includes(key))return multi
@@ -393,7 +398,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const kind=word=>word.split(':')[0]
  function fit(rows){
   const result=rows.map(line=>line.split(' | ').filter(t=>can(kind(t))&&(kind(t)!=='ratio'||fractions.evaluate(t))).map(block=>{
-   if(!block.includes(':')||['matrix','age','share','ratio','peaks'].includes(kind(block)))return block
+   if(!block.includes(':')||['matrix','age','share','ratio','peaks','depth'].includes(kind(block)))return block
    const [key,fields]=block.split(': ')
    return key+': '+fields.split(' ').filter(f=>availableFields.includes(f)).join(' ')
   }).join(' | ')).filter(Boolean)
@@ -483,7 +488,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  else if(primary==='scatter'&&paired){
   const {extrema}=samePeriod(initial.series[person].values,initial.series[peer].values)
   if(extrema.length)current=extrema[0].i
- }else if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix','map'].includes(primary)){
+ }else if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix','map','depth'].includes(primary)){
   const values=stats(measures[active],current)
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
@@ -500,6 +505,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
  if(mapped)el(root,'style','',placeCss)
+ if(available.includes('depth'))el(root,'style','',depthCss)
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
  if(countFields.length)el(root,'style','',shareCss)
@@ -588,6 +594,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
   if(available.includes('peaks')&&useLow!==defaultLow)state.valley=useLow
+  if(byDepth&&depthRecipe!==byDepth)state.depth=depthRecipe
+  if(byDepth&&depthMap)state.depthMap=true
   if(shareGoal&&countFields.length)state.cover=shareGoal
   if(formula&&fractions)state.ratio=formula
   if(canOrder&&other!==person&&d.series[other])state.against=identity(d.series[other])
@@ -1191,7 +1199,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      btn(tools,'link','与上行并排',()=>revise([...rows.slice(0,i-1),rows[i-1]+' | '+line,...rows.slice(i+1)]),'merge-'+i)
     }
     named(btn(tools,'square','×',()=>replace(''),'remove-'+key),'移除'+names[key]).disabled=rows.length===1&&parts.length===1
-    if(key==='age'||key==='share'||key==='ratio'||key==='peaks')return
+    if(key==='age'||key==='share'||key==='ratio'||key==='peaks'||key==='depth')return
     if(key==='matrix'){
      editMatrix(section,allColumns,columns(measures,part),replace,{el,btn,named,pick})
      return
@@ -1213,7 +1221,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(rows.length===4&&room<0)return
    const add=el(settings,'div','chips')
    for(const key of choices)btn(add,'chip','＋ '+names[key],()=>{
-    const word=key==='rank'||key==='series'?key+': name '+(temporal?'spark':'bar')+' value':key
+    const word=key==='depth'?byDepth:key==='rank'||key==='series'?key+': name '+(temporal?'spark':'bar')+' value':key
     if(rows.length<4)revise([...rows,word])
     else revise(rows.map((line,i)=>i===room?line+' | '+word:line))
    },'add-'+key)
@@ -1343,7 +1351,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // here would change a hidden sorting metric, not the displayed tests.
   const onlyRules=rows.length===1&&rows[0]==='where'&&!mapped&&filter.rules&&!filter.draft
   if(onlyRules&&!temporal)return
-  const showMetric=!(onlyRules&&clock)&&!(rows.length===1&&['age','order','ratio'].includes(kind(rows[0])))
+  const showMetric=!(onlyRules&&clock)&&!(rows.length===1&&['age','order','ratio','depth'].includes(kind(rows[0])))
   if(shareOnly()){
    if(countFields.length>1){
     const items=countFields.map(m=>m.name)
@@ -1442,7 +1450,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
    })
    if(observations&&data.asOf){
-    const inline=(shareOnly()||rows.length===1&&kind(rows[0])==='ratio')&&!controls.childElementCount
+    const inline=(shareOnly()||rows.length===1&&['ratio','depth'].includes(kind(rows[0])))&&!controls.childElementCount
     const stamp=el(inline?controls:body,'div','instrument-time')
     if(inline)controls.hidden=false
     if(clock&&data.asOf.includes('；')){
@@ -1533,6 +1541,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      })
      else if(part==='focus')focus(slot,s,peaks)
      else if(part==='turn')turn(slot,s,!kinds.includes('focus')&&!kinds.includes('pair'))
+     else if(part==='depth')depthView(slot,observation,depthRecipe,{
+      initial:byDepth,open:depthMap,swap:()=>{depthMap=!depthMap;paint();record()},
+      set:value=>{depthRecipe=value;paint();record()},
+      drawMap:(box,colors)=>drawPlaces(box,{...observation,d:measures.find(m=>m.name==='震级')},land,{pacific,colors,toggle:()=>{pacific=!pacific;paint();record()}})
+     })
      else if(part==='map')locations(slot,scope?.score(filter.rules))
      else if(part==='scatter'&&paired)drawSamePeriod(slot,observation,peer,i=>{
       if(i===person)choose(peer,current)
@@ -1553,7 +1566,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else draw(slot,part,observation)
     }
    }
-   if(!rankedDates&&!kinds.some(k=>['peaks','focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!rankedDates&&!kinds.some(k=>['peaks','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
    const audit=root.querySelector('.predicate-guide')
    if(audit&&auditOpen!==undefined)audit.open=auditOpen
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
@@ -1604,6 +1617,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   person=d.series.findIndex(r=>identity(r)===state.s)
   recent=typeof state.recent==='boolean'?state.recent:defaultRecent
   useLow=typeof state.valley==='boolean'?state.valley:defaultLow
+  depthMap=!!byDepth&&state.depthMap===true
+  depthRecipe=byDepth&&typeof state.depth==='string'&&state.depth.startsWith('depth: ')&&
+   !state.depth.includes('|')&&clean([state.depth])?.[0]===state.depth?state.depth:byDepth
   shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
   formula=typeof state.ratio==='string'&&state.ratio.length<=22&&fractions?.evaluate(state.ratio)?state.ratio:''
   if(person<0&&primary==='age')person=firstPush()
@@ -1685,6 +1701,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
  annual:[',',drawAnnualExtremes.toString(),',',JSON.stringify(annualStyle)].join(''),
+ depth:[',',drawDepthLayers.toString(),',',JSON.stringify(depthStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
@@ -1704,5 +1721,5 @@ export function enhanceComposition(html) {
     (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined')+
-    (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
+    (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }

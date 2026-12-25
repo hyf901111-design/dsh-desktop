@@ -2,6 +2,7 @@ import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,hourlyFieldsOf,measurementPanel} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
+import {depthLayers} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
@@ -101,7 +102,9 @@ function earthquakes(text){
  if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
    !/(?:全球|全世界|世界范围|世界各地|全地球)/u.test(text)||
    /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天/u.test(text))return
+ const grouped=depthLayers(text)
  const magnitude=[...text.matchAll(/(?:震级|M)?\s*(?:≥|>=|不低于|至少)\s*(\d+(?:\.\d+)?)\s*级?|(?:M\s*)?(\d+(?:\.\d+)?)\s*级\s*(?:及)?以上/giu)]
+  .filter(m=>!grouped||!grouped.includes(Number(m[1]))||!/^\s*(?:km|公里|千米)/iu.test(text.slice(m.index+m[0].length)))
  if(magnitude.length!==1)return
  const minMagnitude=Number(magnitude[0][1]??magnitude[0][2])
  const limits=[...text.matchAll(/(\d+)\s*(?:条|次|个事件|起)/gu)]

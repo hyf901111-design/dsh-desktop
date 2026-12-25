@@ -522,6 +522,31 @@ it('answers questions about individual annual extrema in one aligned view with t
  expect(cleanComposition(['peaks: low high'])).toBeUndefined()
 })
 
+it('keeps USGS magnitude floors independent of declared depth bands',()=>{
+ const base='USGS 最近24小时全球4.5级及以上地震，取50条，'
+ const result=planningBindings(base+'看地图').views[0]
+ for(const [group,recipe] of [
+   ['按深度分成小于70公里、70至不足300公里、300公里及以上三组，组内看震级分布','depth: 70 300'],
+   ['深度分组：<20km、20–<100km、≥100km，点组内的震级看位置','depth: 20 100'],
+   ['用震源深度以35.5公里和120公里为界分层看震级','depth: 35.5 120'],
+   ['按深度分组：小于50、50及以上两组，比较震级','depth: 50']
+ ]){
+  const text=base+group+'，点选后地图定位。'
+  const {views,note}=planningBindings(text)
+  expect(views[0]?.publicData).toEqual(result.publicData)
+  expect(note).toContain('深度分界')
+  const reading=panelComposition(views[0],text)
+  expect(reading.rows).toEqual([recipe])
+  expect(cleanComposition(reading.rows)).toEqual(reading.rows)
+ }
+ for(const text of ['按深度分组：小于20、30至不足80、80及以上','按深度分组：小于20、20至不足80、50及以上',
+  '按深度分组：小于20米、20米及以上','按深度分成小于70、70以上两组','无需按深度分成小于70、70及以上两组']){
+  expect(panelComposition(result,base+text+'，看地图')?.rows[0]).not.toMatch(/^depth/u)
+ }
+ for(const recipe of ['depth','depth: null','depth: -2','depth: 2.0001','depth: 12 10','depth: 1 2 2','depth: 1 2 3 4 5','depth: 1 1001'])
+  expect(cleanComposition([recipe])).toBeUndefined()
+})
+
 it('keeps the annual detail inside a requested single trend only when it has the same source and no independent use',()=>{
  const request='请按世界银行的年度失业率复盘西班牙 1996 到 2024 年。用一幅图标出最高和最低的年份，能挑选区间，不自动刷新。'
  const chart={type:'chart',binding:'world-bank-trend',title:'西班牙失业率走势与高低点',compose:['turn','focus'],layout:'wide'}

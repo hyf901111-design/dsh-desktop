@@ -335,6 +335,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('groups verified USGS events by depth and keeps the selected magnitude linked across map projections',async()=>{
+    await observation('用 USGS 做个地震工作台，最近 24 小时全球 4.5 级及以上，最多 50 条。按深度分成小于70公里、70至不足300公里、300公里及以上三组，组内看震级分布，点选后在地图定位，能查原始事件页。每半小时更新。','分层震级',
+      async({data,host,control,view})=>{
+        const labels=data.rows.map(row=>row[data.exploration.identity])
+        const check=async(cuts)=>{
+          const counts=Array(cuts.length+1).fill(0)
+          let unknown=0
+          for(const row of data.rows){
+            if(!Number.isFinite(row[2]))unknown++
+            else counts[cuts.filter(n=>row[2]>=n).length]++
+          }
+          if(unknown)counts.push(unknown)
+          expect(await host.locator('.dep-count').allTextContents()).toEqual(counts.map(String))
+          const groups=await host.locator('.dep-point').evaluateAll(nodes=>nodes.flatMap(el=>el.dataset.events.split(' ').map(Number)).sort((a,b)=>a-b))
+          expect(groups).toEqual(labels.map((_,i)=>i))
+          const i=labels.indexOf((await view()).s)
+          expect(i).toBeGreaterThanOrEqual(0)
+          expect(await control('earth-pin-'+i).getAttribute('aria-pressed')).toBe('true')
+          const mark=host.locator('.dep-point[aria-pressed=true]')
+          expect((await mark.getAttribute('data-events')).split(' ')).toContain(String(i))
+          expect(await host.locator('a[slot="source-link-layer"]').getAttribute('href')).toBe(data.rowLinks[i])
+          return i
+        }
+        await check([70,300])
+        await host.locator('.dep-point').last().click()
+        const selected=await check([70,300])
+        const compact=await control('depth-map').isVisible()
+        if(compact)await control('depth-map').click()
+        await control('earth-center').click()
+        expect(await check([70,300])).toBe(selected)
+        if(compact)await control('depth-map').click()
+        await control('depth-edit').click()
+        await control('depth-value-0').fill('301')
+        await control('depth-apply').click()
+        expect(await host.locator('.dep-error').textContent()).toContain('从小到大')
+        await control('depth-value-0').fill('10')
+        await control('depth-value-1').fill('100')
+        await control('depth-value-1').press('Enter')
+        expect(await check([10,100])).toBe(selected)
+        expect((await view()).depth).toBe('depth: 10 100')
+      })
+  },65000)
+
   it('browses occurrence bins with the exact USGS identifier and a link to that event',async()=>{
     await observation('USGS 近24小时全球≥3级地震，最近50条。找最大事件并看震级与深度分布，点开原始事件页，每30分钟更新。','地震事件审阅',
       async({data,control,view,host})=>{

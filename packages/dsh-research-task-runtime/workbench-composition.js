@@ -1,5 +1,6 @@
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
+import {depthLayers} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
@@ -129,6 +130,11 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='depth'){
+    if(!fields.length||fields.length>4||!fields.every((s,i)=>/^(?:0|[1-9]\d{0,3})(?:\.\d{1,3})?$/u.test(s)&&
+     Number(s)<=1000&&(!i||Number(s)>Number(fields[i-1]))))return
+    row.push('depth: '+fields.map(Number).join(' '))
+   }
    else if(kind==='peaks'&&fields.length===1&&fields[0]==='low')row.push('peaks: low')
    else if(kind==='ratio'){
     if(!fields.length){row.push('ratio')}
@@ -203,6 +209,10 @@ function measurementReading(panel,text){
  const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
  const places=events&&/(?:世界|全球|地震|震中)?地图|震中(?:位置|分布|坐标)|空间分布|地理分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text)&&
   !/(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止).{0,6}(?:地图|地理|位置|震中)/u.test(text)
+ const layers=places&&depthLayers(text)
+ if(layers&&!/(?:分开|单独|独立|另[画加做]|两张).{0,7}(?:卡|图|组件|看板)/u.test(text)){
+  return {rows:['depth: '+layers.join(' ')],first:onlyTable?'original':'composed'}
+ }
  const histogram=/分布|直方图|分组计数/u.test(text)
  const scatter=/散点|关系|关联|相关性/u.test(text)
  const offsets=/差距|相差|比.{0,7}[多少高低]|差额|参照|基准|差值|差多少|差异/u.test(text)

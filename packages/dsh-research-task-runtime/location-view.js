@@ -75,7 +75,7 @@ export function drawLocations(slot,ctx,land,options) {
  const root=el(slot,'div','places-layout')
  const body=el(root,'div','earth-view')
  const head=el(body,'div','earth-heading')
- const heading=el(head,'strong','',result?'符合条件的震中':'震中位置')
+ const heading=el(head,'strong','',result?'符合条件的震中':options.colors&&variable?'震中 · 点越大震级越高':'震中位置')
  const hits=result?.hits??indices
  if(result){
   const at=hits.indexOf(person)
@@ -139,6 +139,7 @@ export function drawLocations(slot,ctx,land,options) {
    choose(i)
   },key)
   mark.dataset.hit=status(i)
+  if(options.colors)mark.style.setProperty('--pin',options.colors[i])
   mark.dataset.row=String(i)
   mark.style.left=x*100+'%'
   mark.style.top=y*100+'%'
@@ -160,8 +161,8 @@ export function drawLocations(slot,ctx,land,options) {
   legend('符合')
   legend('未满足','faint')
   if(result.unknown.length)legend('缺测','unknown')
- }else legend(entries.length+' 起事件')
- if(variable){
+ }else if(!options.colors)legend(entries.length+' 起事件')
+ if(variable&&!options.colors){
   const size=el(key,'span','earth-scale')
   el(size,'i','earth-key')
   el(size,'span','',d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
@@ -169,6 +170,7 @@ export function drawLocations(slot,ctx,land,options) {
  }
  if(numeric.length<entries.length)el(key,'span','','空心为缺测')
  el(key,'small','','陆地轮廓 Natural Earth')
+ if(options.colors)return
  const time=el(body,'div','earth-time')
  const stamps=entries.map(loc=>loc.ratio)
  for(const [i,t]of stamps.entries()){

@@ -18,7 +18,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   trace:clock?'逐时对照':year?'年度走势':'走势对照',turn:'高低点',focus:'单项走势',
   heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
-  map:'震中分布',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
+  map:'震中分布',depth:'分层震级',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
   ledger:year?'年度对照':'同期对照',
   age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',peaks:'极值对照',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
@@ -133,7 +133,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  }else if(multi||geo){
   if(geo){
    if(!included.includes('where'))suggest('map')
-   suggest('bins','inspect | bins')
+   if(!included.includes('depth'))suggest('bins','inspect | bins')
    suggest('scatter','scatter | inspect','震级与深度')
   }else{
    if(available.includes('share')&&!included.includes('where')&&!included.includes('matrix')&&

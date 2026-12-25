@@ -309,6 +309,12 @@ function planningOptions(raw){
   const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
   return {views:compact?[search]:views,note}
  }
+ if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
+  const primary=panelComposition(views[0],raw)?.rows[0]
+  if(primary?.startsWith('depth: ')){
+   return {views,note:'usgs-earthquakes 支持按指定深度分界（'+primary.slice(7).replaceAll(' ','、')+' 千米）分组的震级分布、点选定位和原始事件链接。使用一个绑定面板，省略 compose。不要另做 HTML 或固定计数表。'}
+  }
+ }
  if(views.length===1&&['github-repositories','npm-downloads'].includes(views[0].id)&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
   const primary=reading?.rows[0]?.split(' | ')[0]
