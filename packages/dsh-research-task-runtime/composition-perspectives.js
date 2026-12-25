@@ -54,6 +54,22 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   }
   if(supported&&requested.length)return requested
  }
+ // A list of supported operations is not the default navigation. Keep
+ // authored and explicitly named views first. Inferred alternatives use
+ // labels and units from the validated source and remain available in Edit.
+ const inferred=!authored&&!tabs
+ const quote=inferred&&d.record?.quote
+ const registry=inferred&&d.record?.registry
+ const projects=inferred&&d.record?.push
+ const forecast=inferred&&clock&&found.includes('where')&&layout.rules?.rows?.length&&
+  layout.rules.rows.every(r=>['下一小时降水量','气温','风速'].includes(r.a?.[0]))
+ if(quote){
+  if(cols.some(t=>/^ratio: 2\/[3456] change\b/u.test(t)))names.ratio='涨跌排行'
+  names.matrix='报价对照'
+ }
+ if(registry)names.order='星标与下载'
+ if(projects)names.matrix='仓库对照'
+ if(forecast)names.trace='逐时预报'
  const matrix=rankedDates&&!authored&&!clock&&temporal&&multi&&available.includes('heat')&&
   !d.alreadyDifferenced&&d.ticks.length<=32&&d.series.length<=8
  const consolidated=matrix&&found.includes('heat')&&found.every(k=>['rank','trace','lead','focus','heat'].includes(k))
@@ -143,6 +159,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  }
  if(d.ledger){
   suggest('ledger')
+  if(inferred&&d.unit==='%'&&multi)suggest('pair')
   suggest('trace')
   suggest('pair')
   suggest('heat')
@@ -181,6 +198,18 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(!included.includes('matrix')&&!included.includes('rank')&&!included.includes('share'))suggest('rank','rank: name bar value')
    if(!included.includes('where'))suggest('offset')
   }
+ }
+ // An automatic cross-ranking of absolute prices, for example, does
+ // not answer a question about gains since the open. Keep the operation
+ // for restoring an older tab and for adding it from the editor.
+ const overflow=quote&&included.includes('ratio')?['order']:
+  registry&&included.includes('order')?['share','matrix']:
+  projects&&included.includes('ratio')?['age']:
+  projects&&included.includes('age')?['scatter','matrix']:
+  forecast?['turn']:[]
+ for(const option of choices){
+  const op=option.id.slice('angle-'.length)
+  if(overflow.includes(op)&&!found.includes(op))option.secondary=true
  }
  return choices
 }

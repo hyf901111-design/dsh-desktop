@@ -548,13 +548,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
   proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
  const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
-  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs
+  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
  })
  const defaults=plan[0].rows
  const namedViews=Number.isInteger(plan[0].place)?model.reading.tabs:undefined
  let layout=defaults,angle='analysis',grid=!!(chart&&namedViews?.[0]==='raw')
  // An alternate view is a temporary way to inspect the same reading;
  // switching to it does not overwrite a custom arrangement.
+ let restoredView
  const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
  let ascending=false,expanded=false
@@ -1603,7 +1604,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // for a clipped window, where the original still covers all dates.
   const sharedTrace=plan[0].coordinated&&plan.some(v=>v.id==='angle-trace')
   const useOriginal=((paired&&['scatter','peaks'].includes(primary))||primary==='threshold'||sharedTrace)&&native&&!sliced()&&layout===defaults&&angle!=='angle-trace'
-  const options=choices().filter(v=>!useOriginal||v.id!=='angle-trace')
+  const options=choices().filter(v=>(!useOriginal||v.id!=='angle-trace')&&(!v.secondary||v.id===restoredView))
   const originalLabel=useOriginal?(d.ticks.every(t=>/^\d{4}$/u.test(t))?'年度走势':'逐期走势'):native?'图表':'原图'
   const originalViews=[{id:'original',label:chart?originalLabel:'原表'}]
   if(native)originalViews.push({id:'original-matrix',label:['peaks','threshold'].includes(primary)?sliced()?'原数':'逐年原数':'矩阵'})
@@ -1624,9 +1625,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
    // Keep the full name in the accessibility tree and on hover. Only
    // abbreviate the visible label in a crowded group of adjacent views.
-   if(!suffix&&(list.length>=4||requested)){
+   if(!suffix&&(list.length>=4||requested||list.some(v=>v.label.length>4))){
     const short={
      '年度对比':'年度','下载排序':'排序','累计份额':'份额','年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
+     '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
      '地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
@@ -2026,6 +2028,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const custom=clean(state.r)
   layout=custom?fit(custom):defaults
   const choice=choices().find(item=>item.id===state.angle)
+  restoredView=choice?.secondary?choice.id:undefined
   angle=choice?.id||'analysis'
   rows=choice?.rows||layout
   filter.rules=cleanRules(state.q)??defaultsFilter
