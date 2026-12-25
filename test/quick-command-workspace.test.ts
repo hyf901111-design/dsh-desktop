@@ -4286,6 +4286,48 @@ it.each([false,true])('checks a short named axis before applying every record up
   }
 })
 
+it.each([false,true])('resolves a marked field with 的 only when the remaining records determine the axis, rotated %s',async rotated=>{
+  const grid=[['场馆','配额','到场人数'],['和风馆',4,72],['春园',7,190],['西湖',9,61]]
+  const col=rotated?'行':'列'
+  const f=spokenMatrix(grid,rotated)
+  const a='把到场人数这一'+col+'的春园改成85，西湖改成127'
+  await f.say(a,a.replace('，',''))
+  expect(await f.say('春园的到场人数是多少')).toContain('85')
+  expect(await f.say('西湖的到场人数是多少')).toContain('127')
+  expect(await f.say('西湖的配额是多少')).toContain('9')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for(const q of [a.replace('85','55'),a.replace('西湖','春园'),a.replace(col,rotated?'列':'行'),
+     a.replace('西湖','配额'),a.replace('的春园','的配额'),a.replace('春园','西湖'),a+'吗',a+'先别改']){
+    await expect(f.say(a,q),q).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const g of [[...grid,['春园',5,56]],[...grid,['到场人数',6,74]],
+    [...grid,['到场人数这一'+col+'的春园',12,126]],grid.map((r,i)=>[...r,i?51:'西湖']),
+    grid.map((r,i)=>[...r,i?58:'到场人数这一'+col]),grid.map((r,i)=>[...r,i?61:'春园'])]){
+    const clash=spokenMatrix(g,rotated),old=clash.snapshot()
+    await expect(clash.say(a)).rejects.toThrow()
+    expect(clash.snapshot()).toEqual(old)
+  }
+})
+
+it('supports a named 栏 and an interjection only before a complete batch assignment',async()=>{
+  const grid=[['景点','客流','预订数'],['青山',45,7],['朝阳',36,9]]
+  const f=spokenMatrix(grid)
+  await f.say('哎，赶紧把预订数这一栏里青山改成50，朝阳改成33','哎赶紧把预订数这一栏里青山改成50朝阳改成33')
+  expect(await f.say('青山的预订数是多少')).toContain('50')
+  const q='把客流里朝阳改成82，青山改成25'
+  await f.say('啊，对！赶紧'+q,'赶紧'+q)
+  expect(await f.say('朝阳的客流是多少')).toContain('82')
+  expect(await f.say('青山的客流是多少')).toContain('25')
+  const before=f.snapshot()
+  for(const v of ['不对！','先别！','等一下，','我说的是','刚才说的不是','我要不要']){
+    await f.say(v+'赶紧'+q.replace('82','22')).catch(()=>{})
+    expect(f.snapshot(),v).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
   const column=rotated?'行':'列'
   const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]

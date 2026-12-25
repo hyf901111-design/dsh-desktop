@@ -191,10 +191,36 @@ export function abbreviatedRecords(request?:TableRequest) {
   return request?.kind==='numbers'&&request.changes.slice(1).some(c=>repeatedMarker.test(c.target))
 }
 
+type NumericRequest = Extract<TableRequest,{kind:'numbers'}>
+
+// In “把甲这一列的乙改成…，丙改成…”, the first target alone
+// doesn't say which label is the field. The following unqualified
+// records must all be on the same axis, and must not be headers.
+export function batchFollowers(request?:TableRequest) {
+  if(request?.kind!=='numbers'||request.groupAxis!=='record'||request.locationCue||
+     request.changes.length<2||request.references?.length!==request.changes.length-1||
+     request.references.some(Boolean))return
+  return new Set(request.changes.slice(1).map(c=>c.target.split('的')[0]!))
+}
+
+function intersectGroup(request:NumericRequest,names:Names):NumericRequest|undefined {
+  const followers=batchFollowers(request)
+  if(!followers)return request
+  const [metric,record]=request.changes[0]!.target.split('的')
+  if(!metric||!record||!names.measures.includes(metric))return request
+  if(names.records.includes(metric)||names.measures.includes(record)||!names.records.includes(record)||
+     followers.has(record)||[...followers].some(s=>names.measures.includes(s)||!names.records.includes(s)))return
+  const spoken=metric+request.locator+'的'+record
+  if([...names.records,...names.measures].some(s=>
+     (s.length>metric.length&&spoken.startsWith(s))||(s.length>record.length&&spoken.endsWith(s))))return
+  const {references,...base}=request
+  return {...base,groupAxis:'measure',changes:request.changes.map((c,i)=>
+    ({...c,target:(i?c.target.split('的')[0]:record)+'的'+metric}))}
+}
+
 // “甲站的客流量改成 …，乙站的改成 …” repeats the measure,
 // not the record. A trailing 的 must survive for every abbreviation
 // in at least one reading. A bare name alone can be a second column.
-type NumericRequest = Extract<TableRequest,{kind:'numbers'}>
 function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names): NumericRequest | undefined {
   if(first.changes.length<2||first.changes.length!==second.changes.length||
      [first,second].some(q=>Object.keys(q).some(k=>k!=='kind'&&k!=='changes')||
@@ -292,8 +318,10 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   }
   // Never infer a separator and repair a spelling or missing qualifier in
   // the same edit. The sheet resolver checks both axes and longer labels.
-  if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator))
-    return isDeepStrictEqual(first,second) ? first : undefined
+  if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator)) {
+    if (!isDeepStrictEqual(first,second)) return
+    return first.kind==='numbers'&&names ? intersectGroup(first,names) : first
+  }
   if ([first,second].some(q => q.kind === 'numbers' && q.changes.length === 1 &&
       markedIntersection(q.changes[0]!.target))) {
     if (first.kind !== 'numbers' || !isDeepStrictEqual(first, second)) return

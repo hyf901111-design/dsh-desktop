@@ -17,7 +17,7 @@ import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { matchesLabel } from './table-filter'
-import { abbreviatedRecords } from './table-agreement'
+import { abbreviatedRecords,batchFollowers } from './table-agreement'
 import { checkFormulaReferences } from './formula-references'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -173,7 +173,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       const joined = scope.tableRequest?.kind==='numbers' && scope.tableRequest.joined &&
         scope.tableWitness?.kind==='numbers' && scope.tableWitness.joined
         ? scope.tableRequest.changes[0]?.target : undefined
-      const recordCue = joined ? (text:string) => {
+      const followers=scope.tableWitness&&batchFollowers(scope.tableRequest)
+      const recordCue = followers ? (s:string)=>followers.has(s.normalize('NFKC').trim()) : joined ? (text:string) => {
         const label=text.normalize('NFKC').trim().toLowerCase()
         return label.length>=2 && label.length+2<=joined.length && joined.startsWith(label)
       } : search && search.by === 'label' && !byMeasure.trim() ? (s:string) => matchesLabel(search,s) : undefined

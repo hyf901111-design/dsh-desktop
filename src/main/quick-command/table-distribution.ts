@@ -35,7 +35,7 @@ export function distributiveEdit(input: string) {
   if(shortAxis(input))return true
   if(input.length<=132&&announcedField(input)&&/(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input))return true
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
-    /(?:[这那](?:一|1)?[行列]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
+    /(?:[这那](?:一|1)?[行列栏]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
 }
 
 // A named row with a metric followed by “乙地的改为…” or a metric
@@ -45,7 +45,7 @@ export function distributiveEdit(input: string) {
 const setWord = '(?:改[成为到]|设[为成]|调到)'
 const operand = '([负零一二三四五六七八九十两百千点\\d.-]{1,17})'
 const label = '(\\p{Script=Han}{2,20}?)'
-const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列])', 'u')
+const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列栏])', 'u')
 const namedScope = new RegExp('^' + label + '(里面?|中)', 'u')
 const firstValue = new RegExp('^的' + label + setWord + operand, 'u')
 const spokenField = new RegExp('^' + label + setWord + operand, 'u')
@@ -60,7 +60,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
   const sentence = compact ? trimmed.replace(/(?:就好|就行|即可)$/u,'') : trimmed
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
-  const body = compact ? sentence.slice(compact.intro.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:对了)?|对了),?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
+  const body = compact ? sentence.slice(compact.intro.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:,?对了?)?|对了)[,。!]?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
   const announced = repeatedAxis || body !== sentence ? undefined : announcedField(sentence)
   if (!announced && body === sentence) return
   const axis = announced ? null : compact?.header ?? setAddress.exec(body)

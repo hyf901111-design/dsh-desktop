@@ -358,7 +358,8 @@ export async function resolveTableRequest(
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
       const scoped = request.groupAxis === 'measure' && (/^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
       const recordCue = !request.groupAxis && request.locationCue && /条(?:记录)?$/u.test(request.locator)
-      if (!scoped && !recordCue && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
+      const fieldColumn = column && request.groupAxis==='measure' && request.locator.endsWith('栏')
+      if (!scoped && !recordCue && !fieldColumn && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.
       // Consider all literal splits on the live sheet, including no
       // split. Neither the first row nor a competing header may be lost.
