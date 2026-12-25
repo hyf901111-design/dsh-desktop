@@ -310,10 +310,22 @@ export function mountDigitalOffice(
       b = new win.MessageChannel()
     leftLink = a.port1
     rightLink = b.port1
+    // The two sandboxed frames have separate focus scopes. On an explicit
+    // transition, move focus to the frame before it focuses its own control.
+    // A late message must never pull focus away from another client surface.
+    const focusFrame = (from: HTMLIFrameElement, to: HTMLIFrameElement) => {
+      if (!visible() || !win.navigator.userActivation.isActive) return
+      if (doc.activeElement !== from && doc.activeElement !== to) return
+      // Chromium can leave activeElement on the destination while focus
+      // is still in the source frame during pointer activation.
+      if (doc.activeElement === to) to.blur()
+      to.focus({ preventScroll: true })
+    }
     leftLink.onmessage = ({ data }) => {
       if (!active() || leftLink !== a.port1) return
       if (data?.kind === 'state' && data.value?.job && !data.value.sample && data.value.canPost)
         data.value.note = drafts.noteFor(data.value.job)
+      if (data?.kind === 'focus' && right) focusFrame(scene.frame, right.frame)
       b.port1.postMessage(data)
     }
     rightLink.onmessage = ({ data }) => {
@@ -323,6 +335,9 @@ export function mountDigitalOffice(
         if (visible() && data.note) drafts.rememberNote(data.note)
         return
       }
+      if (right && (data?.data?.action === 'close' || data?.data?.action === 'locate' ||
+          (data?.thread?.type === 'click' && data.thread.focusScene)))
+        focusFrame(right.frame, scene.frame)
       if (data?.ready || visible()) a.port1.postMessage(data)
       else if (Number.isSafeInteger(data?.serial))
         b.port1.postMessage({ kind: 'result', serial: data.serial, error: '请展开右侧对话。' })

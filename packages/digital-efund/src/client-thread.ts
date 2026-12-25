@@ -20,6 +20,7 @@ export type ThreadEvent = {
   index?: number
   value?: string
   checked?: boolean
+  focusScene?: boolean
 }
 export class ClientThread {
   private revision = 0

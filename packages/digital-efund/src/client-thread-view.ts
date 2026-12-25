@@ -32,7 +32,11 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
         }
         return
       }
-      emit({ type: 'click', index: index(target) })
+      emit({
+        type: 'click',
+        index: index(target),
+        focusScene: !!target.dataset.peer || target.dataset.act === 'reply',
+      })
     },
     { signal },
   )

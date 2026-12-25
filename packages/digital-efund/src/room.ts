@@ -5,7 +5,7 @@ import type { makeStaff } from './actors'
 import { waitingForCompany, type FloorProgress } from './meeting'
 import { changedReport, discussion, done, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
-import { desktop } from './desktop'
+import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
 import type { mountChat } from './chat'
 import { Rehearsal, cast } from './rehearsal'
@@ -24,6 +24,7 @@ export class Room {
   private pane?: MeetingPane
   private side?: MessagePort
   private sideVisible = false
+  private focusOnShow = false
   private focused = false
   private bubble = get('speech-balloon')
   private balloonId = ''
@@ -90,7 +91,11 @@ export class Room {
         if (typeof data?.visible === 'boolean') {
           this.sideVisible = data.visible
           if (this.focused) this.tour.reframe()
-          if (data.visible) this.render()
+          if (data.visible) {
+            this.render()
+            if (this.focusOnShow && this.focused) port.postMessage({ kind: 'focus' })
+            this.focusOnShow = false
+          }
           return
         }
         if (!Number.isSafeInteger(data?.serial) || !data.data?.action) return
@@ -297,6 +302,7 @@ export class Room {
     get('dock').hidden = true
     this.tour.frameRoom(this.panel, this.subject())
     this.render(true)
+    this.focusOnShow = !!desktop && !guided && !this.sideVisible
     if (!guided && this.sideVisible) this.side?.postMessage({ kind: 'focus' })
     else get('view').focus({ preventScroll: true })
     this.request()
@@ -306,11 +312,12 @@ export class Room {
     if (!this.isOpen) return
     this.panel.hidden = true
     this.focused = false
+    this.focusOnShow = false
     this.selected = ''
     if (this.side) this.render()
     get('dock').hidden = !!this.sample && this.state.connected
     this.tour.leaveRoom()
-    get('view').focus({ preventScroll: true })
+    focusControl(get('view'))
     this.request()
   }
   private subject(): Subject {

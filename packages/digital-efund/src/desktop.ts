@@ -13,3 +13,16 @@ declare global {
   }
 }
 export const desktop = window.digitalOffice
+
+// In a sandbox, the IPC for a user action can arrive just before the host's
+// frame focus event. Do not ask an inactive document to take focus itself.
+export function focusControl(element: HTMLElement | null) {
+  if (!element) return
+  const apply = () => element.focus({ preventScroll: true })
+  if ((!desktop && !window.officeConversation) || document.hasFocus()) return apply()
+  const ready = () => {
+    if (element.isConnected && document.hasFocus() && document.activeElement === document.body) apply()
+  }
+  window.addEventListener('focus', ready, { once: true })
+  window.setTimeout(() => window.removeEventListener('focus', ready), 250)
+}

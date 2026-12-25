@@ -1,4 +1,4 @@
-import './desktop'
+import { focusControl } from './desktop'
 import { installThread } from './client-thread-view'
 import { MeetingPane, type PaneRequest } from './meeting-pane'
 
@@ -61,7 +61,7 @@ window.officeConversation?.onOffice((port) => {
       view.show(data.value, data.reset)
     } else if (data.kind === 'status') view.indicate(data.label, data.speaker)
     else if (data.kind === 'focus')
-      document.getElementById(thread.active ? 'direct-text' : 'opinion')?.focus({ preventScroll: true })
+      focusControl(document.getElementById(thread.active ? 'direct-text' : 'opinion'))
   }
   port.postMessage({ ready: true })
 })

@@ -1,5 +1,5 @@
 import { active, inDebate, labels, type Task } from './collaboration'
-import { desktop } from './desktop'
+import { desktop, focusControl } from './desktop'
 import type { Identity } from './identity'
 import { portrait } from './portraits'
 
@@ -109,7 +109,7 @@ export class QuickChat {
     this.bound = ''
   }
   focus() {
-    this.field.focus({ preventScroll: true })
+    focusControl(this.field)
   }
   dismiss() {
     this.engaged = false
