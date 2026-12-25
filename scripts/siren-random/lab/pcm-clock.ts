@@ -9,6 +9,16 @@ const leadMs = 480
 const tailMs = 130
 const now = () => performance.timeOrigin + performance.now()
 
+type Viewport = { x: number; y: number; width: number; height: number }
+
+// macOS can adjust the Dock's reserved area without changing the hidden
+// content. Never use this exception for a visible or microphone run.
+export function unchangedFileViewport(hiddenFile: boolean, metrics: readonly string[], start: Viewport, current: Viewport) {
+  return hiddenFile && metrics.length === 1 && metrics[0] === 'workArea'
+    && start.x === current.x && start.y === current.y
+    && start.width === current.width && start.height === current.height
+}
+
 export function resample(raw: Buffer) {
   if (!raw.length || raw.length > 640000 || raw.length % 2) throw Error('Invalid signed 16-bit PCM')
   const n = raw.length / 2

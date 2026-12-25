@@ -21,7 +21,7 @@ import { WorkspaceRunner } from '../../../src/main/quick-command/workspace'
 import { ledger } from './ledger'
 import { CommandVoice } from '../../../src/main/state/command-voice'
 import { ChoiceAudio } from '../../../src/main/state/choice-audio'
-import { FileClock } from './pcm-clock'
+import { FileClock, unchangedFileViewport } from './pcm-clock'
 declare const __PCM_LAB__: boolean
 const fileMode = typeof __PCM_LAB__ !== 'undefined' && __PCM_LAB__
 let fileClock: FileClock | undefined
@@ -252,10 +252,22 @@ async function show() {
   w.webContents.on('before-input-event', (ev, key) => {
     if (key.key === 'Escape' && key.type === 'keyDown') stop()
   })
-  for (const name of ['display-added', 'display-removed', 'display-metrics-changed'])
-    screen.on(name, () => {
-      if (active) stop()
-    })
+  const initialBounds = w.getContentBounds()
+  for (const name of ['display-added', 'display-removed'])
+    screen.on(name, () => { if (active) stop() })
+  screen.on('display-metrics-changed', (_, _display, metrics) => {
+    if (!active) return
+    if (!w.isDestroyed() && unchangedFileViewport(fileMode && region(), metrics, initialBounds, w.getContentBounds())) {
+      output('display', 'unchanged hidden viewport')
+      return
+    }
+    stop()
+  })
+  if (fileMode) {
+    const invalidate = () => { if (active) stop() }
+    w.on('resize', invalidate)
+    w.on('move', invalidate)
+  }
   await reset({ page: 'scheduled' })
   if (!fileMode) w.show()
   else output('hidden', 'file-only')

@@ -1,11 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { FileClock, resample } from '../scripts/siren-random/lab/pcm-clock'
+import { FileClock, resample, unchangedFileViewport } from '../scripts/siren-random/lab/pcm-clock'
 
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
 }))
 
 afterEach(() => { vi.useRealTimers() })
+
+it('only ignores a reserved-area change in a hidden file run with identical content bounds', () => {
+  const rect = { x: 0, y: 37, width: 1728, height: 1026 }
+  const area = ['workArea']
+  expect(unchangedFileViewport(true, area, rect, { ...rect })).toBe(true)
+  expect(unchangedFileViewport(false, area, rect, rect)).toBe(false)
+  for (const metrics of [[], ['scaleFactor'], ['bounds'], ['rotation'], ['workArea', 'bounds']])
+    expect(unchangedFileViewport(true, metrics, rect, rect)).toBe(false)
+  for (const [key, value] of Object.entries(rect))
+    expect(unchangedFileViewport(true, area, rect, { ...rect, [key]: value + 1 })).toBe(false)
+})
 
 it('preserves PCM endpoints, duration, lead-in and post-roll and rejects malformed clips', () => {
   const raw=Buffer.alloc(32000)
