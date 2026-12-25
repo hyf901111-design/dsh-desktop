@@ -66,6 +66,10 @@ export class Room {
       this.side = port
       this.sideVisible = false
       port.onmessage = ({ data }) => {
+        if (data?.kind === 'teamDraft') {
+          if (this.sideVisible && !this.current) this.chat().setTeamDraft(data.value)
+          return
+        }
         if (data?.thread) {
           if (this.sideVisible && !this.sample) this.chat().thread?.receive(data.thread)
           return
@@ -122,6 +126,9 @@ export class Room {
       { signal },
     )
   }
+  shareDraft(value: string) {
+    if (!this.current) this.side?.postMessage({ kind: 'teamDraft', value })
+  }
   get isOpen() {
     return this.focused
   }
@@ -156,6 +163,10 @@ export class Room {
           this.viewed = req.id
           this.chat().readMeeting(req.id)
         }
+        break
+      case 'members':
+        this.close()
+        this.chat().members()
         break
       case 'team':
         this.close()
@@ -278,7 +289,11 @@ export class Room {
     if (job.writing) return '正在汇总'
     if (done(job)) return job.parts.some((p) => p.answer) ? '查看交付' : '待处理'
     const floor =
-      job.parts.length > this.state.visible.length ? (short ? '本层 ' : '第 ' + this.state.floor + ' 层 ') : ''
+      !this.sample && job.parts.length > this.state.visible.length
+        ? short
+          ? '本层 '
+          : '第 ' + this.state.floor + ' 层 '
+        : ''
     if (current && current.phase === 'gathering')
       return floor + '集合中  ' + current.present.length + ' / ' + current.total
     if (job.round === 'minutes') return '整理会议要点'
@@ -313,6 +328,9 @@ export class Room {
     const job = this.job
     const value: PaneState = {
       job,
+      total: this.state.total,
+      draft: !job && this.state.connected ? this.chat()?.teamDraft() : undefined,
+      faces: !job && this.state.connected ? this.state.visible.slice(0, 3) : undefined,
       sample: !!this.sample,
       connected: this.state.connected,
       canPost: !!job && job === this.current && !job.stopped,

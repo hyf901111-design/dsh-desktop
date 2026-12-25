@@ -45,68 +45,10 @@ noscript {
   --ink: #152333;
   --edge: rgba(255, 227, 184, 0.24);
   --pad: max(12px, env(safe-area-inset-bottom));
-  --input-lines: 63px;
-  --compose-fg: #252525;
-  --compose-muted: #696b6d;
-  --compose-bg: #f9f9f9;
-  --compose-icon: #fff;
-  --ui-font:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --compose-hover: rgb(0 0 0 / 6%);
-  --compose-disabled: #9fa0a1;
-}
-:root[data-night],
-:root[data-odyssey-theme='dark'] {
-  --compose-fg: #e5e5e5;
-  --compose-muted: #a0a0a0;
-  --compose-bg: #292929;
-  --compose-icon: #19191a;
-  --compose-hover: rgb(255 255 255 / 10%);
-  --compose-disabled: #5c5e62;
 }
 :root:is([data-night], [data-odyssey-theme='dark']) body:not(.conversation) {
   background: #17191e;
   color-scheme: dark;
-}
-* {
-  box-sizing: border-box;
-}
-[hidden] {
-  display: none !important;
-}
-button,
-textarea,
-input {
-  font: inherit;
-  color: inherit;
-  margin: 0;
-  border: 0;
-  outline: none;
-}
-button {
-  cursor: pointer;
-  color: inherit;
-  background: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-button:disabled {
-  opacity: 0.49;
-  cursor: wait;
-}
-textarea,
-input,
-.selectable {
-  user-select: text;
-  -webkit-user-select: text;
 }
 #dock {
   position: fixed;
@@ -129,17 +71,6 @@ input,
   backdrop-filter: blur(12px);
   border-radius: 17px;
 }
-#composer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
-  grid-template-rows: minmax(var(--input-lines), auto) 30px;
-  gap: 9px 12px;
-  padding: 15px 11px 9px 8px;
-  font: 400 16px/24px var(--ui-font);
-  color: var(--compose-fg);
-  background: var(--compose-bg);
-  border-radius: 10.5px;
-}
 #recipient {
   justify-self: start;
   align-self: center;
@@ -157,13 +88,6 @@ input,
 }
 #composer button:focus-visible {
   outline-color: var(--compose-fg);
-}
-#who,
-.clip {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
 }
 #portraits {
   display: flex;
@@ -200,8 +124,7 @@ input,
   background: #92dfc3;
   box-shadow: 0 0 0 2px var(--compose-bg);
 }
-#recipient > svg,
-#send svg {
+#recipient > svg {
   width: 15px;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -216,48 +139,11 @@ input,
 .action:hover {
   color: white;
 }
-#message {
-  resize: none;
-  display: block;
-  grid-column: 1 / -1;
-  align-self: start;
-  width: 100%;
-  min-width: 0;
-  min-height: var(--input-lines);
-  max-height: 104px;
-  padding: 0 6px 0 9px;
-  background: transparent;
-  scrollbar-width: thin;
-}
-#message::placeholder {
-  color: var(--compose-muted);
-}
-#send {
-  height: 30px;
-  width: 30px;
-  border-radius: 50%;
-  color: var(--compose-icon);
-  background: var(--compose-fg);
-}
-#send:disabled {
-  background: var(--compose-disabled);
-  color: rgb(255 255 255 / 85%);
-  opacity: 1;
-  cursor: default;
-}
-#send:enabled:hover {
-  opacity: 0.84;
-}
 .primary:hover {
   filter: brightness(1.09);
 }
-#send:enabled:active,
 .primary:active {
   transform: translateY(1px);
-}
-#send svg {
-  width: 19px;
-  stroke-width: 2.4;
 }
 #hint {
   position: fixed;
@@ -1347,57 +1233,5 @@ body:has(#panel:not([hidden])) #speech-balloon {
   #room-feed,
   #assignments {
     flex: 1 0 70px;
-  }
-}
-/* The client owns the dimensions and collapse control of this surface. */
-body.conversation {
-  background: #142332;
-}
-body.conversation #meeting {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  padding: 15px 17px 11px;
-}
-body.conversation #meeting header h2 {
-  font-size: 17px;
-}
-body.conversation #meeting .close {
-  width: auto;
-  min-width: 51px;
-  font-size: 12px;
-  color: var(--gold);
-  font-weight: 500;
-  line-height: 1;
-}
-body.conversation #room-tabs {
-  margin-top: 14px;
-}
-body.conversation #room-feed .room-empty {
-  font-size: 13px;
-  line-height: 1.7;
-}
-body.conversation #room-topic {
-  margin-top: 12px;
-}
-@media (max-width: 330px) {
-  body.conversation #meeting {
-    padding: 12px 10px 10px;
-  }
-  #room-type {
-    font-size: 11px;
-  }
-  .feedback-tools {
-    gap: 3px;
-  }
-  #adjust {
-    font-size: 12px;
-  }
-  #speak {
-    padding: 3px 8px;
   }
 }

@@ -1,3 +1,4 @@
+import { arrow, resizeDraft } from './compose'
 import { esc, type Feedback, type Task } from './collaboration'
 import { portrait } from './identity'
 
@@ -18,11 +19,24 @@ export class FeedbackBox {
   private create = false
   private composing = false
   private changed = 0
+  private members?: HTMLButtonElement
   constructor(
     signal: AbortSignal,
     private send: (change: Feedback) => Promise<void>,
     private reset: () => void,
+    private shareDraft?: (value: string) => void,
   ) {
+    if (shareDraft) {
+      this.form.classList.add('composer')
+      this.submit.classList.add('send')
+      this.submit.innerHTML = arrow
+      this.members = document.createElement('button')
+      this.members.type = 'button'
+      this.members.dataset.room = 'members'
+      this.members.setAttribute('aria-label', '选择主智能体')
+      this.edit.before(this.members)
+      this.form.append(this.submit)
+    }
     // The client intentionally blocks native form navigation in both frames.
     this.submit.addEventListener(
       'click',
@@ -45,7 +59,14 @@ export class FeedbackBox {
       },
       { signal },
     )
-    this.form.addEventListener('input', () => this.dirty(), { signal })
+    this.form.addEventListener(
+      'input',
+      () => {
+        this.dirty()
+        if (this.create) this.shareDraft?.(this.input.value)
+      },
+      { signal },
+    )
     this.list.addEventListener(
       'input',
       (e) => {
@@ -69,8 +90,7 @@ export class FeedbackBox {
     )
   }
   private resize(input: HTMLTextAreaElement) {
-    input.style.height = '0px'
-    input.style.height = Math.min(116, input.scrollHeight) + 'px'
+    resizeDraft(input, this.shareDraft && input === this.input ? 104 : 116)
   }
   private problem(text = '') {
     const el = get('feedback-error')
@@ -101,7 +121,7 @@ export class FeedbackBox {
     }
     this.list.hidden = !editing
     get('room-feed').hidden = editing
-    get('room-tabs').hidden = editing || !this.job
+    get('room-tabs').hidden = !!this.shareDraft || editing || !this.job
     this.edit.setAttribute('aria-expanded', String(editing))
     get('meeting').toggleAttribute('data-editing', editing)
     if (editing) {
@@ -113,7 +133,11 @@ export class FeedbackBox {
   private buttons() {
     const n = this.changed
     this.edit.textContent = (this.list.hidden ? '调整分工' : '返回讨论') + (n ? ' · ' + n : '')
-    this.submit.textContent = this.busy ? '处理中' : this.create ? '预览' : n ? '调整并发言' : '发言'
+    const label = this.busy ? '处理中' : this.create ? '预览任务' : n ? '调整并发言' : '发言'
+    if (this.shareDraft) {
+      this.submit.title = label
+      this.submit.setAttribute('aria-label', label)
+    } else this.submit.textContent = label
     this.submit.disabled = this.busy || (!n && !this.input.value.trim())
     this.edit.disabled = this.busy
     this.input.readOnly = this.busy
@@ -125,6 +149,11 @@ export class FeedbackBox {
     this.resize(this.input)
     this.buttons()
   }
+  fillDraft(value: string) {
+    if (!this.create || this.composing || this.input.value === value) return
+    this.input.value = value
+    this.dirty()
+  }
   clear() {
     this.input.value = ''
     this.input.style.removeProperty('height')
@@ -134,7 +163,7 @@ export class FeedbackBox {
     this.problem()
     this.expand(false)
   }
-  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean) {
+  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean, total = 0) {
     const revision = job?.interventions?.length ?? 0
     const switched = this.job?.id !== job?.id || this.sample !== sample || this.create !== create
     this.job = job
@@ -155,13 +184,19 @@ export class FeedbackBox {
     }
     this.revision = revision
     this.edit.hidden = create
+    if (this.members) {
+      this.members.hidden = !create
+      this.members.textContent = '全体 ' + total
+    }
     this.input.placeholder = create ? '交给大家一起完成…' : job?.summary ? '继续讨论或调整成果…' : '提意见或补充需求…'
     this.input.setAttribute('aria-label', create ? '新协作任务' : '会议发言')
-    this.input.maxLength = create ? 7000 : 1200
+    this.input.maxLength = create ? 7600 : 1200
     get('audience').textContent = create
-      ? '预览后再确认发送'
+      ? ''
       : sample
-        ? '本地演练 · 不对外发送'
+        ? this.shareDraft
+          ? '仅本地可见'
+          : '本地演练 · 不对外发送'
         : job
           ? '发给 ' + job.parts.length + ' 位，所属用户可见'
           : ''
@@ -196,7 +231,8 @@ export class FeedbackBox {
     fields.forEach((input) => (input.readOnly = true))
     try {
       await this.send(change)
-      if (this.job?.id === change.id || (!change.id && !this.job)) {
+      // A preview is reversible. Only a posted meeting reply consumes text.
+      if (change.id && this.job?.id === change.id) {
         this.clear()
         this.reset()
       }

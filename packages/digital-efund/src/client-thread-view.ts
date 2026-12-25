@@ -1,3 +1,4 @@
+import { arrow, resizeDraft } from './compose'
 import { controls, type ThreadEvent, type ThreadView } from './client-thread'
 const el = (id: string) => document.getElementById(id)!
 export function installThread(port: MessagePort, signal: AbortSignal) {
@@ -6,6 +7,9 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     compose = el('direct'),
     field = el('direct-text') as HTMLTextAreaElement
   const meeting = el('meeting')
+  const scrollArea = () => panel.querySelector<HTMLElement>('.messages,.roster') ?? panel
+  const button = compose.querySelector('button')!
+  button.innerHTML = arrow
   let state: ThreadView | undefined
   function emit(event: Omit<ThreadEvent, 'revision'>) {
     if (state?.mode) port.postMessage({ thread: { ...event, revision: state.revision } })
@@ -45,8 +49,8 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     { signal },
   )
   const size = () => {
-    field.style.height = '38px'
-    field.style.height = Math.min(122, field.scrollHeight) + 'px'
+    resizeDraft(field)
+    button.disabled = field.disabled || !field.value.trim()
   }
   field.addEventListener(
     'input',
@@ -69,7 +73,7 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     },
     { signal },
   )
-  compose.querySelector('button')!.addEventListener(
+  button.addEventListener(
     'click',
     (e) => {
       e.preventDefault()
@@ -91,10 +95,11 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
         field.value = ''
         return
       }
-      const top = panel.scrollTop
-      const pinned = panel.scrollHeight - panel.clientHeight - top < 43
+      const area = scrollArea()
+      const top = area.scrollTop
+      const pinned = area.scrollHeight - area.clientHeight - top < 43
       const expanded = new Set([...panel.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-ref')))
-      const same = prev?.mode === data.mode
+      const same = prev?.mode === data.mode && prev?.recipient === data.recipient
       panel.dataset.view = data.mode
       if (!same || prev?.html !== data.html) {
         panel.innerHTML = data.html
@@ -102,15 +107,20 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
         const filter = panel.querySelector<HTMLInputElement>('#search')
         if (filter) search(filter)
       }
-      panel.scrollTop = data.bottom || (data.mode === 'chat' && pinned) ? panel.scrollHeight : same ? top : 0
       if (field.value !== data.draft) field.value = data.draft
       field.placeholder = data.placeholder
       field.disabled = data.locked
       compose.hidden = data.mode !== 'chat'
-      if (!compose.hidden) size()
+      if (!compose.hidden) {
+        el('direct-target').textContent = '发给' + data.recipient
+        button.title = button.ariaLabel = '预览后确认发送'
+        size()
+      }
+      const scroller = scrollArea()
+      scroller.scrollTop = data.bottom || (data.mode === 'chat' && pinned) ? scroller.scrollHeight : same ? top : 0
     },
     setDraft(revision: number, value: string) {
-      if (state?.revision === revision && document.activeElement !== field) {
+      if (state?.revision === revision && value !== field.value && document.activeElement !== field) {
         field.value = value
         size()
       }

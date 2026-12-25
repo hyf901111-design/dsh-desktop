@@ -1,3 +1,4 @@
+import { portrait, type Identity } from './identity'
 import { discussion, done, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox } from './feedback'
@@ -5,6 +6,9 @@ import { FeedbackBox } from './feedback'
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
   job?: Task
+  draft?: string
+  total: number
+  faces?: Identity[]
   sample: boolean
   connected: boolean
   canPost: boolean
@@ -14,7 +18,7 @@ export type PaneState = {
   problem?: string
 }
 export type PaneRequest =
-  | { action: 'close' | 'play' | 'team' | 'end' | 'focus' | 'read' | 'interact' | 'retry'; id?: string }
+  | { action: 'close' | 'play' | 'team' | 'end' | 'focus' | 'read' | 'interact' | 'retry' | 'members'; id?: string }
   | { action: 'post'; change: Feedback }
 export type Request = (req: PaneRequest) => Promise<void>
 
@@ -33,10 +37,12 @@ export class MeetingPane {
   private lastFooter = ''
   private lastRead = ''
   private lastSpeaker = ''
+  private latest?: HTMLButtonElement
   constructor(
     signal: AbortSignal,
     private request: Request,
     private side = false,
+    shareDraft?: (value: string) => void,
   ) {
     this.composer = new FeedbackBox(
       signal,
@@ -46,7 +52,32 @@ export class MeetingPane {
         this.reading = 'discussion'
         this.render(true)
       },
+      shareDraft,
     )
+    if (side) {
+      const title = this.panel.querySelector('header')!
+      title.querySelector('h2')!.textContent = '全体协作'
+      title.querySelector('.close')!.before(this.footer)
+      const latest = document.createElement('button')
+      latest.type = 'button'
+      latest.className = 'latest'
+      latest.textContent = '回到最新 ↓'
+      latest.hidden = true
+      this.latest = latest
+      this.feed.after(latest)
+      latest.addEventListener(
+        'click',
+        () => {
+          this.feed.scrollTop = this.feed.scrollHeight
+          this.position()
+        },
+        { signal },
+      )
+      this.feed.addEventListener('scroll', () => this.position(), { signal, passive: true })
+      const observer = new ResizeObserver(() => this.position())
+      observer.observe(this.feed)
+      signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+    }
     this.panel.addEventListener(
       'click',
       (e) => {
@@ -64,6 +95,7 @@ export class MeetingPane {
           case 'copy':
             void this.copy(button)
             break
+          case 'members':
           case 'team':
           case 'end':
           case 'play':
@@ -83,6 +115,16 @@ export class MeetingPane {
         },
         { signal, passive: true },
       )
+  }
+  private position() {
+    if (this.latest)
+      this.latest.hidden =
+        !this.state?.job ||
+        this.feed.hidden ||
+        this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 60
+  }
+  fillDraft(value: string) {
+    this.composer.fillDraft(value)
   }
   private async copy(button: HTMLButtonElement) {
     const text = this.state?.job?.summary
@@ -118,7 +160,8 @@ export class MeetingPane {
       this.follow = true
       this.reading = this.side ? 'discussion' : tabFor(job)
     }
-    this.composer.bind(job, sample, canPost, this.side && connected && !job)
+    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total)
+    if (state.draft !== undefined) this.fillDraft(state.draft)
     this.render(reset || changed)
   }
   private render(reset = false) {
@@ -137,13 +180,23 @@ export class MeetingPane {
       this.reading = tabFor(job)
       reset = true
     }
-    get('room-type').textContent = sample ? '本地演练 · 不发送消息' : job ? job.parts.length + ' 位主智能体' : ''
+    get('room-type').textContent = this.side
+      ? sample
+        ? '本地演练'
+        : job
+          ? job.parts.length + ' 位'
+          : ''
+      : sample
+        ? '本地演练 · 不发送消息'
+        : job
+          ? job.parts.length + ' 位主智能体'
+          : ''
     const topic = get('room-topic')
     if (topic.textContent !== (job?.text ?? '')) topic.textContent = job?.text ?? ''
-    topic.hidden = !job
+    topic.hidden = this.side || !job
     const nav = get('room-tabs')
-    nav.hidden = !job || this.feed.hidden
-    const rail = job ? tabs(job, this.reading) : ''
+    nav.hidden = this.side || !job || this.feed.hidden
+    const rail = !this.side && job ? tabs(job, this.reading) : ''
     if (this.lastTab !== rail) {
       nav.innerHTML = rail
       this.lastTab = rail
@@ -151,23 +204,25 @@ export class MeetingPane {
     if (this.side) {
       const toggle = this.panel.querySelector<HTMLButtonElement>('.close')!
       toggle.dataset.room = focused ? 'close' : 'focus'
-      toggle.textContent = focused ? '全景' : '看现场'
+      toggle.textContent = focused ? '回到全景' : '看现场'
       toggle.setAttribute('aria-label', focused ? '回到办公室' : '查看会议现场')
     }
-    const foot =
-      (problem && !connected && !sample ? '<button type="button" data-room="retry">重新连接</button>' : '') +
-      (this.side && !job && connected
-        ? '<button type="button" data-room="play">本地演练</button>'
-        : actions(job, sample, connected)) +
-      (job?.summary && (this.reading === 'result' || (this.side && this.reading === 'discussion'))
-        ? '<button class="primary" type="button" data-room="copy">复制成果</button>'
-        : '')
+    const foot = this.side
+      ? sample
+        ? '<button type="button" data-room="end">结束演练</button>'
+        : job
+          ? '<button type="button" data-room="team">全部任务</button>'
+          : ''
+      : actions(job, sample, connected) +
+        (job?.summary && this.reading === 'result'
+          ? '<button class="primary" type="button" data-room="copy">复制成果</button>'
+          : '')
     if (this.lastFooter !== foot) {
       this.footer.innerHTML = foot
       this.lastFooter = foot
     }
     this.footer.hidden = !foot
-    const content = transcript(job, this.reading, connected, this.side)
+    const content = this.side && !job ? this.welcome() : transcript(job, this.reading, connected, this.side)
     if (this.lastContent !== content || reset) {
       const expanded = new Set(
         [...this.feed.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-item')),
@@ -176,12 +231,8 @@ export class MeetingPane {
       this.lastContent = content
       this.feed.innerHTML = content
       for (const el of this.feed.querySelectorAll('details')) if (expanded.has(el.dataset.item!)) el.open = true
-      if (this.side && !job && connected) {
-        const message = this.feed.querySelector('.room-empty div')
-        if (message) message.textContent = '输入任务，预览分工后召集大家。'
-      }
       if (problem && !connected && !sample) {
-        const message = this.feed.querySelector('.room-empty div')
+        const message = this.feed.querySelector('.room-empty .problem')
         if (message) message.textContent = problem
       }
       this.feed.scrollTop =
@@ -189,6 +240,7 @@ export class MeetingPane {
       this.lastSpeaker = '*'
     }
     this.indicate(label, speaker)
+    this.position()
     if (
       job &&
       !sample &&
@@ -201,6 +253,21 @@ export class MeetingPane {
         void this.request({ action: 'read', id: job.id }).catch(() => {})
       }
     }
+  }
+  private welcome() {
+    const { connected, problem, faces, total } = this.state!
+    if (!connected)
+      return problem
+        ? '<div class="room-empty"><strong>暂时无法连接</strong><div class="problem"></div><button type="button" data-room="retry">重新连接</button><button type="button" data-room="play">本地演练</button></div>'
+        : '<div class="room-empty">正在连接主智能体…</div>'
+    if (!total)
+      return '<div class="room-empty"><strong>暂无可联系的主智能体</strong><button type="button" data-room="members">查看成员</button></div>'
+    return (
+      '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
+      (faces ?? []).map(portrait).join('') +
+      '</span><strong>想让大家一起做什么？</strong><div>输入任务，或点选办公区里的角色单聊。</div>' +
+      '<button type="button" data-room="play" title="使用示例角色，不会发送消息"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>本地演练</button></div>'
+    )
   }
   indicate(label: string, speaker?: string) {
     const current = this.state

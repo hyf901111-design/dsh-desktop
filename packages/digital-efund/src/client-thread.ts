@@ -10,6 +10,7 @@ export type ThreadView = {
   html: string
   bottom: boolean
   draft: string
+  recipient: string
   placeholder: string
   locked: boolean
 }
@@ -35,6 +36,9 @@ export class ClientThread {
     this.port = port
     this.draw(false)
   }
+  focus() {
+    this.port?.postMessage({ kind: 'focus' })
+  }
   close() {
     this.mode = ''
     this.draw(false)
@@ -54,7 +58,8 @@ export class ClientThread {
       mode: this.mode,
       html: this.panel.innerHTML,
       bottom,
-      draft: this.input.value,
+      recipient: this.panel.dataset.recipient ?? '',
+      draft: this.mode === 'chat' ? this.input.value : '',
       placeholder: this.input.placeholder,
       locked: this.panel.querySelector('button:disabled') !== null,
     }

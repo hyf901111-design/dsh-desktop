@@ -7,12 +7,16 @@ import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 import { officeFixture } from './digital-office-fixture'
 
-const html = `<!doctype html><html lang="zh"><body style="margin:0">
+const html = `<!doctype html><html lang="zh"><head><style>
+  #odyssey-right-workspace-panel { background: #f2f2f2 }
+  html[data-odyssey-theme=dark] #odyssey-right-workspace-panel,
+  html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] #odyssey-right-workspace-panel { background: #1f1f1f }
+</style></head><body style="margin:0">
   <aside data-dsh-sidebar-root style="width:60px"></aside>
   <main class="pI_x6G_centerCol" style="position:absolute;left:60px;right:400px;top:6px;height:888px">
     <article class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article>
   </main>
-  <aside id="odyssey-right-workspace-panel" style="position:fixed;right:0;top:0;width:390px;height:900px;background:white">
+  <aside id="odyssey-right-workspace-panel" style="position:fixed;right:0;top:0;width:390px;height:900px">
     <button id="tab">对话</button><button id="other">资料</button><button id="fold">收起</button>
     <section data-research-conversation-panel data-research-active="true" style="height:calc(100% - 34px);display:flex">
       <div data-conversation-scroll><div data-research-conversation-host>原有对话</div>
@@ -149,7 +153,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
             const pixels = ctx.getImageData(x, y, w, h).data
             let sum = 0
             for (let i = 0; i < pixels.length; i += 4)
-              sum += pixels[i] * 0.21 + pixels[i + 1] * 0.72 + pixels[i + 2] * 0.07
+              sum += pixels[i]! * 0.21 + pixels[i + 1]! * 0.72 + pixels[i + 2]! * 0.07
             return sum / (w * h)
           }
           return { background: luminance(0, 0, 4, 4), office: luminance(23, 15, 15, 14) }
@@ -165,7 +169,22 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const text = scene.locator('#message')
     const send = scene.locator('#send')
     expect(await send.isDisabled()).toBe(true)
+    const entry = pane.locator('#opinion')
+    const arrow = pane.locator('#speak')
+    const nativeField = async (dock: any, arrow: any, background: string) => {
+      const style = await dock.evaluate((el: HTMLElement) => {
+        const css = getComputedStyle(el)
+        return [css.borderRadius, css.backgroundColor, el.offsetHeight]
+      })
+      expect(style).toEqual(['10.5px', background, 126])
+      expect((await arrow.boundingBox()).width).toEqual(30)
+      expect(await arrow.isDisabled()).toBe(true)
+    }
+    await nativeField(scene.locator('#composer'), send, 'rgb(41, 41, 41)')
+    await nativeField(pane.locator('#feedback'), arrow, 'rgb(54, 54, 54)')
     await text.fill('只验证主题切换时草稿保留')
+    await expect.poll(() => entry.inputValue()).toBe('只验证主题切换时草稿保留')
+    expect(await arrow.isEnabled()).toBe(true)
     expect(await send.isEnabled()).toBe(true)
     const body = await scene.locator('#composer').boundingBox()
     const button = await send.boundingBox()
@@ -184,7 +203,13 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await expect.poll(async () => (await brightness()).background).toBeGreaterThan(184)
     expect((await brightness()).office).toBeGreaterThan(night.office + 10)
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
+    expect(await entry.inputValue()).toBe('只验证主题切换时草稿保留')
     await capture('light')
+    await entry.fill('')
+    await expect.poll(() => text.inputValue()).toBe('')
+    await nativeField(pane.locator('#feedback'), arrow, 'rgb(255, 255, 255)')
+    await entry.fill('只验证主题切换时草稿保留')
+    await expect.poll(() => text.inputValue()).toBe('只验证主题切换时草稿保留')
     await page.evaluate(() => {
       delete document.documentElement.dataset.odysseyTheme
       document.body.setAttribute('data-ds-dark-theme', '')
@@ -194,16 +219,79 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
     await text.fill('')
     await scene.locator('#view').press('Space')
+    const resizePanel = async (width = 390, height = 900) => {
+      await page.locator('#odyssey-right-workspace-panel').evaluate(
+        (el: HTMLElement, [w, h]: number[]) => {
+          el.style.width = w + 'px'
+          el.style.height = h + 'px'
+        },
+        [width, height],
+      )
+      await expect.poll(async () => (await pane.locator('body').boundingBox()).width).toBe(width)
+    }
+    const withinPane = async (selector: string) => {
+      const clipped = await pane.locator(selector).evaluateAll((nodes: HTMLElement[]) =>
+        nodes.flatMap((el) => {
+          if (!el.getClientRects().length) return []
+          const b = el.getBoundingClientRect()
+          const inside =
+            b.left >= 0 &&
+            b.right <= innerWidth &&
+            b.top >= 0 &&
+            b.bottom <= innerHeight &&
+            el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+          return inside ? [] : [el.id || el.textContent]
+        }),
+      )
+      expect(clipped).toEqual([])
+    }
     await capture('start')
+    await entry.fill('全体协作草稿')
+    await arrow.click()
+    await thread.locator('[data-act=edit]').click()
+    await entry.waitFor()
+    expect(await entry.inputValue()).toBe('全体协作草稿')
+    expect(await text.inputValue()).toBe('全体协作草稿')
+    expect(f.delivered).toEqual([])
+    await resizePanel(298, 600)
+    await pane.locator('[data-room=play]').click()
+    await pane.locator('[data-room=end]').waitFor()
+    await pane.locator('#adjust').click()
+    expect(await pane.locator('#assignments textarea').count()).toBe(12)
+    await withinPane('#meeting header button,#speak,#adjust')
+    await capture('narrow-demo')
+    await pane.locator('[data-room=end]').click()
+    await pane.locator('[data-room=members]').waitFor()
+    await expect.poll(() => entry.inputValue()).toBe('全体协作草稿')
+    expect(f.delivered).toEqual([])
+    await resizePanel()
     await page.click('#other')
     await scene.locator('#view').press('m')
     await pane.getByRole('button', { name: '回到办公室' }).waitFor()
     await pane.getByRole('button', { name: '回到办公室' }).click()
     await pane.getByRole('button', { name: '查看会议现场' }).waitFor()
-    await scene.locator('#recipient').click()
+    await pane.locator('[data-room=members]').click()
+    await capture('roster')
     await thread.locator('[data-peer=reader]').click()
+    await pane.locator('#direct-text').waitFor()
+    expect(await pane.locator('#direct-text').inputValue()).toBe('')
+    await nativeField(pane.locator('#direct'), pane.locator('#direct button'), 'rgb(54, 54, 54)')
     await pane.locator('#direct-text').fill('个人任务')
     await expect.poll(() => scene.locator('#message').inputValue()).toBe('个人任务')
+    // Entering the room from a private draft returns both surfaces to the team.
+    await scene.locator('#view').press('m')
+    await entry.waitFor()
+    expect(await entry.inputValue()).toBe('全体协作草稿')
+    await pane.getByRole('button', { name: '回到办公室' }).click()
+    await expect.poll(() => text.inputValue()).toBe('全体协作草稿')
+    await pane.locator('[data-room=members]').click()
+    await thread.locator('[data-peer=reader]').click()
+    await pane.locator('#direct-text').waitFor()
+    expect(await pane.locator('#direct-text').inputValue()).toBe('个人任务')
+    await pane.locator('#direct button').click()
+    await thread.locator('[data-act=edit]').click()
+    await pane.locator('#direct-text').waitFor()
+    expect(await pane.locator('#direct-text').inputValue()).toBe('个人任务')
     await pane.locator('#direct button').click()
     await thread.locator('[data-act=confirm]').waitFor()
     expect(f.delivered).toEqual([])
@@ -211,9 +299,34 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await pane.getByText('已收到，请继续。', { exact: true }).waitFor()
     await capture('direct')
     await thread.locator('[data-act=all]').click()
+    await entry.waitFor()
+    expect(await entry.inputValue()).toBe('全体协作草稿')
+    await expect.poll(() => text.inputValue()).toBe('全体协作草稿')
     await scene.locator('#message').fill('请整理一份演示议程')
     await scene.locator('#send').click()
     await thread.locator('[data-act=confirm]').waitFor()
+    expect(await thread.locator('textarea.brief').count()).toBe(3)
+    expect(await thread.locator('textarea.brief:visible').count()).toBe(0)
+    expect(
+      await thread
+        .getByText(/所属用户/)
+        .last()
+        .isVisible(),
+    ).toBe(true)
+    const stage = thread.locator('[data-act=meeting]')
+    expect(await stage.getAttribute('aria-pressed')).toBe('true')
+    await thread.locator('[data-act=same]').click()
+    await thread.locator('[data-act=same][aria-pressed=true]').waitFor()
+    expect(await thread.locator('textarea.brief').count()).toBe(0)
+    await stage.click()
+    await thread.locator('[data-act=meeting][aria-pressed=true]').waitFor()
+    expect(f.delivered).toEqual([])
+    await capture('brief')
+    await resizePanel(298, 620)
+    await withinPane('#panel footer button,details.plan summary,.select-mode button')
+    await capture('narrow-brief')
+    await resizePanel()
+    await thread.locator('details.plan summary').click()
     await thread.locator('textarea.brief').nth(1).fill('演练需求与环节')
     expect(f.delivered).toEqual([])
     await capture('preview')
@@ -222,7 +335,15 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(f.delivered).toHaveLength(4)
     expect(f.delivered.join('')).toContain('演练需求与环节')
     await capture('report')
+    expect(await pane.locator('#room-tabs').isVisible()).toBe(false)
+    const handoffs = pane.locator('details.handoffs')
+    expect(await handoffs.locator('.speech:visible').count()).toBe(0)
+    await handoffs.locator(':scope > summary').click()
+    expect(await handoffs.locator('.speech:visible').count()).toBe(3)
+    await handoffs.locator(':scope > summary').click()
+    await capture('stream')
     await pane.locator('#opinion').fill('调整到 20 分钟')
+    expect(await text.inputValue()).toBe('')
     await page.click('#fold')
     expect(await scene.locator('#meeting,#panel,#room-feed,#speech-balloon').count()).toBe(0)
     await scene.locator('#view').press('m')
@@ -231,6 +352,20 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await pane.locator('#adjust').click()
     await pane.locator('#assignments textarea').nth(1).fill('只负责收尾')
     await capture('assign')
+    await resizePanel(298, 580)
+    await page.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'light'
+    })
+    await theme('light')
+    expect(await entry.inputValue()).toBe('调整到 20 分钟')
+    expect(await pane.locator('#assignments textarea').nth(1).inputValue()).toBe('只负责收尾')
+    await withinPane('#meeting header button,#speak,#adjust,#opinion,#audience')
+    await capture('narrow-assign')
+    await resizePanel()
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.odysseyTheme
+    })
+    await theme('dark')
     await pane.locator('#speak').click()
     await pane.locator('.amendment').getByText('只负责收尾').first().waitFor()
     await expect.poll(() => f.delivered.length, { timeout: 22000 }).toBe(8)
@@ -238,6 +373,19 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(f.delivered.slice(4).every((q) => q.includes('调整到 20 分钟'))).toBe(true)
     expect(await scene.locator('body').innerText()).not.toMatch(/只负责收尾|协作成果|会议反馈/)
     await capture('changes')
+    const feed = pane.locator('#room-feed')
+    await feed.evaluate((el: HTMLElement) => (el.scrollTop = 0))
+    await pane.locator('button.latest').waitFor()
+    await pane.locator('button.latest').click()
+    await expect
+      .poll(() => feed.evaluate((el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThan(2)
+    await pane.locator('[data-room=team]').click()
+    await thread.locator('[data-meeting]').waitFor()
+    await thread.locator('[data-meeting]').click()
+    await pane.locator('.amendment').first().waitFor()
+    expect(await pane.locator('#opinion').inputValue()).toBe('')
+    expect(f.delivered).toHaveLength(8)
     await page.evaluate(() => {
       const p = document.querySelector('[data-research-conversation-panel]')!
       const clone = p.cloneNode(true) as HTMLElement

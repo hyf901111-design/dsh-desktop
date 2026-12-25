@@ -27,7 +27,9 @@ const request = (data: PaneRequest) =>
     })
     channel.postMessage({ serial, data })
   })
-const view = new MeetingPane(abort.signal, request, true)
+const view = new MeetingPane(abort.signal, request, true, (value) =>
+  channel?.postMessage({ kind: 'teamDraft', value }),
+)
 function disconnect() {
   events?.abort()
   channel?.close()
@@ -43,6 +45,7 @@ window.officeConversation?.onOffice((port) => {
   const thread = installThread(port, events.signal)
   port.onmessage = ({ data }) => {
     if (data.kind === 'thread') thread.update(data.value)
+    else if (data.kind === 'teamDraft') view.fillDraft(data.value)
     else if (data.kind === 'draft') thread.setDraft(data.revision, data.value)
     else if (data.kind === 'result') {
       const action = waiting.get(data.serial)
@@ -53,7 +56,8 @@ window.officeConversation?.onOffice((port) => {
       document.getElementById('meeting')!.hidden = thread.active
       view.show(data.value, data.reset)
     } else if (data.kind === 'status') view.indicate(data.label, data.speaker)
-    else if (data.kind === 'focus') document.getElementById('opinion')?.focus({ preventScroll: true })
+    else if (data.kind === 'focus')
+      document.getElementById(thread.active ? 'direct-text' : 'opinion')?.focus({ preventScroll: true })
   }
   port.postMessage({ ready: true })
 })

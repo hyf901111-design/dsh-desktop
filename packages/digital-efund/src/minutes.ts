@@ -103,6 +103,32 @@ function history(job: Task) {
     .join('')
   return older + amendment(job, job.interventions?.at(-1))
 }
+// The resident conversation reads continuously. Keep the individual handoffs
+// available without repeating every participant underneath their spoken reply.
+function timelineEnd(job: Task, connected: boolean) {
+  if (job.round !== 'work') return ''
+  const delivered = job.parts.filter((p) => p.answer).length
+  const summary = job.summary
+    ? transcript(job, 'result', connected) + '<button type="button" class="copy" data-room="copy">复制成果</button>'
+    : job.writing || done(job)
+      ? transcript(job, 'result', connected)
+      : ''
+  return (
+    '<details class="handoffs" data-item="work-' +
+    esc(job.id) +
+    '-' +
+    (job.interventions?.length ?? 0) +
+    '"><summary>查看分工<span>' +
+    delivered +
+    ' / ' +
+    job.parts.length +
+    ' 已交付</span></summary>' +
+    job.parts.map((p) => entry(p, true)).join('') +
+    '</details>' +
+    summary
+  )
+}
+
 export function transcript(job: Task | undefined, tab: Reading, connected: boolean, stream = false): string {
   if (!job)
     return `<div class="room-empty">${sound}<strong>还没有会议</strong>
@@ -127,23 +153,12 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
             ? '正在等待第一位发言…'
             : ''
     return (
+      (stream ? '<div class="me">' + esc(job.text) + '</div>' : '') +
       history(job) +
       speeches.map((p) => entry(p, false)).join('') +
       (quiet ? `<p class="note">${quiet} 位暂无有效发言</p>` : '') +
       memo +
-      (stream && job.round === 'work'
-        ? '<div class="timeline-label">会后分工 · ' +
-          contributions +
-          ' / ' +
-          job.parts.length +
-          ' 份交付</div>' +
-          job.parts
-            .filter((p) => p.answer)
-            .sort(byTime)
-            .map((p) => entry(p, true))
-            .join('') +
-          (job.summary ? transcript(job, 'result', connected) : job.writing ? '<p class="note">正在汇总…</p>' : '')
-        : '') +
+      (stream ? timelineEnd(job, connected) : '') +
       (rest ? `<p class="note">${rest}</p>` : '')
     )
   }

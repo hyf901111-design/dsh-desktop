@@ -1,3 +1,4 @@
+import { arrow, resizeDraft } from './compose'
 import { clientThread } from './client-thread'
 import { desktop } from './desktop'
 import type { Feedback } from './collaboration'
@@ -18,6 +19,7 @@ type Action = { action: string; [key: string]: unknown }
 type ClientResult = State & { session?: string; plan?: Task; unchanged?: boolean; suggestions?: string[] }
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
+  total: number
   visible: Identity[]
   selected: string
   working: Set<string>
@@ -72,7 +74,12 @@ function taskHtml(task: Task) {
  }</article>`
 }
 
-export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: string) => void) {
+export function mountChat(
+  stage: Stage,
+  signal: AbortSignal,
+  openRoom: (id: string) => void,
+  shareDraft: (value: string) => void,
+) {
   const dock = node('dock'),
     panel = node('panel'),
     account = node<HTMLDialogElement>('account'),
@@ -80,6 +87,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
   const input = node<HTMLTextAreaElement>('message'),
     recipient = node<HTMLButtonElement>('recipient'),
     hint = node('hint')
+  node('send').innerHTML = arrow
   const hosted =
     !!desktop ||
     (location.protocol === 'http:' &&
@@ -157,6 +165,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
       for (const part of j.parts)
         if (part.status === 'sending' || part.status === 'waiting') working.add(part.agent.id)
     stage({
+      total: roster().length,
       visible,
       selected: to,
       working,
@@ -232,7 +241,8 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     state = data
     if (to !== all && !chosen()) {
       to = all
-      input.value = ''
+      input.value = messages.get(all) ?? ''
+      setHeight()
       view = 'list'
       error = '此前选择的主智能体已不可用。'
     }
@@ -241,9 +251,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     updateStage()
   }
   function setHeight() {
-    input.style.height = '0px'
-    const height = Math.max(24, Math.min(104, input.scrollHeight))
-    input.style.height = height + 'px'
+    const height = resizeDraft(input)
     dock.style.setProperty('--extra', 'max(0px, ' + height + 'px - var(--input-lines))')
     updateComposer()
   }
@@ -255,6 +263,14 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     draft = undefined
     handoff = undefined
     error = ''
+    // Returning to the group must never leave a private addressee in the scene.
+    if (desktop && to !== all) {
+      messages.set(to, input.value)
+      to = all
+      input.value = messages.get(all) ?? ''
+      setHeight()
+      updateStage()
+    }
     recipient.setAttribute('aria-expanded', 'false')
     updateComposer()
     hint.hidden = true
@@ -281,7 +297,11 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
           ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
           : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
     } else if (view === 'list') {
-      title = handoff ? '选择复核人' : esc(state.organization) + ' · ' + count + ' 位主智能体'
+      title = handoff
+        ? '选择复核人'
+        : desktop
+          ? '选择主智能体'
+          : esc(state.organization) + ' · ' + count + ' 位主智能体'
       tools = button('refresh', '刷新')
       const members = state.agents
         .map(
@@ -294,7 +314,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
       <button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>
       ${floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
       <div class="roster">${members || '<p class="muted">组织里暂时没有已开放对话的主智能体。</p>'}</div>
-      <footer><span class="muted clip">${esc(state.me)}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
+      <footer><span class="muted clip">${esc(state.me)}${desktop ? ' · ' + esc(state.organization) : ''}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
     } else if (view === 'preview' && draft) {
       const single = draft.target !== all
       title = single ? '发送给 ' + esc(selected?.name) : '确认协作 · ' + draft.parts.length + ' 位'
@@ -316,14 +336,31 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
             `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(p.agent.name)}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(p.agent.name + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
         )
         .join('')
+      const options = group
+        ? `<div class="row options">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>自动汇总成果</label></div>`
+        : ''
+      const recipients =
+        draft.parts
+          .slice(0, 3)
+          .map((p) => esc(p.agent.name))
+          .join('、') + (draft.parts.length > 3 ? '等 ' + draft.parts.length + ' 位' : '')
+      const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
+      const plan =
+        desktop && group
+          ? `<details class="plan" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary><ul>${rows}</ul>${options}</details>`
+          : `<ul>${rows}</ul>${options}`
+      const scope = meeting
+        ? '先讨论，再向已回应的主智能体共享要点和分工。每位最多收到两条消息，所属用户可见。'
+        : shared
+          ? '分别发送，所属用户可见对应会话。'
+          : '使用你的主智能体设定。'
       html = `<div class="me selectable">${esc(draft.text)}</div>
       ${rail}
-      <ul>${rows}</ul>
-      ${group ? `<div class="row">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>自动汇总成果</label></div>` : ''}
-      <p class="muted">${meeting ? '先收集公开建议，再将会议要点和个人分工发给已回应的主智能体。每位最多收到两条消息，所属用户也可见。' : shared ? '通过 EWork 分别发送。所属用户也能查看对应会话。' : '使用你同步的主智能体设定。'}会使用你的模型额度。${large ? '将分批发送，每分钟最多 18 次。' : ''}</p>
+      ${plan}
+      <p class="muted scope">${scope}会使用你的模型额度。${large ? '分批发送，每分钟最多 18 次。' : ''}</p>
       <footer>${button('edit', '返回修改')}${button('confirm', meeting ? '开会并共享要点' : single ? '确认发送' : '发送给 ' + draft.parts.length + ' 位', 'primary')}</footer>`
     } else {
-      title = selected ? esc(selected.name) + ' · ' + esc(tag(selected)) : '全体协作'
+      title = selected ? esc(selected.name) + ' · ' + esc(tag(selected)) : desktop ? '全部任务' : '全体协作'
       tools = selected ? button('all', '回到全体') : button('list', '选择成员')
       html = jobs.map(taskHtml).join('')
       if (!jobs.length)
@@ -340,7 +377,15 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     if (view === 'chat') markRead()
     else updateComposer()
     panel.dataset.view = view
-    panel.innerHTML = `<header><strong class="clip">${title}</strong>${tools}<button type="button" class="close" data-act="close" aria-label="收起">×</button></header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
+    if (desktop && view === 'chat') {
+      // Keep the recipient and return action in place as the conversation grows.
+      html = '<div class="messages">' + html + '</div>'
+    }
+    const showClose = !desktop || (view !== 'preview' && !(view === 'chat' && selected))
+    const avatar =
+      desktop && view === 'chat' && selected ? '<span class="portrait">' + portrait(selected) + '</span>' : ''
+    panel.innerHTML = `<header>${avatar}<strong class="clip">${title}</strong>${tools}${showClose ? '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>' : ''}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
+    panel.dataset.recipient = selected?.name ?? '全体'
     panel.hidden = false
     recipient.setAttribute('aria-expanded', 'true')
     for (const el of panel.querySelectorAll('details')) if (expanded.has(el.getAttribute('data-ref'))) el.open = true
@@ -397,7 +442,20 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     account.showModal()
     login.querySelector('input')?.focus()
   }
-  function select(id: string) {
+  // The initial team composer and the scene bottom bar share the same draft.
+  // Private messages and in-meeting feedback never use this slot.
+  const teamDraft = () => (to === all ? input.value : (messages.get(all) ?? ''))
+  function teamHome() {
+    const latest = state?.jobs.filter((job) => job.target === all).at(-1)
+    return desktop && to === all && (!latest || latest.mode === 'meeting')
+  }
+  function openChat(bottom = false) {
+    if (teamHome()) {
+      close()
+      desktop?.showPane()
+    } else display('chat', bottom)
+  }
+  function select(id: string, history = false) {
     if (!state) {
       connect()
       return
@@ -420,7 +478,8 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     setHeight()
     if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
     updateStage()
-    display('chat', true)
+    if (history) display('chat', true)
+    else openChat(true)
     if (!desktop) input.focus({ preventScroll: true })
   }
   async function act(data: Action, next: View, bottom = false) {
@@ -460,6 +519,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
           setHeight()
         }
         if (messages.get(target) === original) messages.delete(target)
+        if (target === all) shareDraft(teamDraft())
       }
       if (data.action === 'send' && data.approveMeeting === true && target === to) {
         close()
@@ -564,6 +624,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
           }
           input.value = next
           setHeight()
+          if (to === all) shareDraft(input.value)
           thread?.draft()
           input.focus()
         }
@@ -612,8 +673,13 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
           if (draft?.mode !== action) await prepare(action, draft?.auto)
           break
         case 'edit':
-          close()
-          input.focus()
+          if (desktop) {
+            openChat(true)
+            thread?.focus()
+          } else {
+            close()
+            input.focus()
+          }
           break
         case 'suggest':
           if (draft) await act({ action: 'suggest', id: draft.id }, 'preview')
@@ -691,14 +757,18 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
       originalBriefs.clear()
       setHeight()
       thread?.draft()
-      if (view === 'preview') close()
+      if (view === 'preview') {
+        if (desktop) openChat()
+        else close()
+      }
+      if (to === all) shareDraft(input.value)
     },
     { signal },
   )
   input.addEventListener(
     'focus',
     () => {
-      if (view === 'closed' && state?.jobs.some((j) => j.target === to)) display('chat', true)
+      if (view === 'closed' && !teamHome() && state?.jobs.some((j) => j.target === to)) display('chat', true)
     },
     { signal },
   )
@@ -787,14 +857,31 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     },
     async propose(text: string) {
       if (!state || busy) throw Error('请稍后重试。')
-      if ((to === all ? input.value : messages.get(all))?.trim()) throw Error('办公室里已有任务草稿，请先处理。')
-      select(all)
-      input.value = text
-      setHeight()
+      if (teamDraft().trim() !== text.trim()) throw Error('任务草稿已更新，请核对后再预览。')
+      if (to !== all) select(all)
       await prepare()
     },
+    teamDraft,
+    setTeamDraft(value: string) {
+      if (
+        !state ||
+        view !== 'closed' ||
+        typeof value !== 'string' ||
+        value.length > input.maxLength ||
+        teamDraft() === value
+      )
+        return
+      if (to === all) {
+        originalBriefs.clear()
+        input.value = value
+        setHeight()
+      } else messages.set(all, value)
+    },
+    members() {
+      if (state) display('list')
+    },
     showTeam() {
-      select(all)
+      select(all, true)
     },
     readMeeting(id: string) {
       if (state?.jobs.filter((j) => j.target === all).at(-1)?.id === id) {

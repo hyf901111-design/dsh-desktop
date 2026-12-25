@@ -73,6 +73,7 @@ async function start() {
     (state) => room.setState(state),
     signal,
     (id) => room.open(id),
+    (text) => room.shareDraft(text),
   )
   bind(
     canvas,

@@ -6,8 +6,9 @@ import { join } from 'node:path'
 // Only the first entry point includes Three.js, textures or character meshes.
 export async function officePages(root, threeLicense, includePanel = true) {
   const read = (name) => readFile(join(root, name), 'utf8')
-  const [template, css, notice, license] = await Promise.all([
+  const [document, shared, css, notice, license] = await Promise.all([
     read('index.html'),
+    read('src/compose.css'),
     read('src/office.css'),
     read('assets/LICENSE-Cinderwatch.txt'),
     readFile(threeLicense, 'utf8'),
@@ -28,31 +29,33 @@ export async function officePages(root, threeLicense, includePanel = true) {
     })
     return bundle.text.replace(/[ \t]+$/gm, '').replaceAll(/<\/script/gi, '<\\/script')
   }
-  const style = template.replace(
-    '<link rel="stylesheet" href="./src/office.css">',
-    () => '<style>' + css + '</style>',
+  const template = document.replace(
+    '<link rel="stylesheet" href="./src/compose.css">',
+    () => '<style>' + shared + '</style>',
   )
+  const page = (styles) =>
+    template.replace('<link rel="stylesheet" href="./src/office.css">', () => '<style>' + styles + '</style>')
   const tag = '<script type="module" src="./src/main.ts"></script>'
   const [scene, panel] = await Promise.all([compile('main'), includePanel ? compile('side') : null])
-  const html = style
+  const html = page(css)
     .replace(tag, () => '<script>' + scene + '</script>')
     .replace('</body>', () => '<!--\n' + license + '\n' + notice + '\n-->\n</body>')
   if (html.includes('./src/') || !html.includes('<script>')) throw Error('未能内联全部入口')
   const thread = `<section id="thread" hidden>
   <section id="panel" aria-label="主智能体对话"></section>
-  <form id="direct" autocomplete="off" hidden>
+  <form id="direct" class="composer" autocomplete="off" hidden>
     <textarea id="direct-text" aria-label="输入消息或协作任务" rows="1" maxlength="7600" enterkeyhint="send"></textarea>
-    <button type="button">预览</button>
+    <span id="direct-target" class="clip"></span>
+    <button type="button" class="send" aria-label="预览消息" disabled></button>
   </form>
 </section>`
   const sideCss = includePanel ? await read('src/conversation.css') : ''
   const conversation = panel
-    ? style
+    ? page(sideCss)
         .replace(
           /<body>[\s\S]*?(<aside id="meeting"[\s\S]*?<\/aside>)[\s\S]*?<\/main>/,
           (_match, meeting) => '<body class="conversation"><main>' + meeting + thread + '</main>',
         )
-        .replace('</head>', () => '<style>' + sideCss + '</style></head>')
         .replace(tag, () => '<script>' + panel + '</script>')
     : ''
   if (panel && (!conversation.includes('class="conversation"') || conversation.includes('id="account"')))

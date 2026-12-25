@@ -1,0 +1,122 @@
+/* Shared by the center office and the resident conversation. Metrics follow
+   the native reading composer in figma-reading.css and client-typography.css. */
+:root {
+  --input-lines: 63px;
+  --compose-fg: #252525;
+  --compose-muted: #696b6d;
+  --compose-bg: #f9f9f9;
+  --compose-icon: #fff;
+  --ui-font:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --compose-hover: rgb(0 0 0 / 6%);
+  --compose-disabled: #9fa0a1;
+}
+:root[data-night],
+:root[data-odyssey-theme='dark'] {
+  --compose-fg: #e5e5e5;
+  --compose-muted: #a0a0a0;
+  --compose-bg: #292929;
+  --compose-icon: #19191a;
+  --compose-hover: rgb(255 255 255 / 10%);
+  --compose-disabled: #5c5e62;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+textarea,
+input {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  border: 0;
+  outline: none;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.49;
+  cursor: wait;
+}
+textarea,
+input,
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-rows: minmax(var(--input-lines), auto) 30px;
+  gap: 9px 12px;
+  padding: 15px 11px 9px 8px;
+  font: 400 16px/24px var(--ui-font);
+  color: var(--compose-fg);
+  background: var(--compose-bg);
+  border-radius: 10.5px;
+}
+.composer textarea {
+  resize: none;
+  display: block;
+  grid-column: 1 / -1;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--input-lines);
+  max-height: 104px;
+  padding: 0 6px 0 9px;
+  background: transparent;
+  scrollbar-width: thin;
+}
+.composer textarea::placeholder {
+  color: var(--compose-muted);
+}
+.send {
+  height: 30px;
+  width: 30px;
+  border-radius: 50%;
+  color: var(--compose-icon);
+  background: var(--compose-fg);
+}
+.send:disabled {
+  background: var(--compose-disabled);
+  color: rgb(255 255 255 / 85%);
+  opacity: 1;
+  cursor: default;
+}
+.send:enabled:hover {
+  opacity: 0.84;
+}
+.send:enabled:active {
+  transform: translateY(1px);
+}
+.send svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  width: 19px;
+  stroke-width: 2.4;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

@@ -1,246 +1,724 @@
-/* Only the resident conversation tab loads these styles. */
-body.conversation {
-  color-scheme: inherit;
-  --paper: #23262b;
-  --gold: #335da3;
-  --edge: #e8e9eb;
-  --background: #fff;
-  --alt: #f4f5f7;
-  --secondary: #595f6b;
-  --focus: #b5c9eb;
-  --outgoing: #e9f0fc;
-  --teal: #16765e;
-  --error: #af4231;
-  --send: #272a2f;
-  --on-send: #fff;
-  color: var(--paper);
-  background: var(--background);
+/* Keep the native right panel's material visible through the sandbox. */
+:root {
+  --compose-bg: #fff;
+  --secondary: #686868;
+  --muted: #777;
+  --bubble: #eaeaea;
+  --line: rgb(0 0 0 / 10%);
+  --field: rgb(255 255 255 / 75%);
+  --accent: #3469cb;
+  --gold: var(--accent);
+  --alert: #b03428;
 }
-html[data-odyssey-theme='dark'] body.conversation {
-  --paper: #e7e9ed;
-  --gold: #a5c8ff;
-  --edge: #37383b;
-  --background: #202123;
-  --alt: #2c2d30;
-  --secondary: #b7bac1;
-  --focus: #506891;
-  --outgoing: #273c58;
-  --teal: #91dbca;
-  --error: #ffbdaa;
-  --send: #e7e9ed;
-  --on-send: #1e2125;
+:root[data-odyssey-theme='dark'] {
+  --compose-bg: #363636;
+  --secondary: #b2b2b2;
+  --muted: #a0a0a0;
+  --bubble: #2d2d2d;
+  --line: rgb(255 255 255 / 12%);
+  --field: rgb(255 255 255 / 7%);
+  --accent: #94b4ff;
+  --alert: #ffac9c;
 }
-body.conversation #meeting,
-#thread #panel,
-#thread #panel header,
-#thread #panel footer {
-  background: var(--background);
-  border-color: var(--edge);
-  color: var(--paper);
-  box-shadow: none;
-  backdrop-filter: none;
+html,
+body,
+main {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
 }
+body {
+  color: var(--compose-fg);
+  font: 400 14px/1.55 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow-wrap: anywhere;
+}
+button {
+  gap: 5px;
+  white-space: nowrap;
+  border-radius: 7px;
+}
+button:not(.send, .primary):hover {
+  background: var(--compose-hover);
+  color: var(--compose-fg);
+}
+button:disabled {
+  cursor: default;
+}
+strong,
+b {
+  font-weight: 600;
+}
+button,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+small,
+.muted,
+.small,
+.caption,
+.note,
+#room-state,
+#room-type,
+#direct-target,
+.feedback-tools {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.error,
+.caution,
+#feedback-error {
+  color: var(--alert);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#meeting,
 #thread {
+  position: relative;
   display: flex;
   flex-direction: column;
-  width: 100%;
   height: 100%;
+  padding: 8px 12px 14px;
 }
-#thread #panel {
-  flex: 1;
+#panel,
+#room-feed,
+#assignments {
   min-height: 0;
-  max-height: none;
-  margin: 0;
-  border-radius: 0;
-  border: 0;
-  scrollbar-color: var(--focus) transparent;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overflow-anchor: none;
+  padding: 0 8px 24px;
 }
-#thread #panel .roster {
-  max-height: none;
-  overflow: visible;
-}
-#thread #panel ul {
-  max-height: 42dvh;
-}
-#thread #panel header {
+header,
+header > div,
+#room-actions,
+.row,
+.caption,
+#panel footer {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
-#thread #panel footer {
-  gap: 10px;
+header {
+  min-height: 34px;
+  flex: none;
+  gap: 2px;
+}
+#meeting header,
+#room-state {
+  padding-inline: 8px;
+}
+header > div,
+header > strong,
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+h2,
+header strong {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#room-type {
+  white-space: nowrap;
+  font-size: 12px;
+}
+header button,
+.action,
+.copy,
+#room-feed .room-empty button,
+.feedback-tools button {
+  font-size: 13px;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--secondary);
+}
+header > .close:last-child {
+  margin-right: -6px;
+}
+header > [data-act='close'] {
+  width: 28px;
+  font-size: 21px;
+  font-weight: 300;
+}
+#room-state {
+  line-height: 22px;
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#room-feed {
+  margin-top: 6px;
+}
+#room-feed:focus-visible {
+  outline: none;
+}
+#room-feed:has(.room-empty) {
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  text-align: center;
+  padding-inline: 0;
+}
+.room-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.room-empty strong {
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--compose-fg);
+}
+#room-feed .room-empty button {
+  margin-top: 9px;
+  color: var(--secondary);
+  background: var(--compose-hover);
+  padding-inline: 10px;
+  font-size: 12px;
+}
+#room-feed .room-empty button:hover {
+  color: var(--compose-fg);
+  background: var(--line);
+}
+.team-faces {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.team-faces svg {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--compose-bg);
+}
+.team-faces svg + svg {
+  margin-left: -7px;
+}
+.team-faces svg:nth-child(2) {
+  width: 42px;
+  height: 42px;
+  z-index: 1;
+}
+#feedback,
+#direct {
+  flex: none;
+  margin-top: 6px;
+  position: relative;
+}
+.composer textarea::placeholder {
+  color: color-mix(in srgb, var(--muted) 85%, var(--compose-fg));
+}
+#feedback .say {
+  display: contents;
+}
+.feedback-tools,
+#direct-target {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: center;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  line-height: 18px;
+}
+#direct-target {
+  display: block;
+  padding-left: 8px;
+}
+.feedback-tools button {
+  color: var(--compose-fg);
+}
+[data-room='members']:after {
+  content: '';
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  width: 5px;
+  height: 5px;
+  transform: translateY(1px) rotate(-45deg);
+  margin-left: 4px;
+}
+#audience {
+  font-size: 12px;
+  text-wrap: balance;
+}
+.send {
+  grid-area: 2 / 2;
+  align-self: center;
+}
+#feedback-error {
+  grid-column: 1/-1;
+  padding-left: 8px;
+}
+.latest {
+  position: absolute;
+  align-self: center;
+  z-index: 1;
+  top: 43px;
+  padding: 5px 11px;
+  color: var(--compose-fg);
+  background: var(--compose-bg);
+  font-size: 12px;
+  box-shadow: 0 2px 9px #0002;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+#meeting .latest:hover {
+  background: var(--bubble);
+}
+#meeting[data-editing] .latest {
+  display: none;
+}
+/* Outgoing messages use Odyssey's neutral bubble. Incoming answers stay on the page. */
+.words,
+.answer,
+.memo > div,
+.report > div:last-child,
+.briefing,
+.speech details > div,
+.me {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 15px/1.7 var(--ui-font);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.me,
+.amendment > .words {
+  width: fit-content;
+  max-width: 94%;
+  margin: 10px 0 17px auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bubble);
+}
+.amendment .caption {
+  justify-content: flex-end;
+}
+.amendment > .words {
+  margin-top: 5px;
+}
+.amendment time {
+  margin: 0;
+}
+.amendment .change {
+  margin-top: 6px;
+}
+.amendment .change b {
+  display: block;
+  font-size: 13px;
+}
+.portrait,
+.portrait svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex: none;
+}
+.caption {
+  min-width: 0;
+  gap: 7px;
+}
+.caption strong {
+  color: var(--compose-fg);
+  font-size: 14px;
+}
+.caption time {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.speech {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 6px 8px;
+  margin: 17px 0;
+}
+.speech > div:last-child {
+  display: contents;
+}
+.speech > div:last-child > :not(.caption) {
+  grid-column: 1/-1;
+}
+.speech[data-talking] .portrait {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.speech[data-talking] strong {
+  color: var(--accent);
+}
+.sound {
+  display: none;
+}
+.note,
+.memo,
+.report,
+.older {
+  margin: 16px 0;
+}
+.older {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.memo strong,
+.report strong {
+  color: var(--compose-fg);
+  font-size: 15px;
+}
+.memo > div,
+.report > div:last-child {
+  margin-top: 5px;
+}
+.report {
+  margin-bottom: 4px;
+}
+.report .caption > span {
+  display: none;
+}
+.copy {
+  margin-left: -6px;
+}
+.copy:before {
+  content: '';
+  width: 9px;
+  height: 10px;
+  border: 1.3px solid currentColor;
+  border-radius: 2px;
+  box-shadow:
+    -3px -3px 0 -1px var(--compose-bg),
+    -3px -3px 0 0 currentColor;
+  margin: 3px 2px 0 3px;
+}
+details {
+  margin-block: 8px;
+}
+summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--secondary);
+  user-select: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary:hover {
+  color: var(--compose-fg);
+}
+summary:after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  transform: rotate(45deg);
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  margin: 0 4px 0 2px;
+}
+details[open] > summary:after {
+  transform: rotate(135deg) translate(-1px, 1px);
+}
+details.handoffs,
+details.plan {
+  border-block: 1px solid var(--line);
+  margin-block: 14px;
+}
+:is(.handoffs, .plan) > summary {
+  height: 44px;
+  color: var(--compose-fg);
+  font-size: 14px;
+  white-space: nowrap;
+}
+:is(.handoffs, .plan) > summary span:last-child {
+  margin-left: auto;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.handoffs .speech details {
+  margin: 0;
+}
+.handoffs .briefing {
+  font-size: 14px;
+}
+.allocation {
+  display: block;
+  margin: 14px 0;
+}
+.allocation[data-changed] .caption:after {
+  content: '已调整';
+  font-size: 12px;
+  color: var(--accent);
+  margin-left: auto;
+}
+.allocation textarea,
+.brief,
+.question {
+  resize: none;
+  width: 100%;
+  display: block;
+  background: var(--field);
+  color: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 21px;
+  scrollbar-width: thin;
+  min-height: 40px;
+}
+:is(.allocation textarea, .brief, .question):focus {
+  border-color: var(--accent);
+}
+/* The same pane temporarily hosts a person, the roster or a send preview. */
+#panel {
+  display: flex;
+  flex-direction: column;
+}
+#panel > * {
+  flex-shrink: 0;
+}
+#panel header {
+  margin-bottom: 8px;
+}
+#panel header .portrait {
+  margin-right: 6px;
+}
+#panel .roster,
+#panel .messages {
+  min-height: 0;
+  overflow: auto;
+  flex-shrink: 1;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#panel .messages {
+  flex: 1;
+}
+#panel:has([data-act='all']) .line .row:has([data-peer]):has(+ .answer) {
+  display: none;
+}
+#panel .row {
+  flex-wrap: wrap;
+  margin: 6px 0;
+  gap: 4px;
+}
+#panel .line {
+  margin: 10px 0 16px;
+}
+#panel .line .small {
+  margin-left: auto;
+  font-size: 12px;
+}
+#panel .line [data-peer] {
+  font-weight: 600;
+  font-size: 14px;
+}
+#panel .line .action.small {
+  margin: 5px 0 0 -7px;
+}
+#panel article + article {
+  margin-top: 12px;
+}
+#panel .em {
+  color: var(--compose-fg);
+  font-weight: 550;
+}
+#panel .member {
+  justify-content: flex-start;
+  padding: 7px 6px;
+  gap: 9px;
+  min-height: 42px;
+  width: 100%;
+}
+#panel .member strong {
+  font-weight: 500;
+}
+#panel .member .muted {
+  margin-left: auto;
+  font-size: 12px;
+}
+.member[data-unread]:before {
+  content: '';
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+.member[aria-current='true'] {
+  background: var(--compose-hover);
+}
+#search {
+  margin: 4px 0 12px;
+  min-height: 34px;
+  padding-block: 6px;
+}
+#search::placeholder {
+  color: var(--muted);
+}
+#panel footer {
+  padding-top: 12px;
+  gap: 6px;
   flex-wrap: wrap;
   justify-content: space-between;
 }
-#thread #panel :is(.member:hover, .member[aria-current='true']),
-.close:hover,
-.select-mode,
-#room-tabs,
-.memo,
-.say,
-.allocation textarea,
-#thread #panel :is(.question, .brief) {
-  background: var(--alt);
-  border-color: var(--edge);
+#panel[data-view='preview'] footer {
+  margin-top: auto;
 }
-#thread #panel :is(.me, .member[aria-current='true']),
-.amendment .words {
-  background: var(--outgoing);
-  color: var(--paper);
-}
-#thread #panel .me {
-  margin-left: auto;
-}
-#thread #panel .member[data-unread]::after {
-  background: var(--teal);
-}
-#thread #panel .line {
-  border-color: var(--focus);
-}
-#thread #panel .question::placeholder {
-  color: var(--secondary);
-}
-#thread #panel input[type='checkbox'] {
-  accent-color: var(--gold);
-}
-#thread #panel :is(.muted, .small, .member .muted),
-.caption,
-#meeting #room-type,
-#audience,
-#opinion::placeholder,
-#direct-text::placeholder,
-#room-feed .room-empty,
-#meeting .note,
-#meeting footer button:not(.primary),
-.close {
-  color: var(--secondary);
-}
-#thread #panel :is(.brief, .brief:focus, .brief:hover, summary),
-#meeting
-  :is(#room-topic, .caption strong, .report > div:last-child, .briefing, .words, .memo div, .speech details > div),
-.allocation textarea {
-  color: var(--paper);
-}
-#meeting #room-state,
-#meeting .memo strong,
-.allocation[data-changed] .caption:after,
-#meeting .timeline-label {
-  color: var(--teal);
-}
-#meeting .amendment .change,
-#meeting .older,
-#feedback,
-#meeting footer,
-#meeting #feedback:not([hidden]) + footer:not([hidden]),
-.speech + .speech {
-  border-color: var(--edge);
-}
-#meeting .amendment .change b,
-#meeting .amendment strong,
-#thread #panel .em,
-#meeting .sound,
-#meeting .speech[data-talking] strong {
-  color: var(--gold);
-}
-#meeting .speech[data-talking] .portrait {
-  box-shadow: 0 0 0 2px var(--focus);
-  border-radius: 50%;
-}
-#meeting .caution,
-#feedback-error,
-#thread #panel .error {
-  color: var(--error);
-}
-#meeting .say:focus-within,
-.allocation textarea:focus,
-#thread #panel .brief:is(:focus, :hover),
-#direct:focus-within {
-  border-color: var(--focus);
-}
-#meeting .allocation[data-changed] textarea {
-  border-color: var(--teal);
-}
-#meeting #room-feed,
-#meeting #assignments {
-  scrollbar-color: var(--focus) transparent;
-}
-#thread .select-mode button,
-#meeting #room-tabs button {
-  color: var(--secondary);
-}
-#thread .select-mode button[aria-pressed='true'],
-#meeting #room-tabs button[aria-pressed='true'] {
-  background: var(--background);
-  color: var(--paper);
-  box-shadow: 0 1px 3px #0001;
-  font-weight: 520;
-}
-#thread .primary,
-#thread #direct button,
-#meeting .primary,
-#meeting #speak,
-#meeting #speak:hover {
-  background: var(--send);
-  color: var(--on-send);
-}
-#direct {
-  display: flex;
-  align-items: flex-end;
-  margin: 10px 16px 16px;
-  background: var(--alt);
-  border: 1px solid var(--edge);
-  border-radius: 15px;
-  padding: 8px;
-  gap: 6px;
-}
-#direct-text {
-  flex: 1;
-  min-width: 0;
-  min-height: 38px;
-  max-height: 122px;
-  resize: none;
-  scrollbar-width: thin;
-  padding: 7px;
+.primary {
+  height: 35px;
+  background: var(--compose-fg);
+  color: var(--compose-icon);
+  padding: 0 14px;
   font-size: 14px;
-  line-height: 22px;
-  background: transparent;
+  font-weight: 500;
+  border-radius: 9px;
 }
-#direct button {
-  border-radius: 10px;
-  width: 52px;
-  height: 34px;
+.primary:hover {
+  opacity: 0.86;
+}
+.select-mode {
+  border-radius: 9px;
+  display: flex;
+  align-items: stretch;
+  background: var(--compose-hover);
+  padding: 3px;
+}
+.select-mode button {
   font-size: 13px;
-  margin-bottom: 2px;
+  line-height: 20px;
+  padding: 5px 0;
+  flex: 1;
+  color: var(--secondary);
 }
-#thread #panel .close {
-  width: 26px;
-  height: 26px;
+.select-mode button[aria-pressed='true'] {
+  box-shadow: 0 1px 3px #0001;
+  font-weight: 500;
+  background: var(--compose-bg);
+  color: var(--compose-fg);
 }
-#thread #panel .clip {
+:root[data-odyssey-theme='dark'] .select-mode button[aria-pressed='true'] {
+  background: #535353;
+  color: #fff;
+}
+#panel .plan .row {
+  justify-content: space-between;
+  margin-block: 8px;
+}
+#panel .options label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--secondary);
+  font-size: 13px;
+}
+#auto {
+  accent-color: var(--accent);
+}
+#panel ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  max-height: 43dvh;
+}
+#panel li {
+  margin-block: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+#panel li > div:last-child {
   min-width: 0;
+  flex: 1;
 }
-@media (max-width: 380px) {
-  #thread #panel {
-    padding-left: 12px;
-    padding-right: 12px;
+#panel li .muted {
+  font-size: 12px;
+}
+#panel .brief {
+  max-height: 132px;
+  resize: vertical;
+}
+.scope {
+  margin-top: 0;
+}
+#panel[data-view='preview'] .me {
+  max-height: 24dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+@media (max-width: 340px) {
+  #meeting,
+  #thread {
+    padding-inline: 9px;
   }
-  #thread #panel .row {
-    gap: 7px;
+  #room-feed,
+  #assignments,
+  #panel,
+  #meeting header,
+  #room-state {
+    padding-inline: 4px;
   }
-  #thread #panel footer {
-    gap: 8px;
+  .feedback-tools button,
+  header button {
+    font-size: 12px;
+    padding: 0 5px;
   }
-  #thread #panel header .action {
+  #room-type {
+    font-size: 11px;
+  }
+  #audience {
+    font-size: 11px;
+  }
+  #feedback {
+    grid-template-rows: minmax(var(--input-lines), auto) minmax(30px, auto);
+  }
+  .room-empty {
     font-size: 12px;
   }
-  #thread #panel ul {
-    max-height: 36dvh;
+}
+@media (max-height: 520px) {
+  :root {
+    --input-lines: 32px;
   }
-}
-/* The compact overlay in the standalone UI is a bottom sheet. A resident
-   client tab always has its own full-height layout. */
-body.conversation #meeting:has(#feedback:not([hidden])) {
-  height: 100%;
-  max-height: none;
-}
-body.conversation #meeting:has(#feedback:not([hidden])) #room-topic {
-  max-height: 15dvh;
+  .composer {
+    padding-block: 9px;
+    gap: 4px;
+  }
+  #meeting,
+  #thread {
+    padding-block: 3px 8px;
+  }
+  #room-feed,
+  #panel {
+    padding-bottom: 10px;
+  }
+  #panel ul {
+    max-height: 32dvh;
+  }
+  #panel .me {
+    padding: 9px 12px;
+  }
 }

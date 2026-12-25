@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#dadcdd">
 <title>数字易方达</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/compose.css">
 <link rel="stylesheet" href="./src/office.css">
 </head>
 <body>
@@ -37,10 +38,10 @@
   </aside>
   <section id="dock" aria-label="主智能体协作">
     <section id="panel" hidden aria-label="对话"></section>
-    <form id="composer" autocomplete="off">
+    <form id="composer" class="composer" autocomplete="off">
       <textarea rows="1" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>
-      <button type="button" id="recipient" aria-label="选择主智能体" aria-expanded="false"><span id="portraits" aria-hidden="true"></span><span id="who">全体</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
-      <button id="send" aria-label="发送" type="button"><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+      <button type="button" id="recipient" aria-label="选择主智能体" aria-expanded="false"><span id="portraits" aria-hidden="true"></span><span id="who" class="clip">全体</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
+      <button id="send" class="send" aria-label="发送" type="button" disabled></button>
     </form>
   </section>
   <dialog id="account" aria-labelledby="accountTitle">
