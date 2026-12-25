@@ -10,7 +10,7 @@ import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
-import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
+import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
@@ -473,10 +473,50 @@ function quoteIdentityTool(quote){
   }}}
 }
 
-// Limit the first read, never the disclosure check. Access to both tools
-// has already been established by the request policy. A catalogue choice,
-// a partial response or an extra metric retains normal source discovery.
-export function statementDiscoveryContext(request,tools,raw,reader){
+// A source lookup can be split over several turns of the planner. Never
+// hide the full planner after an exit, an incomplete response, an access
+// error or a second rejected query. A rejected list has no source rows.
+function followsStatementReads({reads,events,observed,catalog},reader,codes,scope){
+ if(!reads?.length||reads.length>6||!observed?.length||!events?.length)return false
+ const turn=reads[0].data?.turn
+ const ids=new Set(),used=new Set()
+ let directory=false,correction=false
+ for(const call of reads){
+  if(call.type!=='tool/call'||!events.includes(call)||!Number.isInteger(turn)||call.data.turn!==turn)return false
+  const {name,callId,step}=call.data
+  if(!callId||ids.has(callId)||!Number.isInteger(step))return false
+  ids.add(callId)
+  const results=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
+  if(results.length!==1||events.indexOf(results[0])<=events.indexOf(call))return false
+  const hit=results[0].data
+  const message=hit.message,result=message.content?.[0]
+  if(hit.turn!==turn||hit.step!==step||message.role!=='user'||message.source.kind!=='tool'||
+     message.content?.length!==1||result?.type!=='tool-result'||result.toolCallId!==callId)return false
+  let args
+  try{args=typeof call.data.arguments==='string'?JSON.parse(call.data.arguments):call.data.arguments}catch{return false}
+  if(name===catalog?.name&&catalog){
+   if(directory||hit.error||result.isError!==false||!isDeepStrictEqual(args,{api_name:'income'}))return false
+   directory=true
+   continue
+  }
+  if(!['public_data_query',reader.name].includes(name))return false
+  if(result.isError===true){
+   if(correction||name!==reader.name||args?.api_name!=='income'||!codes.includes(args.params?.ts_code)||
+      args.params.period!==scope.years.map(year=>year+'1231').join(',')||
+      !failedRead(events,call,'参数或字段无效，请按 tushare_catalog 的当前定义修正；limit 必须为 1–1000。只接受目录内接口，不接受 Token 或 URL。'))return false
+   correction=true
+   continue
+  }
+  const record=observed.find(r=>r.tool===name&&isDeepStrictEqual(r.args,args))
+  if(hit.error||result.isError!==false||!record||used.has(record))return false
+  used.add(record)
+ }
+ return used.size===observed.length
+}
+
+// Limit discovery to the authorized readers. A directory request always
+// reopens the ordinary planner. No user-facing view is offered here.
+export function statementDiscoveryContext(request,tools,raw,reader,follow){
  if(typeof raw!=='string'||raw.length>400||!reader||!tools.includes(reader))return
  const quote=tools.find(t=>t.name==='public_data_query')
  const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
@@ -488,11 +528,31 @@ export function statementDiscoveryContext(request,tools,raw,reader){
     !/、|和|以及|与|两家|三家|四家|[234]家/u.test(raw))return
  const offer=pages||annualStatementOffer(raw,[],reader.name)
  if(!offer?.hint)return
- const params=reader.parameters
- const income={...reader,description:'按证券代码查合并利润表。每家公司一次，使用当前授权和指定字段。',parameters:{
-  ...params,properties:{...params.properties,api_name:{...params.properties.api_name,enum:['income']}}
- }}
+ const scope=incomeWindow(report)
  const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
+ if(follow){
+  const {observed}=follow
+  let prices,selected=report
+  if(pages){
+   const sections=financialPageScope(raw)
+   prices=sections.prices
+   const current=priceComparison(prices,observed)
+   if(current?.suggestion?.complete!==true||!(current.views[0]?.publicData?.intervalMinutes>0))return
+   const names=expandReportGroup(report,observedEquities(prices,observed),sections.priceIndex)
+   if(!names)return
+   if(names!==report)selected='比较各年'+names
+  }
+  const codes=pendingIncomeCodes(selected,observed,reader.name,prices)
+  if(!codes||!followsStatementReads(follow,reader,codes,scope))return
+  const income=incomeRangeReader(reader,scope,codes)
+  if(!income)return
+  return {...request,tools:[income,fallback],system:[request.system,
+   '已核对证券身份。只需本步并行读取下列合并利润表，每家公司调用一次 '+reader.name+'，取得全部年度。未取公司的 ts_code：'+codes.join('、')+'。不拆成单年，不传 period，不重复已成功的查询。',
+   '按工具指定的披露日范围、字段及参数读取。宿主将核实报告期与披露日。若公司、科目、来源有疑问，调用 research_workbench_source_catalog 返回完整规划。'
+  ].filter(Boolean).join('\n')}
+ }
+ const income=incomeRangeReader(reader,scope)
+ if(!income)return
  return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,
   '工作台分两步交付。第一步用同一批请求核对身份和年报。'+offer.hint,
   '这一步只取数。取数后继续创建工作台，不要停下来写报告。宿主会核验范围、科目、来源和更新方式，无需读文件、重算或运行脚本。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'

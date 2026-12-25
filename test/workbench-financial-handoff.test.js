@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
+import {validateTushareQuery} from '../services/fund-data/tushare-mcp.js'
 import {projectFilingResults} from '../packages/dsh-research-task-runtime/workbench-income.js'
 import {observedWorkbenchSourceEntries} from '../packages/dsh-research-task-runtime/workbench-source-views.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
@@ -91,6 +92,56 @@ it.runIf(input)('uses the actual quote refresh and all verified filings if a two
   expect(bind(another)).toBeUndefined()
   expect(bind({...attempt,tabs:attempt.tabs.slice().reverse()})).toBeUndefined()
  }
+})
+
+// A real prefix ending just after a provider rejected a comma-separated
+// period list. Do not manufacture quotes, filings, errors or tool IDs.
+const pending=process.env.EWORK_VERIFY_FILING_CONTINUATION
+it.runIf(pending)('keeps one range per verified issuer across a split request and a rejected period list',()=>{
+ const {schemas,request,events}=JSON.parse(readFileSync(pending,'utf8'))
+ const calls=events.filter(e=>e.type==='tool/call')
+ const reader=schemas.find(t=>t.name===calls[2].data.name)
+ const catalog=schemas.find(t=>t.name===calls[1].data.name)
+ const before=JSON.stringify({schemas,events})
+ const resume=(prior,question=request,lookup=catalog)=>{
+  const observed=captureWorkbenchObservedSources({session:{events:prior},messageId:events[0].data.id,schemas})
+  const reads=prior.filter(e=>e.type==='tool/call')
+  return statementDiscoveryContext({},schemas,question,reader,{observed,reads,events:prior,catalog:lookup})
+ }
+ const fields=tool=>tool.parameters.properties.params
+ const initial=statementDiscoveryContext({},schemas,request,reader)
+ const shape=fields(initial.tools[1])
+ expect(shape.required).toEqual(['ts_code','start_date','end_date','report_type'])
+ expect(shape.additionalProperties).toBe(false)
+ expect(shape.properties).not.toHaveProperty('period')
+ const years=[...request.matchAll(/(?:19|20)\d{2}(?=\s*年)/gu)].map(m=>Number(m[0]))
+ expect(shape.properties.start_date.enum).toEqual([years[0]+'0101'])
+ expect(shape.properties.end_date.enum).toEqual([years[1]+1+'1231'])
+ const params=JSON.parse(calls[0].data.arguments)
+ const codes=JSON.parse(params.parameters_json).symbols.map(s=>s.slice(2)+'.'+s.slice(0,2).toUpperCase())
+ const options=initial.tools[1].parameters.properties
+ for(const ts_code of codes){
+  const params=Object.fromEntries(Object.entries(shape.properties).map(([k,v])=>[k,v.enum?.[0]]))
+  params.ts_code=ts_code
+  const actual=validateTushareQuery({api_name:options.api_name.enum[0],params,fields:options.fields.enum[0],limit:options.limit.enum[0]})
+  expect(actual.params).toMatchObject(params)
+ }
+ for(const n of [1,2,3]){
+  const prior=events.filter(e=>e.type==='user/message'||e.data.step<=n)
+  const next=resume(prior)
+  expect(next.tools.map(t=>t.name)).toEqual([reader.name,'research_workbench_source_catalog'])
+  const follow=fields(next.tools[0])
+  expect(follow.properties.ts_code.enum).toEqual(codes)
+  expect(follow.required).toEqual(shape.required)
+  expect(resume(prior.slice(0,-1))).toBeUndefined()
+  expect(resume([...prior,prior.at(-1)])).toBeUndefined()
+  for(const extra of ['，还要现金流','，限定为公开源','，还有另一家公司','，对比最新一期','，只做折线图']){
+   expect(resume(prior,request+extra)).toBeUndefined()
+  }
+ }
+ expect(resume(events,request,null)).toBeUndefined()
+ expect(resume(events.filter(e=>e.data.step!==1))).toBeUndefined()
+ expect(JSON.stringify({schemas,events})).toBe(before)
 })
 
 // Use a recorded first handoff (including original call IDs and any

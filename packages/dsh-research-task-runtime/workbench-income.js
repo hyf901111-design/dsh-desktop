@@ -67,6 +67,10 @@ export function coversAnnualComparison(text,panel){
  if(!scope?.compare||!rows?.length)return false
  const names=new Map(rows.map(r=>[r[0],r[8]]))
  if(names.size<2||names.size>4||rows.length!==names.size*scope.years.length)return false
+ return coversAnnualRequest(text,names,scope)
+}
+
+function coversAnnualRequest(text,names,scope){
  const count=scope.years.length
  // Only an exact restatement of this period is redundant.
  let rest=annualRequestContent(text).normalize('NFKC').replace(/\s+/gu,'')
@@ -241,6 +245,56 @@ function agreesWith(entry,company){
  return matched.size===company.rows.length
 }
 
+// Request one consolidated date range per ticker. These restrictions
+// shape planning only. Receipts still go through seriesFor and incomeViews.
+export function incomeRangeReader(tool,scope,codes){
+ const original=tool.parameters,keys=original?.properties
+ if(!['api_name','params','fields','limit'].every(k=>keys?.[k]))return
+ const fields=incomeFields.join(',')
+ const fixed=value=>({type:'string',enum:[value]})
+ const properties={
+  ts_code:codes?{type:'string',enum:codes}:{type:'string',description:'六位证券代码加 .SH 或 .SZ'},
+  start_date:fixed(scope.start+'0101'),end_date:fixed((scope.end+1)+'1231'),report_type:fixed('1'),
+ }
+ return {...tool,description:'合并利润表。每个证券一次查询全部年度，按披露日范围取数。不传 period。',parameters:{
+  ...original,required:['api_name','params','fields','limit'],additionalProperties:false,properties:{
+   api_name:fixed('income'),params:{type:'object',required:Object.keys(properties),properties,additionalProperties:false},
+   fields:fixed(fields),limit:{type:'integer',enum:[200]},
+  },
+ }}
+}
+
+function incomeSelection(raw,observed,tool,quotePage){
+ const all=observedEquities(quotePage??raw,observed)
+ const names=raw.replace(/\s/gu,'')
+ const symbols=quotePage?all?.filter(s=>names.includes(s.name)||
+  new RegExp('(?<![0-9])'+s.code+'(?![0-9])').test(raw)):all
+ const entries=observed.filter(e=>e.tool===tool&&e.args?.api_name==='income')
+ if(!symbols||symbols.length<2||symbols.length>4||
+    entries.some(e=>!symbols.some(s=>e.args?.params?.ts_code===s.code+'.'+s.market)))return
+ return {symbols,entries}
+}
+
+// Continue only from an exact identity match. A partial statement, a
+// duplicate request or an unfamiliar metric requires ordinary planning.
+export function pendingIncomeCodes(raw,observed,tool,quotePage){
+ const scope=incomeWindow(raw)
+ if(!scope?.compare||!observed?.length)return
+ const selection=incomeSelection(raw,observed,tool,quotePage)
+ if(!selection||observed.length!==selection.entries.length+1)return
+ const {symbols,entries}=selection
+ const names=new Map(symbols.map(s=>[s.name,s.code+'.'+s.market]))
+ if(names.size!==symbols.length||!coversAnnualRequest(raw,names,scope))return
+ const codes=[]
+ for(const symbol of symbols){
+  const code=names.get(symbol.name)
+  const matches=entries.filter(e=>e.args.params.ts_code===code)
+  if(matches.length>1||matches.length&&!seriesFor(matches[0],symbol,scope.years))return
+  if(!matches.length)codes.push(code)
+ }
+ return codes.length?codes:undefined
+}
+
 // The read tool name comes from the parent's authorized built-in registry,
 // never from a model field. Retain all companies or fall back as a group.
 export function incomeViews(raw,observed,tool,quotePage){
@@ -249,13 +303,9 @@ export function incomeViews(raw,observed,tool,quotePage){
  // In a mixed board the quote page can include additional companies.
  // First verify its complete batch, then narrow by *explicit* report names.
  // The page planner also rejects any unconsumed report clause.
- const all=observedEquities(quotePage??raw,observed)
- const names=raw.replace(/\s/gu,'')
- const symbols=quotePage?all?.filter(s=>names.includes(s.name)||
-  new RegExp('(?<![0-9])'+s.code+'(?![0-9])').test(raw)):all
- const entries=observed.filter(e=>e.tool===tool&&e.args?.api_name==='income')
- if(!symbols||symbols.length<2||symbols.length>4||
-    entries.some(e=>!symbols.some(s=>e.args?.params?.ts_code===s.code+'.'+s.market)))return []
+ const selection=incomeSelection(raw,observed,tool,quotePage)
+ if(!selection)return []
+ const {symbols,entries}=selection
  const companies=symbols.map(symbol=>{
   const group=entries.filter(e=>e.args.params.ts_code===symbol.code+'.'+symbol.market)
   for(const entry of group){

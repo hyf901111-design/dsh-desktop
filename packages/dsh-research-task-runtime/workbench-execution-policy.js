@@ -630,6 +630,14 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
           const discovery=statementDiscoveryContext(request,tools,human.text,reader)
           if(discovery)return discovery
         }
+        if(reader&&reads.length&&reads.length<=6&&observedSources?.length&&observedSources.length<5){
+          const catalog=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
+            ctx.tools?.get?.(t.name,agent)?.[builtinTushareCatalog]===true)
+          const pending=statementDiscoveryContext(request,tools,human.text,reader,{
+            observed:observedSources,reads,events:turnEvents,catalog,
+          })
+          if(pending)return pending
+        }
         const statementReads=statementOfferReads(reads,turnEvents,reader?.name)
         const eligible=!statementReads.some(e=>e.data?.name===CREATE_TOOL)
         const project=(planned,offer)=>{
