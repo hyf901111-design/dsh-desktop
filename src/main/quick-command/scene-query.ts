@@ -60,7 +60,7 @@ function alternative(word: string, names: string[]) {
 // arbitrary dictated text. In a complete, explicitly targeted filter,
 // accept a shorter reading only at a word boundary of a real result.
 function spokenKeyword(word: string, names: string[], readings: string[]) {
-  if (word.length < 3 || !/^个|[啊呀哦哈呗]$/u.test(word) || /[花借]呗$/u.test(word)) return
+  if (word.length < 3 || !/^[个下]|[啊呀哦哈呗]$/u.test(word) || /[花借]呗$/u.test(word)) return
   const before = readings.map(raw => {
     const phrase = raw.trim().replace(/[。！!]+$/u, '').replace(word.endsWith('呗') ? /吧$/u : /[吧呗]$/u, '')
     if (!phrase.endsWith(word)) return ''
@@ -71,7 +71,13 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   const stem = hasSuffix ? word.slice(0,-1) : word
   const classifier = /^个(?!人|体|税|性|别|股|头|案|数|资|位|子|唱|中|展)/u.test(stem) &&
     before.every(head => /(?:搜|找)$/u.test(head))
-  const value = classifier && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
+  // The 下 in 搜下 can also start the literal (下载、下周、下一期).
+  // Require an isolated syllable after a single 搜 and positive evidence
+  // for a complete shorter term. Explicit literals have already exited.
+  const short = /^下(?![一二三四五六七八九十两几半周旬季日月年期个轮届单线发属次回页场午班层部]|星期|礼拜)/u.test(stem) &&
+    before.every(head=>/(?<!搜|搜一)搜$/u.test(head)) &&
+    new Intl.Segmenter('zh',{granularity:'word'}).segment(stem).containing(0)?.segment==='下'
+  const value = (classifier||short) && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
   if (value.length < 2 || value === word) return
   const titles = names.filter(title => title.includes(value))
   if (!titles.length) return
@@ -205,8 +211,9 @@ export async function groundQuery(
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
     (view.facts.search === '搜索框为空' || (category && category.value !== view.selected?.category))
+  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && word.startsWith('下')
   const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb,
-    scoped || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
+    scoped || brief || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)

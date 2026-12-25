@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest'
+import { groundQuery } from '../src/main/quick-command/scene-query'
 import { interfaceFields, type InterfaceChange, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { assertTaskEdits, listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
 import { controlIntent } from '../src/main/quick-command/interface-activation'
@@ -32,6 +33,28 @@ it('keeps a polite or urgent tag paired with the full choice, visible filter mod
  for(const text of ['帮我看看状态可以吗','请把状态改成已完成可以吗','帮我把应用安装好吧可以吗','把任务类型筛选成全局任务吗','帮我把分类切到插件吧，可以吗然后打开第一个']){
   for(const mode of ['scheduled','integrations','research'])expect(pairedFilterRequest(text,text,mode),text).toBeUndefined()
  }
+})
+
+it('separates a short search verb from a supported title only on an empty complete list',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'list',generation:'one'}
+  const read=async(word:string,names:string[],lead='再搜',local=lead,count=names.length,search='搜索框为空')=>{
+    const view:InterfaceSnapshot={...tasks,facts:{search},groups:{results:{names,count}}}
+    const steps:InterfaceChange[]=[{field:'search',value:word}]
+    await groundQuery({text:lead+word+'。',local:local+word,binding},steps,view,vi.fn(),new AbortController().signal,()=>{},'literal')
+    return steps[0]?.value
+  }
+  expect(await read('下报表',['报表生成'])).toBe('报表')
+  expect(await read('下报表',['报表生成','下载报表'])).toBe('报表')
+  expect(await read('下报表',['报表生成','线下报表'])).toBe('下报表')
+  expect(await read('下报表',['报表生成'],'搜','搜',7)).toBe('下报表')
+  expect(await read('下报表',['报表生成'],'搜','搜',1,'筛选中')).toBe('下报表')
+  for(const prefix of ['搜索','搜一搜','搜搜','搜索词改成','把列表里的关键词换成']){
+    expect(await read('下报表',['报表生成'],prefix)).toBe('下报表')
+    expect(await read('下报表',['报表生成'],'搜',prefix)).toBe('下报表')
+  }
+  for(const term of ['下周报告','下月计划','下一个客户','下星期','下期安排','下载记录','下班打卡','下单提醒']){
+    expect(await read(term,[term.slice(1)]),term).toBe(term)
+  }
 })
 
 const tasks: InterfaceSnapshot = {
