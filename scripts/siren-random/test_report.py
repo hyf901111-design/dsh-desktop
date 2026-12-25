@@ -1,7 +1,14 @@
 """Report arithmetic and provenance only. No voice commands or playback."""
 
+import base64
+import hashlib
+import io
+import json
 import secrets
+import tempfile
 import unittest
+import wave
+from pathlib import Path
 
 import report
 
@@ -18,6 +25,29 @@ def trial(desk, rev, durations, *, verified=True):
              "a": score(a), "b": score(b)} for a, b in durations
         ],
     }
+
+
+class PortableAudio(unittest.TestCase):
+    def test_recordings_stay_separate_from_metadata_and_match_the_sealed_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, out = root / "input.pcm", root / "report.html"
+            frames = secrets.token_bytes(2048)
+            path.write_bytes(frames)
+            digest = hashlib.sha256(frames).hexdigest()
+            metadata = {"title": "查看 </script> & 录音", "audio": [digest]}
+            report.write_page(out, metadata, {digest: path})
+            page = out.read_text(encoding="utf-8")
+            data = page.split('<script id="data" type="application/json">')[1].split("</script>")[0]
+            self.assertEqual(json.loads(data), metadata)
+            audio = page.split(f'id="wav-{digest}">')[1].split("</script>")[0]
+            with wave.open(io.BytesIO(base64.b64decode(audio, validate=True))) as wav:
+                self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()), (1, 2, 16000))
+                self.assertEqual(wav.readframes(wav.getnframes()), frames)
+            path.write_bytes(secrets.token_bytes(len(frames)))
+            with self.assertRaisesRegex(ValueError, "Recording changed"):
+                report.write_page(out, metadata, {digest: path})
+            self.assertEqual(page, out.read_text(encoding="utf-8"))
 
 
 class Comparisons(unittest.TestCase):

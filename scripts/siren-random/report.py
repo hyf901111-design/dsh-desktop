@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import statistics
@@ -13,11 +14,11 @@ import grade
 from draw import F, P, types
 
 
-def wav(path):
+def wav(frames):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", ""))
-        out.writeframes(path.read_bytes())
+        out.writeframes(frames)
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -93,7 +94,7 @@ def paired(label, first, second, note, clips):
         for part in t["clips"]:
             file = grade.root / "fixtures" / label / part["file"]
             if part["sha256"] not in clips:
-                clips[part["sha256"]] = wav(file)
+                clips[part["sha256"]] = file
             recordings.append(part["sha256"])
         cases.append(
             {
@@ -111,6 +112,26 @@ def paired(label, first, second, note, clips):
     }
 
 
+def write_page(out, metadata, clips):
+    # Keep the JSON small enough for the browser to parse in one string.
+    # Base64 has no '<' characters. Each clip is inert text and is only
+    # read by the player when the corresponding observation is opened.
+    template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+    start, end = template.split("<!--RECORDINGS-->")
+    data = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
+    out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
+        page = Path(staging) / out.name
+        with page.open("w", encoding="utf-8") as stream:
+            stream.write(start.replace("<!--JSON-->", data.replace("<", "\\u003c")))
+            for digest, path in clips.items():
+                frames = path.read_bytes()
+                grade.require(hashlib.sha256(frames).hexdigest() == digest, "Recording changed during export")
+                stream.write(f'<script type="application/octet-stream" id="wav-{digest}">{wav(frames)}</script>\n')
+            stream.write(end)
+        page.replace(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pair", nargs=4, action="append", required=True, metavar=("ROUND", "A", "B", "NOTE"))
@@ -121,18 +142,8 @@ def main():
     for item in rounds:
         del item["cohort"]
     values = {"page": P, "type": types, **{field: names for field, names in F.values()}}
-    data = json.dumps({"rounds": rounds, "comparisons": comparisons, "values": values, "clips": clips},
-                      ensure_ascii=False, separators=(",", ":"))
-    html = Path(__file__).with_name("report.html").read_text()
     out = grade.root / "proof" / "对比详情.html"
-    out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # Keep dynamic strings inert even in a local file without a web server.
-    # A large embedded-audio report may be open while a new batch is
-    # scored. Publish it only after all clips have been written.
-    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
-        page = Path(staging) / out.name
-        page.write_text(html.replace("<!--JSON-->", data.replace("<", "\\u003c")), encoding="utf-8")
-        page.replace(out)
+    write_page(out, {"rounds": rounds, "comparisons": comparisons, "values": values}, clips)
     print(out.name, len(rounds), "pairs", len(clips), "clips", out.stat().st_size, "bytes")
 
 
