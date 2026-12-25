@@ -1,3 +1,4 @@
+import {requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
@@ -496,7 +497,12 @@ export function requestsWindow(request){
 // arrangement the model chose. Do not turn an ordinary request for a
 // fixed history, date picker or live refresh into a second overview.
 export function panelComposition(panel,request,neighbors){
- const plan=compositionPlan(panel,request,neighbors)
+ let plan=compositionPlan(panel,request,neighbors)
+ const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
+ if(tabs&&plan?.rows?.length&&!plan.together&&!plan.rules&&!plan.depthFilter&&!plan.noMap){
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position'].includes(v.split(':')[0])))
+  if(!reserved)plan={...plan,tabs,first:tabs[0]==='raw'?'original':'composed'}
+ }
  if(plan&&panel.publicData?.profile==='usgs-earthquakes'&&
    /(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止|不显示).{0,6}(?:地图|地理分布|震中分布|位置图)/u.test(request)){
   const rows=plan.rows.map(line=>line.split(' | ').filter(word=>word!=='map').join(' | ')).filter(Boolean)
@@ -507,7 +513,7 @@ export function panelComposition(panel,request,neighbors){
   !['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&kind!=='crypto-activity'
  if(!possible||!requestsWindow(request))return plan
  const first=/(?:先看|首先|第一眼|优先|默认).{0,5}(?:原图|原表|原始数据|原始明细)/u.test(request)?'original':'composed'
- return {...plan,rows:plan?.rows??['trace'],first,brush:true}
+ return {...plan,rows:plan?.rows??['trace'],first:plan?.tabs?plan.first:first,brush:true}
 }
 
 // Store the reading separately from the data and recipe. The same program
@@ -525,7 +531,8 @@ export function composeOutput(output,reading){
      model.data.type==='market'&&model.data.variant!=='table')return output
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const tabs=cleanViewTabs(reading.tabs)
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

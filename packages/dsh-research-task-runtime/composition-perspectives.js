@@ -30,6 +30,30 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   const primary=parts.find(v=>!['lead','low','gap','shift','inspect'].includes(v))||parts[0]
   return names[primary]??'分析'
  }
+ // A named set of views is an ordered request, not a bag of hints.
+ // Validate all actions against these observations before removing any
+ // alternatives. A saved custom arrangement still takes precedence.
+ const tabs=layout.tabs
+ if(!authored&&Array.isArray(tabs)&&tabs.length>=2&&tabs.length<=5&&new Set(tabs).size===tabs.length){
+  const requested=[]
+  let supported=true
+  for(const [i,key] of tabs.entries()){
+   if(key==='raw')continue
+   const op=key==='annual'?'rank':key
+   if(!available.includes(op)||key==='annual'&&!year||
+      key==='trace'&&!temporal||key==='map'&&!geo||key==='share'&&temporal){
+    supported=false
+    break
+   }
+   let block=cols.find(v=>kind(v)===op)??op
+   if(op==='rank')block=key==='annual'?'rank: name bar value spark':'rank: name bar value'
+   const label=key==='annual'?'年度对比':key==='share'?'累计份额':key==='rank'&&!temporal?
+    /下载/u.test(d.name)?'下载排序':'排名':key==='trace'?'走势':names[op]
+   if(!label||requested.some(v=>v.label===label)){supported=false;break}
+   requested.push({id:requested.length?'angle-'+key:'analysis',rows:[block],label,place:i})
+  }
+  if(supported&&requested.length)return requested
+ }
  const matrix=rankedDates&&!authored&&!clock&&temporal&&multi&&available.includes('heat')&&
   !d.alreadyDifferenced&&d.ticks.length<=32&&d.series.length<=8
  const consolidated=matrix&&found.includes('heat')&&found.every(k=>['rank','trace','lead','focus','heat'].includes(k))

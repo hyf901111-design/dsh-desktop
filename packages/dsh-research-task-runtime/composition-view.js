@@ -73,6 +73,7 @@ header{
 .switches{flex:1 0 auto;justify-content:flex-start;gap:1px 4px}
 .controls{flex:0 1 auto;justify-content:flex-end;gap:5px 12px;margin-inline-start:auto}
 .metric{font-size:13px}
+.source-period{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:end;overflow-wrap:anywhere}
 .time-tools{
  display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;
  font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap
@@ -508,10 +509,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
   proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
  const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
-  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true
+  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs
  })
  const defaults=plan[0].rows
- let layout=defaults,angle='analysis',grid=false
+ const namedViews=Number.isInteger(plan[0].place)?model.reading.tabs:undefined
+ let layout=defaults,angle='analysis',grid=!!(chart&&namedViews?.[0]==='raw')
  // An alternate view is a temporary way to inspect the same reading;
  // switching to it does not overwrite a custom arrangement.
  const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
@@ -770,6 +772,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    current=j
    clipped=sliced()&&j===tickDefault(d)?from+j:undefined
   }
+  if(original)sendDate()
   paint()
   const row=d.series[person]
   live.textContent=d.ticks[current]+' '+row.name+' '+withUnit(row.values[current],d.unit)
@@ -1312,6 +1315,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   btn(head,'link','恢复建议',()=>{
    filter.rules=defaultsFilter
    threshold=firstRule
+   shareGoal=''
    formula=''
    filter.draft=undefined
    if(adjustable){
@@ -1414,7 +1418,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   clipped=undefined
   moved=outside?'在数据表中选中了区间外的日期，已显示全部时段。':''
   sendDate()
-  if(!original)paint()
+  if(!original||namedViews)paint()
   record()
  }
  const acceptDate=e=>{
@@ -1427,7 +1431,41 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   current=pos-from
   clipped=undefined
+  if(namedViews&&layout===defaults)paint()
   save()
+ }
+ // Use the stable source key, never the current DOM offset. Sorting the
+ // table must not change the selected entity. A search intentionally
+ // hiding a record remains in place until the reader changes it.
+ const table=initial.record&&document.querySelector('.market-table-wrap table')
+ const field=data.exploration?.identity
+ const sourceIndex=table&&Number.isInteger(field)&&initial.series.length===data.rows?.length?
+  new Map(initial.series.map((s,i)=>[String(s.key),i])):null
+ const indexInSource=row=>sourceIndex?.get(row.cells[field]?.textContent.trim())
+ function selectSource(){
+  if(!sourceIndex||!original)return
+  const target=[...table.querySelectorAll('tbody tr:not([hidden])')].find(row=>indexInSource(row)===person)
+  if(!target)return
+  if(target.getAttribute('aria-selected')!=='true')target.click()
+  const pane=table.closest('.market-table-wrap')
+  const bounds=pane.getBoundingClientRect(),rect=target.getBoundingClientRect()
+  const start=bounds.top+(table.tHead?.offsetHeight||0)
+  if(rect.top<start)pane.scrollTop+=rect.top-start
+  else if(rect.bottom>bounds.bottom)pane.scrollTop+=rect.bottom-bounds.bottom
+ }
+ const acceptSource=e=>{
+  if(!original||!sourceIndex)return
+  const row=e.target.closest('tbody tr:not([hidden])')
+  if(!row||row.closest('table')!==table)return
+  const i=indexInSource(row)
+  if(i===undefined||i===person)return
+  if(i===peer)peer=person
+  person=i
+  record()
+ }
+ if(sourceIndex){
+  table.addEventListener('click',acceptSource)
+  table.addEventListener('focusin',acceptSource)
  }
  function syncMode(){
   const native=nativeChart()
@@ -1457,6 +1495,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Preserve the original comparison implementation and its keyboard
   // navigation. Give it a single, shared set of mode controls.
   document.body.toggleAttribute('data-reading-integrated',!!native)
+  if(native&&original&&namedViews&&layout===defaults&&namedViews.includes('raw'))syncMode()
   if(native)grid=native.querySelector('button:last-child')?.getAttribute('aria-pressed')==='true'
   // The original comparison already provides the annual curves with
   // synchronized dates and source precision. Offer a second trace only
@@ -1467,7 +1506,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const originalLabel=useOriginal?(d.ticks.every(t=>/^\d{4}$/u.test(t))?'年度走势':'逐期走势'):native?'图表':'原图'
   const originalViews=[{id:'original',label:chart?originalLabel:'原表'}]
   if(native)originalViews.push({id:'original-matrix',label:['peaks','threshold'].includes(primary)?sliced()?'原数':'逐年原数':'矩阵'})
-  const list=model.reading.first==='original'?[...originalViews,...options]:[...options,...originalViews]
+  const requested=layout===defaults&&namedViews
+  // Raw annual data uses the linked source matrix. Drop guessed views
+  // only when the entire named list can be represented by this renderer.
+  let list=model.reading.first==='original'?[...originalViews,...options]:[...options,...originalViews]
+  if(requested){
+   list=plan.slice()
+   const pos=requested.indexOf('raw')
+   if(pos>=0)list.splice(pos,0,{id:native?'original-matrix':'original',label:chart&&!native?'原图':'原数'})
+  }
   const currentKey=original?native&&grid?'original-matrix':'original':angle
   toggles.setAttribute('role','group')
   toggles.setAttribute('aria-label','查看方式')
@@ -1476,9 +1523,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
    // Keep the full name in the accessibility tree and on hover. Only
    // abbreviate the visible label in a crowded group of adjacent views.
-   if(!suffix&&list.length>=4){
+   if(!suffix&&(list.length>=4||requested)){
     const short={
-     '年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
+     '年度对比':'年度','下载排序':'排序','累计份额':'份额','年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
      '地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
@@ -1489,11 +1536,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      named(b,item.label)
     }
    }
-   if(primary==='threshold'&&layout===defaults){
+   if(!requested&&primary==='threshold'&&layout===defaults){
     const short={analysis:'首年',original:'走势','original-matrix':'原数','angle-trace':'走势'}
     if(short[item.id]){b.dataset.short=short[item.id];named(b,item.label+suffix)}
    }
-   if(primary==='peaks'&&layout===defaults){
+   if(!requested&&primary==='peaks'&&layout===defaults){
     const short={analysis:'极值',original:sliced()?'全期图':'走势','original-matrix':sliced()?'全期表':'原数','angle-pair':'差距','angle-trace':'走势'}
     if(short[item.id]){b.dataset.short=short[item.id];named(b,item.label+suffix)}
    }
@@ -1515,7 +1562,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   el(edit,'span','',description)
   named(edit,editing?'完成调整':'调整视图、列和排列顺序')
   edit.setAttribute('aria-expanded',String(editing))
-  if(original)return
+  const period=namedViews&&d.record&&data.exploration?.through&&data.asOf&&!data.asOf.includes(' · npm ')
+  if(period)el(controls,'span','source-period',data.asOf)
+  if(original){
+   if(requested&&native&&sharedDate)dateTools(d,true)
+   return
+  }
   // A condition already identifies all of its operands. A second selector
   // here would change a hidden sorting metric, not the displayed tests.
   const onlyRules=rows.length===1&&rows[0]==='where'&&!mapped&&filter.rules&&!filter.draft
@@ -1550,8 +1602,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
-  }else if(showMetric&&d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
-  if(!temporal)return
+  }else if(!period&&showMetric&&d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
+  if(temporal)dateTools(d)
+ }
+ function dateTools(d,sourceOnly=false){
   const timing=el(controls,'div','time-tools')
   timing.setAttribute('role','group')
   timing.setAttribute('aria-label',(clock?'选择预报时刻':'选择日期')+(adjustable?'和范围':''))
@@ -1587,7 +1641,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    named(reset,(clock?'首时刻':'末期')+' · '+d.ticks[tickDefault(d)])
    if(atDefault){reset.setAttribute('aria-disabled','true');reset.tabIndex=-1}
   }
-  if(adjustable){
+  if(adjustable&&!sourceOnly){
    const range=btn(timing,'period-toggle','区间',()=>{rangeOpen=!rangeOpen;paint();record()},'date-range')
    named(range,(rangeOpen?'收起':'调整')+'研读区间，'+stamps[from]+' 至 '+stamps[to]+'，共 '+(to-from+1)+' 期')
    range.setAttribute('aria-expanded',String(rangeOpen))
@@ -1643,7 +1697,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const box of [settings,controls,toggles,timeRange,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
-  if(!original&&shareOnly()){
+  if(!original&&shareOnly()&&(!namedViews||rows[0].includes('inspect'))){
    const token=rows[0].split(' | ').find(key=>kind(key)==='share')
    const point=coverage(fieldForShare(d),shareGoal||token.split(': ')[1]||'1')
    person=point.ranked[(point.cutoff??1)-1].i
@@ -1653,8 +1707,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   toolbar(d)
   settings.hidden=!editing
   body.hidden=original
-  controls.hidden=original||!controls.childElementCount
+  controls.hidden=!controls.childElementCount
   document.body.toggleAttribute('data-reading-active',!original)
+  if(original)selectSource()
   if(!original){
    if(editing)editor()
    const s=stats(d,current)
@@ -1684,7 +1739,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
      {...observation,subset:depthBand.indices,groupAt}:observation)
    })
-   if(observations&&data.asOf){
+   if(observations&&data.asOf&&!controls.querySelector('.source-period')){
     const stamp=el(body,'div','instrument-time')
     if(d.record?.quote&&/\d{4}-\d\d-\d\d /u.test(data.asOf)){
      stamp.classList.add('quote-time')
@@ -1916,9 +1971,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(axis===active||axis<0)axis=active?0:1
   if(peer<0||peer===person)peer=person?0:1
   pairFirst=alternate&&typeof state.pair==='boolean'?state.pair:defaultPair
-  original=state.o
+  original=state.o&&(layout!==defaults||!namedViews||namedViews.includes('raw'))
   if(typeof state.grid==='boolean'){
-   grid=state.grid
+   grid=original&&namedViews&&layout===defaults?!!nativeChart():state.grid
    syncMode()
   }
   sendDate()
@@ -1958,6 +2013,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}
    sendDate()
+   selectSource()
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',integrate,{once:true})
   else queueMicrotask(integrate)

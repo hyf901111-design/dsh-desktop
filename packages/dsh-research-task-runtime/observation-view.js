@@ -240,10 +240,10 @@ export function drawObservation(p,part,ctx){
  }
  // The plot scales inside the container. Axis text is in the DOM, not a
  // stretched SVG. Only marks and paths occupy the normalized plot area.
- const box=labels=>{
+ const box=(labels,unit='')=>{
   const body=el(group,'div','plot-area')
   const gutter=el(body,'div','plot-axis')
-  for(const str of labels)el(gutter,'span','',str)
+  for(const str of labels)el(gutter,'span','',str+unit)
   const chart=el(body,'div','field')
   labels.forEach((value,i)=>{
    const origin=value==='0'&&i>0&&i<labels.length-1
@@ -354,7 +354,10 @@ export function drawObservation(p,part,ctx){
  const total=d.ticks.length,last=total-1,horizontal=i=>totals?(i+.5)/total:i/last,vertical=v=>1-scale(v,lo,hi)
  const paint=i=>pigment(i)
  const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
- const {chart,axis:bottom,tip,hide}=box(valuesY.slice().reverse().map(tick))
+ // Keep compact units on the numeric scale itself. Longer names still
+ // appear in the aligned readout and tooltip, without squeezing the plot.
+ const suffix=['%','‰','℃','°C'].includes(d.unit)?d.unit:''
+ const {chart,axis:bottom,tip,hide}=box(valuesY.slice().reverse().map(tick),suffix)
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
  const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
  axisTick(0)

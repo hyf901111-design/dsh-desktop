@@ -37,6 +37,55 @@ function componentTabs(before,after) {
    /\b(?:widget|card|panel)\s+(?:with|has|uses|contains)\b/iu.test(scope)
 }
 
+// Labels from prose are never evaluated or copied into the renderer.
+// Keep only a complete, ordered list of distinct supported operations.
+// Ambiguous lists retain normal composition and all inspection options.
+const selection=[
+ ['annual',/^(?:年度|同年|当年|分年|逐年|各年|每年|按年)(?:比较|对比|对照|横评)$/u],
+ ['rank',/^(?:按)?(?:下载量|下载次数|数量|数值|当期|各项|项目|涨跌幅|年度)?(?:排[行名序]榜?|从高到低|高低排序)$/u],
+ ['share',/^(?:累计|累加|合计)?(?:占比|份额|贡献率|占比分析|集中度)$/u],
+ ['trace',/^(?:各项|年度|逐年|历史|变化|逐时|逐日|时间|整体|多国)?(?:走势|趋势|曲线|折线图?)(?:对比|图)?$/u],
+ ['peaks',/^(?:历年|各项|年度)?(?:极值|峰谷|高低点|极值对照)$/u],
+ ['pair',/^(?:逐年|逐日|两两|两项|两国|同期)?(?:差值|差距|差额|差异)$/u],
+ ['heat',/^(?:年度|逐年|逐日|逐时)?(?:热力图?|色阶图?)$/u],
+ ['slope',/^(?:首尾|首末|期初期末)(?:对比|变化|差异)$/u],
+ ['scatter',/^(?:同期|指标)?散点图?$/u],
+ ['ledger',/^(?:同期|财务|科目)(?:对照|对比|比较)$/u],
+ ['age',/^(?:最近|最后|上次)?(?:推送|更新)(?:日期|时刻|时间|距今)$/u],
+ ['map',/^(?:世界|地震|震中|震源)?(?:地图|分布图)$/u],
+ ['inspect',/^(?:项目|事件|逐项|单项)?详情$/u],
+ ['matrix',/^(?:多项|多列|多指标|指标)(?:对照|比较|对比)$/u],
+ ['offset',/^(?:参照差值|参照差额|与参照相比|相对差额)$/u],
+ ['raw',/^(?:逐年|逐日|原始|数据)?(?:数据表|原表|原数|原始值|原值|明细表?|原始记录|原始数字|原始数据|原始数值|原始表格)$/u]
+]
+export function cleanViewTabs(value){
+ if(!Array.isArray(value)||value.length<2||value.length>5||new Set(value).size!==value.length||
+    !value.every(k=>selection.some(([id])=>k===id)))return
+ return [...value]
+}
+
+export function requestedViewTabs(request){
+ if(typeof request!=='string'||request.length>2500)return
+ const {internal,board}=tabScope(request)
+ if(!internal||board)return
+ const text=request.normalize('NFKC').replace(/\s/gu,'')
+ const match=/(?:([两二三四五2-5])个?)?(?:内部|内置)?(?:页签|标签页|选项卡|tabs?)[,:]?(?:依次|分别|按顺序)?(?:用来|可以)?(?:看|查看|显示|展示|为|是|切换)?[:]?([^。;!?\n]{2,100})/iu.exec(text)
+ if(!match)return
+ const count=match[1]?Number(match[1])||'〇一二三四五'.indexOf(match[1].replace('两','二')):undefined
+ const words=match[2].replace(/[“”「」"'《》]/gu,'').split(/、|,|\/|→|以及|和|与(?!参照)|及|再看|然后看/u)
+ const list=[]
+ for(const [i,word] of words.entries()){
+  const name=word.replace(/^(?:看|读|核对|查看|显示)/u,'')
+  const id=selection.find(([,re])=>re.test(name))?.[0]
+  if(!id){
+   if(i===words.length-1&&/^(?:时间|日期|年份|时段|控件|页签|按钮|放在|靠[左右]|选中|默认|切换时)/u.test(word))break
+   return
+  }
+  list.push(id)
+ }
+ return (!count||count===list.length)?cleanViewTabs(list):undefined
+}
+
 export function validateWorkbenchTabs(value, panelCount, originalRequest='') {
  const {board,internal,count}=tabScope(originalRequest)
  if(Array.isArray(value)&&!value.length&&!board)return undefined
