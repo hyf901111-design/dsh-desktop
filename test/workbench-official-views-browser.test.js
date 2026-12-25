@@ -1901,11 +1901,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(view.publicData.requests[0]).toEqual({source:args.source,parameters_json:args.parameters_json})
     for(const raw of [prompt.replace('上线','出版'),prompt.replace(q.coverage.journal,q.coverage.journal+' Letters'),
       prompt.replace(q.coverage.journal,q.coverage.journal+' 和 Nature'),prompt+'只看包含金融的题名。',
-      prompt+'只用 Crossref。',prompt.replace('20 篇','5 篇')])expect(resolve(raw),raw).toBeUndefined()
+      prompt+'只用 Crossref。',prompt.replace('20 篇','30 篇')])expect(resolve(raw),raw).toBeUndefined()
+    // A wider preview proves identity only. Materialise and refresh with
+    // the requested top five, never pass the 20-record receipt as five.
+    const shorter=resolve(prompt.replace('20 篇','5 篇'))
+    expect(shorter.note).toContain('较短范围')
+    expect(shorter.suggestion.handoff).not.toContain('不足 20 篇')
+    const scoped=shorter.views[0].publicData
+    expect(JSON.parse(scoped.requests[0].parameters_json)).toEqual({...params,limit:5})
+    const five=await preparePublicDataPanel({type:'reports',title:'本批新文',publicData:scoped},client)
+    expect(five.recipe.mapping.observedWorkbench.parameters.limit).toBe(5)
+    expect(five.data.items.length).toBeGreaterThan(0)
+    expect(five.data.items.length).toBeLessThanOrEqual(5)
     const result=await preparePublicDataPanel({type:'reports',title:'最新线上发表',
       publicData:{profile:'journal-latest',requests:[{source:args.source,parameters_json:args.parameters_json}]}},client)
     const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
     expect(result.recipe.intervalMinutes).toBe(1440)
+    expect(()=>materializeComponentMapping(five.recipe.mapping,{q})).toThrow()
     expect(materializeComponentMapping(result.recipe.mapping,{q})).toEqual(result.data)
     expect(q.coverage.total).toBeLessThanOrEqual(q.coverage.feedSize)
     expect(q.records).toHaveLength(Math.min(q.coverage.total,params.limit))

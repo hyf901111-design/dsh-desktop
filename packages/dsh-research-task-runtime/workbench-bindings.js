@@ -195,7 +195,7 @@ function journalViews(text,observed){
  const timing=year?year+' 年出版档案':auto?'每天检查最新'+basis:'本次最新'+basis+' · 手动刷新'
  if(publisher)return [sourceView('journal-latest',
   'ScienceDirect · ISSN '+issn+' · '+timing+'。仅出版方当前批明确上线的文章，最多 '+limit+' 篇'+
-   (verified?'，本次返回 '+verified.count+' 篇':'')+'。按日倒序、题名直达原文、可追查本批共同署名。',
+   (verified?'，预查取得 '+verified.count+' 篇':'')+'。按日倒序、题名直达原文、可追查本批共同署名。',
   {requests:[query('sciencedirect-online',{issn,limit})],...(!auto?{intervalMinutes:0}:{})})]
  return [sourceView(year?'journal-year':'journal-latest',
   'Crossref · ISSN '+issn+' · '+timing+' · 按'+basis+'时间倒序前 '+limit+' 篇。完整题名直达 DOI，署名索引按本批篇数排序，可筛选完整署名和缺失状态。可展开名单，按标题或 DOI 搜索。',
@@ -502,7 +502,12 @@ function verifiedPanel(text,views,observed){
   const actual=namedJournal(text,observed)
   if(!actual?.publisher)return
   const first=observed.find(r=>r.args.source==='sciencedirect-online').response
-  const {journal,limit}=first.coverage
+  const {journal}=first.coverage
+  // The preview may have asked for more. Describe the requested window
+  // and leave the final count to the publisher response at materialisation.
+  const params=JSON.parse(view.publicData.requests[0].parameters_json)
+  const {limit}=params
+  if(params.issn!==actual.issn||!Number.isInteger(limit)||limit>first.coverage.limit)return
   if(first.quality!=='source-response'||typeof journal!=='string'||journal.length>65||
      journal!==first.records[0].journal||
      actual.count!==first.records.length||/[<>\r\n]/u.test(journal)||
@@ -532,7 +537,7 @@ export function continuePublicBindings(raw,reads,observed){
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
   .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
- let refetch=false,lookup=false
+ let refetch=false,lookup=false,publisherWindow=false
  try{
   for(const e of reads){
    if(e.data.name==='research_workbench_source_catalog')continue
@@ -562,6 +567,16 @@ export function continuePublicBindings(raw,reads,observed){
    }
    const actual=params(args),same=requests.filter(r=>r.source===args.source).map(params)
    if(same.some(expected=>isDeepStrictEqual(actual,expected)))continue
+   // ScienceDirect's edition can contain fewer online-first records than
+   // either limit. namedJournal checks the feed identity, timestamps,
+   // sorting and exact min(total,limit) cardinality before offering a view.
+   if(args.source==='sciencedirect-online'&&same.length===1&&
+      Number.isInteger(actual.limit)&&actual.limit>same[0].limit&&
+      isDeepStrictEqual({...actual,limit:same[0].limit},same[0])&&
+      namedJournal(raw,observed)?.publisher){
+    refetch=true;publisherWindow=true
+    continue
+   }
    // A wider read of the same ordered window may inform planning, but it
    // is not the requested receipt. The renderer makes the exact call and
    // validates the size, coordinates, issue and dates again on refresh.
@@ -572,7 +587,7 @@ export function continuePublicBindings(raw,reads,observed){
   }
  }catch{return}
  if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
- else{
+ if(!refetch||publisherWindow){
   const suggestion=verifiedPanel(raw,result.views,observed)
   if(suggestion)result.suggestion=suggestion
  }
