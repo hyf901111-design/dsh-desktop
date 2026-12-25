@@ -47,6 +47,7 @@ export const WORKBENCH_ENGLISH={
  '接收组件作为创建基准':'Use a component as the creation source','输出组件内容':'Output component content','拖到组件输出节点连接基准，拖到空白处断开':'Drag to an output to connect sources; drag to the canvas to disconnect','拖到智能容器左侧节点，基于此组件创建':'Drag to a smart container input to create from this component','断开创建基准连接':'Disconnect creation sources','创建基准':'Creation sources',
  '计算口径与来源':'Methodology and sources',
  '同时调整组件宽高':'Resize component width and height','拖动右下角调整宽高':'Drag corner to resize width and height',
+ '来源口径':'Source basis','现价 ':'Last ','行情周期':'Chart interval','图表指标':'Indicators','移动平均线':'Moving average','指数平滑异同移动平均线':'Moving average convergence divergence',
  '日K':'Daily','周K':'Weekly','月K':'Monthly','年K':'Yearly','显示交易日数量':'Visible bars','K线标的':'Chart instrument','数据来源':'Data source','条':'records','日期':'Date','开盘':'Open','最高':'High','最低':'Low','收盘':'Close','成交量':'Volume','开 ':'O ','高 ':'H ','低 ':'L ','收 ':'C ',
 '自动整理':'Auto arrange','已开启自动整理':'Auto arrange enabled','标准整理':'Standard arrange','三排整理':'Three columns','双排整理':'Two columns','单排整理':'One column','展开整理选项':'Choose arrangement','一键整理画布':'Arrange canvas','窄画布已适配':'Adapted to narrow canvas',
  '当前已开启自动整理，手动整理可能失效':'Auto arrange is on and may override manual adjustments',

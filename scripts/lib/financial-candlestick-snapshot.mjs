@@ -32,11 +32,15 @@ export function FinancialCandlestickSnapshot({model}){
  const visible=Math.min(range,grouped.length),ranges=[...new Set([...([20,60,96,120,320].filter(v=>v<grouped.length)),grouped.length,visible])].sort((a,b)=>a-b)
  return jsxs('section',{'data-financial-candle-snapshot':'','data-research-preview-interactive':'',className:'ew-financial-widget ew-financial-quote ew-candle-snapshot',children:[
   jsxs('div',{className:'ew-quote-price-line',children:[jsx('strong',{'data-direction':change>0?'up':change<0?'down':undefined,children:fmt(last.close)}),jsx('span',{className:'ew-quote-change','data-direction':change>0?'up':change<0?'down':undefined,children:change===null?'—':(change>0?'+':'')+fmt(change)+' '+(percentage>0?'+':'')+percentage.toFixed(2)+'%'}),jsx('small',{title:model.asOf,children:model.asOf})]}),
-  jsxs('div',{className:'ew-quote-ohlc',children:[jsx('span',{title:current.date,children:current.date.slice(0,10)+'  '+text('开 ')+fmt(current.open)+' '+text('高 ')+fmt(current.high)+' '+text('低 ')+fmt(current.low)+' '+text('收 ')+fmt(current.close)}),jsx('span',{title:volumeUnit,children:text('成交量')+' '+fmt(current.volume)})]}),
-  jsxs('div',{className:'ew-quote-controls',children:[jsx('div',{className:'ew-quote-periods',children:[['1d','日K'],['1w','周K'],['1mo','月K'],['1y','年K']].map(([v,label])=>jsx('button',{type:'button','data-candle-period':v,'aria-pressed':period===v,onClick:()=>setPeriod(v),children:text(label)},v))}),jsx('div',{className:'ew-quote-indicators',children:['VOL','MACD','MA'].map(v=>jsx('button',{type:'button','aria-pressed':indicators.includes(v),onClick:()=>toggle(v),children:v},v))}),jsx('select',{'aria-label':text('显示交易日数量'),value:visible,onChange:e=>setRange(Number(e.target.value)),children:ranges.map(v=>jsx('option',{value:v,children:text('近 '+v+' 根')},v))})]}),
+  jsx(FinancialQuoteDetails,{last:current,period,quoteFormat:fmt,fullDate:true,volumeText:fmt(current.volume)+' '+volumeUnit}),
+  jsxs('div',{className:'ew-quote-controls',children:[
+   jsx('div',{className:'ew-quote-indicators',role:'group','aria-label':text('图表指标'),children:['VOL','MACD','MA'].map(v=>jsx('button',{type:'button',title:text(({VOL:'成交量',MA:'移动平均线',MACD:'指数平滑异同移动平均线'})[v]),'aria-pressed':indicators.includes(v),onClick:()=>toggle(v),children:v},v))}),
+   jsx('div',{className:'ew-quote-periods',role:'group','aria-label':text('行情周期'),children:[['1d','日K'],['1w','周K'],['1mo','月K'],['1y','年K']].map(([v,label])=>jsx('button',{type:'button','data-candle-period':v,'aria-pressed':period===v,onClick:()=>setPeriod(v),children:text(label)},v))}),
+   jsx('select',{'aria-label':text('显示交易日数量'),value:visible,onChange:e=>setRange(Number(e.target.value)),children:ranges.map(v=>jsx('option',{value:v,children:text('近 '+v+' 根')},v))})
+  ]}),
   model.datasets.length>1&&jsx('select',{'aria-label':text('K线标的'),value:active,onChange:e=>setDataset(Number(e.target.value)),children:model.datasets.map((d,i)=>jsx('option',{value:i,children:d.name},i))}),
   jsx(FinancialPriceChart,{bars,period,indicators,volumeUnit,initialCount:range,onFocusBar:setFocused},active),
-  jsxs('details',{'data-candle-original-data':'',className:'ew-candle-original-data',children:[jsxs('summary',{children:[jsx('span',{children:text('完整行情数据')+' · '+bars.length+' '+text('条')}),jsx('span',{children:basis})]}),model.note&&jsx('div',{className:'ew-candle-note',children:model.note}),jsx('div',{className:'ew-candle-data-scroll',children:jsxs('table',{children:[jsx('thead',{children:jsx('tr',{children:['日期','开盘','最高','最低','收盘','成交量'].map(label=>jsx('th',{children:text(label)},label))})}),jsx('tbody',{children:bars.map(b=>jsx('tr',{children:[b.date,b.open,b.high,b.low,b.close,b.volume??'—'].map((v,i)=>jsx('td',{children:String(v)},i))},b.date))})]})})]}),
+  jsxs('details',{'data-candle-original-data':'',className:'ew-candle-original-data',children:[jsxs('summary',{children:[jsx('span',{children:text('完整行情数据')+' · '+bars.length+' '+text('条')}),jsx('span',{children:text(basis)})]}),model.note&&jsx('div',{className:'ew-candle-note',children:model.note}),jsx('div',{className:'ew-candle-data-scroll',children:jsxs('table',{children:[jsx('thead',{children:jsx('tr',{children:['日期','开盘','最高','最低','收盘','成交量'].map(label=>jsx('th',{children:text(label)},label))})}),jsx('tbody',{children:bars.map(b=>jsx('tr',{children:[b.date,b.open,b.high,b.low,b.close,b.volume??'—'].map((v,i)=>jsx('td',{children:String(v)},i))},b.date))})]})})]}),
   jsxs('div',{className:'ew-candle-source',title:[model.asOf,model.note].filter(Boolean).join('\n'),children:[jsx('span',{children:model.asOf}),...model.sources.filter(s=>typeof s.url==='string'&&/^https?:\/\//.test(s.url)).map((s,i)=>jsx('a',{href:s.url,target:'_blank',rel:'noopener noreferrer',onClick:e=>financialOpenArticle(e,s.url),children:s.label||text('数据来源')},i))]})
  ]})
 }
@@ -53,11 +57,13 @@ body .ew-candle-original-data>summary::before{top:50%;translate:0 -50%}
 body .ew-candle-data-scroll{max-height:150px;overflow:auto;scrollbar-width:thin}
 body .ew-candle-data-scroll table{width:max-content;min-width:100%;border-collapse:collapse;font:11px/18px Inter,system-ui;color:var(--fw-text)}
 body .ew-candle-data-scroll :is(th,td){padding:4px 8px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
-body .ew-candle-data-scroll :is(th,td):first-child{text-align:left}
+body .ew-candle-data-scroll :is(th,td):first-child{position:sticky;left:0;text-align:left;background:var(--fw-card);box-shadow:1px 0 var(--fw-grid)}
+body .ew-candle-data-scroll tr:nth-child(even) td:first-child{background:var(--fw-row)}
+body .ew-candle-data-scroll th:first-child{background:var(--fw-heading);z-index:1}
 body .ew-candle-data-scroll th{position:sticky;top:0;background:var(--fw-heading)}
 body .ew-candle-data-scroll tr:nth-child(even){background:var(--fw-row)}
 body .ew-candle-source{display:flex;align-items:center;gap:10px;flex:none;padding:4px 6px;font:11px/16px Inter,system-ui;color:var(--fw-muted)}
 body .ew-candle-source>span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body .ew-candle-source>a{flex:none;color:var(--fw-accent);text-decoration:none}
+body .ew-candle-source>a{min-width:0;max-width:55%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fw-accent);text-decoration:none}
 body .ew-candle-note{flex:none;max-height:34px;overflow:auto;padding:0 6px 4px;font:11px/15px Inter,system-ui;color:var(--fw-muted);scrollbar-width:thin}
 `;
