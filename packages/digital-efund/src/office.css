@@ -118,6 +118,7 @@ noscript {
     0 0 0 1px color-mix(in srgb, var(--compose-fg) 23%, transparent),
     0 6px 20px rgb(11 22 42 / 12%);
 }
+#quick-picker,
 #quick-reply,
 #quick-notice {
   color: var(--glass-text);
@@ -129,6 +130,75 @@ noscript {
   border-radius: 15px;
   padding: 9px 13px;
   overflow-wrap: anywhere;
+}
+#quick-picker {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(298px, 100%);
+  max-height: min(368px, calc(100dvh - 86px - var(--pad)));
+  padding: 6px;
+  border: 1px solid var(--glass-rim);
+  backdrop-filter: blur(18px);
+}
+#quick-picker label {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin: 2px 2px 5px;
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: var(--compose-muted);
+  background: var(--compose-hover);
+}
+#quick-picker input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--glass-text);
+}
+#quick-picker input::placeholder {
+  color: var(--compose-placeholder);
+}
+#quick-picker label svg,
+#quick-options button > svg {
+  height: 16px;
+  width: 16px;
+  flex: none;
+}
+#quick-options {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#quick-options button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 29px 1fr auto 16px;
+  text-align: left;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 9px;
+}
+#quick-options .portrait svg {
+  width: 29px;
+  height: 29px;
+}
+#quick-options button[aria-selected='false'] > svg {
+  visibility: hidden;
+}
+#quick-options button:hover,
+#quick-options:not(:has(button:hover)) button[data-active] {
+  background: var(--compose-hover);
+}
+#quick-options small,
+#quick-picker p {
+  color: var(--compose-muted);
+  font-size: 12px;
+  text-align: center;
 }
 #quick-notice {
   width: fit-content;

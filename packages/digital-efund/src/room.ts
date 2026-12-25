@@ -402,7 +402,7 @@ export class Room {
       total: this.state.total,
       draft: !job && this.state.connected ? this.chat()?.teamDraft() : undefined,
       groupSize: this.state.group?.length,
-      faces: !job && this.state.connected ? (this.state.group ?? this.state.visible).slice(0, 3) : undefined,
+      faces: !job && this.state.connected ? (this.state.group ?? this.state.people ?? this.state.visible).slice(0, 3) : undefined,
       sample: !!this.sample,
       connected: this.state.connected,
       canPost: !!job && job === this.current && !job.stopped,

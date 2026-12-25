@@ -2,6 +2,7 @@ import { reportBody, reviewNote } from './report'
 import { arrow } from './compose'
 import { directHistory } from './chat-timeline'
 import { QuickChat, type Speech } from './quick-chat'
+import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
@@ -179,13 +180,22 @@ export function mountChat(
         signal,
       )
     : undefined
+  function locate(id: string) {
+    const index = state?.agents.findIndex((p) => p.id === id) ?? -1
+    if (index < 0 || !quick) return
+    page = Math.floor(index / capacity)
+    quick.choose(id)
+    updateStage()
+    quick.focus()
+  }
+  const picker = quick && quickPicker(recipient, displayName, locate, signal)
   function markRead() {
     unread.delete(to)
     updateComposer()
   }
   function updateComposer() {
     if (quick) {
-      recipient.disabled = view === 'preview' || busy
+      recipient.disabled = !state && busy
       input.placeholder = '发起新话题…'
       quick.render()
       return
@@ -284,6 +294,7 @@ export function mountChat(
     groupIds = undefined
     reselect = false
     picking = undefined
+    picker?.close()
     quick?.reset()
     messages.clear()
     unread.clear()
@@ -321,6 +332,7 @@ export function mountChat(
     if (data.unchanged || !data.agents || (state && state.changed > data.changed)) return
     if (state && state.version !== data.version) {
       if (quick) {
+        picker?.close()
         quick.reset()
         for (const id of messages.keys()) if (id !== all) messages.delete(id)
       }
@@ -402,7 +414,7 @@ export function mountChat(
     error = ''
     // A return to the group only changes the right-hand thread.
     if (desktop) to = all
-    recipient.setAttribute('aria-expanded', 'false')
+    if (!quick) recipient.setAttribute('aria-expanded', 'false')
     updateComposer()
     hint.hidden = true
   }
@@ -540,7 +552,7 @@ export function mountChat(
     panel.dataset.recipient = selected ? displayName(selected) : groupLabel()
     if (picking) showSelection(panel)
     panel.hidden = false
-    recipient.setAttribute('aria-expanded', String(!desktop || view === 'list'))
+    if (!quick) recipient.setAttribute('aria-expanded', 'true')
     for (const el of panel.querySelectorAll('details')) if (expanded.has(el.getAttribute('data-ref'))) el.open = true
     if (oldFilter && panel.querySelector('#search')) {
       const el = panel.querySelector<HTMLInputElement>('#search')!
@@ -606,7 +618,7 @@ export function mountChat(
       desktop?.showPane()
     } else display('chat', bottom)
   }
-  function select(id: string, history = false, fromScene = false) {
+  function select(id: string, history = false) {
     if (!state) {
       connect()
       return
@@ -637,7 +649,7 @@ export function mountChat(
     syncInput()
     if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
     updateStage()
-    if (history || (quick && id !== all)) display('chat', true, !fromScene)
+    if (history || (quick && id !== all)) display('chat', true)
     else openChat(true)
     if (!desktop) input.focus({ preventScroll: true })
     else if (id !== all) quick?.focus()
@@ -1044,8 +1056,8 @@ export function mountChat(
   recipient.addEventListener(
     'click',
     () => {
+      if (quick && state) return picker?.toggle(state.agents, quick.peer?.id, messages)
       if (!state) return connect()
-      if (quick && (view === 'preview' || busy)) return
       if (!panel.hidden && view === 'list') close()
       else display('list')
     },
@@ -1214,14 +1226,7 @@ export function mountChat(
       picking = new Set(groupIds ?? state.agents.map((p) => p.id))
       display('preview')
     },
-    locate(id: string) {
-      const index = state?.agents.findIndex((p) => p.id === id) ?? -1
-      if (index < 0 || !quick) return
-      page = Math.floor(index / capacity)
-      quick.choose(id)
-      updateStage()
-      quick.focus()
-    },
+    locate,
     showTeam() {
       select(all, true)
     },
@@ -1248,19 +1253,8 @@ export function mountChat(
     },
     choose(person: Identity) {
       hint.hidden = true
-      if (
-        quick &&
-        state &&
-        (busy ||
-          view === 'preview' ||
-          handoff ||
-          (view === 'closed' && (input.value.trim() || state.jobs.some((j) => j.mode === 'meeting'))))
-      ) {
-        // Never replace a group draft, active meeting or confirmation.
-        quick.choose(person.id)
-        updateStage()
-        quick.focus()
-      } else select(person.id, false, true)
+      if (quick && state) locate(person.id)
+      else select(person.id)
     },
   }
 }
