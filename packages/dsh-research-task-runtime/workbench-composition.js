@@ -215,6 +215,19 @@ export function cleanComposition(value) {
 const sideBySide=/(?:一行|同[一个]?行|同[一张个]?表|并排|横向|排在一起|逐列|各列|分列|多指标|多列|点列[名头]|按列|同时看|放[到在]一[行排]|column[ -]wise|same row)/iu
 const encodedColumns=/(?:各|这几|第.{1,2}|数据|指标|数值)列.{0,24}(?:数据条|条[形带]|点位|位置点|色阶|深浅|色深)|(?:表格|表里|行内).{0,18}(?:数据条|条[形带]|色阶|位置点|色深)/u
 
+// An elapsed duration can be less than 24 hours even when a push is
+// dated yesterday. Persist the clock as part of the reading, never the
+// computed number of days. Each refresh uses its own observation time.
+export function pushDateReading(clock){
+ return clock==='utc'||clock==='beijing'?{pushClock:clock}:{}
+}
+
+function requestedPushClock(text){
+ if(/(?:不用|不按|不要|别按|不看|不是).{0,6}(?:几天|天数|日期|自然日)|按小时|实际(?:时长|间隔)|满(?:了)?几天|每\s*24\s*(?:h|小时)/iu.test(text))return
+ if(!/(?:[距离差隔]|经过|过去|过了|已有|已经|推送后).{0,9}(?:几天|多少天|几日|几个?自然日)|(?:几天前|天数|按日期|日历日|自然日差)|(?:推送|push(?:ed)?)[为有]?\s*(?:多少天|几天)/u.test(text))return
+ return /北京时间|北京日期|中国标准时间|UTC\s*\+\s*0?8\b/iu.test(text)?'beijing':'utc'
+}
+
 // A last-push question compares timestamps. A ranking question uses
 // paired counts for each repository. Neither can be answered by ordering
 // on stars alone, and the two can share the same source table.
@@ -223,7 +236,7 @@ function projectReadings(text,authored){
  const refused=/(?:不要|不是|别|不必|无须|无需|不关心|不用|不看|不需要).{0,10}(?:推送|push)/iu.test(text)
  const when=/(?:上(?:一)?次|最后(?:一)?次|最近(?:的一|一)?次|最近|最新).{0,5}(?:推送|push(?:ed)?).{0,8}(?:什么时候|几点|几[点号]|哪天|何时|哪一?日|多少时间)|(?:上次|最后|最近).{0,5}(?:什么时候|何时|哪天).{0,6}(?:推送|push(?:ed)?)/iu.test(text)
  const age=!refused&&push.test(text)&&(when||
-  /(?:推送|push(?:ed)?).{0,11}(?:最久|多久|最早|距(?:离)?(?:现在|今天)|过去了|从(?:旧到新|早到晚|新到旧|晚到早)|先后|排序|远近)/iu.test(text)||
+  /(?:推送|push(?:ed)?).{0,11}(?:最久|多久|最早|距(?:离)?(?:现在|今天|今)|几天|多少天|过去了|从(?:旧到新|早到晚|新到旧|晚到早)|先后|排序|远近)/iu.test(text)||
   /(?:最久|多久|最早|最晚|最迟|最先|最远|按.{0,6}(?:距今|最近一次)|多久没).{0,9}(?:推送|push)/iu.test(text))
  const descending=when&&!/(?:最久|最早|从旧到新|从早到晚|由远到近)/u.test(text)||/(?:从新到旧|从晚到早|最近的排前|最近优先|由近到远|最新的?推送|最晚.{0,4}(?:推送|push))/iu.test(text)
  const order=/(?:stars?|星标)/iu.test(text)&&/forks?/iu.test(text)&&
@@ -296,7 +309,7 @@ function measurementReading(panel,request){
  }
  if(project&&panel.publicData.requests?.length>1){
   const requested=projectReadings(text,authored)
-  if(requested)return {rows:requested,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
+  if(requested)return {rows:requested,...(requested[0].startsWith('age')?pushDateReading(requestedPushClock(intent)):{}),first:onlyTable?'original':'composed',...(metric?{metric}:{})}
  }
  let rows=authored
  if(places&&!/(?:优先|首先|第一眼|重点|只看).{0,7}(?:散点|直方图|表格|震级分布|深度分布)/u.test(text)&&
@@ -538,7 +551,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

@@ -86,7 +86,8 @@ header{
 .controls :is(.price-bases,.push-sort){display:flex;align-items:center;justify-content:flex-end;gap:2px}
 .controls :is(.price-bases,.push-sort) button{min-height:28px;font-size:12px;white-space:nowrap;padding:3px 6px}
 .controls :is(.price-bases,.push-sort) button[aria-pressed=true]{background:var(--wash);color:var(--action)}
-.controls :is(.price-bases,.push-sort) .hint+button{margin-inline-start:4px}
+.controls .price-bases .hint+button{margin-inline-start:4px}
+.controls .push-sort select{field-sizing:content;padding-inline:3px;margin-inline-end:5px}
 @container reading (min-width:500px) and (max-width:690px){
  header:has(.price-bases,.push-sort,.quotient-form) .switches .link{padding-inline:4px}
  header:has(.price-bases,.push-sort,.quotient-form) .switches .link span{display:none}
@@ -94,7 +95,8 @@ header{
 }
 @container reading (max-width:320px){
  .controls :is(.price-bases,.push-sort) button{padding-inline:4px}
- .controls :is(.price-bases,.push-sort) .hint+button{margin-inline-start:1px}
+ .controls .price-bases .hint+button{margin-inline-start:1px}
+ .controls .push-sort select{margin-inline-end:1px;padding-inline:0}
 }
 @container reading (max-width:255px){
  .controls .price-bases>.hint{display:none}
@@ -633,7 +635,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
  let moved=''
  const defaultRecent=defaults.some(r=>r.split(' | ').includes('age: recent'))
- let recent=defaultRecent,other=-1
+ const pushClocks=['elapsed','utc','beijing']
+ const defaultPush=pushClocks.includes(model.reading?.pushClock)?model.reading.pushClock:'elapsed'
+ let recent=defaultRecent,pushClock=defaultPush,other=-1
  const defaultLow=defaults.some(r=>r.split(' | ').includes('peaks: low'))
  let useLow=defaultLow
  const firstPush=()=>{
@@ -785,6 +789,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
+  if(hasAge&&pushClock!==defaultPush)state.pushClock=pushClock
   if(available.includes('peaks')&&useLow!==defaultLow)state.valley=useLow
   if(firstRule&&threshold!==firstRule)state.threshold=threshold
   if(byDepth&&depthRecipe!==byDepth)state.depth=depthRecipe
@@ -1922,6 +1927,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
       recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')),
       sort:r=>{recent=r;choose(firstPush())},
+      clockIndex:pushClocks.indexOf(pushClock),
+      setClock:i=>{if(pushClocks[i]){pushClock=pushClocks[i];choose(person,current)}},
       setPrimary:i=>{
        if(i===axis)axis=active
        active=i
@@ -2043,6 +2050,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   pacific=state.pacific!==false
   person=d.series.findIndex(r=>identity(r)===state.s)
   recent=typeof state.recent==='boolean'?state.recent:defaultRecent
+  pushClock=pushClocks.includes(state.pushClock)?state.pushClock:defaultPush
   useLow=typeof state.valley==='boolean'?state.valley:defaultLow
   threshold=firstRule&&typeof state.threshold==='string'&&state.threshold.startsWith('threshold: ')&&
    !state.threshold.includes('|')&&clean([state.threshold])?.[0]===state.threshold?state.threshold:firstRule

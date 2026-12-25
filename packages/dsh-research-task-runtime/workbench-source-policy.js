@@ -1,5 +1,5 @@
 import {cleanViewTabs} from './workbench-tabs.js'
-import {cleanComposition} from './workbench-composition.js'
+import {cleanComposition,pushDateReading} from './workbench-composition.js'
 import {cleanRules} from './condition-data.js'
 import {restoreExplicitScope} from './workbench-explicit-scope.js'
 import { componentPluginSourceRequired, componentPluginSourceProhibited, componentSourceAllowsAlternatives } from './component-source-tools.js'
@@ -152,6 +152,6 @@ export function restoreWorkbenchHostContext(value) {
   const metric=value.reading?.metric
   const rules=rows&&cleanRules(value.reading.rules)
   const tabs=rows&&cleanViewTabs(value.reading.tabs)
-  const reading=rows&&Object.freeze({rows:Object.freeze(rows),...(tabs?{tabs:Object.freeze(tabs)}:{}),...(value.reading.together===true?{together:true}:{}),...(value.reading.depthFilter===true?{depthFilter:true}:{}),...(value.reading.noMap===true?{noMap:true}:{}),...(value.reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),...(Number.isInteger(metric)&&metric>0&&metric<10?{metric}:{}),first:value.reading.first==='original'?'original':'composed'})
+  const reading=rows&&Object.freeze({rows:Object.freeze(rows),...pushDateReading(value.reading.pushClock),...(tabs?{tabs:Object.freeze(tabs)}:{}),...(value.reading.together===true?{together:true}:{}),...(value.reading.depthFilter===true?{depthFilter:true}:{}),...(value.reading.noMap===true?{noMap:true}:{}),...(value.reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),...(Number.isInteger(metric)&&metric>0&&metric<10?{metric}:{}),first:value.reading.first==='original'?'original':'composed'})
   return Object.freeze({...(reading?{reading}:{}),...(value.sourceMessageId === undefined ? {} : {sourceMessageId:value.sourceMessageId}),...(value.explicitScope === undefined ? {} : {explicitScope:restoreExplicitScope(value.explicitScope)}),...(workbenchRequest ? {workbenchRequest} : {}),...(sharedDatasets?{sharedDatasets}:{}),...(sharedObservedRecords?{sharedObservedRecords}:{}),...(sharedEvidence?{sharedEvidence}:{}),sourcePolicy:Object.freeze({pluginRequired:policy.pluginRequired,pluginProhibited:policy.pluginProhibited,preferenceRequest:policy.preferenceRequest,...unavailableTushare?{unavailableTushare}:{},...policy.publicSourceRequests===undefined?{}:{publicSourceRequests:strictPublicRequests(policy.publicSourceRequests)}}),sourceRequirement:value.sourceRequirement})
 }

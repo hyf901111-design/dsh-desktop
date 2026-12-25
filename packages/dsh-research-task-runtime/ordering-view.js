@@ -12,6 +12,12 @@ export const orderingStyle=`
 .chosen-observation slot{margin-left:auto}
 .chosen-observation span{color:var(--muted)}
 .chosen-observation[role=status]{min-height:23px}
+@container ordering (max-width:360px){
+ .activity .chosen-observation{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:0 8px}
+ .activity .chosen-observation b{grid-area:1/1;min-width:0}
+ .activity .chosen-observation slot{grid-area:1/2;display:block;min-width:0}
+ .activity .chosen-observation span{grid-area:2/1/3/-1}
+}
 .activity-rows{display:grid;grid-template-columns:minmax(98px,1.1fr) minmax(65px,1fr) max-content}
 .activity-rows.has-stars{grid-template-columns:minmax(108px,1fr) minmax(88px,1.2fr) max-content max-content}
 .push-stars{font-size:12px;white-space:nowrap;text-align:right;color:var(--muted)}
@@ -211,7 +217,13 @@ export function drawOrdering(p,part,ctx,agreement,options){
   const byTime=observed.sort((a,b)=>recent?times[b]-times[a]:times[a]-times[b])
   const unknown=times.flatMap((t,i)=>Number.isFinite(t)?[]:[i])
   const minutes=i=>Math.floor(end/60000)-Math.floor(times[i]/60000)
-  const longest=Math.max(...byTime.map(minutes))
+  const {clockIndex:clock,setClock}=options
+  const shift=clock===2?8*3600000:0
+  const zone=shift?'北京时间':'UTC'
+  const day=t=>Math.floor((t+shift)/86400000)
+  const stampAt=t=>new Date(t+shift).toISOString().replace('T',' ')
+  const distance=clock?i=>day(end)-day(times[i]):minutes
+  const longest=Math.max(...byTime.map(distance))
   const duration=i=>{
    const n=minutes(i)
    if(!n)return '同一分钟'
@@ -224,9 +236,9 @@ export function drawOrdering(p,part,ctx,agreement,options){
   const controls=el(header,'div','push-sort')
   controls.setAttribute('role','group')
   controls.setAttribute('aria-label','按距上次推送的时长排序')
-  const caption=el(ctx.primaryTools?controls:header,ctx.primaryTools?'span':'strong',ctx.primaryTools?'hint':'','距上次推送')
-  if(!ctx.primaryTools)header.prepend(caption)
-  caption.title='从上次推送算到这次获取时间'
+  if(!ctx.primaryTools)header.prepend(el(header,'strong','','距上次推送'))
+  const unit=pick(controls,['经过时长','UTC 天数','北京天数'],clock,'距上次推送的计算方式',setClock,'age-clock')
+  unit.title=clock?'按'+zone+'的日期差计算，跨过午夜计一天':'从上次推送算到本次获取，按分钟比较'
   for(const r of [false,true]){
    const k=btn(controls,'mode',r?'最新在前':'最久在前',()=>sort(r),'age-'+(r?'recent':'old'))
    k.setAttribute('aria-pressed',String(recent===r))
@@ -246,21 +258,24 @@ export function drawOrdering(p,part,ctx,agreement,options){
    const stars=popularity>0&&Number.isFinite(data.rows[i][popularity])?data.rows[i][popularity].toLocaleString('en-US')+' Stars':''
    const stamp=el(row,'span','push-elapsed')
    if(known){
-    const raw=data.rows[i][col],short=raw.slice(0,4)===new Date(end).toISOString().slice(0,4)?raw.slice(5,16):raw.slice(0,10)
+    const raw=data.rows[i][col],local=stampAt(times[i])
+    const short=local.slice(0,4)===stampAt(end).slice(0,4)?local.slice(5,16):local.slice(0,10)
     const date=el(stamp,'time','',short)
     date.dateTime=raw.replace(' ','T')
-    date.title=raw
+    date.title=shift?local.slice(0,19)+' '+zone+' · '+raw:raw
     const rail=el(stamp,'span','push-rail')
-    el(rail,'i').style.width=(longest?100*minutes(i)/longest:0)+'%'
-    el(row,'b','',duration(i))
-    named(row,name(i)+'，最后推送 '+raw+'，距获取约 '+duration(i)+(stars?'，'+stars:''))
+    el(rail,'i').style.width=(longest?100*distance(i)/longest:0)+'%'
+    const label=clock?distance(i)+' 天':duration(i)
+    el(row,'b','',label).title=clock?'实际经过约 '+duration(i):'距本次获取的时长'
+    named(row,name(i)+'，最后推送 '+date.title+'，'+(clock?'按'+zone+'日期相隔 '+label:'距获取约 '+label)+(stars?'，'+stars:''))
    }else el(row,'span','hint','未提供')
    if(popularity>0)el(row,'span','push-stars',stars)
   }
   const footer=current(host)
-  el(footer,'span','',Number.isFinite(times[person])?data.rows[person][col]:'无法核对推送时间')
+  el(footer,'span','',Number.isFinite(times[person])?(shift?stampAt(times[person]).slice(0,19)+' '+zone:data.rows[person][col]):'无法核对推送时间')
   sourceLink(footer,person,'age')
-  el(host,'div','hint','UTC · 线越长，离上次推送越久。'+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
+  const note=clock?'按'+zone+'日期算到 '+stampAt(end).slice(0,10)+'，同日为 0 天。':'UTC · 线越长，离上次推送越久。'
+  el(host,'div','hint',note+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
   return
  }
  const right=measures[axis],left=d
