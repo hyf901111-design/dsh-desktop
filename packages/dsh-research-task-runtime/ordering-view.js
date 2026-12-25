@@ -64,6 +64,7 @@ export const orderingStyle=`
  .catalogue .order-node{padding:3px 6px 6px;grid-template-columns:1em minmax(0,1fr);gap:0 3px}
  .order-node button{grid-column:2;justify-self:start;font-size:13px}
  .order-group.right .order-node{text-align:right}
+ .order-group.right .order-node ::slotted(a){justify-content:end}
  .order-group.right .order-node button{justify-self:end}
  .order-verdict .order-subjects{width:100%}
 }
@@ -72,7 +73,11 @@ export const orderingStyle=`
  .catalogue .order-question .flag{font-size:14px}
  .catalogue .order-header .measure{font-size:12px}
  .catalogue .order-node{padding-inline:3px}
- .catalogue .order-node button{grid-column:1/-1;justify-self:end;font-size:12px}
+ .catalogue .order-node button{grid-column:2;justify-self:start;font-size:12px}
+ .catalogue .order-node .number{grid-row:1/3;align-self:center}
+ .catalogue .order-group.right .order-node{grid-template-columns:minmax(0,1fr) 1em}
+ .catalogue .order-group.right .number{grid-column:2;text-align:right}
+ .catalogue .order-group.right .order-node button{grid-column:1;justify-self:end}
  .catalogue .order-node ::slotted(a){font-size:12px}
  .catalogue .order-node .number{text-align:left}
  .catalogue .order-header .provider{width:100%}
@@ -111,13 +116,26 @@ export const orderingStyle=`
  .activity-line .push-name,.chosen-observation b{font-size:13px}
  .activity-line>b{font-size:12px}
 }
-@container ordering (max-width:295px){
+@container ordering (max-width:253px){
  .activity-rows{grid-template-columns:1fr auto}
  .activity-line .push-name{grid-row:1/3}
  .push-elapsed,.activity-line>b{grid-column:2;text-align:right}
  .activity-line>b{padding-top:4px}
  .order-entry .number{min-width:1.2em}
  .order-entry strong{font-size:12px}
+}
+@media(max-height:374px){
+ @container ordering (min-width:250px) and (max-width:560px){
+  .activity,.catalogue{gap:4px}
+  .catalogue .order-header{line-height:1.3}
+  .catalogue .order-header .provider{width:auto}
+  .catalogue .order-header .qualifier{display:none}
+  .catalogue .order-node{padding-block:2px;min-height:43px}
+  .catalogue .order-node ::slotted(a){line-height:22px}
+  .catalogue .order-verdict{line-height:1.4}
+  .catalogue .order-question{min-height:26px}
+  .activity-line{min-height:46px;padding-block:4px}
+ }
 }
 `
 // Values are paired by row identity, including after a refresh or a
@@ -149,6 +167,17 @@ export function drawOrdering(p,part,ctx,agreement,options){
  const name=i=>s.people[i].name
  const label=(m,i)=>withUnit(m.series[i].values[0],m.unit)
  const pickRow=i=>choose(i)
+ const moveFocus=(list,button,selector)=>{
+  button.addEventListener('keydown',event=>{
+   if(event.altKey||event.shiftKey||event.ctrlKey||event.metaKey)return
+   const {key}=event
+   if(!['ArrowDown','ArrowUp','Home','End'].includes(key))return
+   event.preventDefault()
+   const all=[...list.querySelectorAll(selector)]
+   const to=key==='Home'?0:key==='End'?all.length-1:all.indexOf(button)+(key==='ArrowDown'?1:-1)
+   all[to]?.focus()
+  })
+ }
  const current=container=>{
   const footer=el(container,'div','chosen-observation')
   footer.setAttribute('role','status')
@@ -170,7 +199,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
   }
   const host=el(p,'div','activity')
   const header=el(host,'div','observation-heading')
-  el(header,'strong','','距上次推送')
+  el(header,'strong','','距上次推送').title='从上次推送算到上方的获取时间'
   const controls=el(header,'div')
   for(const r of [false,true]){
    const k=btn(controls,'mode',r?'最新在前':'最久在前',()=>sort(r),'age-'+(r?'recent':'old'))
@@ -180,6 +209,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
   for(const i of [...byTime,...unknown]){
    const known=Number.isFinite(times[i])
    const row=btn(table,'activity-line','',()=>pickRow(i),'push-'+i)
+   moveFocus(table,row,'.activity-line')
    row.setAttribute('aria-pressed',String(i===person))
    const parts=name(i).split('/')
    const repo=el(row,'span','push-name')
@@ -240,7 +270,9 @@ export function drawOrdering(p,part,ctx,agreement,options){
  if(registry){
   const head=(section,m)=>{
    el(section,'span','provider',m===measures[0]?'GitHub':'npm')
-   el(section,'span','measure',m===measures[0]?'Stars ↓':registry.days+' 天下载次数 ↓')
+   const measure=el(section,'span','measure',m===measures[0]?'Stars':registry.days+' 天下载')
+   if(m!==measures[0])el(measure,'span','qualifier','次数')
+   measure.append(' ↓')
   }
   head(primary,left)
   head(compareHead,right)
@@ -276,13 +308,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
     named(value,'选中 '+full+'，'+metric.name+' 第 '+rank+'，'+label(metric,i))
     value.title='选中 '+full
     value.setAttribute('aria-pressed',String(i===person))
-    value.addEventListener('keydown',event=>{
-     const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
-     if(!step||event.altKey||event.shiftKey||event.ctrlKey||event.metaKey)return
-     event.preventDefault()
-     const list=[...col.querySelectorAll('.order-pick')]
-     list[list.indexOf(value)+step]?.focus()
-    })
+    moveFocus(col,value,'.order-pick')
     const toggle=on=>items.get(i).forEach(e=>e.classList.toggle('hover',on))
     row.addEventListener('pointerenter',()=>toggle(true))
     row.addEventListener('pointerleave',()=>toggle(false))
@@ -292,6 +318,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
     continue
    }
    const key=btn(col,'order-entry','',()=>pickRow(i),id)
+   moveFocus(col,key,'.order-entry')
    const text=el(key,'strong')
    el(text,'span','number',String(rank))
    text.append(document.createTextNode(tag(i)))

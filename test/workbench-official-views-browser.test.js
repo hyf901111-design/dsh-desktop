@@ -57,7 +57,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(view?.type).toBe('market')
     const panel={type:view.type,title,publicData:view.publicData}
     const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
-    await verify(result,async(f,data,width)=>{
+    await verify(result,async(f,data,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const control=key=>host.locator('[data-key="'+key+'"]')
       const view=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
@@ -69,7 +69,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
       }
       await check()
-      await inspect({f,data,host,control,view,width})
+      await inspect({f,data,host,control,view,width,page})
       const selected=await view()
       await control('original').click()
       expect(await f.locator('.market-table-wrap').isVisible()).toBe(true)
@@ -146,12 +146,20 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('orders actual repository pushes and visits the disagreements between stars and forks',async()=>{
     const text='用 GitHub 比较 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama。找出最近一次 push 离现在最久的仓库，看看 Star 多的是不是 Fork 也多。每天更新。'
-    await observation(text,'项目活跃情况',async({data,host,control,view})=>{
+    await observation(text,'项目活跃情况',async({data,host,control,view,width,page})=>{
       const rows=data.rows,by=field=>rows.map((_,i)=>i).sort((a,b)=>rows[b][field]-rows[a][field])
       const ids=rows.map(r=>r[data.exploration.identity])
       const order=prefix=>host.locator('[data-key^="'+prefix+'-"]').evaluateAll(ns=>ns.map(n=>Number(n.dataset.key.split('-').at(-1))))
       const chronological=rows.map((r,i)=>[i,Date.parse(r[3].replace(' ','T'))]).sort((a,b)=>a[1]-b[1]).map(r=>r[0])
       expect(await order('push')).toEqual(chronological)
+      if(width<400){
+        await page.setViewportSize({width:312,height:321})
+        await expect.poll(()=>host.locator('.activity-line').last().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight)).toBe(true)
+      }
+      await control('push-'+chronological[0]).press('End')
+      expect(await control('push-'+chronological.at(-1)).evaluate(n=>n.matches(':focus'))).toBe(true)
+      await control('push-'+chronological.at(-1)).press('ArrowUp')
+      expect(await control('push-'+chronological.at(-2)).evaluate(n=>n.matches(':focus'))).toBe(true)
       expect((await view()).s).toBe(ids[chronological[0]])
       await control('age-recent').click()
       expect((await view()).s).toBe(ids[chronological.at(-1)])
@@ -890,7 +898,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('joins real GitHub and npm records only by explicit pair and keeps both destinations operable',async()=>{
     const text='给我做个研究看板，GitHub Stars 和 npm 最近一周下载次数按排名连线。apache/echarts ↔ echarts，chartjs/Chart.js ↔ chart.js，d3/d3 ↔ d3。每天更新。'
-    await observation(text,'仓库和包的排名对照',async({f,data,host,control,view,width})=>{
+    await observation(text,'仓库和包的排名对照',async({f,data,host,control,view,width,page})=>{
       const rows=data.rows
       expect(rows.map(r=>[r[0].toLowerCase(),r[2]])).toEqual([['apache/echarts','echarts'],['chartjs/chart.js','chart.js'],['d3/d3','d3']])
       expect(data.sources).toHaveLength(rows.length*2)
@@ -916,6 +924,20 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.order-lines path').count()).toBe(rows.length)
         expect(await host.locator('.order-grid').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
         expect(await f.locator('.market-table-wrap a[href]').count()).toBe(rows.length*2)
+      }
+      if(width<400){
+        await page.setViewportSize({width:312,height:321})
+        await expect.poll(()=>host.evaluate(h=>{
+          const rows=[...h.shadowRoot.querySelectorAll('.order-node')]
+          const links=[...h.querySelectorAll('a[slot^="source-link-order-"]')]
+          const visible=rows.every(r=>r.getBoundingClientRect().bottom<=innerHeight)
+          return visible&&links.length===6&&links.every(a=>{
+            const label=a.querySelector('span')
+            const r=document.createRange()
+            r.selectNodeContents(label)
+            return r.getBoundingClientRect().width<=label.getBoundingClientRect().width+.01
+          })
+        })).toBe(true)
       }
       await verify(false)
       if(reversals.length){

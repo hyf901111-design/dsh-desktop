@@ -863,9 +863,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }else el(axis,'span','hint','两期均缺测')
  }
  const layouts=new Map()
- window.addEventListener('resize',()=>{
+ const refreshLayouts=()=>{
   for(const [element,update] of layouts)if(element.isConnected)update()
- })
+ }
+ window.addEventListener('resize',refreshLayouts)
+ document.fonts?.addEventListener('loadingdone',refreshLayouts)
  function onResize(element,layout){
   layouts.set(element,layout)
   resize?.observe(element)
@@ -1418,10 +1420,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    anchor.style.gap='3px'
    const label=el(anchor,'span','',caption)
    label.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis'
-   el(anchor,'span','','↗').setAttribute('aria-hidden','true')
+   const external=el(anchor,'span','','↗')
+   external.setAttribute('aria-hidden','true')
+   external.style.flex='none'
    if(compact!==caption)onResize(anchor,()=>{
     label.textContent=caption
-    if(label.scrollWidth>label.clientWidth+1)label.textContent=compact
+    // scrollWidth rounds to whole pixels, but an ellipsis appears
+    // even for fractional overflow after the board font has loaded.
+    const range=document.createRange()
+    range.selectNodeContents(label)
+    const available=anchor.getBoundingClientRect().width-external.getBoundingClientRect().width-3
+    if(range.getBoundingClientRect().width>available-.5)label.textContent=compact
    })
   }else anchor.textContent=(caption||d.record.link)+' ↗'
   anchor.slot='source-link-'+key
