@@ -619,6 +619,34 @@ it('answers questions about individual annual extrema in one aligned view with t
  expect(cleanComposition(['peaks: low high'])).toBeUndefined()
 })
 
+it('treats an explanatory subduction question as context only on a global USGS map',()=>{
+ const ask='研究工作台，想从地图上看全球过去一天震级 4.5 以上的地震。'
+ const question='海沟附近的深震和浅震有什么区别？'
+ const action='能按震源深度筛，点一个震中找回 USGS 的详情页。'
+ for(const [base,suffix,minutes] of [
+  [ask+question,'',30],
+  [ask+'请解释一下俯冲带的浅源震与深源震有何不同？','只查一次',0],
+  [ask.replace('震级 4.5','M4.5')+question,'每 15 分钟刷新',15],
+  [ask.replace('震级 4.5 以上','震级不低于 4.5 级')+question,'仅手动刷新',0],
+  [ask,'不要自动更新',0]
+ ]){
+  const raw=base+action+suffix
+  const {views,note}=planningBindings(raw)
+  expect(views,raw).toHaveLength(1)
+  const [view]=views
+  expect(view.publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:minutes})
+  expect(JSON.parse(view.publicData.requests[0].parameters_json)).toEqual({minMagnitude:4.5,limit:100})
+  expect(panelComposition(view,raw)).toEqual({rows:['map'],first:'composed',depthFilter:true})
+  expect(note).toContain('仅按震源深度')
+ }
+ for(const restriction of ['只看海沟附近的地震。','重点筛选日本海沟附近的震中。','仅限俯冲带。','限定在半径 200 千米内。','只取一个区域。','不要用USGS。']){
+  expect(planningBindings(ask+question+restriction+action).views,restriction).toEqual([])
+ }
+ expect(planningBindings(ask.replace('震级 4.5 以上','震级大于 4.5')+action).views).toEqual([])
+ const text=ask+'不用按深度筛选，直接看 USGS 原始地图。'
+ expect(panelComposition(planningBindings(text).views[0],text).depthFilter).toBeUndefined()
+})
+
 it('keeps USGS magnitude floors independent of declared depth bands',()=>{
  const base='USGS 最近24小时全球4.5级及以上地震，取50条，'
  const result=planningBindings(base+'看地图').views[0]

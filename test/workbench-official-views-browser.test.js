@@ -539,6 +539,58 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('filters USGS epicentres by depth without losing event indices, the active article or keyboard order',async()=>{
+    const request='工作台从地图看全球过去一天震级 4.5 以上的地震。海沟附近的深震和浅震有什么区别？按震源深度筛，点震中看 USGS 详情。'
+    await observation(request,'全球地震与深度',async({data,control,view,host,width})=>{
+      const {identity}=data.exploration
+      const bands={all:[],shallow:[],middle:[],deep:[],other:[]}
+      for(const [i,r]of data.rows.entries()){
+        const z=r[2]
+        bands.all.push(i)
+        bands[!Number.isFinite(z)||z<0?'other':z<70?'shallow':z<300?'middle':'deep'].push(i)
+      }
+      const link=host.locator('a[slot="source-link-inspect"]')
+      const mobile=host.locator('a[slot="source-link-mobile-event"]')
+      const check=async index=>{
+        expect((await view()).s).toBe(data.rows[index][identity])
+        expect(await link.getAttribute('href')).toBe(data.rowLinks[index])
+        expect(await mobile.getAttribute('href')).toBe(data.rowLinks[index])
+        expect(await mobile.isVisible()).toBe(width<599)
+        expect(await link.isVisible()).toBe(width>=599)
+        expect(await host.locator('.earth-signal[aria-pressed=true]').getAttribute('data-row')).toBe(String(index))
+      }
+      const active=host.locator('.earth-signal')
+      for(const [name,indices] of Object.entries(bands)){
+        if(name==='other'&&!indices.length)continue
+        const target=control('earth-'+name)
+        expect(await target.locator('b').textContent()).toBe(String(indices.length))
+        if(!indices.length){expect(await target.isDisabled()).toBe(true);continue}
+        await target.click()
+        expect(await target.getAttribute('aria-pressed')).toBe('true')
+        expect(await active.evaluateAll(arr=>arr.map(a=>Number(a.dataset.row)))).toEqual(indices)
+        expect(await host.locator('.earth-time i').count()).toBe(indices.length)
+        await control('earth-map').press('Home')
+        await check(indices.at(-1))
+        if(indices.length>1){
+          await control('earth-map').press('ArrowRight')
+          await check(indices.at(-2))
+          await control('select-record-next').click()
+          await check(indices.at(-1))
+        }
+        await control('earth-map').press('End')
+        await check(indices[0])
+        await control('earth-center').click()
+        await check(indices[0])
+        expect((await view()).depthBand).toBe(name==='all'?undefined:name)
+      }
+      await control('earth-guide').click()
+      expect(await host.locator('.earth-guide').innerText()).toContain('俯冲')
+      expect(await host.locator('a[slot="source-link-depth"]').getAttribute('href')).toBe('https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth')
+      await control('earth-center').click()
+      expect(await host.locator('.earth-guide[open]').count()).toBe(1)
+    })
+  },65000)
+
   it('locates only observed USGS events and keeps their coordinates, time, depth and link through a change of view',async()=>{
     const text='用 USGS 最近24小时全球≥3级地震做一页工作台，最近50条。地图标出深度低于30公里的事件，调整条件并点开事件页，每30分钟更新。'
     await observation(text,'震中位置与深度',async({data,control,view,host})=>{

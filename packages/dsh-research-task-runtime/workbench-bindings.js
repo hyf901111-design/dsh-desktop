@@ -444,7 +444,9 @@ function planningOptions(raw,observed){
   return {views,note:'仓库和包逐对绑定，原数分列、排名连线、反序定位与两站入口都在一个组件内。只需提交一张 type="market"、binding="repository-packages" 的面板；省略 compose、独立取数和静态附卡。'}
  }
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
-  const primary=panelComposition(views[0],raw)?.rows[0]
+  const reading=panelComposition(views[0],raw)
+  if(reading?.depthFilter)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的全球地图，省略 compose，直接提交。内置浅源、中源、深源切换、事件联动、USGS 详情和俯冲带深浅震说明。分界为 70 和 300 千米，仅按震源深度分组，不推断某事件距海沟的距离或成因。'}
+  const primary=reading?.rows[0]
   if(primary?.startsWith('depth: ')){
    return {views,note:'usgs-earthquakes 支持按指定深度分界（'+primary.slice(7).replaceAll(' ','、')+' 千米）分组的震级分布、点选定位和原始事件链接。使用一个绑定面板，省略 compose。不要另做 HTML 或固定计数表。'}
   }

@@ -1,4 +1,38 @@
 export const locationStyle=`
+.earth-filters,.earth-filters button,.earth-caption{display:flex;align-items:center}
+.earth-filters{gap:2px;flex-wrap:wrap;max-width:100%;justify-content:flex-end}
+.earth-filters button{padding:4px 7px;gap:4px;min-height:28px;white-space:nowrap;border:1px solid transparent}
+.earth-filters button[aria-pressed=true]{color:var(--action);border-color:color-mix(in srgb,var(--primary) 48%,transparent)}
+.earth-filters button:first-child{margin-right:3px}
+.earth-filters b{font-weight:550}
+.earth-filters .earth-key{width:8px;height:8px;border:0}
+.depth-name{font-size:11px;color:var(--muted);margin-left:5px}
+.earth-caption{gap:5px;flex-wrap:wrap}
+.earth-guide{font-size:12px;margin-top:9px;border-top:1px solid var(--rule);padding-top:7px;line-height:1.55}
+.earth-guide p{margin:4px 0}
+.earth-guide summary{cursor:pointer;color:var(--action);font-weight:550;min-height:24px}
+.earth-guide summary:focus-visible{outline:2px solid var(--primary);outline-offset:1px;border-radius:2px}
+.earth-guide .hint{font-size:11px}
+.earth-by-depth .earth-selected b{flex:1 1 110px}
+.earth-by-depth .earth-selected slot{white-space:nowrap}
+.earth-by-depth .earth-scale .earth-key{--pin:var(--muted)}
+.earth-by-depth .earth-time i:not(.selected){background:var(--event-tone)}
+.earth-by-depth .earth-selected .hint{display:flex;gap:2px 6px;flex-wrap:wrap}
+.earth-by-depth .earth-selected .hint time{white-space:nowrap}
+
+.earth-by-depth .earth-map .preview{white-space:pre-line}
+.earth-by-depth .earth-signal{width:23px;height:23px}
+@container (max-width:598px){
+ .earth-by-depth .earth-detail .record-heading{display:none}
+ .earth-by-depth .earth-detail{flex-basis:100%}
+ .earth-by-depth .earth-selected{gap:3px;padding:3px 0 9px}
+ .earth-by-depth .earth-heading button{min-height:24px}
+}
+@container (max-width:310px){
+ .earth-filters button{padding-inline:4px;gap:3px;font-size:11px}
+ .earth-filters button:first-child{margin-right:0}
+ .earth-filters .earth-key{width:6px;height:6px}
+}
 .map-slot{flex:2.1 1 min(330px,100%)}
 .places-layout{display:flex;gap:8px 19px;flex-wrap:wrap;align-items:flex-start}
 .earth-view{flex:2.3 1 min(352px,100%);min-width:0;max-width:610px;margin-inline:auto}
@@ -6,7 +40,7 @@ export const locationStyle=`
 .earth-heading,.earth-limits,.earth-legend,.earth-legend span{display:flex;align-items:center;gap:4px 9px;flex-wrap:wrap}
 .earth-heading,.earth-limits{justify-content:space-between}
 .earth-heading{font-size:12px;margin-bottom:5px}
-.earth-heading button{padding:2px 6px}
+.earth-heading button{min-height:25px;padding:2px 6px}
 .earth-map{
  position:relative;isolation:isolate;aspect-ratio:2/1;background:color-mix(in srgb,var(--ink) 4%,var(--paper));
  border-radius:4px;margin:0 11px;touch-action:pan-y
@@ -57,9 +91,9 @@ export const locationStyle=`
 // the map seam changes only the projection, never the returned records.
 export function drawLocations(slot,ctx,land,options) {
  const {el,btn,vec,choose,d,person,data,named,measures,withUnit}=ctx
- const {pacific,toggle,detail,result}=options
+ const {pacific,toggle,detail,result,band,groupAt}=options
  const entries=d.record.locations
- const indices=entries.map((_,i)=>i)
+ const indices=band?.indices??entries.map((_,i)=>i)
  const labels=entries.map((_,i)=>d.series[i].name+' · '+data.rows[i][d.record.eventTime])
  const stamp=i=>labels[i]+'\n'+measures.map(m=>m.name+' '+withUnit(m.series[i].values[0],m.unit)).join('　')
  const levels=d.series.map(s=>s.values[0])
@@ -72,10 +106,11 @@ export function drawLocations(slot,ctx,land,options) {
   Math.sqrt(36+133*((v-low)/(high-low)))
  const status=i=>!result?'all':result.status[i]===null?'unknown':String(result.status[i])
  const outcome=i=>!result?'':status(i)==='unknown'?'缺测':result.status[i]?'符合':'未满足'
- const root=el(slot,'div','places-layout')
+ const root=el(slot,'div',band?'places-layout earth-by-depth':'places-layout')
  const body=el(root,'div','earth-view')
  const head=el(body,'div','earth-heading')
  const heading=el(head,'strong','',result?'符合条件的震中':options.colors&&variable?'震中 · 点越大震级越高':'震中位置')
+ if(band)heading.textContent=band.id==='all'?'全球震中 · 颜色表示深度':band.label+' · '+band.hint
  const hits=result?.hits??indices
  if(result){
   const at=hits.indexOf(person)
@@ -88,9 +123,15 @@ export function drawLocations(slot,ctx,land,options) {
  const center=btn(head,'link',pacific?'切换至大西洋':'切换至太平洋',toggle,'earth-center')
  named(center,'切换经度中线，'+center.textContent)
  const current=el(body,'div','earth-selected')
- el(current,'b','',d.series[person].name)
- el(current,'span','hint',[...measures.map(m=>m.name+' '+withUnit(m.series[person].values[0],m.unit)),
-  data.rows[person][d.record.eventTime],outcome(person)].filter(Boolean).join(' · '))
+ const caption=band?el(current,'div','earth-caption'):current
+ el(caption,'b','',d.series[person].name)
+ if(band)ctx.sourceLink(caption,person,'mobile-event','USGS 详情')
+ const summary=el(current,'span','hint')
+ const figures=measures.map(m=>m.name+' '+withUnit(m.series[person].values[0],m.unit))
+ if(band){
+  el(summary,'span','',[...figures,groupAt[person].label].join(' · '))
+  el(summary,'time','',data.rows[person][d.record.eventTime])
+ }else summary.textContent=[...figures,data.rows[person][d.record.eventTime],outcome(person)].filter(Boolean).join(' · ')
  const map=el(body,'div','earth-map')
  const svg=vec(map,'svg',{viewBox:'0 0 2880 1440','aria-hidden':true})
  const grid=[]
@@ -117,7 +158,8 @@ export function drawLocations(slot,ctx,land,options) {
  // in time order from the keyboard or through the full record selector.
  const keys=e=>{
   if(e.metaKey||e.altKey||e.ctrlKey||e.shiftKey)return
-  const target={Home:entries.length-1,End:0,ArrowLeft:person+1,ArrowRight:person-1}
+  const pos=indices.indexOf(person)
+  const target={Home:indices.at(-1),End:indices[0],ArrowLeft:indices[pos+1],ArrowRight:indices[pos-1]}
   if(!Object.hasOwn(target,e.key))return
   e.preventDefault()
   const i=target[e.key]
@@ -128,7 +170,8 @@ export function drawLocations(slot,ctx,land,options) {
  map.setAttribute('role','group')
  map.setAttribute('aria-label','震中位置，左右键按时间切换事件。'+stamp(person))
  map.addEventListener('keydown',keys)
- for(const [i,{x,y}] of points.entries()){
+ for(const i of indices){
+  const {x,y}=points[i]
   const key=result?.status[i]?'where-hit-'+i:'earth-pin-'+i
   const mark=btn(map,'earth-signal','',()=>{
    // Repeated clicks on a dense or coincident location cycle through
@@ -140,6 +183,7 @@ export function drawLocations(slot,ctx,land,options) {
   },key)
   mark.dataset.hit=status(i)
   if(options.colors)mark.style.setProperty('--pin',options.colors[i])
+  if(groupAt)mark.style.setProperty('--pin',groupAt[i].color)
   mark.dataset.row=String(i)
   mark.style.left=x*100+'%'
   mark.style.top=y*100+'%'
@@ -161,11 +205,14 @@ export function drawLocations(slot,ctx,land,options) {
   legend('符合')
   legend('未满足','faint')
   if(result.unknown.length)legend('缺测','unknown')
+ }else if(band){
+  if(band.id==='all')el(key,'span','','浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
+  else el(key,'span','',indices.length+' 起事件')
  }else if(!options.colors)legend(entries.length+' 起事件')
  if(variable&&!options.colors){
   const size=el(key,'span','earth-scale')
   el(size,'i','earth-key')
-  el(size,'span','',d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
+  el(size,'span','',(band&&band.id!=='all'?'全部':'')+d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
   el(size,'i','earth-key')
  }
  if(numeric.length<entries.length)el(key,'span','','空心为缺测')
@@ -173,15 +220,17 @@ export function drawLocations(slot,ctx,land,options) {
  if(options.colors)return
  const time=el(body,'div','earth-time')
  const stamps=entries.map(loc=>loc.ratio)
- for(const [i,t]of stamps.entries()){
+ for(const i of indices){
+  const t=stamps[i]
   const pin=el(time,'i',(i===person?'selected':result&&!result.status[i]?'faint':''))
   pin.style.left=t*100+'%'
+  if(groupAt)pin.style.setProperty('--event-tone',groupAt[i].color)
   pin.style.height=i===person?'96%':'62%'
  }
  const locate=e=>{
   const bounds=time.getBoundingClientRect()
   const t=(e.clientX-bounds.left)/bounds.width
-  return stamps.reduce((nearest,x,i)=>Math.abs(x-t)<Math.abs(stamps[nearest]-t)?i:nearest,0)
+  return indices.reduce((nearest,i)=>Math.abs(stamps[i]-t)<Math.abs(stamps[nearest]-t)?i:nearest)
  }
  time.style.cursor='pointer'
  time.addEventListener('pointermove',e=>show(locate(e)))
@@ -197,5 +246,22 @@ export function drawLocations(slot,ctx,land,options) {
    verdict.dataset.hit=status(person)
   }
   detail(aside)
+  if(band){
+   const guide=el(aside,'details','earth-guide')
+   const heading=el(guide,'summary','','深震与浅震有何不同？')
+   heading.dataset.key='earth-guide'
+   el(guide,'p','','在俯冲带，两块板块的接触面可以发生浅源地震。深源地震则发生在向下俯冲的板块内部。')
+   el(guide,'p','','震级相同时，震源越深，地震波到震中地表的路程越长，震动通常越弱。')
+   el(guide,'p','hint','按 USGS 深度分组，70 和 300 km 计入较深一组。仅凭震中与深度无法判断单次地震与海沟的关系。')
+   const href='https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth'
+   const source=[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')===href)
+   if(source){
+    const read=source.cloneNode(false)
+    read.textContent='USGS 深度说明 ↗'
+    read.slot='source-link-depth'
+    ctx.node.append(read)
+    el(guide,'slot').name=read.slot
+   }
+  }
  }
 }

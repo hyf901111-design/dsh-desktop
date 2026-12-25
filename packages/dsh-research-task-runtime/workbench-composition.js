@@ -301,6 +301,11 @@ function measurementReading(panel,request){
  if(places&&!/(?:优先|首先|第一眼|重点|只看).{0,7}(?:散点|直方图|表格|震级分布|深度分布)/u.test(text)&&
    !/(?:分[为成]?|分别|单独).{0,6}(?:卡片|组件|张卡|两块)/u.test(text)){
   rows=['map']
+  // Offer the standard depth classes only on an unbounded map.
+  // Custom cut points and numeric conditions have their own honest scales.
+  if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?震/u.test(intent)&&
+     !/(?:不要|不用|不需要|不必|不按|无需|取消|不想|去掉|(?<![区分辨])别).{0,8}(?:深度|筛选|分[层组]|过滤)|(?:深度|震源).{0,12}[\d一二三四五六七八九十百]+\s*(?:公里|千米|km)|自定义分/u.test(intent))
+   return {rows,first:onlyTable?'original':'composed',depthFilter:true}
  }
  if((project||events)&&!places&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
     !authored?.some(line=>line.includes('matrix'))){
@@ -520,7 +525,7 @@ export function composeOutput(output,reading){
      model.data.type==='market'&&model.data.variant!=='table')return output
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.together===true?{together:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

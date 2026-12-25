@@ -547,6 +547,46 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Center the Pacific by default to keep nearby events on opposite
  // sides of the date line together. Only the projection changes.
  let pacific=true
+ // Depth is a property of a published event. Keep the original row
+ // index across the map, selector, timeline and the link to USGS.
+ const depths=model.reading.depthFilter===true&&mapped&&stream&&
+  measures.find(m=>m.name==='深度'&&m.unit==='km')
+ const layers=depths&&[
+  {id:'all',label:'全部',hint:'全部震源深度'},
+  {id:'shallow',label:'浅源',hint:'0 至不足 70 km',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
+  {id:'middle',label:'中源',hint:'70 至不足 300 km',color:'color-mix(in srgb,#d77c16 82%,var(--sherlock-text))'},
+  {id:'deep',label:'深源',hint:'300 km 及以上',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'},
+  {id:'other',label:'其他',hint:'缺测或报告深度小于 0 km',color:'var(--muted)'}
+ ].map(band=>({...band,indices:[]}))
+ const groupAt=layers&&depths.series.map((row,i)=>{
+  const z=row.values[0]
+  const part=layers[!finite(z)||z<0?4:z<70?1:z<300?2:3]
+  part.indices.push(i)
+  layers[0].indices.push(i)
+  return part
+ })
+ let depthBand=layers&&layers[0]
+ const depthMapAlone=()=>!!layers&&rows.length===1&&rows[0]==='map'&&!filter.rules
+ function mapControls(){
+  const strip=el(controls,'div','earth-filters')
+  strip.setAttribute('role','group')
+  strip.setAttribute('aria-label','按震源深度筛选地图和事件')
+  for(const band of layers){
+   const n=band.indices.length
+   if(!n&&band.id==='other')continue
+   const b=btn(strip,'','',()=>{
+    if(depthBand===band)return
+    depthBand=band
+    choose(band.indices.includes(person)?person:band.indices[0])
+   },'earth-'+band.id)
+   named(b,band.label+'，'+band.hint+'，'+n+' 起')
+   b.setAttribute('aria-pressed',String(depthBand===band))
+   b.disabled=!n
+   if(band.color)el(b,'i','earth-key').style.setProperty('--pin',band.color)
+   el(b,'span','',band.label)
+   el(b,'b','',n)
+  }
+ }
  let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
  let moved=''
  const defaultRecent=defaults.some(r=>r.split(' | ').includes('age: recent'))
@@ -695,6 +735,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(available.includes('pair')&&d.series[peer])state.p=identity(d.series[peer])
   if(follow)state.follow=true
   if(mapped&&!pacific)state.pacific=false
+  if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
   if(available.includes('peaks')&&useLow!==defaultLow)state.valley=useLow
@@ -1474,6 +1515,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // here would change a hidden sorting metric, not the displayed tests.
   const onlyRules=rows.length===1&&rows[0]==='where'&&!mapped&&filter.rules&&!filter.draft
   if(onlyRules&&!temporal)return
+  if(depthMapAlone())return mapControls()
   const showMetric=!(onlyRules&&clock)&&!(rows.length===1&&['age','order','ratio','depth'].includes(kind(rows[0])))
   if(shareOnly()){
    if(countFields.length>1){
@@ -1574,7 +1616,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const guideOpen=root.querySelector('.column-guide')?.open
   const auditOpen=root.querySelector('.predicate-guide')?.open
   const ledgerOpen=root.querySelector('.ledger-audit')?.open
-  const expandedDetail=['.matched-raw','.fx-formula'].filter(s=>root.querySelector(s)?.open)
+  const expandedDetail=['.matched-raw','.fx-formula','.earth-guide'].filter(s=>root.querySelector(s)?.open)
   for(const box of [settings,controls,toggles,timeRange,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
@@ -1583,6 +1625,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const point=coverage(fieldForShare(d),shareGoal||token.split(': ')[1]||'1')
    person=point.ranked[(point.cutoff??1)-1].i
   }
+  // A selection from another, unfiltered view stays authoritative.
+  if(depthMapAlone()&&!depthBand.indices.includes(person))depthBand=layers[0]
   toolbar(d)
   settings.hidden=!editing
   body.hidden=original
@@ -1613,7 +1657,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect')}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
-    detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
+    ...(depthMapAlone()?{band:depthBand,groupAt}:{}),
+    detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
+     {...observation,subset:depthBand.indices,groupAt}:observation)
    })
    if(observations&&data.asOf){
     const stamp=el(body,'div','instrument-time')
@@ -1818,7 +1864,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(person<0&&primary==='age')person=firstPush()
   other=canOrder&&typeof state.against==='string'?d.series.findIndex(r=>identity(r)===state.against):-1
   expanded=state.open===true&&person>=0
-  if(stream&&person<0&&!follow){
+  const leftWindow=stream&&person<0
+  if(leftWindow&&!follow){
    const hits=scope?.score(filter.rules)?.hits
    if(hits?.length){
     person=hits[0]
@@ -1829,6 +1876,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
   }
   if(follow||person<0)person=d.record?(stats(d,current).ranked[0]?.i??0):0
+  if(layers){
+   const group=layers.find(g=>g.id===state.depthBand)
+   depthBand=group?.indices.length?group:layers[0]
+   if(group&&!group.indices.length)moved='当前时段内没有该深度的事件，已显示全部深度。'
+   // Do not let the global maximum chosen above hide a departed event
+   // merely because that maximum happened to land in the same layer.
+   if(depthMapAlone()&&depthBand!==layers[0]&&(leftWindow||!depthBand.indices.includes(person))){
+    person=depthBand.indices[0]
+    follow=false
+    moved=leftWindow?'所选事件已离开当前时段，现显示组内最新事件。':'原事件已离开该深度组，现显示组内最新事件。'
+   }
+  }
   peer=d.series.findIndex(r=>identity(r)===state.p)
   axis=measures.findIndex(m=>m.name===state.x)
   if(axis===active||axis<0)axis=active?0:1

@@ -140,22 +140,24 @@ export function drawObservation(p,part,ctx){
   named(btn(bar,'square','›',()=>go(index+1),key+'-next'),'下一项').disabled=index>=n-1
  }
  if(part==='inspect'){
-  const indices=s.people.map(r=>r.i)
+  const indices=ctx.subset??s.people.map(r=>r.i)
+  const ranked=ctx.subset?order.filter(r=>indices.includes(r.i)):order
   if(indices.length>1){
-   chooseRecord(group,indices,person,i=>set(i))
+   chooseRecord(group,indices,indices.indexOf(person),i=>set(i))
   }
   const titleRow=el(group,'div','record-heading')
   el(titleRow,'strong','',name(person))
-  ctx.sourceLink(titleRow,person,'inspect')
+  ctx.sourceLink(titleRow,person,'inspect',ctx.groupAt?'USGS 详情':undefined)
   const facts=el(group,'div','facts measures')
   for(const [idx,m] of measures.entries()){
    const box=el(facts,'div')
    const here=idx===active
    if(here)box.className='picked'
    const top=el(box,'span','hint',m.name||'数值')
+   if(ctx.groupAt&&m.name==='深度')el(top,'span','depth-name',ctx.groupAt[person].label)
    const v=value(person,m)
-   if(here&&order.length>1&&v===order[0].level){
-    el(top,'span','high-tag',order[1].level===v?'并列最高':'最高')
+   if(here&&ranked.length>1&&v===ranked[0].level){
+    el(top,'span','high-tag',ranked[1].level===v?'并列最高':'最高')
    }
    el(box,'b','',fmt(v))
    if(m.unit)el(box,'span','unit',m.unit)
@@ -165,8 +167,8 @@ export function drawObservation(p,part,ctx){
    const intro=data.rows[person][context.description]
    if(intro)el(group,'div','description',intro)
   }
-  if(order.length>1&&order[0].i!==person){
-   btn(group,'link jump','定位'+(d.name||'数值')+'最高项',()=>set(order[0].i),'highest')
+  if(ranked.length>1&&ranked[0].i!==person){
+   btn(group,'link jump',(indices.length<s.people.length?'定位组内':'定位')+(d.name||'数值')+'最高项',()=>set(ranked[0].i),'highest')
   }
   return
  }

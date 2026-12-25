@@ -180,15 +180,22 @@ function timeZone(text){
  return cn?'Asia/Shanghai':'UTC'
 }
 
-function earthquakes(text){
+// A stand-alone question about subduction is context, never evidence
+// that a specific epicentre lies near a trench. Preserve all geographic
+// restrictions in the surrounding sentences (including local names).
+function earthquakeScope(text){
+ return text.replace(/(^|[。?!！？，,;；])\s*(?:请|能否|顺便|再|也|帮我|讲讲|说说|解释一下|解释下|说明一下){0,3}(?:在)?(?:海沟(?:附近|一带|周边)?|俯冲带(?:附近)?)(?:的|里|内|中)?\s*(?:深(?:源)?震(?:和|与|跟|、)浅(?:源)?震|浅(?:源)?震(?:和|与|跟|、)深(?:源)?震)(?:之间)?(?:有什么|有何|有啥|有多大|的)?(?:不同|区别|差异|差别)(?:吗|呢)?\s*(?=$|[。?!！？，,;；])/gu,'$1')
+}
+function earthquakes(raw){
+ const text=earthquakeScope(raw)
  if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
    !/(?:全球|全世界|世界范围|世界各地|全地球)/u.test(text)||
-   /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天/u.test(text))return
+   /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|一带|海沟|板块边界|俯冲带|限定经度|限定纬度|以内|以外|限于|限在|仅限|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天|震级(?:上限|不超过)|(?<!不)低于(?=\s*[\d.]+\s*级)/u.test(text))return
  const grouped=depthLayers(text)
- const magnitude=[...text.matchAll(/(?:震级|M)?\s*(?:≥|>=|不低于|至少)\s*(\d+(?:\.\d+)?)\s*级?|(?:M\s*)?(\d+(?:\.\d+)?)\s*级\s*(?:及)?以上/giu)]
+ const magnitude=[...text.matchAll(/(?:震级|M)?\s*(?:≥|>=|不低于|至少)\s*(\d+(?:\.\d+)?)\s*级?|(?:(?:震级(?:为|在)?|M)\s*(\d+(?:\.\d+)?)\s*级?|(\d+(?:\.\d+)?)\s*级)\s*(?:及)?以上/giu)]
   .filter(m=>!grouped||!grouped.includes(Number(m[1]))||!/^\s*(?:km|公里|千米)/iu.test(text.slice(m.index+m[0].length)))
  if(magnitude.length!==1)return
- const minMagnitude=Number(magnitude[0][1]??magnitude[0][2])
+ const minMagnitude=Number(magnitude[0][1]??magnitude[0][2]??magnitude[0][3])
  const limits=[...text.matchAll(/(\d+)\s*(?:条|次|个事件|起)/gu)]
  if(limits.length>1||limits.length&&/最大(?:的)?\s*\d+|震级最高(?:的)?\s*\d+/u.test(text))return
  const limit=Number(limits[0]?.[1]??100),zone=timeZone(text)
@@ -284,7 +291,11 @@ export function measurementOffer(raw,eligible,observed){
  // A rolling departure board needs current forecasts on later visits.
  // Explicit pauses, one-time checks and custom cadences take precedence.
  const repeated=city&&/(?:上班|下班|出发|出门|出行|通勤)(?:之)?前(?:会|要|要用|都会)?看|日常|每天(?:都)?看/u.test(text)
- const cadence=measurementInterval(repeated?timingText+'。持续查看逐时预报':timingText)
+ // A saved event map is a rolling window. A one-off look-up or
+ // an explicit refresh preference still takes priority.
+ const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&
+  /地图|震中分布|地理分布/u.test(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
+ const cadence=measurementInterval(eventMap?timingText+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
  if(cadence===null)return
  try{
   const {description,...config}=result

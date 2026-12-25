@@ -222,7 +222,8 @@ function earthquakes({p,r},local){
   asOf:scope+' · 截至 '+dateTime(end,local)+' '+zone,
   note:'USGS · '+dateTime(start,local)+' 至 '+dateTime(end,local)+'（'+zone+'），按发生时间倒序，最多 '+p.limit+
    ' 条。分布仅覆盖返回的记录，震级类型以各事件页为准，初测值可能修订。',
-  sources:[{label:'USGS · 最近 24 小时查询',url:r.sourceUrl}],
+  sources:[{label:'USGS · 最近 24 小时查询',url:r.sourceUrl},
+   {label:'USGS · 震源深度说明',url:'https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth'}],
   exploration:axis([column(1,'震级'),column(2,'深度','km')],{identity:6,detail:[3,4,5],eventTime:3,link:'原始事件',order:'high',windowEnd:end,
    ...(!rows.length?{emptyResult:'USGS 该时间范围内没有符合条件的事件'}:{})})}
 }
