@@ -3,6 +3,7 @@ import {createPublicFinancialWidgetData} from '../src/main/financial/public-widg
 import {createPublicDataClient} from '../packages/dsh-research-task-runtime/public-data-client.js'
 import {bindingOfferReads,pricePlanningOffer,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import {financialBarQuote} from '../scripts/lib/financial-widget-client.mjs'
 import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
 
 const live=it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1')
@@ -51,6 +52,13 @@ live('links a verified single name with its rolling daily closes and an ordered 
   const result=await client.query({action:'history',source:spec.dataSource,symbols:spec.symbols,period:spec.period,adjustment:spec.adjustment})
   const sample=result.bars.slice(-60)
   expect(sample).toHaveLength(60)
+  expect(financialBarQuote(sample,0)).toEqual({price:sample[0].close,priceChange:undefined,changePercent:undefined})
+  for(let i=1;i<sample.length;i++){
+    const pinned=financialBarQuote(sample,i)
+    expect(pinned.price).toBe(sample[i].close)
+    expect(pinned.priceChange).toBeCloseTo(sample[i].close-sample[i-1].close,8)
+    expect(pinned.changePercent).toBeCloseTo((sample[i].close/sample[i-1].close-1)*100,8)
+  }
   // Independent quadratic reference over the actual source rows. A
   // trough that precedes a peak can never belong to the same decline.
   const study=closeDrawdown(result.bars,spec.visibleBars)

@@ -312,12 +312,21 @@ export function financialPriceDigits(price,market){
  return Math.min(8,Math.max(minimum,5-Math.floor(Math.log10(price))))
 }
 
-export function FinancialQuoteDetails({last,period,quoteFormat,volumeText,pulse,fullDate=false}){
+// A pinned bar uses its own close and the previous bar in this series.
+// A leading observation has no comparison, even if a current quote exists.
+export function financialBarQuote(bars,index){
+ const price=bars[index]?.close,previous=bars[index-1]?.close
+ const priceChange=Number.isFinite(price)&&previous>0?price-previous:undefined
+ return {price,priceChange,changePercent:priceChange===undefined?undefined:priceChange/previous*100}
+}
+
+export function FinancialQuoteDetails({last,period,quoteFormat,volumeText,pulse,fullDate=false,unlock}){
  const {jsx,jsxs}=react_jsx_runtime
  const date=last?.date?.slice(0,10),time=last?.date?.slice(11,16)
  const fields=period==='1m'?[['现价',last?.close]]:[['开',last?.open],['高',last?.high],['低',last?.low],['收',last?.close]]
+ const stamp=jsx('time',{dateTime:last?.date,title:last?.date,children:date?((fullDate?date:date.slice(5).replace('-','/'))+(time?' '+time:'')):'—'})
  return jsxs('div',{className:'ew-quote-ohlc',children:[
-  jsx('time',{dateTime:last?.date,title:last?.date,children:date?((fullDate?date:date.slice(5).replace('-','/'))+(time?' '+time:'')):'—'}),
+  unlock?jsxs('button',{type:'button',className:'ew-quote-pinned',onClick:unlock,title:workbenchText('取消选中日期'),'aria-label':workbenchText('取消选中日期')+' '+last?.date,children:[stamp,jsx('span',{'aria-hidden':true,children:'×'})]}):stamp,
   jsx('div',{className:'ew-quote-fields',children:fields.map(([label,value])=>jsxs('span',{children:[
    jsx('span',{children:workbenchText(label+' ')}),jsx('span',{children:quoteFormat(value)})]},label))}),
   jsx('span',{className:'ew-quote-volume',children:workbenchText('成交量 '+volumeText)}),
@@ -540,17 +549,20 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
   content=jsxs(react.Fragment,{children:[jsxs('div',{className:'ew-watch-meta',children:search?[jsx(FinancialSymbolSearch,{readOnly,symbols:spec.symbols,onClose:()=>setSearch(false),onPick:s=>{if(save(changeWatchlist(spec,{op:'add',symbol:s}))){setSearch(false);root.current.querySelector('.ew-watch-rows')?.scrollTo?.({top:0})}}})]:[jsx('span',{'aria-live':'polite',children:'我的自选 · '+spec.symbols.length}),jsx('select',{'aria-label':'市场范围',value:spec.market,disabled:readOnly,onChange:e=>save({...spec,market:e.target.value}),children:[['all','全部市场'],['SH','沪市'],['SZ','深市'],['BJ','北交所'],['HK','港股'],['US','美股']].map(([v,t])=>jsx('option',{value:v,children:t},v))}),jsx('button',{type:'button','aria-label':'添加自选股','data-financial-watchlist-add':'',disabled:readOnly,onClick:()=>setSearch(true),children:jsx(FinancialLibraryIcon,{name:'plus'})})]}),jsxs('div',{className:'ew-watch-table','data-with-turnover':showTurnover||undefined,children:[jsxs('div',{className:'ew-watch-columns',children:[jsx('span',{children:'名称 / 代码'}),jsx('span',{children:'最新价'}),jsx('span',{children:'涨跌幅'}),showTurnover&&jsx('span',{title:english?'Turnover (CNY)':'成交额（人民币）',children:english?'Turnover':'成交额'})]}),jsxs('div',{className:'ew-watch-rows',role:'listbox','aria-label':'自选股列表',children:[...rows.map(s=>{const p=quotes.get(s.market+':'+s.code),index=spec.symbols.indexOf(s);return jsxs('div',{className:'ew-watch-row',role:'option','aria-selected':selected?.code===s.code&&selected?.market===s.market,onClick:e=>{e.stopPropagation();if(Date.now()>=dragClick.current)select(s)},'data-stock-code':s.code,'data-stock-market':s.market,'data-insertion':target===index||undefined,'data-moving':moving===s.market+':'+s.code||undefined,tabIndex:0,'aria-label':s.name+' '+s.code+'；右键移除，拖动排序',title:readOnly?undefined:'拖动名称排序 · 右键移除 · Alt + ↑↓ 调整顺序',onContextMenu:e=>{if(readOnly)return;e.preventDefault();e.stopPropagation();const anchor={left:e.clientX,right:e.clientX,top:e.clientY,bottom:e.clientY};setContext({symbol:s,trigger:e.currentTarget,...financialPopoverPosition(anchor,{width:176,height:46},financialCanvasBounds(root.current)),theme:root.current.closest('[data-financial-theme]')?.dataset.financialTheme||root.current.closest('[data-ework-grid]')?.dataset.workbenchStyle})},onKeyDown:e=>{if(readOnly)return;e.stopPropagation();if(['Enter',' '].includes(e.key)){e.preventDefault();select(s)}if(!e.altKey&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();const at=rows.indexOf(s),next=rows[e.key==='Home'?0:e.key==='End'?rows.length-1:Math.max(0,Math.min(rows.length-1,at+(e.key==='ArrowUp'?-1:1)))];select(next);[...root.current.querySelectorAll('[data-stock-code]')].find(row=>row.dataset.stockCode===next?.code&&row.dataset.stockMarket===next?.market)?.focus({preventScroll:true})}if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();save(changeWatchlist(spec,{op:'remove',...s}))}if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();save(changeWatchlist(spec,{op:'move',from:index,to:index+(e.key==='ArrowUp'?-1:1)}))}},onDragOver:e=>{if(drag.current===null||readOnly)return;e.preventDefault();setTarget(index)},onDrop:e=>{e.preventDefault();e.stopPropagation();if(drag.current!==null&&!readOnly){const from=spec.symbols.findIndex(x=>x.code===drag.current.code&&x.market===drag.current.market);if(from>=0)save(changeWatchlist(spec,{op:'move',from,to:index}));}drag.current=null;setTarget(null);setMoving(null)},children:[jsxs('div',{className:'ew-watch-name',draggable:false,onPointerDown:e=>{if(readOnly||e.button!==0)return;e.preventDefault();e.stopPropagation();drag.current={code:s.code,market:s.market,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,to:null};e.currentTarget.setPointerCapture?.(e.pointerId)},onPointerMove:e=>{const own=drag.current;if(!own||own.pointerId!==e.pointerId||Math.hypot(e.clientX-own.startX,e.clientY-own.startY)<4)return;e.preventDefault();e.stopPropagation();own.moved=true;setMoving(own.market+':'+own.code);const row=root.current.ownerDocument.elementFromPoint(e.clientX,e.clientY)?.closest?.('[data-stock-code]');if(!row||!root.current.contains(row))return;own.to={code:row.dataset.stockCode,market:row.dataset.stockMarket};setTarget(spec.symbols.findIndex(x=>x.code===own.to.code&&x.market===own.to.market))},onPointerUp:e=>{const own=drag.current;if(!own||own.pointerId!==e.pointerId)return;e.stopPropagation();drag.current=null;setTarget(null);setMoving(null);if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture?.(e.pointerId);if(own.moved)dragClick.current=Date.now()+250;else{select(s);e.currentTarget.closest('[data-stock-code]')?.focus({preventScroll:true})}if(own.to&&!readOnly){const from=spec.symbols.findIndex(x=>x.code===own.code&&x.market===own.market),to=spec.symbols.findIndex(x=>x.code===own.to.code&&x.market===own.to.market);if(from>=0&&to>=0&&from!==to)save(changeWatchlist(spec,{op:'move',from,to}))}},onPointerCancel:()=>{drag.current=null;setTarget(null);setMoving(null)},onDragStart:e=>{e.stopPropagation();drag.current={code:s.code,market:s.market};e.dataTransfer?.setData('text/x-ework-watch-stock',s.market+':'+s.code)},onDragEnd:()=>{drag.current=null;setTarget(null);setMoving(null)},children:[jsx('small',{className:'ew-watch-market',children:s.market}),jsxs('span',{children:[jsx('strong',{title:s.name,children:s.name}),jsx('small',{children:s.code})]})]}),jsx('span',{className:'ew-watch-price',children:Number.isFinite(p?.price)?p.price.toLocaleString('en-US',{minimumFractionDigits:s.market==='HK'?3:2,maximumFractionDigits:s.market==='HK'?3:2}):'—',title:p?.asOf?(p.quality||'行情')+' '+p.asOf:'行情时点未确认'}),jsx('span',{className:'ew-watch-percent','data-direction':Number.isFinite(p?.changePercent)?p.changePercent>0?'up':p.changePercent<0?'down':'flat':undefined,children:percent(p?.changePercent)}),showTurnover&&amountCell(p),jsx(FinancialDataPulse,{marker:pulse?.quotes[s.market+':'+s.code]})]},s.market+':'+s.code)}),!rows.length&&jsx('div',{className:'ew-financial-empty',children:spec.symbols.length?'此市场暂无自选股':'点击右上角 + 搜索并添加自选股'})]})]}),context&&react_dom.createPortal(jsx('div',{ref:contextMenu,role:'menu','aria-label':'自选股操作',className:'ew-grid-menu ew-financial-row-menu','data-financial-theme':context.theme,style:{left:context.left,top:context.top,width:context.width,maxHeight:context.maxHeight},onKeyDown:e=>{if(e.key==='Escape')setContext(null)},children:jsxs('button',{type:'button',role:'menuitem',autoFocus:true,onClick:()=>{save(changeWatchlist(spec,{op:'remove',...context.symbol}));setContext(null)},children:[jsx(FinancialLibraryIcon,{name:'remove'}),jsx('span',{children:'从自选中移除'})]})}),document.body),notice,footer]})
  }else if(spec.widget==='quote'){
   const capabilities=historyCapabilities[source]??historyCapabilities.default
-  const s=spec.symbols[0],p=quotes.get(s?.market+':'+s?.code),bars=financialPeriodBars(data?.bars??[],spec.period,data?.nativePeriod),last=hovered?.signature===signature?hovered.bar:bars.at(-1),volume=last?.volume,priceDigits=financialPriceDigits(p?.price??bars.at(-1)?.close,s?.market),quoteFormat=v=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:s?.market==='HK'?3:2,maximumFractionDigits:priceDigits}):'—',volumeText=Number.isFinite(volume)?(volume>=1e8?(volume/1e8).toFixed(2)+' 亿':volume>=1e4?(volume/1e4).toFixed(2)+' 万':format(volume)+' ')+(data?.volumeUnit||'原始单位'):'—'
+  const s=spec.symbols[0],p=quotes.get(s?.market+':'+s?.code),bars=financialPeriodBars(data?.bars??[],spec.period,data?.nativePeriod),selected=hovered?.signature===signature?hovered:null
+  const i=selected?bars.findIndex(b=>b.date===selected.date):-1,last=bars[i]??bars.at(-1),volume=last?.volume
+  const pinned=!!selected?.pinned&&i>=0,quote=pinned?financialBarQuote(bars,i):p
+  const priceDigits=financialPriceDigits(quote?.price??bars.at(-1)?.close,s?.market),quoteFormat=v=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:s?.market==='HK'?3:2,maximumFractionDigits:priceDigits}):'—',volumeText=Number.isFinite(volume)?(volume>=1e8?(volume/1e8).toFixed(2)+' 亿':volume>=1e4?(volume/1e4).toFixed(2)+' 万':format(volume)+' ')+(data?.volumeUnit||'原始单位'):'—'
   if(spec.study==='close-drawdown'){
    const analysis=closeDrawdown(bars,spec.visibleBars)
    content=jsxs(react.Fragment,{children:[analysis?
     jsx(FinancialCloseWindow,{analysis,count:spec.visibleBars,volumeUnit:data.volumeUnit,basis:data.basis},signature):
     jsx(FinancialEmptyState,{message:busy?'正在载入日线…':status?financialMessage(status):'等待日线数据',busy,onRetry:!busy&&canRefresh?()=>refresh.current?.():null}),notice,footer]})
-  }else content=jsxs(react.Fragment,{children:[spec.symbolChoices&&jsx(FinancialQuoteChoices,{spec,readOnly,onChange:save}),jsxs('div',{className:'ew-quote-price-line',children:[jsx('strong',{'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:quoteFormat(p?.price??last?.close)}),jsx('span',{className:'ew-quote-change',title:p?.changeBasis,'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:(Number.isFinite(p?.priceChange)?(p.priceChange>0?'+':'')+p.priceChange.toFixed(priceDigits)+'  ':'')+percent(p?.changePercent)}),jsx('small',{'data-ui-preserve':s?true:undefined,children:s?s.name+' · '+s.market:'尚未选择个股'}),jsx('small',{className:'ew-quote-market',children:s?.market==='CRYPTO'?'USD · 现货':s?.market==='HK'?'HKD · 香港':s?.market==='US'?'USD · 美国':s?'CNY · 中国':'—'}),jsx(FinancialDataPulse,{marker:p?pulse?.quotes[s?.market+':'+s?.code]:pulse?.chart})]}),jsx(FinancialQuoteDetails,{last,period:spec.period,quoteFormat,volumeText,pulse}),jsxs('div',{className:'ew-quote-controls',children:[
+  }else content=jsxs(react.Fragment,{children:[spec.symbolChoices&&jsx(FinancialQuoteChoices,{spec,readOnly,onChange:save}),jsxs('div',{className:'ew-quote-price-line',children:[jsx('strong',{'data-direction':quote?.changePercent>0?'up':quote?.changePercent<0?'down':undefined,children:quoteFormat(quote?.price??bars.at(-1)?.close)}),jsx('span',{className:'ew-quote-change',title:pinned?workbenchText('与上一根收盘价相比'):quote?.changeBasis,'data-direction':quote?.changePercent>0?'up':quote?.changePercent<0?'down':undefined,children:(Number.isFinite(quote?.priceChange)?(quote.priceChange>0?'+':'')+quote.priceChange.toFixed(priceDigits)+'  ':'')+percent(quote?.changePercent)}),jsx('small',{'data-ui-preserve':s?true:undefined,children:s?s.name+' · '+s.market:'尚未选择个股'}),jsx('small',{className:'ew-quote-market',children:s?.market==='CRYPTO'?'USD · 现货':s?.market==='HK'?'HKD · 香港':s?.market==='US'?'USD · 美国':s?'CNY · 中国':'—'}),!pinned&&jsx(FinancialDataPulse,{marker:p?pulse?.quotes[s?.market+':'+s?.code]:pulse?.chart})]}),jsx(FinancialQuoteDetails,{last,period:spec.period,quoteFormat,volumeText,pulse,unlock:pinned?()=>setHovered(null):null}),jsxs('div',{className:'ew-quote-controls',children:[
    jsx('div',{className:'ew-quote-indicators',role:'group','aria-label':workbenchText('图表指标'),children:['VOL','MACD','MA'].map(v=>jsx('button',{type:'button',title:workbenchText(({VOL:'成交量',MA:'移动平均线',MACD:'指数平滑异同移动平均线'})[v]),'data-indicator':v,disabled:readOnly,'aria-pressed':spec.indicators.includes(v),onClick:()=>save({...spec,indicators:spec.indicators.includes(v)?spec.indicators.filter(x=>x!==v):[...spec.indicators,v]}),children:v},v))}),
    jsx('div',{className:'ew-quote-periods',role:'group','aria-label':workbenchText('行情周期'),children:[['1m','分时'],['1h','小时K'],['1d','日K'],['1w','周K'],['1mo','月K'],['1y','年K']].filter(([period])=>capabilities.periods.includes(period)).map(([v,t])=>jsx('button',{type:'button',disabled:readOnly||(historical&&v==='1m'),title:historical&&v==='1m'?'历史用例仅包含日K及以上周期':undefined,'aria-pressed':spec.period===v,onClick:()=>save({...spec,period:v}),children:t},v))}),
    capabilities.adjustments.length>1&&jsx('select',{'aria-label':'复权方式',value:spec.adjustment,disabled:readOnly||!!historical,title:historical?'历史快照：不复权':capabilities.adjustments.length===1?'当前数据源仅支持不复权':undefined,onChange:e=>{if(capabilities.adjustments.includes(e.target.value))save({...spec,adjustment:e.target.value})},children:[['none','不复权'],['forward','前复权'],['backward','后复权']].map(([v,t])=>jsx('option',{value:v,disabled:!capabilities.adjustments.includes(v),children:t},v))})
-  ]}),bars.length?jsx(FinancialPriceChart,{bars,market:s?.market,period:spec.period,initialCount:financialQuoteRange(bars,spec.period,spec.title,spec.visibleBars),nativePeriod:true,indicators:spec.indicators,volumeUnit:data.volumeUnit??'原始单位',pulse:pulse?.chart,onFocusBar:bar=>setHovered(bar?{signature,bar}:null)}):jsx(FinancialEmptyState,{message:busy?'正在载入行情…':status?financialMessage(status):'请选择个股以载入行情',busy,onRetry:!busy&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null}),notice,footer]})
+  ]}),bars.length?jsx(FinancialPriceChart,{bars,market:s?.market,period:spec.period,initialCount:financialQuoteRange(bars,spec.period,spec.title,spec.visibleBars),nativePeriod:true,indicators:spec.indicators,volumeUnit:data.volumeUnit??'原始单位',pulse:pulse?.chart,selected,onFocusBar:pick=>setHovered(pick?{signature,...pick}:null)}):jsx(FinancialEmptyState,{message:busy?'正在载入行情…':status?financialMessage(status):'请选择个股以载入行情',busy,onRetry:!busy&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null}),notice,footer]})
  }else if(documentView)content=jsxs(react.Fragment,{children:[
   jsx(FinancialDocumentPanel,{documents,spec,busy,failed,status,canRefresh,onRefresh:()=>refresh.current?.()},requestSignature),footer
  ]})
@@ -592,10 +604,10 @@ export function FinancialSparkline({values,change}){
  const min=Math.min(...series),max=Math.max(...series),range=Math.max(max-min,max*.001),points=series.map((v,i)=>(i*140/(series.length-1)).toFixed(2)+','+(48-(v-min)/range*40).toFixed(2)).join(' '),color='var(--fw-sparkline,'+(change>0?'var(--fw-positive)':change<0?'var(--fw-negative)':'var(--fw-muted)')+')'
  return jsxs('svg',{'data-financial-sparkline':'',viewBox:'0 0 140 56',preserveAspectRatio:'none',role:'img','aria-label':'近期收盘走势',children:[jsx('polygon',{points:'0,56 '+points+' 140,56',fill:color,opacity:.12}),jsx('polyline',{points,fill:'none',stroke:color,strokeWidth:1.2,vectorEffect:'non-scaling-stroke'})]})
 }
-export function FinancialPriceChart({bars,market,period,nativePeriod=false,indicators,volumeUnit,pulse,onFocusBar,initialCount}){
- const {jsx,jsxs}=react_jsx_runtime,root=react.useRef(null),pan=react.useRef(null),wheelHandler=react.useRef(null),[panning,setPanning]=react.useState(false),chartId=react.useId().replace(/:/g,''),[size,setSize]=react.useState({width:684,height:452}),[hover,setHover]=react.useState(null),[view,setView]=react.useState({count:initialCount??(period==='1m'?500:96),end:0})
+export function FinancialPriceChart({bars,market,period,nativePeriod=false,indicators,volumeUnit,pulse,selected,onFocusBar,initialCount}){
+ const {jsx,jsxs}=react_jsx_runtime,root=react.useRef(null),pan=react.useRef(null),wheelHandler=react.useRef(null),[panning,setPanning]=react.useState(false),chartId=react.useId().replace(/:/g,''),[size,setSize]=react.useState({width:684,height:452}),[view,setView]=react.useState({count:initialCount??(period==='1m'?500:96),end:0})
  react.useLayoutEffect(()=>{const el=root.current;if(!el)return;const measure=()=>{const r=el.getBoundingClientRect();if(r.width>0&&r.height>0)setSize({width:r.width,height:r.height})};measure();const observer=new ResizeObserver(measure);observer.observe(el);return()=>observer.disconnect()},[])
- react.useEffect(()=>{setView({count:initialCount??(period==='1m'?500:96),end:0});setHover(null);pan.current=null;setPanning(false)},[period,initialCount])
+ react.useEffect(()=>{setView({count:initialCount??(period==='1m'?500:96),end:0});onFocusBar?.(null);pan.current=null;setPanning(false)},[period,initialCount])
  // React delegates wheel listeners as passive; a native listener keeps chart
  // gestures from also scrolling the canvas or zooming the browser.
  react.useEffect(()=>{const element=root.current;if(!element)return;const wheel=e=>wheelHandler.current?.(e);element.addEventListener('wheel',wheel,{passive:false});return()=>element.removeEventListener('wheel',wheel)},[])
@@ -608,13 +620,14 @@ export function FinancialPriceChart({bars,market,period,nativePeriod=false,indic
  const budget=panes?Math.floor((h-foot-top-63)/panes):0
  const paneHeight=budget>=50?Math.min(76,budget):panes?23:0
  const priceBottom=h-foot-panes*paneHeight,lo=Math.min(...series.map(b=>b.low)),hi=Math.max(...series.map(b=>b.high)),pad=Math.max((hi-lo)*.06,hi*.003)
- const rawStep=(hi-lo+2*pad)/Math.min(4,Math.max(1,Math.floor((priceBottom-top)/19))),power=10**Math.floor(Math.log10(Math.max(rawStep,.000001))),tick=[1,2,2.5,5,10].find(v=>v*power>=rawStep)*power,min=Math.floor((lo-pad)/tick)*tick,max=Math.max(min+tick,Math.ceil((hi+pad)/tick)*tick),y=v=>top+(max-v)/(max-min)*(priceBottom-top),last=series.at(-1),colors=['var(--fw-ma-1)','var(--fw-ma-2)','var(--fw-ma-3)','var(--fw-ma-4)'],maKeys=['ma5','ma10','ma20','ma30'],focus=hover===null?n-1:Math.min(n-1,Math.max(0,hover)),current=series[focus],fmt=v=>Number.isFinite(v)?v.toFixed(priceDigits):'—',path=(values,mapY)=>values.map((v,i)=>Number.isFinite(v)?(i===0||!Number.isFinite(values[i-1])?'M':'L')+x(i).toFixed(2)+','+mapY(v).toFixed(2):'').join(' '),rows=[]
+ const rawStep=(hi-lo+2*pad)/Math.min(4,Math.max(1,Math.floor((priceBottom-top)/19))),power=10**Math.floor(Math.log10(Math.max(rawStep,.000001))),tick=[1,2,2.5,5,10].find(v=>v*power>=rawStep)*power,min=Math.floor((lo-pad)/tick)*tick,max=Math.max(min+tick,Math.ceil((hi+pad)/tick)*tick),y=v=>top+(max-v)/(max-min)*(priceBottom-top),last=series.at(-1),colors=['var(--fw-ma-1)','var(--fw-ma-2)','var(--fw-ma-3)','var(--fw-ma-4)'],maKeys=['ma5','ma10','ma20','ma30'],index=selected?series.findIndex(b=>b.date===selected.date):-1,focus=index<0?n-1:index,current=series[focus],fmt=v=>Number.isFinite(v)?v.toFixed(priceDigits):'—',path=(values,mapY)=>values.map((v,i)=>Number.isFinite(v)?(i===0||!Number.isFinite(values[i-1])?'M':'L')+x(i).toFixed(2)+','+mapY(v).toFixed(2):'').join(' '),rows=[]
  const text=(key,value,X,Y,color='var(--fw-muted)',anchor='start')=>jsx('text',{x:X,y:Y,textAnchor:anchor,fill:color,fontSize:11,children:value},key)
+ const marked=selected?.pinned?current:last
  let labelY=-Infinity
  for(let v=max,i=0;v>=min-tick/100&&i<8;v-=tick,i++){
   const Y=y(v)
   rows.push(jsx('line',{x1:left,x2:right,y1:Y,y2:Y,stroke:'var(--fw-grid)',strokeWidth:.7},'g'+i))
-  if(h>=110&&Y-labelY>=16&&Math.abs(Y-y(last.close))>=18){
+  if(h>=110&&Y-labelY>=16&&Math.abs(Y-y(marked.close))>=18){
    rows.push(text('t'+i,fmt(v),w,Y+4,undefined,'end'))
    labelY=Y
   }
@@ -624,8 +637,8 @@ export function FinancialPriceChart({bars,market,period,nativePeriod=false,indic
  const candleWidth=Math.min(12,Math.max(1,step*.56))
  if(period==='1m')rows.push(jsx('path',{'data-chart-series':'intraday',d:path(series.map(b=>b.close),y),fill:'none',stroke:'var(--fw-ma-1)',strokeWidth:1.2,clipPath:'url(#'+chartId+')'},'intraday-price'));else series.forEach((b,i)=>{const color=b.close>=b.open?'var(--fw-positive)':'var(--fw-negative)';rows.push(jsx('line',{x1:x(i),x2:x(i),y1:y(b.high),y2:y(b.low),stroke:color,strokeWidth:1,clipPath:'url(#'+chartId+')'},'wick'+i),jsx('rect',{x:x(i)-candleWidth/2,y:Math.min(y(b.open),y(b.close)),width:candleWidth,height:Math.max(.8,Math.abs(y(b.close)-y(b.open))),fill:color,clipPath:'url(#'+chartId+')'},'body'+i))})
  if(indicators.includes('MA'))maKeys.forEach((key,i)=>rows.push(jsx('path',{d:path(shown[key],y),fill:'none',stroke:colors[i],strokeWidth:1.2,clipPath:'url(#'+chartId+')'},key)))
- const lastY=Math.min(priceBottom,Math.max(top,y(last.close))),priceColor=last.close>=last.open?'var(--fw-positive)':'var(--fw-negative)'
- rows.push(jsx('line',{x1:left,x2:right,y1:lastY,y2:lastY,stroke:priceColor,strokeDasharray:'2 3',strokeWidth:.6},'lastLine'),jsx('rect',{x:right+6,y:lastY-10,width:axisWidth-6,height:20,rx:2,fill:priceColor},'lastBox'),text('lastValue',fmt(last.close),right+(axisWidth+6)/2,lastY+4,'#fff','middle'))
+ const lastY=Math.min(priceBottom,Math.max(top,y(marked.close))),priceColor=marked.close>=marked.open?'var(--fw-positive)':'var(--fw-negative)'
+ rows.push(jsx('line',{x1:left,x2:right,y1:lastY,y2:lastY,stroke:priceColor,strokeDasharray:'2 3',strokeWidth:.6},'lastLine'),jsx('rect',{x:right+6,y:lastY-10,width:axisWidth-6,height:20,rx:2,fill:priceColor},'lastBox'),text('lastValue',fmt(marked.close),right+(axisWidth+6)/2,lastY+4,'#fff','middle'))
  let base=priceBottom+12
  if(vol){const volTop=base+18,volBottom=base+paneHeight-14,maxVolume=Math.max(1,...series.map(b=>b.volume??0)),scale=maxVolume>=1e8?1e8:maxVolume>=1e4?1e4:1,unit=(scale===1e8?'亿':scale===1e4?'万':'')+volumeUnit,vy=v=>volBottom-v/maxVolume*(volBottom-volTop),vfmt=v=>Number.isFinite(v)?(v/scale).toFixed(2):'—'
  rows.push(text('vol-label','VOL(5,10)  '+vfmt(current.volume)+' '+unit,left,base+8),...(w>=520?[text('vol-ma5','MA5 '+vfmt(shown.volume5[focus]),right*.33,base+8,colors[0]),text('vol-ma10','MA10 '+vfmt(shown.volume10[focus]),right*.62,base+8,colors[2])]:[]))
@@ -643,13 +656,22 @@ export function FinancialPriceChart({bars,market,period,nativePeriod=false,indic
  for(const v of amplitude>=16?[-magnitude,0,magnitude]:[0])rows.push(jsx('line',{x1:left,x2:right,y1:my(v),y2:my(v),stroke:'var(--fw-grid)',strokeWidth:.7},'macd-grid'+v),text('macd-axis'+v,fmt(v),w,my(v)+4,undefined,'end'))
  shown.macd.forEach((v,i)=>rows.push(jsx('rect',{x:x(i)-candleWidth/2,y:Math.min(mid,my(v.histogram)),width:candleWidth,height:Math.max(.5,Math.abs(my(v.histogram)-mid)),fill:v.histogram>=0?'var(--fw-positive)':'var(--fw-negative)'},'macd'+i)))
  ;['dif','dea'].forEach((key,i)=>rows.push(jsx('path',{d:path(shown.macd.map(v=>v[key]),my),fill:'none',stroke:i?colors[2]:colors[0],strokeWidth:1},key)))}}
- if(hover!==null)rows.push(jsx('line',{x1:x(focus),x2:x(focus),y1:top,y2:h-24,stroke:'var(--fw-muted)',strokeDasharray:'3 3',strokeWidth:.7},'crosshair'),jsx('line',{x1:left,x2:right,y1:y(current.close),y2:y(current.close),stroke:'var(--fw-muted)',strokeDasharray:'3 3',strokeWidth:.7},'crosshair-horizontal'))
- const focusBar=index=>{const value=Math.min(n-1,Math.max(0,index));setHover(value);onFocusBar?.(series[value])},reset=()=>{setView({count:initialCount??(period==='1m'?500:96),end:0});setHover(null);onFocusBar?.(null);pan.current=null;setPanning(false)}
+ // Resolve a selected date against each new price response, never the
+ // previous array index or stale OHLC values.
+ react.useLayoutEffect(()=>{if(selected&&index<0)onFocusBar?.(null)},[index,selected?.date])
+ if(selected?.pinned)rows.push(jsx('circle',{'data-chart-close':current.close,cx:x(focus),cy:lastY,r:3.6,stroke:'var(--fw-card)',strokeWidth:1.25,fill:'var(--fw-accent)'},'pinned-price'))
+ if(index>=0)rows.push(jsx('line',{x1:x(focus),x2:x(focus),y1:top,y2:h-24,stroke:'var(--fw-muted)',strokeDasharray:'3 3',strokeWidth:.7},'crosshair'),!selected?.pinned&&jsx('line',{x1:left,x2:right,y1:y(current.close),y2:y(current.close),stroke:'var(--fw-muted)',strokeDasharray:'3 3',strokeWidth:.7},'crosshair-horizontal'))
+ const focusBar=(position,pinned=false)=>{
+  const date=series[Math.max(0,Math.min(n-1,position))]?.date
+  if(date&&(selected?.date!==date||selected?.pinned!==pinned))onFocusBar?.({date,pinned})
+ }
+ const release=()=>{pan.current=null;setPanning(false)}
+ const reset=()=>{setView({count:initialCount??(period==='1m'?500:96),end:0});onFocusBar?.(null);release()}
  const maximum=Math.max(24,initialCount??0,Math.floor(size.width/(period==='1m'?1:4)))
  wheelHandler.current=e=>{
   if(root.current.closest('[data-research-node-id]')?.getAttribute('data-selected')!=='true')return
   e.preventDefault();e.stopPropagation();const r=root.current.getBoundingClientRect(),factor=e.deltaMode===1?16:e.deltaMode===2?r.height||size.height:1,dx=(e.deltaX||0)*factor,dy=(e.deltaY||0)*factor,horizontal=!e.ctrlKey&&(e.shiftKey||Math.abs(dx)>Math.abs(dy)),fraction=Math.min(1,Math.max(0,((Number.isFinite(e.clientX)?e.clientX:r.left+right/2)-r.left-left)/(right-left)))
-  setHover(null);onFocusBar?.(null)
+  onFocusBar?.(null)
   setView(v=>{const current=Math.max(1,Math.min(v.count,grouped.length,maximum)),oldEnd=Math.min(v.end,Math.max(0,grouped.length-current))
    if(horizontal){const delta=e.shiftKey&&Math.abs(dy)>=Math.abs(dx)?dy:dx;return {count:current,end:Math.min(grouped.length-current,Math.max(0,oldEnd-Math.round(delta/(right-left)*current)))}}
    if(!dy)return v
@@ -657,7 +679,64 @@ export function FinancialPriceChart({bars,market,period,nativePeriod=false,indic
    return {count:next,end:Math.min(grouped.length-next,Math.max(0,Math.round(oldEnd+(current-next)*(1-fraction))))}
   })
  }
- return jsxs('div',{ref:root,className:'ew-price-chart','data-financial-chart':'','data-from':series[0].date,'data-through':last.date,'data-bars':n,'data-chart-compact':compact||undefined,'data-chart-panning':panning||undefined,onMouseLeave:()=>{if(!pan.current){setHover(null);onFocusBar?.(null)}},onDoubleClick:reset,onPointerDown:e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();setHover(null);onFocusBar?.(null);setPanning(true);pan.current={x:e.clientX,end:Math.min(view.end,grouped.length-count),pointerId:e.pointerId};e.currentTarget.setPointerCapture?.(e.pointerId);e.currentTarget.querySelector('svg')?.focus({preventScroll:true})},onPointerMove:e=>{const r=root.current.getBoundingClientRect();const gesture=pan.current;if(gesture?.pointerId===e.pointerId){const nextEnd=Math.min(grouped.length-count,Math.max(0,gesture.end+Math.round((e.clientX-gesture.x)/step)));setView(v=>({...v,end:nextEnd}));return}focusBar(Math.floor((e.clientX-r.left-left)/step))},onPointerUp:e=>{pan.current=null;setPanning(false);if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)},onPointerCancel:()=>{pan.current=null;setPanning(false)},onLostPointerCapture:()=>{pan.current=null;setPanning(false)},children:[jsx('svg',{width:'100%',height:'100%',viewBox:'0 0 '+w+' '+h,tabIndex:0,role:'img','aria-label':[period==='1m'?'分时价格':'K线',indicators.includes('MA')&&'均线',vol&&'成交量',macd&&'MACD'].filter(Boolean).join('、')+'行情图，'+series[0].date+' 至 '+last.date+'；方向键查看，滚轮缩放，拖动浏览，双击复位',onKeyDown:e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();e.stopPropagation();focusBar(e.key==='Home'?0:e.key==='End'?n-1:focus+(e.key==='ArrowLeft'?-1:1))}if(e.key==='Escape'){setHover(null);onFocusBar?.(null)}},children:[jsx('defs',{children:jsx('clipPath',{id:chartId,children:jsx('rect',{x:left,y:top,width:right-left,height:Math.max(1,priceBottom-top)})})},'price-clip'),...rows]}),legendRows>0&&jsx('div',{className:'ew-chart-legend','data-rows':legendRows,children:maKeys.map((key,i)=>jsxs('span',{style:{'--ma-color':colors[i]},children:[jsx('span',{children:key.toUpperCase()}),fmt(shown[key][focus])]},key))}),jsx(FinancialDataPulse,{marker:pulse})]})
+ const barAt=event=>Math.floor((event.clientX-root.current.getBoundingClientRect().left-left)/step)
+ const pointerDown=e=>{
+  if(e.button!==0||pan.current)return
+  e.preventDefault()
+  e.stopPropagation()
+  pan.current={x:e.clientX,y:e.clientY,end:Math.min(view.end,grouped.length-count),pointerId:e.pointerId}
+  e.currentTarget.setPointerCapture?.(e.pointerId)
+  e.currentTarget.dataset.pointerFocus='true'
+  e.currentTarget.querySelector('svg')?.focus({preventScroll:true})
+ }
+ const pointerMove=e=>{
+  const gesture=pan.current
+  if(!gesture){if(!selected?.pinned&&!e.buttons)focusBar(barAt(e));return}
+  if(gesture.pointerId!==e.pointerId)return
+  const delta=e.clientX-gesture.x
+  if(!gesture.moved){
+   if(Math.abs(delta)<4&&Math.abs(e.clientY-gesture.y)<4)return
+   gesture.moved=true
+   setPanning(true)
+   onFocusBar?.(null)
+  }
+  const nextEnd=Math.min(grouped.length-count,Math.max(0,gesture.end+Math.round(delta/step)))
+  setView(v=>v.end===nextEnd?v:{...v,end:nextEnd})
+ }
+ const pointerUp=e=>{
+  const gesture=pan.current
+  if(!gesture||gesture.pointerId!==e.pointerId)return
+  if(!gesture.moved&&Math.abs(e.clientX-gesture.x)<4&&Math.abs(e.clientY-gesture.y)<4){
+   const i=barAt(e)
+   if(i>=0&&i<n){
+    if(selected?.pinned&&i===index)onFocusBar?.(null)
+    else focusBar(i,true)
+   }
+  }
+  release()
+  if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)
+ }
+ const onKeyDown=e=>{
+  delete root.current.dataset.pointerFocus
+  const move=['ArrowLeft','ArrowRight','Home','End'].includes(e.key)
+  if(!move&&!['Enter',' '].includes(e.key)&&!(e.key==='Escape'&&selected))return
+  e.preventDefault()
+  e.stopPropagation()
+  if(move)focusBar(e.key==='Home'?0:e.key==='End'?n-1:focus+(e.key==='ArrowLeft'?-1:1),!!selected?.pinned)
+  else if(e.key==='Escape'||selected?.pinned)onFocusBar?.(null)
+  else focusBar(focus,true)
+ }
+ return jsxs('div',{ref:root,className:'ew-price-chart','data-financial-chart':'','data-from':series[0].date,'data-through':last.date,
+  'data-bars':n,'data-chart-compact':compact||undefined,'data-chart-panning':panning||undefined,
+  'data-chart-pinned':selected?.pinned?selected.date:undefined,
+  onMouseLeave:()=>{if(!pan.current&&selected&&!selected.pinned)onFocusBar?.(null)},
+  onDoubleClick:reset,onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerUp,
+  onPointerCancel:release,onLostPointerCapture:release,children:[
+   jsx('svg',{width:'100%',height:'100%',viewBox:'0 0 '+w+' '+h,tabIndex:0,role:'img',
+    'aria-keyshortcuts':'ArrowLeft ArrowRight Home End Enter Space Escape',
+    'aria-description':workbenchText('单击选中日期，再次单击或按 Esc 取消'),
+    'aria-label':[period==='1m'?'分时价格':'K线',indicators.includes('MA')&&'均线',vol&&'成交量',macd&&'MACD'].filter(Boolean).join('、')+'行情图，'+series[0].date+' 至 '+last.date+'；方向键查看，滚轮缩放，拖动浏览，双击复位',
+    onKeyDown,onBlur:()=>{if(root.current)delete root.current.dataset.pointerFocus},children:[jsx('defs',{children:jsx('clipPath',{id:chartId,children:jsx('rect',{x:left,y:top,width:right-left,height:Math.max(1,priceBottom-top)})})},'price-clip'),...rows]}),legendRows>0&&jsx('div',{className:'ew-chart-legend','data-rows':legendRows,children:maKeys.map((key,i)=>jsxs('span',{style:{'--ma-color':colors[i]},children:[jsx('span',{children:key.toUpperCase()}),fmt(shown[key][focus])]},key))}),jsx(FinancialDataPulse,{marker:pulse})]})
 }
 export function patchFinancialWidgetClient(source){
  source=installResearchContainerChart(source)
@@ -670,7 +749,7 @@ export function patchFinancialWidgetClient(source){
  const iconAliases={disclosure:'announcements',performance:'quote',cashflow:'indices',dividends:'calendar','research-reports':'news','financial-filings':'announcements'}
  const iconCss=Object.entries({...icons,...Object.fromEntries(Object.entries(iconAliases).map(([name,icon])=>[name,icons[icon]]))}).map(([name,url])=>'.ew-financial-icon[data-financial-icon='+name+']{mask-image:url("'+url+'");-webkit-mask-image:url("'+url+'")}').join('\n')
  const sourceContracts={historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialCryptoCodes,financialBitfinexCodes,financialDocumentWidgets,financialFundamentalWidgets,componentLibraryCategories,componentLibraryMenuCategories}
- const definitions=start+'\nconst financialWidgetSinks=new Map(),financialLinkSinks=new Map();\n'+Object.entries(sourceContracts).map(([name,value])=>'const '+name+'='+JSON.stringify(value)+';').join('\n')+'\n'+[...Object.values(customLibrary),componentLibraryBuiltins,financialFundamentalSymbol,...fundamentalViews,financialWidgetSources,financialWidgetSourceId,financialMergeWidgetData,financialQuoteRange,financialTurnoverDisplay,financialPriceDigits,FinancialQuoteDetails,financialIndexCatalog,FinancialIndicesSettings,financialPopoverPosition,financialCanvasBounds,financialObserveTheme,financialMessage,FinancialEmptyState,financialWidgetDefaults,financialWidgetSpec,changeWatchlist,financialSelectedSymbol,financialLinkSourceId,financialCanLink,financialNewsQuery,synchronizeFinancialLinks,financialWidgetDimensions,financialIndicators,financialPeriodBars,financialCandlestickSnapshot,FinancialCandlestickSnapshot,FinancialLibraryIcon,FinancialLibrary,FinancialSymbolSearch,FinancialQuoteSelector,FinancialQuoteChoices,FinancialNewsSearch,financialOpenArticle,FinancialDataPulse,financialNewsTime,financialQuoteInfo,FinancialNewsItem,FinancialAnnouncementItem,FinancialConnectionPort,FinancialConnections,FinancialFuturesDirectory,validFuturesDirectory,FinancialFuturesPanel,financialIndexStudy,FinancialIndexComparison,closeDrawdown,FinancialClosePlot,FinancialCloseWindow,FinancialWidget,FinancialSparkline,FinancialPriceChart].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-financial-widget-style");if(!style){style=document.createElement("style");style.id="ework-financial-widget-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(css+'\n'+iconCss+'\n.ew-financial-widget{--fw-chevron:url(\"'+icons.chevron+'\")}')+';}\n'+end
+ const definitions=start+'\nconst financialWidgetSinks=new Map(),financialLinkSinks=new Map();\n'+Object.entries(sourceContracts).map(([name,value])=>'const '+name+'='+JSON.stringify(value)+';').join('\n')+'\n'+[...Object.values(customLibrary),componentLibraryBuiltins,financialFundamentalSymbol,...fundamentalViews,financialWidgetSources,financialWidgetSourceId,financialMergeWidgetData,financialQuoteRange,financialTurnoverDisplay,financialPriceDigits,financialBarQuote,FinancialQuoteDetails,financialIndexCatalog,FinancialIndicesSettings,financialPopoverPosition,financialCanvasBounds,financialObserveTheme,financialMessage,FinancialEmptyState,financialWidgetDefaults,financialWidgetSpec,changeWatchlist,financialSelectedSymbol,financialLinkSourceId,financialCanLink,financialNewsQuery,synchronizeFinancialLinks,financialWidgetDimensions,financialIndicators,financialPeriodBars,financialCandlestickSnapshot,FinancialCandlestickSnapshot,FinancialLibraryIcon,FinancialLibrary,FinancialSymbolSearch,FinancialQuoteSelector,FinancialQuoteChoices,FinancialNewsSearch,financialOpenArticle,FinancialDataPulse,financialNewsTime,financialQuoteInfo,FinancialNewsItem,FinancialAnnouncementItem,FinancialConnectionPort,FinancialConnections,FinancialFuturesDirectory,validFuturesDirectory,FinancialFuturesPanel,financialIndexStudy,FinancialIndexComparison,closeDrawdown,FinancialClosePlot,FinancialCloseWindow,FinancialWidget,FinancialSparkline,FinancialPriceChart].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-financial-widget-style");if(!style){style=document.createElement("style");style.id="ework-financial-widget-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(css+'\n'+iconCss+'\n.ew-financial-widget{--fw-chevron:url(\"'+icons.chevron+'\")}')+';}\n'+end
  if(source.includes(start)){const a=source.indexOf(start),b=source.indexOf(end,a);if(b<0)throw Error('Financial widget boundary missing');source=source.slice(0,a)+definitions+source.slice(b+end.length)}else{const a='function createResearchWorkspaceSession(storage, sessionId) {';if(source.split(a).length!==2)throw Error('Financial workspace missing');source=source.replace(a,definitions+'\n'+a)}
  source=source.replace(/createFinancialWidget\(widget\)\{[\s\S]*?\},\s*(?=createContainerDraft\(placement)/, '');
  source=source.replace(/if\(node\.containerSpec\?\.type==='financial-widget'\)return \([\s\S]*?\)\[node\.containerSpec\.widget\];/, "if(node.containerSpec?.type==='financial-widget')return financialWidgetDimensions(node.containerSpec);");

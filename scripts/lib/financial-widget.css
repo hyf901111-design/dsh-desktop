@@ -209,8 +209,14 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  body .ew-quote-price-line>.ew-quote-market{margin-left:auto;flex:none;text-align:right;font-size:11px}
  body :is(.ew-quote-price-line,.ew-indices-grid) [data-direction=up]{color:var(--fw-positive)!important}
  body :is(.ew-quote-price-line,.ew-indices-grid) [data-direction=down]{color:var(--fw-negative)!important}
- body .ew-quote-ohlc{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 12px;padding:0 6px 3px;min-height:22px;flex:none;font:400 11px/17px Inter,system-ui;font-variant-numeric:tabular-nums;color:var(--fw-text);white-space:nowrap}
+ body .ew-quote-ohlc{display:flex;flex-wrap:wrap;align-items:center;gap:1px 12px;padding:0 6px 3px;min-height:22px;flex:none;font:400 11px/17px Inter,system-ui;font-variant-numeric:tabular-nums;color:var(--fw-text);white-space:nowrap}
  body .ew-quote-ohlc>:is(time,.ew-quote-volume){color:var(--fw-muted)}
+ body .ew-quote-ohlc>time{display:inline-flex;align-items:center;min-height:24px}
+ body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-quote-ohlc button.ew-quote-pinned{
+  display:flex;align-items:center;gap:4px;padding:0!important;min-height:24px!important;
+  font:inherit!important;color:color-mix(in srgb,var(--fw-accent) 67%,var(--fw-text))!important
+ }
+ body .ew-quote-pinned>span{font-size:15px;line-height:1}
  body .ew-quote-ohlc>.ew-quote-volume{margin-inline-start:auto}
  body .ew-quote-fields{display:contents}
  body .ew-quote-fields>span{white-space:nowrap}
@@ -292,12 +298,13 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
   }
  }
  body .ew-price-chart{position:relative;flex:1;min-height:0;margin:0 6px;min-width:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;overscroll-behavior:contain}
+ body .ew-price-chart[data-chart-pinned]{cursor:crosshair}
  body .ew-price-chart[data-chart-panning=true]{cursor:grabbing}
  @container financial-widget (min-height:241px){
   body .ew-financial-quote .ew-price-chart{min-height:158px}
  }
  body .ew-price-chart svg{display:block;outline:none}
- body .ew-price-chart svg:focus-visible{outline:2px solid var(--fw-ma-1);outline-offset:-2px}
+ body .ew-price-chart:not([data-pointer-focus]):has(svg:focus-visible){outline:2px solid var(--fw-ma-1);outline-offset:1px}
  body .ew-chart-legend{
   display:grid;grid-template-columns:repeat(4,max-content);justify-content:space-between;row-gap:2px;
   position:absolute;inset:2px 0 auto;line-height:16px;font-size:11px;font-variant-numeric:tabular-nums;
