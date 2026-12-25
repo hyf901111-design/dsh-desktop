@@ -1,6 +1,7 @@
 import { mentionAt, moveMention } from './chat-behavior'
 import { esc } from './collaboration'
-import { portrait, type Identity } from './identity'
+import { memberName, type Identity } from './identity'
+import { portrait } from './portraits'
 
 // Mentions address people in the text. Only the member picker can change
 // the audience. Replacing or removing a mention never widens that audience.
@@ -124,9 +125,9 @@ export class Mentions {
             '"><span class="portrait">' +
             portrait(p) +
             '</span><span class="clip">' +
-            esc(p.name) +
+            esc(memberName(p, this.people)) +
             '</span><small class="clip">' +
-            (p.mine ? '我的' : esc(p.owner)) +
+            (p.mine ? '我的' : '') +
             '</small></button>',
         )
         .join('') + '<small>提及不改变群聊范围</small>'
@@ -147,9 +148,7 @@ export class Mentions {
   select(id?: string) {
     const person = this.people.find((p) => p.id === id)
     if (!person || this.field.readOnly) return
-    const duplicate = this.people.some((p) => p.id !== id && p.name === person.name)
-    const suffix = duplicate ? '（' + (person.mine ? '我' : person.owner) + '）' : ''
-    this.insert('@' + person.name + suffix + ' ')
+    this.insert('@' + memberName(person, this.people) + ' ')
     this.hide()
   }
   private insert(value: string) {

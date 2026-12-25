@@ -3,6 +3,7 @@ import { visibleReplyText } from '../../../packages/presentation-editor/overlay/
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
 import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
+import { DigitalAvatar } from './digital-avatar'
 import { AssistantFace } from './assistant-face'
 import { assistantImages } from './assistant-images'
 import { useContactAvatar } from './contact-avatar'
@@ -57,10 +58,12 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
   </button>
 }
 
-export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character, personId }: {
+export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character, personId, assistantOwnerId, appearance }: {
   name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean; character?: string; personId?: string
+  assistantOwnerId?: string | null; appearance?: AthenaIdentity['appearance']
 }) {
   const remote = useContactAvatar(!group && !athena && !self && !image ? personId : undefined)
+  if (athena && assistantOwnerId) return <DigitalAvatar person={{ id: assistantOwnerId, character, appearance }} />
   if (athena) {
     const artwork = assistantImages[character]
     const original = character === 'athena' || !artwork
@@ -206,24 +209,24 @@ export function InlineVideoAttachment({ attachment, load, videoSource, open }: {
   </div>
 }
 
-export function ContactAssistantButton({ identity, contactName, open }: { identity: AthenaIdentity; contactName?: string; open: () => void }) {
+export function ContactAssistantButton({ identity, contactName, open }: { identity: AthenaIdentity & { ownerId?: string }; contactName?: string; open: () => void }) {
   const label = `与 ${identity.name} 聊天`
   const compact = contactName !== undefined
   return <button type="button" className={compact ? 'im-contact-assistant-shortcut' : 'im-profile-assistant'}
     aria-label={compact ? `${contactName}的主智能体` : label} aria-description={compact ? label : undefined}
     title={compact ? undefined : label} onClick={open}>
-    <Avatar name={identity.name} athena character={identity.character} />
+    <Avatar name={identity.name} athena character={identity.character} assistantOwnerId={identity.ownerId} appearance={identity.appearance} />
     {!compact && <><span><strong>{identity.name}</strong><small>主智能体</small></span><MessagingIcon name="chat" /></>}
   </button>
 }
 
 export function PersonRow({ person, detail, selected, disabled, onClick, assistant }: {
   person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
-  assistant?: { identity: AthenaIdentity; open: () => void }
+  assistant?: { identity: AthenaIdentity & { ownerId?: string }; open: () => void }
 }) {
   const row = <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
     <Avatar name={person.name} personId={person.id} athena={isMessagingAssistant(person.id) || isMessagingGroupAssistant(person.id)}
-      character={person.assistantCharacter} /><span>{person.name}</span>
+      character={person.assistantCharacter} assistantOwnerId={person.assistantOwnerId} appearance={person.appearance} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
   </button>
@@ -232,7 +235,9 @@ export function PersonRow({ person, detail, selected, disabled, onClick, assista
   </div> : row
 }
 
-export function Modal({ name, dismiss, children, className = '' }: { name: string; dismiss: () => void; children: ReactNode; className?: string }) {
+export function Modal({ name, dismiss, children, className = '', actions }: {
+  name: string; dismiss: () => void; children: ReactNode; className?: string; actions?: ReactNode
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const node = dialog.current
@@ -244,7 +249,7 @@ export function Modal({ name, dismiss, children, className = '' }: { name: strin
     onCancel={event => { event.preventDefault(); dismiss() }}
     onClick={event => { if (event.target === event.currentTarget) dismiss() }}>
     <div className="im-dialog-body">
-      <header><strong>{name}</strong><IconButton label="关闭" icon="close" onClick={dismiss} /></header>
+      <header><strong>{name}</strong>{actions}<IconButton label="关闭" icon="close" onClick={dismiss} /></header>
       {children}
     </div>
   </dialog>

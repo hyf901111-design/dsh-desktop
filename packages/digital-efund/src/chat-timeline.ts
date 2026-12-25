@@ -1,5 +1,6 @@
 import { esc, labels, type Task, type Reply } from './collaboration'
-import { portrait, type Identity } from './identity'
+import type { Identity } from './identity'
+import { portrait } from './portraits'
 import { groupMessage, type MessageStamp } from './chat-behavior'
 
 function clock(ms: number) {
@@ -32,7 +33,7 @@ export function timeline() {
     prior = stamp
     const when = showTime ? '<time class="im-time-divider">' + clock(at) + '</time>' : ''
     const name = sender ? (owner ? sender.owner + '（本人）' : sender.name) : '我'
-    const who = sender && !owner ? (sender.mine ? '我的主智能体' : sender.owner) : ''
+    const who = sender?.mine && !owner ? '我的' : ''
     const avatar =
       !sender || owner
         ? '<span aria-hidden="true" class="im-message-avatar self">' +
@@ -43,9 +44,7 @@ export function timeline() {
             esc(sender.id) +
             '" aria-label="在办公区找到' +
             esc(name) +
-            '（' +
-            esc(who) +
-            '）" title="在办公区找到' +
+            '" title="在办公区找到' +
             esc(name) +
             '">' +
             portrait(sender) +

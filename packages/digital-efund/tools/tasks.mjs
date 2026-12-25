@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readAppearance } from './appearance.mjs'
 import { Notice, ensure } from './ework.mjs'
 import {
   MinutesIssue,
@@ -172,14 +173,37 @@ export class Office {
     this.jobs.length = 0
     await this.link.close()
   }
+  // A saved look is available immediately, even while account sync is
+  // pending. Do not change the identity used by the transport or roster.
+  setLocalAppearance(id, value) {
+    if (id !== this.directory.accountId) return
+    const next = readAppearance(value)
+    if (JSON.stringify(next) === JSON.stringify(this.localAppearance)) return
+    this.localAppearance = next
+    this.updates++
+  }
+  styled(agent) {
+    const current = this.directory.agents.find((a) => a.id === agent.id)
+    const appearance = agent.mine && this.localAppearance ? this.localAppearance : current?.appearance
+    if (!current || appearance === agent.appearance) return agent
+    const { appearance: previous, ...identity } = agent
+    return appearance ? { ...identity, appearance } : identity
+  }
+  present(job) {
+    const item = view(job)
+    for (const turn of [item, ...(item.past ?? [])])
+      for (const part of [...turn.parts, ...(turn.discussion ?? [])]) part.agent = this.styled(part.agent)
+    return item
+  }
   snapshot() {
-    const { organization, me, agents } = this.directory
+    const { organization, me } = this.directory
+    const agents = this.directory.agents.map((a) => this.styled(a))
     return {
       organization,
       me,
       agents,
       version: this.version,
-      jobs: this.jobs.map(view),
+      jobs: this.jobs.map((job) => this.present(job)),
       syncing: this.syncing,
       expired: this.expired,
       changed: this.updates,
@@ -195,13 +219,27 @@ export class Office {
             '易方达组织已切换，请重新登录。',
             401,
           )
-          if (JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
-            this.version = randomUUID()
-            this.pending.clear()
+          const renamed = this.directory.aliases !== directory.aliases
+          if (renamed || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
+            // A wardrobe change must not invalidate recipients, private
+            // drafts or an approved send. Identity changes still do.
+            if (renamed || directory.agents.length !== this.directory.agents.length ||
+                directory.agents.some((agent, index) => fingerprint(agent) !== fingerprint(this.directory.agents[index]))) {
+              this.version = randomUUID()
+              this.pending.clear()
+            }
             this.updates++
           }
           this.directory = directory
           this.checkedAt = Date.now()
+        })
+        .catch((error) => {
+          // Losing the organization must clear the mounted roster just
+          // like signing out. A transient network error is retryable.
+          if (error.status !== 401 && error.status !== 403) throw error
+          this.expired = true
+          this.pending.clear()
+          throw new Notice(error.message, 401)
         })
         .finally(() => {
           this.reloading = null
@@ -255,7 +293,7 @@ export class Office {
     for (const [key, plan] of this.pending) if (job.created - plan.created > 300000) this.pending.delete(key)
     if (this.pending.size >= 10) this.pending.delete(this.pending.keys().next().value)
     this.pending.set(job.id, job)
-    return { plan: view(job) }
+    return { plan: this.present(job) }
   }
   preview(id) {
     const plan = this.pending.get(id)

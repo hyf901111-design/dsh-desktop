@@ -1,13 +1,15 @@
 import { esc } from './collaboration'
-import { portrait, type Identity } from './identity'
+import { memberName, type Identity } from './identity'
+import { portrait } from './portraits'
 
 // Both the detached thread and its visible conversation receive the same
 // input event. Keep checkmarks and totals local without replacing the list.
 export function memberPicker(people: Identity[], picked: Set<string>) {
   const options = people
     .map((a) => {
-      const owner = a.mine ? '我的主智能体' : a.owner + '的主智能体'
-      return `<label class="member"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(a.name)}</strong><span class="muted clip">${esc(owner)}</span><input type="checkbox" aria-label="${esc(a.name + ' · ' + owner)}" data-candidate="${esc(a.id)}" ${picked.has(a.id) ? 'checked' : ''}></label>`
+      const owner = a.mine ? '我的' : ''
+      const label = memberName(a, people)
+      return `<label class="member"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(label)}</strong><span class="muted clip">${esc(owner)}</span><input type="checkbox" aria-label="${esc(label)}" data-candidate="${esc(a.id)}" ${picked.has(a.id) ? 'checked' : ''}></label>`
     })
     .join('')
   return `<input id="search" type="search" class="question" placeholder="搜索名称或所属用户" aria-label="搜索协作成员">

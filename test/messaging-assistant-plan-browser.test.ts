@@ -64,7 +64,7 @@ async function launch(id?: string, dark = false, onOtherDevice = false) {
   await page.setContent('<!doctype html><style>body{font:14px system-ui}</style><main class="im-workspace" style="inset:0" data-dark="' + dark + '"></main>')
   await page.addStyleTag({ path: 'src/preload/messaging/workspace.css' })
   const state = { id, folders, skills: onOtherDevice ? [] : skills, child, requests: [], profile: {
-    character: 'hermes', name: '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: onOtherDevice ? [] : ['notes'],
+    character: 'hermes', name: id === MESSAGING_ATHENA ? '李明的数字分身' : '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: onOtherDevice ? [] : ['notes'],
     model: { provider: 'my-model', model: 'preview' },
     instructionSkills: [{ id: 'notes', name: '会议小结', instructions: '私人说明', description: '会议纪要' }]
   } }
@@ -240,7 +240,10 @@ it.each([MESSAGING_ATHENA, child])('keeps existing identity, instructions and mo
     expect(await page.getByRole('combobox', { name: '知识库' }).inputValue()).toBe(folders[0]!.id)
     expect(await button('设置技能').innerText()).toContain('已选 2 项')
     await button('撤销').click()
-    await field('助手名称').fill('会议搭档')
+    if (id === MESSAGING_ATHENA) {
+      expect(await field('助手名称').isEditable()).toBe(false)
+      expect(await field('助手名称').inputValue()).toBe('李明的数字分身')
+    } else await field('助手名称').fill('会议搭档')
     await button('保存').click()
     await expect.poll(async () => (await stateNow()).result).toBe('saved')
     const { requests, profile } = await stateNow()
@@ -248,7 +251,7 @@ it.each([MESSAGING_ATHENA, child])('keeps existing identity, instructions and mo
     expect(plans).toHaveLength(2)
     expect(JSON.stringify(plans)).not.toMatch(/私人说明|群聊说明|my-model/)
     const saved = requests.find((r: any) => r.action === 'save-athena-profile')
-    expect(saved).toMatchObject({ assistantId: id, initialProfile: profile, profile: { character: 'hermes', name: '会议搭档',
+    expect(saved).toMatchObject({ assistantId: id, initialProfile: profile, profile: { character: 'hermes', name: id === MESSAGING_ATHENA ? '李明的数字分身' : '会议搭档',
       groupSharedMemory: profile.groupSharedMemory, model: profile.model, instructionSkills: profile.instructionSkills } })
     expect(requests.some((r: any) => r.action === 'athena-memory')).toBe(false)
   } finally { await close() }

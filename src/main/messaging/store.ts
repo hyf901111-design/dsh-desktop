@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { primaryName } from '../../../packages/digital-efund/tools/appearance.mjs'
 import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, refreshDraftMentions, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
@@ -28,6 +29,7 @@ const athenaKey = (key: string, id: string) => id === MESSAGING_ATHENA ? key : `
 
 export class MessagingStore {
   private readonly db: DatabaseSync
+  private displayName?: string
 
   constructor(root: string, private readonly owner: string) {
     const directory = join(root, createHash('sha256').update(owner).digest('hex'))
@@ -263,10 +265,31 @@ export class MessagingStore {
     // the raw roster, without ever matching another owner's athena:personal.
     const directory = this.storedDirectory()
     if (!directory) return null
+    const names = new Map([directory.self, ...messagingDirectContacts(directory)].map(person => [person.id, person.name]))
+    for (const peer of directory.contactAssistants ?? [])
+      peer.name = primaryName(names.get(peer.ownerId))
     const profiles = new Map<string, AthenaProfile | undefined | null>()
     for (const room of directory.rooms) {
+      const peer = room.contactAssistant
+      const owner = peer?.ownerId && names.get(peer.ownerId)
+      if (peer && owner) {
+        peer.name = primaryName(owner)
+        if (peer.ownerId !== this.owner) room.name = peer.name
+        if (peer.ownerId === this.owner) {
+          const local = this.athenaProfile()
+          const visitor = peer.requesterId && names.get(peer.requesterId)
+          if (visitor) room.name = (visitor + '与' + local.name).slice(0,157) + '的会话'
+          peer.name = local.name
+          peer.character = local.character
+          if (local.appearance) peer.appearance = local.appearance
+        }
+      }
       if (!room.assistants) continue
       room.assistants = room.assistants.filter(seat => {
+        if (seat.profileId === MESSAGING_ATHENA) {
+          const owner = names.get(seat.ownerId) ?? room.externalMembers?.find(person => person.id === seat.ownerId)?.name
+          seat.name = primaryName(owner)
+        }
         if (seat.ownerId !== this.owner) return true
         // Only an explicit deletion wins over a stale roster. A missing profile
         // may still be downloading on a newly signed-in device.
@@ -275,8 +298,11 @@ export class MessagingStore {
         const profile = profiles.get(id)
         if (profile === null) return false
         if (profile) {
-          seat.name = directory.self.name + '的' + profile.name
+          seat.name = id === MESSAGING_ATHENA
+            ? primaryName(directory.self.name)
+            : directory.self.name + '的' + profile.name
           seat.character = profile.character
+          if (id === MESSAGING_ATHENA && profile.appearance) seat.appearance = profile.appearance
         }
         return true
       })
@@ -368,7 +394,11 @@ export class MessagingStore {
         const id = messagingConversationId('direct', contact.id)
         if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [...new Set([contact.id, directory.self.id])] }, 0)
       }
+      if (directory.self.id === this.owner) {
+        this.updateAssistantTitle(MESSAGING_ATHENA, primaryName(directory.self.name))
+      }
     })
+    if (directory.self.id === this.owner) this.displayName = directory.self.name
   }
 
   activeRoom(conversationId: string, directory = this.directory()): MessagingRoom | undefined {
@@ -402,6 +432,11 @@ export class MessagingStore {
     const lastMessage = this.unpack<MessagingMessage>(this.db.prepare(`
       SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT 1
     `).get(value.id))
+    // Historical conversations can predate the current directory or be
+    // replayed from an older client. Their saved title isn't an identity.
+    if (value.id === MESSAGING_ATHENA) value.title = this.primaryTitle()
+    const room = value.kind === 'group' && this.activeRoom(value.id, directory)
+    if (room && room.contactAssistant?.ownerId) value.title = room.name
     return { ...value, unread, lastMessage, ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
   }
 
@@ -596,8 +631,26 @@ export class MessagingStore {
   athenaProfile(): AthenaProfile
   athenaProfile(assistantId: string): AthenaProfile | undefined
   athenaProfile(assistantId = MESSAGING_ATHENA) {
-    return this.storedAthenaProfile(assistantId) ??
-      (assistantId === MESSAGING_ATHENA ? DEFAULT_ATHENA_PROFILE : undefined)
+    const stored = this.storedAthenaProfile(assistantId)
+    if (assistantId !== MESSAGING_ATHENA) return stored
+    const profile = stored ?? DEFAULT_ATHENA_PROFILE
+    return { ...profile, name: this.primaryTitle() }
+  }
+
+  private primaryTitle() {
+    return this.verifiedPrimaryName() ?? primaryName('')
+  }
+
+  verifiedPrimaryName() {
+    if (this.displayName === undefined) {
+      const self = this.storedDirectory()?.self
+      this.displayName = self?.id === this.owner ? self.name : ''
+    }
+    return this.displayName ? primaryName(this.displayName) : undefined
+  }
+
+  private updateAssistantTitle(id: string, name: string) {
+    this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(name, id)
   }
 
   private storedAthenaProfile(assistantId: string) {
@@ -606,7 +659,11 @@ export class MessagingStore {
 
   assistantSyncProfile(assistantId: string, native: string[]): PortableAthenaProfile | null | undefined {
     if (this.assistantSyncDeleted(assistantId)) return null
+    // An unnamed offline store cannot author a profile rename. Once the
+    // directory arrives, use its verified owner name, including on migration.
     const profile = this.athenaProfile(assistantId)
+    if (assistantId === MESSAGING_ATHENA && profile && !this.displayName)
+      profile.name = this.storedAthenaProfile(assistantId)?.name ?? DEFAULT_ATHENA_PROFILE.name
     return profile && portableAthenaProfile({ ...profile, skillIds: profile.skillIds?.filter(id => native.includes(id)) })
   }
 
@@ -655,11 +712,12 @@ export class MessagingStore {
     const skillIds = [...(profile.skillIds ?? []), ...localSkills]
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile,
+        ...(assistantId === MESSAGING_ATHENA && !profile.appearance && existing?.appearance && { appearance: existing.appearance }),
         ...(!native && existing?.instructionSkills && { instructionSkills: existing.instructionSkills }),
         ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
-        this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
+        this.upsertConversation({ id: assistantId, kind: 'direct', title: this.athenaProfile(assistantId)!.name, memberIds: [this.owner, assistantId] }, 0)
       }
     })
     if (existing && (JSON.stringify(existing.skillIds ?? []) !== JSON.stringify(skillIds) || existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
@@ -695,7 +753,9 @@ export class MessagingStore {
 
   private writeAthenaProfile(profile: AthenaProfile, assistantId: string) {
     const before = this.athenaProfile(assistantId)
-    if (before && (before.name !== profile.name || before.character !== profile.character)) {
+    const title = assistantId === MESSAGING_ATHENA ? this.primaryTitle() : profile.name
+    if (assistantId === MESSAGING_ATHENA && this.displayName) profile = { ...profile, name: title }
+    if (before && (before.name !== title || before.character !== profile.character)) {
       // A persistent runtime can retain the old role even after a rename back.
       // Renew both group contexts on next use. Keep private threads, memory and pending jobs.
       const forget = this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)')
@@ -706,7 +766,7 @@ export class MessagingStore {
     }
     this.db.prepare('INSERT INTO settings VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload')
       .run(athenaKey('athena-profile', assistantId), JSON.stringify(profile))
-    this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, assistantId)
+    this.updateAssistantTitle(assistantId, title)
   }
 
   athenaHistory(query: string, offset = 0, assistantId = MESSAGING_ATHENA) {

@@ -23,7 +23,7 @@ export const halfX = 10.9,
 // from the orchids (01:36–01:39) show three distinct double banks. The two
 // chairs at each aisle end turn around a T divider, alternating direction.
 // Keep the middle end opposite the moss wall and the return aisle clear.
-export const bays = [-0.404, 3.916, 8.476]
+export const bays = [-0.404, 3.916, 8.476] as const
 export const rearOffset = bays[2] - bays[1]
 export const workEnd = halfZ + rearOffset
 export const returnWall = -0.825
@@ -102,7 +102,11 @@ add('welcome', 'reception', -6.516, 2.358, -0.61)
 export const byId = new Map(places.map((p) => [p.id, p]))
 // Leave gaps within every row. Preserve each existing agent's desk as
 // the team grows, then fill the rear row, the window and the aisle seats.
-export const homeDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map((i) => desks[i])
+export const homeDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map((i) => {
+  const desk = desks[i]
+  if (!desk) throw Error('缺少对应工位 ' + i)
+  return desk
+})
 const morning: Record<number, string> = { 1: 'm1', 2: 'latte', 4: 'armchair', 6: 'm2' }
 export const initial = homeDesks.map((desk, i) => morning[i] ?? desk.id)
 export function distance(a: Point, b: Point) {

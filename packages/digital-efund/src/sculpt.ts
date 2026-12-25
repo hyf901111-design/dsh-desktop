@@ -75,13 +75,13 @@ function lock(k: Kit, rows: Array<[number, number, number, number, number]>, col
 
 function head(k: Kit, a: Look) {
   const { skin, hair, long, style } = a
-  const chin = long ? 0.09 : 0.105 + a.cut * 0.004
+  const chin = a.face === 0 ? 0.09 : a.face === 1 ? 0.105 + a.cut * 0.004 : 0.139
   shape(
     k,
     [
       [-0.224, chin, 0.118, 0.041],
       [-0.202, chin + 0.057, 0.165, 0.03],
-      [-0.133, long ? 0.207 : 0.222, 0.222, 0.016],
+      [-0.133, a.face === 0 ? 0.207 : a.face === 1 ? 0.222 : 0.237, 0.222, 0.016],
       [-0.064, 0.246, 0.239, 0.01],
       [0.052, 0.255, 0.246, 0.005],
       [0.153, 0.247, 0.238],
@@ -94,11 +94,11 @@ function head(k: Kit, a: Look) {
   for (const i of sides) {
     k.ellipsoid(i * 0.249, -0.022, -0.001, 0.046, 0.079, 0.049, skin, undefined, true)
     k.ellipsoid(i * 0.267, -0.025, 0.016, 0.022, 0.034, 0.027, tint(skin, 0.72))
-    if (long) k.ellipsoid(i * 0.268, -0.079, 0.028, 0.021, 0.033, 0.023, brass)
-    const cheek = new T.Color(skin).lerp(new T.Color(0xcc6547), long ? 0.41 : 0.21).getHex()
+    if (a.earrings) k.ellipsoid(i * 0.268, -0.079, 0.028, 0.021, 0.033, 0.023, brass)
+    const cheek = new T.Color(skin).lerp(new T.Color(0xcc6547), a.gender === 1 ? 0.41 : 0.21).getHex()
     // Paint onto the cheek plane rather than attaching spheres to the face.
     const cheekAt = (x: number, y: number): XYZ => [i * x, y, 0.231 - 0.313 * (x - 0.056)]
-    if (long || a.trim !== 1)
+    if (a.gender === 1 || a.trim !== 1)
       fabric(
         k,
         [
@@ -111,10 +111,10 @@ function head(k: Kit, a: Look) {
         ],
         cheek,
       )
-    if (a.trim === 2 && !a.beard)
+    if (a.freckles)
       for (let j = 0; j < 3; j++) {
         const [x, y, z] = cheekAt(0.109 + j * 0.013, -0.053 - (j % 2) * 0.005)
-        k.ellipsoid(x, y, z + 0.0015, 0.0035, 0.0035, 0.002, tint(skin, 0.48))
+        k.ellipsoid(x, y, z + 0.0015, 0.0054, 0.0054, 0.003, tint(skin, 0.34))
       }
   }
   k.ellipsoid(0, -0.032, 0.228, 0.028, 0.034, 0.026, tint(skin, 0.98), undefined, true)
@@ -288,9 +288,9 @@ function head(k: Kit, a: Look) {
   if (a.glasses) {
     for (const i of sides) {
       const f = k.at(i * 0.102, 0.018, 0.254, -i * 0.055)
-      const wire = a.long ? 0x503733 : midnight
+      const wire = a.glasses === 2 ? 0x61432f : midnight
       const points: XYZ[] =
-        a.trim === 1
+        a.glasses === 2
           ? Array.from(
               { length: 12 },
               (_, j): XYZ => [0.077 * Math.sin((j * TAU) / 12), 0.067 * Math.cos((j * TAU) / 12), 0],
@@ -316,8 +316,8 @@ function head(k: Kit, a: Look) {
 }
 
 function jacket(k: Kit, a: Look) {
-  const long = a.long
-  const w = long ? 0.208 : 0.224
+  const tailored = a.gender === 1
+  const w = tailored ? 0.208 : a.gender === 0 ? 0.224 : 0.216
   const { jacket: coat, shirt, tie, outfit } = a
   const dark = tint(coat, 0.62),
     edge = tint(coat, 1.27)
@@ -400,7 +400,7 @@ function jacket(k: Kit, a: Look) {
     if (knit) {
       for (const i of sides) k.rod([i * 0.134, 0.477, 0.152], [0, 0.253, 0.168], 0.013, edge)
     }
-    if (!long && outfit === 1) {
+    if (!tailored && outfit === 1) {
       fabric(
         k,
         [
@@ -414,7 +414,7 @@ function jacket(k: Kit, a: Look) {
       )
       k.at(0, 0.446, 0.169, 0, 1, 0, PI / 4).box(0, 0, 0, 0.055, 0.055, 0.021, tie)
     }
-    if (long && business) {
+    if (tailored && business) {
       k.at(0, 0.46, 0.181, 0, 1, 0, PI / 4).box(0, 0, 0, 0.057, 0.057, 0.04, tie)
       fabric(
         k,
@@ -465,10 +465,12 @@ function jacket(k: Kit, a: Look) {
 
 // Rigid skinning combines a whole articulated figure into one draw. Geometry
 // is authored in the local frame of each joint and is never rebuilt per pose.
-export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandardMaterial) {
+export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandardMaterial, headOnly = false) {
   const bones: T.Bone[] = [],
     geometries: T.BufferGeometry[] = []
   function part(name: string, paint: (k: Kit) => void) {
+    // Portraits have the very same facial joints, without any torso or props.
+    if (headOnly && !['head', 'pony', 'brows', 'blink', 'mouth'].includes(name)) return new T.Bone()
     const group = Kit.build(name, surfaces, paint)
     const mesh = group.children[0] as T.Mesh
     const geom = mesh.geometry
@@ -514,11 +516,12 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
   const brows = part('brows', (k) => {
     const color = tint(style.hair, 0.79)
     for (const i of sides) {
-      const ht = (style.cut - 1.5) * 0.003
+      const ht = style.brows === 1 ? 0.016 : style.brows === 2 ? -0.009 : (style.cut - 1.5) * 0.003
+      const weight = style.brows === 2 ? 0.016 : style.gender === 1 ? 0.009 : 0.012
       k.rod(
         [i * 0.053, 0.003, 0.002],
         [i * 0.107, 0.008 + ht, 0.001],
-        style.long ? 0.009 : 0.012,
+        weight,
         color,
         undefined,
         1,
@@ -527,7 +530,7 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
       k.rod(
         [i * 0.107, 0.008 + ht, 0.001],
         [i * 0.154, -0.009 + ht, -0.016],
-        style.long ? 0.009 : 0.012,
+        weight,
         color,
         undefined,
         0.52,
@@ -537,17 +540,23 @@ export function sculpt(style: Look, surfaces: Surfaces, material: T.MeshStandard
   })
   const eyes = part('blink', (k) => {
     for (const i of sides) {
-      const eye = k.at((0.099 + 0.002 * style.trim) * i, 0, 0)
-      eye.ellipsoid(0, 0, 0, 0.031, style.long ? 0.043 : 0.04, 0.014, 0x261f25, undefined, true)
+      const eye = k.at((0.099 + 0.002 * style.trim) * i, 0, 0, 0, 1, 0, style.eyes === 2 ? i * 0.19 : 0)
+      eye.ellipsoid(0, 0, 0, style.eyes === 1 ? 0.038 : 0.031, style.eyes === 2 ? 0.025 : style.eyes === 1 ? 0.046 : style.gender === 1 ? 0.043 : 0.04, 0.014, 0x261f25, undefined, true)
       eye.ellipsoid(0.003, -0.019, 0.01, 0.018, 0.012, 0.005, 0x724334)
       eye.ellipsoid(-0.009, 0.014, 0.013, 0.01, 0.011, 0.003, 0xfff8eb, undefined, true)
       eye.ellipsoid(0.011, -0.01, 0.014, 0.004, 0.004, 0.002, 0xffefd5)
-      if (style.long) eye.rod([0.006 * i, 0.032, 0.004], [0.036 * i, 0.033, 0], 0.008, 0x30232e, undefined, 0.4)
+      if (style.gender === 1 && style.eyes !== 2) eye.rod([0.006 * i, 0.032, 0.004], [0.036 * i, 0.033, 0], 0.008, 0x30232e, undefined, 0.4)
     }
   })
   const lips = part('mouth', (k) => {
-    const color = style.long ? 0x913f41 : 0x6d302b
+    const color = style.gender === 1 ? 0x913f41 : 0x6d302b
+    if (style.smile === 1) {
+      k.ellipsoid(0, -0.002, 0, 0.054, 0.024, 0.006, color, undefined, true)
+      k.ellipsoid(0, 0.006, 0.004, 0.044, 0.013, 0.004, 0xfff8e9, undefined, true)
+      return
+    }
     k.ellipsoid(0, 0, 0, 0.035, 0.009, 0.005, color, undefined, true)
+    if (style.smile === 2) return
     for (const i of sides)
       k.rod([0.027 * i, 0.001, 0], [0.048 * i, 0.009 + style.trim * 0.003, -0.002], 0.006, color, undefined, 0.66)
   })

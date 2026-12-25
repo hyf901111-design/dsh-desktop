@@ -297,6 +297,11 @@ export class MessagingService {
     }) : []
   }
 
+  primaryAppearance(accountId: string) {
+    const session = this.ensureSession()
+    return session?.accountId === accountId ? session.store.athenaProfile().appearance : undefined
+  }
+
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
     if (isMessagingAssistant(conversationId)) return undefined
     const session = this.ensureSession()
@@ -633,7 +638,7 @@ export class MessagingService {
         return this.groupMentionAllowed(session, assistant) ? identity : { ...identity, groupMentionEnabled: false as const }
       })
     }) }
-    const { character, name } = session.store.athenaProfile()
+    const { character, name, appearance } = session.store.athenaProfile()
     return {
       status: session.status,
       accountId: session.accountId,
@@ -642,7 +647,7 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
-      ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(this.options.athena ? { assistant: { character, name, ...(appearance && { appearance }) }, subAssistants: session.store.subAssistants() } : {}),
       ...(session.twinSummaryRevision && { twinSummaryRevision: session.twinSummaryRevision }),
       ...(directory?.assistantSync && this.options.athena ? {
         assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
@@ -756,7 +761,7 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages, nativeSkills: directory.assistantSkillCatalog?.native,
+      memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),
@@ -2199,17 +2204,23 @@ export class MessagingService {
         const existing = isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         if (request.action === 'athena-profile') return existing!
-        let profile = normalizeAthenaProfile(request.profile)
+        const primary = !creating && assistantId === MESSAGING_ATHENA
+        let profile = normalizeAthenaProfile(primary ? { ...request.profile, name: existing!.name } : request.profile)
+        if (profile.appearance && (creating || assistantId !== MESSAGING_ATHENA)) throw Error('只有主智能体可以设置数字形象。')
         if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
-          const before = normalizeAthenaProfile(request.initialProfile)
+          const before = normalizeAthenaProfile(primary ? { ...request.initialProfile, name: existing!.name } : request.initialProfile)
           const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+            (['character', 'name', 'persona', 'appearance', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
               .map(key => [key, athenaKnowledgeFields.some(field => field === key)
                 ? (keepKnowledge ? existing[key] : profile[key])
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
+        // Editors that only know about names or capabilities must not
+        // remove the user's saved avatar or change a sub-assistant's style.
+        if (assistantId === MESSAGING_ATHENA && !creating && existing?.appearance && !profile.appearance)
+          profile.appearance = existing.appearance
         // A selection has the same meaning in both editors. Only the main process can
         // read a newly selected package, and only approved text can leave this device.
         const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id)) ?? []

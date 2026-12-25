@@ -286,7 +286,7 @@ try {
   await error(request('/inbox', 'unassigned'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   assert.deepEqual(await getDirectory('unassigned'), {
     self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: [],
-    historySync: true, assistantSync: true, assistantMemoryPages: true
+    historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true
   })
   const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
@@ -378,7 +378,7 @@ try {
   assert.deepEqual(await getDirectory('outsider'), {
     self: { id: 'outsider', name: 'outsider' }, organization: { id: 'B', name: '其他组织' },
     contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }],
-    rooms: [], historySync: true, assistantSync: true, assistantMemoryPages: true
+    rooms: [], historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true
   })
   assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),
@@ -970,7 +970,7 @@ try {
   const peer = { id: 'assistant-' + randomUUID(), profileId: 'athena:' + randomUUID(), name: 'Nausicaa', character: 'nausicaa' }
   const groupInput = { id: randomUUID(), name: '智能体验收群', memberIds: ['neighbor'], assistants: [member, peer] }
   const newGroup = (await expectJson(await post('/rooms/with-assistants', 'dave', groupInput), 201)).room
-  assert.deepEqual(newGroup.assistants, [member, peer].map(seat => ({ ...seat, name: '验收群主的' + seat.name, ownerId: 'dave' }))
+  assert.deepEqual(newGroup.assistants, [member, peer].map(seat => ({ ...seat, name: seat === member ? '验收群主的数字分身' : '验收群主的' + seat.name, ownerId: 'dave' }))
     .sort((left, right) => left.id.localeCompare(right.id)))
   assert.deepEqual(newGroup.memberIds, ['dave', 'neighbor'])
   assert.deepEqual((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id), newGroup)
@@ -1002,7 +1002,7 @@ try {
   await error(send('dave', { ...reply, id: randomUUID(), replyTo: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const delivered = (await expectJson(await send('dave', assigned))).message
   assert.equal(delivered.senderId, member.id)
-  assert.equal(delivered.senderName, '验收群主的Apollo')
+  assert.equal(delivered.senderName, '验收群主的数字分身')
   assert.deepEqual(delivered.mentions, [peer.id])
   assert.deepEqual(delivered.groupAssignments, [{ assistantId: peer.id, task: '请补充下一步。' }])
   assert.deepEqual((await inbox('neighbor')).find(message => message.id === reply.id), delivered)
@@ -1096,12 +1096,12 @@ try {
   const renamedRooms = (await getDirectory('dave')).rooms
   for (const id of [newGroup.id, alone.id]) {
     const seat = renamedRooms.find(room => room.id === id).assistants.find(seat => seat.id === member.id)
-    assert.equal(seat.name, '验收群主的Paris')
+    assert.equal(seat.name, '验收群主的数字分身')
     assert.equal(seat.character, 'paris')
   }
   await expectJson(await send('dave', soloMention))
   const soloResponse = await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id, mentions: [] }))
-  assert.equal(soloResponse.message.senderName, '验收群主的Paris')
+  assert.equal(soloResponse.message.senderName, '验收群主的数字分身')
   await error(send('dave', { ...reply, id: randomUUID(), roomId: alone.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const reminders = (user, action, fields = {}) => action === 'list'
     ? request('/rooms/assistant-reminders', user) : post('/rooms/assistant-reminders', user, { action, ...fields })
@@ -1131,7 +1131,7 @@ try {
   await Promise.all([sendDueGroupReminders(db, planned.nextRun), sendDueGroupReminders(db, planned.nextRun)])
   const [newsReminder] = await reminderInbox('neighbor')
   assert.equal(newsReminder.senderId, member.id)
-  assert.equal(newsReminder.senderName, '验收群主的Paris')
+  assert.equal(newsReminder.senderName, '验收群主的数字分身')
   await expectJson(await saveProfile(4, { ...assistantProfile, groupMentionEnabled: true }))
   assert.equal(newsReminder.replyTo, undefined)
   assert.deepEqual(newsReminder.mentions, [])

@@ -269,13 +269,12 @@ export class Room {
     this.request()
   }
   rehearse() {
-    if (this.state.connected && (!desktop || this.state.meetings.length)) return
+    if (desktop || this.state.connected) return
     this.close()
     this.chat().close()
     this.resume()
     this.tour.visit.leave()
     this.sample = new Rehearsal()
-    if (this.state.connected) get('dock').hidden = true
     this.guide = true
     this.phase = ''
     this.assign()

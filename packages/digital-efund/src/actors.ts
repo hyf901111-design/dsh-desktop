@@ -99,7 +99,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
     if (
       people.length !== figures.length ||
-      people.some((p, i) => figures[i].person.id !== p.id || figures[i].person.character !== p.character)
+      people.some((p, i) => figures[i].person.id !== p.id || figures[i].person.character !== p.character ||
+          JSON.stringify(figures[i].person.appearance) !== JSON.stringify(p.appearance))
     ) {
       remove()
       for (const person of people) {

@@ -942,7 +942,8 @@ const factoryProfile = () => {
   const owner = navigationOwner()
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
-function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews): void {
+function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
+  primaryAppearance: (id: string) => unknown): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -973,7 +974,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
-  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, primaryAppearance)
   app.once('will-quit', () => digitalOffice?.dispose())
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
     const [html, conversation] = await Promise.all([
@@ -2828,7 +2829,7 @@ async function bootstrap(): Promise<void> {
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
   app.once('before-quit',()=>chatReviews.cancel())
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews)
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, id => messagingService?.primaryAppearance(id))
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown

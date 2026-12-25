@@ -209,34 +209,28 @@
 }
 .odyssey-twin-brand { margin-top: 17.5cqw; color: #515361; font: 500 6.7cqw/1.2 system-ui,sans-serif; letter-spacing: -.025em; }
 .odyssey-twin-brand b { color: #171823; font-weight: 800; }
-.odyssey-twin-face > .im-athena-avatar { margin-top: 2cqw; width: 55cqw; height: 55cqw; filter: contrast(1.08) saturate(1.06); }
+.odyssey-twin-face > .im-digital-avatar {
+  width: 56cqw; height: 56cqw; margin-top: 1cqw; flex: none; border-radius: 0;
+  background: transparent !important; filter: drop-shadow(0 2.4cqw 2.4cqw #25181921);
+}
 .odyssey-twin-identity {
-  position: absolute;
-  left: 10%;
-  width: 80%;
-  top: 57.5%;
-  text-align: left;
+  position: absolute; left: 9%; width: 82%; top: 57.5%; height: 28%; text-align: left;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2.5cqw;
 }
 .odyssey-twin-identity strong {
-  display: block;
-  line-height: 19cqw;
-  font-family: system-ui,"PingFang SC",sans-serif;
-  letter-spacing: -.035em;
-  font-weight: 720;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex; align-items: baseline; gap: 1.2cqw; min-width: 0; line-height: 1.15;
+  font-family: system-ui,"PingFang SC",sans-serif; letter-spacing: -.025em; font-weight: 710;
 }
-.odyssey-twin-identity strong[data-wrap=true] {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 1.18;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
+.odyssey-twin-identity strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.odyssey-twin-identity strong > small {
+  font-weight: 540; font-size: 7cqw; letter-spacing: -.02em; flex: none; color: #292b37;
 }
-.odyssey-twin-identity > span { display: block; margin-top: 1.6cqw; font-size: 7.4cqw; font-weight: 500; line-height: 1.35; color: #3a3b48; }
+.odyssey-twin-identity strong[data-wrap=true] { flex-direction: column; gap: 1.5cqw; }
+.odyssey-twin-identity strong[data-wrap=true] > span {
+  display: -webkit-box; max-width: 100%; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
+}
+.odyssey-twin-identity > span { font-size: 6cqw; letter-spacing: .05em; font-weight: 500; line-height: 1.25; color: #525465; }
 .odyssey-twin-brand::before {
   content: "";
   position: absolute;

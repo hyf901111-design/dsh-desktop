@@ -227,7 +227,7 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
   }
 }
 
-export function Badge({ profile, memory, en }: { profile: AthenaProfile; memory?: MemoryPreview | null; en: boolean }) {
+export function Badge({ accountId, profile, memory, en }: { accountId: string; profile: AthenaProfile; memory?: MemoryPreview | null; en: boolean }) {
   const stage = useRef<HTMLDivElement>(null)
   const badge = useRef<HTMLButtonElement>(null)
   const [flipped, setFlipped] = useState(false)
@@ -237,7 +237,11 @@ export function Badge({ profile, memory, en }: { profile: AthenaProfile; memory?
     memory.enabled ? (en ? 'On' : '已开启') : (en ? 'Off' : '已关闭')
   const role = en ? 'Primary agent' : '主智能体'
   const face = { backgroundImage: 'url("' + stock + '")' }
-  const nameWidth = Array.from(profile.name).reduce((n, char) => n + (char.charCodeAt(0) > 255 ? 1 : .58), 0)
+  const suffix = profile.name.endsWith('的数字分身') ? '的数字分身' : ''
+  const owner = profile.name.slice(0, profile.name.length - suffix.length)
+  const width = Array.from(owner).reduce((n, char) => n + (char.charCodeAt(0) > 255 ? 1 : .6), 0)
+  const wide = width > 5
+  const size = wide ? clamp(76 / width, 7, 12) : clamp(43 / width, 8.6, 14.2)
   return <div className="odyssey-twin-badge">
     <div className="odyssey-twin-stage" ref={stage}>
       <Strap />
@@ -248,9 +252,11 @@ export function Badge({ profile, memory, en }: { profile: AthenaProfile; memory?
         <span className="odyssey-twin-faces">
           <span className="odyssey-twin-face" style={face} aria-hidden={flipped}>
             <span className="odyssey-twin-brand"><b>EWork</b> Odyssey</span>
-            <Avatar name={profile.name} character={profile.character} athena />
+            <Avatar name={profile.name} character={profile.character} athena assistantOwnerId={accountId} appearance={profile.appearance} />
             <span className="odyssey-twin-identity">
-              <strong data-wrap={nameWidth > 8.8} style={{ fontSize: (nameWidth > 8.8 ? 8.7 : clamp(79 / nameWidth, 9, 16)) + 'cqw' }}>{profile.name}</strong>
+              <strong data-wrap={wide} style={{ fontSize: size + 'cqw' }} data-ui-preserve="">
+                <span>{owner}</span>{suffix && <small>{suffix}</small>}
+              </strong>
               <span>{role}</span>
             </span>
           </span>

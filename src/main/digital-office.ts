@@ -74,7 +74,11 @@ type Session = {
 
 // One coordination session per signed-in account generation. Detaching a
 // tab must not discard replies or send again. Logout immediately aborts work.
-export function createDigitalOffice(account: Account, profile: () => string | null) {
+export function createDigitalOffice(
+  account: Account,
+  profile: () => string | null,
+  primaryAppearance?: (accountId: string) => unknown,
+) {
   let session: Session | undefined
   let disposed = false
   function close() {
@@ -134,9 +138,14 @@ export function createDigitalOffice(account: Account, profile: () => string | nu
         )
           close()
         if (!session && action !== 'attach') throw loggedOut()
+        // Reopening a resident office must not remount a former member
+        // from the cached session. Concurrent first loads share one request.
+        const reopening = action === 'attach' && !!session?.office
         used = session ?? open(owner, id)
         const office = await used.ready
+        if (reopening) await office.refresh()
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
         const body = action === 'attach' ? { ...office.snapshot(), session: 'client' } : await office.command(data)
         if (
           used !== session ||

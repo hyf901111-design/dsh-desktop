@@ -1,6 +1,7 @@
 import { active, inDebate, labels, type Task } from './collaboration'
 import { desktop } from './desktop'
-import { portrait, type Identity } from './identity'
+import type { Identity } from './identity'
+import { portrait } from './portraits'
 
 export type Speech = {
   id: string

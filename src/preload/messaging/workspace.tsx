@@ -110,10 +110,12 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant, con
       {reception ? <span className="im-avatar im-reception-icon"><MessagingIcon name="robot" /></span>
         : visitor && contactAssistant ? <>
         <Avatar name={namesById.get(visitor) ?? title} personId={visitor} />
-        <span className="im-reception-agent"><Avatar name={contactAssistant.name} athena character={contactAssistant.character} /></span>
+        <span className="im-reception-agent"><Avatar name={contactAssistant.name} athena character={contactAssistant.character}
+          assistantOwnerId={contactAssistant.ownerId} appearance={contactAssistant.appearance} /></span>
       </> : <Avatar name={title} group={kind === 'group' && !contactAssistant} athena={!!(assistant ?? contactAssistant)}
         personId={conversation.id.startsWith('direct:') ? conversation.id.slice('direct:'.length) : undefined}
-        character={(assistant ?? contactAssistant)?.character} self={self} image={self ? selfAvatar.image : undefined} />}
+        assistantOwnerId={conversation.id === MESSAGING_ATHENA ? selfAvatar.accountId : contactAssistant?.ownerId}
+        appearance={(assistant ?? contactAssistant)?.appearance} character={(assistant ?? contactAssistant)?.character} self={self} image={self ? selfAvatar.image : undefined} />}
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
@@ -934,12 +936,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     for (const room of directory?.rooms ?? []) {
       const scope = messagingConversationId('group', room.id) + '/'
       for (const seat of room.assistants ?? []) names.set(scope + seat.id, seat.name)
-      // Shared private chats carry a separate seat. Its name omits the owner's prefix.
+      // The primary name already includes its owner's display name.
       const chat = room.contactAssistant
-      if (chat) {
-        const owner = chat.ownerId && names.get(chat.ownerId)
-        names.set(scope + chat.id, owner ? `${owner}的${chat.name}` : chat.name)
-      }
+      if (chat) names.set(scope + chat.id, chat.name)
     }
     return names
   }, [directory, assistants])
@@ -1034,7 +1033,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const athena = snapshot.conversations.find(item => item.id === MESSAGING_ATHENA)
   const myAssistants: MessagingPerson[] = athena ? [...assistants].map(([id, identity]) =>
-    ({ id, name: identity.name, assistantCharacter: identity.character })) : []
+    ({ id, name: identity.name, assistantCharacter: identity.character,
+      ...(id === MESSAGING_ATHENA && { assistantOwnerId: accountId ?? undefined, appearance: identity.appearance }) })) : []
   const assistantsExpanded = !!searchTerm || !assistantsCollapsed
   const assistantContacts = [...assistants].filter(([id, identity]) => {
     if (id === MESSAGING_ATHENA && !athena) return false
@@ -1302,8 +1302,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
             <div className="im-organized-members" id={assistantContactsId} hidden={!assistantsExpanded}>
               {assistantsExpanded && assistantContacts.map(([id, identity]) => <div className="im-assistant-contact-row" key={id}>
                 <button type="button" className="im-person-row im-athena-contact"
-                  aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id, 'assistant-contact')}>
-                  <Avatar name={identity.name} athena character={identity.character} />
+                  title={identity.name} aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id, 'assistant-contact')}>
+                  <Avatar name={identity.name} athena character={identity.character}
+                    assistantOwnerId={id === MESSAGING_ATHENA ? accountId : undefined} appearance={identity.appearance} />
                   <span className="im-assistant-name"><span>{identity.name}</span><AssistantBadge id={id} /></span>
                 </button>
                 <IconButton icon="settings" label={id === MESSAGING_ATHENA ? '助手设置' : `${identity.name} 的助手设置`}

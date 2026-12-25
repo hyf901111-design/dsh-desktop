@@ -1,6 +1,6 @@
 import { groupSpeech, timeline } from './chat-timeline'
 import { reportBody, reviewNote } from './report'
-import { portrait } from './identity'
+import { portrait } from './portraits'
 import {
   active,
   advanceLabel,
@@ -40,7 +40,7 @@ export function actions(job: Task | undefined, sample: boolean, connected: boole
 }
 
 function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
-  const who = p.agent.mine ? '我' : p.agent.owner
+  const who = p.agent.mine ? '我的' : ''
   const flag = preview ? '待分工' : isTask && p.answer ? '已交付' : labels[p.status]
   const note = p.calculationNote ? '<div class="caution">核算提示 · ' + esc(p.calculationNote) + '</div>' : ''
   return `<article class="speech" data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
@@ -61,7 +61,7 @@ function amendment(turn: Turn, post?: Amendment, say?: ReturnType<typeof timelin
   const edited = post.edits
     .map((e) => {
       const a = turn.parts.find((p) => p.agent.id === e.agent)?.agent
-      const by = a?.owner ? ' · ' + (a.mine ? '我' : a.owner) : ''
+      const by = a?.mine ? ' · 我的' : ''
       return '<div class="change"><b>' + esc(a?.name) + esc(by) + '</b>' + esc(e.brief) + '</div>'
     })
     .join('')
@@ -129,7 +129,7 @@ function advance(job: Task) {
     p.status === 'queued' && job.past?.some((t) => t.parts.some((old) => old.agent.id === p.agent.id && active(old)))
   const people = pending
     .map((p) => {
-      const who = esc(p.agent.name) + (p.agent.owner && !p.agent.mine ? '（' + esc(p.agent.owner) + '）' : '')
+      const who = esc(p.agent.name)
       return (
         who +
         (waitingOnPrior(p)

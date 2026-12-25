@@ -27,14 +27,14 @@ export const MESSAGING_REACTION_BATCH = 100
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; assistantOwnerId?: string; appearance?: AthenaIdentity['appearance']; groupMentionEnabled?: false }
 export type MessagingContactAssistant = AthenaIdentity & { ownerId: string }
 export type MessagingContactAssistantChat = AthenaIdentity & { id: string; ownerId: string | null; requesterId?: string; unavailable?: true }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
-export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; groupMentionEnabled?: false }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; appearance?: AthenaIdentity['appearance']; groupMentionEnabled?: false }
 export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
 export type MessagingGroupMemberNotice = MessagingGroupJoinNotice & { reason?: 'removed' | 'deleted' }
 export type MessagingRoom = {
@@ -44,8 +44,10 @@ export type MessagingRoom = {
   contactAssistant?: MessagingContactAssistantChat;
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
-  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
-    ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
+  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled, profileId, ownerId, appearance }) =>
+    ({ id, name, assistantCharacter: character, ...(profileId === MESSAGING_ATHENA && {
+      assistantOwnerId: ownerId, ...(appearance && { appearance }),
+    }), ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
 export function ownsRoomAssistant(room: MessagingRoom, userId: string, memberId: string) {
   return isMessagingGroupAssistant(memberId) && !!room.assistants?.some(seat => seat.id === memberId && seat.ownerId === userId)
@@ -60,6 +62,7 @@ export type MessagingDirectory = {
   self: MessagingPerson
   historySync?: true
   assistantSync?: true
+  assistantAppearance?: true
   assistantMemoryPages?: true
   assistantCloudSkills?: true
   assistantSkillCatalog?: { native: string[]; instructions: true }

@@ -1,3 +1,5 @@
+import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
+import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
@@ -115,7 +117,8 @@ async function runHostedKnowledge(env) {
   const send = async (task, id, output) => {
     const actor = await getMembership(db, task.deliveryUserId)
     if (actor?.membership_id !== task.owner_membership_id) return false
-    const senderName = `${messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })}的${task.assistantName}`
+    const ownerName = messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })
+    const senderName = task.profileId === primaryAssistant ? primaryName(ownerName) : `${ownerName}的${task.assistantName}`
     const groupAssignments = Array.isArray(output) ? output : []
     const attachments = []
     if (!Array.isArray(output)) {
@@ -203,7 +206,9 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
   if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   const displayName = messagingDisplayName(user)
-  const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
+  const senderName = !assistant ? displayName : assistant.profileId === primaryAssistant
+    ? primaryName(displayName) : `${displayName}的${assistant.name}`
+  const message = { ...content, senderId: assistantId ?? user.id, senderName, createdAt: Date.now() }
   let questions
   if (contact && !ownerReply) {
     questions = { [contact.id]: { text: text.trim(), kind: 'request' } }
@@ -498,11 +503,14 @@ async function assistantMemoryPageRequest(request, db, userId, route, params) {
   return json(saved)
 }
 
-async function assistantSyncRequest(request, db, userId, route, url) {
+async function assistantSyncRequest(request, db, user, route, url) {
+  const userId = user.id
+  const primary = route.kind === 'profile' && route.assistantId === primaryAssistant
   if (route.kind === 'index') return json({ items: await listAssistantSync(db, userId) })
   if (route.operation || url.search) return assistantMemoryPageRequest(request, db, userId, route, url.searchParams)
   if (request.method === 'GET') {
     const saved = await loadAssistantSync(db, userId, route)
+    if (primary && saved?.value) saved.value.name = primaryName(messagingDisplayName(user))
     if (route.kind === 'memory' && isAssistantMemoryManifest(saved?.value)) return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
     return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
   }
@@ -511,6 +519,7 @@ async function assistantSyncRequest(request, db, userId, route, url) {
   requireRequest(Object.keys(body).length === 2 && isAssistantSyncRevision(revision))
   const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)
   requireRequest(snapshot !== undefined)
+  if (primary) snapshot.name = primaryName(messagingDisplayName(user))
   const saved = await writeAssistantSync(db, userId, route, revision, snapshot)
   if (saved) return json(saved)
   if (route.kind === 'memory' && isAssistantMemoryManifest((await loadAssistantSync(db, userId, route))?.value))
@@ -552,7 +561,7 @@ export async function handleMessaging(request, env, ctx) {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
-    const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
+    const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (cloudKnowledge) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
@@ -563,7 +572,7 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request)), historySync: true, assistantSync: true, assistantMemoryPages: true,
+    if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request)), historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true,
       ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
       ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     if (assistantSync) {
@@ -571,7 +580,7 @@ export async function handleMessaging(request, env, ctx) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `assistant-sync:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      return await assistantSyncRequest(request, db, user.id, assistantSync, url)
+      return await assistantSyncRequest(request, db, user, assistantSync, url)
     }
     if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {

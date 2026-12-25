@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readAppearance, primaryName } from './appearance.mjs'
 
 // The desktop's public messaging and account contracts, used as an independent
 // client. No Electron profile files or account tokens are read from disk.
@@ -44,19 +45,27 @@ export function scope(directory, profile, expected) {
   const exact = matches.filter((x) => x.name === '易方达')
   const org = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null
   ensure(org, '当前账号未找到唯一的易方达组织。', 403)
+  ensure(
+    self.organizationIds === undefined ||
+      (Array.isArray(self.organizationIds) && self.organizationIds.includes(org.id)),
+    '当前账号不在易方达组织中。',
+    403,
+  )
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
-    const member = Array.isArray(contact.organizationIds)
-      ? contact.organizationIds.includes(org.id)
-      : orgs.length === 1 && directory.organization?.id === org.id
+    const member = contact.organizationIds === undefined
+      ? orgs.length === 1 && directory.organization?.id === org.id
+      : Array.isArray(contact.organizationIds) && contact.organizationIds.includes(org.id)
     if (member) people.set(contact.id, clean(contact.name))
   }
   const agents = new Map()
   function add(id, owner, identity, mine) {
     const name = clean(identity?.name, 48)
     const character = clean(identity?.character, 24)
-    if (owner && name && /^[a-z-]+$/.test(character)) agents.set(id, { id, owner, name, character, mine })
+    const appearance = readAppearance(identity?.appearance)
+    if (owner && name && /^[a-z-]+$/.test(character))
+      agents.set(id, { id, owner, name: primaryName(owner), character, mine, ...(appearance && { appearance }) })
   }
   if (profile) add(self.id, clean(self.name), profile, true)
   for (const assistant of directory.contactAssistants ?? []) {
@@ -103,6 +112,7 @@ export class EWork {
   #token = ''
   #abort = new AbortController()
   #account = ''
+  #aliases = new Map()
   #profile
   #models
   constructor(transport = fetch) {
@@ -197,15 +207,26 @@ export class EWork {
         if (error.status !== 404) throw error
       }
     }
+    // Validate the wire identity separately. Older servers can still use
+    // a private alias while every displayed primary is named after its owner.
+    const roster = scope(directory, profile, this.#account)
+    const members = new Set(roster.agents.filter(a => !a.mine).map(a => a.id))
+    this.#aliases = new Map((directory.contactAssistants ?? [])
+      .filter(a => members.has(a.ownerId) && !a.unavailable)
+      .map(a => [a.ownerId, clean(a.name, 48)]))
     this.#profile = profile && {
-      name: clean(profile.name, 48),
+      name: primaryName(directory.self.name),
       persona: clean(profile.persona, 3000),
       model: profile.model,
     }
-    return scope(directory, profile, this.#account)
+    // Kept in the transport only. A pending approval must be revalidated
+    // if the underlying account profile changes on an older server.
+    roster.aliases = JSON.stringify(roster.agents.map(a => this.#aliases.get(a.id)))
+    return roster
   }
   async open(agent) {
-    ensure(!agent.mine && agent.id !== this.#account && idPattern.test(agent.id))
+    ensure(!agent.mine && agent.id !== this.#account && idPattern.test(agent.id) && this.#aliases.has(agent.id),
+      '请从当前易方达组织中选择主智能体。', 403)
     const { room } = await this.#request(im + '/contacts/assistant-chat', { ownerId: agent.id })
     const peer = room?.contactAssistant
     // Never send into a regular group, a room for a different requester, or
@@ -219,7 +240,8 @@ export class EWork {
         peer &&
         peer.ownerId === agent.id &&
         !peer.unavailable &&
-        peer.name === agent.name &&
+        !!peer.name && peer.name === this.#aliases.get(agent.id) &&
+        primaryName(agent.owner) === agent.name &&
         peer.character === agent.character &&
         peer.requesterId === this.#account &&
         /^assistant-[a-zA-Z0-9-]+$/.test(peer.id),

@@ -1,5 +1,6 @@
 import { Mentions } from './mentions'
-import { portrait, type Identity } from './identity'
+import type { Identity } from './identity'
+import { portrait } from './portraits'
 import { control, discussion, done, type MeetingControl, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
@@ -353,18 +354,14 @@ export class MeetingPane {
     const { connected, problem, faces, total } = this.state!
     if (!connected)
       return problem
-        ? '<div class="room-empty"><strong>暂时无法连接</strong><div class="problem"></div><button type="button" data-room="retry">重新连接</button><button type="button" data-room="play">本地演练</button></div>'
+        ? '<div class="room-empty"><strong>暂时无法连接</strong><div class="problem"></div><button type="button" data-room="retry">重新连接</button></div>'
         : '<div class="room-empty">正在连接主智能体…</div>'
     if (!total)
       return '<div class="room-empty"><strong>暂无可联系的主智能体</strong><button type="button" data-room="members">查看成员</button></div>'
     return (
       '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
       (faces ?? []).map(portrait).join('') +
-      '</span><strong>想让大家一起做什么？</strong><div>在群里说任务，点场景中的角色单聊。</div>' +
-      (this.state!.starting
-        ? ''
-        : '<button type="button" data-room="play" title="使用示例角色，不会发送消息"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>本地演练</button>') +
-      '</div>'
+      '</span><strong>想让大家一起做什么？</strong><div>在群里说任务，点场景中的角色单聊。</div></div>'
     )
   }
   indicate(label: string, speaker?: string) {
@@ -382,8 +379,7 @@ export class MeetingPane {
       this.speakerLink.hidden = !show
       if (show && talk && current.job) {
         const { agent } = talk
-        const repeated = discussion(current.job).some((p) => p.agent.id !== agent.id && p.agent.name === agent.name)
-        const who = agent.name + (repeated ? ' · ' + (agent.mine ? '我' : agent.owner) : '')
+        const who = agent.name
         const action = (current.job.round === 'work' ? '回看 ' : '发言中 ') + who
         if (this.speakerLink.textContent !== action) this.speakerLink.textContent = action
         this.speakerLink.title = '定位到' + who + '的发言'

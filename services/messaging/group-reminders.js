@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { nextRun } from '../../src/shared/scheduled-tasks.ts'
 import { messagingDisplayName, sendMessage } from './repository.js'
-import { regularRoom } from './contact-assistants.js'
+import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
+import { primaryAssistant, regularRoom } from './contact-assistants.js'
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u
 const validId = value => typeof value === 'string' && idPattern.test(value)
@@ -37,7 +38,7 @@ function scheduleInput(payload, now) {
 
 const owned = `SELECT * FROM yigoutong_group_reminders WHERE id=?1 AND owner_membership_id=?2 AND state<>'deleted'`
 const eligible = `
-  SELECT task.*, member.user_id, member.organization_id, user.username, user.display_name, coalesce(json_extract(profile.payload, '$.name'), agent.name) AS assistant_name
+  SELECT task.*, agent.profile_id AS profileId, member.user_id, member.organization_id, user.username, user.display_name, coalesce(json_extract(profile.payload, '$.name'), agent.name) AS assistant_name
   FROM yigoutong_group_reminders task
   JOIN yigoutong_room_assistants agent ON agent.room_id=task.room_id AND agent.id=task.assistant_id
     AND agent.owner_membership_id=task.owner_membership_id
@@ -52,7 +53,7 @@ async function deliver(db, row, slot, now, automatic) {
     id: remindMessageId(row.id, slot),
     roomId: row.room_id,
     senderId: row.assistant_id,
-    senderName: `${messagingDisplayName(row)}的${row.assistant_name}`,
+    senderName: row.profileId === primaryAssistant ? primaryName(messagingDisplayName(row)) : `${messagingDisplayName(row)}的${row.assistant_name}`,
     createdAt: now,
     text: row.body,
     mentions: [],

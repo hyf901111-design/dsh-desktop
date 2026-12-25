@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { memberName, type Identity } from '../packages/digital-efund/src/identity'
 import { officeFixture } from './digital-office-fixture'
 import { OfficeDrafts } from '../src/preload/app-factory/digital-office'
 
@@ -64,6 +65,84 @@ it('keeps unsent text inside its roster and only consumes the matching message o
   drafts.rememberNote(note)
   expect(reopen('second')).toEqual([])
   expect(drafts.noteFor({ id: 'meeting' })).toBeUndefined()
+})
+
+it('keeps the scene, plans and reopened client limited to the current E Fund roster', async () => {
+  const f = officeFixture([{ name: '同名', owner: '小林' }, { name: '同名', owner: '小林' }, { name: '同名', owner: '小林' }])
+  try {
+    const first = (await f.request({ action: 'attach' })).body
+    const ids = (data: Record<string, unknown>) => (data.agents as Identity[]).map(a => a.id)
+    expect(ids(first)).toEqual(['reader', 'u0', 'u1'])
+    const plan = { action: 'plan', mode: 'same', text: '协作测试', target: '*', version: first.version }
+    expect((await f.request({ ...plan, target: 'u2' })).status).toBeGreaterThanOrEqual(400)
+    expect((await f.request({ ...plan, members: ['u0', 'u2'] })).status).toBeGreaterThanOrEqual(400)
+    const draft = (await f.request(plan)).body.plan as { id: string; parts: { agent: Identity }[] }
+    expect(draft.parts.map(p => p.agent.id)).toEqual(['reader', 'u0', 'u1'])
+    f.people[0]!.organizationIds = ['outside']
+    f.people[1]!.organizationIds = ['same', 'outside']
+    const reopened = (await f.request({ action: 'attach' })).body
+    expect(ids(reopened)).toEqual(['reader', 'u1'])
+    expect(reopened.version).not.toBe(first.version)
+    expect((await f.request({ action: 'send', id: draft.id })).status).toBe(409)
+    expect(f.routes).not.toContain('/contacts/assistant-chat')
+    expect(f.delivered).toEqual([])
+    expect(f.hosted).toEqual([])
+  } finally {
+    f.service.dispose()
+  }
+})
+
+it('routes identical display names by account and hides legacy aliases from the scene', async () => {
+  const f = officeFixture([{ name: '自定义甲', owner: '小林' }, { name: '自定义乙', owner: '小林' }])
+  try {
+    const { body } = await f.request({ action: 'attach' })
+    const { version } = body
+    expect(JSON.stringify(body)).not.toMatch(/自定义甲|自定义乙|星河/)
+    const people = body.agents as Identity[]
+    const peers = people.filter(p => !p.mine)
+    expect(peers.map(p => p.name)).toEqual(['小林的数字分身', '小林的数字分身'])
+    expect(peers.map(p => memberName(p, [...people].reverse()))).toEqual(['小林的数字分身（同名 1）', '小林的数字分身（同名 2）'])
+    const text = '只向第二位同名成员提问'
+    const target = peers[1]!.id
+    const { plan } = (await f.request({ action: 'plan', mode: 'same', text, target, version })).body
+    const request = { action: 'whisper', id: (plan as { id: string }).id, text, target, version }
+    expect((await f.request({ ...request, target: peers[0]!.id })).status).toBe(409)
+    expect((await f.request(request)).status).toBe(200)
+    await expect.poll(async () => (await f.request({ action: 'status' })).body.jobs, { timeout: 10000 }).toMatchObject([
+      { parts: [{ agent: { id: 'u1', name: '小林的数字分身' }, answer: '会议反馈 u1 · 第1条' }] }
+    ])
+    expect(f.delivered).toEqual([text])
+    expect(f.hosted).toHaveLength(0)
+  } finally {
+    f.service.dispose()
+  }
+})
+
+it('updates only the current account avatar with no new send and preserves roster and plans', async () => {
+  const look = { v: 1, gender: 1, hair: 7, hairColor: 4, skin: 3, face: 1, eyes: 2, brows: 0,
+    smile: 1, glasses: 2, build: 4, height: 1, outfit: 2, jacket: 5, trousers: 3,
+    freckles: true, beard: false, earrings: true }
+  let local: unknown
+  const f = officeFixture([], id => id === 'reader' ? local : undefined)
+  try {
+    const { version, changed } = (await f.request({ action: 'attach' })).body
+    const text = '在新形象下继续这次对话'
+    const { plan } = (await f.request({ action: 'plan', mode: 'same', text, target: 'reader', version })).body
+    local = look
+    const state = (await f.request({ action: 'status', changed })).body
+    expect(state.version).toBe(version)
+    expect((state.agents as { appearance?: unknown }[]).map(p => p.appearance)).toEqual([look, undefined, undefined])
+    expect(f.delivered).toHaveLength(0)
+    const sent = await f.request({ action: 'whisper', id: (plan as { id: string }).id, text, target: 'reader', version })
+    expect(sent.status).toBe(200)
+    expect(sent.body.jobs).toMatchObject([{ parts: [{ agent: { appearance: look } }] }])
+    local = { ...look, persona: 'must not cross' }
+    const reset = await f.request({ action: 'attach' })
+    expect(JSON.stringify(reset.body)).not.toContain('must not cross')
+    expect(JSON.stringify(reset.body)).not.toContain('appearance')
+  } finally {
+    f.service.dispose()
+  }
 })
 
 it('allows one scene message to its named agent only and rejects group plans without the conversation pane', async () => {

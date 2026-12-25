@@ -18,7 +18,7 @@ import { restoreGuideSelections, skillsForCatalog } from '../src/shared/assistan
 
 const native = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
 const skill = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
-const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64), guides: '4'.repeat(64) }
+const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64), guides: '4'.repeat(64), portrait: '5'.repeat(64) }
 const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
   model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }, knowledgeFolderId: 'a'.repeat(32) }
 const memory = { enabled: false, records: [{
@@ -74,12 +74,102 @@ async function json(pending, status = 200) {
 }
 
 describe('account-bound assistant sync', () => {
+  it('locks primary names on old conversations, directory changes and local profile writes without renaming children', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ework-locked-primary-'))
+    const main = 'athena:personal', child = 'athena:' + randomUUID()
+    let store = new MessagingStore(root, 'alice')
+    const directory = (name, peerName) => ({
+      self: { id: 'alice', name }, organization: { id: 'org', name: '演练' },
+      contacts: [{ id: 'bob', name: peerName }],
+      contactAssistants: [{ ownerId: 'bob', character: 'zeus', name: '手动名乙' }],
+      rooms: [
+        { id: 'direct', ownerId: 'bob', memberIds: ['alice', 'bob'], name: '手动名乙',
+          contactAssistant: { id: 'b', ownerId: 'bob', requesterId: 'alice', character: 'zeus', name: '手动名乙' } },
+        { id: 'team', ownerId: 'alice', memberIds: ['alice', 'bob'], name: '项目组', assistants: [
+          { id: 'a', ownerId: 'alice', profileId: main, name: '手动名甲' },
+          { id: 'b', ownerId: 'bob', profileId: main, name: '手动名乙' },
+          { id: 'c', ownerId: 'alice', profileId: child, name: '速记' }
+        ] }
+      ]
+    })
+    try {
+      store.saveAthenaProfile({ ...profile, name: '手动名甲' })
+      store.saveAthenaProfile({ ...profile, name: '速记' }, child)
+      const old = { id: main, title: '手动名甲', kind: 'direct', memberIds: ['alice', main] }
+      store.upsertConversation(old, 1)
+      store.saveDirectory(directory('小林', '小林'))
+      expect(store.athenaProfile().name).toBe('小林的数字分身')
+      expect(store.directory().rooms[1].assistants.map(a => a.name)).toEqual(['小林的数字分身', '小林的数字分身', '小林的速记'])
+      store.saveAthenaProfile({ ...profile, name: '再次尝试改名' })
+      expect(store.assistantSyncProfile(main, []).name).toBe('小林的数字分身')
+      store.saveDirectory(directory('林一', '林二'))
+      store.upsertConversation(old, 2)
+      store.close()
+      store = new MessagingStore(root, 'alice')
+      expect(store.athenaProfile()).toMatchObject({ ...profile, name: '林一的数字分身' })
+      expect(store.conversation(main).title).toBe('林一的数字分身')
+      expect(store.conversations().find(c => c.id === main).title).toBe('林一的数字分身')
+      expect(store.conversation('group:direct').title).toBe('林二的数字分身')
+      expect(store.directory().contactAssistants[0].name).toBe('林二的数字分身')
+      expect(store.directory().rooms[1].assistants.map(a => a.name)).toEqual(['林一的数字分身', '林二的数字分身', '林一的速记'])
+      expect(store.athenaProfile(child).name).toBe('速记')
+    } finally {
+      store.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('syncs a primary digital look across devices while keeping legacy services and mythic assistants compatible', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ework-profile-avatar-'))
+    const first = new MessagingStore(join(root, 'one'), 'portrait')
+    const second = new MessagingStore(join(root, 'two'), 'portrait')
+    for (const store of [first, second]) store.saveDirectory({self: {id:'portrait',name:'portrait'},
+      organization: null, contacts: [], rooms: []})
+    const cloud = new MessagingCloud((path, init, signal) => request(path, 'portrait', { ...init, signal }))
+    const sync = (store, appearance) => syncAccountAssistants({
+      owner: 'portrait', store, cloud, appearance, signal: new AbortController().signal, current() {}, changed() {}
+    })
+    const appearance = { v: 1, gender: 1, hair: 7, hairColor: 4, skin: 3, face: 1, eyes: 2, brows: 0,
+      smile: 1, glasses: 2, build: 4, height: 1, outfit: 2, jacket: 5, trousers: 3,
+      freckles: true, beard: false, earrings: true }
+    const path = syncPath('profile')
+    const read = () => json(request(path, 'portrait'))
+    try {
+      first.saveAthenaProfile({ ...profile, appearance })
+      await sync(first)
+      expect((await read()).value.appearance).toBeUndefined()
+      expect(first.athenaProfile().appearance).toEqual(appearance)
+      await sync(first, true)
+      expect((await read()).value.appearance).toEqual(appearance)
+      await sync(second, true)
+      expect(second.athenaProfile().appearance).toEqual(appearance)
+      const updated = { ...appearance, hair: 2, smile: 0 }
+      second.saveAthenaProfile({ ...profile, appearance: updated })
+      await sync(second, true)
+      const { revision } = await read()
+      await json(put(path, revision, { ...profile, name: '只改名' }, 'portrait'))
+      expect((await read()).value.appearance).toEqual(updated)
+      await sync(first, true)
+      expect(first.athenaProfile()).toMatchObject({ name: 'portrait的数字分身', appearance: updated })
+      expect((await read()).value.name).toBe('portrait的数字分身')
+      await json(put(syncPath('profile', 'athena:' + randomUUID()), 0, { ...profile, appearance }, 'portrait'), 400)
+      for (const invalid of [{ ...appearance, url: 'unsafe' }, { ...appearance, hair: 8 }, { ...appearance, glasses: -1 },
+        { ...appearance, face: 1.1 }, { ...appearance, beard: 1 }, { v: 1 }])
+        await json(put(path, (await read()).revision, { ...profile, appearance: invalid }, 'portrait'), 400)
+      expect((await read()).value.appearance).toEqual(updated)
+    } finally {
+      first.close()
+      second.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('keeps profiles and memory independent of organizations and isolates authenticated accounts', async () => {
     await json(request('/assistant-sync', null), 401)
     expect(await json(request('/assistant-sync'))).toEqual({ items: [] })
     expect(await json(put(syncPath('profile'), 0, profile))).toEqual({ revision: 1 })
     expect(await json(put(syncPath('memory'), 0, memory))).toEqual({ revision: 1 })
-    expect(await json(request(syncPath('profile')))).toEqual({ revision: 1, value: profile })
+    expect(await json(request(syncPath('profile')))).toEqual({ revision: 1, value: { ...profile, name: 'owner的数字分身' } })
     expect(await json(request(syncPath('memory')))).toEqual({ revision: 1, value: memory })
     expect(await json(request('/assistant-sync'))).toEqual({ items: expect.arrayContaining([
       { assistantId: 'athena:personal', kind: 'profile', revision: 1, deleted: false },

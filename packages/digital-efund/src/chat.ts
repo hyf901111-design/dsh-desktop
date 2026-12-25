@@ -6,7 +6,8 @@ import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
 import type { Feedback, MeetingControl } from './collaboration'
-import { capacity, portrait, standIns, type Identity } from './identity'
+import { capacity, memberName, standIns, type Identity } from './identity'
+import { portrait } from './portraits'
 
 import {
   active,
@@ -57,7 +58,7 @@ export type OfficeState = {
 }
 type Stage = (state: OfficeState) => void
 const node = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const tag = (a: Identity) => (a.mine ? '我的主智能体' : a.owner + '的主智能体')
+const tag = (a: Identity) => (a.mine ? '我的' : '')
 const all = '*'
 const local = 'http://127.0.0.1:55483/'
 const key = 'digital-office-tab'
@@ -67,7 +68,7 @@ function replyHtml(part: Reply, task: Task) {
     !task.writing &&
     (task.mode !== 'meeting' || task.round === 'work') &&
     (part.status === 'failed' || part.status === 'overdue')
-  return `<div class="line"><div class="row"><button type="button" class="em clip" data-peer="${esc(part.agent.id)}">${esc(part.agent.name)} · ${esc(part.agent.mine ? '我' : part.agent.owner)}</button>
+  return `<div class="line"><div class="row"><button type="button" class="em clip" data-peer="${esc(part.agent.id)}">${esc(part.agent.name)}${part.agent.mine ? ' · 我' : ''}</button>
  <span class="muted small">${esc(labels[part.status])}</span></div>
  ${part.brief ? '<div class="muted small">' + esc(part.brief) + '</div>' : ''}
  ${part.answer ? '<div class="answer selectable">' + esc(part.answer) + '</div>' : ''}
@@ -149,10 +150,7 @@ export function mountChat(
   })
   const messages = new Map<string, string>()
   const unread = new Map<string, string>()
-  const displayName = (agent: Identity) =>
-    roster().some((other) => other.id !== agent.id && other.name === agent.name)
-      ? agent.name + '（' + (agent.mine ? '我' : agent.owner) + '）'
-      : agent.name
+  const displayName = (agent: Identity) => memberName(agent, roster())
   const quick = desktop
     ? new QuickChat(
         () => state,
@@ -232,7 +230,7 @@ export function mountChat(
   let groupIds: string[] | undefined, picking: Set<string> | undefined
   let reselect = false
   const groupLabel = () => (reselect ? '核对成员' : groupIds ? '小组 ' + groupIds.length + ' 位' : '全体')
-  const roster = () => state?.agents ?? standIns
+  const roster = () => state?.agents ?? (desktop || session ? [] : standIns)
   const chosen = () => state?.agents.find((x) => x.id === to)
   function setSession(value: string) {
     session = value
@@ -275,7 +273,7 @@ export function mountChat(
         : '全体'
     const group = (audience ?? visible).slice(0, 3)
     node('portraits').innerHTML = selected ? portrait(selected) : group.map(portrait).join('')
-    recipient.title = selected ? tag(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
+    recipient.title = selected ? displayName(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
     updateComposer()
   }
   function reset() {
@@ -357,6 +355,17 @@ export function mountChat(
         }
       }
     }
+    // Each IPC/HTTP snapshot is a detached view. Carry the same labels into
+    // room history, assignments and filtered @ lists. Plans use account IDs.
+    if (new Set(data.agents.map(a => a.name)).size !== data.agents.length) {
+      const labels = new Map(data.agents.map(a => [a.id, memberName(a, data.agents)]))
+      for (const agent of data.agents) agent.name = labels.get(agent.id)!
+      for (const job of data.jobs) for (const turn of [job, ...(job.past ?? [])]) {
+        for (const { agent } of [...turn.parts, ...(turn.discussion ?? [])]) {
+          agent.name = labels.get(agent.id) ?? agent.name
+        }
+      }
+    }
     const restore = desktop && !state && data.unsent
     state = data
     if (restore) {
@@ -428,7 +437,7 @@ export function mountChat(
       const members = state.agents
         .map(
           (a) =>
-            `<button type="button" class="member" ${unread.has(a.id) ? 'data-unread' : ''} aria-current="${a.id === to}" data-peer="${esc(a.id)}"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(a.name)}</strong><span class="muted clip">${esc(tag(a))}</span></button>`,
+            `<button type="button" class="member" ${unread.has(a.id) ? 'data-unread' : ''} aria-current="${a.id === to}" data-peer="${esc(a.id)}"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(displayName(a))}</strong><span class="muted clip">${esc(tag(a))}</span></button>`,
         )
         .join('')
       const floors = Math.ceil(count / capacity)
@@ -462,7 +471,7 @@ export function mountChat(
       const rows = draft.parts
         .map(
           (p) =>
-            `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(p.agent.name)}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(displayName(p.agent) + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
+            `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(displayName(p.agent))}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(displayName(p.agent) + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
         )
         .join('')
       const options = group
@@ -493,7 +502,9 @@ export function mountChat(
       <p class="muted scope">${scope}会使用你的模型额度。${large ? '分批发送，每分钟最多 18 次。' : ''}</p>
       <footer>${button('edit', '返回修改')}${button('confirm', meeting ? '开会并共享要点' : single ? '确认发送' : '发送给 ' + draft.parts.length + ' 位', 'primary')}</footer>`
     } else {
-      title = selected ? esc(selected.name) + ' · ' + esc(tag(selected)) : desktop ? '全部任务' : '全体协作'
+      title = selected
+        ? esc(displayName(selected)) + (selected.mine ? ' · 我的' : '')
+        : desktop ? '全部任务' : '全体协作'
       tools = selected ? (desktop ? '' : button('all', '回到全体')) : button('list', '选择成员')
       html = desktop && selected ? directHistory(jobs) : jobs.map(taskHtml).join('')
       if (!jobs.length)
@@ -648,6 +659,7 @@ export function mountChat(
       if (result.plan && (original !== input.value || target !== to)) return
       if (result.plan) {
         draft = result.plan
+        for (const { agent } of draft.parts) agent.name = state?.agents.find(a => a.id === agent.id)?.name ?? agent.name
         if (draft.target === all) {
           const nextIds = draft.subset ? draft.parts.map((p) => p.agent.id) : undefined
           if (reselect || JSON.stringify(groupIds) !== JSON.stringify(nextIds)) {
@@ -1225,7 +1237,7 @@ export function mountChat(
         return
       }
       hint.textContent =
-        room || !person ? '会议室 · 点击查看' : person.name + ' · ' + (person.mine ? '我' : person.owner)
+        room || !person ? '会议室 · 点击查看' : displayName(person)
       hint.hidden = false
       hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 13)) + 'px'
       hint.style.top = Math.max(6, y - 42) + 'px'

@@ -1,0 +1,167 @@
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { expect, it } from 'vitest'
+
+it('edits the primary office model in four steps, saves the portable look and keeps children mythological', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {AssistantSettings} from './src/preload/messaging/assistant-settings'
+    import {Avatar,ContactAssistantButton,PersonRow} from './src/preload/messaging/components'
+    import {messagingRoomAssistantPeople, MESSAGING_ATHENA} from './src/shared/messaging'
+    import {appearanceFor,look} from './packages/digital-efund/src/identity'
+    import css from './src/preload/messaging/workspace.css'
+    document.head.appendChild(document.createElement('style')).textContent=css
+    const root=createRoot(document.querySelector('main'))
+    window.saves=[]
+    const other='athena:11111111-1111-4111-8111-111111111111'
+    let main={name:'林知夏的数字分身',character:'athena',persona:'先给结论'}
+    const child={name:'光明',character:'apollo',persona:''}
+    const request=async r=>{
+      if(r.action==='athena-profile')return r.assistantId===MESSAGING_ATHENA?main:child
+      if(r.action==='save-athena-profile'){
+        if(window.fail){window.fail=false;throw new Error('保存失败，请重试')}
+        window.saves.push(r)
+        main=r.profile
+        return
+      }
+      return []
+    }
+    function show(id){
+      const model={...main,id:'tester'}
+      window.style=look(model)
+      const seats=messagingRoomAssistantPeople({assistants:[{...main,profileId:MESSAGING_ATHENA,ownerId:'tester',
+          id:'assistant-22222222-2222-4222-8222-222222222222'},
+        {...child,profileId:other,ownerId:'tester',id:'assistant-33333333-3333-4333-8333-333333333333'}]})
+      root.render(<>
+        <button id="main" onClick={()=>show(MESSAGING_ATHENA)}>主智能体</button>
+        <button id="child" onClick={()=>show(other)}>子智能体</button>
+        <div id="roster">
+          <Avatar athena name={main.name} character={main.character} appearance={main.appearance} assistantOwnerId="tester"/>
+          <ContactAssistantButton identity={{...main,ownerId:'tester'}} contactName="练习账号" open={()=>{}}/>
+          {seats.map(person=><PersonRow key={person.id} person={person} onClick={()=>{}} />)}
+        </div>
+        {id&&<AssistantSettings key={id} accountId="tester" assistantId={id} request={request}
+          cloudKnowledgeAvailable={false} primaryAssistantName={main.name} saved={()=>show()} dismiss={()=>show()}/>}
+      </>)
+    }
+    show()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1152, height: 790 }, reducedMotion: 'reduce' })
+    const errors: string[] = []
+    page.on('pageerror', (error: Error) => errors.push(error.message))
+    page.setDefaultTimeout(12000)
+    await page.setContent('<!doctype html><style>body{background:#dedede}#roster{display:flex;gap:15px}</style><main class="im-workspace"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    const roster = page.locator('#roster')
+    const image = roster.locator('.im-digital-avatar [data-render="model"] img')
+    await expect.poll(() => image.count(), { timeout: 15000 }).toBe(3)
+    const before = await image.first().getAttribute('src')
+    expect(await roster.locator('.im-athena-avatar[data-character=apollo]').count()).toBe(1)
+    const settings = page.getByRole('dialog', { name: '助手设置' })
+    const editor = page.getByRole('dialog', { name: '编辑数字形象' })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const pick = (name: string, label: string) => editor.getByRole('group', { name, exact: true })
+      .getByRole('button', { name: label, exact: true })
+    const shot = async (name: string) => {
+      await expect.poll(() => editor.locator('.im-figure-image[data-render=vector]').count(), { timeout: 12000 }).toBe(0)
+      if (process.env.FIGURE_SCREEN_DIR) await editor.screenshot({ path: process.env.FIGURE_SCREEN_DIR + '/' + name + '.png' })
+    }
+    await button('主智能体').click()
+    const stage = settings.locator('.im-figure-stage')
+    await stage.locator('canvas').waitFor()
+    const panelShot = async (name: string) => {
+      if (process.env.FIGURE_SCREEN_DIR) await settings.screenshot({ path: process.env.FIGURE_SCREEN_DIR + '/' + name + '.png' })
+    }
+    await panelShot('settings')
+    await stage.locator('canvas').hover()
+    await page.mouse.wheel(0,-200)
+    await expect.poll(async()=>Number(await stage.getAttribute('data-zoom'))).toBeGreaterThan(0)
+    await button('放大形象').click()
+    await button('向右旋转').click()
+    await panelShot('zoom')
+    await button('重置预览').click()
+    expect(await stage.getAttribute('data-zoom')).toBe('0')
+    await page.setViewportSize({width:510,height:580})
+    await panelShot('settings-mobile')
+    await page.setViewportSize({width:1152,height:790})
+    expect(await settings.getByRole('button', { name: '更换头像' }).count()).toBe(0)
+    await button('编辑形象').click()
+    await editor.locator('canvas').waitFor()
+    await button('中性').click()
+    await button('琥珀').click()
+    await button('高挑').click()
+    await button('健壮').click()
+    await shot('body')
+    await button('下一步').click()
+    await button('丸子头').click()
+    await button('枫红').click()
+    await shot('hair')
+    await button('下一步').click()
+    for (const name of ['圆框', '露齿笑', '浓眉', '圆眼', '方脸']) await button(name).click()
+    const freckles = button('雀斑')
+    if (await freckles.getAttribute('aria-pressed') !== 'true') await freckles.click()
+    await shot('face')
+    await button('向左旋转').click()
+    await editor.locator('canvas').press('ArrowRight')
+    await button('下一步').click()
+    await button('针织衫').click()
+    await pick('上装颜色', '松石').click()
+    await pick('下装颜色', '米白').click()
+    await shot('clothes')
+    await button('还原').click()
+    await button('撤销').click()
+    expect(await pick('上装颜色','松石').getAttribute('aria-pressed')).toBe('true')
+    await page.evaluate(() => { document.querySelector('main')!.dataset.dark='true'; (window as any).fail=true })
+    await page.setViewportSize({width:536,height:580})
+    await shot('narrow')
+    expect(await editor.evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.setViewportSize({width:1100,height:800})
+    await shot('night')
+    await button('保存形象').click()
+    await editor.getByRole('alert').waitFor()
+    expect(await page.evaluate(() => (window as any).saves.length)).toBe(0)
+    await button('保存形象').click()
+    await editor.waitFor({state:'detached'})
+    const { saved, style } = await page.evaluate(() => ({ saved:(window as any).saves, style:(window as any).style }))
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ accountId:'tester', assistantId:'athena:personal', profile: {
+      character:'athena', name:'林知夏的数字分身', persona:'先给结论', appearance:{v:1,gender:2,build:3,height:4,skin:4,hair:5,hairColor:18,
+        glasses:2,smile:1,eyes:1,brows:2,face:2,freckles:true,outfit:2,jacket:1,trousers:6}
+    }})
+    expect(style).toMatchObject({gender:2,style:1,long:true,glasses:2,smile:1,freckles:true,outfit:2,jacket:0x32887d,pants:0xe4ddc9})
+    await expect.poll(() => image.count()).toBe(3)
+    const heads = await image.evaluateAll((nodes: HTMLImageElement[]) => nodes.map(img=>img.src))
+    expect(new Set(heads).size).toBe(1)
+    expect(heads[0] !== before).toBe(true)
+    expect(await image.first().evaluate((node: HTMLImageElement) => node.naturalWidth/node.naturalHeight)).toBe(6)
+    await button('主智能体').click()
+    await panelShot('settings-night')
+    expect(await settings.getByLabel('助手名称').isEditable()).toBe(false)
+    await settings.getByLabel('角色设定').fill('按日期整理')
+    await button('编辑形象').click()
+    await button('下一步').click()
+    expect(await button('丸子头').getAttribute('aria-pressed')).toBe('true')
+    await button('马尾').click()
+    await page.keyboard.press('Escape')
+    expect(await settings.getByLabel('角色设定').inputValue()).toBe('按日期整理')
+    await button('编辑形象').click()
+    await button('下一步').click()
+    expect(await button('丸子头').getAttribute('aria-pressed')).toBe('true')
+    await button('中分短发').click()
+    await button('应用到设置').click()
+    await button('保存').click()
+    await settings.waitFor({state:'detached'})
+    expect(await page.evaluate(() => (window as any).saves[1].profile)).toMatchObject({name:'林知夏的数字分身',persona:'按日期整理',appearance:{hair:1}})
+    await button('子智能体').click()
+    await button('更换头像').click()
+    await settings.getByRole('group',{name:'角色头像'}).waitFor()
+    expect(await button('编辑形象').count()).toBe(0)
+    expect(await settings.locator('[data-character=apollo]').count()).toBeGreaterThan(0)
+    expect(errors).toEqual([])
+  } finally { await browser.close() }
+}, 120000)

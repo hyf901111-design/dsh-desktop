@@ -278,6 +278,7 @@ export class MessagingCloud {
     const value = await this.json<MessagingDirectory>('/directory', signal, undefined, participationHeaders)
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantAppearance !== undefined && value.assistantAppearance !== true) ||
         (value.contactParticipation !== undefined && value.contactParticipation !== true) ||
         (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
         (value.assistantSkillCatalog !== undefined && (!value.assistantCloudSkills || value.assistantSkillCatalog?.instructions !== true ||
