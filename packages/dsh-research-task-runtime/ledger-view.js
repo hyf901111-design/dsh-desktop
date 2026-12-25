@@ -89,7 +89,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  const {node,el,btn,named,pick,fmt,pigment,scale,choose,navigate,d,measures,active,current,person,data}=ctx
  const {ledger,ticks,series}=d
  const at=ticks[current],ids=[person,peer],unit=u=>u==='%'?'百分点':u
- const source=i=>data.rows[ledger.members.get(series[i].name).get(at)]
+ const {sourceRow:source,exact}=ctx
  const pair=m=>ids.map(i=>m.series[i].values[current])
  const diff=([a,b])=>[a,b,a-b].every(Number.isFinite)?a-b:null
  const gauge=(m,[a,b])=>{
@@ -98,7 +98,6 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   if(m.unit==='元'&&size>=1e4)return [1e4,'万元']
   return [1,m.unit]
  }
- const exact=n=>typeof n==='number'?n.toLocaleString('zh-CN',{maximumSignificantDigits:17}):String(n??'缺测')
  const area=el(panel,'div','ledger')
  const top=el(area,'div','ledger-strip')
  const delta=diff(pair(d)),[k,label]=gauge(d,pair(d))

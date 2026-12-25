@@ -834,9 +834,52 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           for(const tab of [movement?'analysis':'angle-trace','angle-heat']){
             await control(tab).click()
             expect(await host.locator('.rate-basis').textContent()).toContain(formula)
+            if(tab==='angle-heat'){
+              for(const [company,name] of names.entries())for(const [tick,year] of metric.ticks.entries()){
+                const action=control('heat-'+company+'-'+tick)
+                await action.click()
+                const row=data.rows.find(r=>r[0]===name&&String(r[metric.ledger.when])===year)
+                const box=host.locator('.details')
+                expect(await box.locator(':scope > strong').textContent()).toBe(name)
+                if(!row){
+                  expect(await box.textContent()).toContain('缺少该期记录')
+                  expect(await box.locator('dd').count()).toBe(0)
+                  continue
+                }
+                const facts=await box.locator('.record > div').evaluateAll(nodes=>Object.fromEntries(
+                  nodes.map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent])))
+                for(let j=1;j<row.length;j++){
+                  const raw=row[j]
+                  const value=facts[data.columns[j]]
+                  expect(typeof raw==='number'?value?.replaceAll(',',''):value,name+' '+year+' '+data.columns[j]).toBe(String(raw??'缺测'))
+                }
+              }
+              if(metric.ticks.length>3){
+                const range=control('date-range')
+                if(await range.getAttribute('aria-expanded')==='false')await range.click()
+                await control('date-from').selectOption('1')
+                await control('date-to').selectOption(String(metric.ticks.length-2))
+                await control('heat-0-0').click()
+                const details=host.locator('.details')
+                expect(await details.locator('.source-meta dd').first().textContent()).toBe(metric.ticks[1])
+                await control('heat-0-0').press('End')
+                expect(await details.locator('.source-meta dd').first().textContent()).toBe(metric.ticks.at(-2))
+                await control('date-clear').click()
+              }
+              await control('heat-0-'+(metric.ticks.length-1)).click()
+            }
           }
         }
         await control(ledger).click()
+        // Selecting the opposite peer in a chart swaps the two roles.
+        // Compare against the visible names before restoring the test pair.
+        const shown=await labels.allTextContents()
+        expect(shown[0]).toBe(names[0])
+        expect(names.slice(1)).toContain(shown[1])
+        const amounts=shown.map(name=>metric.series.find(s=>s.name===name).values.at(-1))
+        const gap=await control('ledger-row-'+column).locator('.ledger-delta').innerText()
+        expect(Math.abs(parseFloat(gap)-(amounts[0]-amounts[1]))).toBeLessThan(.00501)
+        if(names.length>2)await control('ledger-b').selectOption('1')
       }
       await page.setViewportSize({width:240,height:400})
       await control('angle-pair').click()

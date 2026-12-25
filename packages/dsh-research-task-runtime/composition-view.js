@@ -323,6 +323,13 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .details{border-inline-start:3px solid var(--ink);padding-left:9px;gap:4px 12px;align-items:baseline;font-size:13px}
 .record{display:flex;flex-wrap:wrap;flex-basis:100%;gap:8px 16px;margin:4px 0}
 .record dl,.record dd{margin:0}
+.record.source-meta{margin:0;color:var(--muted);gap:2px 14px;font-size:12px}
+.record.source-meta>div{display:flex;flex-wrap:wrap;gap:0 5px}
+.record.source-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11em),1fr));gap:8px 14px;
+ padding-top:8px;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}
+.source-values dt{color:var(--muted);font-size:12px}
+.source-values dd{margin-top:2px;font-weight:520}
+.source-values .measured dd{font-weight:650;color:var(--primary)}
 @container (max-width:305px){
  .switches{margin-inline-start:0}
  .pair{grid-template-columns:1fr auto;gap:8px}
@@ -1366,6 +1373,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(finite(value))el(jump,'span','date',d.ticks[j])
   }
  }
+ // A long table can be sorted by any column and a window can start
+ // mid-series. Only its full entity and original tick identify a row.
+ function sourceRow(i){
+  const d=selected()
+  if(!d.ledger)return data.rows[temporal?from+current:i]
+  const row=d.ledger.members.get(d.series[i].name)?.get(d.ticks[current])
+  return row===undefined?undefined:data.rows[row]
+ }
+ const exact=n=>typeof n==='number'?n.toLocaleString('zh-CN',{maximumSignificantDigits:17}):String(n??'缺测')
  function detail(s){
   const r=s.people[person],d=selected()
   const box=el(body,'div','details')
@@ -1385,13 +1401,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(box,'span','hint','与'+other.name+'相差 '+withUnit(Math.abs(r.level-other.level),s.differenceUnit))
   }
   if(!chart){
-   const record=data.rows[temporal?from+current:person]
-   const dl=el(box,'dl','record')
+   const record=sourceRow(person)
+   if(!record){el(box,'span','hint','缺少该期记录');return}
+   const meta=d.ledger&&el(box,'dl','record source-meta')
+   const dl=el(box,'dl',d.ledger?'record source-values':'record')
    record.forEach((v,i)=>{
     if(!i)return
-    const term=el(dl,'div')
+    const label=meta&&(i===d.ledger.when||i===d.ledger.code||d.ledger.metadata.includes(i))
+    const term=el(label?meta:dl,'div',d.ledger&&i===d.column?'measured':'')
     el(term,'dt','hint',data.columns[i])
-    el(term,'dd','',v??'—')
+    el(term,'dd','',d.ledger?exact(v):v??'—')
    })
   }
  }
@@ -1902,7 +1921,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
-    d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect'),
+    d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,sourceRow,exact,hasInspect:kinds.includes('inspect'),
     // Keep local controls with their data in a split view. Only promote
     // controls affecting the entire active reading to the top right.
     primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
