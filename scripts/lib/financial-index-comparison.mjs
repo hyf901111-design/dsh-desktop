@@ -1,6 +1,6 @@
 // Never compare the nth position in two price arrays. Different exchanges,
 // holidays or partial history can cause those positions to be different days.
-export function financialIndexStudy(symbols,quotes,period=0){
+export function financialIndexStudy(symbols,quotes,period=0,picked=null){
  const finite=Number.isFinite
  const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/u.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value
  const rows=symbols.map((symbol,index)=>{
@@ -18,16 +18,29 @@ export function financialIndexStudy(symbols,quotes,period=0){
  const common=reference?[...reference.points.keys()].filter(d=>rows.every(r=>r.points.has(d))):[]
  const windows=[5,20,40].filter(n=>common.length>n)
  const requested=windows.includes(period)?period:0
- const days=common.slice(-(requested||20)-1)
- // Calendar-aligned, unadjusted index-level changes, not a total return.
- const history=days.length>=2&&!rows.some(r=>r.q?.retainedSeries||r.q?.retainedQuote)
+ // Selection is by trading dates, including the baseline. Never move
+ // the start price silently if an intraday refresh advances the window.
+ // Discard a selection when the joint calendar no longer contains it.
+ const start=picked?common.indexOf(picked.first):-1
+ const end=start>=0?common.indexOf(picked.last):-1
+ const size=end-start
+ const pinned=size>0&&size<=40&&size===picked.intervals&&(!requested||size===requested)
+ const eligible=pinned&&common.slice(start,end+1).includes(picked.at)&&picked.period===requested
+ const dates=eligible?common.slice(start,end+1):common.slice(-(requested||20)-1)
+ // Calendar-aligned, unadjusted price changes. A retained series
+ // cannot support either a range comparison or a pinned day.
+ const history=dates.length>=2&&!rows.some(r=>r.q?.retainedSeries||r.q?.retainedQuote)
+ const days=history?dates:[]
  const span=history?requested:0
- const comparable=span?history:hasAll&&sameDay
+ const cursor=history&&eligible?picked.at:''
+ const index=cursor?days.indexOf(cursor):days.length-1
+ const until=span||cursor?days[index]:''
+ const comparable=!!until||(hasAll&&sameDay)
  const lines=rows.map(r=>{
   const base=r.points.get(days[0])
   const values=history?days.map(d=>(r.points.get(d)/base-1)*100):[]
-  const rate=span?values.at(-1):r.q?.changePercent
-  const level=span?r.points.get(days.at(-1)):r.q?.price
+  const rate=until?values[index]:r.q?.changePercent
+  const level=until?r.points.get(until):r.q?.price
   return {...r,values,level,rate}
  })
  const order=comparable?lines.slice().sort((a,b)=>b.rate-a.rate):lines
@@ -35,7 +48,7 @@ export function financialIndexStudy(symbols,quotes,period=0){
  const best=order[0],near=order[1]
  const display=v=>Number(v.toFixed(2))
  const tied=comparable&&best?order.filter(r=>display(r.rate)===display(best.rate)):[]
- return {order,days,history,comparable,date,sameDay,hasAll,best,near,tied,windows:history?windows:[],
+ return {order,days,cursor,until,index,history,comparable,date,sameDay,hasAll,best,near,tied,windows:history?windows:[],
   span,spread:comparable&&near?best.rate-near.rate:null,min,max}
 }
 
@@ -51,13 +64,13 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
  const [period,setPeriod]=react.useState(0)
  const [detail,setDetail]=react.useState(false)
  const [picked,setPicked]=react.useState('')
- const model=financialIndexStudy(spec.symbols,quotes,period)
- const {order,history,days,span,best,near,min,max,windows,spread,comparable,tied}=model
+ const model=financialIndexStudy(spec.symbols,quotes,period,picked)
+ const {order,cursor,until,index,history,days,span,best,near,min,max,windows,spread,comparable,tied}=model
+ react.useEffect(()=>{if(picked&&!cursor)setPicked('')},[picked,cursor])
  const compared=mode??(order.length>=2&&
   (/对[比照]|比较|领[涨跌]|相差|强弱|领先|排名|排行|跑赢|差距|分化|leader|compar|spread|rank/iu.test(spec.title)||
    order.length<=4&&comparable&&!/卡片|宫格|逐个|平铺|并排|tiles|grid/iu.test(spec.title)))
  const active=order.find(r=>r.key===selected)||best
- const index=Math.max(0,picked&&days.includes(picked)?days.indexOf(picked):days.length-1)
  const colors=['var(--fw-ma-1)','var(--fw-ma-3)','var(--fw-ma-2)','var(--fw-ma-4)','var(--fw-muted)','var(--fw-text)']
  const color=r=>colors[r.index%colors.length]
  const text=(tag,cls,str,props)=>h(tag,{className:cls,...props},str)
@@ -65,19 +78,20 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
  const action=(title,fn,on,key)=>text('button','ew-idx-action',title,{key,type:'button',onClick:fn,'aria-pressed':on})
  const main=compared&&order.length>=2
  const range=main?h('div',{className:'ew-idx-options',role:'group','aria-label':word('比较区间','Compare over')},
-  action(word('最新涨跌','Latest'),()=>{setPeriod(0);setPicked('')},!span,0),
-  ...windows.map(n=>action(n+word('日','D'),()=>{setPeriod(n);setPicked('')},span===n,n))):null
+  action(cursor?word('回到最新','Latest'):word('最新涨跌','Latest'),()=>{setPeriod(0);setPicked('')},!span&&!cursor,0),
+  ...windows.map(n=>action(n+word('日','D'),()=>{setPeriod(n);setPicked('')},span===n&&!cursor,n))):null
  const swap=order.length>=2?action(main?word('卡片','Tiles'):word('比较','Compare'),()=>setMode(!main),undefined,'view'):null
- const dateTitle=span?short(days[0])+' – '+short(days.at(-1)):model.sameDay?short(model.date):''
+ const dateTitle=until&&index===0?word('基准日 ','Base ')+short(until):
+  until?short(days[0])+' → '+short(until):model.sameDay?short(model.date):''
  const times=new Map(info.rows.map(t=>[t.key,t]))
  const leader=()=>{
   if(!comparable)return text('span','ew-idx-muted',!model.hasAll?word('部分报价缺失，暂停排名','Incomplete quotes · no ranking'):
    word('交易日或时区不同，分别列示','Different trading dates or time zones · no ranking'))
   const lead=tied.length>1?word(tied.length+' 项并列',tied.length+' tied'):best.symbol.name
-  const badge=best.rate>0?word('领涨','Leading'):best.rate<0?word('跌幅最小','Smallest decline'):word('居前','Top')
+  const badge=until&&index===0?'':best.rate>0?word('领涨','Leading'):best.rate<0?word('跌幅最小','Smallest decline'):word('居前','Top')
   const gap=spread<.01?word('不到 0.01 个百分点','< 0.01 pp'):spread.toFixed(2)+word(' 个百分点',' pp')
   return h('div',{className:'ew-idx-lead','aria-live':'polite'},
-   text('strong','',lead+' '+badge),text('span','ew-idx-number',percent(best.rate),{'data-direction':best.rate>0?'up':best.rate<0?'down':undefined}),
+   text('strong','',badge?lead+' '+badge:lead),text('span','ew-idx-number',percent(best.rate),{'data-direction':best.rate>0?'up':best.rate<0?'down':undefined}),
    tied.length===1&&near&&text('span','ew-idx-muted',word('领先'+near.symbol.name+' '+gap,'Ahead of '+near.symbol.name+' by '+gap)))
  }
  const inspect=main&&h('button',{type:'button',className:'ew-idx-action ew-idx-inspect',onClick:()=>setDetail(!detail)},
@@ -90,8 +104,8 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
  const rows=order.map(r=>{
   const time=times.get(r.key)
   const label=r.symbol.name,amount=percent(r.rate)
-  const original=!span?time?.title:[label,days[0],format(r.points.get(days[0])),days.at(-1),format(r.level),amount,r.q?.seriesSource||r.q?.source].join(' · ')
-  const date=span?days.at(-1):r.q?.asOf
+  const original=!until?time?.title:[label,days[0],format(r.points.get(days[0])),until,format(r.level),amount,r.q?.seriesSource||r.q?.source].join(' · ')
+  const date=until?until:r.q?.asOf
   return h('button',{key:r.key,type:'button','data-index-row':r.key,className:'ew-idx-line',
    'aria-pressed':r.key===active.key,title:original,'aria-label':[label,date,format(r.level),amount,history&&word('查看走势','Show trend')].filter(Boolean).join(' · '),
    style:{'--index-tone':color(r)},onClick:()=>{setSelected(r.key);setDetail(true)}},
@@ -102,7 +116,7 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
     h('em',{style:{left:x(0)+'%'}})):
     text('span','ew-idx-muted',(r.q?.retainedQuote?word('旧 ','Old '):'')+short(date)),
    text('b','ew-idx-number',amount,{'data-direction':r.rate>0?'up':r.rate<0?'down':undefined}),
-   h(FinancialDataPulse,{marker:pulse?.quotes?.[r.key]}))
+   !until&&h(FinancialDataPulse,{marker:pulse?.quotes?.[r.key]}))
  })
 
  const chart=()=>{
@@ -120,7 +134,11 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
   const focusDay=days[index]
   const description=[active.symbol.name,focusDay,format(active.points.get(focusDay)),
    word('较','vs ')+days[0],percent(value),active.q.seriesSource||active.q.source].join(' · ')
-  const move=i=>setPicked(days[Math.max(0,Math.min(total,i))]||'')
+  const move=i=>{
+   // Keep the inspected line stable while rows reorder around it.
+   setSelected(active.key)
+   setPicked({first:days[0],last:days.at(-1),intervals:total,period:span,at:days[Math.max(0,Math.min(total,i))]})
+  }
   const key=e=>{
    const dest={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:total}
    if(Object.hasOwn(dest,e.key)){e.preventDefault();e.stopPropagation();move(dest[e.key])}
@@ -151,7 +169,7 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
     text('span','',word('日线 · 较起点涨跌','Daily · since start'),{title:word('按共同交易日对齐，涨跌幅按起点点位计算。','Aligned trading dates. Percentage changes from the starting level.')}),
     text('span','',short(days.at(-1)))))
  }
- return h('div',{className:'ew-idx-study','data-detail':detail?'chart':'rank','data-index-view':span||'quotes'},
+ return h('div',{className:'ew-idx-study','data-detail':detail?'chart':'rank','data-index-reading':cursor||undefined,'data-index-view':span||'quotes'},
   h('div',{className:'ew-idx-top'},h('div',{className:'ew-idx-summary'},dateTitle&&text('span','ew-idx-muted',dateTitle),leader()),controls),
   h('div',{className:'ew-idx-content'},
    h('div',{className:'ew-idx-ranking',role:'group','aria-label':word('选择指数','Select index')},rows),

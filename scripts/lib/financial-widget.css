@@ -240,7 +240,7 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  body .ew-financial-widget :is(.ew-idx-study,.ew-idx-tiles) button.ew-idx-action{font-size:11px!important;min-height:23px;line-height:16px!important;padding:3px 7px!important;border-radius:4px;color:var(--fw-muted)!important}
  body .ew-financial-widget :is(.ew-idx-study,.ew-idx-tiles) button.ew-idx-action:is([aria-pressed=true],:hover){background:var(--fw-control)!important;color:var(--fw-text)!important}
  body .ew-idx-study .ew-idx-options button.ew-idx-action[aria-pressed=true]{font-weight:600!important}
- body .ew-idx-content{display:grid;grid-template-columns:minmax(304px,1fr) minmax(258px,1.09fr);gap:18px;min-height:94px;flex:1}
+ body .ew-idx-content{display:grid;grid-template-columns:minmax(304px,1fr) minmax(258px,1.09fr);gap:18px;min-height:83px;flex:1}
  body .ew-idx-ranking{display:grid;align-content:start;grid-template-columns:minmax(72px,1.4fr) minmax(60px,auto) minmax(40px,2fr) minmax(54px,auto);grid-auto-rows:minmax(27px,1fr);gap:1px 10px;overflow:auto;min-width:0;min-height:0;scrollbar-width:thin}
  body .ew-financial-widget .ew-idx-ranking button.ew-idx-line{min-width:0;position:relative;display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;text-align:right;border-radius:3px;font-variant-numeric:tabular-nums!important;color:var(--fw-text)!important}
  body .ew-financial-widget .ew-idx-ranking button.ew-idx-line:is([aria-pressed=true],:hover){background:color-mix(in srgb,var(--index-tone) 11%,var(--fw-card))!important}
@@ -272,8 +272,8 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  }
  body .ew-idx-inspect{display:none!important}
  @container financial-widget (max-width:536px){
-  body .ew-idx-content{display:flex;flex-direction:column;gap:8px;flex:none;min-height:auto}
-  body .ew-idx-chart{min-height:132px}
+  body .ew-idx-content{display:flex;flex-direction:column;gap:8px;flex:1 0 auto;min-height:auto}
+  body .ew-idx-chart{min-height:108px;flex:1}
   body .ew-idx-caption{justify-content:flex-start}
   body .ew-idx-top{justify-content:start}
   body .ew-idx-ranking{flex:none;grid-auto-rows:minmax(30px,auto)}
@@ -286,6 +286,9 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
   body .ew-idx-ranking{grid-template-columns:minmax(48px,1fr) auto auto;overflow:visible}
   body .ew-idx-line .ew-idx-bar,body .ew-idx-line .ew-idx-muted{display:none}
   body .ew-idx-line b{font-size:11px}
+  body .ew-idx-caption{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 5px}
+  body .ew-idx-caption strong{grid-column:3;grid-row:1;text-align:right}
+  body .ew-idx-caption .ew-idx-name{grid-column:1/3;grid-row:1}
  }
  @container financial-widget (max-width:536px) and (max-height:286px){
   body .ew-idx-inspect{display:block!important}

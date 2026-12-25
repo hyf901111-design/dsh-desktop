@@ -21,6 +21,22 @@ for(const source of ['default','backup']){
   const period=financialIndexStudy(symbols,quotes,20)
   expect(period.days.length).toBe(21)
   expect(period.comparable).toBe(true)
+  // Compare every observed date, including the tied baseline. Selecting
+  // a point reuses the same quotes and must not rank by today's changes.
+  for(const [i,at] of period.days.entries()){
+   const selected={first:period.days[0]!,last:period.days.at(-1)!,intervals:period.days.length-1,period:20,at}
+   const picked=financialIndexStudy(symbols,quotes,20,selected)
+   expect(picked.cursor).toBe(at)
+   expect(picked.until).toBe(at)
+   expect(picked.index).toBe(i)
+   const rates=period.order.map(r=>r.values[i]!).sort((a,b)=>b-a)
+   expect(picked.order.map(r=>r.rate)).toEqual(rates)
+   for(const row of picked.order)expect(row.level).toBe(row.points.get(at))
+   expect(picked.spread).toBeCloseTo(rates[0]!-rates[1]!,8)
+   expect(picked.tied.length).toBe(rates.filter(r=>r.toFixed(2)===rates[0]!.toFixed(2)).length)
+   // A change of comparison window must invalidate the previous cursor.
+   expect(financialIndexStudy(symbols,quotes,5,selected).cursor).toBe('')
+  }
   for(const row of period.order){
    const {bars}=await client.query({action:'history',source,symbols:[row.symbol],period:'1d',adjustment:'none'})
    const close=(date:string)=>bars.find((b:{date:string})=>b.date===date)?.close

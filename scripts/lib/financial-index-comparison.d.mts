@@ -21,10 +21,14 @@ type IndexRow<S extends IndexSymbol> = {
   rate?: number
 }
 export function financialIndexStudy<S extends IndexSymbol>(
-  symbols: readonly S[], quotes: ReadonlyMap<string, IndexQuote>, period?: number
+  symbols: readonly S[], quotes: ReadonlyMap<string, IndexQuote>, period?: number,
+  picked?: { first: string; last: string; intervals: number; period: number; at: string } | null
 ): {
   order: IndexRow<S>[]
   days: string[]
+  cursor: string
+  until: string
+  index: number
   history: boolean
   comparable: boolean
   date?: string
