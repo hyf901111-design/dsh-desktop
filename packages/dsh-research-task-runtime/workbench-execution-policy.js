@@ -636,6 +636,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         rejectedBindingPlan(human.text,reads,events.slice(currentUser+1),observedSources)
       if(retry)return bindingPlanningContext(request,tools,retry.views,[sourceDirectory,retry.note].filter(Boolean).join('\n'))
       const continued=continuePublicBindings(human.text,offerReads,observedSources)
+      if(continued?.views[0]?.id==='met-hourly'){
+        const tabs=initialTabContext(request,tools,human.text,continued.views)
+        if(tabs)return {...tabs,system:[tabs.system,continued.note].filter(Boolean).join('\n')}
+      }
       if(continued)return bindingPlanningContext(request,tools,continued.views,[
         continued.note,!continued.suggestion&&sourceDirectory,
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'

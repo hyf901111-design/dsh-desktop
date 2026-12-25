@@ -377,7 +377,7 @@ function hourly(raw,city){
 
 export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000)return
- const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC'))):undefined
+ const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC')),observed):undefined
  if(!city&&!namedSource.test(raw))return
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
@@ -397,6 +397,9 @@ export function measurementOffer(raw,eligible,observed){
  // timing instructions intact, including an explicit 每秒刷新.
  const timingText=result.profile==='met-hourly'?windUnits(text)
   .replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s')
+  // Departure choices are forecast instants. A request to refresh at
+  // the top of the hour must still reach the cadence guard below.
+  .replace(/(哪些|哪几个|哪一个|哪个)整点(?=\s*(?:连续)?(?:符合|满足|适合|可以出发|可出发))/gu,'$1时点')
   // “每个小时降水量” describes the observations, not their refresh.
   .replace(/每个?小时\s*的?(?=降水量|降雨量|气温|温度|风速|雨量)/gu,'逐小时'):text
  // A rolling departure board needs current forecasts on later visits.

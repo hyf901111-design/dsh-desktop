@@ -296,17 +296,20 @@ function failedRead(events,call,reason){
   result.content?.length===1&&result.content[0]?.type==='text'&&result.content[0].text==='Error: '+reason
 }
 
-// The clock is context, never a source for market data. A read-only
-// date check must have finished before the single verified quote query.
+// Clock readings are context only. They must be complete before the
+// verified source query and are never part of the observations.
 // Keep every other shell invocation on the ordinary planning path.
-function clockBeforeQuote(call,last,events){
+function clockBeforeSource(call,last,events){
  const {name,arguments:input,turn,step,callId}=call.data
  if(name!=='bash'||!callId||!Number.isInteger(turn)||!Number.isInteger(step)||
     turn!==last.data.turn||step>=last.data.step||!events.includes(call))return false
  const args=typeof input==='string'?JSON.parse(input):input
  if(!args||typeof args.command!=='string'||Object.keys(args).some(k=>!['command','description'].includes(k)))return false
- const command=/^date +(["'])\+%Y-%m-%d %H:%M:%S(?: %Z)?\1( *; *pwd)?$/u.exec(args.command)
- if(!command)return false
+ const commands=args.command.split(';').map(p=>p.trim())
+ if(commands.length>4||commands.some(part=>!part))return false
+ const pwd=commands.at(-1)==='pwd'
+ if(pwd)commands.pop()
+ if(!commands.length||commands.some(part=>!/^(?:TZ=[A-Za-z_]+\/[A-Za-z_]+ +)?date(?: +-u)? +(["'])\+%Y-%m-%d[ T]%H:%M(?::%S)?(?: %Z|Z)?\1$/u.test(part)))return false
  const hit=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
  if(hit.length!==1||events.indexOf(hit[0])<=events.indexOf(call)||events.indexOf(hit[0])>=events.indexOf(last))return false
  const {message,turn:t,step:s}=hit[0].data
@@ -315,8 +318,9 @@ function clockBeforeQuote(call,last,events){
  if(result?.type!=='tool-result'||result.isError!==false||result.toolCallId!==callId||
     result.content?.length!==1||result.content[0]?.type!=='text')return false
  const lines=result.content[0].text.trimEnd().split('\n')
- if(lines.length!==(command[2]?2:1)||command[2]&&!/^\/[^\p{C}]{0,1024}$/u.test(lines[1]))return false
- return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?: [A-Z+-][A-Z0-9]{1,8})?$/u.test(lines[0])
+ if(pwd&&!/^\/[^\p{C}]{0,1024}$/u.test(lines.pop()??''))return false
+ return lines.length===commands.length&&lines.every(line=>
+  /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?(?: [A-Z+-][A-Z0-9]{1,8}|Z)?$/u.test(line))
 }
 
 export function bindingOfferReads(raw,reads,events,observed){
@@ -333,10 +337,11 @@ export function bindingOfferReads(raw,reads,events,observed){
   }
   const query=argsOf(last)
   if(query?.operation!=='query')return reads
-  if(query.source==='tencent-quotes'&&observed.length===1){
+  if(['tencent-quotes','met-weather'].includes(query.source)&&observed.length===1){
    const context=reads.filter(e=>e.data?.name==='bash')
-   if(context.length===1&&clockBeforeQuote(context[0],last,events)){
+   if(context.length===1&&clockBeforeSource(context[0],last,events)){
     const before=reads.filter(e=>e!==context[0])
+    if(query.source==='met-weather'&&continuePublicBindings(raw,before,observed)?.views[0]?.id==='met-hourly')return before
     const offer=pricePlanningOffer(raw,before,observed)
     if(offer?.views[0]?.id==='equity-prices'&&offer.suggestion?.complete)return before
    }
@@ -531,7 +536,8 @@ function hourlyAdvice(raw,view,rules){
 }
 
 function planningOptions(raw,observed){
- const views=workbenchBindings(raw,/GitHub\b|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
+ const cityProbe=observed?.length===1&&observed[0]?.args?.source==='met-weather'
+ const views=workbenchBindings(raw,cityProbe||/GitHub\b|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
  const text=eligibleText(raw)
  if(!views.length){
   const note=!observed?.length&&(projectHint(text)||journalHint(text))
@@ -689,7 +695,7 @@ export function continuePublicBindings(raw,reads,observed){
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
   .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
- let refetch=false,publisherWindow=false,queried=false
+ let refetch=false,publisherWindow=false,queried=false,cityLookup=false
  const fetched=new Set()
  const lookups=new Set(),seenRepos=new Set()
  try{
@@ -752,6 +758,18 @@ export function continuePublicBindings(raw,reads,observed){
     refetch=true;publisherWindow=true
     continue
    }
+   // A successful central-place lookup can resolve a city name. The
+   // approved point has its own source and must get a fresh exact read.
+   if(args.source==='met-weather'&&observed.length===1&&same.length===1&&
+      result.views.length===1&&result.views[0].id==='met-hourly'&&
+      !workbenchBindings(raw).some(v=>v.id==='met-hourly')&&
+      Number.isInteger(actual.limit)&&actual.limit>=same[0].limit&&
+      receipt.response.records.length>=same[0].limit&&
+      Object.keys(actual).every(k=>['lat','lon','limit'].includes(k))){
+    refetch=true
+    cityLookup=true
+    continue
+   }
    // A wider read of the same ordered window may inform planning, but it
    // is not the requested receipt. The renderer makes the exact call and
    // validates the size, coordinates, issue and dates again on refresh.
@@ -761,7 +779,8 @@ export function continuePublicBindings(raw,reads,observed){
    refetch=true
   }
  }catch{return}
- if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
+ if(cityLookup)result.note=[result.note,'本轮查到的邻近点只能核实城市。按描述标明城市全称，采用 Natural Earth 市区代表点，绑定会重新取数。不要把邻近点数据当作绑定结果。'].filter(Boolean).join('\n')
+ else if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
  if(!refetch||publisherWindow){
   const suggestion=verifiedPanel(raw,result.views,observed)
   if(suggestion)result.suggestion=suggestion
@@ -1258,6 +1277,10 @@ export function initialTabContext(request,tools,raw,views){
   if(!size||size>8||start>=end||(raw.match(/(?:19|20)\d{2}/gu)?.length??0)!==2)return
   supported.add('trace')
   if(size>1)for(const key of ['annual','rank','pair','heat','slope','peaks'])supported.add(key)
+ }else if(profile==='met-hourly'&&requests.length===1&&tabs.includes('windows')&&
+          requests[0].source==='met-weather'&&hourlyAdvice(raw,view,conditionIntent(view.publicData,raw))){
+  supported.add('windows')
+  supported.add('trace')
  }else if(['npm-downloads','github-repositories'].includes(profile)&&requests.length>1){
   for(const key of ['rank','share','inspect','offset'])supported.add(key)
   if(profile==='github-repositories')supported.add('age')
@@ -1270,7 +1293,7 @@ export function initialTabContext(request,tools,raw,views){
   system:[request.system,view.description,
    '这是一张有内部页签的组件。宿主已识别来源参数和所需视图，按用户顺序组织全部视图，切换时保留选中项和区间。',
    '若范围完整，现在调用 research_workbench_create，写贴合分析问题的工作台和组件标题。只交一个 panel，type="'+view.type+'"、binding="'+view.id+'"、layout="wide"。无需再读目录、写脚本、抄数据、另加顶层 tabs 或 compose。',
-   minutes>0?'组件按 '+minutes+' 分钟周期检查更新。':'使用指定期间的历史快照。',
+   minutes>0?'组件按 '+minutes+' 分钟周期检查更新。':profile==='met-hourly'?'本次预报手动刷新。':'使用指定期间的历史快照。',
    '实际数据、覆盖情况与更新状态待取数验证，不预填数值或声称已经成功。若对象、期间、来源或操作未全部覆盖，调用 research_workbench_source_catalog 继续完整规划。'
   ].filter(Boolean).join('\n')}
 }

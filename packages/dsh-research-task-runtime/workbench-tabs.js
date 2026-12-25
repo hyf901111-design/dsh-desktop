@@ -70,14 +70,22 @@ export function requestedViewTabs(request){
  return internalViewList(request)?.tabs
 }
 
-// Separate an explicit sequence of in-card views from the securities the
-// user named. Only remove a complete, presentation-only clause. All other
-// clauses, including unmatched instruments and source restrictions, stay.
 export function priceRequestContent(raw){
+ return withoutViewList(raw,'movement',['raw','movement','matrix'])
+}
+
+export function forecastRequestContent(raw){
+ return withoutViewList(raw,'windows',['raw','trace','windows'])
+}
+
+// Keep list separators in a complete in-card view switcher out of
+// instrument and location detection. All other clauses, including
+// unrecognized terms, source restrictions and exclusions, stay.
+function withoutViewList(raw,required,choices){
  if(typeof raw!=='string'||!/(?:页签|标签页|选项卡|\btabs?\b)/iu.test(raw))return raw
  const parsed=internalViewList(raw)
- if(!parsed?.complete||!parsed.tabs.includes('movement')||
-    parsed.tabs.some(key=>!['raw','movement','matrix'].includes(key)))return raw
+ if(!parsed?.complete||!parsed.tabs.includes(required)||
+    parsed.tabs.some(key=>!choices.includes(key)))return raw
  const {text,match}=parsed
  const prefix=text.slice(0,match.index),suffix=text.slice(match.index+match[0].length)
  if(suffix&&!/^[。;!?]/u.test(suffix))return raw

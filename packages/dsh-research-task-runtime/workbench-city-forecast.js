@@ -1,3 +1,5 @@
+import {forecastRequestContent} from './workbench-tabs.js'
+
 // Selected unambiguous urban reference points, not boundaries or an
 // inferred user location. Natural Earth populated places v5.1.2 (public
 // domain). NAME_ZH and WGS84 geometry [y,x], rounded to MET's 4 decimals.
@@ -68,20 +70,49 @@ export function localForecastTimes(zone,instants){
 }
 
 const urbanNames=Object.keys(towns)
-export function urbanForecast(input){
+
+// A name shared by several countries needs a second signal. Use only a
+// same-turn MET result for a single point in the named urban centre.
+// Nearby data identify the city, but never substitute for the exact
+// Natural Earth point requested by the managed, refreshable panel.
+function confirmedCentre(text,observed){
+ if(observed?.length!==1||!observed[0]||!/(?:市中心|中心城区)/u.test(text))return
+ const {tool,args,response}=observed[0]
+ if(tool!=='public_data_query'||args?.operation!=='query'||args.source!=='met-weather'||
+    response?.sourceId!==args.source||response.quality!=='source-response'||!Array.isArray(response.records)||!response.records.length)return
+ let point
+ try{point=JSON.parse(args.parameters_json)}catch{return}
+ if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon))return
+ const near=[]
+ for(const name of urbanNames){
+  const short=name.replace(/^(?:英国|加拿大|意大利|澳大利亚|爱尔兰|西班牙|巴西)/u,'')
+  if(name===short||!text.includes(short)||text.includes(name))continue
+  const [y,x]=towns[name]
+  const km=Math.hypot(point.lat-y,(point.lon-x)*Math.cos(y*Math.PI/180))*111.32
+  if(km<=2)near.push({name,short})
+ }
+ if(near.length===1)return near[0]
+}
+
+export function urbanForecast(input,observed){
  // Exclude only an expressly supported provider and a pair of clocks.
  // Do not treat “北京时间” as a second location, or strip a source ban.
- const text=input.replace(/(?:只用|仅用|用|通过|从|根据)?\s*(?:MET\s+Norway\b|挪威气象局)\s*/iu,'')
-  .replace(/(?:当地|本地)时间\s*(?:和|与|及|、)\s*北京时间|北京时间\s*(?:和|与|及|、)\s*(?:当地|本地)时间/gu,'双时区')
+ const text=forecastRequestContent(input.replace(/(?:只用|仅用|用|通过|从|根据)?\s*(?:MET\s+Norway\b|挪威气象局)\s*/iu,'')
+  .replace(/(?:当地|本地)时间\s*(?:和|与|及|、)\s*北京时间|北京时间\s*(?:和|与|及|、)\s*(?:当地|本地)时间/gu,'双时区'))
  if(!/(?:工作台|看板|研究页|预报|天气|逐小时|小时预报)/u.test(text)||
     !/(?:未来|接下来|往后)\s*(?:[一两二12]\s*天|\d+\s*个?小时)/u.test(text)||
     !/(?:雨|气温|温度|风速|降水)/u.test(text)||
     /(?:过去|上周|今天|明天|后天|昨天|周[一二三四五六日末]|每天的|每天下午|每日的|之后|午夜|[0-9一二三四五六七八九十]点|季节|按日|逐天|全市|降雨时长|天气现象|概率|可能性|是不是会|空气|雪|温差)/u.test(text)||
     /附近|我这|本人|所在位置|定位|我家|精确|具体地址|本地站|机场|公园|街道|地铁|片区|郊区|乡镇|厂区|以下城市|风力|阵风|路线|站点|空气质量|日出|降雨概率|天气预警|能见度|日落|气象台|气象局|中央气象|中国天气|墨迹|高德|天气通|和风天气|雅虎|预报站|自行提供|只用|仅用|指定|来自|来源|经度|纬度|只从|用.+的预报|[A-Za-z]{2,}|[()]|、(?!风速|气温|降水量|降雨量|温度)/iu.test(text.replace(/(?:m\/s|mm|°C)/giu,'')))return
- const scope=text.replaceAll('北京时间','').replace(/(?:不用|不要)(?:自动)?(?:刷新|更新)/gu,'')
+ let scope=text.replaceAll('北京时间','').replace(/(?:不用|不要)(?:自动)?(?:刷新|更新)/gu,'')
+ const centre=confirmedCentre(scope,observed)
+ if(centre)scope=scope.replaceAll(centre.short,centre.name)
  const names=urbanNames.filter(name=>scope.includes(name))
  if(names.length!==1)return
  const name=names[0]
+ // A trip preamble may repeat the same city before the actual request.
+ if(scope.indexOf(name)!==scope.lastIndexOf(name))
+  scope=scope.replace(new RegExp('^(?:我)?(?:去|到|在)?'+name+'(?=出差|旅行|旅游|开会|办事)','u'),'')
  const [before,after,...others]=scope.split(name)
  if(others.length||!/(?:^|[,。;?!]|(?:我|住|位于|现在|想看|在|去|查|看|给|关注|比较|了解|追踪|监控|盯|做个|一张|一个|为|的|帮我|小时|天))\s*$/u.test(before)||
     !/^(?:市中心|市区|城区|中心城区|市)?\s*(?:$|[,。;?!]|的|未来|接下来|往后|逐时|天气|预报|哪|有哪|风速|降雨|气温|有没有)/u.test(after)||
@@ -103,7 +134,9 @@ export function windUnits(text){
 }
 
 export function forecastWords(text){
- return windUnits(text).replace(/(未来|接下来|往后)\s*([一两二12])\s*天/gu,(_,from,n)=>from+(/[一1]/u.test(n)?24:48)+'小时')
+ return windUnits(text)
+  .replace(/((?:下一|每个?)小时(?:的)?降[水雨])(?=\s*(?:是|为|=|等于)\s*(?:零|\d+(?:\.\d+)?)\s*(?:毫米|mm))/gu,'$1量')
+  .replace(/(未来|接下来|往后)\s*([一两二12])\s*天/gu,(_,from,n)=>from+(/[一1]/u.test(n)?24:48)+'小时')
   .replace(/(?:不会下雨|不下雨|无雨|没(?:有)?雨|无降水|零降雨)(?!量|概率|的可能)/gu,'下一小时降水量为0mm')
   .replace(/(风速|气温|温度)(?:还要?|也要?|又|需|都要)(?=小于|不超过|不高于|高于|大于|低于|不到|不低于|[<>=≤≥])/gu,'$1')
   .replace(/(0mm|0毫米)\s*[,、，]\s*(?=风速|气温|温度)/gu,'$1且')
