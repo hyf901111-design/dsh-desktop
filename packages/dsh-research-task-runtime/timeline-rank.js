@@ -73,7 +73,7 @@ export function datedLevels(data) {
  const {labels:ticks,detailColumns:cols,detailRows:rows,series}=data
  if(data.unit!=='%'||!Array.isArray(cols)||!Array.isArray(rows)||!Array.isArray(series)||
     !Array.isArray(ticks)||ticks.length!==rows.length||ticks.length<2||ticks.length>366||
-    series.length<2||series.length>4||cols[0]!=='日期'||new Set(cols).size!==cols.length||
+    series.length<1||series.length>4||cols[0]!=='日期'||new Set(cols).size!==cols.length||
     rows.some((row,i)=>!Array.isArray(row)||row.length!==cols.length||row[0]!==ticks[i]||
      row.slice(1).some(n=>!Number.isFinite(n))))return
  const basis=ticks[0],items=[]

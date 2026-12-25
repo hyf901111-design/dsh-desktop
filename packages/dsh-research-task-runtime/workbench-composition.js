@@ -121,6 +121,14 @@ export function annualExtremes(panel,text){
  if(first)return /低|谷|底/u.test(first)?'peaks: low':'peaks'
 }
 
+// The position of the current observation between two observed extrema is
+// different from a return, a percentile or a comparison with a forecast.
+export function quotePosition(text){
+ if(typeof text!=='string'||/分位|百分位|分布|波动率|标准差|振幅|风险|概率|预测|建议|买入|卖出|高低点策略|涨跌幅排名|对比收益|止损|percentile/iu.test(text))return false
+ if(/(?:无需|不用|不(?:想|要|看|用|必)|别|排除).{0,12}(?:区间|位置|高低|高点|低点)/u.test(text))return false
+ return /(?:区间|高低[点位]?|最高.{0,6}最低|最低.{0,6}最高|[年月周日天]).{0,16}(?:位置|哪(?:一)?端|哪里|处于(?:什么|哪)|偏高|偏低|高位|低位|靠近哪)|(?:位置|高位|低位|距离|更靠近|偏高|偏低).{0,15}(?:区间|高低[点位]|最高|最低)|(?:低点|高点).{0,12}(?:更近|较近|有多远|有多近|哪个近|之间)|position (?:in|within) (?:the )?.{0,22}range/iu.test(text)
+}
+
 export function cleanComposition(value) {
  if(!Array.isArray(value)||!value.length||value.length>4)return
  const rows=[],used=new Set()
@@ -165,7 +173,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','pair','trace','bins','map','scatter','inspect','offset','where','ledger','age','order'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','position','pair','trace','bins','map','scatter','inspect','offset','where','ledger','age','order'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -341,6 +349,9 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ if(temporal&&profile==='ecb-cny-comparison'&&quotePosition(request)&&
+    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
+  return {rows:['position'],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)
  if(peak&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[peak],first:'composed'}
  if(temporal&&profile!=='world-bank-gap'&&pairedPeriods(request)&&

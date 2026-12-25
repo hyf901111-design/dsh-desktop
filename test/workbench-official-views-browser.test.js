@@ -1878,6 +1878,73 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },90000)
 
+  it('locates each ECB amount on its own raw price interval and moves to the actual publication dates',async()=>{
+    const text='用欧洲央行参考汇率做换汇工作台，日元、美元和欧元兑人民币在近一个月的哪个位置？切换币种看最高最低日，每天更新。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['ecb-cny-comparison'])
+    const panel={type:'chart',title:'各币种区间位置',publicData:views[0].publicData}
+    const reading=panelComposition(panel,text,[panel])
+    expect(reading.rows).toEqual(['position'])
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const c=k=>host.locator('[data-key="'+k+'"]')
+      const date=()=>c('date').inputValue().then(Number)
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const {detailRows:rows,detailColumns:cols}=data
+      const amount=cols.indexOf('EUR/CNY')
+      expect(amount).toBeGreaterThan(0)
+      const frame=page.viewportSize()
+      try{
+        if(width<400)await page.setViewportSize({width:270,height:321})
+        expect(await host.locator('.fx-line[aria-pressed]').count()).toBe(3)
+        for(const [i,{currency,amount:units}] of panel.publicData.amounts.entries()){
+          const j=cols.indexOf('EUR/'+currency)
+          const values=rows.map(row=>units*row[amount]/(currency==='EUR'?1:row[j]))
+          const low=Math.min(...values),high=Math.max(...values)
+          const pick=c('fx-pick-'+i)
+          await pick.click()
+          expect(await pick.getAttribute('aria-pressed')).toBe('true')
+          const level=k=>pick.locator('.fx-meter').evaluate(n=>parseFloat(n.style.getPropertyValue('--position')))
+            .then(r=>expect(r).toBeCloseTo((values[k]-low)/(high-low)*100,5))
+          if(high>low)await level(await date())
+          for(const [key,bound] of [['fx-low',low],['fx-high',high]]){
+            await c(key).click()
+            const idx=await date()
+            expect(values[idx]).toBe(bound)
+            expect(await c(key).textContent()).toContain(data.labels[idx])
+            expect(await c('fx-plot').getAttribute('aria-valuenow')).toBe(String(idx+1))
+            if(high>low)await level(idx)
+          }
+          await c('fx-plot').press('Home')
+          expect(await date()).toBe(0)
+          await c('fx-plot').press('ArrowRight')
+          expect(await date()).toBe(1)
+          const plotted=await c('fx-plot').boundingBox()
+          await c('fx-plot').click({position:{x:plotted.width-2,y:8}})
+          expect(await date()).toBe(rows.length-1)
+          const before=await date()
+          await c('fx-plot').hover({position:{x:12,y:8}})
+          expect(await host.locator('.fx-top [data-preview]').isVisible()).toBe(true)
+          expect(await date()).toBe(before)
+          expect(await host.evaluate(n=>n.shadowRoot.querySelector('.fx-window').scrollWidth<=n.clientWidth+1)).toBe(true)
+        }
+        await c('fx-pick-2').press('ArrowDown')
+        expect(await c('fx-pick-0').evaluate(n=>n===n.getRootNode().activeElement)).toBe(true)
+        const applied=await c('date-range').getAttribute('aria-expanded')
+        if(applied!=='true')await c('date-range').click()
+        await c('date-from').selectOption('2')
+        await c('fx-low').click()
+        expect(await c('date-from').inputValue()).toBe('2')
+        await c('fx-formula').click()
+        expect(await host.locator('.fx-formula').innerText()).toContain(data.labels[2])
+        await c('fx-pick-1').click()
+        expect(await host.locator('.fx-formula[open]').innerText()).toContain('USD')
+        expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+      }finally{await page.setViewportSize(frame)}
+    })
+  },90000)
+
   it('carries the selected fixing between single-series inspection and a pair comparison',async()=>{
     const rows=['focus','turn','pair']
     const result=await preparePublicDataPanel({type:'chart',title:'相对期初涨跌',reading:{rows},

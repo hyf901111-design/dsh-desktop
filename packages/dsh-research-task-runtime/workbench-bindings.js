@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -422,6 +422,11 @@ function planningOptions(raw){
    const help=task==='share'?'组内降序累计、可拖动的占比及前几项选择、分界对象和每项原数':'每个项目的分子、分母、可调整口径、比值排名和仓库链接'
    return {views,note:views[0].id+' 已支持 '+primary+'，'+help+'随源数据一起更新。此项用一个绑定面板，省略 compose。不要另做固定计算结果、重复的 HTML 或截图。'}
   }
+ }
+ const position=views.find(v=>v.id==='ecb-cny-comparison')
+ if(position&&quotePosition(text)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('ecb-cny-'))&&
+    !/明细表|另[列开加做]|分开|并排|单独|报告|摘要|导出|结论|说明原因|转换器|换算器|金额输入/u.test(text)){
+  return {views:[position],note:'按欧洲央行公布日滚动更新，无需另查。直接提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。首屏已按各币种原始折合人民币值标出所选日的区间位置、最高最低点和日期，可切换币种、日期、查看逐日原数。不要另写网页、静态表或重复汇率卡。'}
  }
  const comparison=comparisonOnly(text,views)
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
@@ -857,7 +862,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion){
  const one=views.length===1&&!separate?views[0]:undefined
  const ready=one&&suggestion&&['income-ledger','equity-prices'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
- const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages')
+ const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const guidance=!views.length?note:[
   '以下是本轮可用的交互视图。仅按用户指定的对象、期间、口径、来源和操作选择。',
   offer,
