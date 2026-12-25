@@ -110,7 +110,7 @@ import {composeOutput, cleanComposition, panelComposition} from './workbench-com
 import {newsSourceScopeIssue,newsScopeInstruction,generalNewsScope} from './news-source-scope.js'
 import {filterScopedNewsArtifact} from './news-topic-filter.js'
 import { loadBundledComponentSkill } from './component-skill.js'
-import { deferredWorkbenchPanel, prepareSimulatedArtifact, workbenchPanelScope, workbenchPanelIntent, workbenchScopeDeficits, DATA_FIRST_PRESENTATION, MAX_WORKBENCH_PANELS } from './workbench-plan.js'
+import { deferredWorkbenchPanel, prepareSimulatedArtifact, workbenchPanelScope, workbenchPanelIntent, workbenchScopeDeficits, journalCoverageIssue, DATA_FIRST_PRESENTATION, MAX_WORKBENCH_PANELS } from './workbench-plan.js'
 import {parseDatasetViewArtifact} from './dataset-view-contract.js'
 import { GANTT_GUIDANCE } from './gantt-template-contract.js'
 import { TIMELINE_DATA_GUIDANCE } from './timeline-template-contract.js'
@@ -1651,7 +1651,8 @@ export class ResearchTaskRuntime {
       }
       if (task.cancelRequested || terminalState(task.state)) return
       this.appendEvent(task, { type: 'tool-finished', failed: false })
-      const delivery = result.partial ? partialDelivery('incomplete-scope', result.partial) : {}
+      const partial = result.partial ?? journalCoverageIssue(task, result.data)
+      const delivery = partial ? partialDelivery('incomplete-scope', partial) : {}
       await this.finish(task, 'completed', { finalOutput: result.output, ...delivery })
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return

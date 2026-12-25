@@ -159,6 +159,36 @@ function selectionCount(plan,entry,scope){
     if(source?.type==='financial-widget'&&source.widget==='watchlist'&&source.symbols?.length)
         return new Set(scopeIdentities(source)).size;
 }
+// A file used to browse a collection is one file regardless of how many
+// articles it references. Only an actual journal list can satisfy an
+// article count. Keep file, report and export requirements independent.
+function articleBrowser(panel,panels){
+    return panel.type==='files'&&panel.artifact?.type==='files'&&panel.artifact.items?.length===1&&
+        panel.artifact.items[0]?.mimeType==='text/html'&&
+        /作者|署名|刊名|论文|期刊|文章/u.test(panel.prompt)&&/点选|筛选|按作者|查找|检索/u.test(panel.prompt)&&
+        !/每篇.{0,12}(?:一份|单独)|每个文件|分别下载|独立(?:文件|附件)|逐篇下载/u.test(panel.prompt)&&
+        panels.some(p=>p.type==='reports'&&['journal-latest','journal-year'].includes(p.publicData?.profile));
+}
+
+// A successfully connected feed may still cover only part of the user's
+// request. Report the shortfall with the usable list and its refresh rule.
+export function journalCoverageIssue(task,data){
+    const profile=task.publicData?.profile;
+    if(!['journal-latest','journal-year'].includes(profile)||data?.type!=='reports'||!Array.isArray(data.items))return;
+    const scope=workbenchPanelScope(task.prompt)?.scope;
+    if(!scope||/有几篇|不强求|能找到多少|不足.{0,6}(?:也行|也可以|没关系)|只要有|最多\s*\d+\s*篇/u.test(scope))return;
+    const counts=workbenchQuantityDeclarations(scope).filter(s=>s.unit==='篇'&&
+        (!s.entity||/论文|文章|文献|论著/u.test(s.entity))&&!s.displayCount);
+    if(counts.length!==1||counts[0].expected<=data.items.length)return;
+    const query=task.publicData.requests?.[0];
+    if(!query||task.publicData.requests.length!==1)return;
+    const parameters=JSON.parse(query.parameters_json);
+    const online=query.source==='sciencedirect-online'||parameters.dateField==='online';
+    if(journalDateKind(scope)!==(online?'online':'published'))return;
+    const actual=data.items.length,expected=counts[0].expected;
+    return `按${online?'上线':'出版'}日期可核实 ${actual} / ${expected} 篇，尚缺 ${expected-actual} 篇。已保留对应题录和原文链接。`;
+}
+
 export function workbenchScopeDeficits(plan) {
     const original=workbenchQuantityDeclarations(plan.originalRequest).filter(scope=>!scope.periodCalculationInput),deficits=[];
     for(const entry of plan.panels){
@@ -190,7 +220,9 @@ export function workbenchScopeDeficits(plan) {
         const groupedData=local.length?groupedQuantityData(panel.artifact):undefined;
         const localScopes=local.map(scope=>({...scope,groupedIssue:workbenchGroupedQuantityIssue(groupedData,panel.prompt,scope),visible:!scope.sourceOnly}));
         const candidates=[...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),...inherited.map(scope=>({...scope,visible:scope.displayCount}))];
+        const browser=articleBrowser(panel,plan.panels);
         for(const scope of candidates){
+            if(browser&&scope.unit==='篇')continue;
             // This is a requested viewport, not a promise of N acquired
             // observations. Retain all real row/date checks on non-native
             // tables and on charts with an unspecified or shorter range.

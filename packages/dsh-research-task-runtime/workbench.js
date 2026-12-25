@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
 import { checkProjectComparison, expandWorkbenchBindings } from './workbench-bindings.js';
+import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
@@ -345,6 +346,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
             args=expandWorkbenchBindings(args,originalRequest,observedSources,incomeReader?.name);
         }
+        if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();
         const replayTools=workbenchReplayTools(ctx.get?.('eworkIntegrations')?.snapshot?.tools,sourceSchemas);
         if (args.panels?.some(panel => panel?.sourceView !== undefined)) {

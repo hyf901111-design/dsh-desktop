@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
-import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup } from './workbench-journals.js'
+import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
@@ -566,6 +566,9 @@ export function continuePublicBindings(raw,reads,observed){
     return
    }
    const actual=params(args),same=requests.filter(r=>r.source===args.source).map(params)
+   if(args.source==='crossref'&&!same.length&&requests.length===1&&
+      requests[0].source==='sciencedirect-online'&&namedJournal(raw,observed)?.publisher&&
+      journalTitleProbe(receipt,observed.find(r=>r.args.source===requests[0].source)?.response?.coverage?.journal))continue
    if(same.some(expected=>isDeepStrictEqual(actual,expected)))continue
    // ScienceDirect's edition can contain fewer online-first records than
    // either limit. namedJournal checks the feed identity, timestamps,

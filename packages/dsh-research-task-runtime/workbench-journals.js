@@ -42,6 +42,28 @@ function emptyOnlineCheck(record,issn){
  }catch{return false}
 }
 
+// The lookup that resolved a journal title has no publication clock.
+// Accept at most one small exact-title search, corroborated by the
+// publisher feed. Never use its ranked hits as articles or evidence
+// of an ISSN, a date or the requested number of publications.
+export function journalTitleProbe(record,journal){
+ const a=record?.args,r=record?.response
+ if(record?.tool!=='public_data_query'||a?.source!=='crossref'||a.operation!=='query'||
+    r?.sourceId!==a.source||r.quality!=='source-response'||r.coverage!==undefined||
+    typeof journal!=='string'||!journal.trim()||!Array.isArray(r.records)||!r.records.length)return false
+ try{
+  const params=JSON.parse(a.parameters_json)
+  const {query,limit}=params
+  if(Object.keys(params).length!==2||typeof query!=='string'||!Number.isInteger(limit)||
+     limit<1||limit>10||r.records.length>limit)return false
+  const fold=s=>s.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&')
+  if(fold(query)!==fold(journal))return false
+  const target=new URL('https://api.crossref.org/works')
+  target.search=new URLSearchParams({query,rows:String(limit),select:'DOI,title,author,published,publisher,URL,type'})
+  return r.sourceUrl===target.href
+ }catch{return false}
+}
+
 // A bibliographic identity search can precede a verified subscription.
 // Only the validated publisher receipt may establish journal identity.
 export function journalLookup(text,search,observed){
@@ -62,7 +84,7 @@ export function journalLookup(text,search,observed){
 // approximate title aliases. A topical search, a print-only receipt or a
 // second journal cannot establish an online feed for this request.
 export function namedJournal(text,observed){
- if(!Array.isArray(observed)||!observed.length||observed.length>2||!text)return
+ if(!Array.isArray(observed)||!observed.length||observed.length>3||!text)return
  const primary=observed.length===1?observed[0]:observed.find(r=>r?.args?.source==='sciencedirect-online')
  if(!primary)return
  const {tool,args,response}=primary
@@ -75,7 +97,13 @@ export function namedJournal(text,observed){
  try{
   parameters=JSON.parse(args.parameters_json)
   if(publisher&&parameters.dateField!==undefined)return
-  if(observed.length===2&&!emptyOnlineCheck(observed[observed.indexOf(primary)===0?1:0],parameters.issn))return
+  const others=observed.filter(r=>r!==primary)
+  if(others.length!==observed.length-1)return
+  if(others.length){
+   const titles=others.filter(r=>journalTitleProbe(r,response.coverage?.journal))
+   const empty=others.filter(r=>emptyOnlineCheck(r,parameters.issn))
+   if(titles.length>1||empty.length>1||titles.length+empty.length!==others.length)return
+  }
   journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},response)
  }catch{return}
  const fold=value=>(typeof value==='string'?value:'').normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&').trim()
@@ -103,6 +131,38 @@ export function journalHint(text){
    (subscription?'如果该期刊由 Elsevier 的 ScienceDirect 发行，优先用 source="sciencedirect-online" 和纸刊 ISSN，取出版方本批明确的上线日。其他期刊':'')+
    '用 source="crossref"'+(kind==='online'?'，另填 dateField="online"，不能用普通出版、抓取或注册日代替上线日。':'。')+
    '必须核对返回的完整刊名。无把握先查证。内置阅读视图含原文链接、作者索引和共同署名跳转，限本批数据，数量不足或用户要查刊外作品须说明范围并另行查证。无需抄录题名或自建静态作者表。'
+}
+
+// Avoid mounting a second, known-empty check of the same online window.
+// Keep explicit source comparisons, different cadences, private scopes,
+// unsupported calls and all non-empty receipts untouched.
+export function omitEmptyJournalDuplicate(input,text,observed){
+ if(!Array.isArray(input?.panels)||input.panels.length<2||!Array.isArray(observed)||
+    !journalHint(text)||/Crossref|两[种个套份张]|双源|分开|对照|对比|互证|备用|兜底|备选|即使|即便|暂无|缺失|空白|空卡|篇数限制/iu.test(text))return input
+ const parse=(panel,source)=>{
+  const p=panel?.publicData,q=p?.requests?.[0]
+  if(panel?.type!=='reports'||p?.profile!=='journal-latest'||p?.requests?.length!==1||
+     q?.source!==source||typeof q.parameters_json!=='string'||
+     Object.keys(panel).some(k=>!['title','type','prompt','size','layout','publicData'].includes(k))||
+     Object.keys(p).some(k=>!['profile','requests','intervalMinutes'].includes(k))||
+     Object.keys(q).some(k=>!['source','parameters_json'].includes(k)))return
+  try{
+   const params=journalWindow(JSON.parse(q.parameters_json),false)
+   if((source==='crossref')!==(params.dateField==='online'))return
+   return {panel,issn:params.issn,limit:params.limit,minutes:p.intervalMinutes??1440}
+  }catch{return}
+ }
+ const find=source=>input.panels.map(p=>parse(p,source)).filter(Boolean)
+ const first=find('sciencedirect-online'),second=find('crossref')
+ if(first.length!==1||second.length!==1)return input
+ const a=first[0],b=second[0]
+ if(a.issn!==b.issn||a.limit!==b.limit||a.minutes!==b.minutes||
+    !observed.some(r=>r?.args?.source==='sciencedirect-online'&&
+       namedJournal(text,[r])?.issn===a.issn&&r.response.coverage.limit>=a.limit))return input
+ const same=observed.filter(r=>r?.args?.source==='crossref'&&r.response?.coverage?.issn===a.issn&&
+   r.response.coverage.dateField==='online')
+ if(!same.length||!same.every(r=>emptyOnlineCheck(r,a.issn)))return input
+ return {...input,panels:input.panels.filter(p=>p!==b.panel)}
 }
 
 // This subscription is one publisher batch with mixed date semantics,
