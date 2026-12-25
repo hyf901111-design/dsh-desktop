@@ -6477,6 +6477,39 @@ it('rejects competing splits, homophones, qualifiers, and a missing or inconsist
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('checks a directed scalar against both readings, the full lead and literal axes, transpose %s', async rotate=>{
+  const f=spokenMatrix([['区域','领用量','调入量'],['石塘',31,7],['北园',13,15]],rotate)
+  const axis=rotate?'列':'行'
+  const value=40+Math.floor(Math.random()*80)
+  const amount=2+Math.floor(Math.random()*13)
+  const directive='哎呀，麻烦你赶紧把北园那一'+axis+'的领用量调整为'+value+'呗。'
+  await f.say(directive,directive.replace('，','').replace('。',''))
+  await f.say('立刻帮忙把石塘那条记录的调入量减掉'+amount+'吧')
+  expect(await f.say('北园的领用量是多少')).toContain(String(value))
+  expect(await f.say('石塘的调入量是多少')).toContain(String(7-amount))
+  expect(await f.say('石塘的领用量是多少')).toContain('31')
+  expect(await f.say('北园的调入量是多少')).toContain('15')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const next=directive.replace(String(value),String(value+1))
+  for(const veto of [next.replace('北园','石塘'),next.replace('领用','调入'),next.replace('那一','这一'),
+    next.replace(String(value+1),String(value+2)),next.replace('调整为','增加'),next+'先别动','举例说'+next]){
+    await f.say(next,veto).catch(()=>{})
+    await f.say(veto,next).catch(()=>{})
+    expect(f.snapshot(),veto).toEqual(saved)
+  }
+  for(const blocked of [next.replace(axis,rotate?'行':'列'),next.replace('呗。','吗？'),'看表，把石塘那'+axis+'的领用量改成62']){
+    await f.say(blocked).catch(()=>{})
+    expect(f.snapshot(),blocked).toEqual(saved)
+  }
+  for(const label of ['北园那一'+axis,'赶紧把北园','赶紧把北园那一'+axis,'北园那一'+axis+'的']){
+    const conflict=spokenMatrix([['区域','领用量'],['北园',21],[label,16]],rotate)
+    const before=conflict.snapshot()
+    await conflict.say(directive).catch(()=>{})
+    expect(conflict.snapshot(),label).toEqual(before)
+  }
+})
+
 it.each([false,true])('checks one named quantity through interjections, urgency and request particles, transpose %s', async rotate=>{
   const f=spokenMatrix([['区域','库存','到货量'],['银湖',74,39],['高新',25,56]],rotate)
   await f.say('嘿，赶紧把银湖那条的到货量改成八十一呗！','嘿赶紧把银湖那条的到货量改成81呗')

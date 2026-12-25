@@ -353,7 +353,7 @@ function joinedAssignment(words: string): TableRequest | undefined {
   // A leading edit verb can be separated from 为/成/到 by the whole
   // address. Keep the connector and optional value suffix as evidence:
   // joinedCell must exclude literal headers that include the suffix.
-  const fronted = /^((?:请你?|麻烦你?|帮我|替我|给我)?(?:改|修改|调整)(?:一下|下)?)(\p{Script=Han}{4,36}?)((?:的(?:数值|数字|值))?[为成到])([零一二三四五六七八九十两百千\d]{1,9})[吧呀啊呗]?[!。]?$/u.exec(words)
+  const fronted = /^((?:请你?|麻烦你?|帮我|替我|给我)?(?:改|修改|调整)(?:一下|下)?)(\p{Script=Han}{4,36}?)((?:的(?:数值|数字|值))?[为成到])([零一二三四五六七八九十两百千\d]{1,9})[吧呀啊呗嘛]?[!。]?$/u.exec(words)
   const match = acknowledged ?? fronted ?? /^((?:请你?|麻烦你?|帮我|给我|替我)?[把将])(\p{Script=Han}{4,36}?)(改成|改为|改到|调到|设为|换成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
   if (!match) return
   const [,lead,spoken,verb,digits] = match
@@ -364,7 +364,12 @@ function joinedAssignment(words: string): TableRequest | undefined {
   if (reject.test(target)) return
   // Explicit locators such as 那条记录中 belong to the existing
   // addressed parser, even when the speaker omitted the possessive.
-  if (/[的不别哪这那我你他她看查读算先再都每各和或把将改为给行列加减宽高]|如何|怎么|是否|假如|可能|之前|全[部体]|所有|另外|以及|需要|能否|可否|条件|字号|格式|[零一二三四五六七八九十两百千]/u.test(target!)) return
+  if (/[的不别哪这那我你他她看查算先再都每各和或把将改为给行列加减宽高]|(?<!阅)读|如何|怎么|是否|假如|可能|之前|全[部体]|所有|另外|以及|需要|能否|可否|条件|字号|格式/u.test(target!)) return
+  // A literal name can start with a numeral. Only accept this boundary
+  // with an explicit possessive, never a position or a second amount.
+  if (/[零一二三四五六七八九十两百千]/u.test(target!) &&
+      !(fronted && /^[一二三四五六七八九十](?![个年月日号条项张批次零一二三四五六七八九十两百千])[^的]+的[^的]+$/u.test(spoken!) &&
+        !/[零一二三四五六七八九十两百千]/u.test(spoken!.slice(1)))) return
   const amount = officeQuantity(digits!)
   if (amount === undefined) return
   return {kind:'numbers', joined:{intro,verb:verb!}, changes:[{target:spoken!,op:'set',amount}]}
@@ -418,6 +423,52 @@ function locatedAssignment(words: string): TableRequest | undefined {
     changes:[{target:record+'的'+measure,op:'set',amount}]}
 }
 
+// A single imperative can contain a preamble, a polite request and an
+// urgency cue in either order. Retain the full lead, separator and verb
+// through both recognizers and check them against the live matrix. A
+// plain arithmetic expression or an invitation to inspect is never enough.
+function directedCell(words: string): TableRequest | undefined {
+  if (words.length > 88 || !/(?:[把将]|^帮我)/u.test(words) || /条记录[里中]|直接(?:加|减|改|调整|设)/u.test(words)) return
+  const context = /^(?:我看着(?:这张)?表格?呢?|我刚核实了|我对过了|在?(?:这张)?表格?里),?/u.exec(words)?.[0] ?? ''
+  const rest = words.slice(context.length)
+  const opening = /^(?:啊,?对[了啦]?|哎呀|那个|[嗯啊哎唉哦喂嘿呃嗨好])[,。!]?/u.exec(rest)?.[0] ?? ''
+  const prefix = rest.slice(opening.length)
+  const polite = /^(?:麻烦(?:你|帮忙|帮我)?|请(?:你|帮我|帮忙)?|帮我|帮忙|给我|替我|劳驾)/u
+  const before = polite.exec(prefix)?.[0] ?? ''
+  const speed = /^(?:现在就?|赶紧|赶快|快点?|马上|立刻|直接)/u.exec(prefix.slice(before.length))?.[0] ?? ''
+  const after = !before && speed ? polite.exec(prefix.slice(speed.length))?.[0] ?? '' : ''
+  const body = prefix.slice(before.length + speed.length + after.length)
+  const imperative = /^[把将]/u.test(body)
+  if (!imperative && !words.startsWith('帮我')) return
+  const lead = words.slice(0, words.length - body.length + Number(imperative)).replace(/[,。!]/gu, '')
+  const command = /^(\p{Script=Han}{4,44}?)(改成|改到|改为|换成|设成|设为|调到|调整为|设置为|增加|加上?|减少|减[去掉]?)([零一二三四五六七八九十两百千\d]{1,9})([吧呀啊哈哦呗嘛]?)[!。]?$/u.exec(body.slice(Number(imperative)))
+  if (!command) return
+  const [, address, verb, value, particle] = command
+  const mark = /[这那](?:一|1)?(?:行|列|条(?:记录)?)/u.exec(address!)
+  const unsafe = /[看查说想我你他她让把将哪谁吗呢没别勿不改加减给和或与各第再算]|(?<!阅)读|调(?![入拨出])|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u
+  const target = mark ? address!.replace(mark[0], '的').replace('的的', '的') : address!
+  const parts = target.split('的')
+  if (parts.length > 2 || parts.some(s => s.length < 2 || s.length > 22 || /[这那行列]/u.test(s)) ||
+      unsafe.test(target) || reject.test(target) || layoutTarget(target)) return
+  const amount = officeQuantity(value!)
+  const op = /^[加增]/u.test(verb!) ? 'add' : /^减/u.test(verb!) ? 'subtract' : 'set'
+  if (amount === undefined || (op !== 'set' && amount <= 0)) return
+  // Keep ordinary constructions on their existing path (including
+  // reciprocal pronunciation checks and exact names containing 的).
+  if (!imperative && (op === 'set' || !mark && verb!.length === 1)) return
+  const extended = context || opening || speed || /帮忙|劳驾|请帮我/u.test(lead) || !imperative || /[呗嘛]/u.test(particle!)
+  if (!extended && !mark?.[0].includes('条') && !(op !== 'set' && (mark || parts.length === 1))) return
+  if (mark && (mark.index < 2 || parts.length !== 2 || parts[0]!.length !== mark.index)) return
+  const changes = [{target, op, amount, ...(verb === '增加' && { possibleSuffix: '增' as const })}] satisfies Change[]
+  if (mark) {
+    const link = address![mark.index + mark[0].length] === '的' ? '的' : ''
+    if (parts[0] + mark[0] + link + parts[1] !== address) return
+    return { kind:'numbers', changes, locator:mark[0], locationCue:{lead,link,ending:'',verb:verb!} }
+  }
+  if (/[宽高]/u.test(target)) return
+  return { kind:'numbers', changes, joined:{intro:lead,verb:verb!} }
+}
+
 function parseTableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
   const raw = input.normalize('NFKC').trim()
@@ -462,6 +513,10 @@ function parseTableRequest(input: string): TableRequest | undefined {
   if (joined) return joined
   const delta = recipientDelta(words)
   if (delta) return delta.request
+  const located=locatedAssignment(words)
+  if(located)return located
+  const directed = directedCell(scalarGrouping(raw.replace(/\s+/gu, '')))
+  if (directed) return directed
   const header=quotedHeader(input)
   if(header)return header
   const whole = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '')
@@ -532,8 +587,6 @@ function parseTableRequest(input: string): TableRequest | undefined {
   if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
   const grouped=groupedValues(words)
   if(grouped)return {kind:'numbers',...grouped}
-  const located=locatedAssignment(words)
-  if(located)return located
   const name = rename.exec(compact)
   if (
     name &&

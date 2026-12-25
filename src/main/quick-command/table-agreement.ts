@@ -159,7 +159,9 @@ function namedItem(input: Extract<TableRequest, { kind: 'numbers' }>, names: Nam
 // never selected by sound. Phonetic matches can only disqualify a split.
 function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names) {
   const change = input.changes[0]
-  if (!input.joined || !change || input.changes.length !== 1 || change.op !== 'set') return
+  if (!input.joined || !change || input.changes.length !== 1) return
+  if (change.op !== 'set' && (!/(?:[把将]|^帮我)$/u.test(input.joined.intro) ||
+      !(change.op === 'add' ? /^(?:增加|加上?)$/u : /^(?:减少|减[去掉]?)$/u).test(input.joined.verb))) return
   const address = change.target
   const rows = names.records.filter(name=>name.length >= 2 && address.startsWith(name))
   const fields = names.measures.filter(name=>name.length >= 2 && address.endsWith(name))

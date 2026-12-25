@@ -342,7 +342,8 @@ export async function resolveTableRequest(
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
       const scoped = request.groupAxis === 'measure' && (/^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
-      if (!scoped && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
+      const recordCue = !request.groupAxis && request.locationCue && /条(?:记录)?$/u.test(request.locator)
+      if (!scoped && !recordCue && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.
       // Consider all literal splits on the live sheet, including no
       // split. Neither the first row nor a competing header may be lost.
@@ -390,9 +391,11 @@ export async function resolveTableRequest(
           }
           // No part of a spoken introducer, locator or scalar suffix
           // may also complete a different row or a literal heading.
-          if (rows.some(r => r.key.length > record.length &&
-                ((lead+record).endsWith(r.key) || address.startsWith(r.key))) ||
-              allHeaders.some(h => h.length > measure.length && address.endsWith(h)) ||
+          // A literal name can span BOTH seams, e.g. a prefix plus
+          // the record and a row marker. Check the complete utterance.
+          const heard = lead + address + ending + request.locationCue.verb
+          if (rows.some(r => r.key.length > record.length && r.key.includes(record) && heard.includes(r.key)) ||
+              allHeaders.some(h => h.length > measure.length && h.includes(measure) && heard.includes(h)) ||
               (ending && [ending.slice(1),measure+ending,measure+ending.slice(1)].some(h=>allHeaders.includes(h))))
             throw Error(missing)
         }
