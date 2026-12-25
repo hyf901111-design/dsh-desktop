@@ -1236,10 +1236,25 @@ function restoredTask(raw, now) {
     const resolved = validateResearchTaskStart({ ...request, sources: stored.resolvedSources }).sources
     if (resolved.every((source, index) => source.type === 'artifact' && source.id === request.sources[index]?.id) && resolved.length === request.sources.length) task.resolvedSources = resolved
   }
+  let restoredReading = false
   if (typeof stored.finalOutput === 'string' && stored.finalOutput.trim().length > 0) {
     try {
       // Restore existing content without retroactively rejecting legacy scripts.
       task.finalOutput = finalText([{ type: 'text', text: stored.finalOutput }], request.kind, false, false)
+      // Table HTML is rebuilt from its validated data on every restart.
+      // Apply the saved reading to that fresh output, never reuse old HTML.
+      if (request.kind === 'container' && originalState === 'completed' &&
+          (task.reading || task.hostContext?.workbenchRequest?.dataMode === 'source') &&
+          retainedTableData(JSON.parse(task.finalOutput))) {
+        let reading = task.reading ?? task.hostContext?.reading
+        if (!reading) {
+          const previous = extractArtifactObjects(stored.finalOutput)
+          if (previous.length === 1) reading = readTemplateModel(previous[0])?.reading
+        }
+        const composed = composeOutput(task.finalOutput, reading)
+        restoredReading = composed !== task.finalOutput && composed !== stored.finalOutput
+        task.finalOutput = composed
+      }
     } catch (error) {
       if (!(error instanceof ResearchTaskError)) throw error
       task.state = 'failed'
@@ -1285,7 +1300,7 @@ function restoredTask(raw, now) {
     delivery = panelDelivery(artifact, task.prompt, task.hostContext, named?.issue && partialDelivery('incomplete-scope', named.issue))
     if (delivery) Object.assign(task, delivery)
   }
-  return { task, changed: interrupted || recoveredScope || Boolean(delivery) }
+  return { task, changed: interrupted || recoveredScope || restoredReading || Boolean(delivery) }
 }
 
 export class ResearchTaskRuntime {

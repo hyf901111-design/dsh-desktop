@@ -1873,7 +1873,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(result.recipe.intervalMinutes).toBe(1)
     expect(result.recipe.requests).toHaveLength(1)
     expect(result.data.rows).toHaveLength(3)
-    await verify(result,async(f,data,width,page)=>{
+    const {JsonResearchTaskStorage,ResearchTaskRuntime}=await import('../packages/dsh-research-task-runtime/index.js')
+    const {mkdtemp,rm}=await import('node:fs/promises')
+    const {join}=await import('node:path')
+    const {tmpdir}=await import('node:os')
+    const dir=await mkdtemp(join(tmpdir(),'ework-quote-view-'))
+    let restored
+    try{
+      const storage=new JsonResearchTaskStorage(join(dir,'tasks.json'))
+      // Exercise both the render just produced and the data-only table
+      // an earlier client would have persisted from that very same quote.
+      const expected=readTemplateModel(JSON.parse(result.output))
+      expect(expected.reading.rows).toContain('ratio: 2/3 change')
+      const prior=acceptArtifactOutput(JSON.stringify(expected.data))
+      expect(readTemplateModel(JSON.parse(prior)).reading).toBeUndefined()
+      for(const finalOutput of [result.output,prior]){
+        const now=Date.now()
+        await storage.save({version:1,tasks:[{...panel,finalOutput,taskId:'quote-view',parentSessionId:'quotes',
+          canvasNodeId:'prices',kind:'container',state:'completed',createdAt:now,completedAt:now,
+          prompt:text,reading:panelComposition(panel,text),lastSeq:1}]})
+        for(let restart=0;restart<2;restart++){
+          const runtime=new ResearchTaskRuntime({storage,adapter:{start(){throw Error('unexpected task restart')}}})
+          await runtime.restore()
+          restored=runtime.inspect({parentSessionId:'quotes',taskId:'quote-view',afterSeq:0}).finalOutput
+          expect(readTemplateModel(JSON.parse(restored))).toEqual(expected)
+          expect((await storage.load()).tasks[0].finalOutput).toBe(result.output)
+          await runtime.dispose()
+        }
+      }
+    }finally{await rm(dir,{recursive:true,force:true})}
+    await verify({...result,output:restored},async(f,data,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const control=key=>host.locator('[data-key="'+key+'"]')
       const original=await f.locator('#sherlock-template-data').textContent()
