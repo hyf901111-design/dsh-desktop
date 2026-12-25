@@ -1,5 +1,70 @@
 const css=`
 @layer ework-workbench.ework-workbench{
+ body[data-publications] :is(.journal-index,.journal-directory,.journal-scope) [hidden],
+ body[data-publications] :is(.journal-directory:not([open]),.journal-scope[hidden]){display:none!important}
+ body[data-publications] .journal-directory input[type=search]{width:100%!important;min-height:31px!important;flex:none!important}
+ body[data-publications] .journal-directory :is(.journal-facets button,.journal-close){
+  min-height:28px!important;padding:3px 8px!important;border:1px solid var(--sherlock-control-border)!important;
+  background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-text)!important;
+ }
+ body[data-publications] .journal-directory :is(.journal-facets button,.journal-close):hover{
+  background:var(--journal-tint)!important;color:var(--journal-link)!important;border-color:var(--journal-link)!important
+ }
+ body[data-publications] .months button[data-no-match]:not([aria-pressed=true]){color:var(--journal-dim)!important}
+ body[data-publications] .journal-matches:has(> #count[hidden]):has(>.journal-reset[hidden]){display:none!important}
+ body[data-publications] .journal-directory .journal-index-row{
+  min-width:0!important;display:flex!important;align-items:baseline!important;justify-content:space-between!important;gap:12px!important;
+  height:auto!important;min-height:34px!important;padding:7px 5px!important;
+  font-size:13px!important;font-weight:450!important;line-height:19px!important;white-space:normal!important;
+  border:0!important;border-bottom:1px solid var(--journal-rule)!important;
+  background:transparent!important;color:var(--sherlock-text)!important;box-shadow:none!important;
+  text-align:left!important;border-radius:0!important
+ }
+ body[data-publications] .journal-directory .journal-index-row:is(:hover,:focus-visible),
+ body[data-publications] .journal-index[data-filtered]{
+  color:var(--journal-link)!important;background:var(--journal-tint)!important
+ }
+ body[data-publications] .journal-directory .journal-index-row:focus-visible{outline-offset:-2px}
+ body[data-publications] .journal-scope button{
+  background:none!important;box-shadow:none!important;color:var(--journal-link)!important;
+  border:none!important;margin-left:auto!important;min-height:24px!important;height:auto!important;padding:2px 4px!important
+ }
+ @media(max-width:379px){
+  body[data-publications] .controls :is(.journal-index,#expand) span{display:none!important}
+  body[data-publications] .controls :is(.journal-index,#expand){min-width:42px!important;padding-inline:6px!important}
+ }
+}
+body[data-publications] .journal-index{flex:none}
+body[data-publications] .journal-scope{
+ flex:1 1 100%;display:flex;align-items:center;gap:6px;min-height:24px;margin-top:-3px;
+ font-size:12px;color:var(--journal-dim)
+}
+body[data-publications] .journal-directory{
+ background:var(--sherlock-bg);color:var(--sherlock-text);font:13px/1.5 var(--sherlock-font-sans);
+ padding:12px;margin:auto;width:min(590px,calc(100% - 16px));height:min(590px,calc(100% - 16px));
+ max-width:100%;max-height:100%;box-sizing:border-box;border-radius:9px;border:1px solid var(--journal-rule);
+ box-shadow:0 6px 20px #0001;overscroll-behavior:contain
+}
+body[data-publications] .journal-directory::backdrop{background:#09162d55}
+body[data-publications] .journal-directory[open]{display:flex;flex-direction:column;gap:6px}
+body[data-publications] .journal-directory-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+body[data-publications] .journal-directory-head b{font-size:14px;font-weight:600}
+body[data-publications] .journal-facets{display:flex;gap:7px;flex-wrap:wrap}
+body[data-publications] .journal-facets:empty{display:none}
+body[data-publications] .journal-directory-list{
+ display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));column-gap:14px;
+ overflow:auto;overscroll-behavior:contain;min-height:60px
+}
+body[data-publications] .journal-directory-list span{min-width:0;overflow-wrap:anywhere}
+body[data-publications] .journal-index-note,body[data-publications] .journal-index-row b{
+ color:var(--journal-dim);font-weight:400;font-size:12px;line-height:18px;flex:none;font-variant-numeric:tabular-nums
+}
+body[data-publications] .journal-directory-list p{padding-block:14px;color:var(--journal-dim);grid-column:1/-1}
+body[data-publications]:has(dialog.journal-directory[open]){overflow:hidden}
+@media(max-height:300px){
+ body[data-publications] .journal-directory{padding:7px 10px;gap:4px}
+}
+@layer ework-workbench.ework-workbench{
  body[data-publications] :is(.journal-names,.journal-matches) button,
  body[data-publications] .months > button{
   background:transparent!important;color:var(--sherlock-text)!important;appearance:none!important;
@@ -27,8 +92,8 @@ const css=`
  body[data-publications] .journal-names .more{padding-inline:4px!important}
 }
 body[data-publications]{
- --journal-dim:var(--sherlock-muted);--journal-rule:var(--sherlock-border);
- --journal-link:var(--sherlock-control-primary);--journal-tint:color-mix(in srgb,var(--journal-link) 9%,transparent);
+ --journal-dim:color-mix(in srgb,var(--sherlock-muted) 83%,var(--sherlock-text));--journal-rule:var(--sherlock-border);
+ --journal-link:color-mix(in srgb,var(--sherlock-control-primary) 65%,var(--sherlock-text));--journal-tint:color-mix(in srgb,var(--journal-link) 9%,transparent);
  color:var(--sherlock-text);padding:8px 11px 12px
 }
 body[data-publications] .feed-context{margin:0;border:0;white-space:normal;padding:0 0 6px}
@@ -121,10 +186,115 @@ body[data-publications] .feed-copy h2:has(a:focus-visible){
 }
 `
 
+// The index is a lens on the current publication period. Count a spelling
+// once per article. A folded query helps discovery, never author identity.
+function publicationIndex({body,group,articles,select,el,button,fold,choose}){
+ const trigger=button(group,'journal-index','作者',open)
+ el(trigger,'span','','索引')
+ trigger.setAttribute('aria-label','打开作者索引')
+ trigger.setAttribute('aria-haspopup','dialog')
+ const directory=el(body,'dialog','journal-directory')
+ directory.setAttribute('data-workbench-state-owned','')
+ directory.setAttribute('aria-labelledby','journal-index-title')
+ directory.setAttribute('closedby','any')
+ const header=el(directory,'div','journal-directory-head')
+ const title=el(header,'b')
+ title.id='journal-index-title'
+ const close=button(header,'journal-close','返回',()=>directory.close())
+ close.setAttribute('aria-label','返回文章列表')
+ const facets=el(directory,'div','journal-facets')
+ const find=el(directory,'input')
+ find.type='search'
+ find.placeholder='查找署名'
+ find.setAttribute('aria-label','查找署名')
+ find.autocomplete='off'
+ const note=el(directory,'div','journal-index-note')
+ note.setAttribute('role','status')
+ const list=el(directory,'div','journal-directory-list')
+ let entries=[],partial
+ const pick=(kind,name)=>{
+  directory.close()
+  choose(kind,name)
+ }
+ const filter=()=>{
+  const words=fold(find.value).split(' ').filter(Boolean)
+  const result=words.length?entries.filter(x=>words.every(w=>x.text.includes(w))):entries
+  note.textContent=(words.length?'匹配 '+result.length+' 项':partial?'部分长名单仅含已展示署名':'同名按署名合计')+
+    (result.length?' · 按篇数排序':'')
+  const fragment=document.createDocumentFragment()
+  for(const entry of result){
+   const row=button(fragment,'journal-index-row','',()=>pick('author',entry.name))
+   el(row,'span','',entry.name)
+   el(row,'b','',entry.count+' 篇')
+  }
+  list.replaceChildren(fragment)
+  if(!result.length)el(list,'p','','未找到相关署名，试试部分姓名')
+  list.scrollTop=0
+ }
+ const move=(event,index)=>{
+  if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
+  const rows=list.querySelectorAll('button')
+  if(!rows.length)return
+  if(index<0&&event.key==='Enter'&&rows.length===1){
+   event.preventDefault()
+   rows[0].click()
+   return
+  }
+  const columns=getComputedStyle(list).gridTemplateColumns.split(' ').length
+  const jumps={ArrowUp:index-columns,ArrowDown:index<0?0:index+columns,ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:rows.length-1}
+  if((index<0&&event.key!=='ArrowDown')||!Object.hasOwn(jumps,event.key))return
+  event.preventDefault()
+  const to=jumps[event.key]
+  const next=to<0?find:rows[Math.min(to,rows.length-1)]
+  next.focus()
+ }
+ find.addEventListener('input',filter)
+ find.addEventListener('keydown',e=>move(e,-1))
+ list.addEventListener('keydown',e=>{
+  const index=[...list.children].indexOf(e.target)
+  if(index>=0)move(e,index)
+ })
+ directory.addEventListener('close',()=>{
+  if(directory.open)return
+  trigger.setAttribute('aria-expanded','false')
+  list.replaceChildren()
+ })
+ function open(){
+  const scope=articles.filter(a=>!select.value||a.key===select.value)
+  const index=new Map()
+  let signed=0
+  partial=false
+  for(const a of scope){
+   if(a.authorsList.length)signed++
+   partial||=a.partial
+   for(const name of new Set(a.authorsList.map(b=>b.textContent))){
+    index.set(name,(index.get(name)||0)+1)
+   }
+  }
+  entries=[...index].map(([name,count])=>({name,count,text:fold(name)}))
+  const byName=new Intl.Collator('zh-CN')
+  entries.sort((a,b)=>b.count-a.count||byName.compare(a.name,b.name))
+  title.textContent='作者索引 · '+index.size+' 项'
+  facets.replaceChildren()
+  if(signed<scope.length){
+   if(signed)button(facets,'','有署名 '+signed+' 篇',()=>pick('signed'))
+   button(facets,'','未列署名 '+(scope.length-signed)+' 篇',()=>pick('unsigned'))
+  }
+  find.value=''
+  find.placeholder=(select.value?select.value+' · ':'')+'查找 '+scope.length+' 篇中的署名'
+  find.hidden=list.hidden=note.hidden=!signed
+  filter()
+  directory.showModal()
+  trigger.setAttribute('aria-expanded','true')
+  if(signed)find.focus()
+ }
+ return trigger
+}
+
 // Progressive enhancement of an existing, source-backed bibliography.
 // Reuse the approved title links. Page scripts cannot supply a URL, an
 // author or a date. Other report feeds keep their ordinary controls.
-export function mountPublications(css){
+export function mountPublications(css,indexView=publicationIndex){
  const body=document.body
  if(!body||body.hasAttribute('data-publications')||body.dataset.researchKind!=='reports')return
  const query=s=>body.querySelector(s)
@@ -191,7 +361,7 @@ export function mountPublications(css){
  select.hidden=compact
  select.replaceChildren()
  const tabs=new Map()
- const total=articles.length,largest=Math.max(...periods.values())
+ const total=articles.length
  const input=(node,event)=>node.dispatchEvent(new Event(event,{bubbles:true}))
  for(const t of ['',...periodsByDate]){
   const n=t?periods.get(t):total
@@ -203,15 +373,14 @@ export function mountPublications(css){
    select.value=t
    input(select,'change')
   })
-  tab.setAttribute('aria-label',(t||title)+' · '+n+' 篇')
-  tab.style.setProperty('--share',t?String(n/largest):'0')
-  el(tab,'b','',n)
+  el(tab,'b')
   tabs.set(t,tab)
  }
  const matches=document.createElement('div')
  matches.className='journal-matches'
  matches.append(count)
  const reset=button(matches,'journal-reset','清除筛选',()=>{
+  release()
   select.value=''
   search.value=''
   input(select,'change')
@@ -303,16 +472,89 @@ export function mountPublications(css){
    a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
   }
  }
+ const findWord=()=>{
+  const value=search.value.trim()
+  if(/^https?:\/\/(?:dx\.)?doi\.org\//iu.test(value)&&!/\s/u.test(value)){
+   try{return fold(decodeURIComponent(new URL(value).pathname.slice(1)))}catch{}
+  }
+  return fold(value)
+ }
+ // Preserve the underlying keyword and month while following a byline.
+ // The ordinary form snapshot already owns the visible search value.
+ let mode='',previous=''
+ const release=()=>{
+  if(mode==='author')search.value=previous
+  mode=previous=''
+ }
+ let fromDirectory=false
+ const updateSearch=()=>{
+  fromDirectory=true
+  input(search,'input')
+  fromDirectory=false
+  context.scrollIntoView({block:'start'})
+  search.focus({preventScroll:true})
+ }
+ const choose=(kind,name)=>{
+  const clear=mode===kind&&(kind!=='author'||search.value===name)
+  release()
+  if(!clear){
+   mode=kind
+   if(kind==='author'){
+    previous=search.value
+    search.value=name
+   }
+  }
+  updateSearch()
+ }
+ const directory=indexView({body,group,articles,select,el,button,fold,choose})
+ const scope=el(group,'div','journal-scope')
+ const selected=el(scope,'span')
+ const undo=button(scope,'','',()=>{release();updateSearch()})
+ search.addEventListener('keydown',event=>{
+  if(mode&&!event.isComposing&&event.key==='Escape'){
+   event.preventDefault()
+   release()
+   updateSearch()
+  }
+ })
+ directory.setAttribute('data-workbench-view-key','publication-filter-v1')
+ directory.addEventListener('sherlock-chart-restore',e=>{
+  const state=e.detail
+  if(e.target!==directory||!state||!['','author','signed','unsigned'].includes(state.mode))return
+  mode=state.mode==='author'&&!search.value?'':state.mode
+  previous=mode==='author'&&typeof state.previous==='string'?state.previous:''
+  apply()
+ })
+ const match=a=>{
+  if(mode==='signed')return a.authorsList.length>0
+  if(mode==='unsigned')return a.authorsList.length===0
+  if(mode==='author')return a.authorsList.some(b=>b.textContent===search.value)
+  return true
+ }
+ const reflect=(n)=>{
+  scope.hidden=!mode
+  directory.toggleAttribute('data-filtered',!!mode)
+  const label=mode==='signed'?'有署名':mode==='unsigned'?'未列署名':'完整署名'
+  selected.textContent=mode?label+' · '+n+' / '+total+' 篇':''
+  undo.textContent=mode==='author'&&previous?'返回检索':'取消限定'
+  directory.setAttribute('data-workbench-chart-view',JSON.stringify({mode,previous:previous.length<=220?previous:''}))
+ }
  const apply=()=>{
   if(select.selectedIndex<0)select.value=''
-  const word=fold(search.value)
+  const word=findWord()
   const terms=word.split(' ').filter(Boolean)
-  let n=0
+  const matchByPeriod=new Map()
+  let n=0,totalMatched=0
   for(const a of articles){
-   a.row.hidden=!!(select.value&&a.key!==select.value)||!terms.every(q=>a.text.includes(q))
+   const pass=match(a)&&(mode==='author'||terms.every(q=>a.text.includes(q)))
+   if(pass){
+    matchByPeriod.set(a.key,(matchByPeriod.get(a.key)||0)+1)
+    totalMatched++
+   }
+   a.row.hidden=!pass||!!(select.value&&a.key!==select.value)
    if(!a.row.hidden)n++
    for(const btn of a.authorsList){
-    btn.setAttribute('aria-pressed',String(fold(btn.textContent)===word))
+    btn.setAttribute('aria-pressed',String(mode==='author'?btn.textContent===search.value:fold(btn.textContent)===word))
    }
    showAuthors(a,terms)
    a.id.hidden=!expanded&&!terms.some(q=>fold(a.doi).includes(q))
@@ -323,11 +565,26 @@ export function mountPublications(css){
    if(section.total)section.total.textContent=(shown.length<section.items.length?shown.length+' / ':'')+section.items.length+' 篇'
 
   }
-  for(const [t,tab] of tabs)tab.setAttribute('aria-pressed',String(select.value===t))
-  reset.hidden=!terms.length&&!select.value
-  count.textContent=(reset.hidden?total:n+' / '+total)+' 篇'
+  const active=!!(mode||terms.length)
+  const peak=Math.max(1,...matchByPeriod.values())
+  for(const [t,tab] of tabs){
+   const hits=t?matchByPeriod.get(t)||0:totalMatched
+   tab.setAttribute('aria-pressed',String(select.value===t))
+   tab.setAttribute('aria-label',(t||'全部')+' · '+hits+' 篇')
+   tab.querySelector('b').textContent=String(hits)
+   tab.style.setProperty('--share',t?String(hits/peak):'0')
+   tab.toggleAttribute('data-no-match',active&&!hits)
+  }
+  reset.hidden=!select.value&&(!active||!!mode&&(!terms.length||mode==='author'))
+  reflect(n)
+  count.hidden=!!mode&&tabs.size>0
+  count.textContent=(!active&&!select.value?total:n+' / '+total)+' 篇'
   empty.hidden=!!n
-  expand.textContent=expanded?'收起详情':'展开详情'
+  const verb=expanded?'收起':'展开'
+  expand.setAttribute('aria-label',verb+'详情')
+  expand.replaceChildren()
+  el(expand,'span','',verb)
+  expand.append('详情')
   expand.setAttribute('aria-pressed',String(expanded))
   saveDetails(expanded)
  }
@@ -341,15 +598,13 @@ export function mountPublications(css){
   const authors=(note?a.authors.slice(0,-note.length):a.authors).split('、')
   const line=document.createElement('span')
   a.authorsList=[]
+  a.partial=!!note
   a.extra=line
   authors.forEach((name,i)=>{
    if(name==='来源未列作者'){names.append(name);return}
    const parent=i===0?names:line
    if(i)parent.append('、')
-   const filter=()=>{
-    search.value=fold(search.value)===fold(name)?'':name
-    input(search,'input')
-   }
+   const filter=()=>choose('author',name)
    const author=button(parent,i===0?'journal-first':'',name,filter)
    author.title=(i===0?'首位署名 · ':'')+'筛选作者 '+name
    a.authorsList.push(author)
@@ -371,7 +626,11 @@ export function mountPublications(css){
   }
   a.id=el(a.copy,'div','journal-doi',a.doi)
  }
- search.oninput=select.onchange=apply
+ select.onchange=apply
+ search.oninput=()=>{
+  if(!fromDirectory&&mode==='author')mode=previous=''
+  apply()
+ }
  expand.onclick=()=>{expanded=!expanded;apply()}
  el(document.head,'style','',css)
  body.setAttribute('data-publications','')
@@ -380,7 +639,7 @@ export function mountPublications(css){
 }
 
 export const PUBLICATION_RUNTIME=[
- '<script data-publication-runtime>(',mountPublications.toString(),')(',JSON.stringify(css),')</script>'
+ '<script data-publication-runtime>(',mountPublications.toString(),')(',JSON.stringify(css),',',publicationIndex.toString(),')</script>'
 ].join('')
 
 export function enhancePublications(html){

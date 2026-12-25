@@ -1124,7 +1124,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await author.click()
       expect(await search.inputValue()).toBe(name)
       expect(await visible.count()).toBeGreaterThan(0)
-      await host.locator('.journal-reset').click()
+      await host.locator('.journal-scope button').click()
+      expect(await search.inputValue()).toBe('')
       expect(await visible.count()).toBe(data.items.length)
       const item=data.items.at(-1)
       const doi=item.summary.split(' · DOI ').at(-1)
@@ -1171,6 +1172,65 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await host.locator('.journal-doi:visible').count()).toBe(data.items.length)
       await expand.click()
       expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+      // Use the actual returned bylines, including anonymous metadata.
+      const trigger=host.locator('.journal-index')
+      const directory=host.locator('.journal-directory')
+      const entries=directory.locator('.journal-index-row')
+      const byline=r=>{
+        const full=r.summary.split(' · DOI ')[0].replace(/ 等（来源共 \d+ 人）$/u,'')
+        return full==='来源未列作者'?[]:full.split('、')
+      }
+      const census=new Map()
+      for(const r of data.items)for(const key of new Set(byline(r)))census.set(key,1+(census.get(key)||0))
+      const prior=data.items.find(r=>r.url.includes('%'))||item
+      await search.fill(prior.url)
+      expect(await visible.evaluateAll(els=>els.map(e=>e.href))).toEqual([prior.url])
+      await trigger.click()
+      expect(await entries.count()).toEqual(census.size)
+      const sorted=await entries.evaluateAll(nodes=>nodes.map(el=>[el.firstChild.textContent,parseInt(el.lastChild.textContent)]))
+      expect(new Map(sorted)).toEqual(census)
+      expect(sorted[0][1]).toBe(Math.max(...census.values()))
+      const ratio=await directory.evaluate(root=>{
+       const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+       const luminance=color=>{
+        ctx.clearRect(0,0,1,1)
+        ctx.fillStyle=color
+        ctx.fillRect(0,0,1,1)
+        const [r,g,b]=[...ctx.getImageData(0,0,1,1).data].map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+        return .2126*r+.7152*g+.0722*b
+       }
+       return [...root.querySelectorAll('.journal-close,.journal-facets button,.journal-index-note,.journal-index-row:first-child,.journal-index-row:first-child b')].map(el=>{
+        const st=getComputedStyle(el),bg=st.backgroundColor
+        const L=luminance(st.color),B=luminance(bg==='rgba(0, 0, 0, 0)'?getComputedStyle(root).backgroundColor:bg)
+        return (Math.max(L,B)+.05)/(Math.min(L,B)+.05)
+       })
+      })
+      expect(Math.min(...ratio)).toBeGreaterThanOrEqual(4.5)
+      const chosen=sorted[0][0]
+      const selected=data.items.filter(r=>byline(r).includes(chosen))
+      const find=directory.locator('input')
+      await find.fill(chosen.normalize('NFKD').replace(/\p{M}+/gu,''))
+      await find.press('ArrowDown')
+      await entries.first().press('Enter')
+      expect(await search.inputValue()).toBe(chosen)
+      expect(await visible.evaluateAll(els=>els.map(e=>e.href))).toEqual(selected.map(r=>r.url))
+      expect(await tab.locator('b').allTextContents()).toEqual(['',...periods].map(t=>String(selected.filter(r=>r.date.startsWith(t)).length)))
+      const indexState=await trigger.evaluate(remember)
+      await search.press('Escape')
+      expect(await search.inputValue()).toBe(prior.url)
+      await search.fill(chosen)
+      await trigger.evaluate(restore,indexState)
+      await host.locator('.journal-scope button').click()
+      expect(await search.inputValue()).toBe(prior.url)
+      await search.fill('')
+      const unsigned=data.items.filter(r=>!byline(r).length)
+      if(unsigned.length){
+        await trigger.click()
+        await directory.locator('.journal-facets button').filter({hasText:'未列署名'}).click()
+        expect(await visible.evaluateAll(els=>els.map(e=>e.href))).toEqual(unsigned.map(r=>r.url))
+        await host.locator('.journal-scope button').click()
+        expect(await visible.count()).toBe(data.items.length)
+      }
     })
   },65000)
 
