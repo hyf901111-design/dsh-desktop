@@ -78,6 +78,18 @@ export function annualRequestContent(raw){
  return withoutViewList(raw,'annual',['raw','pair','annual'])
 }
 
+// Shared by the renderer and the receipt verifier. Importing the verifier
+// from a view would pull privileged Node dependencies into the preload.
+// “变化” for a named amount is a sequence of reported levels. Do not
+// turn a delta, rate, growth or a request for multiple plots into it.
+export function annualMovement(raw){
+ if(typeof raw!=='string'||/同比|环比|增速|增幅|复合|增长|变化(?:率|量|值|额|幅度|百分比)|变动(?:率|量|值|额|幅度)|分别画|先看原|先看明细|只要原表|不要|不看|无需|不需要(?:看|展示)?(?:变化|走势|营业|营收|归母)/u.test(raw))return
+ const found=[...raw.matchAll(/(营业收入|营收|归母净利润|归母净利率|合并净利润|净利率)(?:的)?(?:逐年|历年|年度)?(?:变化|变动)(?=$|[，。！？,;；!?、\s]|情况|和|与|并|再)/gu)]
+ if(found.length!==1)return
+ const name=found[0][1]
+ return name==='营收'?'营业收入':name
+}
+
 export function forecastRequestContent(raw){
  return withoutViewList(raw,'windows',['raw','trace','windows'])
 }

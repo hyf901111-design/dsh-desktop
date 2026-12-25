@@ -45,7 +45,9 @@ export default defineConfig({
         this.emitFile({type:'asset', fileName:'quick-command.cjs', source:result.outputFiles[0]!.text})
       }
     },{name:'browser-find-preload',generateBundle(){this.emitFile({type:'asset',fileName:'browser-find.cjs',source:readFileSync(new URL('./src/preload/browser/find-preload.cjs',import.meta.url),'utf8')});this.emitFile({type:'asset',fileName:'browser-menu.cjs',source:readFileSync(new URL('./src/preload/browser/menu-preload.cjs',import.meta.url),'utf8')});this.emitFile({type:'asset',fileName:'browser-region.cjs',source:readFileSync(new URL('./src/preload/browser/region-preload.cjs',import.meta.url),'utf8')})}},preloadCustomElementsPlugin(),
-      { name: 'sandbox-dom-ready', renderChunk: code => ({ code: wrapSandboxPreload(code), map: null }) }],
+      { name: 'sandbox-dom-ready', renderChunk: (code, chunk) => ({
+        code: wrapSandboxPreload(code, [...chunk.imports, ...chunk.dynamicImports]), map: null
+      }) }],
     ssr: { noExternal: true, resolve: { conditions: ['browser'] } },
     define: { 'process.env.NODE_ENV': '"production"' },
     // Browser editor dependencies must be included: sandboxed Electron preloads

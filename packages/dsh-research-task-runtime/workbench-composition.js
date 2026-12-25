@@ -1,5 +1,4 @@
-import {requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
-import {annualMovement} from './workbench-income.js'
+import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'

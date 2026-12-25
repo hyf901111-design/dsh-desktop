@@ -1,7 +1,9 @@
 import {isDeepStrictEqual} from 'node:util'
 import {expandBusinessEvidence} from './component-source-projection.js'
-import {annualRequestContent} from './workbench-tabs.js'
+import {annualMovement,annualRequestContent} from './workbench-tabs.js'
 import {observedEquities} from './workbench-equity-selection.js'
+
+export {annualMovement}
 
 const documentation='https://tushare.pro/document/2?doc_id=33'
 const required=['revenue','n_income','n_income_attr_p']
@@ -17,16 +19,6 @@ const date=value=>{
 // Keep growth rates and level comparisons distinct. For a direct
 // comparison the long table already has all the fields, dates, exact
 // inputs and a choice of two companies. Do not add unrelated CAGR cards.
-// “变化” for a named amount is a sequence of reported levels. Do not
-// turn a delta, rate, growth or a request for multiple plots into it.
-export function annualMovement(raw){
- if(typeof raw!=='string'||/同比|环比|增速|增幅|复合|增长|变化(?:率|量|值|额|幅度|百分比)|变动(?:率|量|值|额|幅度)|分别画|先看原|先看明细|只要原表|不要|不看|无需|不需要(?:看|展示)?(?:变化|走势|营业|营收|归母)/u.test(raw))return
- const found=[...raw.matchAll(/(营业收入|营收|归母净利润|归母净利率|合并净利润|净利率)(?:的)?(?:逐年|历年|年度)?(?:变化|变动)(?=$|[，。！？,;；!?、\s]|情况|和|与|并|再)/gu)]
- if(found.length!==1)return
- const name=found[0][1]
- return name==='营收'?'营业收入':name
-}
-
 function annualComparison(raw){
  if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
  return !!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
