@@ -96,6 +96,10 @@ it('separates cumulative goals from package identifiers, absolute filters and co
  for(const [phrase,view] of [
    ['按下载量降序累加，前几项达到八成？','share: 80%'],
    ['累计占比至少 85% 需要几个包？','share: 85%'],
+   ['为凑到总量的 75%，最少要几个包？','share: 75%'],
+   ['这些里哪几个加起来够九成？','share: 90%'],
+   ['合计要占到这组的八成，选前几个？','share: 80%'],
+   ['占到总体的 70% 需要哪几个？','share: 70%'],
    ['哪几个包的下载量合计超过 90%？','share: >90%'],
    ['这组数据里前2个包占比多少？','share: 2'],
    ['看下载量集中度和累计占比','share'],
@@ -106,6 +110,11 @@ it('separates cumulative goals from package identifiers, absolute filters and co
   expect(panel?.publicData?.profile,phrase).toBe('npm-downloads')
   expect(panel.publicData.requests.map(r=>JSON.parse(r.parameters_json).package)).toEqual(['d3','@observablehq/plot','plotly.js','vega-lite'])
   expect(panelComposition(panel,text)?.rows[0]).toBe(view)
+ }
+ for(const excluded of ['每个包占到总量的 20% 就标红','不要按累计贡献，只看单项超过 25%','至少达到全站的 10% 吗？','占到市场份额的 20%','单个包下载量达到 25% 就够了']){
+  const text=intro+excluded
+  const [panel]=planningBindings(text).views
+  if(panel)expect(panelComposition(panel,text)?.rows.join(' ')??'',excluded).not.toContain('share')
  }
  expect(cleanComposition(['share: >85% | inspect'])).toEqual(['share: >85% | inspect'])
  for(const goal of ['-1','0%','>100%','101%','33','1e3','0','5 5','*','12% script']){
