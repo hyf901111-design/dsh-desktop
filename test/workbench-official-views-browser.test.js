@@ -563,6 +563,69 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_STUDY_RECEIPTS)('keeps annual valuations and daily drawdowns legible and anchored to their own periods',async()=>{
+    // Two public observations with their original source links. Keep the
+    // provider output outside the repo, as with the filing receipt below.
+    const {annual,daily}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_STUDY_RECEIPTS,'utf8'))
+    expect(annual.variant).toBe('valuation-band')
+    expect(daily.variant).toBe('equity-drawdown')
+    expect(annual.labels.every((s,i,a)=>/^\d{4}$/.test(s)&&(!i||+s===+a[i-1]+1))).toBe(true)
+    for(const data of [daily,annual]){
+      expect(data.sources[0].url).toMatch(/^https:\/\//)
+      expect(data.labels.length).toBeGreaterThan(20)
+      const equity=data===daily
+      const prefix=equity?'drawdown':'valuation'
+      const output=acceptArtifactOutput(JSON.stringify(data))
+      await verify({data,output},async(f,_,width,page)=>{
+        const svg=f.locator('.market-study svg')
+        const bar=f.locator('[data-market-toolbar]')
+        const range=f.locator('[data-'+prefix+'-range="20"]')
+        expect(await range.innerText()).toBe(equity?'20期':'20年')
+        expect(await bar.innerText()).not.toContain('1月')
+        await range.click()
+        if(equity)await f.locator('[data-drawdown-view="drawdown"]').click()
+        await svg.press('Home')
+        const point=data.labels.length-20
+        expect(await svg.getAttribute('data-selected-index')).toBe(String(point))
+        const output=f.locator('.'+prefix+'-readout')
+        expect(await output.textContent()).toContain(data.labels[point])
+        if(equity){
+          const loss=100*(data.equity[point]/Math.max(...data.equity.slice(0,point+1))-1)
+          expect(await output.textContent()).toContain('回撤 '+Number(loss.toFixed(4))+'%')
+          expect(await svg.evaluate(el=>{
+            const area=el.querySelector('polygon').points
+            const zero=el.querySelector('.drawdown-grid').y1.baseVal.value
+            return [area[0].y,area[area.length-1].y].every(y=>Math.abs(y-zero)<.01)
+          })).toBe(true)
+        }else{
+          expect(await output.textContent()).toContain('当前 '+data.values[point])
+          expect(await f.locator('.valuation-scale b').count()).toBe(5)
+        }
+        const dates=f.locator('.market-study tr:visible .study-date')
+        expect(await dates.count()).toBe(20)
+        await dates.nth(2).click()
+        await page.keyboard.press('ArrowDown')
+        expect(await svg.getAttribute('data-selected-index')).toBe(String(point+3))
+        expect(await f.locator('.market-study tr[aria-current=true] .study-date').innerText()).toBe(data.labels[point+3])
+        await svg.press('End')
+        expect(await svg.getAttribute('data-selected-index')).toBe(String(data.labels.length-1))
+        const saved=JSON.parse(await svg.getAttribute('data-workbench-chart-view'))
+        await f.locator('[data-'+prefix+'-range="all"]').click()
+        await svg.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+        expect(await range.getAttribute('aria-pressed')).toBe('true')
+        expect(await svg.locator('polyline').first().evaluate(el=>el.points.length)).toBe(20)
+        await page.setViewportSize({width:270,height:510})
+        expect(await f.locator('.market-study').evaluate(el=>{
+          const rect=q=>el.querySelector(q).getBoundingClientRect(),bar=rect('[data-market-toolbar]')
+          const group=el.querySelector('[data-market-views]')
+          const contains=[...el.querySelectorAll('[role=status],details,[data-market-toolbar]')].every(x=>x.scrollWidth<=x.clientWidth+1)
+          return contains&&(!group||Math.abs(bar.x-group.getBoundingClientRect().x)<1)&&
+            Math.abs(bar.right-rect('[data-market-time] button:last-child').right)<1&&rect('[role=status]').y>=bar.bottom+6
+        })).toBe(true)
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('keeps the filing date and unabridged amounts usable at narrow statement widths',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

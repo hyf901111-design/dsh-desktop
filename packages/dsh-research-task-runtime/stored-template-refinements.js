@@ -15,11 +15,11 @@ import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
 import {FINANCIAL_PERFORMANCE_RUNTIME} from './financial-series.js';
 import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.js';
-import {valuationBandRuntime} from './market-valuation-band.js';
-import {equityDrawdownRuntime} from './market-equity-drawdown.js';
+import {valuationBandRuntime,VALUATION_BAND_CSS} from './market-valuation-band.js';
+import {equityDrawdownRuntime,EQUITY_DRAWDOWN_CSS} from './market-equity-drawdown.js';
 import {trendRuntime,trendAxisLabels} from './market-trend-runtime.js';
 import {refineTrendPresentation} from './market-trend-presentation.js';
-import {marketSeriesViewport,observeMarketSeries} from './market-series-viewport.js';
+import {marketSeriesViewport,observeMarketSeries,installMarketStudy,marketStudyRanges} from './market-series-viewport.js';
 import {FEED_CONTEXT_CSS as FEED_CONTEXT_STYLE} from './feed-context.js';
 import {cartesianChartReadingRuntime,cartesianChartSvg,cartesianChartAxisPrecision,cartesianChartPresentation} from './cartesian-chart-artifact.js';
 import {installChartComparison} from './chart-comparison-view.js';
@@ -34,7 +34,7 @@ export const CARTESIAN_AXIS_PRECISION=cartesianChartAxisPrecision.toString();
 export const CARTESIAN_PRESENTATION=cartesianChartPresentation.toString();
 export const CARTESIAN_COMPARISON=installChartComparison.toString();
 
-export const MARKET_SERIES_RUNTIME={'price-volume':priceVolumeRuntime.toString(),trend:trendRuntime.toString(),trendAxisLabels:trendAxisLabels.toString(),'valuation-band':valuationBandRuntime.toString(),'equity-drawdown':equityDrawdownRuntime.toString()};
+export const MARKET_SERIES_RUNTIME={study:installMarketStudy.toString(),ranges:marketStudyRanges.toString(),studyCss:{'valuation-band':VALUATION_BAND_CSS,'equity-drawdown':EQUITY_DRAWDOWN_CSS},'price-volume':priceVolumeRuntime.toString(),trend:trendRuntime.toString(),trendAxisLabels:trendAxisLabels.toString(),'valuation-band':valuationBandRuntime.toString(),'equity-drawdown':equityDrawdownRuntime.toString()};
 export const MARKET_SERIES_VIEWPORT_RUNTIME=marketSeriesViewport.toString();
 export const MARKET_SERIES_OBSERVE_RUNTIME=observeMarketSeries.toString();
 
@@ -119,8 +119,11 @@ export function refineStoredTemplateHtml(html){
    if(!values(data.equity)||!values(data.benchmark)||[...data.equity,...data.benchmark].some(x=>x<=0)||!unit(data.unit))return html;
    args=[labels,data.equity,data.benchmark,data.unit];
   }
+  const studyCss=MARKET_SERIES_RUNTIME.studyCss[seriesVariant];
+  if(studyCss&&!html.includes(studyCss))html+='<style data-study-controls="v1">'+studyCss+'</style>';
+  const study=studyCss?','+MARKET_SERIES_RUNTIME.study+','+MARKET_SERIES_RUNTIME.ranges:'';
   const trendFormatter=seriesVariant==='trend'?','+MARKET_SERIES_RUNTIME.trendAxisLabels:'';
-  const script=`(${MARKET_SERIES_RUNTIME[seriesVariant]})(${args.map(x=>JSON.stringify(x).replace(/</g,'\\u003c')).join(',')},${MARKET_SERIES_VIEWPORT_RUNTIME},${MARKET_SERIES_OBSERVE_RUNTIME}${trendFormatter});`;
+  const script=`(${MARKET_SERIES_RUNTIME[seriesVariant]})(${args.map(x=>JSON.stringify(x).replace(/</g,'\\u003c')).join(',')},${MARKET_SERIES_VIEWPORT_RUNTIME},${MARKET_SERIES_OBSERVE_RUNTIME}${trendFormatter}${study});`;
   if(!script)return html;
   return html.replace(oldScript,()=>`<script>${script}</script>`).replace(/<svg\b([^>]*)>/,(match,attrs)=>'<svg'+attrs.replace(/\s*preserveAspectRatio="[^"]*"/,'').replace(/\s*data-series-viewport="[^"]*"/,'')+' preserveAspectRatio="xMidYMid meet" data-series-viewport="v2">');
  }
