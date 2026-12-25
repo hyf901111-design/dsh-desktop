@@ -463,7 +463,13 @@ export function drawObservation(p,part,ctx){
  const readout=el(group,'div','trace-labels')
  const table=el(readout,'div','trace-grid')
  const columns=d.clock?measures:[d]
+ const commonUnit=!d.clock&&columns.length===1&&d.unit?.length>=3
  if(columns.length===1&&!d.clock)table.classList.add('one-value')
+ if(commonUnit){
+  const top=el(table,'div','reading-label')
+  el(top,'span','hint',s.at)
+  el(top,'span','hint',d.unit)
+ }
  table.style.setProperty('--measures',String(columns.length))
  if(d.clock){
   const top=el(table,'div','reading-label')
@@ -482,6 +488,7 @@ export function drawObservation(p,part,ctx){
   if(totals)vec(swatch,'rect',{x:3,y:1,width:12,height:10,rx:1,fill:paint(r.i)})
   else vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
   el(item,'span','',r.name)
-  for(const m of columns)el(row,m===d?'b':'span','',d.clock?fmt(value(r.i,m)):label(r.i,m))
+  for(const m of columns)el(row,m===d?'b':'span','',d.clock||commonUnit?fmt(value(r.i,m)):label(r.i,m))
+  if(commonUnit)named(row,r.name+'，'+s.at+' '+label(r.i,d))
  }
 }

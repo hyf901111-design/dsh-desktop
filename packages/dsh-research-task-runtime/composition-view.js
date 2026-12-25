@@ -274,7 +274,8 @@ ${editorStyle}
 .focal{justify-content:space-between}
 .focal b,.turnpoint b{font-size:15px;line-height:1.4}
 .plot{display:flex;gap:6px;margin-block:10px 3px;cursor:crosshair}
-.range{flex-direction:column;padding-block:2px;flex:none;max-width:23%}
+.range{flex-direction:column;padding-block:2px;flex:none;align-items:flex-end;white-space:nowrap}
+@container (max-width:320px){.range{font-size:11px}.comparison .bridge{gap:7px}}
 svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .extremes{display:flex;flex-wrap:wrap;gap:8px}
 .turn>select,.turn>strong{display:block;margin:0 0 6px}
@@ -295,6 +296,12 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  padding:3px 7px;display:flex;align-items:baseline;justify-content:center;gap:5px 8px;z-index:1;cursor:pointer;
  background:none;font-size:12px;white-space:nowrap;border-radius:4px;text-align:center}
 .peak-note b{font-size:15px;letter-spacing:.1px}
+.peak-note>*{flex:none}
+.peak-note.compact{flex-wrap:wrap;line-height:16px;row-gap:0}
+.peak-note.compact b{flex-basis:100%;font-size:12px}
+.with-extremes .plot:has(.compact.high){margin-top:53px}
+.with-extremes .plot:has(.compact.low){margin-bottom:79px}
+.extreme-field:has(.compact.low) .peak-date{top:calc(100% + 54px)}
 .peak-note.high{bottom:calc(100% + 7px);border-bottom:2px solid var(--tone)}
 .peak-note.low{top:calc(100% + 7px);border-top:2px solid var(--tone)}
 .peak-note[aria-pressed=true],.peak-note:enabled:hover{background:color-mix(in srgb,var(--tone) 13%,transparent)}
@@ -309,6 +316,8 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  .peak-note{padding:3px;gap:2px 5px;font-size:11px}
  .peak-note b{font-size:13px}
  .with-extremes .plot{margin-inline:1px}
+ .with-extremes .range{display:none}
+ .with-extremes .peak-zero{right:auto;left:0}
  .extreme-field{height:111px}
 }
 .details{border-inline-start:3px solid var(--ink);padding-left:9px;gap:4px 12px;align-items:baseline;font-size:13px}
@@ -321,10 +330,11 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  .slope .axis{padding:0 5px}
  .matrix{font-size:12px}
 }
-.peers{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.peers{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center}
 .peer{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
 .peer:last-child{justify-content:flex-end}
-.peer b{white-space:normal;font-size:14px}
+.peer b{font-size:14px;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.peer:last-child b{text-align:end}
 .peers .square{width:30px;height:28px;color:var(--action)}
 .peer .fixed-name{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:540;overflow-wrap:anywhere}
 .peer .fixed-name::before{content:'';width:8px;height:8px;flex:none;border-radius:2px;background:var(--up)}
@@ -340,7 +350,9 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 }
 .comparison{--up:var(--sherlock-chart-1);--down:var(--sherlock-chart-2)}
 .difference,.events,.extremes{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-top:7px}
-.difference strong{font-size:16px}
+.difference strong{font-size:clamp(14px,4.4cqi,16px);text-wrap:balance}
+.difference .hint{line-height:1.45}
+.difference .hint .unit{white-space:nowrap}
 .events,.extremes{font-size:12px;gap:4px}
 .extremes+.events{margin-top:2px}
 .events .hint{margin-right:6px}
@@ -381,7 +393,16 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  .difference{gap:2px 10px}
  .extremes{gap:1px}
 }
-@container (max-width:320px){.peers .peer{flex-direction:column;align-items:start}.peers .peer:last-child{align-items:end}}
+/* Keep both amounts on a shared baseline even when one label is longer. */
+@container (max-width:640px){
+ .comparison .peers{grid-template-rows:auto auto;gap:2px 8px}
+ .peers .peer{display:grid;grid-template-rows:subgrid;grid-row:1/3;justify-items:start;justify-content:stretch;row-gap:2px;align-items:end}
+ .peers .peer:last-child{grid-column:3;justify-items:end}
+ .peers .peer select{field-sizing:content;padding-inline:0;max-width:100%}
+ .peers .peer b{align-self:start}
+ .peers .square{grid-column:2;grid-row:1/3}
+}
+@container (max-width:280px){.comparison .peers{column-gap:4px}}
 ${observationStyle}
 ${columnStyle}
 ${conditionStyle}
@@ -1074,24 +1095,33 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    group.style.setProperty('--down',pigment(peer))
   }
   if(fixed)heads.classList.add('fixed-peers')
+  // Long units shared across operands and delta belong with the comparison,
+  // not beside every number. Percent changes still use percentage points.
+  const common=s.unit?.length>=3&&s.unit===s.differenceUnit
+  const amount=(p,value)=>{
+   const text=withUnit(value,s.unit)
+   const label=el(p,'b','',common&&finite(value)?fmt(value):text)
+   if(common)label.title=text
+  }
   const left=el(heads,'div','peer')
   if(fixed)el(left,'span','fixed-name',a.name)
   else pick(left,items,person,'比较对象',i=>choose(i,current),'subject-a')
-  el(left,'b','',withUnit(a.level,s.unit))
+  amount(left,a.level)
   const swap=()=>{const i=peer;peer=person;choose(i,current)}
   named(btn(heads,'square','⇄',swap,'swap'),'互换两项')
   const right=el(heads,'div','peer')
   const select=i=>{if(i===person)swap();else {peer=i;choose(person,current)}}
   if(fixed)el(right,'span','fixed-name',b.name)
   else pick(right,items,peer,'参照对象',select,'subject-b')
-  el(right,'b','',withUnit(b.level,s.unit))
+  amount(right,b.level)
   const values=difference(a.values,b.values)
   const summary=el(group,'div','difference')
   if(finite(values.deltas[current])){
    const diff=values.deltas[current]
-   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),s.differenceUnit))
-   el(summary,'span','hint',s.at+' · '+a.name+' − '+b.name)
-  }else el(summary,'span','hint',s.at+' 缺测，无法比较')
+   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),common?'':s.differenceUnit))
+  }
+  const basis=el(summary,'span','hint',finite(values.deltas[current])?s.at+' · '+a.name+' − '+b.name:s.at+' 缺测，无法比较')
+  if(common)el(basis,'span','unit',' · '+s.unit)
   if(d.rate)el(summary,'span','rate-basis',d.rate.profit+' ÷ '+d.rate.label)
   const samples=values.deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
   const wide=values.deltas.length>60
@@ -1220,6 +1250,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    zero.style.top=ordinate(0)+'%'
   }
   const constant=r.high===r.low
+  const fits=[]
   for(const [prop,name] of [['high','最高'],['low','最低']]){
    if(constant&&prop==='low')continue
    const value=r[prop],index=r[prop+'Index'],date=d.ticks[index]
@@ -1235,7 +1266,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    named(b,date+' · '+label+' '+withUnit(value,s.unit)+(equal.length>1?'，共 '+equal.length+' 期同值':'')+'，跳到 '+date)
    el(b,'span','',date)
    el(b,'span','',label)
-   el(b,'b','',withUnit(value,s.unit))
+   const amount=el(b,'b','',withUnit(value,s.unit))
+   const fit=()=>{
+    // The current reading and accessible note always name the unit. Make
+    // room for the date and value before allocating a second label line.
+    b.classList.remove('compact')
+    amount.textContent=withUnit(value,s.unit)
+    if(b.scrollWidth>b.clientWidth+1&&s.unit!=='%')amount.textContent=fmt(value)
+    b.classList.toggle('compact',b.scrollWidth>b.clientWidth+1)
+   }
+   fits.push(fit)
    const stem=el(p,'span','peak-stem '+prop)
    stem.style.left=x+'%'
    stem.style.height='calc('+(prop==='high'?y:100-y)+'% + 7px)'
@@ -1247,6 +1287,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     }
    }
   }
+  const fitNotes=()=>fits.forEach(fit=>fit())
+  fitNotes()
+  onResize(p,fitNotes)
   const guide=el(p,'div','peak-cursor')
   const label=el(guide,'span')
   guide.hidden=true
@@ -1697,6 +1740,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='ledger'){
    if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+    // A trailing year on its own line looks like a different filter.
+    // Keep a single group on the right. At the point where the years
+    // stop fitting, reuse the regular stepper and preserve keyboard focus.
     const dates=el(controls,'div','ledger-years')
     dates.setAttribute('role','group')
     dates.setAttribute('aria-label','切换年份')
@@ -1705,6 +1751,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      b.setAttribute('aria-pressed',String(j===current))
      b.onkeydown=navigate
     })
+    const fit=()=>{
+     const compact=top.clientWidth<d.ticks.length*34-2
+     if(compact===dates.hidden)return
+     const stepper=controls.querySelector('.time-tools')
+     const focused=controls.contains(root.activeElement)
+     dates.hidden=compact
+     if(compact)dateTools(d,true)
+     else stepper?.remove()
+     if(focused)(compact?controls.querySelector('[data-key="date"]'):dates.children[current])?.focus({preventScroll:true})
+    }
+    fit()
+    onResize(top,fit)
     return
    }
   }else if(showMetric&&measures.length>1){

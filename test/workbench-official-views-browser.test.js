@@ -777,6 +777,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const names=metrics[0].series.map(s=>s.name)
       for(const size of [230,285,312,385,width]){
         await page.setViewportSize({width:size,height:416})
+        const years=host.locator('.ledger-years:visible button')
+        if(await years.count()){
+          expect(await years.evaluateAll(nodes=>{
+            const first=nodes[0].getBoundingClientRect()
+            return nodes.every(b=>Math.abs(b.getBoundingClientRect().top-first.top)<1&&b.clientHeight>=28&&b.scrollWidth<=b.clientWidth+1)
+          })).toBe(true)
+        }else expect(await control('date').isVisible()).toBe(true)
         expect(await labels.allTextContents()).toEqual(names.slice(0,2))
         expect(await labels.evaluateAll(nodes=>nodes.every(n=>{
           const box=n.getBoundingClientRect(),cell=n.parentElement.getBoundingClientRect()
@@ -2797,6 +2804,50 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await f.locator('.table-reading-row').textContent()).toContain(String(raw))
     })
   },60000)
+
+  it('keeps shared freight units, extrema and both operands legible as the card narrows',async()=>{
+    const params={country:'CHN;JPN;KOR',indicator:'IS.AIR.GOOD.MT.K1',start:2010,end:2023}
+    const requests=[{source:'world-bank',parameters_json:JSON.stringify(params)}]
+    for(const peaks of [true,false]){
+      const profile=peaks?'world-bank-table':'world-bank-gap'
+      const result=await preparePublicDataPanel({
+        type:peaks?'table':'chart',title:'航空货运周转量',publicData:{profile,requests},
+        reading:peaks?{rows:['lead','rank: name bar value'],first:'original'}:{rows:['shift','heat'],first:'composed'}
+      },client)
+      await verify(result,async(f,data,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=id=>host.locator('[data-key="'+id+'"]')
+        if(peaks)await control('analysis').click()
+        for(const size of [230,285,312,454,width]){
+          await page.setViewportSize({width:size,height:480})
+          await host.evaluate(async()=>{await document.fonts.ready;await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))})
+          const labels=host.locator(peaks?'.peak-note':'.peer b')
+          expect(await labels.count()).toBe(2)
+          expect(await labels.evaluateAll(nodes=>nodes.every(n=>{
+            const rect=n.getBoundingClientRect()
+            return rect.left>=-1&&rect.right<=innerWidth+1&&n.scrollWidth<=n.clientWidth+1
+          }))).toBe(true)
+          const values=host.locator('.range>span:visible')
+          expect(await values.evaluateAll(nodes=>nodes.every(n=>n.offsetHeight<=parseFloat(getComputedStyle(n).lineHeight)+1))).toBe(true)
+          if(!peaks){
+            const tops=await labels.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top))
+            expect(Math.abs(tops[1]-tops[0])).toBeLessThan(1)
+            expect(await host.locator('.difference').innerText()).toContain('百万吨公里')
+          }
+        }
+        if(peaks){
+          await control('turn-low').click()
+          expect(await control('turn-low').getAttribute('aria-pressed')).toBe('true')
+        }else{
+          await control('angle-trace').click()
+          expect(await host.locator('div.reading-label').innerText()).toContain('百万吨公里')
+          expect(await control('trace-0').getAttribute('aria-label')).toContain('百万吨公里')
+        }
+        const rendered=JSON.parse(await f.locator('script#sherlock-template-data').textContent()).data
+        expect(rendered).toEqual(peaks?{...data,type:'market',variant:'table'}:data)
+      })
+    }
+  },45000)
 
   it('reconciles annual gaps against every operand before switching references',async()=>{
     const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}

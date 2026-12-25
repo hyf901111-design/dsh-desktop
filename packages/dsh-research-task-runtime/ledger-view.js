@@ -6,8 +6,8 @@ export const ledgerStyle=`
 .ledger-strip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:0 4px 9px}
 .ledger-strip strong{font-size:clamp(14px,2.6cqi,18px);line-height:1.4;letter-spacing:-.01em}
 .ledger-strip .ledger-basis{color:var(--muted);font-size:12px}
-.ledger-years{display:flex;align-items:center;justify-content:flex-end;max-width:100%;gap:2px;flex-wrap:wrap}
-.ledger-years button{padding:4px clamp(4px,1.2cqi,8px);white-space:nowrap;font-size:12px;border-radius:4px}
+.ledger-years{display:flex;align-items:center;justify-content:flex-end;max-width:100%;gap:2px}
+.ledger-years button{min-width:32px;padding:4px clamp(1px,calc(3cqi - 5px),8px);text-align:center;white-space:nowrap;font-size:12px;border-radius:4px}
 .ledger-years button[aria-pressed=true]{color:var(--action);font-weight:650}
 .ledger-head,.ledger-row{display:grid;grid-template-columns:1.08fr repeat(2,1fr) 1.05fr;align-items:center;gap:clamp(5px,3cqi,22px);text-align:right;width:100%;padding:7px 6px}
 .ledger-head{font-size:12px;color:var(--muted);padding-block:4px}
