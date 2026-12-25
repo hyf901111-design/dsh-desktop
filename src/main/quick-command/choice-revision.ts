@@ -330,8 +330,8 @@ const namedRejection = new RegExp('^' + noun + '(?:标签页?|页签)?(?:先)?(?
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
   '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
   noun + finish + '$','u')
-const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成)' +
-  noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)' + change + noun + finish + '$','u')
+const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成|调到)' +
+  noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)(?:应该)?' + change + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
 const correctedField = new RegExp('^' + noun + '(?:这个|那个)?(?:说错了|口误)' +
   '(?:现在)?(?:立刻|马上|就)?(?:把|将)?' + role + change + noun + finish + '$','u')
@@ -343,6 +343,16 @@ const switchField = new RegExp('^(?:先)?(?:别|不要)(?:弄|' + action + ')' +
   noun + '(?:这个|那个)?' + role + finish + '$', 'u')
 const selectInstead = new RegExp('^先?(?:别|不要?)弄' + noun +
   '了?(?:现在|还是|直接)?(?:马上|立刻|就)?' + action + noun + '(?:这个|那个)?' + role + finish + '$', 'u')
+// A refusal may name the control last or repeat the subject instead of
+// the selection verb. Keep the two public names in their original order.
+// A vague "leave it" alone, a third choice and any extra task remain stops.
+const namedSwitch = new RegExp('^' + noun + '(?:这个|那个)?我?不要了' +
+  '(?:现在|直接|还是)?(?:马上|立刻|就)?(?:切换?[到至]|换到|改选)' + noun + finish + '$','u')
+const namedPreference = new RegExp('^我?不' + selectVerb + noun +
+  '(?:我)?(?:想)?要的是' + noun + finish + '$','u')
+const addressedSwitch = new RegExp('^你?(?:先)?(?:别|不要)(?:管|用|整)' + noun +
+  '了?(?:现在|直接|还是)?(?:立刻|马上|就)?' + selectVerb + noun + '(?:这个|那个)?' + role +
+  '(?:去|就好|就行|吧)?$','u')
 function sameSelector(field: string, from: string, to: string) {
   const before = labels.get(from), after = labels.get(to)
   if (!before || !after || before === after || before.page !== after.page) return
@@ -377,7 +387,7 @@ function fieldRevision(input: string) {
     return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
   const changedStatus = statusSwap.exec(body)
   if (changedStatus) return sameSelector('状态',changedStatus[1]!,changedStatus[2]!)
-  const declined = namedRejection.exec(body)
+  const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body)
   if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)
@@ -387,7 +397,7 @@ function fieldRevision(input: string) {
   if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
   const prefer = preferField.exec(body)
   if (prefer) return sameSelector(prefer[3]!,prefer[1]!,prefer[2]!)
-  const replacement = switchField.exec(body) ?? selectInstead.exec(body)
+  const replacement = switchField.exec(body) ?? selectInstead.exec(body) ?? addressedSwitch.exec(body)
   if (replacement) return sameSelector(replacement[3]!, replacement[1]!, replacement[2]!)
 }
 
