@@ -15,7 +15,7 @@ import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, j
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
-import { financialPageScope, coversCurrentPrices } from './workbench-financial-pages.js'
+import { financialPageScope, coversCurrentPrices, expandReportGroup } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -545,14 +545,17 @@ export function financialPagesOffer(raw,observed,tool){
  const {prices,statements,priceIndex}=pages
  const window=incomeWindow(statements)
  const hint='按用户指定的两页分别取数。行情页只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
-  '若年报页有行情页未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
+  '年报页明确说这几家公司时，只复用价格页已核实且数量相符的完整名单。若年报页有行情页未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
  if(!observed?.length)return {views:[],hint}
  if(observed.some(e=>e.tool!==tool&&e.tool!=='public_data_query'||e.tool===tool&&e.args?.api_name!=='income'||
   e.tool==='public_data_query'&&e.args?.source!=='tencent-quotes'))return
  const current=priceComparison(prices,observed)
  if(current?.views?.length!==1||current.suggestion.complete!==true||!(current.views[0].publicData.intervalMinutes>0))return
- const history=incomeViews(statements,observed,tool,prices)
- if(history.length!==1||!coversAnnualComparison(statements,history[0]))return
+ const names=expandReportGroup(statements,observedEquities(prices,observed),priceIndex)
+ if(!names)return
+ const report=names===statements?statements:'比较各年'+names
+ const history=incomeViews(report,observed,tool,prices)
+ if(history.length!==1||!coversAnnualComparison(report,history[0]))return
  const period=window.start+'–'+window.end+' 年报'
  const views=[current.views[0],history[0]]
  const labels=['盘中行情',period]

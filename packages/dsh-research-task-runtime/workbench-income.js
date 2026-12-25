@@ -17,14 +17,16 @@ const date=value=>{
 // inputs and a choice of two companies. Do not add unrelated CAGR cards.
 function annualComparison(raw){
  if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
- return /(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
+ return /(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 
 // Only closed annual periods on one consolidated income basis. A request for
 // restatements, mixed statements, rolling updates or a specific data source
 // stays with the general planner. This path never calls an account itself.
 export function incomeWindow(raw){
- if(typeof raw!=='string'||raw.length>1200||!/(?:年报|年度报告|年度财报|年度利润表)/u.test(raw)||
+ if(typeof raw!=='string'||raw.length>1200)return
+ raw=raw.replace(/(?:不要|不必|无需|不用|不需要)滚动(?:刷新|更新)(?=$|[，,。;；!！?？])/gu,'固定')
+ if(!/(?:年报|年度报告|年度财报|年度利润表)/u.test(raw)||
     !/营业收入|营收/u.test(raw)||!/归(?:属于母公司|母).*?净利/u.test(raw)||
     !/净利率|净利润率|同比|增速|增长|复合/u.test(raw)||
     /修订|更正|重述|追溯|母公司报表|快报|预告|总收入|营业总收入|扣非|季报|半年报|英文|港股|美股|境外|银行|保险|证券公司|公告原文|逐页|链接到|最近|最新|动态|滚动|定期更新|实时|每年(?:自动)?(?:更新|跟踪|刷新)|预测|未来|示例|拟合|文件|上传|指定|模拟|沙盘|原型|练手|历史假设|外币|美元|港币|预算|季度|PDF|[A-Z]{2,}\.[A-Z]{2,}/iu.test(raw))return
@@ -76,7 +78,7 @@ export function coversAnnualComparison(text,panel){
   /^(?:原始数据|原始数字|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|点一下|公开|真实|数据)/u,
   /^(?:研究|工作台|看板|页面|表格|一张|一个|个|创建|搭建|生成|建立|做|建|搭)/u,
   /^(?:请|帮我|给我|我想|我要|想要|想|看看|看|能|可以|按|把|用|来|在|有|的|了|吗|呢)/u,
-  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不)(?:自动)?(?:刷新|更新))/u
+  /^(?:定稿|这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不需要|不)(?:自动|滚动)?(?:刷新|更新))/u
  ]
  rest=rest.replaceAll(String(scope.start),' ').replaceAll(String(scope.end),' ')
  while(rest){

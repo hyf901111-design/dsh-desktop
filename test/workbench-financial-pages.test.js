@@ -37,3 +37,22 @@ it('scopes separate named pages to the price comparison and the closed report pe
    request.replace('看板页签','组件内的页签'),request.replace('自己更新','只做快照')])
   expect(financialPageScope(t),t).toBeUndefined()
 })
+
+it('scopes an explicit pair of board pages and keeps the negative rolling directive on closed reports',()=>{
+ const quote='打开就看今天相对开盘谁涨得多，点一下能查最新价和今开。'
+ const report='看这三家公司2019到2023年的营业收入、归母净利润和归母净利率，定稿年报这部分不要滚动更新。'
+ const text='我想看沪深汽车的跟踪和过往表现，建个研究工作台。一页'+quote+'另一个页面'+report
+ const parts=financialPageScope(text)
+ expect(parts?.priceIndex).toBe(0)
+ expect(parts?.prices).toContain('跟踪')
+ expect(incomeWindow(parts?.statements)).toMatchObject({start:2019,end:2023,compare:true})
+ for(const other of [
+  text.replace('不要滚动','每年滚动'),text.replace('不要滚动','需要滚动'),
+  text.replace('不要滚动','不要滚动更新还要显示最新数据及'),
+  text.replace('研究工作台','组件内的页签'),text.replace('跟踪','快照'),
+  text.replace('另一个页面','同时'),text+'第三页再看资金流。',
+  text.replace('今天','只看快照今天'),text.replace('沪深汽车','所有汽车公司'),
+  text.replace('归母净利润','归母净利润同比增长'),
+  '研究工作台。第一页'+report+'第二页跟踪'+quote,
+ ])expect(financialPageScope(other),other).toBeUndefined()
+})

@@ -3,14 +3,43 @@ import { incomeWindow } from './workbench-income.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { openingMoveText, priceReference } from './workbench-price-reference.js'
 
-// Scope only explicitly numbered board pages. An order inside a card,
-// unnamed sections or extra global requirements stay with the open planner.
+// Only an explicit board page pair may bind a later "these companies".
+// Keep in-card navigation and requests for additional pages with the planner.
+function boardPages(text){
+ const numbered=[...text.matchAll(/第\s*([一二三四五六七八九十\d]+)\s*(?:个\s*)?(?:页签|标签页|页面?|分屏)\s*[:、]?\s*/gu)]
+ if(numbered.length){
+  if(numbered.length===2&&['一','1'].includes(numbered[0][1])&&['二','2'].includes(numbered[1][1])&&
+     !/(?:另|还有|再加|多加)(?:外)?一(?:个)?页/u.test(text))return numbered
+  return
+ }
+ const pair=[...text.matchAll(/(?:^|[,。;:])\s*((?:另(?:外)?)?一(?:个)?页面?)\s*[:、]?\s*/gu)]
+ if(pair.length===2&&!pair[0][1].startsWith('另')&&pair[1][1].startsWith('另')&&
+    /工作台|研究看板/u.test(text.slice(0,pair[0].index))&&!/页签|标签页|组件内|另外加|还有一页|第三/u.test(text))return pair
+}
+
+// Do not use the number of tool calls to resolve "the three companies".
+// Only a same-turn, validated quote list of exactly that size qualifies.
+const companyGroup=/(?:上述|前述|上面|这)\s*([两二三四234])\s*家(?:公司|企业)?/u
+export function expandReportGroup(statements,symbols,priceIndex){
+ const group=companyGroup.exec(statements)
+ if(!group)return statements
+ const count=({两:2,二:2,三:3,四:4})[group[1]]??Number(group[1])
+ if(priceIndex!==0||symbols?.length!==count||new Set(symbols.map(s=>s.name)).size!==count||
+    symbols.some(s=>statements.includes(s.name)||statements.includes(s.code))||
+    companyGroup.test(statements.slice(group.index+group[0].length)))return
+ return statements.replace(group[0],symbols.map(s=>s.name).join('、'))
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
  const text=raw.normalize('NFKC')
- const labels=[...text.matchAll(/第\s*([一二三四五六七八九十\d]+)\s*(?:个\s*)?(?:页签|标签页|页|分屏)\s*[:、]?\s*/gu)]
- if(labels.length!==2||!['一','1'].includes(labels[0][1])||!['二','2'].includes(labels[1][1]))return
+ const labels=boardPages(text)
+ if(!labels)return
  let prefix=text.slice(0,labels[0].index).replace(/\s/gu,'')
+ // A positive request to follow current performance applies only to
+ // the price page. Never infer tracking merely from today's quote.
+ const follow=/^(?:我想看|我关注|想看|想要)?(?:沪深|A股)(?:家电|消费|汽车|医药|制造业|行业|上市)?(?:公司|企业|股)?的?(?:行情)?(?:跟踪|追踪|持续观察)(?:与|和|及)(?:过往|历史)(?:表现|业绩|年报)[,。;:]/iu.exec(prefix)
+ if(follow)prefix=prefix.slice(follow[0].length)
  while(prefix){
   const token=/^(?:研究应用|研究看板|研究|里|上|请|帮我|给我|我想|想|我要|做|建|新建|创建|搭|生成|一个|个|[两二2]|分成|分|按|工作台|看板|页签|标签页|页面|页|[,。:;、])/u.exec(prefix)
   if(!token)return
@@ -19,7 +48,9 @@ export function financialPageScope(raw){
  const parts=labels.map((m,i)=>text.slice(m.index+m[0].length,labels[i+1]?.index).trim())
  const reportIndex=parts.findIndex(t=>incomeWindow(t)?.compare)
  if(reportIndex<0)return
- const priceIndex=1-reportIndex,prices=parts[priceIndex],statements=parts[reportIndex]
+ const priceIndex=1-reportIndex,statements=parts[reportIndex]
+ if(reportIndex===0&&companyGroup.test(statements))return
+ const prices=(follow?'跟踪':'')+parts[priceIndex]
  if(!priceReference(prices)||panelTimeScope(prices,'当日行情')!=='tracking'||
     panelTimeScope(text,'当日行情')!=='tracking'||panelTimeScope(statements,'年报原表')!=='fixed')return
  return {prices,statements,priceIndex}
@@ -32,6 +63,8 @@ export function coversCurrentPrices(raw,symbols){
  if(!symbols?.length||raw.length>350)return false
  let text=openingMoveText(priceRequestContent(raw)).normalize('NFKC').replace(/\s/gu,'')
  if(symbols.every(s=>s.name?.endsWith('银行')))text=text.replace(/银行股(?=研究|观察|看板|行情|工作台)/gu,'')
+ text=text.replace(/^(跟踪)?打开(?:时|后)?就(?=看)/u,'$1').replace(/今[天日](?=相对|相比)/gu,'')
+  .replace(/([涨跌]得)多(?=$|[。.,;?!])/gu,'$1最多')
  // A usage habit leaves the polling policy unchanged. Restricting the
  // schedule (e.g. refresh only during trading hours) is a separate task.
  text=text.replace(/交易时段(?:我|要|想|会|希望){0,3}(?:经常|长期|一直|持续|反复)(?:看|使用|用|关注|盯盘)(?=[。.,;!]|$)/gu,'')
