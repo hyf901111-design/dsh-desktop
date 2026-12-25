@@ -30,6 +30,24 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
  expect(plan.panels[0].artifact.rows).toEqual(panel.artifact.rows)
  const reads=events.filter(e=>e.type==='tool/call')
  const direct=raw=>verifiedBindingChoice(raw,reads,views,suggestion)
+ const tools=['research_workbench_create','research_workbench_source_catalog'].map(name=>({name}))
+ const verifiedContext=raw=>{
+  const matching=annualStatementOffer(raw,records,tool)
+  if(!matching?.views.length)return
+  return bindingPlanningContext({},tools,matching.views,'',matching.suggestion,
+   verifiedBindingChoice(raw,reads,matching.views,matching.suggestion))
+ }
+ const [first,second]=[...new Set(panel.artifact.rows.map(row=>row[0]))]
+ const years=panel.artifact.rows.map(r=>r[1])
+ const compare='对比'+first+'、'+second+'从'+years[0]+'年至'+years.at(-1)+'年的年报，逐年核对营收和归母净利润，净利率相差多少个百分点？做一个研究看板。'
+ const exact=verifiedContext(compare)
+ expect(exact.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ expect(exact.tools[0].parameters.properties.panels.items.properties.binding.enum).toEqual(['income-ledger'])
+ expect(exact.system).not.toContain('research_workbench_source_catalog')
+ for(const suffix of ['请按产品分组。','并对比东风汽车。','复盘差异的原因。','并加入一个成本拆分表格。','再列两张卡片。','用蓝色主题。']){
+  const other=verifiedContext(compare+suffix)
+  expect(other?.tools.length===1,suffix).toBe(false)
+ }
  expect(direct(request+'。还要每股收益。')).toBe(false)
  expect(direct(request+'。画两张图表。')).toBe(false)
  expect(verifiedBindingChoice(request,[...reads,{type:'tool/call',data:{name:'research_workbench_source_catalog'}}],views,suggestion)).toBe(false)

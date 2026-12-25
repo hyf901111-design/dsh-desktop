@@ -42,6 +42,43 @@ export function incomeReadHint(scope,tool){
    '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图。')+'不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
 }
 
+// A complete source alone does not prove that the native comparison answers
+// the whole question. Consume only the entities, interval, measures and
+// interactions actually available. Any unknown clause keeps the open planner.
+export function coversAnnualComparison(text,panel){
+ if(panel?.id!=='income-ledger'||typeof text!=='string'||text.length>350)return false
+ const scope=incomeWindow(text),rows=panel.artifact?.rows
+ if(!scope?.compare||!rows?.length)return false
+ const names=new Map(rows.map(r=>[r[0],r[8]]))
+ if(names.size<2||names.size>4||rows.length!==names.size*scope.years.length)return false
+ let rest=text.normalize('NFKC').replace(/\s+/gu,'')
+ for(const [name,code] of [...names].sort(([a],[b])=>b.length-a.length)){
+  if(typeof name!=='string'||!name||typeof code!=='string'||!/^\d{6}\.(SH|SZ)$/u.test(code))return false
+  const number=code.slice(0,6)
+  if(!rest.includes(name)&&!rest.includes(number))return false
+  rest=rest.replaceAll(name,' ').replaceAll(code,' ').replaceAll(number,' ')
+ }
+ // These are anchored tokens, not substring deletion. In particular a
+ // third issuer, an extra number or an unrecognised field cannot disappear.
+ const vocabulary=[
+  /^[\s，。！？、,.?;:()（）–—~-]+/u,
+  /^(?:年度报告|年度财报|年度利润表|年报|营业收入|营收|归属于母公司|归母|合并|净利润率|净利率|净利润|净利|百分(?:点|比))/u,
+  /^(?:报告期|披露日|公告日|财年|每一年|每年|各年|逐年|历年|年度|年|一直到|截至|到|至|从)/u,
+  /^(?:分别|各自|各|同一|同期|公司|和|与|跟|及|并|对比|对照|比较|相差|差多少|差距|差额|差值|差|几个|多少|哪家|更高|更低|高|低|是多少|是什么)/u,
+  /^(?:原始数据|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|公开|真实|数据)/u,
+  /^(?:研究|工作台|看板|页面|表格|一张|一个|个|创建|搭建|生成|建立|做|建|搭)/u,
+  /^(?:请|帮我|给我|我想|我要|想要|想|看看|看|能|可以|按|把|用|来|在|有|的|了|吗|呢)/u,
+  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为)/u
+ ]
+ rest=rest.replaceAll(String(scope.start),' ').replaceAll(String(scope.end),' ')
+ while(rest){
+  const match=vocabulary.find(r=>r.test(rest))?.exec(rest)
+  if(!match)return false
+  rest=rest.slice(match[0].length)
+ }
+ return true
+}
+
 function seriesFor(entry,symbol,years){
  const {args,response}=entry
  const code=symbol.code+'.'+symbol.market

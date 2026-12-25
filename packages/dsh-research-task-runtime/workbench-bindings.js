@@ -10,7 +10,7 @@ import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
-import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
+import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
@@ -307,7 +307,7 @@ export function annualStatementOffer(raw,observed,tool){
  if(!scope)return
  const views=incomeViews(text,observed,tool)
  const suggestion=views.length===1&&views[0].id==='income-ledger'?
-  {board:scope.start+'–'+scope.end+' 年报对照',card:'营业收入、归母净利与净利率差异'}:undefined
+  {board:scope.start+'–'+scope.end+' 年报对照',card:'营业收入、归母净利与净利率差异',complete:coversAnnualComparison(text,views[0])}:undefined
  return {hint:incomeReadHint(scope,tool),views,suggestion}
 }
 
@@ -991,6 +991,13 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const choice=ready&&short&&directBindingTools(tools,one)
+ // Use the single creation schema only when every clause was accounted for
+ // by this turn's receipts. The broad path still exists for new constraints.
+ if(choice&&one.id==='income-ledger'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  '本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。',offer,note,
+  '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
+  '同一组件联动对照、逐年明细、科目切换与原数。宿主直接读本轮已核实的报表，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
+ ].filter(Boolean).join('\n')}
  if(choice)return {...request,tools:choice,system:[request.system,
   '本轮已有匹配需求的来源回执和可交互视图。核对范围。',offer,note,suggestion.handoff,
   '已涵盖的工作直接交付。现在调用 research_workbench_create，短标题可按主题改写：'+ready,
