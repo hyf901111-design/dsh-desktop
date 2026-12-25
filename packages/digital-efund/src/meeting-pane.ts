@@ -1,5 +1,5 @@
 import { portrait, type Identity } from './identity'
-import { discussion, done, type Feedback, type Task } from './collaboration'
+import { control, discussion, done, type MeetingControl, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
@@ -19,8 +19,12 @@ export type PaneState = {
   problem?: string
 }
 export type PaneRequest =
-  | { action: 'close' | 'play' | 'team' | 'end' | 'focus' | 'read' | 'interact' | 'retry' | 'members'; id?: string }
+  | {
+      action: 'close' | 'play' | 'team' | 'end' | 'focus' | 'read' | 'interact' | 'retry' | 'members'
+      id?: string
+    }
   | { action: 'post'; change: Feedback }
+  | { action: 'manage'; change: MeetingControl }
 export type Request = (req: PaneRequest) => Promise<void>
 
 // The meeting overlay and the client's right conversation pane have one
@@ -99,6 +103,11 @@ export class MeetingPane {
             this.reading = action
             this.render(true)
             break
+          case 'advance':
+          case 'summarize':
+          case 'retryPart':
+            void this.manage(button, action === 'retryPart' ? 'retry' : action)
+            break
           case 'copy':
             void this.copy(button)
             break
@@ -132,6 +141,25 @@ export class MeetingPane {
   }
   fillDraft(value: string) {
     this.composer.fillDraft(value)
+  }
+  private async manage(button: HTMLButtonElement, action: MeetingControl['action']) {
+    const state = this.state
+    if (!state?.job || state.sample || !state.connected || button.disabled) return
+    const change = control(state.job, action, button.dataset.part)
+    this.feed.querySelector('.control-error')?.remove()
+    button.disabled = true
+    try {
+      await this.request({ action: 'manage', change })
+    } catch (e) {
+      if (!button.isConnected) return
+      const issue = document.createElement('p')
+      issue.className = 'caution control-error'
+      issue.setAttribute('role', 'alert')
+      issue.textContent = e instanceof Error ? e.message : '暂时无法处理。'
+      button.after(issue)
+    } finally {
+      button.disabled = false
+    }
   }
   private async copy(button: HTMLButtonElement) {
     const text = this.state?.job?.summary
@@ -237,7 +265,8 @@ export class MeetingPane {
       const top = this.feed.scrollTop
       this.lastContent = content
       this.feed.innerHTML = content
-      for (const el of this.feed.querySelectorAll('details')) if (expanded.has(el.dataset.item!)) el.open = true
+      for (const el of this.feed.querySelectorAll('details'))
+        if (expanded.has(el.dataset.item!)) el.open = true
       if (problem && !connected && !sample) {
         const message = this.feed.querySelector('.room-empty .problem')
         if (message) message.textContent = problem
@@ -288,6 +317,9 @@ export class MeetingPane {
     this.lastSpeaker = speaker ?? ''
     const speech = current.job && speaker && discussion(current.job).find((p) => p.agent.id === speaker)?.id
     for (const el of this.feed.querySelectorAll<HTMLElement>('.speech'))
-      el.toggleAttribute('data-talking', !!speech && el.dataset.response === speech && this.reading === 'discussion')
+      el.toggleAttribute(
+        'data-talking',
+        !!speech && el.dataset.response === speech && this.reading === 'discussion',
+      )
   }
 }

@@ -81,6 +81,7 @@ export function revise(job, data) {
     auto: job.autoReport,
     writing: false,
     summary: undefined,
+    summaryCount: undefined,
     reportedAt: undefined,
     summaryError: undefined,
     discussion: undefined,
@@ -203,12 +204,14 @@ export async function writeMinutes(link, job, entries) {
   return value
 }
 
-export function assignWork(job) {
+export function assignWork(job, participants) {
   job.round = 'work'
   job.assignedAt = Date.now()
   job.discussion = job.parts
-  job.parts = job.discussion.map(({ agent, brief, to, status, answer }) => {
-    const send = status === 'answered' && !!answer
+  const invited = new Set(participants)
+  job.parts = job.discussion.map((part) => {
+    const { agent, brief, to, status, answer } = part
+    const send = invited.has(part) && status === 'answered' && !!answer
     // A new message ID for a new purpose. Keep the validated destination
     // so the second delivery cannot silently switch to another conversation.
     return {
@@ -217,7 +220,11 @@ export function assignWork(job) {
       brief,
       to,
       status: send ? 'queued' : 'skipped',
-      error: send ? '' : '没有可用的会议发言，未向这位成员发送分工。',
+      error: send
+        ? ''
+        : part.deferred
+          ? '分工时尚未发言，未下发本轮任务。'
+          : '没有可用的会议发言，未向这位成员发送分工。',
     }
   })
 }

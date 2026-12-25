@@ -388,7 +388,22 @@ header > [data-act='close'] {
   margin-bottom: 4px;
 }
 .report .caption > span {
-  display: none;
+  color: var(--secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#room-feed .action {
+  color: var(--accent);
+  margin-left: -6px;
+  font-weight: 500;
+}
+#room-feed .awaiting {
+  margin-block: 12px 2px;
+}
+.awaiting .note {
+  overflow-wrap: anywhere;
+  margin-block: 6px;
 }
 .copy {
   margin-left: -6px;

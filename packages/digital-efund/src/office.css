@@ -852,6 +852,10 @@ body:has(#panel:not([hidden])) #meeting-pin {
 #meeting .caution {
   color: #ffbe9b;
 }
+.awaiting {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 #meeting .note {
   color: #b6c8d3;
   text-align: center;

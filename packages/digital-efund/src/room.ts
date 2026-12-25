@@ -3,7 +3,7 @@ import type { Tour, Subject } from './camera'
 import type { OfficeState } from './chat'
 import type { makeStaff } from './actors'
 import type { FloorProgress } from './meeting'
-import { discussion, done, type Task } from './collaboration'
+import { changedReport, discussion, done, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
 import { desktop } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
@@ -186,6 +186,11 @@ export class Room {
           this.request()
         }
         break
+      case 'manage':
+        if (this.sample || !this.state.connected || !this.job || req.change?.id !== this.job.id)
+          throw Error('会议已切换，请核对后再试。')
+        await this.chat().manage(req.change)
+        return
       case 'post': {
         const change = req.change
         if (!change.id && !this.current && this.state.connected) {
@@ -285,9 +290,16 @@ export class Room {
   private describe(job: Task, short = false) {
     const current = this.progress?.id === job.id ? this.progress : undefined
     if (job.stopped) return '已停止'
-    if (job.summary) return '成果已就绪'
+    const count = received(job)
     if (job.writing) return '正在汇总'
-    if (done(job)) return job.parts.some((p) => p.answer) ? '查看交付' : '待处理'
+    if (job.summaryError) return '汇总待处理'
+    if (changedReport(job)) return '收到新交付'
+    if (job.summary) return reportTitle(job) + '已就绪'
+    if (done(job)) return count ? '已交付 ' + count + ' / ' + job.parts.length : '暂无交付'
+    if (job.round === 'minutes') return '整理会议要点'
+    if (!this.sample && !short && (count || job.round === 'work' || job.resumeAt)) {
+      return (job.round === 'discussion' ? '已发言 ' : '已交付 ') + count + ' / ' + job.parts.length
+    }
     const floor =
       !this.sample && job.parts.length > this.state.visible.length
         ? short
@@ -296,9 +308,9 @@ export class Room {
         : ''
     if (current && current.phase === 'gathering')
       return floor + '集合中  ' + current.present.length + ' / ' + current.total
-    if (job.round === 'minutes') return '整理会议要点'
     if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
-    if (current?.phase === 'returning') return floor + '回工位  ' + current.seated.length + ' / ' + current.total
+    if (current?.phase === 'returning')
+      return floor + '回工位  ' + current.seated.length + ' / ' + current.total
     return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
   }
   private activeSpeaker() {
@@ -378,7 +390,8 @@ export class Room {
       this.balloonId = turn.id
       const words = [...turn.answer.replace(/\s+/g, ' ').trim()]
       this.bubble.querySelector('b')!.textContent = turn.agent.name
-      this.bubble.querySelector('span')!.textContent = words.slice(0, 32).join('') + (words.length > 32 ? '…' : '')
+      this.bubble.querySelector('span')!.textContent =
+        words.slice(0, 32).join('') + (words.length > 32 ? '…' : '')
     }
     this.bubble.hidden = false
     const w = this.bubble.offsetWidth
@@ -386,7 +399,10 @@ export class Room {
     const transform = 'translate3d(' + Math.round(offset) + 'px,' + (y - 8) + 'px,0) translateY(-100%)'
     if (this.bubble.style.transform !== transform) {
       this.bubble.style.transform = transform
-      this.bubble.style.setProperty('--pointer', Math.round(Math.max(12, Math.min(w - 12, x - offset))) + 'px')
+      this.bubble.style.setProperty(
+        '--pointer',
+        Math.round(Math.max(12, Math.min(w - 12, x - offset))) + 'px',
+      )
     }
   }
   update(progress: FloorProgress | undefined, dt: number) {

@@ -11,6 +11,7 @@ export type Reply = {
   answeredAt?: number
   arrival?: number
   ownerReply?: string
+  deferred?: boolean
 }
 export type Edit = { agent: string; brief: string }
 export type Amendment = { id: string; revision: number; text: string; edits: Edit[]; at: number }
@@ -37,13 +38,35 @@ export type Task = Turn & {
   created: number
   resumeAt?: number
   summaryError?: string
+  summaryCount?: number
+  mayAdvance?: boolean
   stopped?: boolean
 }
+export type MeetingControl = ReturnType<typeof control>
+export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'retry', part?: string) {
+  return {
+    action,
+    id: job.id,
+    revision: job.interventions?.length ?? 0,
+    round: job.round,
+    part,
+    received: job.parts.filter((p) => p.status === 'answered' && p.answer).map((p) => p.id),
+  }
+}
+export const received = (job: Task) => job.parts.filter((p) => p.answer).length
+export const summarySize = (job: Task) => job.summaryCount ?? received(job)
+export const changedReport = (job: Task) => !!job.summary && received(job) > summarySize(job)
+export const reportTitle = (job: Task) => (summarySize(job) < job.parts.length ? '阶段成果' : '协作成果')
+export const advanceLabel = (job: Task) =>
+  job.round === 'discussion'
+    ? '向已发言的 ' + received(job) + ' 位分工'
+    : '先汇总 ' + received(job) + ' 份交付'
 export const active = (p: Reply) => ['queued', 'sending', 'waiting'].includes(p.status)
 export const inDebate = (j: Task) => j.round === 'discussion' || j.round === 'minutes'
 export const done = (j: Task) => !inDebate(j) && !j.writing && !j.parts.some(active)
 export const discussion = (j: Turn) => j.discussion ?? j.parts
-export const byTime = (a: Reply, b: Reply) => (a.arrival ?? a.answeredAt ?? 0) - (b.arrival ?? b.answeredAt ?? 0)
+export const byTime = (a: Reply, b: Reply) =>
+  (a.arrival ?? a.answeredAt ?? 0) - (b.arrival ?? b.answeredAt ?? 0)
 export const esc = (text: unknown) =>
   String(text ?? '')
     .replaceAll('&', '&amp;')

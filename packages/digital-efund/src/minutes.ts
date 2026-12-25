@@ -1,5 +1,9 @@
 import { portrait } from './identity'
 import {
+  advanceLabel,
+  changedReport,
+  reportTitle,
+  summarySize,
   byTime,
   discussion,
   done,
@@ -14,7 +18,12 @@ import {
 
 export type Reading = 'discussion' | 'tasks' | 'result'
 const when = (time: number) =>
-  new Date(time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  new Date(time).toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
 export const sound = '<span class="sound" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
 export function tabFor(job?: Task): Reading {
   return !job || job.round !== 'work' ? 'discussion' : done(job) || job.writing ? 'result' : 'tasks'
@@ -22,12 +31,14 @@ export function tabFor(job?: Task): Reading {
 export function actions(job: Task | undefined, sample: boolean, connected: boolean) {
   const button = (act: string, label: string, cls = '') =>
     `<button class="${cls}" type="button" data-room="${act}">${label}</button>`
-  if (!job) return connected ? button('team', '发起协作', 'primary') : button('play', '演练一次协作', 'primary')
-  if (sample) return done(job) ? button('play', '再演练一次') + button('end', '结束演练') : button('end', '结束演练')
+  if (!job)
+    return connected ? button('team', '发起协作', 'primary') : button('play', '演练一次协作', 'primary')
+  if (sample)
+    return done(job) ? button('play', '再演练一次') + button('end', '结束演练') : button('end', '结束演练')
   return button('team', '查看完整对话')
 }
 
-function entry(p: Reply, isTask: boolean, preview = false) {
+function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
   const who = p.agent.mine ? '我' : p.agent.owner
   const flag = preview ? '待分工' : isTask && p.answer ? '已交付' : labels[p.status]
   return `<article class="speech" data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
@@ -37,8 +48,10 @@ function entry(p: Reply, isTask: boolean, preview = false) {
    ${p.answer && !isTask ? sound : ''}
    <time>${p.answeredAt && !isTask ? when(p.answeredAt) : esc(flag)}</time></div>
    ${isTask ? '<div class="briefing">' + esc(p.brief) + '</div>' : ''}
+   ${p.deferred && !isTask && p.answer ? '<div class="note">补充发言 · 本轮未分工</div>' : ''}
    ${p.answer && !preview ? (isTask ? `<details data-item="${esc(p.id)}"><summary>查看交付</summary><div>${esc(p.answer)}</div></details>` : `<div class="words">${esc(p.answer)}</div>`) : ''}
-   ${p.error ? '<div class="caution">' + esc(p.error) + '</div>' : ''}</div></article>`
+   ${p.error ? '<div class="caution">' + esc(p.error) + '</div>' : ''}
+   ${retry && (p.status === 'failed' || p.status === 'overdue') ? `<button class="action" data-room="retryPart" data-part="${esc(p.id)}" type="button">${p.status === 'overdue' ? '重新检查答复' : '重试此分工'}</button>` : ''}</div></article>`
 }
 
 function amendment(turn: Turn, post?: Amendment) {
@@ -105,11 +118,28 @@ function history(job: Task) {
 }
 // The resident conversation reads continuously. Keep the individual handoffs
 // available without repeating every participant underneath their spoken reply.
+function advance(job: Task) {
+  if (!job.mayAdvance || job.stopped) return ''
+  const pending = job.parts.filter((p) => p.status === 'waiting')
+  const people = pending
+    .map((p) => esc(p.agent.name) + (p.agent.owner && !p.agent.mine ? '（' + esc(p.agent.owner) + '）' : ''))
+    .join('、')
+  const note =
+    job.round === 'discussion' ? '只给已发言者分工，其他人本轮跳过。' : '仍会接收迟到的交付，稍后可更新汇总。'
+  return `<details class="awaiting" data-item="${esc(job.id)}-${job.round}"><summary>${pending.length} 位仍在回复</summary><div class="note">${people}<br>${note}</div></details>
+    <button type="button" class="action" data-room="advance">${advanceLabel(job)}</button>`
+}
+
+function handoffs(job: Task) {
+  return job.parts.map((p) => entry(p, true, false, !job.stopped && !job.writing)).join('')
+}
+
 function timelineEnd(job: Task, connected: boolean) {
   if (job.round !== 'work') return ''
   const delivered = job.parts.filter((p) => p.answer).length
   const summary = job.summary
-    ? transcript(job, 'result', connected) + '<button type="button" class="copy" data-room="copy">复制成果</button>'
+    ? transcript(job, 'result', connected) +
+      '<button type="button" class="copy" data-room="copy">复制成果</button>'
     : job.writing || done(job)
       ? transcript(job, 'result', connected)
       : ''
@@ -123,8 +153,9 @@ function timelineEnd(job: Task, connected: boolean) {
     ' / ' +
     job.parts.length +
     ' 已交付</span></summary>' +
-    job.parts.map((p) => entry(p, true)).join('') +
+    handoffs(job) +
     '</details>' +
+    advance(job) +
     summary
   )
 }
@@ -158,6 +189,7 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
       speeches.map((p) => entry(p, false)).join('') +
       (quiet ? `<p class="note">${quiet} 位暂无有效发言</p>` : '') +
       memo +
+      (job.round === 'discussion' ? advance(job) : '') +
       (stream ? timelineEnd(job, connected) : '') +
       (rest ? `<p class="note">${rest}</p>` : '')
     )
@@ -165,25 +197,27 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
   if (tab === 'tasks') {
     if (job.round !== 'work')
       return '<p class="note">本轮拟分工</p>' + job.parts.map((p) => entry(p, true, true)).join('')
-    return memo + job.parts.map((p) => entry(p, true)).join('')
+    return memo + handoffs(job) + advance(job)
   }
-  if (job.summary)
-    return `<div class="report"><div class="caption"><strong>协作成果</strong><span>${contributions} / ${job.parts.length} 份交付</span></div>
+  const render = (text: string) => `<p class="note">${text}</p>`
+  const summaryButton = (label: string) =>
+    `<button type="button" class="action" data-room="summarize">${label}</button>`
+  const report = job.summary
+    ? `<div class="report"><div class="caption"><strong>${reportTitle(job)}</strong><span>${summarySize(job)} / ${job.parts.length} 份交付</span></div>
     <div>${esc(job.summary)}</div></div>`
-  return (
-    error(job.summaryError) +
-    '<p class="note">' +
-    (job.writing
-      ? '正在汇总本轮交付…'
-      : job.stopped
-        ? '已停止后续投递。'
-        : !done(job)
-          ? '各项分工完成后在这里汇总。'
-          : contributions
-            ? '可在完整对话中汇总已有答复。'
-            : '暂时没有可汇总的交付。') +
-    '</p>'
-  )
+    : ''
+  let next = ''
+  if (job.writing) next = render('正在汇总本轮交付…')
+  else if (job.stopped) next = render('已停止后续投递。')
+  else if (!done(job)) next = advance(job) || render('各项分工完成后在这里汇总。')
+  else if (!contributions) next = render('暂时没有可汇总的交付。')
+  else if (connected && changedReport(job))
+    next = summaryButton('纳入 ' + (contributions - summarySize(job)) + ' 份新交付并更新')
+  else if (!report)
+    next = connected
+      ? summaryButton(job.summaryError ? '重试汇总' : '汇总 ' + contributions + ' 份交付')
+      : render('等待汇总…')
+  return report + error(job.summaryError) + next
 }
 
 export function tabs(job: Task, tab: Reading) {

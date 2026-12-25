@@ -1,10 +1,23 @@
 import { arrow, resizeDraft } from './compose'
 import { clientThread } from './client-thread'
 import { desktop } from './desktop'
-import type { Feedback } from './collaboration'
+import type { Feedback, MeetingControl } from './collaboration'
 import { capacity, portrait, standIns, type Identity } from './identity'
 
-import { active, done, inDebate, esc, labels, type Reply, type Task } from './collaboration'
+import {
+  active,
+  advanceLabel,
+  changedReport,
+  control,
+  done,
+  inDebate,
+  esc,
+  labels,
+  reportTitle,
+  summarySize,
+  type Reply,
+  type Task,
+} from './collaboration'
 
 type State = {
   agents: Identity[]
@@ -42,7 +55,10 @@ const local = 'http://127.0.0.1:55483/'
 const key = 'digital-office-tab'
 function replyHtml(part: Reply, task: Task) {
   const retry =
-    (task.mode !== 'meeting' || task.round === 'work') && (part.status === 'failed' || part.status === 'overdue')
+    !task.stopped &&
+    !task.writing &&
+    (task.mode !== 'meeting' || task.round === 'work') &&
+    (part.status === 'failed' || part.status === 'overdue')
   return `<div class="line"><div class="row"><button type="button" class="em clip" data-peer="${esc(part.agent.id)}">${esc(part.agent.name)} · ${esc(part.agent.mine ? '我' : part.agent.owner)}</button>
  <span class="muted small">${esc(labels[part.status])}</span></div>
  ${part.brief ? '<div class="muted small">' + esc(part.brief) + '</div>' : ''}
@@ -58,22 +74,25 @@ function taskHtml(task: Task) {
   const queued = task.parts.filter((p) => p.status === 'queued').length
   const stopped = task.parts.filter((p) => p.status === 'stopped').length
   const attention = task.parts.filter((p) => !active(p) && !p.answer && p.status !== 'stopped').length
-  const batchTime = task.resumeAt ? new Date(task.resumeAt).toLocaleTimeString('zh-CN', { hour12: false }) : ''
+  const batchTime = task.resumeAt
+    ? new Date(task.resumeAt).toLocaleTimeString('zh-CN', { hour12: false })
+    : ''
   const contributions = task.parts.map((p) => replyHtml(p, task)).join('')
   const debate = task.mode === 'meeting' && task.round !== 'work'
-  const ready = !debate && count && !task.parts.some(active)
+  const ready = !debate && count && !task.stopped && !task.parts.some(active)
   return `<article><div class="me selectable">${esc(task.text)}</div>
  ${(task.interventions ?? []).map((v) => '<div class="me selectable">第 ' + (v.revision + 1) + ' 轮 · ' + esc(v.text) + (v.edits.length ? ' 调整 ' + v.edits.length + ' 项分工' : '') + '</div>').join('')}
  ${task.mode === 'meeting' ? '<div class="row"><button class="action" data-meeting="' + task.id + '">查看会议室 ↗</button>' + (task.round === 'minutes' ? '正在整理会议要点…' : task.round === 'cancelled' ? '会议已停止' : task.round === 'work' ? '会后分工' : '会议讨论') + '</div>' : ''}
  ${team && task.parts.length > 1 ? `<details ${!task.summary && task.parts.length <= 4 ? 'open' : ''} data-ref="${task.id}"><summary>${debate ? '会议发言' : task.mode !== 'same' ? '分工进度' : '全体答复'} · ${count} / ${task.parts.length}${attention ? ' · ' + attention + ' 项待处理' : ''}</summary>${contributions}</details>` : contributions}
  ${inDebate(task) && !queued ? `<div class="row"><button type="button" class="action" data-stop="${task.id}">停止后续分工</button></div>` : queued ? `<div class="row"><span class="muted">${queued} 位待发${batchTime ? ' · 预计 ' + batchTime + ' 继续' : ''}</span><button type="button" class="action" data-stop="${task.id}">停止待发</button></div>` : ''}
  ${stopped ? `<p class="muted">已停止 ${stopped} 项，已发出的消息仍会接收答复。</p>` : ''}
+ ${task.mayAdvance ? `<button class="action" data-advance="${task.id}">${advanceLabel(task)}</button>` : ''}
  ${task.writing ? '<div class="muted">正在汇总本次答复…</div>' : ''}
  ${task.summaryError ? '<p class="error">' + esc(task.summaryError) + '</p>' : ''}
  ${
    task.summary
-     ? `<strong class="em">协作成果</strong><div class="answer selectable">${esc(task.summary)}</div>
- <div class="row"><button class="action" data-copy="${task.id}">复制成果</button><button class="action" data-review="${task.id}">起草下一轮复核</button></div>`
+     ? `<strong class="em">${reportTitle(task)}${summarySize(task) < task.parts.length ? ' · ' + summarySize(task) + ' / ' + task.parts.length : ''}</strong><div class="answer selectable">${esc(task.summary)}</div>
+ <div class="row"><button class="action" data-copy="${task.id}">复制成果</button>${changedReport(task) && !task.writing ? `<button class="action" data-summary="${task.id}">纳入新交付</button>` : ''}<button class="action" data-review="${task.id}">起草下一轮复核</button></div>`
      : team && ready && !task.writing && task.parts.length > 1
        ? `<button class="action" data-summary="${task.id}">用 EWork 汇总已有答复</button>`
        : ''
@@ -131,7 +150,11 @@ export function mountChat(
     const ongoing = state?.jobs.find((job) => job.target === to && !done(job))
     recipient.toggleAttribute('data-working', Boolean(ongoing || unread.size))
     const status = unread.get(to)
-    let label = selected ? '给' + displayName(selected) + '发消息…' : state ? '交给大家一起完成…' : '和大家说点什么…'
+    let label = selected
+      ? '给' + displayName(selected) + '发消息…'
+      : state
+        ? '交给大家一起完成…'
+        : '和大家说点什么…'
     if (status) label = status + '，点此查看'
     if (ongoing)
       label =
@@ -191,7 +214,11 @@ export function mountChat(
       floor: page + 1,
     })
     const selected = chosen()
-    node('who').textContent = selected ? displayName(selected) : state ? '全体 ' + state.agents.length : '全体'
+    node('who').textContent = selected
+      ? displayName(selected)
+      : state
+        ? '全体 ' + state.agents.length
+        : '全体'
     const group = visible.length ? visible.slice(0, 3) : []
     node('portraits').innerHTML = selected ? portrait(selected) : group.map(portrait).join('')
     recipient.title = selected ? tag(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
@@ -239,14 +266,15 @@ export function mountChat(
     if (state && state.version !== data.version) {
       draft = undefined
       originalBriefs.clear()
-      for (const id of unread.keys()) if (id !== all && !data.agents.some((a) => a.id === id)) unread.delete(id)
+      for (const id of unread.keys())
+        if (id !== all && !data.agents.some((a) => a.id === id)) unread.delete(id)
     }
     if (state) {
       for (const job of data.jobs) {
         const prev = state.jobs.find((j) => j.id === job.id)
         if (done(job) && (!prev || !done(prev)) && (view !== 'chat' || to !== job.target)) {
           const feedback = job.summary
-            ? '协作成果已就绪'
+            ? reportTitle(job) + '已就绪'
             : job.parts.some((p) => p.answer)
               ? '已收到答复'
               : '有任务待处理'
@@ -306,7 +334,9 @@ export function mountChat(
     if (view === 'closed') return
     const scroll = panel.scrollTop
     const pinned = panel.scrollHeight - scroll - panel.clientHeight < 45
-    const expanded = new Set([...panel.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-ref')))
+    const expanded = new Set(
+      [...panel.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-ref')),
+    )
     const oldFilter = panel.querySelector<HTMLInputElement>('#search')?.value
     const selected = chosen()
     const jobs = state?.jobs.filter((j) => j.target === to) ?? []
@@ -342,7 +372,9 @@ export function mountChat(
       <footer><span class="muted clip">${esc(state.me)}${desktop ? ' · ' + esc(state.organization) : ''}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
     } else if (view === 'preview' && draft) {
       const single = draft.target !== all
-      title = single ? '发送给 ' + esc(selected && displayName(selected)) : '确认协作 · ' + draft.parts.length + ' 位'
+      title = single
+        ? '发送给 ' + esc(selected && displayName(selected))
+        : '确认协作 · ' + draft.parts.length + ' 位'
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
       const large = draft.parts.filter((p) => !p.agent.mine).length * (meeting ? 2 : 1) > 18
@@ -372,8 +404,8 @@ export function mountChat(
       const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
       const plan =
         desktop && group
-          ? `<details class="plan" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary><ul>${rows}</ul>${options}</details>`
-          : `<ul>${rows}</ul>${options}`
+          ? `<details class="plan" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
+          : `${options}<ul>${rows}</ul>`
       const scope = meeting
         ? '先讨论，再向已回应的主智能体共享要点和分工。每位最多收到两条消息，所属用户可见。'
         : shared
@@ -413,7 +445,8 @@ export function mountChat(
     panel.dataset.recipient = selected ? displayName(selected) : '全体'
     panel.hidden = false
     recipient.setAttribute('aria-expanded', 'true')
-    for (const el of panel.querySelectorAll('details')) if (expanded.has(el.getAttribute('data-ref'))) el.open = true
+    for (const el of panel.querySelectorAll('details'))
+      if (expanded.has(el.getAttribute('data-ref'))) el.open = true
     if (oldFilter && panel.querySelector('#search')) {
       const el = panel.querySelector<HTMLInputElement>('#search')!
       el.value = oldFilter
@@ -497,7 +530,10 @@ export function mountChat(
     if (handoff) {
       const { question, answer } = handoff
       input.value =
-        '请独立复核下面的方案，指出遗漏或不一致，并给出修订稿。\n\n原任务\n' + question + '\n\n待复核内容\n' + answer
+        '请独立复核下面的方案，指出遗漏或不一致，并给出修订稿。\n\n原任务\n' +
+        question +
+        '\n\n待复核内容\n' +
+        answer
       handoff = undefined
     }
     syncInput()
@@ -513,7 +549,8 @@ export function mountChat(
     const target = to
     const original = input.value
     node<HTMLButtonElement>('send').disabled = true
-    for (const b of panel.querySelectorAll<HTMLButtonElement>('button:not(.close),textarea,input')) b.disabled = true
+    for (const b of panel.querySelectorAll<HTMLButtonElement>('button:not(.close),textarea,input'))
+      b.disabled = true
     if (data.action === 'suggest') {
       const button = panel.querySelector('[data-act=suggest]')
       if (button) button.textContent = '正在拟分工…'
@@ -562,7 +599,9 @@ export function mountChat(
       draw()
       if (!session && hosted) connect()
     } finally {
-      for (const b of panel.querySelectorAll<HTMLButtonElement>('button:disabled,textarea:disabled,input:disabled'))
+      for (const b of panel.querySelectorAll<HTMLButtonElement>(
+        'button:disabled,textarea:disabled,input:disabled',
+      ))
         b.disabled = false
       busy = false
       updateComposer()
@@ -579,13 +618,17 @@ export function mountChat(
       input.focus()
       return
     }
-    await act({ action: 'plan', target: to, mode, text: input.value, auto, version: state.version }, 'preview')
+    await act(
+      { action: 'plan', target: to, mode, text: input.value, auto, version: state.version },
+      'preview',
+    )
   }
   panel.addEventListener(
     'input',
     (e) => {
       if (e.target instanceof HTMLInputElement && e.target.id === 'search') filter(e.target)
-      if (e.target instanceof HTMLInputElement && e.target.id === 'auto' && draft) draft.auto = e.target.checked
+      if (e.target instanceof HTMLInputElement && e.target.id === 'auto' && draft)
+        draft.auto = e.target.checked
       if (e.target instanceof HTMLTextAreaElement && draft) {
         const el = e.target
         const part = draft.parts.find((p) => p.id === el.dataset.part)
@@ -619,6 +662,12 @@ export function mountChat(
         }
         handoff = { question: task.text, answer }
         display('list')
+        return
+      }
+      if (button.dataset.advance) {
+        const task = state?.jobs.find((j) => j.id === button.dataset.advance)
+        if (task?.mayAdvance && state)
+          return act({ ...control(task, 'advance'), version: state.version }, 'chat')
         return
       }
       if (peer) return select(peer)
@@ -711,14 +760,21 @@ export function mountChat(
           break
         case 'confirm':
           if (draft) {
-            const briefs = draft.mode !== 'same' ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
+            const briefs =
+              draft.mode !== 'same' ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
             if (briefs?.some((item) => !item.text.trim())) {
               error = '分工不能为空，或改为同题征询。'
               draw()
               return
             }
             await act(
-              { action: 'send', id: draft.id, briefs, auto: draft.auto, approveMeeting: draft.mode === 'meeting' },
+              {
+                action: 'send',
+                id: draft.id,
+                briefs,
+                auto: draft.auto,
+                approveMeeting: draft.mode === 'meeting',
+              },
               'chat',
               true,
             )
@@ -740,7 +796,11 @@ export function mountChat(
       btn.disabled = true
       btn.textContent = '正在连接…'
       node('problem').hidden = true
-      const pending = call({ action: 'login', username: data.get('username'), password: data.get('password') })
+      const pending = call({
+        action: 'login',
+        username: data.get('username'),
+        password: data.get('password'),
+      })
       login.querySelector<HTMLInputElement>('[type=password]')!.value = ''
       data.delete('password')
       try {
@@ -830,7 +890,9 @@ export function mountChat(
     if (!session || !hosted || refreshing || busy || document.hidden) return
     refreshing = true
     try {
-      const result = await call(refresh ? { action: 'refresh' } : { action: 'status', changed: state?.changed })
+      const result = await call(
+        refresh ? { action: 'refresh' } : { action: 'status', changed: state?.changed },
+      )
       if (!result.unchanged) {
         const version = state?.version
         apply(result)
@@ -865,6 +927,22 @@ export function mountChat(
     thread,
     close,
     attach,
+    async manage(change: MeetingControl) {
+      const task = state?.jobs.find((j) => j.id === change.id && j.mode === 'meeting')
+      if (
+        !state ||
+        !task ||
+        task.stopped ||
+        !['advance', 'summarize', 'retry', 'stop'].includes(change.action) ||
+        change.revision !== (task.interventions?.length ?? 0) ||
+        task.round !== change.round
+      )
+        throw Error('会议进度已变化，请核对后再试。')
+      const { action, id, revision, part, round, received } = change
+      const result = await call({ action, id, version: state.version, revision, part, round, received })
+      apply(result)
+      if (view === 'chat') draw()
+    },
     async feedback(change: Feedback) {
       if (!state) throw Error('请先连接 EWork。')
       const result = await call({

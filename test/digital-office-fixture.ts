@@ -9,6 +9,8 @@ export function officeFixture() {
     routes: string[] = [],
     hosted: string[] = []
   const history: { id: string; seq: number; message: object }[] = []
+  const pending: (() => void)[] = []
+  let delay = false
   const people = ['小岚', '翎风', '阿树'].map((name, i) => ({
     name,
     id: 'u' + i,
@@ -68,7 +70,7 @@ export function officeFixture() {
         const id = randomUUID(),
           createdAt = Date.now()
         const answer = '会议反馈 ' + data.roomId + ' · 第' + delivered.length + '条'
-        history.push({
+        const append = () => history.push({
           id,
           seq: history.length + 1,
           message: {
@@ -80,6 +82,8 @@ export function officeFixture() {
             replyTo: data.id,
           },
         })
+        if (delay && (data.roomId === 'u1' || data.text.startsWith('【会后分工】'))) pending.push(append)
+        else append()
         return Response.json({ message: { ...data, createdAt, senderId: me.id } })
       }
       throw Error('unexpected messaging route')
@@ -102,6 +106,13 @@ export function officeFixture() {
     hosted,
     routes,
     service,
+    holdReplies() {
+      delay = true
+    },
+    releaseReplies() {
+      delay = false
+      for (const append of pending.splice(0)) append()
+    },
     request: (data: object) => service.request('fixture', data),
     switch() {
       account.generation++

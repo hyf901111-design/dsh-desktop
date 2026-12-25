@@ -270,7 +270,7 @@ export function mountDigitalOffice(
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
-    const needsConfirmation = ['send', 'feedback', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
+    const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
     const result = !active()
       ? closed
       : needsConfirmation && !visible()

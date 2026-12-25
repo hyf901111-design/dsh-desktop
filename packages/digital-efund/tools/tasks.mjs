@@ -15,11 +15,39 @@ import { briefsFor } from './briefs.mjs'
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
 const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
-function publicPart({ id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply }) {
-  return { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply }
+function publicPart({ id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred }) {
+  return { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred }
 }
 const rounds = (job) => (job.past ? [...job.past, job] : [job])
 const running = (job) => rounds(job).some((r) => r.parts.some(active))
+const answered = (p) => p.status === 'answered' && !!p.answer
+const delivered = (job) => job.parts.filter(answered)
+const watching = (p) =>
+  p.status === 'waiting' ||
+  (p.deferred && !p.answer && ['overdue', 'skipped'].includes(p.status) && Date.now() - p.since < 180000)
+
+// A participant can shorten a wait, never the approval or delivery phase.
+// A queued/throttled seat has not had its chance to respond yet.
+function mayAdvance(job) {
+  if (job.stopped || job.target !== '*' || job.writing || job.summary || job.round === 'minutes') return false
+  const waiting = job.parts.filter(active)
+  return (
+    waiting.length > 0 &&
+    waiting.every((p) => p.status === 'waiting' && Date.now() - p.since >= 15000) &&
+    job.parts.some(answered)
+  )
+}
+
+function matchesRound(job, data) {
+  const replies = delivered(job)
+  return (
+    data.round === job.round &&
+    data.revision === (job.interventions?.length ?? 0) &&
+    Array.isArray(data.received) &&
+    data.received.length === replies.length &&
+    replies.every((p, i) => data.received[i] === p.id)
+  )
+}
 function publicRound({ round, discussion, minutes, minutesError, assignedAt, summary, reportedAt, parts }) {
   return {
     round,
@@ -45,6 +73,8 @@ function view(job) {
     summaryError,
     writing,
     resumeAt,
+    mayAdvance: mayAdvance(job),
+    summaryCount: job.summaryCount,
     ...publicRound(job),
     interventions: job.interventions,
     past: job.past?.map(publicRound),
@@ -220,6 +250,14 @@ export class Office {
     if (this.expired) throw new Notice('登录已过期，请重新连接。', 401)
     switch (data.action) {
       case 'status':
+        // Time alone can enable the explicit partial-progress control.
+        for (const job of this.jobs) {
+          const ready = mayAdvance(job)
+          if (ready !== !!job.offered) {
+            job.offered = ready
+            this.updates++
+          }
+        }
         return data.changed === this.updates ? { unchanged: true } : this.snapshot()
       case 'refresh':
         await this.refresh()
@@ -313,9 +351,42 @@ export class Office {
         this.dispatch()
         break
       }
+      case 'advance': {
+        const job = this.jobs.find((j) => j.id === data.id)
+        const valid = () =>
+          job &&
+          !this.closed &&
+          !this.expired &&
+          !this.syncing &&
+          data.version === this.version &&
+          job.version === this.version &&
+          mayAdvance(job) &&
+          matchesRound(job, data)
+        const changed = '本轮进度已变化，请核对最新答复。'
+        ensure(valid(), changed, 409)
+        await this.refresh()
+        ensure(valid(), changed, 409)
+        const discussing = job.round === 'discussion'
+        for (const p of job.parts) {
+          if (p.status !== 'waiting') continue
+          // Keep listening for correlated replies for the normal window.
+          // No re-delivery, no extra work for people outside the cutoff.
+          p.deferred = true
+          p.status = discussing ? 'skipped' : 'overdue'
+        }
+        this.updates++
+        if (discussing) void this.conclude(job)
+        else void this.summarize(job)
+        break
+      }
       case 'stop': {
         const job = this.jobs.find((j) => j.id === data.id)
         ensure(job, '未找到任务。', 404)
+        ensure(
+          data.revision === undefined || data.revision === (job.interventions?.length ?? 0),
+          '会议已进入新一轮。',
+          409,
+        )
         // Already accepted messages are never retracted or re-sent.
         if (
           inDiscussion(job) ||
@@ -382,6 +453,7 @@ export class Office {
           this.dispatch()
         }
         job.summary = ''
+        job.summaryCount = undefined
         job.summaryError = ''
         job.reportedAt = undefined
         job.auto = job.autoReport
@@ -392,6 +464,8 @@ export class Office {
         const job = this.jobs.find((j) => j.id === data.id)
         ensure(
           job &&
+            !job.stopped &&
+            (data.revision === undefined || data.revision === (job.interventions?.length ?? 0)) &&
             canReport(job) &&
             job.target === '*' &&
             !job.writing &&
@@ -401,7 +475,15 @@ export class Office {
         )
         const parts = job.parts
         await this.refresh()
-        if (parts === job.parts && !job.stopped && !job.writing && !job.summary) void this.summarize(job)
+        if (
+          parts === job.parts &&
+          !job.stopped &&
+          !job.writing &&
+          !job.parts.some(active) &&
+          job.parts.some(answered) &&
+          (!job.summary || job.summaryCount < delivered(job).length)
+        )
+          void this.summarize(job)
         break
       }
       default:
@@ -566,6 +648,8 @@ export class Office {
                 for (const pending of meeting.parts) if (!pending.committed) pending.message = undefined
             }
             job.summary = ''
+            job.summaryCount = undefined
+            job.reportedAt = undefined
             this.updates++
           }
           if (
@@ -581,6 +665,13 @@ export class Office {
             this.updates++
           } else if (msg.senderId === part.to.sender) {
             if (entry.id === part.reply && part.status === 'answered') continue
+            // A replacement invalidates a report that quoted the old reply.
+            // A new late submission leaves a usable, explicitly partial report.
+            if (job.parts.includes(part) && part.answer && job.summary) {
+              job.summary = ''
+              job.summaryCount = undefined
+              job.reportedAt = undefined
+            }
             part.reply = entry.id
             if (msg.groupRunFailed) {
               part.answer = ''
@@ -592,7 +683,11 @@ export class Office {
             part.error = ''
             part.answer = excerpt(String(msg.text ?? '').trim(), 12000)
             if (msg.attachments?.length) part.answer += '\n（含附件，可在 EWork 原会话查看）'
-            if (part.answer) {
+            if (!part.answer) {
+              part.status = 'unavailable'
+              part.error = '未收到可用文字。'
+              this.updates++
+            } else {
               part.status = 'answered'
               part.answeredAt = Date.now()
               part.arrival = ++this.arrival
@@ -605,7 +700,7 @@ export class Office {
   watch() {
     if (this.timer || this.closed || this.expired) return
     const waiting = this.jobs.filter((j) =>
-      rounds(j).some((r) => r.parts.some((p) => p.status === 'waiting')),
+      rounds(j).some((r) => r.parts.some(watching) || r.discussion?.some(watching)),
     )
     if (!waiting.length) return
     const wait = this.syncing ? 4500 : 1750
@@ -657,7 +752,7 @@ export class Office {
     job.resumeAt = 0
     this.updates++
     const generation = job.parts
-    const entries = job.parts.filter((p) => p.answer && p.status === 'answered')
+    const entries = delivered(job)
     const proposed = entries.map((p) => p.answer)
     let minutes = ''
     try {
@@ -677,7 +772,7 @@ export class Office {
       job.minutesError = '讨论内容已变化，未共享会议要点。'
     }
     job.minutes = minutes
-    assignWork(job)
+    assignWork(job, entries)
     this.updates++
     this.dispatch()
     this.finish(job)
@@ -689,17 +784,20 @@ export class Office {
     job.summaryError = ''
     this.updates++
     try {
-      const answers = generation.map((p) => p.answer)
+      const answers = delivered(job).map((p) => [p, p.answer])
       const prompt = JSON.stringify(reportInput(job))
       const report = await this.link.complete(prompt, [], 'summary')
       if (
         !this.closed &&
         !job.stopped &&
         job.parts === generation &&
-        generation.every((p, i) => p.answer === answers[i])
+        answers.every(([p, answer]) => p.answer === answer)
       ) {
         job.summary = report
+        job.summaryCount = answers.length
         job.reportedAt = Date.now()
+      } else if (job.parts === generation && !job.stopped && !this.closed) {
+        job.summaryError = '交付内容已变化，请重新汇总。'
       }
     } catch (e) {
       if (e.status === 401) this.expired = true

@@ -21,6 +21,7 @@ const actions = new Set([
   'suggest',
   'send',
   'feedback',
+  'advance',
   'stop',
   'retry',
   'summarize',
