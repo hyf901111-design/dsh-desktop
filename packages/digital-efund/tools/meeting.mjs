@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { acceptancePlan, missingData, trackFor, rulesFor, recordCount } from './briefs.mjs'
+import { acceptancePlan, missingData, trackFor, rulesFor, recordCount, wantsAdvice } from './briefs.mjs'
 import { arithmetic } from './checks.mjs'
-import { scheduleReview, endpoints, tableFacts, numberReview, requestedSegments } from './review.mjs'
+import {
+  scheduleReview,
+  endpoints,
+  tableFacts,
+  numberReview,
+  requestedSegments,
+  observations,
+  incidentReview,
+} from './review.mjs'
 import { ensure, Notice } from './ework.mjs'
 
 // Every approved meeting turn has two deliveries. An intervention can
@@ -111,6 +119,15 @@ function checks(job) {
   let check = plan
     ? '严格逐条执行 rules，每个编号独占一个用例，按其规则和目标写出具体输入与期望。不允许把一条规则写两遍，也不要用分工草稿替代缺失的规则。'
     : track.check
+  if (
+    track.data &&
+    !plan &&
+    wantsAdvice(latest || job.text) &&
+    calculated?.includes('÷') &&
+    calculated.includes('%')
+  )
+    check =
+      '以原始数据与 calculated 核算数量、分项排名和总体比率。建议须根据组间差距写出一个可验证的具体行动，以题面指标复验。不猜原因，不设目标值，不引入新数字。'
   const count = recordCount(latest || job.text)
   if (count)
     check +=
@@ -122,7 +139,9 @@ function checks(job) {
   const segments = requestedSegments(job)
   if (segments && /分钟|时段|议程|日程/.test(objective(job)))
     check += '严格只列 ' + segments + ' 个时段，按用户指定的环节命名。首尾要求纳入对应时段内，不另加环节。'
-  return { check, calculated, rules, latest }
+  const observed = observations(job)
+  if (observed) check += '按原文保留每条现象和时间，不能被他人的推断覆盖。'
+  return { check, calculated, rules, latest, observed }
 }
 
 export function messageFor(job, part) {
@@ -290,6 +309,8 @@ export async function writeMinutes(link, job, entries) {
   )
   if (scheduleReview(job, value).length)
     throw new MinutesIssue('时间有冲突，未共享会议要点。按原分工继续。', 502)
+  if (incidentReview(job, value).length)
+    throw new MinutesIssue('要点与原始现象不一致，未共享。按原分工继续。', 502)
   if (numberReview(job, value).length)
     throw new MinutesIssue('比率或统计数字未通过核对，未共享会议要点。按原分工继续。', 502)
   return value

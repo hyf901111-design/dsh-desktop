@@ -243,11 +243,17 @@ function countBriefs({ left, right, groups }, size) {
   ]
 }
 
+export const wantsAdvice = (text) =>
+  /改进建议|优先改善|首要建议|改进措施/.test(text) &&
+  !/(?:不要|无需|不需要|不用|不得|取消|去掉|删除|禁止|不含)[^，,。；;\n]{0,8}(?:建议|措施|改善)/.test(text)
+
 export function briefsFor(text, size, suggestions) {
   const track = trackFor(text)
   const records = !suggestions && recordCount(text)
   const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
   const primary = suggestions ?? (counts ? countBriefs(counts, size) : track.roles)
+  if (counts && wantsAdvice(text))
+    primary[0] += '结合组间差距提一个具体排查动作，说明优先理由和衡量办法，不能假设原因或设定新数值。'
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
   return Array.from({ length: size }, (_, i) => {
     const review = i - primary.length

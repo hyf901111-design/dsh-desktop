@@ -184,6 +184,51 @@ export function tableFacts(job) {
   return facts.length && facts.length <= 40 ? facts : undefined
 }
 
+// Keep the user's incident log distinct from proposed explanations. Do
+// not compare multiple attempts, examples or hypotheticals as one event.
+export function observations(job) {
+  const source = instructions(job).find((t) => t.trim()) ?? ''
+  if (!/排障|排查|复现|故障|根因|告警|报错|incident\b/i.test(source)) return
+  const log = source
+    .split(/[。!?\n]/)
+    .map((t) => t.trim())
+    .filter(
+      (t) =>
+        t.length <= 260 &&
+        /返回|提示|显示|成功|失败|报错|超时/.test(t) &&
+        /\d{1,2}:\d\d|返回\s*[45]\d{2}|报错|提示|显示/.test(t) &&
+        !/假设|如果|例如|示例|请|是否|不要/.test(t),
+    )
+  return log.length && log.length <= 5 ? log : undefined
+}
+
+export function incidentReview(job, answer) {
+  const log = observations(job)
+  if (!log) return []
+  const source = log.join('，').replace(/\s/g, '')
+  const words = answer.normalize('NFKC').replace(/\s|\*/g, '')
+  const stated = source.match(
+    /(客户端|网页端?|页面|手机端|浏览器|应用|界面|系统)(?:只|仅|只是|仅仅)?(提示|显示|弹出)([^,，。;；]{1,24})/,
+  )
+  if (!stated || /(?:无|未|没)(?:有|显示|任何|错误|异常)*(?:提示|弹窗|报错)/.test(source)) return []
+  // A normal status display is not necessarily an alert, and an inline
+  // error message does not imply a pop-up. Skip ambiguous retries.
+  if (!/失败|错误|异常|超时|报错|出错|[45]\d{2}/.test(stated[3]) || source.split(stated[1]).length > 2)
+    return []
+  const kind = stated[2] === '弹出' ? '(?:提示|报错|弹窗)' : '(?:提示|报错)'
+  const absent = new RegExp(
+    stated[1] + '(?:无|未|没有|未见|未显示|未收到)(?:任何)?(?:错误|异常)?' + kind,
+  ).exec(words)
+  if (
+    !absent ||
+    /不是|并非|无法确认|不能确认|不能说|不能认为|若|如果|不代表/.test(
+      words.slice(Math.max(0, absent.index - 6), absent.index),
+    )
+  )
+    return []
+  return ['原始记录为“' + stated[0] + '”，不能写成“' + absent[0] + '”。请逐字保留原始现象。']
+}
+
 // Only check claims grounded in the current task, never an earlier version.
 export function numberReview(job, raw) {
   const original = job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text
@@ -299,7 +344,26 @@ function coverageReview(job, text) {
   return []
 }
 
+// Reflow a list only when explicitly requested and all its lines have
+// a known shape. Preserve every item, condition, count and qualification.
+function groupedLines(source, raw) {
+  if (!/每[组类](?:各|占|写)?一行/.test(source) || !recordCount(source)) return raw
+  const rows = []
+  for (const line of raw
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    if (!rows.length && /^(?:问题|反馈)?(?:归类|分类)(?:结果)?(?:如下)?[：:]$/.test(line)) continue
+    if (/^(?:\d+[.、)]|[-•*])\s*.+\d+\s*(?:次|条)/.test(line)) rows.push(line)
+    else if (rows.length && /^(?:验收条件|验收标准|验收依据|通过条件|预期结果)[：:]/.test(line))
+      rows[rows.length - 1] += '　' + line
+    else return raw
+  }
+  return rows.length ? rows.join('\n') : raw
+}
+
 export function review(job, raw, editing = false) {
+  raw = groupedLines(job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text, raw)
   const text = instructions(job).join('\n')
   const warnings = new Set()
   // Normalize a placeholder only in an otherwise empty table cell when
@@ -364,6 +428,7 @@ export function review(job, raw, editing = false) {
   for (const issue of [
     ...scheduleReview(job, plain),
     ...numberReview(job, plain),
+    ...incidentReview(job, plain),
     ...coverageReview(job, plain),
   ])
     warnings.add(issue)
