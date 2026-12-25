@@ -388,6 +388,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(initial.pairedSource)return ['pair']
   const offered=defaultsFilter?proposed:proposed.map(line=>line.split(' | ').filter(k=>k!=='where').join(' | ')).filter(Boolean)
   const base=fit(offered)
+  if(model.reading.together===true)return base
   const all=base.flatMap(line=>line.split(' | ').map(kind))
   const normalized=temporal&&initial.series.every(r=>r.values[0]===0)
   const repeated=initial.series.length===2&&all.includes('pair')
@@ -395,7 +396,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(repeated&&['lead','low','gap'].includes(t))return false
    if(all.includes('series')&&all.includes('rank')&&kind(t)==='series')return false
    if(all.includes('matrix')&&['series','rank'].includes(kind(t)))return false
-   if(all.includes('heat')&&all.includes('focus')&&all.includes('series')&&t==='heat')return false
+   if(!all.includes('turn')&&all.includes('heat')&&all.includes('focus')&&all.includes('series')&&t==='heat')return false
    return true
   }).map(t=>normalized&&t.includes(': ')?t.split(' ').filter(f=>f!=='change').join(' '):t).join(' | ')).filter(Boolean)
   return result.length?result:base
@@ -403,7 +404,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const joined=chart&&temporal&&levels?levels(data):undefined
  const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
   proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
- const plan=perspectives(suggest(),available,initial,false,rankable)
+ const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
+  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true
+ })
  const defaults=plan[0].rows
  let layout=defaults,angle='analysis',grid=false
  // An alternate view is a temporary way to inspect the same reading;
@@ -432,10 +435,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // A one-series trace and a two-series difference are independent tasks.
  // Let the reader switch between them while keeping the date and subjects.
  // A custom layout (including explicitly side-by-side charts) stays intact.
- const alternate=defaults.includes('pair')&&defaults.some(line=>line.split(' | ').includes('focus'))
+ const alternate=model.reading.together!==true&&defaults.includes('pair')&&defaults.some(line=>line.split(' | ').includes('focus'))
  const defaultPair=defaults[0]==='pair'
  let pairFirst=defaultPair
- const byTask=()=>alternate&&rows.join(';')===defaults.join(';')
+ const byTask=()=>alternate&&layout===defaults&&rows.join(';')===defaults.join(';')
  const primary=kind(rows[0].split(' | ')[0])
  const stream=initial.record?.eventTime!==undefined
  const mapped=available.includes('map')
@@ -1227,7 +1230,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // The original comparison already provides the annual curves with
   // synchronized dates and source precision. Offer a second trace only
   // for a clipped window, where the original still covers all dates.
-  const useOriginal=paired&&primary==='scatter'&&native&&!sliced()&&layout===defaults&&angle!=='angle-trace'
+  const sharedTrace=plan[0].coordinated&&plan.some(v=>v.id==='angle-trace')
+  const useOriginal=((paired&&primary==='scatter')||sharedTrace)&&native&&!sliced()&&layout===defaults&&angle!=='angle-trace'
   const options=choices().filter(v=>!useOriginal||v.id!=='angle-trace')
   const originalLabel=useOriginal?(d.ticks.every(t=>/^\d{4}$/u.test(t))?'年度走势':'逐期走势'):native?'图表':'原图'
   const originalViews=[{id:'original',label:chart?originalLabel:'原表'}]
@@ -1333,7 +1337,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     visible=rows.filter(line=>(line==='pair')===pairFirst)
    }
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
-   const peaks=!editing&&layout===defaults&&!clock&&kinds.length===2&&kinds.includes('focus')&&kinds.includes('turn')
+   const peaks=!editing&&model.reading.together!==true&&layout===defaults&&!clock&&kinds.length===2&&kinds.includes('focus')&&kinds.includes('turn')
    if(peaks)visible=['focus']
    const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?

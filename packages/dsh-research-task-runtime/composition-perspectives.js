@@ -3,7 +3,7 @@
 // Keep an explicit multi-part composition (including a requested pair or
 // heat map next to its ranking) intact. Only split a stack of competing
 // full-size views when each answers a different question on the same axes.
-export function readingPerspectives(rows,available,d,authored=false,rankedDates=false){
+export function readingPerspectives(rows,available,d,authored=false,rankedDates=false,layout={}){
  const clock=d.clock,temporal=d.ticks.length>1
  const multi=d.series.length>1
  const year=temporal&&d.ticks.every(t=>/^\d{4}$/u.test(t))
@@ -40,6 +40,35 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   if(kinds.some(k=>!available.includes(k))||choices.some(v=>v.id===id||v.label===label))return
   choices.push({id,rows:lines,label:label||caption(kinds)})
  }
+ // A timeline, an individual extrema chart and a stack of sparklines
+ // use the very same observations. Treat them as different questions.
+ // Keep authored rows intact and never split an explicit side-by-side
+ // comparison. A separate focus + turn is one annotated curve.
+ const lines=rows.map(line=>line.split(' | ').map(kind))
+ const separate=lines.every(line=>line.length===1||line.length===2&&line.includes('focus')&&line.includes('turn'))
+ const singles=found.includes('focus')&&found.includes('turn')&&
+  found.every(k=>['trace','series','heat','focus','turn'].includes(k))
+ const complement=cols.filter(s=>!['focus','turn'].includes(kind(s)))
+ if(!authored&&temporal&&multi&&!clock&&singles&&separate&&
+    complement.length>0&&complement.length<=3&&new Set(found).size===found.length){
+  const views=[]
+  const append=(op,content=[op],label=names[op])=>views.push({op,content,label})
+  if(matrix&&found.includes('heat'))append('heat',['heat'],'色阶与排名')
+  if(!layout.original&&found[0]==='trace')append('trace')
+  append('turn',['focus','turn'],'走势与极值')
+  for(const col of complement)if(!views.some(v=>v.op===kind(col)))append(kind(col),[col])
+  for(const {op,content,label} of views){
+   const id=choices.length?'angle-'+op:'analysis'
+   add(id,content,label)
+   if(op==='heat'&&matrix&&choices.at(-1)?.id===id)choices.at(-1).rankedDates=true
+  }
+  if(choices.length){
+   choices[0].coordinated=true
+   if(choices.length<4)add('angle-pair',['pair'],names.pair)
+   if(choices.length<4&&!matrix)add('angle-slope',['slope'],names.slope)
+   return choices
+  }
+ }
  if(!authored&&!found.includes('where')&&!found.includes('map')){
   if(clock&&found.includes('trace')&&found.length>2)base=['trace']
   if(!temporal&&['age','order'].includes(found[0]))base=[cols[0]]
@@ -58,7 +87,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  }
  if(consolidated)base=['heat']
  const included=base.flatMap(line=>line.split(' | ').map(kind))
- add('analysis',base,authored?'我的布局':consolidated?'色阶与排名':caption(included))
+ add('analysis',base,authored?(layout.requested?'同屏查看':'我的布局'):consolidated?'色阶与排名':caption(included))
  if(consolidated)choices[0].rankedDates=true
  const suggest=(word,content=word,label=names[word])=>{
   if(!included.includes(word)&&choices.length<4)add('angle-'+word,[content],label)

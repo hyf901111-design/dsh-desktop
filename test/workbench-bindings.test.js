@@ -29,6 +29,13 @@ it('keeps authored reading order through binding expansion and panel recovery',(
  expect(panelComposition({...panels[0]},'我想看三条轨迹和差距',panels)?.first).toBe('original')
  expect(panelComposition({...panels[1]},'我想看三条轨迹和差距',panels)?.first).toBe('composed')
  expect(panelComposition({...panels[0],compose:['focus']},'一张图里看哪年换位，还要自己切换参照',panels)?.rows).toEqual(['pair'])
+ const panel={...panels[0],compose:['trace','focus | turn']}
+ for(const note of ['并排显示','上下两行','同屏展示','不要切换视图','不要分开看']){
+  expect(panelComposition(panel,'三条轨迹与各国高点'+note),note).toMatchObject({rows:panel.compose,together:true,first:'composed'})
+ }
+ for(const note of ['不要并排','不用同屏，切换看','三条轨迹和高低点','不要切换参照','同一年里比较，不想上下排列']){
+  expect(panelComposition(panel,note)?.together,note).toBeUndefined()
+ }
 })
 
 it('registers the full board schema with the installed tool compiler before a session can start',async()=>{

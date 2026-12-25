@@ -342,6 +342,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('keeps one coordinated chart per question and carries the observed year across comparisons',async()=>{
+    const text='比较2016到2024年中国、美国和日本的实际 GDP 年度增速。用世界银行数据，想看三条轨迹和各年差距，保留原始明细可以核对，只复盘这段历史。'
+    const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
+    const panel={type:'chart',title:'实际 GDP 年增速',publicData:offer.publicData,compose:['trace','focus','turn']}
+    const reading=panelComposition(panel,text)
+    expect(reading.first).toBe('original')
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const current=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const svg=f.locator('svg.template-chart')
+      expect(await control('original').textContent()).toBe('年度走势')
+      expect(await control('angle-trace').count()).toBe(0)
+      await svg.press('Home')
+      await svg.press('ArrowRight')
+      expect((await current()).t).toBe(data.labels[1])
+      await control('analysis').click()
+      expect(await host.locator('.analysis .slot').count()).toBe(1)
+      expect(await host.locator('.extreme-field').count()).toBe(1)
+      expect(await control('date').inputValue()).toBe('1')
+      await control('subject').selectOption({index:2})
+      const j=data.series[2].values.indexOf(Math.min(...data.series[2].values))
+      await control('turn-low').click()
+      expect(await control('date').inputValue()).toBe(String(j))
+      await control('angle-pair').click()
+      expect(await control('subject-a').inputValue()).toBe('2')
+      expect(await control('date').inputValue()).toBe(String(j))
+      await control('original-matrix').click()
+      expect(await f.locator('.comparison-map [aria-selected=true]').count()).toBe(1)
+      await control('analysis').click()
+      expect(await control('date').inputValue()).toBe(String(j))
+      expect(await control('subject').inputValue()).toBe('2')
+    })
+  },65000)
+
+  it('keeps a requested shared screen intact instead of splitting a planned stack',async()=>{
+    const text='世界银行中国、美国、日本实际 GDP 年增速 2016 到 2024，三条轨迹和单个国家带高低点的图同屏展示。'
+    const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
+    const panel={type:'chart',title:'增速走势和单项极值',publicData:offer.publicData,compose:['trace','focus | turn']}
+    const reading=panelComposition(panel,text)
+    expect(reading).toMatchObject({first:'composed',together:true,rows:panel.compose})
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      expect(await control('analysis').textContent()).toBe('同屏查看')
+      expect(await host.locator('.analysis .slot').count()).toBe(3)
+      await control('subject').selectOption({index:1})
+      await control('turn-high').click()
+      const values=data.series[1].values
+      expect(await control('date').inputValue()).toBe(String(values.indexOf(Math.max(...values))))
+    })
+  },65000)
+
   it('pins the published extrema to their own years and recomputes them in a narrow selection',async()=>{
     const text='想在一张图里看世界银行 1995 到 2024 年日本的消费价格通胀率，标出最高、最低的年份，区间可调。'
     const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
