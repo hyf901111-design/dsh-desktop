@@ -625,11 +625,95 @@ function taskFilterLookup(raw: string): Cell[] | false | undefined {
   const head = match[1]!.replace(/[，,]/gu,'').replace(/^[你您]/u,'').replace(/选中(?=已开启|已完成|已暂停|全部|全局任务|组件任务)/u,'选')
   const cells = literalTaskAssignments(head)
   if (cells?.length !== 1) return
-  const term = spokenSearchEnd(match[2]!)
+  return taskSearchCells(cells[0]!,spokenSearchEnd(match[2]!))
+}
+
+function taskSearchCells(field:Cell,term:string):Cell[]|false|undefined{
   if (/(?:这|那)[一二两三四五六七八九十俩1-9]个?字$/u.test(term)) return
   if (term.length < 2 || !replacementTerm(term,true) ||
       /查找|检索|开关|重来|启用|停用|改[变掉]|切回|筛成|保留|撤|关闭|不|别|先|等一?下|等会|下次|之后|稍后|要是|可能|假[如设]|如果|什么|怎么|多少|状态|类型|分类|几个|结果|任务列表|时候|告诉我|字段|说错|算啦|说说|解释|为什么|取消|退回|运行|授权|询问|第二步|先看|其他|其它|[么嘛吗呢]$|^(?:一搜|到|一下|给我)/u.test(term)) return false
-  return [cells[0]!, {field:'search', id:term}]
+  return [field, {field:'search', id:term}]
+}
+
+// Anchor both parts to named controls before a generic single-field
+// fallback can drop a search or half of a filter. A spoken address is
+// consumed only if the remaining utterance describes exactly two edits.
+function taskAssignment(phrase: string) {
+  const text=phrase
+    .replace(/^((?:把|将)?(?:任务)?(?:状态|类型))(?:[这那](?:边|里|儿|一?[栏项])|筛选[框栏])/u,'$1')
+    .replace(/(状态|类型)(?:筛选)?(?:挑|选中)(?=已|以|全|组)/u,'$1选')
+    .replace(/(状态|类型)筛选(?=筛[成为])/u,'$1')
+  const aligned=text
+    .replace(/以(完成|暂停|开启)$/u,'已$1')
+    .replace(/组建任务$/u,'组件任务')
+    .replace(/(状态|类型)(筛选)?射程(?=已|全|组)/u,'$1$2设成')
+  const cells=literalTaskAssignments(aligned)
+  if(cells?.length===1)return {cell:cells[0]!,literal:text===aligned}
+}
+
+const taskAddress=/^(?:(?:哎呀?|嗯|哎|诶|哦|嘿|好|来|帮个忙|你帮我|帮忙|[你您]|麻烦你?|帮我|给我|请你?|这边|快点?|赶紧|立刻|直接|现在就?|先)[，, ]*){0,5}/u
+const nextCondition=/^[，, ]*(?:接着再?|然后再?|再|顺便|同时|并且)?[，, ]*(?:帮我|给我|替我){0,2}/u
+const conditionsEnd=/(?:[，, ]*(?:就好|就行|谢谢你?|现在就做|马上就做|[吧呗啊])){1,2}$/u
+
+// Only the short colloquial verb 搜 can absorb a separate 下. A
+// calendar period, a lexical prefix (下载, 下单), or a literal assignment
+// keeps its original leading character. Never remove it from 搜一下.
+const taskWords=new Intl.Segmenter('zh-Hans',{granularity:'word'})
+function spokenTaskTerm(verb:string,term:string) {
+  const word=spokenSearchEnd(term.replace(/^([\p{Script=Han}]{2,24})啊$/u,'$1'))
+  if(verb!=='搜'||!/^下[\p{Script=Han}]{2,24}$/u.test(word)||
+    /^下(?:[一二三四五六七八九十几每个周月期届旬季半次批轮单发线级属架载调跌滑降班部方行城游]|年(?![初中底末])|星期|礼拜)/u.test(word))return word
+  // ICU may split 年中 into two characters. It still denotes a time
+  // within a year, unlike the relative period 下年 or 下年度.
+  if(/^下年[初中底末]/u.test(word))return word.slice(1)
+  const segments=taskWords.segment(word)
+  return segments.containing(0)?.segment==='下'&&(segments.containing(1)?.segment.length??0)>=2?word.slice(1):word
+}
+
+function linkedTaskEdits(raw:string) {
+  if(raw.length>122||/[\r\n?？]|[，,]\s*$/u.test(raw))return
+  const text=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
+  const prefix=/^((?:把|将)?(?:任务)?(?:状态|类型)[\p{Script=Han}]{1,10}?(?:[已以](?:开启|完成|暂停)|全部类型|全部|组[件建]任务|全局任务))/u.exec(text)
+  if(!prefix)return
+  const first=taskAssignment(prefix[1]!)
+  if(!first)return
+  const remaining=text.slice(prefix[0].length).replace(nextCondition,'')
+  const second=taskAssignment(remaining.replace(conditionsEnd,''))
+  if(second&&first.cell.field!==second.cell.field)
+    return {first,second,ending:''}
+  const action=/^(?:搜一搜|搜(?!索)(?![词框栏])|(?:搜索|检索|查找)(?![词框栏]|条件|内容|范围|关键[字词]))(?:一下)?/u.exec(remaining)
+  const assign=/^(?:把|将)?(?:搜索词|检索词|关键[字词])(?:改成|改为|换成|设为|设成|射程)/u.exec(remaining)
+  const verb=action??assign
+  if(!verb)return
+  const word=remaining.slice(verb[0].length)
+  const tail=/([，, ]*)(现在就做|谢谢你?|就好|就行)$/u.exec(word)
+  const term=tail?word.slice(0,tail.index):word
+  const literal=action?spokenTaskTerm(verb[0],term):spokenSearchEnd(term)
+  if(!literal||!taskSearchCells(first.cell,literal)||/现在就|谢谢|马上|执行|回到|发给|打开|等下|是吗|改回|点击|新建|密码|可以|已经|要不|才对|就是|的意思|这[个组]词|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(literal))return
+  return {first,second:{cell:{field:'search',id:literal},literal:!verb[0].endsWith('射程')},ending:tail?.[2]??'',boundary:!!tail?.[1],particle:term.match(/[啊吧呗]$/u)?.[0]}
+}
+
+// A fallback may recognize a valid single selector in one hearing even
+// when the other contains two. Require both fields before any write.
+export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[]) {
+  const pair=linkedTaskEdits(raw)
+  if(!pair)return
+  for(const {cell} of [pair.first,pair.second]){
+    if(!changes.some(c=>c.field===cell.field&&c.value===cell.id))throw Error(noScope)
+  }
+}
+
+function pairedTaskEdits(raw:string,peer:string) {
+  const a=linkedTaskEdits(raw),b=linkedTaskEdits(peer)
+  if(!a||!b)return
+  if(a.ending!==b.ending||a.particle!==b.particle||a.ending&&!a.boundary&&!b.boundary)throw Error(noScope)
+  const cells:Cell[]=[]
+  for(const slot of ['first','second'] as const){
+    const x=a[slot],y=b[slot]
+    if(x.cell.field!==y.cell.field||x.cell.id!==y.cell.id||!x.literal&&!y.literal)throw Error(noScope)
+    cells.push(x.cell)
+  }
+  return cells
 }
 
 // A casual address or emphasis can hide a second action from the batch
@@ -690,7 +774,7 @@ export function categoryKeyword(text: string) {
 
 export function batchCandidate(text: string, surface: string) {
   if(currentKeyword(text,surface))return true
-  if (surface==='scheduled' && taskFilterLookup(text)!==undefined) return true
+  if (surface==='scheduled' && (linkedTaskEdits(text)||taskFilterLookup(text)!==undefined)) return true
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true
   if (surface === 'scheduled' && politeAssignments(text)) return true
@@ -790,6 +874,12 @@ function filterKeyword(raw: string, surface: string) {
   return { words:text.replace(/[，,、]/gu,''), facets, value }
 }
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  // Once both readings identify the same two edits, use their exact
+  // boundaries before parsing the generic single-keyword form.
+  if (surface === 'scheduled' && local) {
+    const agreed=pairedTaskEdits(raw,local)
+    if(agreed)return agreed
+  }
   const request=currentKeyword(raw,surface),heard=local&&currentKeyword(local,surface)
   if(request||heard){
     if(!request||!heard||JSON.stringify(request)!==JSON.stringify(heard))throw Error(noScope)
@@ -893,7 +983,7 @@ function disputedFilterLookup(raw: string) {
 // search action. A question about the current search box is not an edit.
 export function needsTaskLookup(raw:string) {
   const text=raw.replace(/[\s，,。.!！]/gu,'')
-  return /(?:状态|类型)(?:筛选)?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|选[中为成择]?|筛选?[成为到])(?:已开启|已暂停|已完成|全部(?:类型)?|全局任务|组件任务)(?:然后再?|接着再?|再|并且|顺便)(?:帮我|给我|替我)?(?:搜(?!索[栏框词])|查找|检索(?![框栏词]))/u.test(text)
+  return /(?:状态|类型)(?:筛选[栏框]?|[这那](?:边|里|儿|一?[栏项]))?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|挑|选[中为成择]?|筛选?[成为到])(?:[已以](?:开启|暂停|完成)|全部(?:类型)?|全局任务|组[件建]任务)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围|关键[字词]))|(?:查找|检索)(?![框栏词]|条件|内容|范围)|(?:把|将)?(?:关键[字词]|检索词|搜索词)(?:改[成为]|设[为成]|换成))/u.test(text)
 }
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {

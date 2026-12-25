@@ -2,7 +2,7 @@ import { choiceSequence, disputedTabSearch, publicTabPair, retryChoiceHint } fro
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { batchWitness, listBatch, needsTaskLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
+import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
@@ -726,6 +726,11 @@ export class ClientInterface {
     }
     if (view.surface === 'scheduled' || view.surface === 'integrations') {
       if (steps.some(step=>'field' in step && step.field !== 'search')) assertRetainedQuery(text,local,plan?.expectedQuery)
+      if(view.surface==='scheduled'&&steps.length){
+        const edits=steps.filter(step=>'field' in step)
+        assertTaskEdits(text,edits)
+        if(local)assertTaskEdits(local,edits)
+      }
       // Check the assembled plan after both exact-batch and corroborated
       // search paths. Neither can silently leave half the request behind.
       if (view.surface==='scheduled' && steps.some(step=>'field' in step) &&

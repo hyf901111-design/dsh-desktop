@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest'
-import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
-import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
+import { interfaceFields, type InterfaceChange, type InterfaceSnapshot } from '../src/shared/command-interface'
+import { assertTaskEdits, listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
 import { controlIntent } from '../src/main/quick-command/interface-activation'
 import { literalFilter, pairedFilterRequest, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
@@ -45,6 +45,39 @@ const tasks: InterfaceSnapshot = {
   },
   selected: { status: 'all', type: 'all' },
 }
+
+it('keeps every named task selector and the whole search literal in both readings',()=>{
+  for(const field of ['status','type'] as const){
+    const selector=field==='status'?'状态':'类型'
+    const other=field==='status'?'type':'status'
+    const second=field==='status'?'类型':'状态'
+    for(const [value,label] of Object.entries(interfaceFields[field])){
+      // Object.entries widens keys even though they come from this field's menu.
+      const edit={field,value} as InterfaceChange
+      const head='帮忙把任务'+selector+'这边改成'+label
+      for(const [next,option] of Object.entries(interfaceFields[other])){
+        const both=head+'，再将'+second+'那一栏选中'+option+'吧'
+        const plan=[edit,{field:other,value:next} as InterfaceChange]
+        expect(listBatch(both,both.replace('，',''),tasks)?.steps,both).toEqual(plan)
+        expect(()=>assertTaskEdits(both,[edit])).toThrow()
+        expect(()=>assertTaskEdits(both,plan)).not.toThrow()
+      }
+      for(const stem of ['下年度','下周','下单','下载','下个月','年中','本月']){
+        const term=stem+'进度'
+        const both=head+'，再把检索词设成'+term+'，谢谢。'
+        const peer=both.replace(/[，。]/gu,'').replace('设成','射程')
+        expect(listBatch(both,peer,tasks)?.steps,both).toEqual([edit,{field:'search',value:term}])
+        expect(()=>assertTaskEdits(both,[edit])).toThrow()
+      }
+      for(const word of ['下周总结','下载进度','下单明细','下年度成本','下半年计划','天气','年中报告']){
+        const both=head+'，顺便搜'+(word.startsWith('下')?'':'下')+word+'吧'
+        expect(listBatch(both,both.replace('，',''),tasks)?.steps,both).toEqual([edit,{field:'search',value:word}])
+        expect(()=>listBatch(both,both.replace(word,'月结'),tasks)).toThrow()
+      }
+    }
+  }
+})
+
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
 it('checks both readings before a scoped keyword edit or a named result view',()=>{
