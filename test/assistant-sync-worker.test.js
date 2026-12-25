@@ -76,7 +76,7 @@ async function json(pending, status = 200) {
 describe('account-bound assistant sync', () => {
   it('locks primary names on old conversations, directory changes and local profile writes without renaming children', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ework-locked-primary-'))
-    const main = 'athena:personal', child = 'athena:' + randomUUID()
+    const main = 'athena:personal', child = 'athena:' + randomUUID(), seat = 'assistant-' + randomUUID()
     let store = new MessagingStore(root, 'alice')
     const directory = (name, peerName) => ({
       self: { id: 'alice', name }, organization: { id: 'org', name: '演练' },
@@ -86,7 +86,7 @@ describe('account-bound assistant sync', () => {
         { id: 'direct', ownerId: 'bob', memberIds: ['alice', 'bob'], name: '手动名乙',
           contactAssistant: { id: 'b', ownerId: 'bob', requesterId: 'alice', character: 'zeus', name: '手动名乙' } },
         { id: 'team', ownerId: 'alice', memberIds: ['alice', 'bob'], name: '项目组', assistants: [
-          { id: 'a', ownerId: 'alice', profileId: main, name: '手动名甲' },
+          { id: seat, ownerId: 'alice', profileId: main, name: '手动名甲' },
           { id: 'b', ownerId: 'bob', profileId: main, name: '手动名乙' },
           { id: 'c', ownerId: 'alice', profileId: child, name: '速记' }
         ] }
@@ -102,6 +102,11 @@ describe('account-bound assistant sync', () => {
       expect(store.directory().rooms[1].assistants.map(a => a.name)).toEqual(['小林的数字分身', '小林的数字分身', '小林的速记'])
       store.saveAthenaProfile({ ...profile, name: '再次尝试改名' })
       expect(store.assistantSyncProfile(main, []).name).toBe('小林的数字分身')
+      // Simulate an existing pre-upgrade draft with the original picker
+      // metadata. Literal examples and unselected text must stay as typed.
+      const draft = { conversationId: 'group:team', attachments: [], mentions: [seat],
+        text: '@小林的手动名甲 请复核，示例 `@小林的手动名甲`', labels: [{ id: seat, name: '小林的手动名甲' }] }
+      store.db.prepare('INSERT OR REPLACE INTO drafts VALUES(?, ?)').run(draft.conversationId, JSON.stringify(draft))
       store.saveDirectory(directory('林一', '林二'))
       store.upsertConversation(old, 2)
       store.close()
@@ -112,6 +117,8 @@ describe('account-bound assistant sync', () => {
       expect(store.conversation('group:direct').title).toBe('林二的数字分身')
       expect(store.directory().contactAssistants[0].name).toBe('林二的数字分身')
       expect(store.directory().rooms[1].assistants.map(a => a.name)).toEqual(['林一的数字分身', '林二的数字分身', '林一的速记'])
+      expect(store.draft(draft.conversationId)).toMatchObject({
+        text: '@林一的数字分身 请复核，示例 `@小林的手动名甲`', mentions: [seat] })
       expect(store.athenaProfile(child).name).toBe('速记')
     } finally {
       store.close()

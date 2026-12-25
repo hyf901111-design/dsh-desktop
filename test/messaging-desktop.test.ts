@@ -20,6 +20,7 @@ function account() {
   const listeners = new Set<() => void>()
   return {
     accountId: 'account-a',
+    get messagingDisplayName() { return this.accountId === 'account-b' ? '乙方同事' : this.accountId },
     generation: 0,
     authenticated: true,
     switchTo(id: string) {
@@ -130,7 +131,7 @@ describe('desktop messaging', () => {
     })
     const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
     expect(snapshot.conversations.find(row => row.id === conversationId)).toMatchObject({
-      title: room.name, lastMessage: { id: answer.id }
+      title: '同事乙与account-a的数字分身的会话', lastMessage: { id: answer.id }
     })
     const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
     expect(thread.messages.map(item => item.senderId)).toEqual([bot.requesterId, bot.id])
@@ -443,10 +444,10 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'athena-models', accountId: identity.accountId })).resolves.toEqual(groups)
     await expect(service.request({ ...saveProfile, profile: { ...profile, model: { ...model, provider: 'unlisted' } } })).rejects.toThrow('所选模型已不在模型列表')
     await expect(service.request({ ...saveProfile, profile: { ...profile, character: 'custom-url' } })).rejects.toThrow('助手设置无效')
-    await expect(service.request(saveProfile)).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(service.request(saveProfile)).resolves.toEqual({ ...profile, name: 'account-a的数字分身' })
     await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({
-      assistant: { name: 'Achilles', character: 'achilles' },
-      conversations: [{ id: beforeRename.id, updatedAt: beforeRename.updatedAt, title: 'Achilles' }]
+      assistant: { name: 'account-a的数字分身', character: 'achilles' },
+      conversations: [{ id: beforeRename.id, updatedAt: beforeRename.updatedAt, title: 'account-a的数字分身' }]
     })
     await send('刚才保存了什么？')
     await vi.waitFor(async () => expect(await messages()).toEqual(['创建演示并写入表格', '已经保存验收演示与表格', '刚才保存了什么？', '记得上一轮的演示与表格']))
@@ -455,9 +456,9 @@ describe('desktop messaging', () => {
     expect(renewed!.sessionId).not.toBe(before!.sessionId)
     expect(renewed!.id).toBe(before!.id)
     expect(renewed!.history?.map(item => item.text)).toEqual(['创建演示并写入表格', '已经保存验收演示与表格'])
-    expect(original!.profile).toEqual({ name: 'Athena', persona: '' })
+    expect(original!.profile).toEqual({ name: 'account-a的数字分身', persona: '' })
     expect(original!.model).toBeUndefined()
-    expect(before!.profile).toEqual({ name: 'Achilles', persona: profile.persona })
+    expect(before!.profile).toEqual({ name: 'account-a的数字分身', persona: profile.persona })
     expect(before!.model).toEqual(model)
     expect(renewed!.model).toEqual(model)
     expect(renewed!.profile).toEqual(before!.profile)
@@ -467,9 +468,9 @@ describe('desktop messaging', () => {
     identity.switchTo('account-b')
     await expect(service.request({ action: 'athena-models', accountId: 'account-a' })).rejects.toThrow('登录账号已切换')
     await expect(service.request(saveProfile)).rejects.toThrow('登录账号已切换')
-    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ character: 'athena', name: 'Athena', persona: '' })
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ character: 'athena', name: '乙方同事的数字分身', persona: '' })
     identity.switchTo('account-a')
-    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ ...profile, name: 'account-a的数字分身' })
     await expect(messages()).resolves.toContain('已经保存验收演示与表格')
     await expect(service.request({ ...saveProfile, profile: { ...profile, model: undefined } })).resolves.not.toHaveProperty('model')
   })
@@ -757,14 +758,14 @@ describe('desktop messaging', () => {
     await expect(service.request({ ...command, assistantId: 'athena:' + randomUUID() })).rejects.toThrow('找不到')
     expect(interpretBrief).not.toHaveBeenCalled()
     const plan = await service.request(command) as import('../src/shared/assistant-plan').AssistantPlan
-    expect(plan.settings).toMatchObject({ ...draft, skillIds: ['notes'], knowledgeFolderId: folder.id })
+    expect(plan.settings).toMatchObject({ ...draft, name: 'account-a的数字分身', skillIds: ['notes'], knowledgeFolderId: folder.id })
     expect(plan.memory).toEqual({ enabled: true, count: 1, change: false })
     expect(read).toHaveBeenCalledWith(accountId, MESSAGING_ATHENA, expect.any(Function), { type: 'document-read' })
     const prompt = interpretBrief.mock.calls[0]![0]
     expect(prompt).toContain(brief.capabilities)
     expect(prompt).not.toMatch(/本机资料甲|不可发送的私人偏好|本地技能内容|Athena/u)
     expect(JSON.stringify(plan)).not.toContain('不可发送的私人偏好')
-    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...draft, persona: '' })
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...draft, name: 'account-a的数字分身', persona: '' })
     const save = { action: 'save-athena-profile', accountId, profile: plan.settings }
     skill.enabled = false
     await expect(service.request(save)).rejects.toThrow('停用')
@@ -880,7 +881,7 @@ describe('desktop messaging', () => {
     expect(nextTurn.history).toBeUndefined()
     await service.request({ action: 'remove-conversation', accountId, conversationId: MESSAGING_ATHENA })
     await expect(thread(MESSAGING_ATHENA)).resolves.toMatchObject({ messages: [] })
-    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...profile, name: '主助手' })
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...profile, name: 'account-a的数字分身' })
     expect((await thread(child.id)).messages).toHaveLength(2)
   })
 
@@ -928,7 +929,7 @@ describe('desktop messaging', () => {
     const other = await create('另一助手')
     expect(child.id).not.toBe(other.id)
     await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
-    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ assistant: { name: 'Athena' },
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ assistant: { name: 'account-a的数字分身' },
       subAssistants: [{ id: child.id, name: profile.name }, { id: other.id, name: '另一助手' }] })
     const send = (conversationId: string, text: string) => service.request({ action: 'send', conversationId, text })
     const thread = (conversationId: string) => service.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
@@ -1041,7 +1042,7 @@ describe('desktop messaging', () => {
     await service.request({ action: 'refresh' })
     await service.request({ action: 'set-visible-thread', conversationId })
     const original = await service.request({ action: 'send', conversationId,
-      text: '@群主的Athena 和其他智能体一起汇总，生成一个 Markdown 文件', mentions: [lead.id] }) as MessagingMessage
+      text: '@account-a的数字分身 和其他智能体一起汇总，生成一个 Markdown 文件', mentions: [lead.id] }) as MessagingMessage
     const helperIds = ['assistant-' + randomUUID(), 'assistant-' + randomUUID()] as const
     const [alphaId, betaId] = helperIds
     const base = { senderName: '同伴', roomId: room.id, mentions: [], attachments: [], createdAt: original.createdAt + 10 }
@@ -1091,13 +1092,13 @@ describe('desktop messaging', () => {
       if (route === '/rooms/with-assistants') {
         const { id, name, memberIds, assistants } = jsonRequest(init)
         room = { id, name, memberIds: [accountId, ...memberIds], ownerId: accountId,
-          assistants: assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({ ...assistant, ownerId: accountId, name: '群主的' + assistant.name })) }
+          assistants: assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({ ...assistant, ownerId: accountId, name: assistant.profileId === MESSAGING_ATHENA ? '群主的数字分身' : '群主的' + assistant.name })) }
         return Response.json({ room })
       }
       if (route === '/rooms/invite-with-assistants') {
         const { assistants } = jsonRequest(init)
         const added = assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({
-          ...assistant, ownerId: accountId, name: '群主的' + assistant.name
+          ...assistant, ownerId: accountId, name: assistant.profileId === MESSAGING_ATHENA ? '群主的数字分身' : '群主的' + assistant.name
         }))
         room = { ...room!, assistants: [...room!.assistants!, ...added], joinNotices: [{
           id: 'assistant-invitation', createdAt: 4, people: added.map(({ id, name, character }: typeof added[number]) => ({
@@ -1549,7 +1550,7 @@ describe('desktop messaging', () => {
     await vi.waitFor(async () => {
       const state = await thread()
       expect(state.groupAssistantTyping?.sort()).toEqual([agent.id, peer.id].sort())
-      expect(state.groupAssistantProgressById).toEqual({ [agent.id]: '正在处理 Apollo', [peer.id]: '正在处理 ' + peer.name.replace('群主的', '') })
+      expect(state.groupAssistantProgressById).toEqual({ [agent.id]: '正在处理 Apollo', [peer.id]: '正在处理 ' + peer.name })
       expect(pending.size).toBe(2)
     })
     const turns = run.mock.calls.slice(-2).map(([turn]) => turn)
@@ -1592,11 +1593,13 @@ describe('desktop messaging', () => {
     const groupSessions = new Set<string>()
     for (const [name, character, stale] of [['Paris', 'paris', peer.name], ['Achilles', 'achilles', '群主的Paris'],
       ['Paris', 'paris', '群主的Achilles'], ['Achilles', 'achilles', '群主的Paris']] as const) {
-      await service.request({ action: 'save-draft', conversationId: group.id, mentions: [peer.id], text: '@' + stale + ' 继续' })
+      // The draft uses the locked label, while a peer running an older
+      // version can still address the same seat with its previous alias.
+      await service.request({ action: 'save-draft', conversationId: group.id, mentions: [peer.id], text: '@' + peer.name + ' 继续' })
       await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
         profile: { name, character, persona: '' } })
       const current = await service.request({ action: 'refresh' }) as MessagingSnapshot
-      const label = '群主的' + name
+      const label = '群主的数字分身'
       expect(current.directory?.rooms.find(row => row.id === room!.id)?.assistants?.filter(item => item.id === peer.id))
         .toMatchObject([{ name: label, character, profileId: MESSAGING_ATHENA }])
       expect((await thread()).draft).toMatchObject({ text: '@' + label + ' 继续', mentions: [peer.id] })
@@ -1614,7 +1617,7 @@ describe('desktop messaging', () => {
       const turns = run.mock.calls.slice(turnIndex).map(([turn]) => turn)
       expect(turns).toHaveLength(2)
       for (const turn of turns) {
-        expect(turn.profile?.name).toBe(name)
+        expect(turn.profile?.name).toBe(label)
         expect(groupSessions.has(turn.sessionId)).toBe(false)
         groupSessions.add(turn.sessionId)
       }
@@ -1630,7 +1633,7 @@ describe('desktop messaging', () => {
     writeFileSync(join(localDirectory, '验收清单.txt'), '合成测试')
     const identity = account()
     const accountId = identity.accountId
-    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: directory(accountId).self.name + '的Athena',
+    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: directory(accountId).self.name + '的数字分身',
       profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
     const room = { id: '22222222-2222-4222-8222-222222222222', name: '验收预览群', memberIds: [accountId, 'contact-b'], assistants: [seat] }
     const group = 'group:' + room.id
@@ -2876,7 +2879,7 @@ describe('desktop messaging', () => {
     await expect(manage({ operation: 'remove', memberId: seat.id })).resolves.toMatchObject({ assistants: [] })
     await expect(service.request({ action: 'send', conversationId, text: '@旧席位 你好', mentions: [seat.id] }))
       .rejects.toThrow('只能提及当前会话中的成员')
-    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toMatchObject({ name: 'Athena' })
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toMatchObject({ name: 'account-a的数字分身' })
     const events = [...notices!, ...room.assistantDepartures!]
     expect((await service.request({ action: 'thread', conversationId }) as MessagingThread).joinNotices).toEqual(events)
     await service.request({ action: 'refresh' })

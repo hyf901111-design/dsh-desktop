@@ -83,6 +83,7 @@ type Options = {
   root: string
   account: {
     readonly accountId?: string
+    readonly messagingDisplayName?: string
     readonly generation: number
     readonly authenticated: boolean
     subscribeSessionChanged(listener: () => void): () => void
@@ -387,7 +388,7 @@ export class MessagingService {
     const session: Session = this.session = {
       accountId: account.accountId,
       generation: account.generation,
-      store: new MessagingStore(this.options.root, account.accountId),
+      store: new MessagingStore(this.options.root, account.accountId, account.messagingDisplayName),
       abort: new AbortController(),
       status: 'connecting',
       refreshedAt: null,
@@ -2130,12 +2131,15 @@ export class MessagingService {
       }
       case 'plan-assistant': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
-        const { assistantId, brief, draft } = request
+        const { assistantId, brief } = request
         const creating = assistantId === undefined
         const existing = !creating && isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         const athena = this.options.athena
         if (!athena) throw Error('个人助手当前不可用。')
+        const draft = assistantId === MESSAGING_ATHENA && existing
+          ? { ...request.draft, name: existing.name }
+          : request.draft
         normalizeAthenaProfile({ ...assistantPlanDraft(draft), persona: assistantPersona(brief) })
         const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(15_000)])
         const [intent, folders, memory] = await Promise.all([

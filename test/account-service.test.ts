@@ -118,17 +118,21 @@ it('keeps the stable login while caching the managed display name for offline us
       : { user: { ...login, displayName } })
   }
   const { service, dir } = await setup({ fetch })
+  expect(service.messagingDisplayName).toBeUndefined()
   expect(await service.invoke('login', {})).toEqual({ user: { ...login, displayName } })
+  expect(service.messagingDisplayName).toBe('林知夏')
   online = false
   const restarted = new AccountService(dir, { fetch })
   services.push(restarted)
   await restarted.start()
   expect(await restarted.invoke('me', undefined)).toMatchObject({ user: { ...login, displayName } })
+  expect(restarted.messagingDisplayName).toBe('林知夏')
   displayName = null
   online = true
   expect(await restarted.invoke('me', undefined)).toEqual({ user: { ...login, displayName: null } })
   online = false
   expect(await restarted.invoke('me', undefined)).toMatchObject({ user: login })
+  expect(restarted.messagingDisplayName).toBe(login.username)
   expect(JSON.parse(await readFile(join(dir, 'account-identity'), 'utf8')).displayName).toBeUndefined()
 })
 it('rejects unauthenticated local bridge calls and requires a logged-in account', async () => {
@@ -215,7 +219,9 @@ it('restores the cached public account after an offline restart until revocation
   await restarted.start()
   expect(await restarted.invoke('me', {})).toEqual({ user, error: { code: 'ACCOUNT_SERVICE_UNAVAILABLE' } })
   expect(await restarted.invoke('me', {})).toEqual({ user, error: { code: 'ACCOUNT_SERVICE_UNAVAILABLE' } })
+  expect(restarted.messagingDisplayName).toBe('tester')
   expect(await restarted.invoke('me', {})).toEqual({ error: { code: 'LOGIN_REQUIRED' } })
+  expect(restarted.messagingDisplayName).toBeUndefined()
   expect(await restarted.invoke('me', {})).toEqual({ user: null })
   await expect(readFile(join(dir, 'account-session'))).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(readFile(join(dir, 'account-identity'))).rejects.toMatchObject({ code: 'ENOENT' })

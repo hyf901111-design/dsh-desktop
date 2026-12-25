@@ -90,6 +90,12 @@ export class AccountService {
   get accountId(): string | undefined {
     return this.authenticated ? this.identity?.id : undefined
   }
+  // Before the first directory response (or offline), use only the
+  // authenticated account's own profile, never its opaque identifier.
+  get messagingDisplayName(): string | undefined {
+    const profile = this.authenticated ? this.identity?.profile : undefined
+    return profile?.displayName?.trim() || profile?.username
+  }
   private async rememberIdentity(user: unknown): Promise<boolean> {
     const identity = readAccountIdentity(user)
     if (!identity || !this.token) return false

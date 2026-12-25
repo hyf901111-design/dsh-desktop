@@ -31,7 +31,7 @@ export class MessagingStore {
   private readonly db: DatabaseSync
   private displayName?: string
 
-  constructor(root: string, private readonly owner: string) {
+  constructor(root: string, private readonly owner: string, private readonly accountName?: string) {
     const directory = join(root, createHash('sha256').update(owner).digest('hex'))
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const path = join(directory, 'messages.sqlite')
@@ -644,7 +644,7 @@ export class MessagingStore {
   verifiedPrimaryName() {
     if (this.displayName === undefined) {
       const self = this.storedDirectory()?.self
-      this.displayName = self?.id === this.owner ? self.name : ''
+      this.displayName = (self?.id === this.owner && self.name) || this.accountName || ''
     }
     return this.displayName ? primaryName(this.displayName) : undefined
   }
