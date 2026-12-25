@@ -65,7 +65,7 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // complete request to its fixed center control. An explicit owner is
 // a constraint on the current view, never a request to navigate there.
 const ownerFields = new Map([['知识库','library'], ['插件中心','category'], ['定时任务','status']])
-const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?(?:直接)?/u
+const selectorHead = /^(?:把|将|在|从)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里|[这那]儿)?,?(?:帮我|给我|就)?(?:直接)?/u
 function selectorFirst(text: string, preview = false) {
   if (text.length > 54 || !/标签|选项卡|页签|分类|类别/u.test(text)) return
   const body = text.replace(/^(?:(?:来|嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
@@ -79,8 +79,8 @@ function selectorFirst(text: string, preview = false) {
   // also handles combinations with an existing search or a readback.
   if (category && !head[3]) return
   const rest = statement.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
-  const label = /^(?:点击|点开|点|选择|选中|选|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
-    ?? /^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
+  const label = /^(?:点击|点开|点|选择|选中|选|挑选?|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
+    ?? /^(?:把|将)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
     ?? (head[3] ? /^(?:叫|名叫)([\p{Script=Han}a-z]{2,4})的[这那]个(?:点选中?|选中|点开|点一下)$/u.exec(rest)?.[1] : undefined)
   if (!label) return
   const field = head[1] && ownerFields.get(head[1])
@@ -95,14 +95,17 @@ function selectorFirst(text: string, preview = false) {
 // an additional operation or a past-tense report invalidates the match.
 function namedOption(text: string): ControlLookup | undefined {
   if (text.length>60 || !/标签|选项卡|页签|分类|类别|状态/u.test(text)) return
-  const subject=text.replace(/^来吧,?(?=(?:点|选))/u,'').replace(choiceIntro,'').replace(/^(?:[哎嘿],?)?(?:你,?)?(?:赶紧|立刻|快点?|请你?|帮我|给我|替我|现在就?){0,3}/u,'')
+  const subject=text.replace(/^来吧,?(?=(?:点|选))/u,'').replace(choiceIntro,'').replace(/^(?:[哎嘿],?)?(?:你,?)?(?:(?:赶紧|立刻|快点?|请你?|帮我|给我|替我|现在就?),?){0,3}/u,'')
     .replace(/,?(?:就行|就好|吧|呗|呀|哈|啊)$/u,'')
   const first=/^(?:我,?)?(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(subject)
   const field=/^我?[把将在从]?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|之中|中|内|这儿|这里)?的?,?(?:给我|帮我)?/u.exec(subject)
   const rest=field&&subject.slice(field[0].length)
   const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?),?(?:给我|帮我)?(?:选上|选中|点一下)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
-  const label=first?.[2]??tail
-  const role=first?.[1]??field?.[1]
+  // A role added after a pause still qualifies this one exact option.
+  // Require an explicit selection and a complete location, never a row.
+  const after = /^(?:我要|我)?(?:选[择中]?|挑选?|点选)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}),?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内|[这那][里儿])的(?:[这那]个)?$/u.exec(subject)
+  const label=first?.[2]??tail??after?.[1]
+  const role=first?.[1]??field?.[1]??after?.[2]
   if(!role||!label)return
   const name=/^(?:分类|类别)$/u.test(role)?'category':role.endsWith('状态')?'status':undefined
   const options=[...choiceLabels].filter(([id,title])=>

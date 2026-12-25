@@ -225,6 +225,10 @@ it.each([
   ['knowledge','library','memory','选标签经验记忆','选标签，经验记忆。'],
   ['knowledge','library','memory','请选一下页签里面那个经验记忆','请选一下页签里面那个经验记忆。'],
   ['integrations','category','apps','帮我选分类里的应用','帮我选分类里的应用。'],
+  ['integrations','category','skills','请从类别那儿挑选技能','请从类别那儿，挑选技能。'],
+  ['integrations','category','apps','快我要选应用分类里面的','快，我要选应用，分类里面的。'],
+  ['integrations','category','apps','请在分类里把应用点开','请在分类里把应用点开。'],
+  ['knowledge','library','memory','帮我挑选经验记忆标签里面的','帮我挑选经验记忆，标签里面的。'],
   ['scheduled','status','paused','点状态里的已暂停','点状态里的已暂停。'],
 ])('selects the given role and label only inside the active list %s %s %s',async (surface,field,value,local,remote)=>{
   const {run,page,probe,state,navigate,interpret}=await fixture(surface)

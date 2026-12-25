@@ -125,6 +125,19 @@ it('checks both readings before a scoped keyword edit or a named result view',()
   }
 })
 
+it('binds an explicit lookup to the named list section even without a separate navigation verb',()=>{
+  for (const place of ['一栏','那一栏','这一栏']) {
+    const spoken = '请从插件中心的技能'+place+'找一下云盘'
+    expect(choiceSequence(spoken+'。',spoken)).toMatchObject({
+      go:'plugin', change:{field:'category',value:'skills'}, query:'云盘'
+    })
+    for (const other of [spoken.replace('技能','应用'),spoken.replace('云盘','存储'),spoken+'有几个？',
+      spoken+'然后停用',spoken.replace('插件中心','定时任务'), '如果'+spoken]) {
+      expect(()=>choiceSequence(spoken,other),other).toThrow()
+    }
+  }
+})
+
 it('requires a Chinese search verb and verbatim page, category and term on both sides of an alias',()=>{
   const request='请去插件中心，MCP分类，搜使用说明。'
   const spoken='请去插件中心MCP分类so使用说明'
@@ -577,6 +590,9 @@ it('takes the search term before the verb only with an explicit list and two com
     ['诶，把列表里的检索词改成返工安排吧。','返工安排'],
     ['嘿，请将当前列表中的关键词换成旅行手册。','旅行手册'],
     ['哎，你可以帮我把这个列表里的搜索词改成展馆吗？','展馆'],
+    ['请把列表里的检索词改成档案吧，快点儿。','档案'],
+    ['把这个列表里的查询词改成云盘呗，赶紧。','云盘'],
+    ['把列表里的搜索词改成跑得快点。','跑得快点'],
   ] as const) {
     const other=q.replace(/[，。？！]/gu,'')
     expect(libraryBatch(q,other,base)).toEqual({...base,query:word})

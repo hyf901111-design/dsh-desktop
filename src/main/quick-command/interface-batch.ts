@@ -367,7 +367,7 @@ function listReplacement(raw: string) {
   const rest = asking ? object.replace(/([吗呢])[？?，,]?谢谢$/u,'$1').replace(/[？?]$/u,'') : object
   // A restatement can only point back to this very term. Never store
   // a second search (or an unfinished one) as part of the first term.
-  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?(?:现在就[改做办弄搞]|这次就?[查找搜]这个))?)$/u.exec(rest)!
+  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛][，,]?(?:快点儿?|赶紧|马上|立刻)|[呗吧呀啊哦嘛]?(?:[，,]?(?:现在就[改做办弄搞]|这次就?[查找搜]这个))?)$/u.exec(rest)!
   const term = rest.slice(0,end.index)
   if (/这次就?[查找搜]/u.test(term)) return false
   if (plan && (!end[0].includes('现在就') ||
