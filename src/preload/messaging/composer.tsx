@@ -1,3 +1,4 @@
+import { mentionAt, moveMention } from '../../shared/chat-behavior'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { refreshDraftMentions, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, IconButton, imageMime, PersonRow, summary, type ReadAttachment } from './components'
@@ -87,10 +88,9 @@ export function Composer({ draft, people, group, textOnly, busy, reply, change, 
       return person && person.groupMentionEnabled !== false && value.includes(`@${person.name}`)
     })
     change({ text: value, mentions })
-    const token = group ? /(?:^|\s|[，。！？；：、])@([^\s@，。！？；：、]*)$/u.exec(value.slice(0, index)) : null
-    const query = token?.[1]
-    if (query !== undefined) {
-      setMention({ from: index - 1 - query.length, to: index, query, index: 0 })
+    const token = group ? mentionAt(value, index) : undefined
+    if (token) {
+      setMention(token)
       setPop('mention')
     } else if (pop === 'mention') setPop(undefined)
   }
@@ -154,7 +154,7 @@ export function Composer({ draft, people, group, textOnly, busy, reply, change, 
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               if (mentionable.length) setMention(previous => ({ ...previous,
-                index: ((highlighted ? mentionable.indexOf(highlighted) : 0) + (event.key === 'ArrowUp' ? mentionable.length - 1 : 1)) % mentionable.length }))
+                index: moveMention(highlighted ? mentionable.indexOf(highlighted) : 0, mentionable.length, event.key) }))
               return
             }
             if (event.key === 'Enter' && !event.shiftKey) {

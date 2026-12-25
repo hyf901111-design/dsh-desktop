@@ -1,3 +1,4 @@
+import { groupMessage } from '../../shared/chat-behavior'
 import { isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
 import { directedGroupTasks } from '../../shared/group-assistant-addresses'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
@@ -45,12 +46,6 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
   return actions
 }
 
-function timeSeparator(message: MessagingMessage, earlier?: MessagingMessage) {
-  return !earlier || message.createdAt - earlier.createdAt >= 5 * 60 * 1000 ||
-    new Date(earlier.createdAt).toDateString() !== new Date(message.createdAt).toDateString()
-}
-
-const consecutiveMessageGap = 60_000
 const imagePreviewRuntime = { react: React, portal: createPortal, css: IMAGE_PREVIEW_CSS }
 const releaseImageUrl = (url: string) => URL.revokeObjectURL(url)
 
@@ -596,9 +591,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
         const highlighted = replyHighlight?.id === message.id
         const previousEntry = timeline[index - 1]
         const previousMessage = previousEntry && !('people' in previousEntry) ? previousEntry : undefined
-        const showTime = timeSeparator(message, previousMessage)
-        const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
-          message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
+        const { showTime, continued } = groupMessage(message, previousMessage)
         const parsedAgent = !message.recalled && message.text ? parseProactiveAgentMessage(message.text) : undefined
         const agentSender = parsedAgent?.agentName
         const displayMessage = agentSender ? { ...message, text: parsedAgent.body } : message
