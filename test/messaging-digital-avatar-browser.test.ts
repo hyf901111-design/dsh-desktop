@@ -37,7 +37,7 @@ it('edits the primary office model in four steps, saves the portable look and ke
       root.render(<>
         <button id="main" onClick={()=>show(MESSAGING_ATHENA)}>主智能体</button>
         <button id="child" onClick={()=>show(other)}>子智能体</button>
-        <div id="roster">
+        <div id="roster" className="im-contacts">
           <Avatar athena name={main.name} character={main.character} appearance={main.appearance} assistantOwnerId="tester"/>
           <ContactAssistantButton identity={{...main,ownerId:'tester'}} contactName="练习账号" open={()=>{}}/>
           {seats.map(person=><PersonRow key={person.id} person={person} onClick={()=>{}} />)}
@@ -61,6 +61,30 @@ it('edits the primary office model in four steps, saves the portable look and ke
     const image = roster.locator('.im-digital-avatar [data-render="model"] img')
     await expect.poll(() => image.count(), { timeout: 15000 }).toBe(3)
     const before = await image.first().getAttribute('src')
+    const unframed = async () => roster.locator('.im-digital-avatar').evaluateAll((nodes: HTMLElement[]) =>
+      nodes.every(node => {
+        const css = getComputedStyle(node)
+        return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.boxShadow === 'none' &&
+          css.borderRadius === '0px' && css.overflow === 'visible'
+      }))
+    expect(await unframed()).toBe(true)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect.poll(() => image.first().evaluate((el: HTMLElement) => getComputedStyle(el).animationName))
+      .toBe('im-figure-look')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await image.first().evaluate(async (el: HTMLImageElement) => {
+      await el.decode()
+      const c = document.createElement('canvas')
+      c.width = el.naturalWidth
+      c.height = el.naturalHeight
+      const ctx = c.getContext('2d')!
+      ctx.drawImage(el, 0, 0)
+      for (let x = 0; x < c.width; x += c.height) {
+        const tile = ctx.getImageData(x, 0, c.height, c.height).data
+        if (tile[3] !== 0 || tile[tile.length - 1] !== 0 || !tile.some((a, i) => i % 4 === 3 && a > 230)) return false
+      }
+      return true
+    })).toBe(true)
     expect(await roster.locator('.im-athena-avatar[data-character=apollo]').count()).toBe(1)
     const settings = page.getByRole('dialog', { name: '助手设置' })
     const editor = page.getByRole('dialog', { name: '编辑数字形象' })
@@ -191,6 +215,7 @@ it('edits the primary office model in four steps, saves the portable look and ke
     }})
     expect(style).toMatchObject({gender:2,style:1,long:true,glasses:2,smile:1,freckles:true,outfit:2,jacket:0x32887d,pants:0xe4ddc9})
     await expect.poll(() => image.count()).toBe(3)
+    expect(await unframed()).toBe(true)
     const heads = await image.evaluateAll((nodes: HTMLImageElement[]) => nodes.map(img=>img.src))
     expect(new Set(heads).size).toBe(1)
     expect(heads[0] !== before).toBe(true)

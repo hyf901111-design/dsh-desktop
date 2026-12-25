@@ -78,7 +78,7 @@ function release() {
 export function fallbackFace(person: Person, view: View = 'loop') {
   return (
     'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(view === 'loop' ? profileSVG(person, true) : menuIcon(look(person), view === 'outfit'))
+    encodeURIComponent(view === 'loop' ? profileSVG(person, true, false) : menuIcon(look(person), view === 'outfit'))
   )
 }
 
@@ -110,21 +110,11 @@ export function renderThumbnail(person: Person, view: View) {
       if (view === 'outfit') aim(camera, rig.body.position.y + 0.19, 0.973)
       else {
         const bun = cut === 5 || cut === 14 || cut === 17
-        const longer = view === 'hair' && style.long && !bun
-        const span =
-          cut === 17 || cut === 18
-            ? 1.01
-            : bun
-              ? 0.89
-              : longer
-                ? 0.946
-                : cut === 13 || cut === 15
-                  ? 0.908
-                  : cut >= 8
-                    ? 0.812
-                    : 0.735
-        const elevation =
-          cut === 17 ? 0.047 : bun ? 0.097 : longer && cut !== 18 ? -0.05 : cut >= 8 ? 0.083 : 0.048
+        const longer = style.long && !bun && cut !== 18
+        // Keep the entire outline, including the nape and braids, inside
+        // every frame of a transparent contact portrait.
+        const span = cut === 17 || cut === 18 ? 1.01 : bun ? 0.89 : longer ? 0.946 : cut >= 8 ? 0.812 : 0.735
+        const elevation = cut === 17 ? 0.047 : bun ? 0.097 : longer ? -0.05 : cut >= 8 ? 0.083 : 0.048
         aim(camera, rig.face.position.y + elevation, span)
       }
       renderer.setViewport(edge * i, 0, edge, edge)

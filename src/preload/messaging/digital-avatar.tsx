@@ -34,7 +34,7 @@ export function FigureImage({ person, view = 'loop' }: { person: Figure; view?: 
 
 export function DigitalAvatar({ person }: { person: Figure }) {
   return <span className="im-avatar im-digital-avatar" aria-hidden="true"
-    style={{ backgroundColor: ['#d4e4f3', '#dfe6d9', '#f5e1cd', '#e6dff2'][seedOf(person.id) % 4] }}>
+    style={{ '--im-portrait-tint': ['#d4e4f3', '#dfe6d9', '#f5e1cd', '#e6dff2'][seedOf(person.id) % 4] } as React.CSSProperties}>
     <FigureImage person={person} />
   </span>
 }
