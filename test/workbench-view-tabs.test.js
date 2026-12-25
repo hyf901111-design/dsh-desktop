@@ -8,6 +8,12 @@ it('retains the sequence of internal view requests separately from dashboard pag
   ['一个面板里两个页签：折线图、年度极值',['trace','peaks']],
   ['一张卡片内的页签依次为原始值 / 排名 / 累计占比',['raw','rank','share']],
   ['组件中用两个标签页切换逐时走势与逐时色阶',['trace','heat']],
+  ['一张卡片内三个页签，按顺序看原始报价、涨跌排行、报价对照。',['raw','movement','matrix']],
+  ['组件内部三个页签依次是匹配时段、逐时预报和原始数据。',['windows','trace','raw']],
+  ['一张卡片里两个页签，分别看出发时段和逐小时对照。',['windows','trace']],
+  ['同一个组件内两个标签页，先看原数再看出发时段。',['raw','windows']],
+  ['一张卡片内三个页签，先看原数，然后看逐时预报，最后看匹配时段。',['raw','trace','windows']],
+  ['同一个组件内的页签依次看年度对比、逐年差距和原数。',['annual','pair','raw']],
   ['同一个组件内的三个页签看事件详情、地图和原表。',['inspect','map','raw']]
  ])expect(requestedViewTabs(text),text).toEqual(tabs)
 })
@@ -15,6 +21,7 @@ it('retains the sequence of internal view requests separately from dashboard pag
 it('does not shrink a board, swallow an unknown operation or insert a named chart blindly',()=>{
  for(const text of ['在看板里用两个页签看年度对比、走势。','只要一个组件，比较各国数据。',
   '组件内两个页签，分别看排名、原数、累计占比。','组件内两个页签，分别看排名、分析师预测。',
+  '在看板上两个页签，匹配时段和原始预报。','组件内两个页签，分别看涨跌停预测和原始报价。',
   '不要在组件内做两个页签看排名、原表。','组件内三个页签看排名、排名和原数。'])
   expect(requestedViewTabs(text),text).toBeUndefined()
  for(const value of [['share','raw','raw'],['unknown','raw'],['rank',{}],['raw'],null])

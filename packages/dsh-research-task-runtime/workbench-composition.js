@@ -499,9 +499,15 @@ export function requestsWindow(request){
 export function panelComposition(panel,request,neighbors){
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
- if(tabs&&plan?.rows?.length&&!plan.together&&!plan.rules&&!plan.depthFilter&&!plan.noMap){
+ if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
   const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position'].includes(v.split(':')[0])))
-  if(!reserved)plan={...plan,tabs,first:tabs[0]==='raw'?'original':'composed'}
+  // Never synthesize a threshold or a price baseline from tab names.
+  // Preserve the actual recipe, and require the named sequence to include it.
+  const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&
+   /^ratio: 2\/[3456] change(?: asc)?$/u.test(plan.rows[0])&&tabs.includes('movement')
+  const windows=panel.publicData?.profile==='met-hourly'&&plan.rules&&plan.rows[0]==='where'&&tabs.includes('windows')
+  if((!reserved&&!plan.rules||movement||windows)&&(!tabs.includes('movement')||movement)&&(!tabs.includes('windows')||windows))
+   plan={...plan,tabs,first:tabs[0]==='raw'?'original':'composed'}
  }
  if(plan&&panel.publicData?.profile==='usgs-earthquakes'&&
    /(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止|不显示).{0,6}(?:地图|地理分布|震中分布|位置图)/u.test(request)){

@@ -39,15 +39,19 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   let supported=true
   for(const [i,key] of tabs.entries()){
    if(key==='raw')continue
-   const op=key==='annual'?'rank':key
+   const op=key==='annual'?(d.ledger?'ledger':'rank'):key==='movement'?'ratio':key==='windows'?'where':key
    if(!available.includes(op)||key==='annual'&&!year||
+      key==='movement'&&(!d.record?.quote||!cols.some(t=>/^ratio: 2\/[3456] change(?: asc)?$/u.test(t)))||
+      key==='windows'&&(!clock||!layout.rules||!found.includes('where'))||
       key==='trace'&&!temporal||key==='map'&&!geo||key==='share'&&temporal){
     supported=false
     break
    }
    let block=cols.find(v=>kind(v)===op)??op
    if(op==='rank')block=key==='annual'?'rank: name bar value spark':'rank: name bar value'
-   const label=key==='annual'?'年度对比':key==='share'?'累计份额':key==='rank'&&!temporal?
+   const label=key==='movement'?'涨跌排行':key==='windows'?'匹配时段':
+    key==='matrix'&&d.record?.quote?'报价对照':key==='trace'&&tabs.includes('windows')?'逐时预报':
+    key==='annual'?'年度对比':key==='share'?'累计份额':key==='rank'&&!temporal?
     /下载/u.test(d.name)?'下载排序':'排名':key==='trace'?'走势':names[op]
    if(!label||requested.some(v=>v.label===label)){supported=false;break}
    requested.push({id:requested.length?'angle-'+key:'analysis',rows:[block],label,place:i})
