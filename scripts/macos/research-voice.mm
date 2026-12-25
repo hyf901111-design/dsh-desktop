@@ -716,6 +716,21 @@ static double AddressedPause(NSString *words, double span) {
   if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.8, 3 * pace);
 
+  // A row or cell can be the topic of a question or of an edit.
+  // Keep the actual audio together. The eventual predicate and target
+  // still have to be established by both readers in the open sheet.
+  if (s.length <= 32 && ([s hasSuffix:@"行"] || [s hasSuffix:@"列"] ||
+                          [s hasSuffix:@"格"] || [s hasSuffix:@"格子"])) {
+    static NSRegularExpression *const reference = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:我|请你?|麻烦你?|帮我|给我|先|再){0,3}看(?:看|一下|下)?"
+         "(?:(?:当前|这张)?表格?[里中内]面?)?"
+         "(?!.*(?:是否|怎么|哪|需要|如果|可以|吗|然后|不要|别|取消|输入|改成|改为|换成|设为|搜索))"
+         "[\\p{Han}a-zA-Z0-9]{2,16}的?[这那]一?(?:行|列|个?格子?)$"
+        options:0 error:nil];
+    if ([reference firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.82, 3.8 * pace);
+  }
+
   static NSRegularExpression *const transfer = [] {
     NSString *page = @"(?:定时任务|计划任务|知识库|插件中心|研究看板|工作首页|笔记|电子表格|表格|演示文稿|图像工厂|聊天)(?:页面?|[这那]一?页)?";
     NSString *verb = @"(?:打开|点开|去|进入?|前往|转[到去]|跳到|回到?|切换?[到去]|换到)(?:一下)?";
