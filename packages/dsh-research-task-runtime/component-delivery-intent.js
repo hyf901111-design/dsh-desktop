@@ -224,6 +224,22 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     /(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]|\d+)?\s*(?:分钟|小时|天|日|周|月)|定期)(?:自动)?(?:更新|刷新)/u.test(request)&&
     /(?:显示|展示|分组|排序|列出|画出|标出|标注|呈现|对照|可视化|矩阵|图表|折线|柱状|公[用共]的?零点)/u.test(request)&&
     !/(?:[？?]|吗(?:[。！!\s]|$)|(?:不|别|不要|无需|禁止|取消|停止|先不)(?:自动)?(?:更新|刷新|跟踪|盯|监测|追踪))/u.test(request)
+  // In the research composer an explicitly requested *new* page can be
+  // named by its subject instead of the word "dashboard". Keep this local
+  // to the surface and don't rewrite the request the planner receives.
+  const pageRequest=researchSetup&&!/(?:文档|文件|报告|幻灯|演示|海报|网页|网站|首页|登录|登陆|主页|HTML|PPT|转发|有人|(?:他|她|用户|同事|领导|客户)(?:说|问|想|提到|提出|要求)|比如|转述|引述|听说|回忆|举例|复述|原文[：:]|能不能|只看|链接地址|只读|查找|已有|不执行|不要做|不想|如果|送给|(?:页面?|看板|工作台)(?:失败|打不开|无法|不行|出错|有问题)|[吗呢](?:[。！？?!]|$)|页(?:面)?[？?])/iu.test(request)
+  function researchPage(action){
+    return pageRequest&&(
+      /^(?:(?:请|麻烦|帮我|给我|替我|我想)\s*)*在?研究(?:(?:应用|区|模式)[里中内上]?|[里中内上])\s*(?:帮我|给我)?(?:建|搭|做|新建|创建|生成|搭建)一?[个张页][\p{L}\d ·+.-]{1,36}?页(?:面)?(?:吧|即可)?$/u.test(action)||
+      /^(?:(?:请|麻烦|帮我|给我|替我)\s*)*(?:我?想要|我需要|我要|希望有|建|搭|做|新建|创建|生成|搭建)(?:一[个张页]|个|张)[\p{L}\d ·+.-]{0,38}研究页(?:面)?(?:吧|即可)?$/u.test(action))
+  }
+  // A heading alone can be a reference to the open board. A new brief
+  // also has a dated study, a requested filter and a way back to a source.
+  const studyBrief=pageRequest&&
+    /^研究(?:看板|工作台|仪表盘)\s*[,，:：\n]\s*(?:我?想|我需要|请帮我)(?:从.{1,18}?(?:上|中|里))?(?:看|比较|对比|了解|追踪|分析).{0,100}(?:过去|近|未来|最近)\s*(?:[一二两三四五六七八九十半]+|\d+)\s*个?(?:小时|日|天|周|月|年)/u.test(request.trim())&&
+    /(?:能|可以|支持|想|可|让我)(?:自由|自己)?按.{1,18}(?:筛|过滤|分组|切换)/u.test(request)&&
+    /(?:点|选中|点击).{1,24}(?:打开|查看|找回|回到|跳转|返回).{0,24}(?:详情|明细|原文|来源|链接)/u.test(request)&&
+    !/(?:[吗呢]|告诉我|不能|无法|打不开|不想|不会|报错|不能用|用不了|有问题|是不是|请问|可否|能否|怎样|只回答|取消)/u.test(request)
   let addsToCurrentBoard = false
   const text = deliveryClauses(request).filter(clause => {
     // Past creation describes an existing object; it is not a new action.
@@ -246,7 +262,8 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // identifies the destination, while the human still authorizes the object.
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
-    const namesBoardOutput = readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
+    const page=researchPage(action.trim())||studyBrief&&request.trimStart().startsWith(clause.trimStart())
+    const namesBoardOutput = page || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
     const placedCollection=collection&&/^(?:(?:请|帮我|我想|想|希望|需要)\s*)+在(?:研究)?(?:看板|工作台|画布)(?:上|里|内|中)(?:读|阅读|跟踪|追踪|关注|浏览|监测)/u.test(action.trim())
@@ -256,10 +273,10 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
         /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
         trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用)\s*)*研究(?:工作台|看板|仪表盘)(?:请)?(?:帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
-    const accepted=(create||placedCollection||readingDesk||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const accepted=(create||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
-      targets.push(readingDesk || setup ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
+      targets.push(readingDesk || setup || page ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
       // “在当前看板创建一张图” adds a component. The existing board is the
       // destination of the affirmative verb, rather than an object to replace.
       if (scope === 'research' && explicit?.target === 'component') {

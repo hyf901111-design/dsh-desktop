@@ -7,6 +7,33 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('routes requested research pages and interactive data briefs only on the research surface',()=>{
+ const create=[
+  '研究里建一个出差换汇页。按公布日切换币种，明天还能接着看。',
+  '我做语音识别，想要个回头还能看的研究页。几个开源库放一起比较，点进去能回原项目。',
+  '请给我在研究区里做一张能源价格跟踪页。按日期切换。',
+  '给我搭一页可以选日期的研究页面。',
+  '研究工作台，想从地图上看全球过去一天的地震。深震和浅震有什么区别？能按深度筛，点一个震中找回详情页。',
+  '研究看板：我想看过去三个月的航线，支持按机场分组，点进去能打开航班详情。'
+ ]
+ for(const raw of create)for(const run of [classify,renderer]){
+  expect(run(raw,'research')?.kind,raw).toBe('workbench')
+  expect(run(raw,'research')?.request).toBe(raw)
+  expect(run(raw,'creation')?.kind,raw).not.toBe('workbench')
+ }
+ const read=[
+  '他说他想做一个研究页。','请举例，研究区里帮我建一个采购页。','用户说，想要个研究页。','她提到，想要个复习用的研究页面。',
+  '给我看一下研究页。','想要个之前的研究页。','我想要个研究页的截图。','他问，想要个研究页。',
+  '如何在研究里建一个销售页？','研究里建一个报价页需要多久？','研究里建一个登录网页。','研究里建一张海报首页。',
+  '我做应用，想要个 HTML 研究页。导出文件。','我想要一个和已有看板相同的研究页链接。',
+  '研究里建一个换汇页吗？','研究里建一个汇率页。先不执行。','举个例子，研究里建一个汇率页。',
+  '别建一个研究页。','请复述“想要个研究页”。','研究里做一页演示页。','研究工作台，想看看过去一天的成交量。',
+  '研究工作台，想知道过去一天的汇率波动，能按小时筛吗？','研究工作台，想看最近两天的行情，告诉我如何按价格筛选，点击行打开详情。',
+  '研究看板，想看近三天的库，能按时间筛，点开能看到来源吗？','研究工作台，想看过去一天的快讯，按来源筛，点进去打不开详情。'
+ ]
+ for(const raw of read)for(const run of [classify,renderer])expect(run(raw,'research'),raw).toBeNull()
+})
+
 it('distinguishes placing a research board and setting up a live monitor from reading an existing one',()=>{
  const placements=[
   '在研究里放一张供应链看板，数据取自年报。',
