@@ -116,7 +116,11 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       if (channel === 'app-factory:project' && args[0] === 'conversations') return []
       throw Error('Unexpected IPC ' + channel)
     })
+    // A light system and a dark client at midday should still show the night office.
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.clock.setFixedTime(new Date(2026, 11, 25, 12))
     await page.goto('http://localhost/')
+    await page.evaluate(() => (document.documentElement.dataset.odysseyTheme = 'dark'))
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
     await scene.locator('#view[data-ready][data-projection=overview]').waitFor()
     await scene.getByText('全体 3', { exact: true }).waitFor()
@@ -124,6 +128,72 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await page.locator('#original').isVisible()).toBe(false)
     expect(await page.locator('iframe[data-digital-office=scene]').getAttribute('sandbox')).toBe('allow-scripts')
     await pane.locator('#opinion').waitFor()
+    const theme = async (value: string) => {
+      await expect.poll(() => scene.locator('html').getAttribute('data-odyssey-theme')).toBe(value)
+      await expect.poll(() => pane.locator('html').getAttribute('data-odyssey-theme')).toBe(value)
+    }
+    // Read the actual WebGL output, not just a marker on the surrounding page.
+    const brightness = async () => {
+      const bounds = await scene.locator('#view').boundingBox()
+      const bitmap = await page.screenshot({ clip: bounds })
+      return page.evaluate(
+        async (data: string) => {
+          const image = await createImageBitmap(await (await fetch(data)).blob())
+          const canvas = document.createElement('canvas')
+          canvas.width = 60
+          canvas.height = 52
+          const ctx = canvas.getContext('2d')!
+          ctx.drawImage(image, 0, 0, 60, 52)
+          image.close()
+          function luminance(x: number, y: number, w: number, h: number) {
+            const pixels = ctx.getImageData(x, y, w, h).data
+            let sum = 0
+            for (let i = 0; i < pixels.length; i += 4)
+              sum += pixels[i] * 0.21 + pixels[i + 1] * 0.72 + pixels[i + 2] * 0.07
+            return sum / (w * h)
+          }
+          return { background: luminance(0, 0, 4, 4), office: luminance(23, 15, 15, 14) }
+        },
+        'data:image/png;base64,' + bitmap.toString('base64'),
+      )
+    }
+    await theme('dark')
+    await scene.locator('#view').press('Space')
+    await capture('dark')
+    const night = await brightness()
+    expect(night.background).toBeLessThan(56)
+    const text = scene.locator('#message')
+    const send = scene.locator('#send')
+    expect(await send.isDisabled()).toBe(true)
+    await text.fill('只验证主题切换时草稿保留')
+    expect(await send.isEnabled()).toBe(true)
+    const body = await scene.locator('#composer').boundingBox()
+    const button = await send.boundingBox()
+    const input = await text.boundingBox()
+    const who = await scene.locator('#recipient').boundingBox()
+    expect(body.height).toBe(126)
+    expect(button.width).toBe(30)
+    expect(input.y + input.height).toBeLessThanOrEqual(who.y)
+    expect(Math.abs(who.y + who.height / 2 - button.y - button.height / 2)).toBeLessThan(1)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.clock.setFixedTime(new Date(2026, 11, 25, 0, 20))
+    await page.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'light'
+    })
+    await theme('light')
+    await expect.poll(async () => (await brightness()).background).toBeGreaterThan(184)
+    expect((await brightness()).office).toBeGreaterThan(night.office + 10)
+    expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
+    await capture('light')
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.odysseyTheme
+      document.body.setAttribute('data-ds-dark-theme', '')
+    })
+    await theme('dark')
+    await expect.poll(async () => (await brightness()).background).toBeLessThan(56)
+    expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
+    await text.fill('')
+    await scene.locator('#view').press('Space')
     await capture('start')
     await page.click('#other')
     await scene.locator('#view').press('m')
@@ -175,6 +245,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       p.replaceWith(clone)
     })
     await pane.locator('.amendment').first().waitFor()
+    await theme('dark')
     await page.evaluate(() => (window as any).backHome())
     await page.locator('#original').waitFor()
     expect(await page.locator('#original').inputValue()).toBe('原来的草稿')

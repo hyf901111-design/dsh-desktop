@@ -1,8 +1,20 @@
 import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import { workspaceColorScheme } from '../workspace-surface-host'
+
+type Theme = ReturnType<typeof workspaceColorScheme>
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme) {
+  // Run in the head, before styles or the WebGL renderer pick a palette.
+  const applyTheme = (theme: Theme) => {
+    const root = document.documentElement
+    if (root.dataset.odysseyTheme === theme) return
+    root.dataset.odysseyTheme = theme
+    root.style.colorScheme = theme
+    window.dispatchEvent(new Event('odyssey:themechange'))
+  }
+  applyTheme(initialTheme)
   type Receive = (channel: MessagePort) => void
   let host: MessagePort | undefined
   let listener: Receive | undefined
@@ -26,6 +38,10 @@ function installOfficePort(nonce: string, conversation: boolean) {
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data, ports }) => {
+      if (data?.theme === 'light' || data?.theme === 'dark') {
+        applyTheme(data.theme)
+        return
+      }
       if (data === 'link' && ports[0]) {
         if (listener) listener(ports[0])
         else {
@@ -80,7 +96,9 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   frame.dataset.digitalOffice = conversation ? 'conversation' : 'scene'
   frame.style.cssText =
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
-  const boot = '(' + installOfficePort.toString() + ')(' + JSON.stringify(nonce) + ',' + conversation + ')'
+  let theme = workspaceColorScheme(doc)
+  frame.style.colorScheme = theme
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}")`
   frame.srcdoc = source.replace(
     '<head>',
     () =>
@@ -100,6 +118,12 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   return {
     frame,
     port: port1,
+    setTheme(next: Theme) {
+      if (theme === next) return
+      theme = next
+      frame.style.colorScheme = theme
+      port1.postMessage({ theme })
+    },
     get ready() {
       return ready
     },
@@ -155,6 +179,18 @@ export function mountDigitalOffice(
     }
   }
   const scene = sandbox(doc, pages.html, false, connect)
+  // Observe the same native markers as the regular app preview. Do not
+  // replace either document on theme changes, even while its tab is hidden.
+  const themes = new win.MutationObserver(() => {
+    const next = workspaceColorScheme(doc)
+    scene.setTheme(next)
+    right?.setTheme(next)
+  })
+  themes.observe(doc.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-odyssey-theme', 'data-theme', 'class'],
+  })
+  themes.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
   const show = () => {
     if (!active()) return
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true } }))
@@ -254,6 +290,7 @@ export function mountDigitalOffice(
       disposed = true
       initial.disconnect()
       observer.disconnect()
+      themes.disconnect()
       win.cancelAnimationFrame(frame)
       detach()
       scene.dispose()

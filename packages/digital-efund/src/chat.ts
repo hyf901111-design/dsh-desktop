@@ -132,7 +132,7 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
                 : '正在等待答复…'
     input.placeholder = label
     const send = node<HTMLButtonElement>('send')
-    send.disabled = busy || view === 'preview'
+    send.disabled = busy || view === 'preview' || !input.value.trim()
     send.setAttribute(
       'aria-label',
       view === 'preview' ? (desktop ? '请在右侧对话中确认发送' : '请在上方确认发送') : '预览并发送',
@@ -241,10 +241,11 @@ export function mountChat(stage: Stage, signal: AbortSignal, openRoom: (id: stri
     updateStage()
   }
   function setHeight() {
-    input.style.height = '24px'
+    input.style.height = '0px'
     const height = Math.max(24, Math.min(104, input.scrollHeight))
     input.style.height = height + 'px'
-    dock.style.setProperty('--extra', height - 24 + 'px')
+    dock.style.setProperty('--extra', 'max(0px, ' + height + 'px - var(--input-lines))')
+    updateComposer()
   }
   function close() {
     panel.hidden = true

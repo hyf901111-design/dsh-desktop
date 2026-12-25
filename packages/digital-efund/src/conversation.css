@@ -1,6 +1,6 @@
 /* Only the resident conversation tab loads these styles. */
 body.conversation {
-  color-scheme: light dark;
+  color-scheme: inherit;
   --paper: #23262b;
   --gold: #335da3;
   --edge: #e8e9eb;
@@ -16,21 +16,19 @@ body.conversation {
   color: var(--paper);
   background: var(--background);
 }
-@media (prefers-color-scheme: dark) {
-  body.conversation {
-    --paper: #e7e9ed;
-    --gold: #a5c8ff;
-    --edge: #37383b;
-    --background: #202123;
-    --alt: #2c2d30;
-    --secondary: #b7bac1;
-    --focus: #506891;
-    --outgoing: #273c58;
-    --teal: #91dbca;
-    --error: #ffbdaa;
-    --send: #e7e9ed;
-    --on-send: #1e2125;
-  }
+html[data-odyssey-theme='dark'] body.conversation {
+  --paper: #e7e9ed;
+  --gold: #a5c8ff;
+  --edge: #37383b;
+  --background: #202123;
+  --alt: #2c2d30;
+  --secondary: #b7bac1;
+  --focus: #506891;
+  --outgoing: #273c58;
+  --teal: #91dbca;
+  --error: #ffbdaa;
+  --send: #e7e9ed;
+  --on-send: #1e2125;
 }
 body.conversation #meeting,
 #thread #panel,

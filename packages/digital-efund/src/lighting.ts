@@ -5,16 +5,16 @@ import type { Surfaces } from './surfaces'
 // Fixed local civil-time cues avoid a location permission and keep offline
 // playback identical across machines set to the same clock.
 const night = {
-  background: 0x283443,
+  background: 0x191c20,
   sky: 0x9dbef2,
   ground: 0xa48b85,
   sun: 0x799cff,
   fill: 0xbfd9ff,
-  ambient: 1.26,
-  key: 1.16,
-  bounce: 0.83,
-  power: 1.22,
-  lamp: 1.24,
+  ambient: 0.69,
+  key: 0.68,
+  bounce: 0.46,
+  power: 1.17,
+  lamp: 1.14,
   x: 5,
   y: 17,
 }
@@ -71,8 +71,12 @@ const keys: [number, typeof noon][] = [
   [24, night],
 ]
 
-export function daylight(date: Date) {
-  const hour = date.getHours() + (date.getMinutes() + date.getSeconds() / 60) / 60
+// The embedded office follows Odyssey even when the operating system and
+// local time disagree. In daylight the sun can still travel across the desks.
+type Scheme = 'dark' | 'light'
+export function daylight(date: Date, scheme?: Scheme) {
+  const local = date.getHours() + (date.getMinutes() + date.getSeconds() / 60) / 60
+  const hour = scheme === 'dark' ? 0 : scheme === 'light' ? T.MathUtils.clamp(local, 10, 14) : local
   const index = keys.findIndex(([at]) => at > hour)
   const [start, a] = keys[index - 1],
     [end, b] = keys[index]
@@ -80,6 +84,7 @@ export function daylight(date: Date) {
   const mix = (x: number, y: number) => T.MathUtils.lerp(x, y, t)
   const color = (x: number, y: number) => new T.Color(x).lerp(new T.Color(y), t)
   return {
+    night: mix(Number(a === night), Number(b === night)),
     background: color(a.background, b.background),
     sky: color(a.sky, b.sky),
     ground: color(a.ground, b.ground),
@@ -127,8 +132,10 @@ export function lighting(scene: T.Scene, surfaces: Surfaces) {
   })
   const background = new T.Color()
   scene.background = background
-  return (date: Date, inside = false) => {
-    const k = daylight(date)
+  const warm = new T.Color(0xffd7ab)
+  const base = lamps.map(({ light }) => light.color.clone())
+  return (date: Date, inside = false, scheme?: Scheme) => {
+    const k = daylight(date, scheme)
     background.copy(k.background)
     sun.color.copy(k.sun)
     sun.position.set(k.x, k.y, -17 + rearOffset / 2)
@@ -138,9 +145,16 @@ export function lighting(scene: T.Scene, surfaces: Surfaces) {
     hemi.intensity = k.ambient + (inside ? 0.416 : 0)
     fill.color.copy(k.fill)
     fill.intensity = k.bounce + (inside ? 0.253 : 0)
-    for (const { light, strength } of lamps)
+    lamps.forEach(({ light, strength }, i) => {
+      light.color.copy(base[i]).lerp(warm, 0.48 * k.night)
       light.intensity = strength * (inside ? Math.max(k.power * 0.77, 0.55) : k.power)
+    })
     surfaces.light.color.setScalar(k.lamp)
-    surfaces.skyline.color.copy(k.sky).multiplyScalar(1.63 * (1.36 - k.power))
+    surfaces.setNight(k.night)
+    surfaces.skyline.color
+      .copy(k.sky)
+      .multiplyScalar(1.63 * (1.36 - k.power))
+      .lerp(new T.Color(0xffffff), k.night)
+    return k.night >= 0.5
   }
 }

@@ -124,6 +124,17 @@ async function start() {
   bounds.observe(canvas)
   signal.addEventListener('abort', () => bounds.disconnect(), { once: true })
   window.addEventListener('focus', resume, { signal })
+  // Redraw even if the simulation is paused. Neither the camera nor the
+  // conversation is restarted when the surrounding client changes theme.
+  if (desktop)
+    window.addEventListener(
+      'odyssey:themechange',
+      () => {
+        clock = -1
+        request()
+      },
+      { signal },
+    )
   window.addEventListener('pageshow', resume, { signal })
   document.addEventListener('visibilitychange', resume, { signal })
   const timer = window.setInterval(() => {
@@ -175,7 +186,10 @@ async function start() {
     const stamp = Math.floor(date.getTime() / 15000) + date.getTimezoneOffset() * 1e10
     const timeChanged = stamp !== clock || projection !== key.split('|')[0]
     if (timeChanged) {
-      light(date, view.eye)
+      const root = document.documentElement
+      const scheme = desktop && root.dataset.odysseyTheme
+      const night = light(date, view.eye, scheme === 'light' || scheme === 'dark' ? scheme : undefined)
+      root.toggleAttribute('data-night', night)
       clock = stamp
     }
     const walls = projection + '|' + cutaway(view)

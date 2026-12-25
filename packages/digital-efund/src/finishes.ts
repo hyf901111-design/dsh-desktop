@@ -1,3 +1,4 @@
+import { Color } from 'three'
 import { random, TAU } from './kit'
 type Brush = CanvasRenderingContext2D
 
@@ -270,12 +271,15 @@ export function headlines(p: Brush, w: number, h: number) {
       }
     }
 }
-export function city(p: Brush, w: number, h: number) {
+export function city(p: Brush, w: number, h: number, night = 0) {
+  const blend = (day: number, evening: number) => new Color(day).lerp(new Color(evening), night).getStyle()
+  const towers = [blend(0xc3d1d4, 0x27334e), blend(0xa5b8bd, 0x19273d), blend(0x738996, 0x101924)]
+  const lit = [blend(0xfff7bd, 0xffcd87), blend(0xfff7bd, 0xffe8bd), blend(0xfff7bd, 0x95c5ff)]
   const r = random(521)
   const sky = p.createLinearGradient(0, 0, 0, h)
-  sky.addColorStop(0, '#9abece')
-  sky.addColorStop(0.62, '#f3f4ee')
-  sky.addColorStop(1, '#dedbca')
+  sky.addColorStop(0, blend(0x9abece, 0x0c172c))
+  sky.addColorStop(0.62, blend(0xf3f4ee, 0x385074))
+  sky.addColorStop(1, blend(0xdedbca, 0x957974))
   p.fillStyle = sky
   p.fillRect(0, 0, w, h)
   for (let layer = 0; layer < 3; layer++) {
@@ -283,14 +287,18 @@ export function city(p: Brush, w: number, h: number) {
     while (x < w) {
       const a = 32 + r() * 84,
         y = h * (0.2 + 0.16 * layer + r() * 0.42)
-      p.fillStyle = ['#c3d1d4', '#a5b8bd', '#738996'][layer]
+      p.fillStyle = towers[layer]
       p.fillRect(x, y, a, h)
       p.fillStyle = '#233d5c3b'
       p.fillRect(x - 0.06 * a, y + 3, a * 0.21, h)
       for (let i = 0; i < 21; i++)
         for (let u = x + 4; u < x + a - 6; u += 7) {
-          p.fillStyle = r() < 0.16 ? '#fff7bd75' : '#21365430'
+          const lamp = r()
+          const glowing = lamp < 0.16
+          p.fillStyle = glowing ? lit[Math.floor(lamp * 18)] : '#21365430'
+          p.globalAlpha = glowing ? 0.46 + night * (0.1 + 0.15 * layer) : 1
           p.fillRect(u, y + 3 + i * 10, 5, 6)
+          p.globalAlpha = 1
         }
       x += a + 8 + r() * 54
     }

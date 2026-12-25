@@ -268,7 +268,18 @@ export class Surfaces {
   landscape = pbr(0.8, 0, paintTexture(240, 280, finish.mountain))
   moon = pbr(0.82, 0, paintTexture(240, 280, finish.moon))
   headlines = lit(paintTexture(420, 236, finish.headlines, false))
-  skyline = lit(paintTexture(1024, 384, finish.city, false))
+  private cityMap = paintTexture(1024, 384, finish.city, false)
+  private night = 0
+  skyline = lit(this.cityMap)
+  setNight(amount: number) {
+    // Keep the same texture and same buildings as the lights come on.
+    const step = Math.round(amount * 60)
+    if (this.night === step) return
+    this.night = step
+    const city: HTMLCanvasElement = this.cityMap.image
+    finish.city(city.getContext('2d')!, city.width, city.height, step / 60)
+    this.cityMap.needsUpdate = true
+  }
   halo = transparent(
     paintTexture(
       128,
