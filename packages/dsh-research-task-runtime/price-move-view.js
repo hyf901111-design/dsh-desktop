@@ -6,7 +6,7 @@ export const priceMoveStyle=`
 .price-bases{gap:3px;flex-wrap:nowrap}
 .price-bases .hint{padding-right:5px}
 .price-base{white-space:nowrap;min-height:30px;padding-inline:9px}
-.price-base[aria-pressed=true]{color:var(--sherlock-link,var(--primary));font-weight:620;box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 22%,transparent) inset}
+.price-base[aria-pressed=true]{color:var(--sherlock-text);font-weight:620;background:var(--soft);box-shadow:0 0 0 1px var(--sherlock-control-border) inset}
 .price-summary{font-size:12px;gap:2px 12px}
 .price-moves .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
 .price-moves .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
@@ -30,7 +30,8 @@ export const priceMoveStyle=`
 .move-track i{position:absolute;height:10px;top:calc(50% - 5px);background:var(--sign,var(--muted));border-radius:2px}
 .move-track i.even{min-width:7px;height:7px;top:calc(50% - 3px);transform:translateX(-50%);border-radius:50%}
 .move-pct{text-align:right;font-weight:590}
-.move-heading .move-pct{font-weight:510}
+.move-heading .move-pct{font-weight:550;min-height:26px;margin-block:-2px;padding:2px 0;color:var(--sherlock-text);white-space:nowrap}
+.move-heading .move-pct:hover{text-decoration:underline;text-underline-offset:3px}
 .move-detail{gap:3px 10px;line-height:1.7}
 .move-pager{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--muted);white-space:nowrap}
 .move-step{font-size:14px;min-width:26px;min-height:26px;line-height:1;padding:4px;text-align:center;color:var(--ink)}
@@ -58,6 +59,14 @@ export const priceMoveStyle=`
  .move-formula{width:100%;margin:0;text-align:left}
  .move-detail{gap:0 8px}
  .move-pager{margin-left:auto}
+}
+@media (max-height:384px){
+ .price-moves{gap:5px}
+ .price-base{min-height:28px}
+ .move-heading{padding-block:0}
+ .move-item{min-height:39px;line-height:1.32;padding-block:3px}
+ .move-track{margin-block:-3px}
+ .move-detail{line-height:1.55}
 }
 @container prices (max-width:310px){
  .price-base{padding-inline:6px;font-size:12px}
@@ -119,7 +128,10 @@ export function drawPriceMove(slot,ui,view,set){
  el(axis,'span','',extent?pct(-extent):'')
  el(axis,'span','','0')
  el(axis,'span','',extent?pct(extent):'')
- el(head,'span','move-pct','变化率 ↓')
+ const order=view.ascending?'由低到高':'由高到低'
+ const reverse=view.ascending?'由高到低':'由低到高'
+ const sort=btn(head,'move-pct','变化率 '+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
+ named(sort,'变化率'+order+'，切换为'+reverse)
  for(const item of ranked){
   const {name,value,x,y,i}=item
   const side=value>0?'rise':value<0?'fall':''
@@ -153,6 +165,7 @@ export function drawPriceMove(slot,ui,view,set){
  const record=data.rows[s.i]
  const detail=el(host,'div','move-detail')
  detail.setAttribute('role','status')
+ el(detail,'span','sr',order+'排序，第 '+(ranked.indexOf(s)+1)+' 行')
  el(detail,'strong','',s.name)
  el(detail,'span','hint',record[quote.code]+' · '+record[quote.time].slice(-8))
  const cursor=ranked.findIndex(r=>r.i===s.i)

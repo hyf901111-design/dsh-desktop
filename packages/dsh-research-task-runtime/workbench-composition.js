@@ -143,9 +143,10 @@ export function cleanComposition(value) {
     if(!fields.length){row.push('ratio')}
     else{
      const pair=/^([1-9]|[12]\d|3[01])\/([1-9]|[12]\d|3[01])$/u.exec(fields[0])
-     if(!pair||pair[1]===pair[2]||fields.length>2||
-        fields.length===2&&!/^(?:1|100|1000|10000|%|change)$/u.test(fields[1]))return
-     row.push('ratio: '+pair[0]+' '+(fields[1]||'1'))
+     const asc=fields[1]==='change'&&fields[2]==='asc'
+     if(!pair||pair[1]===pair[2]||fields.length>(asc?3:2)||
+        fields.length>=2&&!/^(?:1|100|1000|10000|%|change)$/u.test(fields[1]))return
+     row.push('ratio: '+pair[0]+' '+(fields[1]||'1')+(asc?' asc':''))
     }
    }
    else if(kind==='share'){
@@ -327,7 +328,7 @@ function compositionPlan(panel,request,neighbors){
  }
  if(type==='market'&&panel.publicData?.profile==='equity-prices'){
   const ref=priceReference(request)??priceReference(panel.title)
-  const rows=ref?['ratio: 2/'+ref.column+' change']:cleanComposition(panel.compose)??['matrix']
+  const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
   return {rows,first:tableFirst?'original':'composed'}
  }

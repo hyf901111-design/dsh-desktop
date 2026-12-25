@@ -591,6 +591,20 @@ it('requires a named price basis, a time policy and a fresh source lookup before
  }
  expect(cleanComposition(['ratio: 2/3 change'])).toEqual(['ratio: 2/3 change'])
  expect(cleanComposition(['ratio: 3/3 change'])).toBeUndefined()
+ const p={type:'market',publicData:{profile:'equity-prices'}}
+ for(const [dir,order] of [
+  ['哪个跌得最多',' asc'],['按涨跌幅升序排',' asc'],['跌幅最大排在前面',' asc'],['回撤最深的是谁',' asc'],
+  ['变化率从低到高',' asc'],['按涨跌幅从高到低排',''],['谁涨得多',''],['先看涨跌幅最大的',''],
+  ['不按跌幅最大排序',''],['看涨幅最大和跌幅最大的两头','']
+ ]){
+   const text=subject+'最新价相对今开的涨跌幅，'+dir
+   const token='ratio: 2/3 change'+order
+   expect(panelComposition(p,text)?.rows,dir).toEqual([token])
+   expect(cleanComposition([token])).toEqual([token])
+ }
+ for(const invalid of ['ratio: 2/3 100 asc','ratio: 2/3 asc','ratio: 2/3 change asc asc','ratio: 2/3 change low']){
+   expect(cleanComposition([invalid])).toBeUndefined()
+ }
 })
 
 it('binds explicit project pairs without inferring registry identities from repo slugs or list order',()=>{

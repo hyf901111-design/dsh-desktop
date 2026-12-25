@@ -59,6 +59,9 @@ header,.controls,.dates,.switches,.guide,.toolbar,.chips,.details,.focal{
 }
 header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:12px}
 header .instrument-time{margin:0}
+@container reading (max-width:380px){
+ header .quote-time{font-size:11px;gap:0 2px}
+}
 .controls{flex:1 1 auto}
 .metric{font-size:13px}
 .dates{gap:1px;max-width:100%}
@@ -1478,6 +1481,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const stamp=el(inline?controls:body,'div','instrument-time')
     if(inline)controls.hidden=false
     if(d.record?.quote&&/\d{4}-\d\d-\d\d /u.test(data.asOf)){
+     stamp.classList.add('quote-time')
      const head=data.asOf.match(/^.*?\d{4}-\d\d-\d\d /u)[0]
      el(stamp,'span','',head)
      el(stamp,'span','',data.asOf.slice(head.length))
@@ -1558,7 +1562,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       const apply=next=>{formula=next;choose(person)}
       if(comparison.unit==='change'&&moveView){
        slot.classList.add('move-surface')
-       moveView(slot,observation,comparison,ref=>apply(fractions.signature(comparison.a,ref,'change')))
+       moveView(slot,observation,comparison,(ref,ascending=comparison.ascending)=>
+        apply(fractions.signature(comparison.a,ref,'change',ascending)))
       }else ratioView(slot,observation,fractions,comparison,apply)
      }
      else if(part==='share'){

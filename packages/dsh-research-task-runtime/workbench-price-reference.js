@@ -6,12 +6,25 @@ const bases=[
  ['日高', /(?:(?:今[天日]?|日内|当日|盘中)最高价?|最高价|日高)/u,5],
  ['日低', /(?:(?:今[天日]?|日内|当日|盘中)最低价?|最低价|日低)/u,6]
 ]
+// A larger loss is a lower signed change. “涨跌幅” alone does
+// not ask for losses first. Keep both ends reachable through the header.
+function lowFirst(text){
+ const parts=text.split(/[。!！?？,;、\n]/u).filter(s=>
+  !/(?:不要|不按|不看|不用|不想|不是|别|无需|忽略|排除).{0,10}(?:回撤|跌|排序|升序|从低|最弱)/u.test(s))
+ const ask=parts.join('，')
+ // An explicit sort on the signed metric takes priority over commentary.
+ if(/(?:变化率|变动率|涨跌幅|涨幅|相对变动)(?:按|用|排)?(?:降序|[从由](?:高到低|大到小))/u.test(ask))return false
+ if(/(?:变化率|变动率|涨跌幅|涨幅|相对变动)(?:按|用|排)?(?:升序|[从由](?:低到高|小到大)|最低|最小)|(?:升序|[从由](?:低到高|小到大))排/u.test(ask))return true
+ const losses=/(?<!涨)(?:跌幅|回撤)(?:幅度)?(?:最[大深多高]|更[大深]|居[前首]|榜|排[在到]?前|按?降序|[从由]大到小)|(?:跌|回落)得(?:最|更)?(?:多(?!少)|狠|厉害|深)|(?:最|更)(?:大|深)的?(?:回撤|跌幅)|最弱|表现最差/u
+ const gains=/(?:涨幅|涨跌幅|反弹)(?:幅度)?(?:最[大多高]|更大|居[前首]|榜|排[在到]?前)|涨得(?:最|更)?多|最强|表现最好/u
+ return losses.test(ask)&&!gains.test(ask)
+}
 export function priceReference(raw){
  if(typeof raw!=='string')return
  const text=raw.normalize('NFKC').replace(/\s/gu,'')
  if(!/最新价?|现价|当前价|报价|股价|价格/u.test(text)||
     /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|差多少[元钱]|[涨跌]了?多少[元块]|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
- if(!/百分[比率]|涨幅|跌幅|涨跌|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
+ if(!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
  // Negated denominators and an inverted division must not silently
  // become a positive comparison to the excluded price.
  if(/(?:不(?:用|要|得|能|按|必|看|算)?|别|禁止|无需|排除|而非)(?:再|按|用|看|计算?|取|选|基于|相对|与|以|比较|对比|最新价|现价|股价|较|相比|于|的)*(?:今[天日]?开|开盘|昨[天日]?收|前收|上[一个]*交易日收|(?:今[天日]?|日内|当日|盘中)?最[高低]|日[高低])|[÷/](?:最新价?|现价|当前价|报价|股价|价格)/u.test(text))return
@@ -21,7 +34,7 @@ export function priceReference(raw){
   '|'+pattern.source+'(?:为基[准数]|作(?:为)?参照|以来|到(?:现在|最新价|现价)|至(?:今|最新价|现价))','u').test(text))
  if(selected.length!==1)return
  const [[label,,column]]=selected
- return {label,column}
+ return {label,column,ascending:lowFirst(text)}
 }
 
 // Do not seal a partial set when another security is introduced

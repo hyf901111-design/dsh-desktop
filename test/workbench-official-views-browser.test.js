@@ -833,8 +833,37 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(await item.getAttribute('aria-label')).toContain(rows[i][7])
         }
       }
+      const lowFirst=async j=>{
+        const list=rows.map((r,i)=>({i,v:r[j]>0&&r[2]>0?(r[2]/r[j]-1)*100:null}))
+          .sort((a,b)=>a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):a.v-b.v)
+        expect(await host.locator('.move-item').evaluateAll(els=>els.map(el=>el.dataset.key))).toEqual(list.map(r=>'move-'+r.i))
+        expect(await control('move-sort').getAttribute('aria-label')).toContain('变化率由低到高')
+        expect((await view()).ratio).toBe('ratio: 2/'+j+' change asc')
+        expect((await view()).s).toBe(rows[1][1])
+      }
+      await control('move-sort').press('Enter')
+      await lowFirst(6)
+      await control('move-base-3').click()
+      await lowFirst(3)
+      const rising=await view()
+      await control('original').click()
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),rising)
+      await lowFirst(3)
+      await control('move-sort').click()
+      await control('move-base-6').click()
       if(width<400){
-        await page.setViewportSize({width:288,height:330})
+        await page.setViewportSize({width:312,height:321})
+        await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
+          const box=grid.getBoundingClientRect(),first=grid.children[0].getBoundingClientRect().bottom
+          return [...grid.querySelectorAll('.move-item')].filter(el=>{
+            const r=el.getBoundingClientRect()
+            return r.top>=first-1&&r.bottom<=box.bottom+1
+          }).length
+        })).toBe(rows.length)
+        expect(await control('move-next').isVisible()).toBe(false)
+        expect((await control('move-math').boundingBox()).y).toBeLessThan(300)
+        // Once all three can no longer fit, the selected quote follows the pager.
+        await page.setViewportSize({width:288,height:269})
         await control('move-next').waitFor()
         const items=host.locator('.move-item')
         await items.first().click()
