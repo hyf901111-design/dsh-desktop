@@ -18,6 +18,8 @@ export type FloorProgress = {
   total: number
   speaker?: number
 }
+// The first two arrivals can start while the rest of the floor is en route.
+export const waitingForCompany = (present: number, total: number) => present < Math.min(2, total)
 type Move = (person: Worker, to: Place) => boolean
 // Fill far seats first. The two standing positions on the door side
 // block the window aisle, then the exit. Vacate them in reverse order.
@@ -89,8 +91,7 @@ export class Meeting {
     this.turn = undefined
     if (
       this.phase === 'gathering' &&
-      this.group.length > 1 &&
-      this.group.filter((w) => !w.journey && inRoom(w.place)).length < 2
+      waitingForCompany(this.group.filter((w) => !w.journey && inRoom(w.place)).length, this.group.length)
     )
       return
     for (const i of this.directive.voices) {

@@ -35,7 +35,15 @@ const shots = {
   coffee: { x: -8.579, y: 1.28, z: -0.727, yaw: 1.254, pitch: 0.457, width: 7.052, height: 5.364 },
   passage: { x: -3.746, y: 1.146, z: 3.423, yaw: 2.344, pitch: 0.539, width: 8.369, height: 5.754 },
   salon: { x: -3.39, y: 1.115, z: 6.509, yaw: 2.803, pitch: 0.446, width: 6.992, height: 4.864 },
-  print: { x: 4.046, y: 1.234, z: 7.296 + rearOffset, yaw: -2.829, pitch: 0.502, width: 7.233, height: 5.425 },
+  print: {
+    x: 4.046,
+    y: 1.234,
+    z: 7.296 + rearOffset,
+    yaw: -2.829,
+    pitch: 0.502,
+    width: 7.233,
+    height: 5.425,
+  },
   booth: { x: -2.94, y: 1.191, z: -6.047, yaw: 0.122, pitch: 0.618, width: 4.995, height: 5.529 },
   lockers: { x: -0.743, y: 1.368, z: 0.317, yaw: 1.368, pitch: 0.366, width: 5.347, height: 4.192 },
   director: { x: 5.633, y: 1.142, z: -5.91, yaw: 0.343, pitch: 0.574, width: 8.575, height: 6.172 },
@@ -92,7 +100,7 @@ function preset(area: Area, aspect: number, available = 0.86): Pose {
   }
 }
 
-export type Subject = 'meeting' | 'returning' | 'work'
+export type Subject = 'meeting' | 'floor' | 'work'
 export class Tour {
   readonly visit = new Visit()
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
@@ -131,12 +139,17 @@ export class Tour {
     this.insetX = (1 - w / this.width) * 0.5
     this.insetY = h / (2 * this.height) - this.center
     p.framing = 1
+    if (this.subject === 'floor') {
+      // Include the rear desks, even beside a narrow conversation pane.
+      const pitch = 0.757 + clamp(1 - w / h, 0, 0.55) * 0.26
+      const yaw = nearestAngle(this.view.yaw, 0.139)
+      const height = (floorSize(yaw, pitch, w / h, 0.943) * this.height) / h
+      return { framing: 1, x: 0, y: 1.294, z: rearOffset / 2, yaw, pitch, height }
+    }
     const { x, y, z, width, height, yaw, pitch } =
       this.subject === 'work'
         ? { ...shots.work, y: 1.179, yaw: -0.21 }
-        : this.subject === 'returning'
-          ? { x: -0.06, y: 1.04, z: -1.02, width: 23.02, height: 15.147, yaw: 0.139, pitch: 0.757 }
-          : { ...shots.meeting, width: 8.846, height: 6.671, y: 1.4, yaw: 0.42, pitch: 0.53 }
+        : { ...shots.meeting, width: 8.846, height: 6.671, y: 1.4, yaw: 0.42, pitch: 0.53 }
     p.x = x
     p.y = y
     p.z = z
@@ -149,7 +162,7 @@ export class Tour {
     if (this.saved) {
       if (this.subject !== subject && !this.manual) {
         this.subject = subject
-        this.move(this.fitRoom(), 1220)
+        this.move(this.fitRoom(), subject === 'meeting' ? 710 : 1220)
       }
       return
     }
@@ -265,7 +278,8 @@ export class Tour {
       moving: t < 1,
       eye: false,
       meeting:
-        (offset > 0.39 && x < -1.93) || (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),
+        (offset > 0.39 && x < -1.93) ||
+        (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),
       closeUp: clamp((12 - height) / 6, 0, 1),
     }
   }
@@ -293,7 +307,8 @@ export class Tour {
       return
     }
     const p = { ...(ms ? this.end : this.view) }
-    const follow = this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
+    const follow =
+      this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
     p.yaw += yaw
     p.pitch = clamp(p.pitch + pitch, 0.282, 1.305)
     if (follow) p.height = floorSize(p.yaw, p.pitch, this.aspect, this.available)

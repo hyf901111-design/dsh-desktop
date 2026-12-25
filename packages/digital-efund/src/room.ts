@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Tour, Subject } from './camera'
 import type { OfficeState } from './chat'
 import type { makeStaff } from './actors'
-import type { FloorProgress } from './meeting'
+import { waitingForCompany, type FloorProgress } from './meeting'
 import { changedReport, discussion, done, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
 import { desktop } from './desktop'
@@ -284,10 +284,11 @@ export class Room {
     const job = this.job
     if (!job || job.id !== this.current?.id) return 'meeting'
     if (job.id === this.progress?.id) {
-      const stage = this.progress.phase
-      if (stage === 'working' || stage === 'complete') return 'work'
-      if (stage === 'returning') return 'returning'
-    }
+      const { phase, present, total } = this.progress
+      if (phase === 'working' || phase === 'complete') return 'work'
+      if (phase === 'returning' || (phase === 'gathering' && waitingForCompany(present.length, total)))
+        return 'floor'
+    } else if (!done(job)) return 'floor'
     return 'meeting'
   }
   private describe(job: Task, short = false) {
@@ -337,6 +338,20 @@ export class Room {
     if (job.interventions?.length) label = '第 ' + (job.interventions.length + 1) + ' 轮 · ' + label
     if (job.resumeAt && !job.stopped)
       label += ' · 下一批 ' + new Date(job.resumeAt).toLocaleTimeString('zh-CN', { hour12: false })
+    const progress = this.progress
+    if (
+      this.isOpen &&
+      !job.stopped &&
+      !job.resumeAt &&
+      progress?.id === job.id &&
+      progress.phase === 'gathering' &&
+      !label.includes('集合中') &&
+      waitingForCompany(progress.present.length, progress.total)
+    ) {
+      const prefix =
+        (job.round === 'work' ? '回看 · ' : '') + (job.parts.length > progress.total ? '本层到场 ' : '到场 ')
+      return prefix + progress.present.length + '/' + progress.total + ' · ' + label
+    }
     return label
   }
   private render(reset = false) {

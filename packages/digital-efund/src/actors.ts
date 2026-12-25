@@ -5,7 +5,7 @@ import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
 import { capacity, look, type Identity, type Look } from './identity'
-import { conference, desks } from './layout'
+import { conference, desks, inRoom } from './layout'
 import type { Task } from './collaboration'
 import { Floors } from './floors'
 import { sculpt, type Rig } from './sculpt'
@@ -140,7 +140,21 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       // one screen-size mark in the overhead view, even at a distance.
       const speaking =
         (!screenSignal || !!eye) && !!life.meeting && life.meeting.phase !== 'complete' && speaker === w
-      if (speaking || (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')) {
+      // A single moving light identifies a small group's route across a busy floor.
+      const approaching =
+        life.meeting?.phase === 'gathering' &&
+        life.meeting.directive.attending.length < life.workers.length &&
+        !!w.journey &&
+        inRoom(w.destination) &&
+        life.meeting.directive.attending.includes(i)
+      if (approaching) {
+        const r = 0.072 + 0.009 * Math.sin(3 * time - w.phase)
+        dot.makeScale(r, r, r).setPosition(p.x, rig.face.position.y + 0.632, p.z)
+        signal.setMatrixAt(signal.count++, dot)
+      } else if (
+        speaking ||
+        (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')
+      ) {
         for (let j = -1; j <= 1; j++) {
           const wave = Math.pow((Math.cos(5 * time - w.phase - j * 1.26) + 1) * 0.5, 3)
           const r = 0.035 + wave * 0.023
