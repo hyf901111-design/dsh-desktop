@@ -1182,9 +1182,23 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // can leave that slice. Silent re-renders must not discard it.
  const sharedDate=chart&&temporal&&Array.isArray(data.labels)&&stamps.length===data.labels.length&&
   new Set(stamps).size===stamps.length&&stamps.every((t,i)=>t===data.labels[i])
+ // A difference matrix contains derived columns, not the individual
+ // subjects reconstructed from its detail. It can share dates only.
+ const sharedNames=sharedDate&&!initial.pairedSource&&initial.series.length===data.series.length&&
+  initial.series.every((s,i)=>s.name===data.series[i].name)
  const sendDate=()=>{
-  if(sharedDate&&original)document.querySelector('svg.template-chart')?.dispatchEvent(
-   new CustomEvent('sherlock-reading-date',{detail:selected().ticks[current]}))
+  if(!sharedDate||!original)return
+  const svg=document.querySelector('svg.template-chart')
+  svg?.dispatchEvent(new CustomEvent('sherlock-reading-date',{detail:selected().ticks[current]}))
+  if(sharedNames)svg?.dispatchEvent(new CustomEvent('sherlock-reading-subject',{detail:initial.series[person].name}))
+ }
+ const acceptSubject=e=>{
+  if(!sharedNames||!original||e.target!==document.querySelector('svg.template-chart'))return
+  const i=initial.series.findIndex(s=>s.name===e.detail)
+  if(i<0||i===person)return
+  if(i===peer)peer=person
+  person=i
+  record()
  }
  const acceptDate=e=>{
   if(!sharedDate||!original||e.target!==document.querySelector('svg.template-chart'))return
@@ -1503,7 +1517,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   document.body.setAttribute('data-reading-mounted','')
   if(sharedDate){
    document.addEventListener('sherlock-chart-date',acceptDate)
-   window.addEventListener('pagehide',()=>document.removeEventListener('sherlock-chart-date',acceptDate),{once:true})
+   document.addEventListener('sherlock-chart-subject',acceptSubject)
+   window.addEventListener('pagehide',()=>{
+    document.removeEventListener('sherlock-chart-date',acceptDate)
+    document.removeEventListener('sherlock-chart-subject',acceptSubject)
+   },{once:true})
   }
   const integrate=()=>{
    if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}

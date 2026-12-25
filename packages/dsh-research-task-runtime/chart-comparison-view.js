@@ -107,6 +107,20 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
     if(rect.top<top)map.scrollTop+=rect.top-top-1
     else if(rect.bottom>clip.bottom)map.scrollTop+=rect.bottom-clip.bottom+2
   }
+  // The human-readable series headings can be shortened. Cross the chart
+  // boundary only by the original, unique name and only on explicit input.
+  const linked=()=>document.body.hasAttribute('data-reading-mounted')
+  const announce=()=>{
+    if(linked())svg.dispatchEvent(new CustomEvent('sherlock-chart-subject',
+      {detail:spec.series[column].name,bubbles:true}))
+  }
+  svg.addEventListener('sherlock-reading-subject',event=>{
+    if(event.target!==svg||!linked())return
+    const i=spec.series.findIndex(s=>s.name===event.detail)
+    if(i<0||i===column||spec.series.some((s,k)=>k!==i&&s.name===event.detail))return
+    column=i
+    if(active)position(currentRow(),column,true)
+  })
   const build=()=>{
     const grid=make('table'),head=grid.createTHead().insertRow(),body=grid.createTBody()
     const labelWidth=years?54:calendar?90:Math.min(145,Math.max(62,...rowNames.map(s=>Array.from(s).length*12+14)))
@@ -150,6 +164,7 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
       if(!td)return
       grid.focus({preventScroll:true})
       position(td.parentNode.sectionRowIndex,td.cellIndex-1,false)
+      announce()
     })
     const arrows={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}
     grid.addEventListener('keydown',event=>{
@@ -166,6 +181,7 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
       event.preventDefault()
       if(offset)position(currentRow()+offset[0],column+offset[1],true)
       else position(key==='Home'?0:rows-1,column,true)
+      announce()
     })
     built=true
   }
