@@ -1531,6 +1531,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const params={issn:'0957-4174',limit:20}
     const args={operation:'query',source:'sciencedirect-online',parameters_json:JSON.stringify(params)}
     const q=await client.query(args)
+    const prompt='追踪期刊 '+q.coverage.journal+' 最新上线的 20 篇论文，点作者看共同署名并定期更新。'
+    const observed=[{tool:'public_data_query',args,response:q}]
+    expect(planningBindings(prompt).views).toEqual([])
+    expect(planningBindings(prompt).note).toContain('核对刊名')
+    const resolve=raw=>continuePublicBindings(raw,[{type:'tool/call',data:{name:'public_data_query',arguments:args}}],observed)
+    const view=resolve(prompt)?.views[0]
+    expect(view?.id).toBe('journal-latest')
+    expect(view.publicData.requests[0]).toEqual({source:args.source,parameters_json:args.parameters_json})
+    for(const raw of [prompt.replace('上线','出版'),prompt.replace(q.coverage.journal,q.coverage.journal+' Letters'),
+      prompt.replace(q.coverage.journal,q.coverage.journal+' 和 Nature'),prompt+'只看包含金融的题名。',
+      prompt+'只用 Crossref。',prompt.replace('20 篇','5 篇')])expect(resolve(raw),raw).toBeUndefined()
     const result=await preparePublicDataPanel({type:'reports',title:'最新线上发表',
       publicData:{profile:'journal-latest',requests:[{source:args.source,parameters_json:args.parameters_json}]}},client)
     const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')

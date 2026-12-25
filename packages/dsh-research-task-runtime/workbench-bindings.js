@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
-import { validIssn, journalDateKind } from './workbench-journals.js'
+import { validIssn, journalDateKind, namedJournal, journalHint } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
@@ -159,7 +159,11 @@ function cryptoViews(text){
  return views.concat(priceViews(text,pairs.map(p=>p.symbol),'Kraken'))
 }
 
-function journalViews(text){
+function journalViews(text,observed){
+ const verified=namedJournal(text,observed)
+ if(verified)text+=' ISSN '+verified.issn
+ const publisher=verified?.publisher||/ScienceDirect|\bRSS\b/iu.test(text)
+ if(publisher&&(/Crossref|\bDOI\b/iu.test(text)||journalDateKind(text)!=='online'))return []
  const issues=[...text.matchAll(/(?<![A-Z\d-])(?:ISSN\s*[:#]?\s*)?(\d{4}[-‐‑–]\d{3}[\dX])(?![\dA-Z-])/giu)]
  // Quantifiers that describe an expandable byline do not change how
  // many publications to retrieve. Author filters still need a query.
@@ -189,6 +193,10 @@ function journalViews(text){
  const basis=online?'上线':'出版'
  const auto=/追踪|跟踪|滚动|持续|每日|每天|自动|定期|监测|监控|有新.{0,5}时更新/u.test(rest)
  const timing=year?year+' 年出版档案':auto?'每天检查最新'+basis:'本次最新'+basis+' · 手动刷新'
+ if(publisher)return [sourceView('journal-latest',
+  'ScienceDirect · ISSN '+issn+' · '+timing+'。仅出版方当前批明确上线的文章，最多 '+limit+' 篇'+
+   (verified?'，本次返回 '+verified.count+' 篇':'')+'。按日倒序、题名直达原文、可追查本批共同署名。',
+  {requests:[query('sciencedirect-online',{issn,limit})],...(!auto?{intervalMinutes:0}:{})})]
  return [sourceView(year?'journal-year':'journal-latest',
   'Crossref · ISSN '+issn+' · '+timing+' · 按'+basis+'时间倒序前 '+limit+' 篇。完整题名直达 DOI，署名索引按本批篇数排序，可筛选完整署名和缺失状态。可展开名单，按标题或 DOI 搜索。',
   {requests:[query('crossref',{issn,limit,...(year?{year}:online?{dateField:'online'}:{})})],...(!year&&!auto?{intervalMinutes:0}:{})})]
@@ -206,7 +214,7 @@ function eligibleText(raw,measurement=false){
  // Do not turn a mention in an exclusion, an alternative or an unknown
  // mandatory source into a positive suggestion.
  if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return
- if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref|GitHub|npm|USGS|MET Norway|挪威气象局))/iu.test(text))return
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref|ScienceDirect|GitHub|npm|USGS|MET Norway|挪威气象局))/iu.test(text))return
  return text
 }
 
@@ -310,7 +318,7 @@ export function workbenchBindings(raw,observed,tool){
  if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
- if(/Crossref|\bISSN(?:\b|(?=\d))/iu.test(text))return journalViews(text)
+ if(/ScienceDirect|Crossref|\bISSN(?:\b|(?=\d))/iu.test(text)||observed?.length&&/期刊|论文|学术|杂志/u.test(text))return journalViews(text,observed)
  const statements=annualStatementOffer(raw,observed,tool)?.views
  if(statements?.length)return statements
  const equities=observed?.length?pairedEquityViews(raw,observed):[]
@@ -371,12 +379,14 @@ function hourlyAdvice(raw,view,rules){
 }
 
 function planningOptions(raw,observed){
- const views=workbenchBindings(raw,/GitHub\b/iu.test(raw)?observed:undefined)
+ const views=workbenchBindings(raw,/GitHub\b|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
  const text=eligibleText(raw)
  if(!views.length){
-  const note=!observed?.length&&projectHint(text)
+  const note=!observed?.length&&(projectHint(text)||journalHint(text))
   return note?{views,note}:{views}
  }
+ if(views.length===1&&views[0].publicData?.requests?.[0]?.source==='sciencedirect-online')
+  return {views,note:'只绑定本批出版方明确标记为上线的文章。标题勿承诺足额或全刊覆盖，注明批次和缺口，不用其他日期拼凑篇数。用一个 journal-latest，type="reports"，layout="wide"。题名直达原文，作者索引可切换到共同署名，能在本批文章间跳转，不按同名推断身份。若还需查询批次以外的文章可用其他可靠来源另查。'}
  if(views.length===1&&views[0].id.startsWith('journal-'))
   return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
