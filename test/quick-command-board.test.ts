@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest'
+import { randomInt } from 'node:crypto'
 import {canvasIntent} from '../src/main/quick-command/canvas-intent'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
@@ -22,6 +23,48 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('binds a greeting to the selected card without absorbing it into a longer title',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const height=randomInt(184,233)
+  await run('喂，把现在选中的卡片高度改成'+height+'吧。','喂把现在选中的卡片高度改成'+height+'吧')
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,height}:n))
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+  const other=setup()
+  other.board.state.artifacts[0]!.title='喂把现在选中的'
+  await expect(other.run('喂，把现在选中的卡片高度改成'+height+'吧。')).rejects.toThrow()
+  expect(other.board.calls.filter(c=>c.method==='apply')).toEqual([])
+})
+it('checks both postfixed axes before changing a spoken corner or a named card',async()=>{
+  for(const reverse of [true,false]){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    const height=randomInt(195,246),width=randomInt(307,356)
+    const name=reverse?'给左下那个卡片':'把退货原因那张卡片'
+    const x=reverse?width+'宽':height+'高',y=reverse?height+'高':width+'宽'
+    await run(name+'，直接改成'+x.slice(0,-1)+'，'+x.at(-1)+y+'就行。',name+'直接改成 '+x+' '+y+'就行。')
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id===(reverse?'c':'b')?{...n,height,width}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('refuses an incomplete or competing postfixed dimension request',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const base='把左上那张卡片改成'
+  const h=randomInt(212,258),w=randomInt(311,340)
+  const pair=w+'宽'+h+'高'
+  for(const end of [w+'宽',w+'高'+h+'高',pair+'再改个标题',pair+'吗',pair+'不要了',w+'宽大约'+h+'高',w+'宽'+h+'高2',w+'宽'+h+'厘米高']){
+    await run(base+end).catch(()=>{})
+  }
+  for(const text of [base+(w+1)+'宽'+h+'高',base.replace('左上','右上')+pair,base+w+'高'+h+'宽']){
+    await expect(run(base+pair,text)).rejects.toThrow()
+  }
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  expect(model).not.toHaveBeenCalled()
+})
 it('keeps the entire board address and value after a spoken attention cue',async()=>{
   const {board,run,model}=setup()
   await run('诶，赶紧帮我把退货原因那张卡片标题改成售后跟踪吧。','诶赶紧帮我把退货原因那张卡片标题改成售后跟踪吧')

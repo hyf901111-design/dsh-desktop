@@ -86,7 +86,7 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   const text = raw
     .replace(/\s+/gu, '')
     .replace(/[。！!]+$/u, '')
-    .replace(/^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|帮我|给我|再|先|快点?|赶紧|马上|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
+    .replace(/^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|帮我|给我|给(?=[左右][上下])|再|先|快点?|赶紧|马上|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
     .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦|呗)+$/u, '')
   const initial = /^(?:调整?|设置?|改)(?:一下)?(?:[，,。])?(?=[左右][上下])/u.exec(text)
   const body = text.slice(initial?.[0].length ?? 0)
@@ -372,10 +372,21 @@ const sizeValue = '([1-9]\\d{0,4}|[一二两三四五六七八九十百千零]{1
 const orderedSize = new RegExp('^(.{1,72}?(?:卡片|组件)的?)([宽高])度?(?:和|与)?([宽高])度?' +
   '(?:分别|依次|都|一起)?(?:设置?|改|调整?)(?:为|成|到|至)' +
   sizeValue + '(?:和|与|、|乘以|×)' + sizeValue + '(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+// The axis may follow its value, as in “三百宽、二百高”. The whole
+// assignment, including both axes and the live object, stays mandatory.
+// A pause at an axis is harmless. A pause inside a number is not.
+const trailingAxes = new RegExp('^(.{1,72}?(?:卡片|组件)的?),?(?:直接)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  sizeValue + ',?([宽高])(?:,|、|和|与)?' + sizeValue + ',?([宽高])(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
 export function orderedDimensions(raw: string) {
   if (raw.length > 128 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) ||
       /[\r\n]|不是|保留|或者|还是|保持|标题|名称|名字|命名|改名|撤销/u.test(raw)) return
-  const pair = orderedSize.exec(raw.normalize('NFKC').replace(/\s+/gu,''))
+  const compact=raw.normalize('NFKC').replace(/\s+/gu,'')
+  const post=trailingAxes.exec(compact)
+  if(post){
+    if(post[3]===post[5]||/别|,|。/u.test(post[1]!))return
+    return post[1]!+post[3]+'改为'+post[2]+post[5]+'改为'+post[4]
+  }
+  const pair = orderedSize.exec(compact)
   if (!pair || pair[2] === pair[3] || pair[1]!.includes('别')) return
   return pair[1]! + pair[2] + '改为' + pair[4] + pair[3] + '改为' + pair[5]
 }

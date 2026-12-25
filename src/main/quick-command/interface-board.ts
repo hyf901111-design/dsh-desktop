@@ -502,7 +502,7 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:[嘿诶欸哎嗯啊哦](?:对了)?[，,。]?(?:(?:赶紧|快点?|赶快)[，,。]?)?|(?:赶紧|快点?|赶快)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
+  const cue=/^(?:[嘿诶欸哎嗯啊哦喂](?:对了)?[，,。]?(?:(?:赶紧|快点?|赶快)[，,。]?)?|(?:赶紧|快点?|赶快)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
   if(!cue)return address
   // The greeting and the following imperative can each belong to a
   // longer literal title. Keep the possible boundaries until lookup.
