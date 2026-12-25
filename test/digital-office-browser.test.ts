@@ -256,6 +256,13 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await resizePanel(298, 600)
     await pane.locator('[data-room=play]').click()
     await pane.locator('[data-room=end]').waitFor()
+    // Avoid placing the same status across the meeting table while the
+    // resident conversation shows it. Other tabs still need a way back.
+    const pin = scene.locator('#meeting-pin')
+    await page.click('#other')
+    await pin.waitFor()
+    await page.click('#tab')
+    await pin.waitFor({ state: 'hidden' })
     await pane.locator('#adjust').click()
     expect(await pane.locator('#assignments textarea').count()).toBe(12)
     await withinPane('#meeting header button,#speak,#adjust')

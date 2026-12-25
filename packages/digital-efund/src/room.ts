@@ -408,7 +408,10 @@ export class Room {
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
     if (this.isOpen || this.side) this.status()
     if (!desktop) this.balloon()
-    const hide = !job || this.isOpen || (!sample && done(job) && this.viewed === job.id)
+    // The right conversation already shows this status and offers “看现场”.
+    // Keep the room shortcut available when reading another tab or a private chat.
+    const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active
+    const hide = !job || this.isOpen || inConversation || (!sample && done(job) && this.viewed === job.id)
     if (this.pin.hidden !== hide) this.pin.hidden = hide
     if (!job || hide) return
     const description = (sample ? '演练 · ' : '') + this.describe(job, true)

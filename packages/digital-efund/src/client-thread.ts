@@ -32,6 +32,9 @@ export class ClientThread {
   ) {
     panel.remove()
   }
+  get active() {
+    return !!this.mode
+  }
   connect(port: MessagePort) {
     this.port = port
     this.draw(false)

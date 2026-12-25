@@ -90,6 +90,66 @@ const finalText = `周五午间分享会
 邀请文案
 周五 12:30，来会议室用半小时练会把讨论变成行动清单。无需准备，现场有样例和模板。`
 
+// Keep the original half-hour example when the feedback only changes a
+// person's assignment. A time set for one part never replaces the total.
+const segments = [
+  { name: '开场', weight: 2, cue: /开场|开头|开幕/ },
+  { name: '演示', weight: 8, cue: /演示|示范/ },
+  { name: '练习', weight: 10, cue: /练习|演练|实操/ },
+  { name: '交流', weight: 7, cue: /交流|讨论|提问|问答|答疑|互动/ },
+  { name: '收尾', weight: 3, cue: /收尾|结尾|总结|收场/ },
+]
+function agenda(notes: string[]) {
+  let total = 30
+  const fixed = new Map<number, number>()
+  for (const note of notes) {
+    for (const phrase of note.normalize('NFKC').split(/[,。;!、\n]/)) {
+      const times = [...phrase.matchAll(/(?<![\d.])(\d{1,3})\s*分钟/g)]
+      let start = 0
+      for (const [i, time] of times.entries()) {
+        const value = Number(time[1])
+        const before = phrase.slice(start, time.index)
+        start = time.index! + time[0].length
+        const after = phrase.slice(start, times[i + 1]?.index)
+        const whole =
+          /总时长|总时间|全程|总共|一共|合计|整场/.test(before) || /^\s*的?(交流会|讨论会)/.test(after)
+        // Both “交流留 5 分钟” and “留 5 分钟交流” occur in the example.
+        let slot = segments.findIndex((s) => s.cue.test(before))
+        if (slot < 0 && !times[i + 1]) {
+          const activity = after.trimStart().replace(/^(?:用于|用来|给|做|进行|的)/, '')
+          slot = segments.findIndex((s) => activity.search(s.cue) === 0)
+        }
+        if (whole || slot < 0) {
+          if (value >= segments.length && value <= 180) total = value
+        } else if (value > 0) fixed.set(slot, value)
+      }
+    }
+  }
+
+  // Reserve named slots first and spread only the remaining minutes. Never
+  // produce a zero-length slot or silently pretend conflicting requests fit.
+  let left = total - [...fixed.values()].reduce((sum, n) => sum + n, 0)
+  let count = segments.length - fixed.size
+  const conflict = left < count || (count === 0 && left !== 0)
+  if (conflict) {
+    fixed.clear()
+    left = total
+    count = segments.length
+  }
+  let weight = segments.reduce((sum, s, i) => sum + (fixed.has(i) ? 0 : s.weight), 0)
+  const durations = segments.map((s, i) => {
+    if (fixed.has(i)) return fixed.get(i)!
+    const n = Math.min(left - count + 1, Math.max(1, Math.round((left * s.weight) / weight)))
+    count--
+    left -= n
+    weight -= s.weight
+    return n
+  })
+  const plan = segments.map((s, i) => s.name + ' ' + durations[i] + ' 分钟').join('，')
+  const warning = conflict ? '分段时间与总时长冲突，暂按原比例安排，具体时长待确认。' : ''
+  return { total, durations, plan, warning }
+}
+
 export class Rehearsal {
   task: Task
   private next = 1.6
@@ -142,13 +202,8 @@ export class Rehearsal {
   // for a changed duration, and carry explicit assignments into the sample.
   private schedule() {
     const changes = this.task.interventions ?? []
-    const duration = changes.flatMap((v) => [...v.text.matchAll(/(\d{1,3})\s*分钟/g)]).at(-1)?.[1]
-    const total = Number(duration) > 4 && Number(duration) <= 180 ? Number(duration) : 30
-    const limits = [0, 0.08, 0.36, 0.72, 0.9, 1].map((p) => Math.round(total * p))
-    for (let i = 1; i < 5; i++) limits[i] = Math.min(total - 5 + i, Math.max(limits[i - 1] + 1, limits[i]))
-    const labels = ['开场', '演示', '练习', '交流', '收尾']
-    const plan = labels.map((label, i) => label + ' ' + (limits[i + 1] - limits[i]) + ' 分钟').join('，')
     const notes = changes.map((v) => v.text).filter(Boolean)
+    const { total, durations, plan, warning } = agenda(notes)
     const revised = this.task.parts
       .filter((p, i) => p.brief !== parts[i][1])
       .map((p) => p.agent.name + ' · ' + p.brief)
@@ -156,27 +211,27 @@ export class Rehearsal {
       '周五午间分享会 · ' + total + ' 分钟',
       '让会议纪要变成行动',
       '',
-      plan + '。',
+      plan + '。' + warning,
       '用一段虚构的会议记录，两人一组，补齐行动、负责人、截止时间与验收方式。',
       ...(notes.length ? ['', '补充要求', ...notes] : []),
       ...(revised.length ? ['', '调整后的分工', ...revised] : []),
     ].join('\n')
-    return { notes, report, total, plan, limits }
+    return { notes, report, total, plan, durations, warning }
   }
   private sample(i: number, n: number) {
     const job = this.task
     if (!job.interventions?.length) return parts[i][n]
-    const { notes, total, plan, limits } = this.schedule()
+    const { notes, total, plan, durations, warning } = this.schedule()
     const brief = job.parts[i].brief
     if (brief !== parts[i][1])
       return n === 2
-        ? '我来负责「' + brief + '」，会按新要求调整。'
+        ? '收到，「' + brief + '」这项由我跟进。'
         : '更新后的任务清单已列入「' + brief + '」，按 ' + total + ' 分钟的流程核对。'
-    if (i === 3) return (n === 2 ? '时间可以这样分配。' : '') + plan + '。'
+    if (i === 3) return (n === 2 ? '时间可以这样分配。' : '') + plan + '。' + warning
     if (i === 0)
       return n === 2
         ? '按 ' + total + ' 分钟重新安排，先保留最重要的演示和练习。'
-        : '演示用 ' + (limits[2] - limits[1]) + ' 分钟，展示一条完整的行动记录。'
+        : '演示用 ' + durations[1] + ' 分钟，展示一条完整的行动记录。'
     if (i === 1 && notes.length)
       return (
         (n === 2 ? '这条补充要放进目标里。' : '已加入本次活动要求。') +
@@ -216,7 +271,10 @@ export class Rehearsal {
     } else if (job.round === 'minutes') {
       job.minutes =
         '主题定为「让会议纪要变成行动」。先用虚构记录演示，再两人一组练习。重点核对负责人、时间和验收方式，未确定的内容保留为待确认。'
-      if (job.interventions?.length) job.minutes = this.schedule().plan + '。按最新补充和分工核对邀请、样例及行动表。'
+      if (job.interventions?.length) {
+        const { plan, warning } = this.schedule()
+        job.minutes = plan + '。' + (warning || '按最新补充和分工核对邀请、样例及行动表。')
+      }
       job.assignedAt = stamp()
       job.round = 'work'
       job.discussion = job.parts
@@ -232,7 +290,9 @@ export class Rehearsal {
       job.writing = false
     } else {
       for (const i of progress.seated) if (!this.arrived.has(i)) this.arrived.set(i, now)
-      const i = progress.seated.find((i) => !job.parts[i].answer && now - this.arrived.get(i)! > 4.2 + (i % 3) * 0.8)
+      const i = progress.seated.find(
+        (i) => !job.parts[i].answer && now - this.arrived.get(i)! > 4.2 + (i % 3) * 0.8,
+      )
       if (i !== undefined) {
         job.parts[i] = reply(i, 3)
         this.next = now + 0.6
