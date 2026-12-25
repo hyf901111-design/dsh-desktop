@@ -746,10 +746,15 @@ function currentKeyword(raw: string,surface: string) {
   // Never join whitespace inside the query or across a line break.
   const text=raw.trim().replace(/[ \u3000]*([，,。！!])[ \u3000]*/gu,'$1').replace(/[。！!]$/u,'')
     .replace(/^(?:(?:[嗯哎嘿]|请你?|麻烦你?|帮我|给我|替我|劳驾|你|我|现在就?|赶紧|先|然后|接着|再|马上|立刻)[，,。]?){0,5}/u,'')
-  const matched=/^(?:[把将]?[，,。]?(?:当前)?((?:任务)?(?:状态|类型)|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)[，,。]?(?:然后再?|接着|再|并且|并)?[，,。]?)?[把将]?(?:(?:当前|这个)?列表[，,。]?(?:里面?|内|中)?的?)?(?:搜索词|搜索内容|检索词|检索内容|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])([a-zA-Z0-9_\p{Script=Han}-]{1,35})$/iu.exec(text)
+  // An English option can be padded or spelled out in just one reading.
+  // Normalize only the selector at the start, never the free-form search text.
+  const command = surface === 'integrations'
+    ? text.replace(/^([把将]?[，,。]?(?:当前)?(?:分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?|(?:想要?|要)?看(?:到)?)[ \u3000]*[MＭ][ \u3000]*[CＣ][ \u3000]*[PＰ][ \u3000]*/iu, '$1MCP')
+    : text
+  const matched=/^(?:[把将]?[，,。]?(?:当前)?((?:任务)?(?:状态|类型)|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)[，,。]?(?:然后再?|接着|再|并且|并)?[，,。]?)?[把将]?(?:(?:当前|这个)?列表[，,。]?(?:里面?|内|中)?的?)?(?:搜索词|搜索内容|检索词|检索内容|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])([a-zA-Z0-9_\p{Script=Han}-]{1,35})$/iu.exec(command)
   // A fully specified result view is also an imperative. Bare labels,
   // answers about earlier searches and ambiguous type/status pairs are not.
-  const desired=matched?null:/^(?:想要?|要)?看(?:到)?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部)((?:任务)?状态|分类|类别)(?:里面?|中|内|下)的?([a-zA-Z0-9_\p{Script=Han}-]{2,35}?)的?(?:检索|搜索)结果$/iu.exec(text)
+  const desired=matched?null:/^(?:想要?|要)?看(?:到)?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部)((?:任务)?状态|分类|类别)(?:里面?|中|内|下)的?([a-zA-Z0-9_\p{Script=Han}-]{2,35}?)的?(?:检索|搜索)结果$/iu.exec(command)
   if(!matched&&!desired)return
   const role=matched?.[1]??desired?.[2],label=matched?.[2]??desired?.[1]
   const term=matched?.[3]??desired?.[3]
@@ -767,7 +772,7 @@ function currentKeyword(raw: string,surface: string) {
     cells.push({field:key,id})
   }
   cells.push({field:'search',id:term})
-  return {cells,words:text.replace(/[，,。]/gu,'')}
+  return {cells,words:command.replace(/[，,。]/gu,'')}
 }
 
 // Disambiguate 分类 + 列表搜索词 from a page jump followed by 搜.

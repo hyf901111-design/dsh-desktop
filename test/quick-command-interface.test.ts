@@ -602,6 +602,31 @@ it('changes a category and finds the requested literal together or leaves both u
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+it('normalizes spacing on a spoken integration tab without rewriting a search value',async()=>{
+  const {page,run,state,get,navigate}=await fixture('plugin')
+  try{
+    await run('切换到技能列表，搜索中英翻译')
+    const before=await get({})
+    const literal='把分类改成MCP把检索词改成年度预算'
+    for (const other of [
+      '把分类改成 M C T，把检索词改成年度预算。','把分类改成 MCP，把检索词改成年度 预算。',
+      '把分类改成 MCP，把检索词改成年度。预算。','把分类改成 MCP，把检索词改成年度决算。',
+      '把分类改成 MCP。','先别把分类改成 MCP，把检索词改成年度预算。'
+    ]){
+      await expect(run(other,literal)).rejects.toThrow()
+      const unchanged=await get({})
+      expect(unchanged.selected).toEqual(before.selected)
+      expect(unchanged.facts).toEqual(before.facts)
+    }
+    await run('把分类改成 m C p，把检索词改成年度预算。',literal)
+    const selected=await get({})
+    expect(selected.selected.category).toBe('mcp')
+    expect((await get({token:selected.token,matchSearch:'年度预算'})).searchMatches).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('clears only the active search box when both readings identify its typed contents',async()=>{
   const {page,run,state,get}=await fixture('plugin')
   try{
