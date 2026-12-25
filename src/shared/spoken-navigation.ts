@@ -101,6 +101,10 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // A delay can precede the address or a filler, without 再. A reference
+  // to a date in a title, search or dictation does not defer the request.
+  const deferred = /^(?:嗯|啊|哦|好|诶|嘿|哎|那个|对了|咱们?|请你?|麻烦你?|我|你|帮我|Siren|搭档|搭子){0,5}(?:(?:过|等)(?:几|两|一两|[一二三四五六七八九十]{1,4}|\d{1,4})(?:天|周|个月|小时|分钟|秒)|过一阵子?|下个?星期|下个?月|改天|回头|过几日|明天|后天|下周)/iu.exec(compact)
+  if (deferred && /^(?:嘿|啊|诶|嗯|喂|哎呀?|搭档|搭子|助手|Siren|咱们?|你|现在就?|赶快|快|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|记得){0,7}(?:再|才|然后|把|将|打开|点|切|调到|选|换到|改|筛|查找|检索|搜|去|展开|收起|显示|隐藏)/iu.test(compact.slice(deferred[0].length))) return true
   // A second recipient, a delayed instruction or a question about the
   // instruction applies to the entire turn. Never commit its first selector.
   if (/^(?:嗯|啊|诶|那个|对了|请你?|先|麻烦你?|我们?|你){0,4}(?:(?:考虑|想想看|考虑考虑)(?:一?下|再说)|(?:可不可以|能不能|可以|能|帮我|给我)?(?:复述|重述|重复|转述|念出)(?:下|一[遍下])|(?:前面|先前|早先)(?:你|我|[他她]们?)?(?:提到|说过|讲过)|(?:明天|后天|下周|过一?会儿?|过一阵子?|待会儿?|晚点儿?|回头|稍后|等会儿?)(?:再|才))/u.test(compact)) return true

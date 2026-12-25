@@ -93,6 +93,21 @@ it('blocks a denial before any action but preserves it inside a lookup or dictat
     expect(withdrawnRequest(verb+'「我没说过」'),verb).toBe(false)
 })
 
+it('defers future requests before applying even the first selector and keeps literal times',()=>{
+  for (const words of [
+    '过几天嘿搭档，现在帮忙将类型选组件任务接着检索灵感。',
+    '过两周把任务状态切到已完成','等15分钟再把右栏展开','下个月麻烦你打开聊天',
+    '诶，改天请你给我切到研究看板','Siren，后天帮我选已暂停','过一阵把类型换到全部类型',
+  ]) {
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(interfaceVeto(words),words).toBe(true)
+  }
+  for (const words of [
+    '在任务里搜索过几天','在编辑框里输入明天帮我打开日历','把类型设成全局任务接着搜下个月计划',
+    '给我打开明天的计划','明天的日程帮我打开','下周报告查找进展','回头客帮我搜一下','过几天这几个字怎么写',
+  ]) expect(withdrawnRequest(words),words).toBe(false)
+})
+
 it('vetoes an attributed instruction with a time or recipient, keeping dictation literal',()=>{
   for (const words of [
     '他当时说把插件中心给打开，我是在复述，你给我保持现在这样。',
