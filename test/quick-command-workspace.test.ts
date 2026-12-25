@@ -1035,6 +1035,43 @@ it.each([false,true])('reverts only the latest matching table content change, ro
   }
 })
 
+it('checks the last numeric receipt for a spoken sheet undo with no named record', async () => {
+  const pick = (items:string[])=>items[Math.floor(Math.random()*items.length)]!
+  const q=pick(['刚','刚才','刚刚'])+pick(['改','修改','更改'])+'的'
+  const sheet=pick(['表里','表格里','这张表格中','这张表里'])
+  const term=pick(['撤回去','撤销掉','撤销一下','撤回来','撤掉'])
+  const make=()=>spokenMatrix([['站点','登记数'],['桥东',31],['河西',44]])
+  const value=60+Math.floor(Math.random()*27)
+  const change='把桥东的登记数改成'+value
+  const undone='把'+sheet+q+term
+  for(const words of [undone, '请'+term+sheet+q, '帮我把'+sheet+q+'那一格'+term+'吧']){
+    const f=make()
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(change)
+    await expect(f.say(words+'。',words)).resolves.toContain('已撤销')
+    expect(await f.say('桥东的登记数是多少')).toContain('31')
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['expired','batch','先别'+undone,undone+'吗？',undone+'再撤上一步',
+    undone.replace(sheet,'别的表格里'),undone.replace(q,'昨天改的'),undone.replace(q,q+'那两项')]){
+    const f=make()
+    await f.say(other==='batch'?'把桥东和河西的登记数各加五':change)
+    const saved=f.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try { await expect(f.say(undone,clock||other==='batch'?undone:other)).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(saved)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const text of ['刚才对表的更改撤销掉','请把刚刚对这张表格的修改撤回来']){
+    const f=make()
+    await f.say(change)
+    await expect(f.say(text)).resolves.toContain('已撤销')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('requires a single recent write and both readings to roll back one changed record on this sheet', async () => {
   const make = () => spokenMatrix([['站点','转入量'],['新城',17],['花都',91]])
   const change = '把花都的转入量改成89'

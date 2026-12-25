@@ -282,9 +282,9 @@ const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',下划线:'
 // A backward reference to a whole table edit cannot name another
 // workbook, a cell, or an arbitrary earlier point in time. Keep it
 // distinct from both a generic undo and a chart / formatting request.
-const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格的(?:[那这](?:一|1)?[笔次个处])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步))|' +
+const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格?的(?:[那这](?:一|1)?[笔次个处])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步))|' +
   '在?(?:这张)?表格?[里中](?:刚才|刚刚|刚)改的[这那](?:一|1)[步次笔])'
-const reverseWrite = '(?:撤销|撤回(?:去)?|还原|退回)(?:一下)?'
+const reverseWrite = '(?:撤销掉?|撤掉|撤回[来去]?|还原|退回)(?:一下)?'
 // A sheet mentioned only in the lead does not identify the edit.
 // Resolve the singular reference using a fresh numeric write receipt.
 const singleWrite = new RegExp('^(?:我(?:正在|正|在)?)?看着(?:这张)?表格?呢[，,？?]?(?:请你?|帮我|给我|替我)?' +

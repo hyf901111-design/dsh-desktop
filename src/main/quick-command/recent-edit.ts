@@ -28,12 +28,28 @@ const locatedChange=new RegExp('^'+politeness+'(?:把|将)?(?:在)?(?:这张)?�
 // by this route. The runner requires its single-cell value receipt.
 const recentRecord = new RegExp('^' + politeness + '(?:把|将)(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)' +
   '(?:改|修改|更改)(?:过)?的[那这][一1]?条(?:记录)?(?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
+// Bare 刚改的 is safe only when both readings locate it in this
+// sheet and the latest receipt proves one numeric cell. Do not reduce
+// its qualifiers to the generic 撤销上一步 command.
+const inTable = '(?:这张)?表格?[里中]'
+const just = '(?:刚才|刚刚|刚)'
+const justChanged = '(?:(?:在)?' + inTable + just + '|' + just + '在' + inTable + ')(?:改|修改|更改)(?:过)?的'
+const cellWording = '(?:[那这](?:[一1]?格|[一1]?个(?:数|数字)|[一1]?项数值))?'
+const reverseCell = '(?:撤销掉?|撤回[来去]?|撤掉)(?:一下)?'
+const locatedValue = justChanged + cellWording
+const recentValue = new RegExp('^' + politeness + '(?:' + reverseCell + locatedValue +
+  '|(?:把|将)?' + locatedValue + '(?:给我|帮我|替我)?' + reverseCell + ')(?:吧|就好|就行)?$', 'u')
+// A short or contradictory account of the last change should prompt a
+// clarification. It must not go to the open-ended planning fallback.
+export function attemptedValueUndo(text:string){
+  return /撤/u.test(text) && /表/u.test(text) && /刚/u.test(text) && /改|更正/u.test(text)
+}
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
   if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
-  if (contentChange.test(text)) return text
+  if (contentChange.test(text)||recentValue.test(text)) return text
 }
 
 // A field used in place of a card name constrains both the property

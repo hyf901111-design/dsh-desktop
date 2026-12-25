@@ -14,7 +14,7 @@ import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader, axisChange } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
-import { sheetContentUndo } from './recent-edit'
+import { attemptedValueUndo, sheetContentUndo } from './recent-edit'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
@@ -392,6 +392,7 @@ export class WorkspaceRunner {
       const kind = sheetUndoKind(request.text)
       if (kind && (!request.local || kind === sheetUndoKind(request.local)))
         return parseScope('{"intent":"undo"}', request)
+      if (attemptedValueUndo(request.text) || attemptedValueUndo(request.local ?? '')) return
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
