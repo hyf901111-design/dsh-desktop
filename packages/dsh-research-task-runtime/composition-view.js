@@ -164,14 +164,16 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
  .switches .mode{padding-inline:3px}
  .switches .link{padding:4px}
 }
-@container reading (max-width:310px){
- .switches:has(.mode:nth-child(5)) .mode[data-brief]{font-size:0;line-height:0}
- .switches:has(.mode:nth-child(5)) .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
-}
-@container reading (max-width:258px){
- .switches .mode[data-brief]{font-size:0;line-height:0}
- .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
-}
+/* Prefer complete tab names. Remove the settings caption before
+   abbreviating, and leave an unbroken group of dates at the right. */
+header[data-fit] .switches .link{margin-inline-start:auto;padding-inline:4px}
+header[data-fit] .switches .link span,
+header[data-fit] .switches .link::before{display:none}
+header[data-fit] .switches{column-gap:2px}
+header[data-fit] .switches .mode:not(:has(.scope-name)){padding-inline:3px}
+header[data-fit] .ledger-years button{padding-inline:4px}
+header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
+header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{display:flex;align-items:center;justify-content:center;font-size:0;width:28px;height:28px}
 .dates .square::before{
@@ -1701,6 +1703,27 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   paint()
   record()
  }
+ // Measure the actual tab group, including custom names and the active
+ // typeface. A second line of dates is better than losing readable labels.
+ function fitToolbar(){
+  const first=toggles.firstElementChild,last=toggles.lastElementChild
+  if(!first||!last)return
+  const wraps=()=>last.offsetTop>=first.offsetTop+first.offsetHeight
+  const stacked=()=>!controls.hidden&&controls.offsetTop>=toggles.offsetTop+toggles.offsetHeight
+  const fit=()=>{
+   if(!top.clientWidth)return
+   delete top.dataset.fit
+   if(wraps()){
+    top.dataset.fit='compact'
+    if(wraps())top.dataset.fit='brief'
+   }else if(top.clientWidth>=380&&stacked()){
+    top.dataset.fit='compact'
+    if(stacked())delete top.dataset.fit
+   }
+  }
+  fit()
+  onResize(toggles,fit)
+ }
  function toolbar(d){
   const native=nativeChart()
   // Preserve the original comparison implementation and its keyboard
@@ -1937,6 +1960,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   settings.hidden=!editing
   body.hidden=original
   controls.hidden=!controls.childElementCount
+  fitToolbar()
   document.body.toggleAttribute('data-reading-active',!original)
   if(original)selectSource()
   if(!original){

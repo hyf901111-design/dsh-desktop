@@ -777,6 +777,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const names=metrics[0].series.map(s=>s.name)
       for(const size of [230,285,312,385,width]){
         await page.setViewportSize({width:size,height:416})
+        // Preserve complete names when they fit. On narrow cards keep a
+        // single left-aligned strip, with a separate right-aligned time group.
+        await expect.poll(()=>host.locator('header').evaluate((bar,size)=>{
+          const buttons=[...bar.querySelectorAll('.switches button')]
+          const timing=bar.querySelector('.ledger-years:not([hidden]),.time-tools')
+          if(!timing||!buttons.length)return false
+          const bounds=bar.getBoundingClientRect(),a=buttons[0].getBoundingClientRect()
+          const dates=timing.getBoundingClientRect()
+          return Math.abs(a.left-bounds.left)<1&&Math.abs(dates.right-bounds.right)<1&&
+            buttons.every(b=>{
+              const v=b.getBoundingClientRect()
+              return Math.abs(v.top-a.top)<2&&v.height>=28&&v.width>=28&&
+               (size<312||!b.dataset.brief||parseFloat(getComputedStyle(b).fontSize)>0)
+            })&&bounds.bottom>=dates.bottom+3&&bar.scrollWidth<=bar.clientWidth+1
+        },size)).toBe(true)
         const years=host.locator('.ledger-years:visible button')
         if(await years.count()){
           expect(await years.evaluateAll(nodes=>{
