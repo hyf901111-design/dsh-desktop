@@ -1,6 +1,8 @@
 import * as sourceInfo from './component-source-info.mjs'
 const {componentSourceDefinitions:sourceDefinitions,componentSourceCss:sourceCss,componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance}=sourceInfo
 import * as workbenchRefresh from '../../packages/dsh-research-task-runtime/workbench-refresh.js'
+import * as composition from '../../packages/dsh-research-task-runtime/workbench-composition.js'
+const {cleanComposition}=composition
 const {createWorkbenchRefreshSurface,isWorkbenchViewState,workbenchContentRevision,workbenchTemplateIdentity,workbenchRefreshCss}=workbenchRefresh
 export function componentDataSourceNames(binding){
  const names=Array.isArray(binding?.sourceNames)?binding.sourceNames:Array.isArray(binding?.requests)?binding.requests.map(request=>request.sourceName):[]
@@ -154,17 +156,85 @@ export function personalChartViewState(state){
  const row=state.values.find(row=>row[0]==='chart-view-key:technical-controls')
  return row?{values:[row],controls:[],scroll:[]}:null
 }
+// A personal board may keep an explicit layout across unmounts. Persist
+// layout instructions only. Read the current subjects, dates, observations,
+// controls and default metric from the next document, never from this cache.
+function personalLayout(state){
+ const key='chart-view-key:composition-v1'
+ const rows=state.values.filter(row=>row[0]===key)
+ if(rows.length!==1)return
+ try{
+  const s=JSON.parse(rows[0][1])
+  if(s?.v!==1||s.layoutOnly!==true&&(typeof s.o!=='boolean'||!['m','s','t'].every(k=>typeof s[k]==='string')))return
+  const prefs={v:1,layoutOnly:true}
+  if(s.r!==undefined){
+   prefs.r=cleanComposition(s.r)
+   if(!prefs.r)return
+  }
+  if(s.ratio!==undefined){
+   if(typeof s.ratio!=='string'||!s.ratio.startsWith('ratio: ')||cleanComposition([s.ratio])?.[0]!==s.ratio||s.ratio.includes('|'))return
+   prefs.ratio=s.ratio
+  }
+  if(s.cover!==undefined){
+   if(typeof s.cover!=='string'||!/^>?\d{1,3}%?$/u.test(s.cover)||!cleanComposition(['share: '+s.cover]))return
+   prefs.cover=s.cover
+  }
+  // An ordinary interaction must not start saving every cursor movement.
+  // Reset is different from a missing or invalid view message.
+  if(!prefs.r&&!prefs.ratio&&!prefs.cover)return null
+  return {values:[[key,JSON.stringify(prefs)]],controls:[],scroll:[]}
+ }catch{return}
+}
+export function mergePersonalLayout(ready,saved){
+ const key='chart-view-key:composition-v1'
+ if(saved.values.length!==1||saved.values[0][0]!==key)return saved
+ try{
+  const s=JSON.parse(saved.values[0][1])
+  if(s?.layoutOnly!==true)return saved
+  const clean=personalLayout(saved)
+  if(!clean)return ready
+  const {r,ratio,cover}=JSON.parse(clean.values[0][1])
+  const values=ready.values.map(row=>{
+   if(row[0]!==key)return row
+   const current=JSON.parse(row[1])
+   if(current?.v!==1)return row
+   return [key,JSON.stringify({...current,o:false,r,ratio,cover})]
+  })
+  const next={...ready,values}
+  if(isWorkbenchViewState(next))return next
+ }catch{}
+ return ready
+}
+function ownsPersonalLayout(html){
+ return /^template:(?:market\.table|table|chart\.[a-zA-Z0-9._-]+):/u.test(workbenchTemplateIdentity(html))
+}
 export function readPersonalChartView(node){
  const html=node?.containerSpec?.html,saved=node?.config?.personalChartView
- return typeof html==='string'&&workbenchTemplateIdentity(html).startsWith('template:market.charting:')&&saved?.revision===workbenchContentRevision(html)?personalChartViewState(saved.state):null
+ if(!saved||typeof html!=='string'||saved.revision!==workbenchContentRevision(html)||!isWorkbenchViewState(saved.state))return null
+ if(workbenchTemplateIdentity(html).startsWith('template:market.charting:'))return personalChartViewState(saved.state)
+ if(!ownsPersonalLayout(html))return null
+ const next=personalLayout(saved.state)
+ return next&&JSON.stringify(next)===JSON.stringify(saved.state)?next:null
 }
 export function createPersonalChartViewSink({read,write,canWrite}){
  return (nodeId,revision,state)=>{
-  if(!canWrite())return false
-  const node=read().find(n=>n.id===nodeId),html=node?.containerSpec?.html,next=personalChartViewState(state)
-  if(!next||typeof html!=='string'||revision!==workbenchContentRevision(html)||!workbenchTemplateIdentity(html).startsWith('template:market.charting:'))return false
-  const saved={revision,state:next}
-  if(JSON.stringify(node.config?.personalChartView)===JSON.stringify(saved))return true
+  if(!canWrite()||!isWorkbenchViewState(state))return false
+  const node=read().find(n=>n.id===nodeId),html=node?.containerSpec?.html
+  if(typeof html!=='string')return false
+  const technical=state.values.some(row=>row[0]==='chart-view-key:technical-controls')
+  const next=technical?personalChartViewState(state):personalLayout(state)
+  if(next===undefined||!next&&!node.config?.personalChartView)return false
+  const previous=node.config?.personalChartView
+  const saved=next?{revision,state:next}:null
+  if(revision!==workbenchContentRevision(html))return false
+  if(technical?!workbenchTemplateIdentity(html).startsWith('template:market.charting:'):!ownsPersonalLayout(html))return false
+  if(!next){
+   if(technical)return false
+   const config={...node.config}
+   delete config.personalChartView
+   return write(nodeId,config)!==false
+  }
+  if(JSON.stringify(previous)===JSON.stringify(saved))return true
   return write(nodeId,{...node.config,personalChartView:saved})!==false
  }
 }
@@ -193,12 +263,13 @@ export function createComponentRefreshFeedback(card,{initialState=null,onState=(
   if(event.source!==frame?.contentWindow||!['sherlock-workbench-ready','sherlock-workbench-view'].includes(data?.type)||Object.keys(data).length!==3||data.revision!==revision||!isWorkbenchViewState(data.state))return
   if(data.type==='sherlock-workbench-ready'){
    clearTimeout(timer);timer=0
-   readyRevision=data.revision;const saved=view;view=data.state
+   readyRevision=data.revision;const saved=view&&mergePersonalLayout(data.state,view);view=data.state
    if(saved)view={...retainCharts(view,saved),controls:saved.controls,scroll:saved.scroll}
    if(!baseline)baseline=data.state.values
    // A fresh document already has these defaults. Sending them back can arrive
    // after journal replay and overwrite its restored selection.
    if(saved||animate)send()
+   if(animate&&revision!==awaitRevision&&saved&&personalLayout(saved))onState(view,revision)
   }else{
    view=data.state
    onState(view,revision)
@@ -295,7 +366,7 @@ export const componentDataStatusCss=workbenchRefreshCss+sourceCss+`
 
 `
 
-export function componentDataStatusDefinitions(){return sourceDefinitions()+"\n"+[createWorkbenchRefreshSurface,isWorkbenchViewState,workbenchContentRevision,workbenchTemplateIdentity,personalChartViewState,readPersonalChartView,createPersonalChartViewSink,createComponentRefreshFeedback,componentDataSourceNames,componentSavedProvenance,componentSourceLabel,componentSnapshotDate,createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentRssStatusView,ComponentDataStatusBar].map(fn=>fn.toString()).join('\n')+'\nconst componentDataStatusStore=createComponentDataStatusStore();\n'}
+export function componentDataStatusDefinitions(){return sourceDefinitions()+"\n"+[createWorkbenchRefreshSurface,isWorkbenchViewState,workbenchContentRevision,workbenchTemplateIdentity,cleanComposition,personalLayout,mergePersonalLayout,ownsPersonalLayout,personalChartViewState,readPersonalChartView,createPersonalChartViewSink,createComponentRefreshFeedback,componentDataSourceNames,componentSavedProvenance,componentSourceLabel,componentSnapshotDate,createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentRssStatusView,ComponentDataStatusBar].map(fn=>fn.toString()).join('\n')+'\nconst componentDataStatusStore=createComponentDataStatusStore();\n'}
 
 export function patchComponentDataStatus(source){
  const replace=(a,b)=>{if(source.split(a).length!==2)throw Error('Component status anchor drifted: '+a.slice(0,80));source=source.replace(a,b)}

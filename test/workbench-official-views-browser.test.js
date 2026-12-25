@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pathToFileURL } from 'node:url'
 import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/html-artifact.js'
+import { componentDataStatusDefinitions } from '../scripts/lib/component-data-status.mjs'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
@@ -204,6 +205,73 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
     })
   },65000)
+
+  it('reopens a custom layout on real npm observations without persisting row selections or inputs',async()=>{
+    const text='用 npm 对比 echarts、d3、vega-lite、plotly.js 近7天的下载次数，看差距，每天更新'
+    const [source]=planningBindings(text).views
+    const panel={type:source.type,title:'下载量差额',publicData:source.publicData}
+    const {data,output}=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    expect(data.rows).toHaveLength(4)
+    const spec=JSON.parse(output)
+    const page=await browser.newPage({viewport:{width:750,height:454}})
+    page.setDefaultTimeout(6000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    try{
+      const url='http://127.0.0.1/layout'
+      await page.route(url,r=>r.fulfill({contentType:'text/html',body:'<main><div data-research-preview-body></div></main>'}))
+      await page.route(url+'/preview',r=>r.fulfill({contentType:'text/html',body:buildResearchHtmlPreview(spec.html,data.title,'dark',{workbench:true,notoFont:'runtime'})}))
+      await page.goto(url)
+      // Run the same status helpers as the patched client, including both frame boundaries.
+      await page.addScriptTag({content:componentDataStatusDefinitions()})
+      await page.evaluate(spec=>{
+        let node={id:spec.title,containerSpec:spec}
+        const save=createPersonalChartViewSink({
+          read:()=>[node],canWrite:()=>true,
+          write:(id,config)=>{node={...node,config};window.saved=config.personalChartView}
+        })
+        window.mount=()=>{
+          window.feedback?.dispose()
+          node=JSON.parse(JSON.stringify(node))
+          const frame=document.createElement('iframe')
+          frame.style.cssText='width:100%;height:420px;border:0'
+          document.querySelector('[data-research-preview-body]').replaceChildren(frame)
+          window.feedback=createComponentRefreshFeedback(document.querySelector('main'),{
+            initialState:readPersonalChartView(node),onState:(s,r)=>save(node.id,r,s)
+          })
+          window.feedback.update(null,node.containerSpec.html)
+          frame.src='/layout/preview'
+        }
+      },spec)
+      const host=page.frameLocator('main iframe').frameLocator('#preview').locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const mount=async()=>{
+        await page.evaluate(()=>window.mount())
+        await host.waitFor()
+        await page.locator('main iframe').evaluate(frame=>frame.contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'))
+      }
+      await mount()
+      await control('edit').click()
+      await control('add-low').click()
+      await control('edit').click()
+      const rows=JSON.parse(await host.getAttribute('data-workbench-chart-view')).r
+      expect(rows).toContain('low')
+      await page.waitForFunction(()=>window.saved)
+      const prefs=await page.evaluate(()=>window.saved.state)
+      expect(prefs.controls).toEqual([])
+      expect(prefs.scroll).toEqual([])
+      expect(prefs.values).toEqual([['chart-view-key:composition-v1',JSON.stringify({v:1,layoutOnly:true,r:rows})]])
+      await page.setViewportSize({width:366,height:454})
+      await mount()
+      await expect.poll(async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view')).r).toEqual(rows)
+      await control('edit').click()
+      await control('reset').click()
+      await page.waitForFunction(()=>!window.saved)
+      await mount()
+      expect(JSON.parse(await host.getAttribute('data-workbench-chart-view')).r).toBeUndefined()
+      expect(errors).toEqual([])
+    }finally{await page.close()}
+  },75000)
 
   it('finds the smallest cumulative share of real npm downloads without changing the source',async()=>{
     await observation('研究 npm 包 d3、echarts、vega-lite、plotly.js 最近一周的下载次数。降序累加，至少取几项能达到 80%？每天更新。','下载量集中度',
