@@ -142,6 +142,40 @@ it.each([
   }finally{await page.close()}
 })
 
+it.each([
+  ['knowledge','library','来吧，帮忙换到经验记忆这一项','memory','麻烦调成文件资料','files'],
+  ['knowledge','library','替我把经验记忆这栏打开','memory','赶紧切到文件资料那一个选项','files'],
+  ['scheduled','status','请把已开启这个标签打开','enabled','我要看全部这一栏','all'],
+  ['scheduled','status','换回，已暂停那一页','paused','劳驾换到已完成选项卡','completed'],
+  ['integrations','category','来吧，切换到应用那一页','apps','现在调成技能','skills'],
+  ['integrations','category','把 MCP 那一栏打开','mcp','请换到插件那一个选项','plugins'],
+] as const)('understands a complete visible %s option with a colloquial role or inverted order',async(surface,field,a,x,b,y)=>{
+  const {page,run,probe,navigate,interpret,state}=await fixture(surface)
+  try{
+    for(const [text,id] of [[a,x],[b,y]] as const){
+      expect(visibleListSwitch(text,surface),text).toBe(field+'.'+id)
+      await run(text,text)
+      expect((await probe({})).selected?.[field],text).toBe(id)
+    }
+    expect(interpret).not.toHaveBeenCalled()
+    await run(a,b).catch(()=>{})
+    expect((await probe({})).selected?.[field]).toBe(y)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('leaves tab questions, arbitrary values, task switches and ambiguous all commands outside the fixed list',()=>{
+  for(const text of ['把全部打开','把全部都打开','我要看全部','调成全部','选回全部','把已暂停打开','把已开启的任务打开',
+    '请将已暂停那栏全部打开','把插件中心打开','请把文件资料打开','我要看应用','来吧，把应用的文件打开','我要看应用那一页吗',
+    '把应用那个标签打开之后呢','切到文件资料这项？','就说换到应用那一页','换到技能分类算了','调成技能文件',
+    '搜索栏调成经验记忆','我之前说请调成应用','把搜索词换到技能','把“切换到技能”写上去','切到应用那栏然后开启全部']){
+    for(const mode of ['knowledge','scheduled','integrations','note','research']){
+      expect(visibleListSwitch(text,mode),text).toBeUndefined()
+    }
+  }
+})
+
 it('binds a spoken tab role to one literal option only in its visible list',()=>{
   expect(visibleListSwitch('麻烦帮我切到技能那一栏','integrations')).toBe('category.skills')
   expect(visibleListSwitch('换到已完成那栏','scheduled')).toBe('status.completed')

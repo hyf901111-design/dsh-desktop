@@ -505,20 +505,28 @@ export function literalListSwitch(raw: string, mode?: string): InterfaceChange |
     mode === 'integrations' ? 'category' : undefined
   if (!field) return
   const body = raw.normalize('NFKC').replace(/ /gu,'').toLowerCase()
-    .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|先|再|然后|现在|接着|接下来|顺手),?){0,4}/u,'')
+    .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧),?){0,4}/u,'')
     .replace(/[。.!]$/u,'')
-  const target = /^(?:切换?[到回]|换[到回]|选回)(.+)$/u.exec(body)?.[1]
+  const direct = /^(切换?[到回]|换[到回]|选回|调成|我要看),?(.+)$/u.exec(body)
+  const object = /^(?:把|将)(.+?),?打开$/u.exec(body)?.[1]
+  const target = direct?.[2] ?? object
   const status = field === 'status' && /^(?:筛选|只看)(.+)的任务$/u.exec(body)?.[1]
   if (!target && !status) return
   for (const [value,title] of Object.entries(interfaceFields[field])) {
-    if (value === 'all') continue
     const label = title.toLowerCase()
-    if (status === label) return {field,value} as InterfaceChange
+    if (value !== 'all' && status === label) return {field,value} as InterfaceChange
     if (!target?.startsWith(label)) continue
+    // "打开全部" or a bare file/category name can refer to arbitrary
+    // content. Require a literal tab or column for those word orders.
     const role = target.slice(label.length)
-    if ((!role && !body.startsWith('选回')) ||
-        /^(?:[这那](?:一?个|一)?)?(?:标签页?|选项卡|页签)$|^[这那]一?栏$/u.test(role) ||
-        field === 'category' && role === '分类') return {field,value} as InterfaceChange
+    const explicit = /^(?:[这那](?:一?个|一)?)?(?:标签页?|选项卡|页签)$|^[这那]一?(?:栏|页)$/u.test(role)
+    if (!explicit) {
+      if (value === 'all' || object || direct?.[1] === '我要看') continue
+      if (!role && direct?.[1] === '选回') continue
+      if (role && !/^[这那](?:一?个)?选项$|^[这那]一?项$/u.test(role) &&
+          !(field === 'category' && role === '分类')) continue
+    }
+    return {field,value} as InterfaceChange
   }
 }
 
