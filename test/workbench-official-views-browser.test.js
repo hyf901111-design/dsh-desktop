@@ -1372,6 +1372,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await selected(end)).toBe(data.labels.at(-1))
       const common=data.labels.flatMap((year,j)=>data.series.every(s=>Number.isFinite(s.values[j]))?[j]:[])
       expect(common.length).toBeGreaterThan(2)
+      const toolbar=async()=>host.locator('header').evaluate(el=>{
+        const bounds=selector=>{
+          const r=el.querySelector(selector).getBoundingClientRect()
+          return [r.left,r.top,r.right,r.bottom].map(Math.round)
+        }
+        const tabs=bounds('.switches'),time=bounds('.end-tools'),bar=el.getBoundingClientRect()
+        return {left:Math.abs(tabs[0]-bar.left)<1,right:Math.abs(time[2]-bar.right)<1,
+          apart:time[0]-tabs[2]>=8||time[1]-tabs[3]>=3,
+          height:bar.height,positions:[...el.querySelectorAll('button,select')].map(b=>[b.offsetLeft,b.offsetTop])}
+      })
+      const initialToolbar=await toolbar()
+      expect(initialToolbar).toMatchObject({left:true,right:true,apart:true})
       const a=common[0],b=common.at(-1),replacement=key('end-common')
       if(a!==0||b!==data.labels.length-1){
         expect(await host.locator('.end-result').innerText()).toContain('缺测')
@@ -1380,6 +1392,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const expected=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((a,b)=>b.delta-a.delta)
       const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
       expect(await order()).toEqual(expected.map(r=>'end-row-'+r.i))
+      expect(await toolbar()).toEqual(initialToolbar)
+      const selectedRow=async()=>host.locator('.end-row[aria-pressed="true"]').getAttribute('data-key')
+      expect(await selectedRow()).toBe('end-row-'+expected[0].i)
+      const inspected='end-row-'+expected.at(-1).i
+      await key(inspected).click()
+      expect(await selectedRow()).toBe(inspected)
       for(const {i,delta} of expected){
         const row=key('end-row-'+i)
         expect(Number((await row.locator('b').textContent()).replaceAll(',',''))).toBeCloseTo(delta,1)
@@ -1396,6 +1414,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await selected(end)).toBe(data.labels[b])
       if(a!==0||b!==data.labels.length-1)await key('date-clear').click()
       expect(await selected(end)).toBe(data.labels.at(-1))
+      expect(await selectedRow()).toBe(inspected)
+      expect(await toolbar()).toEqual(initialToolbar)
     })
   },65000)
 

@@ -676,6 +676,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
  }
  let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
+ // Follow the leading change until the reader explicitly inspects a row.
+ // The inspected year does not change the end used for ranking.
+ let followEndpoint=primary==='endpoints'
+ function focusEndpoint(d){
+  const direction=rows[0]==='endpoints: down'?1:-1
+  const ranked=stats(d,d.ticks.length-1).people.filter(r=>finite(r.change)).sort((a,b)=>direction*(a.change-b.change))
+  if(ranked.length){person=ranked[0].i;peer=person?0:1}
+ }
  let moved=''
  const defaultRecent=defaults.some(r=>r.split(' | ').includes('age: recent'))
  const pushClocks=['elapsed','utc','beijing']
@@ -700,11 +708,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const j=firstObservation(initial.series[person].values,threshold)
   if(j>=0)current=j
  }
- else if(primary==='endpoints'){
-  const direction=rows[0]==='endpoints: down'?1:-1
-  const ranked=stats(initial,current).people.filter(r=>finite(r.change)).sort((a,b)=>direction*(a.change-b.change))
-  if(ranked.length){person=ranked[0].i;peer=person?0:1}
- }
+ else if(followEndpoint)focusEndpoint(initial)
  else if(primary==='peaks'){
   const point=stats(initial,current).people.find(r=>finite(r.high))
   if(point){person=point.i;current=useLow?point.lowIndex:point.highIndex;peer=person?0:1}
@@ -803,6 +807,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  function changeWindow(a,b){
   if(!focusWindow(a,b))return
+  if(followEndpoint&&endpointMode())focusEndpoint(selected())
   paint()
   live.textContent='研读区间 '+stamps[from]+' 至 '+stamps[to]+'，共 '+(to-from+1)+' 期'
   record()
@@ -833,7 +838,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // object in a different view. Never convert an absent item into a key.
   if(available.includes('scatter'))state.x=measures[axis]?.name
   if(available.includes('pair')&&d.series[peer])state.p=identity(d.series[peer])
-  if(follow)state.follow=true
+  if(follow||followEndpoint)state.follow=true
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
   if(ascending&&available.includes('matrix'))state.asc=true
@@ -860,6 +865,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function choose(i,j,against=-1){
   other=against
   follow=false
+  followEndpoint=false
   moved=''
   const d=selected()
   if(i>=0&&i<d.series.length){
@@ -1761,8 +1767,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   toggles.setAttribute('role','group')
   toggles.setAttribute('aria-label','查看方式')
   for(const item of list){
-   const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
-   const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
+   // Keep the three tabs the same width when a missing endpoint forces
+   // a shorter comparison. The source chart and matrix cover all years.
+   const full=sliced()&&item.id.startsWith('original')
+   const fullYear=full&&!requested&&primary==='endpoints'&&native&&layout===defaults
+   const suffix=full&&!fullYear?' · 全期':''
+   const label=fullYear?(item.id==='original'?'全期走势':'全期原数'):item.label
+   const b=btn(toggles,'mode',label,()=>switchReading(item.id),item.id)
    // Keep the full name in the accessibility tree and on hover. Only
    // abbreviate the visible label in a crowded group of adjacent views.
    if(!suffix&&(list.length>=4||requested||list.some(v=>v.label.length>4))){
@@ -1785,7 +1796,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    if(!requested&&primary==='endpoints'&&layout===defaults){
     const short={analysis:'首末',original:sliced()?'全期图':'走势','original-matrix':sliced()?'全期表':'原数'}
-    if(short[item.id]){b.dataset.short=short[item.id];named(b,item.label+suffix)}
+    if(short[item.id]){b.dataset.short=short[item.id];named(b,label+suffix)}
    }
    if(!requested&&primary==='peaks'&&layout===defaults){
     const short={analysis:'极值',original:sliced()?'全期图':'走势','original-matrix':sliced()?'全期表':'原数','angle-pair':'差距','angle-trace':'走势'}
@@ -2215,6 +2226,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(!moved)moved=clock&&state.t&&current<0?'所选时刻不在本期预报内，已回到首个有效时刻。':''
   if(current<0)current=tickDefault(d)
   follow=stream&&state.follow===true
+  followEndpoint=primary==='endpoints'&&state.follow===true
   pacific=state.pacific!==false
   person=d.series.findIndex(r=>identity(r)===state.s)
   recent=typeof state.recent==='boolean'?state.recent:defaultRecent

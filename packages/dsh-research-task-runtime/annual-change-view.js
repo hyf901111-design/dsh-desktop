@@ -50,6 +50,7 @@ export function drawAnnualChange(parent,ui,decline,change){
   el(headline,'b','end-total',difference(winner))
  }
  const grid=el(panel,'div','end-grid')
+ if(!known.length)grid.classList.add('unranked')
  const labels=el(grid,'div','end-fields')
  const format=t=>t+(!common&&unit?' · '+unit:'')
  el(labels,'span','',common?(large?'万':'')+unit:/世界银行/u.test(ui.data.sources?.[0]?.label)?'经济体':'对象')
@@ -146,6 +147,23 @@ export const annualChangeStyle=`
 .end-tools select:hover,.end-title select:hover{background:var(--wash)}
 .end-tools .link,.end-result .link{color:var(--action);min-height:28px;font-weight:550;font-size:12px;padding:3px 5px}
 .end-result,.end-years{justify-content:space-between}
+.end-tools .link:disabled{color:var(--muted);opacity:.76;font-weight:450}
+header:has(.end-tools) .switches .mode{padding-inline:5px}
+header:has(.end-tools) .switches .link{margin-inline-start:6px}
+@container reading (max-width:469px){
+ header:has(.end-tools) .switches{flex-basis:100%;gap:2px 4px}
+ header:has(.end-tools) .switches .link{margin-inline-start:auto}
+ header:has(.end-tools) .switches .mode{padding-inline:4px}
+}
+@container reading (max-width:320px){
+ /* Reserve three glyphs for 全期图 and 全期表. The selected range
+    must not move an adjacent tab underneath the pointer. */
+ header:has(.end-tools) .switches .mode[data-key^="original"][data-short]{min-width:44px}
+}
+@container reading (max-width:300px){
+ header:has(.end-tools) .switches{column-gap:2px}
+ header:has(.end-tools) .switches .mode{padding-inline:3px}
+}
 .annual-change{font-variant-numeric:tabular-nums;--cols:minmax(70px,1.15fr) repeat(2,minmax(75px,1fr)) minmax(62px,1.45fr) minmax(102px,1fr)}
 .end-result{min-height:30px;gap:2px 10px;margin:0 2px 6px;font-size:13px;overflow-wrap:anywhere}
 .end-result strong{font-weight:550}
@@ -159,6 +177,10 @@ export const annualChangeStyle=`
 .end-row[aria-pressed=true]{box-shadow:inset 2px 0 var(--tone)}
 .end-row b,.end-name{font-weight:560}
 .end-num{white-space:nowrap}
+@container reading (min-width:461px){
+ .end-grid.unranked{--cols:minmax(70px,1.25fr) repeat(2,minmax(75px,1fr)) minmax(102px,1fr)}
+ .end-grid.unranked :is(.end-axis,.end-bar){display:none}
+}
 .end-grid.stacked :is(.end-fields,.end-row){grid-template-columns:1fr 1fr 1.15fr;row-gap:2px}
 .end-grid.stacked :is(.end-name,.end-fields>span:first-child){grid-column:1/-1}
 .end-grid.stacked :is(.end-axis,.end-bar){display:none}
