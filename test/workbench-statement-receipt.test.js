@@ -1,7 +1,8 @@
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
-import {annualStatementOffer} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {annualStatementOffer,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {compositionData} from '../packages/dsh-research-task-runtime/composition-data.js'
 
@@ -20,6 +21,13 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
  const views=offer(records)
  expect(views.map(v=>v.id)).toEqual(['income-ledger'])
  const [panel]=views
+ const {suggestion}=annualStatementOffer(request,records,tool)
+ const {system}=bindingPlanningContext({},[],views,'',suggestion)
+ const suggested=JSON.parse(system.match(/改写：(\{.*\})/u)[1])
+ expect(suggested.panels).toEqual([{binding:'income-ledger',type:'market',title:suggestion.card,layout:'wide'}])
+ const prepared=expandWorkbenchBindings(suggested,request,records,tool)
+ const plan=validateWorkbench({...prepared,requestId:messageId,originalRequest:request})
+ expect(plan.panels[0].artifact.rows).toEqual(panel.artifact.rows)
  expect(panelComposition(panel,request,views)).toEqual({rows:['ledger'],first:'composed'})
  const data=panel.artifact
  const original=JSON.stringify(data)
@@ -40,5 +48,9 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
   }
  }
  expect(JSON.stringify(data)).toBe(original)
- for(const r of records)expect(offer(records.filter(item=>item!==r))).toEqual([])
+ for(const r of records){
+  const partial=records.filter(item=>item!==r)
+  expect(offer(partial)).toEqual([])
+  expect(annualStatementOffer(request,partial,tool).suggestion).toBeUndefined()
+ }
 })

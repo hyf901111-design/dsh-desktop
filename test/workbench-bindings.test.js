@@ -56,6 +56,17 @@ it('registers the full board schema with the installed tool compiler before a se
   const offered=bindingPlanningContext({},[tools.get('research_workbench_create')],[])
   expect(offered.tools[0].parameters.properties.panels.items.properties.variant).toBeUndefined()
   expect(params.variant.enum).toHaveLength(2)
+  const focus=planningBindings('用 GitHub 跟踪 ggml-org/whisper.cpp 和 openai/whisper 的 Forks 除以 Stars。每天更新。')
+  const draft=bindingPlanningContext({},[tools.get('research_workbench_create')],focus.views,focus.note)
+  const shape=draft.tools[0].parameters.properties.panels.items.properties
+  expect(Object.keys(shape).slice(0,3)).toEqual(['binding','type','title'])
+  expect(shape.binding.enum).toEqual(['github-repositories'])
+  expect(shape.binding.description).toContain('互斥')
+  expect(draft.system).toContain('不要同时传 content')
+  expect(draft.system).not.toContain('content:{title,body}')
+  for(const key of ['content','view','layout','compose','publicData'])expect(shape[key]).toBeDefined()
+  expect(params.binding.enum).toBeUndefined()
+  expect(params.variant.enum).toHaveLength(2)
   expect(cleanComposition([' '.repeat(98)+'focus'])).toBeUndefined()
  }finally{await release()}
 })

@@ -223,7 +223,8 @@ export function priceComparison(raw,observed){
  const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
  const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
   '的百分比变化，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
- return {hint,views:[sourceView('equity-prices',description,{
+ const suggestion={board:symbols.length+' 只股票的行情对照',card:'最新价相对'+reference.label+'的涨跌与原价'}
+ return {hint,suggestion,views:[sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })]}
 }
@@ -285,7 +286,11 @@ export function annualStatementOffer(raw,observed,tool){
  const text=eligibleText(raw)
  if(!tool||typeof text!=='string'||/来源限定|独家|公开源|只从|不要(?!更新|刷新)|不通过|仅用|只能|不用(?!更新|刷新)|不准|不接|不访问|不走|仅从|限定为|不要查|仅使用|只使用|自有|只能选|我自己的/u.test(text))return
  const scope=incomeWindow(text)
- if(scope)return {hint:incomeReadHint(scope,tool),views:incomeViews(text,observed,tool)}
+ if(!scope)return
+ const views=incomeViews(text,observed,tool)
+ const suggestion=views.length===1&&views[0].id==='income-ledger'?
+  {board:scope.start+'–'+scope.end+' 年报对照',card:'营业收入、归母净利与净利率差异'}:undefined
+ return {hint:incomeReadHint(scope,tool),views,suggestion}
 }
 
 export function workbenchBindings(raw,observed,tool){
@@ -759,6 +764,15 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
  return {...args,title:plainTitle(args.title),panels}
 }
 
+function retryableField(panel,key){
+ if(basicKeys.includes(key)||key==='variant')return true
+ // Inline instructions attached to a binding are rejected, never copied
+ // into a source panel. A mixed plan or a data payload needs full recovery.
+ const note=panel.content
+ return key==='content'&&note&&typeof note.body==='string'&&note.body.trim()&&
+  Object.entries(note).every(([k,v])=>['title','body'].includes(k)&&typeof v==='string')
+}
+
 // A schema or binding error is atomic. Keep the offer visible for a
 // correction instead of dropping back to discovery + inline snapshots.
 // Never infer failure from a chat message, a timeout or a partial result.
@@ -773,14 +787,14 @@ export function rejectedBindingPlan(raw,reads,events){
   let parsed
   try{parsed=typeof args==='string'?JSON.parse(args):args}catch{return}
   if(!Array.isArray(parsed?.panels)||!parsed.panels.length||parsed.panels.length>30||
-    !parsed.panels.every(p=>ids.has(p?.binding)&&Object.keys(p).every(k=>basicKeys.includes(k)||k==='variant')))return
+    !parsed.panels.every(p=>ids.has(p?.binding)&&Object.keys(p).every(k=>retryableField(p,k))))return
   const results=events.filter(r=>r.type==='tool/result'&&r.data?.message?.source?.callId===callId)
   if(results.length!==1)return
   const content=results[0].data.message.content
   if(content?.length!==1||content[0]?.type!=='tool-result'||content[0].isError!==true)return
   const msg=content[0].content
   if(msg?.length!==1||msg[0]?.type!=='text'||typeof msg[0].text!=='string'||
-     !/^(?:Error: )?(?:本次规划未受理，尚未创建任何卡片|同一来源视图已在本轮使用|已选择来源绑定，保留该卡|invalid arguments: "panels\[\d+\]\.variant" is not a declared property)/u.test(msg[0].text))return
+     !/^(?:Error: )?(?:每个面板需要有效的 title。$|本次规划未受理，尚未创建任何卡片|同一来源视图已在本轮使用|已选择来源绑定，保留该卡|invalid arguments: "panels\[\d+\]\.variant" is not a declared property)/u.test(msg[0].text))return
  }
  return {...plan,note:[plan.note,'此前提交没有创建组件。请按刚才的错误只修正面板写法，保留完整范围、指定来源和刷新需求，重新提交一次。用同一份原数交互，不要重复取数另做快照。'].filter(Boolean).join('\n')}
 }
@@ -795,23 +809,25 @@ function compactSchema(schema){
   !(key==='description' && typeof val==='string' && val.length>96)).map(([k,v])=>[k,compactSchema(v)]))
 }
 
-export function bindingPlanningContext(request,tools,views,note=''){
+export function bindingPlanningContext(request,tools,views,note='',suggestion){
  const separate=views.length===1&&views[0].separate===true
  const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
+ const one=views.length===1&&!separate?views[0]:undefined
+ const ready=one&&suggestion&&['income-ledger','equity-prices'].includes(one.id)?
+  JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
+ const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages')
  const guidance=!views.length?note:[
-  '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
+  '以下是本轮可用的交互视图。仅按用户指定的对象、期间、口径、来源和操作选择。',
   offer,
   note,
-  '若覆盖所需数据，先用简短一句话说明首屏用途，同步调用 research_workbench_create。'+identity+'绑定卡仅填 binding、type、title，可选 compose、layout、size；不填 variant、prompt、note 或数据。无需预查行情。',
-  !separate&&views.length===1&&interactiveSources.has(views[0].id)?
-   '本轮 '+views[0].id+' 已经是一个完整交互组件。直接提交 title 和一个 panel（binding="'+views[0].id+'"，type="market"，title 用简短问题或指标名，通常 12–28 字，最长 80 字；不列全名清单）。同一份记录的详情、排序、比较、筛选和原表在一个 panel 内完成。'+(note.includes('省略 compose')?'':'按需在此 panel 内选配 compose。'):
-   '一次提交工作台 title 与完整 panels，按用途选择需要的编号和构图。',
+  ready&&'对应的原始记录已由宿主完整核验并留存，数据齐备的部分直接交付。无需再查目录、跑脚本、重算、抄进 sharedDatasets 或用 sourceView。若需求在上述范围内，现在调用 research_workbench_create，标题可按主题改写：'+ready,
+  '说明首屏用途并同时提交工作台 title 和完整 panels。'+identity+'绑定卡只填 binding、type、title 及可选的 layout、size'+(note.includes('省略 compose')?'':'、compose')+'。不要同时传 content、view、prompt、note、variant、数据或来源配置。标题写要判断的问题或指标，12–28 字为宜，最长 80 字，勿枚举对象。',
+  direct&&'用一个 panel 联动查看这个来源的不同角度和原数。'+(ready?'':'绑定后由宿主直接取数，无需预查。'),
   !note.includes('省略 compose')&&readingGuidance(views),
-  '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
-  '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
-  '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'
+  '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。不要宣称已取得尚未返回的数据。',
+  '未覆盖的比较、计算、图形和文字使用不带 binding 的普通面板，与绑定卡一并提交。保留用户要求的数量、标的、范围、交互和数据源，不能用部分匹配代替。'
  ].filter(Boolean).join('\n')
  return {...request,system:[request.system,guidance].filter(Boolean).join('\n'),
   tools:tools.map(tool=>{
@@ -819,7 +835,15 @@ export function bindingPlanningContext(request,tools,views,note=''){
    const parameters=compactSchema(tool.parameters)
    const panel=parameters?.properties?.panels?.items?.properties
    if(panel)delete panel.variant // Accepted for legacy requests, never offered as a way to design a new card.
-   if(panel&&views.length)panel.binding={type:'string',enum:views.map(v=>v.id),description:'本轮宿主取数视图编号。'+identity}
-   return {...tool,parameters,description:'按本轮要求创建工作台。提交 title 与完整 panels，支持宿主来源绑定和普通面板混合。'}
+   if(panel&&views.length){
+    panel.binding={type:'string',enum:views.map(v=>v.id),description:'本轮宿主取数视图编号。'+identity+'与 content、view、prompt 及其他取数配置互斥。'}
+    if(panel.title&&typeof panel.title==='object')panel.title.description='面板短标题，最长 80 字。绑定卡必填。'
+    const first=['binding','type','title','layout','size','compose']
+    const ordered=Object.fromEntries(first.filter(k=>panel[k]).map(k=>[k,panel[k]]))
+    parameters.properties.panels.items.properties={...ordered,...panel}
+   }
+   return {...tool,parameters,description:views.length?
+    '创建包含全部 panels 的工作台。绑定项直接用 binding、type 和短标题 title，宿主负责取数、计算、交互及原表。其他要求通过不含 binding 的普通面板补齐。':
+    '按本轮要求创建工作台。提交 title 与完整 panels。'}
   })}
 }
