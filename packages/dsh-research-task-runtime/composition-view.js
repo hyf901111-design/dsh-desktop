@@ -60,6 +60,7 @@ select{
  font-weight:520;color:var(--sherlock-control-text,var(--sherlock-text))
 }
 ::slotted(a){color:var(--action)!important}
+::slotted(a[slot^="source-link-"]){display:inline-flex;align-items:center;min-height:26px}
 .sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;margin:0}
 .hint,.labels,.axis,.date,.periods,.range{color:var(--muted);font-size:12px;font-weight:400}
 h3,strong,b,.num{font-weight:610}
@@ -73,6 +74,22 @@ header{
 }
 .switches{flex:1 0 auto;justify-content:flex-start;gap:2px 4px}
 .controls{flex:0 1 auto;justify-content:flex-end;gap:5px 12px;margin-inline-start:auto}
+.controls :is(.price-bases,.push-sort){display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.controls :is(.price-bases,.push-sort) button{min-height:28px;font-size:12px;white-space:nowrap;padding:3px 6px}
+.controls :is(.price-bases,.push-sort) button[aria-pressed=true]{background:var(--wash);color:var(--action)}
+.controls :is(.price-bases,.push-sort) .hint+button{margin-inline-start:4px}
+@container reading (min-width:500px) and (max-width:690px){
+ header:has(.price-bases,.push-sort,.quotient-form) .switches .link{padding-inline:4px}
+ header:has(.price-bases,.push-sort,.quotient-form) .switches .link span{display:none}
+ header:has(.price-bases,.push-sort,.quotient-form) .switches .mode{padding-inline:4px}
+}
+@container reading (max-width:320px){
+ .controls :is(.price-bases,.push-sort) button{padding-inline:4px}
+ .controls :is(.price-bases,.push-sort) .hint+button{margin-inline-start:1px}
+}
+@container reading (max-width:255px){
+ .controls .price-bases>.hint{display:none}
+}
 .metric{font-size:13px}
 .source-period{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:end;overflow-wrap:anywhere}
 .time-tools{
@@ -99,14 +116,14 @@ header:has(+.settings:not([hidden])){margin-bottom:0}
 header+.settings{border-top:0}
 header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 .analysis>.instrument-time{margin:0;line-height:1.4}
-.analysis:has(>.instrument-time){row-gap:7px}
+.analysis:has(>.instrument-time,>.price-meta){row-gap:7px}
 @container reading (max-width:380px){
  .time-tools{gap:2px}
  .time-tools>button{padding-inline:4px}
  .time-tools .period-toggle{min-width:33px}
  .time-tools .dates select{font-size:12px;padding-inline:1px}
- .analysis>.instrument-time{font-size:11px;gap:0 3px}
- .analysis:has(>.instrument-time){row-gap:5px}
+ .analysis .instrument-time{font-size:11px;gap:0 3px}
+ .analysis:has(>.instrument-time,>.price-meta){row-gap:5px}
 }
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
 .perspectives button[aria-pressed=true]{color:var(--action);font-weight:610}
@@ -660,9 +677,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Reading order follows the visual order at every card width.
  const top=el(root,'header'),toggles=el(top,'div','switches')
  const controls=el(top,'div','controls')
- toggles.addEventListener('keydown',e=>{
-  if(!e.target.matches('.mode')||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return
-  const modes=[...toggles.querySelectorAll('.mode')]
+ // Direction keys stay inside the current group. Enter or Space
+ // activates a choice, so browsing alternatives preserves the reading.
+ root.addEventListener('keydown',e=>{
+  if(!e.target.matches?.('.switches>.mode,.price-bases>.price-base,.push-sort>.mode')||
+    e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return
+  const modes=[...e.target.parentElement.querySelectorAll(':scope > button[aria-pressed]:enabled')]
   if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)||!modes.length)return
   e.preventDefault()
   const next=e.key==='Home'?0:e.key==='End'?modes.length-1:
@@ -1782,7 +1802,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
-    d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect')}
+    d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect'),
+    // Keep local controls with their data in a split view. Only promote
+    // controls affecting the entire active reading to the top right.
+    primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
     ...(depthMapAlone()?{band:depthBand,groupAt}:{}),
@@ -1791,6 +1814,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    })
    if(observations&&data.asOf&&!controls.querySelector('.source-period')){
     const stamp=el(body,'div','instrument-time')
+    observation.stamp=stamp
     if(d.record?.quote&&/\d{4}-\d\d-\d\d /u.test(data.asOf)){
      stamp.classList.add('quote-time')
      const head=data.asOf.match(/^.*?\d{4}-\d\d-\d\d /u)[0]

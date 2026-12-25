@@ -4,7 +4,8 @@ export function drawRatio(slot,ui,space,view,change){
  const {el,btn,pick,named,vec,fmt,choose,person,sourceLink}=ui
  const {a,b,unit,items,ranked,count,scales,other}=view
  const card=el(slot,'div','quotient')
- const form=el(card,'div','quotient-form')
+ const form=el(ui.primaryTools||card,'div','quotient-form')
+ if(ui.primaryTools)ui.primaryTools.hidden=false
  const set=(left,right,scale)=>change(space.signature(left,right,scale))
  const compact=d=>count?d.name.replace(/（含 PR）$/u,''):d.name
  form.setAttribute('role','group')
@@ -176,7 +177,26 @@ export const ratioStyle=`
 .quotient select{min-width:0;max-width:none;width:100%;color:var(--sherlock-control-text,var(--sherlock-text))}
 .quotient-form{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr) 28px minmax(80px,18%);align-items:center;gap:5px}
 .quotient-form .hint{font-size:16px;text-align:center}
-.ratio-swap{font-size:18px;font-weight:500;padding:0;color:var(--emphasis);height:30px;text-align:center}
+.ratio-swap{font-size:18px;font-weight:500;padding:0;color:var(--action);height:28px;text-align:center}
+.controls .quotient-form{
+ grid-template-columns:minmax(60px,auto) 12px minmax(60px,auto) 28px minmax(80px,auto);
+ gap:4px;max-width:100%;align-items:center
+}
+.controls .quotient-form select{
+ border:0;background-color:transparent;border-radius:4px;min-height:28px;
+ field-sizing:content;max-width:142px;width:100%;padding-inline:4px;line-height:20px;font-size:12px
+}
+.controls .quotient-form select:hover{background:var(--wash)}
+.controls .quotient-form select:last-child{max-width:114px}
+.controls .quotient-form .hint{font-size:14px}
+@container reading (max-width:380px){
+ .controls .quotient-form{gap:2px}
+ .controls .quotient-form select{padding-inline:2px}
+}
+@container reading (max-width:270px){
+ .controls .quotient-form{grid-template-columns:minmax(58px,1fr) 12px minmax(58px,1fr) 28px}
+ .controls .quotient-form select:last-child{grid-column:1 / -1;justify-self:end;width:auto}
+}
 .ratio-title{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;margin:9px 0 2px}
 .ratio-title strong:first-child{font-size:15px;overflow-wrap:anywhere}
 .ratio-reading{font-size:20px;font-weight:660;color:var(--emphasis);line-height:1.15}

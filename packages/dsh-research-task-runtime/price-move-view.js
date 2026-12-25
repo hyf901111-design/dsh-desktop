@@ -3,10 +3,15 @@ export const priceMoveStyle=`
 .price-moves{display:grid;gap:10px;font-variant-numeric:tabular-nums;font-size:13px}
 .price-toolbar,.price-bases,.price-summary,.move-detail{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 .price-toolbar{justify-content:space-between;gap:6px 16px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+.price-toolbar .price-bases{margin-inline-start:auto}
 .price-bases{gap:3px;flex-wrap:nowrap}
-.price-bases .hint{padding-right:5px}
-.price-base{white-space:nowrap;min-height:30px;padding-inline:9px}
-.price-base[aria-pressed=true]{color:var(--sherlock-text);font-weight:620;background:var(--soft);box-shadow:0 0 0 1px var(--sherlock-control-border) inset}
+.price-bases .hint{padding-right:3px}
+.price-base{white-space:nowrap;min-height:28px;padding-inline:7px}
+.price-base[aria-pressed=true]{color:var(--action);font-weight:590;background:var(--wash)}
+.price-meta{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px}
+.price-meta>.instrument-time{margin:0;line-height:1.4}
+.price-meta>.price-summary{margin-inline-start:auto}
+@container reading (max-width:470px){.price-meta>.price-summary{display:none}}
 .price-summary{font-size:12px;gap:2px 12px}
 .price-moves .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
 .price-moves .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
@@ -91,7 +96,8 @@ export function drawPriceMove(slot,ui,view,set){
  const {a,b,items,ranked,other}=view
  const quote=a.record.quote,unit=a.unit
  const host=el(slot,'div','price-moves')
- const toolbar=el(host,'div','price-toolbar')
+ const toolbar=ui.primaryTools||el(host,'div','price-toolbar')
+ toolbar.hidden=false
  const filters=el(toolbar,'div','price-bases')
  filters.setAttribute('role','group')
  filters.setAttribute('aria-label',a.name+'相对哪一个价格')
@@ -105,7 +111,13 @@ export function drawPriceMove(slot,ui,view,set){
  const above=valid.filter(r=>r.value>0).length
  const below=valid.filter(r=>r.value<0).length
  const flat=valid.length-above-below
- const summary=el(toolbar,'div','price-summary')
+ let facts=toolbar
+ if(ui.primaryTools&&ui.stamp){
+  facts=el(ui.stamp.parentElement,'div','price-meta')
+  ui.stamp.before(facts)
+  facts.append(ui.stamp)
+ }
+ const summary=el(facts,'div','price-summary')
  for(const [count,label,css] of [[above,'涨','rise'],[flat,'平',''],[below,'跌','fall'],[items.length-valid.length,'不可比','']]){
   if(count)el(summary,'span',css,count+' '+label)
  }

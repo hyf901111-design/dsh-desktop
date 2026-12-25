@@ -183,6 +183,25 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   }
 
+  // Check the delivered toolbar against the actual source-specific fields.
+  // A narrow card can wrap the controls without reversing their order.
+  async function headerGroup(host,selector){
+    await expect.poll(()=>host.locator('header').evaluate((section,selector)=>{
+      const modes=section.querySelector('.switches')
+      const tools=section.querySelector(selector)
+      if(!modes||!tools)return false
+      const top=section.getBoundingClientRect()
+      const tabs=modes.getBoundingClientRect(),box=tools.getBoundingClientRect()
+      const buttons=[...tools.querySelectorAll('button,select')]
+      return tabs.left<=top.left+2&&box.right>=top.right-2&&box.bottom<top.bottom&&
+        (Math.abs(tabs.top-box.top)<2?tabs.right<=box.left:tabs.bottom<=box.top)&&
+        buttons.length>=2&&buttons.every(n=>{
+          const r=n.getBoundingClientRect()
+          return r.width>=24&&r.height>=24&&r.left>=top.left-1&&r.right<=top.right+1
+        })
+    },selector)).toBe(true)
+  }
+
   it('keeps the denominator of a real GitHub ratio local to each project when reversing and restoring',async()=>{
     const text='研究工作台跟踪 GitHub 的 huggingface/transformers、vllm-project/vllm、ollama/ollama。按 Forks/Stars 的比例排序，能切换分母、看详情并回原仓库，每天更新。'
     await observation(text,'仓库内比值',async({data,host,control,view})=>{
@@ -200,6 +219,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           data.rows[i][left].toLocaleString('zh-CN')+' ÷ '+data.rows[i][right].toLocaleString('zh-CN'))
         return order
       }
+      await headerGroup(host,'.quotient-form')
       const sorted=await verifyRatio(2,1,100)
       const rankedRow=rank=>control('ratio-row-'+sorted[rank].j)
       await rankedRow(0).press('ArrowDown')
@@ -410,7 +430,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await control('push-'+chronological.at(-1)).press('ArrowUp')
       expect(await control('push-'+chronological.at(-2)).evaluate(n=>n.matches(':focus'))).toBe(true)
       expect((await view()).s).toBe(ids[chronological[0]])
-      await control('age-recent').click()
+      await headerGroup(host,'.push-sort')
+      await control('age-old').press('ArrowRight')
+      expect(await control('age-recent').evaluate(el=>el.matches(':focus'))).toBe(true)
+      expect((await view()).s).toBe(ids[chronological[0]])
+      await control('age-recent').press('Enter')
+      expect(await control('age-recent').evaluate(el=>el.matches(':focus'))).toBe(true)
       expect((await view()).s).toBe(ids[chronological.at(-1)])
       await control('push-0').click()
       expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[0])
@@ -1469,6 +1494,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const t=quote.records.find(r=>r.code===row[1])
         expect(row).toEqual([t.name,t.code,t.price??null,t.open??null,t.previousClose??null,t.high??null,t.low??null,t.time,t.changePercent??null])
       }
+      await headerGroup(host,'.price-bases')
+      await control('move-base-3').press('End')
+      expect(await control('move-base-6').evaluate(el=>el.matches(':focus'))).toBe(true)
+      await control('move-base-6').press('Home')
+      expect(await control('move-base-3').evaluate(el=>el.matches(':focus'))).toBe(true)
       await control('move-1').click()
       let zero
       for(const col of [3,4,5,6]){

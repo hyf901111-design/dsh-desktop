@@ -216,9 +216,14 @@ export function drawOrdering(p,part,ctx,agreement,options){
    return days?days+' 天'+(h?' '+h+' 时':''):h?h+' 时'+(n%60?' '+n%60+' 分':''):n+' 分钟'
   }
   const host=el(p,'div','activity')
-  const header=el(host,'div','observation-heading')
-  el(header,'strong','','距上次推送').title='从上次推送算到上方的获取时间'
-  const controls=el(header,'div')
+  const header=ctx.primaryTools||el(host,'div','observation-heading')
+  header.hidden=false
+  const controls=el(header,'div','push-sort')
+  controls.setAttribute('role','group')
+  controls.setAttribute('aria-label','按距上次推送的时长排序')
+  const caption=el(ctx.primaryTools?controls:header,ctx.primaryTools?'span':'strong',ctx.primaryTools?'hint':'','距上次推送')
+  if(!ctx.primaryTools)header.prepend(caption)
+  caption.title='从上次推送算到这次获取时间'
   for(const r of [false,true]){
    const k=btn(controls,'mode',r?'最新在前':'最久在前',()=>sort(r),'age-'+(r?'recent':'old'))
    k.setAttribute('aria-pressed',String(recent===r))
