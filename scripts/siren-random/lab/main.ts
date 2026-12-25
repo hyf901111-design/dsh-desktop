@@ -24,6 +24,7 @@ import { ChoiceAudio } from '../../../src/main/state/choice-audio'
 import { FileClock, unchangedFileViewport } from './pcm-clock'
 declare const __PCM_LAB__: boolean
 const fileMode = typeof __PCM_LAB__ !== 'undefined' && __PCM_LAB__
+const commandModel = fileMode && app.commandLine.hasSwitch('siren-command-model')
 let fileClock: FileClock | undefined
 const qa = __QA_DIR__,
   rev = __REV__
@@ -459,7 +460,31 @@ async function begin() {
   })
   capabilities.bind({ sessionId: 'test-' + entry, mode: entry, active: true })
   disposeCapabilities = () => capabilities.dispose()
-  const host = createWorkHost({ capabilities, model: deny, undoPresentation: deny })
+  // File diagnostics can opt into exactly the same hosted text endpoints
+  // as the panel. A model may only propose a command in this trial. All
+  // edits still go through the bound workspace and normal double checks.
+  const trialGeneration = generation
+  const suggest = (kind: 'interface' | 'workspace') => async (prompt: string, signal: AbortSignal) => {
+    const currentTrial = () => commandModel && voiceAvailable && accounts.accountId && recording &&
+      active && generation === trialGeneration && region()
+    if (!currentTrial()) throw Error('inactive command trial')
+    signal.throwIfAborted()
+    event('planning.start', kind)
+    try {
+      const text = kind === 'workspace'
+        ? await accounts.completeSirenWork(prompt, signal)
+        : (await accounts.completeFactoryAi(prompt, await accounts.factoryAiModel(signal), signal)).text
+      signal.throwIfAborted()
+      if (!currentTrial()) throw Error('command trial changed')
+      event('planning.end', kind)
+      return text
+    } catch (error) {
+      if (currentTrial()) event(signal.aborted ? 'planning.cancel' : 'planning.error', kind)
+      throw error
+    }
+  }
+  const interpret = commandModel ? suggest('interface') : undefined
+  const host = createWorkHost({ capabilities, model: commandModel ? suggest('workspace') : deny, undoPresentation: deny })
   const workspace = {
     current: () =>
       scene === entry
@@ -472,7 +497,7 @@ async function begin() {
     },
   }
 
-  const client = new ClientInterface(probe, navigate, region, undefined, workspace, live)
+  const client = new ClientInterface(probe, navigate, region, interpret, workspace, live)
   const execution = new CommandExecution(
     deny,
     join(qa, 'workspace'),
@@ -505,7 +530,7 @@ async function begin() {
     },
     undefined,
     undefined,
-    undefined,
+    interpret,
     runner,
     client,
     (notice) => {
@@ -691,6 +716,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         geometry: layout,
         sceneVersion: 2,
         traceVersion: 1,
+        ...(fileMode ? { commandModel } : {}),
         initial,
         final,
         events,

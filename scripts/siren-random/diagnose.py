@@ -30,7 +30,7 @@ def check_bundle(root):
     return app
 
 
-def process(app, command, count):
+def process(app, command, count, command_model=False):
     with tempfile.TemporaryDirectory(prefix="siren-pcm-", dir="/tmp") as folder:
         pipe, log, errors = [Path(folder) / s for s in ("commands", "log", "errors")]
         os.mkfifo(pipe, 0o600)
@@ -58,7 +58,8 @@ def process(app, command, count):
 
             try:
                 subprocess.run(["/usr/bin/open", "-gn", "--stdin", pipe, "--stdout", log,
-                                "--stderr", errors, app, "--args", "--isolate"], check=True)
+                                "--stderr", errors, app, "--args", "--isolate",
+                                *(["--siren-command-model"] if command_model else [])], check=True)
                 wait("hidden file-only")
                 wait("ready ")
                 commands.write((command + "\n").encode())
@@ -77,6 +78,8 @@ def main():
     parser.add_argument("name")
     parser.add_argument("--first", type=int, default=1)
     parser.add_argument("--last", type=int)
+    parser.add_argument("--command-model", action="store_true",
+                        help="Allow signed-in Siren text planning for this isolated file diagnostic")
     args = parser.parse_args()
     root = grade.root.resolve(strict=True)
     app = check_bundle(root)
@@ -88,11 +91,13 @@ def main():
     target = root / "diagnostics" / (name + "-pcm.ndjson")
     if target.exists():
         parser.error("Use a new diagnostic name")
-    process(app, f"run pcm {name} {args.round} {args.first - 1} {end}", end - args.first + 1)
+    process(app, f"run pcm {name} {args.round} {args.first - 1} {end}", end - args.first + 1, args.command_model)
     records = [json.loads(line) for line in target.read_text().splitlines()]
     if [r["id"] for r in records] != list(tasks)[args.first - 1:end]:
         raise ValueError("Incomplete file diagnostics")
     for r in records:
+        if r.get("commandModel", False) is not args.command_model:
+            raise ValueError("Diagnostic command model configuration mismatch")
         if r["product"] != "pcm" or any(p.get("source") != "pcm" or p.get("device") != "file" or
                                         "listener" in p or p["maxLag"] > 42 for p in r["audio"]):
             raise ValueError("Not a file-only run")
