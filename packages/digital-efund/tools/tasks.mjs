@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Notice, ensure } from './ework.mjs'
 import {
+  MinutesIssue,
   assignWork,
   canReport,
   excerpt,
@@ -797,7 +798,8 @@ export class Office {
     } catch (e) {
       if (e.status === 401) this.expired = true
       if (job.parts !== generation) return
-      job.minutesError = '未能生成会议要点，本轮不共享发言，仅发送原定分工。'
+      job.minutesError =
+        e instanceof MinutesIssue ? e.message : '未能生成会议要点，本轮不共享发言，仅发送原定分工。'
     }
     if (this.closed || this.expired || job.parts !== generation || job.round !== 'minutes') return
     if (!entries.every((p, i) => p.answer === proposed[i])) {

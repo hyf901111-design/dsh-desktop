@@ -1,4 +1,5 @@
-import { fixedSlot } from './checks.mjs'
+import { fixedSlot, pairedCounts } from './checks.mjs'
+import { acceptancePlan, missingData, recordCount } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
 // These are warnings, not a factual endorsement or a reason to call the model.
@@ -21,7 +22,17 @@ function scheduleText(text) {
   return text
     .normalize('NFKC')
     .replace(/\*\*/g, '')
-    .split(/\n[ \t]*\(?(?:说明|备注|核算过程|核对说明)\s*:/)[0]
+    .split(/\n[ \t]*\(?(?:说明|备注|核算过程|核对说明|核对|验算|核算|校验)\s*:/)[0]
+}
+
+export function requestedSegments(job) {
+  for (const line of instructions(job)) {
+    const hit = line.match(
+      /(?:^|[^\d])([二两三四五六七八九十]|[2-9]|1\d)\s*(?:个)?(?:环节|阶段|段)(?![文话落])/,
+    )
+    if (hit) return Number(hit[1]) || (hit[1] === '两' ? 2 : '零一二三四五六七八九十'.indexOf(hit[1]))
+    if (/新增|再加|取消|去掉|移除|合并/.test(line)) return
+  }
 }
 
 export function scheduleReview(job, answer) {
@@ -32,7 +43,7 @@ export function scheduleReview(job, answer) {
   answer = scheduleText(answer)
 
   if (
-    !/议程|环节|时间表|日程|分段|排期|时段/.test(text) ||
+    (!slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
     /同时进行|并行|多套|多场|两套方案|第二天|次日/.test(text)
   )
     return []
@@ -63,6 +74,20 @@ export function scheduleReview(job, answer) {
     }
     intervals.push({ start, end, kind: !!m1, interval })
   }
+  const requested = requestedSegments(job)
+  if (
+    requested &&
+    intervals.length >= 2 &&
+    intervals.length !== requested &&
+    !/并行|备选|可选|方案[一二]/.test(answer)
+  )
+    warnings.add(
+      '题面指定 ' +
+        requested +
+        ' 个环节，当前有 ' +
+        intervals.length +
+        ' 个时段。请保留原有环节，将首尾要求安排在对应环节内。',
+    )
   for (let i = 1; i < intervals.length; i++) {
     const before = intervals[i - 1],
       current = intervals[i]
@@ -107,12 +132,18 @@ export function endpoints(job) {
       return [{ line, start, end, duration: match[3] ? Number(match[3]) : end - start }]
     })
   const fixed = slot.start === 0 ? rows[0] : rows.at(-1)
+  const anchored =
+    fixed &&
+    (fixed.line.includes(slot.name) ||
+      (requestedSegments(job) === rows.length &&
+        fixed.start === slot.start &&
+        fixed.end === slot.start + slot.duration))
   // Keep each proposed start when the only problem is an unexplained gap.
   if (
     rows.length > 1 &&
     rows[0].start === 0 &&
     rows.at(-1).end === slot.total &&
-    fixed?.line.includes(slot.name) &&
+    anchored &&
     fixed.start === slot.start &&
     fixed.end === slot.start + slot.duration &&
     rows.every((row, i) => row.end > row.start && (!i || row.start >= rows[i - 1].end))
@@ -121,7 +152,7 @@ export function endpoints(job) {
   }
   if (
     rows.length < 2 ||
-    !fixed?.line.includes(slot.name) ||
+    !anchored ||
     fixed.duration !== slot.duration ||
     rows.some((r) => !r.duration) ||
     rows.reduce((n, r) => n + r.duration, 0) !== slot.total
@@ -151,6 +182,121 @@ export function tableFacts(job) {
     return fields.length ? [{ row: values[0], keep: fields }] : []
   })
   return facts.length && facts.length <= 40 ? facts : undefined
+}
+
+// Only check claims grounded in the current task, never an earlier version.
+export function numberReview(job, raw) {
+  const original = job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text
+  const current = original.normalize('NFKC')
+  const count = recordCount(original)
+  if (count) {
+    const breakdown = raw.split(/\n[ \t]*[（(]?(?:归类说明|说明|备注|核对|合计|总计)\s*[:：]/)[0]
+    const figures = [
+      ...breakdown
+        .normalize('NFKC')
+        .matchAll(/(?<![\d.])(\d{1,3})\s*(?:次|条)(?![日周月数级])|(?:次数|频次|条数)\s*[:=]\s*(\d{1,3})/g),
+    ].map((m) => Number(m[1] ?? m[2]))
+    if (figures.length > 1 && !/合计|总计|共计|一共/.test(breakdown)) {
+      const sum = figures.reduce((a, b) => a + b, 0)
+      if (sum !== count)
+        return [
+          '原始记录共 ' + count + ' 条，各类加起来却有 ' + sum + ' 条。请按编号重新归类，每个编号只计一次。',
+        ]
+    }
+  }
+  // When no records were supplied, a confident roll-up must not create
+  // its own source of truth and pass it to every participant.
+  if (missingData(current)) {
+    const units = /(?<![\d.])\d+(?:\.\d+)?\s*(?:%|元|单|人|件|笔|份|万元|条工单|条记录|次)/g
+    const values = (s) => (s.normalize('NFKC').match(units) ?? []).map((v) => v.replace(/\s/g, ''))
+    const source = new Set(values(current))
+    if (values(raw).some((v) => !source.has(v)))
+      return ['缺少原始资料，出现了题面未提供的统计数字。请去掉推算结果，只列需要补充的字段。']
+  }
+  // A share of the total, a target, or a corrected old rate has a
+  // different meaning. Only compare the labelled source pair.
+  const counts = pairedCounts(current)
+  if (!counts) return []
+  const plain = raw.normalize('NFKC').replace(/\*\*/g, '')
+  const rows = [
+    ...counts.ratios,
+    ...['总体', '整体', '综合'].map((name) => ({ name, base: counts.total, value: counts.actual })),
+  ]
+  const issues = []
+  for (const { name, base, value } of rows) {
+    // Field names and group keys come exclusively from the narrow parser
+    // for letter/digit labels in pairedCounts, never arbitrary expressions.
+    const phrase = new RegExp(
+      '(?:^|[\\s,、。;:(])' +
+        name +
+        '(?:的)?\\s*(?:' +
+        counts.metric +
+        '率|转化率|比率)?\\s*(?:为|是|:|=)?\\s*(\\d{1,3}(?:\\.\\d{1,4})?)\\s*%',
+      'gu',
+    )
+    const expected = (value * 100) / base
+    for (const hit of plain.matchAll(phrase)) {
+      const tail = plain.slice(hit.index + hit[0].length, hit.index + hit[0].length + 15)
+      if (/目标|更正为|应为|有误|不准确|不对/.test(tail)) continue
+      const scale = 10 ** (hit[1].split('.')[1]?.length ?? 0)
+      if (Math.abs(Number(hit[1]) - expected) * scale <= 0.500001) continue
+      issues.push(
+        name +
+          '标为 ' +
+          hit[1] +
+          '%。按题面核算为 ' +
+          value +
+          '÷' +
+          base +
+          '≈' +
+          expected.toFixed(2) +
+          '%，请核对。',
+      )
+      break
+    }
+  }
+  return issues
+}
+
+function coverageReview(job, text) {
+  const plan = acceptancePlan(instructions(job).find((s) => s.trim()) ?? '')
+  if (!plan) return []
+  const cases = text.split(/^[ \t]*(?:用例\s*)?\d{1,2}\s*[.)、:]\s*/gm).slice(1)
+  if (cases.length < 2 || !cases.every((row) => /预期|期望|应当|→/.test(row))) return []
+  if (cases.length !== plan.length)
+    return ['要求 ' + plan.length + ' 条用例，识别到 ' + cases.length + ' 条，请逐项核对。']
+  if (
+    plan.some((v) => /首尾相接|首尾衔接|相邻/.test(v.rule) && /允许|可以/.test(v.rule)) &&
+    plan.some((v) => v.reject && /重叠/.test(v.rule))
+  ) {
+    for (const [i, row] of cases.entries()) {
+      const [input, outcome] = row.split(/预期|期望|应当|→/)
+      if (!/重叠|时段冲突|时间冲突/.test(outcome) || !/失败|拒绝|不允许|冲突|驳回/.test(outcome)) continue
+      const slots = [...input.matchAll(/(\d{1,2}):([0-5]\d)\s*[-–—~至到]\s*(\d{1,2}):([0-5]\d)/g)].map(
+        ([, h, m, hh, mm]) => [Number(h) * 60 + Number(m), Number(hh) * 60 + Number(mm)],
+      )
+      if (slots.length !== 2 || slots.some(([start, end]) => start >= end || end > 1440)) continue
+      if (Math.max(slots[0][0], slots[1][0]) >= Math.min(slots[0][1], slots[1][1]))
+        return [
+          '第 ' + (i + 1) + ' 条的时段没有重叠。规则允许首尾相接，请把第二段起点放在第一段内部，再验证拒绝。',
+        ]
+    }
+  }
+  const negative = plan.filter((rule) => rule.reject)
+  const actual = cases.filter((row) =>
+    /失败|拒绝|禁止|无效|无法|不允许|不通过|不予|不成功|不可|报错|拦截|错误|阻止|驳回/.test(
+      row.split(/预期|期望|应当|→/).at(-1),
+    ),
+  ).length
+  if (actual < negative.length)
+    return [
+      '仅识别出 ' +
+        actual +
+        ' 条明确拒绝的预期。请分别验证' +
+        negative.map(({ rule }) => '“' + rule + '”').join('和') +
+        '，避免重复正例。',
+    ]
+  return []
 }
 
 export function review(job, raw, editing = false) {
@@ -215,6 +361,11 @@ export function review(job, raw, editing = false) {
       }
     }
   }
-  for (const issue of scheduleReview(job, plain)) warnings.add(issue)
+  for (const issue of [
+    ...scheduleReview(job, plain),
+    ...numberReview(job, plain),
+    ...coverageReview(job, plain),
+  ])
+    warnings.add(issue)
   return { summary, warnings: [...warnings].slice(0, 3) }
 }

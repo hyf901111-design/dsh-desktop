@@ -1,7 +1,8 @@
 // Compute only explicit two-column counts. Do not infer headers from prose,
 // interpret dates as pairs or sum a mixture of totals and individual rows.
 // A correction can change any cell, so callers pass only the current input.
-function countCheck(text) {
+export function pairedCounts(input) {
+  const text = input.normalize('NFKC')
   if (!/转化|率|占比|合计|总数|总量/.test(text)) return
   const field =
     '(曝光|浏览|访问|到访|线索|投放|送达|邀请|点击|注册|参与|报名|到场|出席|下单|成交|支付|付费|领取|核销|申请|通过|提交|完成|成功|打开|回复|转化)(人数|用户数|次数|量|数)?'
@@ -16,8 +17,9 @@ function countCheck(text) {
   if (first === second) return
   const list = text.slice(match.index + match[0].length).split(/[。！？!?；;\n]/)[0]
   const cells = list.split(/\s*[、,]\s*/)
-  if (cells.length < 2 || cells.length > 20 || /合计|小计|总计|总数|全部/.test(list)) return
+  if (cells.length < 2 || cells.length > 20 || /合计|小计|总计|总数|全部|总体|整体/.test(list)) return
   const rows = [],
+    ratios = [],
     labels = new Set()
   let total = 0,
     actual = 0
@@ -30,11 +32,12 @@ function countCheck(text) {
       b = Number(y)
     if (!a || b > a) return
     labels.add(name)
+    ratios.push({ name, base: a, value: b })
     total += a
     actual += b
     rows.push(name + ' ' + b + '÷' + a + '=' + rate(a, b))
   }
-  return (
+  const calculation =
     left +
     '合计 ' +
     total +
@@ -55,7 +58,7 @@ function countCheck(text) {
     '=' +
     rate(total, actual) +
     '。'
-  )
+  return { left, right, metric: second, groups: [...labels], calculation, ratios, total, actual }
 }
 
 // A fixed price and maximum capacity for the same unit determine a lower
@@ -156,5 +159,5 @@ function timetable(text) {
 
 export function arithmetic(input) {
   const text = input.normalize('NFKC')
-  return countCheck(text) ?? capacityCheck(text) ?? timetable(text)
+  return pairedCounts(text)?.calculation ?? capacityCheck(text) ?? timetable(text)
 }

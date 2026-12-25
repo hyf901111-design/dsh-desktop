@@ -1,7 +1,61 @@
+import { pairedCounts } from './checks.mjs'
+
 // First drafts must work before approval, without sending the task, profiles
 // or roster to a model. Match the requested deliverable, not the job title.
 const tests = /测试用例|验收测试|回归测试|测试清单|测试方案|测试计划|test cases?\b/i
+// Explicit lack of records changes the deliverable. Avoid assigning
+// everyone an impossible calculation that can then contaminate the minutes.
+export function missingData(text) {
+  return (
+    /(?:没(?:有)?|尚未|并未|未|暂未)(?:提供|给出?|附上?|上传|拿到|收到|给到).{0,14}(?:数据|明细|资料|原文|记录|报表|清单|附件)|(?:数据|明细|资料|报表|记录|原文)(?:缺失|尚未提供|暂缺|未提供)/.test(
+      text,
+    ) &&
+    /占比|排名|计算|统计|数量|金额|人数|次数|不能编|不可估|不(?:能|得|要)(?:估|猜|编)|缺数据|补充清单/.test(
+      text,
+    ) &&
+    !/举例|允许估算|请估算|给出示例|用模拟|使用模拟|假设数据|虚构数据/.test(text)
+  )
+}
+// Count only a continuous, explicit set of source IDs for single-label
+// grouping. A feedback item can repeat an issue but must not count twice.
+export function recordCount(text) {
+  if (
+    !/归类|分类|合并同类|按问题整理/.test(text) ||
+    !/次数|频次|条数/.test(text) ||
+    /多选|多标签|多类计|重复计数|可以重复|多次计入/.test(text)
+  )
+    return
+  const circled = [...text.matchAll(/[①-⑳]/gu)].map((m) => m[0].charCodeAt(0) - 9311)
+  const ids = circled.length
+    ? circled
+    : [...text.matchAll(/(?:^|[\s；;。:：])(\d{1,2})[.、)](?!\d)/g)].map((m) => Number(m[1]))
+  if (ids.length >= 2 && ids.length <= 50 && ids.every((v, i) => v === i + 1)) return ids.length
+}
 const tracks = [
+  {
+    when: { test: (t) => !!recordCount(t) },
+    check:
+      '按用户想完成的动作与对象归类。相同目标下不同说法、不同原因合并为一类，不分开列。次数为该组原始记录数，每个编号只计一次。',
+    roles: [
+      '识别不同说法中的同一个问题，将它们的次数合并。每个类别按用户要求交付一行。',
+      '独立核对近义内容，指出应合并到同一类的编号，并给出各类准确次数。',
+      '按原记录逐项追溯漏计和重复计数，按用户要求给出每类的验收条件或说明。',
+      '只核对每组是否对应同一个使用问题，不能因用词相似把不同需求混为一类。',
+      '按题面指定格式给出简明的逐类结果，再核对总数。',
+    ],
+  },
+  {
+    when: { test: missingData },
+    check:
+      '原始资料尚未提供。只交付完成任务必需的最小补充清单。不得生成排名、示例数值、比例、虚构字段值或断言已完成核验。',
+    roles: [
+      '只给出完成原任务必须补充的字段清单。没有明细，不估计任何结果。',
+      '只说明需要哪些时间、范围或分组字段，避免索取无关个人信息。',
+      '指出为避免重复统计所需的标识或汇总口径，不推测实际数值。',
+      '说明发起人可用哪种最简单的脱敏格式提供资料，不填样例数据。',
+      '压缩为一条可直接发送的补充请求，只保留必要字段。',
+    ],
+  },
   {
     when: /交接(表|清单|记录)|整理.{0,8}(成表|表格|台账)|提取.{0,8}(字段|清单)|按列整理/,
     check:
@@ -17,7 +71,7 @@ const tracks = [
   {
     when: tests,
     check:
-      '按原始规则顺序，每条规则恰好对应一个用例。必须或禁止类用违反条件的输入验证拒绝，允许类验证成功。前置操作不单独占用例。',
+      '按原始规则和指定条数设计独立用例，逐条写明输入、操作和可断言的预期结果。要求严格早于、晚于、大于或小于时，用两端相等的具体输入验证拒绝。涉及撤销后复用时，要实际用相同条件重做并验证成功。除非用户指定正例，否则必须或禁止类需覆盖反例。',
     roles: [
       '按规则逐条设计测试，写明前置条件、输入和预期，严格控制条数。',
       '只设计边界用例，分别验证刚好满足和刚好越界。',
@@ -61,21 +115,22 @@ const tracks = [
     ],
   },
   {
-    when: /议程|排期|流程表|时间表|日程|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/,
+    when: /议程|排期|流程表|时间表|日程|分段时长|流程安排|环节.{0,16}分钟|起止分钟|相对时间|每段起止|复盘会|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/,
     check:
       '按最新要求锁定固定时段，再分配剩余时间。检查起止相接、各段时长、合计和已取消项目。未给开始时间时从第 0 分钟算起，不设具体钟点。不可行时明确冲突。',
     roles: [
-      '按最新总时长和固定时段给出可直接执行的时间表，逐段列起止点。',
-      '单独复算各段时长与总和，优先核查指定时段的位置、起止和长度。',
-      '检查遗漏和已取消的环节，找出时间冲突并给出修正安排。',
+      '按最新时长给出可用的时间表，逐段列起止点。下一段起点等于上一段终点，时长等于终点减起点。',
+      '只复算用户指定的总时长、固定时段与剩余时间，用一行算式给出结果，无需另排时间表。',
+      '只列出必须保留的环节及顺序，说明如何落实首尾要求，不额外增加流程。',
       '把关键环节拆成具体操作，给出每步完成的判断标准。',
       '在固定环节不变的前提下给出一套应对延误的调整方案。',
     ],
   },
   {
-    when: /转化|占比|环比|同比|比率|增速|增长率|达成率|数据分析|统计|合计|总计|总额|汇率|总量|加权|复算|计算|预算|核算|成本|费用|花费|单价|百分比|均值|平均|销量|\d+\s*[%％]/,
+    data: true,
+    when: /转化|到场率|出席率|通过率|完成率|成功率|占比|环比|同比|比率|增速|增长率|达成率|数据分析|统计|合计|总计|总额|汇率|总量|加权|复算|计算|预算|核算|成本|费用|花费|单价|百分比|均值|平均|销量|\d+\s*[%％]/,
     check:
-      '从题面原数独立重算，不能采信多数答案。分组先分别求和再算总体比率，注意分子分母、整数上取整和单位，最后才舍入。',
+      '从题面原数独立重算，不能采信多数答案。分组先分别求和再算总体比率，注意分子分母、整数上取整和单位，最后才舍入。总体比率要给出合计分子和分母。若要求改善比率，给出可验证的改进，不能仅建议增加数量。不可行时明确哪项硬约束需获准变更。',
     roles: [
       '从原始数值列出算式，完成计算后按题目要求交付结论。',
       '只做独立验算。按字段列出原始值、求和或取整过程及复核结果。',
@@ -120,9 +175,79 @@ export function rulesFor(text) {
   if (rules?.length >= 2 && rules.length <= 12) return rules
 }
 
+// A one-rule/one-case mapping is only appropriate when the requested
+// number matches the explicit list. Do not override a user's test strategy.
+export function acceptancePlan(input) {
+  const text = input.normalize('NFKC')
+  if (
+    !tests.test(text) ||
+    /只(?:写|要|做|测|验证).{0,5}(?:正例|反例|正向|负向|正常|异常|失败|成功)|正向用例|负向用例/.test(text)
+  )
+    return
+  const rules = rulesFor(text)
+  const count = text.match(
+    /(?:^|[^\d])(\d{1,2})\s*(?:条|个|组|项)(?:可执行的?|独立的?|完整的?)?(?:验收)?(?:测试)?用例/,
+  )
+  if (!rules || Number(count?.[1]) !== rules.length) return
+  const adjacent = rules.some((s) => /允许|可以/.test(s) && /首尾相接|首尾衔接|相邻/.test(s))
+  return rules.map((rule, index) => {
+    let goal = '用一个独立输入验证该规则，写出具体预期。'
+    let reject = false
+    if (/不能|不得|禁止|不允许/.test(rule)) {
+      goal =
+        adjacent && /重叠/.test(rule)
+          ? '令第二段的开始时间严格位于第一段内部，确保实际重叠。仅端点相接合法，不可用于本反例。期望拒绝。'
+          : '构造实际发生此禁止行为的输入，期望明确拒绝，写明原因。'
+      reject = true
+    } else if (/(?:早于|晚于|大于|小于|高于|低于)/.test(rule) && !/不[得能]?|等于|允许|包括|含/.test(rule)) {
+      goal = '两端恰好相等，输入具体边界值，期望拒绝。'
+      reject = true
+    } else if (/后.{0,8}(?:可|允许|能|重|再|恢复)/.test(rule)) {
+      goal = '实际执行前置操作，再用完全相同的输入重做一次，写出重做结果。'
+    } else if (/允许|可以|可用/.test(rule)) goal = '构造恰好符合该条件的输入，验证操作成功。'
+    return { number: index + 1, rule, goal, reject }
+  })
+}
+
+// Do not ask a roomful of people for the same calculation. Split only
+// explicitly named counts. With fewer seats than groups, cover every row
+// once before allocating any cross-checks. Keep the preview under 240 chars.
+function countBriefs({ left, right, groups }, size) {
+  const seats = Math.max(1, Math.min(groups.length, size - 1))
+  const focus = Array.from({ length: seats }, (_, i) => {
+    const rows = groups.filter((_, j) => j % seats === i)
+    const names = rows.map((name) => '「' + name + '」').join('、')
+    const scope =
+      names.length <= 128
+        ? names + (rows.length === 1 ? '一组' : '各组')
+        : '序号为 ' + rows.map((_, j) => i + 1 + j * seats).join('、') + ' 的各组'
+    return '只核算' + scope + '的' + right + '÷' + left + '，逐组列出分子、分母和比率。'
+  })
+  return [
+    '负责总体结论。用总数分别列出' + right + '与' + left + '，给出总体比率及一条算式。',
+    ...focus,
+    '只汇总各组的' + right + '，用一行加法给出总数。',
+    '只汇总各组的' + left + '，用一行加法给出总数。',
+    '按比率从高到低排序，只说明首尾相差多少个百分点。',
+    '按' + right + '的绝对数量比较各组，说明数量最高的组是否也是比率最高的组。',
+    '从各组占总' + left + '的权重独立复算，说明为什么不能直接平均各组比率。',
+    '只核对分母的选择，根据字段含义解释先后关系，勿假设题面外的数据。',
+    '列出各组' + left + '与' + right + '之差，反向校验总数能否对上。',
+    '只核对总体比率的百分数精度，给出保留两位小数的值。',
+    '从各组数据核对总体比率是否落在最高值和最低值之间，说明核对结果。',
+    '只检查数据能否支持因果判断，明确可直接得出的事实。',
+    '逐组检查' + right + '是否超过' + left + '，逐行比较原数，勿推测原因。',
+    '对照题目逐项检查交付字段，指出最容易漏掉的一项并补上它的值。',
+    '复核单位与表述，只写一句包含实际数量的比较结论。',
+    '按要求精简成一句话，只陈述已知总数与分组结果，勿推断原因。',
+  ]
+}
+
 export function briefsFor(text, size, suggestions) {
   const track = trackFor(text)
-  const primary = suggestions ?? track.roles
+  const records = !suggestions && recordCount(text)
+  const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
+  const primary = suggestions ?? (counts ? countBriefs(counts, size) : track.roles)
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
   return Array.from({ length: size }, (_, i) => {
     const review = i - primary.length
@@ -135,8 +260,10 @@ export function briefsFor(text, size, suggestions) {
         content =
           '只为这些规则各写一条带输入和预期的测试：' +
           focus +
-          '。必须或禁止类规则用违反条件的反例，允许类规则用成功的正例。'
+          '。严格大小关系用等值反例验证拒绝，状态恢复后以原输入实际重试。'
     }
+    if (records && content.length < 165)
+      content += '原始记录仅有编号 1 到 ' + records + '，次数之和必须为 ' + records + '，不能自行添加编号。'
     return '分工 ' + (i + 1) + '/' + size + ' · ' + content
   })
 }
