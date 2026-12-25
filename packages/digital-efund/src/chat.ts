@@ -1,6 +1,7 @@
 import { reportBody, reviewNote } from './report'
 import { arrow, resizeDraft } from './compose'
 import { clientThread } from './client-thread'
+import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
 import type { Feedback, MeetingControl } from './collaboration'
 import { capacity, portrait, standIns, type Identity } from './identity'
@@ -36,10 +37,12 @@ type ClientResult = State & {
   unchanged?: boolean
   suggestions?: string[]
   unsent?: [string, string][]
+  unsentMembers?: string[]
 }
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
   total: number
+  group?: Identity[]
   visible: Identity[]
   selected: string
   working: Set<string>
@@ -189,7 +192,10 @@ export function mountChat(
     send.title = action
   }
   let handoff: { question: string; answer: string } | undefined
-  const originalBriefs = new Map<string, string>()
+  const originalBriefs = new Map<string, { text: string; manual: boolean }>()
+  let groupIds: string[] | undefined, picking: Set<string> | undefined
+  let reselect = false
+  const groupLabel = () => (reselect ? '核对成员' : groupIds ? '小组 ' + groupIds.length + ' 位' : '全体')
   const roster = () => state?.agents ?? standIns
   const chosen = () => state?.agents.find((x) => x.id === to)
   function setSession(value: string) {
@@ -206,8 +212,10 @@ export function mountChat(
     for (const j of state?.jobs ?? [])
       for (const part of j.parts)
         if (part.status === 'sending' || part.status === 'waiting') working.add(part.agent.id)
+    const audience = groupIds ? roster().filter((p) => groupIds!.includes(p.id)) : undefined
     stage({
       total: roster().length,
+      group: audience,
       visible,
       selected: to,
       working,
@@ -220,9 +228,11 @@ export function mountChat(
     node('who').textContent = selected
       ? displayName(selected)
       : state
-        ? '全体 ' + state.agents.length
+        ? groupIds
+          ? groupLabel()
+          : '全体 ' + state.agents.length
         : '全体'
-    const group = visible.length ? visible.slice(0, 3) : []
+    const group = (audience ?? visible).slice(0, 3)
     node('portraits').innerHTML = selected ? portrait(selected) : group.map(portrait).join('')
     recipient.title = selected ? tag(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
     updateComposer()
@@ -232,6 +242,9 @@ export function mountChat(
     to = all
     state = undefined
     draft = undefined
+    groupIds = undefined
+    reselect = false
+    picking = undefined
     messages.clear()
     unread.clear()
     originalBriefs.clear()
@@ -267,6 +280,18 @@ export function mountChat(
     if (data.session) setSession(data.session)
     if (data.unchanged || !data.agents || (state && state.changed > data.changed)) return
     if (state && state.version !== data.version) {
+      // A roster refresh is not permission to change the audience. Keep
+      // the text on this account but require a fresh choice before preview.
+      if (groupIds) {
+        if (state.me === data.me && state.organization === data.organization) reselect = true
+        else {
+          if (to === all) input.value = ''
+          messages.delete(all)
+          groupIds = undefined
+          reselect = false
+        }
+      }
+      picking = undefined
       draft = undefined
       originalBriefs.clear()
       for (const id of unread.keys())
@@ -290,6 +315,7 @@ export function mountChat(
     const restore = desktop && !state && data.unsent
     state = data
     if (restore) {
+      groupIds = data.unsentMembers
       for (const [id, text] of restore) messages.set(id, text)
       // Resume on the team. An individual draft is only revealed after
       // explicitly choosing that person, even if the last view was a DM.
@@ -308,7 +334,8 @@ export function mountChat(
     updateStage()
   }
   function syncInput() {
-    if (state) desktop?.remember?.(to, input.value)
+    if (state && !(to === all && reselect))
+      desktop?.remember?.(to, input.value, to === all ? groupIds : undefined)
     const height = resizeDraft(input)
     dock.style.setProperty('--extra', 'max(0px, ' + height + 'px - var(--input-lines))')
     updateComposer()
@@ -319,6 +346,7 @@ export function mountChat(
     thread?.close()
     view = 'closed'
     draft = undefined
+    picking = undefined
     handoff = undefined
     error = ''
     // Returning to the group must never leave a private addressee in the scene.
@@ -375,11 +403,16 @@ export function mountChat(
       ${floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
       <div class="roster">${members || '<p class="muted">组织里暂时没有已开放对话的主智能体。</p>'}</div>
       <footer><span class="muted clip">${esc(state.me)}${desktop ? ' · ' + esc(state.organization) : ''}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
+    } else if (view === 'preview' && picking) {
+      title = '<span aria-live="polite" data-picked></span>'
+      tools = button('toggle-pick', '全选')
+      html = memberPicker(state.agents, picking)
     } else if (view === 'preview' && draft) {
       const single = draft.target !== all
       title = single
         ? '发送给 ' + esc(selected && displayName(selected))
-        : '确认协作 · ' + draft.parts.length + ' 位'
+        : (draft.subset ? '小组协作 · ' : '确认协作 · ') + draft.parts.length + ' 位'
+      if (!single && count > 2) tools = button('pick', '选择成员')
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
       const large = draft.parts.filter((p) => !p.agent.mine).length * (meeting ? 2 : 1) > 18
@@ -403,13 +436,18 @@ export function mountChat(
         : ''
       const recipients =
         draft.parts
-          .slice(0, 3)
-          .map((p) => esc(displayName(p.agent)))
-          .join('、') + (draft.parts.length > 3 ? '等 ' + draft.parts.length + ' 位' : '')
+          .slice(0, draft.subset ? 6 : 3)
+          .map((p) =>
+            draft!.subset
+              ? '<span class="audience-name">' + esc(displayName(p.agent)) + '</span>'
+              : esc(displayName(p.agent)),
+          )
+          .join('、') +
+        (draft.parts.length > (draft.subset ? 6 : 3) ? '等 ' + draft.parts.length + ' 位' : '')
       const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
       const plan =
         desktop && group
-          ? `<details class="plan" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
+          ? `<details class="plan${draft.subset ? ' subgroup' : ''}" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
           : `${options}<ul>${rows}</ul>`
       const scope = meeting
         ? '先讨论，再向已回应的主智能体共享要点和分工。每位最多收到两条消息，所属用户可见。'
@@ -438,7 +476,7 @@ export function mountChat(
     }
     if (view === 'chat') markRead()
     else updateComposer()
-    panel.dataset.view = view
+    panel.dataset.view = picking ? 'pick' : view
     if (desktop && view === 'chat') {
       // Keep the recipient and return action in place as the conversation grows.
       html = '<div class="messages">' + html + '</div>'
@@ -447,7 +485,8 @@ export function mountChat(
     const avatar =
       desktop && view === 'chat' && selected ? '<span class="portrait">' + portrait(selected) + '</span>' : ''
     panel.innerHTML = `<header>${avatar}<strong class="clip">${title}</strong>${tools}${showClose ? '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>' : ''}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
-    panel.dataset.recipient = selected ? displayName(selected) : '全体'
+    panel.dataset.recipient = selected ? displayName(selected) : groupLabel()
+    if (picking) showSelection(panel)
     panel.hidden = false
     recipient.setAttribute('aria-expanded', 'true')
     for (const el of panel.querySelectorAll('details'))
@@ -455,20 +494,19 @@ export function mountChat(
     if (oldFilter && panel.querySelector('#search')) {
       const el = panel.querySelector<HTMLInputElement>('#search')!
       el.value = oldFilter
-      filter(el)
+      filterMembers(panel, el.value)
     }
     panel.scrollTop = bottom || (view === 'chat' && pinned) ? panel.scrollHeight : scroll
     thread?.draw(bottom)
-  }
-  function filter(el: HTMLInputElement) {
-    for (const candidate of panel.querySelectorAll<HTMLButtonElement>('.roster button'))
-      candidate.hidden = !candidate.textContent?.toLowerCase().includes(el.value.toLowerCase().trim())
   }
   function display(next: View, bottom = false) {
     view = next
     error = ''
     hint.hidden = true
-    if (view !== 'preview') draft = undefined
+    if (view !== 'preview') {
+      draft = undefined
+      picking = undefined
+    }
     if (view !== 'list') handoff = undefined
     panel.scrollTop = 0
     desktop?.showPane()
@@ -566,23 +604,43 @@ export function mountChat(
       if (result.plan && (original !== input.value || target !== to)) return
       if (result.plan) {
         draft = result.plan
+        if (draft.target === all) {
+          const nextIds = draft.subset ? draft.parts.map((p) => p.agent.id) : undefined
+          if (reselect || JSON.stringify(groupIds) !== JSON.stringify(nextIds)) {
+            for (const [key, saved] of originalBriefs) if (!saved.manual) originalBriefs.delete(key)
+            reselect = false
+            groupIds = nextIds
+            syncInput()
+            updateStage()
+          }
+          picking = undefined
+        }
         if (draft.mode !== 'same')
           for (const p of draft.parts) {
             const key = draft.text + '\n' + p.agent.id
-            if (originalBriefs.has(key)) p.brief = originalBriefs.get(key)!
+            const saved = originalBriefs.get(key)
+            if (saved) {
+              const prefix = p.brief.match(/^分工 \d+\/\d+ · /)?.[0]
+              p.brief = prefix ? saved.text.replace(/^分工 \d+\/\d+ · /, prefix) : saved.text
+            }
           }
       } else if (result.suggestions) {
         if (!draft || draft.id !== data.id || view !== 'preview') return
         const plan = draft
         plan.parts.forEach((p, i) => {
           p.brief = result.suggestions![i]
-          originalBriefs.set(plan.text + '\n' + p.agent.id, p.brief)
+          originalBriefs.set(plan.text + '\n' + p.agent.id, { text: p.brief, manual: false })
         })
       } else apply(result)
       if (data.action === 'send') {
         originalBriefs.clear()
         if (target === to && input.value === original) {
           input.value = ''
+          if (target === all && groupIds) {
+            groupIds = undefined
+            reselect = false
+            updateStage()
+          }
           syncInput()
         }
         if (messages.get(target) === original) messages.delete(target)
@@ -600,7 +658,7 @@ export function mountChat(
         view = 'chat'
         desktop?.showPane()
       }
-      if (!draft && view === 'preview') view = 'chat'
+      if (!picking && !draft && view === 'preview') view = 'chat'
       draw()
       if (!session && hosted) connect()
     } finally {
@@ -608,12 +666,17 @@ export function mountChat(
         'button:disabled,textarea:disabled,input:disabled',
       ))
         b.disabled = false
+      if (picking) showSelection(panel)
       busy = false
       updateComposer()
       thread?.draw()
     }
   }
-  async function prepare(mode = input.value.trim().length > 7000 ? 'split' : 'meeting', auto = true) {
+  async function prepare(
+    mode = input.value.trim().length > 7000 ? 'split' : 'meeting',
+    auto = true,
+    members = groupIds,
+  ) {
     if (!state) {
       connect()
       return
@@ -623,15 +686,42 @@ export function mountChat(
       input.focus()
       return
     }
+    if (to === all && reselect && members === groupIds) {
+      picking = new Set(
+        roster()
+          .filter((a) => groupIds?.includes(a.id))
+          .map((a) => a.id),
+      )
+      draft = undefined
+      view = 'preview'
+      error = '组织名单已更新，请核对协作成员。'
+      desktop?.showPane()
+      draw()
+      return
+    }
     await act(
-      { action: 'plan', target: to, mode, text: input.value, auto, version: state.version },
+      {
+        action: 'plan',
+        target: to,
+        members: to === all ? members : undefined,
+        mode,
+        text: input.value,
+        auto,
+        version: state.version,
+      },
       'preview',
     )
   }
   panel.addEventListener(
     'input',
     (e) => {
-      if (e.target instanceof HTMLInputElement && e.target.id === 'search') filter(e.target)
+      if (e.target instanceof HTMLInputElement && e.target.id === 'search')
+        filterMembers(panel, e.target.value)
+      if (e.target instanceof HTMLInputElement && e.target.dataset.candidate && picking) {
+        if (e.target.checked) picking.add(e.target.dataset.candidate)
+        else picking.delete(e.target.dataset.candidate)
+        showSelection(panel)
+      }
       if (e.target instanceof HTMLInputElement && e.target.id === 'auto' && draft)
         draft.auto = e.target.checked
       if (e.target instanceof HTMLTextAreaElement && draft) {
@@ -639,7 +729,7 @@ export function mountChat(
         const part = draft.parts.find((p) => p.id === el.dataset.part)
         if (part) {
           part.brief = el.value
-          originalBriefs.set(draft.text + '\n' + part.agent.id, el.value)
+          originalBriefs.set(draft.text + '\n' + part.agent.id, { text: el.value, manual: true })
         }
       }
     },
@@ -709,6 +799,16 @@ export function mountChat(
             draw()
             return
           }
+          if (to === all && task.subset) {
+            const ids = task.parts.map((p) => p.agent.id)
+            if (ids.some((id) => !roster().some((a) => a.id === id))) {
+              error = '原协作成员已变化，请重新核对。'
+              draw()
+              return
+            }
+            groupIds = ids
+            updateStage()
+          }
           input.value = next
           syncInput()
           if (to === all) shareDraft(input.value)
@@ -754,6 +854,39 @@ export function mountChat(
             reset()
           }
           break
+        case 'pick':
+          if (draft?.target === all) {
+            picking = new Set(draft.parts.map((p) => p.agent.id))
+            display('preview')
+          }
+          break
+        case 'toggle-pick':
+          if (picking) {
+            const ids = roster().map((a) => a.id)
+            picking = new Set(picking.size === ids.length ? [] : ids)
+            draw()
+          }
+          break
+        case 'cancel-pick':
+          picking = undefined
+          if (draft) display('preview')
+          else close()
+          break
+        case 'use-pick':
+          if (picking && picking.size >= 2) {
+            const ids = roster()
+              .filter((a) => picking!.has(a.id))
+              .map((a) => a.id)
+            if (
+              draft &&
+              draft.parts.length === ids.length &&
+              draft.parts.every((p, i) => p.agent.id === ids[i])
+            ) {
+              picking = undefined
+              display('preview')
+            } else await prepare(draft?.mode, draft?.auto, ids)
+          }
+          break
         case 'meeting':
         case 'split':
         case 'same':
@@ -772,7 +905,7 @@ export function mountChat(
           if (draft) await act({ action: 'suggest', id: draft.id }, 'preview')
           break
         case 'confirm':
-          if (draft) {
+          if (draft && !picking) {
             const briefs =
               draft.mode !== 'same' ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
             if (briefs?.some((item) => !item.text.trim())) {
@@ -784,6 +917,7 @@ export function mountChat(
               {
                 action: 'send',
                 id: draft.id,
+                members: draft.subset ? draft.parts.map((p) => p.agent.id) : undefined,
                 briefs,
                 auto: draft.auto,
                 approveMeeting: draft.mode === 'meeting',
@@ -910,7 +1044,7 @@ export function mountChat(
         const version = state?.version
         apply(result)
         if (view === 'chat' || (view === 'list' && version !== state?.version)) draw()
-        if (view === 'preview' && !draft) {
+        if (view === 'preview' && !draft && !picking) {
           error = '组织已更新，请核对接收人。'
           view = 'chat'
           draw()

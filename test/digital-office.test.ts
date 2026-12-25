@@ -2,6 +2,35 @@ import { expect, it } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
 import { OfficeDrafts } from '../src/preload/app-factory/digital-office'
 
+it('keeps the selected group with the draft and never expands it on remount or a delayed send', () => {
+  const drafts = new OfficeDrafts()
+  function read(version = 'v1') {
+    const snapshot = { version, agents: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], unsent: undefined, unsentMembers: undefined }
+    drafts.bind(snapshot, true)
+    return snapshot
+  }
+  read()
+  const members = ['a', 'c']
+  drafts.write('*', '一起核对', members)
+  members.push('b')
+  drafts.write('*', '不应覆盖', ['a', 'outside'])
+  drafts.write('*', '不应覆盖', ['a', 'a'])
+  drafts.write('*', '不应覆盖', ['a', '*'])
+  expect(read().unsentMembers).toEqual(['a','c'])
+  const send = (ids: string[]) => drafts.sent({
+    version: 'v1',
+    jobs: [{ id: 'j', target: '*', text: '一起核对', subset: true, parts: ids.map(id => ({ agent: { id } })) }]
+  }, 'j')
+  send(['a','b'])
+  expect(read().unsent).toEqual([['*','一起核对']])
+  send(['a','c'])
+  expect(read().unsent).toEqual([])
+  expect(read().unsentMembers).toBeUndefined()
+  drafts.write('*', '一起核对', ['b','c'])
+  expect(read('v2').unsentMembers).toBeUndefined()
+  expect(read('v2').unsent).toEqual([])
+})
+
 it('keeps unsent text inside its roster and only consumes the matching message or meeting round', () => {
   const drafts = new OfficeDrafts()
   const reopen = (version = 'first') => {

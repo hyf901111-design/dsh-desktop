@@ -479,6 +479,28 @@ details.plan {
   color: var(--secondary);
   font-size: 13px;
 }
+.plan.subgroup > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding-block: 10px;
+  height: auto;
+}
+.plan.subgroup > summary span:last-child {
+  grid-row: 2;
+  margin: 0;
+  white-space: normal;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plan.subgroup .audience-name {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.plan.subgroup > summary:after {
+  grid-area: 1/2/3/3;
+}
 .handoffs .speech details {
   margin: 0;
 }
@@ -576,6 +598,37 @@ details.plan {
   gap: 9px;
   min-height: 42px;
   width: 100%;
+}
+
+#panel label.member {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+#panel label.member input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  cursor: pointer;
+  margin: 0;
+}
+#panel [data-act='use-pick']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#panel [data-empty] {
+  padding: 15px 0;
+  text-align: center;
+}
+#panel label.member:hover {
+  background: var(--compose-hover);
+  border-radius: 9px;
+}
+#panel label.member input {
+  accent-color: var(--accent);
+}
+#panel[data-view='pick'] .roster {
+  flex: 1;
 }
 #panel .member strong {
   font-weight: 500;

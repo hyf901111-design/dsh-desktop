@@ -31,6 +31,7 @@ export type Task = Turn & {
   past?: Turn[]
   id: string
   target: string
+  subset?: boolean
   text: string
   mode: string
   auto: boolean

@@ -1,4 +1,5 @@
 import { arrow, resizeDraft } from './compose'
+import { filterMembers, showSelection } from './member-picker'
 import { controls, type ThreadEvent, type ThreadView } from './client-thread'
 const el = (id: string) => document.getElementById(id)!
 export function installThread(port: MessagePort, signal: AbortSignal) {
@@ -15,10 +16,6 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     if (state?.mode) port.postMessage({ thread: { ...event, revision: state.revision } })
   }
   const index = (target: Element) => Array.from(panel.querySelectorAll(controls)).indexOf(target)
-  function search(input: HTMLInputElement) {
-    for (const row of panel.querySelectorAll<HTMLButtonElement>('.roster button'))
-      row.hidden = !row.textContent?.toLowerCase().includes(input.value.toLowerCase().trim())
-  }
   panel.addEventListener(
     'click',
     (e) => {
@@ -43,7 +40,8 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     'input',
     (e) => {
       const t = e.target as HTMLInputElement
-      if (t.id === 'search') search(t)
+      if (t.id === 'search') filterMembers(panel, t.value)
+      if (t.hasAttribute('data-candidate')) showSelection(panel)
       emit({ type: 'input', index: index(t), value: t.value, checked: t.checked })
     },
     { signal },
@@ -98,14 +96,17 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       const area = scrollArea()
       const top = area.scrollTop
       const pinned = area.scrollHeight - area.clientHeight - top < 43
-      const expanded = new Set([...panel.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-ref')))
+      const expanded = new Set(
+        [...panel.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-ref')),
+      )
       const same = prev?.mode === data.mode && prev?.recipient === data.recipient
       panel.dataset.view = data.mode
       if (!same || prev?.html !== data.html) {
         panel.innerHTML = data.html
-        for (const d of panel.querySelectorAll('details')) if (expanded.has(d.getAttribute('data-ref'))) d.open = true
+        for (const d of panel.querySelectorAll('details'))
+          if (expanded.has(d.getAttribute('data-ref'))) d.open = true
         const filter = panel.querySelector<HTMLInputElement>('#search')
-        if (filter) search(filter)
+        if (filter) filterMembers(panel, filter.value)
       }
       if (field.value !== data.draft) field.value = data.draft
       field.placeholder = data.placeholder
@@ -113,11 +114,12 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       compose.hidden = data.mode !== 'chat'
       if (!compose.hidden) {
         el('direct-target').textContent = '发给' + data.recipient
-        button.title = button.ariaLabel = data.recipient === '全体' ? '预览任务' : '预览消息'
+        button.title = button.ariaLabel = !!panel.querySelector('[data-act=list]') ? '预览任务' : '预览消息'
         size()
       }
       const scroller = scrollArea()
-      scroller.scrollTop = data.bottom || (data.mode === 'chat' && pinned) ? scroller.scrollHeight : same ? top : 0
+      scroller.scrollTop =
+        data.bottom || (data.mode === 'chat' && pinned) ? scroller.scrollHeight : same ? top : 0
     },
     setDraft(revision: number, value: string) {
       if (state?.revision === revision && value !== field.value && document.activeElement !== field) {

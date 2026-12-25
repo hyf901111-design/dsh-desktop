@@ -89,6 +89,7 @@ function view(job) {
     writing,
     resumeAt,
     mayAdvance: mayAdvance(job),
+    subset: job.subset,
     summaryCount: job.summaryCount,
     warnings: job.summary ? job.warnings : undefined,
     reviewId: job.summary ? job.reviewId : undefined,
@@ -185,10 +186,26 @@ export class Office {
         })
     await this.reloading
   }
-  draft({ text, target, mode, version, auto }) {
+  draft({ text, target, mode, version, auto, members }) {
     ensure(!this.closed && version === this.version, '成员已变化，请刷新后重新选择。', 409)
     ensure(typeof text === 'string' && text.trim() && text.length <= 7600, '请输入 1 至 7600 个字。')
-    const agents = this.directory.agents.filter((a) => target === '*' || a.id === target)
+    // A narrower audience is resolved against this snapshot, never against
+    // names or agent data supplied by a renderer. Invalid lists must fail closed.
+    const roster = this.directory.agents
+    let selected
+    if (members !== undefined) {
+      ensure(
+        target === '*' && Array.isArray(members) && members.length >= 2 && members.length <= roster.length,
+        '请选择至少两位协作成员。',
+      )
+      selected = new Set(members)
+      ensure(
+        selected.size === members.length && members.every((id) => typeof id === 'string' && id !== '*'),
+        '请核对协作成员。',
+      )
+    }
+    const agents = roster.filter((a) => (target === '*' ? !selected || selected.has(a.id) : a.id === target))
+    ensure(!selected || agents.length === selected.size, '成员已变化，请重新选择。', 409)
     ensure(agents.length, '没有可以接收消息的主智能体。')
     const team = target === '*',
       split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
@@ -200,6 +217,7 @@ export class Office {
       created: Date.now(),
       text: text.trim(),
       target,
+      subset: team && agents.length < roster.length,
       mode: meeting ? 'meeting' : split ? 'split' : 'same',
       round: meeting ? 'discussion' : undefined,
       auto: team && agents.length > 1 && auto === true,
@@ -286,6 +304,15 @@ export class Office {
       case 'send': {
         if (this.jobs.some((job) => job.id === data.id)) break
         const plan = this.preview(data.id)
+        // Never let a second scope replace the one shown before approval.
+        ensure(
+          data.members === undefined ||
+            (Array.isArray(data.members) &&
+              data.members.length === plan.parts.length &&
+              plan.parts.every((p, i) => data.members[i] === p.agent.id)),
+          '协作范围已变化，请重新预览。',
+          409,
+        )
         ensure(plan.mode !== 'meeting' || data.approveMeeting === true, '请先确认会议范围和要点共享。')
         const edits = data.briefs
         if (edits !== undefined) {
@@ -310,6 +337,12 @@ export class Office {
           '组织名单已变化，请刷新后重新确认。',
           409,
         )
+        if (plan.mode === 'meeting')
+          ensure(
+            !this.jobs.some((j) => !j.stopped && inDiscussion(j)),
+            '会议室正在协作中，请在当前会议补充或等结束后再发起。',
+            409,
+          )
         ensure(
           !this.jobs.some((j) =>
             rounds(j).some((r) =>
@@ -359,7 +392,12 @@ export class Office {
           409,
         )
         ensure(
-          !this.jobs.some((j) => j !== job && (inDiscussion(j) || running(j))),
+          !this.jobs.some(
+            (j) =>
+              j !== job &&
+              (inDiscussion(j) || running(j)) &&
+              j.parts.some((p) => job.parts.some((q) => q.agent.id === p.agent.id)),
+          ),
           '有参会者仍在处理其他任务，请稍后再试。',
           409,
         )

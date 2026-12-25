@@ -72,7 +72,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       send({ id, data })
     })
-  const remember = (target: string, text: string) => send({ localDraft: { target, text } })
+  const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members } })
   Object.defineProperty(window, conversation ? 'officeConversation' : 'digitalOffice', {
     value: Object.freeze(
       conversation ? { onOffice: register } : { request, remember, onPane: register, showPane: () => send('show') },
@@ -149,11 +149,13 @@ export class OfficeDrafts {
   private version = ''
   private recipients = new Set<string>()
   private texts = new Map<string, string>()
+  private group?: string[]
   private note?: MeetingNote
   clear() {
     this.version = ''
     this.recipients.clear()
     this.texts.clear()
+    this.group = undefined
     this.note = undefined
   }
   bind(body: Record<string, unknown>, attach: boolean) {
@@ -164,10 +166,18 @@ export class OfficeDrafts {
       this.recipients.add('*')
       for (const agent of body.agents) this.recipients.add(agent.id)
     }
-    if (attach) body.unsent = Array.from(this.texts)
+    if (attach) {
+      body.unsent = Array.from(this.texts)
+      body.unsentMembers = this.group?.slice()
+    }
   }
-  write(target: string, text: string) {
+  write(target: string, text: string, members?: string[]) {
     if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
+    if (members !== undefined && (
+      target !== '*' || !Array.isArray(members) || members.length < 2 || members.length >= this.recipients.size ||
+      new Set(members).size !== members.length || !members.every(id => id !== '*' && this.recipients.has(id))
+    )) return
+    if (target === '*') this.group = text ? members?.slice() : undefined
     if (text) this.texts.set(target, text)
     else this.texts.delete(target)
   }
@@ -176,7 +186,14 @@ export class OfficeDrafts {
   sent(body: Record<string, unknown>, id: string) {
     if (body.version !== this.version || !Array.isArray(body.jobs)) return
     const job = body.jobs.find((item) => item.id === id)
-    if (job && this.texts.get(job.target)?.trim() === job.text) this.texts.delete(job.target)
+    if (!job || this.texts.get(job.target)?.trim() !== job.text) return
+    if (job.target === '*') {
+      // A matching message with a different audience is a different draft.
+      const ids = job.subset && Array.isArray(job.parts) ? job.parts.map((p: { agent: { id: string } }) => p.agent.id) : undefined
+      if (JSON.stringify(ids) !== JSON.stringify(this.group)) return
+      this.group = undefined
+    }
+    this.texts.delete(job.target)
   }
   rememberNote(note: MeetingNote) {
     if (
@@ -266,7 +283,7 @@ export function mountDigitalOffice(
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
     if (data?.localDraft) {
-      if (active()) drafts.write(data.localDraft.target, data.localDraft.text)
+      if (active()) drafts.write(data.localDraft.target, data.localDraft.text, data.localDraft.members)
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return

@@ -294,6 +294,27 @@ noscript {
   border-radius: 9px;
   justify-content: flex-start;
 }
+
+#panel label.member {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+#panel label.member input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  cursor: pointer;
+  margin: 0;
+}
+#panel [data-act='use-pick']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#panel [data-empty] {
+  padding: 15px 0;
+  text-align: center;
+}
 #panel .member[data-unread]::after {
   content: '';
   flex-shrink: 0;

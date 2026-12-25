@@ -54,7 +54,14 @@ export class FeedbackBox {
     this.input.addEventListener(
       'keydown',
       (e) => {
-        if (e.key !== 'Enter' || e.shiftKey || e.isComposing || this.composing || e.keyCode === 229 || e.repeat)
+        if (
+          e.key !== 'Enter' ||
+          e.shiftKey ||
+          e.isComposing ||
+          this.composing ||
+          e.keyCode === 229 ||
+          e.repeat
+        )
           return
         e.preventDefault()
         void this.post()
@@ -172,7 +179,15 @@ export class FeedbackBox {
     this.problem()
     this.expand(false)
   }
-  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean, total = 0, note?: MeetingDraft) {
+  bind(
+    job: Task | undefined,
+    sample: boolean,
+    allowed: boolean,
+    create: boolean,
+    total = 0,
+    note?: MeetingDraft,
+    groupSize?: number,
+  ) {
     const revision = job?.interventions?.length ?? 0
     const switched = this.job?.id !== job?.id || this.sample !== sample || this.create !== create
     this.job = job
@@ -192,7 +207,14 @@ export class FeedbackBox {
       }
     }
     this.revision = revision
-    if (switched && job && !sample && !this.form.hidden && note?.id === job.id && note.revision === revision) {
+    if (
+      switched &&
+      job &&
+      !sample &&
+      !this.form.hidden &&
+      note?.id === job.id &&
+      note.revision === revision
+    ) {
       this.input.value = note.text
       if (note.edits.length) {
         this.buildAssignments()
@@ -207,9 +229,13 @@ export class FeedbackBox {
     this.edit.hidden = create
     if (this.members) {
       this.members.hidden = !create
-      this.members.textContent = '全体 ' + total
+      this.members.textContent = groupSize ? '小组 ' + groupSize + ' 位' : '全体 ' + total
     }
-    this.input.placeholder = create ? '交给大家一起完成…' : job?.summary ? '继续讨论或调整成果…' : '提意见或补充需求…'
+    this.input.placeholder = create
+      ? '交给大家一起完成…'
+      : job?.summary
+        ? '继续讨论或调整成果…'
+        : '提意见或补充需求…'
     this.input.setAttribute('aria-label', create ? '新协作任务' : '会议发言')
     this.input.maxLength = create ? 7600 : 1200
     get('audience').textContent = create

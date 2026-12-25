@@ -9,6 +9,7 @@ export type PaneState = {
   draft?: string
   note?: MeetingDraft
   total: number
+  groupSize?: number
   faces?: Identity[]
   sample: boolean
   connected: boolean
@@ -229,7 +230,18 @@ export class MeetingPane {
       this.follow = true
       this.reading = this.side ? 'discussion' : tabFor(job)
     }
-    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total, state.note)
+    if (this.side)
+      this.panel.querySelector('header h2')!.textContent =
+        job?.subset || (!job && state.groupSize) ? '小组协作' : '全体协作'
+    this.composer.bind(
+      job,
+      sample,
+      canPost,
+      this.side && connected && !job,
+      state.total,
+      state.note,
+      state.groupSize,
+    )
     if (state.draft !== undefined) this.fillDraft(state.draft)
     this.render(reset || changed)
   }
