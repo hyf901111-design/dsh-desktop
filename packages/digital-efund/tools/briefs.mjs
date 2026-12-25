@@ -436,15 +436,26 @@ function scheduleBriefs(text, track) {
   ]
 }
 
-function matchSeats(agents, briefs) {
+function matchSeats(agents, briefs, { schedule, pricing }) {
   const tagged = (pattern) =>
     agents.flatMap(({ name, owner }, i) => (pattern.test(name) || pattern.test(owner) ? [i] : []))
   const time = tagged(/^(?:日程|议程|时间)(?:安排|规划|协调|管理)(?:席|岗|助手|专员|智能体)?$/)
   const cost = tagged(/^(?:预算|费用|经费|成本)(?:核算|管理|测算|复核)(?:席|岗|助手|专员|智能体)?$/)
-  if (time.length !== 1 || cost.length !== 1 || time[0] === cost[0]) return briefs
+  if ((schedule && time.length > 1) || (pricing && cost.length > 1) || time.some((i) => cost.includes(i)))
+    return briefs
 
-  const others = briefs.slice(2)
-  return agents.map((_, i) => (i === time[0] ? briefs[0] : i === cost[0] ? briefs[1] : others.shift()))
+  // The schedule template puts timing first. Both priced templates put
+  // cost second. Swap only the briefs involved, leaving other duties alone.
+  const order = briefs.map((_, i) => i)
+  function assign(slot, seat) {
+    if (seat === undefined) return
+    const from = order.indexOf(slot)
+    order[from] = order[seat]
+    order[seat] = slot
+  }
+  if (schedule) assign(0, time[0])
+  if (pricing) assign(1, cost[0])
+  return order.map((i) => briefs[i])
 }
 
 export function briefsFor(text, size, suggestions, agents) {
@@ -486,6 +497,9 @@ export function briefsFor(text, size, suggestions, agents) {
       content += '原始记录仅有编号 1 到 ' + records + '，次数之和必须为 ' + records + '，不能自行添加编号。'
     return content
   })
-  const matched = mixed && agents?.length === size ? matchSeats(agents, contents) : contents
+  const matched =
+    !suggestions && size > 1 && agents?.length === size && (track.schedule || capacity)
+      ? matchSeats(agents, contents, { schedule: !!track.schedule, pricing: !!(mixed || capacity) })
+      : contents
   return matched.map((content, i) => '分工 ' + (i + 1) + '/' + size + ' · ' + content)
 }

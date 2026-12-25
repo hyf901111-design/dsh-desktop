@@ -163,6 +163,39 @@ it('checks the amended budget on each turn and repairs a stale total without res
   }
 }, 30000)
 
+it('matches exact single-purpose roles without moving recipients or replacing manual assignments', async () => {
+  const f = officeFixture([
+    { name: '松涛', owner: '日程协调席' },
+    { name: '松涛', owner: '成本核算席' },
+  ])
+  type Plan = { id: string; parts: { id: string; agent: { id: string }; brief: string }[] }
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const preview = async (text: string, mode: string) => {
+      const { plan } = (await f.request({ action: 'plan', target: '*', text, version, mode })).body
+      return plan as Plan
+    }
+    const agenda = await preview('请列出20分钟的分享会议程，最后留5分钟答疑。', 'meeting')
+    expect(agenda.parts[1]!.brief).toContain('给出可用的时间表')
+    const text = '共计57件展品，每箱最多装8件，每箱成本45元，预算为360元。列最少箱数、余量、总费用和余额。'
+    const { id, parts } = await preview(text, 'split')
+    const members = ['reader', 'u0', 'u1']
+    expect(parts.map(p => p.agent.id)).toEqual(members)
+    expect(parts[1]!.brief).toContain('算出余量')
+    expect(parts[2]!.brief).toContain('独立复算最低成本')
+    expect((await preview(text, 'same')).parts.every(p => !p.brief)).toBe(true)
+    expect(f.delivered).toEqual([])
+    const briefs = parts.map((part, i) => ({ id: part.id, text: ['先算箱数', '改为算预算', '改为算余量'][i]! }))
+    const reply = await f.request({ action: 'send', id, briefs, members })
+    expect(reply.status).toBe(200)
+    const [job] = reply.body.jobs as Plan[]
+    expect(job!.parts.map(p => p.agent.id)).toEqual(members)
+    expect(job!.parts.map(p => p.brief)).toEqual(briefs.map(b => b.text))
+  } finally {
+    f.service.dispose()
+  }
+})
+
 it('separates scheduling and cost work and keeps an incorrect full-event range out of shared minutes', async () => {
   const f = officeFixture()
   const text = '内部分享会16:00开始，时长20分钟，最后5分钟答疑。4组，每组6人，每人1瓶水，每瓶3元，预算80元。请只列活动时间段、答疑时间段、瓶数、总费用和预算余额。'

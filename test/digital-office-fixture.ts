@@ -4,7 +4,7 @@ import type { MessagingCloudRoute } from '../src/main/messaging/cloud'
 
 // Synthetic directory, message history and streaming inference. None of
 // these calls can resolve real identities, open a real room or spend quota.
-export function officeFixture() {
+export function officeFixture(peers: { name: string; owner: string }[] = []) {
   const delivered: string[] = [],
     routes: string[] = [],
     hosted: string[] = []
@@ -12,12 +12,12 @@ export function officeFixture() {
   const pending: (() => void)[] = []
   let delay = false
   const people = ['小岚', '翎风', '阿树'].map((name, i) => ({
-    name,
+    name: peers[i]?.owner ?? name,
     id: 'u' + i,
     organizationIds: [i === 2 ? 'outside' : 'same'],
   }))
   const agents = people.map(({ id }, i) => ({
-    name: ['远舟', '小北', '其他助手'][i],
+    name: peers[i]?.name ?? ['远舟', '小北', '其他助手'][i],
     ownerId: id,
     character: ['helen', 'zeus', 'helen'][i],
   }))
