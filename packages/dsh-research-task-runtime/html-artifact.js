@@ -11,6 +11,7 @@ import { refineStoredSpecialChartHtml } from './special-chart-layout.js'
 import { refineStoredTemplateHtml } from './stored-template-refinements.js'
 import { refineComponentReadingFooter } from './component-reading-footer.js'
 import { enhanceComposition } from './composition-view.js'
+import { enhancePeriodTable } from './period-table-reader.js'
 import { enhancePublications } from './publication-view.js'
 import { refineCandlestickHtml } from './market-candlestick.js'
 import { createWorkbenchRefreshSurface, installWorkbenchRefresh, isWorkbenchViewState, workbenchContentRevision, workbenchRefreshCss } from './workbench-refresh.js'
@@ -58,7 +59,7 @@ export function researchHtmlText(html, { maxCharacters = 120_000 } = {}) {
 export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
   html = enhanceComposition(refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html)))))
-  html = enhancePublications(html)
+  html = enhancePeriodTable(enhancePublications(html))
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
   if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V3'))
