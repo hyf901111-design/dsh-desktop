@@ -1,5 +1,41 @@
 import { expect, it } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
+import { OfficeDrafts } from '../src/preload/app-factory/digital-office'
+
+it('keeps unsent text inside its roster and only consumes the matching message or meeting round', () => {
+  const drafts = new OfficeDrafts()
+  const reopen = (version = 'first') => {
+    const snapshot = { version, agents: [{ id: 'a' }], unsent: undefined }
+    drafts.bind(snapshot, true)
+    return snapshot.unsent
+  }
+  drafts.write('*', '尚未连接')
+  expect(reopen()).toEqual([])
+  drafts.write('*', '全体')
+  drafts.write('a', '单聊')
+  drafts.write('outside', '不在本组织')
+  drafts.write('a', '原'.repeat(7601))
+  const sent = { version: 'first', jobs: [{ id: 'j', target: 'a', text: '单聊' }] }
+  drafts.sent({ ...sent, version: 'other' }, 'j')
+  expect(reopen()).toEqual([
+    ['*', '全体'],
+    ['a', '单聊'],
+  ])
+  drafts.write('a', '新草稿')
+  drafts.sent(sent, 'j')
+  expect(reopen()).toContainEqual(['a', '新草稿'])
+  drafts.write('a', ' 单聊 ')
+  drafts.sent(sent, 'j')
+  expect(reopen()).toEqual([['*', '全体']])
+  const note = { id: 'meeting', revision: 0, text: '提议', edits: [{ agent: 'a', brief: '补充案例' }] }
+  drafts.rememberNote(note)
+  expect(drafts.noteFor({ id: 'other' })).toBeUndefined()
+  expect(drafts.noteFor({ id: 'meeting' })).toEqual(note)
+  expect(drafts.noteFor({ id: 'meeting', interventions: [{}] })).toBeUndefined()
+  drafts.rememberNote(note)
+  expect(reopen('second')).toEqual([])
+  expect(drafts.noteFor({ id: 'meeting' })).toBeUndefined()
+})
 
 it('uses only the current profile, coalesces directory loads and erases task state on account change', async () => {
   const f = officeFixture()

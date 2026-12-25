@@ -3,6 +3,7 @@ import { esc, type Feedback, type Task } from './collaboration'
 import { portrait } from './identity'
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+export type MeetingDraft = Omit<Feedback, 'request'>
 // A draft belongs to one meeting. Updates to its transcript never replace
 // an input element, reset a selection or interrupt an IME composition.
 export class FeedbackBox {
@@ -25,6 +26,7 @@ export class FeedbackBox {
     private send: (change: Feedback) => Promise<void>,
     private reset: () => void,
     private shareDraft?: (value: string) => void,
+    private shareNote?: (note: MeetingDraft) => void,
   ) {
     if (shareDraft) {
       this.form.classList.add('composer')
@@ -62,8 +64,7 @@ export class FeedbackBox {
     this.form.addEventListener(
       'input',
       () => {
-        this.dirty()
-        if (this.create) this.shareDraft?.(this.input.value)
+        this.dirty(true)
       },
       { signal },
     )
@@ -73,7 +74,7 @@ export class FeedbackBox {
         const input = e.target as HTMLTextAreaElement
         if (!input.matches('textarea')) return
         this.resize(input)
-        this.dirty()
+        this.dirty(true)
       },
       { signal },
     )
@@ -109,8 +110,8 @@ export class FeedbackBox {
       return different ? [{ agent: current.agent.id, brief }] : []
     })
   }
-  private expand(editing: boolean) {
-    if (editing && this.job && !this.list.childElementCount) {
+  private buildAssignments() {
+    if (this.job && !this.list.childElementCount) {
       this.list.innerHTML = this.job.parts
         .map(
           ({ agent, brief }) => `<label class="allocation">
@@ -119,6 +120,9 @@ export class FeedbackBox {
         )
         .join('')
     }
+  }
+  private expand(editing: boolean) {
+    if (editing) this.buildAssignments()
     this.list.hidden = !editing
     get('room-feed').hidden = editing
     get('room-tabs').hidden = !!this.shareDraft || editing || !this.job
@@ -142,12 +146,17 @@ export class FeedbackBox {
     this.edit.disabled = this.busy
     this.input.readOnly = this.busy
   }
-  private dirty() {
+  private dirty(edited = false) {
     this.pending = undefined
     this.problem()
-    this.changed = this.fields().length
+    const edits = this.fields()
+    this.changed = edits.length
     this.resize(this.input)
     this.buttons()
+    if (!edited) return
+    if (this.create) this.shareDraft?.(this.input.value)
+    else if (this.job && !this.sample && !this.form.hidden)
+      this.shareNote?.({ id: this.job.id, revision: this.revision, text: this.input.value, edits })
   }
   fillDraft(value: string) {
     if (!this.create || this.composing || this.input.value === value) return
@@ -163,7 +172,7 @@ export class FeedbackBox {
     this.problem()
     this.expand(false)
   }
-  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean, total = 0) {
+  bind(job: Task | undefined, sample: boolean, allowed: boolean, create: boolean, total = 0, note?: MeetingDraft) {
     const revision = job?.interventions?.length ?? 0
     const switched = this.job?.id !== job?.id || this.sample !== sample || this.create !== create
     this.job = job
@@ -183,6 +192,18 @@ export class FeedbackBox {
       }
     }
     this.revision = revision
+    if (switched && job && !sample && !this.form.hidden && note?.id === job.id && note.revision === revision) {
+      this.input.value = note.text
+      if (note.edits.length) {
+        this.buildAssignments()
+        const edits = new Map(note.edits.map((e) => [e.agent, e.brief]))
+        this.assignments().forEach((field, index) => {
+          const value = edits.get(job.parts[index].agent.id)
+          if (value !== undefined) field.value = value
+        })
+      }
+      this.dirty()
+    }
     this.edit.hidden = create
     if (this.members) {
       this.members.hidden = !create

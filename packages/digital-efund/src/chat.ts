@@ -16,7 +16,13 @@ type State = {
   changed: number
 }
 type Action = { action: string; [key: string]: unknown }
-type ClientResult = State & { session?: string; plan?: Task; unchanged?: boolean; suggestions?: string[] }
+type ClientResult = State & {
+  session?: string
+  plan?: Task
+  unchanged?: boolean
+  suggestions?: string[]
+  unsent?: [string, string][]
+}
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
   total: number
@@ -112,6 +118,10 @@ export function mountChat(
   })
   const messages = new Map<string, string>()
   const unread = new Map<string, string>()
+  const displayName = (agent: Identity) =>
+    roster().some((other) => other.id !== agent.id && other.name === agent.name)
+      ? agent.name + '（' + (agent.mine ? '我' : agent.owner) + '）'
+      : agent.name
   function markRead() {
     unread.delete(to)
     updateComposer()
@@ -121,7 +131,7 @@ export function mountChat(
     const ongoing = state?.jobs.find((job) => job.target === to && !done(job))
     recipient.toggleAttribute('data-working', Boolean(ongoing || unread.size))
     const status = unread.get(to)
-    let label = selected ? '给' + selected.name + '发消息…' : state ? '交给大家一起完成…' : '和大家说点什么…'
+    let label = selected ? '给' + displayName(selected) + '发消息…' : state ? '交给大家一起完成…' : '和大家说点什么…'
     if (status) label = status + '，点此查看'
     if (ongoing)
       label =
@@ -141,10 +151,16 @@ export function mountChat(
     input.placeholder = label
     const send = node<HTMLButtonElement>('send')
     send.disabled = busy || view === 'preview' || !input.value.trim()
-    send.setAttribute(
-      'aria-label',
-      view === 'preview' ? (desktop ? '请在右侧对话中确认发送' : '请在上方确认发送') : '预览并发送',
-    )
+    const action =
+      view === 'preview'
+        ? desktop
+          ? '请在右侧对话中确认发送'
+          : '请在上方确认发送'
+        : selected
+          ? '预览消息'
+          : '预览任务'
+    send.setAttribute('aria-label', action)
+    send.title = action
   }
   let handoff: { question: string; answer: string } | undefined
   const originalBriefs = new Map<string, string>()
@@ -175,7 +191,7 @@ export function mountChat(
       floor: page + 1,
     })
     const selected = chosen()
-    node('who').textContent = selected?.name ?? (state ? '全体 ' + state.agents.length : '全体')
+    node('who').textContent = selected ? displayName(selected) : state ? '全体 ' + state.agents.length : '全体'
     const group = visible.length ? visible.slice(0, 3) : []
     node('portraits').innerHTML = selected ? portrait(selected) : group.map(portrait).join('')
     recipient.title = selected ? tag(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
@@ -191,7 +207,7 @@ export function mountChat(
     originalBriefs.clear()
     handoff = undefined
     input.value = ''
-    setHeight()
+    syncInput()
     page = 0
     setSession('')
     updateStage()
@@ -238,11 +254,19 @@ export function mountChat(
         }
       }
     }
+    const restore = desktop && !state && data.unsent
     state = data
+    if (restore) {
+      for (const [id, text] of restore) messages.set(id, text)
+      // Resume on the team. An individual draft is only revealed after
+      // explicitly choosing that person, even if the last view was a DM.
+      if (!input.value) input.value = messages.get(all) ?? ''
+      syncInput()
+    }
     if (to !== all && !chosen()) {
       to = all
       input.value = messages.get(all) ?? ''
-      setHeight()
+      syncInput()
       view = 'list'
       error = '此前选择的主智能体已不可用。'
     }
@@ -250,7 +274,8 @@ export function mountChat(
     if (page * capacity >= roster().length) page = 0
     updateStage()
   }
-  function setHeight() {
+  function syncInput() {
+    if (state) desktop?.remember?.(to, input.value)
     const height = resizeDraft(input)
     dock.style.setProperty('--extra', 'max(0px, ' + height + 'px - var(--input-lines))')
     updateComposer()
@@ -268,7 +293,7 @@ export function mountChat(
       messages.set(to, input.value)
       to = all
       input.value = messages.get(all) ?? ''
-      setHeight()
+      syncInput()
       updateStage()
     }
     recipient.setAttribute('aria-expanded', 'false')
@@ -317,7 +342,7 @@ export function mountChat(
       <footer><span class="muted clip">${esc(state.me)}${desktop ? ' · ' + esc(state.organization) : ''}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
     } else if (view === 'preview' && draft) {
       const single = draft.target !== all
-      title = single ? '发送给 ' + esc(selected?.name) : '确认协作 · ' + draft.parts.length + ' 位'
+      title = single ? '发送给 ' + esc(selected && displayName(selected)) : '确认协作 · ' + draft.parts.length + ' 位'
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
       const large = draft.parts.filter((p) => !p.agent.mine).length * (meeting ? 2 : 1) > 18
@@ -333,7 +358,7 @@ export function mountChat(
       const rows = draft.parts
         .map(
           (p) =>
-            `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(p.agent.name)}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(p.agent.name + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
+            `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(p.agent.name)}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(displayName(p.agent) + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
         )
         .join('')
       const options = group
@@ -342,7 +367,7 @@ export function mountChat(
       const recipients =
         draft.parts
           .slice(0, 3)
-          .map((p) => esc(p.agent.name))
+          .map((p) => esc(displayName(p.agent)))
           .join('、') + (draft.parts.length > 3 ? '等 ' + draft.parts.length + ' 位' : '')
       const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
       const plan =
@@ -385,7 +410,7 @@ export function mountChat(
     const avatar =
       desktop && view === 'chat' && selected ? '<span class="portrait">' + portrait(selected) + '</span>' : ''
     panel.innerHTML = `<header>${avatar}<strong class="clip">${title}</strong>${tools}${showClose ? '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>' : ''}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
-    panel.dataset.recipient = selected?.name ?? '全体'
+    panel.dataset.recipient = selected ? displayName(selected) : '全体'
     panel.hidden = false
     recipient.setAttribute('aria-expanded', 'true')
     for (const el of panel.querySelectorAll('details')) if (expanded.has(el.getAttribute('data-ref'))) el.open = true
@@ -475,7 +500,7 @@ export function mountChat(
         '请独立复核下面的方案，指出遗漏或不一致，并给出修订稿。\n\n原任务\n' + question + '\n\n待复核内容\n' + answer
       handoff = undefined
     }
-    setHeight()
+    syncInput()
     if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
     updateStage()
     if (history) display('chat', true)
@@ -516,7 +541,7 @@ export function mountChat(
         originalBriefs.clear()
         if (target === to && input.value === original) {
           input.value = ''
-          setHeight()
+          syncInput()
         }
         if (messages.get(target) === original) messages.delete(target)
         if (target === all) shareDraft(teamDraft())
@@ -623,7 +648,7 @@ export function mountChat(
             return
           }
           input.value = next
-          setHeight()
+          syncInput()
           if (to === all) shareDraft(input.value)
           thread?.draft()
           input.focus()
@@ -654,7 +679,7 @@ export function mountChat(
             messages.set(to, input.value)
             to = all
             input.value = messages.get(to) ?? ''
-            setHeight()
+            syncInput()
           }
           updateStage()
           display('list')
@@ -755,7 +780,7 @@ export function mountChat(
     'input',
     () => {
       originalBriefs.clear()
-      setHeight()
+      syncInput()
       thread?.draft()
       if (view === 'preview') {
         if (desktop) openChat()
@@ -874,7 +899,7 @@ export function mountChat(
       if (to === all) {
         originalBriefs.clear()
         input.value = value
-        setHeight()
+        syncInput()
       } else messages.set(all, value)
     },
     members() {

@@ -113,7 +113,7 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       compose.hidden = data.mode !== 'chat'
       if (!compose.hidden) {
         el('direct-target').textContent = '发给' + data.recipient
-        button.title = button.ariaLabel = '预览后确认发送'
+        button.title = button.ariaLabel = data.recipient === '全体' ? '预览任务' : '预览消息'
         size()
       }
       const scroller = scrollArea()

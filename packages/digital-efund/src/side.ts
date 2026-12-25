@@ -27,8 +27,12 @@ const request = (data: PaneRequest) =>
     })
     channel.postMessage({ serial, data })
   })
-const view = new MeetingPane(abort.signal, request, true, (value) =>
-  channel?.postMessage({ kind: 'teamDraft', value }),
+const view = new MeetingPane(
+  abort.signal,
+  request,
+  true,
+  (value) => channel?.postMessage({ kind: 'teamDraft', value }),
+  (note) => channel?.postMessage({ kind: 'meetingDraft', note }),
 )
 function disconnect() {
   events?.abort()

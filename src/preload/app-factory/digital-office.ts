@@ -72,9 +72,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       send({ id, data })
     })
+  const remember = (target: string, text: string) => send({ localDraft: { target, text } })
   Object.defineProperty(window, conversation ? 'officeConversation' : 'digitalOffice', {
     value: Object.freeze(
-      conversation ? { onOffice: register } : { request, onPane: register, showPane: () => send('show') },
+      conversation ? { onOffice: register } : { request, remember, onPane: register, showPane: () => send('show') },
     ),
   })
 }
@@ -135,6 +136,71 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   }
 }
 
+// Only a verified snapshot from the main process can restore local text. Office
+// creates a new random version on every sign-in and on any roster change. No
+// draft is written to disk, sent over IPC, or exposed to the regular chat tab.
+type MeetingNote = {
+  id: string
+  revision: number
+  text: string
+  edits: { agent: string; brief: string }[]
+}
+export class OfficeDrafts {
+  private version = ''
+  private recipients = new Set<string>()
+  private texts = new Map<string, string>()
+  private note?: MeetingNote
+  clear() {
+    this.version = ''
+    this.recipients.clear()
+    this.texts.clear()
+    this.note = undefined
+  }
+  bind(body: Record<string, unknown>, attach: boolean) {
+    if (typeof body.version !== 'string' || !body.version || !Array.isArray(body.agents)) return
+    if (body.version !== this.version) {
+      this.clear()
+      this.version = body.version
+      this.recipients.add('*')
+      for (const agent of body.agents) this.recipients.add(agent.id)
+    }
+    if (attach) body.unsent = Array.from(this.texts)
+  }
+  write(target: string, text: string) {
+    if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
+    if (text) this.texts.set(target, text)
+    else this.texts.delete(target)
+  }
+  // The scene may have closed while waiting for the confirmed send to
+  // finish. Remove only the submitted draft, never a newer edit or account.
+  sent(body: Record<string, unknown>, id: string) {
+    if (body.version !== this.version || !Array.isArray(body.jobs)) return
+    const job = body.jobs.find((item) => item.id === id)
+    if (job && this.texts.get(job.target)?.trim() === job.text) this.texts.delete(job.target)
+  }
+  rememberNote(note: MeetingNote) {
+    if (
+      !this.version ||
+      typeof note.id !== 'string' ||
+      !Number.isSafeInteger(note.revision) ||
+      typeof note.text !== 'string' ||
+      note.text.length > 1200 ||
+      !Array.isArray(note.edits) ||
+      note.edits.length > this.recipients.size ||
+      !note.edits.every(
+        (e) => e && this.recipients.has(e.agent) && typeof e.brief === 'string' && e.brief.length <= 240,
+      )
+    )
+      return
+    this.note = note.text || note.edits.length ? note : undefined
+  }
+  noteFor(job: { id: string; interventions?: unknown[] }) {
+    if (this.note?.id !== job.id) return
+    if (this.note.revision !== (job.interventions?.length ?? 0)) this.note = undefined
+    return this.note
+  }
+}
+
 // Only called for an installed immutable snapshot. The right hand document
 // occupies the resident Conversation tab, inside its native tab strip and
 // resize boundaries. Original chat DOM, history, drafts and focus live on.
@@ -143,6 +209,7 @@ export function mountDigitalOffice(
   pages: OfficePages,
   current: () => boolean,
   request: OfficeRequest,
+  drafts = new OfficeDrafts(),
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -198,6 +265,10 @@ export function mountDigitalOffice(
   }
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
+    if (data?.localDraft) {
+      if (active()) drafts.write(data.localDraft.target, data.localDraft.text)
+      return
+    }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
     const needsConfirmation = ['send', 'feedback', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
     const result = !active()
@@ -205,6 +276,11 @@ export function mountDigitalOffice(
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
         : await request(data.data).catch(() => unavailable)
+    if (result.status === 200 && data.data.action === 'send') drafts.sent(result.body, data.data.id)
+    if (active()) {
+      if (result.status === 401) drafts.clear()
+      if (result.status === 200) drafts.bind(result.body, data.data.action === 'attach')
+    }
     if (!disposed) scene.port.postMessage({ id: data.id, result: active() ? result : closed })
   }
 
@@ -215,11 +291,18 @@ export function mountDigitalOffice(
     leftLink = a.port1
     rightLink = b.port1
     leftLink.onmessage = ({ data }) => {
-      if (active() && leftLink === a.port1) b.port1.postMessage(data)
+      if (!active() || leftLink !== a.port1) return
+      if (data?.kind === 'state' && data.value?.job && !data.value.sample && data.value.canPost)
+        data.value.note = drafts.noteFor(data.value.job)
+      b.port1.postMessage(data)
     }
     rightLink.onmessage = ({ data }) => {
       if (!active() || rightLink !== b.port1) return
       announce()
+      if (data?.kind === 'meetingDraft') {
+        if (visible() && data.note) drafts.rememberNote(data.note)
+        return
+      }
       if (data?.ready || visible()) a.port1.postMessage(data)
       else if (Number.isSafeInteger(data?.serial))
         b.port1.postMessage({ kind: 'result', serial: data.serial, error: '请展开右侧对话。' })

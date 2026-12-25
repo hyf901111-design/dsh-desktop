@@ -1,4 +1,4 @@
-import { mountDigitalOffice } from './digital-office'
+import { mountDigitalOffice, OfficeDrafts } from './digital-office'
 import type { OfficePages } from '../../shared/digital-office'
 import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
 import type { TroyService } from '../../shared/troy-night'
@@ -104,6 +104,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let pendingPreview: Promise<void> = Promise.resolve()
   const iconRequests = new Set<AbortController>()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
+  const officeDrafts = new OfficeDrafts()
   let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
@@ -370,7 +371,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const office = installedOffices.get(p)
       if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
-        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data))
+        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data), officeDrafts)
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)
@@ -1283,6 +1284,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const identity=()=>{
     if(profile===getFactoryProfile()) { projectsChanged(); return }
     cancelIconRequests()
+    officeDrafts.clear()
     host.close('app-factory')
     profile=getFactoryProfile()
   }
@@ -1335,6 +1337,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     cancel:agent.cancel,
     dispose(){
       cancelIconRequests()
+      officeDrafts.clear()
       stopDocumentCompareDemo()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)

@@ -1,12 +1,13 @@
 import { portrait, type Identity } from './identity'
 import { discussion, done, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
-import { FeedbackBox } from './feedback'
+import { FeedbackBox, type MeetingDraft } from './feedback'
 
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
   job?: Task
   draft?: string
+  note?: MeetingDraft
   total: number
   faces?: Identity[]
   sample: boolean
@@ -43,6 +44,7 @@ export class MeetingPane {
     private request: Request,
     private side = false,
     shareDraft?: (value: string) => void,
+    shareNote?: (note: MeetingDraft) => void,
   ) {
     this.composer = new FeedbackBox(
       signal,
@@ -53,6 +55,7 @@ export class MeetingPane {
         this.render(true)
       },
       shareDraft,
+      shareNote,
     )
     if (side) {
       const title = this.panel.querySelector('header')!
@@ -164,7 +167,7 @@ export class MeetingPane {
       this.follow = true
       this.reading = this.side ? 'discussion' : tabFor(job)
     }
-    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total)
+    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total, state.note)
     if (state.draft !== undefined) this.fillDraft(state.draft)
     this.render(reset || changed)
   }
