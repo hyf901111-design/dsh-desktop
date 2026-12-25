@@ -66,24 +66,151 @@ function companyRuntime(){
 function statementRuntime(datasets,names){
  const root=document.querySelector('.financial-statements'),symbol=root.querySelector('[data-statement-symbol]'),period=root.querySelector('[data-statement-period]'),kind=root.querySelector('[data-statement-kind]'),meta=root.querySelector('[data-statement-meta]'),head=root.querySelector('thead tr'),body=root.querySelector('tbody'),readout=root.querySelector('[data-statement-readout]')
  let current=0,collapsed=new Set(),selected=null
- const saveView=()=>{const d=datasets[current];root.dataset.workbenchChartView=JSON.stringify({symbol:d.symbol,periodType:d.periodType,statement:d.statement,collapsed:[...collapsed],selected})}
+ const saveView=()=>{const d=datasets[current];root.dataset.workbenchChartView=JSON.stringify({symbol:d.symbol,periodType:d.periodType,statement:d.statement,collapsed:[...collapsed],selected,...(chosen?{endDate:chosen}:{})})}
  const options=(el,values,label)=>{const old=el.value;el.replaceChildren();for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=label(value);el.appendChild(o)}if(values.includes(old))el.value=old}
  const setOptions=()=>{options(symbol,[...new Set(datasets.map(d=>d.symbol))],v=>{const d=datasets.find(r=>r.symbol===v);return v+' · '+d.name});const scoped=datasets.filter(d=>d.symbol===symbol.value);options(period,[...new Set(scoped.map(d=>d.periodType))],v=>v==='annual'?'财年':'季度');options(kind,[...new Set(scoped.filter(d=>d.periodType===period.value).map(d=>d.statement))],v=>names[v]);current=datasets.findIndex(d=>d.symbol===symbol.value&&d.periodType===period.value&&d.statement===kind.value)}
+ // Keep a report date, never a mutable column index. A narrow card
+ // defaults to the latest report but a deliberate selection survives
+ // resizing, a change of company and a reordering of refreshed datasets.
+ // One selected subject, aligned to a zero-based scale for its own
+ // unit. Missing amounts stay missing, including in the comparison.
+ function rowHistory(d,r,number){
+  const amounts=r.values.filter(Number.isFinite)
+  const low=Math.min(0,...amounts),high=Math.max(0,...amounts),span=high-low||1
+  const zero=-low/span*100
+  const caption=document.createElement('strong')
+  caption.textContent=r.label+' · '+(r.unit??d.unit)
+  readout.replaceChildren(caption)
+  for(const [i,p] of d.periods.entries()){
+   const value=r.values[i],row=document.createElement('button')
+   row.type='button';row.dataset.reportEnd=p.endDate
+   row.setAttribute('aria-label',p.label+' '+number(value)+'，查看当期报表')
+   const label=document.createElement('span'),bar=document.createElement('span'),amount=document.createElement('span')
+   label.textContent=p.label+' ';amount.textContent=number(value)
+   bar.className='statement-bar';bar.setAttribute('aria-hidden','true')
+   if(value!==null){
+    const part=document.createElement('i')
+    part.style.left=(zero+Math.min(0,value)/span*100)+'%'
+    part.style.width=Math.abs(value)/span*100+'%'
+    bar.appendChild(part)
+   }
+   row.append(label,bar,amount)
+   row.addEventListener('click',()=>{chosen=p.endDate;showWindow()})
+   readout.appendChild(row)
+  }
+  if(r.missing){
+   const reason=document.createElement('span')
+   reason.textContent=r.missing
+   readout.appendChild(reason)
+  }
+ }
+ const windowPicker=root.querySelector('[data-statement-window]')
+ const previous=root.querySelector('[data-statement-prev]'),next=root.querySelector('[data-statement-next]')
+ const narrow=window.matchMedia?.('(max-width:540px)')
+ const tabs=root.querySelector('[data-statement-tabs]')
+ let chosen=''
+ const companies=[...new Map(datasets.map(d=>[d.symbol,d.name]))]
+ const short=companies.length>1&&companies.length<=3&&companies.every(([,name])=>name.length<=7)&&
+  new Set(companies.map(([,name])=>name)).size===companies.length
+ if(short){
+  for(const [code,name] of companies){
+   const button=document.createElement('button')
+   button.type='button';button.title=code;button.value=code;button.textContent=name
+   button.addEventListener('click',()=>{
+    if(symbol.value===code)return
+    symbol.value=code
+    symbol.dispatchEvent(new Event('change'))
+   })
+   tabs.appendChild(button)
+  }
+  tabs.hidden=false
+ }
+ symbol.parentElement.hidden=short||companies.length===1
+ const showWindow=()=>{
+  const d=datasets[current],dates=d.periods.map(p=>p.endDate)
+  if(!dates.includes(chosen))chosen=''
+  const value=chosen||(narrow?.matches?dates.at(-1):'')
+  const index=dates.indexOf(value)
+  if(windowPicker.value!==value)windowPicker.value=value
+  root.classList.toggle('statement-one',index!==-1)
+  for(const row of readout.querySelectorAll('[data-report-end]'))row.setAttribute('aria-pressed',String(row.dataset.reportEnd===value))
+  previous.hidden=next.hidden=index<0
+  previous.disabled=index<=0;next.disabled=index>=dates.length-1
+  for(const row of [head,...body.children]){
+   for(let i=0;i<dates.length;i++)row.children[i+1].hidden=index!==-1&&index!==i
+  }
+  saveView()
+ }
+ const arrange=()=>{
+  const d=datasets[current]
+  for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.value===d.symbol))
+  period.parentElement.hidden=period.options.length<=1
+  kind.parentElement.hidden=kind.options.length<=1
+  windowPicker.parentElement.hidden=d.periods.length<2
+  const labels=new Map(d.periods.map(p=>[p.endDate,p.label]))
+  options(windowPicker,[...(narrow?.matches?[]:['']),...labels.keys()],key=>labels.get(key)??'全部期间')
+  showWindow()
+ }
+ windowPicker.addEventListener('change',()=>{chosen=windowPicker.value;showWindow()})
+ const shift=step=>{
+  const periods=datasets[current].periods
+  const target=periods[periods.findIndex(p=>p.endDate===windowPicker.value)+step]
+  if(target){chosen=target.endDate;showWindow()}
+ }
+ previous.addEventListener('click',()=>shift(-1))
+ next.addEventListener('click',()=>shift(1))
+ narrow?.addEventListener('change',arrange)
  const draw=()=>{
   const d=datasets[current],byId=new Map(d.rows.map(r=>[r.id,r])),number=v=>v===null?'未提供':v.toLocaleString('en-US',{maximumFractionDigits:20})
-  meta.textContent=d.currency+' · 金额单位：'+d.unit+' · '+d.basis;head.replaceChildren();body.replaceChildren()
-  const th=document.createElement('th');th.textContent='科目 / 单位';head.appendChild(th)
-  for(const p of d.periods){const cell=document.createElement('th');cell.textContent=p.label;const small=document.createElement('small');small.textContent='截至 '+p.endDate+'\n披露 '+p.disclosedAt;cell.appendChild(small);head.appendChild(cell)}
+  const units=d.rows.some(r=>r.unit&&r.unit!==d.unit)
+  meta.replaceChildren()
+  const parts=[(short?'':d.name+' · ')+d.symbol,names[d.statement],d.currency+' · 金额单位：'+d.unit,d.basis]
+  for(const [i,text] of parts.entries()){
+   const part=document.createElement('span')
+   part.textContent=text
+   if(i)meta.append(' · ')
+   meta.appendChild(part)
+  }
+  head.replaceChildren();body.replaceChildren();readout.replaceChildren()
+  const th=document.createElement('th')
+  th.textContent=units?'科目 / 单位':'科目'
+  th.scope='col';head.appendChild(th)
+  for(const p of d.periods){const cell=document.createElement('th');cell.scope='col';cell.textContent=p.label;const small=document.createElement('small');small.textContent='截至 '+p.endDate+'\n披露 '+p.disclosedAt;cell.appendChild(small);head.appendChild(cell)}
   for(const r of d.rows){let ancestor=r.parentId,depth=0,hidden=false;while(ancestor){depth++;if(collapsed.has(ancestor))hidden=true;ancestor=byId.get(ancestor)?.parentId}const tr=document.createElement('tr');tr.hidden=hidden;tr.tabIndex=0;tr.setAttribute('aria-selected','false');tr.dataset.statementRow=r.id;const children=d.rows.some(v=>v.parentId===r.id),label=document.createElement('td');label.style.paddingLeft=(6+Math.min(depth,6)*12)+'px'
    if(children){const b=document.createElement('button');b.type='button';const icon=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(icon.namespaceURI,'path');icon.setAttribute('viewBox','0 0 12 12');icon.setAttribute('width','12');icon.setAttribute('height','12');icon.setAttribute('aria-hidden','true');icon.setAttribute('fill','none');path.setAttribute('d',collapsed.has(r.id)?'M4 2l4 4-4 4':'M2 4l4 4 4-4');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.5');path.setAttribute('stroke-linecap','round');path.setAttribute('fill','none');icon.appendChild(path);b.appendChild(icon);b.setAttribute('aria-label',(collapsed.has(r.id)?'展开':'折叠')+r.label);b.setAttribute('aria-expanded',String(!collapsed.has(r.id)));b.addEventListener('click',e=>{e.stopPropagation();collapsed.has(r.id)?collapsed.delete(r.id):collapsed.add(r.id);draw()});label.appendChild(b)}
-   const name=document.createElement('span');name.textContent=r.label;label.appendChild(name);const unit=document.createElement('small');unit.textContent=r.unit??d.unit;label.appendChild(unit);tr.appendChild(label)
+   const name=document.createElement('span');name.textContent=r.label;label.appendChild(name);const unit=document.createElement('small');unit.textContent=r.unit??d.unit;if(units)label.appendChild(unit);tr.appendChild(label)
    for(const [i,value]of r.values.entries()){const cell=document.createElement('td');cell.textContent=number(value);cell.dataset.refreshKey=d.symbol+':'+d.periodType+':'+d.statement+':'+r.id+':'+d.periods[i].label;cell.dataset.refreshValue=String(value);if(value===null){const small=document.createElement('small');small.textContent=r.missing;cell.appendChild(small)}tr.appendChild(cell)}
-   const select=()=>{selected=r.id;body.querySelectorAll('tr').forEach(v=>v.setAttribute('aria-selected',String(v===tr)));readout.textContent=r.label+' · '+(r.unit??d.unit)+' · '+d.periods.map((p,i)=>p.label+' '+number(r.values[i])).join(' · ')+(r.missing?' · '+r.missing:'');saveView()};tr.addEventListener('click',select);tr.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select()}});body.appendChild(tr)
+   const select=()=>{
+    selected=selected===r.id?null:r.id
+    for(const row of body.children)row.setAttribute('aria-selected',String(!!selected&&row===tr))
+    if(selected)rowHistory(d,r,number)
+    else readout.replaceChildren()
+    showWindow()
+   }
+   tr.addEventListener('click',select)
+   tr.addEventListener('keydown',e=>{
+    if(e.target===tr&&(e.key==='Enter'||e.key===' ')){
+     e.preventDefault()
+     select()
+    }
+   })
+   body.appendChild(tr)
+   if(selected===r.id&&!hidden){
+    tr.setAttribute('aria-selected','true')
+    rowHistory(d,r,number)
+   }
   }
-  readout.textContent='';const active=[...body.children].find(r=>r.dataset.statementRow===selected&&!r.hidden);if(active)active.click();else selected=null;saveView()
+  if(!body.querySelector('tr[aria-selected="true"]'))selected=null
+  arrange()
  }
- for(const el of [symbol,period,kind])el.addEventListener('change',()=>{setOptions();collapsed=new Set();selected=null;draw()})
- root.addEventListener('sherlock-chart-restore',e=>{if(e.target!==root)return;const v=e.detail,index=datasets.findIndex(d=>d.symbol===v?.symbol&&d.periodType===v?.periodType&&d.statement===v?.statement);if(index<0||!Array.isArray(v.collapsed)||v.collapsed.length>100)return;symbol.value=v.symbol;setOptions();period.value=v.periodType;setOptions();kind.value=v.statement;setOptions();collapsed=new Set(v.collapsed.filter(id=>datasets[current].rows.some(r=>r.id===id)));selected=typeof v.selected==='string'?v.selected:null;draw()});setOptions();draw()
+ for(const el of [symbol,period,kind])el.addEventListener('change',()=>{
+  const prior=datasets[current].rows.find(row=>row.id===selected)
+  setOptions()
+  collapsed=new Set()
+  if(el!==symbol||!prior||!datasets[current].rows.some(row=>row.id===selected&&row.label===prior.label))selected=null
+  draw()
+ })
+ root.addEventListener('sherlock-chart-restore',e=>{if(e.target!==root)return;const v=e.detail,index=datasets.findIndex(d=>d.symbol===v?.symbol&&d.periodType===v?.periodType&&d.statement===v?.statement);if(index<0||!Array.isArray(v.collapsed)||v.collapsed.length>100)return;chosen=typeof v.endDate==='string'?v.endDate:'';symbol.value=v.symbol;setOptions();period.value=v.periodType;setOptions();kind.value=v.statement;setOptions();collapsed=new Set(v.collapsed.filter(id=>datasets[current].rows.some(r=>r.id===id)));selected=typeof v.selected==='string'?v.selected:null;draw()});setOptions();draw()
 }
 export const FINANCIAL_FUNDAMENTAL_CSS=`@layer ework-workbench{
 ${FINANCIAL_FUNDAMENTAL_VARIANTS.map(v=>`body[data-sherlock-market="${v}"]`).join(',')}{display:flex;flex-direction:column;height:100vh!important;overflow:hidden!important}
@@ -116,6 +243,46 @@ body .financial-statements th small{font-size:10px!important;line-height:14px!im
 :root[data-workbench-style="enterprise"] body .financial-statements th small{color:inherit!important}
 body .financial-statements td:first-child button{min-width:16px;margin-right:3px;color:var(--sherlock-control-text)!important;background:var(--sherlock-control-bg)!important;padding:0!important;border:0!important}
 body [data-statement-readout],body [data-statement-meta]{font-size:11px!important;line-height:16px!important;color:var(--sherlock-muted);overflow-wrap:anywhere;margin:0}
+body[data-sherlock-market] .financial-statements .fundamental-controls{margin-bottom:2px!important}
+body .financial-statements .fundamental-controls:has(>label[hidden]+label[hidden]):has([data-statement-tabs][hidden]):has(.statement-dates>label[hidden]+[hidden]){display:none!important}
+body .financial-statements .statement-dates,body .financial-statements .statement-stepper{
+ display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0;max-width:100%;flex-wrap:wrap
+}
+body .financial-statements .statement-stepper{flex-wrap:nowrap}
+body .financial-statements .statement-stepper button{width:26px!important;height:26px!important;padding:0!important;font-size:19px!important;line-height:20px!important}
+body .financial-statements .statement-stepper button:disabled{opacity:.36;cursor:default}
+body .financial-statements .statement-stepper select{max-width:min(168px,54vw)!important}
+body .financial-statements [data-statement-meta]{margin:0!important;white-space:normal!important}
+body .financial-statements [data-statement-meta]>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+body .financial-statements [data-statement-readout]{white-space:normal!important;overflow:visible!important}
+body .financial-statements [data-statement-readout]:empty{display:none!important}
+body .financial-statements .company-financial-table-wrap{min-height:72px;max-height:none;flex:0 1 auto;scrollbar-gutter:auto}
+body .financial-statements th small{font-size:11px!important;line-height:16px!important}
+body .financial-statements table{font-variant-numeric:tabular-nums!important}
+body .financial-statements :is(th,td):first-child{min-width:clamp(120px,22vw,210px)}
+body .financial-statements.statement-one table{width:100%!important;min-width:0!important;table-layout:fixed!important}
+body .financial-statements.statement-one :is(th,td){min-width:0!important;max-width:none!important;text-overflow:clip!important;white-space:normal!important;overflow-wrap:anywhere!important}
+body .financial-statements.statement-one :is(th,td):first-child{width:39%!important;position:static}
+body .financial-statements.statement-one th:first-child{position:sticky}
+body .financial-statements.statement-one th small{white-space:pre-line!important}
+body .financial-statements.statement-one td:not(:first-child){font-weight:560}
+body .financial-statements.statement-one td:first-child small{display:inline;margin-inline-start:4px}
+body .financial-statements.statement-one tr{height:auto!important}
+body[data-sherlock-market] .financial-statements th small{font-weight:400!important;color:var(--sherlock-muted)}
+body .financial-statements tbody tr{cursor:pointer}
+body .financial-statements tbody tr:hover td{box-shadow:inset 0 0 0 999px color-mix(in srgb,var(--sherlock-control-primary) 5%,transparent)}
+body .financial-statements [data-statement-readout]{border-top:1px solid var(--sherlock-border);margin-top:4px!important;padding-top:8px;flex:0 1 auto;min-height:56px;max-height:45vh;overflow:auto!important}
+body .financial-statements [data-statement-readout] strong{display:block;color:var(--sherlock-text);margin-bottom:4px;font-size:12px}
+body .financial-statements [data-report-end]{display:grid!important;grid-template-columns:minmax(38px,16%) 1fr minmax(0,max-content);align-items:center;column-gap:8px;text-align:left;background:none!important;color:var(--sherlock-muted)!important;border:none!important;width:100%;box-sizing:border-box;padding:4px!important;min-height:26px;font-size:12px!important;line-height:17px;white-space:normal!important;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+body .financial-statements [data-report-end]>span:last-child{justify-self:end;min-width:clamp(74px,19ch,42vw);text-align:right;color:var(--sherlock-text)!important}
+body .financial-statements [data-report-end]:is([aria-pressed=true],:hover){background:var(--sherlock-row-selected)!important;color:var(--sherlock-text)!important}
+body .financial-statements .statement-bar{position:relative;display:block;height:6px;border-radius:2px;background:var(--sherlock-surface-muted)}
+body .financial-statements .statement-bar i{position:absolute;top:0;height:100%;background:var(--sherlock-control-primary);border-radius:2px;opacity:.64}
+body .financial-statements [aria-pressed=true] .statement-bar i{opacity:1}
+@media(max-width:345px){
+ body .financial-statements.statement-one :is(th,td){padding:5px 4px!important}
+ body .financial-statements.statement-one :is(th,td):first-child{width:36%!important}
+}
 }
 `
 export function renderFinancialFundamental(s){
@@ -124,6 +291,6 @@ export function renderFinancialFundamental(s){
   const value=(r,k)=>r[k]===null?`未提供 <small>· ${esc(r.missing[k])}</small>`:k==='website'?`<a href="${esc(r[k])}" target="_blank" rel="noopener noreferrer">${esc(r[k])} ↗</a>`:k==='employeeCount'?r[k].toLocaleString('en-US')+' 人':esc(r[k])
   return {body:`<section class="financial-profile company-profile" data-workbench-chart-view="{}" data-workbench-view-key="company-profile"><div class="fundamental-controls"><label>公司<select data-company-select aria-label="选择公司资料">${s.companies.map(r=>`<option value="${esc(r.symbol)}">${esc(r.symbol+' · '+r.name)}</option>`).join('')}</select></label></div>${s.companies.map(r=>`<article data-company="${esc(r.symbol)}"><h3>${esc(r.name)}</h3><p><small>${esc(r.symbol+' · '+r.period)}</small></p><dl>${Object.entries(companyFields).map(([k,label])=>`<dt>${label}</dt><dd data-refresh-key="company:${esc(r.symbol)}:${k}" data-refresh-value="${esc(r[k])}">${value(r,k)}</dd>`).join('')}</dl><p>${r.registrations.length?r.registrations.map(v=>esc(v.label)+'：'+esc(v.value)).join(' · '):'登记信息未提供：'+esc(r.registrationsMissing)}</p><div class="company-introduction"><h4>公司简介</h4>${r.description.length?r.description.map(v=>`<p>${esc(v)}</p>`).join(''):`<p>未提供：${esc(r.descriptionMissing)}</p>`}</div></article>`).join('')}</section>`,script:`(${companyRuntime.toString()})();`}
  }
- if(s.variant==='financial-statements')return {body:'<section class="financial-profile financial-statements" data-workbench-chart-view="{}" data-workbench-view-key="financial-statements"><div class="fundamental-controls"><label>公司<select data-statement-symbol aria-label="报表公司"></select></label><label>期间<select data-statement-period aria-label="报表期间"></select></label><label>报表<select data-statement-kind aria-label="财务报表类型"></select></label></div><p data-statement-meta></p><div class="company-financial-table-wrap"><table aria-label="财务报表"><thead><tr></tr></thead><tbody></tbody></table></div><p data-statement-readout role="status"></p></section>',script:`(${statementRuntime.toString()})(${encode(s.datasets)},${encode(statements)});`}
+ if(s.variant==='financial-statements')return {body:'<section class="financial-profile financial-statements" data-workbench-chart-view="{}" data-workbench-view-key="financial-statements"><div class="fundamental-controls" data-market-toolbar><div data-statement-tabs data-market-views role="group" aria-label="报表公司" hidden></div><label>公司<select data-statement-symbol aria-label="报表公司"></select></label><label>报表<select data-statement-kind aria-label="财务报表类型"></select></label><div class="statement-dates" data-market-time><label>期间<select data-statement-period aria-label="报表期间"></select></label><div class="statement-stepper" role="group" aria-label="查看披露期"><button type="button" data-statement-prev aria-label="上一期" title="上一期">‹</button><select data-statement-window aria-label="选择报表截止期"></select><button type="button" data-statement-next aria-label="下一期" title="下一期">›</button></div></div></div><p data-statement-meta></p><div class="company-financial-table-wrap"><table aria-label="财务报表"><thead><tr></tr></thead><tbody></tbody></table></div><div data-statement-readout role="group" aria-label="选中科目各期对照"></div></section>',script:`(${statementRuntime.toString()})(${encode(s.datasets)},${encode(statements)});`}
  return null
 }

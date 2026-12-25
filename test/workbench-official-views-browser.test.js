@@ -563,6 +563,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('keeps the filing date and unabridged amounts usable at narrow statement widths',async()=>{
+    const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {annualStatementOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const records=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const reader=records.find(r=>r.args.api_name==='income').tool
+    const {rows,sources,asOf}=annualStatementOffer(request,records,reader).views.find(v=>v.id==='income-ledger').artifact
+    const datasets=[...new Set(rows.map(r=>r[8]))].map(symbol=>{
+      const company=rows.filter(r=>r[8]===symbol)
+      return {symbol,name:company[0][0],periodType:'annual',statement:'income',currency:'CNY',unit:'元',basis:'合并年报',
+        periods:company.map(r=>({label:r[1],endDate:r[1]+'-12-31',disclosedAt:r[7]})),
+        rows:[{id:'revenue',label:'营业收入',values:company.map(r=>r[2])},{id:'parent',label:'归母净利润',values:company.map(r=>r[3])}]}
+    })
+    const data={version:1,title:'年度利润表',type:'market',variant:'financial-statements',asOf,sources,datasets}
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    await verify({data,output},async(f,_,width,page)=>{
+      const date=f.locator('[data-statement-window]')
+      const statement=f.locator('.financial-statements')
+      const d=datasets[1]
+      expect(await date.inputValue()).toBe(width>540?'':datasets[0].periods.at(-1).endDate)
+      await date.selectOption(d.periods.at(-1).endDate)
+      await f.locator('[data-statement-prev]').click()
+      const tabs=f.locator('[data-statement-tabs] button')
+      if(await tabs.count())await tabs.nth(1).click()
+      else await f.locator('[data-statement-symbol]').selectOption(d.symbol)
+      await page.setViewportSize({width:270,height:446})
+      const raw=f.locator('[data-statement-row]').last()
+      await raw.focus()
+      await page.keyboard.press('Enter')
+      const next=d.periods.at(-2)
+      const snapshot=JSON.parse(await statement.getAttribute('data-workbench-chart-view'))
+      expect(snapshot).toMatchObject({symbol:d.symbol,endDate:next.endDate,selected:'parent'})
+      expect(await f.locator('th:visible').last().textContent()).toContain(next.disclosedAt)
+      expect(await f.locator('[data-report-end]').count()).toBe(d.periods.length)
+      await f.locator('[data-report-end]').first().click()
+      expect(await date.inputValue()).toBe(d.periods[0].endDate)
+      expect(await f.locator('[data-statement-prev]').isDisabled()).toBe(true)
+      await statement.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),snapshot)
+      expect(await date.inputValue()).toBe(next.endDate)
+      const value=raw.locator('td:visible').last()
+      expect(Number((await value.textContent()).replaceAll(',',''))).toBe(d.rows.at(-1).values.at(-2))
+      expect(await value.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+    })
+  },30000)
+
   it('separates the short source label from the full list of verified USGS references on shared charts',async()=>{
     const result=await client.query({operation:'query',source:'usgs-earthquakes',parameters_json:JSON.stringify({minMagnitude:1,limit:12})})
     expect(result.quality).toBe('source-response')
