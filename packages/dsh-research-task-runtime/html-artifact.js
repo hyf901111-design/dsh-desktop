@@ -638,6 +638,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         intrinsicMetrics = true;
       }
       if (workbench && document.body.dataset.researchKind === 'view' && document.querySelector('[data-view-page-size]')) intrinsicTable = true;
+      // Let short bibliographies size to the last visible paper. Lengthy
+      // results scroll inside the reader, keeping adjacent panels nearby.
+      if (workbench && document.body.hasAttribute('data-publications') &&
+          document.body.querySelector('main.research-feed')) {
+        bottom = Math.min(526,document.body.getBoundingClientRect().height);
+        intrinsicMetrics = true;
+      }
       if (workbench && document.body.hasAttribute('data-readable-snapshot')) {
         const content = document.body.querySelector(':scope > [data-workbench-content-fit]');
         if (content && visible(content)) {
@@ -669,6 +676,14 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
               const header = table?.querySelector('thead')?.getBoundingClientRect().height ?? 0;
               const rows = Array.from(table?.querySelectorAll('tbody tr') ?? []).filter(visible).slice(0, 6);
               height = Math.max(120, Math.min(320, header + rows.reduce((total,row) => total + row.getBoundingClientRect().height, 0))) + insets(element);
+            } else if (element.classList.contains('company-financial-table-wrap')) {
+              const table = element.querySelector('table');
+              if (table) height = Math.min(352,table.getBoundingClientRect().height + insets(element) +
+                (table.scrollWidth > element.clientWidth + 1 ? 16 : 0));
+            } else if (element.hasAttribute('data-statement-readout')) {
+              // Flex shrinking and the standalone reader's 45vh limit both
+              // depend on the old frame. Size to the actual history once.
+              height = Math.min(216,element.scrollHeight + Math.max(0,element.offsetHeight - element.clientHeight));
             } else if (element.classList.contains('snapshot-overview-strip')) {
               height = Math.min(320, Math.max(0, ...Array.from(element.children).filter(visible).map(child => child.getBoundingClientRect().height + margins(child)))) + insets(element);
             }
@@ -683,6 +698,10 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             footerHeight = (boxes.length ? Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top)) : 0) + insets(footer) + margins(footer);
           }
           bottom = insets(document.body) + contentHeight + margins(profile) + footerHeight;
+          if (profile.matches('.financial-statements,.corporate-actions')) {
+            bottom = Math.min(560,bottom);
+            intrinsicMetrics = true;
+          }
         }
       }
       const width = Math.min(2400, Math.ceil(right > viewportWidth + 2 ? right + 16 : viewportWidth))
@@ -710,6 +729,11 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
     if (typeof ResizeObserver === 'function') {
       observer = new ResizeObserver(schedule)
       observer.observe(document.body)
+      // A profile has a viewport-height body. Its visible rows and the
+      // selected subject can change size without resizing the frame.
+      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *')) {
+        observer.observe(child)
+      }
     }
     addEventListener('resize', schedule)
     document.addEventListener('load', schedule, true)

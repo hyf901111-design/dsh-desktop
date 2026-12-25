@@ -1009,7 +1009,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const tabs=f.locator('[data-statement-tabs] button')
       if(await tabs.count())await tabs.nth(1).click()
       else await f.locator('[data-statement-symbol]').selectOption(d.symbol)
+      await page.evaluate(()=>{
+        window.statementSizes=[]
+        addEventListener('message',({data})=>{
+          if(data?.type==='sherlock-workbench-content-size'&&data.width===270&&data.intrinsicMetrics)
+            window.statementSizes.push(data.height)
+        })
+      })
+      const height=()=>page.evaluate(()=>window.statementSizes.at(-1))
       await page.setViewportSize({width:270,height:446})
+      await expect.poll(height).toBeGreaterThan(100)
+      const compact=await height()
+      await page.setViewportSize({width:270,height:compact})
       const raw=f.locator('[data-statement-row]').last()
       await raw.focus()
       await page.keyboard.press('Enter')
@@ -1018,6 +1029,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(snapshot).toMatchObject({symbol:d.symbol,endDate:next.endDate,selected:'parent'})
       expect(await f.locator('th:visible').last().textContent()).toContain(next.disclosedAt)
       expect(await f.locator('[data-report-end]').count()).toBe(d.periods.length)
+      await expect.poll(height).toBeGreaterThan(compact)
+      const expanded=await height()
+      await page.setViewportSize({width:270,height:expanded})
+      // The first fit must include all of the history on a short filing.
+      await expect.poll(()=>statement.evaluate(el=>{
+        const history=el.querySelector('[data-statement-readout]')
+        return history.offsetHeight>0&&history.scrollHeight<=history.clientHeight+1&&
+          history.getBoundingClientRect().bottom<=innerHeight+1
+      })).toBe(true)
       await f.locator('[data-report-end]').first().click()
       expect(await date.inputValue()).toBe(d.periods[0].endDate)
       expect(await f.locator('[data-statement-prev]').isDisabled()).toBe(true)
@@ -1026,6 +1046,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const value=raw.locator('td:visible').last()
       expect(Number((await value.textContent()).replaceAll(',',''))).toBe(d.rows.at(-1).values.at(-2))
       expect(await value.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+      expect(await height()).toBe(expanded)
+      await raw.press('Enter')
+      await expect.poll(height).toBe(compact)
     })
   },30000)
 
@@ -2701,6 +2724,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           rect('.research-feed').top>=bar.bottom+3
       })
       expect(await alignment()).toBe(true)
+      const docked=await host.evaluate(async body=>{
+        window.scrollTo(0,180)
+        await new Promise(requestAnimationFrame)
+        const rect=s=>body.querySelector(s).getBoundingClientRect()
+        const search=rect('.controls'),months=rect('.journal-window')
+        const period=[...body.querySelectorAll('.journal-period')].map(el=>el.getBoundingClientRect())
+          .find(r=>r.bottom>months.bottom&&r.top<innerHeight)
+        const fits=scrollY>0&&Math.abs(search.top)<1&&Math.abs(search.bottom-months.top)<1&&
+          !!period&&period.top>=months.bottom-1
+        window.scrollTo(0,0)
+        return fits
+      })
+      expect(docked).toBe(true)
       await tab.first().press('End')
       expect(await tab.last().evaluate(n=>n===document.activeElement)).toBe(true)
       await tab.last().press('Home')

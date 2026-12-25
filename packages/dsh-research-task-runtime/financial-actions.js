@@ -97,7 +97,9 @@ function actionRuntime(){
     const toolbar=root.querySelector('.action-controls')
     const header=getComputedStyle(toolbar).position==='sticky'?toolbar.offsetHeight:0
     const box=root.getBoundingClientRect(),bottom=readout.getBoundingClientRect().bottom,top=anchor.getBoundingClientRect().top
-    if(bottom>box.bottom)root.scrollTop+=Math.max(0,Math.min(top-box.top-header,bottom-box.bottom)+2)
+    // Keep the selected row fully visible even while its details resize
+    // the surrounding workbench and the toolbar sticks to the top.
+    if(bottom>box.bottom)root.scrollTop+=Math.max(0,Math.min(top-box.top-header-4,bottom-box.bottom+4))
    }
   }
   save()

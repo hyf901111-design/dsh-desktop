@@ -60,6 +60,35 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+body .financial-statements table thead th{
+  box-shadow:inset 0 -1px var(--sherlock-border)!important;padding-block:6px!important;
+  font-weight:620!important;font-variant-numeric:tabular-nums
+}
+body .financial-statements table thead th small{margin-top:3px;font-weight:400!important}
+body .financial-statements tr[data-statement-row]{cursor:pointer}
+body .financial-statements:not(.statement-one) tr[data-statement-row] td+td{
+  box-shadow:inset 1px 0 color-mix(in srgb,var(--sherlock-border) 65%,transparent)
+}
+body .financial-statements tr[data-statement-row]:not([aria-selected=true]):hover td{
+  background:color-mix(in srgb,var(--sherlock-control-primary) 6%,var(--sherlock-bg))!important
+}
+body .financial-statements tr[data-statement-row][aria-selected=true] td:first-child{
+  box-shadow:inset 2px 0 var(--sherlock-control-primary)!important;color:var(--sherlock-control-primary)!important
+}
+body .financial-statements [data-statement-readout]:not(:empty){max-height:216px}
+:root[data-workbench-control-theme=dark] body .financial-profile input[type=date]{color-scheme:dark!important}
+@media(min-width:541px) and (max-width:780px){
+  /* Prefer room for unabridged amounts. A long subject may still wrap
+     before the table needs its own horizontal scrollbar. */
+  body .financial-profile.financial-statements:not(.statement-one) :is(th,td):first-child{
+    min-width:92px!important;white-space:normal!important;overflow-wrap:anywhere!important
+  }
+}
+@media(min-height:300px){
+  body .corporate-actions .action-controls{
+    position:sticky;top:0;z-index:5;background:var(--sherlock-surface)
+  }
+}
 body th{position:sticky;top:0;z-index:1;background:var(--sherlock-surface-muted)!important;color:var(--sherlock-text)!important;font-weight:600!important}
 body th button{border:0!important;background:none!important;color:inherit!important;padding:0!important;text-align:inherit!important;font:inherit!important;min-height:0!important}
 /* A disabled sort action still contains the column's visible label. */

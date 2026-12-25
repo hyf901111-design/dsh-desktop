@@ -177,6 +177,18 @@ body[data-publications] .journal-window{
  display:flex;align-items:center;justify-content:space-between;gap:6px 14px;
  margin:1px 0 5px;padding-bottom:6px;border-bottom:1px solid var(--journal-rule)
 }
+@media(min-height:300px){
+ body[data-publications] .journal-window{
+  position:sticky;top:var(--journal-toolbar,36px);z-index:2;background:var(--sherlock-bg);
+  padding-top:3px;margin-block:0 6px
+ }
+ body[data-publications] .journal-window~.research-feed>.journal-period{
+  top:calc(var(--journal-toolbar,36px) + var(--journal-period-controls,0px))
+ }
+ body[data-publications] .journal-window~.research-feed :is(article.research-feed-item,.journal-names button,.feed-copy h2 a){
+  scroll-margin-top:calc(var(--journal-toolbar,36px) + var(--journal-period-controls,0px) + 36px)
+ }
+}
 body[data-publications] .journal-window :is(.months,select){margin-inline-start:auto;min-width:0;max-width:100%}
 body[data-publications] .months{display:flex;justify-content:flex-end;align-items:center;gap:4px;flex-wrap:wrap}
 body[data-publications] .journal-window .journal-matches{
@@ -644,13 +656,19 @@ export function mountPublications(css,indexView=publicationIndex){
   }
  }
  count.setAttribute('role','status')
+ const periodTools=body.querySelector('.journal-window')
  const reserve=()=>{
   body.style.setProperty('--journal-toolbar',group.offsetHeight+'px')
   search.placeholder=search.clientWidth<142?'标题或作者':
    search.clientWidth<175?(publisher?'标题、作者、编号':'标题、作者、DOI'):search.getAttribute('aria-label')
   fitMonths?.()
+  if(periodTools)body.style.setProperty('--journal-period-controls',periodTools.offsetHeight+'px')
  }
- if(typeof ResizeObserver==='function')new ResizeObserver(reserve).observe(group)
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(reserve)
+  observer.observe(group)
+  if(periodTools)observer.observe(periodTools)
+ }
  // The normal form snapshot retains search and month. Author lists use
  // their publication's DOI, since a new arrival can move every row. Avoid
  // a positional fallback if an identifier would exceed the view key limit.
