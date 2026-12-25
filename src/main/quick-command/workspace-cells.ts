@@ -349,17 +349,20 @@ export async function resolveTableRequest(
       if (request.groupAxis === 'measure') {
         const head = changes[0]!
         const [name, metric] = head.target.split('的')
-        if (scoped) {
+        if (scoped || request.measureLead) {
           // The same seam occurs in a fronted measure such as
           // “库存，请把大桥改成…”: 请把大桥 could itself be a full name.
           // “库存里面大桥” can also denote a literal label such as
           // 面大桥 or 库存里. Do not let punctuation choose the split.
           if (!name || !metric || changes.length < 2) throw Error(missing)
           const combined = metric + request.locator + name
+          // The final syllable of an edit verb may begin a longer field.
+          const prefix = (request.measureLead ?? '') + metric
           if ([...allHeaders,...rows.map(r=>r.key)].some(label =>
-            label.length > metric.length && combined.startsWith(label) ||
+            label.length > metric.length && (combined.startsWith(label) || prefix.endsWith(label)) ||
             label.length > name.length && combined.endsWith(label))) throw Error(missing)
-        } else if (name && metric && /^(里|中)/u.test(name)) {
+        }
+        if (!scoped && name && metric && /^(里|中)/u.test(name)) {
           const scopes = ['', '里', '里面', '中'].filter(s => name.startsWith(s))
           const candidates = scopes.map(s => name.slice(s.length)).filter(Boolean)
           if (scopes.some(s => allHeaders.includes(metric + request.locator + s)) ||

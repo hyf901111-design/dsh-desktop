@@ -4163,6 +4163,44 @@ it.each([false,true])('accepts repeated and elided row locators only under the s
   }
 })
 
+it.each([false,true])('checks a short named axis before applying every record update, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['站点','周转量','损耗'],['西滨',17,3],['东林',43,12],['云港',71,29]]
+  const f=spokenMatrix(rows,rotated)
+  const lead='请改一下周转量'+axis
+  const value=lead+'，东林改成十九，云港改为七十二，西滨设为二十三。'
+  const compact=lead+'东林改成19云港改为72西滨设为23'
+  expect(workAdmission(compact,'spreadsheet')).toBe(true)
+  await f.say(value,compact)
+  expect(await f.say('东林的周转量是多少')).toContain('19')
+  expect(await f.say('西滨的周转量是多少')).toContain('23')
+  const second='麻烦你把损耗'+axis+'里西滨改成7，云港改成16就好。'
+  await f.say(second,second.replace('，','').replace('7','七').replace('16','十六'))
+  expect(await f.say('西滨的损耗是多少')).toContain('7')
+  expect(await f.say('云港的损耗是多少')).toContain('16')
+  expect(await f.say('东林的损耗是多少')).toContain('12')
+  expect(f.model).not.toHaveBeenCalled()
+  const q=compact.replace('19','31')
+  const saved=f.snapshot()
+  for(const peer of [q.replace(axis,rotated?'列':'行'),q.replace(axis,''),q.replace('东林','西滨'),q.replace('31','13'),
+    q.replace('改一下','把'),q.replace('周转量','损耗'),q+'吗',q+'，算了','只看看'+q,'有人说'+q,q+'再加三']){
+    await expect(f.say(q,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  for(const bad of [q.replace(axis,rotated?'列':'行'),q.replace('东林','南溪'),q.replace('云港','东林'),
+    q+'，先别操作',q.replace('23',''),q.replace('72','7 1'),q.replace('72','71%'),'不是要你'+q]){
+    await expect(f.say(bad),bad).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  await expect(f.runner.run({text:q,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  for(const label of ['周转量'+axis,'下周转量',axis+'东林','东林','周转量'+axis+'东林']){
+    const g=spokenMatrix(rows.map((row,i)=>[...row,i?3:label]),rotated)
+    const original=g.snapshot()
+    await expect(g.say(q),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
 it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
   const column=rotated?'行':'列'
   const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]

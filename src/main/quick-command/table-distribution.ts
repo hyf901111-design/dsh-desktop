@@ -19,7 +19,20 @@ function announcedField(s:string){
   return m
 }
 
+// Keep a spoken physical axis even without a demonstrative. This rule
+// is limited to an explicit instruction and two or more full assignments.
+const namedAxisLead = /^((?:请你?|麻烦你?|帮我|替我|给我|帮忙){0,2}(?:改一下|修改一下|调整一下|改下|把|将))(\p{Script=Han}{2,20}?)([行列])(?=,?\p{Script=Han})/u
+function shortAxis(input:string) {
+  if (input.length>132 || !/[行列]/u.test(input)) return
+  const lead=namedAxisLead.exec(input)
+  if (!lead || /[这那行列]|[把将我你他她看查读念说想别不勿只哪谁先再记算需请听要给让改调的]|核对|确认|假如/u.test(lead[2]!)) return
+  if (!/(?:改[成为到]|设[为成]|调到).{1,50}(?:改[成为到]|设[为成]|调到)/u.test(input.slice(lead[0].length))) return
+  const field = lead[2]!, axis = lead[3]!
+  return {intro: lead[1]!, header: [field + axis, field, axis] as const}
+}
+
 export function distributiveEdit(input: string) {
+  if(shortAxis(input))return true
   if(input.length<=132&&announcedField(input)&&/(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input))return true
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
     /(?:[这那](?:一|1)?[行列]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
@@ -42,18 +55,20 @@ const unsafeName = (name: string) => unsafe.test(name) ||
 
 export function groupedValues(words: string, repeatedAxis=false) {
   if (!distributiveEdit(words)) return
-  const sentence = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
+  const compact = repeatedAxis ? undefined : shortAxis(words)
+  const trimmed = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
+  const sentence = compact ? trimmed.replace(/(?:就好|就行|即可)$/u,'') : trimmed
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
-  const body = sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:对了)?|对了),?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
+  const body = compact ? sentence.slice(compact.intro.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:对了)?|对了),?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
   const announced = repeatedAxis || body !== sentence ? undefined : announcedField(sentence)
   if (!announced && body === sentence) return
-  const axis = announced ? null : setAddress.exec(body)
+  const axis = announced ? null : compact?.header ?? setAddress.exec(body)
   const header = announced ?? axis ?? namedScope.exec(body)
   if (!header || unsafeName(header[1]!)) return
   const locator = header[2]!.replace('1','一')
   let rest = body.slice(header[0].length)
-  const first = axis ? (repeatedAxis ? spokenField : firstValue).exec(rest) : null
+  const first = axis && !compact ? (repeatedAxis ? spokenField : firstValue).exec(rest) : null
   if(repeatedAxis && (!first || first[1]!.startsWith('的')))return
   // Keep the locative attached to the first record until the sheet
   // can disambiguate 中港湾 from 中 + 港湾. A comma here may come
@@ -88,7 +103,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
     if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)
   }
-  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(first && {references})}
+  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro}), ...(first && {references})}
 }
 
 export function operation(word: string) {
