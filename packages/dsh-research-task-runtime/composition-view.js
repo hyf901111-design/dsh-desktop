@@ -485,12 +485,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const finite=Number.isFinite
  const scale=(v,l,h)=>h===l?.5:Math.max(0,Math.min(1,(v-l)/(h-l)))
- const fmt=(n,signed=false)=>{
+ // A verified filing rate is retained to four decimals. Keep both
+ // operands and their difference at that precision in comparisons.
+ // Dense axes, tick labels and other metrics retain the compact format.
+ const fmt=(n,signed=false,rate=false)=>{
   if(!finite(n))return '—'
-  const options=Math.abs(n)<.1&&n!==0?{maximumSignificantDigits:3}:{maximumFractionDigits:2}
+  const options=rate===true?{minimumFractionDigits:4,maximumFractionDigits:4}:
+   Math.abs(n)<.1&&n!==0?{maximumSignificantDigits:3}:{maximumFractionDigits:2}
   return (n>0&&signed?'+':'')+(Object.is(n,-0)?0:n).toLocaleString('zh-CN',options)
  }
- const withUnit=(n,unit,signed=false)=>finite(n)?fmt(n,signed)+(unit==='%'?unit:unit?' '+unit:''):'缺测'
+ const withUnit=(n,unit,signed=false,rate=false)=>finite(n)?fmt(n,signed,rate)+(unit==='%'?unit:unit?' '+unit:''):'缺测'
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
@@ -1125,7 +1129,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // not beside every number. Percent changes still use percentage points.
   const common=s.unit?.length>=3&&s.unit===s.differenceUnit
   const amount=(p,value)=>{
-   const text=withUnit(value,s.unit)
+   const text=withUnit(value,s.unit,false,!!d.rate)
    const label=el(p,'b','',common&&finite(value)?fmt(value):text)
    if(common)label.title=text
   }
@@ -1144,7 +1148,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const summary=el(group,'div','difference')
   if(finite(values.deltas[current])){
    const diff=values.deltas[current]
-   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),common?'':s.differenceUnit))
+   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),common?'':s.differenceUnit,false,!!d.rate))
   }
   const basis=el(summary,'span','hint',finite(values.deltas[current])?s.at+' · '+a.name+' − '+b.name:s.at+' 缺测，无法比较')
   if(common)el(basis,'span','unit',' · '+s.unit)
@@ -1182,7 +1186,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const mark=btn(bars,'mark', '',()=>choose(person,j),'bridge-'+j)
     mark.tabIndex=j===current?0:-1
     mark.setAttribute('aria-pressed',String(j===current))
-    named(mark,d.ticks[j]+'，'+a.name+' − '+b.name+'，'+withUnit(v,s.differenceUnit,true))
+    named(mark,d.ticks[j]+'，'+a.name+' − '+b.name+'，'+withUnit(v,s.differenceUnit,true,!!d.rate))
     mark.addEventListener('keydown',navigate)
     el(mark,'span','tick',label(period[j]))
     const col=el(mark,'i',!finite(v)?'missing':v>0?'above':v===0?'even':'below')
@@ -1202,7 +1206,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(Math.abs(furthest.v)>Math.abs(nearest.v)){
     const row=el(group,'div','extremes')
     for(const [hit,title] of [[furthest,'最大差距'],[nearest,'最接近']]){
-     const jump=btn(row,'inline',title+' '+d.ticks[hit.j]+' · '+withUnit(Math.abs(hit.v),s.differenceUnit),
+     const jump=btn(row,'inline',title+' '+d.ticks[hit.j]+' · '+withUnit(Math.abs(hit.v),s.differenceUnit,false,!!d.rate),
       ()=>choose(person,hit.j),hit===nearest?'nearest':'furthest')
      jump.setAttribute('aria-pressed',String(current===hit.j))
     }

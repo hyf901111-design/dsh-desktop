@@ -815,10 +815,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(await host.locator('.ledger-audit summary').textContent()).toContain(year)
           const delta=await control('ledger-row-'+column).locator('.ledger-delta').innerText()
           const values=metric.series.map(s=>s.values[i])
-          expect(Math.abs(parseFloat(delta)-(values[0]-values[1]))).toBeLessThan(.00501)
+          const cells=await control('ledger-row-'+column).locator('.ledger-value').allTextContents()
+          const numeric=s=>Number.parseFloat(s.replaceAll(',',''))
+          expect(cells.map(numeric)).toEqual(values.slice(0,2))
+          expect(numeric(delta)).toBeCloseTo(numeric(cells[0])-numeric(cells[1]),5)
         }
         await control('angle-pair').click()
         expect(await host.locator('.rate-basis').textContent()).toBe(formula)
+        const amountsShown=await host.locator('.peers .peer b').allTextContents()
+        const levels=metric.series.slice(0,2).map(s=>s.values.at(-1))
+        expect(amountsShown.map(str=>Number.parseFloat(str.replaceAll(',','')))).toEqual(levels)
+        if(levels[0]!==levels[1]){
+          const compare=await host.locator('.difference strong').textContent()
+          const gap=Number(compare.replaceAll(',','').match(/([\d.]+)\s*百分点/u)?.[1])
+          expect(gap).toBeCloseTo(Math.abs(levels[0]-levels[1]),5)
+        }
         const names=metric.series.map(s=>s.name)
         if(names.length===2){
           expect(await host.locator('.peer select').count()).toBe(0)

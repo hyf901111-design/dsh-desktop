@@ -104,7 +104,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  const who=delta>0?person:peer
  const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '
  const summaryLine=el(top,'strong','',d.name+' · '+result)
- if(delta)el(summaryLine,'span','ledger-amount',fmt(Math.abs(delta)/k)+' '+unit(label))
+ if(delta)el(summaryLine,'span','ledger-amount',fmt(Math.abs(delta)/k,false,!!d.rate)+' '+unit(label))
  if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label)
  const head=el(area,'div','ledger-head')
  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
@@ -132,7 +132,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   el(field,'small','',u)
   const lo=Math.min(0,...values.filter(Number.isFinite)),hi=Math.max(0,...values.filter(Number.isFinite))
   values.forEach((v,x)=>{
-   const cell=el(row,'span','ledger-value',v===null?'缺测':fmt(v/factor))
+   const cell=el(row,'span','ledger-value',v===null?'缺测':fmt(v/factor,false,!!m.rate))
    if(v===null)return
    const raw=source(ids[x])[m.column]
    cell.title=exact(raw)+(String(raw).endsWith('%')?'':' '+(m.rawUnit??m.unit))
@@ -145,7 +145,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
    mark.style.width=Math.abs(zero-end)+'%'
    if(lo<0)el(bar,'b').style.left=zero+'%'
   })
-  const value=el(row,'span','ledger-delta',gap===null?'—':fmt(gap/factor,true))
+  const value=el(row,'span','ledger-delta',gap===null?'—':fmt(gap/factor,true,!!m.rate))
   if(u==='%'&&gap!==null)el(value,'small','','百分点')
   row.title=m.rate?m.name+' = '+m.rate.profit+' ÷ '+m.rate.label+' × 100%':'选择'+m.name+'并核对原值'
  })
