@@ -2,6 +2,7 @@ import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,hourlyFieldsOf,measurementPanel} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
+import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
 const namedSource=/(?:GitHub\b|\bnpm\b|USGS\b|MET\s+Norway\b|挪威气象局)/iu
@@ -164,7 +165,7 @@ function hourly(text){
 
 export function measurementOffer(raw,eligible){
  if(typeof raw!=='string'||raw.length>2000||!namedSource.test(raw))return
- const text=raw.normalize('NFKC').replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
+ const text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return

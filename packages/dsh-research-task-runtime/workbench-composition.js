@@ -1,5 +1,6 @@
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
+import {repositoryRatio} from './workbench-repository-metrics.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
@@ -92,6 +93,7 @@ export function readingGuidance(views){
  if(Object.hasOwn(help,id)){
   return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
    'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]+
+   (id==='github-repositories'?' 若算每个仓库两列的比值，用 ratio: 分子列号/分母列号 口径，口径为 1（倍）、% 或每 100、1000、10000，列号 Stars=1、Forks=2、开放项=6。':'')+
    (['npm-downloads','github-repositories'].includes(id)?' 若问这组选定项目计数的占比或集中度，用 share 可选前几项、定位累计占比目标、核对单项和合计。无需另加相同口径的排名或合计卡。':'')
  }
  const scoped=guidanceForShape(views)
@@ -113,6 +115,15 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='ratio'){
+    if(!fields.length){row.push('ratio')}
+    else{
+     const pair=/^([1-9]|[12]\d|3[01])\/([1-9]|[12]\d|3[01])$/u.exec(fields[0])
+     if(!pair||pair[1]===pair[2]||fields.length>2||
+        fields.length===2&&!/^(?:1|100|1000|10000|%)$/u.test(fields[1]))return
+     row.push('ratio: '+pair[0]+' '+(fields[1]||'1'))
+    }
+   }
    else if(kind==='share'){
     if(fields.length>1||fields.length&& !/^(?:[1-9]|[12]\d|3[0-2]|>?(?:[1-9]\d?)%|100%)$/u.test(fields[0]))return
     row.push(fields.length?'share: '+fields[0]:'share')
@@ -188,6 +199,14 @@ function measurementReading(panel,text){
   events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
+ // One ratio per subject has a different denominator from a share
+ // of the whole group. A formula must never introduce another repo.
+ const ratio=project&&repositoryRatio(text)
+ if(ratio){
+  const rest=authored?.flatMap(line=>line.split(' | ')).filter(word=>/^(?:matrix|scatter|age|order)\b/u.test(word))??[]
+  const rows=[ratio,...(inspect?['inspect']:[]),...rest.slice(0,2)]
+  return {rows,first:onlyTable?'original':'composed'}
+ }
  // A request about concentration uses the sum of the selected
  // counts, not the top value as the denominator. Keep separate
  // panels and explicit first readings in their requested order.

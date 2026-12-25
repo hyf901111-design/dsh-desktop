@@ -79,6 +79,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   }
 
+  it('keeps the denominator of a real GitHub ratio local to each project when reversing and restoring',async()=>{
+    const text='研究工作台跟踪 GitHub 的 huggingface/transformers、vllm-project/vllm、ollama/ollama。按 Forks/Stars 的比例排序，能切换分母、看详情并回原仓库，每天更新。'
+    await observation(text,'仓库内比值',async({data,host,control,view})=>{
+      expect(data.rows).toHaveLength(3)
+      const verifyRatio=async(left,right,factor)=>{
+        const key=await host.locator('.ratio-entry[aria-pressed="true"]').getAttribute('data-key')
+        const i=Number(key.split('-').at(-1))
+        expect((await view()).s).toBe(data.rows[i][data.exploration.identity])
+        expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[i])
+        const entries=await host.locator('.ratio-entry').evaluateAll(ns=>ns.map(n=>[Number(n.dataset.key.slice(10)),n.querySelector('b').textContent]))
+        const order=data.rows.map((row,j)=>({j,value:row[left]/row[right]*factor})).sort((a,b)=>b.value-a.value)
+        expect(entries.map(a=>a[0])).toEqual(order.map(r=>r.j))
+        entries.forEach(([,value],j)=>expect(parseFloat(value.replaceAll(',',''))).toBeCloseTo(order[j].value,2))
+        expect(await control('ratio-math').textContent()).toContain(
+          data.rows[i][left].toLocaleString('zh-CN')+' ÷ '+data.rows[i][right].toLocaleString('zh-CN'))
+        return order
+      }
+      const sorted=await verifyRatio(2,1,100)
+      await control('ratio-row-'+sorted[2].j).click()
+      await control('ratio-swap').click()
+      await verifyRatio(1,2,100)
+      await control('ratio-a').selectOption({index:1})
+      await control('ratio-scale').selectOption({index:3})
+      await verifyRatio(6,2,1000)
+      expect((await view()).ratio).toBe('ratio: 6/2 1000')
+    })
+  },65000)
+
   it('links a selected real repository to its current cumulative rank across metrics',async()=>{
     const text='用 GitHub 看 huggingface/transformers、vllm-project/vllm 和 ollama/ollama 的 Stars 和 Forks。先看 Stars 集中度，累计占比达到 80% 至少要几项？能切换指标，看选中项目详情并去原仓库。每天更新。'
     await observation(text,'仓库占比与详情',async({data,host,control,view})=>{

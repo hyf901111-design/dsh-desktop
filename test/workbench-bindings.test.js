@@ -60,6 +60,37 @@ it('registers the full board schema with the installed tool compiler before a se
  }finally{await release()}
 })
 
+it('distinguishes a ratio within each repository from a share of the group or a project identifier',()=>{
+ const base='用 GitHub 做个工作台，跟踪 ggml-org/whisper.cpp、k2-fsa/sherpa-onnx 和 FunAudioLLM/SenseVoice。'
+ for(const [phrase,recipe] of [
+  ['按 Forks/Stars 的比例排序并看详情','ratio: 2/1 %'],
+  ['每百个 Star 对应多少个 Fork，哪个项目最多？','ratio: 2/1 100'],
+  ['按每 1000 Stars 有几个 Forks 比较','ratio: 2/1 1000'],
+  ['Stars 除以 Forks 的倍数','ratio: 1/2 1'],
+  ['先看 Stars 和 Forks，再算 Forks / Stars 并按比值排序。','ratio: 2/1 1'],
+  ['开放项和星标的比值','ratio: 6/1 1'],
+  ['比较 Fork 数占 Star 数的百分比','ratio: 2/1 %'],
+  ['按 Stars 的累计占比达到 80% 要几个。不要算 Forks/Stars。','share: 80%'],
+  ['先看 Stars 和 Forks 各自占比，关注累计贡献。','share'],
+ ]){
+  const text=base+phrase
+  const [panel]=planningBindings(text).views
+  expect(panel?.publicData?.requests.map(r=>JSON.parse(r.parameters_json).repo),phrase).toEqual(
+    ['ggml-org/whisper.cpp','k2-fsa/sherpa-onnx','FunAudioLLM/SenseVoice'])
+  const reading=panelComposition(panel,text)
+  expect(reading.rows[0].split(' | ')[0],phrase).toBe(recipe)
+  expect(cleanComposition(reading.rows)).toEqual(reading.rows)
+ }
+ for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','不用算 Forks/Stars 的比值，只看排名']){
+  const text=base+phrase
+  const [panel]=planningBindings(text).views
+  expect(panel.publicData.requests).toHaveLength(3)
+  expect(panelComposition(panel,text).rows.join(' ')).not.toContain('ratio')
+ }
+ for(const invalid of ['ratio: 1/1','ratio: 0/1','ratio: 4/6 200','ratio: 6/2 100 %','ratio: 2/1*100','ratio: 2/1 | ratio: 1/2'])
+  expect(cleanComposition([invalid])).toBeUndefined()
+})
+
 it('separates cumulative goals from package identifiers, absolute filters and comparisons',()=>{
  const intro='用 npm 看 d3、@observablehq/plot、plotly.js 和 vega-lite 最近一周下载量，每天更新。'
  for(const [phrase,view] of [
