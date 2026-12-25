@@ -239,7 +239,7 @@ export function priceComparison(raw,observed){
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
- if(!text||(!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码)/iu.test(text))||
+ if(!text||(!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台))/iu.test(text))||
     /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
     /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
  if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return
@@ -326,6 +326,21 @@ function clockBeforeSource(call,last,events){
 export function bindingOfferReads(raw,reads,events,observed){
  if(!observed?.length||reads.length<2||reads.length>9||reads.some(e=>e.type!=='tool/call'))return reads
  const last=reads.at(-1),argsOf=e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+ // A denied tool call supplied no data and did not execute. For a
+ // previously complete quote comparison, show its verified choice
+ // once more. A second diversion or any successful action restores
+ // the general planner. Keep the denial in the message history.
+ if(['write','bash'].includes(last.data?.name)&&events.includes(last)&&
+    failedRead(events,last,'该工具不在本轮已授权的范围内。')){
+  const before=reads.slice(0,-1)
+  if(before.at(-1).data.name==='public_data_query'&&before.every(e=>events.includes(e)&&
+    e.data.turn===last.data.turn&&e.data.step<last.data.step)){
+   const verified=bindingOfferReads(raw,before,events,observed)
+   const offer=pricePlanningOffer(raw,verified,observed)
+   if(offer?.suggestion?.complete===true)return verified
+  }
+  return reads
+ }
  if(last.data?.name!=='public_data_query'||!events.includes(last))return reads
  try{
   const transfer=observedProjectTransfer(raw,observed)
@@ -364,6 +379,34 @@ export function bindingOfferReads(raw,reads,events,observed){
   return reads.filter(e=>e!==missed[0])
  }catch{}
  return reads
+}
+
+// At this point neither exchange nor symbol has been verified. Offer
+// only a read, with the normal directory available for other markets,
+// unknown identifiers, extra outputs and custom data requirements.
+export function priceDiscoveryHint(raw){
+ const offer=priceComparison(raw)
+ if(!offer||offer.views.length||!offer.hint||raw.length>370||
+    /(?:以及|另外|此外|还要|还需要|同时生成|分[开页栏]|单独|网页|公告|财报|年报|调研|下载|导出|报告|新闻|资讯|模拟|沙盘|推送|提醒|买入|卖出|沪港|美股|港股|只从|自选股|所有|全部股票|全市场|板块|行业排名|成[份分]股|境外|货币|币种|换算|美元|欧元|港元|港币|外汇|外币|汇率|ADR|USD|JPY|HKD|EUR)/iu.test(raw))return
+ return offer.hint
+}
+
+export function priceDiscoveryContext(request,tools,raw){
+ const hint=priceDiscoveryHint(raw)
+ if(!hint)return
+ const quote=tools.find(t=>t.name==='public_data_query')
+ const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
+ if(!quote||!directory)return
+ const query={...quote,description:'仅核对用户点名的沪深 A 股身份和当前报价。一次查询全部名称。',parameters:{
+  type:'object',additionalProperties:false,required:['operation','source','parameters_json'],properties:{
+   operation:{type:'string',enum:['query']},source:{type:'string',enum:['tencent-quotes']},
+   parameters_json:{type:'string',description:'JSON 字符串，唯一键 symbols 是字符串数组。上海 sh，深圳 sz，后接六位代码。'}
+  }}}
+ const full={...directory,description:'无法确定全部沪深证券、需要其他市场或额外分析时，使用完整来源和规划工具。'}
+ return {...request,tools:[query,full],system:[request.system,
+  '当前只做证券身份核验。'+hint,
+  '一次调用 public_data_query，保留用户点名的次序。名称或市场不确定、还有其他任务就调用 research_workbench_source_catalog。只有来源核验通过后才会提供组件。'
+ ].filter(Boolean).join('\n')}
 }
 
 export function pricePlanningOffer(raw,reads,observed){

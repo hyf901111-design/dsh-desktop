@@ -1,10 +1,23 @@
 import { expect, it } from 'vitest'
+import { priceDiscoveryHint } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { priceReference } from '../packages/dsh-research-task-runtime/workbench-price-reference.js'
 import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { financialPageScope } from '../packages/dsh-research-task-runtime/workbench-financial-pages.js'
 
 // This suite tests request language only. End-to-end checks use the user's
 // authorized sources and their original records, never generated quotes.
+it('scopes identity checks to current price comparisons and rolling close studies',()=>{
+ const compare='做个银行股行情工作台，盯招商银行、兴业银行的最新价相对今开的涨跌幅。'
+ const study='想看宁德时代最近八十个交易日的日线，收盘价最大回撤是多少？'
+ for(const text of [compare,study]){
+  expect(priceDiscoveryHint(text)).toContain('tencent-quotes')
+  for(const suffix of ['只看港股。','还要年报。','单独列公告。','不要用腾讯。','用美元换算。','每秒刷新。'])
+   expect(priceDiscoveryHint(text+suffix),suffix).toBeUndefined()
+ }
+ expect(priceDiscoveryHint(compare.replace('银行股',''))).toBeUndefined()
+ expect(priceDiscoveryHint(study.replace('交易日','自然日'))).toBeUndefined()
+})
+
 it('distinguishes relative movement from an amount or a different intraday period',()=>{
  expect(priceReference('盘中行情和相对今开的变化')?.label).toBe('今开')
  expect(priceReference('最新价相对昨收的变动')?.label).toBe('昨收')

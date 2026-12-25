@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { bindingOfferReads, initialTabContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { priceDiscoveryContext, bindingOfferReads, initialTabContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -609,6 +609,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const turnEvents=events.slice(currentUser+1)
       const reads=turnEvents.filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
       const offerReads=bindingOfferReads(human.text,reads,turnEvents,observedSources)
+      if(!reads.length&&!availableSources.length){
+        const discovery=priceDiscoveryContext(request,tools,human.text)
+        if(discovery)return discovery
+      }
       const prices=pricePlanningOffer(human.text,offerReads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
       if(prices?.views[0]?.id==='equity-drawdown')return bindingPlanningContext(request,tools,prices.views,
