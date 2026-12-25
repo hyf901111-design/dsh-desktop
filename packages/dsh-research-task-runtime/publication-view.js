@@ -47,10 +47,31 @@ body[data-publications] .journal-directory{
 }
 body[data-publications] .journal-directory::backdrop{background:#09162d55}
 body[data-publications] .journal-directory[open]{display:flex;flex-direction:column;gap:6px}
+/* Expanding a longer list should not move the tab or month under the pointer. */
+body[data-publications] .journal-directory:has(:is(.journal-perspectives,.journal-time):not([hidden])){
+ margin-block-start:max(8px,calc((100dvh - 590px)/2))
+}
 body[data-publications] .journal-directory-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 body[data-publications] .journal-directory-head b{min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
 body[data-publications] .journal-close{flex:none}
-body[data-publications] .journal-perspectives{display:flex;justify-content:flex-start;gap:14px;align-items:center;border-bottom:1px solid var(--journal-rule)}
+body[data-publications] .journal-directory-controls{
+ display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;justify-content:space-between;
+ padding-bottom:5px;border-bottom:1px solid var(--journal-rule)
+}
+body[data-publications] .journal-extent{font-size:12px;color:var(--journal-dim);font-variant-numeric:tabular-nums}
+body[data-publications] .journal-perspectives{display:flex;justify-content:flex-start;gap:14px;align-items:center}
+body[data-publications] .journal-perspectives button{font-variant-numeric:tabular-nums}
+@layer ework-workbench.ework-workbench{
+ body[data-publications] .journal-directory select.journal-time{
+  margin-inline-start:auto!important;flex:0 0 auto!important;min-height:28px!important;min-width:0!important;
+  max-width:100%!important;width:auto!important;font-size:12px!important
+ }
+}
+@media(max-width:372px){
+ body[data-publications] .journal-directory{padding:8px 9px}
+ body[data-publications] .journal-directory-controls{column-gap:7px}
+ body[data-publications] .journal-perspectives{gap:9px}
+}
 body[data-publications] .journal-directory [hidden]{display:none!important}
 body[data-publications] .journal-directory-list{border-top:1px solid var(--journal-rule)}
 body[data-publications] .controls:has(+ .one-period){border-bottom:1px solid var(--journal-rule);padding-bottom:8px}
@@ -257,14 +278,22 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
  const list=el(directory,'div','journal-directory-list')
  let entries=[],partial
  const pick=(kind,name)=>{
+  // Browsing a period is local to this dialog. Apply it only together
+  // with a chosen byline. Cancel or Escape leaves the original feed alone.
+  const moved=select.value!==period.value
   directory.close()
+  if(moved){
+   select.value=period.value
+   select.dispatchEvent(new Event('change',{bubbles:true}))
+   if(kind==='author'&&name===current())return
+  }
   choose(kind,name)
  }
  const filter=()=>{
   const words=fold(find.value).split(' ').filter(Boolean)
   const result=words.length?entries.filter(x=>words.every(w=>x.text.includes(w))):entries
   note.textContent=(words.length?'匹配 '+result.length+' 项':partial?'部分长名单仅含已展示署名':'同名按署名合计')+
-    (result.length?' · 按篇数排序':'')
+    (period.value!==select.value?' · 选定后同步时段':result.length?' · 按篇数排序':'')
   const fragment=document.createDocumentFragment()
   for(const entry of result){
    const row=button(fragment,'journal-index-row','',()=>pick('author',entry.name))
@@ -305,8 +334,19 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
  })
  // Count exact spellings once per paper, including when the same
  // byline occurs twice. Keep this lens on the selected month.
- const perspectives=el(directory,'div','journal-perspectives')
- header.after(perspectives)
+ const controls=el(directory,'div','journal-directory-controls')
+ header.after(controls)
+ const perspectives=el(controls,'div','journal-perspectives')
+ const extent=el(controls,'span','journal-extent')
+ const period=el(controls,'select','journal-time')
+ period.setAttribute('aria-label','作者索引 · '+select.getAttribute('aria-label'))
+ const hasPeriods=select.options.length>2
+ period.hidden=!hasPeriods
+ for(const option of select.options){
+  const name=option.value?option.textContent.split(' · ')[0]:'全部时段'
+  el(period,'option','',name).value=option.value
+ }
+ period.addEventListener('change',()=>populate(entries===partners))
  const related=button(perspectives,'','共同署名',()=>switchList(true))
  const everyone=button(perspectives,'','全部署名',()=>switchList(false))
  perspectives.setAttribute('role','tablist')
@@ -328,9 +368,11 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
  let totalEntries,partners,subject
  function switchList(joint){
   entries=joint?partners:totalEntries
-  find.placeholder=joint?'查找共同署名':(select.value?select.value+' · ':'')+'查找全部署名'
-  title.textContent=joint?'与 '+subject+' 共同署名':'作者索引 · '+entries.length+' 项'
+  find.placeholder=joint?'查找共同署名':'查找全部署名'
+  title.textContent=subject||'作者索引 · '+entries.length+' 项'
+  title.setAttribute('aria-label',subject?subject+' · 署名索引':title.textContent)
   facets.hidden=joint
+  period.title=period.selectedOptions[0]?.textContent+' · 选定署名后同步文章列表'
   for(const t of [related,everyone]){
    const selected=t===(joint?related:everyone)
    t.tabIndex=selected?0:-1
@@ -339,8 +381,8 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
   }
   filter()
  }
- function open(){
-  const scope=articles.filter(a=>!select.value||a.key===select.value)
+ function populate(joint){
+  const scope=articles.filter(a=>!period.value||a.key===period.value)
   const index=new Map(),shared=new Map()
   subject=current()
   let signed=0
@@ -359,7 +401,10 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
     .sort((a,b)=>b.count-a.count||byName.compare(a.name,b.name))
   totalEntries=ranked(index)
   partners=ranked(shared)
+  controls.hidden=!subject&&!hasPeriods
+  extent.hidden=!!subject
   perspectives.hidden=!subject
+  extent.textContent=scope.length+' 篇论文'
   related.textContent='共同署名 '+shared.size
   everyone.textContent='全部 '+index.size
   list.removeAttribute('aria-labelledby')
@@ -370,15 +415,19 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
    if(signed)button(facets,'','有署名 '+signed+' 篇',()=>pick('signed'))
    button(facets,'','未列署名 '+(scope.length-signed)+' 篇',()=>pick('unsigned'))
   }
-  find.value=''
   find.hidden=list.hidden=note.hidden=!signed
-  switchList(!!subject)
+  switchList(joint&&!!subject)
+ }
+ function open(){
+  period.value=select.value
+  find.value=''
+  populate(!!current())
   directory.style.minHeight=''
   directory.showModal()
   // Retain the opening height during search to avoid moving the input.
   directory.style.minHeight='min('+directory.offsetHeight+'px, calc(100% - 16px))'
   trigger.setAttribute('aria-expanded','true')
-  if(signed)find.focus()
+  if(!find.hidden)find.focus()
  }
  return trigger
 }
