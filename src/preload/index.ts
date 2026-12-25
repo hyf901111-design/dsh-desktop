@@ -14,6 +14,7 @@ import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app
 import { bindManagementWorkspace } from './management-workspace'
 import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
+import { officeTwin } from './messaging/office-twin'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
 import { showOfficeAccessNotice } from './office-access-notice'
@@ -404,7 +405,8 @@ function initializeUi(): void {
     messaging.dispose()
   }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
-  appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
+  appFactory = mountAppFactory(document, workspaceSurfaceHost,
+    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())

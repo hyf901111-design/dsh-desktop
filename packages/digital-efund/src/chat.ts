@@ -1128,8 +1128,12 @@ export function mountChat(
     }
   }
   updateStage()
-  if (desktop) void attach()
-  else if (session) void sync(true)
+  if (desktop) {
+    // An edit from the native dialog only needs a local status read. Keep
+    // the active task, unsent notes and current camera in this document.
+    window.addEventListener('odyssey:office-profile', () => void sync(), { signal })
+    void attach()
+  } else if (session) void sync(true)
   else if (location.hash === '#connect') connect()
   let rounds = 0
   const timer = window.setInterval(() => {

@@ -1,4 +1,4 @@
-import { mountDigitalOffice, OfficeDrafts } from './digital-office'
+import { mountDigitalOffice, OfficeDrafts, type OfficeSettings } from './digital-office'
 import type { OfficePages } from '../../shared/digital-office'
 import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
 import type { TroyService } from '../../shared/troy-night'
@@ -59,7 +59,7 @@ const previousDocumentCompareTemplates = new Set([
   '49e7d646259bbcefa8ffd22734f5375522962dcb51f8ced33610794433a6c86c'
 ])
 
-export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
+export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeSettings) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
   const nextInspiration = createFactoryInspirationPicker()
@@ -371,7 +371,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const office = installedOffices.get(p)
       if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
-        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data), officeDrafts)
+        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data), officeDrafts, officeSettings)
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)

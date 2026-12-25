@@ -45,18 +45,20 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   signal.instanceMatrix.setUsage(T.DynamicDrawUsage)
   staff.add(signal)
   const dot = new T.Matrix4()
-  let figures: Figure[] = []
+  const figures: Figure[] = []
   const floors = new Floors()
+  function discard({ rig, shadow }: Figure) {
+    rig.mesh.skeleton.dispose()
+    rig.mesh.geometry.dispose()
+    shadow.traverse((o) => {
+      if (o instanceof T.Mesh) o.geometry.dispose()
+    })
+    staff.remove(rig.mesh, shadow)
+  }
+
   function remove() {
-    for (const { rig, shadow } of figures) {
-      rig.mesh.skeleton.dispose()
-      rig.mesh.geometry.dispose()
-      shadow.traverse((o) => {
-        if (o instanceof T.Mesh) o.geometry.dispose()
-      })
-      staff.remove(rig.mesh, shadow)
-    }
-    figures = []
+    figures.forEach(discard)
+    figures.length = 0
   }
 
   // Hit-test the projected head and torso. A few extra pixels on the head
@@ -97,21 +99,24 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     return match
   }
   function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
-    if (
-      people.length !== figures.length ||
-      people.some((p, i) => figures[i].person.id !== p.id || figures[i].person.character !== p.character ||
-          JSON.stringify(figures[i].person.appearance) !== JSON.stringify(p.appearance))
-    ) {
-      remove()
-      for (const person of people) {
-        const style = look(person)
-        const rig = sculpt(style, surfaces, coating)
-        const shadow = Kit.build('接触影', surfaces, (k) => k.shadow(0, 0, 0, 1.037, 0.779))
-        staff.add(shadow, rig.mesh)
-        figures.push({ person, style, rig, shadow })
+    // A change in the settings dialog should replace one rig, not rebuild
+    // an entire floor of colleagues in the middle of a meeting.
+    while (figures.length > people.length) discard(figures.pop()!)
+    people.forEach((person, i) => {
+      const previous = figures[i]?.person
+      if (previous?.id === person.id && previous.character === person.character &&
+          (previous.appearance === person.appearance ||
+           JSON.stringify(previous.appearance) === JSON.stringify(person.appearance))) {
+        figures[i].person = person
+        return
       }
-    }
-    people.forEach((p, i) => (figures[i].person = p))
+      const style = look(person)
+      const rig = sculpt(style, surfaces, coating)
+      const shadow = Kit.build('接触影', surfaces, (k) => k.shadow(0, 0, 0, 1.037, 0.779))
+      if (previous) discard(figures[i])
+      staff.add(shadow, rig.mesh)
+      figures[i] = { person, style, rig, shadow }
+    })
     floors.assign(people, key, tasks, job)
   }
   function update(dt: number, time: number, yaw: number, eye?: { x: number; z: number }) {

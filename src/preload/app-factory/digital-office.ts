@@ -2,6 +2,13 @@ import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digit
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
+export type OfficeSettings = (
+  container: HTMLElement,
+  accountId: string,
+  current: () => boolean,
+  dark: boolean,
+  saved: () => void,
+) => { theme: (dark: boolean) => void; dispose: () => void }
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
@@ -40,6 +47,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     host.onmessage = ({ data, ports }) => {
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
+        return
+      }
+      if (!conversation && data === 'profileChanged') {
+        window.dispatchEvent(new Event('odyssey:office-profile'))
         return
       }
       if (data === 'link' && ports[0]) {
@@ -227,6 +238,7 @@ export function mountDigitalOffice(
   current: () => boolean,
   request: OfficeRequest,
   drafts = new OfficeDrafts(),
+  settings?: OfficeSettings,
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -263,12 +275,25 @@ export function mountDigitalOffice(
     }
   }
   const scene = sandbox(doc, pages.html, false, connect)
+  let twin: ReturnType<OfficeSettings> | undefined
+  let owner: string | undefined
+  // Use the authenticated office roster, never a peer ID supplied by a frame.
+  const bindSettings = (id?: string) => {
+    if (!settings || id === owner) return
+    twin?.dispose()
+    owner = id
+    const valid = () => owner === id && active()
+    twin = id ? settings(container, id, valid, workspaceColorScheme(doc) === 'dark', () => {
+      if (valid()) scene.port.postMessage('profileChanged')
+    }) : undefined
+  }
   // Observe the same native markers as the regular app preview. Do not
   // replace either document on theme changes, even while its tab is hidden.
   const themes = new win.MutationObserver(() => {
     const next = workspaceColorScheme(doc)
     scene.setTheme(next)
     right?.setTheme(next)
+    twin?.theme(next === 'dark')
   })
   themes.observe(doc.documentElement, {
     attributes: true,
@@ -290,7 +315,7 @@ export function mountDigitalOffice(
     // The office engine validates a whisper against a single named
     // recipient and the exact text. Bulk and meeting actions stay here.
     const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
-    const result = !active()
+    const result: OfficeReply = !active()
       ? closed
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
@@ -298,8 +323,16 @@ export function mountDigitalOffice(
     if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
       drafts.sent(result.body, data.data.id)
     if (active()) {
-      if (result.status === 401) drafts.clear()
-      if (result.status === 200) drafts.bind(result.body, data.data.action === 'attach')
+      if (result.status === 401 || result.body.expired) {
+        drafts.clear()
+        bindSettings()
+      } else if (result.status === 200) {
+        drafts.bind(result.body, data.data.action === 'attach')
+        if (Array.isArray(result.body.agents)) {
+          const self = result.body.agents.find(agent => agent.mine === true)
+          bindSettings(typeof self?.id === 'string' ? self.id : undefined)
+        }
+      }
     }
     if (!disposed) scene.port.postMessage({ id: data.id, result: active() ? result : closed })
   }
@@ -411,6 +444,7 @@ export function mountDigitalOffice(
       themes.disconnect()
       win.cancelAnimationFrame(frame)
       detach()
+      bindSettings()
       scene.dispose()
       style.remove()
     },

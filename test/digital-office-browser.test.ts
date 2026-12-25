@@ -28,9 +28,35 @@ const main = `
 import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
+import { officeTwin } from './src/preload/messaging/office-twin'
+import css from './src/preload/messaging/workspace.css?raw'
+document.head.appendChild(document.createElement('style')).textContent = css
 setFactoryProfile('fixture')
 const host = new WorkspaceSurfaceHost(document)
-mountAppFactory(document, host, () => '')
+const listeners = new Set()
+let snapshot = {accountId:'reader',assistant:{character:'athena',name:'演练用户的数字分身',persona:'测试形象'}}
+function refresh(patch) {
+  snapshot = {...snapshot,...patch}
+  for (const notify of listeners) notify()
+}
+window.changeOfficeViewer = id => refresh({accountId:id})
+const personal = officeTwin({
+  getSnapshot: () => snapshot,
+  subscribe: notify => { listeners.add(notify); return () => listeners.delete(notify) },
+  request: async args => {
+    if (args.accountId !== 'reader') throw Error('wrong account')
+    if (args.action === 'athena-knowledge-folders') return []
+    if (args.assistantId !== 'athena:personal') throw Error('wrong assistant')
+    if (args.action === 'athena-profile') return snapshot.assistant
+    if (args.action === 'save-athena-profile') {
+      await window.saveAppearance(args.profile.appearance)
+      refresh({assistant:args.profile})
+      return
+    }
+    throw Error('unexpected profile request')
+  }
+})
+mountAppFactory(document, host, () => '', personal)
 const container = document.getElementById('odyssey-right-workspace-panel')
 const resident = () => container.querySelector('[data-research-conversation-panel]')
 const show = () => {
@@ -58,6 +84,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     write: false,
     format: 'iife',
     target: 'chrome120',
+    loader: { '.png': 'dataurl', '.svg': 'dataurl', '.webp': 'dataurl' },
     plugins: [
       {
         name: 'fixture',
@@ -82,7 +109,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       },
     ],
   })
-  const f = officeFixture()
+  let appearance: unknown
+  const f = officeFixture([], id => id === 'reader' ? appearance : undefined)
   const browser = await pw.chromium.launch({
     executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args: ['--enable-unsafe-swiftshader'],
@@ -114,6 +142,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
         ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
         : (errors.push('unexpected request'), r.abort()),
     )
+    await page.exposeFunction('saveAppearance', (value: unknown) => { appearance = value })
     await page.exposeFunction('native', (channel: string, args: unknown[]) => {
       if (channel === 'app-factory:digital-office') return pages
       if (channel === 'app-factory:digital-office-request') return f.service.request(args[0], args[1])
@@ -201,6 +230,40 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await arrow.isEnabled()).toBe(false)
     await entry.fill('群聊草稿单独保存')
     expect(await send.isEnabled()).toBe(true)
+    const settings = page.getByRole('button', { name: '主智能体设置', exact: true })
+    const officeView = scene.locator('#view')
+    await settings.hover()
+    await capture('twin-entry')
+    const ownPortrait = scene.locator('#portraits svg').first()
+    const initialPortrait = await ownPortrait.getAttribute('data-figure')
+    await officeView.evaluate((el: HTMLElement) => { el.dataset.testOriginal = 'yes' })
+    await settings.click()
+    const panel = page.getByRole('dialog', { name: '助手设置' })
+    await panel.getByRole('button', { name: '编辑形象' }).waitFor()
+    expect(await panel.getByLabel('助手名称').inputValue()).toBe('演练用户的数字分身')
+    expect(await panel.getByLabel('助手名称').isEditable()).toBe(false)
+    await capture('twin-settings')
+    await panel.getByRole('button', { name: '编辑形象' }).click()
+    const editor = page.getByRole('dialog', { name: '编辑数字形象' })
+    await editor.getByRole('button', { name: '下一步' }).click()
+    await editor.getByRole('button', { name: '枫红' }).click()
+    await editor.getByRole('button', { name: '披肩长发' }).click()
+    await editor.getByRole('button', { name: '保存形象' }).click()
+    await editor.waitFor({ state: 'detached' })
+    expect(appearance).toMatchObject({ hair: 7, hairColor: 18 })
+    await expect.poll(() => ownPortrait.getAttribute('data-figure')).not.toBe(initialPortrait)
+    expect(await officeView.getAttribute('data-test-original')).toBe('yes')
+    expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
+    expect(await entry.inputValue()).toBe('群聊草稿单独保存')
+    expect(f.delivered).toEqual([])
+    await settings.click()
+    await panel.getByRole('button', { name: '编辑形象' }).waitFor()
+    await page.evaluate(() => (window as any).changeOfficeViewer('u1'))
+    await panel.waitFor({ state: 'detached' })
+    expect(await settings.count()).toBe(0)
+    await page.evaluate(() => (window as any).changeOfficeViewer('reader'))
+    await settings.waitFor()
+    expect(await panel.count()).toBe(0)
     const body = await scene.locator('#composer').boundingBox()
     const button = await send.boundingBox()
     const input = await text.boundingBox()
@@ -352,7 +415,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     }
     await reopen()
     await entry.waitFor()
-    expect(await text.inputValue()).toBe('个人任务')
+    await expect.poll(() => text.inputValue()).toBe('个人任务')
     expect(await entry.inputValue()).toBe('全体协作草稿')
     await selectAgent('u1')
     expect(await text.inputValue()).toBe('小北的单聊草稿')
@@ -659,4 +722,4 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     f.service.dispose()
     await browser.close()
   }
-}, 159000)
+}, 185000)
