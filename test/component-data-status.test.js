@@ -13,6 +13,23 @@ import {createRoot} from 'react-dom/client'
 
 const row=(nodeId,lastSuccess=1000,extra={})=>({nodeId,status:'success',lastSuccess,enabled:true,intervalMinutes:1,...extra})
 describe('component refresh status',()=>{
+ it('waits for a successful binding list before describing a snapshot',()=>{
+  const store=createComponentDataStatusStore(),changes=[]
+  const read=()=>componentDataStatusView(null,null,null,store.snapshotSession('current').ready)
+  const unsubscribe=store.subscribeSession('current',()=>changes.push(read().detail))
+  expect(read().detail).toBe('刷新状态待确认')
+  expect(read().title).not.toContain('静态快照')
+  store.publish('other',[])
+  expect(changes).toEqual([])
+  store.publish('current',[])
+  expect(read().title).toContain('静态快照')
+  store.suspend('current')
+  store.publish('current',[])
+  unsubscribe()
+  store.clear('current')
+  expect(changes).toEqual(['静态快照','刷新状态待确认','静态快照'])
+  expect(read().detail).toBe('刷新状态待确认')
+ })
  it('uses reported periods separately from source revision and retrieval dates',()=>{
   expect(componentSnapshotDate({asOf:'2016–2024 · 历史快照 · 来源更新 2026-12-16',range:''})).toBe('数据 2016–2024')
   expect(componentSnapshotDate({asOf:'检索于 2026-12-24 15:27 UTC',range:''})).toBe('')
@@ -76,10 +93,12 @@ describe('component refresh status',()=>{
   vi.stubGlobal('window',window);vi.stubGlobal('document',document);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
   document.body.innerHTML='<div id="mount"></div>'
   let shared=false
-  const {ComponentDataStatusBar}=vm.runInNewContext(componentDataStatusDefinitions()+';({ComponentDataStatusBar})',{react,react_dom,react_jsx_runtime,sherlockShared:()=>shared,openComponentData:vi.fn(),setTimeout,clearTimeout})
+  const {ComponentDataStatusBar,componentDataStatusStore}=vm.runInNewContext(componentDataStatusDefinitions()+';({ComponentDataStatusBar,componentDataStatusStore})',{react,react_dom,react_jsx_runtime,sherlockShared:()=>shared,openComponentData:vi.fn(),setTimeout,clearTimeout})
   const root=createRoot(document.querySelector('#mount')),node=staticNode({sources:[{label:'Tushare / shibor'}]})
   try{
    await react.act(async()=>root.render(react.createElement(ComponentDataStatusBar,{sessionId:'s',node})))
+   expect(document.querySelector('.odyssey-data-frequency').textContent).toBe('Tushare · 刷新状态待确认')
+   await react.act(async()=>componentDataStatusStore.publish('s',[]))
    expect(document.querySelector('.odyssey-data-frequency').textContent).toBe('Tushare · 静态快照')
    shared=true
    await react.act(async()=>root.render(react.createElement(ComponentDataStatusBar,{sessionId:'s',node:{...node}})))

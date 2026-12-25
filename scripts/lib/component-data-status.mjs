@@ -126,13 +126,15 @@ export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisib
   wasVisible=true
   if(pending)return
   pending=true;const requestEpoch=epoch,requestRevision=pushRevision
-  try{const rows=await bridge.request(sessionId,{action:'list'});if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision&&isVisible())store.publish(sessionId,rows)}catch{}finally{pending=false}
+  try{const rows=await bridge.request(sessionId,{action:'list'});if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision&&isVisible())store.publish(sessionId,rows)}catch{
+   if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision)store.suspend(sessionId)
+  }finally{pending=false}
  }
  const timer=setInterval(refresh,5000);void refresh()
  return {refresh,dispose(){disposed=true;epoch++;unsubscribe?.();clearInterval(timer);store.clear(sessionId);void Promise.resolve(bridge.setVisible(sessionId,false)).catch(()=>{})}}
 }
 
-export function componentDataStatusView(binding,completion=null,node=null){
+export function componentDataStatusView(binding,completion=null,node=null,ready=true){
  const saved=componentSavedProvenance(node),boundNames=componentDataSourceNames(binding),sourceNames=boundNames.length?boundNames:saved.names,source=[...new Set(sourceNames.map(componentSourceLabel))].join(' / ')||'来源未标注'
  const valid=binding?.lastSuccess&&Number.isFinite(new Date(binding.lastSuccess).getTime())
  const snapshot=componentSnapshotDate(saved)
@@ -144,9 +146,9 @@ export function componentDataStatusView(binding,completion=null,node=null){
  const minutes=binding?.intervalMinutes
  const frequency=minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动'
  const phase=binding?.status==='refreshing'?'refreshing':binding?.status==='error'?'error':completion===binding?.status&&['success','unchanged'].includes(completion)?completion:null
- const detail=!binding?'静态快照':phase==='refreshing'?'正在更新数据…':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
+ const detail=!binding?(ready?'静态快照':'刷新状态待确认'):phase==='refreshing'?'正在更新数据…':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
  const asOf=binding?.dataAsOf||saved.asOf
- return {time,detail,source,phase,title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n静态快照')+(asOf?'\n数据时点：'+asOf:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
+ return {time,detail,source,phase,title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(asOf?'\n数据时点：'+asOf:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
 }
 
 // Personal technical annotations survive a card unmount. Persist only its
@@ -311,6 +313,10 @@ export function componentRssStatusView(node){
 
 export function ComponentDataStatusBar({sessionId,node,workbench=false}){
  const binding=react.useSyncExternalStore(react.useCallback(fn=>componentDataStatusStore.subscribe(sessionId,node.id,fn),[sessionId,node.id]),react.useCallback(()=>componentDataStatusStore.read(sessionId,node.id),[sessionId,node.id]))
+ // No row is conclusive only after the visible board has received its list.
+ // Subscribe to the ready flag separately so an empty list wakes the footer
+ // and another card's progress never rerenders this one.
+ const ready=react.useSyncExternalStore(react.useCallback(fn=>componentDataStatusStore.subscribeSession(sessionId,fn),[sessionId]),react.useCallback(()=>componentDataStatusStore.snapshotSession(sessionId).ready,[sessionId]))
  const ref=react.useRef(null),feedback=react.useRef(null)
  const completion=react.useRef({key:null,sequence:0}),[notice,setNotice]=react.useState(null),key=JSON.stringify([sessionId,node.id])
  react.useEffect(()=>{
@@ -328,12 +334,12 @@ export function ComponentDataStatusBar({sessionId,node,workbench=false}){
  const content=node.containerSpec?.html||JSON.stringify(node.containerSpec||{}),identity=node.containerSpec?.type==='html'?workbenchTemplateIdentity(content):node.containerSpec?.type+':'+node.containerSpec?.variant
  react.useLayoutEffect(()=>{const card=ref.current?.closest('[data-research-node-id]');if(workbench&&card){feedback.current=createComponentRefreshFeedback(card,{initialState:readPersonalChartView(node),onState:(state,revision)=>{if(typeof researchPersonalChartViewSinks!=='undefined')researchPersonalChartViewSinks.get(sessionId)?.(node.id,revision,state)}});feedback.current.update(binding,content,identity)}return()=>{feedback.current?.dispose();feedback.current=null}},[sessionId,node.id,workbench,node.containerSpec?.type==='html'])
  react.useLayoutEffect(()=>{feedback.current?.update(binding,content,identity)},[binding,content,identity])
- const rss=componentRssStatusView(node),view=rss||componentDataStatusView(binding,notice?.key===key?notice.status:null,node),shared=sherlockShared(sessionId),plain=Boolean(rss),lastSuccess=rss?rss.lastSuccess:binding?.lastSuccess
+ const rss=componentRssStatusView(node),view=rss||componentDataStatusView(binding,notice?.key===key?notice.status:null,node,ready),shared=sherlockShared(sessionId),plain=Boolean(rss),lastSuccess=rss?rss.lastSuccess:binding?.lastSuccess
  const label=(view.source||'来源未标注')+' · '+(shared?'静态组件':view.detail)
  const savedInfo=react.useMemo(()=>getComponentSourceInfo(node),[node.containerSpec,node.generationSources]);
  if(['iframe','youtube'].includes(node.containerSpec?.type))return null;
  const sourceInfo={...savedInfo,records:[...savedInfo.records]};if(!sourceInfo.records.length)sourceInfo.records=(binding?.sourceNames||[]).map(label=>({label,url:'',path:'',filename:'',text:''}));if(!sourceInfo.asOf)sourceInfo.asOf=binding?.dataAsOf||'';const files=sourceInfo.records.filter(row=>row.filename||row.path),sourceLabel=files.length?files.map(row=>row.filename||row.label).join(' / '):label
- return react_jsx_runtime.jsxs('div',{ref,className:'odyssey-data-stamp','data-component-data-status':rss?(rss.phase||'manual'):binding?.status||'unbound','data-refresh-feedback':shared?undefined:view.phase||undefined,onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),children:[
+ return react_jsx_runtime.jsxs('div',{ref,className:'odyssey-data-stamp','data-component-data-status':rss?(rss.phase||'manual'):binding?.status||(ready||shared?'unbound':'pending'),'data-refresh-feedback':shared?undefined:view.phase||undefined,onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),children:[
   files.length?react_jsx_runtime.jsx('button',{type:'button',className:'ew-source-file',title:sourceLabel,'aria-label':'查看来源文件：'+sourceLabel,onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'files',e.currentTarget,sourceInfo)},children:sourceLabel}):react_jsx_runtime.jsx('span',{className:'odyssey-data-frequency',role:'status','aria-live':'polite',children:label}),
   react_jsx_runtime.jsxs('span',{className:'ew-source-actions',children:[
    view.time&&react_jsx_runtime.jsx('time',{dateTime:lastSuccess?new Date(lastSuccess).toISOString():undefined,children:view.time}),
