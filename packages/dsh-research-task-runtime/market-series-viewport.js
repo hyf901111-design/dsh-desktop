@@ -97,21 +97,52 @@ export function installMarketStudy(root,labels,type,options){
   return b
  })
  let current=-1,frame=0
+ const win=doc.defaultView,chart=root.querySelector('svg')
+ // Budget space using the rendered toolbar, legend, table header and row.
+ // Reserving a fixed height can put the active day outside a short card,
+ // even with the disclosure scrolled all the way to the end.
+ const fit=row=>{
+  const item=row.getBoundingClientRect().height
+  if(!item||!chart?.clientHeight||!table.tHead)return
+  const bar=summary.offsetHeight
+  const head=bar+table.tHead.getBoundingClientRect().height+details.clientTop
+  const top=details.getBoundingClientRect().top+win.scrollY
+  const budget=Math.floor(win.innerHeight-top+chart.getBoundingClientRect().height-8)
+  // Keep the axis labels separate when the entire component is short.
+  // In still smaller frames the document can scroll beneath the chart.
+  const minimum=chart.clientWidth>=320?110:126
+  const reserve=Math.max(minimum,Math.min(278,Math.round(win.innerHeight*.38)))
+  const count=Math.max(1,Math.min(6,Math.floor((budget-reserve-head)/item)))
+  const height=Math.ceil(head+Math.min(count*item,table.offsetHeight-table.tHead.offsetHeight))
+  details.style.setProperty('--study-summary',bar+'px')
+  details.style.maxHeight=height+'px'
+  chart.style.height=Math.max(minimum,Math.min(290,budget-height))+'px'
+ }
  // Scroll just the local disclosure. Never move the board or steal focus.
  const reveal=()=>{
-  const win=doc.defaultView
-  if(frame||!details?.open||!win?.requestAnimationFrame)return
+  if(frame||!win?.requestAnimationFrame)return
   frame=win.requestAnimationFrame(()=>{
    frame=0
    const row=rows[current]
-   if(!details.open||!row||row.hidden)return
+   if(!details?.open){chart?.style.removeProperty('height');return}
+   if(!row||row.hidden)return
+   fit(row)
    const a=row.getBoundingClientRect(),box=details.getBoundingClientRect()
-   const top=box.top+summary.offsetHeight+table.tHead.offsetHeight
-   if(a.top<top)details.scrollTop+=a.top-top-1
-   else if(a.bottom>box.bottom)details.scrollTop+=a.bottom-box.bottom+1
+   const top=box.top+details.clientTop+summary.offsetHeight+table.tHead.offsetHeight
+   if(a.top<top)details.scrollTop+=a.top-top
+   else if(a.bottom>box.bottom)details.scrollTop+=a.bottom-box.bottom
   })
  }
  details?.addEventListener('toggle',reveal)
+ if(details&&win){
+  const observer=typeof win.ResizeObserver==='function'?new win.ResizeObserver(reveal):null
+  for(const part of [controls,readout,legend,summary,table.tHead])if(part)observer?.observe(part)
+  win.addEventListener('resize',reveal)
+  win.addEventListener('pagehide',()=>{
+   observer?.disconnect();win.removeEventListener('resize',reveal)
+   if(frame)win.cancelAnimationFrame(frame)
+  },{once:true})
+ }
  const markRow=index=>{
   if(current===index)return
   rows[current]?.removeAttribute('aria-current')
@@ -184,7 +215,7 @@ body[data-sherlock-market] .market-study svg{display:block;width:100%;height:cla
 body[data-sherlock-market] .market-study svg text{fill:var(--sherlock-chart-label);font:11px var(--sherlock-font-sans)}
 body[data-sherlock-market] .market-study svg:focus-visible{outline:2px solid var(--sherlock-control-primary);outline-offset:-2px}
 body[data-sherlock-market] .market-study details :is(td,th){white-space:normal!important;overflow-wrap:anywhere;max-width:none;text-align:right}
-body[data-sherlock-market] .market-study details :is(td,th):first-child{text-align:left}
+body[data-sherlock-market] .market-study details :is(td,th):first-child{text-align:left!important}
 body[data-sherlock-market] .market-study details table{margin:0!important;min-width:0!important;width:100%!important}
 body[data-sherlock-market] .market-study details>summary::before{top:50%!important;translate:0 -50%}
 body[data-sherlock-market] .market-study details tr[hidden]{display:none!important}
@@ -195,7 +226,7 @@ body[data-sherlock-market] .market-study details td .study-date:focus-visible{ou
 body[data-sherlock-market] .market-study details tr[aria-current=true] td{background:var(--sherlock-row-selected)!important}
 body[data-sherlock-market] .market-study details tr:hover td{background:var(--sherlock-control-bg)!important}
 body[data-sherlock-market] .market-study details>summary{position:sticky;top:0;z-index:3;padding-inline:4px;background:var(--sherlock-surface)!important}
-body[data-sherlock-market] .market-study details[open] th{top:32px}
+body[data-sherlock-market] .market-study details[open] th{top:var(--study-summary,32px)}
 @media(max-width:440px){
  body[data-sherlock-market] .market-study svg{height:clamp(126px,calc(100vh - 242px),225px)}
  body[data-sherlock-market] .market-study details :is(td,th){padding-inline:3px!important;font-size:11px!important}

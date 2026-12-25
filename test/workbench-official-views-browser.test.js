@@ -707,6 +707,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await verify({data,output},async(f,_,width,page)=>{
         const svg=f.locator('.market-study svg')
         const bar=f.locator('[data-market-toolbar]')
+        // Keep the selected record entirely under the sticky header, even
+        // after its date wraps or the plot gains another line of controls.
+        const selectedVisible=()=>f.locator('.market-study').evaluate(async root=>{
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+          const box=q=>root.querySelector(q).getBoundingClientRect()
+          const current=box('tr[aria-current=true]'),head=box('thead th'),summary=box('summary')
+          return getComputedStyle(root.querySelector('thead th')).textAlign==='left'&&
+            getComputedStyle(root.querySelector('tr[aria-current=true] td')).textAlign==='left'&&
+            current.top>=head.bottom-1&&head.top>=summary.bottom-1&&
+            current.bottom<=Math.min(innerHeight,box('details').bottom)+1&&
+            Math.abs(head.x-box('tr[aria-current=true] td').x)<1&&scrollY===0
+        })
+        await page.mouse.move(2,2)
+        expect(await selectedVisible()).toBe(true)
+        await page.setViewportSize({width:365,height:445})
+        expect(await selectedVisible()).toBe(true)
+        await page.setViewportSize({width,height:416})
+        expect(await selectedVisible()).toBe(true)
         const range=f.locator('[data-'+prefix+'-range="20"]')
         expect(await range.innerText()).toBe(equity?'20期':'20年')
         expect(await bar.innerText()).not.toContain('1月')
@@ -737,6 +755,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await f.locator('.market-study tr[aria-current=true] .study-date').innerText()).toBe(data.labels[point+3])
         await svg.press('End')
         expect(await svg.getAttribute('data-selected-index')).toBe(String(data.labels.length-1))
+        expect(await selectedVisible()).toBe(true)
         const saved=JSON.parse(await svg.getAttribute('data-workbench-chart-view'))
         await f.locator('[data-'+prefix+'-range="all"]').click()
         await svg.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
