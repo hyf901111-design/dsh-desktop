@@ -623,7 +623,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
               const boxes=Array.from(element.children).filter(visible).map(el=>el.getBoundingClientRect());
               const natural=(boxes.length?Math.max(...boxes.map(b=>b.bottom))-Math.min(...boxes.map(b=>b.top)):0)+insets(element);
               height+=Math.min(240,natural)+margins(element);
-            } else height+=element.getBoundingClientRect().height+margins(element);
+            } else {
+              height+=element.getBoundingClientRect().height+margins(element);
+              // A short, manually resized ranking may show a pager. Arrange
+              // to the actual header and rows, independent of its clipping.
+              const grid=element.shadowRoot?.querySelector('.move-grid[data-fit-rows]');
+              if(grid){
+                const shown=Array.from(grid.children).slice(0,1 + Number(grid.dataset.fitRows));
+                const rowsHeight=shown.reduce((h,row)=>h+row.getBoundingClientRect().height,0);
+                height+=rowsHeight-grid.getBoundingClientRect().height;
+              }
+            }
           }
           bottom=height;
           intrinsicTable = true;

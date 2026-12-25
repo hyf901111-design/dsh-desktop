@@ -1,7 +1,7 @@
 export const priceMoveStyle=`
 .move-surface{container:prices / inline-size;flex:2 1 min(430px,100%)}
 .price-moves{display:grid;gap:10px;font-variant-numeric:tabular-nums;font-size:13px}
-.price-toolbar,.price-bases,.price-summary,.move-detail{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+.price-toolbar,.price-bases,.price-summary,.move-name{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 .price-toolbar{justify-content:space-between;gap:6px 16px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
 .price-toolbar .price-bases{margin-inline-start:auto}
 .price-bases{gap:3px;flex-wrap:nowrap}
@@ -37,14 +37,33 @@ export const priceMoveStyle=`
 .move-pct{text-align:right;font-weight:590}
 .move-heading .move-pct{font-weight:550;min-height:26px;margin-block:-2px;padding:2px 0;color:var(--sherlock-text);white-space:nowrap}
 .move-heading .move-pct:hover{text-decoration:underline;text-underline-offset:3px}
-.move-detail{gap:3px 10px;line-height:1.7}
-.move-facts{display:flex;gap:0 13px;flex-wrap:wrap;font-size:12px}
+.move-detail{
+ display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;
+ padding:0 6px 2px;line-height:1.55;align-items:center
+}
+.move-name{gap:2px 9px;min-height:24px}
+.move-name strong{font-size:14px}
+.move-facts{display:flex;gap:2px 12px;flex-wrap:wrap;font-size:12px;margin-top:3px}
 .move-facts>span{display:inline-flex;align-items:baseline;gap:4px}
 .move-facts b{font-weight:540}
 .move-pager{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--muted);white-space:nowrap}
 .move-step{font-size:14px;min-width:26px;min-height:26px;line-height:1;padding:4px;text-align:center;color:var(--ink)}
 .move-step[aria-disabled=true]{opacity:.48;color:var(--muted);cursor:default}
-.move-formula{margin-inline-start:auto;font-size:13px;text-align:right}
+.move-formula{
+ display:flex;align-items:baseline;justify-content:flex-end;gap:3px 9px;flex-wrap:wrap;
+ padding-inline-start:12px;border-inline-start:1px solid var(--rule);text-align:right
+}
+.move-formula b{font-size:16px;color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
+.move-formula .equation{width:100%;font-size:12px}
+@container prices (max-width:499px){
+ .move-detail{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 4px 2px}
+ .move-formula{border:0;padding:0;justify-content:flex-start;gap:0 6px;text-align:left}
+ .move-formula .hint{display:none}
+ .move-formula .equation{width:auto;order:-1;margin-inline-start:-.45em}
+ .move-formula .equation::after{content:' ='}
+ .move-formula b{font-size:13px}
+ .move-pager{margin-left:auto}
+}
 @container prices (max-width:595px){
  .move-grid{grid-template-columns:minmax(68px,1fr) minmax(126px,1.3fr) minmax(76px,2fr) 70px}
  .move-line{column-gap:12px}
@@ -64,19 +83,18 @@ export const priceMoveStyle=`
  .move-item .move-track,.move-item .move-pct{grid-row:1 / span 2}
  .move-track{grid-column:2}
  .move-pct{grid-column:3}
- .move-formula{width:100%;margin:0;text-align:left}
- .move-detail{gap:0 8px}
- .move-facts{width:100%;gap:0 8px}
- .move-pager{margin-left:auto}
+ .move-facts{width:100%;gap:0 10px}
 }
-@media (max-height:384px){
+@media (max-height:345px) and (max-width:499px){
  .price-moves{gap:5px}
  .price-base{min-height:28px}
  .price-toolbar{padding-bottom:3px}
  .move-heading{padding-block:0}
  .move-item{min-height:39px;line-height:1.32;padding-block:3px}
  .move-track{margin-block:-3px}
- .move-detail{line-height:1.55}
+ .move-detail{gap:2px;line-height:1.4}
+ .move-name{min-height:19px}
+ .move-facts{margin-top:1px}
 }
 @container prices (max-width:310px){
  .price-base{padding-inline:6px;font-size:12px}
@@ -135,6 +153,7 @@ export function drawPriceMove(slot,ui,view,set){
  const pct=n=>n===null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(digits(n))+'%'
  const price=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—'
  const grid=el(host,'div','move-grid')
+ grid.dataset.fitRows='6'
  const head=el(grid,'div','move-line move-heading')
  if(extent)grid.title='同一批报价共用刻度 '+pct(-extent)+' 至 '+pct(extent)
  el(head,'span','stock','名称')
@@ -183,10 +202,12 @@ export function drawPriceMove(slot,ui,view,set){
  const detail=el(host,'div','move-detail')
  detail.setAttribute('role','status')
  el(detail,'span','sr',order+'排序，第 '+(ranked.indexOf(s)+1)+' 行')
- el(detail,'strong','',s.name)
- el(detail,'span','hint',record[quote.code]+' · '+record[quote.time].slice(-8))
+ const subject=el(detail,'div','move-subject')
+ const identity=el(subject,'div','move-name')
+ el(identity,'strong','',s.name)
+ el(identity,'span','hint',record[quote.code]+' · '+record[quote.time].slice(-8))
  const cursor=ranked.findIndex(r=>r.i===s.i)
- const nav=el(detail,'div','move-pager')
+ const nav=el(identity,'div','move-pager')
  nav.setAttribute('role','group')
  nav.setAttribute('aria-label','按当前顺序查看报价')
  const addStep=(delta,key,icon,label)=>{
@@ -203,16 +224,22 @@ export function drawPriceMove(slot,ui,view,set){
  const basis=other.find(ref=>ref.name==='今开')
  const close=other.find(ref=>ref.name==='昨收')
  if(basis&&close){
-  const prices=el(detail,'div','move-facts')
+  const prices=el(subject,'div','move-facts')
   for(const [name,n] of [['今开',basis.series[s.i].values[0]],['现价',s.y],['昨收',close.series[s.i].values[0]]]){
    const fact=el(prices,'span','')
    el(fact,'span','hint',name)
    el(fact,'b','',price(n))
   }
  }
- const text=s.value===null?(s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'):
-  '（'+price(s.y)+' ÷ '+price(s.x)+' − 1）× 100% = '+pct(s.value)
- el(detail,'span','move-formula',text).dataset.key='move-math'
+ const formula=el(detail,'div','move-formula'+(s.value>0?' rise':s.value<0?' fall':''))
+ formula.dataset.key='move-math'
+ if(s.value===null){
+  formula.textContent=s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'
+ }else{
+  el(formula,'span','hint',a.name+'相对'+b.name)
+  el(formula,'b','',pct(s.value))
+  el(formula,'span','equation','（'+price(s.y)+' ÷ '+price(s.x)+' − 1）× 100%')
+ }
  // Hold the selected quote and its arithmetic together when the
  // card is short. Follow the same code after a sort or a resize.
  const selected=grid.querySelector('[aria-pressed=true]')
@@ -220,7 +247,8 @@ export function drawPriceMove(slot,ui,view,set){
   if(!grid.isConnected||!grid.clientWidth)return
   const top=grid.getBoundingClientRect().top+window.scrollY
   const end=host.getBoundingClientRect().bottom-grid.getBoundingClientRect().bottom
-  const height=Math.floor(window.innerHeight-top-end-12)
+  const inset=parseFloat(getComputedStyle(document.body).paddingBottom)||0
+  const height=Math.ceil(window.innerHeight-top-end-inset)
   const atLeast=head.offsetHeight+2*(selected?.offsetHeight||50)
   grid.style.maxHeight=Math.max(atLeast,height)+'px'
   grid.style.scrollPaddingTop=head.offsetHeight+'px'

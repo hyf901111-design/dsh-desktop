@@ -1950,6 +1950,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await control('move-base-6').press('Home')
       expect(await control('move-base-3').evaluate(el=>el.matches(':focus'))).toBe(true)
       await control('move-1').click()
+      expect(await host.locator('.move-detail').evaluate(el=>{
+        const box=s=>el.querySelector(s).getBoundingClientRect()
+        const facts=box('.move-facts'),label=box('.move-name'),math=box('.move-formula')
+        const split=label.right<math.left&&Math.abs(label.top-math.top)<6
+        return label.bottom<=facts.top+1&&(innerWidth>540?split:math.top>=facts.bottom)&&
+          el.scrollWidth<=el.clientWidth+1
+      })).toBe(true)
       let zero
       for(const col of [3,4,5,6]){
         await control('move-base-'+col).click()
@@ -2092,6 +2099,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await control('move-next').isVisible()).toBe(false)
         expect((await control('move-math').boundingBox()).y).toBeLessThan(300)
         // Once all three can no longer fit, the selected quote follows the pager.
+        await page.evaluate(()=>addEventListener('message',({data})=>{
+          if(data?.type==='sherlock-workbench-content-size'&&data.width===288&&data.intrinsicTable)
+            window.quoteHeight=data.height
+        }))
         await page.setViewportSize({width:288,height:269})
         await control('move-next').waitFor()
         const items=host.locator('.move-item')
@@ -2106,6 +2117,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           })).toBe(true)
         }
         expect(await control('move-next').getAttribute('aria-disabled')).toBe('true')
+        // Applying the suggested Arrange height must bring every row back.
+        await expect.poll(()=>page.evaluate(()=>window.quoteHeight)).toBeGreaterThan(269)
+        await page.setViewportSize({width:288,height:await page.evaluate(()=>window.quoteHeight)})
+        await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>
+          grid.scrollHeight<=grid.clientHeight+1)).toBe(true)
+        expect(await control('move-next').isVisible()).toBe(false)
       }
       const saved=await view()
       expect(saved.ratio).toBe('ratio: 2/6 change')
