@@ -67,7 +67,8 @@ export class SpeechBubble {
     el.querySelector('b')!.textContent = speech.name
     el.querySelector('span')!.textContent = excerpt
     el.dataset.kind = speech.kind
-    el.setAttribute('aria-label', speech.name + '，' + excerpt + '。查看单聊记录')
+    const pause = /[。！？…!?.,，；：]$/.test(excerpt) ? '' : '。'
+    el.setAttribute('aria-label', speech.name + '，' + excerpt + pause + '查看单聊记录')
     el.title = '查看与' + speech.name + '的单聊'
     if (!this.reduced.matches && (speech.kind === 'reply' || speech.kind === 'hello')) this.staff.greet(index)
     this.shown = true

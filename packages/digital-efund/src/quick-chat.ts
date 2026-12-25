@@ -128,8 +128,10 @@ export class QuickChat {
     this.spoken = undefined
     this.field.readOnly = !agent
     this.notice.hidden = true
-    this.recipient.removeAttribute('data-working')
     if (!agent || !office) {
+      this.recipient.removeAttribute('data-working')
+      this.send.removeAttribute('aria-busy')
+      this.send.title = '选择主智能体后可以发送'
       this.send.disabled = true
       document.getElementById('who')!.textContent = '选角色'
       document.getElementById('portraits')!.replaceChildren()
@@ -157,18 +159,24 @@ export class QuickChat {
       this.faceKey = faceKey
       face.innerHTML = portrait(agent)
     }
-    this.field.placeholder = waiting
-      ? '正在等回复…'
-      : this.blocked
-        ? '协作中，可以先写下消息…'
-        : agent.mine
-          ? '和我的主智能体聊聊…'
-          : '发消息，' + agent.owner + '也可见'
+    // A focused textarea can retain an old placeholder in the desktop
+    // accessibility tree. Keep the recipient and privacy hint stable and
+    // expose the transient wait on the send action and the speech bubble.
+    this.field.placeholder = this.blocked
+      ? '协作中，可以先写下消息…'
+      : agent.mine
+        ? '和我的主智能体聊聊…'
+        : '发消息，' + agent.owner + '也可见'
     this.field.setAttribute('aria-label', '给' + name + '发消息')
     this.field.title = owner + ' · ' + scope
     this.send.disabled = waiting || this.blocked || !this.field.value.trim()
+    this.send.setAttribute('aria-busy', String(waiting))
     this.send.setAttribute('aria-label', '发送给' + name)
-    this.send.title = this.blocked ? '正在协作，稍后可发' : '发送给' + name + ' · ' + scope
+    this.send.title = waiting
+      ? '等待回复，可以先写下一条'
+      : this.blocked
+        ? '正在协作，稍后可发'
+        : '发送给' + name + ' · ' + scope
     const error = this.problems.get(target)
     if (error) {
       this.notice.textContent = error
