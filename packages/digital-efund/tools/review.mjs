@@ -61,7 +61,7 @@ export function scheduleReview(job, answer) {
 
   if (
     (!slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
-    /同时进行|并行|多套|多场|两套方案|第二天|次日/.test(text)
+    /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
   )
     return []
   const intervals = []
@@ -106,6 +106,21 @@ export function scheduleReview(job, answer) {
         ' 个时段。请保留原有环节，将首尾要求安排在对应环节内。',
     )
   if (requested && intervals.length === requested && !/并行|备选|可选|方案[一二]/.test(answer)) {
+    if (
+      slot &&
+      intervals.every((i) => !i.kind) &&
+      intervals[0].start === 0 &&
+      intervals.at(-1).end !== slot.total &&
+      !/不超过|最多|上限|可提前|以内/.test(text)
+    ) {
+      warnings.add(
+        '当前排到第 ' +
+          intervals.at(-1).end +
+          ' 分钟，指定总时长为 ' +
+          slot.total +
+          ' 分钟。请保留固定时段并补齐首尾。',
+      )
+    }
     const names = segmentNames(job)
     const missing = names?.filter((s) => !answer.includes(s))
     if (missing?.length)
@@ -161,6 +176,23 @@ export function endpoints(job) {
       return [{ line, start, end, duration: match[3] ? Number(match[3]) : end - start }]
     })
   const fixed = slot.start === 0 ? rows[0] : rows.at(-1)
+  // A complete set of named phases can stop exactly where the reserved
+  // closing slot should start. Offer aligned boundaries to the editor only
+  // when that last phase has precisely the reserved length.
+  const names = segmentNames(job)
+  if (
+    slot.start > 0 &&
+    names?.length === rows.length &&
+    rows[0]?.start === 0 &&
+    fixed?.end === slot.start &&
+    fixed.duration === slot.duration &&
+    rows.every(
+      (row, i) => row.line.includes(names[i]) && row.start < row.end && (!i || row.start === rows[i - 1].end),
+    )
+  ) {
+    fixed.start = slot.start
+    fixed.end = slot.total
+  }
   const anchored =
     fixed &&
     (fixed.line.includes(slot.name) ||
@@ -211,6 +243,48 @@ export function tableFacts(job) {
     return fields.length ? [{ row: values[0], keep: fields }] : []
   })
   return facts.length && facts.length <= 40 ? facts : undefined
+}
+
+// Keep editorial instructions out of notices. "Omit the equipment
+// description" is not evidence that equipment is unnecessary.
+export function omittedTopics(job) {
+  if (!/通知|公告|邀请|文案|邮件|成稿/.test(job.text)) return []
+  const text = instructions(job).find((s) => s.trim()) ?? ''
+  const result = []
+  for (const m of text.matchAll(
+    /(?:不需要|不要|无需|不用|省略|去掉|删去|删除)([\p{L}]{2,8}?)的?(?:说明|描述|介绍|相关内容)(?=[\s,。;!]|$)/gu,
+  )) {
+    const topic = m[1]
+    if (
+      /准备|提供|添加|另附|额外|补充|再次|任何|做出|提前|过多/.test(topic) ||
+      text.split(topic).length !== 2
+    )
+      continue
+    result.push(topic)
+  }
+  return result.slice(0, 4)
+}
+
+export function omissionReview(job, answer) {
+  const topics = omittedTopics(job)
+  if (!topics.length) return []
+  const found = topics.find((s) => answer.includes(s))
+  if (found)
+    return ['发起人要求省略“' + found + '”相关说明，不能推断为不需要“' + found + '”。请从正文删去对应表述。']
+  // A request to omit a topic can also turn a prior instruction into a
+  // new, unsupported negative. Match only its literal original object.
+  const source = instructions(job).join('\n')
+  for (const [, item] of source.matchAll(
+    /(?:携带|带上|准备|出示|提交|提供|上传)([\p{L}]{2,10})(?=[,。;\s!]|$)/gu,
+  )) {
+    const cancelled = new RegExp(
+      '(?:无需|不用|不必|不需要)(?:再)?(?:携带|带上?|准备|出示|提交|提供|上传)?' + item,
+      'u',
+    )
+    if (cancelled.test(answer) && !cancelled.test(source))
+      return ['省略说明不能视为取消“' + item + '”的要求。请去掉未经确认的否定表述。']
+  }
+  return []
 }
 
 // Keep the user's incident log distinct from proposed explanations. Do
@@ -492,6 +566,7 @@ export function review(job, raw, editing = false) {
     ...scheduleReview(job, plain),
     ...numberReview(job, plain),
     ...incidentReview(job, plain),
+    ...omissionReview(job, plain),
     ...coverageReview(job, plain),
   ])
     warnings.add(issue)

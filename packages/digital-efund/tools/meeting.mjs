@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { acceptancePlan, missingData, trackFor, rulesFor, recordCount, wantsAdvice } from './briefs.mjs'
-import { arithmetic, capacityPlan } from './checks.mjs'
+import { arithmetic, capacityPlan, fixedSlot } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
@@ -10,6 +10,8 @@ import {
   segmentNames,
   observations,
   incidentReview,
+  omittedTopics,
+  omissionReview,
 } from './review.mjs'
 import { ensure, Notice } from './ework.mjs'
 
@@ -144,8 +146,19 @@ function checks(job) {
   if (segments && /分钟|时段|议程|日程/.test(objective(job))) {
     const names = segmentNames(job)
     check += '严格只列 ' + segments + ' 个时段，按用户指定的环节命名。首尾要求纳入对应时段内，不另加环节。'
-    if (names) check += '依次以“' + names.join('”、“') + '”为每段标题，保留原名，不能用活动内容替换环节名称。'
+    if (names) {
+      const slot = fixedSlot((latest || job.text).normalize('NFKC'))
+      if (slot && slot.duration < slot.total && !names.some((s) => s.includes(slot.name)))
+        names[slot.start === 0 ? 0 : names.length - 1] += '（含' + slot.name + '）'
+      check += '依次以“' + names.join('”、“') + '”为每段标题，保留原名和括注，不能用活动内容替换环节名称。'
+    }
   }
+  const omit = omittedTopics(job)
+  if (omit.length)
+    check +=
+      '正文彻底省略“' +
+      omit.join('、') +
+      '”相关说明，不改成否定句。原文如有明确事项或活动名且未更改，成稿应写出全称，让收件人知道是什么活动。'
   const observed = observations(job)
   if (observed) check += '按原文保留每条现象和时间，不能被他人的推断覆盖。'
   return { check, calculated, rules, latest, observed }
@@ -167,12 +180,14 @@ export function messageFor(job, part) {
       : ''
   const reference = discussion ? shared || own?.answer : job.minutes
   const label = discussion ? (shared ? '上轮会议要点' : '你上次的发言') : '讨论要点'
+  const omit = omittedTopics(job).length > 0
   const outdated =
     discussion &&
     latest &&
-    /(?:改为|改成|调整|缩短|更正|取消|换成)/.test(latest) &&
-    /\d/.test(latest) &&
-    /\d/.test(reference ?? '')
+    (omit ||
+      (/(?:改为|改成|调整|缩短|更正|取消|换成)/.test(latest) &&
+        /\d/.test(latest) &&
+        /\d/.test(reference ?? '')))
   const heading = discussion
     ? '【会议讨论】发言将整理成要点分享给参会者，请勿提供个人、敏感或非公开信息。'
     : '【会后分工】从原始条件独立核实，遵守发起人的最新要求。'
@@ -183,9 +198,17 @@ export function messageFor(job, part) {
   const assignment = '\n\n全组任务（背景）\n' + task
   // Optional references cannot crowd out the task, the user's amendment or
   // an approved brief, even at the maximum input length.
-  let end = (discussion ? '' : '\n' + check) + '\n' + direction
-  if (latest && latest.length <= 280) end = '\n发起人最新要求优先：' + latest + end
+  // Removed details and explicit phase names also constrain discussion.
+  const includeCheck = !discussion || omit || segmentNames(job)
+  const repeat = latest && latest.length <= 280 ? '\n发起人最新要求优先：' + latest : ''
+  let end = '\n' + direction
   if (part.brief) end += '\n\n你的唯一分工\n' + part.brief
+  if (
+    includeCheck &&
+    message.length + assignment.length + repeat.length + check.length + end.length + 1 <= 8000
+  )
+    end = '\n' + check + end
+  end = repeat + end
   const verified = calculated && '\n按原始条件核算：' + calculated
   if (verified && message.length + assignment.length + verified.length + end.length <= 8000)
     end = verified + end
@@ -294,17 +317,25 @@ export async function writeMinutes(link, job, entries) {
     'minutes',
   )
   let value = notes.trim()
-  // Some text models wrap a single public digest in a JSON field.
-  if (value.startsWith('{') && value.endsWith('}')) {
+  // Unwrap short structured notes without losing a trailing qualification.
+  const end = value.lastIndexOf('}')
+  if (value.startsWith('{') && end > 0) {
     try {
-      const parsed = JSON.parse(value)
+      const parsed = JSON.parse(value.slice(0, end + 1))
+      const after = value.slice(end + 1)
       const keys = Object.keys(parsed)
       if (
         keys.length === 1 &&
         ['要点', '会议要点', 'minutes'].includes(keys[0]) &&
         typeof parsed[keys[0]] === 'string'
       )
-        value = parsed[keys[0]].trim()
+        value = parsed[keys[0]].trim() + after
+      else if (
+        keys.length > 1 &&
+        keys.length <= 12 &&
+        keys.every((key) => key.length <= 32 && typeof parsed[key] === 'string')
+      )
+        value = keys.map((key) => key + '　' + parsed[key]).join('\n') + after
     } catch {
       /* Retain unstructured prose for normal checks. */
     }
@@ -316,6 +347,8 @@ export async function writeMinutes(link, job, entries) {
   )
   if (scheduleReview(job, value).length)
     throw new MinutesIssue('时间有冲突，未共享会议要点。按原分工继续。', 502)
+  if (omissionReview(job, value).length)
+    throw new MinutesIssue('要点含发起人要求省略的内容，未共享。按原分工继续。', 502)
   if (incidentReview(job, value).length)
     throw new MinutesIssue('要点与原始现象不一致，未共享。按原分工继续。', 502)
   if (numberReview(job, value).length)
