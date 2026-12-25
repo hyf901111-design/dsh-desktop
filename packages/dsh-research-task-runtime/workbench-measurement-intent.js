@@ -1,5 +1,5 @@
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
-import {forecastFields,hourlyFieldsOf,measurementPanel} from './workbench-measurements.js'
+import {forecastFields,hourlyFieldsOf,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
@@ -78,15 +78,19 @@ function observedProjects(text,observed){
  if(!names)return
  const records=observed.filter(c=>c.tool==='public_data_query'&&c.args?.source==='github-repo'&&c.args.operation==='query')
  if(records.length!==names.length)return
- const ids=new Set(),confirmed=[]
+ const ids=new Set(),confirmed=[],canonical=new Set()
  for(const {args,response:r} of records){
   let p
   try{p=JSON.parse(args.parameters_json)}catch{return}
   const a=r?.records?.[0]
   if(!p||Object.keys(p).length!==1||typeof p.repo!=='string'||r?.sourceId!=='github-repo'||r.quality!=='source-response'||
      r.sourceUrl!=='https://api.github.com/repos/'+p.repo||r.records?.length!==1||
-     typeof a?.name!=='string'||a.name.toLowerCase()!==p.repo.toLowerCase()||a.url!=='https://github.com/'+a.name||
+     !repoName(p.repo)||!repoName(a?.name)||a.url!=='https://github.com/'+a.name||
+     // GitHub may redirect an old owner to a new one. Only retain a
+     // transfer with an unchanged slug and a unique canonical address.
+     a.name.split('/')[1].toLowerCase()!==p.repo.split('/')[1].toLowerCase()||canonical.has(a.name.toLowerCase())||
      !Number.isSafeInteger(a.repositoryId)||a.repositoryId<=0||ids.has(a.repositoryId))return
+  canonical.add(a.name.toLowerCase())
   confirmed.push(p.repo)
   ids.add(a.repositoryId)
  }
@@ -99,6 +103,30 @@ function observedProjects(text,observed){
   resolved=resolved.slice(0,index)+matches[0]+resolved.slice(index+subject.length)
  }
  return resolved
+}
+
+// A repository lookup can precede the API queries when the person only
+// supplied project names. Search text or snippets never establish identity.
+// Retain a binding only for an owner lookup of these exact projects and
+// after all requested names have independently matched GitHub receipts.
+export function projectLookup(text,search,requests,observed){
+ const names=shortProjects(text)
+ if(!names||!Array.isArray(observed)||!observedProjects(text,observed)||
+    !requests.every(r=>r.source==='github-repo')||typeof search?.query!=='string'||
+    search.query.length>500||Object.keys(search).some(k=>k!=='query'))return false
+ const terms=search.query.toLowerCase().trim().split(/\s+/u)
+ const allowed=new Set(['github','site:github.com','repository','repositories','owner','repo','project','official','仓库','所有者','官方'])
+ const slugs=new Set()
+ for(const r of requests){
+  const full=JSON.parse(r.parameters_json).repo.toLowerCase()
+  const [org,slug]=full.split('/')
+  allowed.add(full)
+  allowed.add(org)
+  allowed.add(slug)
+  slugs.add(slug)
+ }
+ return terms.every(t=>allowed.has(t))&&terms.some(t=>slugs.has(t.split('/').at(-1)))&&
+  terms.some(t=>/^(?:github|site:github\.com|repository|repositories|owner|repo|仓库|所有者)$/u.test(t))
 }
 
 function repositories(text){

@@ -17,7 +17,7 @@ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const only=(v,fields)=>object(v)&&Object.keys(v).every(k=>fields.includes(k))
 const unique=arr=>new Set(arr).size===arr.length
 const check=(ok,why)=>{if(!ok)throw Error(why)}
-const repoName=value=>typeof value==='string'&&/^[a-z0-9_.-]{1,80}\/[a-z0-9_.-]{1,100}$/iu.test(value)&&
+export const repoName=value=>typeof value==='string'&&/^[a-z0-9_.-]{1,80}\/[a-z0-9_.-]{1,100}$/iu.test(value)&&
  value.split('/').every(part=>part!=='.'&&part!=='..')
 const seconds=value=>Number.isFinite(Date.parse(value))?Date.parse(value):NaN
 const isoTime=value=>clean(value,36)&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(value)&&Number.isFinite(seconds(value))

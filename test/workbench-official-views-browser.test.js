@@ -245,6 +245,39 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('recognizes a transferred project after an owner lookup and verifies the canonical link and identity',async()=>{
+    // Recorded lookup and repository paths from the live planning turn.
+    // All content, counts, links and stable ids come from fresh receipts.
+    const text='GitHub 上的 FunASR、whisper.cpp、sherpa-onnx 最近一次推送分别是什么时候？把关注度也放一起比一下，点开看原仓库，后面每天看看。'
+    const repos=['modelscope/FunASR','ggerganov/whisper.cpp','k2-fsa/sherpa-onnx']
+    const receipts=await Promise.all(repos.map(async repo=>{
+      const args={operation:'query',source:'github-repo',parameters_json:JSON.stringify({repo})}
+      return {tool:'public_data_query',args,response:await client.query(args)}
+    }))
+    const calls=receipts.map(r=>({type:'tool/call',data:{name:r.tool,arguments:r.args}}))
+    const search=query=>({type:'tool/call',data:{name:'web_search',arguments:JSON.stringify({query})}})
+    const lookup=search('FunASR github repository modelscope whisper.cpp ggerganov sherpa-onnx k2-fsa')
+    const plan=continuePublicBindings(text,[lookup,...calls],receipts)
+    expect(plan?.views.map(v=>v.id)).toEqual(['github-repositories'])
+    expect(plan.views[0].publicData.intervalMinutes).toBe(1440)
+    expect(continuePublicBindings(text,[lookup,...calls.slice(0,2)],receipts.slice(0,2))).toBeUndefined()
+    expect(continuePublicBindings(text,[search('github whisper.cpp issue security'),...calls],receipts)).toBeUndefined()
+    expect(continuePublicBindings(text,[search('owner github unrelated'),...calls],receipts)).toBeUndefined()
+    expect(continuePublicBindings(text,[lookup,...calls,lookup],receipts)).toBeUndefined()
+    const view=plan.views[0]
+    const result=await preparePublicDataPanel({...view,title:'推送与关注度',reading:panelComposition(view,text)},client)
+    expect(result.data.rows.map(r=>r[0])).toEqual(receipts.map(x=>x.response.records[0].name))
+    expect(result.data.rows.map(r=>r[9])).toEqual(receipts.map(x=>String(x.response.records[0].repositoryId)))
+    expect(result.data.rowLinks).toEqual(receipts.map(x=>x.response.records[0].url))
+    await verify(result,async f=>{
+      const host=f.locator('[data-reading-composition]')
+      for(const [i,r] of receipts.entries()){
+        await host.locator('[data-key="push-'+i+'"]').click()
+        expect(await host.locator('a[slot]').getAttribute('href')).toBe(r.response.records[0].url)
+      }
+    })
+  },85000)
+
   it('matches a spoken list of short project names to this turn’s GitHub receipts before comparing activity',async()=>{
     const text='我做语音识别，想要个回头还能看的研究页。最近几天 FunASR、whisper.cpp、sherpa-onnx 各自最后一次推送是什么时候？放一起比一下关注度和更新活跃度，点进去能回 GitHub。'
     const repos=['modelscope/FunASR','ggml-org/whisper.cpp','k2-fsa/sherpa-onnx']

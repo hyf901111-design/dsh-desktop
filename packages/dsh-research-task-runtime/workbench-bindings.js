@@ -12,7 +12,7 @@ import { equitySelectionScope, observedEquities } from './workbench-equity-selec
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint } from './workbench-journals.js'
-import { measurementOffer, measurementInterval, projectHint } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
 
@@ -498,17 +498,23 @@ function planningOptions(raw,observed){
 // reads belong to this offer and have successful, matching receipts.
 export function continuePublicBindings(raw,reads,observed){
  if(!reads?.length||reads.length>8||!reads.every(e=>e.type==='tool/call'&&
-   ['public_data_query','research_workbench_source_catalog','skill'].includes(e.data?.name)))return
+   ['public_data_query','research_workbench_source_catalog','skill','web_search'].includes(e.data?.name)))return
  const result=planningBindings(raw,observed)
  if(!result.views.length)return
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
   .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
- let refetch=false
+ let refetch=false,lookup=false
  try{
   for(const e of reads){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+   if(e.data.name==='web_search'){
+    if(lookup||result.views.length!==1||result.views[0].id!=='github-repositories'||
+       !projectLookup(raw,args,requests,observed))return
+    lookup=true
+    continue
+   }
    if(e.data.name==='skill'){
     if(!guide(args,publicGuide))return
     continue
