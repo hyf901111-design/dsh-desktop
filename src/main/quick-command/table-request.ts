@@ -353,7 +353,7 @@ function joinedAssignment(words: string): TableRequest | undefined {
   // A leading edit verb can be separated from 为/成/到 by the whole
   // address. Keep the connector and optional value suffix as evidence:
   // joinedCell must exclude literal headers that include the suffix.
-  const fronted = /^((?:请你?|麻烦你?|帮我|替我|给我)?(?:改|修改|调整)(?:一下|下)?)(\p{Script=Han}{4,36}?)((?:的(?:数值|数字|值))?[为成到])([零一二三四五六七八九十两百千\d]{1,9})[吧呀啊呗嘛]?[!。]?$/u.exec(words)
+  const fronted = /^((?:请你?|麻烦你?|帮我|替我|给我)?(?:改|修改|调整)(?:一下|下)?,?)(\p{Script=Han}{4,36}?)((?:的(?:数值|数字|值))?[为成到])([零一二三四五六七八九十两百千\d]{1,9})[吧呀啊呗嘛]?[!。]?$/u.exec(words)
   const match = acknowledged ?? fronted ?? /^((?:请你?|麻烦你?|帮我|给我|替我)?[把将])(\p{Script=Han}{4,36}?)(改成|改为|改到|调到|设为|换成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
   if (!match) return
   const [,lead,spoken,verb,digits] = match
@@ -402,17 +402,22 @@ function locatedAssignment(words: string): TableRequest | undefined {
   const body = request.slice(action?.[0].length ?? 0)
   if (!action && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
       /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(body))) return
-  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列]|的[这那](?:一|1)?个)(条目(?:(?:里面?|中)的?|的)|的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
   const [,record,locator,link,measure,ending='',verb,value] = match
   // Keep the entire introduction and the second half of a split
   // verb until the resolver has ruled out a longer literal name.
   const direct = verb!.startsWith('直接')
   if (Boolean(front) !== (verb!.length === 1) || (direct || ending) && !action) return
-  const extended = frame || ending || direct || front || /帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
+  // Keep both sides of a conversational locator in the evidence.
+  // The active sheet must exclude longer names on either boundary.
+  const entry = link!.startsWith('条目')
+  const determiner = locator!.startsWith('的')
+  if ((entry && !locator!.endsWith('个')) || (determiner && link) || ((entry || determiner) && !action)) return
+  const extended = frame || ending || direct || front || entry || determiner || /帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // Ordinary possessives retain their existing literal resolution.
   if (link && !extended) return
-  const subject = record! + locator! + measure!
+  const subject = record! + locator!.replace(/^的/u,'') + measure!
   if (extended && /看|查|核对|确认|读出|告诉|建议|他说|想要|会不会|是否|怎么|只要|先别|不做|[这那]样|上次|如果|或者|直接|应该|已经|[把将改想给让我你他她谁没要]|别人|每个|所有|再说|之前|还是|然后/u.test(subject))
     return
   // In a two-character record like 和田 or 仁和, 和 cannot join

@@ -6633,6 +6633,37 @@ it('rejects uncertain or competing verb-first scalar addresses without guessing'
   }
 })
 
+it.each([false,true])('resolves a named entry and its literal measure with both readings, transpose %s',async rotated=>{
+  const f=spokenMatrix([['库区','备货量','到货量'],['海湾',30,41],['北岸',15,22]],rotated)
+  await f.say('把海湾这个条目里的备货量改成九十六。','把海湾这个条目里的备货量改成96')
+  await f.say('把北岸那个条目的到货量直接改成55')
+  await f.say('把北岸的那个备货量直接改成67')
+  await f.say('修改一下，海湾的到货量为32。','修改一下海湾的到货量为32')
+  for(const [text,value]of [['海湾的备货量','96'],['北岸的到货量','55'],['北岸的备货量','67'],['海湾的到货量','32']] as const)
+    expect(await f.say(text+'是多少')).toContain(value)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('preserves a competing record or header and refuses uncertain entry qualifiers',async()=>{
+  const first='把东湖那个条目里客流量改成85'
+  const second='把东湖的那个客流量直接改成85'
+  for(const [text,row,header]of [
+    [first,'东湖那个条目','人数'],[first,'东湖那个条目里','人数'],[first,'西湖','条目里客流量'],
+    [second,'西湖','那个客流量'],[second,'西湖','客流量直接'],[second,'东湖的那个','人数'],
+  ] as const){
+    const f=spokenMatrix([['门店','客流量',header],['东湖',18,5],[row,19,6]])
+    const start=f.snapshot()
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(start)
+  }
+  const f=spokenMatrix([['门店','客流量','成交量'],['东湖',18,5],['西湖',19,6]])
+  const start=f.snapshot()
+  for(const other of ['不'+first,first+'先别改',first+'改成88',first.replace('85','18'),
+    first.replace('东湖','西湖'),first.replace('客流','成交'),first.replace('条目里','')])
+    await expect(f.say(first,other),other).rejects.toThrow()
+  expect(f.snapshot()).toEqual(start)
+})
+
 it.each([false,true])('binds a joined cell name only at a unique literal row and field boundary, transpose %s', async rotated=>{
   const rows=[['库区','发货量','进货量'],['海岛',25,85],['云谷',27,95]]
   const f=spokenMatrix(rows,rotated)
