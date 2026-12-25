@@ -160,12 +160,22 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   }
   // Anchor text to the same animated head used for picking, including
   // seated height, turns, and the speaker leaning toward the table.
-  function head(index: number, target: T.Vector3) {
+  function head(index: number, target: T.Vector3, lift = 0.6) {
     const rig = figures[index]?.rig
     if (!rig?.mesh.visible) return false
     target.copy(rig.face.position).applyQuaternion(rig.mesh.quaternion).add(rig.mesh.position)
-    target.y += 0.6
+    target.y += lift
     return true
   }
-  return { assign, update, pick, remove, head }
+  function otherHeads(index: number, camera: T.OrthographicCamera, width: number, height: number) {
+    const others = []
+    for (let i = 0; i < figures.length; i++) {
+      if (i === index || !head(i, projected, 0)) continue
+      projected.project(camera)
+      if (Math.abs(projected.z) <= 1)
+        others.push({ x: (1 + projected.x) * width * 0.5, y: (1 - projected.y) * height * 0.5 })
+    }
+    return others
+  }
+  return { assign, update, pick, remove, head, otherHeads }
 }

@@ -10,6 +10,7 @@ import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
 import type { mountChat } from './chat'
 import { Rehearsal, cast } from './rehearsal'
 import { makeDisplay } from './meeting-display'
+import { placeSpeakerMark } from './speaker-mark'
 
 const get = (id: string) => document.getElementById(id)!
 const anchor = new T.Vector3()
@@ -25,6 +26,7 @@ export class Room {
   private bubble = get('speech-balloon')
   private balloonId = ''
   private balloonPoint = new T.Vector3()
+  private markOffset?: { x: number; y: number }
   private wall: ReturnType<typeof makeDisplay>
   private state!: OfficeState
   private selected = ''
@@ -369,7 +371,12 @@ export class Room {
   private balloon() {
     const job = this.current,
       who = this.activeSpeaker()
-    if (!job || !who || this.job !== job || !this.staff.head(this.progress!.speaker!, this.balloonPoint)) {
+    if (
+      !job ||
+      !who ||
+      this.job !== job ||
+      !this.staff.head(this.progress!.speaker!, this.balloonPoint, desktop ? 0 : 0.6)
+    ) {
       if (!this.bubble.hidden) this.bubble.hidden = true
       return
     }
@@ -383,17 +390,30 @@ export class Room {
       y = Math.round((1 - anchor.y) * 0.5 * innerHeight)
     if (desktop) {
       // Indoors, use the 3D marker so walls can hide it.
-      const hidden =
-        this.tour.camera instanceof T.PerspectiveCamera ||
-        x < 19 ||
-        x > innerWidth - 19 ||
-        y < 34 ||
-        y > innerHeight ||
-        anchor.z > 1 ||
-        anchor.z < -1
-      if (this.bubble.hidden !== hidden) this.bubble.hidden = hidden
-      if (!hidden) {
-        const transform = 'translate3d(' + x + 'px,' + (y - 6) + 'px,0) translate(-50%,-100%)'
+      const camera = this.tour.camera
+      const mark =
+        camera instanceof T.OrthographicCamera &&
+        Math.abs(anchor.z) <= 1 &&
+        x >= 0 &&
+        x <= innerWidth &&
+        y >= 0 &&
+        y <= innerHeight &&
+        placeSpeakerMark(
+          { x, y },
+          innerHeight * camera.projectionMatrix.elements[5] * 0.5,
+          this.staff.otherHeads(this.progress!.speaker!, camera, innerWidth, innerHeight),
+          innerWidth,
+          innerHeight,
+          this.balloonId === turn.id ? this.markOffset : undefined,
+        )
+      if (this.bubble.hidden !== !mark) this.bubble.hidden = !mark
+      if (mark) {
+        this.balloonId = turn.id
+        this.markOffset = mark.offset
+        const tail = Math.round(Math.max(-8, Math.min(8, -mark.offset.x))) + 'px'
+        if (this.bubble.style.getPropertyValue('--tail') !== tail)
+          this.bubble.style.setProperty('--tail', tail)
+        const transform = 'translate3d(' + mark.x + 'px,' + mark.y + 'px,0) translate(-50%,-50%)'
         if (this.bubble.style.transform !== transform) this.bubble.style.transform = transform
       }
       return

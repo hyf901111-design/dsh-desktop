@@ -952,7 +952,7 @@ body:has(#panel:not([hidden])) #meeting-pin {
   content: '';
   position: absolute;
   bottom: -4px;
-  left: 50%;
+  left: calc(50% + var(--tail, 0px));
   width: 7px;
   height: 7px;
   transform: translateX(-50%) rotate(45deg);
