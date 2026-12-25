@@ -32,7 +32,7 @@ import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
-import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
+import { factsFor, interfacePlan, interfaceVeto, rejectedSelection, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
@@ -256,6 +256,10 @@ export class ClientInterface {
     }
   }
   private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void,previous?:GuideSlot){
+    // Only the controller can corroborate a replacement on two visible
+    // controls. Never let its unverified text reach a single-field match.
+    if(rejectedSelection(request.text)||request.local&&rejectedSelection(request.local))
+      throw Error('未确认改口后的选项，已保留原选择')
     const correction = listCorrection(request.text)
     const witness = request.local ? listCorrection(request.local) : undefined
     if (correction || witness) {

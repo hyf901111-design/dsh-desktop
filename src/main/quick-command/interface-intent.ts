@@ -385,8 +385,15 @@ function observesShell(text:string){
   return /(?:是|是否|已经|正|还)(?:在|被)?(?:展开|收起|折叠|关闭|显示|打开|隐藏|选中)|还是(?:已经|在)?(?:展开|收起|折叠|关闭|显示|打开|隐藏)|(?:展开|打开|关闭|收起|折叠|隐藏)(?:了|着|起来)?(?:没[有]?|的状态|吗|了吧|对吧)/u.test(head)
 }
 
+// A literal in the scope of “不选/不点” cannot be offered to generic
+// option matching, even when a later phrase mentions another category.
+// The separate replacement path checks two complete readings first.
+export function rejectedSelection(text:string){
+  return /(?:不|没)(?:想|再|会|有)?(?:去|再)?(?:选[中择]?|点[击开按]?|切换?[到去回]|换到)(?:一下|下)?(?:这[个项]|那[个项])?(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)/iu.test(text.replace(/[\s，,]/gu,''))
+}
+
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
-  if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  if(rejectedSelection(text)||interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   // A generic list envelope can hide the only field of a literal reset.
   const resetTarget = searchResetTarget(text)
   if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')

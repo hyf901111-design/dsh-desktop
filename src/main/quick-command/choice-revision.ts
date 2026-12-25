@@ -350,6 +350,24 @@ function sameSelector(field: string, from: string, to: string) {
   if ((field === '分类' || field === '类别') && after.page !== 'integrations') return
   return after
 }
+// This is an ordinary two-channel reading, not a local revision hold.
+// Both the name explicitly refused and the new imperative are required.
+// A role must describe the selector, not the name of a page to open.
+const refusal = new RegExp('^(?:我)?不' + selectVerb + noun + tabSuffix +
+  '[,，]?(?:我要你|请你?|帮我|给我|替我|请帮我)?(?:立即|马上|立刻|现在|直接|改为)?' +
+  selectVerb + noun + '((?:[这那](?:一|个)?)?类|分类|类别|标签页?|选项卡|页签|[这那]一栏)?(?:吧|就好|就行)?$', 'u')
+export function replacementSelection(raw:string){
+  if(raw.length>64||/[\r\n?？]/u.test(raw))return
+  const text=raw.toLowerCase().replace(/ /gu,'').replace(/[。!！]$/u,'')
+  const parts=refusal.exec(text)
+  if(!parts)return
+  const [,from,to,role='']=parts
+  const chosen=sameSelector(role.includes('类')?'分类':'页签',from!,to!)
+  if(!chosen||(!role&&to==='全部')||text.includes('分类')&&chosen.page!=='integrations')return
+  return {page:chosen.page,words:revisionWords(text),
+    before:'点击'+labels.get(from!)!.value+'标签',after:'点击'+chosen.value+'标签'}
+}
+
 function fieldRevision(input: string) {
   const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
   const switched = selfCorrection.exec(input)

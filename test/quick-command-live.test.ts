@@ -1313,6 +1313,60 @@ it('warms the next tab only after a recent successful spoken turn in the same vi
   } finally {c.dispose()}
 })
 
+it('never applies a rejected selection and requires the whole replacement on the same two visible tabs',async()=>{
+  const live = new ClientLive()
+  live.setActive(true)
+  const binding={mode:'integrations',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,port,live)
+  const action=vi.spyOn(client,'run').mockResolvedValue('已切换')
+  const targets=[{name:'category.skills',area:'center'},{name:'category.plugins',area:'center'}] as const
+  const words='我不选技能我要你立刻换到插件这一类'
+  const heard='我不选技能，我要你立刻换到插件这一类。'
+  let emit!:(e:object,tx?:CommandTranscriber)=>void
+  const desk=vi.fn()
+  const controller=new CommandController({
+    startCommand(req,send){
+      emit=(e,tx)=>send({...req,...e} as Parameters<typeof send>[0],tx)
+      return {ok:true,source:'cloud'}
+    },stop:vi.fn(),cancel:vi.fn(),
+  },{run:desk,clientFocused:()=>true,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,port,client)
+  let serial=0
+  const show=(slots:readonly (typeof targets)[number][])=>live.receive({serial:++serial,changed:['controls'],targets:[...slots]})
+  const speak=async(local:string,remote:string,change?:()=>void)=>{
+    for(let i=0;i<6;i++)emit({type:'level',level:.6})
+    emit({type:'partial',text:local})
+    emit({type:'utterance',text:local},async()=>{change?.();return remote})
+    await (controller as any).recognition?.tail
+    await new Promise(resolve=>setTimeout(resolve,5))
+  }
+  try{
+    controller.microphone()
+    show(targets)
+    await speak(words,heard)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action.mock.calls[0]![0]).toMatchObject({text:'点击插件标签',local:'点击插件标签',binding})
+    action.mockClear()
+    for(const peer of [heard.replace('技能','应用'),heard.replace('插件','应用'),heard.replace('插件','技能'),
+      heard.replace('立刻',''),heard.replace('我不','我'),heard+'算了',heard+'请再点应用',
+      heard+'可以吗','同事说'+heard,'我不选技能','我没有选技能','点击技能标签','']){
+      await speak(words,peer)
+      if(peer&&peer!=='点击技能标签')await speak(peer,words)
+      expect(action,peer).not.toHaveBeenCalled()
+    }
+    await speak(words,heard,()=>show(targets))
+    show([targets[0]])
+    await speak(words,heard)
+    show([targets[1]])
+    await speak(words,heard)
+    show([...targets,targets[1]])
+    await speak(words,heard)
+    expect(action).not.toHaveBeenCalled()
+    expect(port.run).not.toHaveBeenCalled()
+    expect(desk).not.toHaveBeenCalled()
+  }finally{controller.dispose()}
+})
+
 it('requires the same unique library tab before and after evaluating the remote spelling',async()=>{
   const live = new ClientLive()
   live.setActive(true)

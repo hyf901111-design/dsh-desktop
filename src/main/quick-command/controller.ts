@@ -24,7 +24,7 @@ import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, pairedFilterRequest, visibleListSwitch } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
-import { choiceRevision } from './choice-revision'
+import { choiceRevision, replacementSelection } from './choice-revision'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
@@ -32,7 +32,7 @@ import { PendingBrake } from './pending-brake'
 import { fixedSidebars, pairedPanel, sidebarCandidate, sidebarWords } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
-import { interfaceCandidate, interfaceVeto } from './interface-intent'
+import { interfaceCandidate, interfaceVeto, rejectedSelection } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
 import type { ReplyNotice, ReplySink } from './reply'
 
@@ -520,6 +520,10 @@ export class CommandController {
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))
+    const replacement=preferClient&&rejectedSelection(local)&&!inspection&&!observed?.office&&
+      !initial?.following&&binding&&observed&&sameBinding(binding,observed.binding)&&replacementSelection(local)
+    const priorTab=replacement&&replacement.page===binding?.mode ? this.clientUI?.visibleChoice?.(replacement.before):undefined
+    const targetTab=replacement&&priorTab!==undefined ? this.clientUI?.visibleChoice?.(replacement.after):undefined
     const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
     const pageAndTab = transcribe?.confirmChoice && publicTabPair(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
@@ -662,6 +666,24 @@ export class CommandController {
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud),preferClient)
+      // A refused tab must never reach the one-label matcher. A late
+      // fallback, a missing peer or a page pulse cannot select either.
+      if(preferClient&&!observed?.office&&(rejectedSelection(local)||spoken&&rejectedSelection(spoken))){
+        const peer=spoken&&replacementSelection(spoken)
+        if(!replacement||!peer||replacement.words!==peer.words||targetTab===undefined||targetTab!==priorTab||
+            !this.clientUI||!this.execution.clientFocused?.()||following||this.game.active||
+            this.task||this.pending.length||this.view.turn!==turn||this.failureRevision!==failureRevision||
+            revision!==this.previewRevision||!sameBinding(binding,workspace?.current())||
+            priorTab!==this.clientUI.visibleChoice?.(replacement.before)||targetTab!==this.clientUI.visibleChoice?.(replacement.after)||
+            !this.admitsUI(replacement.after,mode,true)){
+          this.failureRevision++
+          if(revision===this.previewRevision)this.displaySpeech('','没有确认改口后的选项，已保留原选择',1800)
+          return
+        }
+        const text=replacement.after
+        this.dispatch(text,true,true,undefined,{text,local:text,preview,heardAt,binding,readOnly:false})
+        return
+      }
       if (preferClient && spoken && unfinishedStep(spoken)) {
         this.failureRevision++
         this.unconfirmedEdit(local,mode)
