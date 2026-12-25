@@ -1,4 +1,4 @@
-import { fixedSlot, pairedCounts, capacityPlan } from './checks.mjs'
+import { fixedSlot, pairedCounts, currentCapacity } from './checks.mjs'
 import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
@@ -334,18 +334,70 @@ export function incidentReview(job, answer) {
 
 // A maximum is not a requirement to fill every seat. Check only direct
 // claims about the minimum, never alternatives with a changed group size.
-function capacityReview(plan, raw) {
-  const { unit, need, target, count, capacity, cost } = plan
-  const text = raw.normalize('NFKC').replace(/\s|\*/g, '')
-  if (/如果|假如|若|假设|调价|优惠|折后|另一方案|改为|除非/.test(text)) return []
-  const units = text.match(new RegExp('(?:至少|最少|最低)(?:需要?|要|租用?|安排|为|是)?[:=]?(\\d+)' + unit))
-  if (units && Number(units[1]) !== count)
-    return ['按容量上限，覆盖' + need + target + '至少需要' + count + unit + '，请核对取整。']
-  const expense = text.match(/(?:最低|最小)(?:费用|成本|支出|花费|总价)(?:为|是|[:=])?(\d+)元/)
-  if (expense && Number(expense[1]) !== cost)
-    return ['按给定单价，' + count + unit + '最低费用为' + cost + '元。']
+export function capacityReview(plan, raw) {
+  if (!plan || !raw) return []
+  const { unit, need, target, count, capacity, cost, delta } = plan
+  const text = raw.normalize('NFKC').replace(/\s|\*/g, '').replaceAll('−', '-')
   if (
-    units &&
+    /如果|假如|若|假设|调价|优惠|折后|另一方案|改为|除非|原方案|旧方案|上轮|上一轮|之前|原先|原本|原价|原来/.test(
+      text,
+    )
+  )
+    return []
+  // Check *all* explicit claims, including a contradiction in one speech.
+  // Never read the first operand of an unfinished calculation as a result.
+  const amounts = (label, suffix) => {
+    const pattern = new RegExp(
+      '(?<!并非|不是|没有|未|不|原|非|不含|无需)(?:' +
+        label +
+        ')(?:应为|为|是|约为|约|[:=])?([+-]?\\d+(?:\\.\\d+)?)' +
+        suffix,
+      'g',
+    )
+    return [...text.matchAll(pattern)].map((m) => Number(m[1]))
+  }
+  const quantities = amounts('(?:至少|最少|最低)(?:需要?|要|租用?|安排)?', unit)
+  const labelled = amounts('(?:最少|最低)' + unit + '数', '(?:' + unit + '|(?=[,。;、()!]|$))')
+  if ([...quantities, ...labelled].some((n) => n !== count))
+    return ['按容量上限，覆盖' + need + target + '至少需要' + count + unit + '，请核对取整。']
+  const costClaims = amounts('(?:最低|最小|总)(?:费用|成本|支出|花费|价款|价)|(?:费用|成本|花费)合计', '元')
+  const deficit = amounts('(?:预算)?(?:缺口|超支)|超(?:出|过)?预算|预算(?:还差|不足)', '元')
+  const balance = amounts('预算(?:余额|结余|剩余|余款)|剩余预算', '元')
+  const saysAffordable =
+    /(?<!不|未|无法|不能|未能|没能|难以|不一定|能否|是否)(?:(?:符合|满足)(?:全部|所有|全部的)?(?:预算|硬约束)|(?:全部|所有)要求均?满足|硬约束(?:均|全部)?满足|原要求全部满足|预算(?:充足|足够|够用)|在预算内可行)(?!吗|么|[?？])/.test(
+      text,
+    )
+  const saysShort =
+    /(?<!并非|未|不|没|无|避免|为防止)(?:预算不足|预算不够|超(?:出|过)?预算|有预算缺口)(?=[,。;!]|$)/.test(
+      text,
+    )
+  if (
+    (delta > 0 ? saysAffordable : saysShort) ||
+    costClaims.some((n) => n !== cost) ||
+    deficit.some((n) => n !== Math.max(0, delta)) ||
+    balance.some((n) => n !== -delta)
+  ) {
+    const difference = delta > 0 ? '缺口' + delta + '元' : '余额' + -delta + '元'
+    return [count + unit + '最低费用为' + cost + '元，预算' + plan.budget + '元，' + difference + '。']
+  }
+  if (
+    amounts('总容量|合计可容纳', target).some((n) => n !== capacity) ||
+    amounts('剩余容量|空余容量|余量|可用余量', target).some((n) => n !== capacity - Number(need))
+  )
+    return [
+      '按' +
+        count +
+        unit +
+        '计算，总容量' +
+        capacity +
+        target +
+        '，剩余容量' +
+        (capacity - Number(need)) +
+        target +
+        '。',
+    ]
+  if (
+    (quantities.length || labelled.length) &&
     !/(?:不|未|不会|并非|没|没有|不应)(?:违反|仍|会|必然|导致|造成)/.test(text) &&
     /违反[^。,;]{0,14}(?:不超载|不得超员|不超员)|(?:仍然?|必然|会|造成|导致)超(?:员|载)/.test(text)
   )
@@ -438,7 +490,7 @@ export function numberReview(job, raw) {
   // different meaning. Only compare the labelled source pair.
   const counts = pairedCounts(current)
   if (!counts) {
-    const plan = capacityPlan(current)
+    const plan = currentCapacity(job)
     return plan ? capacityReview(plan, raw) : []
   }
   const plain = raw.normalize('NFKC').replace(/\*\*/g, '')

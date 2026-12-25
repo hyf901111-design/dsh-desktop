@@ -11,6 +11,7 @@ export type Reply = {
   answeredAt?: number
   arrival?: number
   ownerReply?: string
+  calculationNote?: string
   deferred?: boolean
 }
 export type Edit = { agent: string; brief: string }

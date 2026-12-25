@@ -8,11 +8,12 @@ import {
   adviceFocus,
   wantsAdvice,
 } from './briefs.mjs'
-import { arithmetic, capacityPlan, fixedSlot } from './checks.mjs'
+import { arithmetic, currentCapacity, fixedSlot } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
   tableFacts,
+  capacityReview,
   numberReview,
   questionReview,
   requestedSegments,
@@ -122,7 +123,15 @@ export function revise(job, data) {
 
 function checks(job) {
   const latest = job.interventions?.findLast((change) => change.text)?.text
-  const calculated = arithmetic(latest || job.text)
+  const capacity = currentCapacity(job)
+  let calculated = arithmetic(latest || job.text, capacity)
+  if (capacity && latest) {
+    const { need, target, count, unit, size, price, cost, budget, delta } = capacity
+    const gap = delta > 0 ? `预算缺口${delta}元，原预算不足` : `预算余额${-delta}元`
+    calculated =
+      `仅采用本轮数值。需求${need}${target}，每${unit}最多${size}${target}，单价${price}元，预算${budget}元。` +
+      `最少${count}${unit}，剩余容量${capacity.capacity - Number(need)}${target}，总费用${cost}元，${gap}。`
+  }
   const plan = acceptancePlan(latest || job.text)
   const rules =
     plan?.map(({ number, rule, goal }) => '第' + number + '条 · ' + rule + '。' + goal) ??
@@ -141,7 +150,7 @@ function checks(job) {
     check =
       '总数和各组比率须逐项核对 calculated。要求比较或排名时须列出每个组名及对应比率。建议仅与原比率比较，不添加新的数字作为目标。' +
       adviceFocus(latest || job.text)
-  if (track.data && !plan && capacityPlan((latest || job.text).normalize('NFKC')))
+  if (track.data && !plan && capacity)
     check =
       '以题面和 calculated 为准，区分实际需求与最大容量。先在所有原条件下判断可行性，预算不足时明确缺口，暂停执行并提请确认。不能建议削减用户明确要求保留的数量。'
   if (track.experiment) {
@@ -219,6 +228,7 @@ export function messageFor(job, part) {
     discussion &&
     latest &&
     (omit ||
+      (calculated && currentCapacity(job)) ||
       (open && /取消|不用|不能|不允许|无需|禁止|重新|改为|改成|换成|限定/.test(latest)) ||
       (/(?:改为|改成|调整|缩短|更正|取消|换成)/.test(latest) &&
         /\d/.test(latest) &&
@@ -278,10 +288,14 @@ export function revisionInput(job, limit) {
   const source = job.interventions?.findLast((v) => v.text)?.text ?? job.text
   // If a draft has invented counts, re-read the explicit list rather than
   // feeding the bad numbers back to the editor as another source.
-  const recount = (recordCount(source) || missingData(source)) && numberReview(job, job.summary).length
+  const recount =
+    (recordCount(source) || missingData(source) || currentCapacity(job)) &&
+    numberReview(job, job.summary).length
   return {
     task: objective(job),
-    draft: recount ? '上轮计数与原始资料不符，已舍弃。请只按 task 从头整理。' : excerpt(job.summary, 12000),
+    draft: recount
+      ? '上轮计数与原始资料不符，已舍弃。请按 task 和最新核算从头整理。'
+      : excerpt(job.summary, 12000),
     issues: job.warnings,
     intervals: endpoints(job),
     facts: tableFacts(job),
@@ -296,7 +310,16 @@ export function revisionInput(job, limit) {
   }
 }
 
+// Preserve the source verbatim on the timeline. Do not seed the next model
+// call with a contradicted amount (even if a later sentence is correct).
+function checkedExcerpt(plan, part, cap) {
+  return capacityReview(plan, part.answer).length
+    ? '数字有冲突，请按本轮条件重新核算。'
+    : excerpt(part.answer, cap)
+}
+
 export function reportInput(job) {
+  const capacity = currentCapacity(job)
   const task = objective(job)
   const available = job.parts.filter((p) => p.answer)
   const sizes = available.map((p) => p.answer.length).sort((a, b) => a - b)
@@ -311,7 +334,7 @@ export function reportInput(job) {
     absent = []
   for (const [i, p] of job.parts.entries()) {
     const item = { number: i + 1, brief: p.brief.slice(0, Math.min(240, cap)) }
-    if (p.answer) contributions.push({ ...item, answer: excerpt(p.answer, cap) })
+    if (p.answer) contributions.push({ ...item, answer: checkedExcerpt(capacity, p, cap) })
     else absent.push(item)
   }
   const guidance = checks(job)
@@ -346,10 +369,11 @@ export class MinutesIssue extends Notice {}
 // Owner replies, identities, prior chats and the private work round stay out.
 export async function writeMinutes(link, job, entries) {
   const budget = Math.min(640, Math.floor(22000 / entries.length))
+  const capacity = currentCapacity(job)
   const notes = await link.complete(
     JSON.stringify({
       task: objective(job),
-      proposals: entries.map((p) => excerpt(p.answer, budget)),
+      proposals: entries.map((p) => checkedExcerpt(capacity, p, budget)),
       ...checks(job),
     }),
     [],

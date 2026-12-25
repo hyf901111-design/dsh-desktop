@@ -109,3 +109,56 @@ it('uses only the current profile, coalesces directory loads and erases task sta
     f.service.dispose()
   }
 })
+
+it('checks the amended budget on each turn and repairs a stale total without resending work', async () => {
+  const f = officeFixture()
+  const first = '最少9箱，总费用405元，预算缺口5元。'
+  const fresh = '最少11箱，剩余容量7件，总费用495元，预算缺口95元。'
+  const old = '最少箱数11，总费用405元，预算余额5元。'
+  const host = f.account.officeHostedRequest
+  const inputs: string[] = []
+  let second = false
+  f.account.officeHostedRequest = async (path, signal, body, id) => {
+    if (path === 'catalog') return host(path, signal, body, id)
+    const input: string = JSON.parse(body!).messages.at(-1).content
+    inputs.push(input)
+    const payload = input.startsWith('{"task"') ? JSON.parse(input) : undefined
+    const content = !second ? first : payload?.issues ? fresh : payload?.proposals ? fresh + '符合硬约束。' : old
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Part = { answer?: string; calculationNote?: string }
+  type Turn = { parts: Part[]; discussion?: Part[]; minutes?: string; minutesError?: string; summary?: string; reviewId?: string; warnings?: string[]; past?: Turn[] }
+  const status = async () => ((await f.request({ action: 'status' })).body.jobs as Turn[])[0]!
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const { plan } = (await f.request({ action: 'plan', target: '*', auto: true, mode: 'meeting', version,
+      text: '共计65件展品，每箱最多装8件，每箱成本45元，预算为400元。请核算最少箱数、剩余容量、总费用与预算缺口。' })).body
+    const { id } = plan as { id: string }
+    expect((await f.request({ action: 'send', id, approveMeeting: true })).status).toBe(200)
+    await expect.poll(async () => (await status()).summary, { timeout: 12000 }).toBe(first)
+    second = true
+    const amended = await f.request({ action: 'feedback', id, approveMeeting: true, version, revision: 0,
+      request: crypto.randomUUID(), text: '只把展品数量改为81件，预算仍为400元。其他条件和输出要求沿用上一轮。' })
+    expect(amended.status).toBe(200)
+    await expect.poll(async () => (await status()).summary, { timeout: 12000 }).toBe(old)
+    const before = await status()
+    expect(before.past?.[0]?.summary).toBe(first)
+    expect(before.past?.[0]?.parts.every(p => !p.calculationNote)).toBe(true)
+    expect(before.minutes).toBeFalsy()
+    expect(before.minutesError).toMatch(/未共享/)
+    expect(before.discussion?.find(p => p.answer === old)?.calculationNote).toMatch(/495元.*95元/)
+    expect(before.warnings?.join()).toMatch(/495元.*95元/)
+    expect(before.reviewId).toBeTruthy()
+    expect(f.delivered).toHaveLength(8)
+    expect(f.delivered.slice(4).every(t => t.includes('495元') && !t.includes('符合硬约束'))).toBe(true)
+    const summary = JSON.parse(inputs.at(-1)!)
+    expect(summary.calculated).toContain('95元')
+    expect(JSON.stringify(summary.contributions)).not.toContain('405元')
+    await f.request({ action: 'summarize', id, revision: 1, reviewId: before.reviewId })
+    await expect.poll(async () => (await status()).summary).toBe(fresh)
+    expect((await status()).warnings).toEqual([])
+    expect(f.delivered).toHaveLength(8)
+  } finally {
+    f.service.dispose()
+  }
+}, 30000)

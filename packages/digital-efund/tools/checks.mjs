@@ -96,14 +96,85 @@ export function capacityPlan(text) {
     [, capacityUnit, size, kind] = sizes[0],
     [, need, target] = needs[0]
   if (unit !== capacityUnit || kind !== target) return
-  const count = Math.ceil(Number(need) / Number(size)),
-    cost = count * Number(price),
-    delta = cost - Number(budgets[0][1])
-  return { unit, need, target, count, cost, delta, price, size, capacity: count * Number(size) }
+  return pricedCapacity({ unit, need, target, price, size, budget: Number(budgets[0][1]) })
 }
 
-function capacityCheck(text) {
-  const plan = capacityPlan(text)
+function pricedCapacity({ unit, need, target, price, size, budget }) {
+  const count = Math.ceil(Number(need) / Number(size))
+  const cost = count * Number(price)
+  return {
+    unit,
+    need,
+    target,
+    count,
+    cost,
+    delta: cost - budget,
+    price,
+    size,
+    budget,
+    capacity: count * Number(size),
+  }
+}
+
+// Only a literal replacement of identified fields can inherit terms. If a
+// qualification is not understood, suspend the calculation until a complete
+// specification is supplied again. Do not look through that gap into old terms.
+function amendCapacity(prev, text) {
+  if (!text) return prev
+  const request = text.normalize('NFKC').trim()
+  const full = capacityPlan(request)
+  if (full || !prev) return full
+  const { unit, target } = prev
+  const replace =
+    '(?:改为|改成|改到|调整为|调整到|更正为|变为|换成|仍为|还是|仍是|保持在|现在为|定为|为|是|:)'
+  const labels = {
+    人: '人数|总人数|参加人数|参会人数|乘车人数|参与人数',
+    件: '件数|总件数',
+    份: '份数|总份数',
+    名: '人数|总人数|参加人数|参会人数|参与人数',
+  }
+  const fields = [
+    ['size', '每' + unit + '(?:最多(?:可)?(?:容纳|载|坐|装|装下)?|容量|上限|最大容量)', target],
+    ['price', '(?:每' + unit + '(?:的)?(?:成本|单价|费用|租金|价格)?|单价)', '元'],
+    ['budget', '(?:预算|预算上限|总预算)', '元'],
+    [
+      'need',
+      '(?:' +
+        labels[target] +
+        '|数量|总量|总需求|需求量|总数量|(?!(?:每|单|预留|剩余|额外|新增|备用))[\\u4e00-\\u9fff]{1,6}(?:总)?数量)',
+      target,
+    ],
+  ]
+  const updates = {}
+  for (let clause of request
+    .replace(/[ \t]/g, '')
+    .split(/[,，;。!\n、]/)
+    .filter(Boolean)) {
+    clause = clause.replace(/^(?:请)?(?:只|仅)?(?:把|将)?/, '')
+    if (
+      /^(?:其余|其他|其它|其余的|其他的)(?:条件|要求|条件和输出要求|条件和要求|内容|参数|均|都)?(?:均|都)?(?:保持不变|不变|同上|照旧|沿用上一轮|不改)$/.test(
+        clause,
+      )
+    )
+      continue
+    const field = fields.find(([, label, suffix]) =>
+      new RegExp('^' + label + replace + '[1-9]\\d{0,6}' + suffix + '$').test(clause),
+    )
+    if (!field || field[0] in updates) return
+    updates[field[0]] = Number(clause.match(/\d+/)[0])
+  }
+  if (Object.keys(updates).length) return pricedCapacity({ ...prev, ...updates })
+}
+
+export function capacityTurns(job) {
+  const plans = [capacityPlan(job.text.normalize('NFKC'))]
+  for (const change of job.interventions ?? []) plans.push(amendCapacity(plans.at(-1), change.text?.trim()))
+  return plans
+}
+
+export const currentCapacity = (job) => capacityTurns(job).at(-1)
+
+function capacityCheck(plan) {
   if (!plan) return
   const { unit, need, target, count, cost, delta, price, size, capacity } = plan
   return (
@@ -173,7 +244,7 @@ function timetable(text) {
   )
 }
 
-export function arithmetic(input) {
+export function arithmetic(input, plan) {
   const text = input.normalize('NFKC')
-  return pairedCounts(text)?.calculation ?? capacityCheck(text) ?? timetable(text)
+  return pairedCounts(text)?.calculation ?? capacityCheck(plan ?? capacityPlan(text)) ?? timetable(text)
 }

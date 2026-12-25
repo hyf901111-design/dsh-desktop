@@ -43,6 +43,7 @@ export function actions(job: Task | undefined, sample: boolean, connected: boole
 function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
   const who = p.agent.mine ? '我' : p.agent.owner
   const flag = preview ? '待分工' : isTask && p.answer ? '已交付' : labels[p.status]
+  const note = p.calculationNote ? '<div class="caution">核算提示 · ' + esc(p.calculationNote) + '</div>' : ''
   return `<article class="speech" data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
    <div class="portrait">${portrait(p.agent)}</div>
    <div><div class="caption"><strong class="clip">${esc(p.agent.name)}</strong>
@@ -51,7 +52,7 @@ function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
    <time>${p.answeredAt && !isTask ? when(p.answeredAt) : esc(flag)}</time></div>
    ${isTask ? '<div class="briefing">' + esc(p.brief) + '</div>' : ''}
    ${p.deferred && !isTask && p.answer ? '<div class="note">补充发言 · 本轮未分工</div>' : ''}
-   ${p.answer && !preview ? (isTask ? `<details data-item="${esc(p.id)}"><summary>查看交付</summary><div>${esc(p.answer)}</div></details>` : `<div class="words">${esc(p.answer)}</div>`) : ''}
+   ${p.answer && !preview ? (isTask ? `<details data-item="${esc(p.id)}"><summary>查看交付</summary><div>${esc(p.answer)}</div>${note}</details>` : `<div class="words">${esc(p.answer)}</div>${note}`) : ''}
    ${p.error ? '<div class="caution">' + esc(p.error) + '</div>' : ''}
    ${retry && (p.status === 'failed' || p.status === 'overdue') ? `<button class="action" data-room="retryPart" data-part="${esc(p.id)}" type="button">${p.status === 'overdue' ? '重新检查答复' : '重试此分工'}</button>` : ''}</div></article>`
 }

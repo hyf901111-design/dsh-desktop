@@ -13,13 +13,30 @@ import {
   writeMinutes,
 } from './meeting.mjs'
 import { briefsFor } from './briefs.mjs'
-import { review, lastLimit } from './review.mjs'
+import { capacityReview, review, lastLimit } from './review.mjs'
+import { capacityTurns } from './checks.mjs'
 
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
 const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
-function publicPart({ id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred }) {
-  return { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred }
+function publicPart(
+  { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred },
+  plan,
+) {
+  const calculationNote = capacityReview(plan, answer)[0]
+  return {
+    id,
+    agent,
+    brief,
+    status,
+    answer,
+    answeredAt,
+    arrival,
+    error,
+    ownerReply,
+    deferred,
+    calculationNote,
+  }
 }
 const rounds = (job) => (job.past ? [...job.past, job] : [job])
 const running = (job) => rounds(job).some((r) => r.parts.some(active))
@@ -63,19 +80,24 @@ function matchesRound(job, data) {
     replies.every((p, i) => data.received[i] === p.id)
   )
 }
-function publicRound({ round, discussion, minutes, minutesError, assignedAt, summary, reportedAt, parts }) {
+function publicRound(
+  { round, discussion, minutes, minutesError, assignedAt, summary, reportedAt, parts },
+  plan,
+) {
+  const expose = (p) => publicPart(p, plan)
   return {
     round,
-    discussion: discussion?.map(publicPart),
+    discussion: discussion?.map(expose),
     minutes,
     minutesError,
     assignedAt,
     summary,
     reportedAt,
-    parts: parts.map(publicPart),
+    parts: parts.map(expose),
   }
 }
 function view(job) {
+  const plans = job.target === '*' ? capacityTurns(job) : []
   const { id, target, text, created, mode, auto, summary, summaryError, writing, resumeAt } = job
   return {
     id,
@@ -93,9 +115,9 @@ function view(job) {
     summaryCount: job.summaryCount,
     warnings: job.summary ? job.warnings : undefined,
     reviewId: job.summary ? job.reviewId : undefined,
-    ...publicRound(job),
+    ...publicRound(job, plans.at(-1)),
     interventions: job.interventions,
-    past: job.past?.map(publicRound),
+    past: job.past?.map((turn, index) => publicRound(turn, plans[index])),
     stopped: job.stopped,
   }
 }
