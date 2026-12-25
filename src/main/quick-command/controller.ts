@@ -77,6 +77,23 @@ function interruptAtStart(raw: string, final: boolean) {
   return interruptPrefix(s,final)
 }
 
+// A pause can put the destination and the search into different clips.
+// This is a veto only. Never infer a navigation, keyword or authorization
+// from a partial or from a failed command.
+const listLead=/^(?:(?:麻烦你?|请你?|你|帮我|给我|替我|先|赶紧|现在|马上|快点?|再|然后|接着|嗯|哎|嘿)[，,。]?){0,5}/u
+function spokenDestination(text:string) {
+  if(text.length>160)return
+  const s=text.replace(/\s/gu,'').replace(listLead,'')
+  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s)
+  if(!route||/[?？]|(?:吗|么|不对|算了|不要|别|取消|先等|说错)/u.test(s))return
+  return route[1]==='知识库'?'knowledge':route[1]==='插件中心'?'integrations':'scheduled'
+}
+function detachedSearch(text:string){
+  if(text.length>160)return false
+  return /^(?:(?:在|从)?(?:这个|当前)?列表(?:里(?:面)?|中|内)?|往?搜索框(?:里|中)?)?(?:搜(?:索|搜|一搜|一下)?|查找|查一下|检索)|^(?:把|将)?(?:搜索词|检索词|关键[词字]|搜索框)(?:更?[换改]|设|输入|清)/u
+    .test(text.replace(/\s/gu,'').replace(listLead,''))
+}
+
 type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
 
 export class CommandController {
@@ -102,6 +119,7 @@ export class CommandController {
   private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
     voice?: { capture:ResearchVoiceRequest; turn:number } }[] = []
   private recentList?: { binding:NonNullable<WorkRequest['binding']>; turn:number; expires:number }
+  private listGoal?:{mode:string;expires:number}
   private planning = new AbortController()
   private activeWork?: WorkRequest
   private activeUI=false
@@ -241,6 +259,7 @@ export class CommandController {
   }
 
   private clearSpeech(error?: string) {
+    this.listGoal=undefined
     this.recentList=undefined
     this.workspace?.clearChoice?.()
     this.clientUI?.clearChoice?.()
@@ -627,6 +646,33 @@ export class CommandController {
       const objection = this.brake.pending
       if (objection) await objection
       if (signal.aborted || this.disposed) return
+      // A commanded destination may have been lost before dispatch. Only
+      // the next unqualified lookup depends on it. Check in speech order,
+      // after queued navigation, and never run past the recognition deadline.
+      const previousList=this.listGoal
+      this.listGoal=undefined
+      if(preferClient&&binding&&!observed?.office&&this.clientUI){
+        const other=typeof cloud==='string'?cloud:''
+        const a=spokenDestination(local),b=spokenDestination(other)
+        const mode=a&&b&&a!==b?'unresolved':a??b
+        if(mode&&mode!==binding.mode&&['scheduled','integrations','knowledge'].includes(binding.mode)){
+          this.listGoal={mode,expires:Date.now()+7000}
+        }else if(!mode&&previousList&&previousList.expires>(heardAt??paused)&&
+            (detachedSearch(local)||detachedSearch(other))&&!(other&&(stopCommand(other)||endListening(other)))){
+          const active=this.activeUI&&this.draining
+          if(active&&!reading.aborted)await new Promise<void>(resolve=>{
+            const done=()=>{reading.removeEventListener('abort',done);resolve()}
+            reading.addEventListener('abort',done,{once:true})
+            active.then(done,done)
+          })
+          if(signal.aborted||this.disposed)return
+          if(this.workspace?.current()?.mode!==previousList.mode){
+            this.failureRevision++
+            if(revision===this.previewRevision)this.displaySpeech('','目标列表还没打开，请说清页面和搜索词',2300)
+            return
+          }
+        }
+      }
       const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
       const following=initial?.following??(opening&&sameBinding(opening.source,binding)?opening:undefined)
       const mode=following?.mode??initial?.mode
@@ -1009,6 +1055,7 @@ export class CommandController {
   }
 
   private cancelTasks(keepVoiceReference = false, keepChoice=false, retainBoard=false) {
+    this.listGoal=undefined
     this.recentList=undefined
     if(this.task)this.feedback()
     if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)

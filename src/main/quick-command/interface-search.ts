@@ -67,6 +67,14 @@ export function scopedSearch(raw: string): Search | undefined {
     if (structured) throw Error(invalid)
     return
   }
+  // Only the object of a search verb may start with this location.
+  // A location inside quotes or a typed keyword is part of the data.
+  const inList=/^(?:搜索|搜一搜|搜搜|搜|查找|检索)(?:一?下)?(?:当前|这个|这份)?列表(?:里面?|中|内)的(.+)$/u.exec(text)
+  if(inList){
+    const word=inList[1]!
+    if(!quoted.test(word)&&(!plainListTerm(word)||/^(?:内容|项目|文件|任务|条目|东西)$|^(?:第[一二三四五六七八九十0-9]|那[个些]|这[个些])|选中|点开|还是|然后|算了|别动|不对|等等/u.test(word)))throw Error(invalid)
+    return {literal:literal(word),reset:[],exact:true}
+  }
   const keep =
     /^(?:(?:按照|按|沿用|保持|在)?(?:当前|现在|此时|目前|现有|已有|原来|这个)(?:的|这批|这些|这个)?(?:筛选条件|条件|范围|列表|结果|分类)(?:不变|下|之内|里|内|中)?[，,。]?(?:再|就|继续|帮我)?)/u.exec(
       text,

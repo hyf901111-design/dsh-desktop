@@ -221,6 +221,50 @@ it('switches categories on the mounted page before the next search and leaves ex
   } finally {await page.close()}
 })
 
+it.each([
+  ['knowledge','library','memory','选标签经验记忆','选标签，经验记忆。'],
+  ['knowledge','library','memory','请选一下页签里面那个经验记忆','请选一下页签里面那个经验记忆。'],
+  ['integrations','category','apps','帮我选分类里的应用','帮我选分类里的应用。'],
+  ['scheduled','status','paused','点状态里的已暂停','点状态里的已暂停。'],
+])('selects the given role and label only inside the active list %s %s %s',async (surface,field,value,local,remote)=>{
+  const {run,page,probe,state,navigate,interpret}=await fixture(surface)
+  try{
+    expect(controlIntent(local)).toMatchObject({names:[field+'.'+value],area:'center'})
+    expect(controlIntent(remote)).toMatchObject({names:[field+'.'+value],area:'center'})
+    for(const mismatch of [local+'吗？','他说'+local,local+'，等等',local+'再选全部','我不'+local]){
+      await expect(run(remote,mismatch)).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    await run(remote,local)
+    expect((await probe({})).selected).toMatchObject({[field]:value})
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate.mock.calls[0]![0]).toMatchObject({kind:'visible'})
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it.each(['scheduled','integrations'])('separates the spoken list location from a literal query in %s',async surface=>{
+  const {run,page,probe,state}=await fixture(surface)
+  try{
+    const field=page.locator(surface==='scheduled'?'.st-search input':'.ig-search input[name=query]').first()
+    const before=(await probe({})).selected
+    for(const [text,term] of [
+      ['再搜一下列表里的供应商','供应商'],
+      ['搜索当前列表中的活动预算','活动预算'],
+      ['帮我查找这个列表里面的邀约','邀约'],
+      ['搜索“列表里的账单”','列表里的账单'],
+    ]){
+      await run(text+'。',text)
+      expect(await field.inputValue(),text).toBe(term)
+    }
+    await expect(run('搜一下列表里的展览','搜一下列表里的展厅')).rejects.toThrow()
+    expect(await field.inputValue()).toBe('列表里的账单')
+    expect((await probe({})).selected).toMatchObject(before??{})
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
 it('binds a fronted option to its exact selector before accepting a trailing selection verb', async () => {
   const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
   try {

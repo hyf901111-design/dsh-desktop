@@ -98,6 +98,17 @@ function spokenChoice(text: string): ControlLookup | undefined {
   // This lead-in is valid only before the action on a closed tab name.
   // It must not grant access to a row, pointer or generic button.
   const body = text.replace(/^来吧,?(?=(?:切换?到|点|选))/u,'').replace(choiceIntro, '')
+  // A spoken role precedes its label in “选分类里的应用”. Bind only
+  // one known center option. This never names a rail button, a user tab,
+  // an arbitrary control or a destination on another page.
+  const role=/^(?:点击|点按|点|选择|选中|选)(?:一下|下)?,?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?(?:[这那]个)?,?([\p{Script=Han}a-z]{2,4}?)(?:吧|呗)?$/u.exec(body)
+  if(role){
+    const field=role[1]!.startsWith('类')?'category':role[1]!.endsWith('状态')?'status':undefined
+    const options=[...choiceLabels].filter(([name,title])=>
+      (!field||name.startsWith(field+'.'))&&title.toLowerCase()===role[2])
+    if(options.length===1)return {names:[options[0]![0]],area:'center'}
+    return
+  }
   // “这里” qualifies the current surface. Do not navigate to another
   // page (and reset its search) in order to satisfy this instruction.
   const here = /^(?:在)?插件中心(?:这里|这儿|这边|里面|里),?(?:请你?|给我|替我|帮我)?(?:显示|切换?到|选中|选择|选|换到)(插件|应用|技能|mcp)(?:[这那]一?个?)?(?:分类|类别|类|标签页?|页签)(?:吧|呗)?(?:,?(?:马上|赶紧|现在就|立刻)切换?)?$/u.exec(body)

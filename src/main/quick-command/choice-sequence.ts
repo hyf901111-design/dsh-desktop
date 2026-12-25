@@ -107,7 +107,7 @@ const explicitPair = new RegExp(pairHead +
 const subpagePair = new RegExp(pairHead +
   '(?:进入|进到|转到|回到)(' + tabNames.join('|') + ')' +
   '的?(?:[这那](?:一?个|一)?)?(页|页面|标签页?|页签|选项卡)$', 'u')
-const selectRole = '(?:点击|点按|点|选择|选中|选)(?:一下|下)?[，,]?(标签页?|页签|选项卡|分类|类别|(?:任务)?状态)[，,]?'
+const selectRole = '(?:点击|点按|点|选择|选中|选)(?:一下|下)?[，,]?(标签页?|页签|选项卡|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?(?:[这那]个)?[，,]?'
 const roleFirst = new RegExp(pairHead + selectRole + '(' + tabNames.join('|') + ')$', 'u')
 // “把标签换成…” selects an existing tab. The preceding destination
 // owns that tab. No new label, user text or mutation verb is allowed.
