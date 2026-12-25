@@ -421,9 +421,21 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       if (remaining <= 0) throw new PublicDataError('TIMEOUT', '欧洲央行参考汇率响应超时');
       return fetchSource(req, { currency, limit }, signal, remaining);
     }
+    if (req.source.id === 'crossref' && args.parameters?.issn) {
+      // Crossref's total can exceed the number of returned items. Only
+      // retry a short page inside the original deadline, never broaden
+      // the request or concatenate pages whose ordering could differ.
+      const deadline = now() + timeoutMs;
+      try { return await fetchSource(req, args.parameters, signal, timeoutMs); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (error?.code !== 'INCOMPLETE_JOURNAL' || deadline - now() <= 1000) throw error;
+        return fetchSource(req, args.parameters, signal, deadline - now(), deadline);
+      }
+    }
     return fetchSource(req, args.parameters ?? {}, signal, timeoutMs);
   }
-  async function fetchSource({ source, endpoint, normalize, headers }, parameters, signal, budget) {
+  async function fetchSource({ source, endpoint, normalize, headers }, parameters, signal, budget, deadline) {
     const providerId = new URL(endpoint).hostname;
     // A location forecast is one resource for every horizon. Re-slice the
     // same source at read time so an expired hour cannot remain in view.
@@ -453,6 +465,10 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
       if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
       await pace(providerId, signal);
+      if (deadline !== undefined) {
+        budget = deadline - now();
+        if (budget <= 0) throw new PublicDataError('TIMEOUT', '期刊检索时间已用尽，请稍后重试');
+      }
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
       const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), budget);
@@ -503,6 +519,12 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         }
         catch { throw new PublicDataError('INVALID_RESPONSE', '来源返回了无法核验的数据，请换用适用来源或稍后重试'); }
         if (!Array.isArray(normalized.records) || normalized.records.length > 100) throw new PublicDataError('INVALID_RESPONSE', '来源记录不符合数量约束');
+        // Do not retain a partial ISSN page for the full journal cache TTL.
+        if (source.id === 'crossref' && normalized.coverage) {
+          const expected = Math.min(normalized.coverage.limit, normalized.coverage.total);
+          if (normalized.records.length < expected) throw new PublicDataError('INCOMPLETE_JOURNAL',
+            'Crossref 本次只返回 ' + normalized.records.length + ' / ' + expected + ' 篇，未缓存这批不完整的期刊记录。');
+        }
         const ttl = ttlFor(response);
         const result = { version: 1, source: source.name, sourceId: source.id, sourceUrl: endpoint, documentation: source.documentation, ...normalized, receivedAt: new Date(now()).toISOString(), cacheHit: false, nextRefreshSeconds: Math.ceil(ttl), limitations: source.limitations, rights: source.rights, quality: normalized.records.length ? 'source-response' : 'empty-result', delivery: 'snapshot; no automatic component refresh binding' };
         const entry = { result:structuredClone(result), expiresAt:now()+ttl*1000 };

@@ -115,6 +115,8 @@ live('keeps DOI links and printed date precision for one Crossref journal and re
   const {q}=feed.sources
   expect(q.sourceId).toBe('crossref')
   expect(q.coverage.issn).toBe(issn)
+  expect(q.cacheHit).toBe(true)
+  expect(q.records).toHaveLength(Math.min(q.coverage.limit,q.coverage.total))
   for(const [i,item] of feed.data.items.entries()){
     const article=q.records[i]
     expect(item.title).toEqual(article.title)
@@ -129,6 +131,9 @@ live('keeps DOI links and printed date precision for one Crossref journal and re
   expect(archive.fixedHistory).toBe(true)
   expect(archive.recipe).toBeUndefined()
   expect(archive.data.items).toHaveLength(limit)
+  const archived=await client.query({operation:'query',...source({year:2024})[0]})
+  expect(archived.cacheHit).toBe(true)
+  expect(()=>materializeComponentMapping(feed.recipe.mapping,{q:archived})).toThrow(/期刊、出版年/)
   for(const article of archive.data.items)expect(article.date).toMatch(/^2024\b/)
 },60000)
 

@@ -32,9 +32,11 @@ export function journalArticles(mapping,response){
     endpoint.searchParams.get('sort')!=='published'||endpoint.searchParams.get('order')!=='desc'||
     endpoint.searchParams.get('rows')!==String(limit)||!through||through>end.slice(0,10)||
     !coverage||coverage.issn!==issn||coverage.year!==year||coverage.limit!==limit||
-    !Number.isInteger(coverage.total)||!Array.isArray(records)||!records.length||
-    records.length!==Math.min(limit,coverage.total))
-   throw Error('未取得对应期刊、出版年和条数范围的完整来源，不能用其他结果填补。')
+    !Number.isInteger(coverage.total)||coverage.total<0||!Array.isArray(records))
+   throw Error('期刊、出版年或检索条件与对应的 Crossref 来源不符。')
+ const expectedCount=Math.min(limit,coverage.total)
+ if(!expectedCount||records.length!==expectedCount)
+   throw Error(expectedCount?'Crossref 期刊记录数不符，收到 '+records.length+' 篇，应为 '+expectedCount+' 篇。':'该出版范围内没有可用的期刊记录。')
  const seen=new Set()
  const items=records.map(r=>{
    if(!r||r.issn!==issn||r.type!=='journal-article'||!r.title||!r.doi||!r.url||
