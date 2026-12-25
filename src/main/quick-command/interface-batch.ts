@@ -429,6 +429,15 @@ function boxWitness(literal: string, heard: string, term: string, view: Interfac
   if (!a.endsWith(term) || !b.endsWith(term)) return false
   const head = a.slice(0, -term.length)
   const other = b.slice(0, -term.length)
+  // One final transcript must contain an explicit field, the other
+  // the same verb, address and visible literal. Only compare the final
+  // syllable of a public field name. Never compare the data by sound.
+  if (/(?:搜索|检索)词(?:改[为成]|换成)$/u.test(head) && head.length === other.length &&
+      head.slice(0,-3) === other.slice(0,-3) && head.slice(-2) === other.slice(-2) &&
+      sameLabel('词',other.slice(-3,-2))) {
+    return group.names.filter(name=>name.includes(term)).length === 1 &&
+      !group.names.some(name=>name.includes(other.slice(-3) + term))
+  }
   if (!/搜索框填[上入]$/u.test(head) || head.length !== other.length ||
       head.slice(0, -3) !== other.slice(0, -3) || head.at(-1) !== other.at(-1)) return false
   const action = other.slice(-3, -1)

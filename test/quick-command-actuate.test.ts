@@ -1574,6 +1574,30 @@ it('repairs only the redundant box noun in a complete option plus literal, with 
   } finally {await page.close()}
 })
 
+it('corroborates a disputed keyword field only with the identical verb and one visible spelling',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  const input=page.locator('.st-search input')
+  try{
+    const first='再把搜索词换成潮汐'
+    const device='再把搜索磁换成潮汐'
+    for (const other of [device.replace('潮汐','潮夕'),device.replace('换成','改成'),device.replace('磁','窗'),
+      device.replace('搜索','检索'),device+'吗',device+'然后清空',device+'先别动','别'+device]){
+      await run(first,other).catch(()=>{})
+      expect(await input.inputValue(),other).toBe('')
+    }
+    await expect(run('请把检索词改成社区','请把检索瓷改成社区')).rejects.toThrow()
+    await run(first+'。',device)
+    expect(await input.inputValue()).toBe('潮汐')
+    await expect(run('请把检索词改成潮汐','请把检索瓷改成潮汐')).rejects.toThrow()
+    await run('清空搜索框')
+    await run('请把检索瓷改成核验','请把检索词改成核验。')
+    expect(await input.inputValue()).toBe('核验')
+    expect((await probe({})).selected?.status).toBe('all')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('resolves a misheard search-box action only against a literal verb and the same visible term',async()=>{
   const {page,run,probe,navigate,state}=await fixture('scheduled')
   const input=page.locator('.st-search input')
