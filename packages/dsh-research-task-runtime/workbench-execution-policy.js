@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
+import { planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, priceComparison, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -598,6 +598,12 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         !pastedBlocks.length && currentUser>=0 &&
         tools.some(t=>t.name==='public_data_query')) {
       const reads=events.slice(currentUser+1).filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      if(reads.every(e=>e.type==='tool/call'&&e.data?.name==='public_data_query')){
+        const prices=priceComparison(human.text,observedSources)
+        if(prices&&!reads.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
+        if(prices?.views.length)return bindingPlanningContext(request,tools,prices.views,
+          '逐项核对本轮名称和范围。若匹配，直接提交一个 type="market"、binding="equity-prices"、layout="wide"。组件内计算相对变化、切换基准、排序并提供原表，省略 compose，无需重查、HTML 或另列静态表。')
+      }
       if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
         const reader=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
           ctx.tools?.get?.(t.name,agent)?.[builtinTushareRead]===true)

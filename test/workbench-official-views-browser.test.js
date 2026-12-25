@@ -6,7 +6,7 @@ import { createPublicDataClient } from '../packages/dsh-research-task-runtime/pu
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
-import { planningBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { planningBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
@@ -732,6 +732,83 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await host.evaluate((e,detail)=>e.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),current)
       expect(await state()).toEqual(current)
       await check(1,18,true)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+    })
+  },90000)
+
+  it('changes the basis on real Tencent quotes without substituting the published daily percentage',async()=>{
+    const text='做一张腾讯行情工作台，美的集团、格力电器、海尔智家，最新价相对今开的涨幅共用零点；列出两边原价，每分钟更新。'
+    const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sz000333','sz000651','sh600690']})}
+    const response=await client.query(args)
+    const observed=[{tool:'public_data_query',args,response}]
+    const [v]=workbenchBindings(text,observed)
+    expect(v?.id).toBe('equity-prices')
+    expect(workbenchBindings(text.replace('海尔智家','宁德时代'),observed)).toEqual([])
+    expect(workbenchBindings(text.replace('海尔智家','海尔智家、宁德时代'),observed)).toEqual([])
+    for(const extra of ['，另外也查宁德时代','，再看看比亚迪','，这四只股票都要','，今天9:30的价格']){
+      expect(workbenchBindings(text+extra,observed),extra).toEqual([])
+    }
+    const panel={type:'market',title:'家电盘中表现',publicData:v.publicData}
+    // The market may move after the identity lookup. Check the exact
+    // response consumed by the renderer, including its later timestamp.
+    let quote
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},{
+      ...client,query:async(...params)=>{quote=await client.query(...params);return quote}
+    })
+    expect(result.recipe.intervalMinutes).toBe(1)
+    expect(result.recipe.requests).toHaveLength(1)
+    expect(result.data.rows).toHaveLength(3)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const view=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const rows=data.rows
+      for(const row of rows){
+        const t=quote.records.find(r=>r.code===row[1])
+        expect(row).toEqual([t.name,t.code,t.price??null,t.open??null,t.previousClose??null,t.high??null,t.low??null,t.time,t.changePercent??null])
+      }
+      await control('move-1').click()
+      let zero
+      for(const col of [3,4,5,6]){
+        await control('move-base-'+col).click()
+        expect((await view()).s).toBe(rows[1][1])
+        const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
+          a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)
+        for(const [rank,{i,v}] of list.entries()){
+          const item=host.locator('.move-item').nth(rank)
+          expect(await item.getAttribute('data-key')).toBe('move-'+i)
+          const label=await item.locator('.move-pct').textContent()
+          if(v===null)expect(label).toBe('—')
+          else expect(Number(label.replace('−','-').replace('%',''))).toBeCloseTo(v,2)
+          const box=await item.locator('.move-track').boundingBox()
+          zero??=box.x+box.width/2
+          expect(box.x+box.width/2).toBeCloseTo(zero,1)
+          expect(await item.getAttribute('aria-label')).toContain(rows[i][7])
+        }
+      }
+      if(width<400){
+        await page.setViewportSize({width:288,height:330})
+        await control('move-next').waitFor()
+        const items=host.locator('.move-item')
+        await items.first().click()
+        for(let i=1;i<rows.length;i++){
+          await control('move-next').press('Enter')
+          expect(await items.nth(i).getAttribute('aria-pressed')).toBe('true')
+          await expect.poll(()=>items.nth(i).evaluate(el=>{
+            const body=el.parentElement,box=el.getBoundingClientRect()
+            return box.top>=body.firstElementChild.getBoundingClientRect().bottom-1&&
+              box.bottom<=body.getBoundingClientRect().bottom+1
+          })).toBe(true)
+        }
+        expect(await control('move-next').getAttribute('aria-disabled')).toBe('true')
+      }
+      const saved=await view()
+      expect(saved.ratio).toBe('ratio: 2/6 change')
+      await control('original').click()
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      expect(await view()).toEqual(saved)
+      expect(await control('move-base-6').getAttribute('aria-pressed')).toBe('true')
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
     })
   },90000)

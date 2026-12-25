@@ -21,7 +21,7 @@ export function ratioSpace(measures){
  if(!fields.length)return
  const signature=(a,b,u)=>'ratio: '+a.column+'/'+b.column+' '+u
  function evaluate(token){
-  const match=/^ratio: (\d+)\/(\d+) (1|100|1000|10000|%)$/u.exec(token)
+  const match=/^ratio: (\d+)\/(\d+) (1|100|1000|10000|%|change)$/u.exec(token)
   if(!match&&token!=='ratio')return
   const a=match?fields.find(d=>d.column===Number(match[1])):fields[0]
   if(!a)return
@@ -30,12 +30,15 @@ export function ratioSpace(measures){
   if(!b)return
   const count=group(a)==='count'
   const scales=count?['1','%','100','1000','10000']:['1','%']
-  const unit=match?match[3]:'1'
+  const relative=!count&&a.record?.quote&&a.name==='最新价'
+  if(relative)scales.push('change')
+  const unit=match?match[3]:relative?'change':'1'
   if(!scales.includes(unit))return
   const multiple=unit==='%'?100:Number(unit)
   const items=a.series.map(({name,values:[y]},i)=>{
    const x=b.series[i].values[0]
-   const v=Number.isFinite(x)&&x>0&&Number.isFinite(y)?y/x*multiple:NaN
+   const valid=Number.isFinite(x)&&x>0&&Number.isFinite(y)
+   const v=!valid?NaN:unit==='change'?(y>0?(y/x-1)*100:NaN):y/x*multiple
    return {x,y,name,i,value:Number.isFinite(v)?v:null}
   })
   const ranked=items.slice().sort((l,r)=>{

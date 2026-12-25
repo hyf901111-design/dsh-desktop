@@ -1,0 +1,196 @@
+export const priceMoveStyle=`
+.move-surface{container:prices / inline-size;flex:2 1 min(430px,100%)}
+.price-moves{display:grid;gap:10px;font-variant-numeric:tabular-nums;font-size:13px}
+.price-toolbar,.price-bases,.price-summary,.move-detail{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+.price-toolbar{justify-content:space-between}
+.price-bases{gap:3px;flex-wrap:nowrap}
+.price-bases .hint{padding-right:5px}
+.price-base{white-space:nowrap;min-height:30px;padding-inline:9px}
+.price-base[aria-pressed=true]{color:var(--sherlock-link,var(--primary));font-weight:620;box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 22%,transparent) inset}
+.price-summary{font-size:12px;gap:2px 12px}
+.price-moves .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
+.price-moves .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
+.price-summary span,.move-item b{color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
+.move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(76px,1.1fr) repeat(2,82px) minmax(76px,2.5fr) 76px}
+.move-line{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;column-gap:16px;padding:6px 7px;
+ border-bottom:1px solid var(--rule);text-align:right;width:100%;max-width:none;border-radius:0}
+.move-heading{position:sticky;top:0;z-index:1;background:var(--paper);color:var(--muted);font-size:12px}
+.move-line .stock{display:flex;gap:2px 9px;flex-wrap:wrap;align-items:baseline;text-align:left}
+.move-line .quote-pair{display:none}
+.move-item .stock strong{font-size:14px;font-weight:530}
+.move-item .ticker{color:var(--muted);font-size:11px;letter-spacing:.02em}
+.move-item{min-height:50px;font-size:14px}
+.move-item[aria-pressed=true] .stock strong{font-weight:640}
+.move-item[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
+.move-ruler{display:flex;justify-content:space-between;align-items:center;white-space:nowrap;position:relative;font-size:11px}
+.move-ruler span:nth-child(2){position:absolute;left:50%;transform:translateX(-50%)}
+.move-track{position:relative;display:block;align-self:stretch;min-height:22px;margin-block:-6px}
+.move-track::before{content:'';position:absolute;height:100%;width:1px;left:50%;top:0;background:color-mix(in srgb,var(--muted) 75%,transparent)}
+.move-track::after{content:'';position:absolute;inset:50% 0 auto;border-top:1px solid var(--rule);z-index:-1}
+.move-track i{position:absolute;height:10px;top:calc(50% - 5px);background:var(--sign,var(--muted));border-radius:2px}
+.move-track i.even{min-width:7px;height:7px;top:calc(50% - 3px);transform:translateX(-50%);border-radius:50%}
+.move-pct{text-align:right;font-weight:590}
+.move-heading .move-pct{font-weight:510}
+.move-detail{gap:3px 10px;line-height:1.7}
+.move-pager{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--muted);white-space:nowrap}
+.move-step{font-size:14px;min-width:26px;min-height:26px;line-height:1;padding:4px;text-align:center;color:var(--ink)}
+.move-step[aria-disabled=true]{opacity:.48;color:var(--muted);cursor:default}
+.move-formula{margin-inline-start:auto;font-size:13px;text-align:right}
+@container prices (max-width:595px){
+ .move-grid{grid-template-columns:minmax(68px,1fr) minmax(126px,1.3fr) minmax(76px,2fr) 70px}
+ .move-line{column-gap:12px}
+ .move-line .quote-basis,.move-line .quote-now{display:none}
+ .move-line .quote-pair{display:block;font-size:12px}
+ .move-ruler span:not(:nth-child(2)){visibility:hidden;font-size:0}
+ .price-summary{display:none}
+}
+@container prices (max-width:448px){
+ .price-moves{gap:7px}
+ .price-base{padding-inline:7px}
+ .move-grid{grid-template-columns:minmax(112px,1.3fr) minmax(54px,1fr) 69px}
+ .move-line{column-gap:11px;padding-inline:5px}
+ .move-line .quote-pair{grid-column:1;text-align:left}
+ .move-heading .stock,.move-item .ticker{display:none}
+ .move-item .quote-pair{grid-row:2;color:var(--muted)}
+ .move-item .move-track,.move-item .move-pct{grid-row:1 / span 2}
+ .move-track{grid-column:2}
+ .move-pct{grid-column:3}
+ .move-formula{width:100%;margin:0;text-align:left}
+ .move-detail{gap:0 8px}
+ .move-pager{margin-left:auto}
+}
+@container prices (max-width:310px){
+ .price-base{padding-inline:6px;font-size:12px}
+ .price-bases{gap:1px;flex-wrap:wrap}
+ .price-bases .hint{padding-right:2px}
+ .move-item,.move-item .stock strong{font-size:13px}
+ .move-line{column-gap:7px;padding-inline:4px}
+ .move-grid{grid-template-columns:minmax(99px,1.5fr) minmax(32px,1fr) 61px}
+ .move-formula{font-size:12px}
+}
+`
+
+// Returns compare one price with another on the same security. All
+// rows share a symmetric scale; sorting never changes the zero point.
+export function drawPriceMove(slot,ui,view,set){
+ const {el,btn,named,person,choose,data}=ui
+ const {a,b,items,ranked,other}=view
+ const quote=a.record.quote,unit=a.unit
+ const host=el(slot,'div','price-moves')
+ const toolbar=el(host,'div','price-toolbar')
+ const filters=el(toolbar,'div','price-bases')
+ filters.setAttribute('role','group')
+ filters.setAttribute('aria-label',a.name+'相对哪一个价格')
+ el(filters,'span','hint',a.name+'相对')
+ for(const ref of other){
+  const field=btn(filters,'price-base',ref.name,()=>set(ref),'move-base-'+ref.column)
+  field.setAttribute('aria-pressed',String(ref===b))
+  named(field,'按'+a.name+'相对'+ref.name+'的变化率排序')
+ }
+ const valid=items.filter(r=>r.value!==null)
+ const above=valid.filter(r=>r.value>0).length
+ const below=valid.filter(r=>r.value<0).length
+ const flat=valid.length-above-below
+ const summary=el(toolbar,'div','price-summary')
+ for(const [count,label,css] of [[above,'涨','rise'],[flat,'平',''],[below,'跌','fall'],[items.length-valid.length,'不可比','']]){
+  if(count)el(summary,'span',css,count+' '+label)
+ }
+ // Keep scale fixed across basis switches for this edition. A tiny
+ // pullback from the daily high must not grow when it is selected.
+ const levels=other.flatMap(ref=>items.map(({i,y})=>{
+  const x=ref.series[i].values[0]
+  const v=x>0&&y>0?Math.abs((y/x-1)*100):0
+  return Number.isFinite(v)?v:0
+ }))
+ const max=Math.max(0,...levels)
+ const step=max?10**(Math.floor(Math.log10(max))-1)||max:1
+ const extent=max?Math.ceil(max/step)*step:0
+ const digits=n=>Math.min(10,Math.max(2,n?1-Math.floor(Math.log10(Math.abs(n))):2))
+ const pct=n=>n===null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(digits(n))+'%'
+ const price=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—'
+ const grid=el(host,'div','move-grid')
+ const head=el(grid,'div','move-line move-heading')
+ if(extent)grid.title='同一批报价共用刻度 '+pct(-extent)+' 至 '+pct(extent)
+ el(head,'span','stock','名称')
+ el(head,'span','quote-pair',b.name+' → 现价（'+unit+'）')
+ el(head,'span','quote-basis',b.name+'（'+unit+'）')
+ el(head,'span','quote-now',a.name+'（'+unit+'）')
+ const axis=el(head,'span','move-ruler')
+ el(axis,'span','',extent?pct(-extent):'')
+ el(axis,'span','','0')
+ el(axis,'span','',extent?pct(extent):'')
+ el(head,'span','move-pct','变化率 ↓')
+ for(const item of ranked){
+  const {name,value,x,y,i}=item
+  const side=value>0?'rise':value<0?'fall':''
+  const row=btn(grid,'move-line move-item '+side,'',()=>choose(i),'move-'+i)
+  row.setAttribute('aria-pressed',String(person===i))
+  const stock=el(row,'span','stock')
+  el(stock,'strong','',name)
+  el(stock,'span','ticker',data.rows[i][quote.code])
+  el(row,'span','quote-pair',price(x)+' → '+price(y))
+  el(row,'span','quote-basis',price(x))
+  el(row,'span','quote-now',price(y))
+  const track=el(row,'span','move-track')
+  if(value!==null){
+   const mark=el(track,'i',value===0?'even':'')
+   const width=extent?50*Math.abs(value)/extent:0
+   mark.style.left=(value>=0?50:50-width)+'%'
+   mark.style.width=width+'%'
+  }
+  el(row,'b','move-pct',pct(value))
+  named(row,name+'，'+data.rows[i][quote.time]+'，'+b.name+price(x)+unit+'，'+a.name+price(y)+unit+
+   '，'+(value===null?'不可比，不参与排名':'相对变化 '+pct(value)))
+  row.addEventListener('keydown',event=>{
+   const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
+   if(!step||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+   event.preventDefault()
+   const all=[...grid.querySelectorAll('button')]
+   all[all.indexOf(row)+step]?.focus()
+  })
+ }
+ const s=items[person]??ranked[0]
+ const record=data.rows[s.i]
+ const detail=el(host,'div','move-detail')
+ detail.setAttribute('role','status')
+ el(detail,'strong','',s.name)
+ el(detail,'span','hint',record[quote.code]+' · '+record[quote.time].slice(-8))
+ const cursor=ranked.findIndex(r=>r.i===s.i)
+ const nav=el(detail,'div','move-pager')
+ nav.setAttribute('role','group')
+ nav.setAttribute('aria-label','按当前顺序查看报价')
+ const addStep=(delta,key,icon,label)=>{
+  const next=ranked[cursor+delta]
+  const go=btn(nav,'move-step',icon,()=>{if(next)choose(next.i)},'move-'+key)
+  named(go,next?label+'，'+next.name:label)
+  go.setAttribute('aria-disabled',String(!next))
+ }
+ addStep(-1,'prev','↑','上一行')
+ const index=el(nav,'span','',cursor+1+' / '+ranked.length)
+ index.setAttribute('aria-label','第 '+(cursor+1)+' 行，共 '+ranked.length+' 行')
+ addStep(1,'next','↓','下一行')
+ nav.hidden=true
+ const text=s.value===null?(s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'):
+  '（'+price(s.y)+' ÷ '+price(s.x)+' − 1）× 100% = '+pct(s.value)
+ el(detail,'span','move-formula',text).dataset.key='move-math'
+ // Hold the selected quote and its arithmetic together when the
+ // card is short. Follow the same code after a sort or a resize.
+ const selected=grid.querySelector('[aria-pressed=true]')
+ const fit=()=>{
+  if(!grid.isConnected||!grid.clientWidth)return
+  const top=grid.getBoundingClientRect().top+window.scrollY
+  const end=host.getBoundingClientRect().bottom-grid.getBoundingClientRect().bottom
+  const height=Math.floor(window.innerHeight-top-end-12)
+  const atLeast=head.offsetHeight+2*(selected?.offsetHeight||50)
+  grid.style.maxHeight=Math.max(atLeast,height)+'px'
+  grid.style.scrollPaddingTop=head.offsetHeight+'px'
+  nav.hidden=grid.scrollHeight<=grid.clientHeight+1
+  if(selected){
+   const y=selected.getBoundingClientRect().top-grid.getBoundingClientRect().top
+   if(y<head.offsetHeight)grid.scrollTop+=y-head.offsetHeight
+   else if(y+selected.offsetHeight>grid.clientHeight)grid.scrollTop+=y+selected.offsetHeight-grid.clientHeight
+  }
+ }
+ ui.onResize(host,fit)
+ requestAnimationFrame(fit)
+}

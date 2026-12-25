@@ -20,7 +20,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',depth:'分层震级',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
   ledger:year?'年度对照':'同期对照',
-  age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',peaks:'极值对照',
+  age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',peaks:'极值对照',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
  const caption=parts=>{
@@ -130,6 +130,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(d.series.length===2||included.includes('pair'))suggest('scatter')
    if(!included.includes('pair')&&!included.includes('where')&&!included.includes('scatter'))suggest('slope')
   }else if(included.includes('where'))add('angle-turn',['focus','turn'],'走势与极值')
+ }else if(d.record?.quote){
+  if(!included.includes('ratio'))suggest('ratio')
+  if(!included.includes('matrix'))suggest('matrix','matrix: 2=value 3=value 4=value 5=dot 6=dot')
+  if(available.includes('order'))suggest('order')
  }else if(multi||geo){
   if(geo){
    if(!included.includes('where'))suggest('map')

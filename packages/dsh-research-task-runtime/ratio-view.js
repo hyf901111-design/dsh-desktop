@@ -16,7 +16,7 @@ export function drawRatio(slot,ui,space,view,change){
  el(form,'span','hint','÷')
  field(other,b,'b',d=>set(a,d,unit))
  named(btn(form,'ratio-swap','⇄',()=>set(b,a,unit),'ratio-swap'),'交换分子与分母')
- const scale=u=>u==='%'?'百分比':u==='1'?'倍数':'每 '+Number(u).toLocaleString('zh-CN')
+ const scale=u=>u==='change'?'相对变化':u==='%'?'百分比':u==='1'?'倍数':'每 '+Number(u).toLocaleString('zh-CN')
  pick(form,scales.map(scale),scales.indexOf(unit),'显示口径',i=>set(a,b,scales[i]),'ratio-scale')
  const exact=n=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:14}):'缺测'
  const value=v=>{

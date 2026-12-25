@@ -4,6 +4,7 @@
 const specs={
  'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
  'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
+ 'equity-prices':{source:'tencent-quotes',max:1,minMinutes:1,standard:1},
  'repository-packages':{source:['github-repo','npm-downloads'],max:16,minMinutes:60,standard:1440},
  'usgs-earthquakes':{source:'usgs-earthquakes',max:1,minMinutes:5,standard:30},
  'met-hourly':{source:'met-weather',max:6,minMinutes:60,standard:60},
@@ -71,6 +72,11 @@ export function measurementPanel(config){
    args={package:p.package,period:p.period}
    identities.push('npm:'+p.package)
    ranges.add(p.period)
+  }else if(source==='tencent-quotes'){
+   check(only(p,['symbols'])&&Array.isArray(p.symbols)&&p.symbols.length>=2&&p.symbols.length<=12&&unique(p.symbols)&&
+    p.symbols.every(s=>typeof s==='string'&&/^(?:sh6|sz[03])\d{5}$/u.test(s)),'请提供已核实的 2 至 12 只沪深 A 股代码。')
+   args={symbols:p.symbols.slice()}
+   identities.push(source)
   }else if(source==='usgs-earthquakes'){
    check(only(p,['limit','minMagnitude'])&&positive(p.limit)&&p.limit<=100&&Number.isFinite(p.minMagnitude)&&
     p.minMagnitude>=-2&&p.minMagnitude<=10,'请指定震级下限和最多 100 个事件。')
@@ -156,6 +162,36 @@ function stampOf(samples){
  const received=samples.map(({r})=>r.receivedAt).sort()
  const first=dateTime(received[0]),last=dateTime(received.at(-1))
  return first===last?last:first+' 至 '+last
+}
+
+// Keep the vendor's daily return as a distinct published column. Never
+// substitute it for a comparison with today's open, high or low.
+function priceRows({p,r}){
+ const {symbols}=p
+ check(r.records.length===symbols.length&&!r.missingSymbols?.length&&
+  r.sourceUrl==='https://qt.gtimg.cn/?q='+encodeURIComponent(symbols.join(',')),
+  '未取得整组证券的原始报价，本次不更新排名。')
+ const numberOrNull=v=>v==null||Number.isFinite(v)
+ const facts=symbols.map(symbol=>{
+  const a=r.records.find(x=>x?.symbol===symbol)
+  check(a&&a.code===symbol.slice(2)&&clean(a.name,48)&&a.currency==='CNY'&&a.priceUnit==='CNY'&&
+   a.timezone==='Asia/Shanghai'&&/^\d{4}-\d\d-\d\d (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u.test(a.time)&&
+   isoDate(a.time.slice(0,10))&&[a.price,a.open,a.previousClose,a.high,a.low].every(v=>numberOrNull(v)&&(v==null||v>=0))&&
+   numberOrNull(a.changePercent),'证券代码、人民币单价或北京时间未通过校验。')
+  return a
+ })
+ const times=facts.map(a=>a.time).sort()
+ check(unique(facts.map(a=>a.name))&&times[0].slice(0,10)===times.at(-1).slice(0,10),
+  '报价交易日期未对齐或简称重复，本次不更新跨证券比较。')
+ const asOf='腾讯财经 · '+times[0]+(times.at(-1)===times[0]?'':'–'+times.at(-1).slice(-8))+'（北京时间）'
+ const labels=['最新价','今开','昨收','最高价','最低价']
+ return {asOf,sources:[{label:'腾讯财经 · 报价',url:r.sourceUrl}],
+  columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）'],
+  rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null]),
+  note:'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。',
+  exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%')],{
+   identity:1,detail:[7],order:'high',quoteTime:7
+  })}
 }
 
 function earthquakes({p,r},local){
@@ -256,6 +292,7 @@ export function measurementRows(mapping,results){
  const local=timeZone==='Asia/Shanghai'
  const view=profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):
+  profile==='equity-prices'?priceRows(samples[0]):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))
  return {version:1,type:'market',variant:'table',title:mapping.title,...view}
@@ -272,6 +309,9 @@ export function assertObservationProgress(prior,next){
  if(b.windowEnd&&a.windowEnd)
   check(seconds(b.windowEnd)>=seconds(a.windowEnd),'本次查询窗口较早，已保留较新的记录。')
  if(b.through&&a.through)check(b.through>=a.through,'统计截止日早于上次，已保留较新的统计。')
+ if(a.quoteTime!==undefined)check(b.quoteTime===a.quoteTime&&prior.rows.length===next.rows.length&&
+  prior.rows.every((row,i)=>row[a.identity]===next.rows[i][b.identity]&&row[a.quoteTime]<=next.rows[i][b.quoteTime]),
+  '证券列表变化或报价早于上次，已保留最近的整组数据。')
  if(a.registry?.observed)check(b.registry?.observed?.length===a.registry.observed.length&&
   b.registry.observed.every((date,i)=>seconds(date)>=seconds(a.registry.observed[i])),
   '仓库获取时间较早，已保留原来的排名。')

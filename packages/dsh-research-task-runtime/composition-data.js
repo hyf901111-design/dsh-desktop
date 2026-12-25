@@ -93,6 +93,11 @@ export function compositionData(data) {
     link!==undefined&&!text(link)||fields.some(f=>!numeric(f.field))||
     !distinct([identity,...fields.map(f=>f.field),...detail,...(description===undefined?[]:[description])]))return []
   const record={detail,description,eventTime,link}
+  const quote=descriptor.quoteTime
+  if(column(quote)&&detail.includes(quote)&&columns[quote]==='最后报价（北京时间）'&&
+     columns[identity]==='代码'&&rows.every(r=>/^\d{6}$/u.test(r[identity])&&/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u.test(r[quote]))){
+   record.quote={time:quote,code:identity}
+  }
   const registry=descriptor.registry
   if(link==='原仓库'&&columns[0]==='仓库'&&registry&&column(registry.column)&&
      detail.includes(registry.column)&&columns[registry.column]==='npm 包名'&&
@@ -135,7 +140,9 @@ export function compositionData(data) {
   }
   return fields.flatMap(({name,unit,field})=>{
    const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
-   return series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]
+   // An entirely missing reference still has to show “不可比”. Never
+   // silently substitute another denominator during refresh.
+   return record.quote||series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]
   })
  }
  if(!Array.isArray(columns)||!unique(columns)||columns.length>32||

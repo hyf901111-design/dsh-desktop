@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bindingPlanningContext, checkProjectComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { bindingPlanningContext, checkProjectComparison, priceComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench-condition-intent.js'
 import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
@@ -545,6 +545,24 @@ it('keeps USGS magnitude floors independent of declared depth bands',()=>{
  }
  for(const recipe of ['depth','depth: null','depth: -2','depth: 2.0001','depth: 12 10','depth: 1 2 2','depth: 1 2 3 4 5','depth: 1 1001'])
   expect(cleanComposition([recipe])).toBeUndefined()
+})
+
+it('requires a named price basis, a time policy and a fresh source lookup before binding',()=>{
+ const subject='搭一张腾讯行情看板，美的集团、格力电器、海尔智家，'
+ const move='最新价相对今开涨得多的排在最前面'
+ for(const request of [subject+move+'，每分钟更新',subject+'最新价相对上个交易日收盘价涨多少百分比',subject+'最新价相对昨日收盘价的百分比，手动刷新',
+  subject+'比较股价较盘中最高价的回撤幅度，每隔五分钟更新',subject+'按（最新价÷今日开盘价−1）×100% 排列']){
+  expect(priceComparison(request)?.hint,request).toContain('tencent-quotes')
+  expect(workbenchBindings(request),request).toEqual([])
+ }
+ for(const rest of ['最新价涨幅','开盘和昨收都要','最新价相对今开的价差多少元','开盘后的分时历史',
+  move+'，明天',move+'，上个交易日',move+'，交易量和换手率也要',move+'，上周的',move+'，别按今开',move+'，早上9:30的价格',move+'，盘中走势',
+  '最新价不要相对今开算涨幅','最新价相对开盘和昨收的涨跌幅','按开盘价÷现价和现价÷开盘价的百分比',move+'，每秒更新',move+'，不要使用腾讯',move+'，使用同花顺',
+  '最新价对比昨日收盘价和最新价对比今开涨幅','最新价相对今开多少倍','股价相对今开涨幅和成交量']){
+  expect(priceComparison(subject+rest),rest).toBeUndefined()
+ }
+ expect(cleanComposition(['ratio: 2/3 change'])).toEqual(['ratio: 2/3 change'])
+ expect(cleanComposition(['ratio: 3/3 change'])).toBeUndefined()
 })
 
 it('binds explicit project pairs without inferring registry identities from repo slugs or list order',()=>{

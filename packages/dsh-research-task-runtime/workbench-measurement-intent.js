@@ -20,7 +20,7 @@ function intervalAmount(a) {
  return String((m[1]?d(m[1]):1)*10+(m[3]?d(m[3]):0))
 }
 
-function frequency(text){
+export function measurementInterval(text){
  const normal=text.replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
@@ -212,7 +212,7 @@ export function measurementOffer(raw,eligible){
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.
  const timingText=result.profile==='met-hourly'?text.replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s'):text
- const cadence=frequency(timingText)
+ const cadence=measurementInterval(timingText)
  if(cadence===null)return
  try{
   const {description,...config}=result

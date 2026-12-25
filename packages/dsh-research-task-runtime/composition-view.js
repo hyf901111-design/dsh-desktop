@@ -6,6 +6,7 @@ import { drawCountShare, coverageStyle } from './coverage-view.js'
 import { drawAnnualExtremes, annualStyle } from './annual-extremes-view.js'
 import {ratioSpace} from './ratio-data.js'
 import {drawRatio,ratioStyle} from './ratio-view.js'
+import {drawPriceMove,priceMoveStyle} from './price-move-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
@@ -282,7 +283,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -363,6 +364,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const shareOnly=()=>rows.length===1&&rows[0].split(' | ').every(k=>['share','inspect'].includes(kind(k)))&&rows[0].includes('share')
  const paired=!!samePeriod&&temporal&&!clock&&!initial.pairedSource&&!initial.alreadyDifferenced&&initial.series.length>1
  if(paired)names.scatter='同期散点'
+ if(initial.record?.quote)names.ratio='相对变动'
  const allColumns=columns(measures,'*')
  let scope=conditionSpace(measures)
  const defaultsFilter=cleanRules(model.reading.rules)
@@ -517,6 +519,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
  if(countFields.length)el(root,'style','',shareCss)
  if(fractions)el(root,'style','',ratioCss)
+ if(initial.record?.quote&&moveCss)el(root,'style','',moveCss)
  if(available.includes('peaks'))el(root,'style','',annualCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
  if(clock&&rainCss)el(root,'style','',rainCss)
@@ -1474,7 +1477,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const inline=(shareOnly()||rows.length===1&&['ratio','depth'].includes(kind(rows[0])))&&!controls.childElementCount
     const stamp=el(inline?controls:body,'div','instrument-time')
     if(inline)controls.hidden=false
-    if(d.record?.registry&&data.asOf.includes(' · npm ')){
+    if(d.record?.quote&&/\d{4}-\d\d-\d\d /u.test(data.asOf)){
+     const head=data.asOf.match(/^.*?\d{4}-\d\d-\d\d /u)[0]
+     el(stamp,'span','',head)
+     el(stamp,'span','',data.asOf.slice(head.length))
+    }else if(d.record?.registry&&data.asOf.includes(' · npm ')){
      const [git,registry]=data.asOf.split(' · npm ')
      el(stamp,'span','',git+' · ')
      el(stamp,'span','','npm '+registry)
@@ -1547,10 +1554,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       compare:(i,j)=>choose(i,undefined,j)
      })
      else if(part==='ratio'){
-      ratioView(slot,observation,fractions,fractions.evaluate(formula||recipe),next=>{
-       formula=next
-       choose(person)
-      })
+      const comparison=fractions.evaluate(formula||recipe)
+      const apply=next=>{formula=next;choose(person)}
+      if(comparison.unit==='change'&&moveView){
+       slot.classList.add('move-surface')
+       moveView(slot,observation,comparison,ref=>apply(fractions.signature(comparison.a,ref,'change')))
+      }else ratioView(slot,observation,fractions,comparison,apply)
      }
      else if(part==='share'){
       const field=fieldForShare(d),saved=recipe.split(': ')[1]||''
@@ -1730,6 +1739,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString()].join(''),
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
+ moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
  annual:[',',drawAnnualExtremes.toString(),',',JSON.stringify(annualStyle)].join(''),
  depth:[',',drawDepthLayers.toString(),',',JSON.stringify(depthStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
@@ -1751,5 +1761,6 @@ export function enhanceComposition(html) {
     (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined')+
+    (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }

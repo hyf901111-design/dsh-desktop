@@ -11,7 +11,8 @@ import { equitySelectionScope, observedEquities } from './workbench-equity-selec
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn } from './workbench-journals.js'
-import { measurementOffer } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval } from './workbench-measurement-intent.js'
+import { priceReference, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
@@ -197,6 +198,32 @@ function eligibleText(raw,measurement=false){
  return text
 }
 
+// The model may propose symbols. Offer a comparison only after the
+// public adapter has returned all requested names in this same turn.
+export function priceComparison(raw,observed){
+ const text=eligibleText(raw,true)
+ if(!text||!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码)/iu.test(text)||
+    /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
+    /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
+ if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return
+ if(/(?:[前昨明后]日|[明后]天|上[一个]*交易日)(?!收)|(?:近|过去|上|本|这|下)(?:个|一|两|三|\d+)*(?:周|月|年|天|日|季度|交易日(?!收))|\d{1,2}月\d{1,2}[日号]|交易[额量]|换手|量比|净流|资金流|涨跌停|总回报|开盘[后前]/u.test(text))return
+ const reference=priceReference(text)
+ if(!reference)return
+ const minutes=measurementInterval(text)
+ if(minutes===null)return
+ const intervalMinutes=minutes??1
+ const hint='仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。不要先查目录或手算。名称不符先核实。'
+ const symbols=observedEquities(text,observed)
+ if(!symbols||symbols.length<2||!coversPriceSubjects(text,symbols))return {hint,views:[]}
+ const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
+ const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
+ const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
+  '的百分比变化，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
+ return {hint,views:[sourceView('equity-prices',description,{
+  requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
+ })]}
+}
+
 export function equityBindingScope(raw){
  const text=eligibleText(raw)
  if(typeof text==='string'&&panelTimeScope(text,'最新行情')!=='fixed'&&
@@ -226,6 +253,8 @@ export function annualStatementOffer(raw,observed,tool){
 }
 
 export function workbenchBindings(raw,observed,tool){
+ const prices=observed?.length?priceComparison(raw,observed):undefined
+ if(prices?.views.length)return prices.views
  const measured=measurementOffer(raw,eligibleText)
  if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)

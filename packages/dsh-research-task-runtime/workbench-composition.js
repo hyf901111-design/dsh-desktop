@@ -2,6 +2,7 @@ import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
+import {priceReference} from './workbench-price-reference.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
@@ -91,6 +92,7 @@ export function readingGuidance(views){
   'usgs-earthquakes':'map 震中分布、时间轴与可点选的详情，inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
   'repository-packages':'用 order 分列展示 Stars 和 npm 下载排名，点选连接两站的同一项、查看反序对和原数。',
+  'equity-prices':'相对变化按（最新价÷基准价−1）×100% 排序，组件内可切换今开、昨收、最高和最低，共用零线，附逐项原价与报价时间。无需另做图表。',
   'met-hourly':'trace 以一个光标查看同一时刻所有地点的'+forecast+'，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
  }
  if(Object.hasOwn(help,id)){
@@ -142,7 +144,7 @@ export function cleanComposition(value) {
     else{
      const pair=/^([1-9]|[12]\d|3[01])\/([1-9]|[12]\d|3[01])$/u.exec(fields[0])
      if(!pair||pair[1]===pair[2]||fields.length>2||
-        fields.length===2&&!/^(?:1|100|1000|10000|%)$/u.test(fields[1]))return
+        fields.length===2&&!/^(?:1|100|1000|10000|%|change)$/u.test(fields[1]))return
      row.push('ratio: '+pair[0]+' '+(fields[1]||'1'))
     }
    }
@@ -316,6 +318,12 @@ function compositionPlan(panel,request,neighbors){
    if(ids.length===1&&!/(?:另外|另[做加]|分开|单独|分别|原表优先|只[要看]原表)/u.test(request))
     return {rows:[share],first:'composed',metric:ids[0]}
   }
+ }
+ if(type==='market'&&panel.publicData?.profile==='equity-prices'){
+  const ref=priceReference(request)??priceReference(panel.title)
+  const rows=ref?['ratio: 2/'+ref.column+' change']:cleanComposition(panel.compose)??['matrix']
+  const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
+  return {rows,first:tableFirst?'original':'composed'}
  }
  const instrument=type==='market'&&measurementReading(panel,(panel.title??'')+' '+(request??''))
  if(instrument)return instrument
