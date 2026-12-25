@@ -8,6 +8,7 @@ import { firstObservation, drawFirstObservation, thresholdStyle } from './annual
 import {ratioSpace} from './ratio-data.js'
 import {drawRatio,ratioStyle} from './ratio-view.js'
 import {drawPriceMove,priceMoveStyle} from './price-move-view.js'
+import { drawAdditions, editorStyle } from './composition-editor.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { drawDatePosition, positionStyle } from './timeline-position.js'
@@ -199,12 +200,7 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 }
 .link,.inline{color:var(--action);font-size:12px;padding:4px}
 .settings,.analysis,.stack,.cells,.band,.details,.record-list,.guide{max-width:100%}
-.settings{display:grid;gap:9px;padding:10px 0 14px;border-block:1px solid var(--rule);margin:0 0 12px;font-size:12px}
-.stack,.cells,.cell,.toolbar{display:flex;gap:6px;flex-wrap:wrap}
-.stack{flex-wrap:nowrap;align-items:center}
-.movers{display:grid}
-.cell,.cells{flex:1 1 auto}
-.cell{flex-direction:column;align-items:stretch;background:var(--soft);padding:6px;border-radius:6px}
+${editorStyle}
 .toolbar>:first-child{flex:1 1 auto}
 .chip{border:1px solid var(--rule);border-radius:6px;background:var(--paper)}
 .chip[aria-pressed=true]{border-color:var(--primary)}
@@ -400,7 +396,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1365,12 +1361,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   paint()
   record()
  }
+ let moreViews=false
  function editor(){
   const labels={name:'名称',value:'数值',change:'较期初',spark:'走势',bar:'对比条',span:'区间位置',context:'记录摘要'}
   const used=new Set()
   const head=el(settings,'div','toolbar')
-  el(head,'strong','','调整显示顺序与内容')
+  const single=rows.length===1&&!rows[0].includes('|')
+  settings.classList.toggle('single',single)
+  if(!single)el(head,'strong','','视图与顺序')
   btn(head,'link','恢复建议',()=>{
+   moreViews=false
    filter.rules=defaultsFilter
    threshold=firstRule
    shareGoal=''
@@ -1386,13 +1386,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   rows.forEach((line,i)=>{
    const parts=line.split(' | ')
    const stack=el(settings,'div','stack')
-   const movers=el(stack,'div','movers')
+   const movers=rows.length>1&&el(stack,'div','movers')
    const move=direction=>{
     const next=rows.slice()
     next.splice(i+direction,0,...next.splice(i,1))
     revise(next)
    }
-   for(const k of [-1,1]){
+   if(movers)for(const k of [-1,1]){
     named(btn(movers,'square',k===-1?'↑':'↓',()=>move(k),'order-'+i+'-'+k),
      '第'+(i+1)+'行'+(k===-1?'上移':'下移')).disabled=i+k<0||i+k>=rows.length
    }
@@ -1410,7 +1410,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     }else if(!j&&parts.length===1&&i&&rows[i-1].indexOf('|')<0){
      btn(tools,'link','与上行并排',()=>revise([...rows.slice(0,i-1),rows[i-1]+' | '+line,...rows.slice(i+1)]),'merge-'+i)
     }
-    named(btn(tools,'square','×',()=>replace(''),'remove-'+key),'移除'+names[key]).disabled=rows.length===1&&parts.length===1
+    if(!single)named(btn(tools,'square','×',()=>replace(''),'remove-'+key),'移除'+names[key])
     if(key==='threshold'||key==='age'||key==='share'||key==='ratio'||key==='peaks'||key==='depth')return
     if(key==='matrix'){
      editMatrix(section,allColumns,columns(measures,part),replace,{el,btn,named,pick})
@@ -1431,12 +1431,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(choices.length){
    const room=rows.findLastIndex(line=>!line.includes('|'))
    if(rows.length===4&&room<0)return
-   const add=el(settings,'div','chips')
-   for(const key of choices)btn(add,'chip','＋ '+names[key],()=>{
+   const append=key=>{
     const word=key==='threshold'?threshold:key==='depth'?byDepth:key==='rank'||key==='series'?key+': name '+(temporal?'spark':'bar')+' value':key
     if(rows.length<4)revise([...rows,word])
     else revise(rows.map((line,i)=>i===room?line+' | '+word:line))
-   },'add-'+key)
+   }
+   additions(settings,choices,initial,{el,btn,named,names,opened:moreViews,toggle:value=>{moreViews=value},append})
   }
  }
  function nativeChart(){
@@ -1653,6 +1653,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   const edit=btn(toggles,'link','',()=>{
    editing=!editing
+   moreViews=false
    original=false
    paint()
    record()
@@ -2137,7 +2138,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
- cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString()
+ cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString(),',',drawAdditions.toString()
 ].join(''),
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
