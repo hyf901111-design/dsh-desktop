@@ -12,7 +12,7 @@ import { equitySelectionScope, observedEquities } from './workbench-equity-selec
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn } from './workbench-journals.js'
-import { measurementOffer, measurementInterval } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval, projectHint } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
 
@@ -298,7 +298,7 @@ export function annualStatementOffer(raw,observed,tool){
 export function workbenchBindings(raw,observed,tool){
  const prices=observed?.length?priceComparison(raw,observed):undefined
  if(prices?.views.length)return prices.views
- const measured=measurementOffer(raw,eligibleText)
+ const measured=measurementOffer(raw,eligibleText,observed)
  if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
@@ -323,8 +323,8 @@ export function workbenchBindings(raw,observed,tool){
 // The catalogue describes everything we can validate. Offer the planner
 // non-overlapping ways of answering THIS question. Keep the full resolver
 // available for older plans, genuinely separate charts and manual edits.
-export function planningBindings(raw){
- const result=planningOptions(raw)
+export function planningBindings(raw,observed){
+ const result=planningOptions(raw,observed)
  if(result.views.length===1&&interactiveSources.has(result.views[0].id)&&separateReadings(raw)&&!conditionIntent(result.views[0].publicData,raw))
   result.views=[{...result.views[0],separate:true}]
  if(!requestsWindow(raw)||!result.views.some(v=>
@@ -355,10 +355,13 @@ function hourlyAdvice(raw,view,rules){
   '\n宿主会按指定范围直接取数。时段统计和逐小时明细均已包含，无需先取快照、手工计算、另写 HTML 或 sharedDatasets。'
 }
 
-function planningOptions(raw){
- const views=workbenchBindings(raw)
+function planningOptions(raw,observed){
+ const views=workbenchBindings(raw,/GitHub\b/iu.test(raw)?observed:undefined)
  const text=eligibleText(raw)
- if(!views.length)return {views}
+ if(!views.length){
+  const note=!observed?.length&&projectHint(text)
+  return note?{views,note}:{views}
+ }
  if(views.length===1&&views[0].id.startsWith('journal-'))
   return {views,note:'期刊阅读视图直接按 ISSN 加载并验证出版时间、署名和原文链接。一次提交 type="reports" 和 binding 即可。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
@@ -420,6 +423,10 @@ function planningOptions(raw){
   const reading=panelComposition(views[0],raw)
   const primary=reading?.rows[0]?.split(' | ')[0]
   const task=primary?.split(':')[0]
+  if(task==='age'){
+   const names=reading.rows.some(line=>line.startsWith('rank:'))?'推送时刻、Stars 和原仓库':'推送时刻和原仓库'
+   return {views,note:'用一个 github-repositories 面板，type="market"，layout="wide"，省略 compose。首屏按推送时间排序，可查看每项的完整仓库名、'+names+'。仅用最后推送距今多久反映近期活动，不能推断期间推送次数、频率或提交量。'}
+  }
   if(task==='share'||task==='ratio'){
    const help=task==='share'?'组内降序累计、可拖动的占比及前几项选择、分界对象和每项原数':'每个项目的分子、分母、可调整口径、比值排名和仓库链接'
    return {views,note:views[0].id+' 已支持 '+primary+'，'+help+'随源数据一起更新。此项用一个绑定面板，省略 compose。不要另做固定计算结果、重复的 HTML 或截图。'}
@@ -459,7 +466,7 @@ function planningOptions(raw){
 export function continuePublicBindings(raw,reads,observed){
  if(!reads?.length||reads.length>8||!reads.every(e=>e.type==='tool/call'&&
    ['public_data_query','research_workbench_source_catalog','skill'].includes(e.data?.name)))return
- const result=planningBindings(raw)
+ const result=planningBindings(raw,observed)
  if(!result.views.length)return
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
  const params=v=>JSON.parse(v.parameters_json??'{}')

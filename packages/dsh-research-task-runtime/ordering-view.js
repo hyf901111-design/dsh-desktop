@@ -3,6 +3,9 @@ export const orderingStyle=`
 .activity,.ordering{display:grid;gap:9px;line-height:1.4;font-variant-numeric:tabular-nums}
 .observation-heading,.chosen-observation,.order-question,.counterpart{display:flex;gap:5px 10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap;font-size:12px}
 .observation-heading strong,.order-question strong{font-size:14px;font-weight:600}
+.observation-heading{align-items:center;padding-block:1px 6px;border-bottom:1px solid var(--rule);row-gap:4px}
+.observation-heading>div{display:flex;align-items:center;gap:3px;margin-inline-start:auto}
+.observation-heading .mode{min-height:28px}
 .observation-heading .mode[aria-pressed=true],.counterpart [aria-pressed=true]{background:var(--wash);color:var(--action)}
 .chosen-observation{justify-content:start;align-items:center;overflow-wrap:anywhere;gap:3px 10px}
 .chosen-observation b{font-weight:620;font-size:14px}
@@ -10,6 +13,21 @@ export const orderingStyle=`
 .chosen-observation span{color:var(--muted)}
 .chosen-observation[role=status]{min-height:23px}
 .activity-rows{display:grid;grid-template-columns:minmax(98px,1.1fr) minmax(65px,1fr) max-content}
+.activity-rows.has-stars{grid-template-columns:minmax(108px,1fr) minmax(88px,1.2fr) max-content max-content}
+.push-stars{font-size:12px;white-space:nowrap;text-align:right;color:var(--muted)}
+@container ordering (max-width:465px){
+ .activity-rows.has-stars{grid-template-columns:minmax(90px,1fr) minmax(76px,1fr) max-content}
+ .has-stars .push-name,.has-stars .push-elapsed{grid-row:1/3}
+ .has-stars .push-stars{grid-column:3}
+}
+@container ordering (max-width:305px){
+ .activity-rows.has-stars{grid-template-columns:minmax(0,1fr) max-content}
+ .has-stars .activity-line .push-name{grid-column:1;grid-row:1;display:block;font-size:12px;line-height:1.35}
+ .has-stars .push-name .hint::after{content:"/"}
+ .has-stars .push-elapsed{grid-column:2;grid-row:1;text-align:right}
+ .has-stars .push-stars{grid-column:1;grid-row:2;text-align:left}
+ .activity-rows.has-stars .activity-line>b{grid-column:2;grid-row:2;padding:0}
+}
 .activity-line{display:grid;grid-column:1/-1;grid-template-columns:subgrid;text-align:left;gap:0 11px;min-height:46px;
  align-items:center;border-bottom:1px solid var(--rule);padding:6px;border-radius:0;max-width:none}
 .activity-line[aria-pressed=true]{background:var(--wash)}
@@ -118,7 +136,7 @@ export const orderingStyle=`
 }
 @container ordering (max-width:253px){
  .activity-rows{grid-template-columns:1fr auto}
- .activity-line .push-name{grid-row:1/3}
+ .activity-rows:not(.has-stars) .push-name{grid-row:1/3}
  .push-elapsed,.activity-line>b{grid-column:2;text-align:right}
  .activity-line>b{padding-top:4px}
  .order-entry .number{min-width:1.2em}
@@ -205,7 +223,8 @@ export function drawOrdering(p,part,ctx,agreement,options){
    const k=btn(controls,'mode',r?'最新在前':'最久在前',()=>sort(r),'age-'+(r?'recent':'old'))
    k.setAttribute('aria-pressed',String(recent===r))
   }
-  const table=el(host,'div','activity-rows')
+  const popularity=options.showStars?data.columns.indexOf('Stars'):-1
+  const table=el(host,'div','activity-rows'+(popularity>0?' has-stars':''))
   for(const i of [...byTime,...unknown]){
    const known=Number.isFinite(times[i])
    const row=btn(table,'activity-line','',()=>pickRow(i),'push-'+i)
@@ -213,8 +232,10 @@ export function drawOrdering(p,part,ctx,agreement,options){
    row.setAttribute('aria-pressed',String(i===person))
    const parts=name(i).split('/')
    const repo=el(row,'span','push-name')
+   repo.title=name(i)
    el(repo,'span','hint',parts[0])
    el(repo,'span','',parts.slice(1).join('/'))
+   const stars=popularity>0&&Number.isFinite(data.rows[i][popularity])?data.rows[i][popularity].toLocaleString('en-US')+' Stars':''
    const stamp=el(row,'span','push-elapsed')
    if(known){
     const raw=data.rows[i][col],short=raw.slice(0,4)===new Date(end).toISOString().slice(0,4)?raw.slice(5,16):raw.slice(0,10)
@@ -224,13 +245,14 @@ export function drawOrdering(p,part,ctx,agreement,options){
     const rail=el(stamp,'span','push-rail')
     el(rail,'i').style.width=(longest?100*minutes(i)/longest:0)+'%'
     el(row,'b','',duration(i))
-    named(row,name(i)+'，最后推送 '+raw+'，距获取约 '+duration(i))
+    named(row,name(i)+'，最后推送 '+raw+'，距获取约 '+duration(i)+(stars?'，'+stars:''))
    }else el(row,'span','hint','未提供')
+   if(popularity>0)el(row,'span','push-stars',stars)
   }
   const footer=current(host)
   el(footer,'span','',Number.isFinite(times[person])?data.rows[person][col]:'无法核对推送时间')
   sourceLink(footer,person,'age')
-  el(host,'div','hint','UTC · 线段越长，距获取时越久。按分钟计算。'+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
+  el(host,'div','hint','UTC · 线越长，离上次推送越久。'+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
   return
  }
  const right=measures[axis],left=d

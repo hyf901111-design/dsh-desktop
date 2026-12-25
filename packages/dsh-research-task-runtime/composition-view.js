@@ -1669,7 +1669,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       choose(person,current)
      })
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
-      recent,other,
+      recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')),
       sort:r=>{recent=r;choose(firstPush())},
       setPrimary:i=>{
        if(i===axis)axis=active

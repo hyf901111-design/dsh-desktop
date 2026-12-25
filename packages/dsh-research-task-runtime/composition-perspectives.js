@@ -99,6 +99,12 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   }
   if(consolidated||included.includes('where'))suggest('trace')
  }
+ // Stars beside push times answer the first question. Keep the linked
+ // inspection with the count ranking instead of creating two extra tabs.
+ if(!authored&&included[0]==='age'&&rows.length===2&&rows[1]==='rank: name bar value context | inspect'){
+  add('angle-rank',[rows[1]],'指标排名')
+  return choices
+ }
  // Reuse the planner's own column order and encodings on a separated view.
  for(const col of cols){
   const op=kind(col)

@@ -48,6 +48,58 @@ export function measurementInterval(text){
  return scope==='tracking'||/每天|每日|每小时|自动(?:检查|抓取)|反复(?:打开|查看)/u.test(normal)?undefined:0
 }
 
+// A short repository name is a search clue, never a stable identifier.
+// Offer the built-in comparison only after this turn has one matching
+// owner, canonical URL and repository ID for every requested project.
+function shortProjects(text){
+ if(typeof text!=='string'||!/GitHub\b/iu.test(text)||!/(?:推送|星标|关注度|stars?|forks?|push)/iu.test(text)||
+    /除外|排除|不要(?:比较|包括|加|看)|去掉|跳过|忽略|其他仓库|提交数|几次|频率|次数|频次|趋势|历史|增速|增长|下载量|访问量|watchers?|contributors?|issues?|releases?|\bnpm\b|Gitee|GitLab|PyPI/iu.test(text))return
+ const names=[...text.matchAll(/(?<![\w./@-])(?:[a-z\d][\w.-]{0,79}\/)?[a-z][\w.-]{0,99}(?![\w./-])/giu)]
+  .filter(([word])=>!/^(?:github|stars?|forks?|push(?:ed)?|spdx|licen[cs]e|readme|url|prs?|open|utc)$/iu.test(word))
+ if(names.length<2||names.length>8||names.every(([word])=>word.includes('/'))||
+    new Set(names.map(([word])=>word.toLowerCase())).size!==names.length)return
+ let at=names[0].index
+ for(const [i,m] of names.entries()){
+  if(/[.]git$|[.]$/iu.test(m[0])||i&&!/^\s*(?:[、,，+和与及]|还有|以及|加上)\s*$/u.test(text.slice(at,m.index)))return
+  at=m.index+m[0].length
+ }
+ const prefix=text.slice(0,names[0].index),suffix=text.slice(at)
+ if(/[\/@]|[、+]\s*$/u.test(prefix)||/^\s*(?:[、+]|还有|以及|加上|等其他)|[\/@]/u.test(suffix))return
+ return names
+}
+export function projectHint(text){
+ const names=shortProjects(text)
+ if(names)return '先核对 '+names.map(([name])=>name).join('、')+' 的 GitHub 所有者。对每个已确定的完整仓库名分别调用 public_data_query，operation="query"，source="github-repo"，parameters_json 是只含 repo（owner/repo）的 JSON 字符串。若同名有歧义，先查证，不猜归属。核对齐后宿主可在一个面板里比较最后推送时间和星标数，逐个点回来源。最后一次推送不能表示期间提交次数。'
+}
+
+function observedProjects(text,observed){
+ const names=shortProjects(text)
+ if(!names)return
+ const records=observed.filter(c=>c.tool==='public_data_query'&&c.args?.source==='github-repo'&&c.args.operation==='query')
+ if(records.length!==names.length)return
+ const ids=new Set(),confirmed=[]
+ for(const {args,response:r} of records){
+  let p
+  try{p=JSON.parse(args.parameters_json)}catch{return}
+  const a=r?.records?.[0]
+  if(!p||Object.keys(p).length!==1||typeof p.repo!=='string'||r?.sourceId!=='github-repo'||r.quality!=='source-response'||
+     r.sourceUrl!=='https://api.github.com/repos/'+p.repo||r.records?.length!==1||
+     typeof a?.name!=='string'||a.name.toLowerCase()!==p.repo.toLowerCase()||a.url!=='https://github.com/'+a.name||
+     !Number.isSafeInteger(a.repositoryId)||a.repositoryId<=0||ids.has(a.repositoryId))return
+  confirmed.push(p.repo)
+  ids.add(a.repositoryId)
+ }
+ const used=new Set()
+ let resolved=text
+ for(const {0:subject,index} of names.reverse()){
+  const matches=confirmed.filter(full=>(subject.includes('/')?full:full.split('/')[1])?.toLowerCase()===subject.toLowerCase())
+  if(matches.length!==1||used.has(matches[0]))return
+  used.add(matches[0])
+  resolved=resolved.slice(0,index)+matches[0]+resolved.slice(index+subject.length)
+ }
+ return resolved
+}
+
 function repositories(text){
  if(/提交数|贡献者|发布版本|趋势|增速|增量|历史|增长|每[日周]新增|热门|趋势榜|上周|上个月|按天|折线|拉取请求数|最近\s*\d+\s*(?:天|日|月)|\b(?:commit|issues?|releases?|contributors?|history|clones?|trending)\b/iu.test(text))return
  const list=[...text.matchAll(/(?<![\w./@-])([a-z\d_.-]{1,80}\/[a-z\d_.-]{1,100})(?![\w./-])/giu)]
@@ -198,15 +250,20 @@ function hourly(text){
   description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐'+metrics+'，非实测。'}
 }
 
-export function measurementOffer(raw,eligible){
+export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000||!namedSource.test(raw))return
- const text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
+ let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
  const kind=sourceNames.filter(re=>re.test(text))
  const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]
  if(kind.length!==1&&!both)return
+ if(kind[0]===sourceNames[0]&&!both&&shortProjects(text)){
+  const resolved=observed?.length&&observedProjects(text,observed)
+  if(!resolved)return
+  text=resolved
+ }
  const result=both?projectComparison(text):[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
  if(!result)return
  // A speed is not a request to poll every second. Keep independent

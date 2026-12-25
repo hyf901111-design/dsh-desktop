@@ -9,7 +9,7 @@ import { createPublicDataClient } from '../packages/dsh-research-task-runtime/pu
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
-import { planningBindings, workbenchBindings, pricePlanningOffer } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { planningBindings, workbenchBindings, pricePlanningOffer, continuePublicBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
@@ -187,6 +187,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
     })
   },65000)
+
+  it('matches a spoken list of short project names to this turn’s GitHub receipts before comparing activity',async()=>{
+    const text='我做语音识别，想要个回头还能看的研究页。最近几天 FunASR、whisper.cpp、sherpa-onnx 各自最后一次推送是什么时候？放一起比一下关注度和更新活跃度，点进去能回 GitHub。'
+    const repos=['modelscope/FunASR','ggml-org/whisper.cpp','k2-fsa/sherpa-onnx']
+    expect(planningBindings(text)).toMatchObject({views:[],note:expect.stringContaining('owner/repo')})
+    const found=await Promise.all([...repos].reverse().map(async repo=>{
+      const args={operation:'query',source:'github-repo',parameters_json:JSON.stringify({repo})}
+      return {tool:'public_data_query',args,response:await client.query(args)}
+    }))
+    const reads=found.map(c=>({type:'tool/call',data:{name:c.tool,arguments:JSON.stringify(c.args)}}))
+    for(const partial of [found.slice(0,2),[...found,found[0]],[...found.slice(0,2),found[0]]])
+      expect(workbenchBindings(text,partial)).toEqual([])
+    for(const extra of ['、whisper','、openai/whisper','、其他项目','、SenseVoice'])
+      expect(workbenchBindings(text.replace('各自',extra+' 各自'),found)).toEqual([])
+    for(const scope of ['不用 GitHub。','只看 GitLab。','不要比较 FunASR。','看过去一周的提交数。'])
+      expect(workbenchBindings(text+scope,found)).toEqual([])
+    const offer=continuePublicBindings(text,reads,found)
+    expect(offer.note).toContain('最后推送')
+    const [v]=offer.views
+    expect(v.publicData.intervalMinutes).toBe(0)
+    expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo)).toEqual(repos)
+    expect(workbenchBindings(text+'每天更新。',found)[0].publicData.intervalMinutes).toBe(1440)
+    const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const args={title:'开源项目对照',panels:[{binding:v.id,type:'market',title:'推送时间与关注度',layout:'wide'}]}
+    const [panel]=expandWorkbenchBindings(args,text,found).panels
+    expect(panel.publicData).toEqual(v.publicData)
+    const reading=panelComposition(panel,text)
+    expect(reading.rows[0]).toBe('age: recent')
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const ctrl=id=>host.locator('[data-key="'+id+'"]')
+      const chronology=data.rows.map((_,i)=>i).sort((i,j)=>Date.parse(data.rows[j][3])-Date.parse(data.rows[i][3]))
+      expect(await host.locator('.activity-line').count()).toBe(3)
+      expect(await ctrl('angle-inspect').count()).toBe(0)
+      expect(await host.locator('.activity-line').evaluateAll(els=>els.map(e=>e.dataset.key))).toEqual(chronology.map(i=>'push-'+i))
+      for(const w of width>400?[width,468,466,445]:[width,330,273]){
+        await page.setViewportSize({width:w,height:416})
+        for(const i of chronology){
+          const row=ctrl('push-'+i)
+          await row.click()
+          expect(await row.locator('time').getAttribute('datetime')).toBe(data.rows[i][3].replace(' ','T'))
+          expect(await row.locator('.push-stars').textContent()).toBe(data.rows[i][1].toLocaleString('en-US')+' Stars')
+          expect(await row.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+          expect(await host.locator('a[slot]').getAttribute('href')).toBe('https://github.com/'+repos[i])
+        }
+      }
+    })
+  },75000)
 
   it('orders actual repository pushes and visits the disagreements between stars and forks',async()=>{
     const text='用 GitHub 比较 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama。找出最近一次 push 离现在最久的仓库，看看 Star 多的是不是 Fork 也多。每天更新。'

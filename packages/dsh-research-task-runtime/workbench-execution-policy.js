@@ -622,7 +622,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       ].filter(Boolean).join('\n'))
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
-        if(views.length)return bindingPlanningContext(request,tools,views,note)
+        if(views.length||note)return bindingPlanningContext(request,tools,views,note)
         if(equityBindingScope(human.text))return bindingPlanningContext(request,tools,[],
           '本轮若为沪深个股自选联动，先核对证券身份。首步仅调用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为包含 symbols 数组的 JSON 字符串，代码用小写 sh 或 sz 加六位数字。把所需 1 至 12 只个股放同一批。代码有歧义时先查明。核对后宿主自动提供带最新价、涨跌幅和成交额的可刷新自选表及联动日 K、成交量，勿为这些字段另查历史和财务接口。')
       }else if(reads.length&&reads.every(e=>e.type==='tool/call'&&e.data?.name==='public_data_query')&&observedSources?.length===1){
