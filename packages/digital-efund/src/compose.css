@@ -170,6 +170,9 @@ input,
   overflow-wrap: anywhere;
 }
 
+/* Use the same optical size as the client's transparent contact sprites. */
+svg[data-figure] { scale: 1.18; }
+
 @keyframes office-face {
   0%,14%,38%,72%,92% { background-position: 0 0; }
   11%,70% { background-position: 20% 0; }

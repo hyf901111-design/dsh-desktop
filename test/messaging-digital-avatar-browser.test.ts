@@ -11,10 +11,15 @@ it('edits the primary office model in four steps, saves the portable look and ke
     import {Avatar,ContactAssistantButton,PersonRow} from './src/preload/messaging/components'
     import {messagingRoomAssistantPeople, MESSAGING_ATHENA} from './src/shared/messaging'
     import {appearanceFor,look} from './packages/digital-efund/src/identity'
+    import {renderThumbnail} from './packages/digital-efund/src/figure'
     import css from './src/preload/messaging/workspace.css'
     document.head.appendChild(document.createElement('style')).textContent=css
     const root=createRoot(document.querySelector('main'))
     window.saves=[]
+    window.portraitStrip = hair => {
+      const person = {id:'tester',character:'athena'}
+      return renderThumbnail({...person, appearance:{...appearanceFor(person),hair}}, 'loop')
+    }
     const other='athena:11111111-1111-4111-8111-111111111111'
     let main={name:'林知夏的数字分身',character:'athena',persona:'先给结论'}
     const child={name:'光明',character:'apollo',persona:''}
@@ -85,6 +90,34 @@ it('edits the primary office model in four steps, saves the portable look and ke
       }
       return true
     })).toBe(true)
+    // Compare the visible head, not its fixed-size DOM slot. Include
+    // asymmetric hair, the back ponytail and the tallest half-up style.
+    const sizes = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      const areas: number[] = []
+      for (let hair = 0; hair < 20; hair++) {
+        const image = new Image()
+        image.src = (window as any).portraitStrip(hair)
+        await image.decode()
+        const edge = image.naturalHeight
+        canvas.width = edge * 6
+        canvas.height = edge
+        ctx.drawImage(image, 0, 0)
+        const counts = [0, 0, 0, 0, 0, 0]
+        const pixels = ctx.getImageData(0, 0, canvas.width, edge).data
+        for (let i = 0; i < pixels.length / 4; i++) {
+          if (pixels[i * 4 + 3] < 128) continue
+          const x = i % edge, y = Math.floor(i / canvas.width)
+          if (x === 0 || y === 0 || x === edge - 1 || y === edge - 1) throw Error('Clipped haircut ' + hair)
+          counts[Math.floor((i % canvas.width) / edge)]++
+        }
+        areas.push(counts.reduce((a, b) => a + b) / (6 * edge * edge))
+      }
+      return areas
+    })
+    expect(Math.min(...sizes)).toBeGreaterThan(.46)
+    expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.16)
     expect(await roster.locator('.im-athena-avatar[data-character=apollo]').count()).toBe(1)
     const settings = page.getByRole('dialog', { name: '助手设置' })
     const editor = page.getByRole('dialog', { name: '编辑数字形象' })

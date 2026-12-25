@@ -348,6 +348,12 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await entry.press('@')
     await mentions.getByRole('option').first().waitFor()
     expect(await mentions.getByRole('option').count()).toBe(3)
+    expect(await mentions.locator('.portrait svg').evaluateAll((faces: SVGElement[]) =>
+      faces.map(face => {
+        const css = getComputedStyle(face)
+        return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.boxShadow === 'none' &&
+          css.borderRadius === '0px' && !face.querySelector('path[d="M0 0h32v32H0z"]')
+      }))).toEqual([true, true, true])
     await entry.press('ArrowDown')
     await entry.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
     expect(await mentions.isVisible()).toBe(true)

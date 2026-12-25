@@ -544,10 +544,12 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     const guest = { id: 'guest', name: '林远' }
     const assistant = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
     const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
-    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id] }
+    const twin = { id: 'assistant-22222222-2222-4222-8222-222222222222',
+      profileId: MESSAGING_ATHENA, ownerId: contact.id, name: '周宁的数字分身', character: 'athena' }
+    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id], assistants: [twin] }
     const message = { id: 'prior', senderId: owner.id, senderName: owner.name, conversationId: id, roomId: room.id,
       createdAt: now, status: 'sent', text: '邀请前的消息', mentions: [], attachments: [] }
-    const messages = [message]
+    const messages = [message, { ...message, id: 'reply', senderId: twin.id, senderName: twin.name, createdAt: now + 15, text: '分身回复' }]
     const joinNotices = []
     const snapshot = () => ({ status: 'online', accountId: 'self', assistant: main, subAssistants: [assistant],
       directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact, guest], rooms: [room] },
@@ -563,7 +565,7 @@ it('lets a group member invite contacts and their own assistant and shows the jo
           const seat = { id: 'assistant-98765432-1111-4111-8111-0123456789ab',
             profileId: assistant.id, ownerId: 'self', name: '我的Apollo', character: assistant.character }
           room.memberIds = [...room.memberIds, ...change.memberIds]
-          room.assistants = [seat]
+          room.assistants = [twin, seat]
           joinNotices.push({ id: 'invite-2', createdAt: now + 20, people: [
             guest,
             { id: seat.id, name: seat.name, assistantCharacter: seat.character }
@@ -601,9 +603,27 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.getByRole('button', { name: '已有群聊', exact: true }).click()
     const history = page.getByRole('region', { name: '消息记录' })
     const timeline = history.locator('.im-message-empty, .im-bubble')
-    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
+    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '分身回复'])
+    const unframed = async (selector: string) => {
+      const face = page.locator(selector + ' .im-digital-avatar')
+      await face.waitFor()
+      expect(await face.evaluate((node: HTMLElement) => {
+        const css = getComputedStyle(node)
+        const trigger = node.closest('.im-message-avatar')
+        return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.borderRadius === '0px' && css.boxShadow === 'none' &&
+          (!trigger || getComputedStyle(trigger).backgroundColor === 'rgba(0, 0, 0, 0)')
+      })).toBe(true)
+    }
+    const reply = '[data-message-id="reply"] .im-message-avatar'
+    await page.locator(reply).hover()
+    await unframed(reply)
+    await page.locator(reply).click()
+    await unframed('.im-profile')
+    await unframed(reply)
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '群资料和成员' }).click()
     const details = page.getByRole('dialog', { name: '群资料' })
+    await unframed('.im-member')
     expect(await details.locator('.im-avatar[data-self="true"] img').getAttribute('src')).toBe(photo)
     expect(await details.locator('.im-avatar[data-self="false"] img').count()).toBe(0)
     await details.getByRole('button', { name: '邀请成员' }).click()
@@ -623,9 +643,10 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '提及群成员' }).click()
     await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
+    await unframed('.im-mentions')
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊',
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '分身回复', '林远、我的Apollo 加入群聊',
       '我的Apollo 已被移出群聊', '邀请后的消息', '周宁的助手 已被删除，退出群聊'
     ])
   } finally { await browser.close() }

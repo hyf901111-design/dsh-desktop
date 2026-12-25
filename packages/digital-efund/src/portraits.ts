@@ -82,12 +82,9 @@ export function portrait(person: Identity) {
     entry.cancel = requestThumbnail(person, 'loop', (image) => {
       if (!image) return
       const selector = 'svg[data-figure="' + number + '"]'
-      const color = ['#d4e4f3', '#dfe6d9', '#f5e1cd', '#e6dff2'][seedOf(person.id) % 4]
       style.textContent =
         selector +
-        '{background-color:' +
-        color +
-        ';background-image:url("' +
+        '{background-image:url("' +
         image +
         '");background-size:600% 100%;background-repeat:no-repeat;animation-delay:-' +
         (seedOf(person.id) % 4700) +

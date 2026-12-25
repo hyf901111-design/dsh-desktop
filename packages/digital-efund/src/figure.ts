@@ -78,9 +78,21 @@ function release() {
 export function fallbackFace(person: Person, view: View = 'loop') {
   return (
     'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(view === 'loop' ? profileSVG(person, true, false) : menuIcon(look(person), view === 'outfit'))
+    encodeURIComponent(view === 'loop' ? profileSVG(person, true) : menuIcon(look(person), view === 'outfit'))
   )
 }
+
+// Optical framing pairs [span, vertical centre] in model units, indexed by
+// haircut. Calibrated across all six poses to fill about 52% of each tile
+// with opaque pixels, leaving space for the full silhouette at either turn.
+// Use the same projection through a loop so blinking never changes scale.
+const portraitFrames: [number, number][] = [
+  [0.76, 0.06], [0.76, 0.06], [0.765, 0.06], [0.775, 0.065], // short
+  [0.84, 0.023], [0.79, 0.099], [0.79, 0.019], [0.89, -0.014], // bob, bun, ponytail, long
+  [0.72, 0.037], [0.78, 0.084], [0.765, 0.058], [0.825, 0.1], // cropped to curly
+  [0.805, 0.049], [0.92, -0.018], [0.84, 0.099], [0.88, -0.025], // fringe to braids
+  [0.735, 0.053], [0.96, 0.052], [0.88, 0.059], [0.795, 0.09], // part, half-up, side pony, spikes
+]
 
 // Bake blinks and different look directions into a horizontal strip. CSS can
 // replay the loop when the list is visible, without running the 3D model.
@@ -108,11 +120,15 @@ export function renderThumbnail(person: Person, view: View) {
         rig.face.rotation.y
       rig.eyes.scale.y = i === 1 ? 0.05 : 1
       if (view === 'outfit') aim(camera, rig.body.position.y + 0.19, 0.973)
-      else {
+      else if (view === 'loop') {
+        const [span, elevation] = portraitFrames[cut] ?? [1, 0.04]
+        aim(camera, rig.face.position.y + elevation, span)
+        // Centre the asymmetric side ponytail without shifting the gaze.
+        camera.position.x = cut === 18 ? 0.072 : 0
+      } else {
         const bun = cut === 5 || cut === 14 || cut === 17
         const longer = style.long && !bun && cut !== 18
-        // Keep the entire outline, including the nape and braids, inside
-        // every frame of a transparent contact portrait.
+        // The style picker also shows the back of the hair at a wider angle.
         const span = cut === 17 || cut === 18 ? 1.01 : bun ? 0.89 : longer ? 0.946 : cut >= 8 ? 0.812 : 0.735
         const elevation = cut === 17 ? 0.047 : bun ? 0.097 : longer ? -0.05 : cut >= 8 ? 0.083 : 0.048
         aim(camera, rig.face.position.y + elevation, span)
