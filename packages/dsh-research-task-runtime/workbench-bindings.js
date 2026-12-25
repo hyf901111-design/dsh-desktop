@@ -8,7 +8,7 @@ import { namedEconomies } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
-import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
+import { equitySelectionScope, observedEquities, closeWindow } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
@@ -222,6 +222,20 @@ function eligibleText(raw,measurement=false){
 // The model may propose symbols. Offer a comparison only after the
 // public adapter has returned all requested names in this same turn.
 export function priceComparison(raw,observed){
+ const range=closeWindow(eligibleText(raw))
+ if(range&&panelTimeScope(raw,'最新行情')!=='fixed'){
+  const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
+  if(!observed?.length)return {views:[],hint}
+  const symbols=observedEquities(raw,observed)
+  if(observed.length!==1||symbols?.length!==1||!coversPriceSubjects(raw,symbols))return
+  const [{name,code}]=symbols
+  const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤。','quote',
+   {symbols,period:'1d',adjustment:'none',indicators:['VOL'],visibleBars:range.bars,study:'close-drawdown',
+    dataSource:'default',refreshEnabled:true,refreshMinutes:60},{window:range.window})
+  const suggestion={board:name+' · 日线观察',card:name+' · 收盘回撤与量价',
+   handoff:'本轮已核实证券身份。日线和成交量由组件打开后直接取得，不在标题或回答中预填数值、回撤日期或样本到齐状态。'}
+  return {views:[view],suggestion}
+ }
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
@@ -1091,9 +1105,9 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  const separate=views.length===1&&views[0].separate===true
  const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
-  (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
+  (v.library?.options?.refreshEnabled?' · 看板可见时每 '+(v.library.options.refreshMinutes??1)+' 分钟检查':'')).join('\n')
  const one=views.length===1&&!separate?views[0]:undefined
- const ready=one&&suggestion&&['income-ledger','equity-prices','journal-latest','github-repositories'].includes(one.id)?
+ const ready=one&&suggestion&&['income-ledger','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan

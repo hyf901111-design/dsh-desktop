@@ -1,0 +1,54 @@
+import {expect,it} from 'vitest'
+import {createPublicFinancialWidgetData} from '../src/main/financial/public-widget-data'
+import {createPublicDataClient} from '../packages/dsh-research-task-runtime/public-data-client.js'
+import {pricePlanningOffer,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
+
+const live=it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1')
+live('links a verified single name with its rolling daily closes and an ordered peak and trough',async()=>{
+  const raw='做个研究工作台，盯贵州茅台最近六十个交易日的日线行情，点选一天能联动查开盘、收盘和当日成交量。想看这段从最高收盘到之后最低收盘最多跌多少，峰值和谷底是哪两天，明天也要能看。'
+  expect(pricePlanningOffer(raw,[])).toMatchObject({views:[],hint:expect.stringContaining('tencent-quotes')})
+  const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sh600519']})}
+  const response=await createPublicDataClient().query(args)
+  const evidence=[{tool:'public_data_query',args,response}]
+  const reads=[{type:'tool/call',data:{name:evidence[0]!.tool,arguments:args}}]
+  const match=(words:string)=>pricePlanningOffer(words,reads,evidence)
+  const offer=match(raw)
+  expect(offer?.views.map((v:{id:string})=>v.id)).toEqual(['equity-drawdown'])
+  for(const variant of ['美的集团','贵州茅台和格力电器','贵州茅台、招商银行','贵州茅台与海尔智家','600519 和 000001'])
+    expect(match(raw.replace('贵州茅台',variant))?.views?.length||0,variant).toBe(0)
+  for(const more of ['只用前复权','只显示固定快照','加上每周成交额','按分钟更新','限定使用其他来源','排除贵州茅台','另外看过去20个交易日','不要回撤','再分析公告','2020 至 2024 年','用实时逐笔价','显示持续天数','关闭自动更新','手动刷新','仅查看静态结果','看看跌了多久'])
+    expect(match(raw+more)?.views?.length||0,more).toBe(0)
+  for(const size of ['2','九十九','二百零五','三百二十'])
+    expect(match(raw.replace('六十',size))?.views?.[0]?.id,size).toBe('equity-drawdown')
+  for(const size of ['1','321','一百五','三百五十'])
+    expect(match(raw.replace('六十',size))?.views?.length||0,size).toBe(0)
+  const [view]=offer.views
+  const plan=validateWorkbench(expandWorkbenchBindings({
+   title:'个股观察',requestId:'quote-window-live',originalRequest:raw,
+   panels:[{type:view.type,title:'收盘回撤及量价',layout:'wide',binding:view.id}]
+  },raw,evidence))
+  expect(plan.panels).toHaveLength(1)
+  const spec=plan.panels[0].artifact
+  expect(spec).toMatchObject({type:'financial-widget',widget:'quote',period:'1d',adjustment:'none',study:'close-drawdown',visibleBars:60,
+    symbols:[{market:'SH',code:'600519',name:response.records[0].name}],refreshEnabled:true})
+  const client=createPublicFinancialWidgetData({identity:()=>null})
+  const result=await client.query({action:'history',source:spec.dataSource,symbols:spec.symbols,period:spec.period,adjustment:spec.adjustment})
+  const sample=result.bars.slice(-60)
+  expect(sample).toHaveLength(60)
+  // Independent quadratic reference over the actual source rows. A
+  // trough that precedes a peak can never belong to the same decline.
+  const study=closeDrawdown(result.bars,spec.visibleBars)
+  expect(study.days).toEqual(sample)
+  let worst=0
+  for(let j=0;j<sample.length;j++)for(let i=0;i<j;i++)worst=Math.min(worst,(sample[j]!.close/sample[i]!.close-1)*100)
+  expect(study.loss).toBeCloseTo(worst,10)
+  if(worst<0){
+    expect(study.low).toBeGreaterThan(study.high)
+    expect((sample[study.low]!.close/sample[study.high]!.close-1)*100).toBeCloseTo(study.loss,10)
+  }
+  expect(closeDrawdown(sample.slice().reverse(),60)).toBeUndefined()
+  expect(closeDrawdown(sample.concat(sample.slice(-1)),60)).toBeUndefined()
+  expect(closeDrawdown(sample.slice(2),60).shortfall).toBe(2)
+},70000)

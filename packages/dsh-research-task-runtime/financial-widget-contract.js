@@ -98,7 +98,7 @@ export function financialWidgetPlanSpec(value,request='',panelText=''){
 }
 
 export function financialWidgetSpec(value){
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','symbolChoices','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory','fundamentalPeriod'].includes(k)))return null
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','symbolChoices','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','study','dataSource','refreshMinutes','refreshEnabled','directory','fundamentalPeriod'].includes(k)))return null
  const fundamental=financialFundamentalWidgets.includes(value.widget)
  if(value.fundamentalPeriod!==undefined&&(!['performance','cashflow'].includes(value.widget)||!['reported','annual'].includes(value.fundamentalPeriod)))return null
  if(value.directory!==undefined&&(value.widget!=='futures'||!validFuturesDirectory(value.directory)))return null
@@ -136,6 +136,10 @@ export function financialWidgetSpec(value){
  const {periods,adjustments}=historyCapabilities[cryptoSource||mainlandSource?source:'default']
  if(!periods.includes(value.period)||!adjustments.includes(value.adjustment)||!Array.isArray(value.indicators)||new Set(value.indicators).size!==value.indicators.length||value.indicators.some(i=>!['MA','VOL','MACD'].includes(i))||!['all','SH','SZ','BJ','HK','US'].includes(value.market)||typeof value.query!=='string'||value.query.length>100||/[\u0000-\u001f]/.test(value.query))return null
  if(value.selectedSymbol!==undefined&&(!['watchlist','quote'].includes(value.widget)||typeof value.selectedSymbol!=='string'||!ids.has(value.selectedSymbol)))return null
+ if(value.study!==undefined&&(value.study!=='close-drawdown'||value.widget!=='quote'||value.period!=='1d'||
+    value.adjustment!=='none'||!Number.isInteger(value.visibleBars)||value.visibleBars<2||value.symbols.length!==1||
+    !['SH','SZ'].includes(quoteMarket)||!financialFundamentalSymbol(value.symbols[0])||
+    value.symbolChoices||value.linkedWatchlistId||value.indicators.length!==1||!value.indicators.includes('VOL')))return null
  if(value.visibleBars!==undefined&&(value.widget!=='quote'||!Number.isInteger(value.visibleBars)||value.visibleBars<1||value.visibleBars>320))return null
  if(source!==undefined&&!['default','backup','shfe',...financialNewsSources,...financialCryptoSources,...financialMainlandSources].includes(source)||value.refreshMinutes!==undefined&&(!Number.isInteger(value.refreshMinutes)||value.refreshMinutes<0||value.refreshMinutes>10080)||value.refreshEnabled!==undefined&&typeof value.refreshEnabled!=='boolean')return null
  if(value.linkedWatchlistId!==undefined&&(value.widget!=='quote'||typeof value.linkedWatchlistId!=='string'||!value.linkedWatchlistId.trim()||value.linkedWatchlistId.length>200||/[\u0000-\u001f]/.test(value.linkedWatchlistId)))return null
@@ -160,7 +164,7 @@ export function financialLinkSourceId(spec){
  return spec?.widget==='quote'?spec.linkedWatchlistId:['news','announcements',...financialFundamentalWidgets].includes(spec?.widget)?spec.linkedSourceId:undefined
 }
 export function financialCanLink(source,target){
- if(target?.widget==='quote'&&target.symbolChoices)return false
+ if(target?.widget==='quote'&&(target.symbolChoices||target.study))return false
  if(target?.type==='research-study'){if(['peers','news'].includes(target.studyRole))return false;if(['reader','analysis'].includes(target.studyRole))return source?.type==='research-study'&&source.studyRole==='directory';if(target.studyRole==='matrix')return source?.type==='research-study'&&source.studyRole==='valuation';return source?.type==='financial-widget'&&source.widget==='watchlist'}
  return source?.type==='financial-widget'&&target?.type==='financial-widget'&&(source.widget==='watchlist'&&['quote','news','announcements',...financialFundamentalWidgets].includes(target.widget)||source.widget==='quote'&&(target.widget==='news'||target.widget==='announcements'&&source.symbols?.[0]?.market!=='CRYPTO'))
 }

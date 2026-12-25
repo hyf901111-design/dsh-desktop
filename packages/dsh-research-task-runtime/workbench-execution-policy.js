@@ -600,6 +600,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const reads=events.slice(currentUser+1).filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
       const prices=pricePlanningOffer(human.text,reads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
+      if(prices?.views[0]?.id==='equity-drawdown')return bindingPlanningContext(request,tools,prices.views,
+        '一个可刷新的原生组件已支持日线、量价、收盘最大回撤和先后的峰谷日期。省略 compose。若还有未覆盖的要求可恢复完整规划。',prices.suggestion,true)
       if(prices?.views.length)return bindingPlanningContext(request,tools,prices.views,
         '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true)
       if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){

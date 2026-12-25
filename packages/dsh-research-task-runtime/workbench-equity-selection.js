@@ -13,6 +13,26 @@ export function equitySelectionScope(text){
  return {bars,window:windows[0][0]}
 }
 
+// A price drawdown uses an earlier closing peak and a later close.
+// Intraday highs, adjusted series, funds and calendar windows have
+// different denominators. Leave them on the ordinary source path.
+export function closeWindow(text){
+ if(typeof text!=='string'||text.length>370||!/股票|个股|日线|日\s*K|K\s*线|行情|股价|收盘价/iu.test(text)||
+    !/(?:最大|最深|最大幅度的|区间|收盘价?)回撤|(?:最高|峰值).{0,8}收盘.{0,12}(?:之后|随后|后来|后面|后续).{0,8}(?:最低|谷底).{0,10}(?:最多|最大|跌幅|跌多少)/u.test(text))return
+ const compact=text.replace(/\s+/gu,'').replaceAll('不复权','')
+ if(/复权|分时|分钟|小时|周[K线]|月[K线]|历史|实时|即时|秒级|每秒|刷新频率|来源为|来自|截[止至]|指定|限定|快照|均线|指数|基金|期货|港股|美股|北交所|加密|成交额|换手率|资金|波动率|收益率|技术指标|总回报|分红|公告|财报|市盈率|市值|逐笔|连续跌|盘中|每周|每月|预警|策略|基准|对照|对比|比较|叠加|多个|分别|榜单|最多跌了几天|另[加做看]|新增|下载|年报|亏损金额|推送|回本|修复|恢复|反弹|次大|第二大|时长|耗时|耗了|用了几天|持续(?:多少|时间|多久|天数)|仓位|亏了|回报|跌了多久|持有|盈亏|[a-z]{3,}|(?:^|\D)(?:19|20)\d\d(?!\d)/iu.test(compact)||
+    /(?:不要|无需|不需要|禁止|不必|不能|排除|别|不用|不看|不想|不计算)|从最高价|到最低价|单日(?:最大|跌幅)|从开盘|高低价|影线|昨收|静态|一次性|只看一次|暂停更新|仅手动|关闭(?:自动)?(?:更新|刷新)|停牌|目标价/u.test(compact))return
+ const spans=[...compact.matchAll(/(?:最近|近|过去的?|前)(\d{1,4}|[一二两三四五六七八九十百零]+)个?(交易日|自然日|天|日|周|月|年)/gu)]
+ if(spans.length!==1||spans[0][2]!=='交易日'||(compact.match(/交易日/gu)?.length??0)>1)return
+ const raw=spans[0][1].replaceAll('两','二')
+ const cn=/^(?:([一二三])百)?(?:([一二三四五六七八九]?)十([一二三四五六七八九])?|(零?)([一二三四五六七八九]))?$/u.exec(raw)
+ const digit=c=>c?'零一二三四五六七八九'.indexOf(c):0
+ if(cn?.[5]&&Boolean(cn[1])!==Boolean(cn[4]))return
+ const bars=cn?digit(cn[1])*100+(cn[2]===undefined?0:(digit(cn[2])||1)*10)+digit(cn[3]||cn[5]):Number(raw)
+ if(!Number.isInteger(bars)||bars<2||bars>320)return
+ return {bars,window:'近'+bars+'个交易日'}
+}
+
 // Use only the identities from one complete, host-observed response. Never
 // persist the model's guesses, a historical price or a foreign key to a
 // prior turn. Name-only aliases and partial results need ordinary resolution.

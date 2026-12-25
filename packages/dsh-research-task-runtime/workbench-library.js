@@ -151,7 +151,7 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
   if(!artifact)throw Error('原生公司组件只支持一只沪深北 A 股，或留空后通过搜索或自选指定。')
   return {...rest,type:'financial-widget',artifact}
  }
- const safeKeys=['title','symbols','query','period','adjustment','indicators','market','selectedSymbol','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory']
+ const safeKeys=['title','symbols','query','period','adjustment','indicators','market','selectedSymbol','visibleBars','study','dataSource','refreshMinutes','refreshEnabled','directory']
  const knownIndices=widget==='indices'&&(options.symbols===undefined||Array.isArray(options.symbols)&&!options.symbols.length)
   ? namedFinancialIndices(content) : []
  const preferTopicSearch=widget==='news'&&options.dataSource===undefined&&typeof options.query==='string'&&options.query.trim()&&
