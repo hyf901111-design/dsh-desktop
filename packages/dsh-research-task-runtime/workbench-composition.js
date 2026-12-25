@@ -119,7 +119,7 @@ export function firstAnnualTarget(panel,raw){
  let params
  try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
  const unit=params.indicator==='SP.DYN.CBRT.IN'?'‰':
-  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS'].includes(params.indicator)?'%':''
+  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS','EG.ELC.RNEW.ZS'].includes(params.indicator)?'%':''
  if(!unit||typeof params.country!=='string'||params.country.split(';').length>1&&!/(?:各国|每个国家|每国|分别|各自|各地区|各经济体|每个经济体|各在哪|逐国|每一国)/u.test(text))return
  const ops={'严格低于':'lt','低于':'lt','小于':'lt','不到':'lt','跌破':'lt','低过':'lt','<':'lt','不高于':'lte','不超过':'lte','<=':'lte','≤':'lte',
   '高于':'gt','大于':'gt','超过':'gt','突破':'gt','>':'gt','不低于':'gte','达到':'gte','>=':'gte','≥':'gte'}

@@ -9,6 +9,7 @@ const indicators = Object.freeze({
   'SP.DYN.CBRT.IN': ['粗出生率', 'births per 1,000 people', '‰', 1],
   // WDI transport volumes are not rates. Passengers are attributed to
   // the carrier's registration country; rail length counts routes.
+  'EG.ELC.RNEW.ZS': ['可再生能源发电量占总发电量比重', '% of total electricity output', '%', 1],
   'IS.SHP.GOOD.TU': ['港口集装箱吞吐量（20 英尺标准箱）', 'TEU', 'TEU', 1],
   'IS.AIR.PSGR': ['航空载客量（按承运人注册地）', 'passengers', '人次', 1],
   'IS.AIR.GOOD.MT.K1': ['航空货运周转量', 'million ton-km', '百万吨公里', 1],
@@ -74,6 +75,8 @@ export function worldBankHistory(title, view, parameters, response) {
       if(!ids.includes(id)||!years.includes(r.time)||Number(r.time)<expected.start||Number(r.time)>expected.end||
           r.indicatorCode!==indicator||cells.has(key)||!(r.value===null||Number.isFinite(r.value)))
         throw Error('世界银行指标含重复观测、无效值或范围外记录。')
+      if(indicator==='EG.ELC.RNEW.ZS'&&r.value!==null&&(r.value<0||r.value>100))
+        throw Error('可再生能源发电占比不在来源定义的百分比区间内。')
       cells.set(key,r.value)
       const region=coverage.regions?.[id]
       const name=(/^[A-Z]{2}$/.test(region)&&regionNames.of(region))||r.country||id

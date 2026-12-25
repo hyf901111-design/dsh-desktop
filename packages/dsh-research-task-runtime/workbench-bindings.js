@@ -33,6 +33,7 @@ const macroConcepts=[
  ['SL.UEM.TOTL.ZS','失业率',/失业率|unemployment rate/iu],
  ['FP.CPI.TOTL.ZG','年通胀率',/通货?膨胀率|通胀率|CPI\s*(?:年|同比|年度)?(?:增长率|增速|涨幅|涨跌幅)|inflation rate/iu],
  ['SP.DYN.CBRT.IN','粗出生率（每千人）',/粗出生率|(?:人口)?出生率|crude birth rate|\bSP\.DYN\.CBRT\.IN\b/iu],
+ ['EG.ELC.RNEW.ZS','可再生能源发电量占总发电量比重（%）',/可再生能源(?:的)?发电(?:量)?(?:在总发电量中(?:的)?|占总发电量(?:的)?|的)?(?:占比|比重|比例)|renewable electricity output.{0,14}(?:total electricity|share)|\bEG\.ELC\.RNEW\.ZS\b/iu],
  ['IS.SHP.GOOD.TU','港口集装箱吞吐量（TEU）',/港口集装箱吞吐量|集装箱港口吞吐量|container port traffic|\bIS\.SHP\.GOOD\.TU\b/iu],
  ['IS.AIR.PSGR','航空载客量（按承运人注册地，人次）',/航空(?:运输)?(?:载客量|客运量)|air transport,?\s*passengers carried|\bIS\.AIR\.PSGR\b/iu],
  ['IS.AIR.GOOD.MT.K1','航空货运周转量（百万吨公里）',/航空货(?:物运输|运)周转量|\bIS\.AIR\.GOOD\.MT\.K1\b/iu],
@@ -73,6 +74,9 @@ function annualViews(text){
     /吨|按重量|货物运输量|换算/u.test(text.replace(/(?<![十百千万亿\d])百万吨[·⋅・]?\s*公里(?!\s*[每/])/gu,'')))return []
  if(indicator.startsWith('IS.')&&
     /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
+ // Electricity generation and final energy consumption have different denominators.
+ if(indicator==='EG.ELC.RNEW.ZS'&&
+    /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
  if(indicator==='SP.DYN.CBRT.IN'&&/生育率|死亡率|每万|每百|每十万|百分比|百分之|%|自然增长|出生率(?:的)?(?:变化率|增长率|增幅|同比)/u.test(text))return []
  const params={country:countries.join(';'),indicator,start,end}
  try { worldBankWindow(params,'table') } catch { return [] }

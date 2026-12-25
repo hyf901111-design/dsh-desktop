@@ -106,6 +106,19 @@ it('offers a single navigable chart, an explicitly scoped detail, or a requested
  // Already saved valid bindings remain resolvable.
  expect(workbenchBindings(coins+'点开看近7天的走势').map(v=>v.id)).toContain('daily-BTC')
 })
+it('keeps renewable electricity production separate from consumption and installed capacity',()=>{
+ const raw='比较挪威、瑞典、芬兰在 2000 年到 2022 年各年的可再生能源发电量占总发电量的比重，数据用世界银行'
+ for(const asked of [raw,raw.replace('可再生能源发电量占总发电量的比重','EG.ELC.RNEW.ZS')]){
+  const annual=planningBindings(asked).views.find(v=>v.id==='world-bank-trend')
+  expect(JSON.parse(annual.publicData.requests[0].parameters_json)).toEqual({
+   country:'NOR;SWE;FIN',indicator:'EG.ELC.RNEW.ZS',start:2000,end:2022
+  })
+ }
+ for(const more of ['，只看装机容量','，只看非水可再生能源','，单位是亿度','，占终端能源消费的比例','，指标为 EG.FEC.RNEW.ZS']){
+  expect(menu(raw+more).some(id=>id.startsWith('world-bank-')),more).toBe(false)
+ }
+})
+
 it('combines country comparisons and raw numbers only on a single-view request',()=>{
  const raw='用世界银行公开数据做一页历史研究工作台，2009–2024 年英国、德国、法国实际 GDP 年增速，关心高低互换。'
  expect(menu(raw+'在一张图里操作，还要能看原数。')).toEqual(['world-bank-trend'])
