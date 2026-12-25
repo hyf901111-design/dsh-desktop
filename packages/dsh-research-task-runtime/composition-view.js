@@ -826,9 +826,20 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(axis,'span','',withUnit(high,s.unit))
   }else el(axis,'span','hint','两期均缺测')
  }
+ const layouts=new Map()
+ window.addEventListener('resize',()=>{
+  for(const [element,update] of layouts)if(element.isConnected)update()
+ })
+ function onResize(element,layout){
+  layouts.set(element,layout)
+  resize?.observe(element)
+ }
  const resize=typeof ResizeObserver==='function'?new ResizeObserver(records=>{
   for(const {target,contentRect} of records){
-   if(target.isConnected)target.parentElement.classList.toggle('labeled',contentRect.width>=Number(target.dataset.ticks))
+   if(!target.isConnected)continue
+   const update=layouts.get(target)
+   if(update)requestAnimationFrame(()=>{if(target.isConnected)update()})
+   else target.parentElement.classList.toggle('labeled',contentRect.width>=Number(target.dataset.ticks))
   }
  }):null
  function compare(p,s){
@@ -1367,6 +1378,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   return true
  }
  function paint(){
+  layouts.clear()
   resize?.disconnect()
   const key=root.activeElement?.dataset.key
   const scrollers='.matrix,.record-list,.column-scroll,.predicate-matches,.ratio-list,.rain-table'
@@ -1409,7 +1421,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
-   const observation={node,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
+   const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
     d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect')}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
@@ -1495,7 +1507,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        shareGoal=next
        const m=coverage(field,next)
        choose(m.ranked[(m.cutoff??1)-1].i)
-      })
+      },coverage)
      }
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
