@@ -20,7 +20,8 @@ export const bandStyle=`
 .band-buckets .band-columns{position:sticky;z-index:1;top:0;font-size:12px;background:var(--paper);color:var(--muted);padding-block:3px}
 .band-buckets button{min-height:31px;border-left:3px solid transparent;padding-left:5px}
 .band-buckets button[aria-current=true]{background:var(--wash);color:var(--action);border-left-color:currentColor;font-weight:600}
-.band-buckets .points{text-align:right}
+.band-buckets .points{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.band-rule{font-size:12px;line-height:1.55;color:var(--muted);margin-top:2px}
 .band-buckets button span{white-space:normal;text-wrap:pretty}
 .band-buckets button i{display:none;color:var(--muted);font-style:normal;font-size:12px}
 .band-key{color:var(--muted);font-size:12px;gap:3px 12px}
@@ -66,7 +67,7 @@ export const bandStyle=`
  .band-tools [data-key=where-edit]::after{content:'全部条件'}
  .band-buckets.dual :is(.band-columns,button){grid-template-columns:minmax(0,1fr)}
  .band-buckets.dual .points{grid-area:3/1;text-align:left}
- .band-buckets.dual .points::before{content:'符合时点 · '}
+ .band-buckets.dual .points::before{content:'可出发 · '}
  .band-buckets button i{margin-right:4px}
 }
 `
@@ -139,7 +140,7 @@ export function drawTemperatureBand(p,head,options,clock){
  head.firstElementChild.setAttribute('role','status')
  const best=runs.reduce((top,next)=>next.length>top.length?next:top,[])
  const prefix=zone==='北京时间'?'北京':zone
- const message=best.length?runs.length+' 组 · '+(best.length>1?'最长连续 '+best.length+' 个时点':'均为单个时点'):
+ const message=best.length?runs.length+' 组 · '+(best.length>1?'最长连续 '+best.length+' 个整点':'均为单个整点'):
    status.includes(null)?'没有确认符合的时点，部分预报缺测':'没有时点同时满足条件'
  el(head,'span','band-result',message)
  const local=city?.ticks
@@ -147,13 +148,14 @@ export function drawTemperatureBand(p,head,options,clock){
  const brief=(values,i,full)=>values[i].slice(full?5:11,16)+(values===local&&fold?' '+values[i].slice(17):'')
  const range=(values,i,j)=>brief(values,i,true)+(i===j?'':' – '+brief(values,j,values[i].slice(0,10)!==values[j].slice(0,10)))
  if(runs.length){
+  el(p,'div','band-rule',dry?'按出发整点的气温和随后一小时降水筛选，含首尾。':'按整点气温筛选，含首尾。')
   const groups=el(p,'div','band-buckets'+(city?' dual':''))
   groups.setAttribute('role','group')
   groups.setAttribute('aria-label','连续符合的出发时点')
   const header=el(groups,'div','band-columns')
   if(city)el(header,'span','',city.name+'当地时间'+(fold?'':' · '+local[0].slice(17)))
   el(header,'span','',zone)
-  el(header,'span','points','时点数')
+  el(header,'span','points','符合整点')
   for(const run of runs){
    const i=run[0],j=run.at(-1)
    const b=btn(groups,'','',()=>jump(i),run===best?'hour-first':'hour-run-'+i)
@@ -164,9 +166,9 @@ export function drawTemperatureBand(p,head,options,clock){
    }
    if(city)add(city.name,local)
    add(prefix,labels)
-   el(b,'span','points',run.length+' 个')
+   el(b,'span','points',run.length+' 个整点')
    b.setAttribute('aria-current',String(run.includes(focused)))
-   named(b,(city?city.name+' '+range(local,i,j)+'，':'')+zone+' '+range(labels,i,j)+'，'+run.length+' 个时点')
+   named(b,(city?city.name+' '+range(local,i,j)+'，':'')+zone+' '+range(labels,i,j)+'，'+run.length+' 个整点，包含首尾')
    if(run.includes(focused)&&groups.scrollHeight>groups.clientHeight)
     groups.scrollTop=b.offsetTop-header.offsetHeight-groups.offsetTop
   }
