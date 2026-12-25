@@ -43,6 +43,9 @@ export function closeStudyOnly(text,symbol){
   .replaceAll(symbol.name,'').replaceAll(symbol.code,'')
   .replace(/(?:最近|近|过去的?|前)(?:\d{1,4}|[一二两三四五六七八九十百零]+)个?交易日/u,'')
  const vocabulary=[
+  // These phrases describe the native closing line and its rolling window.
+  // Keep units, explicit schedules and separate chart requests unmatched.
+  /(?:长期|持续)(?=观察|跟踪|追踪|盯)|(?:自动|持续|会)(?:更新|刷新)|收盘价?(?:走势|曲线|折线)图?|这段时间(?:内|里)|前高|核对|就好/gu,
   /研究(?:应用|工作台|看板)|工作台|看板|个股|股票|行情|跟踪|追踪|观察|每天打开|明天|下次|再打开|打开|继续|还能|也要|也能|随时|滚动/gu,
   /日K线?|日线|K线|不复权|开高低收|开盘价?|收盘价?|成交量|量价|股价|原数(?:据)?|明细|当日|当天|每日|逐日/giu,
   /最大幅度|最大|最深|区间|回撤|峰值|谷底|峰谷|高点|低点|最高|最低|之后|随后|后来|后面|后续|这段|这期间|最多|跌幅|跌了?|百分比|多少|日期|哪两天|哪天|哪一天/gu,

@@ -47,9 +47,11 @@ live('links a verified single name with its rolling daily closes and an ordered 
     for(const ask of [
       '帮我盯600519近'+size+'个交易日的日线和最大收盘回撤，标出峰谷日期。',
       '建一个看板，贵州茅台最近'+size+'个交易日的最大回撤，点击联动收盘价和成交量。',
+      '在研究应用里长期观察贵州茅台，做个会更新的工作台。看最近'+size+'个交易日的收盘价曲线和这段时间内从前高到后面低点的最大回撤，能核对峰值、谷底在哪天就好。',
+      '想持续跟踪贵州茅台的近'+size+'个交易日。收盘价折线图，最大回撤和峰谷日期，自动刷新。',
     ])expect(match(ask)?.suggestion?.complete,ask).toBe(true)
   }
-  for(const extra of ['加个买卖按钮','标注入场日期','看公司新闻','分两张卡','按页签分组','按行业筛选','提供股东名单','也画布林带','写个小结','要个单独的表格'])
+  for(const extra of ['加个买卖按钮','标注入场日期','看公司新闻','分两张卡','按页签分组','按行业筛选','提供股东名单','也画布林带','写个小结','要个单独的表格','每半天自动更新','另外也要一张说明','价格跌破前高通知我','盘中最高价到最低价','从前高到谷底的时间','改成前复权'])
     expect(match(raw+extra)?.suggestion?.complete,extra).not.toBe(true)
   const view=offer?.views[0]
   if(!view)throw Error('未生成已核实的个股行情视图')
