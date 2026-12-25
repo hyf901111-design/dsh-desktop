@@ -141,6 +141,8 @@ python3 scripts/siren-random/diagnose.py "$round" "sample-$(date +%s)"
 
 在 Apple 芯片 Mac 上从已核对的产品提交准备独立目录。需要本机签名身份、客户端开发依赖、Siren 的正常授权和登录状态。脚本只构建本地目录中的测量客户端，不替换日常使用的程序。这个客户端只加载虚构工作区，使用与产品相同的麦克风、识别、指令控制器、列表控件和画布操作协议。导航、部分界面以及持久化使用隔离实现，文档写入、外部操作和发送均不开放。
 
+插件中心通过与主客户端一致的 `integrations/<子页>` 进入。对照前应随机切换四个分类、插件市场和默认入口，确认实际 `data-integration-page`，单看已进入插件中心会漏掉退回默认分类的情况。修复前录制的指定子页请求需单独标注，保留原始成绩，两端统一修正后重新采样。
+
 ```sh
 export SIREN_ROUNDS_DIR="$PWD/output/siren-local-demo"
 zsh scripts/siren-random/prepare.zsh

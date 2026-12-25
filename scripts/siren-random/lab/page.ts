@@ -110,7 +110,7 @@ function mark() {
     .forEach((b) => b.setAttribute('aria-pressed', String(b.getAttribute('data-page') === id)))
   $('#qa-home').style.visibility = id === 'home' ? 'visible' : 'hidden'
 }
-async function go(action: string, sub?: any) {
+async function go(action: string, sub?: string) {
   grid?.close()
   grid = undefined
   if (board) {
@@ -120,7 +120,7 @@ async function go(action: string, sub?: any) {
   if (action === 'home') {
     host.revealConversation()
   } else if (action === 'messaging' || action === 'image-factory') host.open(action)
-  else if (action === 'plugin') await integrations.open(sub)
+  else if (action === 'plugin') await integrations.open('integrations/' + (sub ?? 'plugins'))
   else if (action === 'scheduled') await tasksView.open()
   else if (action === 'knowledge') knowledge()
   else if (['presentation', 'research', 'note', 'spreadsheet'].includes(action)) await welcome.open(action)
