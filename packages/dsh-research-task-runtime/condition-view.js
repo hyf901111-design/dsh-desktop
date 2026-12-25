@@ -107,12 +107,12 @@ export function drawCondition(p,space,state,context) {
   state.draft={join:value?.join??'all',rows:value?value.rows.map(r=>({...r})):[empty()]}
   edit('where-left-0')
  }
- const apply=(rules)=>{
+ const apply=(rules,key)=>{
   const result=score(rules)
   if(!result)return
   state.draft=undefined
   state.rules=rules
-  commit(result)
+  commit(result,key)
  }
  const head=el(p,'div','predicate-top')
  if(state.draft){
@@ -239,7 +239,11 @@ export function drawCondition(p,space,state,context) {
   (r.other?r.other.name:'设定值')+' '+exact(r.b[j],r.a.unit)
  if(context.hours)return context.hours(p,head,{
   result:evaluation,any:state.rules.join==='any',labels,focused,fields,zone:context.zone,btn,named,el,vec,fmt,
-  label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules
+  label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules,
+  setLimit:(index,b,key)=>{
+   const rules=cleanRules({...state.rules,rows:state.rules.rows.map((row,i)=>i===index?{...row,b}:row)})
+   if(rules)apply(rules,key)
+  }
  })
  if(tabular&&rows.length>1)el(head,'span','hint',state.rules.join==='any'?'满足任一条件':'同时满足各项')
  if(!tabular)el(context.locations?head:p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))

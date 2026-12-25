@@ -201,6 +201,31 @@ it('distinguishes push recency from total popularity and checks the ordering of 
  for(const bad of [['age: 3'],['age: recent','age'],['age | order: 2'],['age: asc;alert()']])expect(cleanComposition(bad)).toBeUndefined()
 })
 
+it('resolves a named city only for an unambiguous rolling hourly forecast and respects scope',()=>{
+ const task='给我一个出门前看的看板。我在杭州市区，未来一天，挑出无雨、风速还小于四点五米每秒的时段。'
+ const plan=text=>planningBindings(text).views[0]?.publicData
+ const sample=plan(task)
+ expect(sample).toMatchObject({locations:['杭州'],timeZone:'Asia/Shanghai',intervalMinutes:60})
+ expect(JSON.parse(sample.requests[0].parameters_json)).toEqual({lat:30.2519,lon:120.1681,limit:24})
+ const terms={join:'all',rows:[
+  {a:['下一小时降水量','mm','杭州'],op:'eq',b:0},{a:['风速','m/s','杭州'],op:'lt',b:4.5}
+ ]}
+ expect(conditionIntent(sample,task)).toEqual(terms)
+ for(const stop of ['不要自动刷新','只看一次','仅手动刷新']){
+  expect(plan(task+stop).intervalMinutes).toBe(0)
+  expect(conditionIntent(sample,task+stop)).toEqual(terms)
+ }
+ expect(plan(task.replace('出门前看的','临时的')).intervalMinutes).toBe(0)
+ for(const place of ['杭州市余杭区','杭州萧山机场','杭州和宁波','杭州、建德','杭州附近','杭州湾','我家','杭州东站','具体地址','杭州市区和西湖景区'])
+  expect(plan(task.replace('杭州市区',place)),place).toBeUndefined()
+ for(const item of ['未来三天','未来50小时','今天','未来两天每天的','过去24小时'])expect(plan(task.replace('未来一天',item)),item).toBeUndefined()
+ for(const more of ['只用中国天气','要看阵风','还要降水概率','分钟级雷达','禁止联网','按路线查','另看东京机场','请改成深圳'])
+  expect(plan(task+more),more).toBeUndefined()
+ const local=task.replace('杭州市区','上海市中心').replace('四点五米每秒','5 m/s')
+ expect(plan(local).locations).toEqual(['上海'])
+ expect(conditionIntent(plan(local),local).rows.at(-1)).toEqual({a:['风速','m/s','上海'],op:'lt',b:5})
+})
+
 it('resolves named and shared hourly limits without confusing the forecast horizon with a sum',()=>{
  const base='用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来12小时的逐小时气温、风速和降水量，北京时间，每小时更新。'
  const test=rule=>{

@@ -4,6 +4,7 @@ import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
+import {urbanForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
 const namedSource=/(?:GitHub\b|\bnpm\b|USGS\b|MET\s+Norway\b|挪威气象局)/iu
@@ -196,9 +197,10 @@ function earthquakes(text){
   description:'USGS 最近 24 小时全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
 }
 
-function hourly(text){
+function hourly(raw,city){
+ const text=forecastWords(raw)
  const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
- const zone=timeZone(text)
+ const zone=timeZone(city?text+' 北京时间':text)
  const rain=/(?:降水|降雨|雨量)/u.test(text)
  if(!zone||period.length!==1||!rain&&!/温度|气温|风速/u.test(text)||
     /湿度|概率|几率|可能性|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
@@ -216,6 +218,14 @@ function hourly(text){
   return {key,index:text.search(re)}
  }).filter(x=>x.index>=0).sort((a,b)=>a.index-b.index).map(x=>x.key):undefined
  const limit=Number(period[0][1])
+ if(city){
+  const {name,lat,lon}=city
+  const keys=fields??hourlyFieldsOf({})
+  return {profile:'met-hourly',timeZone:zone,locations:[name],
+   requests:[query('met-weather',{lat,lon,limit})],hourlyFields:keys,
+   description:name+'市区代表点 ('+lat+', '+lon+') · MET Norway 未来 '+limit+' 个逐小时预报（北京时间），'+
+    keys.map(k=>forecastFields[k].name).join('、')+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
+ }
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
  if(!pairs.length||pairs.length>6||text.match(/\d\.\d+\s*,\s*[-+]?\d+\.\d+/gu)?.length>pairs.length)return
  const locations=[],requests=[]
@@ -251,12 +261,14 @@ function hourly(text){
 }
 
 export function measurementOffer(raw,eligible,observed){
- if(typeof raw!=='string'||raw.length>2000||!namedSource.test(raw))return
+ if(typeof raw!=='string'||raw.length>2000)return
+ const city=namedSource.test(raw)?undefined:urbanForecast(windUnits(raw.normalize('NFKC')))
+ if(!city&&!namedSource.test(raw))return
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
- const kind=sourceNames.filter(re=>re.test(text))
+ const kind=city?[sourceNames[3]]:sourceNames.filter(re=>re.test(text))
  const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]
  if(kind.length!==1&&!both)return
  if(kind[0]===sourceNames[0]&&!both&&shortProjects(text)){
@@ -264,12 +276,15 @@ export function measurementOffer(raw,eligible,observed){
   if(!resolved)return
   text=resolved
  }
- const result=both?projectComparison(text):[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
+ const result=city?hourly(text,city):both?projectComparison(text):[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
  if(!result)return
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.
- const timingText=result.profile==='met-hourly'?text.replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s'):text
- const cadence=measurementInterval(timingText)
+ const timingText=result.profile==='met-hourly'?windUnits(text).replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s'):text
+ // A rolling departure board needs current forecasts on later visits.
+ // Explicit pauses, one-time checks and custom cadences take precedence.
+ const repeated=city&&/(?:上班|下班|出发|出门|出行|通勤)(?:之)?前(?:会|要|要用|都会)?看|日常|每天(?:都)?看/u.test(text)
+ const cadence=measurementInterval(repeated?timingText+'。持续查看逐时预报':timingText)
  if(cadence===null)return
  try{
   const {description,...config}=result

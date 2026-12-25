@@ -339,6 +339,13 @@ function hourlyAdvice(raw,view,rules){
  if(view.id!=='met-hourly'||!rules?.rows.length)return
  const {rows,join}=rules
  const everyHour=rows.every(r=>r.a[0]==='下一小时降水量'&&r.a[1]==='mm')
+ const dry=rows.find(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0)
+ const wind=rows.find(r=>r.a[0]==='风速'&&['lt','lte'].includes(r.op)&&Number.isFinite(r.b)&&r.b>=0)
+ if(join==='all'&&rows.length===2&&dry&&wind&&dry.a[2]===wind.a[2]&&!separateReadings(raw)){
+  const name=dry.a[2]
+  return '仅用一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。直接提交，无需查询目录、手算、写脚本或重复生成风速卡。'+
+   name+'下一小时降水量为 0 mm 且起点风速'+(wind.op==='lt'?'小于':'不超过')+wind.b+' m/s 的连续出发时点已按组列出，可直接增减风速上限、联动核对各时点和原表。说明地点与预报范围。风速只代表整点，不表示整小时都满足，不承诺出行安全。'
+ }
  if(!everyHour)return '逐时预报支持调整条件、查看命中时点、最长连续命中点和原值。风速、气温只代表对应时点，不能声称整小时持续满足。'
  const spans='可切换所有相邻命中时段，显示最长连续时段、起止和小时数。缺报不计入命中，不跨缺口拼接。'
  const cities=rows.map(r=>r.a[2])

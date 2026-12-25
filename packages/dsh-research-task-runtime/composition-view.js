@@ -1649,11 +1649,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='where'){
       const focusKey=next=>[...root.querySelectorAll('[data-key]')].find(e=>e.dataset.key===next)?.focus({preventScroll:true})
       const edit=next=>{paint();focusKey(next)}
-      const commit=result=>{
+      const commit=(result,key='where-edit')=>{
        const at=result.hits.includes(temporal?current:person)?(temporal?current:person):result.hits[0]
        if(at===undefined){paint();record()}
        else choose(temporal?result.rows[0].a.s:at,temporal?at:undefined)
-       focusKey('where-edit')
+       focusKey(key)
+       if(key!=='where-edit')return
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,

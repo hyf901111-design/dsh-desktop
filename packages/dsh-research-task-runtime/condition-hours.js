@@ -1,4 +1,39 @@
 export const hourStyle=`
+.departure-tools,.wind-limit,.wind-step{display:flex;align-items:center;font-size:12px;gap:5px}
+.departure-tools{justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-block:2px 7px;margin-bottom:6px}
+.departure-tools .mode{font-size:12px;min-height:28px;color:var(--action);padding-inline:4px}
+.departure-tools [role=alert]:empty{display:none}
+.departure-tools [role=alert]{flex:1 0 100%}
+.wind-limit{font-weight:550}
+.wind-step{gap:0;border:1px solid var(--rule);border-radius:6px;background:var(--sherlock-control-bg)}
+.wind-step button{font-size:16px;min-width:28px;height:28px;text-align:center;padding:0;color:var(--action)}
+.wind-step input{font:inherit;font-size:14px;text-align:center;border:0;min-width:0;width:48px;padding:1px;color:inherit;background:transparent;cursor:text}
+.wind-step input:focus-visible{outline:2px solid var(--action);outline-offset:1px}
+.predicate-top.departure{justify-content:flex-start;gap:1px 12px;align-items:baseline}
+.departure .hours-summary:empty{display:none}
+.where-slot .departure-list{gap:3px 6px;max-height:none;align-items:center;margin:5px 0 1px}
+.departure-select{display:none;align-items:center;gap:6px;font-size:12px;margin:5px 0}
+.departure-select select{min-width:0;max-width:100%;margin-left:auto;flex:0 1 auto}
+.departure-select .hint{white-space:nowrap}
+.departure-select.many{display:flex}
+.departure-select.many+.departure-list{display:none}
+@container query (max-width:488px){
+ .departure-select{display:flex}
+ .where-slot .departure-select:not([hidden])+.departure-list{display:none}
+}
+.departure-list button{border:1px solid var(--rule);min-height:30px;padding:4px 7px;font-size:12px;font-variant-numeric:tabular-nums}
+.departure-list button span{margin-left:6px;font-size:11px;color:var(--muted)}
+.departure-charts.hour-lines{gap:5px}
+.departure-charts .hour-rule{gap:2px}
+.departure-list button[aria-current=true]{color:var(--action);background:var(--wash);border-color:currentColor}
+@container query (max-width:412px){
+ .wind-step input{width:40px}
+ .departure-list button{padding:4px 5px}
+ .departure-tools{padding-bottom:5px;margin-bottom:5px}
+ .departure-select select{padding-inline:1px}
+ .departure-charts .hour-plot svg{height:39px}
+ .departure-charts:has(.hour-rule:nth-child(2)) .hour-plot svg{height:33px}
+}
 .hours-summary{font-size:12px;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px}
 .hours-summary .link{padding:2px 0;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
 .hours-summary .window-list{gap:3px 5px;max-height:62px}
@@ -78,8 +113,93 @@ export function drawHourConditions(p,head,options,rainSchedule) {
  if(intervals&&rainSchedule&&(!any||rows.length===1)&&rows.every(row=>!row.other&&row.b.every(v=>v===0)&&row.op==='eq')&&
     new Set(rows.map(row=>row.a.key[2])).size===rows.length)
   return rainSchedule(p,head,options,{runs,span,until,adjacent})
+ // A zero-rain hour and a wind reading at its start form a candidate
+ // departure time. Do not turn point wind readings into interval claims.
+ const dry=rows.find(r=>rain(r)&&r.op==='eq'&&!r.other&&r.b[0]===0)
+ const wind=rows.find(r=>r.a.key[0]==='风速'&&r.a.unit==='m/s'&&['lt','lte'].includes(r.op)&&!r.other)
+ const departure=!any&&rows.length===2&&dry&&wind&&dry.a.key[2]===wind.a.key[2]&&wind.b[0]>=0
+ const clear=departure&&dry.a.values.every(v=>v===0)
+ if(departure){
+  const tools=el(p,'div','departure-tools')
+  p.insertBefore(tools,head)
+  const group=el(tools,'div','wind-limit')
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label','调节风速上限')
+  const bound=wind.b[0]
+  el(group,'span','','风速 '+(wind.op==='lt'?'<':'≤'))
+  const inputBox=el(group,'div','wind-step')
+  const step=(change,key)=>()=>{
+   const value=read()
+   if(value!==undefined)update(Math.max(0,Number((value+change).toPrecision(12))),key)
+  }
+  const down=named(btn(inputBox,'','−',step(-.5,'wind-down'),'wind-down'),'风速上限减少 0.5 米每秒')
+  down.disabled=bound===0
+  const input=named(el(inputBox,'input'),'风速上限，米每秒')
+  input.dataset.key='wind-limit'
+  input.inputMode='decimal'
+  input.value=String(bound)
+  input.maxLength=18
+  named(btn(inputBox,'','+',step(.5,'wind-up'),'wind-up'),'风速上限增加 0.5 米每秒')
+  el(group,'span','hint','m/s')
+  btn(tools,'mode','全部条件',options.edit,'where-edit')
+  const error=el(tools,'span','hint')
+  error.setAttribute('role','alert')
+  const read=()=>{
+   const text=input.value.trim().normalize('NFKC')
+   const value=Number(text)
+   if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(text)||!Number.isFinite(value)||value>Number.MAX_SAFE_INTEGER){
+    error.textContent='请输入不小于 0 的风速上限。'
+    input.setAttribute('aria-invalid','true')
+    return
+   }
+   return value
+  }
+  const update=(value,key)=>{
+   if(value!==undefined&&value!==bound)options.setLimit(rows.indexOf(wind),value,key)
+  }
+  const reset=()=>{
+   input.removeAttribute('aria-invalid')
+   error.textContent=''
+  }
+  // Keep the visible threshold and the plotted test in sync. A repaint
+  // removes this input, so never start another repaint from its blur.
+  const applyInput=()=>{
+   reset()
+   const text=input.value
+   if(!text||text==='.')return
+   const value=read()
+   if(value===undefined||value===bound)return
+   const root=p.getRootNode(),start=input.selectionStart,end=input.selectionEnd
+   update(value,'wind-limit')
+   const next=root.querySelector('[data-key="wind-limit"]')
+   if(next&&Number(next.value)===value){
+    next.value=text
+    next.setSelectionRange(start,end)
+   }
+  }
+  input.addEventListener('input',e=>{if(!e.isComposing)applyInput()})
+  input.addEventListener('compositionend',applyInput)
+  input.addEventListener('focus',()=>input.select())
+  input.addEventListener('keydown',e=>{
+   if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return
+   e.preventDefault()
+   if(e.key==='Escape'){reset();input.value=String(bound)}
+   else if(e.key==='Enter')update(read(),'wind-limit')
+   else step(e.key==='ArrowUp'?.5:-.5,'wind-limit')()
+  })
+  input.addEventListener('blur',()=>{
+   // Abandon only an incomplete or invalid edit. Numeric values already
+   // went through cleanRules, score, selection and the saved view.
+   reset()
+   input.value=String(bound)
+  })
+  head.classList.add('departure')
+  head.firstElementChild.setAttribute('role','status')
+  const place=dry.a.key[2]
+  el(head,'span','hint',place+' · '+(clear?'全时段预报无降水':'下一小时降水量 = 0 mm'))
+ }
  const summary=el(head,'div','hours-summary')
- if(rows.length>1){
+ if(rows.length>1&&!departure){
   const multiple=intervals&&runs.length>1
   el(multiple?head.firstElementChild:summary,'span','hint',(multiple?' · ':'')+(any?'满足任一条件':'同时满足各项'))
  }
@@ -88,7 +208,36 @@ export function drawHourConditions(p,head,options,rainSchedule) {
   const j=best[0]
   const text=intervals?(runs.length===1?'连续 ':'最长连续 ')+best.length+' 小时 · '+span(j,best.at(-1)):
    best.length>1?'最长连续 '+best.length+' 个时点 · '+short(j)+' – '+short(best.at(-1)):'首个符合 · '+short(j)
-  if(intervals&&runs.length>1){
+  if(departure){
+   const bar=el(p,'div','departure-select'+(runs.length>4?' many':''))
+   bar.hidden=runs.length===1
+   el(bar,'span','hint',runs.length+' 组')
+   const select=named(el(bar,'select'),'切换符合条件的出发时点')
+   select.dataset.key='departure-run'
+   if(!hits.includes(focused)){
+    const none=el(select,'option','','选择符合的时点')
+    none.value=''
+    none.disabled=none.selected=true
+   }
+   select.addEventListener('change',()=>{
+    if(select.value!=='')jump(Number(select.value))
+   })
+   const choices=el(p,'div','predicate-matches departure-list')
+   choices.setAttribute('role','group')
+   choices.setAttribute('aria-label','符合的连续出发时点')
+   for(const group of runs){
+    const i=group[0],j=group.at(-1),longest=group===best
+    const end=labels[j].slice(labels[i].slice(0,10)===labels[j].slice(0,10)?11:5)
+    const label=short(i)+(i===j?'':' – '+end)
+    const option=el(select,'option','',label)
+    option.value=String(i)
+    option.selected=group.includes(focused)
+    const b=btn(choices,'',label,()=>jump(i),longest?'hour-first':'hour-run-'+i)
+    b.setAttribute('aria-current',String(group.includes(focused)))
+    if(group.length>1)el(b,'span','',group.length+' 个时点')
+    named(b,labels[i]+(i===j?'':' 至 '+labels[j])+'，'+group.length+' 个整点符合条件')
+   }
+  }else if(intervals&&runs.length>1){
    // Put the alternative windows next to the answer. A reader can
    // choose the shorter window without scrolling past every plot.
    const choices=el(summary,'div','predicate-matches window-list')
@@ -119,8 +268,9 @@ export function drawHourConditions(p,head,options,rainSchedule) {
    named(link,(rows.length>1?'其余条件通过时，':'')+label(row)+' 最接近边界的时点 '+labels[j]+'，'+value)
   }else el(summary,'span','',unknown.length?'还有缺测时点待核':!any&&rows.every(r=>r.results.includes(true))?'条件达标时段没有交集':'未找到符合的时点')
  }
- btn(head,'mode','调整条件',options.edit,'where-edit')
+ if(!departure)btn(head,'mode','调整条件',options.edit,'where-edit')
  const ledger=el(p,'div','hour-lines')
+ if(departure)ledger.classList.add('departure-charts')
  ledger.dataset.key='where-ledger'
  ledger.tabIndex=0
  ledger.setAttribute('role','group')
@@ -129,10 +279,11 @@ export function drawHourConditions(p,head,options,rainSchedule) {
  const width=720,step=width/n,x=i=>(i+.5)*step
  const tracks=[]
  const markers=rows.map((row,k)=>{
+  if(clear&&row===dry)return ()=>{}
   const section=el(ledger,'div','hour-rule')
   const top=el(section,'div','hour-head')
-  const name=el(top,'span','measure-label',label(row))
-  el(name,'span','measure-count',row.results.filter(x=>x).length+' / '+n)
+  const name=el(top,'span','measure-label',departure?(row===wind?'整点风速':'下一小时降水量'):label(row))
+  if(!clear)el(name,'span','measure-count',row.results.filter(x=>x).length+' / '+n)
   const read=el(top,'span','measure-value')
   const lane=el(section,'div','hour-plot')
   tracks.push(lane)
@@ -142,7 +293,7 @@ export function drawHourConditions(p,head,options,rainSchedule) {
   const min=Math.min(0,...seen),max=Math.max(0,...seen)
   const y=d=>max>min?5+46*(max-d)/(max-min):28
   const up=['gt','gte'].includes(row.op)
-  const c=pigment(k)
+  const c=departure?row===wind?'var(--action)':pigment(1):pigment(k)
   // The reference line is the actual cut-off (or zero difference).
   // Use distinct scales per operand and a shared horizontal clock.
   if(row.op!=='eq')vec(svg,'rect',{x:0,y:up?0:y(0),width,height:up?y(0):56-y(0),fill:c,opacity:.08})
@@ -176,7 +327,7 @@ export function drawHourConditions(p,head,options,rainSchedule) {
    read.dataset.pass=String(row.results[i])
    const point=options.fields?.find(f=>f.key[0]==='气温'&&f.key[1]==='°C'&&f.key[2]===row.a.key[2])
    const wind=options.fields?.find(f=>f.key[0]==='风速'&&f.unit==='m/s'&&f.key[2]===row.a.key[2])
-   const context=rain(row)?[point,wind].filter(Boolean):[]
+   const context=rain(row)&&!departure?[point,wind].filter(Boolean):[]
    const related=context.length?' · 起点 '+context.map(f=>exact(f.values[i],f.unit)).join(' / '):''
    read.textContent=exact(row.a.values[i],row.a.unit)+(row.other?' ／ '+exact(row.b[i],row.a.unit):'')+related+' · '+verdict(row.results[i])
    read.title=rawPair(row,i)
@@ -198,7 +349,7 @@ export function drawHourConditions(p,head,options,rainSchedule) {
  const count=n<5?Math.min(3,n):5
  for(let j=0;j<count;j++)el(times,'span','',short(Math.round(j*(n-1)/(count-1))))
  const scale=el(p,'div','hour-scale')
- el(scale,'span','hint',intervals?'每格对应下一小时，按起点计入，结束时刻不计。':'虚线为条件边界，下方色格为达标时点')
+ el(scale,'span','hint',departure?'风速取整点预报，降水看下一小时。':intervals?'每格对应下一小时，按起点计入，结束时刻不计。':'虚线为条件边界，下方色格为达标时点')
  const guide=el(scale,'details','predicate-guide')
  el(guide,'summary','','核对原值与判定')
  const exactness=el(guide,'div')
@@ -228,7 +379,7 @@ export function drawHourConditions(p,head,options,rainSchedule) {
  }
  ledger.addEventListener('pointerleave',()=>show(focused))
  if(!hits.length)return
- if(intervals)return
+ if(intervals||departure)return
  const matches=el(p,'div','predicate-matches clock-matches')
  matches.setAttribute('aria-label','符合的预报时点')
  matches.setAttribute('role','group')

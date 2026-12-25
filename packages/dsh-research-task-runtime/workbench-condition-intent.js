@@ -2,6 +2,7 @@ import { cleanRules } from './condition-data.js'
 import { forecastFields, hourlyFieldsOf } from './workbench-measurements.js'
 import { economyLabel } from './workbench-economies.js'
 import { ecbLabels } from './workbench-ecb-currencies.js'
+import { forecastWords } from './workbench-city-forecast.js'
 
 // A condition is a view over the original period, never a query parameter.
 // Extract only an explicit comparison from the user's request. Do not
@@ -93,7 +94,9 @@ function sharedHourly(config,text,term){
 
 export function conditionIntent(config,request){
  if(!config||typeof request!=='string'||request.length>2400)return
- const text=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
+ const normalized=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
+ const text=config.profile==='met-hourly'?forecastWords(normalized).replace(
+  /(?:无需|不要|不需要|不用|禁止)(?:自动|定时|定期)?(?:更新|刷新)(?=$|[,。;?!])/gu,''):normalized
  if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段)(?:时间|时段|小时)/u.test(text)))return
  const terms=[...text.matchAll(compare)]
  if(config.profile==='met-hourly'){

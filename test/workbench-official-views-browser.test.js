@@ -583,6 +583,71 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('recomputes departure groups from real next-hour precipitation and instantaneous wind during direct edits',async()=>{
+    const text='给我搭个下班前看的看板。我在上海市中心，接下来两天想骑车，哪几个连续的小时不会下雨、风速还小于 5 米每秒？把能出门的时段挑出来，我想随手改这个上限。'
+    const {views,note}=planningBindings(text)
+    expect(views).toHaveLength(1)
+    const [v]=views
+    expect(note).toContain('起点风速')
+    expect(v.publicData).toMatchObject({locations:['上海'],timeZone:'Asia/Shanghai',intervalMinutes:60,hourlyFields:['precipitation_1h','wind_speed']})
+    expect(JSON.parse(v.publicData.requests[0].parameters_json)).toEqual({lat:31.2184,lon:121.4346,limit:48})
+    await observation(text,'出发时点',async({data,host,control,view,width,page})=>{
+      expect(data.sources[0].url).toContain('lat=31.2184&lon=121.4346')
+      expect(data.asOf).toContain('上海市区代表点')
+      expect(data.rows.length).toBe(48)
+      const input=control('wind-limit')
+      const check=async value=>{
+        const good=data.rows.flatMap(([,rain,wind],i)=>rain===0&&Number.isFinite(wind)&&wind<value?[i]:[])
+        expect(await host.locator('.hour-slots i').evaluateAll(nodes=>nodes.flatMap((n,i)=>n.dataset.hit==='true'?[i]:[]))).toEqual(good)
+        const groups=[]
+        for(const i of good){
+          if(!groups.length||groups.at(-1).at(-1)+1!==i)groups.push([])
+          groups.at(-1).push(i)
+        }
+        expect(await host.locator('.departure-list button').count()).toBe(groups.length)
+        expect((await view()).q.rows.map(r=>r.b)).toEqual([0,value])
+        expect(Number(await input.inputValue())).toBe(value)
+        const choose=control('departure-run')
+        if(groups.length>1&&await choose.isVisible()){
+          await choose.selectOption(String(groups.at(-1)[0]))
+          expect(await control('date').inputValue()).toBe(String(groups.at(-1)[0]))
+        }
+        if(groups.length&&await control('hour-first').isVisible()){
+          await control('hour-first').click()
+          const first=groups.reduce((a,b)=>a.length>=b.length?a:b)[0]
+          expect(await control('date').inputValue()).toBe(String(first))
+        }
+        expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+      }
+      expect(await host.locator('.hour-rule').count()).toBe(data.rows.every(r=>r[1]===0)?1:2)
+      await check(5)
+      await control('wind-down').click()
+      await check(4.5)
+      await input.press('ArrowUp')
+      await check(5)
+      await input.fill('0')
+      await input.press('Enter')
+      await check(0)
+      await input.fill('-2')
+      expect(await input.getAttribute('aria-invalid')).toBe('true')
+      await input.press('Escape')
+      await check(0)
+      await input.fill('3.5')
+      await input.press('Tab')
+      await check(3.5)
+      await input.fill('')
+      await input.pressSequentially('4.55')
+      await check(4.55)
+      await page.setViewportSize({width:width>400?524:270,height:321})
+      await control('original').click()
+      await control('analysis').click()
+      await check(4.55)
+      await control('where-edit').click()
+      await control('where-reset').click()
+      await check(5)
+    })
+  },60000)
+
   it('evaluates editable predicates from the requested units on each actual forecast hour',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间。标出广州气温低于16℃且深圳风速不超过5米每秒的时段，每小时更新','通勤条件',
       async({data,control,view,host})=>{
