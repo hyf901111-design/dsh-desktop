@@ -1,6 +1,6 @@
 import { directorSuite, officeEntry } from './director'
 import { Kit, PI, sides } from './kit'
-import { boardroom as room } from './layout'
+import { boardroom as room, windowBench } from './layout'
 import { barrelChair, chair, display, downlight, redBox, tissues, tree, whiteboard } from './props'
 
 const alloy = 0x202225,
@@ -47,8 +47,8 @@ export function boardroom(k: Kit) {
   f.round(-1.432, 0.848, -0.212, 0.312, 0.079, 0.198, 0.037, 0x242326)
   bottle(f.at(-0.283, 0.807, -0.142))
   bottle(f.at(-0.417, 0.807, -0.172))
-  const b = k.at(-7.332, 0, -8.118)
-  b.box(0, 0.224, 0, 4.812, 0.406, 0.446, 0xd2b790, s.wood)
+  const b = k.at(windowBench.x, 0, windowBench.z)
+  b.box(0, 0.224, 0, windowBench.width, 0.406, windowBench.depth, 0xd2b790, s.wood)
   b.round(0, 0.431, 0.029, 4.814, 0.086, 0.433, 0.041, 0xe7cca9, s.fabric)
   for (let i = -3; i <= 3; i++) b.round(i * 0.686, 0.651, -0.203, 0.68, 0.571, 0.094, 0.042, 0xe6d0b3, s.fabric)
   tree(k.at(-4.743, 0, -7.987, 0.71, 0.88), 6)

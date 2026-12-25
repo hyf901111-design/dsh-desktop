@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { windowSeats } from './layout'
 import type { Rig } from './sculpt'
 import type { Look } from './identity'
 import { ramp, type Worker } from './life'
@@ -44,6 +45,7 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
     phase = actor.phase
   const seated = p.seat,
     effort = p.effort
+  const bench = kind === 'meeting' && windowSeats.includes(p.place)
   const t = time + phase,
     breathe = sin((1.59 + actor.energy * 0.45) * t),
     gait = p.stride ? p.progress / p.stride.stride : 0
@@ -303,8 +305,8 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
       palm.lerp(
         v(
           i * (restX + beat * (0.101 + 0.068 * sin(phrase * 3.4))),
-          0.892 + poised + beat * 0.298,
-          0.443 + beat * (0.064 + 0.051 * sin(phrase * 4.12 + i)) + 0.024 * i,
+          (bench ? 0.71 : 0.892) + poised + beat * (bench ? 0.429 : 0.298),
+          (bench ? 0.295 : 0.443) + beat * (0.064 + 0.051 * sin(phrase * 4.12 + i)) + 0.024 * i,
         ),
         chat,
       )

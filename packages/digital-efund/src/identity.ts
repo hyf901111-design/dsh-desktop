@@ -1,7 +1,11 @@
+import { homeDesks, meetingPlaces } from './layout'
+
 export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean }
 // Every visible participant has a distinct desk to return to.
-export const capacity = 12
-export const standIns: Identity[] = Array.from({ length: capacity }, (_, i) => ({
+export const capacity = Math.min(homeDesks.length, meetingPlaces.length)
+// The offline rehearsal has its own 12 scripted parts. Never invent extra
+// participants or omit an actual colleague to match that cast.
+export const standIns: Identity[] = Array.from({ length: 12 }, (_, i) => ({
   id: 'study-' + i,
   name: '',
   owner: '',

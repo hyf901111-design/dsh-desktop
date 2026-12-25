@@ -1,4 +1,4 @@
-import { byId, distance, inRoom, meetingDoor, type Place } from './layout'
+import { byId, distance, inRoom, meetingDoor, windowSeats, type Place } from './layout'
 import type { Worker } from './life'
 
 export type Directive = {
@@ -19,11 +19,13 @@ export type FloorProgress = {
   speaker?: number
 }
 type Move = (person: Worker, to: Place) => boolean
-// Fill the far seats first. A standing spot by the display narrows the
-// northern aisle, so it is filled last and vacated first.
+// Fill far seats first. The two standing positions on the door side
+// block the window aisle, then the exit. Vacate them in reverse order.
 const entrance = meetingDoor
-const order = ['m0', 'm2', 'm4', 'm6', 'm5', 'm1', 'm3', 'm7', 'screen', 'south-west', 'south-east', 'board']
-const seats = order.map((id) => byId.get(id)!)
+const chairs = ['m0', 'm2', 'm4', 'm6', 'm5', 'm1', 'm3', 'm7'].map((id) => byId.get(id)!)
+const speaker = byId.get('screen')!
+const standing = ['south-west', 'board', 'south-east'].map((id) => byId.get(id)!)
+const seats = [...windowSeats, ...chairs, speaker, ...standing]
 export class Meeting {
   private next = 0
   private gathered = 0
@@ -51,16 +53,29 @@ export class Meeting {
     const available = this.group.filter((w) => !w.journey && !inRoom(w.place))
     if (!available.length) return false
     const reserved = new Set(this.people.map((w) => w.destination))
-    const options = seats.filter((p) => !reserved.has(p) && (p.id !== 'board' || available.length === 1))
-    if (this.group.length > 8 && options.includes(seats[8]))
-      options.unshift(...options.splice(options.indexOf(seats[8]), 1))
+    // Fill window seats from the far end so nobody has to pass a seated
+    // colleague's knees. The presenter and the table remain clear.
+    const extra = Math.min(windowSeats.length, Math.max(0, this.group.length - chairs.length - 1))
+    const first = Math.floor((windowSeats.length - extra) / 2)
+    const order = [
+      ...(this.group.length > chairs.length ? [speaker] : []),
+      ...windowSeats.slice(first, first + extra),
+      ...chairs,
+      ...standing,
+    ]
+    // A colleague still finishing an errand is not available yet. Keep
+    // the aisle to the bench clear for them as well, even on a new round.
+    const vacant = order.filter((p) => !reserved.has(p))
+    const options = vacant.filter((p) =>
+      p.id === 'south-east' ? vacant.length === 1 : p.id !== 'board' || vacant.length <= 2,
+    )
     if (!options.length) return false
     available.sort((a, b) => distance(a.place, entrance) - distance(b.place, entrance))
     for (const worker of available) {
       if (move(worker, options[0])) return true
     }
     // A first-choice seat can be temporarily blocked by a passing colleague.
-    for (const p of options.slice(1, 3)) if (p.id !== 'board' && move(available[0], p)) return true
+    for (const p of options.slice(1, 3)) if (move(available[0], p)) return true
     return false
   }
   private disperse(move: Move) {

@@ -60,7 +60,9 @@ export const deskFrames = desks.map(({ x, z, yaw }) => ({
   z: z + Math.cos(yaw) * (deskDepth - 0.421),
   yaw: yaw + pi,
 }))
-export const boardroom = { x: -7.358, z: -5.944, left: -10.78, right: -4.06, far: -8.5, near: -3.33 }
+// Centre the table in the usable space between the window bench and
+// the sliding door. Keep a single-file aisle behind both rows of chairs.
+export const boardroom = { x: -7.358, z: -5.594, left: -10.78, right: -4.06, far: -8.5, near: -3.33 }
 export const meetingDoor = { x: -4.98, z: -3.08 }
 export const conference: Place[] = []
 for (const sign of [-1, 1])
@@ -73,10 +75,17 @@ conference.push(add('meeting', 'm4', boardroom.x, boardroom.z - 1.097, 0, -1.54,
 conference.push(add('meeting', 'm5', boardroom.x, boardroom.z + 1.097, pi, -1.54, 0.502))
 conference.push(add('meeting', 'm6', boardroom.x - 2.243, boardroom.z, pi / 2, -1, 0.502))
 conference.push(add('meeting', 'm7', boardroom.x + 2.214, boardroom.z, -pi / 2, 1.082, 0.502))
+// The continuous upholstered seat under the window can accommodate
+// five listeners comfortably, without adding extra chairs to the room.
+export const windowBench = { x: -7.332, z: -8.118, width: 4.812, depth: 0.446 }
+export const windowSeats = [-2, -1, 0, 1, 2].map((i, index) =>
+  add('meeting', 'bench' + index, windowBench.x + i * 0.916, windowBench.z, 0, 0, 0.474),
+)
 export const meetingPlaces = [
   ...conference,
+  ...windowSeats,
   add('present', 'screen', -9.95, -7.069, 1.087),
-  add('present', 'south-west', -9.92, -4.415, 2.198),
+  add('present', 'south-west', -9.991, -4.081, 2.098),
   add('present', 'board', -4.68, -7.012, -1.182),
   add('present', 'south-east', -4.72, -4.341, -2.191),
 ]
@@ -91,8 +100,11 @@ add('call', 'phone', -2.934, -7.112, -2.873)
 add('visit', 'visitor', -7.573, 3.917, -2.745)
 add('welcome', 'reception', -6.516, 2.358, -0.61)
 export const byId = new Map(places.map((p) => [p.id, p]))
-export const initial = ['d7', 'm1', 'latte', 'd0', 'armchair', 'd10', 'm2', 'd4', 'd23', 'd15', 'd5', 'd28']
-export const homeDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28].map((i) => desks[i])
+// Leave gaps within every row. Preserve each existing agent's desk as
+// the team grows, then fill the rear row, the window and the aisle seats.
+export const homeDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map((i) => desks[i])
+const morning: Record<number, string> = { 1: 'm1', 2: 'latte', 4: 'armchair', 6: 'm2' }
+export const initial = homeDesks.map((desk, i) => morning[i] ?? desk.id)
 export function distance(a: Point, b: Point) {
   return Math.hypot(a.x - b.x, a.z - b.z)
 }
@@ -102,6 +114,7 @@ const blocks: Block[] = [
     Math.abs(Math.cos(yaw)) > 0.99 ? ([x, z, 0.882, 0.429] as Block) : ([x, z, 0.429, 0.882] as Block),
   ),
   [boardroom.x, boardroom.z, 1.963, 0.764],
+  [windowBench.x, windowBench.z, windowBench.width / 2, windowBench.depth / 2],
   [-4.06, -5.911, 0.052, 2.606],
   [-8.21, -3.33, 2.55, 0.06],
   [-4.198, -3.33, 0.14, 0.06],

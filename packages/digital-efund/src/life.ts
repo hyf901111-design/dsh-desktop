@@ -1,4 +1,4 @@
-import { byId, distance, homeDesks, initial, places, type Place, type Point } from './layout'
+import { byId, distance, homeDesks, initial, places, windowSeats, type Place, type Point } from './layout'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -223,7 +223,14 @@ export class OfficeLife {
       visit: count('welcome') ? 2.4 : 0.12,
     }
     const options = places
-      .filter((p) => p.id !== 'board' && !used.has(p.id) && weights[p.kind] > 0)
+      .filter(
+        (p) =>
+          p.id !== 'board' &&
+          p.id !== 'south-east' &&
+          !windowSeats.includes(p) &&
+          !used.has(p.id) &&
+          weights[p.kind] > 0,
+      )
       .map((p) => ({ p, rank: this.chance() ** (1 / weights[p.kind]) }))
       .sort((a, b) => b.rank - a.rank)
     for (const { p } of options.slice(0, 5)) if (depart(p)) return true
