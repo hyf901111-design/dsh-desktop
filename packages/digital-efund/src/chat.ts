@@ -1,3 +1,4 @@
+import { reportBody, reviewNote } from './report'
 import { arrow, resizeDraft } from './compose'
 import { clientThread } from './client-thread'
 import { desktop } from './desktop'
@@ -91,8 +92,8 @@ function taskHtml(task: Task) {
  ${task.summaryError ? '<p class="error">' + esc(task.summaryError) + '</p>' : ''}
  ${
    task.summary
-     ? `<strong class="em">${reportTitle(task)}${summarySize(task) < task.parts.length ? ' · ' + summarySize(task) + ' / ' + task.parts.length : ''}</strong><div class="answer selectable">${esc(task.summary)}</div>
- <div class="row"><button class="action" data-copy="${task.id}">复制成果</button>${changedReport(task) && !task.writing ? `<button class="action" data-summary="${task.id}">纳入新交付</button>` : ''}<button class="action" data-review="${task.id}">起草下一轮复核</button></div>`
+     ? `<strong class="em">${reportTitle(task)}${summarySize(task) < task.parts.length ? ' · ' + summarySize(task) + ' / ' + task.parts.length : ''}</strong><div class="answer selectable">${reportBody(task.summary)}</div>${reviewNote(task)}
+ <div class="row"><button class="action" data-copy="${task.id}">复制成果</button>${(changedReport(task) || task.reviewId) && !task.writing ? `<button class="action" data-summary="${task.id}">${changedReport(task) ? '纳入新交付' : '仅修订汇总'}</button>` : ''}<button class="action" data-review="${task.id}">起草下一轮复核</button></div>`
      : team && ready && !task.writing && task.parts.length > 1
        ? `<button class="action" data-summary="${task.id}">用 EWork 汇总已有答复</button>`
        : ''
@@ -273,11 +274,13 @@ export function mountChat(
       for (const job of data.jobs) {
         const prev = state.jobs.find((j) => j.id === job.id)
         if (done(job) && (!prev || !done(prev)) && (view !== 'chat' || to !== job.target)) {
-          const feedback = job.summary
-            ? reportTitle(job) + '已就绪'
-            : job.parts.some((p) => p.answer)
-              ? '已收到答复'
-              : '有任务待处理'
+          const feedback = job.warnings?.length
+            ? '成果待复核'
+            : job.summary
+              ? reportTitle(job) + '已就绪'
+              : job.parts.some((p) => p.answer)
+                ? '已收到答复'
+                : '有任务待处理'
           unread.set(job.target, feedback)
         }
       }
@@ -673,7 +676,11 @@ export function mountChat(
       if (peer) return select(peer)
       if (button.dataset.stop) return act({ action: 'stop', id: button.dataset.stop }, 'chat')
       if (retry) return act({ action: 'retry', id: job, part: retry }, 'chat')
-      if (summary) return act({ action: 'summarize', id: summary }, 'chat')
+      if (summary) {
+        const task = state?.jobs.find((j) => j.id === summary)
+        if (task) return act(control(task, 'summarize'), 'chat')
+        return
+      }
       if (review || copy) {
         const task = state?.jobs.find((j) => j.id === (review || copy))
         if (!task?.summary) return
@@ -938,8 +945,17 @@ export function mountChat(
         task.round !== change.round
       )
         throw Error('会议进度已变化，请核对后再试。')
-      const { action, id, revision, part, round, received } = change
-      const result = await call({ action, id, version: state.version, revision, part, round, received })
+      const { action, id, revision, part, round, received, reviewId } = change
+      const result = await call({
+        action,
+        id,
+        version: state.version,
+        revision,
+        part,
+        round,
+        received,
+        reviewId,
+      })
       apply(result)
       if (view === 'chat') draw()
     },

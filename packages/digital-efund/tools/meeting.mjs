@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { trackFor, rulesFor } from './briefs.mjs'
 import { arithmetic } from './checks.mjs'
+import { scheduleReview, endpoints, tableFacts } from './review.mjs'
 import { ensure } from './ework.mjs'
 
 // Every approved meeting turn has two deliveries. An intervention can
@@ -103,7 +104,8 @@ function checks(job) {
   const latest = job.interventions?.findLast((change) => change.text)?.text
   const calculated = arithmetic(latest || job.text)
   const rules = rulesFor(latest || job.text)
-  return { check: trackFor(objective(job)).check, calculated, rules, latest }
+  const track = trackFor(objective(job))
+  return { check: track.check, calculated, rules, latest }
 }
 
 export function messageFor(job, part) {
@@ -154,6 +156,24 @@ export function excerpt(text, size) {
   )
 }
 
+export function revisionInput(job, limit) {
+  return {
+    task: objective(job),
+    draft: excerpt(job.summary, 12000),
+    issues: job.warnings,
+    intervals: endpoints(job),
+    facts: tableFacts(job),
+    ...checks(job),
+    goal: limit
+      ? '删除冗余说明，将全文压缩到 ' +
+        Math.max(1, Math.floor(limit * 0.72)) +
+        ' 字左右，绝不超过 ' +
+        limit +
+        ' 字。'
+      : '按原要求交付唯一一版，纠正所有标出的问题。若是时间表，各时段必须首尾相接。若是表格，校对列名和缺失信息。不得附加解释。',
+  }
+}
+
 export function reportInput(job) {
   const task = objective(job)
   const available = job.parts.filter((p) => p.answer)
@@ -201,6 +221,7 @@ export async function writeMinutes(link, job, entries) {
     '会议要点不适合共享，本轮仅发送原定分工。',
     502,
   )
+  ensure(!scheduleReview(job, value).length, '会议要点中的时间有冲突，本轮仅发送原定分工。', 502)
   return value
 }
 

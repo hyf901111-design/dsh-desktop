@@ -120,3 +120,52 @@ input,
   white-space: nowrap;
   min-width: 0;
 }
+
+/* Output stays inside its message even in a narrow conversation pane. */
+.office-table {
+  container-type: inline-size;
+  overflow: auto;
+  max-width: 100%;
+  white-space: normal;
+  margin-block: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line, var(--compose-hover));
+}
+.office-table table {
+  border-collapse: collapse;
+  font: 400 14px/1.55 var(--ui-font);
+  width: 100%;
+}
+.office-table :is(th, td) {
+  text-align: start;
+  padding: 8px 9px;
+  min-width: 5.4em;
+  vertical-align: top;
+}
+.office-table th {
+  font-weight: 600;
+  background: var(--compose-hover);
+}
+.office-table td {
+  border-top: 1px solid var(--line, var(--compose-hover));
+}
+@container (max-width: 320px) {
+  .office-table table:not(:has(th:nth-child(5))) {
+    table-layout: fixed;
+    font-size: 13px;
+  }
+  .office-table table:not(:has(th:nth-child(5))) :is(th, td) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 7px 4px;
+  }
+}
+.report-check {
+  margin: 10px 0 4px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid currentColor;
+  color: var(--secondary, var(--compose-muted));
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

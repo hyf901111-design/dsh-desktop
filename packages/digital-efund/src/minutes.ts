@@ -1,3 +1,4 @@
+import { reportBody, reviewNote } from './report'
 import { portrait } from './identity'
 import {
   advanceLabel,
@@ -126,7 +127,7 @@ function advance(job: Task) {
     .join('、')
   const note =
     job.round === 'discussion' ? '只给已发言者分工，其他人本轮跳过。' : '仍会接收迟到的交付，稍后可更新汇总。'
-  return `<details class="awaiting" data-item="${esc(job.id)}-${job.round}"><summary>${pending.length} 位仍在回复</summary><div class="note">${people}<br>${note}</div></details>
+  return `<details class="awaiting" data-item="${esc(job.id)}-${job.round}"><summary>${pending.length} 位尚未回复</summary><div class="note">${people}<br>${note}</div></details>
     <button type="button" class="action" data-room="advance">${advanceLabel(job)}</button>`
 }
 
@@ -202,9 +203,13 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
   const render = (text: string) => `<p class="note">${text}</p>`
   const summaryButton = (label: string) =>
     `<button type="button" class="action" data-room="summarize">${label}</button>`
+  const included =
+    summarySize(job) < job.parts.length
+      ? `<span>已纳入 ${summarySize(job)} / ${job.parts.length} 份</span>`
+      : ''
   const report = job.summary
-    ? `<div class="report"><div class="caption"><strong>${reportTitle(job)}</strong><span>${summarySize(job)} / ${job.parts.length} 份交付</span></div>
-    <div>${esc(job.summary)}</div></div>`
+    ? `<div class="report"><div class="caption"><strong>${reportTitle(job)}</strong>${included}</div>
+    <div>${reportBody(job.summary)}</div></div>${reviewNote(job)}`
     : ''
   let next = ''
   if (job.writing) next = render('正在汇总本轮交付…')
@@ -213,6 +218,7 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
   else if (!contributions) next = render('暂时没有可汇总的交付。')
   else if (connected && changedReport(job))
     next = summaryButton('纳入 ' + (contributions - summarySize(job)) + ' 份新交付并更新')
+  else if (connected && job.reviewId) next = summaryButton('仅修订汇总')
   else if (!report)
     next = connected
       ? summaryButton(job.summaryError ? '重试汇总' : '汇总 ' + contributions + ' 份交付')

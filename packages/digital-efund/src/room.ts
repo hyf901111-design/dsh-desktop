@@ -294,6 +294,7 @@ export class Room {
     if (job.writing) return '正在汇总'
     if (job.summaryError) return '汇总待处理'
     if (changedReport(job)) return '收到新交付'
+    if (job.warnings?.length) return '成果待复核'
     if (job.summary) return reportTitle(job) + '已就绪'
     if (done(job)) return count ? '已交付 ' + count + ' / ' + job.parts.length : '暂无交付'
     if (job.round === 'minutes') return '整理会议要点'

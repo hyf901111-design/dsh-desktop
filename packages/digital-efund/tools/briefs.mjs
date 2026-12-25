@@ -1,8 +1,21 @@
 // First drafts must work before approval, without sending the task, profiles
 // or roster to a model. Match the requested deliverable, not the job title.
+const tests = /测试用例|验收测试|回归测试|测试清单|测试方案|测试计划|test cases?\b/i
 const tracks = [
   {
-    when: /测试用例|验收测试|回归测试|测试清单|测试方案|测试计划|test cases?\b/i,
+    when: /交接(表|清单|记录)|整理.{0,8}(成表|表格|台账)|提取.{0,8}(字段|清单)|按列整理/,
+    check:
+      '按原始记录逐行输出表格，严格遵从列顺序与指定的缺失值写法。截止时间列只放日期、时间或期限，验收标准列放判断完成的条件或依据。缺失不得猜测。',
+    roles: [
+      '逐条提取事项和字段，按指定列顺序交付可直接使用的表格。',
+      '独立核实每项的负责人和截止时间，只记录题面明确给出的人名与时间。',
+      '核对每项的完成标准和未知字段，缺失信息严格使用指定占位词。',
+      '检查每行是否串项、漏项、重复，给出纠正后的对应关系。',
+      '仅提取原文中可以用作验收依据的信息，标明关联事项。',
+    ],
+  },
+  {
+    when: tests,
     check:
       '按原始规则顺序，每条规则恰好对应一个用例。必须或禁止类用违反条件的输入验证拒绝，允许类验证成功。前置操作不单独占用例。',
     roles: [
@@ -110,7 +123,7 @@ export function rulesFor(text) {
 export function briefsFor(text, size, suggestions) {
   const track = trackFor(text)
   const primary = suggestions ?? track.roles
-  const rules = !suggestions && track === tracks[0] ? rulesFor(text) : undefined
+  const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
   return Array.from({ length: size }, (_, i) => {
     const review = i - primary.length
     const extra =

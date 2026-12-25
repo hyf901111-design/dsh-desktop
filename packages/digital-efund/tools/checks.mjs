@@ -116,7 +116,7 @@ function capacityCheck(text) {
 
 // Express a fixed opening or closing segment in elapsed minutes. Avoid
 // guessing start times, or silently fitting an impossible interval.
-function timetable(text) {
+export function fixedSlot(text) {
   const totals = [
     ...text.matchAll(
       /(?:总共|共计|总时长|总时间|全程|整场|合计)(?:改为|调整为|缩短至|改成|为|是|至)?\s*([1-9]\d{0,2})\s*分钟/g,
@@ -130,13 +130,18 @@ function timetable(text) {
   if (totals.length !== 1 || edges.length !== 1) return
   const total = Number(totals[0][1]),
     duration = Number(edges[0][2])
+  return { total, duration, name: edges[0][3], start: edges[0][1] === '最后' ? total - duration : 0 }
+}
+function timetable(text) {
+  const slot = fixedSlot(text)
+  if (!slot) return
+  const { total, duration, name, start } = slot
   if (duration > total) return '指定时段超过总时长，两项要求冲突，不能按原条件排入。'
-  const start = edges[0][1] === '最后' ? total - duration : 0
   return (
     '总时长 ' +
     total +
     ' 分钟，固定' +
-    edges[0][3] +
+    name +
     '时段为第 ' +
     start +
     '–' +

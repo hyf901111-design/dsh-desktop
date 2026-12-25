@@ -39,6 +39,8 @@ export type Task = Turn & {
   resumeAt?: number
   summaryError?: string
   summaryCount?: number
+  warnings?: string[]
+  reviewId?: string
   mayAdvance?: boolean
   stopped?: boolean
 }
@@ -49,6 +51,7 @@ export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'r
     id: job.id,
     revision: job.interventions?.length ?? 0,
     round: job.round,
+    reviewId: action === 'summarize' ? job.reviewId : undefined,
     part,
     received: job.parts.filter((p) => p.status === 'answered' && p.answer).map((p) => p.id),
   }

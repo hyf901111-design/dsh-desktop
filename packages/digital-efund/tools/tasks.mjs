@@ -7,10 +7,12 @@ import {
   inDiscussion,
   messageFor,
   reportInput,
+  revisionInput,
   revise,
   writeMinutes,
 } from './meeting.mjs'
 import { briefsFor } from './briefs.mjs'
+import { review, lastLimit } from './review.mjs'
 
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
@@ -75,6 +77,8 @@ function view(job) {
     resumeAt,
     mayAdvance: mayAdvance(job),
     summaryCount: job.summaryCount,
+    warnings: job.summary ? job.warnings : undefined,
+    reviewId: job.summary ? job.reviewId : undefined,
     ...publicRound(job),
     interventions: job.interventions,
     past: job.past?.map(publicRound),
@@ -481,7 +485,9 @@ export class Office {
           !job.writing &&
           !job.parts.some(active) &&
           job.parts.some(answered) &&
-          (!job.summary || job.summaryCount < delivered(job).length)
+          (!job.summary ||
+            job.summaryCount < delivered(job).length ||
+            (job.reviewId && job.reviewId === data.reviewId))
         )
           void this.summarize(job)
         break
@@ -785,15 +791,19 @@ export class Office {
     this.updates++
     try {
       const answers = delivered(job).map((p) => [p, p.answer])
-      const prompt = JSON.stringify(reportInput(job))
-      const report = await this.link.complete(prompt, [], 'summary')
+      const editing = job.summary && job.warnings?.length && job.summaryCount === answers.length
+      const input = editing ? revisionInput(job, lastLimit(job)) : reportInput(job)
+      const report = await this.link.complete(JSON.stringify(input), [], editing ? 'edit' : 'summary')
       if (
         !this.closed &&
         !job.stopped &&
         job.parts === generation &&
         answers.every(([p, answer]) => p.answer === answer)
       ) {
-        job.summary = report
+        const checked = review(job, report, editing)
+        job.summary = checked.summary
+        job.warnings = checked.warnings
+        job.reviewId = job.warnings.length ? randomUUID() : undefined
         job.summaryCount = answers.length
         job.reportedAt = Date.now()
       } else if (job.parts === generation && !job.stopped && !this.closed) {
