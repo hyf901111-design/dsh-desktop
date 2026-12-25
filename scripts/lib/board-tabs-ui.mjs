@@ -39,6 +39,16 @@ export function BoardTabsLayer({rootRef,workspace,sessionId,snapshot,readOnly}) 
  react.useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(null),notice.duration??5000);return()=>window.clearTimeout(timer)},[notice])
  react.useEffect(()=>{if(!menu)return;const dismiss=e=>{if(!e.target.closest?.('[data-board-tabs-menu]')&&!trigger.current?.contains(e.target))setMenu(null)},key=e=>{if(e.key==='Escape'){e.preventDefault();setMenu(null);trigger.current?.focus()}};document.addEventListener('pointerdown',dismiss,true);document.addEventListener('keydown',key,true);return()=>{document.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('keydown',key,true)}},[menu])
  react.useEffect(()=>{if(workspace.getPreviewMode?.()){setMenu(null);setSettings(false);setRemove(false)}},[readOnly,workspace])
+ const missing=!readOnly&&workspace.missingWorkbench?.()
+ if(missing&&!nav)return jsx(WorkbenchToolbar,{
+  rootRef,sessionId,availableWidth:snapshot.canvasSize.availableWidth,bottomOffset:126,
+  role:'status','data-workbench-notice':'','data-missing-workbench':'',
+  children:[
+   jsx('span',{children:missing.error?'画布保存失败，请稍后重试':'可恢复 '+missing.count+' 个组件的初始布局'},'summary'),
+   jsx('button',{type:'button',onClick:()=>workspace.restoreMissingWorkbench(),title:'恢复这次生成的原始组件和页签，不含后续编辑',children:'恢复组件'},'place'),
+   jsx('button',{type:'button',onClick:()=>workspace.dismissMissingWorkbench(),children:'暂不恢复'},'dismiss')
+  ]
+ })
  const retained=workspace.retainedBoardTabPlanCount?.()||0
  const recovery=retained>0&&jsx(WorkbenchToolbar,{rootRef,sessionId,availableWidth:snapshot.canvasSize.availableWidth,bottomOffset:126,role:'status','data-workbench-notice':'','data-board-tabs-recovery':'',children:[jsx('span',{children:'目标页签已删除，'+retained+' 组生成结果已保留'},'text'),jsx('button',{type:'button',disabled:readOnly,onClick:()=>workspace.placeRetainedBoardTabPlans(),children:nav?'放入当前页签':'放入当前看板'},'place')]})
  if(!nav||!host)return recovery||null

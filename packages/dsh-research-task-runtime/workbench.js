@@ -88,6 +88,33 @@ function panelForCanvas(plan, {artifact, ...panel}, runtime) {
     return {...expired, error:'组件任务记录已过期，请重试。'};
 }
 
+// An older desktop could acknowledge a plan stored only under a transient
+// loopback origin. Offer its saved output separately from pending deliveries.
+// Never guess between plans, re-run a task or cross a canvas/session boundary.
+export function recoverableWorkbench(plans, sessionId, tasks, now=Date.now()) {
+    const owned=plans.filter(p=>(p.canvasSessionId??p.parentSessionId)===sessionId);
+    if(owned.length!==1)return;
+    const plan=owned[0];
+    if(plan.canvasSessionId||plan.parentSessionId!==sessionId||plan.applied!==true||plan.ready!==true||
+        !Number.isSafeInteger(plan.createdAt)||plan.createdAt>now||now-plan.createdAt>30*86400000||
+        !Array.isArray(plan.panels)||!plan.panels.length||plan.panels.length>30)return;
+    const ids=new Set();
+    for(const panel of plan.panels){
+        const task=tasks?.get(panel.taskId);
+        if(!task||task.parentSessionId!==sessionId||task.canvasNodeId!==panel.nodeId||
+            task.state!=='completed'||!task.finalOutput||ids.has(panel.nodeId))return;
+        ids.add(panel.nodeId);
+    }
+    return plan;
+}
+
+function canvasDelivery(p,runtime) {
+    const style=workbenchRequestedStyle(p.originalRequest);
+    return {id:p.id,title:p.title,createdAt:p.createdAt,ready:p.ready,
+        ...(style?{requestedStyle:style}:{}),...(p.tabs?{tabs:p.tabs}:{}),
+        panels:p.panels.map(panel=>panelForCanvas(p,panel,runtime))};
+}
+
 function workbenchPlanReceipt(plan, preparedInput=plan) {
     let status = 'preparing';
     if (plan.ready) {
@@ -847,7 +874,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             if (!isTrustedRequest(req, true))
                 return send(403, { error: 'Request rejected' });
             try {
-                const { parentSessionId, acknowledged = [], mounted = [], delivery } = await readJsonBody(req);
+                const { parentSessionId, acknowledged = [], mounted = [], delivery, includeRecovery } = await readJsonBody(req);
                 await assertPrivateResearchSession(parentSessionId);
                 if (!str(parentSessionId, 256))
                     return send(400, { error: '会话无效' });
@@ -880,7 +907,13 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     chain = pending.catch(() => { });
                     await pending;
                 }
-                send(200, { ...(deliveryStatus ? {deliveryStatus} : {}), plans: localPlans.filter(p => !p.applied).map(p => ({ id: p.id, title: p.title, createdAt: p.createdAt, ready: p.ready, ...(workbenchRequestedStyle(p.originalRequest)?{requestedStyle:workbenchRequestedStyle(p.originalRequest)}:{}), ...(p.tabs?{tabs:p.tabs}:{}), panels: p.panels.map(panel => panelForCanvas(p,panel,runtime)) })) });
+                const prior=includeRecovery===true&&!delivery&&!mounted.length&&!acknowledged.length&&
+                    recoverableWorkbench(plans,parentSessionId,runtime.tasks);
+                send(200, {
+                    ...(deliveryStatus ? {deliveryStatus} : {}),
+                    ...(prior ? {recoverable:canvasDelivery(prior,runtime)} : {}),
+                    plans:localPlans.filter(p=>!p.applied).map(p=>canvasDelivery(p,runtime))
+                });
             }
             catch {
                 send(400, { error: '工作台读取失败' });

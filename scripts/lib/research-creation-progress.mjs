@@ -465,5 +465,18 @@ export function patchResearchCreationProgress(source) {
                             }
                         }`)
   }
+  if(!source.includes('/* ODYSSEY_WORKBENCH_ARCHIVE_CHECK */')){
+    // Reuse the first private workbench poll. A recovery offer is never
+    // sent down the auto-placement / acknowledgement path.
+    source=replaceOnce(source,'const polledDelivery = odysseyBoardDelivery(sessionId);',
+      `const polledDelivery = odysseyBoardDelivery(sessionId);
+                        /* ODYSSEY_WORKBENCH_ARCHIVE_CHECK */
+                        const checkArchive = !polledDelivery && !session?.running && researchWorkspace.checkMissingWorkbench?.() === true;`)
+    source=replaceOnce(source,'parentSessionId: sessionId, delivery: polledDelivery }',
+      'parentSessionId: sessionId, delivery: polledDelivery, ...(checkArchive ? { includeRecovery:true } : {}) }')
+    source=replaceOnce(source,'const { plans, deliveryStatus, detail: deliveryError } = await response.json();',
+      `const { plans, deliveryStatus, detail: deliveryError, recoverable } = await response.json();
+                        if (active && checkArchive) researchWorkspace.offerMissingWorkbench(plans?.length ? null : recoverable);`)
+  }
   return source
 }

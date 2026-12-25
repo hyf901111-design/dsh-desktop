@@ -9,8 +9,47 @@ export function createBoardTabsWorkspace(adapter) {
    }
   }catch{}
  }
+ // An intentional clear persists [] or a removal marker. A blank active
+ // tab is not evidence of a missing canvas. Check again at button press.
+ let checkedHistory=false,prior=null,restoreError=false
+ const empty=()=>!adapter.shared&&!read().artifacts.length&&!read().files.length&&!retained.size&&!removedPanels.size&&!grid.planningNodes?.().length
+ const missingArchive=()=>{
+  if(!empty()||!adapter.canWrite()||!adapter.storage||typeof window==='undefined'||!window.dshDesktop?.researchCanvasStorage)return false
+  try{
+   return ['sherlock.research.canvas.artifacts.v1:','sherlock.research.canvas.files.v1:',
+    'sherlock.research.session-engaged.v1:','ework.research.workbench.removed.v1:'].every(prefix=>
+     adapter.storage.getItem(prefix+adapter.sessionId)===null)
+  }catch{return false}
+ }
  let duplicateNotice=null,duplicateToken=0,widthPreview=null,previewSource=null,previewSnapshot=null
  return {
+  checkMissingWorkbench(){
+   if(checkedHistory||!empty()||!adapter.canWrite())return false
+   // Don't turn a normal empty board into a repeating synchronous disk read.
+   if(missingArchive())return true
+   checkedHistory=true
+   return false
+  },
+  offerMissingWorkbench(plan){
+   if(checkedHistory)return
+   checkedHistory=true
+   if(!plan?.ready||!plan.panels?.length||!missingArchive())return
+   prior=plan
+   adapter.publish({})
+  },
+  missingWorkbench(){
+   return prior&&empty()?{count:prior.panels.length,error:restoreError}:null
+  },
+  restoreMissingWorkbench(){
+   if(!prior||!missingArchive())return false
+   try{
+    if(this.applyWorkbench(prior)){prior=null;return true}
+   }catch{}
+   restoreError=true
+   adapter.publish({})
+   return false
+  },
+  dismissMissingWorkbench(){prior=null;adapter.publish({})},
   recordRemovedWorkbenchPanel(node){
    if(adapter.shared||!node.workbenchId)return false
    removedPanels.set(node.id,{planId:node.workbenchId,at:Date.now()})
