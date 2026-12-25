@@ -75,6 +75,14 @@ def goals(s, expect):
     return result
 
 
+def off_target(previous, goal, final):
+    # Navigating opens the target page with its own defaults. A requested page
+    # with an untouched filter is incomplete. A different filter is still wrong.
+    initial = goals(previous, {"page": goal["page"]})
+    return any(value not in (goal.get(key), initial.get(key), previous.get(key))
+               for key, value in final.items())
+
+
 def state(m):
     return {k: v for k, v in m.items() if k not in ("clicks", "clicked")}
 
@@ -254,7 +262,7 @@ def audit(r, task):
             clean = False
         if not clean or final != goal:
             score["status"] = "未完成"
-            if not clean or any(v not in (goal.get(k), previous.get(k)) for k, v in final.items()):
+            if not clean or off_target(previous, goal, final):
                 score["status"] = "误操作"
             elif changed or final != before:
                 score["status"] = "部分完成"

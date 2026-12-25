@@ -67,6 +67,19 @@ class Conversations(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "存在性询问"):
                     stories.review({"cases": [goal]}, proposals, {})
 
+    def test_new_page_defaults_count_as_partial_only(self):
+        before = grade.goals({"page": None}, {"page": "plugin"})
+        target = grade.goals(before, {"page": "scheduled", "status": "paused", "query": "晚间"})
+        default = grade.goals(before, {"page": "scheduled"})
+        self.assertNotEqual(target, default)
+        self.assertFalse(grade.off_target(before, target, default))
+        self.assertFalse(grade.off_target(before, target, dict(default, query=target["query"])))
+        for unexpected in [dict(default, status="running"), dict(default, query="早晨"),
+                           dict(default, left=False), dict(default, page="knowledge")]:
+            self.assertTrue(grade.off_target(before, target, unexpected))
+        running = dict(default, status="running")
+        self.assertTrue(grade.off_target(running, target, default))
+
     def test_turns_require_a_real_change_and_undo_preserves_the_first_edit(self):
         for count in range(12, 61):
             deck = dialogue.create("sample", count)
