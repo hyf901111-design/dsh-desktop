@@ -16,7 +16,7 @@ const date=value=>{
 // inputs and a choice of two companies. Do not add unrelated CAGR cards.
 function annualComparison(raw){
  if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
- return /相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
+ return /(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 
 // Only closed annual periods on one consolidated income basis. A request for
@@ -34,10 +34,11 @@ export function incomeWindow(raw){
  return {start,end,compare:annualComparison(raw),years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
 }
 
-export function incomeReadHint(scope,tool){
+export function incomeReadHint(scope,tool,sharedQuote=false){
  const {start,end}=scope
- return '本轮若是 2 至 4 家沪深 A 股公司的固定年报对比，宿主可以直接从原表计算。先核实各证券代码，使用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位数字，仅核对名称，不展示或使用当前行情。'+
-  '同时通过当轮可用的 Tushare 读取工具 '+tool+' 逐家公司查询 api_name="income"，params 含 ts_code（六位代码.SH 或 .SZ）、start_date="'+start+'0101"、end_date="'+(end+1)+'1231"、report_type="1"，fields="'+incomeFields.join(',')+'"，limit=200。日期覆盖区间后的年报披露。'+
+ const identities=sharedQuote?'本次同一批腾讯报价也用于核对各公司的证券简称。只按年报页明确要求的公司读取报表。':
+  '本轮若是 2 至 4 家沪深 A 股公司的固定年报对比，宿主可以直接从原表计算。先核实各证券代码，使用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位数字，仅核对名称，不展示或使用当前行情。'
+ return identities+'同时通过当轮可用的 Tushare 读取工具 '+tool+' 逐家公司查询 api_name="income"，params 含 ts_code（六位代码.SH 或 .SZ）、start_date="'+start+'0101"、end_date="'+(end+1)+'1231"、report_type="1"，fields="'+incomeFields.join(',')+'"，limit=200。日期覆盖区间后的年报披露。'+
   (scope.compare?'若已取得完整原表，宿主提供能切换年份、看各科目差额和利润率差、核对原数与披露日的对照视图。':
    '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图。')+'不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
 }
@@ -65,10 +66,10 @@ export function coversAnnualComparison(text,panel){
   /^(?:年度报告|年度财报|年度利润表|年报|营业收入|营收|归属于母公司|归母|合并|净利润率|净利率|净利润|净利|百分(?:点|比))/u,
   /^(?:报告期|披露日|公告日|财年|每一年|每年|各年|逐年|历年|年度|年|一直到|截至|到|至|从)/u,
   /^(?:分别|各自|各|同一|同期|公司|和|与|跟|及|并|对比|对照|比较|相差|差多少|差距|差额|差值|差|几个|多少|哪家|更高|更低|高|低|是多少|是什么)/u,
-  /^(?:原始数据|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|公开|真实|数据)/u,
+  /^(?:原始数据|原始数字|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|点一下|公开|真实|数据)/u,
   /^(?:研究|工作台|看板|页面|表格|一张|一个|个|创建|搭建|生成|建立|做|建|搭)/u,
   /^(?:请|帮我|给我|我想|我要|想要|想|看看|看|能|可以|按|把|用|来|在|有|的|了|吗|呢)/u,
-  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为)/u
+  /^(?:这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不)(?:刷新|更新))/u
  ]
  rest=rest.replaceAll(String(scope.start),' ').replaceAll(String(scope.end),' ')
  while(rest){
@@ -137,10 +138,16 @@ function agreesWith(entry,company){
 
 // The read tool name comes from the parent's authorized built-in registry,
 // never from a model field. Retain all companies or fall back as a group.
-export function incomeViews(raw,observed,tool){
+export function incomeViews(raw,observed,tool,quotePage){
  const scope=incomeWindow(raw)
  if(!scope||!tool||!Array.isArray(observed))return []
- const symbols=observedEquities(raw,observed)
+ // In a mixed board the quote page can include additional companies.
+ // First verify its complete batch, then narrow by *explicit* report names.
+ // The page planner also rejects any unconsumed report clause.
+ const all=observedEquities(quotePage??raw,observed)
+ const names=raw.replace(/\s/gu,'')
+ const symbols=quotePage?all?.filter(s=>names.includes(s.name)||
+  new RegExp('(?<![0-9])'+s.code+'(?![0-9])').test(raw)):all
  const entries=observed.filter(e=>e.tool===tool&&e.args?.api_name==='income')
  if(!symbols||symbols.length<2||symbols.length>4||
     entries.some(e=>!symbols.some(s=>e.args?.params?.ts_code===s.code+'.'+s.market)))return []

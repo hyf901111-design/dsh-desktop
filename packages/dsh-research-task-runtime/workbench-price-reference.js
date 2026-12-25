@@ -29,9 +29,10 @@ export function openingMoveText(raw){
 export function priceReference(raw){
  if(typeof raw!=='string')return
  const text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
- if(!/最新价?|现价|当前价|报价|股价|价格/u.test(text)||
-    /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|差多少[元钱]|[涨跌]了?多少[元块]|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
- if(!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
+ if(!/最新价?|现价|当前价|报价|股价|价格|盘中行情/u.test(text)||
+    /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|金额|多少[元块钱]|绝对变化|绝对变动|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
+ const relative=/相对(?:于)?(?:今开|昨收|开盘价|昨收盘价|当日最[高低]价)的?(?:变化|变动)(?![量值额]|[了为的]?[几\d])/u.test(text)
+ if(!relative&&!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
  // Negated denominators and an inverted division must not silently
  // become a positive comparison to the excluded price.
  if(/(?:不(?:用|要|得|能|按|必|看|算)?|别|禁止|无需|排除|而非)(?:再|按|用|看|计算?|取|选|基于|相对|与|以|比较|对比|最新价|现价|股价|较|相比|于|的)*(?:今[天日]?开|开盘|昨[天日]?收|前收|上[一个]*交易日收|(?:今[天日]?|日内|当日|盘中)?最[高低]|日[高低])|[÷/](?:最新价?|现价|当前价|报价|股价|价格)/u.test(text))return

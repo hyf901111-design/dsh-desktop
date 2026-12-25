@@ -14,7 +14,8 @@ import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } fro
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
-import { measurementPanel } from './workbench-measurements.js'
+import { measurementPanel, measurementProjection } from './workbench-measurements.js'
+import { financialPageScope, coversCurrentPrices } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -241,10 +242,20 @@ export function priceComparison(raw,observed){
  const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
  const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
   '的百分比变化，'+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
- const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+'的涨跌与原价'}
- return {hint,suggestion,views:[sourceView('equity-prices',description,{
+ const view=sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
- })]}
+ })
+ const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+'的涨跌与原价'}
+ // The full planner can still present a partial quote, but never close
+ // over it as a verified ranking when a basis is zero or dates differ.
+ if(coversCurrentPrices(text,symbols)){
+  try{
+   const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
+   const {data}=measurementProjection({...view,title:suggestion.card},view.publicData,[batch.response])
+   if(data.rows.every(row=>row[reference.column]>0&&row[3]>0&&row[4]>0))suggestion.complete=true
+  }catch{/* leave source verification and alternative views available */}
+ }
+ return {hint,suggestion,views:[view]}
 }
 
 // The native registry advertises these bundled skills under their wire
@@ -311,7 +322,42 @@ export function annualStatementOffer(raw,observed,tool){
  return {hint:incomeReadHint(scope,tool),views,suggestion}
 }
 
+// Reuse the two audited views only when the price and report pages can
+// each be satisfied in full. Do not pass a mixed refresh instruction to
+// either reader, or copy the stock list into a different report scope.
+export function financialPagesOffer(raw,observed,tool){
+ const text=eligibleText(raw,true)
+ if(!text||!tool)return
+ const pages=financialPageScope(text)
+ if(!pages||!eligibleText(pages.statements))return
+ const {prices,statements,priceIndex}=pages
+ const window=incomeWindow(statements)
+ const hint='按用户指定的两页分别取数。行情页只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
+  '若年报页有行情页未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
+ if(!observed?.length)return {views:[],hint}
+ if(observed.some(e=>e.tool!==tool&&e.tool!=='public_data_query'||e.tool===tool&&e.args?.api_name!=='income'||
+  e.tool==='public_data_query'&&e.args?.source!=='tencent-quotes'))return
+ const current=priceComparison(prices,observed)
+ if(current?.views?.length!==1||current.suggestion.complete!==true||!(current.views[0].publicData.intervalMinutes>0))return
+ const history=incomeViews(statements,observed,tool,prices)
+ if(history.length!==1||!coversAnnualComparison(statements,history[0]))return
+ const period=window.start+'–'+window.end+' 年报'
+ const views=[current.views[0],history[0]]
+ const labels=['盘中行情',period]
+ const parent=/归母净利(?:润)?率/u.test(statements)
+ const titles=[current.suggestion.card,'逐年营业收入与'+(parent?'归母净利率':'净利率对照')]
+ if(priceIndex===1){views.reverse();labels.reverse();titles.reverse()}
+ const pagesPlan={
+  title:labels.join('与'),
+  panels:views.map((v,i)=>({type:v.type,binding:v.id,title:titles[i],layout:'wide'})),
+  tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))
+ }
+ return {views,hint:'两页均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
+}
+
 export function workbenchBindings(raw,observed,tool){
+ const pages=observed?.length&&financialPagesOffer(raw,observed,tool)
+ if(pages?.views.length)return pages.views
  const prices=observed?.length?priceComparison(raw,observed):undefined
  if(prices?.views.length)return prices.views
  const measured=measurementOffer(raw,eligibleText,observed)
@@ -985,17 +1031,23 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
  return !extraStatements.test(raw)
 }
 
-function directBindingTools(tools,one){
+function directBindingTools(tools,views,paged=false){
  const create=tools.find(t=>t.name==='research_workbench_create')
  const detail=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!create||!detail)return
  const title={type:'string',minLength:1,maxLength:80}
+ const count=views.length
+ const ids=views.map(v=>v.id)
+ const tabs=paged?{tabs:{type:'array',minItems:count,maxItems:count,items:{
+  type:'object',additionalProperties:false,required:['name','panelIndexes'],
+  properties:{name:title,panelIndexes:{type:'array',minItems:1,maxItems:1,items:{type:'integer',minimum:0,maximum:count-1}}}
+ }}}:{}
  const card={type:'object',additionalProperties:false,required:['type','title','binding'],properties:{
-  binding:{type:'string',enum:[one.id]},type:{type:'string',enum:[one.type]},title,
+  binding:{type:'string',enum:ids},type:{type:'string',enum:[...new Set(views.map(v=>v.type))]},title,
   layout:{type:'string',enum:['wide']}}}
  return [{...create,description:'按当前回执创建工作台，交互对照、原值、出处及可用的刷新方式由宿主实现。',parameters:{
-  type:'object',additionalProperties:false,required:['title','panels'],properties:{
-   title,panels:{type:'array',minItems:1,maxItems:1,items:card}}}},
+  type:'object',additionalProperties:false,required:['title','panels',...Object.keys(tabs)],properties:{
+   title,panels:{type:'array',minItems:count,maxItems:count,items:card},...tabs}}},
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
@@ -1008,13 +1060,19 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  const ready=one&&suggestion&&['income-ledger','equity-prices','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
- const choice=ready&&short&&directBindingTools(tools,one)
+ const pages=views.length===2&&suggestion?.pagesPlan
+ const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages)
+ if(pages&&!choice)note+='\n若已覆盖全部要求，按下列顺序各页一个面板，省略 compose。'+JSON.stringify(pages)
+ if(pages&&choice)return {...request,tools:choice.slice(0,1),system:[request.system,note,offer,
+  '现在调用一次 research_workbench_create，按需求顺序各页只放对应组件，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
+  JSON.stringify(pages)
+ ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for
  // by this turn's receipts. The broad path still exists for new constraints.
- if(choice&&one.id==='income-ledger'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  '本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。',offer,note,
+ if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。点公司名可联动核对今开、现价、昨收及报价时刻。',offer,note,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
-  '同一组件联动对照、逐年明细、科目切换与原数。宿主直接读本轮已核实的报表，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
+  '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}
  if(choice)return {...request,tools:choice,system:[request.system,
   '本轮已有匹配需求的来源回执和可交互视图。核对范围。',offer,note,suggestion.handoff,

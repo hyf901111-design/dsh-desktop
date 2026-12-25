@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
+import { verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -601,10 +601,16 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const prices=pricePlanningOffer(human.text,reads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
       if(prices?.views.length)return bindingPlanningContext(request,tools,prices.views,
-        '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion)
+        '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true)
       if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
         const reader=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
           ctx.tools?.get?.(t.name,agent)?.[builtinTushareRead]===true)
+        const pages=financialPagesOffer(human.text,observedSources,reader?.name)
+        if(pages&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],pages.hint)
+        if(pages?.views.length){
+          const scoped=reads.every(e=>e.type==='tool/call'&&['public_data_query',reader.name,'skill'].includes(e.data.name))
+          return bindingPlanningContext(request,tools,pages.views,pages.hint,pages.suggestion,scoped)
+        }
         const offer=annualStatementOffer(human.text,observedSources,reader?.name)
         if(offer&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],offer.hint)
         if(offer?.views.length)return bindingPlanningContext(request,tools,offer.views,
