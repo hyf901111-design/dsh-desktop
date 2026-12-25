@@ -458,11 +458,18 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // same construction in both readings. Never strip a conversational
   // prefix to invent a record or interpret a bare statement as an edit.
   const body = request.slice(action?.[0].length ?? 0)
-  if (!action && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
-      /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(body))) return
-  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列]|的[这那](?:一|1)?个)(条目(?:(?:里面?|中)的?|的)|的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列]|的[这那](?:一|1)?个)(,?)(条目(?:(?:里面?|中)的?|的)|的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接|我想要?|我要|请你|帮我|给我)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
-  const [,record,locator,link,measure,ending='',verb,value] = match
+  const [,record,locator,pause,link,measure,ending='',verb,value] = match
+  // “西区那行，库存我想改成…” has an explicit request at the
+  // intersection. Preserve it as part of the verb in BOTH readings.
+  // No inferred intent from a bare number or a wish to inspect a row.
+  const spoken = /^(?:我想要?|我要|请你|帮我|给我)/u.test(verb!)
+  if (spoken) {
+    if (action || !/[行列]$/u.test(locator!) || (pause && link) || ending ||
+        /本来|原本|打算|希望|只是|能不能|明天|一会|等下|万一|考虑|[让若拟]/u.test(body)) return
+  } else if (pause || (!action && !/吧(?:,?快点儿?)?[!。]?$/u.test(body))) return
+  if (!action && /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(record! + measure!)) return
   // Keep the entire introduction and the second half of a split
   // verb until the resolver has ruled out a longer literal name.
   const direct = verb!.startsWith('直接')
@@ -472,7 +479,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   const entry = link!.startsWith('条目')
   const determiner = locator!.startsWith('的')
   if ((entry && !locator!.endsWith('个')) || (determiner && link) || ((entry || determiner) && !action)) return
-  const extended = frame || ending || direct || front || entry || determiner || /帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
+  const extended = spoken || frame || ending || direct || front || entry || determiner || /帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // Ordinary possessives retain their existing literal resolution.
   if (link && !extended) return
   const subject = record! + locator!.replace(/^的/u,'') + measure!
@@ -486,8 +493,8 @@ function locatedAssignment(words: string): TableRequest | undefined {
       /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
-  const locationCue = action && extended
-    ? {lead:(frame + action[0]).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
+  const locationCue = spoken || (action && extended)
+    ? {lead:(frame + (action?.[0] ?? '')).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
   return {kind:'numbers',locator,...(locationCue && {locationCue}),...(!action && {recordFirst:true as const}),
     changes:[{target:record+'的'+measure,op:'set',amount}]}
 }

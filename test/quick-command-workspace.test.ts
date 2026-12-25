@@ -4475,6 +4475,50 @@ it.each([false,true])('keeps a record-first spoken assignment distinct from a re
   expect(conflict.snapshot()).toEqual(saved)
 })
 
+it.each([false,true])('binds an explicit request after the row name to both spoken coordinates, rotated %s',async rotated=>{
+  const grid=[['网点','成交量','退单量'],['浦江',11,28],['东湖',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const next='浦江那'+axis+'，成交量我想改成五十二。'
+  const peer='浦江那'+axis+'成交量我想改成52'
+  await f.say(next,peer)
+  expect(await f.say('浦江的成交量是多少')).toContain('52')
+  await f.say('浦江那'+axis+'的成交量帮我换成十九。')
+  expect(await f.say('浦江的成交量是多少')).toContain('19')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  await f.say(next,peer.replace('我想','帮我')).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for (const alternate of [
+    peer.replace(axis,rotated?'行':'列'),peer.replace('浦江','东湖'),peer.replace('成交','退单'),peer.replace('52','51'),
+  ]){
+    await f.say(next,alternate).catch(()=>{})
+    expect(f.snapshot(),alternate).toEqual(before)
+  }
+  const negatives=[
+    peer.replace('我想',''),peer.replace('我想','他想'),peer.replace('我想','我不想'),
+    peer.replace('我想','我想问下能否'),peer.replace('我想','我本来想'),peer.replace('52','5 2'),
+    '如果'+peer, '你看'+peer,'我说'+peer,peer+'行不行',peer+'？',peer+'不过先别改',peer+'条就行',
+  ]
+  for(const other of negatives){
+    await f.say(next,other).catch(()=>{})
+    await f.say(other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for (const [prompt] of f.model.mock.calls) {
+    expect(prompt).toContain('"readOnly":true,"available":[]')
+  }
+  for(const ambiguous of [
+    [...grid,['浦江那'+axis,9,3]],
+    [['网点','成交量','成交量我想'],...grid.slice(1)]
+  ]){
+    const conflict=spokenMatrix(ambiguous,rotated)
+    const saved=conflict.snapshot()
+    await conflict.say(next,peer).catch(()=>{})
+    expect(conflict.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('resolves a spoken intersection without 的 only on the exact live axes, rotated %s',async rotated=>{
   const grid=[['园区','到货量','在库量'],['龙港',11,28],['江北',7,19]]
   const f=spokenMatrix(grid,rotated)
