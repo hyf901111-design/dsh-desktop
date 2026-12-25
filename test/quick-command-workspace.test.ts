@@ -1008,7 +1008,8 @@ it.each([false,true])('reverts only the latest matching table content change, ro
   const phrase='请把刚才改过的表格数据撤销一下，保持其他内容不变。'
   const f=make()
   await f.say('把新城的入库量改成73')
-  for (const text of [phrase,'撤销刚刚那笔表格修改，谢谢！','麻烦把刚刚修改表格内容撤销一下',
+  for (const text of [phrase,'快撤销一下刚才表格里那一处修改。','刚刚改表那下撤回来，麻烦了。',
+    '撤销刚刚那笔表格修改，谢谢！','麻烦把刚刚修改表格内容撤销一下',
     '帮我撤销刚才修改的表格内容吧','把刚才改的表格数值撤掉，其他的都照旧']){
     expect(workAdmission(text,'spreadsheet'),text).toBe(true)
     await f.say(change)
@@ -1018,6 +1019,18 @@ it.each([false,true])('reverts only the latest matching table content change, ro
     expect(await f.say('新城的入库量是多少')).toContain('73')
     await expect(f.say(text,local)).rejects.toThrow()
   }
+  const point='快撤销一下刚才表格里那一处修改。'
+  for(const peer of [point.replace('一处','两处'),point.replace('刚才','上周'),point.replace('一处','一点'),
+    point.replace('里','第二行'),point.replace('修改','排版'),point.replace('。','？'),point+'别动了']){
+    const g=make()
+    await g.say(change)
+    const stillChanged=g.snapshot()
+    await expect(g.say(point,peer),peer).rejects.toThrow()
+    expect(g.snapshot()).toEqual(stillChanged)
+  }
+  await f.say(change)
+  await expect(f.say(point,'快撤销一下刚才表格的那一处修改')).resolves.toContain('已撤销')
+  expect(await f.say('临江的入库量是多少')).toContain('42')
   expect(f.model).not.toHaveBeenCalled()
   for(const other of ['expired','batch','看着表格呢撤销刚才那一步','请撤销刚刚那笔表格修改',
     '撤销刚才的修改',phrase.replace('数据','格式'),phrase.replace('刚才','之前'),

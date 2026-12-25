@@ -53,15 +53,23 @@ const tableStep = new RegExp('^(?:我后悔了|[哦嗯诶哎])?' + politeness + 
   '(?:还是)?(?:帮我|给我|替我)(?:撤了|撤销掉?|撤回[去来]?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
 // A short "改表" can point to a cell only after a single-cell write.
 // Keep the explicit table and time words for comparing both ASR finals.
-const oneTableWrite = '(?:刚才|刚刚|方才)(?:的?[这那][一1]?(?:次|步|笔)改表格?|改表格?的?[那这][一1]?(?:次|步|笔)|对(?:这张)?表格的(?:修改|改动|更改))'
+const oneTableWrite = '(?:刚才|刚刚|方才)(?:的?[这那][一1]?(?:次|步|笔)改表格?|改表格?的?[那这][一1]?(?:次|步|笔|下)|对(?:这张)?表格的(?:修改|改动|更改))'
 const revertWrite = '(?:撤销掉?|撤回(?:来|去)?|撤掉)(?:一下)?'
 const oneTableStep = new RegExp('^[嗯哦啊诶]?(?:请你?|麻烦你?|帮我|给我|替我|赶紧){0,3}(?:' +
   revertWrite + oneTableWrite + '|[把将]?' + oneTableWrite + '(?:帮我|给我|替我)?' +
   '(?:' + revertWrite + '|撤销?了(?=吧|啊|就好|就行))|(?:赶紧|请你?|帮我|给我|替我)[把将]' + oneTableWrite + '撤销?了' +
-  ')(?:吧|啊|就好|就行)?$', 'u')
+  ')(?:吧|啊|就好|就行|麻烦了)?$', 'u')
+// Verb-first "撤销刚才表格里那一处修改" describes one recent
+// change, never a whole sheet. Only the locative particle is optional
+// between recognizers; retain the verb, count, time and all qualifiers.
+const tablePoint = '(?:刚才|刚刚|方才)(?:在|对)?(?:这张)?表格(?:里|中|上|的)?[那这][一1](?:次|处|笔)(?:改动|修改|更改)'
+const singleTablePoint = new RegExp('^[嗯哦啊诶]?(?:快点?|赶紧|马上)?'+politeness+'(?:' +
+  revertWrite+tablePoint+'|[把将]?'+tablePoint+'(?:给我|帮我|替我)?'+revertWrite+
+  ')(?:吧|啊|就好|就行|谢谢你?)?$','u')
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
   if (tableStep.test(text) || oneTableStep.test(text))return text.replace('1','一')
   if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
   if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
@@ -113,7 +121,7 @@ const justOne = new RegExp('^(?:[嗯诶哎嘿哦])?(?:请你?|帮我|给我|麻�
 const moments = '(?:刚才|刚刚|方才)'
 const oneAction = moments + '的?[那这][一1]?(?:次|步|下|笔)的?(?:调整|修改|改动|编辑|更改)'
 const undoAction = '(?:撤掉|撤了|撤销掉?|撤回来?|退回去)(?:一下)?'
-const keepRest = '(?:(?:之前|前面|先前|其他|其它|别)的(?:都|全部)?(?:留着|保留|保持原样|不变))'
+const keepRest = '(?:(?:别|不要)(?:改|动)(?:别的|其[他它](?:的|地方)?)|(?:之前|前面|先前|其他|其它|别)的(?:都|全部)?(?:留着|保留|保持原样|不变))'
 const listener = '(?:请你?|帮我|替我|给我|麻烦你?)'
 const singleAction = new RegExp('^[嗯诶哎嘿哦]?(?:还是)?' + listener + '?(?:' +
   undoAction + oneAction + '|[把将]?' + oneAction + '(?:还是)?' + listener + '?' + undoAction +
