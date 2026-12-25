@@ -105,7 +105,11 @@ const panelNames = { left: '左侧栏', right: '右侧屏', bottom: '底部面�
 // A shared predicate applies only to an exhaustive list of client
 // panels. Never infer an unmentioned edge, a tab or a document.
 function panelList(raw: string): Control[] | undefined {
-  const text = raw.replace(/\s+/gu, '').replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
+  const text = raw.replace(/\s+/gu, '')
+    .replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
+    // This grammar closes over an exhaustive panel list and a single
+    // shared verb. No other text can be treated as a timing request.
+    .replace(/(?:[，,。])?(?:现在就|立刻|马上)(?:做|办|执行)[。!！]?$/u, '')
   const tail =
     /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|收了|展开来?|打开)(?:一下|吧|呗|哈|[，,。!！])*$/u.exec(
       text,

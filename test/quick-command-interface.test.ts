@@ -3521,6 +3521,8 @@ it('applies urgency to both named sidebars only when both instructions are compl
   for (const [text,first,open,other] of [
     ['麻烦你立刻把右边栏打开，左侧边栏赶紧收起！','right',true,false],
     ['你快把左侧栏和右侧栏一并折叠一下。','left',false,false],
+    ['请把右侧跟左边的栏都展开，马上做。','right',true,true],
+    ['帮我把左侧和右边的面板都收起来吧现在就办！','left',false,false],
     ['现在马上把右侧边栏跟左侧栏都展开吧','right',true,true],
     ['赶紧帮我把左边边栏展开，再把右边栏马上收起来','left',true,false],
     ['快点将左右两侧的面板都打开','left',true,true],
@@ -3551,7 +3553,7 @@ it('rejects incomplete panel clauses, conflicting edges and a discussion about w
     expect(pairedPanel(both,both.replace('搭档','大胆').replace('收起来',other))).toBeUndefined()
   }
   for(const t of ['请把左边和右边的侧边栏收起来','左边跟左边的栏都展开','左边和右边的标题都展开',
-    '把右边与左边的栏一起取消','小刘帮我把右边与左边的栏一起展开','同事说'+both,both+'以后再执行'])
+    '把右边与左边的栏一起取消','小刘帮我把右边与左边的栏一起展开','同事说'+both,both+'以后再执行',both+'马上做吗？',both+'现在就做但右边别动',both+'现在不做'])
     expect(fixedSidebars(t),t).toBe(false)
   for(const t of ['把右侧栏展开再打开机票','赶紧将左侧栏打开，订单给我展开','马上把左边栏打开，左侧栏给我打开哈。'])
     expect(()=>interfacePlan(t,snapshot()),t).toThrow()
