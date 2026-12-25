@@ -1317,7 +1317,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(JSON.parse(panel.publicData.requests[0].parameters_json).country).toBe('CAN;USA')
     const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
     expect(result.fixedHistory).toBe(true)
-    await verify(result,async(f,data)=>{
+    await verify(result,async(f,data,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const control=key=>host.locator('[data-key="'+key+'"]')
       const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
@@ -1342,6 +1342,30 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const cursor=matched.find(q=>q.i!==far.i)
       const slot=scrub.locator('i').nth(cursor.i)
       const initial=await state()
+      if(width<400){
+        await page.setViewportSize({width:312,height:321})
+        const plot=control('matched-plot')
+        await expect.poll(()=>plot.evaluate(svg=>{
+          const r=svg.getBoundingClientRect(),p=svg.getRootNode()
+          const axes=p.querySelector('.matched-fields').getBoundingClientRect()
+          return r.bottom<innerHeight&&axes.bottom<innerHeight&&axes.left>r.right&&
+            p.querySelector('.matched-key')?.getAttribute('visibility')==='visible'
+        })).toBe(true)
+        // Tap just outside a small, isolated marker. The readout should
+        // preview without moving the pin until the tap is committed.
+        const left=matched.reduce((a,b)=>a.x<=b.x?a:b)
+        const right=matched.reduce((a,b)=>a.x>=b.x?a:b)
+        const [outer,side]=left.i===far.i?[right,1]:[left,-1]
+        const box=await control('matched-'+outer.i).boundingBox()
+        const x=box.x+(side>0?box.width+4:-4),y=box.y+box.height/2
+        await page.mouse.move(x,y)
+        expect(await host.locator('.matched-year>b').textContent()).toBe(data.labels[outer.i])
+        expect(await state()).toEqual(initial)
+        await page.mouse.click(x,y)
+        expect((await state()).t).toBe(data.labels[outer.i])
+        await control('matched-far').click()
+        expect(await state()).toEqual(initial)
+      }
       await slot.hover()
       expect(await answer.textContent()).toContain(data.labels[cursor.i])
       expect(await host.locator('.matched-dot[data-preview]').count()).toBe(1)
