@@ -79,6 +79,7 @@ it('distinguishes a ratio within each repository from a share of the group or a 
     ['ggml-org/whisper.cpp','k2-fsa/sherpa-onnx','FunAudioLLM/SenseVoice'])
   const reading=panelComposition(panel,text)
   expect(reading.rows[0].split(' | ')[0],phrase).toBe(recipe)
+  expect(planningBindings(text).note).toContain('已支持 '+recipe)
   expect(cleanComposition(reading.rows)).toEqual(reading.rows)
  }
  for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','不用算 Forks/Stars 的比值，只看排名']){
@@ -127,6 +128,7 @@ it('separates cumulative goals from package identifiers, absolute filters and co
   expect(panel?.publicData?.profile,phrase).toBe('npm-downloads')
   expect(panel.publicData.requests.map(r=>JSON.parse(r.parameters_json).package)).toEqual(['d3','@observablehq/plot','plotly.js','vega-lite'])
   expect(panelComposition(panel,text)?.rows[0]).toBe(view)
+  if(view.startsWith('share'))expect(planningBindings(text).note).toContain('已支持 '+view)
  }
  for(const excluded of ['每个包占到总量的 20% 就标红','不要按累计贡献，只看单项超过 25%','至少达到全站的 10% 吗？','占到市场份额的 20%','单个包下载量达到 25% 就够了']){
   const text=intro+excluded

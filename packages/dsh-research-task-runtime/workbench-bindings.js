@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -308,6 +308,15 @@ function planningOptions(raw){
    !/(?:另[设做加放]|单独|独立|并排|分别|分开|再加|两两|差距|差值|单列|[两二三四2-4]张)/u.test(raw)
   const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
   return {views:compact?[search]:views,note}
+ }
+ if(views.length===1&&['github-repositories','npm-downloads'].includes(views[0].id)&&!separateReadings(raw)){
+  const reading=panelComposition(views[0],raw)
+  const primary=reading?.rows[0]?.split(' | ')[0]
+  const task=primary?.split(':')[0]
+  if(task==='share'||task==='ratio'){
+   const help=task==='share'?'组内降序累计、可拖动的占比及前几项选择、分界对象和每项原数':'每个项目的分子、分母、可调整口径、比值排名和仓库链接'
+   return {views,note:views[0].id+' 已支持 '+primary+'，'+help+'随源数据一起更新。此项用一个绑定面板，省略 compose。不要另做固定计算结果、重复的 HTML 或截图。'}
+  }
  }
  const comparison=comparisonOnly(text,views)
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
