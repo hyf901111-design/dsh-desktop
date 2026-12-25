@@ -259,6 +259,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const lookup=search('FunASR github repository modelscope whisper.cpp ggerganov sherpa-onnx k2-fsa')
     const plan=continuePublicBindings(text,[lookup,...calls],receipts)
     expect(plan?.views.map(v=>v.id)).toEqual(['github-repositories'])
+    expect(plan.suggestion?.card).toContain('whisper.cpp')
+    expect(plan.suggestion?.handoff).toContain('仓库编号')
     expect(plan.views[0].publicData.intervalMinutes).toBe(1440)
     expect(continuePublicBindings(text,[lookup,...calls.slice(0,2)],receipts.slice(0,2))).toBeUndefined()
     expect(continuePublicBindings(text,[search('github whisper.cpp issue security'),...calls],receipts)).toBeUndefined()
@@ -1678,7 +1680,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(planningBindings(prompt).views).toEqual([])
     expect(planningBindings(prompt).note).toContain('核对刊名')
     const resolve=raw=>continuePublicBindings(raw,[{type:'tool/call',data:{name:'public_data_query',arguments:args}}],observed)
-    const view=resolve(prompt)?.views[0]
+    const offer=resolve(prompt)
+    const view=offer?.views[0]
+    expect(offer?.suggestion?.card).toContain(q.coverage.journal)
+    expect(offer?.suggestion?.card).not.toContain('20 篇')
+    if(q.records.length<params.limit)expect(offer.suggestion.handoff).toContain('不足 20 篇')
+    expect(resolve(prompt+'另查其他期刊。')?.suggestion).toBeUndefined()
+    const {bindingPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const card=bindingPlanningContext({},[],offer.views,offer.note,offer.suggestion).system
+    expect(card).toContain('"binding":"journal-latest"')
+    expect(card).toContain('本刊这批')
     expect(view?.id).toBe('journal-latest')
     expect(view.publicData.requests[0]).toEqual({source:args.source,parameters_json:args.parameters_json})
     for(const raw of [prompt.replace('上线','出版'),prompt.replace(q.coverage.journal,q.coverage.journal+' Letters'),

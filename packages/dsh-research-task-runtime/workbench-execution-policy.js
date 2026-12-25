@@ -617,9 +617,9 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       if(retry)return bindingPlanningContext(request,tools,retry.views,[sourceDirectory,retry.note].filter(Boolean).join('\n'))
       const continued=continuePublicBindings(human.text,reads,observedSources)
       if(continued)return bindingPlanningContext(request,tools,continued.views,[
-        continued.note,sourceDirectory,
+        continued.note,!continued.suggestion&&sourceDirectory,
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'
-      ].filter(Boolean).join('\n'))
+      ].filter(Boolean).join('\n'),continued.suggestion)
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
         if(views.length||note)return bindingPlanningContext(request,tools,views,note)

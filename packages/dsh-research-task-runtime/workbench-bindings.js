@@ -492,6 +492,34 @@ function planningOptions(raw,observed){
  return {views}
 }
 
+// When the typed result already covers the proposed view, the planner
+// can hand it over without restating individual records. A publisher
+// batch can be incomplete even when every row passes validation.
+function verifiedPanel(text,views,observed){
+ if(views.length!==1||views[0].separate||!observed?.length)return
+ const [view]=views
+ if(view.id==='journal-latest'){
+  const actual=namedJournal(text,observed)
+  if(!actual?.publisher)return
+  const first=observed[0].response
+  const {journal,limit}=first.coverage
+  if(first.quality!=='source-response'||typeof journal!=='string'||journal.length>65||
+     journal!==first.records[0].journal||
+     actual.count!==first.records.length||/[<>\r\n]/u.test(journal)||
+     !journalHint(text)||/其他期刊|跨期刊|单列|另查|外部|补查|补齐|找齐|必须.{0,6}篇|至少|完整的?清单|另做|导出|附件/u.test(text))return
+  const gap=actual.count<limit?'仅有 '+actual.count+' 篇符合上线口径，不足 '+limit+' 篇。向用户说明本批缺口。':'本批已够本次请求的篇数。'
+  return {board:journal+' · 论文追踪',card:journal+' · 本批上线论文',
+   handoff:gap+'先交付这个按上线日取数的来源。作者及合作文章的浏览范围是本刊这批已核实的论文。一般出版日期、同名作者的跨刊检索都不能补充这批上线记录。'}
+ }
+ if(view.id!=='github-repositories'||!projectHint(text))return
+ const rows=panelComposition(view,text)?.rows
+ if(!rows?.[0]?.startsWith('age:'))return
+ const names=view.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo.split('/')[1])
+ const prefix=names.join('、').length<=54?names.join('、'):names.length+' 个 GitHub 项目'
+ return {board:prefix+' · 项目动态',card:prefix+(rows.some(s=>s.startsWith('rank:'))?' · 最后推送与指标排名':' · 最后推送'),
+  handoff:'这批 GitHub 结果按仓库编号确定。推送时间的排序、表格和原仓库链接由同一张卡提供。'}
+}
+
 // A catalogue lookup does not change a question. An exact public query may
 // return a shortened text preview to the model; the source tool and host
 // still have the typed rows. Keep direct placement available only while all
@@ -536,6 +564,10 @@ export function continuePublicBindings(raw,reads,observed){
   }
  }catch{return}
  if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
+ else{
+  const suggestion=verifiedPanel(raw,result.views,observed)
+  if(suggestion)result.suggestion=suggestion
+ }
  return result
 }
 
@@ -909,14 +941,15 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion){
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
  const one=views.length===1&&!separate?views[0]:undefined
- const ready=one&&suggestion&&['income-ledger','equity-prices'].includes(one.id)?
+ const ready=one&&suggestion&&['income-ledger','equity-prices','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const guidance=!views.length?note:[
   '以下是本轮可用的交互视图。仅按用户指定的对象、期间、口径、来源和操作选择。',
   offer,
   note,
-  ready&&'对应的原始记录已由宿主完整核验并留存，数据齐备的部分直接交付。无需再查目录、跑脚本、重算、抄进 sharedDatasets 或用 sourceView。若需求在上述范围内，现在调用 research_workbench_create，标题可按主题改写：'+ready,
+  ready&&suggestion.handoff,
+  ready&&'本轮可直接使用核实过的记录，数据齐备的部分直接交付。无需再查目录、跑脚本、重算、抄进 sharedDatasets 或用 sourceView。若需求在上述范围内，现在调用 research_workbench_create，标题可按主题改写：'+ready,
   '说明首屏用途并同时提交工作台 title 和完整 panels。'+identity+'绑定卡只填 binding、type、title 及可选的 layout、size'+(note.includes('省略 compose')?'':'、compose')+'。不要同时传 content、view、prompt、note、variant、数据或来源配置。标题写要判断的问题或指标，12–28 字为宜，最长 80 字，勿枚举对象。',
   direct&&'用一个 panel 联动查看这个来源的不同角度和原数。'+(ready?'':'绑定后由宿主直接取数，无需预查。'),
   !note.includes('省略 compose')&&readingGuidance(views),
