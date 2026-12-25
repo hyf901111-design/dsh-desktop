@@ -1353,6 +1353,52 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
+    const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={type:'chart',title:'可再生能源发电占比',publicData:views[0].publicData}
+    const reading=panelComposition(panel,text)
+    expect(reading?.rows).toEqual(['endpoints'])
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      expect(data.unit).toBe('%')
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      const first=key('end-from'),end=key('end-to')
+      const selected=async loc=>loc.locator('option:checked').textContent()
+      expect(await selected(first)).toBe(data.labels[0])
+      expect(await selected(end)).toBe(data.labels.at(-1))
+      const common=data.labels.flatMap((year,j)=>data.series.every(s=>Number.isFinite(s.values[j]))?[j]:[])
+      expect(common.length).toBeGreaterThan(2)
+      const a=common[0],b=common.at(-1),replacement=key('end-common')
+      if(a!==0||b!==data.labels.length-1){
+        expect(await host.locator('.end-result').innerText()).toContain('缺测')
+        await replacement.click()
+      }
+      const expected=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((a,b)=>b.delta-a.delta)
+      const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
+      expect(await order()).toEqual(expected.map(r=>'end-row-'+r.i))
+      for(const {i,delta} of expected){
+        const row=key('end-row-'+i)
+        expect(Number((await row.locator('b').textContent()).replaceAll(',',''))).toBeCloseTo(delta,1)
+      }
+      const date=key('end-at')
+      await date.selectOption('1')
+      expect(await selected(date)).toBe(data.labels[a+1])
+      expect(await selected(first)).toBe(data.labels[a])
+      expect(await selected(end)).toBe(data.labels[b])
+      expect(await order()).toEqual(expected.map(r=>'end-row-'+r.i))
+      expect(await host.locator('.end-num').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1&&n.clientHeight<parseFloat(getComputedStyle(n).lineHeight)+2))).toBe(true)
+      await key('original-matrix').click()
+      await key('analysis').click()
+      expect(await selected(end)).toBe(data.labels[b])
+      if(a!==0||b!==data.labels.length-1)await key('date-clear').click()
+      expect(await selected(end)).toBe(data.labels.at(-1))
+    })
+  },65000)
+
   it('keeps the first qualifying year, exact boundary and raw country cell together across the full archive',async()=>{
     const text='做一个研究工作台。我只想复盘 1990 到 2023 年世界银行的中国、日本、韩国出生率（每千人），看各自在什么年份首次低于 10，点开看当年差多少。以后不要自动更新。'
     const {views,note}=planningBindings(text)

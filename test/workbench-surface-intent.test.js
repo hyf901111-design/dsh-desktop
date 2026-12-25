@@ -106,6 +106,21 @@ it('offers a single navigable chart, an explicitly scoped detail, or a requested
  // Already saved valid bindings remain resolvable.
  expect(workbenchBindings(coins+'点开看近7天的走势').map(v=>v.id)).toContain('daily-BTC')
 })
+it('separates signed changes from cross-country gaps, year-over-year rates and absolute movements',()=>{
+ const request='比较世界银行的 2005–2020 年英国、法国、德国失业率'
+ const reading=suffix=>{
+  const raw=request+suffix
+  const view=planningBindings(raw).views.find(v=>v.id==='world-bank-trend')
+  return view&&panelComposition({...view,title:'年度对照'},raw)?.rows
+ }
+ expect(reading('，这段时间谁下降最多')).toEqual(['endpoints: down'])
+ expect(reading('，两端相差几个百分点，谁增加最多')).toEqual(['endpoints'])
+ for(const q of ['，两两对照差距','，每年谁增加最多','，期间谁变化幅度最大','，不要比较两端变动',
+  '，看看年均增长率','，先看走势，再查两端变化','，两端变动和同比增速']){
+  expect(reading(q)?.some(r=>r.startsWith('endpoints'))??false,q).toBe(false)
+ }
+})
+
 it('keeps renewable electricity production separate from consumption and installed capacity',()=>{
  const raw='比较挪威、瑞典、芬兰在 2000 年到 2022 年各年的可再生能源发电量占总发电量的比重，数据用世界银行'
  for(const asked of [raw,raw.replace('可再生能源发电量占总发电量的比重','EG.ELC.RNEW.ZS')]){

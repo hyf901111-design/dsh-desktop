@@ -133,6 +133,23 @@ export function firstAnnualTarget(panel,raw){
  return 'threshold: '+ops[m[1]]+' '+number
 }
 
+// A signed difference between dates within each series, not the gap
+// between two countries on one date or the largest absolute movement.
+export function annualEndpoints(panel,text){
+ if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string')return
+ let params
+ try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
+ if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
+    !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
+ const raw=text.normalize('NFKC').replace(/\s+/gu,'')
+ if(/同比|年均|复合|累计|增长率|回撤|转折|相对增|增幅|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|逐年(?:排|比较|对比)|年际|两两|净增加率|翻倍|倍数|相差百分之|比上年|峰值|谷值|最高年|最低年|(?:不看|不要|别|不必|不用|无需|不需要|排除).{0,8}(?:首尾|首末|两端|升幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ const up=/(?:上升|升高|提高|增加|增长|提升|上涨|多了)(?:了|的|得)?(?:最多|最大|最高)|(?:上升|提高|增加|增长|提升)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
+ const down=/(?:下降|减少|降低|下滑|下跌|回落)(?:了|的|得)?(?:最多|最大|最明显)/u.test(raw)
+ if(up&&down||!up&&!down&&!/(?:首末|首尾|两端|起止|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初).{0,8}(?:差|增减|变化|变动)/u.test(raw))return
+ if(!/(?:首末|首尾|两端|起止|期末|整个区间|这段时间|期间|相比|相较|净增|净减|百分[之点]|千分点)/u.test(raw))return
+ return down?'endpoints: down':'endpoints'
+}
+
 // A series maximum is a different question from the largest
 // cross-sectional gap. Keep all years and only collapse one question.
 export function annualExtremes(panel,text){
@@ -165,7 +182,8 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='down'))row.push(fields.length?'endpoints: down':'endpoints')
+   else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
    else if(kind==='threshold'){
     if(fields.length!==2||!['lt','lte','gt','gte'].includes(fields[0])||
        !/^-?(?:0|[1-9]\d{0,7})(?:\.\d{1,6})?$/u.test(fields[1]))return
@@ -419,6 +437,8 @@ function compositionPlan(panel,request,neighbors){
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}
 
+ const endpoints=temporal&&annualEndpoints(panel,request)
+ if(endpoints&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[endpoints],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)
  if(peak&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[peak],first:'composed'}
  if(temporal&&profile!=='world-bank-gap'&&pairedPeriods(request)&&
@@ -518,7 +538,7 @@ export function panelComposition(panel,request,neighbors){
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
-  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position'].includes(v.split(':')[0])))
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','endpoints'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&

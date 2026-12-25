@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -907,6 +907,11 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ const ends=trend&&annualEndpoints(trend,raw)
+ if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
+    !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){
+  return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，按有符号差值排序，百分比之差用百分点。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
+ }
  const peak=trend&&annualExtremes(trend,raw)
  if(peak&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))){
   return {views:[trend],note:'用一个 world-bank-trend，type="chart"，compose=["'+peak+'"]。同一时间轴并列各自最高或最低年份、对应值与首个可核实的回落或反弹年份，可切换区间、逐项选择，内含全部原数。无需另查、手算、加差距图或静态明细。'}
