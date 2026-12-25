@@ -499,7 +499,8 @@ export function visibleListSwitch(raw: string, mode?: string) {
 
 // Reuse the exact same field/value on final resolution. Otherwise the
 // generic “标签” readback can mistake a list tab for the right side pane.
-export function literalListSwitch(raw: string, mode?: string): InterfaceChange | undefined {
+type ListSwitch = Extract<InterfaceChange,{field:'status'|'category'|'library'}>
+export function literalListSwitch(raw: string, mode?: string): ListSwitch | undefined {
   if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
   const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
     mode === 'integrations' ? 'category' : undefined
@@ -514,7 +515,7 @@ export function literalListSwitch(raw: string, mode?: string): InterfaceChange |
   if (!target && !status) return
   for (const [value,title] of Object.entries(interfaceFields[field])) {
     const label = title.toLowerCase()
-    if (value !== 'all' && status === label) return {field,value} as InterfaceChange
+    if (value !== 'all' && status === label) return {field,value} as ListSwitch
     if (!target?.startsWith(label)) continue
     // "打开全部" or a bare file/category name can refer to arbitrary
     // content. Require a literal tab or column for those word orders.
@@ -526,7 +527,40 @@ export function literalListSwitch(raw: string, mode?: string): InterfaceChange |
       if (role && !/^[这那](?:一?个)?选项$|^[这那]一?项$/u.test(role) &&
           !(field === 'category' && role === '分类')) continue
     }
-    return {field,value} as InterfaceChange
+    return {field,value} as ListSwitch
+  }
+}
+
+// A literal device instruction and the exact public label are required.
+// A second reading may differ in one verb syllable OR the redundant tab
+// role, never both. Only the caller can attest to the live list and slot.
+export function listedSpelling(local: string, mode?: string) {
+  const choice = literalListSwitch(local,mode)
+  if (!choice) return
+  const compact = (text:string) => text.normalize('NFKC').toLowerCase().replace(/[ ,]/gu,'').replace(/[。.!]$/u,'')
+  const text = compact(local)
+  const label = Object.entries(interfaceFields[choice.field]).find(([id])=>id===choice.value)?.[1].toLowerCase()
+  if (!label) return
+  const at = text.indexOf(label)
+  if (at <= 0) return
+  const before=text.slice(0,at), end=at+label.length
+  const after=text.slice(end)
+  const postfix=after.endsWith('打开')?'打开':''
+  const role=after.slice(0,after.length-postfix.length)
+  if (!/^(?:[这那](?:一?个|一)?)?(?:标签页?|选项卡?|页签|分类)$|^[这那]一?[栏项页]$/u.test(role)) return
+  const verb=/(?:切换?[到回]|换[到回]|选回)$/u.exec(before)?.[0]
+  const corroborates=(a:string,b:string,limit:number)=> a!==b &&
+    !/[别不没停算撤退发问谁哪吗呢么改删关再等搜]/u.test(b) &&
+    [...a].filter((ch,i)=>ch!==b[i]).length<=limit && sameLabel(a,b)
+  return (peer:string)=>{
+    if (peer.length>50 || /[\r\n?？]/u.test(peer)) return false
+    const other=compact(peer)
+    if (text.length!==other.length || other.slice(at,end)!==label) return false
+    if (other.startsWith(before) && other.endsWith(postfix))
+      return corroborates(role,other.slice(end,other.length-postfix.length),2)
+    if (!verb || !other.endsWith(after)) return false
+    const from=at-verb.length
+    return other.startsWith(text.slice(0,from)) && corroborates(verb,other.slice(from,at),1)
   }
 }
 

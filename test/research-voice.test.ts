@@ -946,6 +946,35 @@ describe('Siren choice corroboration', () => {
     }finally{f.panel.dispose();vi.useRealTimers()}
   })
 
+  it.each([
+    ['knowledge','帮我切回经验记忆页签','帮我切回经验记忆液铅。'],
+    ['integrations','现在换回插件这个选项卡','现在唤回插件这个选项卡。'],
+    ['scheduled','换到已开启这个标签','换道已开启这个标签。'],
+    ['scheduled','先把已完成那栏打开','先把已完成纳兰打开。'],
+  ])('confirms only a redundant role or one verb sound for the unchanged visible %s option',async(mode,words,hosted)=>{
+    for(const scenario of ['pair','full','missing','stale','withdraw']){
+      let scene=scenario==='missing'?undefined:5
+      const {binding,f,say,run,control,editor}=pairedCapture(async()=>scenario==='pair'?words:undefined,()=>scene)
+      try{
+        binding.mode=mode
+        const first=say(words,[hosted.slice(0,-1)])
+        if(scenario==='stale')scene=6
+        if(scenario!=='pair'){
+          await vi.waitFor(()=>expect(first.finished).toBe(true))
+          first.receive({type:'final',text:scenario==='withdraw'?hosted+'算了':hosted})
+        }
+        if(scenario==='pair'||scenario==='full'){
+          await vi.waitFor(()=>expect(run,scenario).toHaveBeenCalledOnce(),{timeout:600})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:words,local:words,binding,readOnly:false})
+        }else{
+          await new Promise(r=>setTimeout(r,70))
+          expect(run.mock.calls.filter(([a])=>a.local===words&&a.text===words)).toEqual([])
+        }
+        for(const action of [control,editor,f.run]) expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it.each(['normal','withdraw','next','expired'])('honors only the unused native pause for a visible tab (%s)',async scenario=>{
     const text='帮忙换回已完成那个标签'
     const {f,reader,control,run,editor}=pairedCapture(async()=>text,()=>4)

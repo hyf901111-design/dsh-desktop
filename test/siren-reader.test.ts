@@ -7,7 +7,7 @@ import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
 import zipformer from '../src/main/state/siren-zipformer.json'
 import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
-import { fixedSearchReset } from '../src/main/quick-command/interface-form'
+import { fixedSearchReset, listedSpelling } from '../src/main/quick-command/interface-form'
 import { controlIntent, librarySpelling, pairedControl, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 
 const means = new Float32Array(560)
@@ -1229,6 +1229,27 @@ describe('Siren early choice boundary', () => {
       expect(pairedControl(wrong,text),wrong).toBeUndefined()
     }
     expect(pairedControl('然后切到经验记忆按钮','然后切到惊艳记忆按钮')).toBeUndefined()
+  })
+
+  it('keeps the entire option literal while corroborating a single nonessential sound',()=>{
+    const words='帮我换到经验记忆那个标签'
+    const accept=listedSpelling(words,'knowledge')!
+    expect(accept('帮我换道经验记忆那个标签。')).toBe(true)
+    expect(accept('帮我换到经验记忆那个标千。')).toBe(true)
+    for(const text of ['帮我换道经验技艺那个标签','帮我换到经验技艺那个标签','帮我唤道经验记忆那个标签',
+      '帮我换道经验记忆那个标千','帮我换到经验记忆哪个标签','帮我换道经验记忆那个标签？',
+      '帮我换道经验记忆那个标签算了','不要换道经验记忆那个标签','帮我换到经验记忆那个标签再看',
+      '帮我换道文件资料那个标签','帮我换道经验记忆那个按钮','帮我换道经验记忆那个标签页',
+      '帮我换到经验记忆那个标','这里换到经验记忆那个标签','帮我换成经验记忆那个标签']){
+      expect(accept(text),text).toBe(false)
+    }
+    for (const local of ['帮我换道经验记忆那个标签','帮我切到经验记忆','请换到经验记忆那个标签吗',
+      '不要换到经验记忆那个标签','同事说'+words,'搜索'+words,'标题改成'+words,'念一下'+words]){
+      expect(listedSpelling(local,'knowledge'),local).toBeUndefined()
+    }
+    for(const scope of ['scheduled','integrations','note','spreadsheet',undefined])
+      expect(listedSpelling(words,scope)).toBeUndefined()
+    expect(listedSpelling('切回已暂停那个标签','scheduled')?.('撤回已暂停那个标签')).toBe(false)
   })
 
   it('keeps two local readings until the last hosted tab syllable without supplying that syllable',async()=>{

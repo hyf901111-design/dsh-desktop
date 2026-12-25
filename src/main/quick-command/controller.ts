@@ -22,7 +22,7 @@ import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
-import { fixedSearchReset, pairedFilterRequest, visibleListSwitch } from './interface-form'
+import { fixedSearchReset, listedSpelling, pairedFilterRequest, visibleListSwitch } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision, replacementSelection } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -515,6 +515,7 @@ export class CommandController {
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
     const visibleOption = transcribe?.confirmChoice && visibleListSwitch(local, binding?.mode)
+    const switchSound = visibleOption ? listedSpelling(local,binding?.mode) : undefined
     const form = transcribe?.confirmChoice && (fixedSearchReset(local, binding?.mode) ||
       !!visibleOption ||
       (binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
@@ -580,7 +581,10 @@ export class CommandController {
           if (!mayConfirm) { transcribe.discard?.(); return '' }
           return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
         }
-        if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped,scene !== undefined ? library : undefined)
+        if (mayConfirm) {
+          const accepts = library && switchSound ? (s:string)=>library(s)||switchSound(s) : library ?? switchSound
+          return await confirmChoiceFirst(transcribe,local,reading,stopped,scene !== undefined ? accepts : undefined)
+        }
         const transcript = transcribe(reading)
         const check = transcribe.amountConflict && !inspection && !initial?.following &&
           (binding?.mode === 'research' || binding?.mode === 'spreadsheet') &&
@@ -788,12 +792,22 @@ export class CommandController {
         !following && this.view.turn === turn && !this.task && !this.pending.length &&
         failureRevision === this.failureRevision && sameBinding(observed?.binding,binding) &&
         sameBinding(binding,workspace?.current()) && this.clientUI?.visibleChoice?.(local) === scene
+      const spelling = spoken && switchSound?.(spoken)
+      if (spelling && (!preferClient || guiding || following || lateRead || inspection || !binding || !observed ||
+          scene === undefined || this.clientUI?.visibleChoice?.(local) !== scene ||
+          !sameBinding(binding,observed.binding) || !sameBinding(binding,workspace?.current()) ||
+          this.task || this.pending.length || this.view.turn !== turn || this.failureRevision !== failureRevision ||
+          interfaceVeto(local) || interfaceVeto(spoken) || protectedInterfaceRead(local) || protectedInterfaceRead(spoken))) {
+        this.failureRevision++
+        if (revision === this.previewRevision) this.displaySpeech('', '未确认原来的列表和选项，未切换', 1800)
+        return
+      }
       const confirmedFilter = !pointing && !guiding && !following && !lateRead && preferClient && spoken &&
         binding && observed && sameBinding(observed.binding,binding) && sameBinding(binding,workspace?.current()) &&
         !this.task && !this.pending.length && failureRevision === this.failureRevision && this.view.turn === turn &&
         pairedFilterRequest(local,spoken,mode)
       const paired=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
-        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(repeat ? local : confirmedFilter || pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(repeat || spelling ? local : confirmedFilter || pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (paired||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
             const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)
