@@ -151,6 +151,7 @@ const tracks = [
   {
     when: /(?:分工|并行|每岗|各岗位).{0,50}(?:交给谁|交付物|怎样验收|验收方式)|交给谁.{0,18}验收/,
     open: true,
+    handoff: true,
     check:
       '按岗位专长分配。每岗一行，逐行写清岗位、交给哪个岗位、交付物和可现场验证的验收动作。各项应能立即并行启动，组合起来必须能实际走完任务要求的流程。演示时必须有可操作的版本，不能只做静态说明。缺少依赖时注明模拟了什么、仍未验证什么。',
     roles: [
@@ -271,7 +272,37 @@ const checks = [
   '设计失败后的补救步骤，说明触发条件和恢复标准。',
   '逐项对照交付格式、数量和篇幅，给出合规的定稿。',
 ]
-export const trackFor = (text) => tracks.find((track) => track.when.test(text)) ?? tracks.at(-1)
+// A closed list of roles in the task describes the handoff, not the
+// identities of the assistants. Do not infer a role from an assistant's name.
+export function trackFor(text) {
+  const track = tracks.find((track) => track.when.test(text)) ?? tracks.at(-1)
+  if (!track.handoff) return track
+  const group = text.match(
+    /(?:团队|小组|项目组)(?:里|中)?(?:有|包含|包括|分为|由|只有)\s*([\p{L}、和与\s]{3,66}?)\s*([2-9二两三四五六七八九])\s*个(?:岗位|角色)/u,
+  )
+  if (!group) return track
+  const count = Number(group[2]) || '〇一二三四五六七八九'.indexOf(group[2].replace('两', '二'))
+  const names = group[1].split(/、|和|与/).map((s) => s.trim())
+  if (names.length !== count || new Set(names).size !== count || names.some((s) => !/^\p{L}{1,10}$/u.test(s)))
+    return track
+  return {
+    ...track,
+    check:
+      track.check +
+      '逐行按“负责岗位 → 接收岗位　产物　验收动作”填写，交付方依次为' +
+      names.join('、') +
+      '。接收方从这份名单的其他岗位中选，除非题面明确指定了外部接收人。请删去擅自设置的工具和性能门槛。',
+    namedRoles: names,
+    roles: names
+      .map(
+        (name) =>
+          '只负责“' +
+          name +
+          '”这一岗的交付。给出符合该岗位专长的产物、接收岗位和现场验收动作。以已知条件为限，不假定缺失条件已经具备。',
+      )
+      .concat(track.roles.slice(1)),
+  }
+}
 export function rulesFor(text) {
   const rules = text
     .match(/(?:规则|验收条件|验收标准)(?:如下|包括|为|是)?[：:\s]*([^。！？!?]{1,480})(?:[。！？!?]|$)/)?.[1]
@@ -367,7 +398,19 @@ export function briefsFor(text, size, suggestions) {
   const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
   const capacity = !suggestions && !counts && size > 1 && track.data && capacityPlan(text.normalize('NFKC'))
   const primary =
-    suggestions ?? (counts ? countBriefs(counts, size) : capacity ? capacityBriefs : track.roles)
+    suggestions ??
+    (counts
+      ? countBriefs(counts, size)
+      : capacity
+        ? capacityBriefs
+        : track.namedRoles?.length > size
+          ? Array.from(
+              { length: size },
+              (_, i) =>
+                track.namedRoles.filter((_, n) => n % size === i).join('、') +
+                '各给一项，写明交付物、接收岗位和可操作的验收办法。',
+            )
+          : track.roles)
   if (counts && wantsAdvice(text))
     primary[0] += '结合组间差距提一个具体排查动作，说明优先理由和衡量办法，不能假设原因或设定新数值。'
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
