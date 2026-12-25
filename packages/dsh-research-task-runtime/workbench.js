@@ -19,7 +19,8 @@ import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
 import {delimitedTableIntegrityIssue,resolveDelimitedDatasetReferences} from './delimited-evidence.js';
-import {acceptArtifactOutput} from './artifact-output.js';
+import {acceptArtifactOutput, retainedTableData} from './artifact-output.js';
+import {readTemplateModel} from './component-template-registry.js';
 import {COMPONENT_CONTENT_GUIDANCE} from './component-content.js';
 import {workbenchSourceText} from './workbench-prototype-evidence.js';
 import {groupedScopeRestored} from './workbench-grouped-quantity.js';
@@ -106,6 +107,25 @@ export function recoverableWorkbench(plans, sessionId, tasks, now=Date.now()) {
         ids.add(panel.nodeId);
     }
     return plan;
+}
+
+// A previously opened table may already be saved without its reading.
+// Only send inert view settings plus a digest of the expected result. Never
+// stream the original HTML again or replace newer quotes on a mounted board.
+export function archivedTableReadings(plan,tasks) {
+    const readings=[];
+    for(const {nodeId,taskId} of plan.panels){
+        const task=tasks.get(taskId);
+        if(task?.parentSessionId!==plan.parentSessionId||task.canvasNodeId!==nodeId||task.state!=='completed')continue;
+        try {
+            const spec=JSON.parse(task.finalOutput);
+            if(spec?.type!=='html'||!retainedTableData(spec))continue;
+            const {reading}=readTemplateModel(spec);
+            if(!reading)continue;
+            readings.push({nodeId,taskId,title:spec.title,reading,sha256:createHash('sha256').update(spec.html).digest('hex')});
+        } catch { /* Older artifacts without a retained table are left alone. */ }
+    }
+    return {id:plan.id,readings};
 }
 
 function canvasDelivery(p,runtime) {
@@ -907,11 +927,11 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     chain = pending.catch(() => { });
                     await pending;
                 }
-                const prior=includeRecovery===true&&!delivery&&!mounted.length&&!acknowledged.length&&
+                const prior=(includeRecovery===true||includeRecovery==='readings')&&!delivery&&!mounted.length&&!acknowledged.length&&
                     recoverableWorkbench(plans,parentSessionId,runtime.tasks);
                 send(200, {
                     ...(deliveryStatus ? {deliveryStatus} : {}),
-                    ...(prior ? {recoverable:canvasDelivery(prior,runtime)} : {}),
+                    ...(prior ? {recoverable:includeRecovery==='readings'?archivedTableReadings(prior,runtime.tasks):canvasDelivery(prior,runtime)} : {}),
                     plans:localPlans.filter(p=>!p.applied).map(p=>canvasDelivery(p,runtime))
                 });
             }

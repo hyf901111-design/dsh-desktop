@@ -1,3 +1,32 @@
+// Older clients persisted the rebuilt table after discarding its view.
+// Reattach only inert settings and only if the result matches the receipt
+// byte for byte. User edits, changed source data and newer views win.
+export function uncomposedWorkbenchTable(node){
+ if(!node?.workbenchId||!node.generationTaskId||node.generationStatus!=='completed'||
+    node.kind!=='generated-container'||node.containerSpec?.type!=='html')return
+ const html=node.containerSpec.html
+ if(typeof html!=='string'||html.length>1000000)return
+ const encoded=html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/u)?.[1]
+ if(!encoded||encoded.length>256000)return
+ try{
+  const model=JSON.parse(encoded)
+  if(model?.reading===undefined&&(model?.data?.type==='table'||model?.data?.type==='market'&&model.data.variant==='table'))return {model,encoded}
+ }catch{}
+}
+
+export async function restoredWorkbenchTable(node,receipt,subtle){
+ if(!subtle||node?.workbenchId!==receipt?.id)return
+ const {id,generationTaskId,containerSpec}=node
+ const saved=receipt.readings.find(r=>r.nodeId===id&&r.taskId===generationTaskId)
+ if(!saved?.reading||containerSpec?.title!==saved.title||node.title!==saved.title)return
+ const found=uncomposedWorkbenchTable(node)
+ if(!found)return
+ const encoded=JSON.stringify({...found.model,reading:saved.reading}).replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
+ const html=containerSpec.html.replace(found.encoded,()=>encoded)
+ const bytes=await subtle.digest('SHA-256',new TextEncoder().encode(html))
+ if(Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')===saved.sha256)return {...containerSpec,html}
+}
+
 export function createBoardTabsWorkspace(adapter) {
  const read=adapter.read,grid=adapter.grid,retained=new Map()
  const removedPanels=new Map(),removedReceipts=new Map(),removalsKey='ework.research.workbench.removed.v1:'+adapter.sessionId
@@ -13,8 +42,29 @@ export function createBoardTabsWorkspace(adapter) {
  // tab is not evidence of a missing canvas. Check again at button press.
  let checkedHistory=false,prior=null,restoreError=false
  const empty=()=>!adapter.shared&&!read().artifacts.length&&!read().files.length&&!retained.size&&!removedPanels.size&&!grid.planningNodes?.().length
+ const privateCanvas=()=>!adapter.shared&&adapter.canWrite()&&typeof window!=='undefined'&&!!window.dshDesktop?.researchCanvasStorage
+ const repairReadings=async plan=>{
+  if(!privateCanvas()||!plan.readings.length)return
+  const patches=new Map()
+  for(const node of read().artifacts){
+   const spec=await restoredWorkbenchTable(node,plan,window.crypto?.subtle)
+   if(spec)patches.set(node.id,{node,spec})
+  }
+  if(!patches.size||!privateCanvas())return
+  // Re-read after digesting. Do not revert a resize, rename or new data
+  // received while the private workspace was being checked.
+  let changed=false
+  const artifacts=read().artifacts.map(node=>{
+   const p=patches.get(node.id),old=p?.node
+   if(!old||node.workbenchId!==old.workbenchId||node.generationTaskId!==old.generationTaskId||
+      node.generationStatus!==old.generationStatus||node.title!==old.title||node.containerSpec!==old.containerSpec)return node
+   changed=true
+   return {...node,containerSpec:p.spec}
+  })
+  if(changed)adapter.publish({artifacts},true)
+ }
  const missingArchive=()=>{
-  if(!empty()||!adapter.canWrite()||!adapter.storage||typeof window==='undefined'||!window.dshDesktop?.researchCanvasStorage)return false
+  if(!empty()||!privateCanvas()||!adapter.storage)return false
   try{
    return ['sherlock.research.canvas.artifacts.v1:','sherlock.research.canvas.files.v1:',
     'sherlock.research.session-engaged.v1:','ework.research.workbench.removed.v1:'].every(prefix=>
@@ -24,7 +74,8 @@ export function createBoardTabsWorkspace(adapter) {
  let duplicateNotice=null,duplicateToken=0,widthPreview=null,previewSource=null,previewSnapshot=null
  return {
   checkMissingWorkbench(){
-   if(checkedHistory||!empty()||!adapter.canWrite())return false
+   if(checkedHistory||!privateCanvas())return false
+   if(read().artifacts.some(uncomposedWorkbenchTable))return 'readings'
    // Don't turn a normal empty board into a repeating synchronous disk read.
    if(missingArchive())return true
    checkedHistory=true
@@ -33,6 +84,7 @@ export function createBoardTabsWorkspace(adapter) {
   offerMissingWorkbench(plan){
    if(checkedHistory)return
    checkedHistory=true
+   if(Array.isArray(plan?.readings)){void repairReadings(plan).catch(()=>{});return}
    if(!plan?.ready||!plan.panels?.length||!missingArchive())return
    prior=plan
    adapter.publish({})

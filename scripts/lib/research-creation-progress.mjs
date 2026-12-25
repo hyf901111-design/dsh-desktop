@@ -478,5 +478,8 @@ export function patchResearchCreationProgress(source) {
       `const { plans, deliveryStatus, detail: deliveryError, recoverable } = await response.json();
                         if (active && checkArchive) researchWorkspace.offerMissingWorkbench(plans?.length ? null : recoverable);`)
   }
+  // Upgrade the original empty-board-only check in already patched bundles.
+  source=source.replace('researchWorkspace.checkMissingWorkbench?.() === true;', 'researchWorkspace.checkMissingWorkbench?.();')
+    .replace('...(checkArchive ? { includeRecovery:true } : {})', '...(checkArchive ? { includeRecovery:checkArchive } : {})')
   return source
 }
