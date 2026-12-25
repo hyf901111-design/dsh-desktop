@@ -195,7 +195,9 @@ function hourlyForecast(samples,locations,local,keys){
  }
  sources.push({label:'CC BY 4.0',url:'https://creativecommons.org/licenses/by/4.0/'})
  return {columns,rows:timeline,sources,
-  asOf:'发布（'+zone+'） · '+(new Set(published).size===1?dateTime(published[0],local):issue.join('；')),
+  // Compare the same minute precision shown to the reader. Preserve
+  // every original timestamp, including seconds, in exploration.published.
+  asOf:'发布（'+zone+'） · '+(new Set(published.map(t=>dateTime(t,local))).size===1?dateTime(published[0],local):issue.join('；')),
   note:'数据来自 MET Norway（CC BY 4.0）。按'+zone+'转换时间并对齐连续 '+limit+' 个逐小时预报值，非实测。'+
    (keys.includes('precipitation_1h')?'降水量为从所列时刻起下一小时的累计预报值，缺测不计为零，不拆分更长时段。':''),
   exploration:axis(keys.map((key,j)=>({

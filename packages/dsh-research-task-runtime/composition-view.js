@@ -18,6 +18,7 @@ import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
 import { drawHourConditions, hourStyle } from './condition-hours.js'
+import { drawRainSchedule, rainWindowStyle } from './rain-schedule.js'
 import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
 const css=`
@@ -279,7 +280,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -496,6 +497,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(countFields.length)el(root,'style','',shareCss)
  if(fractions)el(root,'style','',ratioCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
+ if(clock&&rainCss)el(root,'style','',rainCss)
  if(paired)el(root,'style','',samePeriodStyle)
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  const top=el(root,'header'),controls=el(top,'div','controls')
@@ -1367,7 +1369,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function paint(){
   resize?.disconnect()
   const key=root.activeElement?.dataset.key
-  const scrollers='.matrix,.record-list,.column-scroll,.predicate-matches,.ratio-list'
+  const scrollers='.matrix,.record-list,.column-scroll,.predicate-matches,.ratio-list,.rain-table'
   const oldScroll=[...root.querySelectorAll(scrollers)].map(el=>[el.scrollLeft,el.scrollTop])
   const guideOpen=root.querySelector('.column-guide')?.open
   const auditOpen=root.querySelector('.predicate-guide')?.open
@@ -1463,7 +1465,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
-       hours:clock?hourly:undefined,zone:d.zone,
+       hours:clock?(p,h,o)=>hourly(p,h,o,rainSchedule):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='ledger')ledgerView(slot,observation,peer,i=>{
@@ -1521,7 +1523,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     }
    }
    if(!rankedDates&&!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
-   if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
+   const audit=root.querySelector('.predicate-guide')
+   if(audit&&auditOpen!==undefined)audit.open=auditOpen
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
    if(exact&&root.querySelector('.matched-raw'))root.querySelector('.matched-raw').open=true
   }
@@ -1534,6 +1537,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(oldScroll[i]){el.scrollLeft=oldScroll[i][0];el.scrollTop=oldScroll[i][1]}
    })
    if(next&&target.startsWith('heat-'))next.scrollIntoView({block:'nearest',inline:'nearest'})
+   if(next&&target==='where-ledger'){
+    const table=root.querySelector('.rain-audit[open] .rain-table')
+    const row=table?.querySelector('tbody tr[aria-current]')
+    if(row){
+     const y=row.getBoundingClientRect().top-table.getBoundingClientRect().top
+     const top=table.querySelector('thead').offsetHeight
+     if(y<top)table.scrollTop+=y-top
+     else if(y+row.offsetHeight>table.clientHeight)table.scrollTop+=y+row.offsetHeight-table.clientHeight
+    }
+   }
   }
  }
  node.addEventListener('sherlock-chart-restore',e=>{
@@ -1633,6 +1646,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
 ].join(''),
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
+ rain:[',',drawRainSchedule.toString(),',',JSON.stringify(rainWindowStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString()].join(''),
@@ -1650,6 +1664,7 @@ export function enhanceComposition(html) {
    tag=>tag+COMPOSITION_RUNTIME.common+
     (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
+    (tag.includes('"clock":0')&&tag.includes('下一小时降水量')?COMPOSITION_RUNTIME.rain:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined')+
