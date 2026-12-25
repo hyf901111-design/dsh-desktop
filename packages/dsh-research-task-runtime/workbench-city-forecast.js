@@ -16,15 +16,63 @@ const towns={
  天津:[39.0828,117.1966],乌鲁木齐:[43.807,87.5731],温州:[28.0219,120.6481],武汉:[30.582,114.2681],
  无锡:[31.5819,120.298],厦门:[24.4519,118.0781],西安:[34.277,108.8931],西宁:[36.6219,101.7681],
  烟台:[37.5324,121.3981],银川:[38.4699,106.2711],郑州:[34.7569,113.6631],珠海:[22.2789,113.5658],
- 淄博:[36.8214,117.9965]
+ 淄博:[36.8214,117.9965],
+ // A city clock comes from the reference point, never the reader's
+ // computer. Qualify duplicate NAME_ZH entries with ADM0_A3 in Chinese.
+ 巴黎:[48.8581,2.353,'Europe/Paris'],东京:[35.687,139.7495,'Asia/Tokyo'],
+ 横滨:[35.4307,139.602,'Asia/Tokyo'],大阪:[34.6911,135.5038,'Asia/Tokyo'],
+ 京都:[35.0319,135.7481,'Asia/Tokyo'],新加坡:[1.295,103.8539,'Asia/Singapore'],
+ 首尔:[37.5683,126.9978,'Asia/Seoul'],纽约:[40.7216,-73.9957,'America/New_York'],
+ 波士顿:[42.3319,-71.072,'America/New_York'],洛杉矶:[34.0492,-118.232,'America/Los_Angeles'],
+ 旧金山:[37.7843,-122.3996,'America/Los_Angeles'],西雅图:[47.6004,-122.3153,'America/Los_Angeles'],
+ 芝加哥:[41.848,-87.6352,'America/Chicago'],多伦多:[43.6646,-79.3895,'America/Toronto'],
+ 新德里:[28.6,77.2,'Asia/Kolkata'],孟买:[19.0684,72.8758,'Asia/Kolkata'],
+ 曼谷:[13.7519,100.5147,'Asia/Bangkok'],迪拜:[25.2149,55.2869,'Asia/Dubai'],
+ 雅加达:[-6.1725,106.8275,'Asia/Jakarta'],吉隆坡:[3.1398,101.6887,'Asia/Kuala_Lumpur'],
+ 河内:[21.0353,105.8481,'Asia/Ho_Chi_Minh'],马德里:[40.402,-3.6853,'Europe/Madrid'],
+ 里斯本:[38.7247,-9.1468,'Europe/Lisbon'],柏林:[52.5238,13.3996,'Europe/Berlin'],
+ 维也纳:[48.202,16.3647,'Europe/Vienna'],苏黎世:[47.3819,8.5481,'Europe/Zurich'],
+ 日内瓦:[46.21,6.14,'Europe/Zurich'],米兰:[45.4719,9.2031,'Europe/Rome'],
+ 赫尔辛基:[60.1638,24.9325,'Europe/Helsinki'],奥斯陆:[59.9186,10.748,'Europe/Oslo'],
+ 斯德哥尔摩:[59.3241,18.0663,'Europe/Stockholm'],布鲁塞尔:[50.8353,4.3314,'Europe/Brussels'],
+ 哥本哈根:[55.6805,12.5615,'Europe/Copenhagen'],阿姆斯特丹:[52.3519,4.9147,'Europe/Amsterdam'],
+ 珀斯:[-31.9531,115.8381,'Australia/Perth'],莫斯科:[55.7541,37.6136,'Europe/Moscow'],
+ 开罗:[30.0519,31.248,'Africa/Cairo'],墨西哥城:[19.4444,-99.1329,'America/Mexico_City'],
+ 布宜诺斯艾利斯:[-34.6107,-58.4325,'America/Argentina/Buenos_Aires'],利马:[-12.0461,-77.052,'America/Lima'],
+ 英国伦敦:[51.5019,-0.1187,'Europe/London'],英国曼彻斯特:[53.4753,-2.2487,'Europe/London'],
+ 英国爱丁堡:[55.9483,-3.2191,'Europe/London'],加拿大温哥华:[49.2754,-123.1236,'America/Vancouver'],
+ 意大利罗马:[41.8979,12.4813,'Europe/Rome'],澳大利亚悉尼:[-33.8714,151.2125,'Australia/Sydney'],
+ 澳大利亚墨尔本:[-37.8181,144.9731,'Australia/Melbourne'],爱尔兰都柏林:[53.3467,-6.257,'Europe/Dublin'],
+ 西班牙巴塞罗那:[41.3852,2.1814,'Europe/Madrid'],巴西圣保罗:[-23.5567,-46.627,'America/Sao_Paulo']
+}
+export function cityClock(name,lat,lon){
+ return cityPoint(name,lat,lon)?towns[name][2]:undefined
 }
 export function cityPoint(name,lat,lon){
  const point=towns[name]
  return !!point&&point[0]===lat&&point[1]===lon
 }
 
+// Preserve the physical forecast hours as the only sorting key. A wall
+// clock can skip an hour or repeat one. Each displayed time carries its
+// own offset, including half-hour offsets and either side of a DST fold.
+export function localForecastTimes(zone,instants){
+ const format=new Intl.DateTimeFormat('en-GB',{
+  timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'longOffset'
+ })
+ return instants.map(instant=>{
+  const parts=Object.fromEntries(format.formatToParts(new Date(instant)).map(p=>[p.type,p.value]))
+  return parts.year+'-'+parts.month+'-'+parts.day+' '+parts.hour+':'+parts.minute+' '+parts.timeZoneName.replace(/^GMT/u,'UTC')
+ })
+}
+
 const urbanNames=Object.keys(towns)
-export function urbanForecast(text){
+export function urbanForecast(input){
+ // Exclude only an expressly supported provider and a pair of clocks.
+ // Do not treat “北京时间” as a second location, or strip a source ban.
+ const text=input.replace(/(?:只用|仅用|用|通过|从|根据)?\s*(?:MET\s+Norway\b|挪威气象局)\s*/iu,'')
+  .replace(/(?:当地|本地)时间\s*(?:和|与|及|、)\s*北京时间|北京时间\s*(?:和|与|及|、)\s*(?:当地|本地)时间/gu,'双时区')
  if(!/(?:工作台|看板|研究页|预报|天气|逐小时|小时预报)/u.test(text)||
     !/(?:未来|接下来|往后)\s*(?:[一两二12]\s*天|\d+\s*个?小时)/u.test(text)||
     !/(?:雨|气温|温度|风速|降水)/u.test(text)||
@@ -37,9 +85,10 @@ export function urbanForecast(text){
  const [before,after,...others]=scope.split(name)
  if(others.length||!/(?:^|[,。;?!]|(?:我|住|位于|现在|想看|在|去|查|看|给|关注|比较|了解|追踪|监控|盯|做个|一张|一个|为|的|帮我|小时|天))\s*$/u.test(before)||
     !/^(?:市中心|市区|城区|中心城区|市)?\s*(?:$|[,。;?!]|的|未来|接下来|往后|逐时|天气|预报|哪|有哪|风速|降雨|气温|有没有)/u.test(after)||
-    /(?:地区|区域|地点|和|以及|还有|同时比较|分别|各地|[两二多]地|多个|其他|除外|排除|不在|不要看|别用|不要用|不用|不包括|改成|换成)/u.test(scope.replace(/(?:风速|气温|降水量|降雨量)和(?=风速|气温|降水量|降雨量)/gu,'')))return
- const [lat,lon]=towns[name]
- return {name,lat,lon}
+    /(?:地区|区域|地点|和|或|以及|还有|同时比较|分别|各地|[两二多]地|多个|其他|除外|排除|不在|不要看|别用|不要用|不用|不包括|改成|换成)/u.test(scope.replace(/(?:风速|气温|降水量|降雨量)和(?=风速|气温|降水量|降雨量)/gu,'')))return
+ const [lat,lon,clock]=towns[name]
+ if(!clock&&text.includes('双时区'))return
+ return {name,lat,lon,clock}
 }
 
 // Convert spoken decimal units only next to the speed unit. A bare

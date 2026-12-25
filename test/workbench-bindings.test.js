@@ -201,6 +201,29 @@ it('distinguishes push recency from total popularity and checks the ordering of 
  for(const bad of [['age: 3'],['age: recent','age'],['age | order: 2'],['age: asc;alert()']])expect(cleanComposition(bad)).toBeUndefined()
 })
 
+it('binds explicit city forecasts to an exact point, ordered thresholds, and the actual revisit policy',()=>{
+ const plan=s=>planningBindings(s).views[0]?.publicData
+ const trip='做一个会更新的工作台。用 MET Norway 看巴黎市区未来两天，每个小时降水量为零、气温在 5 到 15 摄氏度之间，哪几段连续符合？当地时间和北京时间放在一起，我要能调温度上下限。'
+ const config=plan(trip)
+ expect(planningBindings(trip).note).toContain('当地时间和北京时间')
+ expect(config).toMatchObject({locations:['巴黎'],timeZone:'Asia/Shanghai',intervalMinutes:60,hourlyFields:['precipitation_1h','air_temperature']})
+ expect(JSON.parse(config.requests[0].parameters_json)).toEqual({lat:48.8581,lon:2.353,limit:48})
+ expect(conditionIntent(config,trip)).toEqual({join:'all',rows:[
+  {a:['下一小时降水量','mm','巴黎'],op:'eq',b:0},
+  {a:['气温','°C','巴黎'],op:'gte',b:5},
+  {a:['气温','°C','巴黎'],op:'lte',b:15}
+ ]})
+ const once=trip.replace('会更新的','临时的').replace('巴黎市区','东京')
+ expect(plan(once)).toMatchObject({locations:['东京'],intervalMinutes:0})
+ expect(plan(once+'每两小时更新。').intervalMinutes).toBe(120)
+ for(const bad of ['巴黎机场','巴黎或柏林','伦敦','巴黎和尼斯','巴黎市区另一处','巴黎近郊','巴黎及周边','大巴黎','巴黎圣母院','巴黎市区公园'])
+  expect(plan(trip.replace('巴黎市区',bad)),bad).toBeUndefined()
+ for(const s of ['只用其他来源看','不要用 MET Norway 看','用 MET Norway 及高德看','用 MET Norway 或 GitHub 看'])
+  expect(plan(trip.replace('用 MET Norway 看',s)),s).toBeUndefined()
+ for(const s of ['15 到 5 摄氏度之间','5 到 15 华氏度之间','5 到 15 摄氏度之间不含端点','5 到 15 摄氏度之间，不包含两端','5 至 15 度以外','5 到 15 度或 20 到 30 度'])
+  expect(conditionIntent(config,trip.replace('5 到 15 摄氏度之间',s)),s).toBeUndefined()
+})
+
 it('resolves a named city only for an unambiguous rolling hourly forecast and respects scope',()=>{
  const task='给我一个出门前看的看板。我在杭州市区，未来一天，挑出无雨、风速还小于四点五米每秒的时段。'
  const plan=text=>planningBindings(text).views[0]?.publicData

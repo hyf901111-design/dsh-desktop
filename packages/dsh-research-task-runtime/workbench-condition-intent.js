@@ -92,10 +92,21 @@ function sharedHourly(config,text,term){
  return cleanRules({join:'all',rows:cities.map(place=>({a:[name,unit,place],op,b}))})
 }
 
+// Only expand an explicit, non-inverted Celsius band. If a second
+// comparison was not understood, never keep just the rainfall test.
+function hourlyComparisons(words){
+ if(/(?:气温|温度).{0,32}之间.{0,7}(?:不含|不包[含括]|开区间|排除)/u.test(words))return ''
+ const text=forecastWords(words).replace(
+  /(温度|气温)(?:需|要|保持)?在([+-]?\d{1,3}(?:\.\d+)?)(?:摄氏度|°C|度)?(?:至|到|~)([+-]?\d{1,3}(?:\.\d+)?)(?:摄氏度|°C|度)之间(?=$|[,、。;?!]|且|并|的|时|才)/gu,
+  (all,field,low,high)=>Number(low)<=Number(high)?field+'>='+low+'°C且'+field+'<='+high+'°C':all)
+ if(/(?:气温|温度)(?:需|要|保持)?在[+-]?\d/u.test(text))return ''
+ return text.replace(/((?:雨量|降水量|降雨量)(?:是|为|=|等于)(?:零|0)(?:mm|毫米)?)、(?=气温|温度|风速)/gu,'$1且')
+}
+
 export function conditionIntent(config,request){
  if(!config||typeof request!=='string'||request.length>2400)return
  const normalized=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
- const text=config.profile==='met-hourly'?forecastWords(normalized).replace(
+ const text=config.profile==='met-hourly'?hourlyComparisons(normalized).replace(
   /(?:无需|不要|不需要|不用|禁止)(?:自动|定时|定期)?(?:更新|刷新)(?=$|[,。;?!])/gu,''):normalized
  if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段)(?:时间|时段|小时)/u.test(text)))return
  const terms=[...text.matchAll(compare)]

@@ -54,6 +54,7 @@ export function dateWindow(source,from,to) {
     source.some(d=>d.ticks.length!==ticks.length||d.ticks.some((v,i)=>v!==ticks[i])))return
  if(from===0&&to===ticks.length-1)return source
  return source.map(d=>({...d,ticks:d.ticks.slice(from,to+1),
+  ...(d.city?{city:{...d.city,ticks:d.city.ticks.slice(from,to+1)}}:{}),
   series:d.series.map(r=>({...r,values:r.values.slice(from,to+1)}))}))
 }
 

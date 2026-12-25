@@ -402,6 +402,15 @@ function hourlyAdvice(raw,view,rules){
  const {rows,join}=rules
  const everyHour=rows.every(r=>r.a[0]==='下一小时降水量'&&r.a[1]==='mm')
  const dry=rows.find(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0)
+ const limits=rows.filter(r=>r.a[0]==='气温'&&r.a[1]==='°C'&&Number.isFinite(r.b))
+ if(join==='all'&&limits.length===2&&limits[0].a[2]===limits[1].a[2]&&
+    limits.some(r=>['gte','gt'].includes(r.op))&&limits.some(r=>['lte','lt'].includes(r.op))&&
+    (rows.length===2||dry&&dry.a[2]===limits[0].a[2])&&!separateReadings(raw)){
+  return '温度范围属于同一份逐时预报。现在直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。'+
+   '卡内可调温度上下限，并在图表、连续符合的时点和原始记录之间联动。'+
+   (view.description.includes('当地时间与北京时间')?'卡内已并排显示当地时间和北京时间。':'')+
+   '不要重复写窗口表或再做计算卡。气温是时点预报，降水量是随后一小时累计值，不能推断整段时间的气温都达标。'
+ }
  const wind=rows.find(r=>r.a[0]==='风速'&&['lt','lte'].includes(r.op)&&Number.isFinite(r.b)&&r.b>=0)
  if(join==='all'&&rows.length===2&&dry&&wind&&dry.a[2]===wind.a[2]&&!separateReadings(raw)){
   const name=dry.a[2]

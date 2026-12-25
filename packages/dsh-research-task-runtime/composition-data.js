@@ -82,9 +82,22 @@ export function compositionData(data) {
    const ticks=rows.map(r=>r[clock])
    if(!ticks.every((t,j)=>/^\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(t)&&
       Number.isFinite(Date.parse(t.replace(' ','T')+'Z'))&&(!j||ticks[j-1]<t)))return []
+   let city
+   if(descriptor.locationClock!==undefined){
+    if(!text(descriptor.locationClock)||labels.length!==1||!['北京时间','UTC'].includes(zone))return []
+    const local=rows.map(r=>r[1])
+    // Each wall-clock label must denote the same instant as the stable
+    // time axis. In a DST fold even the two repeated labels are distinct.
+    if(!local.every((value,i)=>{
+     const parts=typeof value==='string'&&/^(\d{4}-\d\d-\d\d \d\d:\d\d) UTC([+-]\d\d:\d\d)?$/u.exec(value)
+     return parts&&Date.parse(parts[1].replace(' ','T')+(parts[2]||'Z'))===
+       Date.parse(ticks[i].replace(' ','T')+(zone==='UTC'?'Z':'+08:00'))
+    }))return []
+    city={name:labels[0],zone:descriptor.locationClock,ticks:local}
+   }
    return fields.flatMap(f=>{
     const series=labels.map((name,i)=>({name,values:rows.map(r=>finite(r[f.fields[i]])?r[f.fields[i]]:null)}))
-    return block(f.name,f.unit,ticks,series).map(d=>({...d,clock:true,zone}))
+    return block(f.name,f.unit,ticks,series).map(d=>({...d,clock:true,zone,...(city?{city}:{})}))
    })
   }
   if(clock!==undefined||!column(identity)||!rows.every(r=>valueText(r[identity]))||

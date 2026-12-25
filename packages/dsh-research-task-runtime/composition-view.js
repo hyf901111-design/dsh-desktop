@@ -24,6 +24,7 @@ import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
 import { drawHourConditions, hourStyle } from './condition-hours.js'
+import { drawTemperatureBand, bandStyle } from './temperature-window.js'
 import { drawRainSchedule, rainWindowStyle } from './rain-schedule.js'
 import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
@@ -357,7 +358,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -649,6 +650,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(available.includes('position'))el(root,'style','',positionCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
  if(clock&&rainCss)el(root,'style','',rainCss)
+ if(clock&&temperatureCss)el(root,'style','',temperatureCss)
  if(paired)el(root,'style','',samePeriodStyle)
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  // Reading order follows the visual order at every card width.
@@ -1418,7 +1420,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   clipped=undefined
   moved=outside?'在数据表中选中了区间外的日期，已显示全部时段。':''
   sendDate()
-  if(!original||namedViews)paint()
+  if(!original||namedViews||sharedClock)paint()
   record()
  }
  const acceptDate=e=>{
@@ -1437,15 +1439,44 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Use the stable source key, never the current DOM offset. Sorting the
  // table must not change the selected entity. A search intentionally
  // hiding a record remains in place until the reader changes it.
- const table=initial.record&&document.querySelector('.market-table-wrap table')
- const field=data.exploration?.identity
- const sourceIndex=table&&Number.isInteger(field)&&initial.series.length===data.rows?.length?
-  new Map(initial.series.map((s,i)=>[String(s.key),i])):null
+ const table=(initial.record||clock)&&document.querySelector('.market-table-wrap table')
+ const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
+   stamps.every((t,i)=>t===data.rows[i][0])
+ const field=sharedClock?0:data.exploration?.identity
+ const sourceIndex=sharedClock?new Map(stamps.map((t,i)=>[t,i])):
+  table&&Number.isInteger(field)&&initial.series.length===data.rows?.length?
+   new Map(initial.series.map((s,i)=>[String(s.key),i])):null
  const indexInSource=row=>sourceIndex?.get(row.cells[field]?.textContent.trim())
+ // Reveal a linked key in the actual sorted and filtered table, without
+ // clearing the search or assuming the first page still contains it.
+ function revealSourceRow(target){
+  if(!target.hidden)return true
+  const size=document.querySelector('.terminal-table-pagination select[aria-label="每页显示数量"]')
+  const page=document.querySelector('.terminal-table-pagination select[aria-label="表格页码"]')
+  if(!page||!(Number(size?.value)>0))return false
+  const query=document.querySelector('[data-market-search]')?.value.trim().toLocaleLowerCase()
+  const matches=[...table.querySelectorAll('tbody tr')].filter(row=>!query||
+    row.textContent.toLocaleLowerCase().includes(query)||[...row.cells].some(c=>c.dataset.shortNumber?.includes(query)))
+  const index=matches.indexOf(target)
+  if(index<0)return false
+  const at=Math.floor(index/Number(size.value))
+  if(!page.options[at]||page.selectedIndex===at)return false
+  page.selectedIndex=at
+  page.dispatchEvent(new Event('change',{bubbles:true}))
+  return !target.hidden
+ }
  function selectSource(){
   if(!sourceIndex||!original)return
-  const target=[...table.querySelectorAll('tbody tr:not([hidden])')].find(row=>indexInSource(row)===person)
-  if(!target)return
+  const index=sharedClock?from+current:person
+  const target=[...table.querySelectorAll('tbody tr')].find(row=>indexInSource(row)===index)
+  controls.querySelector('.clock-hidden')?.remove()
+  if(!target||!revealSourceRow(target)){
+   if(sharedClock&&document.querySelector('[data-market-search]')?.value.trim()){
+    const note=el(controls,'span','hint clock-hidden','搜索结果未包含所选时刻')
+    note.setAttribute('role','status')
+   }
+   return
+  }
   if(target.getAttribute('aria-selected')!=='true')target.click()
   const pane=table.closest('.market-table-wrap')
   const bounds=pane.getBoundingClientRect(),rect=target.getBoundingClientRect()
@@ -1458,6 +1489,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const row=e.target.closest('tbody tr:not([hidden])')
   if(!row||row.closest('table')!==table)return
   const i=indexInSource(row)
+  if(sharedClock){
+   if(i!==undefined&&i!==from+current)visitRow(i)
+   return
+  }
   if(i===undefined||i===person)return
   if(i===peer)peer=person
   person=i
@@ -1466,6 +1501,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(sourceIndex){
   table.addEventListener('click',acceptSource)
   table.addEventListener('focusin',acceptSource)
+  if(sharedClock){
+   // Run after the native table has applied its sort, page size or text
+   // filter. Preserve explicit page navigation until a row is chosen.
+   const resync=()=>{if(original)queueMicrotask(selectSource)}
+   table.tHead?.addEventListener('click',resync)
+   document.querySelector('[data-market-search]')?.addEventListener('input',resync)
+   document.addEventListener('change',e=>{
+    if(e.target.matches('.terminal-table-pagination select[aria-label="每页显示数量"]'))resync()
+   })
+  }
  }
  function syncMode(){
   const native=nativeChart()
@@ -1565,7 +1610,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const period=namedViews&&d.record&&data.exploration?.through&&data.asOf&&!data.asOf.includes(' · npm ')
   if(period)el(controls,'span','source-period',data.asOf)
   if(original){
-   if(requested&&native&&sharedDate)dateTools(d,true)
+   if(sharedClock||requested&&native&&sharedDate)dateTools(d,true)
    return
   }
   // A condition already identifies all of its operands. A second selector
@@ -1622,10 +1667,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(small===brief)return
     brief=small
     Array.from(picker.options).forEach((o,j)=>{
-     o.label=small?labels[j]:d.ticks[j]
-     o.setAttribute('aria-label',d.ticks[j])
+     const prefix=d.zone==='北京时间'?'北京':d.zone
+     o.label=small?labels[j]:d.city?prefix+' '+d.ticks[j].slice(5):d.ticks[j]
+     o.setAttribute('aria-label',d.city?d.zone+' '+d.ticks[j]+' · '+d.city.name+' '+d.city.ticks[j]:d.ticks[j])
     })
-    picker.title=d.ticks[current]+' · '+d.zone
+    picker.title=d.ticks[current]+' · '+d.zone+(d.city?' · '+d.city.name+' '+d.city.ticks[current]:'')
    }
    fit()
    onResize(top,fit)
@@ -1797,7 +1843,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
-       hours:clock?(p,h,o)=>hourly(p,h,o,rainSchedule):undefined,zone:d.zone,
+       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city},rainSchedule,temperature):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='ledger')ledgerView(slot,observation,peer,i=>{
@@ -2033,6 +2079,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
 ].join(''),
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
+ temperature:[',',drawTemperatureBand.toString(),',',JSON.stringify(bandStyle)].join(''),
  rain:[',',drawRainSchedule.toString(),',',JSON.stringify(rainWindowStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
@@ -2055,6 +2102,7 @@ export function enhanceComposition(html) {
     (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"clock":0')&&tag.includes('下一小时降水量')?COMPOSITION_RUNTIME.rain:',undefined,undefined')+
+    (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined,undefined,undefined,undefined')+

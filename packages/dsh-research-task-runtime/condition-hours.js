@@ -88,7 +88,7 @@ export const hourStyle=`
 // Each clock label is an observed forecast instant. A chain ends at a
 // missing observation or a gap in the published clock, even when the
 // values on either side both pass. Do not interpolate eligibility.
-export function drawHourConditions(p,head,options,rainSchedule) {
+export function drawHourConditions(p,head,options,rainSchedule,temperature) {
  const {result:{rows,hits,unknown,status},labels,focused,zone,any,btn,named,el,vec,fmt,
   label,exact,pigment,verdict,rawPair,jump,navigate}=options
  const n=labels.length,sameDay=labels[0].slice(0,10)===labels.at(-1).slice(0,10)
@@ -110,6 +110,7 @@ export function drawHourConditions(p,head,options,rainSchedule) {
   if(!runs.length||!adjacent(runs.at(-1).at(-1),i))runs.push([])
   runs.at(-1).push(i)
  }
+ if(temperature?.(p,head,options,{runs,adjacent}))return
  if(intervals&&rainSchedule&&(!any||rows.length===1)&&rows.every(row=>!row.other&&row.b.every(v=>v===0)&&row.op==='eq')&&
     new Set(rows.map(row=>row.a.key[2])).size===rows.length)
   return rainSchedule(p,head,options,{runs,span,until,adjacent})

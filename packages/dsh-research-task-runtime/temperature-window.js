@@ -1,0 +1,259 @@
+// Optional styles for a pair of limits on the same observed temperature.
+export const bandStyle=`
+.band-tools,.band-inputs,.band-tools label,.band-focus,.band-heading,.band-scale,.band-key{display:flex;align-items:center;flex-wrap:wrap}
+.band-tools{padding:3px 0 7px;gap:5px 12px;border-bottom:1px solid var(--rule);margin-bottom:7px;font-size:12px}
+.band-tools .mode{font-size:12px;min-height:28px;color:var(--action);padding:3px 5px}
+.band-tools [data-key=where-edit]{margin-left:auto}
+.band-tools .mode:disabled{color:var(--muted);cursor:default;background:transparent}
+.band-tools .mode[data-dirty]{color:var(--action);background:var(--wash);box-shadow:inset 0 0 0 1px currentColor}
+.band-inputs{gap:5px 9px}
+.band-inputs label{gap:5px;color:var(--muted)}
+.band-inputs input{font:inherit;font-size:13px;font-weight:550;min-height:28px;width:62px;border-radius:5px;border:1px solid var(--sherlock-control-border,var(--rule));background:var(--sherlock-control-bg);color:var(--sherlock-text);padding:3px 5px}
+.band-inputs input:focus-visible{outline:2px solid var(--action);outline-offset:1px}
+.band-alert{flex:1 1 100%;color:var(--sherlock-text)}
+.band-alert:empty{display:none}
+.band-heading{gap:2px 14px}
+.band-result{font-size:13px;font-weight:580}
+.band-buckets{margin-top:5px;max-height:144px;overflow-y:auto;scrollbar-gutter:stable}
+.band-buckets :is(.band-columns,button){display:grid;align-items:center;grid-template-columns:1fr minmax(58px,auto);gap:4px 10px;line-height:1.45;text-align:left;padding:5px 8px;font-variant-numeric:tabular-nums;font-size:13px;width:100%;border-radius:4px}
+.band-buckets.dual :is(.band-columns,button){grid-template-columns:repeat(2,minmax(0,1fr)) minmax(58px,auto)}
+.band-buckets .band-columns{position:sticky;z-index:1;top:0;font-size:12px;background:var(--paper);color:var(--muted);padding-block:3px}
+.band-buckets button{min-height:31px;border-left:3px solid transparent;padding-left:5px}
+.band-buckets button[aria-current=true]{background:var(--wash);color:var(--action);border-left-color:currentColor;font-weight:600}
+.band-buckets .points{text-align:right}
+.band-buckets button span{white-space:normal;text-wrap:pretty}
+.band-buckets button i{display:none;color:var(--muted);font-style:normal;font-size:12px}
+.band-key{color:var(--muted);font-size:12px;gap:3px 12px}
+.band-key span{display:inline-flex;align-items:center;gap:5px}
+.band-key span::before{content:'';display:block;background:var(--key);width:11px;height:8px;border-radius:2px}
+.band-key span.line::before{height:2px}
+.band-focus{justify-content:space-between;gap:3px 16px;margin:9px 0 5px;padding-top:8px;border-top:1px solid var(--rule);font-size:13px;font-variant-numeric:tabular-nums}
+.band-focus strong{font-size:14px;font-weight:620}
+.band-focus [data-pass=true]{color:var(--action)}
+.band-focus .clock-pair{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap}
+.band-plot{position:relative;cursor:crosshair;margin:4px 0 0;color:var(--sherlock-text)}
+.band-plot svg{display:block;width:100%;height:88px;touch-action:pan-y}
+.band-pointer{position:absolute;inset-block:1px 0;width:1px;background:currentColor;pointer-events:none;transform:translateX(-.5px)}
+.band-pointer i{position:absolute;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border:1.5px solid var(--paper);border-radius:50%;background:currentColor}
+.band-scale{justify-content:space-between;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);padding:3px 0 5px;gap:1px 8px}
+.band-note{font-size:12px;color:var(--muted);line-height:1.55}
+.band-heading .hint{font-size:12px}
+@container query (max-width:536px){
+ .band-buckets.dual .band-columns{display:none}
+ .band-buckets.dual :is(.band-columns,button){grid-template-columns:minmax(0,1fr) auto;gap:2px 6px}
+ .band-buckets.dual button i{display:inline;margin-right:6px;color:inherit;font-weight:400}
+ .band-buckets.dual .points{grid-area:1/2/3/3}
+ .band-inputs input{width:55px}
+ .band-scale span.inner{display:none}
+ .band-focus{gap:3px 8px}
+}
+@container query (max-width:368px){
+ .band-inputs label{gap:3px}
+ .band-tools,.band-inputs{gap:4px 6px}
+ .band-inputs input{width:45px;appearance:textfield;padding-inline:3px}
+ .band-inputs input::-webkit-inner-spin-button{appearance:none}
+ .band-tools .mode{padding-inline:4px}
+ .band-tools [data-key=where-edit]{font-size:0}
+ .band-tools [data-key=where-edit]::after{content:'条件';font-size:12px}
+ .band-buckets.dual button{font-size:12px;padding-inline:3px}
+ .band-focus .clock-pair{gap:2px 8px;font-size:12px}
+ .band-plot svg{height:73px}
+}
+@container query (max-width:269px){
+ .band-inputs{flex:1 1 100%}
+ .band-inputs input{width:53px}
+ .band-tools .mode[data-key=band-apply]{border:1px solid var(--rule)}
+ .band-tools [data-key=where-edit]::after{content:'全部条件'}
+ .band-buckets.dual :is(.band-columns,button){grid-template-columns:minmax(0,1fr)}
+ .band-buckets.dual .points{grid-area:3/1;text-align:left}
+ .band-buckets.dual .points::before{content:'符合时点 · '}
+ .band-buckets button i{margin-right:4px}
+}
+`
+
+// Render an explicit lower and upper bound on one physical measurement
+// only once. A dry next hour may constrain a candidate, but a point
+// temperature does not certify the whole interval until the next point.
+export function drawTemperatureBand(p,head,options,clock){
+ const {result:{rows,hits,status},any,labels,focused,zone,city,btn,named,el,vec,
+  exact,pigment,verdict,jump,navigate,edit,setLimits}=options
+ if(any||rows.length<2||rows.length>3||rows.some(row=>row.other))return
+ const temp=rows.filter(row=>row.a.key[0]==='气温'&&row.a.unit==='°C')
+ const low=temp.find(row=>['gte','gt'].includes(row.op))
+ const high=temp.find(row=>['lte','lt'].includes(row.op))
+ const dry=rows.find(r=>r.a.key[0]==='下一小时降水量'&&r.a.unit==='mm'&&r.op==='eq'&&r.b[0]===0)
+ if(!low||!high||low.a.key[2]!==high.a.key[2]||low.b[0]>high.b[0]||
+    (rows.length===3&&(!dry||dry.a.key[2]!==low.a.key[2])))return
+ const {runs,adjacent}=clock
+ const n=labels.length,values=low.a.values
+ const tools=el(p,'div','band-tools')
+ p.insertBefore(tools,head)
+ const inputs=el(tools,'div','band-inputs')
+ inputs.setAttribute('role','group')
+ inputs.setAttribute('aria-label','调节气温范围，单位摄氏度')
+ const box=(name,row,key)=>{
+  const tag=el(inputs,'label')
+  const inclusive=row.op==='gte'||row.op==='lte'
+  if(row===high)el(tag,'span','',inclusive?'≤':'<')
+  const control=named(el(tag,'input'),'气温'+name+'，摄氏度，'+(inclusive?'包含边界':'不含边界'))
+  if(row===low)el(tag,'span','',inclusive?'≤':'<')
+  control.dataset.key=key
+  control.type='number'
+  control.step='any'
+  control.value=String(row.b[0])
+  control.addEventListener('input',check)
+  control.addEventListener('keydown',e=>{
+   if(e.key==='Enter'){e.preventDefault();apply()}
+   if(e.key==='Escape'){e.preventDefault();reset()}
+  })
+  return control
+ }
+ const min=box('下限',low,'band-low')
+ el(inputs,'span','','气温')
+ const max=box('上限',high,'band-high')
+ el(inputs,'span','hint','°C')
+ const save=named(btn(tools,'mode','应用',apply,'band-apply'),'应用气温范围')
+ save.disabled=true
+ named(btn(tools,'mode','全部条件',edit,'where-edit'),'查看和调整全部条件')
+ const alert=el(tools,'div','band-alert')
+ alert.setAttribute('role','alert')
+ function reset(){
+  min.value=String(low.b[0])
+  max.value=String(high.b[0])
+  check()
+ }
+ function check(){
+  const a=min.valueAsNumber,b=max.valueAsNumber
+  const bad=[a,b].some(v=>!Number.isFinite(v)||Math.abs(v)>Number.MAX_SAFE_INTEGER)
+  const empty=a>b||a===b&&(low.op==='gt'||high.op==='lt')
+  alert.textContent=bad?'请填写完整的温度范围。':empty?'上下限没有交集，请调整后再应用。':''
+  for(const box of [min,max])box.setAttribute('aria-invalid',String(bad||empty))
+  save.disabled=bad||empty||a===low.b[0]&&b===high.b[0]
+  save.toggleAttribute('data-dirty',!save.disabled)
+  return !save.disabled
+ }
+ function apply(){
+  if(check())setLimits([[rows.indexOf(low),min.valueAsNumber],[rows.indexOf(high),max.valueAsNumber]],'band-low')
+ }
+ head.classList.add('band-heading')
+ head.firstElementChild.setAttribute('role','status')
+ const best=runs.reduce((top,next)=>next.length>top.length?next:top,[])
+ const prefix=zone==='北京时间'?'北京':zone
+ const message=best.length?runs.length+' 组 · '+(best.length>1?'最长连续 '+best.length+' 个时点':'均为单个时点'):
+   status.includes(null)?'没有确认符合的时点，部分预报缺测':'没有时点同时满足条件'
+ el(head,'span','band-result',message)
+ const local=city?.ticks
+ const fold=local&&new Set(local.map(t=>t.slice(17))).size>1
+ const brief=(values,i,full)=>values[i].slice(full?5:11,16)+(values===local&&fold?' '+values[i].slice(17):'')
+ const range=(values,i,j)=>brief(values,i,true)+(i===j?'':' – '+brief(values,j,values[i].slice(0,10)!==values[j].slice(0,10)))
+ if(runs.length){
+  const groups=el(p,'div','band-buckets'+(city?' dual':''))
+  groups.setAttribute('role','group')
+  groups.setAttribute('aria-label','连续符合的出发时点')
+  const header=el(groups,'div','band-columns')
+  if(city)el(header,'span','',city.name+'当地时间'+(fold?'':' · '+local[0].slice(17)))
+  el(header,'span','',zone)
+  el(header,'span','points','时点数')
+  for(const run of runs){
+   const i=run[0],j=run.at(-1)
+   const b=btn(groups,'','',()=>jump(i),run===best?'hour-first':'hour-run-'+i)
+   const add=(name,series)=>{
+    const s=el(b,'span')
+    if(city)el(s,'i','',name)
+    s.append(range(series,i,j))
+   }
+   if(city)add(city.name,local)
+   add(prefix,labels)
+   el(b,'span','points',run.length+' 个')
+   b.setAttribute('aria-current',String(run.includes(focused)))
+   named(b,(city?city.name+' '+range(local,i,j)+'，':'')+zone+' '+range(labels,i,j)+'，'+run.length+' 个时点')
+   if(run.includes(focused)&&groups.scrollHeight>groups.clientHeight)
+    groups.scrollTop=b.offsetTop-header.offsetHeight-groups.offsetTop
+  }
+ }
+
+ const focus=el(p,'div','band-focus')
+ const times=el(focus,'div','clock-pair')
+ const there=city&&el(times,'span'),here=el(times,'span')
+ const measures=el(focus,'strong')
+ const legend=el(p,'div','band-key')
+ const ink=pigment(2),wet=pigment(0)
+ const key=(style,color,text)=>el(legend,'span',style,text).style.setProperty('--key',color)
+ const extent=(items,unit)=>{
+  const nums=items.filter(Number.isFinite)
+  if(!nums.length)return '缺测'
+  const a=Math.min(...nums),b=Math.max(...nums)
+  return (a===b?'':a+' – ')+exact(b,unit)
+ }
+ key('line',ink,'气温 '+extent(values,'°C'))
+ key('','color-mix(in srgb,'+ink+' 23%,var(--paper))','设定范围')
+ if(dry)key('',wet,'随后一小时降水 '+extent(dry.a.values,'mm'))
+ const lane=el(p,'div','band-plot')
+ lane.setAttribute('role','slider')
+ lane.tabIndex=0
+ lane.dataset.key='band-plot'
+ named(lane,'查看预报时点，可用左右方向键切换')
+ lane.onkeydown=navigate
+ lane.setAttribute('aria-valuemin','1')
+ lane.setAttribute('aria-valuemax',String(n))
+ lane.setAttribute('aria-valuenow',String(focused+1))
+ const width=760,step=width/n,x=i=>(i+.5)*step
+ const svg=vec(lane,'svg',{viewBox:'0 0 760 100',preserveAspectRatio:'none','aria-hidden':true})
+ const seen=values.filter(Number.isFinite)
+ // Keep the observations legible, even with an outlying user limit.
+ const highPoint=seen.length?Math.max(...seen):high.b[0],lowPoint=seen.length?Math.min(...seen):low.b[0]
+ const padding=Math.max(2,(highPoint-lowPoint)*.6)
+ const bottom=Math.max(lowPoint-padding,Math.min(low.b[0],lowPoint))
+ const top=Math.min(highPoint+padding,Math.max(high.b[0],highPoint))
+ const y=v=>top===bottom?38:6+62*(top-v)/(top-bottom)
+ const lines={'vector-effect':'non-scaling-stroke',fill:'none'}
+ const line=(a,b,c,d,color,extra={})=>vec(svg,'line',{x1:a,y1:b,x2:c,y2:d,stroke:color,...lines,...extra})
+ const from=y(Math.min(high.b[0],top)),to=y(Math.max(low.b[0],bottom))
+ if(to>=from)vec(svg,'rect',{x:0,width,y:from,height:Math.max(1,to-from),fill:ink,opacity:.105})
+ for(const value of [low.b[0],high.b[0]])if(value>=bottom&&value<=top)line(0,y(value),width,y(value),ink,{'stroke-dasharray':'3 4',opacity:.6})
+ const maxRain=dry?Math.max(0,...dry.a.values.filter(Number.isFinite)):0
+ for(let i=0;i<n;i++){
+  const v=values[i],rain=dry?.a.values[i]
+  if(i&&labels[i-1].slice(0,10)!==labels[i].slice(0,10))
+   line(i*step,1,i*step,100,'var(--muted)',{opacity:.48})
+  if(i&&Number.isFinite(v)&&Number.isFinite(values[i-1])&&adjacent(i-1,i))
+   line(x(i-1),y(values[i-1]),x(i),y(v),ink,{'stroke-width':2})
+  if(Number.isFinite(v))
+   vec(svg,'circle',{cx:x(i),cy:y(v),r:2.2,fill:status[i]?'var(--paper)':ink,stroke:ink,'vector-effect':'non-scaling-stroke'})
+  if(rain>0){
+   const h=Math.max(2,16*rain/maxRain)
+   vec(svg,'rect',{x:i*step+1,y:87-h,width:step-2,height:h,rx:1.5,fill:wet})
+  }
+  vec(svg,'rect',{x:i*step+.8,y:92,width:step-1.6,height:7,rx:2,
+   fill:status[i]?'var(--action)':status[i]===null?'none':'var(--rule)'})
+  if(status[i]===null)line(x(i)-3,99,x(i)+3,92,'var(--muted)')
+ }
+ const point=el(lane,'span','band-pointer'),dot=el(point,'i')
+ const scale=el(p,'div','band-scale')
+ el(scale,'span','',prefix+' '+labels[0].slice(5))
+ if(n>=14)el(scale,'span','inner',labels[Math.floor(n/2)].slice(5))
+ el(scale,'span','',labels.at(-1).slice(5))
+ function show(i){
+  const v=values[i],rain=dry?.a.values[i]
+  if(there)there.textContent=city.name+' '+brief(local,i,true)
+  here.textContent=prefix+' '+brief(labels,i,true)
+  times.title=(local?local[i]+' · ':'')+zone+' '+labels[i]
+  measures.textContent=exact(v,'°C')+(dry?'  ·  '+exact(rain,'mm'):'')+'  ·  '+verdict(status[i])
+  measures.dataset.pass=String(status[i])
+  if(i===focused)lane.setAttribute('aria-valuetext',times.title+' · '+measures.textContent)
+  point.style.left=x(i)/width*100+'%'
+  dot.hidden=!Number.isFinite(v)
+  if(!dot.hidden)dot.style.top=y(v)+'%'
+ }
+ const at=e=>{
+  const rect=lane.getBoundingClientRect()
+  return Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left)*n/rect.width)))
+ }
+ show(focused)
+ lane.addEventListener('pointermove',e=>show(at(e)))
+ lane.addEventListener('pointerleave',()=>show(focused))
+ lane.addEventListener('click',e=>jump(at(e)))
+ el(p,'div','band-note','底部色条标记符合的时点。'+(dry?'仅计随后一小时降水为 0 mm 的时点。':'仅按各时点气温判定。')+
+   (status.includes(null)?'斜线表示缺测。':''))
+ return true
+}

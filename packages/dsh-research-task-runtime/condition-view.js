@@ -240,6 +240,11 @@ export function drawCondition(p,space,state,context) {
  if(context.hours)return context.hours(p,head,{
   result:evaluation,any:state.rules.join==='any',labels,focused,fields,zone:context.zone,btn,named,el,vec,fmt,
   label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules,
+  setLimits:(limits,key)=>{
+   const changes=new Map(limits)
+   const rules=cleanRules({...state.rules,rows:state.rules.rows.map((row,i)=>changes.has(i)?{...row,b:changes.get(i)}:row)})
+   if(rules)apply(rules,key)
+  },
   setLimit:(index,b,key)=>{
    const rules=cleanRules({...state.rules,rows:state.rules.rows.map((row,i)=>i===index?{...row,b}:row)})
    if(rules)apply(rules,key)

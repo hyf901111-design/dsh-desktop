@@ -235,7 +235,8 @@ function earthquakes(raw){
 function hourly(raw,city){
  const text=forecastWords(raw)
  const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
- const zone=timeZone(city?text+' 北京时间':text)
+ const clocks=city?.clock?text.replace(/(?:当地|本地)时间/gu,''):text
+ const zone=timeZone(city?clocks+' 北京时间':text)
  const rain=/(?:降水|降雨|雨量)/u.test(text)
  if(!zone||period.length!==1||!rain&&!/温度|气温|风速/u.test(text)||
     /湿度|概率|几率|可能性|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
@@ -258,7 +259,7 @@ function hourly(raw,city){
   const keys=fields??hourlyFieldsOf({})
   return {profile:'met-hourly',timeZone:zone,locations:[name],
    requests:[query('met-weather',{lat,lon,limit})],hourlyFields:keys,
-   description:name+'市区代表点 ('+lat+', '+lon+') · MET Norway 未来 '+limit+' 个逐小时预报（北京时间），'+
+   description:name+'市区代表点 ('+lat+', '+lon+') · MET Norway 未来 '+limit+' 个逐小时预报（'+(city.clock?name+'当地时间与':'')+'北京时间），'+
     keys.map(k=>forecastFields[k].name).join('、')+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
  }
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
@@ -297,7 +298,7 @@ function hourly(raw,city){
 
 export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000)return
- const city=namedSource.test(raw)?undefined:urbanForecast(windUnits(raw.normalize('NFKC')))
+ const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC'))):undefined
  if(!city&&!namedSource.test(raw))return
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
@@ -315,7 +316,10 @@ export function measurementOffer(raw,eligible,observed){
  if(!result)return
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.
- const timingText=result.profile==='met-hourly'?windUnits(text).replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s'):text
+ const timingText=result.profile==='met-hourly'?windUnits(text)
+  .replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s')
+  // “每个小时降水量” describes the observations, not their refresh.
+  .replace(/每个?小时\s*的?(?=降水量|降雨量|气温|温度|风速|雨量)/gu,'逐小时'):text
  // A rolling departure board needs current forecasts on later visits.
  // Explicit pauses, one-time checks and custom cadences take precedence.
  const repeated=city&&/(?:上班|下班|出发|出门|出行|通勤)(?:之)?前(?:会|要|要用|都会)?看|日常|每天(?:都)?看/u.test(text)
