@@ -1,4 +1,4 @@
-import { interfaceFields } from '../../shared/command-interface'
+import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
 import { safeViewReport, splitReadback } from './interface-clauses'
 import { sameLabel, syllables } from './interface-sounds'
@@ -493,23 +493,32 @@ export function unsupportedFileSource(raw: string) {
 // only with the exact option visible on the already selected page. The
 // original utterance still has to pass the normal UI planner on commit.
 export function visibleListSwitch(raw: string, mode?: string) {
+  const option = literalListSwitch(raw,mode)
+  return option && option.field + '.' + option.value
+}
+
+// Reuse the exact same field/value on final resolution. Otherwise the
+// generic “标签” readback can mistake a list tab for the right side pane.
+export function literalListSwitch(raw: string, mode?: string): InterfaceChange | undefined {
   if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
   const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
     mode === 'integrations' ? 'category' : undefined
   if (!field) return
-  const body = raw.normalize('NFKC').replace(/ /gu,'')
-    .replace(/^(?:(?:请你?|帮我|替我|给我|麻烦你?|先|再|然后|现在|接着|接下来|顺手),?){0,4}/u,'')
+  const body = raw.normalize('NFKC').replace(/ /gu,'').toLowerCase()
+    .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|先|再|然后|现在|接着|接下来|顺手),?){0,4}/u,'')
     .replace(/[。.!]$/u,'')
-  const target = /^(?:切换?[到回]|换[到回])(.+)$/u.exec(body)?.[1]
+  const target = /^(?:切换?[到回]|换[到回]|选回)(.+)$/u.exec(body)?.[1]
   const status = field === 'status' && /^(?:筛选|只看)(.+)的任务$/u.exec(body)?.[1]
   if (!target && !status) return
-  for (const [id,label] of Object.entries(interfaceFields[field])) {
-    if (id === 'all') continue
-    if (status === label) return field + '.' + id
+  for (const [value,title] of Object.entries(interfaceFields[field])) {
+    if (value === 'all') continue
+    const label = title.toLowerCase()
+    if (status === label) return {field,value} as InterfaceChange
     if (!target?.startsWith(label)) continue
     const role = target.slice(label.length)
-    if (!role || /^(?:(?:[这那]个)?(?:标签页?|选项卡|页签)|[这那]一?栏)$/u.test(role) ||
-        field === 'category' && role === '分类') return field + '.' + id
+    if ((!role && !body.startsWith('选回')) ||
+        /^(?:[这那](?:一?个|一)?)?(?:标签页?|选项卡|页签)$|^[这那]一?栏$/u.test(role) ||
+        field === 'category' && role === '分类') return {field,value} as InterfaceChange
   }
 }
 

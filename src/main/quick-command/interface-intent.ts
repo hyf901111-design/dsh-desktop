@@ -3,7 +3,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
-import { categorySwitch, leadingCategorySelection, literalFilter, searchResetTarget, visibleListSwitch } from './interface-form'
+import { categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -389,7 +389,7 @@ function observesShell(text:string){
 // option matching, even when a later phrase mentions another category.
 // The separate replacement path checks two complete readings first.
 export function rejectedSelection(text:string){
-  return /(?:不|没)(?:想|再|会|有)?(?:去|再)?(?:选[中择]?|点[击开按]?|切换?[到去回]|换到)(?:一下|下)?(?:这[个项]|那[个项])?(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)/iu.test(text.replace(/[\s，,]/gu,''))
+  return /(?:不|没)(?:想|再|会|有)?(?:去|再)?(?:选[中择回]?|点[击开按]?|切换?[到去回]|换[到回])(?:一下|下)?(?:这[个项]|那[个项])?(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)/iu.test(text.replace(/[\s，,]/gu,''))
 }
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
@@ -400,6 +400,11 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if (resetTarget && (view.surface === 'scheduled' || view.surface === 'integrations')) {
     if (!view.fields.search) throw Error('当前列表没有可用的搜索框')
     return {steps:[{field:'search',value:''}], facts:['filters','count']}
+  }
+  const literal=literalListSwitch(text,view.surface)
+  if(literal){
+    if(!view.fields[literal.field]?.includes(literal.value))throw Error('当前列表没有显示指定的选项，未切换')
+    return {steps:[literal],facts:['filters','count']}
   }
   const category = view.surface === 'integrations' && categorySwitch(text)
   if (category) return { steps:[{field:'category',value:category}],facts:['filters','count'] }

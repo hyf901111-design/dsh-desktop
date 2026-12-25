@@ -118,6 +118,30 @@ it('opens a colloquially named tab only under its explicit owning page', async (
   } finally {await page.close()}
 })
 
+it.each([
+  ['knowledge','library','顺手替我选回经验记忆那个标签','memory','接下来替我换回文件资料那个标签','files'],
+  ['knowledge','library','然后换到经验记忆那一栏','memory','帮忙切换回文件资料这个选项卡','files'],
+  ['scheduled','status','给我切回已暂停这个页签','paused','换到已开启那栏','enabled'],
+  ['integrations','category','请选回应用这个选项卡','apps','再换回技能那一栏','skills'],
+] as const)('commits a spoken return to a visible %s list tab without reading the right panel',async(surface,field,a,x,b,y)=>{
+  const {page,run,probe,navigate,interpret,state}=await fixture(surface)
+  try{
+    for (const [text,id] of [[a,x],[b,y]] as const){
+      await run(text,text)
+      expect((await probe({})).selected?.[field]).toBe(id)
+    }
+    expect(interpret).not.toHaveBeenCalled()
+    await run(a,b).catch(()=>{})
+    expect((await probe({})).selected?.[field]).toBe(y)
+    for(const text of ['请不要'+a,'他说“'+a+'”',a+'了吗？',a+'不用了',a+'下方的第二条记录',a+'然后算了']){
+      await run(text,text).catch(()=>{})
+      expect((await probe({})).selected?.[field],text).toBe(y)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a spoken tab role to one literal option only in its visible list',()=>{
   expect(visibleListSwitch('麻烦帮我切到技能那一栏','integrations')).toBe('category.skills')
   expect(visibleListSwitch('换到已完成那栏','scheduled')).toBe('status.completed')
