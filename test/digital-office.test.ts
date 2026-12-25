@@ -66,6 +66,32 @@ it('keeps unsent text inside its roster and only consumes the matching message o
   expect(drafts.noteFor({ id: 'meeting' })).toBeUndefined()
 })
 
+it('allows one scene message to its named agent only and rejects group plans without the conversation pane', async () => {
+  const f = officeFixture()
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const text = '今天先做什么？'
+    const plan = async (target: string, mode = 'same') =>
+      ((await f.request({ action: 'plan', target, text, mode, version })).body.plan as { id: string }).id
+    const request = { action: 'whisper', target: 'reader', id: await plan('reader'), text, version }
+    for (const override of [
+      { id: await plan('*') }, { target: '*', id: await plan('*', 'meeting') },
+      { target: 'u0' }, { text: '另一段消息' }, { version: 'old' },
+      { approveMeeting: true }, { members: ['reader', 'u0'] },
+    ]) expect((await f.request({ ...request, ...override })).status).toBe(409)
+    expect(f.delivered).toEqual([])
+    expect(f.hosted).toEqual([])
+    const sent = await Promise.all([f.request(request), f.request(request)])
+    expect(sent.map((s) => s.status)).toEqual([200, 200])
+    await expect.poll(() => f.hosted).toEqual([text])
+    expect(f.delivered).toEqual([])
+    expect((await f.request({ action: 'status' })).body.jobs).toHaveLength(1)
+    expect((await f.request({ ...request, target: 'u0' })).status).toBe(409)
+  } finally {
+    f.service.dispose()
+  }
+})
+
 it('uses only the current profile, coalesces directory loads and erases task state on account change', async () => {
   const f = officeFixture()
   try {

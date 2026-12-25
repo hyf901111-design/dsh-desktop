@@ -287,13 +287,16 @@ export function mountDigitalOffice(
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
+    // The office engine validates a whisper against a single named
+    // recipient and the exact text. Bulk and meeting actions stay here.
     const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
     const result = !active()
       ? closed
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
         : await request(data.data).catch(() => unavailable)
-    if (result.status === 200 && data.data.action === 'send') drafts.sent(result.body, data.data.id)
+    if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
+      drafts.sent(result.body, data.data.id)
     if (active()) {
       if (result.status === 401) drafts.clear()
       if (result.status === 200) drafts.bind(result.body, data.data.action === 'attach')

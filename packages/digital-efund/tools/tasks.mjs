@@ -323,6 +323,28 @@ export class Office {
         return this.draft(data)
       case 'suggest':
         return this.suggest(data.id)
+      // The scene's one-tap send also works with the conversation pane
+      // closed. Only a single, unchanged private plan can take this path.
+      // Never forward caller-supplied options or meeting approval to send.
+      case 'whisper': {
+        const plan = this.jobs.find((job) => job.id === data.id) ?? this.preview(data.id)
+        ensure(
+          typeof data.target === 'string' &&
+            data.target !== '*' &&
+            plan.target === data.target &&
+            plan.version === data.version &&
+            plan.text === data.text &&
+            plan.mode === 'same' &&
+            plan.parts.length === 1 &&
+            plan.parts[0].agent.id === data.target &&
+            data.members === undefined &&
+            data.briefs === undefined &&
+            data.approveMeeting === undefined,
+          '角色或消息已变化，请核对后再发送。',
+          409,
+        )
+        return this.command({ action: 'send', id: plan.id })
+      }
       case 'send': {
         if (this.jobs.some((job) => job.id === data.id)) break
         const plan = this.preview(data.id)

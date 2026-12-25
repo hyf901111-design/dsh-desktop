@@ -20,6 +20,7 @@ const actions = new Set([
   'plan',
   'suggest',
   'send',
+  'whisper',
   'feedback',
   'advance',
   'stop',
