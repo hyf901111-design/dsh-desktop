@@ -2034,6 +2034,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
   },55000)
 
+  it('keeps a parallel publication query out of the real available-online window',async()=>{
+    const text='追踪学术期刊 Computer Speech & Language 最新上线的 20 篇论文，想顺着一位作者找他合作的其他文章，保留论文链接，定期有新文章时更新。'
+    const params={issn:'0885-2308',limit:20}
+    const query=async(source,parameters)=>{
+      const args={operation:'query',source,parameters_json:JSON.stringify(parameters)}
+      return {tool:'public_data_query',args,response:await client.query(args)}
+    }
+    const online=await query('sciencedirect-online',params)
+    const published=await query('crossref',params)
+    const earlier=await query('crossref',{...params,year:2024})
+    const plan=(sources,request=text)=>continuePublicBindings(request,sources.map(r=>({
+      type:'tool/call',data:{name:r.tool,arguments:r.args}
+    })),sources)
+    const actual=plan([online,published])
+    expect(actual?.views).toEqual(plan([online]).views)
+    expect(plan([published,online]).views).toEqual(actual.views)
+    expect(plan([published])).toBeUndefined()
+    expect(plan([online,earlier])).toBeUndefined()
+    expect(plan([online,published],text.replace('上线','出版'))).toBeUndefined()
+    expect(plan([online,published],text+'同时查 Crossref 的出版日。')).toBeUndefined()
+    const [v]=actual.views
+    expect(v.publicData.requests).toEqual([{source:'sciencedirect-online',parameters_json:JSON.stringify(params)}])
+    const result=await preparePublicDataPanel({type:'reports',title:'本批上线论文',publicData:v.publicData},client)
+    expect(result.data.items.map(r=>r.url)).toEqual(online.response.records.map(r=>r.url))
+    if(online.response.records.length<params.limit){
+      expect(actual.suggestion.handoff).toContain('不足 20 篇')
+      expect(result.data.items.length).toBeLessThan(params.limit)
+    }
+  },90000)
+
   it('shows the limits of an online subscription and follows exact shared bylines within the real batch',async()=>{
     const params={issn:'0957-4174',limit:20}
     const args={operation:'query',source:'sciencedirect-online',parameters_json:JSON.stringify(params)}

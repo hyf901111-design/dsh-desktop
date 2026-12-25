@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
-import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
+import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
@@ -703,8 +703,10 @@ export function continuePublicBindings(raw,reads,observed){
    }
    const actual=params(args),same=requests.filter(r=>r.source===args.source).map(params)
    if(args.source==='crossref'&&!same.length&&requests.length===1&&
-      requests[0].source==='sciencedirect-online'&&namedJournal(raw,observed)?.publisher&&
-      journalTitleProbe(receipt,observed.find(r=>r.args.source===requests[0].source)?.response?.coverage?.journal))continue
+      requests[0].source==='sciencedirect-online'&&namedJournal(raw,observed)?.publisher){
+    const edition=observed.find(r=>r.args.source===requests[0].source)?.response?.coverage
+    if(journalTitleProbe(receipt,edition?.journal)||publicationProbe(receipt,edition))continue
+   }
    if(same.some(expected=>isDeepStrictEqual(actual,expected))){
     if(args.source==='github-repo')seenRepos.add(actual.repo)
     continue

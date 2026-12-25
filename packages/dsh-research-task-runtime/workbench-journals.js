@@ -42,6 +42,22 @@ function emptyOnlineCheck(record,issn){
  }catch{return false}
 }
 
+// Some planning turns look up both clocks in the same tool batch.
+// A publication query is only an ancillary check of the journal. Never
+// include these dates, titles or counts in the online publication window.
+export function publicationProbe(record,edition){
+ const {args,response:r}=record??{}
+ if(record?.tool!=='public_data_query'||args?.operation!=='query'||args.source!=='crossref'||
+    r?.sourceId!==args.source||r.quality!=='source-response'||!edition?.journal||
+    r.coverage?.issn!==edition.issn||r.coverage?.order!=='published-desc')return false
+ try{
+  const parameters=JSON.parse(args.parameters_json)
+  if(Object.keys(parameters).length!==2||parameters.issn!==edition.issn||parameters.limit!==edition.limit)return false
+  journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},r)
+  return r.records.every(article=>article.journal===edition.journal)
+ }catch{return false}
+}
+
 // The lookup that resolved a journal title has no publication clock.
 // Accept at most one small exact-title search, corroborated by the
 // publisher feed. Never use its ranked hits as articles or evidence
@@ -102,7 +118,8 @@ export function namedJournal(text,observed){
   if(others.length){
    const titles=others.filter(r=>journalTitleProbe(r,response.coverage?.journal))
    const empty=others.filter(r=>emptyOnlineCheck(r,parameters.issn))
-   if(titles.length>1||empty.length>1||titles.length+empty.length!==others.length)return
+   const printed=others.filter(r=>publicationProbe(r,response.coverage))
+   if(titles.length>1||empty.length>1||printed.length>1||titles.length+empty.length+printed.length!==others.length)return
   }
   journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},response)
  }catch{return}
@@ -130,7 +147,7 @@ export function journalHint(text){
  return '本轮若是追踪一本明确点名的期刊，直接用一次 public_data_query 核对刊名和 ISSN。operation="query"，parameters_json 为 JSON 字符串，填可核实的 issn 和 limit='+limit+'。'+
    (subscription?'如果该期刊由 Elsevier 的 ScienceDirect 发行，优先用 source="sciencedirect-online" 和纸刊 ISSN，取出版方本批明确的上线日。其他期刊':'')+
    '用 source="crossref"'+(kind==='online'?'，另填 dateField="online"，不能用普通出版、抓取或注册日代替上线日。':'。')+
-   '必须核对返回的完整刊名。无把握先查证。内置阅读视图含原文链接、作者索引和共同署名跳转，限本批数据，数量不足或用户要查刊外作品须说明范围并另行查证。无需抄录题名或自建静态作者表。'
+   '必须核对返回的完整刊名。无把握先查证。内置阅读视图含原文链接、作者索引和共同署名跳转，限本批数据，数量不足时保留真实缺口，按所需的篇数配置后续检查，不用同名检索或普通出版日补齐。用户明确要查刊外作品时另行查证。无需抄录题名或自建静态作者表。'
 }
 
 // Avoid mounting a second, known-empty check of the same online window.
