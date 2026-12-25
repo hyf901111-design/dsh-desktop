@@ -205,8 +205,24 @@ body .corporate-actions{container:actions / inline-size;display:flex;flex-direct
 body .corporate-actions>*{flex:none;min-width:0}
 body .corporate-actions [hidden]{display:none!important}
 body .corporate-actions p{font-size:11px!important;line-height:16px!important;margin:0!important;color:var(--sherlock-muted);overflow-wrap:anywhere}
-body .action-controls{display:grid;gap:7px;border-bottom:1px solid var(--sherlock-border);padding-bottom:9px;--sherlock-control-secondary:var(--sherlock-control-bg)}
+body .action-controls{display:grid;gap:6px;border-bottom:1px solid var(--sherlock-border);padding-bottom:8px;--sherlock-control-secondary:var(--sherlock-control-bg)}
 body .action-controls :is(button,select,input){box-sizing:border-box;min-width:0!important;min-height:28px!important;font-size:12px!important}
+/* Tabs and date bounds occupy the first row. Keep a quiet search field
+   in the filter row and reveal the other affordances on hover or focus. */
+body .corporate-actions .action-controls :is(select,input,[data-action-reset],[data-action-period]){
+ border:0!important;box-shadow:none!important;border-radius:5px!important;background-color:transparent!important}
+body .corporate-actions .action-controls :is(select,[data-action-reset],[data-action-period]){color:var(--sherlock-text)!important;cursor:pointer}
+body .corporate-actions .action-controls :is([data-action-search],input:focus,select:hover,input[type=date]:hover,button:not(:disabled):hover){
+ background-color:var(--sherlock-control-bg)!important}
+body .corporate-actions .action-controls :is(input,button,select):focus-visible{
+ outline:2px solid var(--sherlock-control-primary)!important;outline-offset:-2px}
+body .corporate-actions .action-controls [data-action-reset]:disabled{cursor:default;color:var(--sherlock-muted)!important;opacity:.85!important}
+body .corporate-actions .action-controls :is([data-action-period][aria-expanded=true],[data-action-reset]:enabled){color:var(--sherlock-control-primary)!important}
+body .corporate-actions [data-action-search]{padding-inline:8px!important}
+body .corporate-actions [data-action-search]::placeholder{color:var(--sherlock-muted);opacity:1}
+body .corporate-actions .action-filters select{padding-inline-start:5px!important;field-sizing:content;text-overflow:ellipsis}
+body .corporate-actions .action-filters select option{background:var(--sherlock-surface);color:var(--sherlock-text)}
+body .corporate-actions .action-controls select:focus-visible{background-color:var(--sherlock-control-bg)!important}
 body .action-top,body .action-filters,body .action-switches,body #actionDates{display:flex;align-items:center;gap:6px;min-width:0}
 body .action-switches{gap:3px!important;justify-content:start}
 body .action-switches button{background:transparent!important;color:var(--sherlock-muted)!important;padding:3px 7px!important;border:0!important;white-space:nowrap}
@@ -214,15 +230,17 @@ body .action-top{flex-wrap:wrap;justify-content:space-between}
 body #actionDates{margin-left:auto;justify-content:flex-end;max-width:100%;gap:6px}
 body #actionDates label{display:flex;align-items:center;gap:5px;min-width:0;color:var(--sherlock-muted);font-size:11px}
 body #actionDates label span{flex:none}
-body #actionDates input{max-width:100%!important;width:130px!important;min-width:0!important;padding-inline:5px!important}
+body #actionDates input{max-width:100%!important;width:112px!important;min-width:0!important;padding-inline:4px!important}
 body #actionDates i{font-size:11px;font-style:normal;color:var(--sherlock-muted)}
-body #actionDates [aria-invalid=true]{outline:1px solid var(--sherlock-negative,#c73939)!important}
+body .corporate-actions{--action-error:color-mix(in srgb,var(--sherlock-negative,#c73939) 64%,var(--sherlock-text))}
+body #actionDates [aria-invalid=true]{outline:1px solid var(--action-error)!important;outline-offset:-1px!important}
+body .corporate-actions:has(#actionDates [aria-invalid=true]) [data-action-empty]{color:var(--action-error)!important;padding-block:3px 9px}
 body [data-action-period]{display:none!important;margin-left:auto;padding:3px 7px!important}
 body [data-action-period]::after{content:'▾';padding-left:6px}
 body [data-action-period][aria-expanded=true]::after{content:'▴'}
 body .action-filters{flex-wrap:wrap}
 body .action-filters select{width:auto!important;max-width:min(165px,52cqw)!important}
-body .action-filters .action-search{display:flex;align-items:center;gap:6px;min-width:0;max-width:308px;flex:1 1 216px}
+body .action-filters .action-search{display:flex;align-items:center;gap:6px;min-width:0;max-width:352px;flex:1 1 184px}
 body .action-filters input[type=search]{flex:1 1 115px!important;width:100%!important;max-width:unset!important}
 body .action-filters button{padding:3px 8px!important;flex:none}
 body .action-scope{display:flex;align-items:baseline;gap:10px;justify-content:space-between;font-size:12px;overflow-wrap:anywhere;font-weight:600}
@@ -267,11 +285,17 @@ body .corporate-actions [data-action-readout] dl{display:grid;grid-template-colu
 body .corporate-actions [data-action-readout] dt{color:var(--sherlock-muted);font-size:11px}
 body .corporate-actions [data-action-readout] dd{margin:0;font-size:12px}
 body .corporate-actions .corporate-action-table-wrap{height:auto!important;min-height:0!important}
-body .action-scope [data-applied-dates]{font-size:11px;color:var(--sherlock-muted);font-weight:400;margin-left:auto}
+/* Repeat a range only while its date fields are folded away. */
+body .action-scope [data-applied-dates]{display:none;font-size:11px;color:var(--sherlock-muted);font-weight:400;margin-left:auto}
+@container actions (max-width:485px){
+ body .corporate-actions:not([data-show-dates]) [data-applied-dates]:not([hidden]){display:inline}
+}
 body #actionDates label{position:relative}
 body #actionDates label>span{display:none}
-body #actionDates b{position:absolute;left:6px;right:23px;top:50%;transform:translateY(-50%);pointer-events:none;font-weight:400;text-align:left;white-space:nowrap;color:var(--sherlock-muted);font-size:11px}
+body #actionDates b{position:absolute;left:6px;right:23px;top:50%;transform:translateY(-50%);pointer-events:none;font-weight:400;text-align:center;white-space:nowrap;color:var(--sherlock-muted);font-size:11px}
 body #actionDates input[data-dated]+b{color:var(--sherlock-text)}
+body #actionDates input::-webkit-calendar-picker-indicator{opacity:.73;cursor:pointer}
+body #actionDates label:hover input::-webkit-calendar-picker-indicator{opacity:1}
 body #actionDates input:focus+b{display:none}
 body #actionDates input:not(:focus){color:transparent!important;-webkit-text-fill-color:transparent!important}
 body #actionDates input:not(:focus)::-webkit-datetime-edit{opacity:0}
