@@ -7,7 +7,7 @@ export const ledgerStyle=`
 .ledger-strip strong{font-size:clamp(14px,2.6cqi,18px);line-height:1.4;letter-spacing:-.01em}
 .ledger-years{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
 .ledger-years button{padding:4px 7px;font-size:12px;border-radius:4px}
-.ledger-years button[aria-pressed=true]{color:var(--primary);font-weight:650}
+.ledger-years button[aria-pressed=true]{color:var(--action);font-weight:650}
 .ledger-head,.ledger-row{display:grid;grid-template-columns:1.08fr repeat(2,1fr) 1.05fr;align-items:center;gap:clamp(5px,3cqi,22px);text-align:right;width:100%;padding:7px 6px}
 .ledger-head{font-size:12px;color:var(--muted);padding-block:4px}
 .ledger-head button,.ledger-head select{font-size:12px;padding:3px 4px}
@@ -29,7 +29,7 @@ export const ledgerStyle=`
 .ledger-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin:7px 0}
 .ledger-source b{font-size:13px}
 .ledger-note{font-size:12px;color:var(--muted);padding:0 5px}
-.ledger-note ::slotted(a){color:var(--sherlock-link,var(--primary));text-decoration:none}
+.ledger-note ::slotted(a){color:var(--action);text-decoration:none}
 .ledger-note ::slotted(a:hover){text-decoration:underline}
 @container ledger (max-width:485px){
  .ledger-row,.ledger-head{padding:4px 5px;gap:6px}

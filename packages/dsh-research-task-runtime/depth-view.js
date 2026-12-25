@@ -220,7 +220,7 @@ export const depthStyle=`
 .dep-thresholds{margin-top:4px;gap:5px}
 .dep-thresholds>span{gap:0}
 .dep-thresholds input{font:inherit;background:var(--paper);color:inherit;height:28px;width:76px;border-radius:4px;border:1px solid var(--rule);padding-inline:4px}
-.dep-apply{background:var(--wash);color:var(--sherlock-link,var(--primary))}
+.dep-apply{background:var(--wash);color:var(--action)}
 .dep-error{color:var(--sherlock-negative,currentColor);font-size:12px}
 .dep-sections{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;margin:4px 0 8px}
 .dep-chart{padding:4px 0 0}
@@ -250,7 +250,7 @@ export const depthStyle=`
 .dep-map .earth-heading{margin-bottom:2px}
 .dep-focus{padding:6px 0 2px;border-top:1px solid var(--rule)}
 .dep-name{font-size:14px;overflow-wrap:anywhere}
-.dep-header slot{color:var(--sherlock-link,var(--primary));font-size:12px;white-space:nowrap}
+.dep-header slot{color:var(--action);font-size:12px;white-space:nowrap}
 .dep-values{margin-top:4px}
 .dep-facts b{font-size:16px}
 .dep-facts{gap:3px 12px;align-items:baseline}

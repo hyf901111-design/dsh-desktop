@@ -196,7 +196,7 @@ export const annualStyle=`
 .ex-cursor{width:10px;height:10px;border:2px solid var(--text);background:var(--paper)}
 .ex-cursor::before{content:'';position:absolute;inset:-34px 2px;border-left:1px dashed var(--muted);mask-image:linear-gradient(black 43%,transparent 43% 57%,black 57%)}
 .ex-axis:has(.ex-cursor:not([hidden])){clip-path:inset(-3px -7px)}
-.annual-points[data-scan] .ex-year{color:var(--primary);font-weight:600}
+.annual-points[data-scan] .ex-year{color:var(--action);font-weight:600}
 .ex-line[aria-pressed=true] .ex-axis{color:var(--ink)}
 .ex-value{font-size:15px}
 .ex-name{overflow-wrap:anywhere}

@@ -19,7 +19,7 @@ export const conditionStyle=`
 .predicate-editor .join{width:auto;max-width:145px}
 .predicate-editor [role=alert]:not(:empty){padding-inline-start:6px;border-inline-start:2px solid var(--primary)}
 .predicate-footer{justify-content:flex-end;gap:5px}
-.predicate-footer .apply{background:var(--wash);color:var(--sherlock-link,var(--primary));border:1px solid var(--primary);font-weight:600}
+.predicate-footer .apply{background:var(--wash);color:var(--action);border:1px solid var(--primary);font-weight:600}
 .predicate-description{font-size:12px;line-height:1.65;margin-block:5px}
 .predicate-matches{gap:4px;max-height:88px;overflow:auto;scrollbar-width:thin;padding-block:3px}
 .predicate-matches button{border:1px solid var(--rule);font-size:12px;max-width:100%;padding:3px 6px;min-height:25px}
@@ -35,7 +35,7 @@ export const conditionStyle=`
 .predicate-eval{align-items:baseline;font-size:12px;gap:1px 7px;padding:1px 0}
 .predicate-eval span[style]{border-inline-start:3px solid var(--stripe);padding-inline-start:6px}
 .predicate-eval .rule-value{font-weight:610}
-.predicate-eval .rule-value[data-pass=true]{color:var(--sherlock-link,var(--primary))}
+.predicate-eval .rule-value[data-pass=true]{color:var(--action)}
 .predicate-eval + .predicate-eval{margin-top:3px}
 .predicate-guide{line-height:1.5;font-size:11px;color:var(--muted)}
 .predicate-guide summary{cursor:pointer}
@@ -58,7 +58,7 @@ export const conditionStyle=`
 .condition-table.entities th:first-child{width:29%}
 .condition-table .case-result{width:68px;text-align:end;white-space:nowrap}
 .case-result,.test-value{font-weight:560}
-.condition-table td[data-pass=true]{color:var(--sherlock-link,var(--primary))}
+.condition-table td[data-pass=true]{color:var(--action)}
 .condition-table td.case-result:not([data-pass=true]){color:var(--muted)}
 .condition-table .case-value{display:flex;gap:9px;align-items:center}
 .condition-table .test-value{min-width:min(50%,var(--digits));text-align:end;margin-left:auto;line-height:1.35}

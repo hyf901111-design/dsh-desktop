@@ -24,14 +24,14 @@ export const columnStyle=`
 .field-head{background:var(--paper);position:sticky;top:0;z-index:2;align-items:stretch}
 .field-head button,.field-object,.field-head>span,.field-value{padding:7px 7px;text-align:right;display:flex;flex-direction:column;align-items:stretch;justify-content:center}
 .field-head button{font-size:12px;align-items:flex-end;gap:1px;color:var(--muted);border-radius:0}
-.field-head button[aria-pressed=true]{color:var(--primary);background:transparent;font-weight:600}
+.field-head button[aria-pressed=true]{color:var(--action);background:transparent;font-weight:600}
 .field-head button small{font-size:11px;font-weight:400;color:var(--muted)}
 .field-object,.field-head>span{text-align:left}
 .field-object{font-weight:510}
 .field-object.repository{display:block;align-self:center}
 .repository>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
 .repository .hint{font-weight:400}
-.field-row[aria-pressed=true] .field-object{color:var(--primary);font-weight:630}
+.field-row[aria-pressed=true] .field-object{color:var(--action);font-weight:630}
 .field-row[aria-expanded] .field-object{display:block;align-self:center}
 .field-row[aria-expanded] .field-object::before{
  content:'›';font:16px/1 system-ui;display:inline-block;margin-right:6px;color:var(--muted)

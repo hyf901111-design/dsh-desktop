@@ -38,7 +38,7 @@ export const locationStyle=`
 .earth-time i.selected{z-index:1;background:var(--sherlock-text);width:5px}
 .earth-limits{font-size:11px;color:var(--muted);margin-top:3px}
 .earth-status{font-size:12px;margin-bottom:7px;font-weight:550}
-.earth-status[data-hit=true]{color:var(--sherlock-link,var(--primary))}
+.earth-status[data-hit=true]{color:var(--action)}
 .earth-selected{display:none}
 @container (max-width:598px){
  .earth-selected{display:grid;gap:1px;font-size:12px;padding:1px 0 5px}

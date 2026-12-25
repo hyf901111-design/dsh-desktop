@@ -17,7 +17,7 @@ export const hourStyle=`
 .hour-head .measure-count{font-weight:480;color:var(--muted);margin-inline-start:7px}
 .hour-head .measure-label{font-weight:580}
 .hour-head .measure-value{font-weight:620}
-.hour-head .measure-value[data-pass=true]{color:var(--sherlock-link,var(--primary))}
+.hour-head .measure-value[data-pass=true]{color:var(--action)}
 .hour-plot{position:relative;cursor:crosshair;touch-action:pan-y}
 .hour-plot svg{display:block;width:100%;height:56px;overflow:visible}
 .hour-point{position:absolute;top:0;bottom:0;width:1px;pointer-events:none;background:var(--sherlock-text)}
@@ -37,7 +37,7 @@ export const hourStyle=`
 .clock-matches .day b{font-size:11px;color:var(--muted);font-weight:550;flex:none}
 .clock-matches .hours{display:flex;align-items:center;gap:1px 0;flex-wrap:wrap}
 .where-slot .clock-matches button{min-height:29px;font-variant-numeric:tabular-nums;border:0;font-size:11px;padding:4px 6px}
-.clock-matches button[aria-current=true]{color:var(--sherlock-link,var(--primary))}
+.clock-matches button[aria-current=true]{color:var(--action)}
 .clock-matches button[data-gap]{margin-left:6px;box-shadow:-4px 0 var(--paper),-5px 0 var(--rule)}
 @container query (max-width:520px){
  .hour-head{font-size:11px;gap:1px 8px}

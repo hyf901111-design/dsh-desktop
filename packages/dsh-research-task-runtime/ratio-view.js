@@ -73,9 +73,9 @@ export function drawRatio(slot,ui,space,view,change){
    const active=item.i===selected.i
    const dot=vec(svg,'g',{class:'ratio-dot',transform:'translate('+x(item.x)+' '+y(item.y)+')'})
    vec(dot,'title',{}).textContent=item.name+' · '+value(item.value)
-   vec(dot,'circle',{r:active?8:6,fill:active?'var(--primary)':'var(--paper)',stroke:'var(--primary)','stroke-width':1.5})
+   vec(dot,'circle',{r:active?8:6,fill:active?'var(--emphasis)':'var(--paper)',stroke:'var(--emphasis)','stroke-width':1.5})
    if(valid.length<=9)vec(dot,'text',{'font-size':9,'text-anchor':'middle',y:3,
-    'font-weight':650,fill:active?'var(--paper)':'var(--ink)'}).textContent=i+1
+    'font-weight':650,fill:active?'var(--paper)':'var(--emphasis)'}).textContent=i+1
    vec(dot,'circle',{r:11,fill:'transparent'})
    dot.addEventListener('click',()=>choose(item.i))
   }
@@ -172,7 +172,7 @@ export function drawRatio(slot,ui,space,view,change){
 }
 
 export const ratioStyle=`
-.quotient{min-width:0;container-type:inline-size;font-size:13px;--emphasis:color-mix(in srgb,var(--primary) 70%,var(--sherlock-text))}
+.quotient{min-width:0;container-type:inline-size;font-size:13px;--emphasis:var(--action)}
 .quotient select{min-width:0;max-width:none;width:100%;color:var(--sherlock-control-text,var(--sherlock-text))}
 .quotient-form{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr) 28px minmax(80px,18%);align-items:center;gap:5px}
 .quotient-form .hint{font-size:16px;text-align:center}

@@ -22,7 +22,7 @@ export const samePeriodStyle=`
 .matched-year{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .matched-insight b{font-size:clamp(19px,3.4cqi,26px);line-height:1.2;letter-spacing:-.4px}
 .matched-insight strong{font-size:16px}
-.matched-insight [data-preview]{color:var(--primary)}
+.matched-insight [data-preview]{color:var(--action)}
 .matched-insight [data-preview]::before{content:'预览 · ';font-size:12px}
 .matched-fields{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
 .matched-metric{display:grid;gap:2px;align-self:start;padding-block:5px}
@@ -34,7 +34,7 @@ export const samePeriodStyle=`
 .matched-fields .square{grid-area:1/2;place-self:center;width:30px;height:30px;color:var(--muted);border:1px solid var(--rule)}
 .matched-fields .square svg{width:16px;height:16px}
 .matched-peak{display:inline-block;background:var(--wash);color:var(--sherlock-text);padding:4px 7px;font-size:12px}
-.matched-peak:not([aria-current]){color:var(--primary)}
+.matched-peak:not([aria-current]){color:var(--action)}
 .matched-peak[aria-current]{box-shadow:inset 0 -2px var(--primary)}
 .matched-insight:has([data-preview]) .matched-jumps{display:none}
 .matched-insight strong{display:inline-block;max-width:100%}

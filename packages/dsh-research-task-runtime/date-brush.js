@@ -13,7 +13,7 @@ export const dateBrushStyle=`
 .period-info b{font-size:13px}
 .period-info .hint{margin-inline-start:auto}
 .period-empty{padding:12px 0;color:var(--muted)}
-.period-toggle{color:var(--primary);min-height:26px}
+.period-toggle{color:var(--action);min-height:26px}
 .period-toggle[aria-expanded=true]{color:inherit;background:var(--wash)}
 .period-compact{display:flex;align-items:center;padding-bottom:7px;gap:4px}
 .period-compact .period-fields{display:contents}

@@ -16,7 +16,7 @@ export const timelineRankStyle=`
 .dated-labels{font-size:12px;color:var(--muted);padding-bottom:5px}
 .dated-axis{justify-content:space-between;gap:0 4px}
 .dated-body{min-height:43px;line-height:1.45;padding-block:5px}
-.dated-body.chosen .dated-name{color:var(--primary);background:none}
+.dated-body.chosen .dated-name{color:var(--action);background:none}
 .dated-body .dated-name:hover{background:var(--wash)}
 .dated-name{font-weight:600;padding-inline:0 2px;flex-wrap:nowrap;gap:6px}
 .dated-place{flex:0 0 20px;font-size:14px;color:var(--muted);font-weight:500;text-align:center}

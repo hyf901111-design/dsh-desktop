@@ -22,9 +22,9 @@ export const observationStyle=`
 .facts.measures>div{flex:0 1 auto}
 .measures .hint{display:block}
 .measures b{font-size:18px;line-height:1.35;letter-spacing:-.02em}
-.measures .picked{order:-1;color:var(--primary)}
+.measures .picked{order:-1;color:var(--action)}
 .measures .unit{font-size:12px}
-.high-tag{color:var(--primary);margin-left:5px;font-size:11px}
+.high-tag{color:var(--action);margin-left:5px;font-size:11px}
 .description{font-size:13px;line-height:1.55;overflow-wrap:anywhere;max-height:9.3em;overflow:auto;scrollbar-width:thin}
 .jump{margin-right:auto}
 .offset-list{grid-template-columns:minmax(74px,1fr) minmax(75px,auto) minmax(80px,1.65fr) minmax(80px,auto)}
@@ -32,7 +32,7 @@ export const observationStyle=`
 .offset-row{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;border-radius:0;
  border-bottom:1px solid var(--rule);padding:10px 5px;min-height:47px;gap:0 12px}
 .offset-change,.offset-value{text-align:right}
-.offset-row[aria-pressed=true] .offset-change{color:var(--primary)}
+.offset-row[aria-pressed=true] .offset-change{color:var(--action)}
 .offset-row .offset-change{font-size:12px;font-weight:480}
 .offset-name{overflow-wrap:anywhere}
 .offset-rail{position:relative;height:2px;background:var(--rule);margin:0 6px}

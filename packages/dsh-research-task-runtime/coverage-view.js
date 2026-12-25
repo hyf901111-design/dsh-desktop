@@ -274,7 +274,7 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
 }
 
 export const coverageStyle=`
-.coverage{font-size:13px;--track:color-mix(in srgb,var(--ink) 17%,var(--paper));--cov-text:color-mix(in srgb,var(--ink) 70%,var(--sherlock-text))}
+.coverage{font-size:13px;--track:color-mix(in srgb,var(--ink) 17%,var(--paper));--cov-text:color-mix(in srgb,var(--ink) 60%,var(--sherlock-text))}
 .cov-head,.cov-tools,.cov-answer,.cov-explain,.cov-read{display:flex;gap:3px 8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .cov-head{margin-bottom:7px}
 .cov-scope,.cov-explain,.cov-volume,.cov-index,.cov-line.cov-label{color:var(--muted);font-size:12px}
@@ -361,7 +361,7 @@ export const coverageStyle=`
 .cov-pages button::before{content:'';width:7px;height:7px;border-top:1.5px solid currentColor;border-left:1.5px solid currentColor;transform:translateY(2px) rotate(45deg)}
 .cov-pages button:last-child::before{transform:translateY(-2px) rotate(225deg)}
 .cov-pages button[aria-disabled=true]{cursor:default;opacity:.48}
-.cov-pages button:not([aria-disabled=true]):hover{color:var(--primary);background:var(--wash)}
+.cov-pages button:not([aria-disabled=true]):hover{color:var(--action);background:var(--wash)}
 .cov-label .cov-label-title{display:inline-flex;align-items:center;white-space:nowrap;gap:1px}
 @container (max-width:430px){
  .cov-steps .cov-name{line-height:17px}

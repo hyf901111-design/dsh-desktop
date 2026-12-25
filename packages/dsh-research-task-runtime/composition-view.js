@@ -28,7 +28,11 @@ const css=`
 :host{
  display:block;min-width:0;max-width:100%;color:var(--sherlock-text);
  --ink:var(--sherlock-chart-1,var(--sherlock-control-primary));--rule:var(--sherlock-border);
- --muted:var(--sherlock-muted);--paper:var(--sherlock-bg);--primary:var(--sherlock-control-primary);
+ --paper:var(--sherlock-bg);--primary:var(--sherlock-control-primary);
+ /* Small labels sit on tinted selections as well as on the paper.
+    Mix toward the current theme's text, keeping chart pigments intact. */
+ --muted:color-mix(in srgb,var(--sherlock-muted) 76%,var(--sherlock-text));
+ --action:color-mix(in srgb,var(--sherlock-link,var(--primary)) 65%,var(--sherlock-text));
  --wash:color-mix(in srgb,var(--primary) 9%,transparent);--soft:var(--sherlock-surface-muted);
  --left:clamp(66px,21cqi,168px);--end:clamp(50px,15cqi,144px);
  font:13px/1.45 var(--sherlock-font-sans,system-ui);font-variant-numeric:tabular-nums;
@@ -51,6 +55,7 @@ select{
  text-overflow:ellipsis;padding:3px 4px;border:1px solid var(--sherlock-control-border);min-height:28px;
  font-weight:520;color:var(--sherlock-control-text,var(--sherlock-text))
 }
+::slotted(a){color:var(--action)!important}
 .sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;margin:0}
 .hint,.labels,.axis,.date,.periods,.range{color:var(--muted);font-size:12px;font-weight:400}
 h3,strong,b,.num{font-weight:610}
@@ -68,15 +73,15 @@ header .instrument-time{margin:0}
 .dates select{border-color:transparent;background:transparent;font-size:13px}
 .switches{margin-inline-start:auto;gap:2px}
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
-.perspectives button[aria-pressed=true]{color:var(--primary);font-weight:610}
+.perspectives button[aria-pressed=true]{color:var(--action);font-weight:610}
 .switches{gap:1px 4px;align-items:center;max-width:100%}
 .switches .mode{border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
 .switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);border-color:var(--primary);font-weight:630}
-.switches .mode:hover{color:var(--primary)}
+.switches .mode:hover{color:var(--action)}
 .switches .link{display:inline-flex;align-items:center;gap:4px;color:var(--sherlock-text);margin-left:3px;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
 .switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
-.switches .link[aria-expanded=true] svg{color:var(--primary)}
+.switches .link[aria-expanded=true] svg{color:var(--action)}
 @container reading (max-width:548px){
  header{gap:4px;padding-bottom:8px}
  .switches{margin-inline-start:0;order:-1;width:100%;gap:0 2px}
@@ -96,7 +101,7 @@ header .instrument-time{margin:0}
 }
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{font-size:20px}
-.link,.inline{color:var(--sherlock-link,var(--primary));font-size:12px;padding:4px}
+.link,.inline{color:var(--action);font-size:12px;padding:4px}
 .settings,.analysis,.stack,.cells,.band,.details,.record-list,.guide{max-width:100%}
 .settings{display:grid;gap:9px;padding:10px 0 14px;border-block:1px solid var(--rule);margin:0 0 12px;font-size:12px}
 .stack,.cells,.cell,.toolbar{display:flex;gap:6px;flex-wrap:wrap}
