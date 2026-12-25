@@ -4202,6 +4202,43 @@ it.each([false,true])('resolves the first record after a spoken measure scope on
   expect(both.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('uses a spoken field before the imperatives and repeated row markers only with complete live grounding, rotated %s',async rotated=>{
+  const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
+  const f=spokenMatrix(rows,rotated)
+  const field='到货量，麻烦把大桥改成八十，花园设为16。'
+  const other='到货量麻烦把大桥改成80花园设为十六'
+  await f.say(field,other)
+  expect(await f.say('大桥的到货量是多少')).toContain('80')
+  expect(await f.say('花园的到货量是多少')).toContain('16')
+  const axis=rotated?'列':'行'
+  const move='看表格，把花园那'+axis+'签收量改成五十，把中港那'+axis+'改成43。'
+  const compact=move.replace(/[，。]/gu,'').replace('五十','50')
+  await f.say(move,compact)
+  expect(await f.say('花园的签收量是多少')).toContain('50')
+  expect(await f.say('中港的签收量是多少')).toContain('43')
+  expect(await f.say('花园的到货量是多少')).toContain('16')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const next=move.replace('43','33')
+  const fresh=compact.replace('43','33')
+  for(const [left,right] of [[fresh,fresh],[next,fresh.replace('花园','大桥')],[next,fresh+'吗'],
+    [next,fresh.replace('中港那'+axis,'中港')],[next,fresh.replace('签收','到货')],
+    [next,'只'+fresh],[next,fresh+'算了'],[next,fresh.replace('看表格','看表')]] as const){
+    await f.say(left,right).catch(()=>{})
+    expect(f.snapshot(),right).toEqual(before)
+  }
+  for(const a of [other.replace('到货','签收'),other.replace('麻烦','先别'),other.replace('花园','中港'),other+'再看看']){
+    await f.say(field.replace('16','26'),a.replace('十六','26')).catch(()=>{})
+    expect(f.snapshot(),a).toEqual(before)
+  }
+  for(const label of ['到货量麻烦','麻烦把大桥','花园','一花园']){
+    const alternate=spokenMatrix([...rows,[label,8,3]],rotated)
+    const old=alternate.snapshot()
+    await alternate.say(field,other).catch(()=>{})
+    expect(alternate.snapshot(),label).toEqual(old)
+  }
+})
+
 it.each([false,true])('requires a unique live measure scope even when no physical direction is spoken, rotated %s',async rotated=>{
   const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
   const f=spokenMatrix(rows,rotated)

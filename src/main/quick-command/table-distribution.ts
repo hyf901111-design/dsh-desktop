@@ -8,7 +8,19 @@ const assign = new RegExp('^(.{3,84}?),?(分别|依次|各自|各|全都|都|统
 const unsafe =
   /改|增|减|选|公式|别|先不|不动|勿|所有|其它|其他|除外|除了|百分|日期|单元格|时间|格式|[行列][名宽高]|标题|第.{1,4}[行列页]|[a-z]\d/iu
 
+// The speaker can announce ONE measure before an explicit 把/将 clause.
+// Keep the intervening words. Both transcripts and the live sheet must
+// exclude a longer literal field or record spanning that boundary.
+const fieldTopic = /^(\p{Script=Han}{2,16}?),?((?:请你?|麻烦你?|帮我|给我|赶紧|马上|快点?|先){0,2}[把将])(?=\p{Script=Han})/u
+function announcedField(s:string){
+  if(!/[把将]/u.test(s))return
+  const m=fieldTopic.exec(s)
+  if(!m||/[把将我你他她看查读念说想别不勿只哪谁先再记算需请听问要给让改调的这那令]|赶紧|等等|马上|麻烦|订正|检查|核对|确认|取消/u.test(m[1]!))return
+  return m
+}
+
 export function distributiveEdit(input: string) {
+  if(input.length<=132&&announcedField(input)&&/(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input))return true
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
     /(?:[这那](?:一|1)?[行列]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
 }
@@ -23,23 +35,26 @@ const label = '(\\p{Script=Han}{2,20}?)'
 const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列])', 'u')
 const namedScope = new RegExp('^' + label + '(里面?|中)', 'u')
 const firstValue = new RegExp('^的' + label + setWord + operand, 'u')
+const spokenField = new RegExp('^' + label + setWord + operand, 'u')
 const anotherValue = new RegExp('^' + label + '([这那](?:一|1)?[行列])?(的?)' + setWord + operand, 'u')
 const unsafeName = (name: string) => unsafe.test(name) ||
   /的|别|不|勿|还是|或者|取消|再把|接着|然后|再将|同时|其余|改|替换|设置|调到|加上|还有|[这那]一?[行列]|[和与跟]|只[读看查]|核对|读出|看一下|先看|告诉|检查|验证|确认|查询|算了/u.test(name)
 
-export function groupedValues(words: string) {
+export function groupedValues(words: string, repeatedAxis=false) {
   if (!distributiveEdit(words)) return
   const sentence = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
   const body = sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:对了)?|对了),?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
-  if (body === sentence) return
-  const axis = setAddress.exec(body)
-  const header = axis ?? namedScope.exec(body)
+  const announced = repeatedAxis || body !== sentence ? undefined : announcedField(sentence)
+  if (!announced && body === sentence) return
+  const axis = announced ? null : setAddress.exec(body)
+  const header = announced ?? axis ?? namedScope.exec(body)
   if (!header || unsafeName(header[1]!)) return
   const locator = header[2]!.replace('1','一')
   let rest = body.slice(header[0].length)
-  const first = axis ? firstValue.exec(rest) : null
+  const first = axis ? (repeatedAxis ? spokenField : firstValue).exec(rest) : null
+  if(repeatedAxis && (!first || first[1]!.startsWith('的')))return
   // Keep the locative attached to the first record until the sheet
   // can disambiguate 中港湾 from 中 + 港湾. A comma here may come
   // from either recognizer and cannot by itself resolve the name.
@@ -68,7 +83,7 @@ export function groupedValues(words: string) {
     // A later record may repeat the same axis, keep only 的 or
     // omit both. Keep the actual form for two-reader agreement.
     const suffix = item[2]?.replace('1','一') ?? ''
-    if (suffix && (!first || suffix !== locator)) return
+    if ((repeatedAxis && !suffix) || (suffix && (!first || suffix !== locator))) return
     if (first) references.push(suffix + item[3]!)
     if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)

@@ -272,6 +272,19 @@ export function topicAssignment(raw: string) {
       /[\r\n]|\d\s+\d/u.test(raw)) return
   const s = raw.normalize('NFKC').replace(/\s+/gu, '').replace(/[。!]$/u, '')
   if (interrupt.test(s)) return
+  // An introduction can scope several assignments. "看表格" alone
+  // is never a write. The first row must name the measure and every
+  // later row must repeat the same physical axis and its own amount.
+  const batch=/^(看(?:这张)?表格?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
+  if(batch){
+    const text=s.slice(batch[1]!.length+batch[2]!.length)
+    const grouped=groupedValues(text,true)
+    if(grouped?.groupAxis==='record'){
+      const plan:TableRequest={kind:'numbers',...grouped,
+        locationCue:{lead:batch[1]!+batch[3]!,link:'',ending:'',verb:''}}
+      return {plan,pause:!!batch[2]}
+    }
+  }
   const end = /(改成|改为|设为|调到)([零一二三四五六七八九十两百千\d]{1,9})$/u.exec(s)
   if (!end) return
   const amount = officeQuantity(end[2]!)

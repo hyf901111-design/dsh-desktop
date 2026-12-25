@@ -341,7 +341,7 @@ export async function resolveTableRequest(
       if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
-      const scoped = request.groupAxis === 'measure' && /^(?:里面?|中)$/u.test(request.locator)
+      const scoped = request.groupAxis === 'measure' && (/^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
       if (!scoped && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.
       // Consider all literal splits on the live sheet, including no
@@ -350,6 +350,8 @@ export async function resolveTableRequest(
         const head = changes[0]!
         const [name, metric] = head.target.split('的')
         if (scoped) {
+          // The same seam occurs in a fronted measure such as
+          // “库存，请把大桥改成…”: 请把大桥 could itself be a full name.
           // “库存里面大桥” can also denote a literal label such as
           // 面大桥 or 库存里. Do not let punctuation choose the split.
           if (!name || !metric || changes.length < 2) throw Error(missing)
