@@ -499,6 +499,32 @@ export function numberReview(job, raw) {
   return issues
 }
 
+// A meeting digest can be selective. Only the final comparison needs all
+// the requested groups, even if the follow-up action targets just one.
+function comparisonReview(job, raw) {
+  const [text] = instructions(job)
+  if (
+    !/(?:比较|对比|列出|展示)(?:这|每|各|[二两三四五六七八九\d])个?[^，,。；;\n]{0,10}率|各[^，,。；;\n]{0,8}排名|从高到低的?排名/.test(
+      text,
+    )
+  )
+    return []
+  if (
+    /无需(?:比较|对比|列出|分组)|仅限|(?:只|仅)(?:要|列|给出|写|保留|显示|输出)|省略|匿名|不要(?:写|提|列|比较)|前[一二三四五六七八九\d]+(?:名|位|个)/.test(
+      text,
+    )
+  )
+    return []
+  const counts = pairedCounts(text)
+  if (!counts || counts.groups.length > 8) return []
+  const rates = counts.ratios.map(({ base, value }) => value / base)
+  if (rates.every((r) => r === rates[0]) && /持平|均为|相同|一样/.test(raw)) return []
+  const missing = counts.groups.filter((g) => !raw.includes(g))
+  if (!missing.length) return []
+  const names = missing.map((g) => '「' + g + '」').join('、')
+  return ['比较结果未列出' + names + '。请保留各组名称及对应比率，建议范围仍按题面限定。']
+}
+
 function coverageReview(job, text) {
   const plan = acceptancePlan(instructions(job).find((s) => s.trim()) ?? '')
   if (!plan) return []
@@ -683,6 +709,7 @@ export function review(job, raw, editing = false) {
     ...incidentReview(job, plain),
     ...omissionReview(job, plain),
     ...coverageReview(job, plain),
+    ...comparisonReview(job, plain),
     ...questionReview(job, plain),
   ])
     warnings.add(issue)

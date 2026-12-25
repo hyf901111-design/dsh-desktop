@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { acceptancePlan, missingData, trackFor, rulesFor, recordCount, wantsAdvice } from './briefs.mjs'
+import {
+  acceptancePlan,
+  missingData,
+  trackFor,
+  rulesFor,
+  recordCount,
+  adviceFocus,
+  wantsAdvice,
+} from './briefs.mjs'
 import { arithmetic, capacityPlan, fixedSlot } from './checks.mjs'
 import {
   scheduleReview,
@@ -131,11 +139,13 @@ function checks(job) {
     calculated.includes('%')
   )
     check =
-      '以原始数据与 calculated 核算数量、分项排名和总体比率。建议须根据组间差距写出一个可验证的具体行动，以题面指标复验。不猜原因，不设目标值，不引入新数字。'
+      '总数和各组比率须逐项核对 calculated。要求比较或排名时须列出每个组名及对应比率。建议仅与原比率比较，不添加新的数字作为目标。' +
+      adviceFocus(latest || job.text)
   if (track.data && !plan && capacityPlan((latest || job.text).normalize('NFKC')))
     check =
       '以题面和 calculated 为准，区分实际需求与最大容量。先在所有原条件下判断可行性，预算不足时明确缺口，暂停执行并提请确认。不能建议削减用户明确要求保留的数量。'
   if (track.experiment) {
+    const source = latest || job.text
     const focus =
       /(?:减少|降低|提升|提高|增加|缩短|改善|加快)([\p{Script=Han}]{2,12})(?=[”’"'。，！？、\s,.!?]|$)/u
     const target = focus.exec(latest ?? job.text)?.[1]
@@ -147,9 +157,15 @@ function checks(job) {
       check +=
         '试点直接测量“' +
         target +
-        '”。分子为发生“' +
-        target +
-        '”的数量，分母为应核验的全部数量。结果是比率，按原始记录独立核对两组。禁止改成相反方向或另一种行为的指标。'
+        '”。每组单独计算，分子为发生“' +
+        (target.replace(/(?:比例|比率|率|占比)$/, '') || target) +
+        '”的数量，分母为该组应核验的全部数量。按原始记录独立核对，禁止改成相反方向或另一种行为的指标。'
+    const rule = source.split(/[。！？\n]/).find((s) => /继续|停止|达标/.test(s) && /%|％|百分点/.test(s))
+    if (rule && rule.length <= 145)
+      check += '发起人已定的判据必须完整保留，不得擅自调整严格大小关系或单位。原要求“' + rule + '”。'
+    else if (!/阈值|门槛|数值|%|％|百分点|差异显著|显著性|统计检验/.test(source))
+      check +=
+        '未指定时请建议一个具体观察期。到期后直接比较两组指标，实验组更好可继续试点，否则停止。写明更好是更低还是更高。不要照抄材料中的虚构百分比。'
   }
   const count = recordCount(latest || job.text)
   if (count)

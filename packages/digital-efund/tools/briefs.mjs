@@ -87,11 +87,11 @@ const tracks = [
     open: true,
     experiment: true,
     check:
-      '随机把可比的试点对象分为两组，分别说清对照组保持的原做法与实验组唯一的新做法。确保不挑样本。直接测目标结果，同一标准下逐项核验。给出试验期限与一个二选一的判断规则，达标继续，否则停止。说明这是建议，不能编造已有结果。',
+      '随机分配可比样本，对照组维持原样，实验组只改一项。按原始记录同一标准逐组核验，不能挑样本。严格沿用题面给定的期限和门槛。若未指定，建议事先约定观察周期和判据，用两组指标直接比较，不凭空给出百分比。明确何时继续、何时停止，不能编造已有结果。',
     roles: [
       '设计对照与试验两组的具体做法，只改变待验证因素，其他条件相同。优先利用现有工具。',
       '只定义结果指标的分子、分母和核实方法。以完整原始记录为基准，明确识别目标事件的办法，切勿只统计经过筛选的样本。',
-      '设计不依赖人工挑选的分组办法和事先约定的决策规则，写出观察多久、满足什么条件继续，否则何时停止。',
+      '说明如何不挑样本地分组及何时判断。给出具体观察期，若无指定请明确标为建议。按两组同一指标的高低或题面给定的门槛判断，不擅定百分比。',
       '构造能识别假改善的反例，给出不增加开发工作的校正办法。',
       '从执行者角度描述用现有工具记录和复核一次样本的步骤。',
     ],
@@ -392,6 +392,30 @@ export const wantsAdvice = (text) =>
   /改进建议|优先改善|首要建议|改进措施/.test(text) &&
   !/(?:不要|无需|不需要|不用|不得|取消|去掉|删除|禁止|不含)[^，,。；;\n]{0,8}(?:建议|措施|改善)/.test(text)
 
+// Keep a request for a specific group ahead of an inferred priority. Only
+// compare the paired counts which were unambiguously parsed from this task.
+export function adviceFocus(text, counts = pairedCounts(text)) {
+  if (!counts || !wantsAdvice(text)) return ''
+  const rates = counts.ratios.map((r) => r.value / r.base)
+  const low = Math.min(...rates)
+  const tail = text
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{L}][\p{L}\d_-]{0,10}?\s*:?\s*\d+\s*\/\s*\d+/gu, '')
+  if (low === Math.max(...rates))
+    return '各组比率持平，不能指定落后组。只在存在差距时才需建议的，说明持平后结束。'
+  const named = counts.groups.some((g) => tail.includes(g))
+  const lowest = counts.groups.filter((_, i) => rates[i] === low)
+  const infer =
+    !named && lowest.length === 1 && !/越低越好|降低|压低|减少|削减|成本|质量|抽检|合规|风控/.test(text)
+  const group = infer ? '如未指定，优先看比率最低的「' + lowest[0] + '」。' : ''
+  return (
+    '按题目指定对象提建议。' +
+    group +
+    '只提一个可实际尝试的流程改动，说明理由和衡量办法，以原指标对照复验。不猜原因、不虚构人数或目标值。'
+  )
+}
+
 export function briefsFor(text, size, suggestions) {
   const track = trackFor(text)
   const records = !suggestions && recordCount(text)
@@ -411,8 +435,7 @@ export function briefsFor(text, size, suggestions) {
                 '各给一项，写明交付物、接收岗位和可操作的验收办法。',
             )
           : track.roles)
-  if (counts && wantsAdvice(text))
-    primary[0] += '结合组间差距提一个具体排查动作，说明优先理由和衡量办法，不能假设原因或设定新数值。'
+  if (counts) primary[0] += adviceFocus(text, counts)
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
   return Array.from({ length: size }, (_, i) => {
     const review = i - primary.length
