@@ -72,15 +72,29 @@
   .ew-cw-details dd{font-size:13px}
  }
  @container financial-widget (width < 365px){
-  .ew-cw .ew-cw-controls{gap:4px 8px;padding-block:2px 4px}
-  .ew-cw-interval{padding-top:7px;display:grid}
+  .ew-cw .ew-cw-controls{gap:4px 6px;padding-block:2px 4px}
+  .ew-cw-interval{padding-top:7px}
   .ew-cw-summary{margin-block:0 5px}
   .ew-cw-stat{display:flex;gap:10px;align-items:baseline}
   .ew-cw-stat>strong{font-size:20px}
   .ew-cw-range{width:100%;justify-content:space-between}
   .ew-cw-context{gap:4px;flex-wrap:wrap}
   .ew-cw-context:has(button)>span{display:none}
-  .ew-cw-details dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ew-cw-details{margin-top:7px;padding-bottom:5px}
+  body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-cw{
+   & .ew-cw-tabs button{padding-inline:4px!important}
+   & .ew-cw-date button{width:26px!important}
+  }
+ }
+ /* Keep OHLC together. Volume and drawdown share the wider lower row. */
+ @container financial-widget (270px <= width < 510px){
+  .ew-cw-details dl{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .ew-cw-details dl>div:nth-child(n+5){grid-column:span 2}
+ }
+ @container financial-widget (width < 270px){
+  .ew-cw-details dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}
+  .ew-cw-details dl>div:nth-child(-n+4){display:flex;gap:5px;align-items:baseline;flex-wrap:wrap}
+  .ew-cw-plot,.ew-cw-raw{min-height:164px;flex-basis:164px}
  }
  @container financial-widget (height < 420px){
   .ew-cw-interval{padding-top:5px}
