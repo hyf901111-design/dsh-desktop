@@ -135,6 +135,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         // The preview requires a secure context for its interaction IDs.
         const url='http://127.0.0.1/component'
         const body=buildResearchHtmlPreview(html,data.title,theme,{workbench:true,notoFont:'runtime'})
+        await page.addInitScript(()=>{
+          if(self!==top)return
+          addEventListener('message',({source,data})=>{
+            if(source===document.querySelector('#preview')?.contentWindow&&data?.type==='sherlock-workbench-content-size')window.latestReadingSize=data
+          })
+        })
         await page.route(url,r=>r.fulfill({contentType:'text/html',body}))
         await page.goto(url)
         const f=page.frameLocator('iframe#preview')
@@ -1372,11 +1378,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       // A missing delivery receipt cannot be inferred from the note.
       expect(worldBankObservedCoverage(spec)).toBeUndefined()
     }
-    await verify(result,async(f,data)=>{
+    await verify(result,async(f,data,width,page)=>{
       expect(data.unit).toBe('%')
       const host=f.locator('[data-reading-composition]')
       const key=name=>host.locator('[data-key="'+name+'"]')
       const first=key('end-from'),end=key('end-to')
+      await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.intrinsicMetrics)).toBe(true)
+      const actual=await f.locator('body').evaluate(el=>el.getBoundingClientRect().height)
+      await expect.poll(async()=>Math.abs(await page.evaluate(()=>window.latestReadingSize.height)-actual)).toBeLessThanOrEqual(2)
       const selected=async loc=>loc.locator('option:checked').textContent()
       expect(await selected(first)).toBe(data.labels[0])
       expect(await selected(end)).toBe(data.labels.at(-1))
@@ -1982,6 +1991,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await expect.poll(async()=>Math.abs((await inspect()).gap)).toBeLessThanOrEqual(8)
         expect((await inspect()).hit).toBeGreaterThanOrEqual(24)
         expect((await inspect()).overflow).toBeLessThanOrEqual(1)
+        // The selected row must not absorb the rest of a tall card in
+        // its measured margins. Check the size actually sent to the grid.
+        for(const [width,height] of [[720,664],[721,1150]]){
+          await page.setViewportSize({width,height})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(width)
+          const report=await page.evaluate(()=>window.latestReadingSize)
+          const edge=await rowReader.evaluate(el=>el.getBoundingClientRect().bottom)
+          expect(report.intrinsicTable).toBe(true)
+          expect(report.height).toBeGreaterThanOrEqual(Math.floor(edge))
+          expect(report.height).toBeLessThanOrEqual(Math.ceil(edge)+28)
+        }
         await page.setViewportSize({width:230,height:237})
         const summary=rowReader.locator('summary')
         await expect.poll(()=>rowReader.evaluate(el=>el.open)).toBe(false)

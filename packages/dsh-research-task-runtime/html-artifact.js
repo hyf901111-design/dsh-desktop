@@ -604,7 +604,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         if (table) {
           const pixels=value=>Math.max(0,parseFloat(value)||0);
           const insets=element=>{const s=getComputedStyle(element);return pixels(s.paddingTop)+pixels(s.paddingBottom)+pixels(s.borderTopWidth)+pixels(s.borderBottomWidth)};
-          const margins=element=>{const s=getComputedStyle(element);return pixels(s.marginTop)+pixels(s.marginBottom)};
+          // The row reader uses margin-block-end:auto to decide whether
+          // there is room for details. Its resolved pixels are spare space,
+          // not content to feed back into the next grid measurement.
+          const margins=element=>{
+            const s=getComputedStyle(element);
+            return pixels(s.marginTop)+(element.hasAttribute('data-row-reader')?0:pixels(s.marginBottom));
+          };
           const rows=Array.from(table.querySelectorAll('tbody tr')).filter(visible);
           let height=insets(document.body)+(table.querySelector('thead')?.getBoundingClientRect().height||0)
             +rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)+insets(wrap)+margins(wrap)
@@ -622,6 +628,14 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           bottom=height;
           intrinsicTable = true;
         }
+      }
+      // The active analysis lives in a shadow tree, with its own natural
+      // block height. Feed that height to the grid (also after changing tabs)
+      // instead of retaining the space reserved for the original chart.
+      if (workbench && document.body.matches('[data-reading-mounted][data-reading-active][data-chart-template]') &&
+          document.body.querySelector(':scope > [data-reading-composition]')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
       }
       if (workbench && document.body.dataset.researchKind === 'view' && document.querySelector('[data-view-page-size]')) intrinsicTable = true;
       if (workbench && document.body.hasAttribute('data-readable-snapshot')) {
