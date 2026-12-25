@@ -6442,6 +6442,71 @@ it.each([false,true])('verifies both sides of a cell replacement after a spoken 
   }
 })
 
+it.each([false,true])('keeps polite leads, split verbs and direct adverbs outside a located scalar, transpose %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const grid=[['营业部','取件数','暂存量'],['湖东',39,7],['清溪',28,45]]
+  const f=spokenMatrix(grid,rotated)
+  const speak='请帮忙把湖东这一'+axis+'暂存量改成72吧。'
+  const split='麻烦你改一下清溪那'+axis+'取件数为35。'
+  const direct='将湖东那个取件数直接改成103。'
+  for(const [text,heard,check,expected] of [
+    [speak,speak.replace('72','七十二'),'湖东的暂存量是多少','72'],
+    [split,split.replace('35','三十五'),'清溪的取件数是多少','35'],
+    [direct,direct.replace('103','一百零三'),'湖东的取件数是多少','103']
+  ] as const){
+    expect(workAdmission(text,'spreadsheet')).toBe(true)
+    await f.say(text,heard)
+    expect(await f.say(check)).toContain(expected)
+  }
+  const before=f.snapshot()
+  for(const text of [speak,split,direct]){
+    for(const other of [text.replace(/\d+/u,'89'),text.replace(/请帮忙|直接|改一下/u,''),
+      '只检查'+text,'他说'+text,'如果'+text,text.replace('。','吗？'),text+'先别动']){
+      await expect(f.say(text,other),other).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  }
+  expect(await f.say('清溪的暂存量是多少')).toContain('45')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [text,header,record] of [[speak,'其他量','帮忙把湖东'],[split,'取件数为','河湾'],[direct,'取件数直接','河湾']] as const){
+    const g=spokenMatrix([['营业部','取件数','暂存量',header],['湖东',39,7,53],['清溪',28,45,16],[record,48,22,33]],rotated)
+    const saved=g.snapshot()
+    await expect(g.say(text)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+it('checks explicit axis titles and late listener requests against literal and homophonic headings',async()=>{
+  const grid=[['营业部','清点量','暂存量'],['湖东',39,7],['清溪',28,45]]
+  const f=spokenMatrix(grid)
+  const early='请把这张表格里清点量这一列的表头改成当日清点量。'
+  const late='暂存量那栏的名字，现在帮我换成昨日暂存量。'
+  const before=f.snapshot()
+  for(const text of [early,late]){
+    expect(workAdmission(text,'spreadsheet')).toBe(true)
+    for(const peer of [text.replace(/表头|名字/u,'行名'),text.replace(/当日|昨日/u,'本周'),
+      text.replace(/这张表格里|现在帮我/u,''),'他说'+text,text.replace('。','可以吗？'),text+'算了']){
+      await expect(f.say(text,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  }
+  for(const words of ['请把清点量这列改成累计清点量','请把清点量这一行的表头改成累计清点量',
+    '请把清点量这列的行名改成累计清点量','清点量那栏的名字现在帮我换成暂存量','查一下清点量那栏的名字再改成累计清点量']){
+    await f.say(words).catch(()=>{})
+    expect(f.snapshot()).toEqual(before)
+  }
+  await f.say(early)
+  await f.say(late,late.replace('，',''))
+  expect(await f.say('湖东的当日清点量是多少')).toContain('39')
+  expect(await f.say('清溪的昨日暂存量是多少')).toContain('45')
+  for(const label of ['清点亮','里清点量','清点量这一列','表格里清点量这一列的表头']){
+    const g=spokenMatrix([['营业部','清点量',label],['湖东',9,28],['清溪',20,13]])
+    const saved=g.snapshot()
+    await expect(g.say(early),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
 it.each([false,true])('binds a verb-first scalar to exactly one live record and measure, transpose %s',async rotated=>{
   const rows=[['库房','盘点量','周转量'],['西塘',81,32],['北江',43,22]]
   const f=spokenMatrix(rows,rotated)

@@ -128,9 +128,9 @@ const headerLead = /^((?:请你?|麻烦你?|帮我|给我|替我){0,3}(?:改|修
 // Keep an ambiguous change out of the general planner. A typed request
 // (e.g. a format change) is resolved separately before this check.
 export function axisChange(text: string) {
-  return text.length <= 132 && /[这那](?:一|1)?[行列](?:的?(?:名字|名称))?(?:直接)?(?:改名|重命名|更名|改[成为]|换成)/u.test(text.replace(/ /gu,''))
+  return text.length <= 132 && /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签)))?[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改名|重命名|更名|改[成为]|换成|替换成)/u.test(text.replace(/ /gu,''))
 }
-export const namingAxis = /[这那](?:一|1)?[行列](?:的?(?:名字|名称)(?:直接)?(?:改|换|重命名|更名)|(?:直接)?(?:改名|重命名|更名))/u
+export const namingAxis = /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签))[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改|换|替换|重命名|更名)|(?:直接)?(?:改名|重命名|更名))/u
 export const attemptedHeader = (text: string) => {
   const words = text.replace(/\s+/gu, '')
   return headerLead.test(words) || namingAxis.test(words) ||
@@ -143,17 +143,21 @@ export const attemptedHeader = (text: string) => {
 export function namedAxis(words: string) {
   if (!axisChange(words)) return
   const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
-  if (!lead) return
-  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列]))(的(?:名字|名称))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead[0].length))
+  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead?.[0].length ?? 0))
   if (!match) return
-  const [,old,marker,axis,role='',verb,value,ending=''] = match
-  if (!role && !verb!.includes('名')) return
+  const [,old,marker,axis,role='',appeal='',verb,value,ending=''] = match
+  // A postposed address to the listener also licenses a record-first
+  // request, but never infer a rename from a classifier alone.
+  if (!role && !verb!.includes('名') ||
+      !lead && !appeal && !/^的(?:表头|[行列](?:名|标签))$/u.test(role) ||
+      !lead && /把|将|请|麻烦|帮忙|给我|应该|希望|建议|确认|是不是|改动|表里|表中/u.test(old!) ||
+      axis === '行' && /^的(?:表头|列)/u.test(role) || axis !== '行' && role.startsWith('的行')) return
   const names = old! + value!
   if (/[我你他她它这那吗呢没别勿不]|[行列]的|表格|当前|每一|整个|整张|第一|刚才|刚刚|上次|只要|应该|好不好|怎么|谁|什么|如何|看|查|核对|确认|听|等一下|清零|全部|百分|合适|或者|同时|顺便|改|换|算|求和|进行|试试|需要|名字|名称|标签|数据|格式|单元格|可以|能否|可否|想问|想要|打算|建议|是否|意见/u.test(names) ||
       /^[零一二两三四五六七八九十百千万点负]+$/u.test(value!) || searchWordEnding.test(value! + ending)) return
   const parsed = literalHeader((axis === '行' ? '行名' : '列名') + old! + '改成' + value!)
   if (parsed && parsed.target === old && parsed.value === value)
-    return { ...parsed, prefix:lead[1] ?? '', qualifier:marker! + role,
+    return { ...parsed, prefix:lead?.[1] ?? '', qualifier:marker! + role + appeal.replace(',',''),
       wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
 }
 export function introducedHeader(words:string) {

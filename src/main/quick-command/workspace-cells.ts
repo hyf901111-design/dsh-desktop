@@ -295,6 +295,20 @@ export async function resolveTableRequest(
     const labels=request.kind==='whichMatch'&&hits.length!==1?'按'+tests.map(t=>t.name).join('、')+'，':''
     return { subset: {seriesBy,indices:hits.map(r=>r.index)}, answer: labels+total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
   }
+  // Both recognizers may choose the same spelling for two different
+  // live labels. Sound can veto a write, never introduce a target.
+  // Share work only within this snapshot, including a multi-cell edit.
+  const sounds = new Map<string,string | undefined>()
+  const pronunciation = (name:string) => {
+    // Use the same tone-independent comparison as the joined-address
+    // resolver. A polyphonic heading can have an uncertain final tone.
+    if (!sounds.has(name)) sounds.set(name,recordKey(name))
+    return sounds.get(name)
+  }
+  const ambiguous = (name:string, axis:string[]) => {
+    const sound = pronunciation(name)
+    return sound && axis.some(other => other !== name && other.length === name.length && pronunciation(other) === sound)
+  }
   if (request.kind === 'label') {
     const rowsAcross = tab.table.seriesBy === 'rows'
     const names = [
@@ -303,6 +317,7 @@ export async function resolveTableRequest(
     ]
     const item = one(names.filter((h) => h.name === key(request.target)))
     if (request.qualifier || request.prefix) {
+      if (ambiguous(item.name,[...allHeaders,...rows.map(r=>r.key)])) throw Error(missing)
       // A spoken classifier or a leading role may also be part of
       // another real title. Require one unambiguous boundary.
       const prefix = key(request.prefix ?? '')
@@ -431,20 +446,6 @@ export async function resolveTableRequest(
     let prior: Field | undefined
     const seen = new Set<string>()
     const deltas:CellDelta[]=[]
-    // Both recognizers may choose the same spelling for two different
-    // live labels. Sound can veto a write, never introduce a target.
-    // Share work only within this snapshot, including a multi-cell edit.
-    const sounds = new Map<string,string | undefined>()
-    const pronunciation = (name:string) => {
-      // Use the same tone-independent comparison as the joined-address
-      // resolver. A polyphonic heading can have an uncertain final tone.
-      if (!sounds.has(name)) sounds.set(name,recordKey(name))
-      return sounds.get(name)
-    }
-    const ambiguous = (name:string, axis:string[]) => {
-      const sound = pronunciation(name)
-      return sound && axis.some(other => other !== name && other.length === name.length && pronunciation(other) === sound)
-    }
     const rowNames = rows.map(item => item.key)
     const operations = changes.map((change, i) => {
       const { row, field, source, ref,r,c } = find(change.target, prior)

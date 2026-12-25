@@ -392,22 +392,28 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // an explicit 把/将, a demonstrative and one named intersection.
   const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢|我正在?看表格?呢),?/u.exec(words)?.[0] ?? ''
   const request = words.slice(frame.length)
-  const command = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
+  const command = /^(?:[嗯啊哎唉哦],?)?(?:请(?:你|帮忙|帮我)?|帮我|帮忙|替我|给我|麻烦(?:你|帮忙|帮我)?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
+  const front = !command && /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:修改|改|调整)(?:一下|下)?/u.exec(request)
+  const action = command || front || undefined
   if (frame && !command) return
   // A record-first instruction must end with a request and retain the
   // same construction in both readings. Never strip a conversational
   // prefix to invent a record or interpret a bare statement as an edit.
-  const body = request.slice(command?.[0].length ?? 0)
-  if (!command && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
+  const body = request.slice(action?.[0].length ?? 0)
+  if (!action && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
       /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(body))) return
-  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?(改[成为到]|设[成为]|调到|换成)([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
   const [,record,locator,link,measure,ending='',verb,value] = match
+  // Keep the entire introduction and the second half of a split
+  // verb until the resolver has ruled out a longer literal name.
+  const direct = verb!.startsWith('直接')
+  if (Boolean(front) !== (verb!.length === 1) || (direct || ending) && !action) return
+  const extended = frame || ending || direct || front || /帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // Ordinary possessives retain their existing literal resolution.
-  if (link && !frame && !ending) return
-  if (ending && !command) return
+  if (link && !extended) return
   const subject = record! + locator! + measure!
-  if ((frame || ending) && /看|查|核对|确认|读出|告诉|建议|他说|想要|会不会|是否|怎么|只要|先别|不做|[这那]样|上次|如果|或者/u.test(subject))
+  if (extended && /看|查|核对|确认|读出|告诉|建议|他说|想要|会不会|是否|怎么|只要|先别|不做|[这那]样|上次|如果|或者|直接|应该|已经|[把将改想给让我你他她谁没要]|别人|每个|所有|再说|之前|还是|然后/u.test(subject))
     return
   // In a two-character record like 和田 or 仁和, 和 cannot join
   // two names. The locator still requires a single exact live label,
@@ -417,9 +423,9 @@ function locatedAssignment(words: string): TableRequest | undefined {
       /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
-  const locationCue = command && (frame || ending)
-    ? {lead:(frame + command[0]).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
-  return {kind:'numbers',locator,...(locationCue && {locationCue}),...(!command && {recordFirst:true as const}),
+  const locationCue = action && extended
+    ? {lead:(frame + action[0]).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
+  return {kind:'numbers',locator,...(locationCue && {locationCue}),...(!action && {recordFirst:true as const}),
     changes:[{target:record+'的'+measure,op:'set',amount}]}
 }
 
