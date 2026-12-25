@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { observationComparison } from '../packages/dsh-research-task-runtime/workbench-observation-page.js'
 import { prepareWorkbenchWebpages } from '../packages/dsh-research-task-runtime/workbench-webpage.js'
 import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/html-artifact.js'
+import { acceptArtifactOutput } from '../packages/dsh-research-task-runtime/artifact-output.js'
 import { componentDataStatusDefinitions } from '../scripts/lib/component-data-status.mjs'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
@@ -560,6 +561,42 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
       })
   },65000)
+
+  it('keeps full USGS event rows, filter state and the date selector on the trailing edge',async()=>{
+    const result=await client.query({operation:'query',source:'usgs-earthquakes',parameters_json:JSON.stringify({minMagnitude:1,limit:12})})
+    expect(result.quality).toBe('source-response')
+    expect(result.records.length).toBeGreaterThan(6)
+    const items=result.records.map(r=>({
+      object:r.place||r.id,date:r.time,event:'震级 '+r.magnitude,
+      focus:r.id+' · '+r.latitude+'°, '+r.longitude+'°',window:'最近 24 小时',
+      status:Number.isFinite(r.depth)?(r.depth<70?'浅源':'70 km 及以上'):'深度未知'
+    }))
+    const data={version:1,type:'market',variant:'events',title:'USGS · 事件记录',asOf:result.receivedAt,
+      sources:[{label:result.source,url:result.documentation}],items}
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    expect(output).toBeTruthy()
+    await verify({data,output},async f=>{
+      const agenda=f.locator('.event-agenda')
+      const rows=agenda.locator('[data-event-row]:not([hidden])')
+      expect(await rows.count()).toBe(items.length)
+      for(const [i,source] of items.entries()){
+        const line=await rows.nth(i).textContent()
+        for(const value of Object.values(source))expect(line).toContain(value)
+      }
+      const date=agenda.locator('[data-event-date-filter]')
+      const box=await date.boundingBox(),bar=await agenda.locator('[data-market-toolbar]').boundingBox()
+      expect(Math.abs(box.x+box.width-bar.x-bar.width)).toBeLessThan(2)
+      await date.selectOption(items[0].date)
+      const count=items.filter(r=>r.date===items[0].date).length
+      expect(await rows.count()).toBe(count)
+      const detail=JSON.parse(await agenda.getAttribute('data-workbench-chart-view'))
+      await agenda.locator('[data-event-reset]').click()
+      expect(await rows.count()).toBe(items.length)
+      await agenda.evaluate((node,detail)=>node.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),detail)
+      expect(await date.inputValue()).toBe(items[0].date)
+      expect(await rows.count()).toBe(count)
+    })
+  },60000)
 
   it('groups verified USGS events by depth and keeps the selected magnitude linked across map projections',async()=>{
     await observation('用 USGS 做个地震工作台，最近 24 小时全球 4.5 级及以上，最多 50 条。按深度分成小于70公里、70至不足300公里、300公里及以上三组，组内看震级分布，点选后在地图定位，能查原始事件页。每半小时更新。','分层震级',

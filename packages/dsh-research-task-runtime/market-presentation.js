@@ -4,6 +4,26 @@ html{height:100%;background:var(--sherlock-surface)}
 body[data-sherlock-market]{min-height:100%;background:var(--sherlock-surface)!important;backdrop-filter:none!important;overflow:auto}
 body[data-sherlock-market="table"] td>a[aria-label^="打开链接："]{display:inline-block;max-inline-size:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 body[data-sherlock-market] small{font-size:11px}
+/* View changes stay together at the leading edge. Period controls
+   keep their own trailing edge, including after wrapping. */
+body[data-sherlock-market] [data-market-toolbar]{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px!important;min-width:0;max-width:100%;box-sizing:border-box;padding-block:0 8px!important;border-bottom:1px solid var(--sherlock-border)!important;margin:0 0 8px!important}
+body[data-sherlock-market] [data-market-toolbar] :is(label,select,input,button){min-width:0;max-width:100%;box-sizing:border-box}
+body[data-sherlock-market] [data-market-toolbar] :is(select,button,input:not([type=checkbox])){min-height:26px!important;font-size:12px!important}
+body[data-sherlock-market] [data-market-toolbar] :is(button,input,select):focus-visible{outline:2px solid var(--sherlock-control-primary)!important;outline-offset:-2px}
+body[data-sherlock-market] [data-market-toolbar]>[data-market-time]{margin-inline-start:auto!important}
+body[data-sherlock-market] .event-agenda .event-filters select{max-width:min(42vw,210px)!important;min-width:min(86px,32vw)}
+body[data-sherlock-market] .event-agenda .event-filters [data-market-time]{max-width:min(55vw,265px)!important}
+body[data-sherlock-market] [data-market-toolbar] [data-market-views]{display:flex;align-items:center;gap:2px;max-width:100%;flex-wrap:wrap}
+@layer ework-workbench {
+body[data-sherlock-market] [data-market-toolbar] [data-market-views] button{color:var(--sherlock-muted)!important;font-weight:500!important;background:transparent!important;border:0!important;padding:2px 8px!important;border-radius:5px!important}
+body[data-sherlock-market] [data-market-toolbar] [data-market-views] button:hover{background:var(--sherlock-control-bg)!important;color:var(--sherlock-text)!important}
+body[data-sherlock-market] [data-market-toolbar] [data-market-views] button[aria-pressed="true"]{color:var(--sherlock-control-on-primary)!important;background:var(--sherlock-control-primary)!important;font-weight:600!important}
+body[data-sherlock-market] [data-market-toolbar] :is(select,[data-market-views])[hidden]{display:none!important}
+@media(max-width:315px){
+ body[data-sherlock-market] [data-market-toolbar] [data-market-views] button{padding-inline:5px!important}
+ body[data-sherlock-market] .event-agenda .event-filters [data-market-time]{font-size:11px!important;padding-inline:5px!important}
+}
+}
 body[data-sherlock-market] details{margin:6px 0 0;padding:0;border-top:.5px solid var(--sherlock-border)}
 body[data-sherlock-market] details>summary{display:flex;align-items:center;gap:6px;min-height:32px;padding:5px 8px;border-radius:4px;list-style:none;font-size:11px;line-height:20px;cursor:pointer}
 body[data-sherlock-market] details>summary::-webkit-details-marker{display:none}
