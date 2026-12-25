@@ -1671,6 +1671,31 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('resolves redundant dataset labels from real receipts without copying model dates or records',async()=>{
+    const {observedSourceViews}=await import('../packages/dsh-research-task-runtime/workbench-source-views.js')
+    const {resolveObservedWorkbenchDatasets}=await import('../packages/dsh-research-task-runtime/workbench-observed-refresh.js')
+    const args={operation:'query',source:'crossref',parameters_json:JSON.stringify({issn:'0885-2308',limit:20})}
+    const response=await client.query(args)
+    const observed=[{tool:'public_data_query',args,response}]
+    const [{sourceRef}]=observedSourceViews(observed)
+    const id='publications',label=response.records[0].journal
+    const fields=[{key:'title',label:'论文标题'},{key:'authors',label:'原署名'},{key:'time',label:'出版日'},{key:'doi',label:'DOI'}]
+    const reference={id,label,fields,identity:'doi',sourceRef}
+    const resolve=extra=>resolveObservedWorkbenchDatasets({sharedDatasets:[{...reference,...extra}]},observed)
+    const expected=resolve({})
+    const result=resolve({asOf:response.receivedAt.slice(0,10),note:response.timeMeaning})
+    expect(result.plan).toEqual(expected.plan)
+    expect(result.references.get(id)).toEqual(reference)
+    const [dataset]=result.plan.sharedDatasets
+    expect(dataset.records.map(r=>r.id)).toEqual(response.records.map(r=>r.doi))
+    expect(dataset.records.map(r=>r.time)).toEqual(response.records.map(r=>r.time))
+    expect(dataset.asOf).toContain('获取于 '+response.receivedAt.slice(0,16).replace('T',' '))
+    expect(dataset.asOf).toContain('未提供统一数据时点')
+    expect(()=>resolve({records:response.records})).toThrow('sourceRef')
+    expect(()=>resolve({asOf:response.records})).toThrow('sourceRef')
+    expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
+  },55000)
+
   it('shows the limits of an online subscription and follows exact shared bylines within the real batch',async()=>{
     const params={issn:'0957-4174',limit:20}
     const args={operation:'query',source:'sciencedirect-online',parameters_json:JSON.stringify(params)}

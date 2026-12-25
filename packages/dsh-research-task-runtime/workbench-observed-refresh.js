@@ -18,7 +18,8 @@ const rollingPublicSources=new Map([
  ['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
 ])
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
-const sourceDay=response=>[response?.dataTime,response?.asOf].find(value=>typeof value==='string'&&value.trim())??'来源未提供数据时点'
+const unknownDay='来源未提供数据时点'
+const sourceDay=response=>[response?.dataTime,response?.asOf].find(value=>typeof value==='string'&&value.trim())??unknownDay
 
 // A date-bound query stays date-bound even if its result happens to contain
 // the last trading day. An open-ended provider query can acquire a new record.
@@ -60,6 +61,16 @@ export function replayableParentRecords(records,tools,original,panel){
  return observedWorkbenchSourceEntries(records).filter(entry=>canReplay(entry,tools)&&sourceChoiceMatches(original,entry))
   .map(({tool,args,response})=>({tool,args,response}))
 }
+// A receipt time describes when we retrieved a collection. It is not
+// the publication date of every item (e.g. Crossref partial dates).
+function datasetTime(response){
+ const supplied=sourceDay(response)
+ const stamp=response?.receivedAt
+ if(supplied!==unknownDay||response?.quality!=='source-response'||
+    typeof stamp!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u.test(stamp)||!Number.isFinite(Date.parse(stamp)))return supplied
+ return '获取于 '+stamp.slice(0,16).replace('T',' ')+' UTC · 来源未提供统一数据时点'
+}
+
 function datasetFromSource(declaration,entry){
  const {id,label,identity='id',fields}=declaration
  if(!Array.isArray(fields)||!fields.length||!entry.fields.includes(identity)||
@@ -67,7 +78,7 @@ function datasetFromSource(declaration,entry){
  const keys=fields.map(field=>field.key)
  if(identity!=='id'&&entry.fields.includes('id'))throw Error('来源已有 id，请沿用原始业务编号')
  const records=entry.rows.map(row=>Object.fromEntries([['id',row[identity]],...keys.filter(key=>key!=='id').map(key=>[key,row[key]])]))
- return validateWorkbenchDatasets([{id,label,fields,records,asOf:sourceDay(entry.response),note:entry.label}])[0]
+ return validateWorkbenchDatasets([{id,label,fields,records,asOf:datasetTime(entry.response),note:entry.label}])[0]
 }
 export function resolveObservedWorkbenchDatasets(plan,observed){
  const references=new Map()
@@ -76,9 +87,15 @@ export function resolveObservedWorkbenchDatasets(plan,observed){
  const sharedDatasets=plan.sharedDatasets.map(declaration=>{
   if(!object(declaration)||!Object.hasOwn(declaration,'sourceRef'))return declaration
   const entry=entries.find(item=>item.sourceRef===declaration.sourceRef)
-  if(!entry||Object.keys(declaration).some(key=>!['id','label','sourceRef','identity','fields'].includes(key)))throw Error('共同数据 sourceRef 仅使用本轮来源目录、id、label、identity 和 fields，记录及时点由宿主读取')
-  references.set(declaration.id,declaration)
-  return datasetFromSource(declaration,entry)
+  // Dataset descriptions often carry a redundant date and source
+  // label. Never accept either as evidence or keep them in the replay.
+  const {asOf,note,...reference}=declaration
+  if(!entry||asOf!==undefined&&(typeof asOf!=='string'||asOf.length>500)||
+     note!==undefined&&(typeof note!=='string'||note.length>8000)||
+     Object.keys(reference).some(key=>!['id','label','sourceRef','identity','fields'].includes(key)))
+   throw Error('共同数据 sourceRef 仅使用本轮来源目录、id、label、identity 和 fields，记录及时点由宿主读取')
+  references.set(reference.id,reference)
+  return datasetFromSource(reference,entry)
  })
  return {plan:{...plan,sharedDatasets},references}
 }
@@ -89,7 +106,7 @@ function exactSharedSource(dataset,entries){
  const matches=[]
  for(const entry of entries){
   const name=entry.response.source
-  if(typeof name!=='string'||!name||!dataset.note.includes(name)||dataset.asOf!==sourceDay(entry.response)||
+  if(typeof name!=='string'||!name||!dataset.note.includes(name)||dataset.asOf!==datasetTime(entry.response)||
      dataset.records.length!==entry.rows.length||!keys.length||!keys.every(key=>entry.fields.includes(key)))continue
   // Certify the entire keyed projection, including every row and business
   // field. A coincidentally matching price, date or provider label cannot bind.
