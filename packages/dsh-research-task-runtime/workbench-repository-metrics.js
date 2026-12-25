@@ -10,7 +10,7 @@ export function separateRepositoryMetrics(text){
   if(/(?:仓库名|项目名|仓库叫|项目叫)(?:为|是)?\s*$/u.test(head))return token
   const rest=head+' '+text.slice(start+token.length)
   if(!/[\w.-]+\/[\w.-]+/u.test(rest)||
-     !/(?:比[率例值]|倍数|百分比|算式|相除|计算|排序|排名|原数|指标|分[母子])/iu.test(rest)&&!/[比按算看]\s*$/u.test(head))return token
+     !/(?:比[率例值]|之比|多少倍|几倍|倍数|百分比|算式|相除|计算|排序|排名|原数|指标|分[母子])/iu.test(rest)&&!/[比按算看]\s*$/u.test(head))return token
   return a+'÷'+b
  })
 }
@@ -28,7 +28,7 @@ export function repositoryRatio(raw){
  const choices=[]
  for(const hit of scaled?[scaled]:text.matchAll(fraction)){
   const before=text.slice(0,hit.index).split(/[。，,；]/u).at(-1)
-  if(/(?:不要|不用|不需|别|不想|忽略|无需|不看|不算|排除).{0,12}$/u.test(before))continue
+  if(/(?:不要|不用|不需|(?<![分区])别|不想|忽略|无需|不看|不算|排除).{0,12}$/u.test(before))continue
   const tail=text.slice(hit.index+hit[0].length).split(/[。，,；]/u)[0].trimStart().slice(0,18)
   // Listing two fields is not enough. In “两项各自的占比” the
   // denominator is the sum across projects for each individual field.
@@ -36,7 +36,7 @@ export function repositoryRatio(raw){
    const literal=/(?:除以|÷|比上)/u.test(hit[0])
    const divided=hit[0].includes('/')&&(/排名|排序|排[序一下名]|高低|从高到低|分[子母]|计算/u.test(text)||/[按算看]\s*$/u.test(before))
    const percent=hit[0].includes('占')&&/^(?:的?百分比|的?比例|多少|几成|的?百分之几|的?比[率重])/u.test(tail)
-   if(!literal&&!divided&&!percent&&!/^(?:的)?(?:百分比|比值|比率|比例|多少倍|几倍|倍数|之比|比重|%)/u.test(tail))continue
+   if(!literal&&!divided&&!percent&&!/^(?:的|是|约是|约为|为)?\s*(?:百分比|比值|比率|比例|多少倍|几倍|倍数|之比|比重|%)/u.test(tail))continue
   }
   const a=column(hit[scaled?3:1]),b=column(hit[2])
   if(a===b)continue

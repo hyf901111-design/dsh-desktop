@@ -75,6 +75,8 @@ it('distinguishes a ratio within each repository from a share of the group or a 
  const base='用 GitHub 做个工作台，跟踪 ggml-org/whisper.cpp、k2-fsa/sherpa-onnx 和 FunAudioLLM/SenseVoice。'
  for(const [phrase,recipe] of [
   ['按 Forks/Stars 的比例排序并看详情','ratio: 2/1 %'],
+  ['每个项目的 Forks / Stars 之比','ratio: 2/1 1'],
+  ['分别看每个项目的 Stars/Forks 是多少倍','ratio: 1/2 1'],
   ['每百个 Star 对应多少个 Fork，哪个项目最多？','ratio: 2/1 100'],
   ['按每 1000 Stars 有几个 Forks 比较','ratio: 2/1 1000'],
   ['Stars 除以 Forks 的倍数','ratio: 1/2 1'],
@@ -93,7 +95,7 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   expect(planningBindings(text).note).toContain('已支持 '+recipe)
   expect(cleanComposition(reading.rows)).toEqual(reading.rows)
  }
- for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','不用算 Forks/Stars 的比值，只看排名']){
+ for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','分别看项目，别算 Stars/Forks 是几倍','不用算 Forks/Stars 的比值，只看排名']){
   const text=base+phrase
   const [panel]=planningBindings(text).views
   expect(panel.publicData.requests).toHaveLength(3)
