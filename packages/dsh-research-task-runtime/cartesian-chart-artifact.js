@@ -175,7 +175,14 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
       for(const [i,label] of labels.entries()) {
         if(!label)continue;
         const value=spec.series[0].values[i],point=pos(value);
-        const y=kind==='bar'&&value<0?Math.min(h-bottom-2,point+13):Math.max(11,point-7);
+        // A clamped negative label straddles the bar end when the
+        // observation is close to the plot floor. Use a full line inside
+        // a tall bar, or the clear space above zero for a short one.
+        let y=Math.max(11,point-7);
+        if(kind==='bar'&&value<0){
+          if(point+17<=h-bottom)y=point+14;
+          else y=point-pos(0)>=22?point-7:pos(0)-7;
+        }
         observations.push(node('text',{class:'observation-label',x:cat(i),y,'text-anchor':'middle','pointer-events':'none','aria-hidden':'true'},[label]));
       }
     }

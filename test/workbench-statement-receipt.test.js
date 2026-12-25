@@ -5,6 +5,7 @@ import {verifiedBindingChoice,annualStatementOffer,bindingPlanningContext,expand
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {compositionData} from '../packages/dsh-research-task-runtime/composition-data.js'
+import {cartesianChartSvg} from '../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
 
 // Opt in with a local JSON export containing the original user event,
 // public quotes and consolidated income tool calls and results (events),
@@ -123,6 +124,18 @@ it.runIf(receipt)('reads numeric fiscal years and column units without flattenin
  expect(cards[2].columns.at(-1)).toContain('合并净利率（%）')
  expect(cards[2].rows.map(r=>r.at(-1))).toEqual(recordsByYear.map(group=>group[0][5]))
  expect(cards[3].series[0].values).toEqual(gap.content.rows.map(r=>r.gap))
+ const series=cards[3].series.map(s=>({...s,values:s.values.map(v=>Number(v.toFixed(2)))}))
+ for(const height of [160,240]){
+  const {elements}=cartesianChartSvg({...cards[3],series},620,[true],height)
+  const labels=elements.filter(e=>e.attributes.class==='observation-label')
+  const bars=elements.find(e=>e.tag==='g'&&e.attributes['data-series']===0).children.filter(e=>e.tag==='rect')
+  expect(labels).toHaveLength(periods.length)
+  for(const [i,mark] of labels.entries()){
+   const {y,height:h}=bars[i].attributes
+   const baseline=mark.attributes.y
+   expect([y,y+h].every(edge=>baseline<=edge-5||baseline>=edge+13)).toBe(true)
+  }
+ }
  expect(plan(request+' 使用分组柱图。')[0].variant).toBe('groupedBar')
  expect(JSON.stringify(panels)).toEqual(before)
 })
