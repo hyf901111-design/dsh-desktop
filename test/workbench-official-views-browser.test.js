@@ -290,6 +290,26 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         expect(await control('cover-input').inputValue()).toBe('80')
         await verifyCut(at)
+        const page=host.page()
+        const initial=page.viewportSize()
+        await page.setViewportSize({width:288,height:330})
+        const list=host.locator('.cov-list')
+        const visible=()=>list.evaluate(box=>{
+          const edge=box.getBoundingClientRect()
+          return [...box.children].filter(child=>{
+            const r=child.getBoundingClientRect()
+            return r.top>=edge.top-1&&r.bottom<=edge.bottom+1
+          }).map(el=>el.querySelector('.cov-name').textContent)
+        })
+        await control('cover-prev').waitFor({state:'visible'})
+        expect((await visible()).length).toBeGreaterThanOrEqual(2)
+        const before=await view()
+        for(const [button,i]of [['cover-next',rows.length-1],['cover-prev',0]]){
+          for(let j=0;j<rows.length&&await control(button).getAttribute('aria-disabled')!=='true';j++)await control(button).click()
+          expect(await visible()).toContain(rows[i][0])
+          expect(await view()).toEqual(before)
+        }
+        await page.setViewportSize(initial)
         const slider=control('cover-track')
         await slider.press('ArrowRight')
         expect((await view()).cover).toBe('81%')

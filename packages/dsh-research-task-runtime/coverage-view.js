@@ -19,9 +19,9 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  const level=goalMode?Number(goal.replace(/[>%]/gu,'')):undefined
  const card=el(slot,'div','coverage')
  card.style.setProperty('--digits',Math.max(74,number(ranked[0].n).length*8.5)+'px')
- const label=d.name+' · '+ranked.length+unitName+'合计'
  const head=el(card,'div','cov-head')
- el(head,'span','cov-scope',label)
+ const heading=el(head,'span','cov-scope',d.name+' · '+ranked.length+unitName)
+ el(heading,'span','','合计')
  const tools=el(head,'div','cov-tools')
  const select=el(tools,'select')
  select.dataset.key='cover-mode'
@@ -102,7 +102,7 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  const labels=el(card,'div','cov-line cov-label')
  el(labels,'span','','#')
  const description=el(labels,'span','cov-steps')
- el(description,'span','',noun==='包名'||noun==='仓库'?noun:'名称')
+ const labelTitle=el(description,'span','cov-label-title',noun==='包名'||noun==='仓库'?noun:'名称')
  el(description,'span','cov-guide','累计进度')
  for(const text of [d.name,'单项占比','累计'])el(labels,'span','',text)
  const list=el(card,'div','cov-list')
@@ -138,6 +138,27 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  // saving intermediate values. On commit the host recomputes all linked
  // views against this same measure, including an open project inspector.
  const entries=Array.from(list.children)
+ // A compact frame may hide both ends of the ranking. Move the visible
+ // rows without changing the selected threshold, including on a trackpad
+ // where scroll bars are normally hidden.
+ const pager=el(labelTitle,'span','cov-pages')
+ const pageBy=direction=>{
+  if((direction<0&&list.scrollTop<=1)||(direction>0&&list.scrollTop+list.clientHeight>=list.scrollHeight-1))return
+  const box=list.getBoundingClientRect()
+  const delta=direction>0?
+   entries.find(el=>el.getBoundingClientRect().bottom>box.bottom+1)?.getBoundingClientRect().top-box.top:
+   entries.findLast(el=>el.getBoundingClientRect().top<box.top-1)?.getBoundingClientRect().bottom-box.bottom
+  list.scrollTop+=Number.isFinite(delta)&&direction*delta>1?delta:direction*list.clientHeight
+  updatePages()
+ }
+ const back=named(btn(pager,'','',()=>pageBy(-1),'cover-prev'),'查看前面的排名')
+ const next=named(btn(pager,'','',()=>pageBy(1),'cover-next'),'查看后面的排名')
+ function updatePages(){
+  const start=list.scrollTop
+  back.setAttribute('aria-disabled',String(start<=1))
+  next.setAttribute('aria-disabled',String(start+list.clientHeight>=list.scrollHeight-1))
+ }
+ list.addEventListener('scroll',updatePages,{passive:true})
  const original=level??count
  const condition=v=>goalMode?(strict?'>':'')+v+'%':String(v)
  let pending
@@ -169,10 +190,13 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  // Limit scrolling to the rows. Recalculate after the toolbar, the
  // question or the selected item wraps at a new card width.
  function reveal(row){
-  const top=Math.ceil(list.getBoundingClientRect().top+window.scrollY)+10
+  pager.hidden=true
+  const space=()=>window.innerHeight-Math.ceil(list.getBoundingClientRect().top+window.scrollY)-9
   // Prefer a whole number of rows, also when package names wrap.
-  const max=Math.max(80,Math.min(520,window.innerHeight-top))
   const selected=entries.indexOf(row),sizes=entries.map(el=>el.getBoundingClientRect().height)
+  pager.hidden=sizes.reduce((a,b)=>a+b,0)<=Math.max(80,Math.min(520,space()))+1
+  const pair=sizes[selected]+(sizes[selected-1]??sizes[selected+1]??0)
+  const max=Math.max(80,Math.min(pair,148),Math.min(520,space()))
   let height=sizes[selected]
   let first=selected
   while(first&&height+sizes[first-1]<=max)height+=sizes[--first]
@@ -181,6 +205,7 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
   const item=row.getBoundingClientRect(),box=list.getBoundingClientRect()
   if(item.bottom>box.bottom)list.scrollTop+=item.bottom-box.bottom
   else if(item.top<box.top)list.scrollTop-=box.top-item.top
+  updatePages()
  }
  draw(original,count,false)
  ui.onResize(card,()=>reveal(list.querySelector('[data-cut]')))
@@ -323,11 +348,41 @@ export const coverageStyle=`
  .cov-line .cov-step{display:block;height:4px}
  .cov-line .cov-step::after{top:-1px;bottom:-1px}
 }
-@container (max-width:280px){
+@container (max-width:246px){
  .cov-line{grid-template-columns:17px minmax(0,1fr) 54px;gap:1px 5px}
  .cov-line .cov-steps{grid-area:1/2;display:block}
  .cov-line .cov-through,.cov-label>:last-child{grid-column:3;grid-row:1 / span 2}
  .cov-line .cov-step,.cov-label>:nth-child(3){display:none}
  .cov-line b{grid-area:2/2;text-align:left}
+}
+.cov-label .cov-steps{position:relative}
+.cov-pages{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;margin-left:4px}
+.cov-pages button{border:1px solid var(--rule);color:var(--sherlock-text);border-radius:4px;width:24px;height:23px;display:grid;place-items:center;padding:0}
+.cov-pages button::before{content:'';width:7px;height:7px;border-top:1.5px solid currentColor;border-left:1.5px solid currentColor;transform:translateY(2px) rotate(45deg)}
+.cov-pages button:last-child::before{transform:translateY(-2px) rotate(225deg)}
+.cov-pages button[aria-disabled=true]{cursor:default;opacity:.48}
+.cov-pages button:not([aria-disabled=true]):hover{color:var(--primary);background:var(--wash)}
+.cov-label .cov-label-title{display:inline-flex;align-items:center;white-space:nowrap;gap:1px}
+@container (max-width:430px){
+ .cov-steps .cov-name{line-height:17px}
+ .coverage .cov-line .cov-steps{gap:2px}
+ .coverage .cov-answer-label{flex-basis:auto;order:2}
+ .coverage .cov-answer{align-items:baseline}
+ .coverage .cov-read{row-gap:1px}
+}
+@container (max-width:306px){
+ .cov-label>:first-child,.cov-scope>span{display:none}
+ .coverage .cov-label .cov-steps{grid-area:1 / 1 / 2 / 3}
+ .cov-head{column-gap:4px}
+}
+@media (max-height:380px){
+ .coverage .cov-line:not(.cov-label){min-height:31px;padding-block:4px;font-size:12px}
+ @container (max-width:430px){
+  .coverage .cov-step{display:none}
+  .coverage .cov-steps{display:block}
+ }
+ .cov-explain{margin-bottom:4px}
+ .cov-head{margin-bottom:4px}
+ .cov-track{margin:10px 8px 8px;height:12px}
 }
 `
