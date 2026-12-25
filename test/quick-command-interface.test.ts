@@ -1418,6 +1418,33 @@ it('requires an active search and an agreed literal to change keywords in place'
     expect(await state()).toMatchObject({violations:[]})
   } finally {await page.close()}
 })
+it('removes a spoken list location only after a lookup verb and checks both filter and literal',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const input=page.locator('.st-search input')
+    for(const [text,status,term] of [
+      ['把状态改成已开启，搜索列表里的校对','enabled','校对'],
+      ['状态改成已暂停再查找当前列表中的下周汇总','paused','下周汇总'],
+      ['把任务状态切到已完成，检索一下这个列表里面的下载进度','completed','下载进度'],
+      ['把状态换成已开启，关键词改成列表里的校对','enabled','列表里的校对'],
+      ['把状态改成已暂停，搜索“列表里的校对”','paused','列表里的校对'],
+    ] as const){
+      await run(text,text.replace('，',''))
+      expect((await get({})).selected,text).toMatchObject({status})
+      expect(await input.inputValue(),text).toBe(term)
+    }
+    for(const other of ['把状态改成已开启搜索列表里的','把状态改成已开启搜索列表里的复盘','把状态改成已开启搜索列表里的安排然后停用']){
+      await run('把状态改成已开启搜索列表里的安排',other).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'paused'})
+      expect(await input.inputValue()).toBe('列表里的校对')
+    }
+    await run('把状态改成已开启搜索列表里的','把状态改成已开启搜索列表里的').catch(()=>{})
+    expect((await get({})).selected).toMatchObject({status:'paused'})
+    expect(await input.inputValue()).toBe('列表里的校对')
+    expect(await state()).toMatchObject({focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps literal list searches intact across field pauses and explicit character counts',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{

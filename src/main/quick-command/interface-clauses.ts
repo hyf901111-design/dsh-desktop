@@ -45,6 +45,13 @@ export function spokenSearchEnd(value: string) {
   return !searchWordEnding.test(value) && /^[\p{L}\d_.-]{2,60}[呗吧]$/u.test(value) ? value.slice(0,-1) : value
 }
 
+// The object following 搜 or 查找 can include the list location. Keep
+// assignments and quoted text verbatim, including a literal “列表里的…”.
+export function lookupObject(text: string) {
+  const object = text.replace(/^(?:这个|当前(?:的)?)?列表(?:里面?|中|内)的/u, '')
+  return /^(?:“[^“”]+”|「[^「」]+」|"[^"]+")$/u.test(object) ? object.slice(1, -1) : object
+}
+
 // A trailing inspection is not dictation. Accept a search predicate only
 // when its boundaries are closed. Never use homophones to invent a keyword.
 export function searchLiteral(raw: string) {
@@ -61,7 +68,7 @@ export function searchLiteral(raw: string) {
     /^(?:(?:名字|名称|标题|文件名)(?:里|中|上|里面)?)?(?:含有?|包含|带(?:着|有)?|有)(.+?)的(?:那[些几]|这[些几])?(?:项目|条目|(?:定时)?任务|文件|插件|技能|应用|结果)?(?:给我|就好|就行)?$/u.exec(
       body,
     )
-  const term = (explicit?.[1] ?? containment?.[1] ?? body).replace(/^[“「‘"']([^“”「」‘’"']+)[”」’"']$/u, '$1')
+  const term = (explicit?.[1] ?? containment?.[1] ?? lookupObject(body)).replace(/^[“「‘"']([^“”「」‘’"']+)[”」’"']$/u, '$1')
   if (
     !term ||
     term.length > 60 ||

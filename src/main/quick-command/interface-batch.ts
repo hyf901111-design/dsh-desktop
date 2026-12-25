@@ -6,7 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
-import { searchWordEnding, spokenSearchEnd } from './interface-clauses'
+import { lookupObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
 import { echoedTaskField, formFilter, literalFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
@@ -460,7 +460,7 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
   if (!match || glue.test(match[1]!)) return
   const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
   const facet = option(field,surface)
-  const term = assignment ? match[2]! : spokenSearchEnd(match[2]!)
+  const term = assignment ? match[2]! : lookupObject(spokenSearchEnd(match[2]!))
   const named = !assignment && searchWordEnding.test(term)
   if (!assignment && (term.length < 2 || !facet?.exact ||
       /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊呀哦嘛]$/u.test(term) ||
@@ -594,7 +594,7 @@ export function taskLookup(raw: string) {
   const picked=/^(?:我(?:想|要)?看(?:看|一下|下)?|看|只看|仅看)(已开启|已完成|已暂停|全部)的?[，,]?(?:任务)?状态[，,]?(?:选完|选好|切好|选中)(?:了)?(?:之后|以后|后)?[，,]?再(?:帮我|给我)?(?:查一下|查下|查找|检索|搜一搜|搜(?:索)?(?:一下|下)?)(.*)$/u.exec(words)
   if (picked) {
     const status=taskStatuses.find(id=>interfaceFields.status[id]===picked[1])
-    const query=spokenSearchEnd(picked[2]!)
+    const query=lookupObject(spokenSearchEnd(picked[2]!))
     if(!status||!replacementTerm(query,true)||query.length<2||
        /不|几|数[目量]|总共|有没|剩[余下]|还剩|哪些|结果|还是|或者|等下|个数|状态|能否|是否|什么|怎么|现在|先|以前|最后|再查|刚才|我想|原来|已经|取消|别动|开关|说说|关掉|重来/u.test(query))return false
     return {status,query}
@@ -607,7 +607,7 @@ export function taskLookup(raw: string) {
   if (!write && /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?!保持|不变|照旧)/u.test(action)) return false
   const find = listing && /^(?:搜索|搜一搜|搜(?!索)|查找|检索)(?:一下)?(.*)$/u.exec(action)
   if (!write && !find) return
-  const term = write ? write[1]! : spokenSearchEnd(find![1]!)
+  const term = write ? write[1]! : lookupObject(spokenSearchEnd(find![1]!))
   const status = taskStatuses.find(id => interfaceFields.status[id] === head[1])
   if (!status || !replacementTerm(term,!write) || /[\r\n?？]|撤|别动|不对|先不|或者|之后|换回|改到|还有|稍后|等一等|先停|照旧|保持|不变|说说|刚才|他说|同事说|如果/u.test(words) ||
       (!write && (term.length < 2 || /^(?:词|框|栏|一下|一搜)/u.test(term)))) return false
@@ -625,7 +625,7 @@ function taskFilterLookup(raw: string): Cell[] | false | undefined {
   const head = match[1]!.replace(/[，,]/gu,'').replace(/^[你您]/u,'').replace(/选中(?=已开启|已完成|已暂停|全部|全局任务|组件任务)/u,'选')
   const cells = literalTaskAssignments(head)
   if (cells?.length !== 1) return
-  return taskSearchCells(cells[0]!,spokenSearchEnd(match[2]!))
+  return taskSearchCells(cells[0]!,lookupObject(spokenSearchEnd(match[2]!)))
 }
 
 function taskSearchCells(field:Cell,term:string):Cell[]|false|undefined{
@@ -688,7 +688,7 @@ function linkedTaskEdits(raw:string) {
   const word=remaining.slice(verb[0].length)
   const tail=/([，, ]*)(现在就做|谢谢你?|就好|就行)$/u.exec(word)
   const term=tail?word.slice(0,tail.index):word
-  const literal=action?spokenTaskTerm(verb[0],term):spokenSearchEnd(term)
+  const literal=action?lookupObject(spokenTaskTerm(verb[0],term)):spokenSearchEnd(term)
   if(!literal||!taskSearchCells(first.cell,literal)||/现在就|谢谢|马上|执行|回到|发给|打开|等下|是吗|改回|点击|新建|密码|可以|已经|要不|才对|就是|的意思|这[个组]词|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(literal))return
   return {first,second:{cell:{field:'search',id:literal},literal:!verb[0].endsWith('射程')},ending:tail?.[2]??'',boundary:!!tail?.[1],particle:term.match(/[啊吧呗]$/u)?.[0]}
 }
