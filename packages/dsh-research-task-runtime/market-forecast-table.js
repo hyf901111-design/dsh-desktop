@@ -11,7 +11,7 @@ export function forecastTableLayout(data,escape){
  const year=new Set(),offset=new Set()
  for(const row of rows){
   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(row[0])||
-     !/^\d{4}-\d\d-\d\d \d\d:\d\d UTC[+-]\d\d:\d\d$/u.test(row[1]))return
+     !/^\d{4}-\d\d-\d\d \d\d:\d\d UTC(?:[+-]\d\d:\d\d)?$/u.test(row[1]))return
   year.add(row[0].slice(0,4))
   year.add(row[1].slice(0,4))
   offset.add(row[1].slice(17))
