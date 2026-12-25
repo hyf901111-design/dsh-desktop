@@ -68,6 +68,19 @@ it('does not perform an earlier control when the same turn ends in cancellation'
     expect(withdrawnRequest(sample),sample).toBe(false)
 })
 
+it('holds a reported, deferred or withdrawn command as a single turn',()=>{
+  for(const words of ['领导刚刚在群聊里说帮我打开研究看板','她希望你选中已完成',
+    '前面我提到搜索框里面的字清空','请过一会儿再切到笔记','在列表里检索文档的话呢',
+    '搜索栏里面输入的字清空会执行吗','先选中应用再将关键词换成产品然后告诉大家',
+    '在这个列表里搜节假日，还是不搜了。']){
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(interfaceVeto(words),words).toBe(true)
+  }
+  for(const words of ['列表里搜「领导说」','输入前面提到的内容','在列表里找「过一会儿再说」',
+    '在搜索框输入会执行吗','输入他想让你选择应用然后告诉大家','在列表里搜“还是不搜了”'])
+    expect(withdrawnRequest(words),words).toBe(false)
+})
+
 it('blocks a denial before any action but preserves it inside a lookup or dictation',()=>{
   for (const introduction of ['我没说','哎，刚才我可没。说过','他根本没讲','我们并没让你']) {
     for (const action of ['再找一下上周简报','切到笔记','帮我在列表里搜报表','把搜索框清空'])

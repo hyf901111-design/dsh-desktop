@@ -47,7 +47,7 @@ export function cancelledControl(text: string, partial = false) {
 // Keep the speaker and the optional time / recipient as one attribution.
 // Used on partials as well as final transcripts. Do not match a person's
 // name or a quotation embedded in a dictated message.
-export const reportedSpeaker = /^(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
+export const reportedSpeaker = /^(?:领导|上司|老板|同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:在(?:群|群聊|消息|会上|会议|电话|微信|邮件)(?:里|中|上)?|私下)?想?(?:(?:跟|对)[我你他她]们?)?(?:希望[你他她]|说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
 // A no-action lead can end as a separate utterance. The next clause
 // must describe the speaker's own mention. Plain “说说” can itself be
 // a request for information. Never scan a search term for this prefix.
@@ -94,6 +94,16 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // A second recipient, a delayed instruction or a question about the
+  // instruction applies to the entire turn. Never commit its first selector.
+  if (/^(?:嗯|啊|诶|那个|对了|请你?|先|麻烦你?|我们?|你){0,4}(?:(?:前面|先前|早先)(?:你|我|[他她]们?)?(?:提到|说过|讲过)|(?:过一?会儿?|过一阵子?|待会儿?|晚点儿?|回头|稍后|等会儿?)(?:再|才))/u.test(compact)) return true
+  if (/(?:还是|暂时|先|就|这次|现在)?不(?:搜(?:索)?|检索|查找?|筛选?|切换?|选|改|清空|点|打开)了[啊哦哈吧啦]?$/u.test(compact) ||
+      /(?:的话呢|会(?:直接|自动|马上)?执行吗|会生效吗|会怎样呢?)$/u.test(compact) ||
+      /(?:同时|然后|接着|顺便|另外|再帮我|并且?)(?:再|也|请|你|帮我|给我|直接){0,3}(?:告诉|通知|转发给|发给|分享给|发送给|发到|发送到).+/u.test(compact)) return true
+  // In “清空搜索栏里输入的内容会执行吗”, 输入 modifies a noun, so
+  // splitting at it would lose the question. Keep true dictation opaque.
+  if (/(?:搜索|检索)(?:栏|框|条)(?:里面?|中|内)?$/u.test(compact) &&
+      /输入(?:过|了)?的?(?:字|文字|内容|词|关键[字词])(?:都|全部|给我|帮我|先|直接|彻底){0,3}(?:清[空除掉]|删[除掉])(?:了)?(?:的话呢|会(?:直接|自动|马上)?执行吗|会生效吗|会怎样呢?)$/u.test(text.replace(/[\s，,。！？!?、；;]/gu,''))) return true
   // Denial can precede a perfectly formed request. Test the opening
   // only. The same words can be the literal subject of a search.
   if (/^(?:嗯|诶|哎|唉|嘿|喂|对了|那个|等下|不是|不对|刚才|刚刚|方才|之前|上次|其实|我们?|[他她]们?|你们?|人家|也|可|还|根本|并|真的|又|压根){0,8}(?:没(?:有)?|从没(?:有)?)(?:说|讲|提到|让你|请你|要求|吩咐|指示)/u.test(compact)) return true
