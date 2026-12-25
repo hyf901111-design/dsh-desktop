@@ -1767,6 +1767,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       {type:'tool/call',data:{name:'web_search',arguments:{query}}},
       {type:'tool/call',data:{name:'public_data_query',arguments:args}}
     ],observed)
+    const recorded=[{type:'tool/call',data:{name:'public_data_query',arguments:args}}]
+    const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    expect(verifiedBindingChoice(prompt,recorded,offer.views,offer.suggestion)).toBe(true)
+    for(const more of ['另查作者主页','按机构分类','包括跨刊文章','导出 Excel','翻译标题']){
+      expect(verifiedBindingChoice(prompt+more,recorded,offer.views,offer.suggestion),more).toBe(false)
+    }
     const subjectLookup=q.coverage.journal+' journal ISSN '+params.issn+' ScienceDirect'
     expect(probe(subjectLookup)?.suggestion?.card).toContain(q.coverage.journal)
     for(const other of [subjectLookup+' DOI',subjectLookup+' other journal',subjectLookup+' machine learning',

@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
+import { verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -610,7 +610,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         if(offer?.views.length)return bindingPlanningContext(request,tools,offer.views,
           offer.views.length===1&&offer.views[0].id==='income-ledger'?
            '已核对本轮证券身份、合并报表口径和完整年度。若涵盖需求，只提交一个 income-ledger，type="market"，layout="wide"，省略 compose。可选年份或公司，按同一科目比较金额及净利率差（百分点），可切换走势与原表查披露日。净利率与归母净利率分列。历史快照，不附加行情或增长速览。':
-          '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。',offer.suggestion)
+          '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。',offer.suggestion,
+          verifiedBindingChoice(human.text,reads,offer.views,offer.suggestion))
       }
       const retry=(!availableSources.length||reads[0]?.data?.name!==CREATE_TOOL)&&
         rejectedBindingPlan(human.text,reads,events.slice(currentUser+1),observedSources)
@@ -619,7 +620,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       if(continued)return bindingPlanningContext(request,tools,continued.views,[
         continued.note,!continued.suggestion&&sourceDirectory,
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'
-      ].filter(Boolean).join('\n'),continued.suggestion)
+      ].filter(Boolean).join('\n'),continued.suggestion,
+        verifiedBindingChoice(human.text,reads,continued.views,continued.suggestion))
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
         if(views.length||note)return bindingPlanningContext(request,tools,views,note)

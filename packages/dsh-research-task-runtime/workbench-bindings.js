@@ -943,7 +943,45 @@ function compactSchema(schema){
   !(key==='description' && typeof val==='string' && val.length>96)).map(([k,v])=>[k,compactSchema(v)]))
 }
 
-export function bindingPlanningContext(request,tools,views,note='',suggestion){
+// These requests need the general planner even with a matching dataset.
+// The catalog remains available for requirements outside this vocabulary.
+const extraDelivery=/另外|此外|再做|补充|加上|追加|顺便|还要|还想|另[有含加做]|同时(?:要|看|对比|给|做|生成)|以及|并给|题材|关键[词字]|筛选出|分析原因|解释|推断|预测|原因|单列|附件|下载|导出|网页|自定义|排版|样式|风格|形式|卡片|图表|折线|柱状|散点|瀑布|排行|图形|饼图|分面|单独|特定|排除|不含|不包括|只要|只需|只用|仅限|除外|仅有|只显示|只看|限于|不要|别用|禁止|必须|颜色|布局|CSV|xlsx|html|PDF|https?:/iu
+const externalPapers=/跨刊|海外|跨库|全网|域外|更多|追溯|引文|作者主页|作者信息|所有(?:其他|合作)|批次外|刊外|历史|往期|影响因子|高被引|合作网络|作者网络|作者关系图|关系网络|翻译|总结|摘要|分类|统计|按月|趋势|图谱|机构|单位|ORCID/iu
+const extraStatements=/现金流|成本|费用|毛利|营业利润|营业外|利润总额|利润表明细|销售额|分部|每股|股息|派息|分红|估值|负债|存货|研发|收益率|资产|周转|增速|增幅|同比|环比|趋势|增长|占比|中位数|平均|复合|经营性|股价|行业|汇率|英[镑文]|万[元亿]|亿元|EPS|PE\b|RO[AEIC]|贡献|拆解|原公告|原文|出处链接|来源链接|回到.*年报|会计准则/iu
+
+// Once a complete comparison is derivable there is no reason to spend
+// another model turn copying company/year rows or article metadata. Offer
+// a short receipt-based call for this step only. Asking for the underlying
+// directory restores all normal tools and panel types on the next step.
+export function verifiedBindingChoice(raw,reads,views,suggestion){
+ if(!suggestion||views.length!==1||!Array.isArray(reads)||!reads.length||reads.length>10||
+    typeof raw!=='string'||raw.length>350||views[0].separate||
+    extraDelivery.test(raw)||
+    explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
+      !e.data?.name?.startsWith('ework__')))return false
+ const one=views[0]
+ if(one.id==='journal-latest')return one.publicData?.requests?.[0]?.source==='sciencedirect-online'&&
+    !!suggestion.handoff&&!externalPapers.test(raw)
+ if(one.id!=='income-ledger'||!one.artifact?.rows?.length)return false
+ // Restrict the short path to the measures present in the audited ledger.
+ return !extraStatements.test(raw)
+}
+
+function directBindingTools(tools,one){
+ const create=tools.find(t=>t.name==='research_workbench_create')
+ const detail=tools.find(t=>t.name==='research_workbench_source_catalog')
+ if(!create||!detail)return
+ const title={type:'string',minLength:1,maxLength:80}
+ const card={type:'object',additionalProperties:false,required:['type','title','binding'],properties:{
+  binding:{type:'string',enum:[one.id]},type:{type:'string',enum:[one.type]},title,
+  layout:{type:'string',enum:['wide']}}}
+ return [{...create,description:'按当前回执创建工作台，交互对照、原值、出处及可用的刷新方式由宿主实现。',parameters:{
+  type:'object',additionalProperties:false,required:['title','panels'],properties:{
+   title,panels:{type:'array',minItems:1,maxItems:1,items:card}}}},
+  {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
+}
+
+export function bindingPlanningContext(request,tools,views,note='',suggestion,short=false){
  const separate=views.length===1&&views[0].separate===true
  const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
@@ -952,6 +990,12 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion){
  const ready=one&&suggestion&&['income-ledger','equity-prices','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
+ const choice=ready&&short&&directBindingTools(tools,one)
+ if(choice)return {...request,tools:choice,system:[request.system,
+  '本轮已有匹配需求的来源回执和可交互视图。核对范围。',offer,note,suggestion.handoff,
+  '已涵盖的工作直接交付。现在调用 research_workbench_create，短标题可按主题改写：'+ready,
+  '原始数据、口径、筛选、对比、出处由宿主核验并提供，不重复录入。保留明确的数据缺口，不许补造。仅在需求超出上面所列范围、需要其他来源或自定义布局时调用 research_workbench_source_catalog 恢复完整规划。以创建回执为准。'
+ ].filter(Boolean).join('\n')}
  const guidance=!views.length?note:[
   '以下是本轮可用的交互视图。仅按用户指定的对象、期间、口径、来源和操作选择。',
   offer,

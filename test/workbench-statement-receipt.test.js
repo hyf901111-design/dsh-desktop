@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
-import {annualStatementOffer,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {verifiedBindingChoice,annualStatementOffer,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {compositionData} from '../packages/dsh-research-task-runtime/composition-data.js'
@@ -28,7 +28,19 @@ it.runIf(receipt)('indexes every annual comparison cell back to the received amo
  const prepared=expandWorkbenchBindings(suggested,request,records,tool)
  const plan=validateWorkbench({...prepared,requestId:messageId,originalRequest:request})
  expect(plan.panels[0].artifact.rows).toEqual(panel.artifact.rows)
- expect(panelComposition(panel,request,views)).toEqual({rows:['ledger'],first:'composed'})
+ const reads=events.filter(e=>e.type==='tool/call')
+ const direct=raw=>verifiedBindingChoice(raw,reads,views,suggestion)
+ expect(direct(request+'。还要每股收益。')).toBe(false)
+ expect(direct(request+'。画两张图表。')).toBe(false)
+ expect(verifiedBindingChoice(request,[...reads,{type:'tool/call',data:{name:'research_workbench_source_catalog'}}],views,suggestion)).toBe(false)
+ // A rate comparison can name the requested measure without changing the
+ // panel or the underlying records. Check both net income definitions.
+ for(const [measure,index] of [['净利率',3],['归母净利率',4]]){
+  const choice=panelComposition(panel,'比较两家'+measure,views)
+  expect(choice).toEqual({rows:['ledger'],first:'composed',metric:index})
+  expect(panel.artifact.columns[choice.metric+2]).toBe(measure+'（%）')
+ }
+ expect(panelComposition(panel,request,views)).toMatchObject({rows:['ledger'],first:'composed'})
  const data=panel.artifact
  const original=JSON.stringify(data)
  const metrics=compositionData(data)
