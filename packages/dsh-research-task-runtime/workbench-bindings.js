@@ -12,7 +12,7 @@ import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } f
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
-import { measurementOffer, measurementInterval, projectHint, projectDiscovery, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
 import { financialPageScope, coversCurrentPrices } from './workbench-financial-pages.js'
@@ -350,9 +350,40 @@ function clockBeforeSource(call,last,events){
   /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?(?: [A-Z+-][A-Z0-9]{1,8}|Z)?$/u.test(line))
 }
 
+// A provider can batch an identity check and a directory lookup with the
+// last repository query. Neither supplies data for this comparison. Only
+// ignore this exact metadata tail if every requested project was already
+// verified in the same batch. Later requests still exit the short path.
+function parallelProjectLookups(raw,reads,events,observed){
+ const end=reads.findLastIndex(e=>e.data?.name==='public_data_query')
+ if(end<0||end===reads.length-1||reads.length-end>3||!coversPushComparison(raw))return
+ const query=reads[end],tail=reads.slice(end+1)
+ if(!events.includes(query)||!Number.isInteger(query.data.step)||
+    tail.some(e=>!events.includes(e)||e.data.step!==query.data.step||e.data.turn!==query.data.turn)||
+    new Set(tail.map(e=>e.data.name)).size!==tail.length)return
+ const checked=reads.slice(0,end+1)
+ const plan=continuePublicBindings(raw,checked,observed)
+ if(!plan?.suggestion?.complete||plan.views[0]?.id!=='github-repositories'||
+    !verifiedBindingChoice(raw,checked,plan.views,plan.suggestion))return
+ const names=observed.map(x=>x.response?.records?.[0]?.name).filter(Boolean)
+ for(const {data:e} of tail){
+  let args
+  try{args=typeof e.arguments==='string'?JSON.parse(e.arguments):e.arguments}catch{return}
+  if(e.name==='research_workbench_source_catalog'&&isDeepStrictEqual(args,{}))continue
+  if(e.name!=='web_fetch'||typeof args?.url!=='string'||Object.keys(args).length!==1||
+     !names.some(name=>['main','master'].some(branch=>
+      args.url==='https://raw.githubusercontent.com/'+name+'/'+branch+'/README.md')))return
+ }
+ return checked
+}
+
 export function bindingOfferReads(raw,reads,events,observed){
  if(!observed?.length||reads.length<2||reads.length>9||reads.some(e=>e.type!=='tool/call'))return reads
  const last=reads.at(-1),argsOf=e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+ if(['research_workbench_source_catalog','web_fetch'].includes(last.data?.name)){
+  const queries=parallelProjectLookups(raw,reads,events,observed)
+  if(queries)return queries
+ }
  // A denied tool call supplied no data and did not execute. For a
  // previously complete quote comparison, show its verified choice
  // once more. A second diversion or any successful action restores
@@ -749,8 +780,20 @@ function verifiedPanel(text,views,observed){
  if(!['age','age: recent'].includes(rows?.[0]))return
  const names=view.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo.split('/')[1])
  const prefix=names.join('、').length<=54?names.join('、'):names.length+' 个 GitHub 项目'
- return {board:prefix+' · 项目动态',card:prefix+(rows.some(s=>s.startsWith('rank:'))?' · 最后推送与指标排名':' · 最后推送'),
-  handoff:'这批 GitHub 结果按仓库编号确定。推送时间的排序、表格和原仓库链接由同一张卡提供。'}
+ const card=prefix+(rows.some(s=>s.startsWith('rank:'))?' · 最后推送与指标排名':' · 最后推送')
+ let complete=false
+ if(coversPushComparison(text)&&!extendedProject.test(text)&&!extraDelivery.test(text)&&
+    (!/stars?|星标|关注度/iu.test(text)||rows.some(s=>s.startsWith('rank:')))){
+  try{
+   const replies=view.publicData.requests.map(q=>observed.find(r=>r.args?.source===q.source&&
+    isDeepStrictEqual(JSON.parse(r.args.parameters_json),JSON.parse(q.parameters_json)))?.response)
+   const {data}=measurementProjection({...view,title:card},view.publicData,replies)
+   complete=data.rows.length===replies.length&&replies.every(r=>
+    Number.isFinite(Date.parse(r.records[0].pushedAt))&&Date.parse(r.records[0].pushedAt)<=Date.parse(r.receivedAt))
+  }catch{/* No direct handoff without validated timestamps and counters. */}
+ }
+ return {board:prefix+' · 项目动态',card,complete,
+  handoff:'这批 GitHub 结果按仓库编号确定。面板支持最后推送时间、经过时长、按 UTC 或北京日期计算间隔天数、星标、原表和官方仓库链接。未指定天数时直接展示间隔，不另设活跃门槛。'}
 }
 
 // A catalogue lookup does not change a question. An exact public query may
@@ -1390,6 +1433,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for
  // by this turn's receipts. The broad path still exists for new constraints.
+ if(choice&&one?.id==='github-repositories'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  offer,note,suggestion.handoff,
+  '全部身份和时间已核实。现在只调用一次 research_workbench_create，标题可改：'+ready,
+  '距今天数由组件按每次取数时间重新计算。无需再读仓库、查目录、写脚本或抄录数据。以创建回执和实际刷新状态为准。'
+ ].filter(Boolean).join('\n')}
  if(choice&&one?.id==='equity-drawdown'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
   offer,note,suggestion.handoff,
   '现在调用一次 research_workbench_create，提交这个可刷新组件，可按用户主题修改标题。'+ready,

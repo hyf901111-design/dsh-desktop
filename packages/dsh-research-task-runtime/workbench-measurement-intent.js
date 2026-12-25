@@ -85,6 +85,35 @@ export function projectDiscovery(text){
  return {full,short,urls:short.map(name=>'https://api.github.com/search/repositories?q='+name+'+in:name&sort=stars&order=desc&per_page=5')}
 }
 
+// The short form is safe only for a complete push-time question. Strip
+// the actual project list as a unit. Do not infer more requirements from
+// repository names, or discard unfamiliar words about other deliverables.
+export function coversPushComparison(text){
+ const names=shortProjects(text)
+ if(!names||!projectDiscovery(text))return false
+ const last=names.at(-1)
+ const scope=(text.slice(0,names[0].index)+' '+text.slice(last.index+last[0].length))
+  .normalize('NFKC').replace(/\s+/gu,'')
+ const task=scope.replace(/^(?:我在|我想|我要)(?:挑选?|选|找)[\p{Script=Han}]{0,10}(?:开源)?(?:工具|项目|软件|框架)[,。]/u,'')
+ if(!/(?:最后|上次|最近|最新).{0,4}(?:推送|push)/iu.test(task))return false
+ const words=[
+  /^[,。:、;?!()]+/u,
+  /^(?:GitHub|stars?|push(?:ed)?|UTC|北京时间)/iu,
+  /^(?:做一?个|做一?张|研究应用|研究工作台|工作台|研究页|看板|开源|工具|软件|项目|仓库|框架|比较|对比|对照|一起|放在|放|比一下|比一比|看一下|看看|想知道|希望|请|帮我|给我|做|建|搭)/u,
+  /^(?:最近几天|最新|最后|上次|最近|一次|推送|距离|距|离|相隔|过去|今天|现在|今|几天|多少天|多少|天数|多久|什么时候|哪天|何时|有没有|是否|更新|活跃度|关注度|星标数?|时间|日期)/u,
+  /^(?:打开|点进去|点击|点到|点开|点|链接|跳转|回到|回|真实|原始?|地址|跟踪|追踪|后面|回头|以后|每天|每日)/u,
+  /^(?:每个|每项|各自|各|分别|以及|还能|可以|能|可|一张|一个|上|里|在|的|再|和|与|看|想|要|我|有|是|都|就)/u
+ ]
+ let rest=task
+ while(rest){
+  let token
+  for(const word of words)if((token=word.exec(rest)))break
+  if(!token)return false
+  rest=rest.slice(token[0].length)
+ }
+ return true
+}
+
 function observedProjects(text,observed){
  const names=shortProjects(text)
  if(!names)return
