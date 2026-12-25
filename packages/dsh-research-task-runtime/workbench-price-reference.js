@@ -19,9 +19,16 @@ function lowFirst(text){
  const gains=/(?:涨幅|涨跌幅|反弹)(?:幅度)?(?:最[大多高]|更大|居[前首]|榜|排[在到]?前)|涨得(?:最|更)?多|最强|表现最好/u
  return losses.test(ask)&&!gains.test(ask)
 }
+// A rank since the open uses the opening quote. An intraday path,
+// extrema over an interval or the price at a particular time does not.
+export function openingMoveText(raw){
+ if(typeof raw!=='string'||!/(?:今开|开盘价|开盘以来)/u.test(raw)||
+    /(?:曾经?|一度|一开始|最初|累计|前\d+分|盘中最|第.{0,4}(?:分钟|小时)|跌到|到过|期间|回撤|走势|振幅|波动|收盘时|截至)/u.test(raw))return raw
+ return raw.replace(/开盘(?:之后|以后|后)(?=(?:到现在|至今)?(?:谁|各自|哪[家只个]|的|价格|股价|现价|最新价){0,4}(?:[涨跌]得|[涨跌]幅|涨跌幅|变化率|相对变动))/gu,'开盘以来')
+}
 export function priceReference(raw){
  if(typeof raw!=='string')return
- const text=raw.normalize('NFKC').replace(/\s/gu,'')
+ const text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
  if(!/最新价?|现价|当前价|报价|股价|价格/u.test(text)||
     /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|差多少[元钱]|[涨跌]了?多少[元块]|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
  if(!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return

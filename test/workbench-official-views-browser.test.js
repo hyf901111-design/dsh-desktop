@@ -838,6 +838,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(pricePlanningOffer(text,reads,observed)).toBeUndefined()
     reads.push(call('public_data_query',args))
     expect(pricePlanningOffer(text,reads,observed)?.views).toEqual([v])
+    const watch='做个工作台盯美的集团、格力电器和海尔智家，开盘以后跌得最多的是谁？点公司名核对今开、现价、昨收和时间。'
+    expect(pricePlanningOffer(watch,[],[])).toBeUndefined()
+    const verified=pricePlanningOffer(watch,reads,observed)
+    expect(verified?.views[0]?.id).toBe('equity-prices')
+    expect(verified?.views[0]?.publicData.intervalMinutes).toBe(1)
+    expect(panelComposition({type:'market',publicData:verified.views[0].publicData},watch)?.rows).toEqual(['ratio: 2/3 change asc'])
+    expect(pricePlanningOffer(watch+'只在今天查一次，不要自动刷新。',reads,observed)?.views[0]?.publicData.intervalMinutes).toBe(0)
+    for(const raw of [
+      watch.replace('海尔智家','海尔智家、海信家电'),watch.replace('开盘以后','开盘后十分钟'),
+      watch.replace('开盘以后','开盘后曾经'),watch.replace('开盘以后','开盘到中午'),
+      watch.replace('开盘以后','开盘之后相对昨收'),watch.replace('盯','盯港股'),
+      watch.replace('跌得最多','跌了多少元'),watch+'我想看分时走势。',watch+'只用同花顺。'
+    ])expect(pricePlanningOffer(raw,reads,observed),raw).toBeUndefined()
     expect(pricePlanningOffer(text,reads,[])).toBeUndefined()
     expect(pricePlanningOffer(text,[...reads,reads.at(-1)],observed)).toBeUndefined()
     expect(pricePlanningOffer(text,[...reads,call('research_workbench_create',{})],observed)).toBeUndefined()
@@ -870,6 +883,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       let zero
       for(const col of [3,4,5,6]){
         await control('move-base-'+col).click()
+        const facts=await host.locator('.move-facts>span').evaluateAll(els=>els.map(e=>
+          [e.firstChild.textContent,e.lastChild.textContent]))
+        expect(facts).toEqual(['今开','现价','昨收'].map((name,i)=>{
+          const value=rows[1][[3,2,4][i]]
+          return [name,Number.isFinite(value)?value.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—']
+        }))
+        expect(await host.locator('.move-detail').innerText()).toContain(rows[1][7].slice(-8))
         expect((await view()).s).toBe(rows[1][1])
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)

@@ -2,7 +2,7 @@ export const priceMoveStyle=`
 .move-surface{container:prices / inline-size;flex:2 1 min(430px,100%)}
 .price-moves{display:grid;gap:10px;font-variant-numeric:tabular-nums;font-size:13px}
 .price-toolbar,.price-bases,.price-summary,.move-detail{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
-.price-toolbar{justify-content:space-between}
+.price-toolbar{justify-content:space-between;gap:6px 16px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
 .price-bases{gap:3px;flex-wrap:nowrap}
 .price-bases .hint{padding-right:5px}
 .price-base{white-space:nowrap;min-height:30px;padding-inline:9px}
@@ -33,6 +33,9 @@ export const priceMoveStyle=`
 .move-heading .move-pct{font-weight:550;min-height:26px;margin-block:-2px;padding:2px 0;color:var(--sherlock-text);white-space:nowrap}
 .move-heading .move-pct:hover{text-decoration:underline;text-underline-offset:3px}
 .move-detail{gap:3px 10px;line-height:1.7}
+.move-facts{display:flex;gap:0 13px;flex-wrap:wrap;font-size:12px}
+.move-facts>span{display:inline-flex;align-items:baseline;gap:4px}
+.move-facts b{font-weight:540}
 .move-pager{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--muted);white-space:nowrap}
 .move-step{font-size:14px;min-width:26px;min-height:26px;line-height:1;padding:4px;text-align:center;color:var(--ink)}
 .move-step[aria-disabled=true]{opacity:.48;color:var(--muted);cursor:default}
@@ -58,11 +61,13 @@ export const priceMoveStyle=`
  .move-pct{grid-column:3}
  .move-formula{width:100%;margin:0;text-align:left}
  .move-detail{gap:0 8px}
+ .move-facts{width:100%;gap:0 8px}
  .move-pager{margin-left:auto}
 }
 @media (max-height:384px){
  .price-moves{gap:5px}
  .price-base{min-height:28px}
+ .price-toolbar{padding-bottom:3px}
  .move-heading{padding-block:0}
  .move-item{min-height:39px;line-height:1.32;padding-block:3px}
  .move-track{margin-block:-3px}
@@ -183,6 +188,16 @@ export function drawPriceMove(slot,ui,view,set){
  index.setAttribute('aria-label','第 '+(cursor+1)+' 行，共 '+ranked.length+' 行')
  addStep(1,'next','↓','下一行')
  nav.hidden=true
+ const basis=other.find(ref=>ref.name==='今开')
+ const close=other.find(ref=>ref.name==='昨收')
+ if(basis&&close){
+  const prices=el(detail,'div','move-facts')
+  for(const [name,n] of [['今开',basis.series[s.i].values[0]],['现价',s.y],['昨收',close.series[s.i].values[0]]]){
+   const fact=el(prices,'span','')
+   el(fact,'span','hint',name)
+   el(fact,'b','',price(n))
+  }
+ }
  const text=s.value===null?(s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'):
   '（'+price(s.y)+' ÷ '+price(s.x)+' − 1）× 100% = '+pct(s.value)
  el(detail,'span','move-formula',text).dataset.key='move-math'

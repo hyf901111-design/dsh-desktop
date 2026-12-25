@@ -28,4 +28,12 @@ it('recognises recurring use without a timer, preserves ambiguity without one', 
     expect(panelTimeScope(request, '价格变化')).toBe('tracking')
   }
   expect(panelTimeScope('放一张多国对比图', '经济指标比较')).toBe('unspecified')
+  expect(panelTimeScope('做一个看板盯这几家公司的报价','现价')).toBe('tracking')
+  expect(panelTimeScope('盯住盘中报价，其他卡片只回顾去年年报','当日行情')).toBe('tracking')
+  expect(panelTimeScope('帮我盯这几个行业，这次只看一次','当前')).toBe('fixed')
+  for(const request of ['不用盯这些股票了','不用盯盘','停止盯着这几家公司']) {
+    expect(panelTimeScope(request,'现价')).toBe('fixed')
+  }
+  expect(panelTimeScope('帮我盯一下这三家的报价','价格变化')).toBe('unspecified')
+  expect(panelTimeScope('复盘去年年报，讲讲如何盯行业','价格变化')).toBe('fixed')
 })
