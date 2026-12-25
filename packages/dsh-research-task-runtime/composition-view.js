@@ -1824,7 +1824,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   save()
   const sheet=el(document.head,'style','',css.split('/* document */')[1])
   sheet.setAttribute('data-composition-shell','')
-  document.body.append(node)
+  document.body.prepend(node)
   document.body.setAttribute('data-reading-mounted','')
   if(sharedDate){
    document.addEventListener('sherlock-chart-date',acceptDate)
@@ -1835,6 +1835,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    },{once:true})
   }
   const integrate=()=>{
+   // Reading mode stacks the chart and disclosure with flex. The original
+   // grid rows no longer order them. Keep the keyboard route in visual order
+   // as well, reusing the existing disclosure and its event handlers.
+   const panel=document.querySelector('body[data-chart-template]>details>.data-scroll')
+   const footer=document.querySelector('body>.component-reading-footer:has(.component-reading-toggle)')
+   if(panel&&footer&&footer.querySelector('.component-reading-toggle').getAttribute('aria-controls')===panel.id&&
+     panel.id&&(panel.compareDocumentPosition(footer)&Node.DOCUMENT_POSITION_FOLLOWING))
+    panel.parentElement.before(footer)
    if(sharedDate&&connectRows){
     const day=sharedNames&&joined&&conversion?
      (pane,reveal)=>conversion(pane,reveal,stamps,initial.series,joined,visitRow):undefined

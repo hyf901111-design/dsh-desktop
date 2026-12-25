@@ -1852,12 +1852,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await f.locator('button.component-reading-toggle').click()
       await mode.click()
       const ledger=pane.locator('.source-fixing')
-      const date=ledger.locator('select')
+      const tools=f.locator('.component-reading-tabs')
+      const calendar=tools.locator('.source-calendar')
+      const date=calendar.locator('select')
+      expect(await mode.getAttribute('aria-pressed')).toBe('true')
+      const geometry=await tools.evaluate(el=>{
+        const box=el.getBoundingClientRect(), views=el.querySelector('.source-switch').getBoundingClientRect()
+        const time=el.querySelector('.source-calendar').getBoundingClientRect()
+        const toggle=el.querySelector('.component-reading-toggle').getBoundingClientRect()
+        const content=document.querySelector('.source-fixing').getBoundingClientRect()
+        return {gap:views.left-toggle.right,right:box.right-time.right,after:time.top>=views.bottom||time.left>=views.right+8,
+          below:content.top-Math.max(time.bottom,views.bottom),overflow:el.scrollWidth-el.clientWidth}
+      })
+      expect(geometry.gap).toBeGreaterThanOrEqual(4)
+      expect(geometry.right).toBeLessThanOrEqual(2)
+      expect(geometry.after).toBe(true)
+      expect(geometry.below).toBeGreaterThanOrEqual(8)
+      expect(geometry.overflow).toBeLessThanOrEqual(1)
+      expect(await tools.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.source-fixing'))&
+        Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+      await mode.focus()
+      await mode.press('Tab')
+      expect(await calendar.evaluate(el=>el.contains(document.activeElement))).toBe(true)
       expect(await date.inputValue()).toBe(labels[2])
       expect(await pane.locator('table').isVisible()).toBe(false)
       await date.selectOption(labels[0])
       await check(0)
-      await ledger.locator('button[aria-label="下一公布日"]').click()
+      await calendar.locator('button[aria-label="下一公布日"]').click()
       await check(1)
       const audit=await ledger.locator('dl').evaluateAll(rows=>rows.map(r=>[
         r.querySelector('dt').textContent,r.querySelector('strong').textContent,r.querySelector('small').textContent,
@@ -1871,7 +1892,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(Number.parseFloat(audit[i][3])).toBe(series[i].values[1])
       }
       expect(await pane.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
-      await mode.click()
+      await tools.locator('[data-source-table]').click()
+      expect(await calendar.isVisible()).toBe(false)
+      expect(await mode.getAttribute('aria-pressed')).toBe('false')
       expect(await pane.locator('button[aria-current=date]').textContent()).toBe(labels[1])
       expect(await pane.locator('tbody tr').count()).toBe(labels.length)
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(raw)
