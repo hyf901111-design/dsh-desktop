@@ -230,16 +230,20 @@ export function prepareRequest(sourceId, p = {}) {
     const journal = Object.hasOwn(p, 'issn');
     if ((journal && Object.hasOwn(p,'query')) || (!journal && Object.hasOwn(p,'year')))
       fail('请选择主题相关度检索，或只用 ISSN 跟踪指定期刊。固定出版年仅适用于期刊。');
-    const selection = 'DOI,title,author,published,publisher,URL,type';
+    const online = p.dateField === 'online';
+    if (Object.hasOwn(p,'dateField') && (!journal || !online || Object.hasOwn(p,'year')))
+      fail('dateField 只支持 online，请指定 ISSN 并省略固定出版年。');
+    const publication = online ? 'published-online' : 'published';
+    const selection = 'DOI,title,author,'+publication+',publisher,URL,type';
     let issue;
     if (journal) {
       const issn = token(p,'issn',/^\d{4}-\d{3}[\dX]$/);
       const year = Object.hasOwn(p, 'year') ? integer(p, 'year', 1600, new Date().getUTCFullYear()-1) : undefined;
       const through = year ? year+'-12-31' : new Date().toISOString().slice(0,10);
-      const filter = ['type:journal-article','issn:'+issn,...(year?['from-pub-date:'+year+'-01-01']:[]),'until-pub-date:'+through];
-      endpoint = url('https://api.crossref.org/works', {filter:filter.join(','),sort:'published',order:'desc',
+      const filter = ['type:journal-article','issn:'+issn,...(year?['from-pub-date:'+year+'-01-01']:[]),(online?'until-online-pub-date:':'until-pub-date:')+through];
+      endpoint = url('https://api.crossref.org/works', {filter:filter.join(','),sort:publication,order:'desc',
         rows:limit,select:selection+',container-title,ISSN'});
-      issue = {issn,through,limit,...(year?{year}:{})};
+      issue = {issn,through,limit,...(online?{dateField:'online'}:{}),...(year?{year}:{})};
     } else endpoint = url('https://api.crossref.org/works', {query:text(p,'query'),rows:limit,select:selection});
     normalize = data => {
       // Crossref XML metadata can still contain one level of character
@@ -247,7 +251,7 @@ export function prepareRequest(sourceId, p = {}) {
       const entity={amp:'&',quot:'"',apos:"'",nbsp:' ',lt:'<',gt:'>'};
       const label=value=>clean(value).replace(/&(amp|quot|apos|nbsp|lt|gt);/g,(_,key)=>entity[key]);
       const records = data.message.items.map(r=>{
-        const parts=r.published?.['date-parts']?.[0];
+        const parts=r[publication]?.['date-parts']?.[0];
         const time=parts?.map((v,i)=>String(v).padStart(i?2:4,'0')).join('-')??null;
         const authors=(r.author??[]).map(a=>label(a.name||[a.given,a.family].filter(Boolean).join(' '))).filter(Boolean);
         const item={doi:r.DOI,title:label(r.title?.[0]),authors:authors.slice(0,20),publisher:label(r.publisher),
@@ -271,8 +275,9 @@ export function prepareRequest(sourceId, p = {}) {
       const count=data.message['total-results'];
       if(issue&&(records.length>limit||!Number.isInteger(count)||count<records.length||new Set(records.map(r=>r.doi.toLowerCase())).size!==records.length))
         throw Error('invalid journal response');
-      return {records,units:{},dataTime:null,timeMeaning:'records.time为来源出版日期，可能只到年/月；无统一数据时点',
-        ...(issue?{coverage:{...issue,total:count,order:'published-desc'}}:{})};
+      return {records,units:{},dataTime:null,
+        timeMeaning:online?'records.time 仅取 Crossref 的 published-online 字段。未登记上线日期的文章不会出现在结果中。':'records.time为来源出版日期，可能只到年/月；无统一数据时点',
+        ...(issue?{coverage:{...issue,total:count,order:publication+'-desc'}}:{})};
     };
   } else if (sourceId === 'github-repo') {
     const repo = token(p, 'repo', /^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/);

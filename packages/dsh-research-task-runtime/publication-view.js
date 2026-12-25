@@ -379,14 +379,15 @@ export function mountPublications(css,indexView=publicationIndex){
  search.placeholder='搜索标题、作者或 DOI'
  search.setAttribute('aria-label',search.placeholder)
  search.type='search'
- select.setAttribute('aria-label','筛选出版时间')
+ const dateKind=data.asOf?.startsWith('线上发表 · ')?'上线时间':'出版时间'
+ select.setAttribute('aria-label','筛选'+dateKind)
  const periodsByDate=[...periods.keys()].sort().reverse()
  const sameYear=periodsByDate.every(t=>t.slice(0,4)===periodsByDate[0].slice(0,4))
  const format=t=>t.length===4?t+' 年（仅年）':(sameYear?'':t.slice(0,4)+' 年 ')+Number(t.slice(5))+' 月'
  const monthBar=document.createElement('div')
  monthBar.className='months'
  monthBar.setAttribute('role','group')
- monthBar.setAttribute('aria-label','按出版时间浏览，数量限本次结果')
+ monthBar.setAttribute('aria-label','按'+dateKind+'浏览，数量限本次结果')
  const compact=periods.size<=6
  select.hidden=compact
  select.replaceChildren()

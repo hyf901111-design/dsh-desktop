@@ -8,35 +8,50 @@ export function validIssn(value){
  return [...value.replace('-','')].reduce((sum,c,i)=>sum+(c==='X'?10:Number(c))*(8-i),0)%11===0
 }
 
+// A publication date can be months ahead of first online availability.
+// Do not assign a publication-only list to an online-first question.
+export function journalDateKind(text){
+ if(!/上线(?:日|日期|时间|的|文章|论[文著]|[，,。；;\s]|$)|(?:在线|线上)(?:发表|出版|刊发|发布)|\bpublished[- ]online\b|\bonline first\b/iu.test(text))return 'published'
+ if(/纸[刊版质]|印刷|收录日期|电子版以外|(?:不|不要|不按|无须|忽略|不看|不算|排除|不用)(?:再|按|看|使用|比较)?(?:上线|在线|线上)/u.test(text))return
+ return 'online'
+}
+
 export function journalWindow(parameters,archive){
- const {issn,year,limit=10}=parameters
- if(Object.keys(parameters).some(k=>!['issn','limit','year'].includes(k))||
+ const {issn,year,limit=10,dateField}=parameters
+ if(Object.keys(parameters).some(k=>!['issn','limit','year','dateField'].includes(k))||
+    dateField!==undefined&&(dateField!=='online'||archive)||
     !validIssn(issn)||
     !Number.isInteger(limit)||limit<1||limit>40)
    throw Error('期刊阅读需要一个已核实的 ISSN 和 1–40 篇的条数。按主题检索请使用 Crossref 的 query。')
  if(archive? !Number.isInteger(year)||year<1600||year>=new Date().getUTCFullYear():year!==undefined)
    throw Error('固定期刊档案请指定一个已结束的出版年。追踪最新发表请省略 year。')
- return {issn,limit,...(archive?{year}:{})}
+ return {issn,limit,...(archive?{year}:dateField?{dateField}:{})}
 }
 
 export function journalArticles(mapping,response){
  const {parameters}=mapping.observedWorkbench
- const {issn,year,limit}=journalWindow(parameters,parameters.year!==undefined)
+ const {issn,year,limit,dateField}=journalWindow(parameters,parameters.year!==undefined)
+ const online=dateField==='online'
+ const sort=online?'published-online':'published'
+ const basis=online?'上线':'出版'
  const {coverage,records,sourceId,sourceUrl,receivedAt}=response
  const endpoint=new URL(sourceUrl)
  const through=year?year+'-12-31':coverage?.through
  const end=new Date(receivedAt).toISOString()
- const expected=['type:journal-article','issn:'+issn,...(year?['from-pub-date:'+year+'-01-01']:[]),'until-pub-date:'+through].join(',')
+ const expected=['type:journal-article','issn:'+issn,...(year?['from-pub-date:'+year+'-01-01']:[]),(online?'until-online-pub-date:':'until-pub-date:')+through].join(',')
  if(mapping.type!=='reports'||sourceId!=='crossref'||endpoint.origin!=='https://api.crossref.org'||
     endpoint.pathname!=='/works'||endpoint.searchParams.get('filter')!==expected||
-    endpoint.searchParams.get('sort')!=='published'||endpoint.searchParams.get('order')!=='desc'||
+    endpoint.searchParams.get('sort')!==sort||endpoint.searchParams.get('order')!=='desc'||
+    coverage?.dateField!==dateField||coverage?.order!==sort+'-desc'||
+    [...endpoint.searchParams.keys()].sort().join()!=='filter,order,rows,select,sort'||
+    !endpoint.searchParams.get('select').split(',').includes(sort)||
     endpoint.searchParams.get('rows')!==String(limit)||!through||through>end.slice(0,10)||
     !coverage||coverage.issn!==issn||coverage.year!==year||coverage.limit!==limit||
     !Number.isInteger(coverage.total)||coverage.total<0||!Array.isArray(records))
    throw Error('期刊、出版年或检索条件与对应的 Crossref 来源不符。')
  const expectedCount=Math.min(limit,coverage.total)
  if(!expectedCount||records.length!==expectedCount)
-   throw Error(expectedCount?'Crossref 期刊记录数不符，收到 '+records.length+' 篇，应为 '+expectedCount+' 篇。':'该出版范围内没有可用的期刊记录。')
+   throw Error(expectedCount?'Crossref 期刊记录数不符，收到 '+records.length+' 篇，应为 '+expectedCount+' 篇。':online?'Crossref 未登记该刊的上线日。请另查出版方，不要用印刷日期或 DOI 注册日期补齐。':'该出版范围内没有可用的期刊记录。')
  const seen=new Set()
  const items=records.map(r=>{
    if(!r||r.issn!==issn||r.type!=='journal-article'||!r.title||!r.doi||!r.url||
@@ -52,10 +67,11 @@ export function journalArticles(mapping,response){
      publisher:r.journal||r.publisher||'ISSN '+issn,url:r.url}
  })
  const count=items.length
- const notice=coverage.total>count?'展示 '+coverage.total+' 条记录中按出版时间降序的前 '+count+' 篇':'共 '+count+' 篇'
+ const notice=coverage.total>count?'展示 '+coverage.total+' 条记录中按'+basis+'时间降序的前 '+count+' 篇':'共 '+count+' 篇'
+ const scope=online?'线上发表 · ':''
  const data={version:1,type:'reports',title:mapping.title,items,
-   asOf:year?year+' 年出版 · 固定档案':'检索于 '+end.slice(0,16).replace('T',' ')+' UTC',
-   note:'ISSN '+issn+' · '+notice+'。出版时间按来源精度显示，同期沿用来源排序。条目为出版元数据，点击标题打开 DOI。',
+   asOf:year?year+' 年出版 · 固定档案':scope+'检索于 '+end.slice(0,16).replace('T',' ')+' UTC',
+   note:'ISSN '+issn+' · '+notice+'。'+(online?'仅统计登记了上线日期的论文。':'')+basis+'时间按来源精度显示，同期沿用来源排序。条目为出版元数据，点击标题打开 DOI。',
    sources:[{label:'Crossref · '+issn,url:sourceUrl}]}
  return data
 }

@@ -390,6 +390,23 @@ it('retains selectable native OHLC and volume with the authored window',()=>{
   expect(workbenchScopeDeficits(result)).toEqual([])
 })
 
+it('keeps online publication, print and update intent distinct for a journal',()=>{
+  const subject='Crossref 看期刊 ISSN 0028-0836 最新上线的 20 篇文章'
+  const current=planningBindings(subject).views[0]?.publicData
+  expect(current?.intervalMinutes).toBe(0)
+  const plan={title:'研究动态',requestId:'journal-dates',originalRequest:subject,
+    panels:[{title:'文章',type:'reports',prompt:'期刊最新文章',publicData:current}]}
+  expect(validateWorkbench(plan).panels[0].publicData).toEqual(current)
+  const print=planningBindings(subject.replace('上线','发表')).views[0].publicData
+  expect(()=>validateWorkbench({...plan,panels:[{...plan.panels[0],publicData:print}]})).toThrow(/上线日/)
+  expect(JSON.parse(current.requests[0].parameters_json)).toEqual({issn:'0028-0836',limit:20,dateField:'online'})
+  expect(planningBindings(subject+'，定期追踪').views[0].publicData.intervalMinutes??1440).toBe(1440)
+  expect(ids(subject+'，与纸刊时间并排对比')).toEqual([])
+  expect(ids(subject.replace('最新上线','2024 年最后上线'))).toEqual([])
+  expect(JSON.parse(planningBindings(subject.replace('上线','发表')).views[0].publicData.requests[0].parameters_json))
+    .toEqual({issn:'0028-0836',limit:20})
+})
+
 it('separates an ISSN feed, a closed publication year and general literature searches',()=>{
   const journal='Crossref 期刊 ISSN 0885-2308'
   expect(ids(journal+' 每天更新最近的 10 篇文章')).toEqual(['journal-latest'])

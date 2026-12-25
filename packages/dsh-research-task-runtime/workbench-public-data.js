@@ -391,6 +391,8 @@ async function renderSourcePanel(panel, client, signal, now) {
     const binding=requests.map(({key,tool,args})=>({key,toolId:tool,args}))
     return {data,output,recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
   }
+  if (PUBLIC_DATA_PROFILES[publicData.profile].journal && responses[0]?.coverage?.dateField==='online' && responses[0].coverage.total===0)
+    throw Error('Crossref 未登记该刊的上线日期。请改查出版方明确标注的线上发表记录，勿以纸刊月份或 DOI 注册日代替。')
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
   const {ecbView,archive,tickerView,indexHistory,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
   if (journal) {

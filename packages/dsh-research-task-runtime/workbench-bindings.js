@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
-import { validIssn } from './workbench-journals.js'
+import { validIssn, journalDateKind } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
@@ -180,12 +180,18 @@ function journalViews(text){
  const size=[...rest.matchAll(/(\d+)\s*篇/gu)]
  if(years.length>1||size.length!==1||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
  const limit=Number(size[0][1]),year=years.length?Number(years[0][1]):null
+ const kind=journalDateKind(rest)
+ if(!kind||kind==='online'&&year)return []
+ const online=kind==='online'
  if(limit<1||limit>40||year&&year>=new Date().getUTCFullYear())return []
  if(!year&&(!/最新|最近|新发|新刊|新文章|新论文|追踪|跟踪|每日|每天|更新|latest/iu.test(rest)||panelTimeScope(rest,'最新出版')==='fixed'))return []
  if(year&&(!/最后|最新|最晚|年末|倒序|降序|latest/iu.test(rest)||/每天|每日|追踪|跟踪|自动更新/u.test(rest)))return []
+ const basis=online?'上线':'出版'
+ const auto=/追踪|跟踪|滚动|持续|每日|每天|自动|定期|监测|监控|有新.{0,5}时更新/u.test(rest)
+ const timing=year?year+' 年出版档案':auto?'每天检查最新'+basis:'本次最新'+basis+' · 手动刷新'
  return [sourceView(year?'journal-year':'journal-latest',
-  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。完整题名直达 DOI，月内署名索引按篇数排序，可筛选完整署名和缺失状态。可展开名单，按标题或 DOI 搜索。',
-  {requests:[query('crossref',{issn,limit,...(year?{year}:{})})]})]
+  'Crossref · ISSN '+issn+' · '+timing+' · 按'+basis+'时间倒序前 '+limit+' 篇。完整题名直达 DOI，署名索引按本批篇数排序，可筛选完整署名和缺失状态。可展开名单，按标题或 DOI 搜索。',
+  {requests:[query('crossref',{issn,limit,...(year?{year}:online?{dateField:'online'}:{})})],...(!year&&!auto?{intervalMinutes:0}:{})})]
 }
 
 // Offer only matching public capabilities. Clarifying a scope, requesting
@@ -372,7 +378,7 @@ function planningOptions(raw,observed){
   return note?{views,note}:{views}
  }
  if(views.length===1&&views[0].id.startsWith('journal-'))
-  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证出版时间、署名和原文链接。一次提交 type="reports" 和 binding 即可。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
+  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
  const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
  if(picker&&candidates.length>1){

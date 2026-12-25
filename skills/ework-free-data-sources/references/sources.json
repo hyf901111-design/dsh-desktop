@@ -202,6 +202,7 @@
       "parameters": {
         "query": "相关度检索，最多200字符；与issn互斥",
         "issn": "可选，已确认的期刊 ISSN，NNNN-NNNX 格式。按出版日期降序读取至今的期刊文章元数据",
+        "dateField": "可选，仅 issn 检索可指定 online，仅按来源明确登记的线上发表日期查询。不能与 year 同用，未登记时可能返回空结果",
         "year": "可选，配合issn查询已结束的完整出版年度",
         "limit": "1–100，默认20"
       },
@@ -212,7 +213,7 @@
       "cacheSeconds": 3600,
       "access": "official-open",
       "authentication": "none",
-      "limitations": "公开查询池每秒1次，并发1。期刊结果仅含按出版日期排序的前limit条，时间可能只到年或月。元数据不是全文，缺失作者/摘要不补造",
+      "limitations": "公开查询池每秒1次，并发1。期刊结果仅含按所选日期排序的前limit条，时间可能只到年或月。上线日期无记录不表示期刊没发文章。元数据仅供检索，缺失作者/摘要不补造",
       "rights": "元数据及摘要许可不同；不下载全文，不声称摘要开放许可",
       "queryable": true,
       "defaultEligible": true,

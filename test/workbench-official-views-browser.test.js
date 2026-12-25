@@ -1527,6 +1527,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('reads online dates separately and never accepts an issue month as an online date',async()=>{
+    const subject={issn:'0028-0836',limit:12}
+    const params={...subject,dateField:'online'}
+    const result=await preparePublicDataPanel({type:'reports',title:'最近上线的文章',
+      publicData:{profile:'journal-latest',intervalMinutes:0,
+        requests:[{source:'crossref',parameters_json:JSON.stringify(params)}]}},client)
+    const req=result.recipe.requests[0]
+    const original=await client.query(req.args)
+    const url=new URL(original.sourceUrl)
+    expect(url.searchParams.get('sort')).toBe('published-online')
+    expect(url.searchParams.get('filter')).toContain('until-online-pub-date:')
+    expect(result.recipe.intervalMinutes).toBe(0)
+    expect(result.data.items.map(a=>a.date)).toEqual(original.records.map(r=>r.time))
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    expect(materializeComponentMapping(result.recipe.mapping,{q:original})).toEqual(result.data)
+    const print=await client.query({...req.args,parameters_json:JSON.stringify(subject)})
+    expect(()=>materializeComponentMapping(result.recipe.mapping,{q:print})).toThrow(/Crossref/)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('body[data-publications]')
+      expect(await host.locator('.journal-issue summary').innerText()).toContain('线上发表')
+      expect(await host.locator('article:visible h2 a').evaluateAll(els=>els.map(el=>el.href)))
+        .toEqual(data.items.map(r=>r.url))
+      await host.locator('#search').fill(original.records[0].doi)
+      expect(await host.locator('article:visible h2 a').first().getAttribute('href')).toBe(data.items[0].url)
+    })
+  },65000)
+
   it('browses a publication archive by month, author and DOI without rewriting the source links',async()=>{
     const params={issn:'0885-2308',year:2024,limit:16}
     const result=await preparePublicDataPanel({type:'reports',title:'期刊归档',

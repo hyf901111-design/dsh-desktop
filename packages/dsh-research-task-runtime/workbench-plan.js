@@ -29,6 +29,7 @@ import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
 import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
 import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
 import {generalNewsScope,newsScopeInstruction,newsRecordTableGuidance,retrospectiveNewsRecords,NEWS_CAPACITY_MARKER} from './news-source-scope.js';
@@ -895,6 +896,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                     p={...planned,...(quoteTask?{type:quoteTask.type}:newsTask?{type:newsTaskType}:historyTask?{type:'chart'}:{}),prompt};
                 }else{
                     const publicData = validatePublicDataPanel(candidate, sourceType,{strictParameters:true});
+                    if(publicData.profile==='journal-latest' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
+                        const local=p.title+' '+p.prompt;
+                        const subject=value.originalRequest;
+                        if(journalDateKind(local)==='online'||value.panels.length===1&&journalDateKind(subject)==='online')
+                            throw Error('线上发表时间与纸刊日期不同。查询 Crossref 期刊时请在 parameters_json 中指定 dateField="online"，不要用卷期月份代替上线日。');
+                    }
                     const variant = publicDataPanelVariant(publicData);
                     const prefix = variant ? `variant: ${variant}；` : '';
                     p = { ...p, type:sourceType, publicData, prompt: prefix && !p.prompt.startsWith(prefix) ? prefix + p.prompt : p.prompt };
