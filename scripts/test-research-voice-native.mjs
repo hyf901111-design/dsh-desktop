@@ -1786,6 +1786,13 @@ test('reports just the unused navigation pause after a native final without dela
     ['先打开左侧的工作记录',1920,470,0,0],
     ['先打开右侧的演示文稿',2000,470,0,0],
     ['先搜索项目记录',1950,600,0,0],
+    ['麻烦你给我换回文件资料标签',3020,480,222,291],
+    ['我要看全部这一栏',1900,590,109,188],
+    ['切到技能',680,720,0,52],
+    ['帮我点一下已暂停标签页',1600,580,118,196],
+    ['把 MCP 那个页签打开',1400,880,0,0],
+    ['帮我搜索已开启标签',1850,560,0,0],
+    ['先别切到经验记忆那个页签',2410,950,0,0],
   ].entries()){
     const id='command-cloud-cadence-'+i
     native.start(id,'zh-CN')
@@ -1799,7 +1806,7 @@ test('reports just the unused navigation pause after a native final without dela
       native.__testResult(id,phrase,true,false)
       await flush()
       const all=events.filter(e=>e.requestId===id)
-      if(phrase.endsWith('别动')){
+      if(phrase.endsWith('别动')||phrase.startsWith('先别')){
         assert.ok(all.every(e=>e.continuationMs===undefined))
         // A veto can reach the controller as the whole wording, but
         // cannot complete an admitted cloud command or trim the veto.

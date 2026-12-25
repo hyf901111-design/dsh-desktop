@@ -946,6 +946,40 @@ describe('Siren choice corroboration', () => {
     }finally{f.panel.dispose();vi.useRealTimers()}
   })
 
+  it.each(['normal','withdraw','next','expired'])('honors only the unused native pause for a visible tab (%s)',async scenario=>{
+    const text='帮忙换回已完成那个标签'
+    const {f,reader,control,run,editor}=pairedCapture(async()=>text,()=>4)
+    try{
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      vi.useFakeTimers()
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text,continuationMs:scenario==='expired'?0:252})
+      await vi.advanceTimersByTimeAsync(158)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(run).toHaveBeenCalledTimes(scenario==='expired'?1:0)
+      if(scenario==='withdraw'||scenario==='next'){
+        f.emit({type:'command-lead'})
+        await vi.advanceTimersByTimeAsync(107)
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+        await vi.advanceTimersByTimeAsync(418)
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'partial',text:scenario==='withdraw'?'算':'搜索'})
+        await vi.advanceTimersByTimeAsync(175)
+        if(scenario==='withdraw'){
+          expect(run).not.toHaveBeenCalled()
+          f.emit({type:'partial',text:'算了不要切'})
+        }
+      }
+      await vi.advanceTimersByTimeAsync(258)
+      expect(run).toHaveBeenCalledTimes(scenario==='withdraw'?0:1)
+      for(const op of [control,editor,f.run])expect(op).not.toHaveBeenCalled()
+    }finally{f.panel.dispose();vi.useRealTimers()}
+  })
+
   it.each(['defer','withdraw','later','next'])('revokes only an outstanding pane result during a measured pause (%s)',async scenario=>{
     const text='收起一下左边栏'
     const {f,reader,control,run,editor}=pairedCapture(async()=>text)

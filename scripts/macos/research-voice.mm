@@ -1067,6 +1067,21 @@ static NSString *ClauseWords(NSString *words) {
   return [[words componentsSeparatedByCharactersInSet:stops] componentsJoinedByString:@""];
 }
 
+// Only a timing hint after recognition. Never mark a command complete,
+// start transmission or choose a destination on the basis of this match.
+// The controller independently checks the visible option and the scene.
+static bool NamedListPause(NSString *words) {
+  if (!words.length || words.length > 56) return false;
+  static NSRegularExpression *const named = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧){0,4}"
+       "(?:切换?[到回]|换[到回]|选回|调成|我要看|把|将|(?:点击|点按|按下|点|选中|选择|选)(?:一下|下)?)"
+       "(?:全部|已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
+       "(?:[这那](?:一?个|一)?)?(?:按钮|标签页?|页签|选项卡?|分类|栏|页|项)?(?:打开)?$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  NSString *s = ClauseWords(words);
+  return [named firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
 // Speech may insert a full stop mid-command and delete the entire
 // dangling clause on endAudio. Keep it as a constraint until the final.
 // Deliberately exclude titles, dictation and mere occurrences of 点.
@@ -1989,7 +2004,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // time to say “先别”. Keep listening and decoding immediately.
     // Credit both measured silence and time spent waiting for the final.
     // This hint cannot extend the recognition deadline or enable a route.
-    if (!conflict && !session.caution && session->segmentSpan > 0 && (ClosedNavigation(text) || RailNavigation(text))) {
+    const bool timed = !conflict && !session.caution && session->segmentSpan > 0;
+    const bool listOption = timed && NamedListPause(text);
+    if (timed && (listOption || ClosedNavigation(text) || RailNavigation(text))) {
       NSString *clause = ClauseWords(text);
       const double cadence = session->segmentSpan / std::max<NSUInteger>(1, clause.length);
       // A pane can close before the first frames of a withdrawal arrive.
@@ -1999,7 +2016,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const bool first = [clause containsString:@"先"];
       const bool pane = ([clause containsString:@"栏"] || [clause containsString:@"右侧屏"] ||
                          [clause containsString:@"底部面板"]) && ClosedNavigation(text);
-      const double budget = first ? .76 : pane ? .72 : (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
+      // A list switch can finish a full audio callback ahead of a
+      // retraction. Credit time already spent in silence and on ASR.
+      const double budget = first ? .76 : listOption ? .74 : pane ? .72 :
+          (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
       const double rest = budget - (Now() - session->segmentVoiceEnd);
       if (rest > 0)
         event.continuationMs = static_cast<unsigned>(1000 * std::min(.36, rest));

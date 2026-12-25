@@ -83,7 +83,7 @@ export class PendingBrake {
     // 不要动原表, and never renew the deadline on repeated partials.
     if (/^(?:请你?|麻烦你?)?(?:暂时|先|还是)?不[要用]再?(?:[动做弄改点]|操作?|执行?)?$/u.test(prefix))
       return this.wait('clause', 1020)
-    if (/^先?(?:算[了啦]不|[等停]一下[一下])$/u.test(prefix))
+    if (/^先?(?:算[了啦](?:先?不(?:要再?)?|先)|[等停]一下[一下])$/u.test(prefix))
       return this.wait('clause', 880)
     // A speaker can pause after 我 or 刚才. Start the second and last
     // interval when 说 first arrives. A duplicated 说/错/反 is still

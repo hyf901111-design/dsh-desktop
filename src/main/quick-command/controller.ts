@@ -537,7 +537,10 @@ export class CommandController {
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
       (route || ((fixedChoice(local) || (boundChoice && scene !== undefined)) && this.admitsUI(local,initial?.mode,true)))
-    if (mayConfirm && continuationMs && (route || (rail && scene !== undefined))) this.brake.cadence(continuationMs)
+    const tabPause = continuationMs && preferClient && scene !== undefined &&
+      (visibleOption || fixedChoice(local))
+    if (continuationMs && (tabPause || (mayConfirm && (route || (rail && scene !== undefined)))))
+      this.brake.cadence(continuationMs)
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
