@@ -740,7 +740,9 @@ export function spokenTaskRequest(raw:string) {
 function currentKeyword(raw: string,surface: string) {
   if (raw.length>114 || /[\r\n?？]/u.test(raw) ||
       (surface!=='integrations'&&surface!=='scheduled')) return
-  const text=raw.trim().replace(/[。！!]$/u,'')
+  // Some speech engines pad a comma or full stop with a space.
+  // Never join whitespace inside the query or across a line break.
+  const text=raw.trim().replace(/[ \u3000]*([，,。！!])[ \u3000]*/gu,'$1').replace(/[。！!]$/u,'')
     .replace(/^(?:(?:[嗯哎嘿]|请你?|麻烦你?|帮我|给我|替我|劳驾|你|我|现在就?|赶紧|先|然后|接着|再|马上|立刻)[，,。]?){0,5}/u,'')
   const matched=/^(?:[把将]?[，,。]?(?:当前)?((?:任务)?(?:状态|类型)|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)[，,。]?(?:然后再?|接着|再|并且|并)?[，,。]?)?[把将]?(?:(?:当前|这个)?列表[，,。]?(?:里面?|内|中)?的?)?(?:搜索词|搜索内容|检索词|检索内容|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])([a-zA-Z0-9_\p{Script=Han}-]{1,35})$/iu.exec(text)
   // A fully specified result view is also an imperative. Bare labels,

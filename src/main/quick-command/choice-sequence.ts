@@ -241,7 +241,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|那一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
   const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|快点?)[，,]?){0,5}/u,'')
-  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?打开)(.*)$/u.exec(action)
+  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
   const body = owner[3]!.replace(/^(?:[啊呀嘛]|[，,。]|的|里(?:面)?|在|那(?=状态|分类|类型)){0,4}/u,'')
@@ -250,7 +250,10 @@ function pageLookup(raw: string): Sequence | null | undefined {
   const [, role, label, place] = match
   if (!label || place === undefined) return
   const connector = match[4]!.replace(/^[，,。]?(?:然后再?|接着再?|再|并且|进去)?[，,。]?(?:给我|帮我|替我)?/u,'')
-  if (connector && (!slot || !/^[把将]?(?:(?:那边的?)?列表(?:里面|里|中|内)?的?)?$/u.test(connector)))
+  // A location before a lookup verb is not part of the term. Keep
+  // unknown lists, alternate destinations and other actions in scope.
+  const location = !slot && /^在(?:当前|这个)?列表(?:里面?|中|内)$/u.test(connector)
+  if (connector && !location && (!slot || !/^[把将]?(?:(?:那边的?)?列表(?:里面|里|中|内)?的?)?$/u.test(connector)))
     return slot && namesAssignedSearch(raw) ? undefined : scoped ? null : undefined
   if (page !== '插件中心' && (!role || /分类|类别/u.test(place))) return
   const type = role === '类型' && page !== '插件中心' &&

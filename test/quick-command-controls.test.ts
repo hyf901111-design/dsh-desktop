@@ -46,6 +46,36 @@ const tasks: InterfaceSnapshot = {
   selected: { status: 'all', type: 'all' },
 }
 
+it('treats spacing at a spoken clause break as syntax and keeps the full query literal',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for(const [value,label] of Object.entries(interfaceFields.category)){
+    const phrase='把分类改成'+label+'，再把检索词换成松柏计划'
+    const matches=[{field:'category',value},{field:'search',value:'松柏计划'}]
+    for(const gap of [' ，','， ','  ,  ','　，　'])
+      expect(listBatch(phrase,phrase.replace('，',gap),apps)?.steps).toEqual(matches)
+    for(const changed of ['松柏 计划','松柏,计划','松柏计划北','松柏计划然后删除','松柏好了','别动','松柏计划？'])
+      expect(()=>listBatch(phrase,phrase.replace('松柏计划',changed),apps)).toThrow()
+  }
+})
+
+it('parses list locations before search verbs only in complete verified navigation',()=>{
+  for(const [page,tab,go,change] of [
+    ['插件中心','分类选应用','plugin',{field:'category',value:'apps'}],
+    ['定时任务','状态选已完成','scheduled',{field:'status',value:'completed'}],
+  ] as const){
+    const phrase='去'+page+'，'+tab+'，然后在列表里搜白杨'
+    const other='去'+page+tab+'再搜索白杨'
+    expect(choiceSequence(phrase,other)).toMatchObject({go,change,query:'白杨'})
+    const assign='帮我把'+page+'的'+tab.replace('选','改成')+'，接着在当前列表里搜白杨'
+    expect(choiceSequence(assign,assign.replace('，',''))).toMatchObject({go,change,query:'白杨'})
+    for(const peer of [assign.replace('改成','是'),assign.replace('改成','别改成'),assign.replace('当前','其他')])
+      expect(()=>choiceSequence(assign,peer)).toThrow()
+    for(const bad of [phrase.replace('列表里','其他列表里'),phrase.replace('列表里','文档里'),phrase.replace('在列表','别在列表'),
+      phrase.replace('白杨','白杨北'),phrase+'并打开',phrase+'吗？',phrase.replace('在列表里','在名单里')])
+      expect(()=>choiceSequence(phrase,bad),bad).toThrow()
+  }
+})
+
 it('keeps every named task selector and the whole search literal in both readings',()=>{
   for(const field of ['status','type'] as const){
     const selector=field==='status'?'状态':'类型'
