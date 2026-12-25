@@ -5,6 +5,7 @@ import { readingPerspectives } from './composition-perspectives.js'
 import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
 import { connectDatedRows } from './dated-source-table.js'
+import { mountDatedConversion } from './dated-conversion.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { drawLocations, locationStyle } from './location-view.js'
 import { landOutline } from './land-outline.js'
@@ -273,7 +274,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1541,7 +1542,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   const integrate=()=>{
    if(sharedDate&&connectRows){
-    markSource=connectRows(stamps,sharedNames?initial.series:undefined,visitRow)
+    const day=sharedNames&&joined&&conversion?
+     (pane,reveal)=>conversion(pane,reveal,stamps,initial.series,joined,visitRow):undefined
+    markSource=connectRows(stamps,sharedNames?initial.series:undefined,visitRow,day)
     markSource?.(from+current,person)
    }
    if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}
@@ -1567,7 +1570,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
- ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle)].join(''),
+ ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString()].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
@@ -1582,6 +1585,6 @@ export function enhanceComposition(html) {
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
-    (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined')+
+    (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }

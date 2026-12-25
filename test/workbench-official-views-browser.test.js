@@ -1141,6 +1141,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await check(1)
       await action('heat-3-1').click()
       await check(2)
+      const pane=f.locator('body>details .data-scroll')
+      const mode=f.locator('button[data-source-day]')
+      await f.locator('button.component-reading-toggle').click()
+      await mode.click()
+      const ledger=pane.locator('.source-fixing')
+      const date=ledger.locator('select')
+      expect(await date.inputValue()).toBe(labels[2])
+      expect(await pane.locator('table').isVisible()).toBe(false)
+      await date.selectOption(labels[0])
+      await check(0)
+      await ledger.locator('button[aria-label="下一公布日"]').click()
+      await check(1)
+      const audit=await ledger.locator('dl').evaluateAll(rows=>rows.map(r=>[
+        r.querySelector('dt').textContent,r.querySelector('strong').textContent,r.querySelector('small').textContent,
+        r.querySelector('span').textContent]))
+      const field=k=>detailRows[1][detailColumns.indexOf(k)]
+      for(const [i,{currency,amount}] of amounts.entries()){
+        expect(audit[i][0]).toBe(amount+' '+currency)
+        expect(audit[i][1]).toBe(String(field(amount+' '+currency+' 折合（元）'))+' 元')
+        expect(audit[i][2]).toContain(String(field('EUR/CNY')))
+        if(currency!=='EUR')expect(audit[i][2]).toContain('÷ '+field('EUR/'+currency))
+        expect(Number.parseFloat(audit[i][3])).toBe(series[i].values[1])
+      }
+      expect(await pane.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+      await mode.click()
+      expect(await pane.locator('button[aria-current=date]').textContent()).toBe(labels[1])
+      expect(await pane.locator('tbody tr').count()).toBe(labels.length)
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(raw)
     })
   },90000)

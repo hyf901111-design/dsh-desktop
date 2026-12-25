@@ -1,7 +1,7 @@
 // This runs only in the chart preview. Match every original row by its
 // actual label. The reader can sort, brush or revisit the row without
 // changing the source order, the stored table or any numeric text.
-export function connectDatedRows(stamps,series,visit){
+export function connectDatedRows(stamps,series,visit,mountDay){
  const pane=document.querySelector('body[data-chart-template]>details .data-scroll')
  const table=pane?.querySelector('table')
  const body=table?.tBodies[0]
@@ -59,7 +59,7 @@ export function connectDatedRows(stamps,series,visit){
  let current=-1,active,frame
  const reveal=()=>{
   frame=0
-  if(!panel.open||!pane.clientWidth||current<0)return
+  if(!panel.open||!pane.clientWidth||current<0||pane.hasAttribute('data-conversions'))return
   const row=rows[current],key=row.cells[0]
   const fixed=pane.scrollWidth>pane.clientWidth+1&&key.offsetWidth<pane.clientWidth*.45
   table.toggleAttribute('data-date-frozen',fixed)
@@ -90,6 +90,7 @@ export function connectDatedRows(stamps,series,visit){
   const button=body.rows[j[e.key]]?.querySelector('button.source-date')
   if(button){button.focus({preventScroll:true});button.click()}
  })
+ const day=mountDay?.(pane,queue)
  return (index,subject)=>{
   if(!rows[index])return
   const cell=linked?.[subject]?rows[index].cells[subject+1]:undefined
@@ -101,6 +102,7 @@ export function connectDatedRows(stamps,series,visit){
    active?.removeAttribute('data-reading-value')
   }
   current=index
+  day?.(index)
   active=cell
   rows[index].setAttribute('data-reading-row','')
   jump[index].setAttribute('aria-current','date')

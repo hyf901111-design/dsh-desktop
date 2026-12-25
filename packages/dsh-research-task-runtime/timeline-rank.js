@@ -26,6 +26,9 @@ export const timelineRankStyle=`
 .dated-body .tile{height:clamp(26px,7.4vh,40px)}
 .dated-proof{padding-top:9px;font-size:12px;gap:3px 14px;justify-content:space-between}
 .dated-base{color:var(--muted)}
+.dated-proof span{text-wrap:balance;overflow-wrap:anywhere}
+.dated-proof .amount{display:inline-block}
+:host([data-day-open]) .dated-proof .dated-equation{display:none}
 .dated-float{position:absolute;pointer-events:none;z-index:3;max-width:100%;font-size:12px;background:var(--paper);
  color:var(--sherlock-text);box-shadow:0 2px 9px #0002;border:1px solid var(--rule);border-radius:5px;line-height:1.45;padding:4px 8px}
 .dated-body .tile:hover{outline-width:2px}
@@ -193,9 +196,11 @@ export function drawTimelineRank(parent,o,source) {
  const focus=source.items[person],selected=focus.prices[at]
  const unit=focus.amount+' '+focus.currency
  const proof=el(graph,'div','dated-proof')
- el(proof,'span','dated-base','期初 '+source.basis+' · '+unit+' 折合 '+focus.prices[0].display+' 元')
+ const base=el(proof,'span','dated-base','期初 '+source.basis+' · '+unit+' 折合 ')
+ el(base,'span','amount',focus.prices[0].display+' 元')
  const equation=(focus.amount===1?'':focus.amount+' × ')+selected.numerator+
     (focus.currency==='EUR'?'':' ÷ '+selected.denominator)
  const directly=focus.currency==='EUR'&&focus.amount===1
- el(proof,'span','',calendar[current]+' · '+unit+' = '+(directly?'':equation+' ≈ ')+selected.display+' 元')
+ const calculation=el(proof,'span','dated-equation',calendar[current]+' · '+unit+' = '+(directly?'':equation+' ≈ '))
+ el(calculation,'span','amount',selected.display+' 元')
 }
