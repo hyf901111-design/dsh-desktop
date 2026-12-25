@@ -505,7 +505,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
 // plain arithmetic expression or an invitation to inspect is never enough.
 function directedCell(words: string): TableRequest | undefined {
   if (words.length > 88 || !/(?:[把将]|^帮我)/u.test(words) || /条记录[里中]|直接(?:加|减|改|调整|设)/u.test(words)) return
-  const context = /^(?:我看着(?:这张)?表格?呢?|我刚核实了|我对过了|在?(?:这张)?表格?里),?/u.exec(words)?.[0] ?? ''
+  const context = /^(?:我看(?:下|看|一下)表格,?(?=[把将])|(?:我看着(?:这张)?表格?呢?|我刚核实了|我对过了|在?(?:这张)?表格?里),?)/u.exec(words)?.[0] ?? ''
   const rest = words.slice(context.length)
   const opening = /^(?:啊,?对[了啦]?|哎呀|那个|[嗯啊哎唉哦喂嘿呃嗨好])[,。!]?/u.exec(rest)?.[0] ?? ''
   const prefix = rest.slice(opening.length)

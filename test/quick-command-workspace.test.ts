@@ -2614,9 +2614,25 @@ it('allows a pause after the complete old header but never joins fragments of ei
     expect(f.model).not.toHaveBeenCalled()
   }
 })
+it('keeps a first-person table preface bound to one directly addressed value',async()=>{
+  const f=shipmentTable()
+  const phrase='我看看表格，把华柳区那行计划量改成240。'
+  const before=f.snapshot()
+  for(const peer of ['帮我看看表格，把华柳区那行计划量改成240了吗？',phrase.replace('那行','那列'),
+    phrase.replace('计划量','返工量'),phrase.replace('240','241'),phrase+'不对先等等']){
+    await expect(f.say(phrase,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  await f.say(phrase,'我看看表格把华柳区那行计划量改成240')
+  expect(f.cells('B3')[0]?.[0]?.value).toBe(240)
+  expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
+  expect(f.model).not.toHaveBeenCalled()
+})
 it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
   for (const phrase of [
     '麻烦把表格里计划量这一列的名字改成每周计划量吧。',
+    '嘿，给个操作，把计划量这列名字改成每周计划量呗！',
+    '我看下表格，把计划量这列的名字改成每周计划量。',
     '啊，快把计划量这列改名叫每周计划量嘛！',
     '哎，赶紧把这张表里的计划量那列直接改名为每周计划量就行！',
     '请将当前表格中计划量这一列的名称换成每周计划量。',
@@ -2647,6 +2663,8 @@ it('holds an axis rename on a disputed label, possible data rewrite, ambiguous n
   for (const raw of [phrase.replace('每月计划量','返工量'),phrase.replace('每月计划量','加粗'),phrase.replace('列','行'),
     phrase.replace('每月计划量','全部清零'),phrase.replace('每月计划量','百分之三十'),phrase.replace('每月计划量','本周酒'),
     phrase.replace('麻烦','我只想确认'),phrase.replace('麻烦','请检查'),phrase+'然后发给我',
+    '我看下表格，把计划量这列行名改成每周计划量。','把华柳区这行列名改成柳溪区。',
+    '给我看下表格，把计划量这列名字改成每周计划量了吗？','我看下表格，把计划量这列改成每周计划量。',
     '把计划量这一列的名字改成每月计划量还是每周计划量','把计划量这列改名叫销售额再加一列',
     '请把计划量这一列改成累计计划量','请把计划量这一列改成三十', '听我说把计划量这列改名叫周计划量',
     '嗯，帮我把计划量那列改名叫周计划量过会儿','把返工量那列的名字改成修复量对吧',
