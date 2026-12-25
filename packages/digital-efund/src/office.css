@@ -237,10 +237,11 @@ noscript {
 }
 #panel .brief {
   display: block;
+  field-sizing: content;
   width: 100%;
   resize: vertical;
   min-height: 2.5em;
-  max-height: 140px;
+  max-height: calc(6lh + 14px);
   scrollbar-width: thin;
   background: #ffffff08;
   border: 1px solid #ffffff1c;

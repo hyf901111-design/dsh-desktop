@@ -123,7 +123,7 @@ export class FeedbackBox {
         .map(
           ({ agent, brief }) => `<label class="allocation">
         <span class="caption"><i class="portrait">${portrait(agent)}</i><strong class="clip">${esc(agent.name)}</strong><span class="clip">${esc(agent.mine ? '我' : agent.owner)}</span></span>
-        <textarea maxlength="240" rows="2" aria-label="${esc(agent.name)}的分工">${esc(brief)}</textarea></label>`,
+        <textarea maxlength="240" rows="2" aria-label="${esc(agent.name)}（${esc(agent.mine ? '我' : agent.owner)}）的分工">${esc(brief)}</textarea></label>`,
         )
         .join('')
     }

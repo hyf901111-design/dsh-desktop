@@ -664,6 +664,19 @@ details.plan {
 #panel[data-view='preview'] footer {
   margin-top: auto;
 }
+/* Let the assignment list use the available space. Keep the audience
+   notice and confirmation controls in view while reviewing long briefs. */
+#panel details.plan[open] {
+  flex-shrink: 1;
+  min-height: min(154px, 28dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#panel .plan[open] ul {
+  max-height: none;
+  overflow: visible;
+}
 .primary {
   height: 35px;
   background: var(--compose-fg);
@@ -737,7 +750,8 @@ details.plan {
   font-size: 12px;
 }
 #panel .brief {
-  max-height: 132px;
+  field-sizing: content;
+  max-height: calc(5lh + 18px);
   resize: vertical;
 }
 .scope {

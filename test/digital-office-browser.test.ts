@@ -378,9 +378,18 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await resizePanel(298, 620)
     await withinPane('#panel footer button,details.plan summary,.select-mode button')
     await capture('narrow-brief')
-    await resizePanel()
     await thread.locator('details.plan summary').click()
-    await thread.locator('textarea.brief').nth(1).fill('演练需求与环节')
+    const secondBrief = thread.locator('textarea.brief').nth(1)
+    await secondBrief.fill('请确认议程的各段时间，核实参会人数，准备投屏与演示材料，最后汇总大家的提问。')
+    const height = await secondBrief.evaluate((el: HTMLTextAreaElement) => ({
+      visible: el.clientHeight,
+      content: el.scrollHeight,
+    }))
+    expect(height.visible).toBeGreaterThan(60)
+    expect(height.content).toBeLessThanOrEqual(height.visible + 1)
+    await withinPane('#panel footer button')
+    await resizePanel()
+    await secondBrief.fill('演练需求与环节')
     expect(f.delivered).toEqual([])
     await capture('preview')
     await thread.locator('[data-act=confirm]').click()
