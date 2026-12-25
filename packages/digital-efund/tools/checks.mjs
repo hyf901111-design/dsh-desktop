@@ -63,10 +63,12 @@ export function pairedCounts(input) {
 
 // A fixed price and maximum capacity for the same unit determine a lower
 // bound. Require one unambiguous set of amounts, with matching units.
-function capacityCheck(text) {
+export function capacityPlan(text) {
   if (
     !/预算|成本|花费|费用/.test(text) ||
-    /优惠|折扣|免费|补贴|另收|另加|阶梯|另计|分别|原价|折后|减免|可选|更改|调整|改为|不足\s*\d/.test(text)
+    /优惠|折扣|免费|补贴|另收|另加|阶梯|另计|分别|原价|折后|减免|可选|更改|调整|改为|必须满|必须坐满|要求满|不可空|不得空|不允许空|不得混|不能拼|不足\s*\d/.test(
+      text,
+    )
   )
     return
   const prices = [
@@ -97,8 +99,15 @@ function capacityCheck(text) {
   const count = Math.ceil(Number(need) / Number(size)),
     cost = count * Number(price),
     delta = cost - Number(budgets[0][1])
+  return { unit, need, target, count, cost, delta, price, size, capacity: count * Number(size) }
+}
+
+function capacityCheck(text) {
+  const plan = capacityPlan(text)
+  if (!plan) return
+  const { unit, need, target, count, cost, delta, price, size, capacity } = plan
   return (
-    '按指定单价和满载上限，' +
+    '按指定单价和容量上限，' +
     need +
     target +
     '÷' +
@@ -113,7 +122,14 @@ function capacityCheck(text) {
     '=' +
     cost +
     '元。' +
-    (delta > 0 ? '超出预算 ' + delta + '元。' : '预算余额 ' + -delta + '元。')
+    (delta > 0 ? '超出预算 ' + delta + '元。' : '预算余额 ' + -delta + '元。') +
+    '实际需求 ' +
+    need +
+    target +
+    '，总容量 ' +
+    capacity +
+    target +
+    '，容量足够。上限不要求装满，余量不能算作超载。'
   )
 }
 

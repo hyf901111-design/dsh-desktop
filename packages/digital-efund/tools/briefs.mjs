@@ -1,4 +1,4 @@
-import { pairedCounts } from './checks.mjs'
+import { capacityPlan, pairedCounts } from './checks.mjs'
 
 // First drafts must work before approval, without sending the task, profiles
 // or roster to a model. Match the requested deliverable, not the job title.
@@ -134,7 +134,7 @@ const tracks = [
     roles: [
       '从原始数值列出算式，完成计算后按题目要求交付结论。',
       '只做独立验算。按字段列出原始值、求和或取整过程及复核结果。',
-      '从结果反算是否符合原始条件，找出分母、单位或边界错误。',
+      '按题面独立复核分母、单位与边界。给出核验依据，无误就确认，不能臆测他人犯错。',
       '按同一口径分项比较，说明排名或差异的具体依据。',
       '只基于已知数字给出优先行动和验证指标，不能推断未提供的原因。',
     ],
@@ -243,6 +243,14 @@ function countBriefs({ left, right, groups }, size) {
   ]
 }
 
+const capacityBriefs = [
+  '说明按给定总需求和容量上限最少需要多少个单位，核算最低费用，判断原要求能否全部满足。',
+  '只根据所需单位数量与单价，独立复算最低成本、预算余额或缺口，写清单位。',
+  '只比较实际需求与所需单位能容纳的总量，算出余量。最高容量不要求满载。',
+  '验证少用一个单位是否足够，用不等式说明所需数量是否最少。',
+  '核对现有约束下可执行的下一步。如有冲突，先暂停并请发起人确认，不能自行放宽条件。',
+]
+
 export const wantsAdvice = (text) =>
   /改进建议|优先改善|首要建议|改进措施/.test(text) &&
   !/(?:不要|无需|不需要|不用|不得|取消|去掉|删除|禁止|不含)[^，,。；;\n]{0,8}(?:建议|措施|改善)/.test(text)
@@ -251,7 +259,9 @@ export function briefsFor(text, size, suggestions) {
   const track = trackFor(text)
   const records = !suggestions && recordCount(text)
   const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
-  const primary = suggestions ?? (counts ? countBriefs(counts, size) : track.roles)
+  const capacity = !suggestions && !counts && size > 1 && track.data && capacityPlan(text.normalize('NFKC'))
+  const primary =
+    suggestions ?? (counts ? countBriefs(counts, size) : capacity ? capacityBriefs : track.roles)
   if (counts && wantsAdvice(text))
     primary[0] += '结合组间差距提一个具体排查动作，说明优先理由和衡量办法，不能假设原因或设定新数值。'
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined

@@ -1,4 +1,4 @@
-import { fixedSlot, pairedCounts } from './checks.mjs'
+import { fixedSlot, pairedCounts, capacityPlan } from './checks.mjs'
 import { acceptancePlan, missingData, recordCount } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
@@ -33,6 +33,23 @@ export function requestedSegments(job) {
     if (hit) return Number(hit[1]) || (hit[1] === '两' ? 2 : '零一二三四五六七八九十'.indexOf(hit[1]))
     if (/新增|再加|取消|去掉|移除|合并/.test(line)) return
   }
+}
+
+// Use explicit lists only. If the user changes a phase, the old title
+// must not be imposed on the new plan or on a time-only deliverable.
+export function segmentNames(job) {
+  const text = instructions(job).find((s) => s.trim()) ?? ''
+  const n = requestedSegments(job)
+  if (!n || /只[写列要给]时间|不(?:写|要|列|含|用写).{0,5}(?:名称|标题)|举例|例如|自行命名/.test(text)) return
+  const hit = text.match(
+    /(?:^|[,。:;\n]|分为|分成|包括|包含|有)\s*([\p{L}、和与及]{3,60}?)\s*[二两三四五六七八九十2-9]\s*(?:个)?(?:环节|阶段|段)(?![文话落])/u,
+  )
+  if (!hit) return
+  const names = hit[1].split('、')
+  names[0] = names[0].replace(/^.*(?:分为|分成|包括|包含|依次是|依次为|安排|设为|.+有)/, '')
+  if (/请|计划|需要|要求|拟定|举行|给出|建议/.test(names[0])) return
+  if (names.length === n - 1) names.push(...names.pop().split(/和|与|及/))
+  if (names.length === n && names.every((s) => s && s.length <= 10) && new Set(names).size === n) return names
 }
 
 export function scheduleReview(job, answer) {
@@ -88,6 +105,18 @@ export function scheduleReview(job, answer) {
         intervals.length +
         ' 个时段。请保留原有环节，将首尾要求安排在对应环节内。',
     )
+  if (requested && intervals.length === requested && !/并行|备选|可选|方案[一二]/.test(answer)) {
+    const names = segmentNames(job)
+    const missing = names?.filter((s) => !answer.includes(s))
+    if (missing?.length)
+      warnings.add(
+        '时间表中未找到指定环节“' +
+          missing.join('、') +
+          '”。按“' +
+          names.join('、') +
+          '”保留各段名称，固定时段可在相应环节内注明。',
+      )
+  }
   for (let i = 1; i < intervals.length; i++) {
     const before = intervals[i - 1],
       current = intervals[i]
@@ -229,6 +258,37 @@ export function incidentReview(job, answer) {
   return ['原始记录为“' + stated[0] + '”，不能写成“' + absent[0] + '”。请逐字保留原始现象。']
 }
 
+// A maximum is not a requirement to fill every seat. Check only direct
+// claims about the minimum, never alternatives with a changed group size.
+function capacityReview(plan, raw) {
+  const { unit, need, target, count, capacity, cost } = plan
+  const text = raw.normalize('NFKC').replace(/\s|\*/g, '')
+  if (/如果|假如|若|假设|调价|优惠|折后|另一方案|改为|除非/.test(text)) return []
+  const units = text.match(new RegExp('(?:至少|最少|最低)(?:需要?|要|租用?|安排|为|是)?[:=]?(\\d+)' + unit))
+  if (units && Number(units[1]) !== count)
+    return ['按容量上限，覆盖' + need + target + '至少需要' + count + unit + '，请核对取整。']
+  const expense = text.match(/(?:最低|最小)(?:费用|成本|支出|花费|总价)(?:为|是|[:=])?(\d+)元/)
+  if (expense && Number(expense[1]) !== cost)
+    return ['按给定单价，' + count + unit + '最低费用为' + cost + '元。']
+  if (
+    units &&
+    !/(?:不|未|不会|并非|没|没有|不应)(?:违反|仍|会|必然|导致|造成)/.test(text) &&
+    /违反[^。,;]{0,14}(?:不超载|不得超员|不超员)|(?:仍然?|必然|会|造成|导致)超(?:员|载)/.test(text)
+  )
+    return [
+      count +
+        unit +
+        '可容纳' +
+        capacity +
+        target +
+        '，实际需求' +
+        need +
+        target +
+        '。请区分容量与需求，空余容量不构成超载。',
+    ]
+  return []
+}
+
 // Only check claims grounded in the current task, never an earlier version.
 export function numberReview(job, raw) {
   const original = job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text
@@ -261,7 +321,10 @@ export function numberReview(job, raw) {
   // A share of the total, a target, or a corrected old rate has a
   // different meaning. Only compare the labelled source pair.
   const counts = pairedCounts(current)
-  if (!counts) return []
+  if (!counts) {
+    const plan = capacityPlan(current)
+    return plan ? capacityReview(plan, raw) : []
+  }
   const plain = raw.normalize('NFKC').replace(/\*\*/g, '')
   const rows = [
     ...counts.ratios,

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { acceptancePlan, missingData, trackFor, rulesFor, recordCount, wantsAdvice } from './briefs.mjs'
-import { arithmetic } from './checks.mjs'
+import { arithmetic, capacityPlan } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
   tableFacts,
   numberReview,
   requestedSegments,
+  segmentNames,
   observations,
   incidentReview,
 } from './review.mjs'
@@ -128,6 +129,9 @@ function checks(job) {
   )
     check =
       '以原始数据与 calculated 核算数量、分项排名和总体比率。建议须根据组间差距写出一个可验证的具体行动，以题面指标复验。不猜原因，不设目标值，不引入新数字。'
+  if (track.data && !plan && capacityPlan((latest || job.text).normalize('NFKC')))
+    check =
+      '以题面和 calculated 为准，区分实际需求与最大容量。先在所有原条件下判断可行性，预算不足时明确缺口，暂停执行并提请确认。不能建议削减用户明确要求保留的数量。'
   const count = recordCount(latest || job.text)
   if (count)
     check +=
@@ -137,8 +141,11 @@ function checks(job) {
       count +
       '。每一项以题面编号核对，不能照搬候选次数。'
   const segments = requestedSegments(job)
-  if (segments && /分钟|时段|议程|日程/.test(objective(job)))
+  if (segments && /分钟|时段|议程|日程/.test(objective(job))) {
+    const names = segmentNames(job)
     check += '严格只列 ' + segments + ' 个时段，按用户指定的环节命名。首尾要求纳入对应时段内，不另加环节。'
+    if (names) check += '依次以“' + names.join('”、“') + '”为每段标题，保留原名，不能用活动内容替换环节名称。'
+  }
   const observed = observations(job)
   if (observed) check += '按原文保留每条现象和时间，不能被他人的推断覆盖。'
   return { check, calculated, rules, latest, observed }
