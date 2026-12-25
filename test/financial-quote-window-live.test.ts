@@ -63,6 +63,20 @@ live('links a verified single name with its rolling daily closes and an ordered 
     symbols:[{market:'SH',code:'600519',name:response.records[0].name}],refreshEnabled:true})
   const spec=financialWidgetSpec(artifact)
   if(!spec || spec.visibleBars!==60)throw Error('日线跨度未保留在组件中')
+  // The production planner repeated candlestick on a registered native
+  // quote. Preserve the verified symbol and all supplied quote options.
+  const options={symbols:spec.symbols,period:'1d',adjustment:'none',indicators:['MA','VOL','MACD'],
+    dataSource:'tushare',refreshEnabled:true,refreshMinutes:5}
+  const native={type:'market',title:'日 K',variant:'candlestick',library:{id:'builtin-quote',options}}
+  const candle=(panel:typeof native)=>validateWorkbench({requestId:'daily-native',title:'行情',
+    dataMode:'source',panels:[panel]}).panels[0]
+  const accepted=candle(native)
+  expect(accepted?.artifact).toMatchObject({...options,type:'financial-widget',widget:'quote'})
+  expect(accepted).not.toHaveProperty('variant')
+  expect(native.variant).toBe('candlestick')
+  expect(()=>candle({...native,library:{...native.library,options:{...options,period:'1m'}}})).toThrow()
+  expect(()=>candle({...native,type:'table'})).toThrow()
+  expect(()=>candle({...native,library:{...native.library,id:'builtin-watchlist'}})).toThrow()
   const client=createPublicFinancialWidgetData({identity:()=>null})
   const result=await client.query({action:'history',source:spec.dataSource,symbols:spec.symbols,period:spec.period,adjustment:spec.adjustment})
   const sample=result.bars.slice(-60)

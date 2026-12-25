@@ -175,6 +175,14 @@ export function workbenchOfflineRequest(text, parsed) {
   const rest = text.slice(table.index + table[0].length)
   return !/^(?:中|里|上)?(?:列出|提供|指定|包含)?的?(?:基金|股票|证券|产品|渠道|机构)?(?:代码|名单|名称|分组|标的|分类)/u.test(rest)
 }
+// The registered tool still accepts legacy views. Do not show that
+// obsolete field alongside the actual view / artifact configuration.
+function planningPanelSchema(parameters) {
+  const panels=parameters?.properties?.panels,items=panels?.items
+  if(!items?.properties?.variant)return parameters
+  const {variant,...fields}=items.properties
+  return {...parameters,properties:{...parameters.properties,panels:{...panels,items:{...items,properties:fields}}}}
+}
 function sourceCreationParameters(parameters) {
   if (!parameters?.properties) return parameters
   const omitted = new Set(['generationMode', 'sharedContext', 'originalRequest'])
@@ -522,7 +530,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     state.allowedTools = new Set()
     const tools = request.tools.flatMap(tool => {
       if (tool.name === CREATE_TOOL) return [{ ...tool, description: documentPaths ? DOCUMENT_WORKBENCH_PLANNING : observedSourceGuidance+'优先评估组件库原生能力，已覆盖的面板用library:{id,options}直接挂载，其余按实际数据生成；只在有真实联动用途时为兼容原生组件配置 links。源数据表和普通图表独立展示；tabs 组织真实页签，具体能力与配置见本轮系统说明。'+(prototypeSource ? PROTOTYPE_PLANNING_GUIDANCE : sourcePlanning ? SOURCE_PLANNING_TOOL_GUIDANCE : WORKBENCH_PLANNING_TOOL_GUIDANCE)+prototypeEvidenceGuidance(state.evidenceTargets),
-        ...(sourcePlanning ? { parameters: prototypeSource ? prototypeCreationParameters(tool.parameters, !documentPaths) : sourceCreationParameters(tool.parameters) } : {}) }]
+        parameters: planningPanelSchema(!sourcePlanning ? tool.parameters : prototypeSource
+          ? prototypeCreationParameters(tool.parameters, !documentPaths) : sourceCreationParameters(tool.parameters)) }]
       if (documentExclusive || state.directBoard && manualCanvasTool(tool.name)) return []
       if (tool.name === OBSERVED_SOURCES_TOOL && simulation) return []
       const evidence=prototypeEvidenceSchema(tool,state.evidenceTargets)

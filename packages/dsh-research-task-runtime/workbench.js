@@ -275,8 +275,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
     };
     const create = (args, exec, planningSession = exec.agent?.session) => {
         args = normalizePanelNotes(useArtifactPanelTitles(args));
-        if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&p.binding===undefined))
-            throw Error('面板顶层的 variant 仅兼容已选来源的旧视图。普通卡片使用 artifact.variant 或 publicData.profile。');
+        if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&
+            (p.variant==='candlestick' ? p.binding!==undefined||p.type!=='market'||p.library?.id!=='builtin-quote' : p.binding===undefined)))
+            throw Error('请省略面板顶层 variant。原生行情用 type=market 和 library.id=builtin-quote，普通卡片按需填写 view.variant、artifact.variant 或 publicData.profile。');
         // Snapshot the current authored creation before queueing or canvas mounting.
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
@@ -721,7 +722,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact、共同数据 view 或可直接挂载的 library 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },
                         note: {type:'string',description:'可选，2000 字以内的规划补充说明。经核对的成品附注写入 content.note 或受支持的 artifact.note。'},
                         binding: {type:'string',description:'仅限本轮提供的来源视图编号，其余面板省略。'},
-                        variant: {type:'string',enum:['metrics','table'],description:'仅兼容旧版来源绑定，普通面板和新规划省略。'},
+                        variant: {type:'string',enum:['metrics','table','candlestick'],description:'仅兼容旧版来源绑定和原生日 K 的重复标注。新规划省略。'},
                         type: { type: 'string', enum: types, required: true, description: '按用户要完成的判断和实际字段选择呈现，保留明确指定的图形。常规趋势、比较、分布、关系、构成和流向用 chart 的对应变体；金融专用数据可用匹配字段的 market 模板。明确日期的事件用 timeline 或 calendar，带起止时间的排期用 gantt，状态和动作按需用 tasks、progress、approval 或 alerts。核账用可排序、可搜索的 table；view 必须同时提供完整 sharedDatasets 和每卡 view，不作占位。需要逐行展开或超出原生能力的业务交互可用自包含 html；模拟场景保留deferred与sharedContext，真实记录保留来源和数据性质。' }, size: { type: 'string', enum: ['small', 'medium', 'large', 'wide'], description: '可省略，由宿主按内容选择尺寸。通用组件初始规格：small 320×220、medium 656×220、large 656×456；金融 market 组件由宿主以 Figma 源节点为基线按内容密度确定几何，此字段只作画布预设。按内容密度选规格，内容放不下则拆分组件或提供完整阅读入口。字体不缩小。' },
                         layout: {type:'string',enum:['standard','wide'],description:'可选的语义阅读布局；排程、宽对照、图表与独立详情并排时用wide跨整行，其余standard。不要所有面板选同一宽度；手动尺寸优先。'},
                         compose:compositionSchema,
