@@ -263,8 +263,45 @@ function spokenAmount(input: string) {
   return match[1]
 }
 
+// “看 … 那行，把 … 改成 …” names a row before issuing a command.
+// The introduction is part of the address, not a generic permission
+// to edit on “看”. Keep every word until the second reading agrees and
+// the live sheet excludes longer names and the opposite orientation.
+export function topicAssignment(raw: string) {
+  if (raw.length > 84 || !raw.includes('看') || !/(?:行|列|格子)/u.test(raw) ||
+      /[\r\n]|\d\s+\d/u.test(raw)) return
+  const s = raw.normalize('NFKC').replace(/\s+/gu, '').replace(/[。!]$/u, '')
+  if (interrupt.test(s)) return
+  const end = /(改成|改为|设为|调到)([零一二三四五六七八九十两百千\d]{1,9})$/u.exec(s)
+  if (!end) return
+  const amount = officeQuantity(end[2]!)
+  if (amount === undefined) return
+  const verb = end[1]!
+  const start = s.slice(0,end.index)
+  const safe = (label: string) => !reject.test(label) &&
+    !/[看查读说想我你他她让把将哪谁吗呢没别勿不的这那改加减调给和或与各第再]|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u.test(label)
+  const row = /^((?:我)?看(?:看|下|一下)?(?:(?:这张)?表格?[里中])?)(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(,?)((?:请你?|麻烦你?|给我|帮我|替我)?[把将])(\p{Script=Han}{2,16})$/u.exec(start)
+  if (row) {
+    const [,lead,record,locator,pause,link,measure] = row
+    const target = record + '的' + measure
+    if (!safe(record!) || !safe(measure!) || layoutTarget(target)) return
+    const plan: TableRequest = {kind:'numbers',locator:locator!,
+      locationCue:{lead:lead!,link:link!,ending:'',verb},changes:[{target,op:'set',amount}]}
+    return {plan, pause:!!pause}
+  }
+  // A single cell, explicitly named in the sheet. Never guess how a
+  // concatenated label splits: joinedCell checks both live dimensions.
+  const cell = /^(看(?:看|一下|下)?(?:这张)?表格?[里中])(\p{Script=Han}{4,30}?)([这那]一?个格子)(,?)$/u.exec(start)
+  if (!cell || !safe(cell[2]!) || /[行列宽高]/u.test(cell[2]!)) return
+  const plan: TableRequest = {kind:'numbers',joined:{intro:cell[1]!,verb:cell[3]! + verb},
+    changes:[{target:cell[2]!,op:'set',amount}]}
+  return {plan, pause:!!cell[4]}
+}
+
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
+  const topic = topicAssignment(input)
+  if (topic) return topic.plan
   const spoken = spokenAmount(input)
   if (spoken) {
     const plan = parseTableRequest(spoken)

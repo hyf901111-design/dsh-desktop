@@ -17,7 +17,7 @@ import { slideControl, slideRequest, sameSection, literalFence } from './slide-r
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { addressedAccountingMetric, directSign, possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
+import { addressedAccountingMetric, directSign, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -155,6 +155,14 @@ export function inquiryOnly(request:WorkRequest) {
   if([request.text,request.local??''].some(t=>t.includes('改')&&tableRequest(t)?.kind==='history'))return true
   if(protectedTableRead(request.text)||request.local&&protectedTableRead(request.local))return true
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
+  // A spoken topic has to be intact on both channels, with a clause
+  // break on at least one. The table resolver still requires exact
+  // live headers and one bound writable cell. Keep all doubts read-only.
+  if (request.binding?.mode==='spreadsheet') {
+    const a=topicAssignment(request.text), b=request.local && topicAssignment(request.local)
+    if (a || b) return !a || !b || (!a.pause && !b.pause) || !isDeepStrictEqual(a.plan,b.plan) ||
+      !!request.readOnly || !!request.opening || !!request.following
+  }
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
     let words=(controlWords(text)??text).replace(/\s+/gu,'')

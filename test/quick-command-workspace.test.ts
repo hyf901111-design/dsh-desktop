@@ -4441,6 +4441,66 @@ it.each([false,true])('anchors a two-character place containing 和 to exactly o
   }
 })
 
+it.each([false,true])('binds a spoken row topic to an explicit request only after both readings, rotated %s',async rotated=>{
+  const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const lead='看看西岭那'+axis
+  const request=lead+'，把到货量改成84'
+  await f.say(request+'。',request.replace('，','').replace('84','八十四'))
+  expect(await f.say('西岭的到货量是多少')).toContain('84')
+  const next='我看一下江湾这一'+axis+'，麻烦把库存调到16'
+  await f.say(next,next.replace('，',''))
+  expect(await f.say('江湾的库存是多少')).toContain('16')
+  const cell='看表格里江湾到货量那个格子，改成53'
+  await f.say(cell,cell.replace('，','').replace('53','五十三'))
+  expect(await f.say('江湾的到货量是多少')).toContain('53')
+  expect(f.model).not.toHaveBeenCalled()
+
+  const original=f.snapshot()
+  const edit=request.replace('84','102')
+  for(const phrase of [edit+'了吗',edit+'？','别动，'+edit,'他说'+edit,'只读，'+edit,
+    edit+'，再调整库存',edit+'不对，先别改',edit.replace(axis,rotated?'行':'列'),edit.replace('，',''),
+    edit.replace('把',''),edit.replace('看看','检查一下'),edit.replace('西岭','西领'),
+    '看看西岭那'+axis+'，是不是把到货量改成了102',cell.replace('53','61吗'),cell.replace('，','').replace('53','61')]){
+    await f.say(phrase).catch(()=>{})
+    expect(f.snapshot(),phrase).toEqual(original)
+  }
+  for(const other of [edit.replace('西岭','江湾'), edit.replace('102','105'),edit.replace('看看','我看下'),
+    edit.replace('那','这'),edit.replace('到货量','库存'),edit.replace('改成','调到'),edit+'，算了']){
+    await f.say(edit,other).catch(()=>{})
+    await f.say(other,edit).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(original)
+  }
+  for(const name of ['西领','看看西岭','西岭那'+axis,'西岭那'+axis+'把','西岭那'+axis+'把到货量']){
+    const other=spokenMatrix([...rows,[name,13,14]],rotated)
+    const before=other.snapshot()
+    await expect(other.say(edit),name).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  // A record with as many or more characters than the measure must
+  // not flip the matrix. Every intersection still requires a literal.
+  const wide=spokenMatrix([...rows,['西海岸',13,14]],rotated)
+  for(const name of ['江湾','西海岸']){
+    const utterance='看表格里'+name+'库存这个格子，改成78'
+    await wide.say(utterance,utterance.replace('，','').replace('78','七十八'))
+    expect(await wide.say(name+'的库存是多少')).toContain('78')
+  }
+  expect(wide.model).not.toHaveBeenCalled()
+  const traffic=spokenMatrix([['站点','访问量','库存'],['东区',8,9],['西岭',43,11]],rotated)
+  const directed=lead+'，把访问量改为95'
+  await traffic.say(directed,directed.replace('，',''))
+  expect(await traffic.say('西岭的访问量是多少')).toContain('95')
+  const current=traffic.snapshot()
+  await traffic.runner.run({text:directed.replace('95','26'),binding:traffic.runner.current()},
+    traffic.abort.signal,vi.fn()).catch(()=>{})
+  expect(traffic.snapshot()).toEqual(current)
+  const more=spokenMatrix([...rows,['江湾到',3,4]],rotated)
+  const before=more.snapshot()
+  await expect(more.say(cell)).rejects.toThrow()
+  expect(more.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('checks the entire spoken table context before a single located assignment, rotated %s',async rotated=>{
   const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
   const f=spokenMatrix(rows,rotated)

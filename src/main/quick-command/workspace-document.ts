@@ -166,6 +166,17 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       const byMeasure = [scope.tableRequest, scope.tableWitness].map(metricNames).filter(Boolean).join(' ')
       const selection = scope.tableRequest?.kind === 'inquiry' && scope.tableRequest.selection
       const search = selection && selection.by === 'predicate' && selection.filter
+      // With no spoken separator the instruction contains both axes.
+      // Length scoring would prefer the longer label as a measure,
+      // or tie on “南区库存”. Find the spoken record prefix on exactly
+      // one axis. joinedCell must still validate the full split.
+      const joined = scope.tableRequest?.kind==='numbers' && scope.tableRequest.joined &&
+        scope.tableWitness?.kind==='numbers' && scope.tableWitness.joined
+        ? scope.tableRequest.changes[0]?.target : undefined
+      const recordCue = joined ? (text:string) => {
+        const label=text.normalize('NFKC').trim().toLowerCase()
+        return label.length>=2 && label.length+2<=joined.length && joined.startsWith(label)
+      } : search && search.by === 'label' && !byMeasure.trim() ? (s:string) => matchesLabel(search,s) : undefined
       const table =
         !scope.selected && samples[0]
           ? describeTable(
@@ -176,7 +187,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
                 ? (name, category) =>
                     metricForms(name, category, scope.intent === 'read').some((form) => measurementCue(byMeasure, form))
                 : undefined,
-              search && search.by === 'label' && !byMeasure.trim() ? (s) => matchesLabel(search, s) : undefined,
+              recordCue,
             )
           : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
