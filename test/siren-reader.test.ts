@@ -40,9 +40,13 @@ it('keeps keyword field variants local to an explicit search reset with a litera
   }
 })
 
-it('prepares a complete empty-search or two-sidebar request on quiet samples without inventing a keyword or control',()=>{
+it('prepares a complete tab switch, empty-search or two-sidebar request on quiet samples without inventing a keyword or control',()=>{
   for (const [s,ok] of [
     ['麻烦清空搜索栏',true],['请把定时任务搜索框里的关键词清掉',true],
+    ['麻烦帮我切到技能那一栏',true],['请切到文件资料这个选项卡',true],
+    ['换到已完成那栏',true],['替我切换到应用分类',true],
+    ['告诉我怎么切到已完成那栏',false],['切到技能那一栏然后',false],
+    ['切到技能那',false],['换到已完成那栏吧不对',false],['切换到技能分类吗',false],
     ['劳驾清掉当前的关键字',true],['麻烦把当前列表的检索词清空',true],
     ['清空关键词天气',false],['清掉关键字之前',false],['清空当前关键词吗',false],
     ['先把左侧栏收起，再打开右侧栏',true],['把右边栏打开然后把左侧栏收起',true],

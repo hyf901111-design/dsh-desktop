@@ -6,7 +6,7 @@ import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
-import { searchResetTarget } from '../quick-command/interface-form'
+import { searchResetTarget, visibleListSwitch } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
 import { fixedSidebars, sidebarCandidate, sidebarWords } from '../quick-command/interface-series'
 
@@ -156,7 +156,10 @@ export class ChoiceAudio {
       const roleEnd = pendingRole(phrase)
       const pendingPage = !this.retry && this.local === preview && pendingPageName(phrase)
       if (!roleEnd && !pendingPage && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) &&
-          !fixedCategory(phrase) && !searchResetTarget(phrase) && !fixedSidebars(phrase)) return
+          !fixedCategory(phrase) && !searchResetTarget(phrase) && !fixedSidebars(phrase) &&
+          !['knowledge','scheduled','integrations'].some(mode => visibleListSwitch(phrase, mode))) return
+      // This warms the second reading only. The caller still has to
+      // bind the single option to the same visible page before acting.
       const pcm = Buffer.concat(this.frames)
       if (pcm.length < 6400) return
       this.triedDuringPause = true
