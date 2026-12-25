@@ -562,6 +562,20 @@ it('exposes the requested scatter axes while keeping date axes and distinct pane
  expect(planningBindings(text+'用散点图，单独再放逐年明细表').views.length).toBeGreaterThan(1)
 })
 
+it('distinguishes independent annual thresholds from a joint filter, a unit mismatch or a pair of tests',()=>{
+ const text='世界银行中日韩 1990 到 2023 年中国、日本、韩国粗出生率（每千人）工作台，分别在什么年份首次低于10‰？'
+ const reading=q=>panelComposition(planningBindings(q).views[0]??{},q)?.rows[0]
+ for(const [op,word] of [['lt','低于'],['lte','不超过'],['gt','高于'],['gte','至少达到']])
+  expect(reading(text.replace('低于',word))).toBe('threshold: '+op+' 10')
+ expect(reading(text.replace('10‰','千分之十'))).toBe('threshold: lt 10')
+ expect(reading(text.replace('粗出生率（每千人）','失业率').replace('10‰','4.5%'))).toBe('threshold: lt 4.5')
+ for(const q of [text.replace('分别','同时'),text.replace('分别','日本'),text.replace('低于','连续三年低于'),
+   text.replace('10‰','10%'),text.replace('10‰','10‰或高于14‰'),text.replace('10‰','10万'),text.replace('首次','不要看首次')])
+  expect(reading(q)?.startsWith('threshold:')??false,q).toBe(false)
+ for(const invalid of ['threshold: lt','threshold: lte 10.01x','threshold: gt 10‰','threshold: 5','threshold: lt 2 3','threshold: eq 7'])
+  expect(cleanComposition([invalid])).toBeUndefined()
+})
+
 it('answers questions about individual annual extrema in one aligned view with the entire history',()=>{
  const source='用世界银行比较英国、法国和德国的 CPI 年通胀率，取 2000 到 2024 年。'
  const actions=[

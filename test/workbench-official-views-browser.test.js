@@ -694,6 +694,80 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps the first qualifying year, exact boundary and raw country cell together across the full archive',async()=>{
+    const text='做一个研究工作台。我只想复盘 1990 到 2023 年世界银行的中国、日本、韩国出生率（每千人），看各自在什么年份首次低于 10，点开看当年差多少。以后不要自动更新。'
+    const {views,note}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(note).toContain('首次')
+    const panel={type:'chart',title:'粗出生率首次低于 10‰',publicData:views[0].publicData}
+    const reading=panelComposition(panel,text)
+    expect(reading).toMatchObject({rows:['threshold: lt 10']})
+    const prepared=await preparePublicDataPanel({...panel,reading},client)
+    expect(prepared.fixedHistory).toBe(true)
+    await verify(prepared,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const c=k=>host.locator('[data-key="'+k+'"]')
+      const row=i=>c('first-row-'+i)
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const years=async(test,start=0,end=data.labels.length-1)=>{
+        for(const [i,series] of data.series.entries()){
+          const j=series.values.findIndex((n,k)=>k>=start&&k<=end&&Number.isFinite(n)&&test(n))
+          const value=await row(i).locator('.first-year').textContent()
+          if(j<0)expect(['待核','未达到']).toContain(value)
+          else expect(value.replace('*','')).toBe(data.labels[j])
+        }
+      }
+      await years(v=>v<10)
+      for(const [i,series] of data.series.entries()){
+        const index=series.values.findIndex(n=>Number.isFinite(n)&&n<10)
+        await row(i).click()
+        expect((await state()).t).toBe(data.labels[index])
+        const gap=Number((10-series.values[index]).toPrecision(12))
+        expect(await host.locator('.first-detail').textContent()).toContain(gap+' 个千分点')
+        await c('original').click()
+        expect(await f.locator('.chart-readout').innerText()).toContain(data.labels[index])
+        await c('original-matrix').click()
+        const active=f.locator('.comparison-map td[aria-selected=true]')
+        expect(await active.evaluate(td=>td.parentNode.sectionRowIndex)).toBe(index)
+        expect(await f.locator('.comparison-value').textContent()).toContain(series.name)
+        await c('analysis').click()
+      }
+      await row(2).press('ArrowUp')
+      expect(await row(1).getAttribute('aria-pressed')).toBe('true')
+      const first=Number(await c('date').inputValue())
+      await row(1).press('ArrowRight')
+      expect(await c('date').inputValue()).toBe(String(first+1))
+      await c('first-return').click()
+      expect(await c('date').inputValue()).toBe(String(first))
+      await c('first-op').selectOption('1')
+      await years(v=>v<=10)
+      await c('first-bound').fill('8')
+      await c('first-bound').press('Enter')
+      await years(v=>v<=8)
+      const saved=await state()
+      expect(saved.threshold).toBe('threshold: lte 8')
+      await c('first-bound').fill('x')
+      await c('first-apply').click()
+      expect(await c('first-bound').getAttribute('aria-invalid')).toBe('true')
+      expect(await state()).toEqual(saved)
+      await c('first-reset').click()
+      await years(v=>v<10)
+      await c('date-range').click()
+      await c('date-from').selectOption('16')
+      await years(v=>v<10,16)
+      await c('date-to').selectOption('21')
+      await years(v=>v<10,16,21)
+      await host.evaluate((n,detail)=>n.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      expect(await state()).toEqual(saved)
+      await years(v=>v<=8)
+      for(const w of width>500?[742,508,461]:[354,322,270]){
+        await page.setViewportSize({width:w,height:321})
+        expect(await host.locator('.first-list').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+        expect(await host.locator('.first-options').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+      }
+    })
+  },70000)
+
   it('keeps every annual observation and both original queries when fixed history crosses a source page',async()=>{
     const text='用世界银行做中日韩的粗出生率工作台，中国、日本、韩国 1990 至 2023 年，每千人，固定复盘，不自动更新。'
     const views=workbenchBindings(text)

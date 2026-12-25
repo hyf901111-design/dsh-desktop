@@ -108,6 +108,30 @@ export function readingGuidance(views){
    '多币种报价按行用 matrix 同看美元价(1)、日内涨跌(2)、成交额估算(3)、笔数(4)。如另有活跃度图，两张卡不要重复做排名。':''):''
 }
 
+// An independent first observation per series is not a filter on years
+// when every economy passed the same test. Compare in the displayed unit.
+export function firstAnnualTarget(panel,raw){
+ if(typeof raw!=='string'||panel.publicData?.profile!=='world-bank-trend')return
+ const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/−/gu,'-')
+ if(!/(?:首次|第一次|头一回|最早哪一?年)/u.test(text)||
+    /同时|连续|连续性|累计|之前|之后|再度|再次|仍然|至少.{0,6}年|平均|均值|中位数|(?:最早|首个)的?(?:国家|经济体)|仅[看要]原表|拒绝|排除|(?:不想|不要|不用|无需|不是|不看|不必|别再).{0,6}(?:首次|第一次|最早)/u.test(text))return
+ let params
+ try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
+ const unit=params.indicator==='SP.DYN.CBRT.IN'?'‰':
+  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS'].includes(params.indicator)?'%':''
+ if(!unit||typeof params.country!=='string'||params.country.split(';').length>1&&!/(?:各国|每个国家|每国|分别|各自|各地区|各经济体|每个经济体|各在哪|逐国|每一国)/u.test(text))return
+ const ops={'严格低于':'lt','低于':'lt','小于':'lt','不到':'lt','跌破':'lt','低过':'lt','<':'lt','不高于':'lte','不超过':'lte','<=':'lte','≤':'lte',
+  '高于':'gt','大于':'gt','超过':'gt','突破':'gt','>':'gt','不低于':'gte','达到':'gte','>=':'gte','≥':'gte'}
+ const conditions=[...text.matchAll(/(严格低于|不高于|不超过|不低于|低于|小于|不到|跌破|低过|超过|高于|大于|突破|达到|<=|>=|[<>≤≥])((?:千分|百分)之)?([-+]?(?:\d{1,8})(?:\.\d{1,6})?|十|一|二|三|四|五|六|七|八|九|零)([%‰]?)/gu)]
+ if(conditions.length!==1)return
+ const m=conditions[0],suffix=text.slice(m.index+m[0].length)
+ if(!/(?:首次|第一次|头一回|最早哪一?年)[^,。;?!、]{0,12}$/u.test(text.slice(0,m.index))||
+    /^(?:[.万亿\d年月日]|个?百?分点|个?千分点|左右|至|到|以上|以下|或|且|附近|个百分点|[~-]\d)/u.test(suffix)||
+    m[2]&&m[4]||m[2]&&m[2]!==(unit==='‰'?'千分之':'百分之')||m[4]&&m[4]!==unit)return
+ const number=Number.isFinite(Number(m[3]))?Number(m[3]):'零一二三四五六七八九十'.indexOf(m[3])
+ return 'threshold: '+ops[m[1]]+' '+number
+}
+
 // A series maximum is a different question from the largest
 // cross-sectional gap. Keep all years and only collapse one question.
 export function annualExtremes(panel,text){
@@ -141,6 +165,11 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='threshold'){
+    if(fields.length!==2||!['lt','lte','gt','gte'].includes(fields[0])||
+       !/^-?(?:0|[1-9]\d{0,7})(?:\.\d{1,6})?$/u.test(fields[1]))return
+    row.push('threshold: '+fields[0]+' '+Number(fields[1]))
+   }
    else if(kind==='depth'){
     if(!fields.length||fields.length>4||!fields.every((s,i)=>/^(?:0|[1-9]\d{0,3})(?:\.\d{1,3})?$/u.test(s)&&
      Number(s)<=1000&&(!i||Number(s)>Number(fields[i-1]))))return
@@ -312,6 +341,11 @@ function compositionPlan(panel,request,neighbors){
    return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed'}
   }
  }
+ const firstHit=type==='chart'&&firstAnnualTarget(panel,request)
+ if(firstHit&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===panel.publicData.profile).length<=1)){
+  const first=/(?:先看|第一眼|优先|默认).{0,4}(?:原图|原表|原始|年度走势|折线)/u.test(request)?'original':'composed'
+  return {rows:[firstHit],first}
+ }
  const rules=conditionIntent(panel.publicData,request)
  if(rules){
   const kind=panel.publicData.profile
@@ -354,6 +388,7 @@ function compositionPlan(panel,request,neighbors){
  if(temporal&&profile==='ecb-cny-comparison'&&quotePosition(request)&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}
+
  const peak=temporal&&annualExtremes(panel,request)
  if(peak&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[peak],first:'composed'}
  if(temporal&&profile!=='world-bank-gap'&&pairedPeriods(request)&&

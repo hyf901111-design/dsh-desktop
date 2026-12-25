@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -409,6 +409,11 @@ function planningOptions(raw,observed){
   }
   return {views:keep([picker]),note:'日线图已有标的切换和成交量。一张即可查看所有指定对象，避免为每项再铺同一张图。'}
  }
+ const firstYear=views.find(v=>firstAnnualTarget(v,raw))
+ if(firstYear&&!separateReadings(raw)&&
+    !/另外|单独|另[加设放]|差值图|单列|原因|解读|导出|相关性|相互|彼此|两两/u.test(raw)){
+  return {views:[firstYear],note:'逐项定位指定区间首次符合条件的年份，附当年原值、上一年与距门槛的差值，可联动逐年核对。只需提交一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。历史数据由宿主分批读取，核对国家、来源版本、单位和区间，原表随图。无需预查、手算或者制作额外网页，不自动刷新。'}
+ }
  for(const search of views){
   const rules=conditionIntent(search.publicData,raw)
   if(!rules)continue
@@ -449,6 +454,7 @@ function planningOptions(raw,observed){
  const comparison=comparisonOnly(text,views)
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
+
  const peak=trend&&annualExtremes(trend,raw)
  if(peak&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))){
   return {views:[trend],note:'用一个 world-bank-trend，type="chart"，compose=["'+peak+'"]。同一时间轴并列各自最高或最低年份、对应值与首个可核实的回落或反弹年份，可切换区间、逐项选择，内含全部原数。无需另查、手算、加差距图或静态明细。'}

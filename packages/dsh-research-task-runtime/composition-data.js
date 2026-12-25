@@ -249,7 +249,7 @@ export function compositionStats(dataset,index) {
  const values=series.flatMap(s=>s.values).filter(finite)
  const low=Math.min(...values),high=Math.max(...values)
  const min=Math.min(0,ranked.at(-1)?.level??0),max=Math.max(0,ranked[0]?.level??0)
- return {unit,at:ticks[index],differenceUnit:/^(?:%|％|百分比)$/u.test(unit)?'百分点':unit,
+ return {unit,at:ticks[index],differenceUnit:/^(?:%|％|百分比)$/u.test(unit)?'百分点':unit==='‰'?'千分点':unit,
   low,high,min,max,people,ranked,changes,gap:ranked.length>1?subtract(ranked[0].level,ranked.at(-1).level):null}
 }
 
