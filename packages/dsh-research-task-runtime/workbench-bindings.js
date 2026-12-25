@@ -642,12 +642,40 @@ function readingPanels(args,menu,raw){
  return [{binding:id,title:args.title.trim(),type:'market',layout:'wide',size:'large',compose}]
 }
 
+// A row in the rank comparison represents a verified join, not two
+// independent lists. Only collapse the same complete set of pairs.
+function projectTitle(label,requests){
+ if(requests.length<4||requests.length%2)return label
+ const pairs=new Map()
+ for(let i=0;i<requests.length;i+=2){
+  pairs.set(JSON.parse(requests[i].parameters_json).repo,JSON.parse(requests[i+1].parameters_json).package)
+ }
+ const tokens=[...label.matchAll(/(?:[\w@./]|-(?!>))+/gu)]
+ const start=tokens.findIndex(t=>pairs.has(t[0]))
+ if(start<0)return label
+ const count=pairs.size,group=tokens.slice(start,start+count*2)
+ const gaps=(a,b)=>label.slice(a.index+a[0].length,b.index)
+ for(let i=0;i<count;i++){
+  const a=group[2*i],b=group[2*i+1]
+  if(!b||pairs.get(a[0])!==b[0]||!/^\s*(?:↔\uFE0F?|→|对应|配对|⇄|与|=>|<->|->)\s*$/u.test(gaps(a,b)))return label
+  if(i&&!/^\s*[·、，,;；]\s*$/u.test(gaps(group[2*i-1],a)))return label
+  pairs.delete(a[0])
+ }
+ const before=label.slice(0,group[0].index),tail=group.at(-1)
+ const after=label.slice(tail.index+tail[0].length)
+ if(/[·、，,;；]\s*$/u.test(before)||/^\s*[·、，,;；]/u.test(after)||
+    /[\w@.-]+\/[\w.-]+|↔|→|⇄|<->|->|=>/u.test(before+after))return label
+ return before+count+' 组项目'+after
+}
+
 // A model may enumerate the full group in a source card's short title.
 // Collapse only a contiguous, exact set of identifiers verified by the
 // binding. Never shorten a subset, an unknown name, or an arbitrary title.
 function groupTitle(label,item){
  const repo=item.id==='github-repositories'
- if(label.length<=80||label.length>500||!repo&&item.id!=='npm-downloads')return label
+ if(label.length<=80||label.length>500)return label
+ if(item.id==='repository-packages')return projectTitle(label,item.publicData.requests)
+ if(!repo&&item.id!=='npm-downloads')return label
  const keys=item.publicData.requests.map(r=>JSON.parse(r.parameters_json)[repo?'repo':'package'])
  if(keys.length<2)return label
  const parts=[...label.matchAll(/[\w@./-]+/gu)]

@@ -596,6 +596,21 @@ it('binds explicit project pairs without inferring registry identities from repo
  ])
  expect(validatePublicDataPanel(v.publicData,'market')).toEqual(v.publicData)
  expect(panelComposition(v,a+input)?.rows).toEqual(['order'])
+ const list=input.split('、').map(p=>p.replace('对应','↔'))
+ const end='：Stars 排名与 npm 最近7天下载量排名对照'
+ const card=title=>expandWorkbenchBindings({title:'图表库选型',panels:[{binding:v.id,title}]},a+input+'。每天更新。').panels[0]
+ const label=list.join(' · ')+end
+ for(const full of [label,list.toReversed().join('、')+end,input+end]){
+  expect(full.length).toBeGreaterThan(80)
+  expect(card(full).title).toBe('3 组项目'+end)
+  expect(card(full).prompt).toContain(full)
+  expect(card(full).publicData).toEqual(v.publicData)
+ }
+ for(const keep of ['排名反转',label.replace('↔ echarts','↔ chart.js').replace('↔ chart.js：','↔ echarts：'),
+    label.replace('d3/d3','D3/d3'),label.replace('d3/d3 ↔ d3',list[0]),label.replace('·','vs'),
+    'vega/vega ↔ vega · '+label,label.replace('：','、vega：'),label.replace('↔','/')]){
+  expect(card(keep).title).toBe(keep)
+ }
  const s='看 GitHub 星标和 npm 近30天的下载量有没有反转。vercel/next.js → next，babel/babel ↔ @babel/core。仅手动刷新。'
  const other=planningBindings(s).views[0]?.publicData
  expect(other?.intervalMinutes).toBe(0)
