@@ -11,6 +11,21 @@ const offline=/(?:禁止|不要|不许|不得|无需|不用|不允许|不)联网
 const boardWide=/(?:整个|全部|所有|每张|整(?:台|个看板)|全局|整组)|\b(?:all panels|entire dashboard|whole board)\b/iu
 const closed=text=>fixedPeriod.test(text)||frozen.test(text)
 
+// A later visit to a rolling window calls for current figures. Reopening a
+// saved report alone says nothing about whether the data should change.
+const rolling=/(?:近|最近|过去|未来|接下来)的?\s*(?:\d+|[一二两三四五六七八九十百半几]+)\s*个?(?:小时|天|日|周|月|交易日)|盘中行情|\blast[- ](?:day|week|month)\b/iu
+const revisit=/(?:之后|以后|后面|下[次周月]|明天|往后|每天|日后|过几天|隔几天)(?:我|还|也|会|想|要|能|再|可以|都|经常|反复|回来|打开|来|继续|随时){1,8}(?:复查|检查|查看|复核|看|查一下)/u
+const freshVisit=/(?:明天|下[次周月]|之后|以后|每天|再打开|下回).{0,18}(?:新数(?:据)?|(?:最新|当[天日])的?(?:数据|值|数字|报价|行情|结果))/u
+const automatic=/(?:行情|数字|数据|看板|工作台|组件|价格|报价)(?:也|还|要|得|会|能|应该|可以){0,3}(?:自己|自行)(?:更新|刷新)|(?:会|能)(?:更新|刷新)的(?:工作台|看板|组件)/u
+const archived=/(?:手动|我自己)(?:点|按|去|操作)?(?:一下|才|再|来)?(?:刷新|更新)|(?:这份|这次|当时|今天的)(?:结果|样本|记录|留样)|留档|存档|留样|只留一份/u
+const declined=/(?:不用|不要|不需(?:要)?|禁止|别|不许|不必|不能|无须|无需|不希望|不想|不打算|没打算|不会|不再).{0,12}(?:自己|自行|刷新|更新|复查|再看|再查|回来|最新|新数)/u
+function recurring(request,clauses){
+ const eligible=clauses.filter(s=>!closed(s)&&!declined.test(s)&&!archived.test(s))
+ if(eligible.some(s=>automatic.test(s)))return true
+ if(closed(request)||archived.test(request)||declined.test(request))return false
+ return eligible.some(s=>freshVisit.test(s))||eligible.some(s=>rolling.test(s))&&eligible.some(s=>revisit.test(s))
+}
+
 // Scope time per card, before verifying the actual tool, identity and query.
 // An authored live clause on another panel cannot reopen a dated query, and
 // neither a generated card title nor a product default can override a ban.
@@ -23,7 +38,8 @@ export function panelTimeScope(original,local) {
  // Scope a negative to a historical clause only if the user explicitly gave
  // both periods. A bare ban or board-wide prohibition remains authoritative.
  if(clauses.some(s=>denies(s)&&(boardWide.test(s)||!fixedPeriod.test(s)&&!/历史|复盘|回顾|回看/u.test(s))))return 'fixed'
- const tracks=clauses.some(s=>!closed(s)&&!denies(s)&&(ongoing.test(s)||watch.test(s)))
+ const directions=request.replace(/[“「][^”」]*[”」]/gu,'')
+ const tracks=recurring(directions,parts(directions))||clauses.some(s=>!closed(s)&&!denies(s)&&(ongoing.test(s)||watch.test(s)))
  if(closed(request)){
   if(!tracks||!(current.test(panel)||ongoing.test(panel)))return 'fixed'
   return 'tracking'

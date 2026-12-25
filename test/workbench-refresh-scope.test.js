@@ -37,3 +37,25 @@ it('recognises recurring use without a timer, preserves ambiguity without one', 
   expect(panelTimeScope('帮我盯一下这三家的报价','价格变化')).toBe('unspecified')
   expect(panelTimeScope('复盘去年年报，讲讲如何盯行业','价格变化')).toBe('fixed')
 })
+
+it('refreshes rolling measurements on recurring visits and respects a separate fixed page', () => {
+  for (const request of [
+    '过去七天的下载数，之后还会回来复查。',
+    '做一个会更新的工作台，用未来48小时预报。',
+    '近30个交易日的价格，明天还要看',
+    '下周再打开要能看到新数。',
+    '盘中行情能自己更新，第二页只复盘年报，年报不要刷新。'
+  ]) expect(panelTimeScope(request,'最新数据'), request).toBe('tracking')
+  expect(panelTimeScope('希望报价能自己更新，另有年报复盘','年报原始值')).toBe('fixed')
+  for (const request of [
+    '最近7天的排名，只看一次，下周还想看',
+    '近一周，之后不会回来复查',
+    '过去三天，明天再看这份留样',
+    '过几天再看这份报告',
+    '以后还想看看',
+    '最近七天，明天只想手动刷新',
+    '近30天的下载数，之后还会回来复查，禁止联网',
+    '最近一周，数据不用自己更新',
+    '近30天的原始记录，记录中有“明天再看”这句话'
+  ]) expect(panelTimeScope(request,'最新数据'), request).not.toBe('tracking')
+})
