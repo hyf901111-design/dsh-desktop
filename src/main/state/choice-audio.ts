@@ -117,6 +117,10 @@ export class ChoiceAudio {
   private blocked = false
   private retry?: 'pending' | 'restored' | 'correction'
   private repeatedControl = false
+  private roleEcho = false
+  private get needsLiteralPreview() {
+    return this.repeatedControl || this.roleEcho
+  }
   private correctionWitness?: string
   private requestStem?: string
   private pendingLabel?: string
@@ -293,6 +297,10 @@ export class ChoiceAudio {
       const merged = overlappingRevision(part, this.local)
       if (merged) {
         if (!merged.startsWith(this.local) || (this.pendingLabel && this.pendingLabel !== merged)) return this.block()
+        // A role can be followed by a spoken correction. Keep tracking
+        // that path separately, but never let a visible label stand in
+        // for a complete hosted preview in an ordinary activation.
+        if (/[这那]一栏$/u.test(merged) && part.startsWith(merged)) this.roleEcho = true
         this.pendingLabel = merged
         return
       }
@@ -425,14 +433,14 @@ export class ChoiceAudio {
 
   private matchesDevice(preview: string) {
     return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && this.retry !== 'correction' && !!this.local && preview.startsWith(this.local) &&
-      (!this.repeatedControl || preview === this.local) &&
+      !(this.roleEcho && this.retry) && (!this.needsLiteralPreview || preview === this.local) &&
       (this.spellingStart === undefined || restoredSpelling(this.local, this.spellingStart, preview))
   }
 
   // When the action only became clear after command-end the entire
   // preview must have caught up. No inferred label or repaired prefix.
   lateCandidate(lastPreview: string, final: string) {
-    return !this.retry && !this.remote && !this.early && words(lastPreview) === words(final) &&
+    return !this.retry && !this.roleEcho && !this.remote && !this.early && words(lastPreview) === words(final) &&
       this.local === prefixWords(final) && this.matchesDevice(this.local) &&
       (!!fixedNavigation(final) || fixedChoice(final))
   }
@@ -460,14 +468,14 @@ export class ChoiceAudio {
     const other = await pending
     if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted) return false
     const literal = words(other) === expected
-    if (late || this.repeatedControl) {
+    if (late || this.needsLiteralPreview) {
       // Do not use visibility or synonyms for a late or repaired turn.
       // The late stream must cover all but one syllable. After a repeated
-      // control word require the whole request. Either wait ends as soon
+      // control word or role require the whole request. Either wait ends as soon
       // as a hosted final, cancellation or contradiction arrives.
-      if (!literal || (this.repeatedControl && !(fixedChoice(final) || fixedNavigation(final) ||
+      if (!literal || (this.needsLiteralPreview && !(fixedChoice(final) || fixedNavigation(final) ||
           fixedCategory(final) || fixedTaskFilters(final) || fixedSidebars(final)))) return false
-      const enough = this.repeatedControl ? preview.length : Math.max(2, preview.length - 1)
+      const enough = this.needsLiteralPreview ? preview.length : Math.max(2, preview.length - 1)
       while (this.matchesDevice(preview) && !signal.aborted && preview.startsWith(this.remote) &&
           this.remote.length < enough) await this.waitForPrefix(signal)
       return this.matchesDevice(preview) && !signal.aborted && preview.startsWith(this.remote) &&

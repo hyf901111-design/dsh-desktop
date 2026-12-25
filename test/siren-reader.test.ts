@@ -217,6 +217,40 @@ it('can recover one exact-sounding public name in the last device syllables only
   }
 })
 
+it('keeps the entire public selector or role across one local rollback and requires a clean literal reread', async () => {
+  for (const [seen, rollback, full, ok] of [
+    ['选中技能那一栏一','选中技能那一栏','选中技能那一栏',true],
+    ['把状态改成已暂停暂','把状态改成已暂停','把状态改成已暂停',true],
+    ['帮我切到切','帮我切到插','帮我切到插件中心',true],
+    ['把任务状态','把','把任务状态改成已完成',true],
+    ['把标签改成经验记忆','把标签改成经验','把标签改成经验记忆',true],
+    ['把状态改成已暂停停','把状态改成已暂停','把状态改成已暂停',false],
+    ['把状态改成已暂停暂时','把状态改成已暂停','把状态改成已暂停',false],
+    ['帮我切到切别','帮我切到','帮我切到插件中心',false],
+    ['把任务状态','把','把任务类型改成全部类型',false],
+    ['把任务状态','把','把状态改成已完成',false],
+    ['把标签改成经验记忆','把标签改成经验','把标签改成文件资料',false],
+    ['先别把任务状态','把','把状态改成已开启',false],
+    ['来吧选中全部这一栏一','来吧选中全部这一栏','来吧选中全部这一栏',true],
+    ['选中技能这一栏一','选中技能那一栏','选中技能那一栏',false],
+  ] as const) for (const mode of ['literal','hosted','short','reader','second','lost']) {
+    const turn = new ChoiceAudio()
+    turn.push(Buffer.alloc(8400),8400)
+    const source = mode === 'hosted' ? 'remote' : 'local'
+    turn.observe(source,seen)
+    turn.observe(source,rollback)
+    if (mode === 'second') {
+      turn.observe(source,full)
+      turn.observe(source,full.slice(0,-1))
+    }
+    if (mode !== 'lost' || rollback === full) turn.observe(source,full)
+    turn.observe(source === 'local' ? 'remote' : 'local',mode === 'short' ? '帮你' : full)
+    const reader = {ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>mode === 'reader' ? '帮我切到笔记' : full)}
+    const accepted = await turn.confirm(reader,full,full,AbortSignal.timeout(120),()=>true)
+    expect(accepted,[mode,seen,rollback,full].join('/')).toBe(ok && (mode === 'literal' || (mode === 'lost' && rollback === full)))
+  }
+})
+
 it('requires a restored device preview and complete hosted preview after one repeated control syllable', async () => {
   const request = '帮我切到插件中心'
   for (const [partials, hosted, result, accept] of [

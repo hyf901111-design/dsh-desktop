@@ -73,6 +73,21 @@ export function controlOverlap(previous: string, next: string) {
   // Drop just that echoed syllable, never an ordinal or a following noun.
   if (previous === next + '一' && /(?:点击|点按|选择|点|选)一下$/u.test(next))
     return {prefix:next,restored:true}
+  if (/[不别勿？?]|取消|等一下|先停|算了|口误|说[错反]/u.test(previous)) return
+  // One incomplete overlap at the very end of a control word. Only
+  // a later clean preview can release it. Never remove 停, a different
+  // role or an objection.
+  const edge = /(切到|换到|切换|点按|点击|选择|打开|调出|进入|显示|收起|展开|折叠|暂停)(.)$/u.exec(previous)
+  if (edge && edge[1]![0] === edge[2] && next.startsWith(previous.slice(0,-1)))
+    return {prefix:next,restored:true}
+  // When a complete field or a long tab name retracts, do not turn
+  // its short form into evidence. Keep all syllables as a constraint
+  // until a later device preview and both other readers catch up.
+  if (previous.startsWith(next) && (
+    (/任务(?:状态|类型)$/u.test(previous) && previous.length - next.length <= 4) ||
+    (/(?:标签页?|分类|类别)(?:改成|改为|换成|换到|切到)(?:经验记忆|文件资料)$/u.test(previous) &&
+      previous.length - next.length <= 2)
+  )) return {prefix:previous,restored:false}
   const old = withoutRepeat(previous)
   const fresh = withoutRepeat(next)
   if (old !== previous && fresh === next && next.startsWith(old)) return { prefix: next, restored: true }
@@ -625,7 +640,8 @@ function repeatedColumn(part: string) {
   const edge = /([这那]一栏)([这那一栏]{1,3})$/u.exec(part)
   if (!edge || !edge[1]!.includes(edge[2]!)) return
   const key = part.slice(0,-edge[2]!.length)
-  if (namedSelector.test(part.slice(0,edge.index)) || choiceRevision(key)) return key
+  const stem = part.slice(0,edge.index).replace(/^来吧?/u,'')
+  if (namedSelector.test(stem) || choiceRevision(key)) return key
 }
 export function overlappingRevision(part: string, previous: string) {
   // A tap just heard after a correction can appear again with the
