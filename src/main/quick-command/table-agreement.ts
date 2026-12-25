@@ -185,8 +185,10 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   return {...input,changes:[{...change,target:row+'的'+field}]}
 }
 
+const repeatedMarker=/的(?:那(?:一|1)?个)?$/u
+
 export function abbreviatedRecords(request?:TableRequest) {
-  return request?.kind==='numbers'&&request.changes.slice(1).some(c=>c.target.endsWith('的'))
+  return request?.kind==='numbers'&&request.changes.slice(1).some(c=>repeatedMarker.test(c.target))
 }
 
 // “甲站的客流量改成 …，乙站的改成 …” repeats the measure,
@@ -202,13 +204,13 @@ function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names):
   const target=/^([^的]{2,30})的([^的]{2,30})$/u.exec(head.target)
   if(!target)return
   const subject=target[1]!,measure=target[2]!
-  const row=subject.replace(/[这那](?:一|1)?(?:项|条记录)(?:里|中)?$/u,'')
+  const row=subject.replace(/(?:[这那](?:一|1)?(?:项|条记录)(?:里|中)?|对应)$/u,'')
   const records=[row]
   for(let i=1;i<first.changes.length;i++){
     const a=first.changes[i]!,b=second.changes[i]!
-    const reference=a.target.replace(/的$/u,'')
-    if(a.amount!==b.amount||reference!==b.target.replace(/的$/u,'')||
-       !(a.target.endsWith('的')||b.target.endsWith('的')))return
+    const reference=a.target.replace(repeatedMarker,'')
+    if(a.amount!==b.amount||reference!==b.target.replace(repeatedMarker,'')||
+       !(repeatedMarker.test(a.target)||repeatedMarker.test(b.target)))return
     records.push(reference)
   }
   if(new Set(records).size!==records.length||
@@ -219,7 +221,13 @@ function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names):
   // measure (including a text header) into an abbreviated record.
   const labels=[...names.records,...names.measures,names.category??'']
   if(labels.length>512||names.measures.filter(n=>n===measure).length!==1||
-     names.records.includes(measure)||(subject!==row&&labels.includes(subject)))return
+     names.records.includes(measure)||(subject!==row&&(labels.includes(subject)||labels.includes(head.target))))return
+  // “乙的那个” may itself be a record, or refer to a field literally
+  // named 那个. Either possibility blocks the entire batch.
+  for(const q of [first,second])for(const {target} of q.changes.slice(1)){
+    const marker=repeatedMarker.exec(target)?.[0]
+    if(marker&&marker!=='的'&&(labels.includes(target)||labels.includes(marker.slice(1))))return
+  }
   for(const record of records){
     const sound=recordKey(record)
     if(names.records.filter(n=>n===record).length!==1||names.measures.includes(record)||

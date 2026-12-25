@@ -4038,6 +4038,29 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+it.each([false,true])('keeps the shared measure for 对应 and explicit short references, transpose %s',async transpose=>{
+  const rows=[['门店','库存','访问量'],['东湖',32,120],['新港',63,205],['金桥',36,92]]
+  const first='请把东湖对应的访问量改成161，新港的那个改成96。'
+  const peer='请把东湖对应的访问量改成161新港的改成96'
+  const f=spokenMatrix(rows,transpose)
+  await f.say(first,peer)
+  expect(await f.say('东湖的访问量是多少')).toContain('161')
+  expect(await f.say('新港的访问量是多少')).toContain('96')
+  expect(await f.say('新港的库存是多少')).toContain('63')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const q of [peer.replace('新港','金桥'),peer.replace('新港的','新港的库存'),
+    peer.replace('96','69'),peer.replace('东湖','东海'),peer.replace('改成96','改成96吗')]){
+    const g=spokenMatrix(rows,transpose),before=g.snapshot()
+    await expect(g.say(first,q),q).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const label of ['东湖对应','新港的那个','新港的','那个','东湖对应的访问量']){
+    const g=spokenMatrix([...rows,[label,50,88]],transpose),before=g.snapshot()
+    await expect(g.say(first,peer),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('reuses a measure across explicitly abbreviated records only after checking both names, transpose %s',async transpose=>{
   const rows=[
     ['门店','库存','访问量'],['东湖',32,120],['新港',63,205],['金桥',36,92],
