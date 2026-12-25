@@ -20,7 +20,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
   ledger:year?'年度对照':'同期对照',
-  age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',
+  age:'推送时间',order:'排名对照',share:'累计占比',ratio:'指标比值',peaks:'极值对照',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
  const caption=parts=>{
@@ -122,6 +122,8 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(multi)suggest('pair')
    suggest('turn')
   }else if(multi){
+   if(included.includes('peaks')){suggest('trace');suggest('pair');return choices}
+   if(included.includes('turn')||included.includes('focus'))suggest('peaks')
    if(included.includes('scatter'))suggest('trace')
    if(!included.includes('pair'))suggest('pair')
    if(included.includes('pair')||included.includes('where'))suggest('trace')

@@ -15,6 +15,16 @@ export const dateBrushStyle=`
 .period-empty{padding:12px 0;color:var(--muted)}
 .period-toggle{color:var(--primary);min-height:26px}
 .period-toggle[aria-expanded=true]{color:inherit;background:var(--wash)}
+.period-compact{display:flex;align-items:center;padding-bottom:7px;gap:4px}
+.period-compact .period-fields{display:contents}
+.period-compact [data-key=date-from]{order:0}
+.period-compact .period-scrub{flex:1;order:1;height:28px;border-radius:4px;margin:0 10px}
+.period-compact .period-scrub::before{content:'';position:absolute;inset:11px 0;border-radius:4px;background:var(--soft)}
+.period-compact .period-glass{inset-block:11px;background:color-mix(in srgb,var(--primary) 60%,var(--paper))}
+.period-compact [data-key=date-to]{order:2}
+.period-compact [data-key=date-clear]{order:3}
+.period-compact .period-fields .hint,.period-compact .period-info,.period-compact svg{display:none}
+.period-compact .period-grip::before{inset:-4px -7px}
 @container reading (max-width:370px){
  .period-fields.time select{width:calc(50% - 10px);padding-inline:1px}
  .period-fields.time .link{margin:0}
@@ -39,21 +49,22 @@ export function dateWindow(source,from,to) {
 export function drawDateBrush(parent,options) {
  const {source,person,from,to,change,el,vec,btn,pick,pigment,withUnit,differenceUnit}=options
  const {ticks,series,clock}=source, row=series[person],last=ticks.length-1
- const box=el(parent,'div','period-editor')
+ const box=el(parent,'div',options.compact?'period-editor period-compact':'period-editor')
  box.setAttribute('role','group')
  box.setAttribute('aria-label','选择研读区间')
  const controls=el(box,'div','period-fields'+(clock?' time':''))
  const start=pick(controls,ticks,from,'区间起点',i=>change(i,to),'date-from')
  el(controls,'span','hint','至')
  const end=pick(controls,ticks,to,'区间终点',i=>change(from,i),'date-to')
- const all=btn(controls,'link','全部时段',()=>change(0,last),'date-clear')
+ const all=btn(controls,'link',options.compact?'还原':'全部时段',()=>change(0,last),'date-clear')
+ if(options.compact)all.setAttribute('aria-label','恢复全部年份')
  const track=el(box,'div','period-scrub')
  track.setAttribute('aria-hidden','true')
  track.title='拖动两端调整范围，或直接在图上划选'
  const svg=vec(track,'svg',{viewBox:'0 0 400 44',preserveAspectRatio:'none'})
  const x=i=>400*i/last
  const values=row.values.filter(Number.isFinite)
- if(values.length){
+ if(!options.compact&&values.length){
   const low=Math.min(...values),high=Math.max(...values)
   const y=v=>low===high?22:39-34*((v-low)/(high-low))
   // Break at missing values, including the first and last observation.

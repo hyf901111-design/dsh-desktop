@@ -640,6 +640,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('aligns annual extrema and the first adjacent reversal from actual World Bank observations',async()=>{
+    const text='用世界银行比较英国、法国和德国的 CPI 年通胀率，取 2000 到 2024 年，想知道各国最高点集中在哪些年份，点进去看从哪一年开始回落。做成可以选区间的历史看板，不用更新。'
+    const offer=planningBindings(text).views[0]
+    const panel={type:'chart',title:'三国年通胀率',publicData:offer.publicData}
+    const reading=panelComposition(panel,text)
+    expect(reading).toMatchObject({rows:['peaks'],brush:true})
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const years=data.labels
+      const values=data.series.map(r=>r.values)
+      expect(values.length).toBe(3)
+      const check=async(start,end,low=false)=>{
+        const samples=values.map(row=>row.slice(start,end+1))
+        const hits=samples.map(row=>row.indexOf((low?Math.min:Math.max)(...row.filter(Number.isFinite))))
+        expect(await host.locator('.ex-year').allTextContents()).toEqual(hits.map(j=>years[start+j]))
+        return hits
+      }
+      const hits=await check(0,years.length-1)
+      const saved=await state()
+      const axis=control('ext-row-1').locator('.ex-axis')
+      const box=await axis.boundingBox()
+      await page.mouse.move(box.x+box.width*8/(years.length-1),box.y+box.height*.5)
+      expect(await host.locator('.ex-year').allTextContents()).toEqual(values.map(()=>years[8]))
+      expect(await state()).toEqual(saved)
+      await page.mouse.down()
+      await page.mouse.up()
+      expect(await state()).toMatchObject({s:data.series[1].name,t:years[8]})
+      const high=hits[1]
+      await control('ext-first').click()
+      expect((await state()).t).toBe(years[high])
+      expect(values[1][high+1]).toBeLessThan(values[1][high])
+      await control('ext-after').click()
+      expect((await state()).t).toBe(years[high+1])
+      await control('date-to').selectOption(String(high))
+      expect(await control('ext-after').count()).toBe(0)
+      await control('date-to').selectOption('18')
+      await control('date-from').selectOption('1')
+      await check(1,18)
+      await control('ext-low').click()
+      await check(1,18,true)
+      const current=await state()
+      await control('original-matrix').click()
+      await host.evaluate((e,detail)=>e.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),current)
+      expect(await state()).toEqual(current)
+      await check(1,18,true)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+    })
+  },90000)
+
   it('pins the published extrema to their own years and recomputes them in a narrow selection',async()=>{
     const text='想在一张图里看世界银行 1995 到 2024 年日本的消费价格通胀率，标出最高、最低的年份，区间可调。'
     const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')

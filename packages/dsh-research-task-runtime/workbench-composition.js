@@ -70,6 +70,7 @@ function guidanceForShape(views) {
  const gap=charts.some(v=>profile(v)==='world-bank-gap')
  const relative=charts.some(v=>profile(v)==='ecb-cny-comparison')
  return tip+'仅用于走势图，可选日期、切回原图查原数。focus 点选轨迹，turn 定位高低点。'+
+  (charts.some(v=>profile(v)==='world-bank-trend'&&count(v)>1)?'多对象各自的最高年份用 peaks，最低年份用 peaks: low。':'')+
   (single?'只有一条序列，可把空间留给拐点或原图，不做对象间比较。':
     '多条时 trace 同步读数，pair 更换两项看差距与换位，heat 按日期看分化，slope 比较首末，lead 当期最高、low 最低、gap 当期最大值与最小值之差。'+
     '要逐项排布用 series: 或 rank:（降序）后接空格分隔的 name value bar span spark'+(relative?'':' change')+'，自定名称、数值、条、区间位置、走势'+(relative?'':'、较期初差')+'的取舍与顺序。')+
@@ -103,6 +104,19 @@ export function readingGuidance(views){
    '多币种报价按行用 matrix 同看美元价(1)、日内涨跌(2)、成交额估算(3)、笔数(4)。如另有活跃度图，两张卡不要重复做排名。':''):''
 }
 
+// A series maximum is a different question from the largest
+// cross-sectional gap. Keep all years and only collapse one question.
+export function annualExtremes(panel,text){
+ if(panel.publicData?.profile!=='world-bank-trend'||typeof text!=='string')return
+ let ids
+ try{ids=JSON.parse(panel.publicData.requests[0].parameters_json).country.split(';')}catch{return}
+ if(ids.length<2||ids.length>16||!/(?:各国|每个国家|每国|分别|各自|各地区|同[一]?年|集中|放[在到]?一起|何时[回反]|开始回落|都在|最早|最晚)/u.test(text)||
+   !/(?:哪.{0,4}年|年份|何时|什么时候|同一?年|集中|回落|反弹|见顶|见底|峰值|谷底)/u.test(text))return
+ if(/(?:不[要想必用]|禁止|无需|去掉|(?<!分)别).{0,12}(?:高[峰点]|低[谷点]|最[高低]|见[顶底]|峰值|谷底)|(?:[两二三四五六七八九2-9]\s*张|另[画放做列给加]|分开|单独|独立|差[额值距]|相差|均值|平均|中位|排名|反超|交叉|热[力度]图|结论|原因|报告|导出|相关|散点|逐年表|明细表|按年(?:看|找)谁)/u.test(text))return
+ const first=text.match(/最高|高[点峰]|峰值|见顶|最低|低[点谷]|谷底|见底/u)?.[0]
+ if(first)return /低|谷|底/u.test(first)?'peaks: low':'peaks'
+}
+
 export function cleanComposition(value) {
  if(!Array.isArray(value)||!value.length||value.length>4)return
  const rows=[],used=new Set()
@@ -115,6 +129,7 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='peaks'&&fields.length===1&&fields[0]==='low')row.push('peaks: low')
    else if(kind==='ratio'){
     if(!fields.length){row.push('ratio')}
     else{
@@ -140,7 +155,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where','ledger','age','order'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','pair','trace','bins','map','scatter','inspect','offset','where','ledger','age','order'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -298,6 +313,8 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ const peak=temporal&&annualExtremes(panel,request)
+ if(peak&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[peak],first:'composed'}
  if(temporal&&profile!=='world-bank-gap'&&pairedPeriods(request)&&
     (neighbors?.filter(p=>p.type==='chart'&&p.publicData?.profile===profile).length<=1||!neighbors||/散点|同期|相关|对角线|等值线/u.test(title))&&
     !/(?:分开|独立|另[画加]|分别|两张).{0,8}(?:图|面板|组件)|(?:先看|默认|第一眼).{0,8}(?:走势|曲线|极值|差距|原表)/u.test(request)){
@@ -378,7 +395,7 @@ function compositionPlan(panel,request,neighbors){
 const spanNoun='(?:时间段|时段|区间|(?:日期|时间|年份|年度|观察|比较|对照|分析)(?:范围|区间|窗口)|年份段|起[讫止](?:点|年份?|日期)|两个?(?:日期|年份?)|两期)'
 const dragDates=new RegExp('(?:拖[动拽拉]?选|框选|刷选|划选|拉出).{0,6}(?:'+spanNoun+'|一段|年份|日期|时间|几[年天期])','u')
 const changeDates=new RegExp('(?:自己|自由|手动|随时|自行|交互).{0,4}(?:调[整节]?|选[取择]?|切换|设定|定|指定|改[变动]?).{0,4}'+spanNoun+
- '|(?:任意|自选|自定义|可调[整节]?|可切换|可拖动).{0,3}'+spanNoun+
+ '|(?:可以?挑?选|能挑?选|任意|自选|自定义|可调[整节]?|可切换|可拖动).{0,3}'+spanNoun+
  '|'+spanNoun+'.{0,5}(?:可调[整节]?|可以?自选|拖[动拽拉]?选|可切换)','u')
 
 export function requestsWindow(request){

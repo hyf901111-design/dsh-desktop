@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualExtremes} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -321,6 +321,10 @@ function planningOptions(raw){
  const comparison=comparisonOnly(text,views)
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
+ const peak=trend&&annualExtremes(trend,raw)
+ if(peak&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))){
+  return {views:[trend],note:'用一个 world-bank-trend，type="chart"，compose=["'+peak+'"]。同一时间轴并列各自最高或最低年份、对应值与首个可核实的回落或反弹年份，可切换区间、逐项选择，内含全部原数。无需另查、手算、加差距图或静态明细。'}
+ }
  if(trend&&views.some(v=>v.id==='world-bank-gap')&&pairedPeriods(text)&&!separateReadings(text)&&
     !/另[列放加做]|[分独单]列|[并分]排|单独|折线图和散点图|两张|结论|说明|摘要|原因|报告|导出|全文|并列/u.test(text))
   return {views:[trend],note:'一次提交一个 world-bank-trend，type="chart"，compose=["scatter"]。横轴和纵轴按指定对象顺序排列，同期有值才配对，内置等值线、最大偏离定位、原数、相关系数和切换走势。无需另外取数、写 HTML、绘图或新建差值和明细卡。'}

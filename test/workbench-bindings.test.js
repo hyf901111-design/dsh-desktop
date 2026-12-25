@@ -496,6 +496,32 @@ it('exposes the requested scatter axes while keeping date axes and distinct pane
  expect(planningBindings(text+'用散点图，单独再放逐年明细表').views.length).toBeGreaterThan(1)
 })
 
+it('answers questions about individual annual extrema in one aligned view with the entire history',()=>{
+ const source='用世界银行比较英国、法国和德国的 CPI 年通胀率，取 2000 到 2024 年。'
+ const actions=[
+  ['对比各国分别在哪年见顶、何时回落','peaks'],
+  ['各国高点集中在某几年吗？标出最高年份和数值','peaks'],
+  ['各国最低点和年份放一起，后来何时反弹？','peaks: low'],
+  ['分别标注每个国家的峰值和谷底是哪一年','peaks']
+ ]
+ for(const [q,op]of actions){
+  const text=source+q+'。可以选区间。'
+  const {views,note}=planningBindings(text)
+  expect(views.map(v=>v.id),q).toEqual(['world-bank-trend'])
+  expect(note).toContain('回落')
+  const plan=panelComposition(views[0],text)
+  expect(plan).toMatchObject({rows:[op],first:'composed',brush:true})
+  expect(cleanComposition(plan.rows)).toEqual(plan.rows)
+ }
+ for(const q of ['哪一年差距最大','不要看各国高点，按年份看三国差距','各国最高点分别列成三张独立的卡片','各国最高值出现在哪一年？另画差距图','看各国最高点的平均数']){
+  const text=source+q
+  const {views}=planningBindings(text)
+  expect(views.length,q).toBeGreaterThan(1)
+ }
+ expect(cleanComposition(['peaks: sum'])).toBeUndefined()
+ expect(cleanComposition(['peaks: low high'])).toBeUndefined()
+})
+
 it('keeps the annual detail inside a requested single trend only when it has the same source and no independent use',()=>{
  const request='请按世界银行的年度失业率复盘西班牙 1996 到 2024 年。用一幅图标出最高和最低的年份，能挑选区间，不自动刷新。'
  const chart={type:'chart',binding:'world-bank-trend',title:'西班牙失业率走势与高低点',compose:['turn','focus'],layout:'wide'}
