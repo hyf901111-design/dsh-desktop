@@ -179,6 +179,37 @@ describe('component refresh status',()=>{
   expect(componentDataStatusView(row('a',1000,{status:'unchanged'}),'unchanged').detail).toBe('已检查 · 数据无变化')
   expect(componentDataStatusView(row('a',1000,{status:'refreshing'}),'success').detail).toBe('正在更新数据…')
  })
+ it('resumes a remounted enabled node only once per missing-component error revision',async()=>{
+  vi.useFakeTimers()
+  // Replay only the status transition observed after restoring an archived
+  // board. This monitor never receives market data or renders a component.
+  const status={nodeId:'prices',intervalMinutes:1,enabled:true,status:'error',failures:4,revision:1,
+   error:'组件不存在，请重新查看。'}
+  let mounted=false,visible=true,binding=status
+  const actions=[]
+  const bridge={setVisible:async()=>{},request:async(_session,params)=>{
+   if(params.action==='list')return [binding]
+   actions.push(params)
+  }}
+  const monitor=createComponentDataStatusMonitor({sessionId:'board',bridge,store:createComponentDataStatusStore(),
+   isVisible:()=>visible,isMounted:id=>mounted&&id===status.nodeId})
+  try{
+   await vi.advanceTimersByTimeAsync(0)
+   mounted=true
+   for(const patch of [{viewPaused:true},{enabled:false},{status:'refreshing'},{error:'数据源不可用'},{revision:undefined}]){
+    binding={...status,...patch}
+    await monitor.refresh()
+   }
+   binding=status
+   visible=false
+   await monitor.refresh()
+   expect(actions).toEqual([])
+   visible=true
+   await monitor.refresh()
+   await monitor.refresh()
+   expect(actions).toEqual([{action:'refresh',nodeId:status.nodeId,revision:status.revision}])
+  }finally{monitor.dispose();vi.useRealTimers()}
+ })
  it('polls once for the canvas, pauses when hidden and discards late responses after disposal',async()=>{
   vi.useFakeTimers()
   try{

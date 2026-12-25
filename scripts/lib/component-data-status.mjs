@@ -115,7 +115,21 @@ export function createComponentDataStatusStore(){
  }
 }
 
-export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisible}){
+export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisible,isMounted}){
+ // A missing node can leave an enabled source in backoff even after its
+ // canvas is restored. Retry that specific failure once per mounted revision.
+ const resumed=new Map()
+ const resumeMissing=rows=>{
+  if(!isMounted||!Array.isArray(rows))return
+  for(const row of rows){
+   if(row?.enabled!==true||row.viewPaused||row.status!=='error'||row.error!=='组件不存在，请重新查看。'||
+     !(row.intervalMinutes>0)||!Number.isSafeInteger(row.revision)||row.revision<1||
+     resumed.get(row.nodeId)===row.revision||!isMounted(row.nodeId))continue
+   resumed.set(row.nodeId,row.revision)
+   void Promise.resolve(bridge.request(sessionId,{action:'refresh',nodeId:row.nodeId,revision:row.revision})).catch(()=>{})
+   break
+  }
+ }
  let disposed=false,pending=false,epoch=0,wasVisible=false,pushRevision=0
  const unsubscribe=bridge.subscribe?.(event=>{if(!disposed&&event?.sessionId===sessionId&&Array.isArray(event.rows)&&isVisible()){pushRevision++;store.publish(sessionId,event.rows)}})
  const refresh=async()=>{
@@ -126,7 +140,13 @@ export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisib
   wasVisible=true
   if(pending)return
   pending=true;const requestEpoch=epoch,requestRevision=pushRevision
-  try{const rows=await bridge.request(sessionId,{action:'list'});if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision&&isVisible())store.publish(sessionId,rows)}catch{
+  try{
+   const rows=await bridge.request(sessionId,{action:'list'})
+   if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision&&isVisible()){
+    store.publish(sessionId,rows)
+    resumeMissing(rows)
+   }
+  }catch{
    if(!disposed&&requestEpoch===epoch&&requestRevision===pushRevision)store.suspend(sessionId)
   }finally{pending=false}
  }

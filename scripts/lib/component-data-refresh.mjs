@@ -18,7 +18,9 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
   const root=canvasRoot?.current,bridge=window.dshDesktop?.componentData;
   if(!root||!sessionId||sherlockShared(sessionId)||typeof bridge?.setVisible!=='function')return;
   let intersects=true;
-  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,isVisible:()=>intersects&&document.visibilityState!=='hidden'&&root.isConnected&&root.getClientRects().length>0});
+  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,
+   isVisible:()=>intersects&&document.visibilityState!=='hidden'&&root.isConnected&&root.getClientRects().length>0,
+   isMounted:id=>typeof id==='string'&&!!root.querySelector('[data-research-node-id="'+CSS.escape(id)+'"]')?.getClientRects().length});
   const send=()=>void monitor.refresh();
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{intersects=entries.some(e=>e.isIntersecting);send();}):null;
   observer?.observe(root);document.addEventListener('visibilitychange',send);window.addEventListener('sherlock:component-data-changed',send);
