@@ -387,18 +387,20 @@ export class ClientInterface {
       if(files && (change.value!=='files' || initial.selected?.library!=='files' || !query))throw Error(blocked)
       const batch:InterfaceChange[]=files?[]:[change]
       if(query!==undefined)batch.push({field:'search',value:query})
-      const steps:InterfaceStep[]=go&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
+      if (selection?.arrived && (surface!==initial.surface || alternative || !go)) throw Error(blocked)
+      const steps:InterfaceStep[]=go&&!selection?.arrived&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
       fieldScope(initial,steps)
       // Both recognizers can agree on a homophone of a visible name.
       // Keep the proposed spelling separate from the utterance and
       // ask before changing even the first filter on the bound page.
       if (!alternative && query && steps===batch && !files && request.binding && this.port) {
-        initial=await groundQuery(request,batch,initial,this.probe,signal,check,true)
+        initial=await groundQuery(request,batch,initial,this.probe,signal,check,'literal')
         check()
         if (!sameBinding(request.binding,this.port.current())) throw Error(blocked)
       } else if (!alternative && selection) throw Error(rejected)
       this.retained=undefined
-      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true,rail:sequence.rail})
+      const checkArrival=!!(steps!==batch && query && !alternative && request.binding && this.port)
+      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true,rail:sequence.rail,checkArrival})
       if(view.surface!==surface || view.busy)throw Error(blocked)
       if(report && (!view.facts.count || (report==='names' && !view.facts.names && view.groups?.results?.count!==0)))
         throw Error('筛选已执行，尚未确认列表结果')
@@ -692,7 +694,7 @@ export class ClientInterface {
       steps[0].field==='search' && steps[0].value && (view.surface==='scheduled' || view.surface==='integrations') &&
       request.binding?.mode===view.surface && request.local && this.port ? [steps[0]] : undefined
     if (singleSearch) {
-      view=await groundQuery(request,singleSearch,view,this.probe,signal,check,true)
+      view=await groundQuery(request,singleSearch,view,this.probe,signal,check,'literal')
       check()
       if (!sameBinding(request.binding,this.port?.current())) throw Error(blocked)
     } else if (!batch && request.confirmed?.field==='list.query') throw Error(rejected)
@@ -803,6 +805,7 @@ export class ClientInterface {
       expectedQuery?:string
       watchSearch?:boolean
       sequence?:boolean
+      checkArrival?:boolean
       rail?:boolean
     }){
     const {program,batch}=options
@@ -867,6 +870,21 @@ export class ClientInterface {
             }
             if(view.surface!==surface)throw Error(blocked)
             if(loading())throw Error('页面尚未就绪，已停止后续操作')
+            // Only a confirmed navigation can transfer the search to
+            // the newly mounted list. Probe that list before the first
+            // filter write. A choice belongs to its new token and must
+            // never replay the navigation, including a rail shortcut.
+            if (options.checkArrival) {
+              const binding=this.port?.current()
+              if (!batch || !binding || !request.binding || binding.mode!==surface ||
+                  binding.ownerAccountId!==request.binding.ownerAccountId || !view.token) throw Error(blocked)
+              const verifyPage=()=>{
+                check()
+                if (!sameBinding(binding,this.port?.current())) throw Error(blocked)
+              }
+              view=await groundQuery({...request,binding},batch,view,this.probe,signal,verifyPage,'arrival')
+              verifyPage()
+            }
           }
         }else{
           if(options.watchSearch&&step.field==='search')beforeSearch=view

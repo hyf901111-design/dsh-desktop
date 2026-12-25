@@ -2,7 +2,7 @@ import { sameBinding, type WorkBinding } from './workspace-intent'
 import type { InterfaceCommand } from './interface-native'
 import { sameLabel } from './interface-sounds'
 
-type Target = { field: 'canvas.title'; id: string; revision: string } | { field: 'library.query'; revision: string } | { field:'list.query'; revision:string }
+type Target = { field: 'canvas.title'; id: string; revision: string } | { field: 'library.query'; revision: string } | { field:'list.query'; revision:string; arrived?:true }
 const expired = '候选已失效，请重新指定对象和内容'
 
 // Both transcripts have already passed semantic validation. Only the
@@ -17,12 +17,14 @@ export class LiteralQuestion extends Error {
     private readonly words: readonly [string, string],
   ) {
     super(
+      (target.field === 'list.query' && target.arrived ? '已打开目标页，筛选和搜索未修改。' : '') +
       (target.field === 'canvas.title' ? '标题' : '关键词') +
         '有两种听法。1「' +
         words[0] +
         '」 2「' +
         words[1] +
-        '」。请说“用第一个”或“用第二个”，暂未修改',
+        '」。请说“用第一个”或“用第二个”' +
+        (target.field === 'list.query' && target.arrived ? '' : '，暂未修改'),
     )
   }
   applies(binding: WorkBinding | undefined) {

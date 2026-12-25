@@ -3847,6 +3847,51 @@ it('grounds a scoped search against the destination list before selecting a tab'
     await page.close()
   }
 })
+it('checks homophones on arrival before filtering and keeps both spellings tied to the destination',async()=>{
+  for(const pick of ['original','other','changed','owner','different','exact','absent']){
+    const {page,navigate,probe,state}=await fixture('plugin')
+    try{
+      let binding={mode:'integrations',ownerAccountId:'local',sessionId:'source',generation:'p1'}
+      const go=async(target:Parameters<typeof navigate>[0])=>{
+        await navigate(target)
+        binding={mode:'scheduled',ownerAccountId:pick==='owner'?'changed':'local',sessionId:'list',generation:'p2'}
+      }
+      const ui=new ClientInterface(probe,go,()=>true,undefined,{current:()=>binding} as any)
+      const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,()=>{})
+      const field=page.locator('.st-search input')
+      const word=pick==='exact'?'清点':pick==='absent'?'雨天':'轻点'
+      const phrase='请去定时任务，再选一下已完成按钮，搜一搜'+word
+      if(pick==='owner'){
+        await expect(run(phrase)).rejects.toThrow()
+        expect(await field.inputValue()).toBe('')
+        expect((await state()).filter).toBe('all')
+      }else if(pick==='exact'||pick==='absent'){
+        await run(phrase)
+        expect(await field.inputValue()).toBe(word)
+        expect((await state()).filter).toBe('completed')
+      }else{
+        await expect(run(phrase)).rejects.toThrow(/已打开.*1「轻点」.*2「清点」/u)
+        expect(await field.inputValue()).toBe('')
+        expect((await state()).filter).toBe('all')
+        if(pick==='changed'||pick==='different'){
+          if(pick==='changed')await field.fill('另一次搜索')
+          else binding={...binding,generation:'p3'}
+          await expect(run('用第二个')).rejects.toThrow()
+          expect(await field.inputValue()).toBe(pick==='changed'?'另一次搜索':'')
+          expect((await state()).filter).toBe('all')
+        }else{
+          const answer=pick==='other'?'清点':'轻点'
+          expect(await run(pick==='other'?'用第二个':'用第一个')).toContain('「'+answer+'」')
+          expect(await field.inputValue()).toBe(answer)
+          expect((await state()).filter).toBe('completed')
+        }
+      }
+      expect(navigate).toHaveBeenCalledTimes(1)
+      expect((await state()).violations).toEqual([])
+    }finally{await page.close()}
+  }
+},22000)
+
 it('binds homophone resolution to the unmodified list and never replays a follow-up on choice', async () => {
   const { page, probe, navigate } = await fixture()
   try {

@@ -115,8 +115,9 @@ export async function groundQuery(
   probe: InterfaceProbe,
   signal: AbortSignal,
   check: () => void,
-  literalOnly = false,
+  mode: 'batch' | 'literal' | 'arrival' = 'batch',
 ) {
+  const literalOnly = mode !== 'batch'
   const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
   const search = steps?.find((step) => step.field === 'search')
   if (search?.value) requireSearchWord(search.value, request)
@@ -178,7 +179,7 @@ export async function groundQuery(
     assertSearchLiteral(other)
     throw new LiteralQuestion(
       request.binding,
-      { field: 'list.query', revision: view.token },
+      { field: 'list.query', revision: view.token, ...(mode === 'arrival' && { arrived: true }) },
       [request.text, request.local],
       [term, other],
     )
