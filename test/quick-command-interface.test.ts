@@ -1229,6 +1229,31 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('restores a spoken request tag only on a complete current task filter',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    const prior=(await get({})).selected
+    const direct='您帮我把任务类型筛选改成组件任务好吗'
+    const other=direct.replace('组件','组建')+'？'
+    for(const peer of [other,direct.replace('类型','状态'),direct.replace('组件','全局'),
+      '之前'+direct,'别'+direct,direct+'先别动',direct+'然后删掉',
+      direct.replace('好吗','？'),direct.replace('好吗','吗'),direct+'，搜一下明天']){
+      await run(other,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(prior)
+    }
+    await run(other,direct)
+    expect((await get({})).selected).toEqual({...prior,type:'component'})
+    expect(interfaceCandidate('帮我把状态切到全部好不好','scheduled')).toBe(true)
+    await run('您把状态改成已开启，可以吗？','您把状态改成已开启可以吗')
+    expect((await get({})).selected).toEqual({...prior,type:'component',status:'enabled'})
+    await run('请把状态塞成已暂停就好','请把状态筛成已暂停就好。')
+    expect((await get({})).selected).toEqual({...prior,type:'component',status:'paused'})
+    const ask='现在任务状态还是全部？'
+    await run(ask,ask).catch(()=>{})
+    expect((await get({})).selected).toEqual({...prior,type:'component',status:'paused'})
+  }finally{await page.close()}
+})
+
 it('corroborates a single named task type only with the entire literal assignment',async()=>{
   const {page,run,get}=await fixture()
   try{

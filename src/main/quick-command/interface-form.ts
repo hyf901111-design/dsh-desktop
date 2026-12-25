@@ -961,6 +961,41 @@ function unresolvedLookup(report: string) {
     !/几[个份条项]|多少|数量|总数|状态|类型|分类|筛选条件|名称|名字|有哪|是否|是不是|对不对/u.test(check[1]!))
 }
 
+const taskCourtesy=/(行不|行吗|好吗|好不好|可以吗)$/u
+function taskRequestText(raw:string){
+  if(raw.length>68||/[\r\n]/u.test(raw))return ''
+  const body=raw.trim().replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
+  return /[?？]$/u.test(body)&&taskCourtesy.test(body.slice(0,-1))?body.slice(0,-1):body
+}
+function addressedFilter(text:string){
+  if(!/^(?:[你您]|请你?|劳驾|帮我|替我|给我|麻烦你?){0,3}[把将](?:任务)?(?:状态|类型)/u.test(text))return
+  const body=text.replace(/^[你您]/u,'').replace(taskCourtesy,'').replace(/(?:就好|就行)$/u,'')
+  const cells=literalTaskAssignments(body)
+  if(cells?.length===1)return cells[0]
+}
+const alignFilter=(s:string)=>s.replace(/组建任务/u,'组件任务')
+  .replace(/(状态|类型)(?:拆|塞)(?=成(?:已开启|已完成|已暂停|全部|全局任务|组件任务))/u,'$1筛')
+
+// Route a possible request for review; a single reading confers no
+// permission. In particular 已开启 names a filter, not a task switch.
+export function taggedTaskCandidate(raw:string) {
+  const text=taskRequestText(raw)
+  return taskCourtesy.test(text)&&!!addressedFilter(alignFilter(text))
+}
+
+// Both readings must keep the same request, including the politeness
+// tag. A bare question, a past action or a label alone is insufficient.
+function addressedTaskFilter(raw:string,local:string):Reading|undefined {
+  const a=taskRequestText(raw),b=taskRequestText(local)
+  const canonical=alignFilter(a),peer=alignFilter(b)
+  if(a===canonical&&b===peer&&!taskCourtesy.test(a)&&!taskCourtesy.test(b))return
+  const item=addressedFilter(canonical)
+  if(!item&&!addressedFilter(peer))return
+  if(!item||canonical!==peer||(a!==canonical&&b!==canonical))
+    throw Error('未同时核实筛选项、选择动作和请求结尾，已保留当前条件')
+  return {cells:[item],exact:a===b,report:''}
+}
+
 // A task type is a closed set. Both recognizers can hear 组件 as 组建.
 // Only use the substitution to check a *complete literal* assignment
 // made by the other recognizer. Do not repair a query, verb or second
@@ -1041,7 +1076,7 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     }
   }
   if(surface==='scheduled'&&local){
-    const matched=singleTypeWitness(raw,local)
+    const matched=addressedTaskFilter(raw,local)??singleTypeWitness(raw,local)
     if(matched)return matched
   }
   const a = parse(raw, surface)

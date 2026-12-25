@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels } from './interface-facets'
-import { literalFilter, literalTaskAssignments } from './interface-form'
+import { taggedTaskCandidate, literalFilter, literalTaskAssignments } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 import { sceneObjects } from './scene-objects'
 
@@ -163,7 +163,7 @@ function transition(raw:string){
  // Without a comma a complete type assignment can look like the
  // name of a task before 状态改成已开启. Only yield to a verbatim,
  // fully consumed selector request. The form still checks both readings.
- if(task && (literalTaskAssignments(raw) || literalFilter(raw)?.field==='status'))return
+ if(task && (taggedTaskCandidate(raw) || literalTaskAssignments(raw) || literalFilter(raw)?.field==='status'))return
  const verb=match[3]==='开启'?'继续':match[3]==='关闭'||match[3]==='禁用'?'停用':match[3]
  return {task,name:match[1]!,kind:match[2],verb}
 }
