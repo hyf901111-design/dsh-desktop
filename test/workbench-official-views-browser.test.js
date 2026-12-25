@@ -5,6 +5,7 @@ import { observationComparison } from '../packages/dsh-research-task-runtime/wor
 import { prepareWorkbenchWebpages } from '../packages/dsh-research-task-runtime/workbench-webpage.js'
 import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/html-artifact.js'
 import { acceptArtifactOutput } from '../packages/dsh-research-task-runtime/artifact-output.js'
+import { compileDatasetChart } from '../packages/dsh-research-task-runtime/dataset-view-contract.js'
 import { componentDataStatusDefinitions } from '../scripts/lib/component-data-status.mjs'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
@@ -561,6 +562,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
       })
   },65000)
+
+  it('separates the short source label from the full list of verified USGS references on shared charts',async()=>{
+    const result=await client.query({operation:'query',source:'usgs-earthquakes',parameters_json:JSON.stringify({minMagnitude:1,limit:12})})
+    expect(result.quality).toBe('source-response')
+    const source=result.source, links=result.records.map(r=>r.url).join('、')
+    expect(links.length).toBeGreaterThan(256)
+    for(const [note,label] of [[source+'。逐条核查 '+links,source],[links,'USGS 地震记录']]){
+      const data={id:'earthquakes',label:'USGS 地震记录',note,asOf:result.receivedAt,
+        sourceUrl:result.documentation,fields:[{key:'id',label:'事件编号'},{key:'magnitude',label:'震级'}],
+        records:result.records.map(r=>({id:r.id,magnitude:r.magnitude}))}
+      const chart=compileDatasetChart({dataset:data.id,sections:[{kind:'records',label:'id',fields:['magnitude']}]},
+        [data],'各次地震震级','bar')
+      expect(chart.sources).toEqual([{label,url:result.documentation}])
+      expect(chart.note).toBe(note)
+      expect(chart.series[0].values).toEqual(result.records.map(r=>r.magnitude))
+      expect(acceptArtifactOutput(JSON.stringify(chart))).toBeTruthy()
+    }
+  },60000)
 
   it('keeps full USGS event rows, filter state and the date selector on the trailing edge',async()=>{
     const result=await client.query({operation:'query',source:'usgs-earthquakes',parameters_json:JSON.stringify({minMagnitude:1,limit:12})})

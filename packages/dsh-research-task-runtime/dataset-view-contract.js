@@ -318,6 +318,16 @@ export function compileDatasetHierarchy(declaration,datasets,title){
  return artifact
 }
 
+// The detailed note can include the provider, calculation and every
+// caveat on one line. Keep the note verbatim, including the source URL
+// if given. Only the chart caption has a 256-character limit.
+function chartSourceLabel(dataset) {
+ const line=dataset.note.split('\n',1)[0]
+ if(text(line,256))return line
+ const first=line.match(/^[^。；\r]{1,256}(?=[。；\r])/u)?.[0]?.trim()
+ return first&&first.length<=256?first:dataset.label
+}
+
 export function compileDatasetChart(config,datasets,title,variant,intent='',{legacyOrder=false}={}){
  if(object(config)&&Object.hasOwn(config,'label')&&config.sections?.length===1){
   const {label,...view}=config, [section]=view.sections;
@@ -396,7 +406,7 @@ export function compileDatasetChart(config,datasets,title,variant,intent='',{leg
  check(config.note===undefined||text(config.note,2000),'共同数据图表的说明过长或无效。')
  check(config.subject===undefined||text(config.subject,256),'共同数据图表的副标题无效。')
  const note=[...new Set([dataset.note,config.note].filter(Boolean))].join('\n');
- const base={version:1,type:'chart',title,variant,...(unit?{unit}:{}),...(config.subject?{subtitle:config.subject}:{}),asOf:dataset.asOf,note,sources:[{label:dataset.note.split('\n',1)[0],...(dataset.sourceUrl?{url:dataset.sourceUrl}:{})}]}
+ const base={version:1,type:'chart',title,variant,...(unit?{unit}:{}),...(config.subject?{subtitle:config.subject}:{}),asOf:dataset.asOf,note,sources:[{label:chartSourceLabel(dataset),...(dataset.sourceUrl?{url:dataset.sourceUrl}:{})}]}
  if(variant==='scatter'||variant==='bubble'){
   const needed=variant==='bubble'?3:2;
   const [x,y,size]=fields.slice(0,needed);
