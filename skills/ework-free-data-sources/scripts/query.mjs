@@ -101,6 +101,48 @@ function krakenQuotes(payload, pairs) {
     dataTime:null, timeMeaning:'未提供逐笔报价时点，receivedAt 仅为获取时间。涨跌幅自 UTC 00:00 起，近24小时成交额按成交量与同窗成交量加权均价估算。'};
 }
 
+// The publisher feed mixes future print issues and online-first articles.
+// Only show entries that explicitly carry an Available online date. This is
+// a closed, read-only RSS projection. Never follow feed links or expand XML.
+function scienceOnline(xml,issn,limit,at) {
+  const compact=issn.replace('-','');
+  const endpoint='https://rss.sciencedirect.com/publication/science/'+compact;
+  if (typeof xml!=='string'||/<!DOCTYPE|<!ENTITY/iu.test(xml)||!xml.includes('<atom:link href="'+endpoint+'" rel="self"')||
+      !xml.trimEnd().endsWith('</channel></rss>')) throw Error('publisher feed identity');
+  const label=s=>clean(s).replace(/&(?:amp|quot|apos|lt|gt|nbsp);/gu,c=>
+    ({'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>','&nbsp;':' '})[c]);
+  const journal=label(xml.match(/<channel><title><!\[CDATA\[ScienceDirect Publication: ([^\n]*?)\]\]><\/title>/u)?.[1]);
+  const stamp=Date.parse(xml.match(/<lastBuildDate>([^<]+)<\/lastBuildDate>/u)?.[1]);
+  if(!journal||!Number.isFinite(stamp)||stamp>at+300000) throw Error('publisher feed date');
+  const built=new Date(stamp).toISOString();
+  const all=xml.split('<item>').slice(1),seen=new Set(),articles=[];
+  if(!all.length||all.length>500)throw Error('unexpected publisher feed size');
+  const months='January February March April May June July August September October November December'.split(' ');
+  for(const text of all){
+    const item=text.split('</item>')[0];
+    const description=item.match(/<description><!\[CDATA\[([\s\S]+?)\]\]><\/description>/u)?.[1];
+    if(!description)throw Error('invalid article metadata');
+    if(!description.startsWith('<p>Publication date: Available online '))continue;
+    const found=description.match(/^<p>Publication date: Available online (\d{1,2}) ([A-Za-z]+) (\d{4})<\/p><p><b>Source:<\/b> (.+?)<\/p>/u);
+    if(!found||label(found[4]).split(', Volume ')[0]!==journal)throw Error('unknown publication date or journal');
+    const time=found[3]+'-'+String(months.indexOf(found[2])+1).padStart(2,'0')+'-'+found[1].padStart(2,'0');
+    const title=label(item.match(/<title><!\[CDATA\[([\s\S]+?)\]\]><\/title>/u)?.[1]);
+    const pii=item.match(/<link>https:\/\/www\.sciencedirect\.com\/science\/article\/pii\/(S[A-Z0-9]{16})(?:\?dgcid=rss_sd_all)?<\/link>/u)?.[1];
+    if(!pii?.startsWith('S'+compact)||seen.has(pii)||!title||!item.includes('>https://www.sciencedirect.com/science/article/pii/'+pii+'</guid>')||
+        new Date(time).toISOString().slice(0,10)!==time||time>built.slice(0,10))throw Error('invalid article identity');
+    seen.add(pii);
+    const byline=description.match(/<p>Author\(s\): (.*?)<\/p>/u)?.[1];
+    const authors=byline?byline.split(', ').map(label).filter(Boolean):[];
+    if(authors.join('、').length>1900)throw Error('byline too long');
+    articles.push({title,pii,issn,time,journal,authors,authorCount:authors.length,
+      url:'https://www.sciencedirect.com/science/article/pii/'+pii});
+  }
+  articles.sort((a,b)=>b.time.localeCompare(a.time));
+  return {records:articles.slice(0,limit),units:{},dataTime:built,
+    timeMeaning:'dataTime 为出版方订阅源的生成时间。文章日期只取 Available online，按日显示，卷期月份不参与。',
+    coverage:{issn,journal,limit,feedSize:all.length,total:articles.length,order:'available-online-desc'}};
+}
+
 export function catalog(category) {
   if (category !== undefined && (typeof category !== 'string' || category.length > 40)) fail('类别无效');
   return structuredClone({ ...DIRECTORY, sources: DIRECTORY.sources.filter(s => !category || s.category === category || s.categories?.includes(category)) });
@@ -223,6 +265,15 @@ export function prepareRequest(sourceId, p = {}) {
     const end = new Date(), start = new Date(end.getTime() - 86400000);
     endpoint = url('https://earthquake.usgs.gov/fdsnws/event/1/query', { format: 'geojson', starttime: start.toISOString(), endtime: end.toISOString(), minmagnitude: magnitude, limit, orderby: 'time' });
     normalize = data => { const records = data.features.map(f => ({ id: f.id, time: new Date(f.properties.time).toISOString(), magnitude: num(f.properties.mag), place: clean(f.properties.place), longitude: num(f.geometry?.coordinates?.[0]), latitude: num(f.geometry?.coordinates?.[1]), depth: num(f.geometry?.coordinates?.[2]), url: f.properties.url })); return { records, units: { magnitude: '源震级类型见USGS事件', depth: 'km', latitude: 'degree', longitude: 'degree' }, dataTime: latest(records), coverage: { start: start.toISOString(), end: end.toISOString() } }; };
+  } else if (sourceId === 'sciencedirect-online') {
+    const issn=token(p,'issn',/^\d{4}-\d{3}[\dX]$/);
+    const compact=issn.replace('-','');
+    if (limit>40 || compact==='00000000' ||
+        [...compact].reduce((sum,c,i)=>sum+(c==='X'?10:Number(c))*(8-i),0)%11!==0)
+      fail('请核对期刊 ISSN 校验位，条数限 1–40。');
+    endpoint='https://rss.sciencedirect.com/publication/science/'+compact;
+    headers.accept='application/rss+xml';
+    normalize=(xml,at=Date.now())=>scienceOnline(xml,issn,limit,at);
   } else if (sourceId === 'crossref') {
     // Topical queries use Crossref's relevance ranking. Sorting these by
     // publication time alone loses topic precision. Only a journal identity
@@ -514,7 +565,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
         let normalized, forecastData;
         try {
-          const data = ['ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
+          const data = ['sciencedirect-online','ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');

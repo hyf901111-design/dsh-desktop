@@ -7,7 +7,7 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'equity-prices': { type:'market', variant:'table', sources:['tencent-quotes'], measurement:true },
   'usgs-earthquakes': { type:'market', variant:'table', sources:['usgs-earthquakes'], measurement:true },
   'met-hourly': { type:'market', variant:'table', sources:['met-weather'], measurement:true },
-  'journal-latest': { type:'reports', sources:['crossref'], journal:true },
+  'journal-latest': { type:'reports', sources:['crossref','sciencedirect-online'], journal:true },
   'journal-year': { type:'reports', sources:['crossref'], journal:true, archive:'journal' },
   'quotes-table': { type: 'market', variant: 'table', sources: ['tencent-quotes'] },
   'quotes-metrics': { type: 'market', variant: 'metrics', sources: ['tencent-quotes'] },

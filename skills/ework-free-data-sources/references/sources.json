@@ -220,6 +220,29 @@
       "reviewedOn": "2026-12-24"
     },
     {
+      "id": "sciencedirect-online",
+      "name": "ScienceDirect 期刊上线订阅",
+      "category": "research",
+      "documentation": "https://rss.sciencedirect.com/publication/science/08852308",
+      "coverage": "出版方公开期刊订阅中明确列出上线日的题录，不含仅有卷期的记录",
+      "parameters": {
+        "issn": "已核实的 ScienceDirect 纸刊 ISSN，NNNN-NNNX 格式",
+        "limit": "最多展示的文章数，1–40，默认20。实际可核实的篇数可能更少"
+      },
+      "example": {
+        "issn": "0885-2308",
+        "limit": 20
+      },
+      "cacheSeconds": 3600,
+      "access": "official-open",
+      "authentication": "none",
+      "limitations": "仅当前一批 RSS 题录，不代表该刊全量或完整的前 N 篇。上线后分配卷期可能移出本列表。空结果不表示无新论文。",
+      "rights": "出版方保留权利。仅供用户查看公开订阅题录和跳转原文，不获取全文或摘要，另行使用须核对许可。",
+      "queryable": true,
+      "defaultEligible": true,
+      "reviewedOn": "2026-12-25"
+    },
+    {
       "id": "github-repo",
       "name": "GitHub 公开仓库",
       "category": "software",

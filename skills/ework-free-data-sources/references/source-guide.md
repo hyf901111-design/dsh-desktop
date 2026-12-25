@@ -30,6 +30,12 @@
 [官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近24小时地震。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
 ## Crossref 论文元数据（crossref）
 [官方来源/文档](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)；DOI论文/出版物元数据。访问类型：official-open，认证：none。无密钥公共池5请求/秒且并发1；本客户端串行。元数据不是全文，缺失作者/摘要不补造。元数据及摘要许可不同；不下载全文，不声称摘要开放许可。
+按线上发表日期检索时设置 `dateField="online"` 和确认过的 ISSN，只取 `published-online` 字段。未登记上线日期时，不能以 DOI 注册时间、抓取时间或卷期代替。
+
+## ScienceDirect 期刊上线订阅（sciencedirect-online）
+
+[出版方公开订阅示例](https://rss.sciencedirect.com/publication/science/08852308)按期刊纸刊 ISSN 获取当前批次的题名、署名和原文链接。仅列出明确标有 Available online 的条目，最多 40 篇。分配到卷期后，部分文章可能移出本批。展示实际可核实的篇数和覆盖限制。用户要求追踪时使用 journal-latest 每日检查，仅看一次设 intervalMinutes 为 0。保留出版方署名及原文入口，不下载全文或摘要。出版方保留权利，其他用途须另核许可。
+
 ## GitHub 公开仓库（github-repo）
 [官方来源/文档](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)；公开仓库元数据和计数。访问类型：official-open，认证：none。匿名60次/小时；星标不是用户数，fork不是活跃开发者。按官方条款署名；第三方资料另核许可。
 ## npm 下载统计（npm-downloads）

@@ -41,14 +41,28 @@ body[data-publications] .journal-scope{
 }
 body[data-publications] .journal-directory{
  background:var(--sherlock-bg);color:var(--sherlock-text);font:13px/1.5 var(--sherlock-font-sans);
- padding:12px;margin:auto;width:min(590px,calc(100% - 16px));height:min(590px,calc(100% - 16px));
- max-width:100%;max-height:100%;box-sizing:border-box;border-radius:9px;border:1px solid var(--journal-rule);
+ padding:12px;margin:auto;width:min(590px,calc(100% - 16px));height:fit-content;
+ max-width:100%;max-height:min(590px,calc(100% - 16px));box-sizing:border-box;border-radius:9px;border:1px solid var(--journal-rule);
  box-shadow:0 6px 20px #0001;overscroll-behavior:contain
 }
 body[data-publications] .journal-directory::backdrop{background:#09162d55}
 body[data-publications] .journal-directory[open]{display:flex;flex-direction:column;gap:6px}
 body[data-publications] .journal-directory-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-body[data-publications] .journal-directory-head b{font-size:14px;font-weight:600}
+body[data-publications] .journal-directory-head b{min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
+body[data-publications] .journal-close{flex:none}
+body[data-publications] .journal-perspectives{display:flex;justify-content:flex-start;gap:14px;align-items:center;border-bottom:1px solid var(--journal-rule)}
+body[data-publications] .journal-directory [hidden]{display:none!important}
+body[data-publications] .journal-directory-list{border-top:1px solid var(--journal-rule)}
+body[data-publications] .controls:has(+ .one-period){border-bottom:1px solid var(--journal-rule);padding-bottom:8px}
+@layer ework-workbench.ework-workbench{
+ body[data-publications] .journal-perspectives button{
+  flex:none!important;background:none!important;color:var(--journal-dim)!important;min-height:32px!important;
+  border:none!important;border-bottom:2px solid transparent!important;box-shadow:none!important;border-radius:0!important;
+  padding:3px 1px!important;font-size:13px!important;white-space:nowrap!important;min-width:0!important
+ }
+ body[data-publications] .journal-perspectives button[aria-selected=true]{color:var(--journal-link)!important;border-color:currentColor!important;font-weight:560!important}
+ body[data-publications] .journal-perspectives button:hover{color:var(--journal-link)!important}
+}
 body[data-publications] .journal-facets{display:flex;gap:7px;flex-wrap:wrap}
 body[data-publications] .journal-facets:empty{display:none}
 body[data-publications] .journal-directory-list{
@@ -218,7 +232,7 @@ body[data-publications] .feed-copy h2:has(a:focus-visible){
 
 // The index is a lens on the current publication period. Count a spelling
 // once per article. A folded query helps discovery, never author identity.
-function publicationIndex({body,group,articles,select,el,button,fold,choose}){
+function publicationIndex({body,group,articles,select,el,button,fold,choose,current}){
  const trigger=button(group,'journal-index','作者',open)
  el(trigger,'span','','索引')
  trigger.setAttribute('aria-label','打开作者索引')
@@ -258,7 +272,7 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose}){
    el(row,'b','',entry.count+' 篇')
   }
   list.replaceChildren(fragment)
-  if(!result.length)el(list,'p','','未找到相关署名，试试部分姓名')
+  if(!result.length)el(list,'p','',entries===partners&&!entries.length?'本批所选时段未列其他共同署名':'未找到相关署名，试试部分姓名')
   list.scrollTop=0
  }
  const move=(event,index)=>{
@@ -289,32 +303,80 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose}){
   trigger.setAttribute('aria-expanded','false')
   list.replaceChildren()
  })
+ // Count exact spellings once per paper, including when the same
+ // byline occurs twice. Keep this lens on the selected month.
+ const perspectives=el(directory,'div','journal-perspectives')
+ header.after(perspectives)
+ const related=button(perspectives,'','共同署名',()=>switchList(true))
+ const everyone=button(perspectives,'','全部署名',()=>switchList(false))
+ perspectives.setAttribute('role','tablist')
+ perspectives.setAttribute('aria-label','署名范围')
+ list.id='journal-roster'
+ for(const [i,tab] of [related,everyone].entries()){
+  tab.setAttribute('role','tab')
+  tab.id='journal-authors-'+i
+  tab.setAttribute('aria-controls',list.id)
+  tab.addEventListener('keydown',e=>{
+   if(e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||
+     !['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return
+   e.preventDefault()
+   const next=e.key==='Home'?related:e.key==='End'?everyone:i?related:everyone
+   next.click()
+   next.focus()
+  })
+ }
+ let totalEntries,partners,subject
+ function switchList(joint){
+  entries=joint?partners:totalEntries
+  find.placeholder=joint?'查找共同署名':(select.value?select.value+' · ':'')+'查找全部署名'
+  title.textContent=joint?'与 '+subject+' 共同署名':'作者索引 · '+entries.length+' 项'
+  facets.hidden=joint
+  for(const t of [related,everyone]){
+   const selected=t===(joint?related:everyone)
+   t.tabIndex=selected?0:-1
+   t.setAttribute('aria-selected',String(selected))
+   if(selected&&!perspectives.hidden)list.setAttribute('aria-labelledby',t.id)
+  }
+  filter()
+ }
  function open(){
   const scope=articles.filter(a=>!select.value||a.key===select.value)
-  const index=new Map()
+  const index=new Map(),shared=new Map()
+  subject=current()
   let signed=0
   partial=false
   for(const a of scope){
    if(a.authorsList.length)signed++
    partial||=a.partial
-   for(const name of new Set(a.authorsList.map(b=>b.textContent))){
+   const names=new Set(a.authorsList.map(b=>b.textContent))
+   for(const name of names){
     index.set(name,(index.get(name)||0)+1)
+    if(subject&&name!==subject&&names.has(subject))shared.set(name,(shared.get(name)||0)+1)
    }
   }
-  entries=[...index].map(([name,count])=>({name,count,text:fold(name)}))
   const byName=new Intl.Collator('zh-CN')
-  entries.sort((a,b)=>b.count-a.count||byName.compare(a.name,b.name))
-  title.textContent='作者索引 · '+index.size+' 项'
+  const ranked=counts=>[...counts].map(([name,count])=>({name,count,text:fold(name)}))
+    .sort((a,b)=>b.count-a.count||byName.compare(a.name,b.name))
+  totalEntries=ranked(index)
+  partners=ranked(shared)
+  perspectives.hidden=!subject
+  related.textContent='共同署名 '+shared.size
+  everyone.textContent='全部 '+index.size
+  list.removeAttribute('aria-labelledby')
+  if(subject)list.setAttribute('role','tabpanel')
+  else list.removeAttribute('role')
   facets.replaceChildren()
   if(signed<scope.length){
    if(signed)button(facets,'','有署名 '+signed+' 篇',()=>pick('signed'))
    button(facets,'','未列署名 '+(scope.length-signed)+' 篇',()=>pick('unsigned'))
   }
   find.value=''
-  find.placeholder=(select.value?select.value+' · ':'')+'查找 '+scope.length+' 篇中的署名'
   find.hidden=list.hidden=note.hidden=!signed
-  filter()
+  switchList(!!subject)
+  directory.style.minHeight=''
   directory.showModal()
+  // Retain the opening height during search to avoid moving the input.
+  directory.style.minHeight='min('+directory.offsetHeight+'px, calc(100% - 16px))'
   trigger.setAttribute('aria-expanded','true')
   if(signed)find.focus()
  }
@@ -334,7 +396,8 @@ export function mountPublications(css,indexView=publicationIndex){
  if(!source||!group||!context||!search||!select||!expand||!count||!empty)return
  let data
  try{data=JSON.parse(source.textContent).data}catch{return}
- if(data?.type!=='reports'||!/^Crossref · \d{4}-\d{3}[\dX]$/u.test(data.sources?.[0]?.label)||
+ const publisher=/^ScienceDirect RSS · \d{4}-\d{3}[\dX]$/u.test(data?.sources?.[0]?.label)
+ if(data?.type!=='reports'||!publisher&&!/^Crossref · \d{4}-\d{3}[\dX]$/u.test(data.sources?.[0]?.label)||
     !Array.isArray(data.items)||!data.items.length||data.items.length>40)return
  const rows=[...body.querySelectorAll('article.research-feed-item')]
  if(rows.length!==data.items.length)return
@@ -346,11 +409,15 @@ export function mountPublications(css,indexView=publicationIndex){
   if(!link||!details||!date||!item||typeof item.summary!=='string'||!item.publisher||
      item.title!==link.textContent||item.date!==date.getAttribute('datetime')||
      !/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u.test(item.date)||item.url!==link.href||
-     !item.url.startsWith('https://doi.org/'))return
-  const pos=item.summary.lastIndexOf(' · DOI ')
+     !item.url.startsWith(publisher?'https://www.sciencedirect.com/science/article/pii/':'https://doi.org/'))return
+  const code=publisher?'PII ':'DOI '
+  const pos=item.summary.lastIndexOf(' · '+code)
   if(pos<1)return
   const authors=item.summary.slice(0,pos),doi=item.summary.slice(pos+3)
-  try{if('DOI '+decodeURIComponent(new URL(link.href).pathname.slice(1))!==doi)return}catch{return}
+  try{
+   const path=new URL(link.href).pathname
+   if(code+decodeURIComponent(publisher?path.split('/').at(-1):path.slice(1))!==doi)return
+  }catch{return}
   const key=item.date.slice(0,7)
   periods.set(key,1+(periods.get(key)||0))
   articles.push({row,meta,copy,link,details,date,item,authors,doi,key,
@@ -376,7 +443,7 @@ export function mountPublications(css,indexView=publicationIndex){
  el(sourceInfo,'summary','',data.asOf||data.sources[0].label)
  el(sourceInfo,'p','',data.sources[0].label+' · '+data.note)
  context.replaceChildren(heading)
- search.placeholder='搜索标题、作者或 DOI'
+ search.placeholder=publisher?'搜索标题、作者或文章编号':'搜索标题、作者或 DOI'
  search.setAttribute('aria-label',search.placeholder)
  search.type='search'
  const dateKind=data.asOf?.startsWith('线上发表 · ')?'上线时间':'出版时间'
@@ -521,6 +588,8 @@ export function mountPublications(css,indexView=publicationIndex){
  }
  const findWord=()=>{
   const value=search.value.trim()
+  if(publisher&&/^https:\/\/www\.sciencedirect\.com\/science\/article\/pii\/S[A-Z0-9]{16}(?:[?#].*)?$/iu.test(value))
+   return fold(new URL(value).pathname.split('/').at(-1))
   if(/^https?:\/\/(?:dx\.)?doi\.org\//iu.test(value)&&!/\s/u.test(value)){
    try{return fold(decodeURIComponent(new URL(value).pathname.slice(1)))}catch{}
   }
@@ -553,7 +622,7 @@ export function mountPublications(css,indexView=publicationIndex){
   }
   updateSearch()
  }
- const directory=indexView({body,group,articles,select,el,button,fold,choose})
+ const directory=indexView({body,group,articles,select,el,button,fold,choose,current:()=>mode==='author'?search.value:''})
  const scope=el(group,'div','journal-scope')
  const selected=el(scope,'span')
  const undo=button(scope,'','',()=>{release();updateSearch()})
@@ -582,7 +651,11 @@ export function mountPublications(css,indexView=publicationIndex){
   scope.hidden=!mode
   directory.toggleAttribute('data-filtered',!!mode)
   const label=mode==='signed'?'有署名':mode==='unsigned'?'未列署名':'完整署名'
-  selected.textContent=mode?label+' · '+n+' / '+total+' 篇':''
+  selected.textContent=mode?label+(single&&n?'':' · '+n+' / '+total+' 篇'):''
+  const joint=mode==='author'
+  directory.replaceChildren(joint?'合著':'作者')
+  el(directory,'span','',joint?'者':'索引')
+  directory.setAttribute('aria-label',joint?'查看共同署名与全部作者':'打开作者索引')
   undo.textContent=mode==='author'&&previous?'返回检索':'取消限定'
   directory.setAttribute('data-workbench-chart-view',JSON.stringify({mode,previous:previous.length<=220?previous:''}))
  }
@@ -703,7 +776,7 @@ export const PUBLICATION_RUNTIME=[
 
 export function enhancePublications(html){
  if(typeof html!=='string'||!html.includes('data-research-kind="reports"')||
-    !html.includes('Crossref · ')||html.includes('data-publication-runtime'))return html
+    (!html.includes('Crossref · ')&&!html.includes('ScienceDirect RSS · '))||html.includes('data-publication-runtime'))return html
  return html.replace(/<script id="sherlock-template-data" type="application\/json">[^<]*<\/script>/u,
    tag=>tag+PUBLICATION_RUNTIME)
 }

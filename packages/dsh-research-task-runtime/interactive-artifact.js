@@ -23,7 +23,7 @@ export function renderInteractiveArtifact(spec) {
  if (spec.version !== 1 || !text(spec.title,256) || !Array.isArray(spec.items) || !spec.items.length&&!emptyNews || spec.items.length > 40) return null;
  const dashboard = spec.type === 'dashboard';
  // Journal titles must remain verbatim, including long study subtitles.
- const byline=spec.type==='reports'&&/^Crossref · \d{4}-\d{3}[\dX]$/u.test(spec.sources?.[0]?.label)
+ const byline=spec.type==='reports'&&/^(?:Crossref|ScienceDirect RSS) · \d{4}-\d{3}[\dX]$/u.test(spec.sources?.[0]?.label)
  if (dashboard && !text(spec.asOf,256)) return null;
  for(const key of ['asOf','note'])if(spec[key]!==undefined&&!text(spec[key]))return null;
  for (const i of spec.items) {

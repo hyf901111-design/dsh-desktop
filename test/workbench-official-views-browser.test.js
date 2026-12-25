@@ -1527,6 +1527,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('shows the limits of an online subscription and follows exact shared bylines within the real batch',async()=>{
+    const params={issn:'0957-4174',limit:20}
+    const args={operation:'query',source:'sciencedirect-online',parameters_json:JSON.stringify(params)}
+    const q=await client.query(args)
+    const result=await preparePublicDataPanel({type:'reports',title:'最新线上发表',
+      publicData:{profile:'journal-latest',requests:[{source:args.source,parameters_json:args.parameters_json}]}},client)
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    expect(result.recipe.intervalMinutes).toBe(1440)
+    expect(materializeComponentMapping(result.recipe.mapping,{q})).toEqual(result.data)
+    expect(q.coverage.total).toBeLessThanOrEqual(q.coverage.feedSize)
+    expect(q.records).toHaveLength(Math.min(q.coverage.total,params.limit))
+    expect(result.data.items.map(r=>r.date)).toEqual(q.records.map(r=>r.time))
+    if(q.coverage.total<params.limit)expect(result.data.asOf).toContain('不足 20 篇')
+    await verify(result,async(f,data)=>{
+      const host=f.locator('body[data-publications]')
+      const visible=host.locator('article:visible h2 a')
+      expect(await visible.evaluateAll(els=>els.map(el=>el.href))).toEqual(q.records.map(r=>r.url))
+      const article=q.records.findIndex(r=>r.authors.length>1)
+      expect(article).toBeGreaterThanOrEqual(0)
+      const a=q.records[article].authors[0]
+      await host.locator('article').nth(article).locator('.journal-first').click()
+      await host.locator('.journal-index').click()
+      const dialog=host.locator('.journal-directory')
+      const buttons=dialog.locator('.journal-index-row')
+      const tabs=dialog.getByRole('tab')
+      expect(await tabs.first().getAttribute('aria-selected')).toBe('true')
+      const partners=new Map()
+      for(const r of q.records)if(r.authors.includes(a))
+        for(const name of new Set(r.authors))if(a!==name)partners.set(name,1+(partners.get(name)||0))
+      const read=async()=>new Map(await buttons.evaluateAll(ns=>ns.map(n=>[n.firstChild.textContent,parseInt(n.lastChild.textContent)])))
+      expect(await read()).toEqual(partners)
+      await tabs.first().press('End')
+      expect(await tabs.last().getAttribute('aria-selected')).toBe('true')
+      expect((await read()).size).toBe(new Set(q.records.flatMap(r=>r.authors)).size)
+      await buttons.first().press('End')
+      expect(await buttons.last().evaluate(n=>n===document.activeElement&&n.getBoundingClientRect().bottom<=n.parentNode.getBoundingClientRect().bottom+1)).toBe(true)
+      await tabs.last().press('Home')
+      const first=await buttons.first().locator('span').textContent()
+      await buttons.first().click()
+      const also=q.records.filter(x=>x.authors.includes(first))
+      expect(await visible.evaluateAll(els=>els.map(el=>el.href))).toEqual(also.map(r=>r.url))
+      await host.locator('#search').fill(data.items[article].url)
+      expect(await visible.count()).toBe(1)
+      expect(await visible.first().getAttribute('href')).toBe(data.items[article].url)
+    })
+  },60000)
+
   it('reads online dates separately and never accepts an issue month as an online date',async()=>{
     const subject={issn:'0028-0836',limit:12}
     const params={...subject,dateField:'online'}

@@ -896,7 +896,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                     p={...planned,...(quoteTask?{type:quoteTask.type}:newsTask?{type:newsTaskType}:historyTask?{type:'chart'}:{}),prompt};
                 }else{
                     const publicData = validatePublicDataPanel(candidate, sourceType,{strictParameters:true});
-                    if(publicData.profile==='journal-latest' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
+                    if(publicData.profile==='journal-latest' && publicData.requests[0].source==='crossref' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
                         const local=p.title+' '+p.prompt;
                         const subject=value.originalRequest;
                         if(journalDateKind(local)==='online'||value.panels.length===1&&journalDateKind(subject)==='online')

@@ -28,7 +28,40 @@ export function journalWindow(parameters,archive){
  return {issn,limit,...(archive?{year}:dateField?{dateField}:{})}
 }
 
+// This subscription is one publisher batch with mixed date semantics,
+// never a proxy for an entire back catalogue or a DOI registration feed.
+function publisherArticles(mapping,response){
+ const {issn,limit}=journalWindow(mapping.observedWorkbench.parameters,false)
+ const compact=issn.replace('-','')
+ const {sourceUrl,receivedAt,records,coverage:c,dataTime}=response
+ const base='https://www.sciencedirect.com/science/article/pii/'
+ if(mapping.type!=='reports'||response.sourceId!=='sciencedirect-online'||
+   sourceUrl!=='https://rss.sciencedirect.com/publication/science/'+compact||
+   !c?.journal||c.issn!==issn||c.limit!==limit||c.order!=='available-online-desc'||
+   !Number.isInteger(c.feedSize)||!Number.isInteger(c.total)||c.total>c.feedSize||
+   !Array.isArray(records)||!records.length||records.length!==Math.min(c.total,limit)||
+   !Number.isFinite(Date.parse(dataTime))||!(Date.parse(receivedAt)+300000>=Date.parse(dataTime)))
+   throw Error('订阅来源、期刊、篇数或更新时间不符。当前批次可能没有明确上线日期。')
+ const seen=new Set()
+ const items=records.map((r,i)=>{
+  if(!r?.title||r.journal!==c.journal||r.issn!==issn||!Array.isArray(r.authors)||
+     !/^S[A-Z0-9]{16}$/u.test(r.pii)||!r.pii.startsWith('S'+compact)||r.url!==base+r.pii||
+     seen.has(r.pii)||!/^\d{4}-\d{2}-\d{2}$/u.test(r.time)||
+     new Date(r.time).toISOString().slice(0,10)!==r.time||r.time>dataTime.slice(0,10)||
+     i&&r.time>records[i-1].time)throw Error('订阅条目的上线日期或出版方链接无法核实。')
+  seen.add(r.pii)
+  return {title:r.title,publisher:r.journal,date:r.time,category:r.time.slice(0,4)+' 年',url:r.url,
+    summary:(r.authors.join('、')||'来源未列作者')+' · PII '+r.pii}
+ })
+ const stamp=t=>t.slice(0,16).replace('T',' ')+' UTC'
+ return {version:1,type:'reports',title:mapping.title,items,
+   asOf:'线上发表 · 本批可核实 '+c.total+' 篇'+(limit>c.total?'，不足 '+limit+' 篇':limit<c.total?'，显示前 '+limit+' 篇':''),
+   note:'订阅更新于 '+stamp(dataTime)+'，获取于 '+stamp(receivedAt)+'。本批 '+c.feedSize+' 条中仅列标有 Available online 的文章。编入卷期后可能移出，不代表全刊历史。点击题名查看出版方原文，署名仅在本批内检索。',
+   sources:[{label:'ScienceDirect RSS · '+issn,url:sourceUrl}]}
+}
+
 export function journalArticles(mapping,response){
+ if(mapping.observedWorkbench.source==='sciencedirect-online')return publisherArticles(mapping,response)
  const {parameters}=mapping.observedWorkbench
  const {issn,year,limit,dateField}=journalWindow(parameters,parameters.year!==undefined)
  const online=dateField==='online'

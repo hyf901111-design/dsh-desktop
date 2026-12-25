@@ -62,6 +62,8 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     let parameters
     try { parameters = JSON.parse(request.parameters_json) } catch { throw Error('parameters_json必须为JSON对象字符串') }
     if (!object(parameters)) throw Error('parameters_json必须为JSON对象字符串')
+    if (profile.journal && request.source==='sciencedirect-online' && parameters.dateField!==undefined)
+      throw Error('出版方订阅仅填 issn 和 limit，已限定为明确的上线日。')
     if (profile.journal) return {source:request.source,parameters_json:JSON.stringify(journalWindow(parameters,!!profile.archive))}
     if (profile.tickerView) {
       if (Object.keys(parameters).some(k=>k!=='pairs')) throw Error('多币行情请用一项 kraken-ticker 请求，参数只填 pairs 数组。')
@@ -397,7 +399,7 @@ async function renderSourcePanel(panel, client, signal, now) {
   const {ecbView,archive,tickerView,indexHistory,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
   if (journal) {
     const {tool,args}=requests[0]
-    const mapping={version:1,type:panel.type,title:panel.title,observedWorkbench:{kind:'journal',parameters:JSON.parse(args.parameters_json)}}
+    const mapping={version:1,type:panel.type,title:panel.title,observedWorkbench:{kind:'journal',...(args.source==='sciencedirect-online'?{source:args.source}:{}),parameters:JSON.parse(args.parameters_json)}}
     const data=journalArticles(mapping,responses[0])
     const output=acceptArtifactOutput(JSON.stringify(data))
     if(!output)throw Error('期刊出版记录未通过组件校验。')

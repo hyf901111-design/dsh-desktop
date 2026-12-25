@@ -216,7 +216,7 @@ const PUBLIC_DATA_PROGRESS = new Map([
   ['eastmoney-announcements','公司公告'], ['gdelt-news','新闻资讯'],
   ['met-weather','天气预报'], ['open-meteo','天气预报'],
   ['world-bank','世界银行数据'], ['ecb-fx','欧洲央行汇率'],
-  ['crossref','论文信息'], ['github-repo','公开仓库信息'], ['npm-downloads','下载统计']
+  ['crossref','论文信息'], ['sciencedirect-online','期刊上线记录'], ['github-repo','公开仓库信息'], ['npm-downloads','下载统计']
 ])
 
 export class ResearchTaskError extends Error {
