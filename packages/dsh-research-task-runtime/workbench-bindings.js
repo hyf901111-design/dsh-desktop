@@ -1392,6 +1392,37 @@ function directBindingTools(tools,views,paged=false){
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
+// The host owns one grouped comparison and the period boundaries. An
+// explicit coverage target must fit the resolved set. Keep a path back
+// to the full catalog for any additional metric or presentation.
+export function initialDownloadContext(request,tools,raw,views){
+ if(views.length!==1||views[0].id!=='npm-downloads'||views[0].separate||typeof raw!=='string'||
+    raw.length>320||separateReadings(raw)||explicitCards.test(raw))return
+ const q=raw.normalize('NFKC').replace(/[ \t]/gu,'')
+  .replace(/(?:不要|别|不能)把下载(?:量|次数)(?:当作|当成|称作|叫做|说成)(?:独立)?用户数(?=$|[。;!?，,])/gu,'')
+  .replace(/下载(?:量|次数)/gu,'')
+ if(extraDelivery.test(q)||/用户|人数|安装|市场|全站|所有包|全网|增长|环比|同比|趋势|逐[日周月]|过去一年|版本|依赖|分布|分组|平均|中位|绘制|热力|雷达|地图|折线|对比图|多[页卡]|页签|标签页|季度|预测|估算|建议|评测|推荐|最适合|报告|摘要|总结|评价|排名|分类|筛选|其他|等等|更多|清单|[Aa][Pp][Ii]/u.test(q))return
+ const [view]=views
+ const {requests,intervalMinutes}=view.publicData
+ const reading=panelComposition(view,raw)
+ if(!requests||requests.length<2||reading?.rows.length!==1||reading.tabs||reading.rules||reading.first!=='composed')return
+ const match=/^share(?:: (>?)(\d+)(%)?)?$/u.exec(reading.rows[0])
+ if(!match||!match[3]&&Number(match[2])>requests.length)return
+ for(const [,n] of q.matchAll(/(?:这|全部|共|这组)?([两二三四五六七八九十]|\d+)个(?:工具)?包/gu)){
+  const count=n==='两'?2:Number(n)||'〇一二三四五六七八九十'.indexOf(n)
+  if(count!==requests.length)return
+ }
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ const topic=!match[2]?'这组包各自的下载次数和累计份额':match[3]?'累计'+(match[1]?'超过':'达到')+match[2]+'% 的最少项数':'前 '+match[2]+' 项的合计下载次数、组内占比和逐项原数'
+ return {...request,tools:choice,system:[request.system,view.description,
+  '当前视图可直接显示'+topic+'，可调整阈值、项数及核对包链接。分母只含本组，不代表用户数。',
+  '范围匹配时，直接调用 research_workbench_create，提交一个 type="market"、binding="npm-downloads"、layout="wide" 的面板。宿主并发取数、核对完整性和计算份额。省略预查、脚本和重复静态组件。',
+  intervalMinutes>0?'可见时每 '+intervalMinutes+' 分钟检查更新。':'仅按需刷新，不设周期。',
+  '提交前无实际记录，不得提前报数。若范围、指标、排版或其他需求未覆盖，先用 research_workbench_source_catalog 恢复完整规划。'
+ ].join('\n')}
+}
+
 // The user has named the internal pages of one component. Shorten the
 // first planning step only when the source and all requested actions are
 // known. The renderer separately checks the actual observations after load.

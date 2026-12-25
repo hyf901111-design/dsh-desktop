@@ -597,7 +597,20 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
   },75000)
 
   it('finds the smallest cumulative share of real npm downloads without changing the source',async()=>{
-    await observation('研究 npm 包 d3、echarts、vega-lite、plotly.js 最近一周的下载次数。降序累加，至少取几项能达到 80%？每天更新。','下载量集中度',
+    const text='研究 npm 包 d3、echarts、vega-lite、plotly.js 最近一周的下载次数。降序累加，至少取几项能达到 80%？每天更新。'
+    const {initialDownloadContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const names=['research_workbench_create','research_workbench_source_catalog']
+    const tools=names.map(name=>({name}))
+    const offer=ask=>initialDownloadContext({},tools,ask,planningBindings(ask).views)
+    expect(offer(text)?.tools.map(t=>t.name)).toEqual(names)
+    const fixed=text.replace('至少取几项能达到 80%','前两名占这四个包的几成')
+    expect(offer(fixed)?.system).toContain('前 2 项')
+    for(const ask of [
+      fixed.replace('四个包','五个包'),fixed.replace('前两名','前六名'),fixed+'另外看版本。',
+      fixed+'请导出数据。',fixed+'给我推荐。',fixed+'显示用户数。',fixed+'画一张饼图。',
+      fixed+'还想比较上周。',fixed+'再分开做两个组件。',fixed+'提供市场份额。'
+    ])expect(offer(ask),ask).toBeUndefined()
+    await observation(text,'下载量集中度',
       async({data,host,control,view})=>{
         const rows=[...data.rows].sort((a,b)=>b[1]-a[1])
         expect(rows).toHaveLength(4)
