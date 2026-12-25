@@ -89,6 +89,54 @@ export function priceVolumeRuntime(labels,prices,volumes,priceUnit,volumeUnit,vi
  const ns='http://www.w3.org/2000/svg',add=(name,attributes,parent=svg)=>{const el=document.createElementNS(ns,name);for(const [key,value] of Object.entries(attributes))el.setAttribute(key,String(value));parent.appendChild(el);return el}
  let count=labels.length,selected=labels.length-1,locked=null,layout
  const visible=()=>{if(locked){const start=labels.indexOf(locked.start),end=labels.indexOf(locked.end);return {start,length:end-start+1}}return {start:Math.max(0,labels.length-count),length:Math.min(count,labels.length)}}
+ // A just-finished interval may have changed while this card was
+ // reading it. Preserve the reviewed dates and scale on restore. Mark
+ // any off-scale prices and let the reader reopen the latest window.
+ const notice=document.createElement('div')
+ notice.className='price-window-note'
+ notice.hidden=true
+ const changeNote=cell(notice,'span','')
+ changeNote.setAttribute('role','status')
+ const resume=cell(notice,'button','')
+ resume.type='button'
+ // Append instead of inserting ahead of controls with saved DOM paths.
+ ;(toolbar||document.querySelector('.price-volume-controls'))?.append(notice)
+ const preset=n=>buttons.find(b=>!b.hidden&&b.dataset.priceVolumeRange===String(n))
+ resume.addEventListener('click',()=>{
+  const next=preset(visible().length)||preset('all')
+  next?.click()
+  next?.focus({preventScroll:true})
+ })
+ const showWindow=(start,length,clipped)=>{
+  const rest=labels.length-start-length
+  const text=[rest?'新增 '+rest+' 条':'',clipped?clipped+' 点超出原刻度':''].filter(Boolean).join(' · ')
+  if(changeNote.textContent===text)return
+  changeNote.textContent=text
+  notice.hidden=!text
+  resume.textContent=rest?'回到最新':'调整刻度'
+ }
+ const markEdges=(line,subset,start,min,max,x,top,bottom,selected)=>{
+  const clip=add('clipPath',{id:'price-window-clip'},add('defs',{}))
+  add('rect',{x:0,y:top,width:layout.width,height:bottom-top},clip)
+  line.setAttribute('clip-path','url(#price-window-clip)')
+  let clipped=0
+  for(const [i,value]of subset.entries()){
+   if(value>=min&&value<=max)continue
+   const up=value>max,index=start+i
+   const marker=add('path',{
+    d:up?'M-4 4L0 -2L4 4Z':'M-4 -4L0 2L4 -4Z',transform:'translate('+x(i)+' '+(up?top:bottom)+')',
+    class:'price-window-edge','data-selected':String(index===selected)
+   })
+   const label=stamp(labels[index])+' · '+value+' '+priceUnit
+   add('title',{},marker).textContent=label
+   if(index===selected){
+    marker.setAttribute('data-refresh-key','price-volume:'+labels[index])
+    marker.setAttribute('data-refresh-value',String(value))
+   }
+   clipped++
+  }
+  return clipped
+ }
  const draw=()=>{
   const {start,length}=visible(),subset=prices.slice(start,start+length),low=Math.min(...subset),high=Math.max(...subset),span=high-low||Math.max(1,Math.abs(high)*.02),min=locked?.min??low-span*.08,max=locked?.max??high+span*.08
   const axisLabels=Array.from({length:5},(_,i)=>(max-(max-min)*i/4).toFixed(Math.abs(max-min)<5?2:0))
@@ -108,7 +156,9 @@ export function priceVolumeRuntime(labels,prices,volumes,priceUnit,volumeUnit,vi
   selected=Math.max(start,Math.min(start+length-1,selected))
   const selectedX=x(selected-start)
   add('line',{class:'price-volume-crosshair',x1:selectedX,y1:top,x2:selectedX,y2:bottom})
-  add('circle',{'data-refresh-key':'price-volume:'+labels[selected],'data-refresh-value':prices[selected],class:'price-volume-dot',cx:selectedX,cy:y(prices[selected]),r:3})
+  const clipped=locked&&(low<min||high>max)?markEdges(line,subset,start,min,max,x,top,priceBottom,selected):0
+  showWindow(start,length,clipped)
+  if(prices[selected]>=min&&prices[selected]<=max)add('circle',{'data-refresh-key':'price-volume:'+labels[selected],'data-refresh-value':prices[selected],class:'price-volume-dot',cx:selectedX,cy:y(prices[selected]),r:3})
   updateScope(start,length,low,high)
   if(selected!==readAt){
    readAt=selected
@@ -158,6 +208,13 @@ body[data-sherlock-market="price-volume"] .price-volume-controls{
  line-height:19px;font-size:12px;min-height:20px;margin:0 0 4px;color:var(--sherlock-muted)
 }
 .price-volume .price-volume-readout :is(time,span){overflow-wrap:anywhere}
+.price-volume .price-window-note:not([hidden]){
+ display:flex;justify-content:space-between;align-items:center;gap:3px 8px;
+ flex:1 0 100%;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--sherlock-text)
+}
+.price-volume .price-window-note button{white-space:nowrap;margin-left:auto;min-height:26px;cursor:pointer}
+.price-window-edge{fill:var(--sherlock-chart-label)}
+.price-window-edge[data-selected=true]{fill:var(--sherlock-control-primary);stroke:var(--sherlock-text);stroke-width:.8}
 .price-volume .price-figure{color:var(--sherlock-text);font-weight:550}
 .price-volume :is(time,.price-figure){font-variant-numeric:tabular-nums}
 body[data-layout-profile="openterminal"] .ot-price-volume .ot-price-volume-toolbar{
