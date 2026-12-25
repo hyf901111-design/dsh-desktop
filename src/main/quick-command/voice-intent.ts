@@ -6,6 +6,7 @@ import { controlWords } from './workspace-speech'
 import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
 import { cleanSpeech, stopCommand } from './utterance'
+import { spokenTaskRequest } from './interface-batch'
 import { qualifiedInterface } from './interface-speech'
 import { fixedSidebars } from './interface-series'
 import { catalogAppRequest, clientCommands, clientTranscript } from '../../shared/command-navigation'
@@ -27,7 +28,7 @@ export function withoutAddress(text:string,preferClient=false){
   // literal assistant address inside a fully resolved two-pane command.
   if(preferClient&&phrase.startsWith('小助手')&&fixedSidebars(phrase))
     return phrase.replace(/^小助手[，,、]?/u,'').trim()
-  return preferClient?phrase.replace(clientInvocation,'').trim():phrase
+  return preferClient?spokenTaskRequest(phrase.replace(clientInvocation,'').trim()):phrase
 }
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
 const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu

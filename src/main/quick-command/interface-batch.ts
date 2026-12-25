@@ -632,6 +632,24 @@ function taskFilterLookup(raw: string): Cell[] | false | undefined {
   return [cells[0]!, {field:'search', id:term}]
 }
 
+// A casual address or emphasis can hide a second action from the batch
+// parser. Remove it only around an entire, independently understood list
+// selection. Never trim a search tail, even if it resembles a polite ending.
+export function spokenTaskRequest(raw:string) {
+  if(raw.length>128 || !/[把将](?:任务)?(?:状态|类型)/u.test(raw) || /[\r\n?？]/u.test(raw)) return raw
+  const words=raw.trim().replace(/[。!！]$/u,'')
+  const lead=/^(?:(?:嗨|诶|嘿|哎呀?|嗯|喂|好|搭档|搭子|助手|那个|咱们?|现在就?|快点?|速速|赶紧|赶快|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|[你您])[，,、 ]*){0,7}(?=[把将](?:任务)?(?:状态|类型))/u.exec(words)
+  if(!lead)return raw
+  const body=words.slice(lead[0].length)
+  if(taskFilterLookup(body))return body
+  // An unqualified “执行” may mean running a task. Only a named
+  // filter can own an emphatic ending, never a task or a second clause.
+  const selection=/(?:状态|类型)筛选/u.test(body)
+    ? body.replace(/[，,]?(?:现在就|马上|立刻)执行$/u,'') : body
+  const selector=selection.replace(/[，,]?(?:谢谢你?|就行|就好|(?:现在就|马上|立刻)(?:做|切过去))$/u,'')
+  return literalTaskAssignments(selector)?.length ? selector : raw
+}
+
 // Bind the entire spoken edit to the current list before either part
 // is applied. The keyword remains a user literal, including case, and
 // cannot be assembled from fragments of different transcriptions.
@@ -868,6 +886,14 @@ function disputedFilterLookup(raw: string) {
   return /(?:取消|等一?下|等等|先停|不对|算了|别动|先别|先不|不用了|撤[回销]|说错了)(?:吧|啊|了)?[?？]?$/u.test(end) ||
     (/(?:[吗呢]|好不好|行不行|可不可以)[啊呀]?[?？]?$/u.test(end) &&
       !/(?:告诉我|看看|读出|报一下|查一下).{0,24}(?:几[个条项]|多少|状态|数量|名字|名称)/u.test(end))
+}
+
+// A fallback can infer a named selector from a fragment, even if the
+// whole command was unclear. Do not allow that after an explicit second
+// search action. A question about the current search box is not an edit.
+export function needsTaskLookup(raw:string) {
+  const text=raw.replace(/[\s，,。.!！]/gu,'')
+  return /(?:状态|类型)(?:筛选)?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|选[中为成择]?|筛选?[成为到])(?:已开启|已暂停|已完成|全部(?:类型)?|全局任务|组件任务)(?:然后再?|接着再?|再|并且|顺便)(?:帮我|给我|替我)?(?:搜(?!索[栏框词])|查找|检索(?![框栏词]))/u.test(text)
 }
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {

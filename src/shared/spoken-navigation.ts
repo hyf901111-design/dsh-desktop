@@ -101,10 +101,13 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // A read-aloud introduction governs the following words even if ASR
+  // loses both the quote marks and the trailing “还没说完”.
+  if (/^(?:嗯|啊|那个|对了){0,3}(?:我(?:刚才|刚刚|方才|现在)?(?:只|就|就是)?(?:是|是?正在|在|是在)?(?:照着|给你)?(?:朗读|读|念|转述|引用|复述)(?:一下|一遍|下)?(?:这|那)?(?:一?[句条段个])?(?:话|文字|原文|例句|例子|示例|台词|原话)|这是(?:一?[句个段])?(?:例句|示例|例子|台词))/u.test(compact)) return true
   // A delay can precede the address or a filler, without 再. A reference
   // to a date in a title, search or dictation does not defer the request.
-  const deferred = /^(?:嗯|啊|哦|好|诶|嘿|哎|那个|对了|咱们?|请你?|麻烦你?|我|你|帮我|Siren|搭档|搭子){0,5}(?:(?:过|等)(?:几|两|一两|[一二三四五六七八九十]{1,4}|\d{1,4})(?:天|周|个月|小时|分钟|秒)|过一阵子?|下个?星期|下个?月|改天|回头|过几日|明天|后天|下周)/iu.exec(compact)
-  if (deferred && /^(?:嘿|啊|诶|嗯|喂|哎呀?|搭档|搭子|助手|Siren|咱们?|你|现在就?|赶快|快|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|记得){0,7}(?:再|才|然后|把|将|打开|点|切|调到|选|换到|改|筛|查找|检索|搜|去|展开|收起|显示|隐藏)/iu.test(compact.slice(deferred[0].length))) return true
+  const deferred = /^(?:嗯|啊|哦|好|诶|嘿|哎|那个|对了|咱们?|请你?|麻烦你?|我|你|帮我|Siren|搭档|搭子){0,5}(?:(?:过|等)(?:几|半|些|[几一二两三四五六七八九十百]{1,5}|\d{1,4})(?:天|日子?|周|个?月|个?小时|分钟|秒)|(?:过|等|待)一?会儿?|过一阵子?|下个?星期|下个?月|改天|回头|过几日|明天|后天|下周)/iu.exec(compact)
+  if (deferred && /^(?:嘿|啊|哦|好|嗨|诶|嗯|喂|哎呀?|那个|对了|搭档|搭子|助手|Siren|咱们?|[你您]|现在就?|赶快|赶紧|速速|快点?|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|记得){0,7}(?:再|才|然后|把|将|打开|点|切|调到|选|换到|改|筛|查找|检索|搜|去|展开|收起|显示|隐藏)/iu.test(compact.slice(deferred[0].length))) return true
   // A second recipient, a delayed instruction or a question about the
   // instruction applies to the entire turn. Never commit its first selector.
   if (/^(?:嗯|啊|诶|那个|对了|请你?|先|麻烦你?|我们?|你){0,4}(?:(?:考虑|想想看|考虑考虑)(?:一?下|再说)|(?:可不可以|能不能|可以|能|帮我|给我)?(?:复述|重述|重复|转述|念出)(?:下|一[遍下])|(?:前面|先前|早先)(?:你|我|[他她]们?)?(?:提到|说过|讲过)|(?:明天|后天|下周|过一?会儿?|过一阵子?|待会儿?|晚点儿?|回头|稍后|等会儿?)(?:再|才))/u.test(compact)) return true

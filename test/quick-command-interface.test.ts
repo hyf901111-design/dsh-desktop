@@ -95,6 +95,16 @@ it('does not turn an unconfirmed second search into a filter followed by a repor
       expect((await get({})).selected,tail).toMatchObject({status:'paused',type:'component'})
       expect(await field.inputValue(),tail).toBe('排班')
     }
+    // A surviving selector token is not a plan. If the introduction
+    // could not be bound, a fallback must not drop the trailing lookup.
+    for(const lead of ['如果哪天有空','我朋友建议说','我在想过些日子','过十几天，嘿，现在帮我']){
+      const request=lead+'把状态调整为已开启再检索客户交流'
+      apply.mockClear()
+      await ui.run({text:request,local:request.replaceAll('，','')},new AbortController().signal,()=>{}).catch(()=>{})
+      expect(apply.mock.calls.some(([r])=>r.change),lead).toBe(false)
+      expect((await get({})).selected?.status).toBe('paused')
+      expect(await field.inputValue()).toBe('排班')
+    }
     const uncertain='赶紧把任务状态切到已完成，然后帮我查一下东楼验收行吗？'
     await run(uncertain,uncertain.replace(/[，？]/gu,'')).catch(()=>{})
     expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})

@@ -93,6 +93,44 @@ it('blocks a denial before any action but preserves it inside a lookup or dictat
     expect(withdrawnRequest(verb+'「我没说过」'),verb).toBe(false)
 })
 
+it('normalizes complete list commands in the client while retaining the entire second action',()=>{
+  for (const [request,core] of [
+    ['咱赶紧把任务类型筛选切换到全部类型再检索蓝天计划。','把任务类型筛选切换到全部类型再检索蓝天计划'],
+    ['哎呀，请你将状态筛选选全部接着再检索报告会。','将状态筛选选全部接着再检索报告会'],
+    ['诶，赶快帮我将类型筛选调整为全部类型就行。','将类型筛选调整为全部类型'],
+    ['哎，直接请你将任务状态筛选调整为已开启马上执行。','将任务状态筛选调整为已开启'],
+    ['嘿搭档，直接把状态换到已完成，接着搜Q4复盘！','把状态换到已完成，接着搜Q4复盘'],
+    ['嗯，麻烦你将状态选成全部谢谢。','将状态选成全部'],
+    ['好，马上帮我把类型筛选调整为组件任务，现在就切过去。','把类型筛选调整为组件任务'],
+  ] as const) {
+    expect(withoutAddress(request,true),request).toBe(core)
+    expect(withoutAddress(request),request).toBe(request)
+  }
+  for (const request of [
+    '诶，任务马上执行','小赵请你把状态切到已暂停','我说咱赶快把任务状态切到已暂停',
+    '过几天搭档请把任务类型调到全局任务','哎呀把状态选成已开启然后停用','嗯，把任务状态换到已完成接着再检索',
+    '先别把类型选成全部类型','把类型调到全局任务立刻执行','诶，将状态选已开启然后帮我执行它',
+    '喂，把任务类型设为全局任务，然后再搜客户，等下别动','嗯，输入把状态切到已完成谢谢',
+  ]) expect(withoutAddress(request,true),request).toBe(request)
+})
+
+it('keeps an unfinished reading and a delayed request out of the client',()=>{
+  for(const ask of ['把状态选成全部','将任务类型调到组件任务然后搜索客户']) {
+    for(const example of [
+      '我在读一段话，嘿，赶快请你'+ask+'，还没说完','我正在念这段文字：'+ask,
+      '我刚才在朗读例子，'+ask,'这是一个例句，'+ask,'过几天好，马上帮我'+ask,
+      '等两小时，嗨搭档，那个你帮我'+ask,'等一会儿，麻烦你'+ask,
+    ]) {
+      expect(withdrawnRequest(example),example).toBe(true)
+      expect(interfaceVeto(example),example).toBe(true)
+    }
+  }
+  for(const text of [
+    '我在读一段时间的日志','我在读书，帮我打开文档','在列表里搜我还没讲完',
+    '在输入框填写我正在念这段文字','搜索这是一个例句','打开正在读的报告',
+  ])expect(withdrawnRequest(text),text).toBe(false)
+})
+
 it('defers future requests before applying even the first selector and keeps literal times',()=>{
   for (const words of [
     '过几天嘿搭档，现在帮忙将类型选组件任务接着检索灵感。',
