@@ -65,7 +65,12 @@ const parts = [
     '如果大屏连不上，纸质材料也能照常开展练习。',
     '准备一页纸，正面是虚构记录，背面是空白行动表。',
   ],
-  ['知夏', '收集反馈', '结尾只问一个问题，大家更愿意回答。', '离场问题为「下一次会议，你会先确认哪一项？」。'],
+  [
+    '知夏',
+    '收集反馈',
+    '结尾只问一个问题，大家更愿意回答。',
+    '离场问题为「下一次会议，你会先确认哪一项？」。',
+  ],
   [
     '北辰',
     '跟进行动',
@@ -97,13 +102,24 @@ const segments = [
   { name: '演示', weight: 8, cue: /演示|示范/ },
   { name: '练习', weight: 10, cue: /练习|演练|实操/ },
   { name: '交流', weight: 7, cue: /交流|讨论|提问|问答|答疑|互动/ },
-  { name: '收尾', weight: 3, cue: /收尾|结尾|总结|收场/ },
+  { name: '收尾', weight: 3, cue: /收尾|结尾|总结|收场|结束语/ },
 ]
 function agenda(notes: string[]) {
   let total = 30
+  let first = -1,
+    last = -1
+  let closing = true
+  let exchange = '交流'
   const fixed = new Map<number, number>()
   for (const note of notes) {
     for (const phrase of note.normalize('NFKC').split(/[,。;!、\n]/)) {
+      if (/(取消|省去|去掉|删掉|不要|不需要|不用|不设)(?:单独的?|再)?\s*(收尾|结束语|收场)/.test(phrase)) {
+        closing = false
+        fixed.delete(4)
+        if (last === 4) last = -1
+        if (first === 4) first = -1
+        continue
+      }
       const times = [...phrase.matchAll(/(?<![\d.])(\d{1,3})\s*分钟/g)]
       let start = 0
       for (const [i, time] of times.entries()) {
@@ -114,30 +130,56 @@ function agenda(notes: string[]) {
         const whole =
           /总时长|总时间|全程|总共|一共|合计|整场/.test(before) || /^\s*的?(交流会|讨论会)/.test(after)
         // Both “交流留 5 分钟” and “留 5 分钟交流” occur in the example.
-        let slot = segments.findIndex((s) => s.cue.test(before))
+        const boundary = /最后|末尾|压轴/.test(before)
+          ? 'last'
+          : /最先|最初|开头|前\s*$/.test(before)
+            ? 'first'
+            : ''
+        const lead = before.replace(/^(?:开头|结尾)\s*(?:留|用)?\s*$/, '')
+        let slot = segments.findIndex((s) => s.cue.test(lead))
         if (slot < 0 && !times[i + 1]) {
-          const activity = after.trimStart().replace(/^(?:用于|用来|给|做|进行|的)/, '')
+          const activity = after
+            .trimStart()
+            .replace(/^(?:留给|预留给|安排给|安排|用于|用来|给|做|进行|的)\s*/, '')
           slot = segments.findIndex((s) => activity.search(s.cue) === 0)
         }
         if (whole || slot < 0) {
           if (value >= segments.length && value <= 180) total = value
-        } else if (value > 0) fixed.set(slot, value)
+        } else if (value > 0) {
+          fixed.set(slot, value)
+          if (slot === 4) closing = true
+          if (slot === 3) exchange = /问答|答疑|提问/.test(before + after) ? '问答' : '交流'
+          if (boundary === 'last') {
+            last = slot
+            if (first === slot) first = -1
+          } else if (boundary === 'first') {
+            first = slot
+            if (last === slot) last = -1
+          }
+        }
       }
     }
   }
 
   // Reserve named slots first and spread only the remaining minutes. Never
   // produce a zero-length slot or silently pretend conflicting requests fit.
+  // “最后五分钟问答” leaves no room for another closing segment.
+  // The timekeeper, handoffs and report all read the same ordered schedule.
+  const order = segments
+    .map((_, i) => i)
+    .filter((i) => i !== 4 || (closing && (last < 0 || last === 4 || fixed.has(i))))
+    .sort((a, b) => Number(b === first) - Number(a === first) || Number(a === last) - Number(b === last))
   let left = total - [...fixed.values()].reduce((sum, n) => sum + n, 0)
-  let count = segments.length - fixed.size
+  let count = order.length - fixed.size
   const conflict = left < count || (count === 0 && left !== 0)
   if (conflict) {
     fixed.clear()
     left = total
-    count = segments.length
+    count = order.length
   }
-  let weight = segments.reduce((sum, s, i) => sum + (fixed.has(i) ? 0 : s.weight), 0)
+  let weight = order.reduce((sum, i) => sum + (fixed.has(i) ? 0 : segments[i].weight), 0)
   const durations = segments.map((s, i) => {
+    if (!order.includes(i)) return 0
     if (fixed.has(i)) return fixed.get(i)!
     const n = Math.min(left - count + 1, Math.max(1, Math.round((left * s.weight) / weight)))
     count--
@@ -145,9 +187,19 @@ function agenda(notes: string[]) {
     weight -= s.weight
     return n
   })
-  const plan = segments.map((s, i) => s.name + ' ' + durations[i] + ' 分钟').join('，')
+  const names = segments.map((s, i) => (i === 3 ? exchange : s.name))
+  if (last >= 0 && last !== 4) names[4] = '回顾'
+  const label = (i: number) => names[i] + ' ' + durations[i] + ' 分钟'
+  const plan = order.map(label).join('，')
+  const time = (n: number) => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0')
+  let cursor = 12 * 60 + 30
+  const timeline = order.map((i) => {
+    const from = cursor
+    cursor += durations[i]
+    return time(from) + '–' + time(cursor) + '　' + label(i)
+  })
   const warning = conflict ? '分段时间与总时长冲突，暂按原比例安排，具体时长待确认。' : ''
-  return { total, durations, plan, warning }
+  return { total, durations, plan, timeline, warning }
 }
 
 export class Rehearsal {
@@ -171,7 +223,8 @@ export class Rehearsal {
   respond(change: Feedback) {
     const job = this.task
     const revision = (job.interventions?.length ?? 0) + 1
-    if (job.id !== change.id || revision !== change.revision + 1) throw Error('演练进度已变化，请核对后再试。')
+    if (job.id !== change.id || revision !== change.revision + 1)
+      throw Error('演练进度已变化，请核对后再试。')
     const { parts: previous, discussion, minutes, assignedAt, summary, round } = job
     const edits = new Map(change.edits.map((e) => [e.agent, e.brief]))
     this.task = {
@@ -203,7 +256,7 @@ export class Rehearsal {
   private schedule() {
     const changes = this.task.interventions ?? []
     const notes = changes.map((v) => v.text).filter(Boolean)
-    const { total, durations, plan, warning } = agenda(notes)
+    const { total, durations, plan, timeline, warning } = agenda(notes)
     const revised = this.task.parts
       .filter((p, i) => p.brief !== parts[i][1])
       .map((p) => p.agent.name + ' · ' + p.brief)
@@ -211,9 +264,11 @@ export class Rehearsal {
       '周五午间分享会 · ' + total + ' 分钟',
       '让会议纪要变成行动',
       '',
-      plan + '。' + warning,
+      ...timeline,
+      ...(warning ? [warning] : []),
+      '',
       '用一段虚构的会议记录，两人一组，补齐行动、负责人、截止时间与验收方式。',
-      ...(notes.length ? ['', '补充要求', ...notes] : []),
+      ...(notes.length ? ['', '最新补充', notes.at(-1)!] : []),
       ...(revised.length ? ['', '调整后的分工', ...revised] : []),
     ].join('\n')
     return { notes, report, total, plan, durations, warning }
@@ -244,7 +299,12 @@ export class Rehearsal {
   }
   advance(dt: number, progress: FloorProgress) {
     const job = this.task
-    if ((progress.revision ?? 0) !== (job.interventions?.length ?? 0) || job.summary || job.stopped || dt <= 0)
+    if (
+      (progress.revision ?? 0) !== (job.interventions?.length ?? 0) ||
+      job.summary ||
+      job.stopped ||
+      dt <= 0
+    )
       return false
     const now = (this.clock += dt)
     const stamp = () => Date.now()
