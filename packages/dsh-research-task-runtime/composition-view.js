@@ -4,6 +4,7 @@ import { rankAgreement, drawOrdering, orderingStyle } from './ordering-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
+import { connectDatedRows } from './dated-source-table.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { drawLocations, locationStyle } from './location-view.js'
 import { landOutline } from './land-outline.js'
@@ -272,7 +273,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -540,6 +541,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(sliced()&&i>=0&&(i<from||i>to||i===(clock?from:to)))clipped=i
  }
  const setAxis=i=>{axis=i;other=-1;paint();record()}
+ let markSource
  const save=()=>{
   const d=selected()
   const state={v:1,m:d.name,t:current===tickDefault(d)?'':d.ticks[current],s:identity(d.series[person]),o:original}
@@ -563,6 +565,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(layout!==defaults)state.r=layout
   if(filter.rules&&(defaultsFilter||[...layout,...rows].some(line=>line.split(' | ').includes('where'))))state.q=filter.rules
   node.setAttribute('data-workbench-chart-view',JSON.stringify(state))
+  markSource?.(from+current,person)
  }
  function record(){
   save()
@@ -1200,6 +1203,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   person=i
   record()
  }
+ const visitRow=i=>{
+  let outside=false
+  if(i<from||i>to){
+   if(!setWindow(0,last))return
+   outside=true
+  }
+  current=i-from
+  clipped=undefined
+  moved=outside?'在数据表中选中了区间外的日期，已显示全部时段。':''
+  sendDate()
+  if(!original)paint()
+  record()
+ }
  const acceptDate=e=>{
   if(!sharedDate||!original||e.target!==document.querySelector('svg.template-chart'))return
   const pos=stamps.indexOf(e.detail)
@@ -1524,6 +1540,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    },{once:true})
   }
   const integrate=()=>{
+   if(sharedDate&&connectRows){
+    markSource=connectRows(stamps,sharedNames?initial.series:undefined,visitRow)
+    markSource?.(from+current,person)
+   }
    if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}
    sendDate()
   }
@@ -1543,7 +1563,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
  cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString()
 ].join(''),
- relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle)].join(''),
+ relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
@@ -1558,7 +1578,7 @@ export function enhanceComposition(html) {
  // Run after the inert source tag in both generations of saved output.
  return html.replace(/<script id="sherlock-template-data" type="application\/json">[^<]*<\/script>/u,
    tag=>tag+COMPOSITION_RUNTIME.common+
-    (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined')+
+    (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+

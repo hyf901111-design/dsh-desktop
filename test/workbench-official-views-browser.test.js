@@ -394,6 +394,68 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('locates published rows after sorting and lets the dated source drive the same comparison',async()=>{
+    const text='世界银行 1996 到 2024 年中国、美国和日本的实际 GDP 年度增速，能拖选区间、查看原始明细与差距。'
+    const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
+    const panel={type:'chart',title:'年度增速',publicData:offer.publicData,compose:['focus','turn']}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const last=data.labels.length-1
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const toggle=f.locator('button.component-reading-toggle')
+      const pane=f.locator('body>details .data-scroll')
+      const date=pane.locator('button[aria-current=date]')
+      const source=await f.locator('#sherlock-template-data').textContent()
+      const visible=()=>date.evaluate(b=>{
+        const pane=b.closest('.data-scroll')
+        const rect=b.getBoundingClientRect(),clip=pane.getBoundingClientRect()
+        return rect.top>=pane.querySelector('th').getBoundingClientRect().bottom-1&&rect.bottom<=clip.bottom+1&&
+          rect.left>=clip.left-1&&rect.right<=clip.right+1
+      })
+      await control('subject').selectOption({index:2})
+      await toggle.click()
+      expect(await date.textContent()).toBe(data.labels[last])
+      await expect.poll(visible).toBe(true)
+      expect(await pane.locator('tbody [data-reading-value]').textContent()).toBe(String(data.series[2].values[last]))
+      const sort=pane.locator('thead th button').nth(1)
+      await sort.click()
+      expect(await date.textContent()).toBe(data.labels[last])
+      await expect.poll(visible).toBe(true)
+      const order=await pane.locator('tbody tr td:first-child').allTextContents()
+      expect(order).toEqual(data.labels.toSorted((a,b)=>data.series[0].values[data.labels.indexOf(a)]-data.series[0].values[data.labels.indexOf(b)]))
+      const first=pane.locator('tbody tr').first()
+      await first.locator('button').click()
+      expect(await date.textContent()).toBe(order[0])
+      await date.press('ArrowDown')
+      expect(await date.textContent()).toBe(order[1])
+      expect(await control('date').inputValue()).toBe(String(data.labels.indexOf(order[1])))
+      await control('angle-pair').click()
+      expect(await control('subject-a').inputValue()).toBe('2')
+      expect(await control('date').inputValue()).toBe(String(data.labels.indexOf(order[1])))
+      await control('date').selectOption({index:2})
+      await pane.evaluate(p=>{p.scrollLeft=p.scrollWidth})
+      expect(await date.textContent()).toBe(data.labels[2])
+      await expect.poll(visible).toBe(true)
+      const plot=host.locator('.period-scrub'),box=await plot.boundingBox()
+      const x=i=>box.x+box.width*i/last,y=box.y+box.height/2
+      await page.mouse.move(x(4),y)
+      await page.mouse.down()
+      await page.mouse.move(x(last-3),y,{steps:4})
+      await page.mouse.up()
+      expect((await state()).span).toBeDefined()
+      await pane.locator('tbody button').filter({hasText:data.labels[0]}).click()
+      expect((await state()).span).toBeUndefined()
+      expect(await control('date').inputValue()).toBe('0')
+      await control('original').click()
+      expect(await f.locator('.chart-readout').innerText()).toContain(data.labels[0])
+      await f.locator('svg.template-chart').press('End')
+      expect(await date.textContent()).toBe(data.labels[last])
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(source)
+    })
+  },80000)
+
   it('keeps a requested shared screen intact instead of splitting a planned stack',async()=>{
     const text='世界银行中国、美国、日本实际 GDP 年增速 2016 到 2024，三条轨迹和单个国家带高低点的图同屏展示。'
     const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
