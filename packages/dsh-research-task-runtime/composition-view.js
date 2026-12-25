@@ -109,31 +109,32 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 }
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
 .perspectives button[aria-pressed=true]{color:var(--action);font-weight:610}
-.switches .mode{border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
+.switches .mode{min-height:28px;min-width:30px;border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
 .switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);border-color:var(--primary);font-weight:630}
 .switches .mode:hover{color:var(--action)}
-.switches .link{display:inline-flex;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
+.switches .link{display:inline-flex;justify-content:center;min-height:28px;min-width:28px;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
 .switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
 .switches .link[aria-expanded=true] svg{color:var(--action)}
 @container reading (max-width:548px){
- .switches{width:100%;gap:0 2px}
+ .switches{gap:0 2px}
  .switches .mode{padding-inline:4px}
  .controls{gap:4px 9px}
 }
 @container reading (max-width:404px){
- .switches .link[aria-expanded=false] span{display:none}
- .switches .mode .scope-name{font-size:10px}
+ .switches .link span{display:none}
+ .switches .mode .scope-name{font-size:11px}
  .switches .mode:has(.scope-name){padding-inline:1px}
  .switches .mode{padding-inline:3px}
- .switches .link{padding:4px 3px}
+ .switches .link{padding:4px}
 }
 @container reading (max-width:310px){
- .switches .mode,.switches .link{font-size:11px}
- .switches .mode[data-brief]{font-size:0;line-height:0;min-width:30px}
+ .switches:has(.mode:nth-child(5)) .mode[data-brief]{font-size:0;line-height:0}
+ .switches:has(.mode:nth-child(5)) .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
+}
+@container reading (max-width:258px){
+ .switches .mode[data-brief]{font-size:0;line-height:0}
  .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
- .switches:has([data-brief]) .mode:not([data-brief]){font-size:12px}
- .switches:has([data-brief]) .link[aria-expanded=true] span{display:none}
 }
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{font-size:20px}
@@ -148,7 +149,7 @@ header:has(.controls[hidden]){
 header:has(.controls[hidden]) .switches{margin-bottom:-1px}
 header:has(.controls[hidden]) .mode{padding-block:3px 6px}
 @container reading (max-width:548px){
- header{gap:4px;padding-bottom:4px;margin-bottom:7px}
+ header{gap:4px 10px;padding-bottom:4px;margin-bottom:8px}
  .switches .mode{padding-block:2px}
  header:has(.controls[hidden]) .mode{padding-block:2px 4px}
 }
@@ -1473,13 +1474,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const item of list){
    const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
    const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
-   if(!suffix&&list.length>=5&&d.ledger){
-    const short={'年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势'}
-    if(short[item.label]){b.dataset.brief=short[item.label];named(b,item.label)}
-   }
-   if(!suffix&&list.length>=5&&d.record){
-    const short={'指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送'}
-    if(short[item.label]){
+   // Keep the full name in the accessibility tree and on hover. Only
+   // abbreviate the visible label in a crowded group of adjacent views.
+   if(!suffix&&list.length>=4){
+    const short={
+     '年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
+     '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
+     '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
+     '地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
+     '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
+    }
+    if(short[item.label]&&short[item.label]!==item.label){
      b.dataset.brief=short[item.label]
      named(b,item.label)
     }
@@ -1552,7 +1557,25 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   timing.setAttribute('aria-label',(clock?'选择预报时刻':'选择日期')+(adjustable?'和范围':''))
   const dates=el(timing,'div','dates')
   named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
-  pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
+  const picker=pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
+  if(clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d \d\d:00$/u.test(t))){
+   // Hourly ranges can span New Year's Eve. Keep the date and hour
+   // together, with the year and zone still explicit in the accessible text.
+   const labels=d.ticks.map(t=>t.slice(5,13)+'时')
+   let brief
+   const fit=()=>{
+    const small=top.clientWidth<256
+    if(small===brief)return
+    brief=small
+    Array.from(picker.options).forEach((o,j)=>{
+     o.label=small?labels[j]:d.ticks[j]
+     o.setAttribute('aria-label',d.ticks[j])
+    })
+    picker.title=d.ticks[current]+' · '+d.zone
+   }
+   fit()
+   onResize(top,fit)
+  }
   named(btn(dates,'square','›',()=>choose(person,current+1),'next'),clock?'下一小时':'下一期').disabled=current===d.ticks.length-1
   // Keep the date picker fixed while stepping away from the default.
   if(!(rows.length===1&&kind(rows[0])==='peaks')&&d.ticks.length>1){

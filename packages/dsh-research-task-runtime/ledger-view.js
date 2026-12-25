@@ -48,6 +48,25 @@ export const ledgerStyle=`
  .ledger-name i{width:6px;height:6px}
  .ledger-head .difference-label{display:none}
 }
+/* Keep digits and the sign together. In a narrow column the comparison
+   uses a label line with the difference, then two aligned amounts. */
+.ledger-value{font-variant-numeric:tabular-nums;word-break:normal}
+.ledger-years button,.ledger-head button{min-height:26px}
+@container ledger (max-width:262px){
+ .ledger-row,.ledger-head{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;row-gap:4px}
+ .ledger-head{font-size:12px}
+ .ledger-head>:last-child{grid-area:1/2}
+ .ledger-head .difference-label{display:inline}
+ .ledger-head .ledger-name:nth-child(2){grid-row:2}
+ .ledger-head .ledger-name:nth-child(3){grid-area:2/2}
+ .ledger-delta{grid-area:1/2}
+ .ledger-field{grid-area:1/1}
+ .ledger-field small,.ledger-delta small{display:inline-block;margin-left:4px}
+ .ledger-value{grid-row:2}
+ .ledger-row .ledger-bar{height:3px}
+ .ledger .ledger-row{padding-block:5px}
+ .ledger-name i{width:7px;height:7px}
+}
 @media(max-height:390px){
  @container ledger (max-width:610px){
   .ledger-strip{padding-bottom:2px}
@@ -100,7 +119,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   el(field,'small','',u)
   const lo=Math.min(0,...values.filter(Number.isFinite)),hi=Math.max(0,...values.filter(Number.isFinite))
   values.forEach((v,x)=>{
-   const cell=el(row,'span','',v===null?'缺测':fmt(v/factor))
+   const cell=el(row,'span','ledger-value',v===null?'缺测':fmt(v/factor))
    if(v===null)return
    const raw=source(ids[x])[m.column]
    cell.title=exact(raw)+(String(raw).endsWith('%')?'':' '+(m.rawUnit??m.unit))

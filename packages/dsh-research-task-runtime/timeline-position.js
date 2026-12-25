@@ -57,6 +57,14 @@ export const positionStyle=`
  .fx-line strong span,.fx-dates,.fx-top .hint,.fx-extrema button .hint{font-size:11px}
  .fx-extrema button{line-height:1.35;column-gap:4px}
 }
+@container position (max-width:239px){
+ .fx-line{grid-template-columns:minmax(44px,1fr) minmax(74px,1.5fr) minmax(48px,1fr);gap:0 5px;padding:4px 5px}
+ .fx-line.fx-label span:nth-child(3){display:none}
+ .fx-line.fx-label>span:last-child::before{content:'区间'}
+ .fx-line>span:last-child{grid-column:3;grid-row:1}
+ .fx-line .fx-meter{grid-column:1/-1;grid-row:2;height:3px;margin:5px 5px 3px}
+ .fx-line .fx-meter::after{width:9px;height:9px}
+}
 .fx-dates{font-size:11px}
 .fx-trace i.preview{width:10px;height:10px;background:var(--paper);border-color:var(--sherlock-text)}
 .fx-top [data-preview]{color:var(--action)}
