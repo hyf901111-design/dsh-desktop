@@ -1,4 +1,4 @@
-import { matrixQuery,numberLimit,quotedHeader,literalHeader,introducedHeader,namedAxis,namingAxis,type Limit,type MatrixQuery } from './table-constraints'
+import { matrixQuery,numberLimit,quotedHeader,literalHeader,introducedHeader,spokenHeader,namedAxis,namingAxis,type Limit,type MatrixQuery } from './table-constraints'
 import { gridExpression, subsetProjection } from './grid-expression'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, groupedValues, operation } from './table-distribution'
@@ -507,6 +507,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
   }
   // A rejected rename followed by formatting or a number cannot be
   // reinterpreted as an edit with a longer, fictitious address.
+  const framedTitle=spokenHeader(words)
+  if (framedTitle) return interrupt.test(words) ? undefined : framedTitle
   if (namingAxis.test(words)) return interrupt.test(words) ? undefined : namedAxis(words)
   const formatting=cellStyle(words)
   if(formatting)return formatting

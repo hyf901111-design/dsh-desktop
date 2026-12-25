@@ -6575,6 +6575,39 @@ it.each([false,true])('keeps polite leads, split verbs and direct adverbs outsid
     expect(g.snapshot()).toEqual(saved)
   }
 })
+it('keeps both names, the axis and the surrounding speech for colloquial header changes',async()=>{
+  const table=[['仓库','入库数','库存'],['南河',16,88],['云岚',26,75]]
+  for (const text of [
+    '请你，列名这个入库数改叫当日入库数。',
+    '表头，入库数这一格换个名字叫当日入库数。',
+    '我看着这张表，把入库数的列名称换成当日入库数。',
+    '改下表格里入库数那一列的名字，改成当日入库数。',
+    '赶紧把当前表里入库数这个表头改成当日入库数吧。',
+  ]){
+    const f=spokenMatrix(table)
+    const before=f.snapshot()
+    for(const peer of [text.replace('入库数','库存'),text.replace('当日','上周'),text+'不要改了', '听说'+text]){
+      await expect(f.say(text,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    await f.say(text,text.replaceAll('，','').replace('。',''))
+    expect(await f.say('云岚的当日入库数是多少')).toContain('26')
+    expect(await f.say('南河的库存是多少')).toContain('88')
+  }
+  for (const [title,text] of [
+    ['那个入库数','表头那个入库数改叫本月入库数'],
+    ['入库数这一格','表头入库数这一格换个名字叫本月入库数'],
+    ['入库数这列','改下表里入库数这列的名称改成本月入库数'],
+    ['门店数','请把库存的行名改叫本月库存'],
+  ] as const){
+    const f=spokenMatrix([['仓库','入库数',title,'库存'],['金水',4,6,8],['新北',5,7,9]])
+    const before=f.snapshot()
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
 it('checks explicit axis titles and late listener requests against literal and homophonic headings',async()=>{
   const grid=[['营业部','清点量','暂存量'],['湖东',39,7],['清溪',28,45]]
   const f=spokenMatrix(grid)

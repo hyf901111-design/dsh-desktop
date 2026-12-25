@@ -134,6 +134,7 @@ export const namingAxis = /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|
 export const attemptedHeader = (text: string) => {
   const words = text.replace(/\s+/gu, '')
   return headerLead.test(words) || namingAxis.test(words) ||
+    /(?:表头|行名|列名|行标签|列标签).{0,32}(?:改叫|改名|换(?:一?个)?(?:名字|名称)|改成|改为|换成)/u.test(words) ||
     /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
     /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
 }
@@ -152,13 +153,43 @@ export function namedAxis(words: string) {
       !lead && !appeal && !/^的(?:表头|[行列](?:名|标签))$/u.test(role) ||
       !lead && /把|将|请|麻烦|帮忙|给我|应该|希望|建议|确认|是不是|改动|表里|表中/u.test(old!) ||
       axis === '行' && /^的(?:表头|列)/u.test(role) || axis !== '行' && role.startsWith('的行')) return
-  const names = old! + value!
+  return axisTitle(words,old!,value!,axis==='行',lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
+}
+function axisTitle(words:string,old:string,value:string,row:boolean,prefix:string,qualifier:string,ending:string) {
+  const names = old + value
   if (/[我你他她它这那吗呢没别勿不]|[行列]的|表格|当前|每一|整个|整张|第一|刚才|刚刚|上次|只要|应该|好不好|怎么|谁|什么|如何|看|查|核对|确认|听|等一下|清零|全部|百分|合适|或者|同时|顺便|改|换|算|求和|进行|试试|需要|名字|名称|标签|数据|格式|单元格|可以|能否|可否|想问|想要|打算|建议|是否|意见/u.test(names) ||
-      /^[零一二两三四五六七八九十百千万点负]+$/u.test(value!) || searchWordEnding.test(value! + ending)) return
-  const parsed = literalHeader((axis === '行' ? '行名' : '列名') + old! + '改成' + value!)
+      /^[零一二两三四五六七八九十百千万点负]+$/u.test(value) || searchWordEnding.test(value + ending)) return
+  const parsed = literalHeader((row ? '行名' : '列名') + old + '改成' + value)
   if (parsed && parsed.target === old && parsed.value === value)
-    return { ...parsed, prefix:lead?.[1] ?? '', qualifier:marker! + role + appeal.replace(',',''),
+    return { ...parsed, prefix,qualifier,
       wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
+}
+
+// Both recognizers must keep the entire frame. The leading role, filler
+// after it, and any qualifier following the literal name are used again
+// when ruling out a longer or homophonic label on the active sheet.
+export function spokenHeader(words:string) {
+  if (!/表头|[行列](?:名|标签)|[行列栏]的(?:名字|名称)/u.test(words)) return
+  const lead=/^(?:[啊哎诶哦嘿嗯](?:对[了啦]?)?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3},?/u.exec(words)![0]
+  const body=words.slice(lead.length)
+  const edit=/^((?:我(?:正在|正)?看着(?:这张?)?表格?呢?,?)?[把将](?:(?:当前|这张?|这个)?表格?[里中]的?)?|(?:改|修改|换)(?:一下|下)(?:这张?)?表格?[里中]的?)/u.exec(body)?.[0]??''
+  const request=body.slice(edit.length)
+  const action=/,?(换(?:一?个)?(?:名字|名称)(?:叫|为)|改名叫|改名为|重命名为|更名为|改叫|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(request)
+  if (!action) return
+  const [,verb,value,ending='']=action
+  const address=request.slice(0,action.index)
+  const first=/^((表头|行名|列名|行标签|列标签),?(?:[这那](?:一|1)?个)?)(\p{Script=Han}{2,26}?)([这那](?:一|1)?格)?$/u.exec(address)
+  const last=edit?/^(\p{Script=Han}{2,26}?)((?:的|[这那](?:一|1)?个)(表头|列名称?|行名称?|列标签|行标签)|[这那](?:一|1)?([行列栏])的(?:名字|名称))$/u.exec(address):null
+  if (Boolean(first)===Boolean(last)) return
+  const old=first?first[3]!:last![1]!
+  const role=first?first[2]!:(last![3]??last![4]!)
+  const qualifier=first?(first[4]??''):last![2]!
+  const prefix=lead+edit+(first?.[1]??'')
+  // Keep direct, unqualified renames on the literal parser. They may
+  // include mixed-language names or meaningful leading demonstratives.
+  if (first && !qualifier && !/[这那]/u.test(first[1]!) && !/叫|名字|名称/u.test(verb!)) return
+  if (/^(?:把|将|请|麻烦|帮忙|给我|快点?|原来|原本)|询问|暂缓|再说|等等|能不能|请问|讨论|计划|之前|以后|一会|下一步|确认|设为|行不行/u.test(old+value!)) return
+  return axisTitle(words,old,value!,role.startsWith('行'),prefix.replace(/,/gu,''),qualifier,ending)
 }
 export function introducedHeader(words:string) {
   const lead = headerLead.exec(words)
