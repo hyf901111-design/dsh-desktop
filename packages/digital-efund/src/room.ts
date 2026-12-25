@@ -57,9 +57,10 @@ export class Room {
     this.pin.addEventListener('click', () => this.open(), { signal })
     if (desktop) {
       this.panel.remove()
-      // Speech dots remain attached to each 3D character. No message excerpts
-      // or fallback transcript on the canvas, even while the right tab is closed.
-      this.bubble.remove()
+      // The desktop marker contains only the waveform used by the dialogue
+      // tab. No names or message excerpts, even when the tab is closed.
+      this.bubble.id = 'speaker-signal'
+      this.bubble.innerHTML = sound
     } else this.pane = new MeetingPane(signal, (req) => this.handle(req))
     desktop?.onPane((port) => {
       this.side?.close()
@@ -369,7 +370,7 @@ export class Room {
     const job = this.current,
       who = this.activeSpeaker()
     if (!job || !who || this.job !== job || !this.staff.head(this.progress!.speaker!, this.balloonPoint)) {
-      this.bubble.hidden = true
+      if (!this.bubble.hidden) this.bubble.hidden = true
       return
     }
     const turn = discussion(job).find((p) => p.agent.id === who)
@@ -380,6 +381,23 @@ export class Room {
     const anchor = this.balloonPoint.project(this.tour.camera)
     const x = Math.round((1 + anchor.x) * 0.5 * innerWidth),
       y = Math.round((1 - anchor.y) * 0.5 * innerHeight)
+    if (desktop) {
+      // Indoors, use the 3D marker so walls can hide it.
+      const hidden =
+        this.tour.camera instanceof T.PerspectiveCamera ||
+        x < 19 ||
+        x > innerWidth - 19 ||
+        y < 34 ||
+        y > innerHeight ||
+        anchor.z > 1 ||
+        anchor.z < -1
+      if (this.bubble.hidden !== hidden) this.bubble.hidden = hidden
+      if (!hidden) {
+        const transform = 'translate3d(' + x + 'px,' + (y - 6) + 'px,0) translate(-50%,-100%)'
+        if (this.bubble.style.transform !== transform) this.bubble.style.transform = transform
+      }
+      return
+    }
     const { width, top, left } = this.panel.getBoundingClientRect()
     const right = width && width < innerWidth * 0.56 ? left : innerWidth
     const bottom = width && right === innerWidth ? top : innerHeight
@@ -424,7 +442,7 @@ export class Room {
     this.wall(job, progress?.id === job?.id ? progress : undefined)
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
     if (this.isOpen || this.side) this.status()
-    if (!desktop) this.balloon()
+    this.balloon()
     // The right conversation already shows this status and offers “看现场”.
     // Keep the room shortcut available when reading another tab or a private chat.
     const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active

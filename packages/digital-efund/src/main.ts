@@ -52,7 +52,7 @@ async function start() {
     loop()
   }
   const tour = new Tour(request, reduce)
-  const staff = makeStaff(scene, surfaces)
+  const staff = makeStaff(scene, surfaces, !!desktop)
   let chat: ReturnType<typeof mountChat>
   const room = new Room(
     tour,

@@ -12,7 +12,7 @@ import { sculpt, type Rig } from './sculpt'
 import { animate } from './motion'
 
 type Figure = { person: Identity; style: Look; rig: Rig; shadow: T.Group }
-export function makeStaff(scene: T.Scene, surfaces: Surfaces) {
+export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = false) {
   const staff: T.Group = new T.Group()
   staff.name = '主智能体'
   scene.add(staff)
@@ -136,7 +136,10 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces) {
         selected.position.set(p.x, ground + 0.013, p.z)
       }
       animate(rig, style, w, time, speaker)
-      const speaking = !!life.meeting && life.meeting.phase !== 'complete' && speaker === w
+      // Keep depth-tested marks for the first-person view. The client uses
+      // one screen-size mark in the overhead view, even at a distance.
+      const speaking =
+        (!screenSignal || !!eye) && !!life.meeting && life.meeting.phase !== 'complete' && speaker === w
       if (speaking || (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')) {
         for (let j = -1; j <= 1; j++) {
           const wave = Math.pow((Math.cos(5 * time - w.phase - j * 1.26) + 1) * 0.5, 3)

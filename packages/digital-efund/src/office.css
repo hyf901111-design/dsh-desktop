@@ -934,6 +934,40 @@ body:has(#panel:not([hidden])) #meeting-pin {
     animation: none;
   }
 }
+/* Only the current speaker gets a mark. Let clicks pass through to the scene. */
+#speaker-signal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  width: 34px;
+  height: 24px;
+  background: #3469cb;
+  border: 1.5px solid #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 7px rgb(9 28 61 / 28%);
+}
+#speaker-signal::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%) rotate(45deg);
+  background: inherit;
+  border-bottom: inherit;
+  border-right: inherit;
+  border-bottom-right-radius: 2px;
+}
+#speaker-signal .sound {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  color: white;
+}
 /* One live quotation, pinned to the speaker in world space. */
 #speech-balloon {
   position: fixed;
