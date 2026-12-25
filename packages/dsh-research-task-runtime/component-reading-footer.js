@@ -40,7 +40,12 @@ export function refineComponentReadingFooter(html){
  const cartesian=chart&&html.includes('svg class="template-chart"');
  const relationship=chart&&['scatter','bubble'].includes(data.variant);
  const market=model.version==='21m-20260923-v1'&&data.type==='market'&&model.templateId==='market.'+data.variant&&html.includes('data-sherlock-market="'+data.variant+'"');
- if(!kpi&&!chart&&!market)return html;
+ // A table with a separate narrative is retained as type=table even when
+ // rendered by the market table host. Keep its own source footer intact.
+ const composedTable=model.version==='21m-20260923-v1'&&data.type==='table'&&model.templateId==='table'&&
+  /<body\b[^>]*\bdata-sherlock-market="table"[^>]*\bdata-sherlock-design="21m-20260923-v1"/u.test(html)&&
+  html.includes('class="market-table-wrap"')&&html.includes('class="terminal-table-toolbar"')&&html.includes('class="terminal-table-readout"');
+ if(!kpi&&!chart&&!market&&!composedTable)return html;
  // Replace only our previous display layer. The original model and every
  // existing control remain in their original DOM positions for saved replay.
  html=html.replace(/<footer class="component-reading-footer"[^]*?<\/footer>/u,'').replace(/<style data-component-reading-footer="v(?:[1-9]|1[0-2])">[^]*?<\/style>/u,'').replace(/<script>\(function installReadingTabs\(\)[^]*?<\/script>/u,'');
@@ -140,7 +145,7 @@ export function refineComponentReadingFooter(html){
    const script=document.getElementById('sherlock-template-data')
    let data
    try{data=JSON.parse(script?.textContent).data}catch{return}
-   if(data?.variant!=='table'||data.type!=='market'||!Array.isArray(data.rows)||
+   if(!(data?.type==='table'||data?.type==='market'&&data.variant==='table')||!Array.isArray(data.rows)||
       !Array.isArray(data.columns)||data.columns.length!==fields.length)return
    const records=[...table.querySelectorAll('tbody tr')]
    if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
@@ -260,7 +265,7 @@ export function refineComponentReadingFooter(html){
   details.addEventListener('toggle',resize)
   show()
  }
- if(market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
+ if(composedTable||market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
   const tableStyles=`<style data-table-reader>
    @layer ework-workbench{
     body .terminal-table-toolbar .table-precision{flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
