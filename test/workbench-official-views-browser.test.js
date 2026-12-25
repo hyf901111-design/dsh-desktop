@@ -9,6 +9,7 @@ import { compileDatasetChart } from '../packages/dsh-research-task-runtime/datas
 import { componentDataStatusDefinitions } from '../scripts/lib/component-data-status.mjs'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
+import { worldBankObservedCoverage } from '../packages/dsh-research-task-runtime/workbench-world-bank.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
 import { planningBindings, workbenchBindings, pricePlanningOffer, continuePublicBindings, bindingOfferReads } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
@@ -1362,6 +1363,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(reading?.rows).toEqual(['endpoints'])
     const result=await preparePublicDataPanel({...panel,reading},client)
     expect(result.fixedHistory).toBe(true)
+    const values=result.data.detailRows.flatMap(row=>row.slice(1))
+    const observed=values.filter(Number.isFinite).length
+    if(observed<values.length){
+      const spec=JSON.parse(result.output)
+      const receipt={deliveryStatus:'partial',recoveryMode:'incomplete-scope',unmetRequirements:[result.partial]}
+      expect(worldBankObservedCoverage(spec,receipt)).toEqual({observed,total:values.length})
+      // A missing delivery receipt cannot be inferred from the note.
+      expect(worldBankObservedCoverage(spec)).toBeUndefined()
+    }
     await verify(result,async(f,data)=>{
       expect(data.unit).toBe('%')
       const host=f.locator('[data-reading-composition]')

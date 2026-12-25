@@ -1,5 +1,7 @@
 import * as panelDelivery from '../../packages/dsh-research-task-runtime/workbench-panel-delivery.js'
 import * as groupedQuantity from '../../packages/dsh-research-task-runtime/workbench-grouped-quantity.js'
+import * as historical from '../../packages/dsh-research-task-runtime/workbench-world-bank.js'
+const {worldBankGapText,worldBankObservedCoverage}=historical
 const {workbenchDeliveryIntent, workbenchChartTextFallback, workbenchNamedTargets, workbenchNamedTableCoverage, workbenchReadingScopeCount, workbenchReadingScopeRestored} = panelDelivery
 
 // The canvas already owns the accepted generation state for every card,
@@ -31,7 +33,8 @@ export function publishResearchWorkbenchProgress(target,sessionId,artifacts,acti
   if(status==='completed'&&!(node.containerSpec&&typeof node.containerSpec==='object'&&typeof node.containerSpec.type==='string'))status='unknown'
   const recoveryMode=status==='completed'?researchWorkbenchRecoveryMode(node):null
   if(recoveryMode)status='partial'
-  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
+  const coverage=recoveryMode==='incomplete-scope'?worldBankObservedCoverage(node.containerSpec,node):undefined
+  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
  }
  const nodes=[...current.values()].sort((a,b)=>a.id.localeCompare(b.id)),prior=cache.get(sessionId)
  if(prior?.active===active&&prior.retryAvailable===retryAvailable&&JSON.stringify(prior.nodes)===JSON.stringify(nodes))return prior
@@ -69,15 +72,30 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
  const retrying=nodes.filter(n=>n.status==='retrying').length
  const failed=nodes.filter(n=>['failed','interrupted'].includes(n.status)).length,cancelled=nodes.filter(n=>n.status==='cancelled').length,unknown=total-completed-partial-pending-failed-cancelled
  const phase=!snapshot?'waiting':!total?'empty':unknown?'unknown':pending&&snapshot.active===false?'inactive':pending?'running':failed||cancelled||partial?'partial':'completed'
- const title=phase==='waiting'?say('等待组件状态','Awaiting component status'):phase==='empty'?say('当前画布没有这批组件','These components are not on the current canvas'):phase==='unknown'?say('组件状态待确认','Component status needs verification'):phase==='inactive'?say('组件状态等待更新','Awaiting updated component status'):phase==='running'?say(`组件生成中 · 已生成 ${completed}/${total}`,`Generating components · ${completed}/${total} generated`):phase==='partial'?say(`组件生成已结束 · ${completed}/${total} 已完整生成`,`Generation ended · ${completed}/${total} fully generated`):say(`组件已生成 · ${completed}/${total}`,`Components generated · ${completed}/${total}`)
- const readable=partialNodes.filter(n=>n.recoveryMode==='readable-content').length,scopeIncomplete=partialNodes.filter(n=>n.recoveryMode==='incomplete-scope').length
+ // Keep delivery partial for the original request. Show the number of
+ // usable components and the separate coverage of the published data.
+ const sourceGaps=partialNodes.filter(n=>n.coverage),gaps=sourceGaps.length
+ const available=completed+gaps
+ const onlyGaps=gaps>0&&available===total
+ const gapLabel=sourceGaps.map(n=>n.coverage).reduce((a,c)=>({observed:a.observed+c.observed,total:a.total+c.total}),{observed:0,total:0})
+ const gapText=gaps?say(`来源有值 ${gapLabel.observed}/${gapLabel.total} 项，缺 ${gapLabel.total-gapLabel.observed} 项`,`${gapLabel.observed}/${gapLabel.total} observations available, ${gapLabel.total-gapLabel.observed} missing`):''
+ const title=onlyGaps?say(`已生成 ${available} 个组件 · 数据有缺项`,`${available} ${available===1?'component':'components'} ready · source data has gaps`):
+  phase==='waiting'?say('等待组件状态','Awaiting component status'):
+  phase==='empty'?say('当前画布没有这批组件','These components are not on the current canvas'):
+  phase==='unknown'?say('组件状态待确认','Component status needs verification'):
+  phase==='inactive'?say('组件状态等待更新','Awaiting updated component status'):
+  phase==='running'?say(`组件生成中 · 已生成 ${available}/${total}`,`Generating components · ${available}/${total} generated`):
+  phase==='partial'&&gaps?say(`组件生成已结束 · ${available}/${total} 可查看`,`Generation ended · ${available}/${total} available`):
+  phase==='partial'?say(`组件生成已结束 · ${completed}/${total} 已完整生成`,`Generation ended · ${completed}/${total} fully generated`):
+  say(`组件已生成 · ${completed}/${total}`,`Components generated · ${completed}/${total}`)
+ const readable=partialNodes.filter(n=>n.recoveryMode==='readable-content').length,scopeIncomplete=partialNodes.filter(n=>n.recoveryMode==='incomplete-scope'&&!n.coverage).length
  const missingData=partialNodes.filter(n=>n.recoveryMode==='data-missing').length
- const sources=partial-readable-scopeIncomplete-missingData
- const counts=[say(`已生成 ${completed}`,`${completed} generated`),sources?say(`来源明细 ${sources}（原功能未完成）`,`${sources} source snapshots (original features incomplete)`):'',readable?say(`保留可读内容 ${readable}`,`${readable} readable fallbacks`):'',scopeIncomplete?say(`覆盖不完整 ${scopeIncomplete}`,`${scopeIncomplete} with incomplete coverage`):'',missingData?say(`数据缺失 ${missingData}`,`${missingData} missing data`):'',pending?say(`进行中 ${pending}`,`${pending} in progress`):'',failed?say(`未完成 ${failed}`,`${failed} failed`):'',cancelled?say(`已停止 ${cancelled}`,`${cancelled} stopped`):'',unknown?say(`待确认 ${unknown}`,`${unknown} unverified`):''].filter(Boolean).join(' · ')
+ const sources=partial-readable-scopeIncomplete-missingData-gaps
+ const counts=[onlyGaps?'':say(`已生成 ${available}`,`${available} generated`),gapText,sources?say(`来源明细 ${sources}（原功能未完成）`,`${sources} source snapshots (original features incomplete)`):'',readable?say(`保留可读内容 ${readable}`,`${readable} readable fallbacks`):'',scopeIncomplete?say(`覆盖不完整 ${scopeIncomplete}`,`${scopeIncomplete} with incomplete coverage`):'',missingData?say(`数据缺失 ${missingData}`,`${missingData} missing data`):'',pending?say(`进行中 ${pending}`,`${pending} in progress`):'',failed?say(`未完成 ${failed}`,`${failed} failed`):'',cancelled?say(`已停止 ${cancelled}`,`${cancelled} stopped`):'',unknown?say(`待确认 ${unknown}`,`${unknown} unverified`):''].filter(Boolean).join(' · ')
  const scope=planned&&total!==planned?say(`当前画布 ${total} 个组件，原计划 ${planned} 个。`,`Current canvas: ${total} components; original plan: ${planned}.`):''
  const detail=phase==='waiting'?say('正在读取这批组件在画布中的实际生成状态。','Reading the actual generation state of these canvas components.'):phase==='empty'?say('尚未挂载或已从画布移除。','Not mounted or removed from the canvas.'):[counts,scope,snapshot.active===false?say('以上为上次状态，打开研究看板可查看最新进度。','These are the last observed states; open the research canvas for current progress.'):''].filter(Boolean).join(' ')
  const rows=new Map((refreshSnapshot?.rows??[]).map(row=>[row.nodeId,row])),refreshGroups=new Map()
- for(const node of nodes.filter(node=>node.status==='completed')){
+ for(const node of nodes.filter(node=>node.status==='completed'||node.coverage)){
   const row=rows.get(node.id),lastObserved=snapshot.active===false||row?.lastObserved===true||!row?.native&&refreshSnapshot?.ready!==true
   let label
   if(!row)label=!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true?say('静态内容','Static content'):say('刷新状态待确认','Refresh status unverified')
@@ -96,7 +114,7 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
  const refreshHistory=allHistorical?historical:''
  const refreshLines=[...refreshGroups].map(([label,count])=>`${allHistorical?label.slice(historical.length):label} ${count}`)
  const refreshDetail=refreshHistory+refreshLines.join(' · ')
- return {phase,title,detail,total,planned,completed,partial,pending,retrying,failed,cancelled,unknown,refreshDetail,refreshHistory,refreshLines}
+ return {phase,title,detail,total,planned,completed,available,gaps,partial,pending,retrying,failed,cancelled,unknown,refreshDetail,refreshHistory,refreshLines}
 }
 
 export function researchWorkbenchReceiptPlans(order,nodeStore,readMetadata) {
@@ -149,7 +167,7 @@ export function researchWorkbenchReceiptAnchors(flow,nodeStore,readMetadata,read
 export async function requestResearchWorkbenchRetry(target,sessionId,plans,snapshot) {
  if(snapshot?.sessionId!==sessionId||snapshot.active===false||snapshot.retryAvailable===false)return false
  const planIds=[...new Set((plans??[]).map(p=>p.id).filter(id=>typeof id==='string'))]
- const nodes=(snapshot.nodes??[]).filter(n=>planIds.includes(n.planId)&&['failed','interrupted','cancelled','partial'].includes(n.status)).map(n=>({id:n.id,taskId:n.taskId}))
+ const nodes=(snapshot.nodes??[]).filter(n=>planIds.includes(n.planId)&&!n.coverage&&['failed','interrupted','cancelled','partial'].includes(n.status)).map(n=>({id:n.id,taskId:n.taskId}))
  if(!nodes.length)return false
  const EventType=target.CustomEvent??globalThis.CustomEvent
  if(typeof EventType!=='function')return false
@@ -166,7 +184,7 @@ export function installResearchWorkbenchRetry({eventTarget,sessionId,getArtifact
   const detail=event.detail
   if(!active||detail?.sessionId!==sessionId||detail.handled||!canRetry())return
   if(!Array.isArray(detail.planIds)||!Array.isArray(detail.nodes))return
-  const matches=(node,wanted)=>node?.id===wanted.id&&node.generationTaskId===wanted.taskId&&detail.planIds.includes(node.workbenchId)&&(['failed','interrupted','cancelled'].includes(node.generationStatus)||isPartialWorkbenchNode(node))
+  const matches=(node,wanted)=>node?.id===wanted.id&&node.generationTaskId===wanted.taskId&&detail.planIds.includes(node.workbenchId)&&(['failed','interrupted','cancelled'].includes(node.generationStatus)||isPartialWorkbenchNode(node)&&!worldBankObservedCoverage(node.containerSpec,node))
   const jobs=[]
   for(const wanted of detail.nodes){
    if(typeof wanted?.id!=='string'||inFlight.has(wanted.id)||!getArtifacts().some(node=>matches(node,wanted)))continue
@@ -207,8 +225,8 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
  const progressTotal=Math.max(state.total,state.planned)
  const progressKnown=state.total>0
  const motion=generating&&(retrying||state.retrying?'retrying':'running')
- const statusTitle=motion==='retrying'?say(`正在重试组件 · 已生成 ${state.completed}/${progressTotal}`,`Retrying components · ${state.completed}/${progressTotal} generated`):state.title
- const hasRetry=state.failed+state.cancelled+state.partial>0
+ const statusTitle=motion==='retrying'?say(`正在重试组件 · 已生成 ${state.available}/${progressTotal}`,`Retrying components · ${state.available}/${progressTotal} generated`):state.title
+ const hasRetry=state.failed+state.cancelled+state.partial>state.gaps
  const retryDisabled=retrying||current?.active===false||current?.retryAvailable===false
  const retryFailed=async()=>{
   if(retryDisabled)return
@@ -229,22 +247,22 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
   footer&&react_jsx_runtime.jsx('div',{
    'data-workbench-progress-track':'','data-workbench-progress-motion':motion||undefined,'data-workbench-progress-zero':state.completed===0?'':undefined,
    role:'progressbar','aria-label':say('组件生成进度','Component generation progress'),'aria-valuemin':0,'aria-valuemax':progressTotal||1,
-   'aria-valuenow':progressKnown?state.completed:undefined,
-   style:{'--workbench-progress-width':(progressTotal?state.completed/progressTotal*100:0)+'%'},
+   'aria-valuenow':progressKnown?state.available:undefined,
+   style:{'--workbench-progress-width':(progressTotal?state.available/progressTotal*100:0)+'%'},
    children:react_jsx_runtime.jsx('div',{'data-workbench-progress-fill':''})
   })
  ]})
 }
 
-export function researchWorkbenchRecoveryDefinitions(){return [groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
+export function researchWorkbenchRecoveryDefinitions(){return [groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
 export function researchWorkbenchFeedbackDefinitions(){return researchWorkbenchRecoveryDefinitions()+'\n'+[isPartialWorkbenchNode,publishResearchWorkbenchProgress,publishInactiveResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchProgressState,researchWorkbenchReceiptPlans,researchWorkbenchReceiptAnchors,requestResearchWorkbenchRetry,installResearchWorkbenchRetry,ResearchWorkbenchProgress].map(fn=>fn.toString()).join('\n')}
 export function patchResearchWorkbenchFeedback(source) {
- const marker='/* ework:workbench-feedback:v17 */',ending='/* ework:workbench-feedback:end */'
+ const marker='/* ework:workbench-feedback:v18 */',ending='/* ework:workbench-feedback:end */'
  source=source.replace('\nconst workbenchMeta=planningResponseMetadata(activityNodes);','')
  if(source.includes(marker))return source
  const exact=(before,after)=>{if(source.split(before).length!==2)throw Error('Workbench feedback anchor missing or ambiguous: '+before.slice(0,80));source=source.replace(before,after)}
  const helpers=marker+'\n'+researchWorkbenchFeedbackDefinitions()+'\n'+ending+'\n'
- const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-6]|[1-9]) \*\//)
+ const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-7]|[1-9]) \*\//)
  if(previous>=0){
   // Several later patches append their own helpers before ExecutionStatusGroup.
   // Replace this patch's functions only; never consume those adjacent owners.

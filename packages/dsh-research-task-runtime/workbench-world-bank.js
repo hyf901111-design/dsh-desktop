@@ -1,5 +1,41 @@
 // A fixed historical interval is an archive. It never schedules a recurring
 // query. Each panel is a projection of the same versioned indicator response.
+export function worldBankGapText(missing) {
+  return '所选区间缺少 '+missing+' 项观测，原位保留缺失，不补零或插值。'
+}
+
+// This also runs in the desktop renderer for previously saved outputs.
+// The receipt, source and original year-by-economy grid must agree. A
+// fallback view, a missing feature or a failed refresh is not a source gap.
+export function worldBankObservedCoverage(spec,receipt) {
+  if(receipt?.deliveryStatus!=='partial'||receipt.recoveryMode!=='incomplete-scope'||
+     !Array.isArray(receipt.unmetRequirements)||receipt.unmetRequirements.length!==1||
+     spec?.type!=='html'||typeof spec.html!=='string')return
+  const raw=spec.html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/u)?.[1]
+  if(!raw)return
+  let d
+  try{d=JSON.parse(raw)?.data}catch{return}
+  if(!Array.isArray(d?.sources)||!d.sources.length||
+     !d.sources.every(s=>typeof s?.url==='string'&&/^https:\/\/api\.worldbank\.org\/v2\/country\/[A-Z;]+\/indicator\/[A-Z0-9.]+\?/u.test(s.url)))return
+  const rows=d.type==='chart'?d.detailRows:d.type==='table'?d.rows:null
+  const width=(d.type==='chart'?d.detailColumns:d.columns)?.length
+  if(!Array.isArray(rows)||!Number.isSafeInteger(width)||width<2||width>13||!rows.length)return
+  let missing=0
+  const years=new Set()
+  for(const row of rows){
+    if(!Array.isArray(row)||row.length!==width||!/^\d{4}$/u.test(row[0])||years.has(String(row[0])))return
+    years.add(String(row[0]))
+    for(const v of row.slice(1)){
+      if(v===(d.type==='chart'?null:'来源缺失'))missing++
+      else if(!Number.isFinite(v))return
+    }
+  }
+  const total=rows.length*(width-1)
+  if(!missing||missing>=total||receipt.unmetRequirements[0]!==worldBankGapText(missing)||
+     typeof d.note!=='string'||!d.note.includes(worldBankGapText(missing)))return
+  return {observed:total-missing,total}
+}
+
 const indicators = Object.freeze({
   'NY.GDP.MKTP.KD.ZG': ['实际 GDP 年增速', '% per year', '%', 1],
   'FP.CPI.TOTL.ZG': ['消费价格通胀率', '% per year', '%', 1],
@@ -88,7 +124,7 @@ export function worldBankHistory(title, view, parameters, response) {
   const raw=years.map(year=>ids.map(id=>cells.get(id+':'+year) ?? null))
   const missing=raw.flat().filter(v=>v===null).length
   if (missing===years.length*ids.length) throw Error('世界银行尚未提供所选国家和时间范围的有效观测。')
-  const partial=missing ? '所选区间缺少 '+missing+' 项观测，原位保留缺失，不补零或插值。' : undefined
+  const partial=missing ? worldBankGapText(missing) : undefined
   const base={
     version:1, title, asOf:start+'–'+end+' · 历史快照'+(releasedAt?' · 来源更新 '+releasedAt:''),
     sources
