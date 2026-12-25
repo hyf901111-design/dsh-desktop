@@ -770,6 +770,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     await verify({data,output},async(f,_,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const control=k=>host.locator('[data-key="'+k+'"]')
+      const movement=await control('angle-ledger').count()>0
+      const ledger=movement?'angle-ledger':'analysis'
+      if(movement)await control(ledger).click()
+      const labels=host.locator('.ledger-name>span')
+      const names=metrics[0].series.map(s=>s.name)
+      for(const size of [230,285,312,385,width]){
+        await page.setViewportSize({width:size,height:416})
+        expect(await labels.allTextContents()).toEqual(names.slice(0,2))
+        expect(await labels.evaluateAll(nodes=>nodes.every(n=>{
+          const box=n.getBoundingClientRect(),cell=n.parentElement.getBoundingClientRect()
+          const select=n.parentElement.querySelector('select')
+          return box.width>0&&box.left>=cell.left-1&&box.right<=cell.right+1&&
+            n.scrollWidth<=n.clientWidth+1&&(!select||select.clientHeight>=28&&select.selectedOptions[0].text===n.textContent)
+        }))).toBe(true)
+      }
+      if(names.length>2){
+        const peer=control('ledger-b')
+        await peer.focus()
+        expect(await peer.evaluate(n=>n.matches(':focus-visible')||n.matches(':focus'))).toBe(true)
+        await peer.selectOption('2')
+        expect(await labels.allTextContents()).toEqual([names[0],names[2]])
+        await control('ledger-swap').press('Enter')
+        expect(await labels.allTextContents()).toEqual([names[2],names[0]])
+        await control('ledger-swap').click()
+        await control('ledger-b').selectOption('1')
+        expect(await labels.allTextContents()).toEqual(names.slice(0,2))
+      }
       for(const [column,profit] of [[5,'合并净利润'],[6,'归母净利润']]){
         const formula=profit+' ÷ 营业收入'
         const metric=metrics.find(m=>m.column===column)
@@ -793,11 +820,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(await host.locator('.fixed-name').allTextContents()).toEqual(names.slice().reverse())
           await control('swap').click()
         }
-        for(const tab of ['angle-trace','angle-heat']){
-          await control(tab).click()
-          expect(await host.locator('.rate-basis').textContent()).toContain(formula)
+        if(panelComposition(panel,request).tabs?.join(',')==='annual,pair,raw'){
+          expect(await host.locator('.switches .mode').evaluateAll(nodes=>nodes.map(n=>n.dataset.key)))
+            .toEqual(['analysis','angle-pair','original'])
+        }else{
+          for(const tab of [movement?'analysis':'angle-trace','angle-heat']){
+            await control(tab).click()
+            expect(await host.locator('.rate-basis').textContent()).toContain(formula)
+          }
         }
-        await control('analysis').click()
+        await control(ledger).click()
       }
       await page.setViewportSize({width:240,height:400})
       await control('angle-pair').click()

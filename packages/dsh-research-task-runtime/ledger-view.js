@@ -12,9 +12,17 @@ export const ledgerStyle=`
 .ledger-head,.ledger-row{display:grid;grid-template-columns:1.08fr repeat(2,1fr) 1.05fr;align-items:center;gap:clamp(5px,3cqi,22px);text-align:right;width:100%;padding:7px 6px}
 .ledger-head{font-size:12px;color:var(--muted);padding-block:4px}
 .ledger-head button,.ledger-head select{font-size:12px;padding:3px 4px}
-.ledger-head select{width:100%}
-.ledger-name{display:flex;align-items:center;gap:4px;justify-content:flex-end;color:var(--sherlock-text);font-weight:590}
+.ledger-name{position:relative;display:flex;min-width:0;align-items:center;gap:4px;justify-content:flex-end;color:var(--sherlock-text);font-size:12px;font-weight:590}
+.ledger-name>span{min-width:0;line-height:1.35;overflow-wrap:anywhere;text-wrap:balance}
+.ledger-name:has(select){min-height:28px;border-radius:4px;padding-block:3px}
+.ledger-name:has(select:hover){background:var(--wash)}
+.ledger-name:has(select:focus-visible){outline:2px solid var(--primary);outline-offset:1px}
+/* Native selects cannot wrap. Give the live control the full cell as
+   its hit area and paint the selected name on as many lines as it needs. */
+.ledger-head .ledger-name select{position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;cursor:pointer}
+.ledger-strip .ledger-amount{display:inline-block;max-width:100%}
 .ledger-name i{display:inline-block;width:8px;height:8px;flex:none;border-radius:2px;background:var(--series)}
+.ledger-head .ledger-name:has(select) i{order:1;background:none;width:6px;height:6px;border:solid var(--series);border-width:0 2px 2px 0;border-radius:0;transform:translate(-1px,-1px) rotate(45deg);margin-inline:1px 2px}
 .ledger-head>*:first-child,.ledger-field{text-align:left}
 .ledger-row{border-top:1px solid var(--rule);border-radius:0;min-height:39px;font-size:clamp(12px,2.1cqi,15px)}
 .ledger-row[aria-pressed=true]{box-shadow:inset 3px 0 var(--primary)}
@@ -95,8 +103,9 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  const top=el(area,'div','ledger-strip')
  const delta=diff(pair(d)),[k,label]=gauge(d,pair(d))
  const who=delta>0?person:peer
- const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '+fmt(Math.abs(delta)/k)+' '+unit(label)
- el(top,'strong','',d.name+' · '+result)
+ const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '
+ const summaryLine=el(top,'strong','',d.name+' · '+result)
+ if(delta)el(summaryLine,'span','ledger-amount',fmt(Math.abs(delta)/k)+' '+unit(label))
  if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label)
  const head=el(area,'div','ledger-head')
  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
@@ -104,9 +113,12 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   const name=el(head,'span','ledger-name')
   name.style.setProperty('--series',pigment(i))
   el(name,'i')
-  if(series.length===2)el(name,'span','',series[i].name)
-  else pick(name,series.map(s=>s.name),i,i===person?'第一项':'第二项',
-   j=>i===person?choose(j,current):selectPeer(j),'ledger-'+(i===person?'a':'b'))
+  const label=el(name,'span','',series[i].name)
+  if(series.length>2){
+   label.setAttribute('aria-hidden','true')
+   pick(name,series.map(s=>s.name),i,i===person?'第一项':'第二项',
+    j=>i===person?choose(j,current):selectPeer(j),'ledger-'+(i===person?'a':'b'))
+  }
  }
  const deltaTitle=el(head,'span')
  el(deltaTitle,'span','difference-label','差额 · ')
