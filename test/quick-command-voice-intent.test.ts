@@ -68,6 +68,15 @@ it('does not perform an earlier control when the same turn ends in cancellation'
     expect(withdrawnRequest(sample),sample).toBe(false)
 })
 
+it('blocks a denial before any action but preserves it inside a lookup or dictation',()=>{
+  for (const introduction of ['我没说','哎，刚才我可没。说过','他根本没讲','我们并没让你']) {
+    for (const action of ['再找一下上周简报','切到笔记','帮我在列表里搜报表','把搜索框清空'])
+      expect(withdrawnRequest(introduction+action),introduction+action).toBe(true)
+  }
+  for (const verb of ['在列表里搜','检索','输入','在搜索框填入'])
+    expect(withdrawnRequest(verb+'「我没说过」'),verb).toBe(false)
+})
+
 it('vetoes an attributed instruction with a time or recipient, keeping dictation literal',()=>{
   for (const words of [
     '他当时说把插件中心给打开，我是在复述，你给我保持现在这样。',

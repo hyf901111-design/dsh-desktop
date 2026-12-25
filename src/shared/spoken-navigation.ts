@@ -94,6 +94,9 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // Denial can precede a perfectly formed request. Test the opening
+  // only. The same words can be the literal subject of a search.
+  if (/^(?:嗯|诶|哎|唉|嘿|喂|对了|那个|等下|不是|不对|刚才|刚刚|方才|之前|上次|其实|我们?|[他她]们?|你们?|人家|也|可|还|根本|并|真的|又|压根){0,8}(?:没(?:有)?|从没(?:有)?)(?:说|讲|提到|让你|请你|要求|吩咐|指示)/u.test(compact)) return true
   // A courtesy phrase may start the quoted request. Do not strip it and
   // then clear the live list. Keep words in a search or a dictation literal.
   if (/^(?:嗯|那个|哎|对了){0,2}(?:刚才|刚刚|之前|方才|上次)(?:我们?|你|他|她)?(?:说|讲|提到)(?:过|的|了)?(?:顺手|顺便|劳驾|麻烦|给我|帮我|替我|来吧|赶紧)/u.test(compact)) return true
