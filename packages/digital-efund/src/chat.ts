@@ -74,7 +74,9 @@ function taskHtml(task: Task) {
   const count = task.parts.filter((p) => p.answer).length
   const queued = task.parts.filter((p) => p.status === 'queued').length
   const stopped = task.parts.filter((p) => p.status === 'stopped').length
-  const attention = task.parts.filter((p) => !active(p) && !p.answer && p.status !== 'stopped').length
+  const attention = task.parts.filter(
+    (p) => !active(p) && !p.answer && p.status !== 'stopped' && p.status !== 'closed',
+  ).length
   const batchTime = task.resumeAt
     ? new Date(task.resumeAt).toLocaleTimeString('zh-CN', { hour12: false })
     : ''
@@ -674,7 +676,11 @@ export function mountChat(
         return
       }
       if (peer) return select(peer)
-      if (button.dataset.stop) return act({ action: 'stop', id: button.dataset.stop }, 'chat')
+      if (button.dataset.stop) {
+        const task = state?.jobs.find((j) => j.id === button.dataset.stop)
+        if (task && !task.stopped) return act(control(task, 'stop'), 'chat')
+        return
+      }
       if (retry) return act({ action: 'retry', id: job, part: retry }, 'chat')
       if (summary) {
         const task = state?.jobs.find((j) => j.id === summary)

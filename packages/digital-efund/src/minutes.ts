@@ -1,6 +1,7 @@
 import { reportBody, reviewNote } from './report'
 import { portrait } from './identity'
 import {
+  active,
   advanceLabel,
   changedReport,
   reportTitle,
@@ -120,15 +121,40 @@ function history(job: Task) {
 // The resident conversation reads continuously. Keep the individual handoffs
 // available without repeating every participant underneath their spoken reply.
 function advance(job: Task) {
-  if (!job.mayAdvance || job.stopped) return ''
-  const pending = job.parts.filter((p) => p.status === 'waiting')
+  if (job.mayAdvance === undefined || job.stopped || job.writing || job.round === 'minutes') return ''
+  const pending = job.parts.filter(active)
+  if (!pending.length) return ''
+  const waitingOnPrior = (p: Reply) =>
+    p.status === 'queued' &&
+    job.past?.some((t) => t.parts.some((old) => old.agent.id === p.agent.id && active(old)))
   const people = pending
-    .map((p) => esc(p.agent.name) + (p.agent.owner && !p.agent.mine ? '（' + esc(p.agent.owner) + '）' : ''))
+    .map((p) => {
+      const who = esc(p.agent.name) + (p.agent.owner && !p.agent.mine ? '（' + esc(p.agent.owner) + '）' : '')
+      return (
+        who +
+        (waitingOnPrior(p)
+          ? ' · 上轮待回复'
+          : p.status === 'queued'
+            ? ' · 待发送'
+            : p.status === 'sending'
+              ? ' · 发送中'
+              : '')
+      )
+    })
     .join('、')
-  const note =
-    job.round === 'discussion' ? '只给已发言者分工，其他人本轮跳过。' : '仍会接收迟到的交付，稍后可更新汇总。'
-  return `<details class="awaiting" data-item="${esc(job.id)}-${job.round}"><summary>${pending.length} 位尚未回复</summary><div class="note">${people}<br>${note}</div></details>
-    <button type="button" class="action" data-room="advance">${advanceLabel(job)}</button>`
+  const note = job.mayAdvance
+    ? job.round === 'discussion'
+      ? '只给已发言者分工，其他人本轮跳过。'
+      : '仍会接收迟到的交付，稍后可更新汇总。'
+    : '停止后不再发送后续任务，已发消息不会撤回。'
+  const label = pending.every((p) => p.status === 'waiting') ? '位尚未回复' : '位进行中'
+  const advance = job.mayAdvance
+    ? '<button type="button" class="action" data-room="advance">' + advanceLabel(job) + '</button>'
+    : ''
+  return `<details class="awaiting" data-item="${esc(job.id)}-${job.interventions?.length ?? 0}-${job.round}"><summary>${pending.length} ${label}</summary>
+    <div class="note">${people}<br>${note}</div>
+    <button type="button" class="action" data-room="stop" title="已发出的消息不会撤回，仍可接收答复">停止本次协作</button>
+    </details>${advance}`
 }
 
 function handoffs(job: Task) {

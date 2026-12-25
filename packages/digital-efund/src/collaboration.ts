@@ -87,6 +87,7 @@ export const labels: Record<string, string> = {
   recalled: '已撤回',
   unavailable: '处理失败',
   stopped: '已停止',
+  closed: '已停止等待',
   skipped: '未下发',
 }
 export function meetingCue(task: Task | undefined, people: Identity[]): Directive | undefined {

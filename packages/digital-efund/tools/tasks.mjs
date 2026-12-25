@@ -26,18 +26,30 @@ const answered = (p) => p.status === 'answered' && !!p.answer
 const delivered = (job) => job.parts.filter(answered)
 const watching = (p) =>
   p.status === 'waiting' ||
-  (p.deferred && !p.answer && ['overdue', 'skipped'].includes(p.status) && Date.now() - p.since < 180000)
+  (!p.answer &&
+    Date.now() - p.since < 180000 &&
+    (p.status === 'closed' || (p.deferred && ['overdue', 'skipped'].includes(p.status))))
 
-// A participant can shorten a wait, never the approval or delivery phase.
-// A queued/throttled seat has not had its chance to respond yet.
+// A queued send normally cannot be skipped. One exception is an amendment
+// held back solely by an acknowledged, unanswered earlier turn at that seat.
+// Never jump an in-flight send, a rate limit, or a fresh amendment.
+function previousWait(job, part) {
+  for (const turn of job.past ?? []) {
+    const pending = turn.parts.find((p) => p.agent.id === part.agent.id && active(p))
+    if (pending) return pending
+  }
+}
+function readyToSkip(job, part) {
+  if (part.status === 'waiting') return Date.now() - part.since >= 15000
+  if (part.status !== 'queued' || part.throttled || job.round !== 'discussion') return false
+  const since = job.interventions?.at(-1)?.at
+  const prior = previousWait(job, part)
+  return !!since && prior?.status === 'waiting' && Date.now() - Math.max(prior.since, since) >= 15000
+}
 function mayAdvance(job) {
   if (job.stopped || job.target !== '*' || job.writing || job.summary || job.round === 'minutes') return false
   const waiting = job.parts.filter(active)
-  return (
-    waiting.length > 0 &&
-    waiting.every((p) => p.status === 'waiting' && Date.now() - p.since >= 15000) &&
-    job.parts.some(answered)
-  )
+  return waiting.length > 0 && waiting.every((p) => readyToSkip(job, p)) && job.parts.some(answered)
 }
 
 function matchesRound(job, data) {
@@ -372,6 +384,14 @@ export class Office {
         ensure(valid(), changed, 409)
         const discussing = job.round === 'discussion'
         for (const p of job.parts) {
+          if (p.status === 'queued') {
+            // Only a previousWait seat can be queued at this point. Its
+            // correlated reply still belongs to that earlier round.
+            previousWait(job, p).status = 'closed'
+            p.status = 'skipped'
+            p.error = '上一轮尚未回复，本轮未发送。'
+            continue
+          }
           if (p.status !== 'waiting') continue
           // Keep listening for correlated replies for the normal window.
           // No re-delivery, no extra work for people outside the cutoff.
@@ -387,8 +407,9 @@ export class Office {
         const job = this.jobs.find((j) => j.id === data.id)
         ensure(job, '未找到任务。', 404)
         ensure(
-          data.revision === undefined || data.revision === (job.interventions?.length ?? 0),
-          '会议已进入新一轮。',
+          (data.revision === undefined || data.revision === (job.interventions?.length ?? 0)) &&
+            (data.round === undefined || data.round === job.round),
+          '会议进度已变化，请核对后再试。',
           409,
         )
         // Already accepted messages are never retracted or re-sent.
@@ -400,6 +421,11 @@ export class Office {
           if (inDiscussion(job)) job.round = 'cancelled'
           job.stopped = true
           job.writing = false
+          // A stopped meeting no longer occupies a seat in a new task. Keep
+          // the original reply IDs under observation without resending.
+          if (job.mode === 'meeting')
+            for (const turn of rounds(job))
+              for (const p of turn.parts) if (p.status === 'waiting') p.status = 'closed'
           for (const p of job.parts) {
             if (p.status === 'queued' || (p.status === 'sending' && !p.committed)) {
               p.status = 'stopped'
@@ -507,7 +533,7 @@ export class Office {
         if (part.status !== 'queued') continue
         // Let each seat finish a committed delivery before asking it again.
         // Other seats can start the amended task immediately.
-        if (job.past?.some((r) => r.parts.some((p) => p.agent.id === part.agent.id && active(p)))) continue
+        if (previousWait(job, part)) continue
         if (!part.agent.mine) {
           const deadline = this.budget.next()
           if (deadline) {
@@ -580,7 +606,8 @@ export class Office {
       part.committed = true
       await this.link.deliver(to, part.id, text)
       part.since = Date.now()
-      if (!part.answer && part.status !== 'recalled') part.status = 'waiting'
+      if (!part.answer && part.status !== 'recalled')
+        part.status = job.stopped && job.mode === 'meeting' ? 'closed' : 'waiting'
       this.watch()
     } catch (e) {
       if (e.status === 401) this.expired = true

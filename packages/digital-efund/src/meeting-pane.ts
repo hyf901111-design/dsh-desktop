@@ -120,6 +120,7 @@ export class MeetingPane {
             this.reading = action
             this.render(true)
             break
+          case 'stop':
           case 'advance':
           case 'summarize':
           case 'retryPart':
@@ -150,11 +151,27 @@ export class MeetingPane {
       )
   }
   private position() {
-    if (this.latest)
-      this.latest.hidden =
-        !this.state?.job ||
-        this.feed.hidden ||
-        this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 60
+    const bottom = this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 35
+    const job = this.state?.job
+    if (this.latest) this.latest.hidden = !job || this.feed.hidden || bottom
+    if (
+      job &&
+      !this.state?.sample &&
+      !this.feed.hidden &&
+      done(job) &&
+      (this.reading === 'result' || (this.side && this.reading === 'discussion' && bottom))
+    ) {
+      const id = [
+        job.id,
+        job.interventions?.length ?? 0,
+        job.reportedAt,
+        job.parts.filter((p) => p.answer).length,
+      ].join('#')
+      if (this.lastRead !== id) {
+        this.lastRead = id
+        void this.request({ action: 'read', id: job.id }).catch(() => {})
+      }
+    }
   }
   fillDraft(value: string) {
     this.composer.fillDraft(value)
@@ -294,18 +311,6 @@ export class MeetingPane {
     }
     this.indicate(label, speaker)
     this.position()
-    if (
-      job &&
-      !sample &&
-      done(job) &&
-      (this.reading === 'result' || (this.side && this.reading === 'discussion' && pinned))
-    ) {
-      const id = job.id + '#' + (job.interventions?.length ?? 0)
-      if (this.lastRead !== id) {
-        this.lastRead = id
-        void this.request({ action: 'read', id: job.id }).catch(() => {})
-      }
-    }
   }
   private welcome() {
     const { connected, problem, faces, total } = this.state!
