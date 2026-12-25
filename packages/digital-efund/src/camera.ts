@@ -174,6 +174,17 @@ export class Tour {
     this.manual = false
     this.move(this.fitRoom(), 775)
   }
+  // A deliberate click on a group avatar can point to someone outside
+  // the current crop. Keep the user's framing if the head is already visible.
+  reveal(head: T.Vector3) {
+    if (this.panel) return
+    const point = head.clone().project(this.camera)
+    if (!this.duration && Math.abs(point.x) < 0.88 && point.y > -0.71 && point.y < 0.7 && Math.abs(point.z) <= 1)
+      return
+    this.visit.leave()
+    this.manual = true
+    this.move({ ...this.end, framing: 0, x: head.x, y: head.y, z: head.z }, 410)
+  }
   reframe() {
     if (this.panel && !this.manual) this.move(this.fitRoom(), 320)
   }
@@ -278,8 +289,7 @@ export class Tour {
       moving: t < 1,
       eye: false,
       meeting:
-        (offset > 0.39 && x < -1.93) ||
-        (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),
+        (offset > 0.39 && x < -1.93) || (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),
       closeUp: clamp((12 - height) / 6, 0, 1),
     }
   }
@@ -307,8 +317,7 @@ export class Tour {
       return
     }
     const p = { ...(ms ? this.end : this.view) }
-    const follow =
-      this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
+    const follow = this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
     p.yaw += yaw
     p.pitch = clamp(p.pitch + pitch, 0.282, 1.305)
     if (follow) p.height = floorSize(p.yaw, p.pitch, this.aspect, this.available)

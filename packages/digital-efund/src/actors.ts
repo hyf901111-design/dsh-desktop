@@ -151,10 +151,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         const r = 0.072 + 0.009 * Math.sin(3 * time - w.phase)
         dot.makeScale(r, r, r).setPosition(p.x, rig.face.position.y + 0.632, p.z)
         signal.setMatrixAt(signal.count++, dot)
-      } else if (
-        speaking ||
-        (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')
-      ) {
+      } else if (speaking || (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')) {
         for (let j = -1; j <= 1; j++) {
           const wave = Math.pow((Math.cos(5 * time - w.phase - j * 1.26) + 1) * 0.5, 3)
           const r = 0.035 + wave * 0.023
@@ -191,5 +188,9 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     }
     return others
   }
-  return { assign, update, pick, remove, head, otherHeads }
+  function greet(index: number) {
+    const worker = floors.visible.workers[index]
+    if (worker && !worker.journey && !worker.conversing) worker.greetAt = worker.lastFrame
+  }
+  return { assign, update, pick, remove, head, otherHeads, greet }
 }

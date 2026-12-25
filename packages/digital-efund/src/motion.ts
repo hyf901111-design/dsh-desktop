@@ -177,8 +177,14 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const glance = (t * 1.19) % (6.91 + actor.energy * 2.55)
   look += effort * (1 - speech) * ease(0.35, 0.69, 1.52, 2.25, glance) * (actor.index % 2 ? 1 : -1) * 0.131
   look += (kind === 'coffee' ? (p.place.x < 7 ? 1 : -1) * 0.36 : 0) * (1 - sip) * effort
+  // Look up from the desk, acknowledge the visitor and settle back into
+  // the current pose, without interrupting a stride or a meeting gesture.
+  const greeting = time - actor.greetAt
+  const hello = ease(0, 0.37, 1.21, 1.86, greeting) * work * (1 - speech)
   if (actor.focus) look *= 0.5
+  look += hello * actor.handedness * 0.34
   const nod =
+    hello * (-0.29 + 0.16 * ease(0.46, 0.68, 0.73, 1.05, greeting)) +
     0.019 * sin(t * 1.41) +
     0.092 * agree +
     speech * (0.059 * accent - 0.046 * opening + 0.019 * sin(5 * phrase)) +

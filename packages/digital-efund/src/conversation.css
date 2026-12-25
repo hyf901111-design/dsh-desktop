@@ -815,3 +815,249 @@ details.plan {
     padding: 9px 12px;
   }
 }
+
+/* The chat workspace's message layout, with narrower insets for the
+   resident pane. The enclosing document keeps the native panel material. */
+:root {
+  --im-bubble: #f1f1f3;
+  --im-own: #e9eaf3;
+}
+:root[data-odyssey-theme='dark'] {
+  --im-bubble: #2c2c2c;
+  --im-own: #323239;
+}
+.im-time-divider {
+  display: block;
+  margin: 12px 0 17px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.im-message,
+.im-message.speech {
+  --sender-offset: 0px;
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: flex-start;
+  margin: 0 0 17px;
+}
+.im-message[data-mine='true'] {
+  flex-direction: row-reverse;
+}
+.im-message:has(.im-sender) {
+  --sender-offset: 20px;
+}
+.im-message:has(+ .im-message[data-continued='true']) {
+  margin-bottom: 6px;
+}
+.im-message[data-continued='true']:before {
+  content: '';
+  flex: 0 0 28px;
+}
+.im-message-avatar,
+.im-message-avatar.portrait,
+.im-message-avatar.portrait svg {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+}
+.im-message-avatar {
+  margin-top: var(--sender-offset);
+}
+.im-message-avatar.self {
+  display: grid;
+  place-items: center;
+  color: var(--secondary);
+  font-size: 12px;
+  background: var(--im-own);
+}
+button.im-message-avatar:hover {
+  box-shadow: 0 0 0 2px var(--line);
+}
+.im-message > .im-message-body,
+.im-message.speech > .im-message-body {
+  display: block;
+  min-width: 0;
+  max-width: min(80%, calc(100% - 36px));
+}
+.im-message:has(.mention-speaker) .im-message-body {
+  max-width: min(80%, calc(100% - 62px));
+}
+.im-sender {
+  display: block;
+  height: 16px;
+  margin-bottom: 4px;
+  line-height: 16px;
+  font-size: 12px;
+  color: var(--secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.im-sender strong {
+  font-weight: 500;
+}
+.im-sender span {
+  color: var(--muted);
+  margin-left: 7px;
+}
+.im-bubble-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+.im-message[data-mine='true'] .im-bubble-stack {
+  align-items: flex-end;
+}
+.im-bubble.words {
+  padding: 10px 13px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 15px;
+  background: var(--im-bubble);
+  font: 400 14px/22px var(--ui-font);
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.im-message[data-mine='true'] .im-bubble {
+  background: var(--im-own);
+}
+.im-bubble-stack .note {
+  margin: 0;
+}
+.im-message.speech[data-talking] .im-bubble {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.im-message .mention-speaker {
+  width: 22px;
+  font-size: 15px;
+  height: 25px;
+  margin-top: calc(var(--sender-offset) + 6px);
+  margin-left: -4px;
+  color: var(--secondary);
+  opacity: 0;
+  flex: none;
+}
+.im-message:is(:hover, :focus-within) .mention-speaker,
+.im-message:is(:hover, :focus-within) .action.forward {
+  opacity: 1;
+}
+#meeting[data-readonly] .mention-speaker {
+  display: none;
+}
+.im-message .action.forward {
+  height: 18px;
+  padding-inline: 3px;
+  font-size: 12px;
+  opacity: 0;
+}
+@media (hover: none) {
+  .im-message .mention-speaker,
+  .im-message .action.forward {
+    opacity: 1;
+  }
+}
+.thread-status {
+  text-align: end;
+  font-size: 12px;
+  color: var(--secondary);
+  margin: -10px 36px 12px 0;
+}
+#room-actions {
+  gap: 2px;
+}
+#room-actions svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#room-actions button:has(svg) {
+  width: 27px;
+  padding: 0;
+}
+#panel .group-back {
+  margin-inline: -4px 6px;
+  color: var(--compose-fg);
+}
+#panel[data-view='peer'] {
+  padding-bottom: 0;
+}
+#panel .scene-reply {
+  margin: 5px auto 0;
+  color: var(--secondary);
+  padding: 6px 14px;
+  font-size: 13px;
+}
+#panel .scene-reply:before {
+  content: '←';
+  line-height: 1;
+}
+#feedback .im-mentions {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 3;
+  width: min(100%, 280px);
+  max-height: min(294px, 43vh);
+  background: var(--compose-bg);
+  color: var(--compose-fg);
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: 12px;
+  box-shadow: 0 4px 21px rgb(0 0 0 / 13%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.im-mentions button {
+  display: flex;
+  width: 100%;
+  justify-content: start;
+  padding: 6px;
+  gap: 9px;
+}
+.im-mentions button[aria-selected='true'] {
+  background: var(--compose-hover);
+}
+.im-mentions button small {
+  margin-left: auto;
+}
+.im-mentions > small {
+  display: block;
+  padding: 5px 7px;
+}
+#feedback .feedback-tools button[aria-label='提及群成员'] {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0;
+  width: 28px;
+}
+@media (max-width: 340px) {
+  #room-type {
+    font-size: 11px;
+  }
+  #meeting header > div {
+    gap: 4px;
+  }
+  #meeting header h2 {
+    font-size: 14px;
+  }
+  #audience {
+    flex-basis: 100%;
+    margin-left: 6px;
+  }
+  #audience:empty {
+    display: none;
+  }
+}

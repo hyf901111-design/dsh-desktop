@@ -15,6 +15,7 @@
   <div id="hint" role="tooltip" hidden></div>
   <button type="button" id="meeting-pin" hidden></button>
   <div id="speech-balloon" aria-hidden="true" hidden><b></b><span></span></div>
+  <button type="button" id="quick-reply" hidden aria-live="polite" aria-atomic="true"><b></b><span></span><i aria-hidden="true"></i></button>
   <aside id="meeting" hidden aria-label="会议室">
     <header>
       <div><h2>会议室</h2><span id="room-type"></span></div>
@@ -38,6 +39,7 @@
   </aside>
   <section id="dock" aria-label="主智能体协作">
     <section id="panel" hidden aria-label="对话"></section>
+    <div id="quick-notice" role="status" hidden></div>
     <form id="composer" class="composer" autocomplete="off">
       <button type="button" id="recipient" aria-label="选择主智能体" aria-expanded="false"><span id="portraits" aria-hidden="true"></span><span id="who" class="clip">全体</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
       <textarea rows="1" wrap="off" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>

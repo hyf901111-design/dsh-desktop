@@ -111,6 +111,7 @@ export class Worker {
   speed: number
   phase: number
   lastFrame = 0
+  greetAt = -Infinity
   emphasis = 0
   talking = false
   speechStart = 0

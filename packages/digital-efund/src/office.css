@@ -71,6 +71,25 @@ noscript {
   backdrop-filter: blur(12px);
   border-radius: 17px;
 }
+/* One translucent surface. Use an opaque fallback when the renderer
+   cannot sample the scene behind the toolbar. */
+:root {
+  --glass: rgb(255 255 255 / 63%);
+  --glass-rim: rgb(255 255 255 / 78%);
+  --glass-border: rgb(23 36 54 / 10%);
+  --glass-text: #292b2f;
+  --glass-muted: #52565c;
+  --reply-bg: rgb(255 255 255 / 96%);
+}
+:root[data-night],
+:root[data-odyssey-theme='dark'] {
+  --glass: rgb(37 38 41 / 62%);
+  --glass-rim: rgb(255 255 255 / 14%);
+  --glass-border: rgb(0 0 0 / 18%);
+  --glass-text: #f1f2f4;
+  --glass-muted: #c2c6ce;
+  --reply-bg: rgb(43 45 50 / 97%);
+}
 /* Keep the office controls in one row, independently of the conversation editor. */
 #composer {
   grid-template-columns: auto minmax(0, 1fr) 30px;
@@ -78,6 +97,138 @@ noscript {
   align-items: center;
   column-gap: 8px;
   padding: 8px;
+  color: var(--glass-text);
+  --compose-muted: var(--glass-muted);
+  border-radius: 15px;
+  box-shadow:
+    inset 0 0 0 1px var(--glass-rim),
+    0 0 0 1px var(--glass-border),
+    0 5px 18px rgb(11 22 42 / 9%);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #composer {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    backdrop-filter: blur(22px) saturate(145%);
+  }
+}
+#composer:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--glass-rim),
+    0 0 0 1px color-mix(in srgb, var(--compose-fg) 23%, transparent),
+    0 6px 20px rgb(11 22 42 / 12%);
+}
+#quick-reply,
+#quick-notice {
+  color: var(--glass-text);
+  background: var(--reply-bg);
+  font: 400 14px/1.5 var(--ui-font);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    0 5px 18px rgb(11 22 42 / 13%);
+  border-radius: 15px;
+  padding: 9px 13px;
+  overflow-wrap: anywhere;
+}
+#quick-notice {
+  width: fit-content;
+  max-width: min(100%, 420px);
+  margin: 0 auto 8px;
+  font-size: 13px;
+}
+#quick-reply {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: block;
+  width: max-content;
+  max-width: min(254px, calc(100vw - 20px));
+  text-align: left;
+}
+#quick-reply b {
+  display: block;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--glass-muted);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#quick-reply span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+#quick-reply[data-kind='hello'] {
+  padding: 6px 12px;
+}
+#quick-reply[data-kind='hello'] b,
+#quick-reply[data-kind='waiting'] b {
+  display: inline-block;
+  max-width: min(142px, 42vw);
+  vertical-align: middle;
+  font-size: 13px;
+  color: inherit;
+}
+#quick-reply[data-kind='hello'] span {
+  display: inline;
+  vertical-align: middle;
+  font-size: 12px;
+  margin-left: 7px;
+  color: var(--glass-muted);
+}
+#quick-reply[data-kind='waiting'] span {
+  display: none;
+}
+#quick-reply[data-kind='waiting'] i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  margin: 0 7px 0 15px;
+  color: var(--glass-muted);
+  background: currentColor;
+  box-shadow:
+    -7px 0,
+    7px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #quick-reply[data-kind='waiting'] i {
+    animation: answering 1.15s ease-in-out infinite;
+  }
+  @keyframes answering {
+    0%,
+    100% {
+      box-shadow:
+        -7px -2px,
+        7px 1px;
+      opacity: 0.55;
+    }
+    50% {
+      box-shadow:
+        -7px 1px,
+        7px -2px;
+      opacity: 1;
+    }
+  }
+}
+#quick-reply:after {
+  position: absolute;
+  content: '';
+  left: var(--pointer);
+  top: 100%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top: 8px solid var(--reply-bg);
+  border-bottom: 0;
+}
+#quick-reply[data-below]:after {
+  top: auto;
+  bottom: 100%;
+  transform: translateX(-50%) rotate(180deg);
 }
 #message {
   grid-column: 2;

@@ -10,6 +10,7 @@ import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
 import type { mountChat } from './chat'
 import { Rehearsal, cast } from './rehearsal'
 import { makeDisplay } from './meeting-display'
+import { SpeechBubble } from './speech-bubble'
 import { placeSpeakerMark } from './speaker-mark'
 
 const get = (id: string) => document.getElementById(id)!
@@ -18,6 +19,7 @@ type ChatActions = ReturnType<typeof mountChat>
 
 export class Room {
   private panel = get('meeting')
+  private reply: SpeechBubble
   private pin = get('meeting-pin')
   private pane?: MeetingPane
   private side?: MessagePort
@@ -29,6 +31,8 @@ export class Room {
   private markOffset?: { x: number; y: number }
   private wall: ReturnType<typeof makeDisplay>
   private state!: OfficeState
+  private findPerson = ''
+  private starting = false
   private selected = ''
   private guide = false
   private sample?: Rehearsal
@@ -46,6 +50,7 @@ export class Room {
     private resume: () => void,
   ) {
     this.wall = makeDisplay(wall)
+    this.reply = new SpeechBubble(staff, signal)
     const takeControl = () => (this.guide = false)
     window.addEventListener('pointerdown', takeControl, { signal })
     window.addEventListener('wheel', takeControl, { signal, passive: true })
@@ -70,7 +75,7 @@ export class Room {
       this.sideVisible = false
       port.onmessage = ({ data }) => {
         if (data?.kind === 'teamDraft') {
-          if (this.sideVisible && !this.current) this.chat().setTeamDraft(data.value)
+          if (this.sideVisible && !this.job) this.chat().setTeamDraft(data.value)
           return
         }
         if (data?.thread) {
@@ -130,7 +135,7 @@ export class Room {
     )
   }
   shareDraft(value: string) {
-    if (!this.current) this.side?.postMessage({ kind: 'teamDraft', value })
+    if (!this.job) this.side?.postMessage({ kind: 'teamDraft', value })
   }
   get isOpen() {
     return this.focused
@@ -142,6 +147,7 @@ export class Room {
     return this.sample?.task ?? this.state.meetings.at(-1)
   }
   private get job() {
+    if (this.starting) return
     return this.state.meetings.find((task) => task.id === this.selected) ?? this.current
   }
   private async handle(req: PaneRequest) {
@@ -169,7 +175,25 @@ export class Room {
         break
       case 'members':
         this.close()
-        this.chat().members()
+        this.chat().participants()
+        break
+      case 'locate':
+        if (!req.id || !this.job?.parts.some((p) => p.agent.id === req.id)) return
+        if (this.sample) this.open()
+        else {
+          this.close()
+          this.findPerson = req.id
+          this.chat().locate(req.id)
+        }
+        break
+      case 'new':
+      case 'back':
+        if (this.sample || !this.state.connected) return
+        this.close()
+        this.selected = ''
+        this.starting = req.action === 'new'
+        this.render(true)
+        this.side?.postMessage({ kind: 'focus' })
         break
       case 'team':
         this.close()
@@ -196,12 +220,12 @@ export class Room {
         return
       case 'post': {
         const change = req.change
-        if (!change.id && !this.current && this.state.connected) {
+        if (!change.id && !this.job && this.state.connected) {
           this.close()
           await this.chat().propose(change.text)
           return
         }
-        if (!this.current || change.id !== this.current.id || this.current.stopped)
+        if (!this.current || this.job !== this.current || change.id !== this.current.id || this.current.stopped)
           throw Error('会议已切换，请核对后再发言。')
         this.viewed = ''
         this.resume()
@@ -214,6 +238,10 @@ export class Room {
     }
   }
   setState(next: OfficeState) {
+    if (this.state?.meetings.at(-1)?.id !== next.meetings.at(-1)?.id || !next.connected) {
+      this.starting = false
+      this.selected = ''
+    }
     if (this.state && this.state.connected !== next.connected) {
       this.close()
       this.sample = undefined
@@ -231,6 +259,11 @@ export class Room {
       ? new Set(this.sample.task.parts.filter((p) => !p.answer).map((p) => p.agent.id))
       : this.state.working
     this.staff.assign(actors, this.state.selected, busy, job)
+    const speech = this.sample ? undefined : this.state.speech
+    this.reply.bind(
+      speech,
+      actors.findIndex((person) => person.id === speech?.id),
+    )
     this.signature = '-'
     if (this.isOpen || this.side) this.render()
     this.request()
@@ -251,6 +284,7 @@ export class Room {
   open(id = '', guided = false) {
     if (!guided) this.guide = false
     this.chat().close()
+    this.starting = false
     this.selected = id
     const job = this.job
     if (job && done(job)) {
@@ -286,8 +320,7 @@ export class Room {
     if (job.id === this.progress?.id) {
       const { phase, present, total } = this.progress
       if (phase === 'working' || phase === 'complete') return 'work'
-      if (phase === 'returning' || (phase === 'gathering' && waitingForCompany(present.length, total)))
-        return 'floor'
+      if (phase === 'returning' || (phase === 'gathering' && waitingForCompany(present.length, total))) return 'floor'
     } else if (!done(job)) return 'floor'
     return 'meeting'
   }
@@ -314,8 +347,7 @@ export class Room {
     if (current && current.phase === 'gathering')
       return floor + '集合中  ' + current.present.length + ' / ' + current.total
     if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
-    if (current?.phase === 'returning')
-      return floor + '回工位  ' + current.seated.length + ' / ' + current.total
+    if (current?.phase === 'returning') return floor + '回工位  ' + current.seated.length + ' / ' + current.total
     return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
   }
   private activeSpeaker() {
@@ -359,6 +391,8 @@ export class Room {
     const job = this.job
     const value: PaneState = {
       job,
+      starting: this.starting,
+      audience: job ? job.parts.map((p) => p.agent) : (this.state.group ?? this.state.people),
       total: this.state.total,
       draft: !job && this.state.connected ? this.chat()?.teamDraft() : undefined,
       groupSize: this.state.group?.length,
@@ -427,8 +461,7 @@ export class Room {
         this.balloonId = turn.id
         this.markOffset = mark.offset
         const tail = Math.round(Math.max(-8, Math.min(8, -mark.offset.x))) + 'px'
-        if (this.bubble.style.getPropertyValue('--tail') !== tail)
-          this.bubble.style.setProperty('--tail', tail)
+        if (this.bubble.style.getPropertyValue('--tail') !== tail) this.bubble.style.setProperty('--tail', tail)
         const transform = 'translate3d(' + mark.x + 'px,' + mark.y + 'px,0) translate(-50%,-50%)'
         if (this.bubble.style.transform !== transform) this.bubble.style.transform = transform
       }
@@ -445,8 +478,7 @@ export class Room {
       this.balloonId = turn.id
       const words = [...turn.answer.replace(/\s+/g, ' ').trim()]
       this.bubble.querySelector('b')!.textContent = turn.agent.name
-      this.bubble.querySelector('span')!.textContent =
-        words.slice(0, 32).join('') + (words.length > 32 ? '…' : '')
+      this.bubble.querySelector('span')!.textContent = words.slice(0, 32).join('') + (words.length > 32 ? '…' : '')
     }
     this.bubble.hidden = false
     const w = this.bubble.offsetWidth
@@ -454,14 +486,16 @@ export class Room {
     const transform = 'translate3d(' + Math.round(offset) + 'px,' + (y - 8) + 'px,0) translateY(-100%)'
     if (this.bubble.style.transform !== transform) {
       this.bubble.style.transform = transform
-      this.bubble.style.setProperty(
-        '--pointer',
-        Math.round(Math.max(12, Math.min(w - 12, x - offset))) + 'px',
-      )
+      this.bubble.style.setProperty('--pointer', Math.round(Math.max(12, Math.min(w - 12, x - offset))) + 'px')
     }
   }
   update(progress: FloorProgress | undefined, dt: number) {
     this.progress = progress
+    if (this.findPerson) {
+      const i = this.state.visible.findIndex((p) => p.id === this.findPerson)
+      if (i >= 0 && this.staff.head(i, anchor)) this.tour.reveal(anchor)
+      this.findPerson = ''
+    }
     const sample = this.sample
     if (sample && progress?.id === sample.task.id) {
       if (sample.advance(dt, progress)) this.assign()
@@ -479,6 +513,7 @@ export class Room {
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
     if (this.isOpen || this.side) this.status()
     this.balloon()
+    this.reply.frame(this.tour.camera, this.isOpen || !!this.sample)
     // The right conversation already shows this status and offers “看现场”.
     // Keep the room shortcut available when reading another tab or a private chat.
     const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active

@@ -96,15 +96,12 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       const area = scrollArea()
       const top = area.scrollTop
       const pinned = area.scrollHeight - area.clientHeight - top < 43
-      const expanded = new Set(
-        [...panel.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-ref')),
-      )
+      const expanded = new Set([...panel.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-ref')))
       const same = prev?.mode === data.mode && prev?.recipient === data.recipient
       panel.dataset.view = data.mode
       if (!same || prev?.html !== data.html) {
         panel.innerHTML = data.html
-        for (const d of panel.querySelectorAll('details'))
-          if (expanded.has(d.getAttribute('data-ref'))) d.open = true
+        for (const d of panel.querySelectorAll('details')) if (expanded.has(d.getAttribute('data-ref'))) d.open = true
         const filter = panel.querySelector<HTMLInputElement>('#search')
         if (filter) filterMembers(panel, filter.value)
       }
@@ -119,7 +116,11 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       }
       const scroller = scrollArea()
       scroller.scrollTop =
-        data.bottom || (data.mode === 'chat' && pinned) ? scroller.scrollHeight : same ? top : 0
+        data.bottom || ((data.mode === 'chat' || data.mode === 'peer') && pinned)
+          ? scroller.scrollHeight
+          : same
+            ? top
+            : 0
     },
     setDraft(revision: number, value: string) {
       if (state?.revision === revision && value !== field.value && document.activeElement !== field) {

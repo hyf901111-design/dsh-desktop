@@ -1,3 +1,4 @@
+import { groupSpeech, timeline } from './chat-timeline'
 import { reportBody, reviewNote } from './report'
 import { portrait } from './identity'
 import {
@@ -33,10 +34,8 @@ export function tabFor(job?: Task): Reading {
 export function actions(job: Task | undefined, sample: boolean, connected: boolean) {
   const button = (act: string, label: string, cls = '') =>
     `<button class="${cls}" type="button" data-room="${act}">${label}</button>`
-  if (!job)
-    return connected ? button('team', '发起协作', 'primary') : button('play', '演练一次协作', 'primary')
-  if (sample)
-    return done(job) ? button('play', '再演练一次') + button('end', '结束演练') : button('end', '结束演练')
+  if (!job) return connected ? button('team', '发起协作', 'primary') : button('play', '演练一次协作', 'primary')
+  if (sample) return done(job) ? button('play', '再演练一次') + button('end', '结束演练') : button('end', '结束演练')
   return button('team', '查看完整对话')
 }
 
@@ -57,7 +56,7 @@ function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
    ${retry && (p.status === 'failed' || p.status === 'overdue') ? `<button class="action" data-room="retryPart" data-part="${esc(p.id)}" type="button">${p.status === 'overdue' ? '重新检查答复' : '重试此分工'}</button>` : ''}</div></article>`
 }
 
-function amendment(turn: Turn, post?: Amendment) {
+function amendment(turn: Turn, post?: Amendment, say?: ReturnType<typeof timeline>) {
   if (!post) return ''
   const edited = post.edits
     .map((e) => {
@@ -66,6 +65,7 @@ function amendment(turn: Turn, post?: Amendment) {
       return '<div class="change"><b>' + esc(a?.name) + esc(by) + '</b>' + esc(e.brief) + '</div>'
     })
     .join('')
+  if (say) return say({ at: post.at, text: post.text, changes: edited })
   return (
     '<div class="amendment"><div class="caption"><strong>我</strong><span>第 ' +
     (post.revision + 1) +
@@ -80,11 +80,11 @@ function amendment(turn: Turn, post?: Amendment) {
     '</div></div>'
   )
 }
-function history(job: Task) {
+function history(job: Task, say?: ReturnType<typeof timeline>) {
   if (!job.past?.length) return ''
   const older = job.past
     .map((turn, i) => {
-      const who = amendment(turn, job.interventions?.[i - 1])
+      const who = amendment(turn, job.interventions?.[i - 1], say)
       const talk = discussion(turn)
         .filter((p) => p.answer)
         .sort(byTime)
@@ -101,7 +101,7 @@ function history(job: Task) {
         i +
         '">' +
         who +
-        talk.map((p) => entry(p, false)).join('') +
+        talk.map((p) => (say ? groupSpeech(say, p, job.created) : entry(p, false))).join('') +
         (turn.minutes
           ? '<div class="memo"><strong>当轮要点</strong><div>' + esc(turn.minutes) + '</div></div>'
           : '') +
@@ -117,7 +117,7 @@ function history(job: Task) {
       )
     })
     .join('')
-  return older + amendment(job, job.interventions?.at(-1))
+  return older + amendment(job, job.interventions?.at(-1), say)
 }
 // The resident conversation reads continuously. Keep the individual handoffs
 // available without repeating every participant underneath their spoken reply.
@@ -126,8 +126,7 @@ function advance(job: Task) {
   const pending = job.parts.filter(active)
   if (!pending.length) return ''
   const waitingOnPrior = (p: Reply) =>
-    p.status === 'queued' &&
-    job.past?.some((t) => t.parts.some((old) => old.agent.id === p.agent.id && active(old)))
+    p.status === 'queued' && job.past?.some((t) => t.parts.some((old) => old.agent.id === p.agent.id && active(old)))
   const people = pending
     .map((p) => {
       const who = esc(p.agent.name) + (p.agent.owner && !p.agent.mine ? '（' + esc(p.agent.owner) + '）' : '')
@@ -166,8 +165,7 @@ function timelineEnd(job: Task, connected: boolean) {
   if (job.round !== 'work') return ''
   const delivered = job.parts.filter((p) => p.answer).length
   const summary = job.summary
-    ? transcript(job, 'result', connected) +
-      '<button type="button" class="copy" data-room="copy">复制成果</button>'
+    ? transcript(job, 'result', connected) + '<button type="button" class="copy" data-room="copy">复制成果</button>'
     : job.writing || done(job)
       ? transcript(job, 'result', connected)
       : ''
@@ -211,10 +209,11 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
           : inDebate(job) && !speeches.length
             ? '正在等待第一位发言…'
             : ''
+    const say = stream ? timeline() : undefined
     return (
-      (stream ? '<div class="me">' + esc(job.text) + '</div>' : '') +
-      history(job) +
-      speeches.map((p) => entry(p, false)).join('') +
+      (say ? say({ at: job.created, text: job.text }) : '') +
+      history(job, say) +
+      speeches.map((p) => (say ? groupSpeech(say, p, job.created) : entry(p, false))).join('') +
       (quiet ? `<p class="note">${quiet} 位暂无有效发言</p>` : '') +
       memo +
       (job.round === 'discussion' ? advance(job) : '') +
@@ -231,9 +230,7 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
   const summaryButton = (label: string) =>
     `<button type="button" class="action" data-room="summarize">${label}</button>`
   const included =
-    summarySize(job) < job.parts.length
-      ? `<span>已纳入 ${summarySize(job)} / ${job.parts.length} 份</span>`
-      : ''
+    summarySize(job) < job.parts.length ? `<span>已纳入 ${summarySize(job)} / ${job.parts.length} 份</span>` : ''
   const report = job.summary
     ? `<div class="report"><div class="caption"><strong>${reportTitle(job)}</strong>${included}</div>
     <div>${reportBody(job.summary)}</div></div>${reviewNote(job)}`

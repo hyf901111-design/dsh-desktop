@@ -35,7 +35,7 @@ export class FeedbackBox {
       this.members = document.createElement('button')
       this.members.type = 'button'
       this.members.dataset.room = 'members'
-      this.members.setAttribute('aria-label', '选择主智能体')
+      this.members.setAttribute('aria-label', '选择群聊成员')
       this.edit.before(this.members)
       this.form.append(this.submit)
     }
@@ -54,14 +54,7 @@ export class FeedbackBox {
     this.input.addEventListener(
       'keydown',
       (e) => {
-        if (
-          e.key !== 'Enter' ||
-          e.shiftKey ||
-          e.isComposing ||
-          this.composing ||
-          e.keyCode === 229 ||
-          e.repeat
-        )
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing || this.composing || e.keyCode === 229 || e.repeat)
           return
         e.preventDefault()
         void this.post()
@@ -207,14 +200,7 @@ export class FeedbackBox {
       }
     }
     this.revision = revision
-    if (
-      switched &&
-      job &&
-      !sample &&
-      !this.form.hidden &&
-      note?.id === job.id &&
-      note.revision === revision
-    ) {
+    if (switched && job && !sample && !this.form.hidden && note?.id === job.id && note.revision === revision) {
       this.input.value = note.text
       if (note.edits.length) {
         this.buildAssignments()
@@ -232,7 +218,7 @@ export class FeedbackBox {
       this.members.textContent = groupSize ? '小组 ' + groupSize + ' 位' : '全体 ' + total
     }
     this.input.placeholder = create
-      ? '交给大家一起完成…'
+      ? '在群里说任务，@ 提及成员…'
       : job?.summary
         ? '继续讨论或调整成果…'
         : '提意见或补充需求…'

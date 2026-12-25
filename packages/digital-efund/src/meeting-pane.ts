@@ -1,3 +1,4 @@
+import { Mentions } from './mentions'
 import { portrait, type Identity } from './identity'
 import { control, discussion, done, type MeetingControl, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
@@ -10,6 +11,8 @@ export type PaneState = {
   note?: MeetingDraft
   total: number
   groupSize?: number
+  audience?: Identity[]
+  starting?: boolean
   faces?: Identity[]
   sample: boolean
   connected: boolean
@@ -21,7 +24,19 @@ export type PaneState = {
 }
 export type PaneRequest =
   | {
-      action: 'close' | 'play' | 'team' | 'end' | 'focus' | 'read' | 'interact' | 'retry' | 'members'
+      action:
+        | 'close'
+        | 'play'
+        | 'team'
+        | 'end'
+        | 'focus'
+        | 'read'
+        | 'interact'
+        | 'retry'
+        | 'members'
+        | 'locate'
+        | 'new'
+        | 'back'
       id?: string
     }
   | { action: 'post'; change: Feedback }
@@ -35,6 +50,7 @@ export class MeetingPane {
   private footer = get('room-actions')
   private panel = get('meeting')
   private composer: FeedbackBox
+  private mentions?: Mentions
   private state?: PaneState
   private reading: Reading = 'discussion'
   private follow = true
@@ -65,7 +81,10 @@ export class MeetingPane {
     )
     if (side) {
       const title = this.panel.querySelector('header')!
-      title.querySelector('h2')!.textContent = '全体协作'
+      this.mentions = new Mentions(signal)
+      title.querySelector('h2')!.textContent = '办公室群聊'
+      this.feed.setAttribute('role', 'log')
+      this.feed.setAttribute('aria-label', '群聊消息')
       title.querySelector('.close')!.before(this.footer)
       const latest = document.createElement('button')
       latest.type = 'button'
@@ -88,8 +107,7 @@ export class MeetingPane {
         () => {
           const speech = this.feed.querySelector<HTMLElement>('.speech[data-talking]')
           if (!speech) return
-          this.feed.scrollTop +=
-            speech.getBoundingClientRect().top - this.feed.getBoundingClientRect().top - 12
+          this.feed.scrollTop += speech.getBoundingClientRect().top - this.feed.getBoundingClientRect().top - 12
           this.position()
         },
         { signal },
@@ -130,6 +148,14 @@ export class MeetingPane {
           case 'copy':
             void this.copy(button)
             break
+          case 'locate':
+            void this.request({ action, id: button.dataset.id }).catch(() => {})
+            break
+          case 'mention':
+            this.mentions?.select(button.dataset.id)
+            break
+          case 'new':
+          case 'back':
           case 'members':
           case 'team':
           case 'end':
@@ -232,16 +258,10 @@ export class MeetingPane {
     }
     if (this.side)
       this.panel.querySelector('header h2')!.textContent =
-        job?.subset || (!job && state.groupSize) ? '小组协作' : '全体协作'
-    this.composer.bind(
-      job,
-      sample,
-      canPost,
-      this.side && connected && !job,
-      state.total,
-      state.note,
-      state.groupSize,
-    )
+        job?.subset || (!job && state.groupSize) ? '小组群聊' : '办公室群聊'
+    this.mentions?.bind(!job || canPost ? (state.audience ?? []) : [])
+    this.panel.toggleAttribute('data-readonly', !!job && !canPost)
+    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total, state.note, state.groupSize)
     if (state.draft !== undefined) this.fillDraft(state.draft)
     this.render(reset || changed)
   }
@@ -266,7 +286,9 @@ export class MeetingPane {
         ? '本地演练'
         : job
           ? job.parts.length + ' 位'
-          : ''
+          : connected
+            ? (this.state.groupSize ?? this.state.total) + ' 位'
+            : ''
       : sample
         ? '本地演练 · 不发送消息'
         : job
@@ -284,6 +306,7 @@ export class MeetingPane {
     }
     if (this.side) {
       const toggle = this.panel.querySelector<HTMLButtonElement>('.close')!
+      toggle.hidden = !!this.state.starting
       toggle.dataset.room = focused ? 'close' : 'focus'
       toggle.textContent = focused ? '回到全景' : '看现场'
       toggle.setAttribute('aria-label', focused ? '回到办公室' : '查看会议现场')
@@ -292,8 +315,11 @@ export class MeetingPane {
       ? sample
         ? '<button type="button" data-room="end">结束演练</button>'
         : job
-          ? '<button type="button" data-room="team">全部任务</button>'
-          : ''
+          ? '<button type="button" data-room="team" aria-label="全部任务" title="全部任务"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v4h4M3 8a7 7 0 1 1 .3 5M10 6v4l3 2"/></svg></button>' +
+            '<button type="button" data-room="new" title="新话题" aria-label="新话题"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>'
+          : this.state.starting
+            ? '<button type="button" data-room="back">返回群聊</button>'
+            : ''
       : actions(job, sample, connected) +
         (job?.summary && this.reading === 'result'
           ? '<button class="primary" type="button" data-room="copy">复制成果</button>'
@@ -311,8 +337,7 @@ export class MeetingPane {
       const top = this.feed.scrollTop
       this.lastContent = content
       this.feed.innerHTML = content
-      for (const el of this.feed.querySelectorAll('details'))
-        if (expanded.has(el.dataset.item!)) el.open = true
+      for (const el of this.feed.querySelectorAll('details')) if (expanded.has(el.dataset.item!)) el.open = true
       if (problem && !connected && !sample) {
         const message = this.feed.querySelector('.room-empty .problem')
         if (message) message.textContent = problem
@@ -335,8 +360,11 @@ export class MeetingPane {
     return (
       '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
       (faces ?? []).map(portrait).join('') +
-      '</span><strong>想让大家一起做什么？</strong><div>输入任务，或点选办公区里的角色单聊。</div>' +
-      '<button type="button" data-room="play" title="使用示例角色，不会发送消息"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>本地演练</button></div>'
+      '</span><strong>想让大家一起做什么？</strong><div>在群里说任务，点场景中的角色单聊。</div>' +
+      (this.state!.starting
+        ? ''
+        : '<button type="button" data-room="play" title="使用示例角色，不会发送消息"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>本地演练</button>') +
+      '</div>'
     )
   }
   indicate(label: string, speaker?: string) {
@@ -347,17 +375,14 @@ export class MeetingPane {
     const status = get('room-state')
     if (status.textContent !== label) status.textContent = label
     status.hidden = !label
-    const talk =
-      current.job && speaker ? discussion(current.job).find((p) => p.agent.id === speaker) : undefined
+    const talk = current.job && speaker ? discussion(current.job).find((p) => p.agent.id === speaker) : undefined
     const speech = talk?.id
     if (this.speakerLink) {
       const show = !!current.focused && !!talk?.answer
       this.speakerLink.hidden = !show
       if (show && talk && current.job) {
         const { agent } = talk
-        const repeated = discussion(current.job).some(
-          (p) => p.agent.id !== agent.id && p.agent.name === agent.name,
-        )
+        const repeated = discussion(current.job).some((p) => p.agent.id !== agent.id && p.agent.name === agent.name)
         const who = agent.name + (repeated ? ' · ' + (agent.mine ? '我' : agent.owner) : '')
         const action = (current.job.round === 'work' ? '回看 ' : '发言中 ') + who
         if (this.speakerLink.textContent !== action) this.speakerLink.textContent = action
@@ -367,9 +392,6 @@ export class MeetingPane {
     if ((speaker ?? '') === this.lastSpeaker) return
     this.lastSpeaker = speaker ?? ''
     for (const el of this.feed.querySelectorAll<HTMLElement>('.speech'))
-      el.toggleAttribute(
-        'data-talking',
-        !!speech && el.dataset.response === speech && this.reading === 'discussion',
-      )
+      el.toggleAttribute('data-talking', !!speech && el.dataset.response === speech && this.reading === 'discussion')
   }
 }
