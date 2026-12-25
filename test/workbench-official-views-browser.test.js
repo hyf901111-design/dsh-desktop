@@ -1266,6 +1266,31 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await visible.first().evaluate(el=>el===document.activeElement)).toBe(true)
       const tab=host.locator('.months > button')
       expect(await tab.count()).toBe(periods.length+1)
+      const alignment=()=>host.evaluate(el=>{
+        const rect=s=>el.querySelector(s).getBoundingClientRect()
+        const bar=rect('.journal-window'),month=rect('.months > button:last-child')
+        return month.right<=bar.right+1&&month.right>=bar.right-1&&
+          rect('.journal-matches').right<=rect('.months').left&&
+          rect('.research-feed').top>=bar.bottom+3
+      })
+      expect(await alignment()).toBe(true)
+      await tab.first().press('End')
+      expect(await tab.last().evaluate(n=>n===document.activeElement)).toBe(true)
+      await tab.last().press('Home')
+      expect(await tab.first().evaluate(n=>n===document.activeElement)).toBe(true)
+      expect(await visible.count()).toBe(data.items.length)
+      const current=data.items[0],outside=periods.find(t=>!current.date.startsWith(t))
+      expect(outside).toBeTruthy()
+      await tab.nth(periods.indexOf(outside)+1).click()
+      const term=current.summary.split(' · DOI ').at(-1)
+      await search.fill(term)
+      expect(await visible.count()).toBe(0)
+      expect(await alignment()).toBe(true)
+      await host.locator('.journal-other').click()
+      expect(await search.inputValue()).toBe(term)
+      expect(await visible.allTextContents()).toEqual([current.title])
+      expect(await tab.first().getAttribute('aria-pressed')).toBe('true')
+      await host.locator('.journal-reset').click()
       for(const [i,t] of periods.entries()){
         await tab.nth(i+1).click()
         const articles=data.items.filter(r=>r.date.startsWith(t))
