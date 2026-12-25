@@ -723,7 +723,9 @@ export function spokenTaskRequest(raw:string) {
   if(raw.length>128 || !/[把将](?:任务)?(?:状态|类型)/u.test(raw) || /[\r\n?？]/u.test(raw)) return raw
   const words=raw.trim().replace(/[。!！]$/u,'')
   const lead=/^(?:(?:嗨|诶|嘿|哎呀?|嗯|喂|好|搭档|搭子|助手|那个|咱们?|现在就?|快点?|速速|赶紧|赶快|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|[你您])[，,、 ]*){0,7}(?=[把将](?:任务)?(?:状态|类型))/u.exec(words)
-  if(!lead)return raw
+  // Preserve an already complete assignment verbatim. Paired readings
+  // compare the full utterance, including any accepted polite prefix.
+  if(!lead||literalTaskAssignments(raw))return raw
   const body=words.slice(lead[0].length)
   if(taskFilterLookup(body))return body
   // An unqualified “执行” may mean running a task. Only a named

@@ -1118,6 +1118,7 @@ describe('Siren choice corroboration', () => {
   })
 
   it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务',
+    '请你把任务状态改成已暂停','麻烦你把任务状态选成已开启，然后把类型改成全局任务。',
     '帮我先把类型改成组件任务再帮我任务状态改为全部'])('keeps exact form assignments in the confirmed list %s',async text=>{
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)
     const first=say(text)
