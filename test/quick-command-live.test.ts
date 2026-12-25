@@ -9,6 +9,7 @@ import { CommandController, type CommandView } from '../src/main/quick-command/c
 import type { InterfaceSnapshot } from '../src/shared/command-interface'
 import type { CommandTranscriber } from '../src/main/hosted-composer-voice'
 import { PendingBrake } from '../src/main/quick-command/pending-brake'
+import { retractedAction } from '../src/shared/spoken-navigation'
 
 it('keeps the verified fixed selector across result hydration only, without suppressing new pulses',()=>{
   const live=new ClientLive()
@@ -357,6 +358,79 @@ it('keeps a possible stop brief and lets an unrelated continuation release it',(
     expect(brake.pending).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
   } finally {vi.useRealTimers()}
+})
+
+it('only withdraws on a direct change of mind, never on quoted speech, an address or a field name',()=>{
+  for(const v of ['爱你别动我改主意了','哎你先不要点，我自己来','请您别动我反悔了','别改，我说错了'])
+    expect(retractedAction(v),v).toBe(true)
+  for(const v of ['哎你别动我','爱你','你别动我的原表','“你别动，我自己来”','他说你别改我反悔了','别点我自己来的那张卡','别动我改主意这个标题','哎，麻烦你帮我打开看板'])
+    expect(retractedAction(v),v).toBe(false)
+})
+
+it('keeps a called-out stop reversible through speech revisions without delaying a new subject',async()=>{
+  for(const words of [
+    ['哎','哎你','哎你别','哎你别动我','哎你别动我改','哎你别动我改主意了'],
+    ['爱','爱你','爱你别','爱你我','你别动我','你别动我改主意了'],
+    ['您','您先','您先别','您先别改我','您先别改我反悔了'],
+    ['嗯','嗯请你','嗯请你先','请你先不要','请你先不要点我','请你先不要点我自己来'],
+  ]){
+    vi.useFakeTimers()
+    const t=control()
+    try{
+      let finish!:(v:string)=>void
+      const opening='打开工作首页'
+      t.speak(opening,async()=>new Promise<string>(resolve=>{finish=resolve}))
+      await vi.advanceTimersByTimeAsync(1)
+      t.emit({type:'command-onset'})
+      t.emit({type:'command-sustained'})
+      finish(opening)
+      for (const word of words){
+        await vi.advanceTimersByTimeAsync(290)
+        t.emit({type:'partial',text:word})
+        expect(t.run,word).not.toHaveBeenCalled()
+      }
+      t.speak(words.at(-1)!)
+      await vi.advanceTimersByTimeAsync(2600)
+      expect(t.run).not.toHaveBeenCalled()
+      t.speak('展开右侧栏')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(t.run).toHaveBeenCalledOnce()
+    }finally{t.c.dispose();vi.useRealTimers()}
+  }
+})
+it('does not start a hold on a vocative or extend it on repetitions, other objects or independent verbs',()=>{
+  vi.useFakeTimers()
+  const b=new PendingBrake()
+  try{
+    for(const word of ['爱','哎你','您']){
+      b.partial(word)
+      expect(b.pending).toBeUndefined()
+      b.onset()
+      b.partial(word)
+      const first=b.pending
+      expect(first).toBeDefined()
+      vi.advanceTimersByTime(850)
+      b.partial(word)
+      expect(b.pending).toBe(first)
+      vi.advanceTimersByTime(201)
+      expect(b.pending).toBeUndefined()
+    }
+    for(const text of ['你别动我的原表','哎你别的列表','你先查一下这份预算','爱你这首歌','请你打开研究看板','您先不要点左边']){
+      b.onset()
+      b.partial('你')
+      b.partial('你别')
+      expect(b.pending).toBeDefined()
+      b.partial(text)
+      expect(b.pending,text).toBeUndefined()
+    }
+    b.onset()
+    b.partial('爱你别')
+    vi.advanceTimersByTime(1250)
+    b.partial('爱你别动我改主')
+    vi.advanceTimersByTime(200)
+    expect(b.pending).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  }finally{b.release();vi.useRealTimers()}
 })
 
 it('lets sustained speech and a hesitant first syllable cancel an in-flight navigation before any action',async()=>{

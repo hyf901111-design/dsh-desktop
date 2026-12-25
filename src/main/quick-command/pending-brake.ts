@@ -65,13 +65,23 @@ export class PendingBrake {
 
   partial(words: string) {
     const text = words.replace(/[\s，,。.!！、]/gu, '')
-    const prefix = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|喂){1,2}/u, '')
-    // “嗯…等等” may still be in the same breath. A filler on its own
-    // is not an instruction and cannot stop or revive a pending turn.
-    if (text && !prefix) {
+    // A vocative and a stop can arrive in separate updates. At the
+    // start of a breath 哎 can surface as 爱. It can only keep an
+    // existing hold alive. It can never cancel or start an action.
+    const call = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂|爱){0,2}(?:(?:麻烦|请)?[你您])?/u, '')
+    if (text && !call) {
       if (this.hold) this.wait('word', 1020)
       return
     }
+    if (this.hold && call !== text &&
+        /^(?:先|先?(?:[别憋鳖]|不[用要]?)(?:再?(?:动|点|做|改|操作?|执行?)了?)?|先?[停等]一?)$/u.test(call))
+      return this.wait('clause', 1440)
+    if (this.hold && /^先?(?:[别憋鳖]|不[要用])(?:动|点|做|改|操作|执行)了?我(?:改主?|反悔?|自[己]?|说[错反]?|不想?)?$/u.test(call))
+      return this.wait('clause', 1440)
+    // A decoder may drop the verb while revising a stop. This can
+    // neither renew the deadline nor delay an unrelated object.
+    if (this.hold?.stage === 'clause' && call === '我' && call !== text) return
+    const prefix = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
     // 取消 can introduce a retraction or an unrelated filter action.
     // Leave room for a pause and four more syllables (保持原样). An
     // overlapping 一 or 下 after a stop may also resolve on the next

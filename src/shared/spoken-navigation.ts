@@ -17,13 +17,16 @@ const reversalOnly = new RegExp('^(?:但是?|不过|可是|还是)?' + reversal 
 const reversalTail = new RegExp('(?:但是?|不过|可是|还是)' + reversal + '$','u')
 const leaveUnchanged = /^(?:先|还是)?取消(?:保持|维持)原样[吧啊呀]?$/u
 const stopDoing = /^(?:哎呀?|嗯|啊|呃|喂){0,2}(?:请你?|麻烦你?)?(?:暂时|先|还是)?不[要用]再?[动做改点弄](了)?[吧啊呀]?$/u
+// Require a first-person reversal after the stop. A possible vocative on
+// its own can never turn a partial into an action or suppress a quoted title.
+const directReversal = /^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉|嗳|爱(?=[你您])){0,2}(?:请|麻烦)?[你您]?先?(?:别|不[要用])(?:动|点|做|改|操作|执行)了?(?:我(?:改主意了?|反悔了|不想(?:去|看|改|开|点)了|自己来|说[错反]了)|刚才(?:那句|的)?(?:算了|说[错反]了))(?=$|不[去用想]|先不|别|取消|算了|请|帮我)/u
 export function retractedAction(text: string, final = false) {
   if (text.length > 32) return false
   const words = text.replace(/[\s，,。.!！、]/gu,'')
   // 不要动 may introduce a specific protected field. Only the final
   // may omit 了 when the speaker did not go on to name an object.
   const stop = stopDoing.exec(words)
-  return reversalOnly.test(words) || leaveUnchanged.test(words) || (!!stop && (final || !!stop[1]))
+  return (!literal.test(text) && directReversal.test(words)) || reversalOnly.test(words) || leaveUnchanged.test(words) || (!!stop && (final || !!stop[1]))
 }
 
 // 取消 by itself can be a button name, a search term or the first part
