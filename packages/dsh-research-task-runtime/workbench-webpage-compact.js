@@ -1,4 +1,5 @@
 export const webpageControlGuidance = '用户未指定其他风格时，网页内的表格、容器、按钮和分段选择器默认用直角（border-radius: 0），柱形、堆叠条和进度条两端平直。指标、摘要、图例色块用平面底色，不叠加外描边或阴影。省去摘要侧边色条、分区顶部色带和胶囊外框。通用信息块可标注 data-workbench-block。用留白和必要的细分隔线分组，保留输入框边界和键盘焦点。'
+  + '同一排操作用 data-workbench-controls，直接子组按阅读顺序排列。左侧放 role=tablist 的内部页签或 data-workbench-views 的对象筛选，右侧将日期和周期放入同一个 data-workbench-time。窄时整组换行仍靠右。标签贴近对应输入，操作区下方留白和细线分隔，数值、单位与说明随内容排。'
 export const compactWebpageGuidance = '同一组数据先放最有用的读数与单位，再按需提供周期切换、趋势或明细。易方达模式用白底深灰字、品牌深蓝选中下划线、深蓝与亮青系列、浅灰表头细线。浅色、深色和彭博模式共用布局、密度和交互，只从当前看板配色变量取色。图例、坐标单位和截至日期就近显示。窄卡筛选换行，宽表在表内横滚。'
   + ' 数值滑块使用原生 input[type=range]。易方达模式的未选滑轨用浅灰，已选段和滑块用品牌深蓝，第二系列可用亮青。可用 --page-range-accent 指定对应的图表系列变量。其余模式的滑轨和选中段分别跟随当前主题的控件边界色和强调色。'
 
@@ -17,6 +18,27 @@ export function webpageGeometryCss(scope) {
     ${scope} ${blocks}:not(:any-link,button,input,select,textarea,[tabindex],[role=button],[role=tab]),
     ${scope} ${sections}:not([tabindex],[role=button]) { border:0!important; box-shadow:none!important; }
     ${scope} ${controls} { border-radius:0!important; }
+    /* Opt in only the control row. A tablist can also occur inside user content. */
+    ${scope} [data-workbench-controls]:not([hidden]){
+      display:flex;align-items:flex-end;justify-content:flex-start;flex-wrap:wrap;gap:8px 16px;
+      max-inline-size:100%;padding-block-end:10px;margin-block-end:12px;
+      border-block-end:1px solid var(--sherlock-border,var(--page-line,#dce3eb));
+    }
+    ${scope} [data-workbench-controls]>:is([role=tablist],[data-workbench-views],[data-workbench-time]):not([hidden]){
+      display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-start;gap:5px 6px;
+      min-inline-size:0;max-inline-size:100%;margin-block:0;border:0;
+    }
+    ${scope} [data-workbench-controls]>[data-workbench-time]:not([hidden]){
+      margin-inline-start:auto;justify-content:flex-end;gap:6px 8px;font-variant-numeric:tabular-nums;
+    }
+    ${scope} [data-workbench-controls] label:not([hidden]){
+      display:grid;gap:3px;align-content:end;min-inline-size:0;max-inline-size:100%;
+    }
+    ${scope} [data-workbench-controls] :is(button,select,input){
+      min-inline-size:0;max-inline-size:100%;box-sizing:border-box;
+    }
+    ${scope} [data-workbench-controls] :is(button,[role=tab]){overflow-wrap:anywhere}
+    ${scope} [data-workbench-controls] [role=tab]:is(:hover,:focus-visible){background:var(--sherlock-surface-muted,#8881)}
     ${scope} :is(button,input,select,textarea,a[href],[tabindex]):focus-visible { outline:2px solid var(--page-accent,var(--sherlock-chart-1,#005096))!important; outline-offset:2px; }
     @media screen and (forced-colors:none) {
       ${range} { appearance:none!important; background:transparent!important; border:0!important; padding:0; min-block-size:24px; overflow:hidden; }

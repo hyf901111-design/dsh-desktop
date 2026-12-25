@@ -72,7 +72,15 @@ it('resolves requested default dates from the actual records and retains the bar
    const doc=win.document
    doc.write(render(other).pages[0].html)
    new Function('document',doc.querySelector('script').textContent)(doc)
-   expect(Array.from(doc.querySelectorAll('select'),s=>s.value)).toEqual(['2024-12-30','2024-12-27','0'])
+   expect(Array.from(doc.querySelectorAll('select'),s=>[s.name,s.value])).toEqual([
+    ['pair','0'],['baseline','2024-12-30'],['observation','2024-12-27']
+   ])
+   expect(doc.querySelector('[data-workbench-time]').querySelectorAll('select')).toHaveLength(2)
+   const curve=doc.querySelector('[role=slider]')
+   curve.dispatchEvent(new win.KeyboardEvent('keydown',{key:'End'}))
+   expect(curve.getAttribute('aria-valuenow')).toBe(String(data.fields.length))
+   expect(curve.getAttribute('aria-valuetext')).toContain(data.fields.at(-1))
+   expect(doc.querySelector('[data-observation-detail]').firstElementChild.textContent).toBe(data.fields.at(-1))
    expect(Array.from(doc.querySelectorAll('output'),e=>Number(e.textContent))).toEqual([31,31,0])
    expect(doc.querySelector('footer a').href).toBe(data.source)
    expect(doc.querySelector('footer a').textContent).toBe(data.publisher)

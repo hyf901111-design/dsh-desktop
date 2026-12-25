@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { observationComparison } from '../packages/dsh-research-task-runtime/workbench-observation-page.js'
+import { prepareWorkbenchWebpages } from '../packages/dsh-research-task-runtime/workbench-webpage.js'
 import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/html-artifact.js'
 import { componentDataStatusDefinitions } from '../scripts/lib/component-data-status.mjs'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
@@ -19,6 +22,47 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     browser=await chromium.launch({executablePath:process.env.SHERLOCK_TEST_CHROMIUM,headless:true})
   },20000)
   afterAll(async()=>browser?.close())
+
+  it('places the term selector before the two Treasury dates and keeps the exact curve readable at card widths',async()=>{
+    const text=readFileSync(new URL('./fixtures/workbench-yield-comparison.tsv.txt',import.meta.url),'utf8').trimEnd()
+    const data=observationComparison(text)
+    const {pages}=prepareWorkbenchWebpages({panels:[{title:'年末收益率',type:'files',
+      htmlFile:{name:'期限利差.html',observationComparison:true}}]},'treasury',text)
+    const page=await browser.newPage()
+    const external=[]
+    await page.route('**/*',r=>{external.push(r.request().url());return r.abort()})
+    try{
+      await page.setContent(pages[0].html)
+      expect(await page.locator('footer a').getAttribute('href')).toBe(data.source)
+      for(const width of [740,270,354,580]){
+        await page.setViewportSize({width,height:520})
+        const curve=page.getByRole('slider')
+        await page.waitForFunction(()=>document.querySelector('svg').viewBox.baseVal.width===
+          document.querySelector('.chart').clientWidth)
+        const row=await page.locator('[data-workbench-controls]').evaluate(el=>{
+          const box=q=>document.querySelector(q).getBoundingClientRect(),group=el.getBoundingClientRect()
+          const dates=box('[data-workbench-time]'),left=box('[name=pair]')
+          return {fits:document.body.scrollWidth<=innerWidth,starts:left.left===group.left,
+            ends:dates.right===group.right,pair:box('[name=observation]').top===box('[name=baseline]').top,
+            space:box('.metrics').top-group.bottom,wrap:dates.top>=left.bottom,
+            font:Math.min(...Array.from(document.querySelectorAll('svg text'),n=>n.getBoundingClientRect().height))}
+        })
+        expect(row).toMatchObject({fits:true,starts:true,ends:true,pair:true,wrap:width===270})
+        expect(row.space).toBeGreaterThanOrEqual(10)
+        expect(row.font).toBeGreaterThanOrEqual(10)
+        await curve.press('Home')
+        for(const [i,field] of data.fields.entries()){
+          if(i)await curve.press('ArrowRight')
+          expect(await curve.getAttribute('aria-valuenow')).toBe(String(i+1))
+          const labels=await page.locator('[data-observation-detail]>*').allTextContents()
+          expect(labels.slice(0,3)).toEqual([field,data.rows[0][i+1]+'%',data.rows.at(-1)[i+1]+'%'])
+        }
+        await page.locator('g[data-series=observed] circle').nth(1).hover()
+        expect(await curve.getAttribute('aria-valuenow')).toBe('2')
+      }
+      expect(external).toEqual([])
+    }finally{await page.close()}
+  },30000)
 
   async function verify({data,output},check){
     const html=JSON.parse(output).html
