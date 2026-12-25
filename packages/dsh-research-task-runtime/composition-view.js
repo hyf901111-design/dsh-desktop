@@ -445,11 +445,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(!proposed)return
  // Use a single monetary scale across years and all views, leaving
  // the retained values and column labels intact for source inspection.
- const full=parse(model.data).map(m=>{
-  if(!m.ledger||m.unit!=='元')return m
-  const values=m.series.flatMap(s=>s.values).filter(v=>Number.isFinite(v)&&v!==0).map(Math.abs)
-  const size=values.length?Math.min(...values):0,divisor=size>=1e8?1e8:size>=1e4?1e4:1
-  if(divisor===1)return m
+ const parsed=parse(model.data)
+ let magnitude=0
+ for(const m of parsed)if(m.ledger&&m.unit==='元'){
+  for(const line of m.series)for(const value of line.values){
+   if(Number.isFinite(value))magnitude=Math.max(magnitude,Math.abs(value))
+  }
+ }
+ const divisor=magnitude>=1e8?1e8:magnitude>=1e4?1e4:1
+ const full=parsed.map(m=>{
+  if(!m.ledger||m.unit!=='元'||divisor===1)return m
   return {...m,rawUnit:m.unit,unit:divisor===1e8?'亿元':'万元',series:m.series.map(s=>({...s,
    values:s.values.map(v=>v===null?null:v/divisor)}))}
  })

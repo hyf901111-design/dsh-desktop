@@ -845,15 +845,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await control('ledger-b').selectOption('1')
         expect(await labels.allTextContents()).toEqual(names.slice(0,2))
       }
+      const fields=host.locator('.ledger-field small')
+      const unitNames=await fields.allTextContents()
+      expect(new Set(unitNames.slice(0,3)).size).toBe(1)
+      const factor={'元':1,'万元':1e4,'亿元':1e8}[unitNames[0]]
+      expect(factor).toBeGreaterThan(0)
+      const money=host.locator('.ledger-value')
       for(const [column,profit] of [[5,'合并净利润'],[6,'归母净利润']]){
         const formula=profit+' ÷ 营业收入'
         const metric=metrics.find(m=>m.column===column)
         expect(metric.rate).toMatchObject({profit,label:'营业收入'})
         await control('ledger-row-'+column).click()
-        expect(await host.locator('.ledger-basis').textContent()).toBe(formula)
+        expect(await host.locator('.ledger-basis').textContent()).toBe(formula+' × 100%')
         for(const [i,year] of metric.ticks.entries()){
           await control('year-'+i).click()
           expect(await host.locator('.ledger-audit summary').textContent()).toContain(year)
+          const amounts=(await money.allTextContents()).slice(0,6).map(s=>Number(s.replaceAll(',','')))
+          for(let line=0;line<3;line++)for(let side=0;side<2;side++){
+            const amount=metrics.find(m=>m.column===line+2).series[side].values[i]
+            if(Number.isFinite(amount)){
+              expect(Math.abs(amounts[line*2+side]-amount/factor)).toBeLessThanOrEqual(.005000001)
+            }
+          }
           const delta=await control('ledger-row-'+column).locator('.ledger-delta').innerText()
           const values=metric.series.map(s=>s.values[i])
           const cells=await control('ledger-row-'+column).locator('.ledger-value').allTextContents()

@@ -3,14 +3,18 @@
 export const ledgerStyle=`
 .ledger-slot{container:ledger / inline-size}
 .ledger{font-size:13px;overflow-wrap:anywhere}
-.ledger-strip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:0 4px 9px}
-.ledger-strip strong{font-size:clamp(14px,2.6cqi,18px);line-height:1.4;letter-spacing:-.01em}
-.ledger-strip .ledger-basis{color:var(--muted);font-size:12px}
+.ledger-strip{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:baseline;padding:0 6px 8px}
+.ledger-strip strong{font-size:14px;line-height:1.5;font-weight:540}
+.ledger-strip .ledger-amount{font-size:clamp(15px,2.7cqi,19px);font-weight:650;font-variant-numeric:tabular-nums}
+.ledger-strip .ledger-basis{color:var(--muted);font-size:12px;margin-inline-start:auto}
+.ledger-strip .ledger-metric{font-weight:570}
 .ledger-years{display:flex;align-items:center;justify-content:flex-end;max-width:100%;gap:2px}
 .ledger-years button{min-width:32px;padding:4px clamp(1px,calc(3cqi - 5px),8px);text-align:center;white-space:nowrap;font-size:12px;border-radius:4px}
 .ledger-years button[aria-pressed=true]{color:var(--action);font-weight:650}
 .ledger-head,.ledger-row{display:grid;grid-template-columns:1.08fr repeat(2,1fr) 1.05fr;align-items:center;gap:clamp(5px,3cqi,22px);text-align:right;width:100%;padding:7px 6px}
-.ledger-head{font-size:12px;color:var(--muted);padding-block:4px}
+.ledger-head{font-size:12px;color:var(--muted);padding-block:3px}
+.ledger-head .link{padding-inline-start:0}
+.ledger-head .link:hover{text-decoration:underline;text-underline-offset:3px}
 .ledger-head button,.ledger-head select{font-size:12px;padding:3px 4px}
 .ledger-name{position:relative;display:flex;min-width:0;align-items:center;gap:4px;justify-content:flex-end;color:var(--sherlock-text);font-size:12px;font-weight:590}
 .ledger-name>span{min-width:0;line-height:1.35;overflow-wrap:anywhere;text-wrap:balance}
@@ -32,23 +36,35 @@ export const ledgerStyle=`
 .ledger-bar i{display:block;position:absolute;height:100%;background:var(--series);border-radius:inherit}
 .ledger-bar b{position:absolute;top:-2px;height:8px;width:1px;background:var(--muted)}
 .ledger-delta{font-weight:610}
-.ledger-audit{padding:6px 5px;border-top:1px solid var(--rule);font-size:12px}
-.ledger-audit summary{cursor:pointer;line-height:1.6}
+.ledger-audit{padding:4px 6px;border-block:1px solid var(--rule);font-size:12px}
+.ledger-audit summary{cursor:pointer;line-height:1.6;padding:5px 0;min-height:29px}
+.ledger-audit summary:hover{color:var(--action)}
 .ledger-audit strong{font-weight:580}
-.ledger-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin:7px 0}
-.ledger-source b{font-size:13px}
-.ledger-source .operands{flex-basis:100%;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;font-variant-numeric:tabular-nums}
-.ledger-source .operands span{display:inline-flex;gap:4px;align-items:baseline;flex-wrap:wrap}
+.ledger-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;padding:9px 0}
+.ledger-source b{font-size:13px;margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.ledger-source .operands{flex-basis:100%;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;font-variant-numeric:tabular-nums}
+.ledger-source .operands span{display:inline-flex;gap:5px;align-items:baseline;flex-wrap:wrap}
 .ledger-source .operands small{font-size:11px;color:var(--muted)}
-.ledger-source+.ledger-source{padding-top:6px;border-top:1px solid var(--rule)}
-.ledger-note{font-size:12px;color:var(--muted);padding:0 5px}
-.ledger-note ::slotted(a){color:var(--action);text-decoration:none}
+.ledger-source+.ledger-source,.ledger-audit>.hint{border-top:1px solid var(--rule)}
+.ledger-audit>.hint{padding:8px 0 6px;line-height:1.65}
+.ledger-note{font-size:12px;color:var(--muted);padding:8px 6px 0;line-height:1.55}
+.ledger-sources{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 14px}
+.ledger-note ::slotted(a){display:inline-block;color:var(--action);text-decoration:none;line-height:22px}
 .ledger-note ::slotted(a:hover){text-decoration:underline}
 @container ledger (max-width:485px){
  .ledger-row,.ledger-head{padding:4px 5px;gap:6px}
  .ledger-field{font-size:12px}
  .ledger-field small,.ledger-delta small{display:block;margin:0}
- .ledger-strip{gap:4px;padding-bottom:4px}
+ .ledger-strip{gap:2px 9px;padding:0 5px 5px}
+ .ledger-strip strong{font-size:13px}
+ .ledger-strip .ledger-basis{margin-inline-start:0;flex-basis:100%}
+ .ledger-source{gap:3px 8px}
+ .ledger-source .operands{display:grid;gap:3px}
+ .ledger-source .operands>span{justify-content:space-between}
+ .ledger-name{gap:3px}
+ .ledger-audit,.ledger-note{padding-inline:5px}
+ .ledger-note{font-size:11px}
+ .ledger-sources{column-gap:10px}
  .ledger-head{font-size:11px}
 }
 @container ledger (max-width:315px){
@@ -76,13 +92,9 @@ export const ledgerStyle=`
  .ledger .ledger-row{padding-block:5px}
  .ledger-name i{width:7px;height:7px}
 }
-@media(max-height:390px){
- @container ledger (max-width:610px){
-  .ledger-strip{padding-bottom:2px}
-  .ledger-row{line-height:1.18;min-height:34px;padding-block:3px}
-  .ledger-head{padding-block:2px}
-  .ledger-audit{padding-block:4px}
- }
+@container ledger (max-width:315px){
+ .ledger-audit,.ledger-note,.ledger-strip{padding-inline:3px}
+ .ledger-source b{flex-basis:100%;margin:0}
 }
 `
 export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
@@ -92,20 +104,23 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  const {sourceRow:source,exact}=ctx
  const pair=m=>ids.map(i=>m.series[i].values[current])
  const diff=([a,b])=>[a,b,a-b].every(Number.isFinite)?a-b:null
- const gauge=(m,[a,b])=>{
-  const size=Math.max(Math.abs(a??0),Math.abs(b??0))
-  if(m.unit==='元'&&size>=1e8)return [1e8,'亿元']
-  if(m.unit==='元'&&size>=1e4)return [1e4,'万元']
-  return [1,m.unit]
+ // Keep the decimal point aligned in a pair of monetary columns.
+ // Very small amounts retain significant digits instead of showing zero.
+ const number=(value,m,signed=false)=>{
+  if(m.rawUnit!=='元'||Math.abs(value)<.1&&value!==0)return fmt(value,signed,!!m.rate)
+  return (signed&&value>0?'+':'')+(Object.is(value,-0)?0:value).toLocaleString('zh-CN',{
+   minimumFractionDigits:2,maximumFractionDigits:2
+  })
  }
  const area=el(panel,'div','ledger')
  const top=el(area,'div','ledger-strip')
- const delta=diff(pair(d)),[k,label]=gauge(d,pair(d))
+ const delta=diff(pair(d))
  const who=delta>0?person:peer
- const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高 '
- const summaryLine=el(top,'strong','',d.name+' · '+result)
- if(delta)el(summaryLine,'span','ledger-amount',fmt(Math.abs(delta)/k,false,!!d.rate)+' '+unit(label))
- if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label)
+ const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高出 '
+ el(top,'span','ledger-metric',d.name)
+ const summaryLine=el(top,'strong','',result)
+ if(delta)el(summaryLine,'span','ledger-amount',number(Math.abs(delta),d)+' '+unit(d.unit))
+ if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label+' × 100%')
  const head=el(area,'div','ledger-head')
  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
  for(const i of ids){
@@ -124,7 +139,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  el(deltaTitle,'span','','左减右')
  named(deltaTitle,'差额，左侧数值减去右侧数值')
  measures.forEach((m,j)=>{
-  const values=pair(m),[factor,u]=gauge(m,values)
+  const values=pair(m),u=m.unit
   const gap=diff(values)
   const row=btn(area,'ledger-row','',()=>selectMetric(j),'ledger-row-'+m.column)
   row.setAttribute('aria-pressed',String(j===active))
@@ -132,7 +147,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   el(field,'small','',u)
   const lo=Math.min(0,...values.filter(Number.isFinite)),hi=Math.max(0,...values.filter(Number.isFinite))
   values.forEach((v,x)=>{
-   const cell=el(row,'span','ledger-value',v===null?'缺测':fmt(v/factor,false,!!m.rate))
+   const cell=el(row,'span','ledger-value',v===null?'缺测':number(v,m))
    if(v===null)return
    const raw=source(ids[x])[m.column]
    cell.title=exact(raw)+(String(raw).endsWith('%')?'':' '+(m.rawUnit??m.unit))
@@ -145,7 +160,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
    mark.style.width=Math.abs(zero-end)+'%'
    if(lo<0)el(bar,'b').style.left=zero+'%'
   })
-  const value=el(row,'span','ledger-delta',gap===null?'—':fmt(gap/factor,true,!!m.rate))
+  const value=el(row,'span','ledger-delta',gap===null?'—':number(gap,m,true))
   if(u==='%'&&gap!==null)el(value,'small','','百分点')
   row.title=m.rate?m.name+' = '+m.rate.profit+' ÷ '+m.rate.label+' × 100%':'选择'+m.name+'并核对原值'
  })
@@ -160,35 +175,36 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
   if(!sourceRow){el(line,'span','hint','缺少该期记录');continue}
   if(ledger.code!==undefined)el(line,'span','hint',sourceRow[ledger.code])
   const raw=sourceRow[d.column]
-  el(line,'b','',!Number.isFinite(series[i].values[current])?'缺测':exact(raw)+(String(raw).endsWith('%')?'':' '+(d.rawUnit??d.unit)))
   for(const col of ledger.metadata)
    el(line,'span','hint',data.columns[col]+' '+(sourceRow[col]??'未提供'))
+  el(line,'b','',!Number.isFinite(series[i].values[current])?'缺测':exact(raw)+(String(raw).endsWith('%')?'':' '+(d.rawUnit??d.unit)))
   if(d.rate&&Number.isFinite(raw)){
    const operands=el(line,'div','operands')
    for(const [name,column] of [[profit,income],[d.rate.label,sales]]){
-    if(column===sales)el(operands,'span','hint','÷')
     const field=el(operands,'span')
     el(field,'small','',name)
     el(field,'span','',exact(sourceRow[column])+' 元')
    }
-   el(operands,'span','hint','× 100%')
+   operands.setAttribute('role','group')
+   operands.setAttribute('aria-label',profit+' ÷ '+d.rate.label+' × 100%')
   }
  }
  if(data.note)el(audit,'div','hint',data.note)
  // Reuse only host-validated links already present in this artifact.
  // In light DOM the normal trusted-click and destination checks still run.
- const footer=el(area,'div','ledger-note',data.asOf||'')
+ const footer=el(area,'div','ledger-note')
+ if(data.asOf)el(footer,'div','ledger-asof',data.asOf)
+ const links=el(footer,'div','ledger-sources')
  const anchors=[...document.querySelectorAll('footer.market-footer a[href],.component-reading-footer a[href]')]
  const sources=Array.isArray(data.sources)?data.sources:[]
  for(const [i,s] of sources.entries()){
   if(!s?.label)continue
-  if(footer.childNodes.length)footer.append(' · ')
   const src=anchors.find(a=>a.getAttribute('href')===s.url)
-  if(!src){el(footer,'span','',s.label);continue}
+  if(!src){el(links,'span','',s.label);continue}
   const link=src.cloneNode(false)
   link.textContent=s.label+' ↗'
   link.slot='ledger-link-'+i
   node.append(link)
-  el(footer,'slot').name=link.slot
+  el(links,'slot').name=link.slot
  }
 }
