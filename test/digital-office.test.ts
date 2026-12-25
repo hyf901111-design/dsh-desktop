@@ -388,3 +388,33 @@ it('separates scheduling and cost work and keeps an incorrect full-event range o
     f.service.dispose()
   }
 }, 30000)
+
+it('rechecks E Fund membership before sharing minutes even if a contact is still available elsewhere', async () => {
+  const f = officeFixture()
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    f.holdReplies()
+    const { plan } = (await f.request({
+      action: 'plan', mode: 'meeting', version, target: '*', text: '整理培训议程',
+    })).body
+    const { id } = plan as { id: string }
+    await f.request({ action: 'send', id, approveMeeting: true })
+    await expect.poll(() => f.delivered.length).toBe(2)
+    f.people[0]!.organizationIds = ['outside']
+    f.releaseReplies()
+    await expect.poll(() => f.delivered.length, { timeout: 10000 }).toBe(3)
+    const result = (await f.request({ action: 'status' })).body
+    expect(result.version).not.toBe(version)
+    expect((result.agents as Identity[]).map(a => a.id)).toEqual(['reader', 'u1'])
+    expect(result.jobs).toMatchObject([{
+      round: 'work',
+      parts: [{}, { agent: { id: 'u0' }, status: 'failed' }, { agent: { id: 'u1' } }],
+    }])
+    expect(f.delivered.filter(t => t.includes('【会后分工】'))).toEqual([expect.stringContaining('分工 3/3')])
+    expect(f.delivered.at(-1)).toContain('确认讨论要点')
+    expect((await f.request({ action: 'plan', version: result.version, target: 'u0', text: '联系' })).status)
+      .toBeGreaterThanOrEqual(400)
+  } finally {
+    f.service.dispose()
+  }
+}, 16000)

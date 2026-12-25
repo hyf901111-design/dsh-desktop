@@ -690,11 +690,13 @@ export class Office {
       const a = part.agent
       if (Date.now() - this.checkedAt > 30000) await this.refresh()
       if (part.status !== 'sending' || this.closed || this.expired) return
-      ensure(
-        this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
-        '主智能体已变化，未发送。',
-        409,
-      )
+      const checkRecipient = () =>
+        ensure(
+          !this.expired && this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
+          '主智能体已变化，未发送。',
+          409,
+        )
+      checkRecipient()
       if (a.mine) {
         const text = (part.message ??= messageFor(job, part))
         const history =
@@ -717,7 +719,11 @@ export class Office {
       await this.prepareCursor()
       if (this.closed || part.status !== 'sending') return
       const to = await this.link.open(a)
+      // The regular chat room may still be valid through another shared
+      // organization. Recheck office membership after awaiting the room.
+      if (this.reloading) await this.reloading
       if (this.closed || part.status !== 'sending') return
+      checkRecipient()
       if (part.to)
         ensure(part.to.room === to.room && part.to.sender === to.sender, '原会话已变化，未重复发送。', 409)
       part.to = to
@@ -928,6 +934,9 @@ export class Office {
     }
     job.minutes = minutes
     assignWork(job, entries)
+    // A digest has a new audience check even after a short discussion.
+    // The first work deliveries will share one fresh roster request.
+    this.checkedAt = 0
     this.updates++
     this.dispatch()
     this.finish(job)
