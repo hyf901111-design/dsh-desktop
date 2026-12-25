@@ -418,3 +418,46 @@ it('rechecks E Fund membership before sharing minutes even if a contact is still
     f.service.dispose()
   }
 }, 16000)
+
+it('keeps unconfirmed meeting details out of the shared brief and gives notice writing its own seat', async () => {
+  const f = officeFixture()
+  const text = '18人参加分享会，每人一份23.5元茶点，总预算400元。请核算总价和差额，拟一句通知。'
+  const invalid = '请大家明天14:00到三楼参加分享会。总预算423元。'
+  const valid = '茶点合计423元，预算缺口23元。\n请大家参加分享会。'
+  const host = f.account.officeHostedRequest
+  const inputs: string[] = []
+  f.account.officeHostedRequest = async (path, signal, body, key) => {
+    if (path === 'catalog') return host(path, signal, body, key)
+    const input: string = JSON.parse(body!).messages.at(-1).content
+    inputs.push(input)
+    const content = JSON.parse(input).issues ? valid : invalid
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Job = { summary?: string; minutes?: string; minutesError?: string; warnings?: string[]; reviewId?: string }
+  const status = async () => ((await f.request({ action: 'status' })).body.jobs as Job[])[0]!
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const { plan } = (await f.request({
+      action: 'plan', mode: 'meeting', members: ['u0','u1'], version, target: '*', text, auto: true,
+    })).body
+    const { id, parts } = plan as { id: string; parts: { brief: string }[] }
+    expect(parts[0]!.brief).toContain('通知')
+    expect(parts[1]!.brief).toContain('核算')
+    await f.request({ action: 'send', id, approveMeeting: true })
+    await expect.poll(async () => (await status()).summary, { timeout: 12000 }).toBe(invalid)
+    const draft = await status()
+    expect(draft.minutes).toBeFalsy()
+    expect(draft.minutesError).toContain('未确认')
+    expect(draft.warnings?.join()).toContain('时间和地点')
+    expect(JSON.parse(inputs[0]!).calculated).toContain('缺口23元')
+    expect(f.delivered).toHaveLength(4)
+    expect(f.delivered.join('')).not.toMatch(/14:00|三楼/)
+    await f.request({ action: 'summarize', id, revision: 0, reviewId: draft.reviewId })
+    await expect.poll(async () => (await status()).summary).toBe(valid)
+    expect(JSON.parse(inputs.at(-1)!).draft).not.toMatch(/14:00|三楼/)
+    expect((await status()).warnings).toEqual([])
+    expect(f.delivered).toHaveLength(4)
+  } finally {
+    f.service.dispose()
+  }
+}, 30000)

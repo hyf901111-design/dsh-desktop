@@ -24,6 +24,7 @@ import {
   omissionReview,
 } from './review.mjs'
 import { ensure, Notice } from './ework.mjs'
+import { currentNotice, noticeIssue, priceAndNotice } from './notices.mjs'
 
 // Every approved meeting turn has two deliveries. An intervention can
 // supersede a turn, but it never changes an existing delivery's contents.
@@ -121,7 +122,7 @@ export function revise(job, data) {
   })
 }
 
-function checks(job) {
+function checks(job, purpose = 'report', notice = currentNotice(job)) {
   const latest = job.interventions?.findLast((change) => change.text)?.text
   const capacity = currentCapacity(job)
   let calculated = arithmetic(latest || job.text, capacity)
@@ -180,7 +181,8 @@ function checks(job) {
   }
   if (window) {
     if (track.schedule) check = ''
-    check += '请直接采用 calculated 中两项已核实的时刻。整场覆盖固定环节，只有同级环节才首尾相接。按题面列出其他要求的字段。'
+    check +=
+      '请直接采用 calculated 中两项已核实的时刻。整场覆盖固定环节，只有同级环节才首尾相接。按题面列出其他要求的字段。'
   }
   const count = recordCount(latest || job.text)
   if (count)
@@ -199,6 +201,19 @@ function checks(job) {
       if (slot && slot.duration < slot.total && !names.some((s) => s.includes(slot.name)))
         names[slot.start === 0 ? 0 : names.length - 1] += '（含' + slot.name + '）'
       check += '依次以“' + names.join('”、“') + '”为每段标题，保留原名和括注，不能用活动内容替换环节名称。'
+    }
+  }
+  if (notice) {
+    if (notice.bill) calculated = notice.bill.calculation
+    if (notice.when && notice.where)
+      check += '通知只写发起人已确认的事实，未给或已撤回的时间、地点直接省略，不能自行安排。'
+    if (priceAndNotice(job.text)) {
+      check +=
+        '核算供发起人查看。除非明确要求，面向参与者的通知只写活动和邀请，略去内部金额及预算，不宣称已经订购或备妥。若已给定时间地点须写入通知。'
+      if (purpose === 'report')
+        check +=
+          '按最新要求交付。保留两项时分两行：第一行费用核算，第二行仅写可以直接转发的通知正文，不带标题。'
+      if (purpose === 'minutes') check += '只概括已核实的条件和分工，不在要点中试写通知。'
     }
   }
   const omit = omittedTopics(job)
@@ -229,7 +244,8 @@ export function messageFor(job, part) {
     }
     return task + brief
   }
-  const guidance = checks(job)
+  const notice = currentNotice(job)
+  const guidance = checks(job, 'speaker', notice)
   const { latest } = guidance
   const check = costOnly ? '按给定数量与单价核算，只写费用相关结果。' : guidance.check
   const calculated = costOnly ? undefined : guidance.calculated
@@ -251,6 +267,7 @@ export function messageFor(job, part) {
     discussion &&
     latest &&
     (omit ||
+      notice ||
       (calculated && currentCapacity(job)) ||
       (open && /取消|不用|不能|不允许|无需|禁止|重新|改为|改成|换成|限定/.test(latest)) ||
       (/(?:改为|改成|调整|缩短|更正|取消|换成)/.test(latest) &&
@@ -271,7 +288,7 @@ export function messageFor(job, part) {
   // Optional references cannot crowd out the task, the user's amendment or
   // an approved brief, even at the maximum input length.
   // Removed details and explicit phase names also constrain discussion.
-  const includeCheck = open || !discussion || omit || segmentNames(job)
+  const includeCheck = open || !discussion || omit || notice || segmentNames(job)
   const repeat = latest && latest.length <= 280 ? '\n发起人最新要求优先：' + latest : ''
   let end = '\n' + direction
   if (part.brief) end += '\n\n你的唯一分工\n' + part.brief
@@ -316,9 +333,11 @@ export function revisionInput(job, limit) {
     numberReview(job, job.summary).length
   return {
     task: objective(job),
-    draft: recount
-      ? '上轮计数与原始资料不符，已舍弃。请按 task 和最新核算从头整理。'
-      : excerpt(job.summary, 12000),
+    draft: noticeIssue(currentNotice(job), job.summary)
+      ? '原稿含未确认的通知细节或金额，已舍弃。请仅按 task 和发起人最新要求重新成稿。'
+      : recount
+        ? '上轮计数与原始资料不符，已舍弃。请按 task 和最新核算从头整理。'
+        : excerpt(job.summary, 12000),
     issues: job.warnings,
     intervals: endpoints(job),
     facts: tableFacts(job),
@@ -338,7 +357,9 @@ export function revisionInput(job, limit) {
 // Preserve the source verbatim on the timeline. Do not seed the next model
 // call with a contradicted amount (even if a later sentence is correct).
 function checkedExcerpt(plan, part, cap) {
-  if (contributionIssue(plan, part.answer))
+  const issue = contributionIssue(plan, part.answer)
+  if (issue && plan.notice) return issue
+  if (issue)
     return plan.window ? '时间有冲突，请按本轮指定时段重新核对。' : '数字有冲突，请按本轮条件重新核算。'
   return excerpt(part.answer, cap)
 }
@@ -395,7 +416,7 @@ export class MinutesIssue extends Notice {}
 export async function writeMinutes(link, job, entries) {
   const budget = Math.min(640, Math.floor(22000 / entries.length))
   const context = contributionTurns(job).at(-1)
-  const guidance = checks(job)
+  const guidance = checks(job, 'minutes', context.notice)
   if (context.window)
     guidance.check +=
       '主持人只概括原发言与已知条件。发言互补时直接合并，不设分歧或待核栏目，不把题面已给出的条件改为疑问。'
@@ -449,6 +470,8 @@ export async function writeMinutes(link, job, entries) {
     '会议要点不适合共享，本轮仅发送原定分工。',
     502,
   )
+  const unsupported = noticeIssue(context.notice, value)
+  if (unsupported) throw new MinutesIssue(unsupported + '未共享该要点。按原分工继续。', 502)
   if (questionReview(job, value).length)
     throw new MinutesIssue('存在可以只回答是或否的问题，未共享会议要点。按原分工继续。', 502)
   if (scheduleReview(job, value).length)

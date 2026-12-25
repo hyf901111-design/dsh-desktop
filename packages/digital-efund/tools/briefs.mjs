@@ -1,4 +1,5 @@
 import { capacityPlan, pairedCounts } from './checks.mjs'
+import { priceAndNotice, wantsNotice } from './notices.mjs'
 
 // First drafts must work before approval, without sending the task, profiles
 // or roster to a model. Match the requested deliverable, not the job title.
@@ -211,7 +212,12 @@ const tracks = [
     ],
   },
   {
-    when: /起草|文案|写.{0,12}(邮件|通知|公告|邀请|讲话|发言稿|推文|信件)|润色|撰写|改写|翻译|成稿/,
+    writing: true,
+    when: {
+      test: (text) =>
+        wantsNotice(text) ||
+        /起草|文案|写.{0,12}(邮件|讲话|发言稿|推文|信件)|润色|撰写|改写|翻译|成稿/.test(text),
+    },
     check: '只保留发起人提供的事实、时间、地点、对象和行动要求，不能添加承诺或准备事项。遵守文体和字数限制。',
     roles: [
       '按指定受众、文体和篇幅写出可直接使用的成稿。',
@@ -436,6 +442,14 @@ function scheduleBriefs(text, track) {
   ]
 }
 
+const noticeBriefs = [
+  '只写可发给参与者的通知正文。点明活动，邀请大家参与。时间和地点未定就省略。费用另有人核算。',
+  '只核算总费用和预算余额或缺口，列出算式及单位，核对题目中的单价与数量。',
+  '独立复算金额。区分预算上限和实际支出，并核实是否超预算。',
+  '对照原题核对通知中的每项事实及篇幅，去掉未经确认的时间、地点和承诺，交付精简成稿。',
+  '从收件人角度优化通知措辞，突出主题和已明确的行动，不补写未提供的信息。',
+]
+
 function matchSeats(agents, briefs, { schedule, pricing }) {
   const tagged = (pattern) =>
     agents.flatMap(({ name, owner }, i) => (pattern.test(name) || pattern.test(owner) ? [i] : []))
@@ -444,7 +458,7 @@ function matchSeats(agents, briefs, { schedule, pricing }) {
   if ((schedule && time.length > 1) || (pricing && cost.length > 1) || time.some((i) => cost.includes(i)))
     return briefs
 
-  // The schedule template puts timing first. Both priced templates put
+  // The schedule template puts timing first. The priced templates put
   // cost second. Swap only the briefs involved, leaving other duties alone.
   const order = briefs.map((_, i) => i)
   function assign(slot, seat) {
@@ -463,7 +477,10 @@ export function briefsFor(text, size, suggestions, agents) {
   const records = !suggestions && recordCount(text)
   const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
   const capacity = !suggestions && !counts && size > 1 && track.data && capacityPlan(text.normalize('NFKC'))
-  const mixed = track.schedule && !suggestions && size > 1 && scheduleBriefs(text, track)
+  const notice = track.writing && !suggestions && size > 1 && priceAndNotice(text)
+  const mixed = notice
+    ? noticeBriefs
+    : track.schedule && !suggestions && size > 1 && scheduleBriefs(text, track)
   const primary =
     suggestions ??
     (counts
@@ -498,7 +515,7 @@ export function briefsFor(text, size, suggestions, agents) {
     return content
   })
   const matched =
-    !suggestions && size > 1 && agents?.length === size && (track.schedule || capacity)
+    !suggestions && size > 1 && agents?.length === size && (track.schedule || capacity || notice)
       ? matchSeats(agents, contents, { schedule: !!track.schedule, pricing: !!(mixed || capacity) })
       : contents
   return matched.map((content, i) => '分工 ' + (i + 1) + '/' + size + ' · ' + content)

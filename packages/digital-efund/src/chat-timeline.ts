@@ -136,6 +136,6 @@ export function directHistory(jobs: Task[]) {
 export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number) {
   const tail =
     (p.deferred ? '<span class="note">补充发言 · 本轮未分工</span>' : '') +
-    (p.calculationNote ? '<div class="caution">核算提示 · ' + esc(p.calculationNote) + '</div>' : '')
+    (p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : '')
   return say({ sender: p.agent, group: true, response: p.id, at: p.answeredAt ?? at, text: p.answer ?? '', tail })
 }

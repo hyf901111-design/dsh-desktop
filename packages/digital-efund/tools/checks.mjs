@@ -1,3 +1,5 @@
+import { noticeTurns } from './notices.mjs'
+
 // Compute only explicit two-column counts. Do not infer headers from prose,
 // interpret dates as pairs or sum a mixture of totals and individual rows.
 // A correction can change any cell, so callers pass only the current input.
@@ -177,11 +179,12 @@ export const currentCapacity = (job) => capacityTurns(job).at(-1)
 // Personal answers stay under their original instructions. A reassignment
 // without new instructions leaves the existing clock range intact.
 export function contributionTurns(job) {
+  const notices = noticeTurns(job)
   let window
   return capacityTurns(job).map((capacity, index) => {
     const text = index ? job.interventions[index - 1].text?.trim() : job.text
     if (text) window = eventWindow({ text })
-    return { capacity, window }
+    return { capacity, window, notice: notices[index] }
   })
 }
 

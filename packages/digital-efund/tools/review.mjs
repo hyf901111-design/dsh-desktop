@@ -1,4 +1,5 @@
 import { fixedSlot, pairedCounts, currentCapacity, eventWindow } from './checks.mjs'
+import { currentNotice, noticeIssue } from './notices.mjs'
 import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
@@ -366,7 +367,7 @@ export function incidentReview(job, answer) {
 // Warnings are attached to the original turn without rewriting its text.
 export function contributionIssue(context, raw) {
   if (!context || !raw) return
-  const problem = capacityReview(context.capacity, raw)[0]
+  const problem = noticeIssue(context.notice, raw) ?? capacityReview(context.capacity, raw)[0]
   if (problem || !context.window || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
     return problem
   return intervalFacts(scheduleText(raw), context.window).warnings.values().next().value
@@ -400,7 +401,10 @@ export function capacityReview(plan, raw) {
   const labelled = amounts('(?:最少|最低)' + unit + '数', '(?:' + unit + '|(?=[,。;、()!]|$))')
   if ([...quantities, ...labelled].some((n) => n !== count))
     return ['按容量上限，覆盖' + need + target + '至少需要' + count + unit + '，请核对取整。']
-  const costClaims = amounts('(?:最低|最小|总)(?:费用|成本|支出|花费|价款|价|金额)|(?:费用|成本|花费)合计', '元')
+  const costClaims = amounts(
+    '(?:最低|最小|总)(?:费用|成本|支出|花费|价款|价|金额)|(?:费用|成本|花费)合计',
+    '元',
+  )
   const deficit = amounts('(?:预算)?(?:缺口|超支)|超(?:出|过)?预算|预算(?:还差|不足)', '元')
   const balance = amounts('预算(?:余额|结余|剩余|余款)|剩余预算|(?:^|[,。;、])余额', '元')
   const saysAffordable =
@@ -761,6 +765,8 @@ export function review(job, raw, editing = false) {
     : raw
   const limit = lastLimit(job)
   const plain = summary.normalize('NFKC').replace(/\*\*|__|^#{1,6}\s/gm, '')
+  const unsupported = noticeIssue(currentNotice(job), plain)
+  if (unsupported) warnings.add(unsupported)
   if (limit !== undefined) {
     const length = [...plain.replace(/\s/g, '')].length
     if (length > limit) warnings.add('按非空字符计约 ' + length + ' 字，超过 ' + limit + ' 字的要求。')
@@ -823,7 +829,10 @@ export function review(job, raw, editing = false) {
     /(?:只|仅)(?:列|给|写|输出|返回|保留)/.test(latest) &&
     (eventWindow(job) || currentCapacity(job)) &&
     !/(?:附|补|包含|需|提供|给出|注明|写明)[^，。；\n]{0,10}(?:解释|说明|依据|备注|过程|算式)/.test(
-      latest.replace(/(?:无需|不需要|不要|不必|勿)(?:附上?|补充|提供|给出)?(?:解释|说明|依据|备注|过程|算式)/g, ''),
+      latest.replace(
+        /(?:无需|不需要|不要|不必|勿)(?:附上?|补充|提供|给出)?(?:解释|说明|依据|备注|过程|算式)/g,
+        '',
+      ),
     ) &&
     /\n[ \t]*\((?:注|说明|核算说明|核对说明):[^\n]+[)]\s*$/.test(plain) &&
     !/待确认|待核实|尚不确定|缺少依据|资料不足|无法确认/.test(plain)

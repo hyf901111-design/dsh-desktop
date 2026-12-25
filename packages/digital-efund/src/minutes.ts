@@ -42,7 +42,7 @@ export function actions(job: Task | undefined, sample: boolean, connected: boole
 function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
   const who = p.agent.mine ? '我的' : ''
   const flag = preview ? '待分工' : isTask && p.answer ? '已交付' : labels[p.status]
-  const note = p.calculationNote ? '<div class="caution">核算提示 · ' + esc(p.calculationNote) + '</div>' : ''
+  const note = p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : ''
   return `<article class="speech" data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
    <div class="portrait">${portrait(p.agent)}</div>
    <div><div class="caption"><strong class="clip">${esc(p.agent.name)}</strong>

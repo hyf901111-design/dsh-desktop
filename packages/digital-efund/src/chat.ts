@@ -72,7 +72,7 @@ function replyHtml(part: Reply, task: Task) {
  <span class="muted small">${esc(labels[part.status])}</span></div>
  ${part.brief ? '<div class="muted small">' + esc(part.brief) + '</div>' : ''}
  ${part.answer ? '<div class="answer selectable">' + esc(part.answer) + '</div>' : ''}
- ${part.calculationNote ? '<div class="muted small">核算提示 · ' + esc(part.calculationNote) + '</div>' : ''}
+ ${part.calculationNote ? '<div class="muted small">复核提示 · ' + esc(part.calculationNote) + '</div>' : ''}
  ${part.answer ? '<button class="action small" data-handoff="' + part.id + '" data-job="' + task.id + '">交给同伴复核</button>' : ''}
  ${part.ownerReply ? '<div class="answer selectable">' + esc(part.agent.owner) + '（本人）　' + esc(part.ownerReply) + '</div>' : ''}
  ${part.error ? '<p class="error">' + esc(part.error) + '</p>' : ''}
