@@ -486,6 +486,16 @@ export class ChoiceAudio {
     }
     if (!literal && !matchingReset(final, other, this.remote)) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
+    // A confirmed spelling needs the entire role. If its last syllable
+    // is arriving after both local results, keep the agreement alive in
+    // the existing race. Never supply that syllable or extend the deadline.
+    if (literal && visibleLabel && !this.retry && this.spellingStart === undefined &&
+        !preview.startsWith(this.remote) && this.remote.length === preview.length - 1 &&
+        roleEnds.some(role=>preview.endsWith(role) && this.remote.endsWith(role.slice(0,-1)))) {
+      const before = this.remote
+      while (this.matchesDevice(preview) && !signal.aborted && !early?.abort.signal.aborted &&
+          this.remote === before) await this.waitForPrefix(signal)
+    }
     if (!this.matchesDevice(preview) || early?.abort.signal.aborted || signal.aborted || this.remote.length < 2) return false
     if (literal && (preview.startsWith(this.remote) || (this.spellingStart === undefined && !!visibleLabel?.(this.remote)))) return true
     return !this.retry && this.spellingStart === undefined && matchingReset(final, other, this.remote)

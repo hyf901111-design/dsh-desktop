@@ -1231,6 +1231,30 @@ describe('Siren early choice boundary', () => {
     expect(pairedControl('然后切到经验记忆按钮','然后切到惊艳记忆按钮')).toBeUndefined()
   })
 
+  it('keeps two local readings until the last hosted tab syllable without supplying that syllable',async()=>{
+    const text='切到经验记忆这个选项卡',peer='切到经验技艺这个选项'
+    const suffixes=['卡','卡，算了','吗','开','卡然后搜索','项卡','abort','卡？']
+    const accept=librarySpelling(text)!
+    for(const suffix of suffixes){
+      const turn=new ChoiceAudio(),end=new AbortController()
+      turn.push(Buffer.alloc(9000),9000)
+      turn.observe('local',text)
+      turn.observe('remote',peer)
+      const reader={ready:true,decode:vi.fn(async()=>text),prepare:vi.fn(),dispose:vi.fn()}
+      let settled=false
+      const pending=turn.confirm(reader,text,text,end.signal,accept).finally(()=>{settled=true})
+      await new Promise(r=>setImmediate(r))
+      expect(settled,suffix).toBe(false)
+      if(suffix==='abort')end.abort()
+      else turn.observe('remote',peer+suffix)
+      await new Promise(r=>setImmediate(r))
+      expect(settled,suffix).toBe(true)
+      end.abort()
+      expect(await pending,suffix).toBe(suffix==='卡')
+      expect(reader.decode).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('tolerates only an entire visible tab homophone after both complete local readings agree',async()=>{
     const request='然后切到经验记忆按钮'
     const changed='然后切到惊艳记忆按钮'
