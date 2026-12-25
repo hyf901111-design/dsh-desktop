@@ -1375,12 +1375,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  // A long table can be sorted by any column and a window can start
  // mid-series. Only its full entity and original tick identify a row.
- function sourceRow(i){
+ function sourcePosition(i){
   const d=selected()
-  if(!d.ledger)return data.rows[temporal?from+current:i]
-  const row=d.ledger.members.get(d.series[i].name)?.get(d.ticks[current])
-  return row===undefined?undefined:data.rows[row]
+  if(!d.ledger)return temporal?from+current:i
+  return d.ledger.members.get(d.series[i].name)?.get(d.ticks[current])
  }
+ const sourceRow=i=>data.rows[sourcePosition(i)]
  const exact=n=>typeof n==='number'?n.toLocaleString('zh-CN',{maximumSignificantDigits:17}):String(n??'缺测')
  function detail(s){
   const r=s.people[person],d=selected()
@@ -1563,14 +1563,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Use the stable source key, never the current DOM offset. Sorting the
  // table must not change the selected entity. A search intentionally
  // hiding a record remains in place until the reader changes it.
- const table=(initial.record||clock)&&document.querySelector('.market-table-wrap table')
+ const table=(initial.record||clock||initial.ledger)&&document.querySelector('.market-table-wrap table')
+ const sharedLedger=table&&initial.ledger
  const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
  const field=sharedClock?0:data.exploration?.identity
- const sourceIndex=sharedClock?new Map(stamps.map((t,i)=>[t,i])):
+ const sourceIndex=sharedLedger?sharedLedger.members:sharedClock?new Map(stamps.map((t,i)=>[t,i])):
   table&&Number.isInteger(field)&&initial.series.length===data.rows?.length?
    new Map(initial.series.map((s,i)=>[String(s.key),i])):null
- const indexInSource=row=>sourceIndex?.get(row.cells[field]?.textContent.trim())
+ const indexInSource=row=>sharedLedger?
+  sourceIndex.get(row.cells[0]?.textContent.trim())?.get(row.cells[sharedLedger.when]?.textContent.trim()):
+  sourceIndex?.get(row.cells[field]?.textContent.trim())
  // Reveal a linked key in the actual sorted and filtered table, without
  // clearing the search or assuming the first page still contains it.
  function revealSourceRow(target){
@@ -1591,13 +1594,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  function selectSource(){
   if(!sourceIndex||!original)return
-  const index=sharedClock?from+current:person
-  const target=[...table.querySelectorAll('tbody tr')].find(row=>indexInSource(row)===index)
+  const index=sharedLedger?sourcePosition(person):sharedClock?from+current:person
+  const target=index===undefined?null:[...table.querySelectorAll('tbody tr')].find(row=>indexInSource(row)===index)
   controls.querySelector('.clock-hidden')?.remove()
+  controls.hidden=!controls.childElementCount
   if(!target||!revealSourceRow(target)){
-   if(sharedClock&&document.querySelector('[data-market-search]')?.value.trim()){
-    const note=el(controls,'span','hint clock-hidden','搜索结果未包含所选时刻')
+   if(sharedLedger||sharedClock&&document.querySelector('[data-market-search]')?.value.trim()){
+    const message=sharedLedger?(!target?'所选对象缺少该期记录':'搜索结果未包含所选记录'):'搜索结果未包含所选时刻'
+    const note=el(controls,'span','hint clock-hidden',message)
     note.setAttribute('role','status')
+    controls.hidden=false
    }
    return
   }
@@ -1613,6 +1619,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const row=e.target.closest('tbody tr:not([hidden])')
   if(!row||row.closest('table')!==table)return
   const i=indexInSource(row)
+  if(sharedLedger){
+   if(i===undefined||i===sourcePosition(person))return
+   const source=data.rows[i]
+   const owner=selected().series.findIndex(s=>s.name===source[0])
+   const period=stamps.indexOf(String(source[sharedLedger.when]))
+   if(owner<0||period<0)return
+   if(owner===peer)peer=person
+   person=owner
+   controls.querySelector('.clock-hidden')?.remove()
+   controls.hidden=!controls.childElementCount
+   visitRow(period)
+   return
+  }
   if(sharedClock){
    if(i!==undefined&&i!==from+current)visitRow(i)
    return
@@ -1625,7 +1644,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(sourceIndex){
   table.addEventListener('click',acceptSource)
   table.addEventListener('focusin',acceptSource)
-  if(sharedClock){
+  if(sharedClock||sharedLedger){
    // Run after the native table has applied its sort, page size or text
    // filter. Preserve explicit page navigation until a row is chosen.
    const resync=()=>{if(original)queueMicrotask(selectSource)}

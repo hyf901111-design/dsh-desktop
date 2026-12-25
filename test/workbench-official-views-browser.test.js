@@ -867,6 +867,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
                 await control('date-clear').click()
               }
               await control('heat-0-'+(metric.ticks.length-1)).click()
+              await control('original').click()
+              const table=f.locator('.market-table-wrap table')
+              const picked=()=>table.locator('tbody tr[aria-selected=true]').evaluateAll(rows=>
+                rows.map(row=>[row.cells[0].textContent,row.cells[1].textContent]))
+              const target=[[names[0],metric.ticks.at(-1)]]
+              expect(await picked()).toEqual(target)
+              const sort=table.locator('thead th button').nth(column)
+              await sort.click()
+              expect(await picked()).toEqual(target)
+              const search=f.locator('[data-market-search]')
+              await search.fill(names[1])
+              expect(await host.locator('.clock-hidden').isVisible()).toBe(true)
+              await search.fill('')
+              expect(await picked()).toEqual(target)
+              await search.fill(names[1])
+              const row=table.locator('tbody tr:visible').first()
+              const year=await row.locator('td').nth(1).textContent()
+              await row.focus()
+              expect(await picked()).toEqual([[names[1],year]])
+              expect(await host.locator('.clock-hidden').count()).toBe(0)
+              await control('angle-heat').click()
+              expect(await control('heat-1-'+metric.ticks.indexOf(year)).getAttribute('aria-current')).toBe('true')
+              await control('original').click()
+              expect(await search.inputValue()).toBe(names[1])
+              await search.fill('')
+              await control('angle-heat').click()
+              await control('heat-0-'+(metric.ticks.length-1)).click()
             }
           }
         }
