@@ -654,6 +654,7 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
   '把刚才的看板操作撤掉，其他都保持不变。','刚才最后修改的那处帮我撤掉，其他地方都照旧。',
   '嘿，看板上刚才改的最后一处给我撤了，别的都别动。','哎，赶紧把刚才那一步撤销掉，别改之前的东西！',
   '请只撤回刚刚的画布操作，其他内容不要动。','之前的修改别动，帮我撤掉刚才最后调整的那一处。',
+  '方才这次调整给我撤销吧，其他的都留着。','哎，刚刚那下编辑帮我退回去吧，之前的留着。','嗯，还是撤掉刚才那一下吧。',
   '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
     const {board,run}=setup()
@@ -704,6 +705,24 @@ it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名�
     expect(board.state.artifacts).toEqual(before)
     expect(board.calls.some(c=>c.method==='undo')).toBe(false)
   })
+it('requires identical speech and exactly one changed field for a short reversal',async()=>{
+  const words='把方才那一步调整撤掉吧，之前的都留着'
+  for(const peer of [undefined,'撤销刚才的编辑','别人说'+words,'别'+words,words+'吗？',words+'然后再撤一步',
+    words.replace('方才','上回'),words.replace('之前的都留着',''),words.replace('那一步','那两步'),
+    words.replace('调整','付款'),words.replace('调整','表格修改'),words.replace('之前的','这一次的')]){
+    const f=setup()
+    await f.run('把左下卡片的高度改为208像素')
+    const before=structuredClone(f.board.state.artifacts)
+    const run=peer?f.run(words,peer):f.client.run({text:words,binding:f.binding},new AbortController().signal,vi.fn())
+    await expect(run).rejects.toThrow()
+    expect(f.board.state.artifacts).toEqual(before)
+    expect(f.board.calls.some(c=>c.method==='undo')).toBe(false)
+  }
+  const f=setup()
+  await f.run('把当前卡片的宽度设为325像素，高度改成215像素')
+  await expect(f.run(words)).rejects.toThrow()
+  expect(f.board.calls.some(c=>c.method==='undo')).toBe(false)
+})
 it('never expands one protected location to a batch or ignores a missing preservation clause',async()=>{
   const {board,run,model}=setup()
   const q='刚才最后改的那一处帮我撤掉，其他地方都照旧'

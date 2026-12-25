@@ -1102,6 +1102,31 @@ it('requires a single recent write and both readings to roll back one changed re
   }
 })
 
+it('requires the live single-cell receipt even with a conversational table step',async()=>{
+  const start=()=>spokenMatrix([['中心','登记量'],['北城',56],['杨浦',48]])
+  const change='把杨浦的登记量改成73'
+  for(const words of ['哦，方才表格那次修改给我撤了吧。','最后在表格中改的那一下替我撤掉。',
+    '我后悔了，刚刚在这张表上改的这一下给我撤了吧。','这张表格里刚刚那一下帮我撤回去。']){
+    const f=start()
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(change)
+    expect(await f.say(words,words.replace(/[，。]/gu,''))).toContain('已撤销')
+    expect(await f.say('杨浦的登记量是多少')).toContain('48')
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const request='刚刚表格这次修改给我撤掉'
+  for(const peer of ['expired','batch',request+'好吗？','先别'+request,request+'再撤一步',request+'别管数字',
+    request.replace('这次','两次'),request.replace('刚刚','前天'),request.replace('表格','画布'),request.replace('修改','更改')]){
+    const f=start()
+    await f.say(peer==='batch'?'把北城和杨浦的登记量各加五':change)
+    const saved=f.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try { await expect(f.say(request,clock||peer==='batch'?request:peer)).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(saved)
+  }
+})
 it('limits a single recent change named inside the grid to a single fresh cell receipt',async()=>{
   const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
   const change='把北城的销量改成66'

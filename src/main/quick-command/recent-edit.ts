@@ -44,9 +44,17 @@ const recentValue = new RegExp('^' + politeness + '(?:' + reverseCell + locatedV
 export function attemptedValueUndo(text:string){
   return /撤/u.test(text) && /表/u.test(text) && /刚/u.test(text) && /改|更正/u.test(text)
 }
+// A specific change to the table, never the whole workbook. The
+// singleCell gate compares both full readings and a fresh write receipt.
+const tableStep = new RegExp('^(?:我后悔了|[哦嗯诶哎])?' + politeness + '[把将]?(?:' +
+  '(?:刚刚|刚才|方才|最后)在(?:这张)?表格?[里中上](?:改|修改|更改)的[那这][一1]下|' +
+  '(?:刚刚|刚才|方才)(?:对)?(?:这张)?表格的?[那这][一1]?(?:次|步|笔)(?:改动|修改|更改)|' +
+  '(?:这张)?表格[里中上](?:刚才|刚刚|方才)[那这][一1]下)' +
+  '(?:还是)?(?:帮我|给我|替我)(?:撤了|撤销掉?|撤回[去来]?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if (tableStep.test(text))return text.replace('1','一')
   if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
   if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
   if (contentChange.test(text)||recentValue.test(text)) return text
@@ -90,7 +98,28 @@ const justOne = new RegExp('^(?:[嗯诶哎嘿哦])?(?:请你?|帮我|给我|麻�
   '(?:' + reverseOne + soleTarget + '|(?:把|将)?' + soleTarget + '(?:帮我|给我?)?' + reverseOne +
   '|[把将]' + point + '撤销了)(?:就好|就行)?[吧哈啊呗]?$', 'u')
 
+// "Keep the earlier ones" can be used with a named recent edit. A bare
+// "that one" needs both an immediate qualifier and a direct reconsideration.
+// Preserve every word for agreement; the caller still verifies one card,
+// one field, the selection and the live, short-lived application receipt.
+const moments = '(?:刚才|刚刚|方才)'
+const oneAction = moments + '的?[那这][一1]?(?:次|步|下|笔)的?(?:调整|修改|改动|编辑|更改)'
+const undoAction = '(?:撤掉|撤了|撤销掉?|撤回来?|退回去)(?:一下)?'
+const keepRest = '(?:(?:之前|前面|先前|其他|其它|别)的(?:都|全部)?(?:留着|保留|保持原样|不变))'
+const listener = '(?:请你?|帮我|替我|给我|麻烦你?)'
+const singleAction = new RegExp('^[嗯诶哎嘿哦]?(?:还是)?' + listener + '?(?:' +
+  undoAction + oneAction + '|[把将]?' + oneAction + '(?:还是)?' + listener + '?' + undoAction +
+  ')(?:就行|就好)?[吧哈呗]?' + keepRest + '?$', 'u')
+const reconsider = new RegExp('^[嗯诶哎嘿哦]?还是' + listener + '?(?:撤掉|撤了|撤销掉?)' +
+  moments + '[那这][一1]下(?:吧|就好|就行)$', 'u')
+export function singleBoardUndo(raw: string) {
+  if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回去/u.test(raw)) return
+  const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+  if (singleAction.test(text) || reconsider.test(text)) return text.replace('1','一')
+}
+
 export function protectedBoardUndo(text: string) {
+  if (singleBoardUndo(text)) return 'point'
   if (text.length > 55 || /[\r\n?？]/u.test(text) || !text.includes('撤')) return
   const words = text.replace(/[ ，,]/gu, '').replace(/[。！!.]$/u, '')
   const action = words.replace(exceptRest,'')

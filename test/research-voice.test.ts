@@ -4479,7 +4479,8 @@ it.each(['撤销刚才的编辑','诶刚刚那次编辑赶紧给我撤了','把�
 it('holds an explicit recent edit reversal until both final readings match the native review',async()=>{
   const text='刚才那次修改帮我撤回来'
   const keep='请把刚刚的看板操作撤掉，其他都不动'
-  for(const [phrase,peer] of [[text,''],[keep,keep]] as const){
+  const precise='把方才那一次调整撤掉吧，别的都留着'
+  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise]] as const){
     const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
     const run=vi.fn(async (_:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
     const editor=vi.fn()

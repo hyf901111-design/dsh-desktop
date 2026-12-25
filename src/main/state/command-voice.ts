@@ -18,7 +18,7 @@ import { preservesOtherFields, protectedCover } from '../quick-command/workspace
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
 import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard, implicitBoardUndo } from '../quick-command/interface-speech'
-import { protectedBoardUndo } from '../quick-command/recent-edit'
+import { protectedBoardUndo, singleBoardUndo } from '../quick-command/recent-edit'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { cancelledControl, withdrawnRequest } from '../../shared/spoken-navigation'
@@ -64,6 +64,8 @@ function namedListProof(raw: string, atPause = false) {
 // active board can decide whether a fresh, matching undo receipt exists.
 // A bare 撤回 can cancel speech and must never qualify here.
 function editProof(raw: string) {
+  const single = singleBoardUndo(raw)
+  if (single) return 'recent-edit:' + single
   if (!raw.includes('撤') || !/刚才|刚刚/u.test(raw) || /[\r\n?？]/u.test(raw)) return
   if (!protectedBoardUndo(raw) && !(/编辑|修改|更改|改动/u.test(raw) && raw.includes('撤回') && implicitBoardUndo(raw))) return
   return 'recent-edit:' + raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')

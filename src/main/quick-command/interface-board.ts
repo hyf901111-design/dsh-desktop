@@ -5,7 +5,7 @@ import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
-import { latestBoardField, protectedBoardUndo } from './recent-edit'
+import { latestBoardField, protectedBoardUndo, singleBoardUndo } from './recent-edit'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
 import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedCurrentSize, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
@@ -893,7 +893,8 @@ export class BoardControls {
     if(step.op==='undo'){
       if (implicitBoardUndo(text) || local && implicitBoardUndo(local)) {
         const protectedStep = protectedBoardUndo(text)
-        if (protectedStep !== (local ? protectedBoardUndo(local) : undefined) ||
+        if (singleBoardUndo(text) !== (local ? singleBoardUndo(local) : undefined) ||
+            protectedStep !== (local ? protectedBoardUndo(local) : undefined) ||
             protectedStep === 'point' && (previous?.originals.size !== 1 || previous.fields.length !== 1))
           throw Error('未确认只撤回刚才的一处修改，已保留看板')
         const property = latestBoardField(text) ?? (local && latestBoardField(local))
