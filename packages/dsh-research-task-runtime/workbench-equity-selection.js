@@ -33,6 +33,28 @@ export function closeWindow(text){
  return {bars,window:'近'+bars+'个交易日'}
 }
 
+// Matching the instrument is sufficient to offer a chart. Restrict the
+// next call to creation only if the request contains no other deliverable,
+// interval, data field, interaction or layout. Unknown words keep the
+// complete planner, including the source catalogue.
+export function closeStudyOnly(text,symbol){
+ if(!symbol?.name||!symbol.code||!closeWindow(text))return false
+ const words=text.normalize('NFKC').replace(/\s/gu,'')
+  .replaceAll(symbol.name,'').replaceAll(symbol.code,'')
+  .replace(/(?:最近|近|过去的?|前)(?:\d{1,4}|[一二两三四五六七八九十百零]+)个?交易日/u,'')
+ const vocabulary=[
+  /研究(?:应用|工作台|看板)|工作台|看板|个股|股票|行情|跟踪|追踪|观察|每天打开|明天|下次|再打开|打开|继续|还能|也要|也能|随时|滚动/gu,
+  /日K线?|日线|K线|不复权|开高低收|开盘价?|收盘价?|成交量|量价|股价|原数(?:据)?|明细|当日|当天|每日|逐日/giu,
+  /最大幅度|最大|最深|区间|回撤|峰值|谷底|峰谷|高点|低点|最高|最低|之后|随后|后来|后面|后续|这段|这期间|最多|跌幅|跌了?|百分比|多少|日期|哪两天|哪天|哪一天/gu,
+  /点选|点击|选中|选择|任意|任一|一天|某天|联动|查看|查询|显示|展示|标注|标出|算出|计算/gu,
+  /麻烦|帮我|给我|请|我想|想要|希望|需要|加上|以及|可以|看看?|做个?|建个?|创建|生成|搭个?|一个|一张|[我想要盯查把的能从到和与及是为在里这也找有再下]/gu,
+  /[,.。!?、:;()]/gu
+ ]
+ // Preserve boundaries during removal, so separate words cannot
+ // accidentally combine to produce an allowed term.
+ return vocabulary.reduce((s,pattern)=>s.replace(pattern,' '),words).trim()===''
+}
+
 // Use only the identities from one complete, host-observed response. Never
 // persist the model's guesses, a historical price or a foreign key to a
 // prior turn. Name-only aliases and partial results need ordinary resolution.

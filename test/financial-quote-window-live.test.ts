@@ -40,6 +40,17 @@ live('links a verified single name with its rolling daily closes and an ordered 
     expect(match(raw.replace('六十',size))?.views?.[0]?.id,size).toBe('equity-drawdown')
   for(const size of ['1','321','一百五','三百五十'])
     expect(match(raw.replace('六十',size))?.views?.length||0,size).toBe(0)
+  // This enables the create-only step. A complete source response for one
+  // requested price series cannot stand in for additional analysis.
+  expect(offer?.suggestion?.complete).toBe(true)
+  for(const size of ['20','一百二十','三百二十']){
+    for(const ask of [
+      '帮我盯600519近'+size+'个交易日的日线和最大收盘回撤，标出峰谷日期。',
+      '建一个看板，贵州茅台最近'+size+'个交易日的最大回撤，点击联动收盘价和成交量。',
+    ])expect(match(ask)?.suggestion?.complete,ask).toBe(true)
+  }
+  for(const extra of ['加个买卖按钮','标注入场日期','看公司新闻','分两张卡','按页签分组','按行业筛选','提供股东名单','也画布林带','写个小结','要个单独的表格'])
+    expect(match(raw+extra)?.suggestion?.complete,extra).not.toBe(true)
   const view=offer?.views[0]
   if(!view)throw Error('未生成已核实的个股行情视图')
   const plan=validateWorkbench(expandWorkbenchBindings({

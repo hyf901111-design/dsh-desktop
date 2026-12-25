@@ -8,7 +8,7 @@ import { namedEconomies } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
-import { equitySelectionScope, observedEquities, closeWindow } from './workbench-equity-selection.js'
+import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
@@ -232,7 +232,7 @@ export function priceComparison(raw,observed){
   const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤。','quote',
    {symbols,period:'1d',adjustment:'none',indicators:['VOL'],visibleBars:range.bars,study:'close-drawdown',
     dataSource:'default',refreshEnabled:true,refreshMinutes:60},{window:range.window})
-  const suggestion={board:name+' · 日线观察',card:name+' · 收盘回撤与量价',
+  const suggestion={board:name+' · 日线观察',card:name+' · 收盘回撤与量价',complete:closeStudyOnly(raw,symbols[0]),
    handoff:'本轮已核实证券身份。日线和成交量由组件打开后直接取得，不在标题或回答中预填数值、回撤日期或样本到齐状态。'}
   return {views:[view],suggestion}
  }
@@ -1203,6 +1203,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for
  // by this turn's receipts. The broad path still exists for new constraints.
+ if(choice&&one?.id==='equity-drawdown'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  offer,note,suggestion.handoff,
+  '现在调用一次 research_workbench_create，提交这个可刷新组件，可按用户主题修改标题。'+ready,
+  '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
+ ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
   one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。点公司名可联动核对今开、现价、昨收及报价时刻。',offer,note,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
