@@ -13,7 +13,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { checkProjectComparison, expandWorkbenchBindings } from './workbench-bindings.js';
+import { checkProjectComparison, expandWorkbenchBindings, livePricePlan } from './workbench-bindings.js';
 import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
@@ -289,14 +289,13 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const authoredMessageId = originalHumanRequest?.resumedFromMessageId ?? originalHumanRequest?.messageId;
         const originalImageMessageId = authoredMessageId && workbenchRequestImages(planningSession, authoredMessageId).length ? authoredMessageId : undefined;
         const useBindings=Array.isArray(args?.panels) && args.panels.some(panel=>panel?.binding!==undefined);
-        if (useBindings) {
-            if (!originalHumanRequest?.researchComposer || originalHumanRequest.resumedFromMessageId ||
-                !originalRequest || originalImageMessageId || originalHumanRequest.text!==originalRequest ||
-                sharedPlans.has(planningSession?.id) || planningDataIntent(originalRequest).simulation ||
-                workbenchOfflineRequest(originalRequest) ||
-                !ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query'))
-                throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
-        }
+        const canBind = () => originalHumanRequest?.researchComposer && !originalHumanRequest.resumedFromMessageId &&
+            originalRequest && !originalImageMessageId && originalHumanRequest.text===originalRequest &&
+            !sharedPlans.has(planningSession?.id) && !planningDataIntent(originalRequest).simulation &&
+            !workbenchOfflineRequest(originalRequest) &&
+            ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query');
+        if (useBindings && !canBind())
+            throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
@@ -342,10 +341,13 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
-        if(useBindings){
+        const livePlan = !useBindings && !documentPaths && args?.panels?.length===1 &&
+            args.panels[0]?.htmlFile && observedSources?.length && canBind() &&
+            livePricePlan(args,originalRequest,observedSources);
+        if(useBindings || livePlan){
             const incomeReader=observedSources?.length&&sourceSchemas.find(s=>s.name.startsWith('ework__')&&
                 ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
-            args=expandWorkbenchBindings(args,originalRequest,observedSources,incomeReader?.name);
+            args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name);
         }
         if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();

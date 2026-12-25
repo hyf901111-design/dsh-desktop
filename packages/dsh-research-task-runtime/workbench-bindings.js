@@ -266,10 +266,37 @@ export function priceComparison(raw,observed){
   try{
    const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
    const {data}=measurementProjection({...view,title:suggestion.card},view.publicData,[batch.response])
-   if(data.rows.every(row=>row[reference.column]>0&&row[3]>0&&row[4]>0))suggestion.complete=true
+   if(data.rows.every(row=>row[reference.column]>0&&row[3]>0&&row[4]>0)){
+    suggestion.complete=true
+    const tabs=panelComposition(view,raw)?.tabs
+    if(tabs?.length){
+     const labels={raw:'原始报价',movement:'涨跌排行',matrix:'报价对照'}
+     suggestion.handoff='卡内页签已按这个顺序设置：'+tabs.map(k=>labels[k]).join('、')+'。宿主自动保留首屏、公司联动和报价时间，不设置工作台级 tabs，不写网页。'
+    }
+   }
   }catch{/* leave source verification and alternative views available */}
  }
  return {hint,suggestion,views:[view]}
+}
+
+// A file has no host-managed polling lifecycle. Where the original
+// request unambiguously asks for a *single* ongoing comparison and this
+// turn proves every field, discard the proposed file before any write.
+// Re-enter normal binding expansion, including its source validation.
+export function livePricePlan(args,raw,observed){
+ if(typeof raw!=='string'||!Array.isArray(args?.panels)||args.panels.length!==1||
+    !Array.isArray(observed)||observed.length!==1||
+    (args.dataMode!==undefined&&args.dataMode!=='source')||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k))||
+    args.originalRequest!==raw||panelTimeScope(raw,'最新行情')!=='tracking')return
+ const [p]=args.panels
+ if(!['html','files'].includes(p?.type)||typeof p.htmlFile?.html!=='string'||!p.htmlFile.html.trim()||
+    Object.keys(p).some(k=>!['title','prompt','size','layout','type','htmlFile'].includes(k)))return
+ const offer=priceComparison(raw,observed)
+ const view=offer?.views[0]
+ if(!offer?.suggestion?.complete||view?.id!=='equity-prices'||!(view.publicData?.intervalMinutes>0))return
+ const {board,card}=offer.suggestion
+ return {...args,title:board,panels:[{type:view.type,binding:view.id,title:card,layout:'wide'}]}
 }
 
 // The native registry advertises these bundled skills under their wire
@@ -330,7 +357,7 @@ export function bindingOfferReads(raw,reads,events,observed){
  // previously complete quote comparison, show its verified choice
  // once more. A second diversion or any successful action restores
  // the general planner. Keep the denial in the message history.
- if(['write','bash'].includes(last.data?.name)&&events.includes(last)&&
+ if(['write','bash','research_workbench_source_catalog'].includes(last.data?.name)&&events.includes(last)&&
     failedRead(events,last,'该工具不在本轮已授权的范围内。')){
   const before=reads.slice(0,-1)
   if(before.at(-1).data.name==='public_data_query'&&before.every(e=>events.includes(e)&&
@@ -1369,7 +1396,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。点公司名可联动核对今开、现价、昨收及报价时刻。',offer,note,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。点公司名可联动核对今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
   '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}
