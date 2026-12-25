@@ -81,6 +81,38 @@ it('treats spacing at a spoken clause break as syntax and keeps the full query l
   }
 })
 
+it('keeps the category and the pre-verbal search object together across navigation', () => {
+  const apps: InterfaceSnapshot = { ...tasks, surface: 'integrations',
+    fields: {category:Object.keys(interfaceFields.category), search:[]}, selected:{category:'plugins'} }
+  for (const [value, title] of Object.entries(interfaceFields.category)) {
+    const change = {field:'category', value}
+    for (const label of value === 'mcp' ? ['M C P ', 'MCP'] : [title]) {
+      const q = '在' + label + '分类里，把Q3_对账搜出来'
+      const spoken = q.replace(/[， ]/gu, '')
+      const move = '赶紧去插件中心，'
+      const query = 'Q3_对账'
+      expect(listBatch(q, spoken, apps)?.steps).toEqual([change, {field:'search', value:query}])
+      expect(choiceSequence(move+q, move+spoken)).toMatchObject({go:'plugin', change, query})
+      const result = '我要看到' + label + '分类下搜索' + query + '的结果'
+      expect(listBatch(result, result, apps)?.steps).toEqual([change, {field:'search', value:query}])
+      for (const sentence of ['把插件中心的分类切换到'+label, '我想在分类里选'+label, label+'那一类给我选上']) {
+        expect(interfacePlan(sentence, apps).steps).toEqual([change])
+        expect(() => interfacePlan(sentence, {...apps, fields:{category:[]}})).toThrow()
+      }
+      for (const other of [spoken+'再运行', spoken+'吗', spoken.replace(query, '它们'),
+        spoken.replace(query,'Q4_对账'), spoken.replace(query,'Q3_ 对账'), '别'+spoken]) {
+        expect(() => listBatch(q, other, apps)).toThrow()
+        expect(() => choiceSequence(move+q, move+other)).toThrow()
+      }
+      expect(() => listBatch(q, undefined, apps)).toThrow()
+      expect(() => listBatch(q, q, {...apps,busy:true})).toThrow()
+      expect(() => listBatch(q, q, {...apps,fields:{category:[value]}})).toThrow()
+    }
+  }
+  for (const request of ['技能分类里把它们搜出来','应用类别里把升级搜出来再运行','在插件分类里把相机搜出来，先不要动'])
+    expect(() => listBatch(request, request, apps)).toThrow()
+})
+
 it('parses list locations before search verbs only in complete verified navigation',()=>{
   for(const [page,tab,go,change] of [
     ['插件中心','分类选应用','plugin',{field:'category',value:'apps'}],

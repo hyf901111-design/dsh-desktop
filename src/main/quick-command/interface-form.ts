@@ -497,6 +497,20 @@ export function visibleListSwitch(raw: string, mode?: string) {
   return option && option.field + '.' + option.value
 }
 
+// Field-first and item-first commands inside the plugin center.
+// Match the entire request against a visible category, never the name
+// of a plugin to launch or an unrelated option on another page.
+function addressedCategory(body: string) {
+  const text = body.replace(/^(?:(?:嗯|哎|嘿|你|请你?|麻烦你?|快(?:一?点)?吧?|帮我|赶紧|直接|现在就?),?){0,4}/u, '')
+    .replace(/(?:吧|呗|呀|啦)$/u, '')
+  const label =
+    /^(?:把|将)?插件中心(?:里|中|内)?的?(?:分类|类别)(?:切换?[到回]|换[到成]|改[为成]|选中?|调[到成])(.+)$/u.exec(text)?.[1] ??
+    /^(?:我(?:想要?|要))?(?:在|从)?(?:分类|类别)(?:里面?|那里|那边|这里|下|中|内)?[,]?(?:我(?:想要?|要))?(?:给我|帮我|请你?|帮忙|直接|就){0,3}(?:选(?:上|中|择)?|点(?:开|选)?|看)(?:一下)?(?:那个|这个)?[,]?(.+)$/u.exec(text)?.[1] ??
+    /^(.+?)[这那]一?类[,]?(?:给我|帮我|替我|直接)?选(?:上|中)$/u.exec(text)?.[1]
+  if (label) return Object.entries(interfaceFields.category)
+    .find(([id, title]) => id !== 'all' && title.toLowerCase() === label)?.[0]
+}
+
 // Reuse the exact same field/value on final resolution. Otherwise the
 // generic “标签” readback can mistake a list tab for the right side pane.
 type ListSwitch = Extract<InterfaceChange,{field:'status'|'category'|'library'}>
@@ -508,6 +522,10 @@ export function literalListSwitch(raw: string, mode?: string): ListSwitch | unde
   const body = raw.normalize('NFKC').replace(/ /gu,'').toLowerCase()
     .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧),?){0,4}/u,'')
     .replace(/[。.!]$/u,'')
+  if (field === 'category') {
+    const value = addressedCategory(body)
+    if (value) return { field, value } as ListSwitch
+  }
   const direct = /^(切换?[到回]|换[到回]|选回|调成|我要看),?(.+)$/u.exec(body)
   const object = /^(?:把|将)(.+?),?打开$/u.exec(body)?.[1]
   const target = direct?.[2] ?? object

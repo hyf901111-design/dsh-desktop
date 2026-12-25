@@ -2,7 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { categoryKeyword, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
+import { categoryKeyword, categoryObjectQuery, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup, listInquiry as inquiry, clearPoliteQuery } from './interface-search'
@@ -240,10 +240,17 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // Reserve the whole request when a later clause has this shape.
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
-  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|快点?)[，,]?){0,5}/u,'')
+  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?)[，,]?){0,5}/u,'')
   const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
+  if (page === '插件中心' && words.includes(page) && !slot) {
+    // Slice the original reading, never the compacted prefix: a space
+    // inside an unknown keyword cannot be silently removed.
+    const rest=words.slice(words.indexOf(page)+page.length).replace(/^(?:页面|页)?(?:[，,。 ]|的|里(?:面)?){0,3}/u,'')
+    const lookup=categoryObjectQuery(rest)
+    if(lookup)return checkedPageQuery({go:'plugin', change:lookup.change},lookup.query,true)
+  }
   const body = owner[3]!.replace(/^(?:[啊呀嘛]|[，,。]|的|里(?:面)?|在|那(?=状态|分类|类型)){0,4}/u,'')
   const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|[这那]?一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
   if (!match) return
@@ -265,6 +272,10 @@ function pageLookup(raw: string): Sequence | null | undefined {
   const tail = words.slice(find.index+find[0].length).replace(/^[，,]/u,'')
   if (/[“”「」"'《》]|(?:这|那)[一二两三四五六七八九\d]个?字|这个词|这组词/u.test(tail)) return
   const query = slot ? tail : directedEnd(find[0], tail)
+  return checkedPageQuery(target,query,!!slot)
+}
+
+function checkedPageQuery(target: Selection, query:string, slot:boolean) {
   // Keep the complete token until the actual destination list can
   // corroborate a trailing particle. A literal assignment stays exact.
   const check = !slot && query.length>=3 ? query.replace(/[啊呀哈哦]$/u,'') : query

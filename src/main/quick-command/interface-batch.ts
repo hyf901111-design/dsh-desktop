@@ -778,6 +778,20 @@ export function spokenTaskRequest(raw:string) {
 // Bind the entire spoken edit to the current list before either part
 // is applied. The keyword remains a user literal, including case, and
 // cannot be assembled from fragments of different transcriptions.
+// The preposition identifies the visible tab. Preserve every character
+// of the object — the category changes before the new search is submitted.
+function categoryObject(command: string) {
+  const scope = /^((?:想要?|要)?看(?:到)?|在|到|从)?(MCP|技能|插件|应用)(分类|类别)(?:里面?|中|内|下)[，,]?/iu.exec(command)
+  if (!scope) return
+  const tail = command.slice(scope[0].length)
+  const view = scope[1]?.includes('看')
+  const found = view ? /^(?:检索|搜索)(.{2,35})的结果$/u.exec(tail)
+    : /^(?:帮我|给我|替我)?(?:把|将)(.{2,35})(?:搜(?:索)?|检索)出来$/u.exec(tail)
+  const word = found?.[1]
+  if (!word || /^(?:它|他|她|[这那]些|一下)|的$|先把|引用|这句话|那句话|舍弃|改天|分类|类别|状态|类型|还是|不|除了|那个|刚才|一下|顺便|又要|选项|同时|全都|全部|所有|上次|前面|[这那]个|如何|哪些|[，,]/u.test(word)) return
+  return { role: scope[3], label: scope[2], term: word }
+}
+
 function currentKeyword(raw: string,surface: string) {
   if (raw.length>114 || /[\r\n?？]/u.test(raw) ||
       (surface!=='integrations'&&surface!=='scheduled')) return
@@ -788,15 +802,17 @@ function currentKeyword(raw: string,surface: string) {
   // An English option can be padded or spelled out in just one reading.
   // Normalize only the selector at the start, never the free-form search text.
   const command = surface === 'integrations'
-    ? text.replace(/^([把将]?[，,。]?(?:当前)?(?:分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?|(?:想要?|要)?看(?:到)?)[ \u3000]*[MＭ][ \u3000]*[CＣ][ \u3000]*[PＰ][ \u3000]*/iu, '$1MCP')
+    ? text.replace(/^([把将]?[，,。]?(?:当前)?(?:分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?|(?:想要?|要)?看(?:到)?|在|到|从|(?=[MＭmｍ]))[ \u3000]*[MＭ][ \u3000]*[CＣ][ \u3000]*[PＰ][ \u3000]*/iu, '$1MCP')
     : text
   const matched=/^(?:[把将]?[，,。]?(?:当前)?((?:任务)?(?:状态|类型)|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到)[，,]?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)[，,。]?(?:然后再?|接着|再|并且|并)?[，,。]?)?[把将]?(?:(?:当前|这个)?列表[，,。]?(?:里面?|内|中)?的?)?(?:搜索词|搜索内容|检索词|检索内容|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])([a-zA-Z0-9_\p{Script=Han}-]{1,35})$/iu.exec(command)
   // A fully specified result view is also an imperative. Bare labels,
   // answers about earlier searches and ambiguous type/status pairs are not.
   const desired=matched?null:/^(?:想要?|要)?看(?:到)?(M *C *P|技能|插件|应用|已开启|已完成|已暂停|全部)((?:任务)?状态|分类|类别)(?:里面?|中|内|下)的?([a-zA-Z0-9_\p{Script=Han}-]{2,35}?)的?(?:检索|搜索)结果$/iu.exec(command)
-  if(!matched&&!desired)return
-  const role=matched?.[1]??desired?.[2],label=matched?.[2]??desired?.[1]
-  const term=matched?.[3]??desired?.[3]
+  const scoped = !matched && !desired && surface === 'integrations' ? categoryObject(command) : undefined
+  if (!matched && !desired && !scoped) return
+  const role = matched?.[1] ?? desired?.[2] ?? scoped?.role
+  const label = matched?.[2] ?? desired?.[1] ?? scoped?.label
+  const term = matched?.[3] ?? desired?.[3] ?? scoped?.term
   // “里有…” is the membership form handled by the existing result
   // reader. Here 有 could also be the start of a literal such as 有道.
   if (desired && term?.startsWith('有')) return
@@ -811,7 +827,21 @@ function currentKeyword(raw: string,surface: string) {
     cells.push({field:key,id})
   }
   cells.push({field:'search',id:term})
-  return {cells,words:command.replace(/[，,。]/gu,'')}
+  return {cells,words:command.replace(/[，,。]/gu,''),object:!!scoped}
+}
+
+function frontedObject(raw:string) {
+  return /(?:分类|类别)(?:里面?|中|内|下)(?:给我|帮我|替我)?[把将].{0,52}(?:搜(?:索)?|检索)出来/u.test(raw.replace(/[\s，,。]/gu,''))
+}
+
+// A named category may precede the object of a literal search, including
+// the Mandarin 把 … 搜出来 order. Only expose the exact two-field parse.
+export function categoryObjectQuery(raw: string) {
+  const request = currentKeyword(raw, 'integrations')
+  if (!request?.object) return
+  const [tab, search] = request.cells
+  if (tab?.field !== 'category' || search?.field !== 'search') return
+  return { change: { field:'category', value:tab.id } as InterfaceChange, query: search.id }
 }
 
 // Disambiguate 分类 + 列表搜索词 from a page jump followed by 搜.
@@ -1037,6 +1067,13 @@ export function needsTaskLookup(raw:string) {
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
+  // The noun before 搜出来 is the query. A generic verb-first fallback
+  // would search for 出来 or even a following, unsupported action.
+  if (view.surface==='integrations' && [raw,local??''].some(t=>frontedObject(t))) {
+    const a=currentKeyword(raw,view.surface),b=local&&currentKeyword(local,view.surface)
+    if(!a?.object||!b||!b.object||JSON.stringify(a)!==JSON.stringify(b))throw Error(noScope)
+    return batchPlan(a.cells,view)
+  }
   const first=view.surface==='scheduled'?pairedQueryFirst(raw,local):undefined
   if(first)return batchPlan(first,view)
   const located = pairedReplacement(raw,local,view.facts.search === '已输入搜索词')
