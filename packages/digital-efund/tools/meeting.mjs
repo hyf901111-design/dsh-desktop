@@ -8,7 +8,7 @@ import {
   adviceFocus,
   wantsAdvice,
 } from './briefs.mjs'
-import { arithmetic, currentCapacity, fixedSlot } from './checks.mjs'
+import { arithmetic, currentCapacity, eventWindow, fixedSlot } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
@@ -132,6 +132,8 @@ function checks(job) {
       `仅采用本轮数值。需求${need}${target}，每${unit}最多${size}${target}，单价${price}元，预算${budget}元。` +
       `最少${count}${unit}，剩余容量${capacity.capacity - Number(need)}${target}，总费用${cost}元，${gap}。`
   }
+  const window = eventWindow(job)
+  if (window) calculated = window.calculation
   const plan = acceptancePlan(latest || job.text)
   const rules =
     plan?.map(({ number, rule, goal }) => '第' + number + '条 · ' + rule + '。' + goal) ??
@@ -176,6 +178,8 @@ function checks(job) {
       check +=
         '未指定时请建议一个具体观察期。到期后直接比较两组指标，实验组更好可继续试点，否则停止。写明更好是更低还是更高。不要照抄材料中的虚构百分比。'
   }
+  if (window)
+    check += '分别注明整场与其中的固定时段，按 calculated 校对。只有同级环节首尾相接，整场时间覆盖全部环节。'
   const count = recordCount(latest || job.text)
   if (count)
     check +=
@@ -209,7 +213,16 @@ function checks(job) {
 export function messageFor(job, part) {
   const task = objective(job)
   if (job.mode !== 'meeting') return task + (part.brief ? '\n\n' + part.brief : '')
-  const { check, calculated, latest } = checks(job)
+  const guidance = checks(job)
+  const { latest } = guidance
+  // Timing guidance belongs to the scheduler. A cost-only assignment still
+  // receives the original request and the same approved minutes.
+  const costOnly =
+    /只.{0,24}(?:费用|预算|开销|成本)/.test(part.brief) &&
+    !/只.{0,12}(?:起止|时段|时长)/.test(part.brief) &&
+    eventWindow(job)
+  const check = costOnly ? '按给定数量与单价核算，只写费用相关结果。' : guidance.check
+  const calculated = costOnly ? undefined : guidance.calculated
   const discussion = job.round === 'discussion'
   const previous = job.past?.at(-1)
   const atSeat = (p) => p.agent.id === part.agent.id
@@ -370,11 +383,15 @@ export class MinutesIssue extends Notice {}
 export async function writeMinutes(link, job, entries) {
   const budget = Math.min(640, Math.floor(22000 / entries.length))
   const capacity = currentCapacity(job)
+  const guidance = checks(job)
+  if (eventWindow(job))
+    guidance.check +=
+      '主持人只概括原发言与已知条件。发言互补时直接合并，不设分歧或待核栏目，不把题面已给出的条件改为疑问。'
   const notes = await link.complete(
     JSON.stringify({
       task: objective(job),
       proposals: entries.map((p) => checkedExcerpt(capacity, p, budget)),
-      ...checks(job),
+      ...guidance,
     }),
     [],
     'minutes',

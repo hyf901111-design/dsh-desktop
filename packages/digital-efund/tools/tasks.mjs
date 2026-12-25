@@ -233,7 +233,7 @@ export class Office {
       split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
       meeting = split && mode === 'meeting'
     ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')
-    const briefs = split ? briefsFor(text, agents.length) : []
+    const briefs = split ? briefsFor(text, agents.length, undefined, agents) : []
     const job = {
       id: randomUUID(),
       created: Date.now(),

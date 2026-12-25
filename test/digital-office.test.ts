@@ -162,3 +162,49 @@ it('checks the amended budget on each turn and repairs a stale total without res
     f.service.dispose()
   }
 }, 30000)
+
+it('separates scheduling and cost work and keeps an incorrect full-event range out of shared minutes', async () => {
+  const f = officeFixture()
+  const text = '内部分享会16:00开始，时长20分钟，最后5分钟答疑。4组，每组6人，每人1瓶水，每瓶3元，预算80元。请只列活动时间段、答疑时间段、瓶数、总费用和预算余额。'
+  const old = '活动时间段：16:00–16:15，答疑时间段：16:15–16:20。24瓶，费用72元，预算余额8元。'
+  const correct = old.replace('16:00–16:15', '16:00–16:20')
+  const host = f.account.officeHostedRequest
+  const inputs: string[] = []
+  f.account.officeHostedRequest = async (path, signal, body, id) => {
+    if (path === 'catalog') return host(path, signal, body, id)
+    const input: string = JSON.parse(body!).messages.at(-1).content
+    inputs.push(input)
+    const payload = JSON.parse(input)
+    const content = payload.issues ? correct : old
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Job = { summary?: string; minutes?: string; minutesError?: string; warnings?: string[]; reviewId?: string }
+  const status = async () => ((await f.request({ action: 'status' })).body.jobs as Job[])[0]!
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const members = ['u0', 'u1']
+    const { plan } = (await f.request({
+      action: 'plan', mode: 'meeting', target: '*', members, auto: true, text, version,
+    })).body
+    const { id, parts } = plan as { id: string; parts: { brief: string }[] }
+    expect(parts).toHaveLength(2)
+    expect(parts[0]!.brief).toContain('整场')
+    expect(parts[1]!.brief).toContain('总费用')
+    expect(f.delivered).toEqual([])
+    expect((await f.request({ action: 'send', id, approveMeeting: true })).status).toBe(200)
+    await expect.poll(async () => (await status()).summary, { timeout: 12000 }).toBe(old)
+    const draft = await status()
+    expect(draft.minutes).toBeFalsy()
+    expect(draft.minutesError).toContain('时间有冲突')
+    expect(draft.warnings?.join()).toContain('16:00–16:20')
+    expect(f.delivered).toHaveLength(4)
+    expect(f.delivered.every(message => !message.includes('16:00–16:15'))).toBe(true)
+    expect(JSON.parse(inputs[0]!).calculated).toContain('16:15–16:20')
+    await f.request({ action: 'summarize', id, revision: 0, reviewId: draft.reviewId })
+    await expect.poll(async () => (await status()).summary).toBe(correct)
+    expect((await status()).warnings).toEqual([])
+    expect(f.delivered).toHaveLength(4)
+  } finally {
+    f.service.dispose()
+  }
+}, 30000)

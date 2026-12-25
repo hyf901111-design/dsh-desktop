@@ -162,8 +162,11 @@ export function mountChat(
       : state
         ? '交给大家一起完成…'
         : '和大家说点什么…'
-    if (status) label = status + '，点此查看'
-    if (ongoing)
+    const separateMeeting = teamHome() && state?.jobs.some((j) => j.mode === 'meeting')
+    // During a meeting only the resident conversation accepts feedback.
+    // The office field still previews a new task, with its own recipients.
+    if (separateMeeting) label = '发起新的协作任务…'
+    else if (ongoing)
       label =
         ongoing.round === 'minutes'
           ? '正在整理会议要点…'
@@ -178,6 +181,7 @@ export function mountChat(
                   ongoing.parts.length +
                   ' 位已回复'
                 : '正在等待答复…'
+    else if (status) label = status + '，点此查看'
     input.placeholder = label
     const send = node<HTMLButtonElement>('send')
     send.disabled = busy || view === 'preview' || !input.value.trim()

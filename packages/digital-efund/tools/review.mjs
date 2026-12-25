@@ -1,4 +1,4 @@
-import { fixedSlot, pairedCounts, currentCapacity } from './checks.mjs'
+import { fixedSlot, pairedCounts, currentCapacity, eventWindow } from './checks.mjs'
 import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
@@ -56,11 +56,12 @@ export function scheduleReview(job, answer) {
   const sources = instructions(job)
   const text = sources.join('\n')
   const warnings = new Set()
+  const window = eventWindow(job)
   const slot = fixedSlot(sources.find((v) => v.trim()) ?? '')
   answer = scheduleText(answer)
 
   if (
-    (!slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
+    (!window && !slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
     /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
   )
     return []
@@ -77,7 +78,17 @@ export function scheduleReview(job, answer) {
     if (n && Number(n) !== end - start)
       warnings.add(interval + ' 实际为 ' + (end - start) + ' 分钟，与标注的 ' + n + ' 分钟不符。')
     const prior = answer.slice(Math.max(0, match.index - 16), match.index)
-    if (/(?:总时段|全程|总时长|合计|总计)[:\s]*$/.test(prior)) continue
+    // The overall range and the individual segments belong to different levels.
+    const overall =
+      /(?:总时段|整场|全程|总时长|合计|总计)(?:时间段?|时段)?(?:为|是)?[:\s]*$/.test(prior) ||
+      /(?:^|[,。;:\s|]|整场|本次)(?:活动|会议|培训|分享会|讲座)(?:的)?(?:起止)?(?:时间段?|时段|起止)(?:为|是)?[:\s|]*$/.test(
+        prior,
+      )
+    if (overall) {
+      if (window && m1 && (start !== window.event.start || end !== window.event.end))
+        warnings.add('整场时间应为 ' + window.event.display + '，已包含' + window.name + '。')
+      continue
+    }
     const label =
       prior.split(/[\n,。;]/).at(-1) +
       answer.slice(match.index + raw.trimEnd().length, match.index + raw.length + 16).split(/[\n,。;]/)[0]
@@ -89,6 +100,13 @@ export function scheduleReview(job, answer) {
     ) {
       warnings.add(slot.name + '应安排在第 ' + slot.start + '–' + (slot.start + slot.duration) + ' 分钟。')
     }
+    if (
+      window &&
+      m1 &&
+      label.includes(window.name) &&
+      (start !== window.portion.start || end !== window.portion.end)
+    )
+      warnings.add(window.name + '应安排在 ' + window.portion.display + '。')
     intervals.push({ start, end, kind: !!m1, interval })
   }
   const requested = requestedSegments(job)

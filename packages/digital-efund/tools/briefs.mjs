@@ -222,7 +222,8 @@ const tracks = [
     ],
   },
   {
-    when: /议程|排期|流程表|时间表|日程|分段时长|流程安排|环节.{0,16}分钟|起止分钟|相对时间|每段起止|复盘会|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/,
+    schedule: true,
+    when: /议程|排期|流程表|时间表|日程|(?:活动|会议|培训|讲座)(?:的)?(?:时间段|起止时间)|分段时长|流程安排|环节.{0,16}分钟|起止分钟|相对时间|每段起止|复盘会|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/,
     check:
       '按最新要求锁定固定时段，再分配剩余时间。检查起止相接、各段时长、合计和已取消项目。未给开始时间时从第 0 分钟算起，不设具体钟点。不可行时明确冲突。',
     roles: [
@@ -416,11 +417,42 @@ export function adviceFocus(text, counts = pairedCounts(text)) {
   )
 }
 
-export function briefsFor(text, size, suggestions) {
+// A schedule and a cost calculation are separate deliverables, even when
+// only two people participate. Exact, unambiguous role labels may guide the
+// preview. Never reorder recipients or use user-suggested text as a label.
+function scheduleBriefs(text, track) {
+  if (
+    !/\d+\s*(?:元|块钱)|[¥￥]\s*\d/.test(text) ||
+    !/(?:预算余额|结余|缺口|(?:预算|经费)(?:余量|是否|够不够)|剩余预算|总(?:费用|价|额|成本|开支)|合计费用|(?:计算|核算|复核|估算|列出).{0,10}(?:费用|预算|开销|成本|支出))/.test(
+      text,
+    ) ||
+    /(?:不必|不要|不用|无需|不再|不含|不考虑|忽略|省略|取消).{0,8}(?:费用|预算|开销|成本|经费)/.test(text)
+  )
+    return
+  return [
+    '只核对整场起止时间和各指定时段。全程包含固定环节，按题面列出时间段。',
+    '只核算所需数量、总费用与预算余额或缺口，列明算式和单位。请省略其他成员负责的时间安排。',
+    ...track.roles.slice(1),
+  ]
+}
+
+function matchSeats(agents, briefs) {
+  const tagged = (pattern) =>
+    agents.flatMap(({ name, owner }, i) => (pattern.test(name) || pattern.test(owner) ? [i] : []))
+  const time = tagged(/^(?:日程|议程|时间)(?:安排|规划|协调|管理)(?:席|岗|助手|专员|智能体)?$/)
+  const cost = tagged(/^(?:预算|费用|经费|成本)(?:核算|管理|测算|复核)(?:席|岗|助手|专员|智能体)?$/)
+  if (time.length !== 1 || cost.length !== 1 || time[0] === cost[0]) return briefs
+
+  const others = briefs.slice(2)
+  return agents.map((_, i) => (i === time[0] ? briefs[0] : i === cost[0] ? briefs[1] : others.shift()))
+}
+
+export function briefsFor(text, size, suggestions, agents) {
   const track = trackFor(text)
   const records = !suggestions && recordCount(text)
   const counts = !suggestions && size > 1 && track.data && pairedCounts(text)
   const capacity = !suggestions && !counts && size > 1 && track.data && capacityPlan(text.normalize('NFKC'))
+  const mixed = track.schedule && !suggestions && size > 1 && scheduleBriefs(text, track)
   const primary =
     suggestions ??
     (counts
@@ -434,10 +466,10 @@ export function briefsFor(text, size, suggestions) {
                 track.namedRoles.filter((_, n) => n % size === i).join('、') +
                 '各给一项，写明交付物、接收岗位和可操作的验收办法。',
             )
-          : track.roles)
+          : mixed || track.roles)
   if (counts) primary[0] += adviceFocus(text, counts)
   const rules = !suggestions && track.when === tests ? rulesFor(text) : undefined
-  return Array.from({ length: size }, (_, i) => {
+  const contents = Array.from({ length: size }, (_, i) => {
     const review = i - primary.length
     const extra =
       review >= checks.length ? primary[Math.floor(review / checks.length - 1) % primary.length] + ' ' : ''
@@ -452,6 +484,8 @@ export function briefsFor(text, size, suggestions) {
     }
     if (records && content.length < 165)
       content += '原始记录仅有编号 1 到 ' + records + '，次数之和必须为 ' + records + '，不能自行添加编号。'
-    return '分工 ' + (i + 1) + '/' + size + ' · ' + content
+    return content
   })
+  const matched = mixed && agents?.length === size ? matchSeats(agents, contents) : contents
+  return matched.map((content, i) => '分工 ' + (i + 1) + '/' + size + ' · ' + content)
 }

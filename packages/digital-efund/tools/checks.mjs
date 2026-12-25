@@ -222,6 +222,54 @@ export function fixedSlot(text) {
     duration = Number(edges[0][2])
   return { total, duration, name: edges[0][3], start: edges[0][1] === '最后' ? total - duration : 0 }
 }
+// A clock range for the whole event contains the reserved segment. Do not
+// infer a start time from a deadline or carry old times past an amendment.
+export function eventWindow(job) {
+  const text = (job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text).normalize('NFKC')
+  if (
+    !/(?:活动|会议|培训|分享会|整场|全程|讲座)(?:的)?(?:起止)?(?:时间|时段|起止)/.test(text) ||
+    /并行|同时进行|多场|多套|次日|第二天|不含|不包括|不计入|另加|额外|以内|最多|不超过|大约|可提前/.test(text)
+  )
+    return
+  const times = [...text.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)]
+  if (times.length !== 1) return
+  const [hit] = times
+  const before = text.slice(0, hit.index)
+  if (
+    !/^\s*(?:开始|开场|开会|起[，,。\s])/.test(text.slice(hit.index + hit[0].length)) &&
+    !/(?:开始|开场|起始)时间(?:为|是|定为|:)?\s*$/.test(before)
+  )
+    return
+  if (/下午|晚上|晚间|傍晚/.test(before.slice(-5)) && Number(hit[1]) < 12) return
+  const fixed = fixedSlot(text.replace(/(^|[\s,。;])时长/g, '$1总时长'))
+  if (!fixed || fixed.duration > fixed.total) return
+  const start = Number(hit[1]) * 60 + Number(hit[2])
+  const end = start + fixed.total
+  if (end > 24 * 60) return
+  const pad = (n) => String(n).padStart(2, '0')
+  const time = (n) => pad(Math.floor(n / 60)) + ':' + pad(n % 60)
+  const range = (a, b) => ({ start: a, end: b, display: time(a) + '–' + time(b) })
+  const event = range(start, end)
+  const portion = range(start + fixed.start, start + fixed.start + fixed.duration)
+  return {
+    event,
+    portion,
+    name: fixed.name,
+    calculation:
+      '整场活动时间段为' +
+      event.display +
+      '，其中' +
+      fixed.name +
+      '时间段为' +
+      portion.display +
+      '。' +
+      fixed.name +
+      '包含在全程' +
+      fixed.total +
+      '分钟内，不能从整场时长扣除。',
+  }
+}
+
 function timetable(text) {
   const slot = fixedSlot(text)
   if (!slot) return
