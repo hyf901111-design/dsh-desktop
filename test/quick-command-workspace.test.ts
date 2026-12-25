@@ -4906,6 +4906,42 @@ it.each([false,true])('binds a place suffix and urgency to just one confirmed ce
   const long=spokenMatrix([['站点','访问量'],['新城那边',32],['港湾',18]],rotated)
   expect(await long.say('把新城那边的访问量改成193')).toContain('193')
 })
+it.each([false,true])('requires a spoken delta and an unambiguous named axis before an arithmetic sign, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const rows=[['区域','进货量','签收量'],['东港',310,420],['北苑',148,165]]
+  const f=spokenMatrix(rows,rotated)
+  const lead='看东港那'+axis
+  const request=lead+'，签收量直接加八。'
+  const symbol=lead+'签收量直接+8'
+  await f.say(request,symbol)
+  expect(await f.say('东港的签收量是多少')).toContain('428')
+  const second='北苑这'+axis+'的进货量直接'
+  await f.say(second+'−13个吧','啊，'+second+'减十三个吧。')
+  expect(await f.say('北苑的进货量是多少')).toContain('135')
+  const before=f.snapshot()
+  await f.say('诶，给东港的签收量直接加八啊！','诶给东岗的签收量直接+8啊').catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for(const [a,b]of [
+    [symbol,symbol],[request,symbol.replace('+8','-8')],[request,symbol.replace('东港','北苑')],
+    [request,symbol.replace('签收','进货')],[request,symbol.replace('8','9')],
+    [request,symbol.replace('那','这')],[request,symbol.replace(axis,rotated?'行':'列')],
+    ['看'+lead.slice(1)+'，签收量直接+8',symbol],[request,symbol+'是多少'],[request,symbol+'，别改了'],[request,symbol.replace('直接','')],
+    [request,lead+'签收量直接+8+1'],[lead+'签收量直接加8',symbol],[request+'？',symbol],
+    [second+'减13',second+'-13'],[second+'减13个吧',second+'－１ ３个吧'],[second+'减13个吧',second+'-1 3个吧'],
+    [second+'减13个吧',second+'改成负十三个吧'],[second+'减13个吧',second+'-13吧'],
+  ]as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(before)
+  }
+  for(const variant of [[...rows,['东港那'+axis,17,30]],
+    rows.map((r,i)=>[...r,i?5:'签收量直接']),rows.map((r,i)=>[...r,i?8:'签收量'])]){
+    const g=spokenMatrix(variant,rotated)
+    const original=g.snapshot()
+    await g.say(request,symbol).catch(()=>{})
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
 it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
   const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
   await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')

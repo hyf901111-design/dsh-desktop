@@ -136,11 +136,38 @@ export function addressedAccountingMetric(input: string) {
   return /[预结]算/u.test(input) && !!recipientDelta(spokenAmount(input) ?? input)
 }
 
+// “看…那行，…直接加…” needs a separate clause and two readings.
+// Other forms need a possessive plus an instruction, not just arithmetic.
+// Keep both label seams so that a longer name can veto a change.
+function rowDelta(raw: string) {
+  if (raw.length > 84 || !raw.includes('直接') || !/[行列]/u.test(raw)) return
+  const normalized = raw.normalize('NFKC')
+  if (/\d\s+\d|[\r\n]/u.test(normalized)) return
+  const text = normalized.replace(/ /gu, '')
+  const hit = /^(?:[诶哎嗯啊哦],?)?(看(?:下|一下)?|请你?|给我|帮我|替我)?(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(,?)(的?)(\p{Script=Han}{2,16}?)直接(加|减|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)([吧呀啊呗]?)[。!]?$/u.exec(text)
+  if (!hit || interrupt.test(text)) return
+  const [, lead = '', record, locator, pause, link, measure, word, quantity, unit, end] = hit
+  const topic = lead.startsWith('看')
+  if (topic ? !!link : !link || (!lead && end !== '吧' && end !== '呗')) return
+  const labels = record! + measure!, target = record + '的' + measure
+  if (reject.test(labels) || layoutTarget(target) ||
+      /[的这那我你他她给替帮请把将想先再就仅只要看查说算加减增行列不未没别已或和吗呢好]|(?<!访)问|之前|刚才|如果|假如|应该|所有|每个|全部|确认|建议|可以|直接|已经|需要|条件|公式|比较|结果|格式|百分|时间|单元格|像素|标题/u.test(labels)) return
+  const amount = officeQuantity(quantity!)
+  const sign = /^[+−-]$/u.test(word!) ? word : undefined
+  if (amount === undefined || amount <= 0 || (sign && !/^\d+$/u.test(quantity!))) return
+  const op = word === '+' || word === '加' ? 'add' : 'subtract'
+  const plan: TableRequest = {
+    kind: 'numbers', locator: locator!, changes: [{ target, op, amount }],
+    locationCue: { lead, link: link!, ending: '直接', verb: (op === 'add' ? '加' : '减') + unit },
+  }
+  return { plan, pause: !!pause, topic, sign }
+}
+
 // A signed quantity can request a second recognition, never a write.
 // Keep all operand boundaries intact, including spaces inside digits.
 export function directSign(input: string) {
   if (!input || input.length > 110 || !/[+\-−＋－]/u.test(input)) return
-  const given = recipientDelta(spokenAmount(input) ?? input)?.sign
+  const given = rowDelta(input)?.sign ?? recipientDelta(spokenAmount(input) ?? input)?.sign
   if (given) return given
   return /^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *([+−-]) *\d{1,9}[吧呀啊]?[。!]?$/u.exec(input.normalize('NFKC').trim())?.[1]
 }
@@ -150,7 +177,7 @@ export function deltaWitness(input: string, trusted?: TableRequest) {
   const change = trusted.changes[0]!
   const sign = directSign(input)
   if (!sign || change.op !== (sign === '+' ? 'add' : 'subtract') || change.limit ||
-      (!trusted.recipient && !trusted.addressedDelta && !change.target.endsWith('直接'))) return
+      (!trusted.recipient && !trusted.addressedDelta && !change.target.endsWith('直接') && trusted.locationCue?.ending !== '直接')) return
   const candidate = tableRequest(input.normalize('NFKC').replace(sign,sign === '+' ? '加' : '减'))
   if (candidate?.kind !== 'numbers' || candidate.recipient !== trusted.recipient || candidate.changes.length !== 1 ||
       candidate.addressedDelta?.intro !== trusted.addressedDelta?.intro ||
@@ -258,7 +285,7 @@ export function readWitness(raw: string, other?: TableRequest) {
 function spokenAmount(input: string) {
   if (!/[把将给]/u.test(input) || input.length > 96 || /[\r\n]|\d\s+\d/u.test(input)) return
   const words = input.normalize('NFKC').replace(/ /gu,'')
-  const match = /^(?:[嗯啊哎唉嘿哦],?)?((?:请你?|麻烦你?)?(?:帮我|替我|给我|帮忙|赶紧|快点?|马上|立刻|劳驾)?[把将给]\p{Script=Han}{4,48}?(?:改[成为到]|设[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[零一二三四五六七八九十两百千\d]{1,9})(?:就好|就行|即可)?[嘛呗啦啊呀吧哦]?[。!]?$/u.exec(words)
+  const match = /^(?:[嗯啊哎诶唉嘿哦],?)?((?:请你?|麻烦你?)?(?:帮我|替我|给我|帮忙|赶紧|快点?|马上|立刻|劳驾)?[把将给]\p{Script=Han}{4,48}?(?:改[成为到]|设[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[零一二三四五六七八九十两百千\d]{1,9})(?:就好|就行|即可)?[嘛呗啦啊呀吧哦]?[。!]?$/u.exec(words)
   if (!match || match[1] === words.replace(/[。!啊呀吧哦]+$/u,'')) return
   return match[1]
 }
@@ -268,6 +295,12 @@ function spokenAmount(input: string) {
 // to edit on “看”. Keep every word until the second reading agrees and
 // the live sheet excludes longer names and the opposite orientation.
 export function topicAssignment(raw: string) {
+  const change = rowDelta(raw)
+  if (change?.topic) return change
+  return topicSet(raw)
+}
+
+function topicSet(raw: string) {
   if (raw.length > 84 || !raw.includes('看') || !/(?:行|列|格子)/u.test(raw) ||
       /[\r\n]|\d\s+\d/u.test(raw)) return
   const s = raw.normalize('NFKC').replace(/\s+/gu, '').replace(/[。!]$/u, '')
@@ -313,7 +346,9 @@ export function topicAssignment(raw: string) {
 
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
-  const topic = topicAssignment(input)
+  const direct = rowDelta(input)
+  if (direct) return direct.sign ? undefined : direct.plan
+  const topic = topicSet(input)
   if (topic) return topic.plan
   const spoken = spokenAmount(input)
   if (spoken) {
