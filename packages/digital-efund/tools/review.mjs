@@ -1,5 +1,5 @@
 import { fixedSlot, pairedCounts, capacityPlan } from './checks.mjs'
-import { acceptancePlan, missingData, recordCount } from './briefs.mjs'
+import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
 // Offline checks for unambiguous, mechanically testable output constraints.
 // These are warnings, not a factual endorsement or a reason to call the model.
@@ -363,6 +363,48 @@ function capacityReview(plan, raw) {
   return []
 }
 
+// A correct percentage can coexist with a wrong count. Check labelled
+// aggregates only. An individual row, a target or arithmetic inside a
+// sentence does not constitute a total for the whole table.
+function aggregateReview(counts, text) {
+  const fields = [
+    [counts.left, counts.total],
+    [counts.right, counts.actual],
+  ].map(([label, expected]) => {
+    const key = label.replace(/(?:人数|用户数|次数|量|数)$/, '')
+    const match = new RegExp(
+      '^(?:全体|整体|总体|总计|合计|共计|共|总)?\\s*' +
+        key +
+        '(?:总)?(?:人数|用户数|次数|量|数)?\\s*(?:总计|合计|共计|共)?\\s*(?:是|为|:|=)?\\s*(\\d{1,11})\\s*(?:人|次|份|笔|单|件|个)?$',
+    )
+    return { label, expected, match }
+  })
+  for (const sentence of text.split(/[。;\n!?]/)) {
+    if (/目标|预计|假设|更正|有误|纠正|应为|错误|若|计划|拟定|原为|建议|例如/.test(sentence)) continue
+    const [first, second, overall = ''] = sentence
+      .trim()
+      .replace(/\s+/g, ' ')
+      .split(/ ?[,、] ?/, 3)
+    const claims = [first, second].map((part) => {
+      if (!part) return
+      for (const field of fields) {
+        const found = field.match.exec(part)
+        if (found) return { ...field, amount: Number(found[1]), explicit: /总|合计|共|全体|整体/.test(part) }
+      }
+    })
+    const paired = claims[0] && claims[1] && claims[0].label !== claims[1].label
+    const aggregate = paired && (/^(?:整体|总体|综合)/.test(overall) || claims.some((c) => c?.explicit))
+    for (const [i, claim] of claims.entries()) {
+      if (!claim || !(aggregate || (i === 0 && claim.explicit))) continue
+      if (claim.amount !== claim.expected)
+        return [
+          claim.label + '合计写成了 ' + claim.amount + '，按题面逐组相加为 ' + claim.expected + '，请核对。',
+        ]
+    }
+  }
+  return []
+}
+
 // Only check claims grounded in the current task, never an earlier version.
 export function numberReview(job, raw) {
   const original = job.interventions?.findLast((v) => v.text?.trim())?.text ?? job.text
@@ -404,7 +446,24 @@ export function numberReview(job, raw) {
     ...counts.ratios,
     ...['总体', '整体', '综合'].map((name) => ({ name, base: counts.total, value: counts.actual })),
   ]
-  const issues = []
+  const issues = aggregateReview(counts, plain)
+  if (
+    wantsAdvice(current) &&
+    /只用这些数据|仅(?:限|用|使用|根据)(?:现有|已给|上述|这些|已知|原始)数据|不(?:要|得|能|应)?(?:给出?|设定?|写|添加|增加)(?:新)?(?:数字|目标)/.test(
+      current,
+    )
+  ) {
+    const target =
+      /(?:目标(?:值)?(?:为|是|定为|:)?|(?:提升|提高|增加|上调|降低|下调|调整)(?:到|至))\s*(\d{1,3}(?:\.\d+)?)\s*%/g
+    const provided = new Set([...current.matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1])))
+    for (const match of plain.matchAll(target)) {
+      const value = Number(match[1])
+      if (rows.some((row) => Math.abs((100 * row.value) / row.base - value) < 0.005)) continue
+      if (provided.has(value)) continue
+      issues.push('建议中出现了未给出的目标百分比。请删除该目标值，说明可以尝试的改动和如何与原比率对比。')
+      break
+    }
+  }
   for (const { name, base, value } of rows) {
     // Field names and group keys come exclusively from the narrow parser
     // for letter/digit labels in pairedCounts, never arbitrary expressions.
