@@ -41,7 +41,7 @@ const macroConcepts=[
 ]
 function annualViews(text){
  if(!/世界银行|世行|world bank|WDI\b/iu.test(text) ||
-    /季度|月度|(?:19|20)\d\d年\s*\d+\s*月|预测|展望|购买力平价|PPP|失业人数|劳动力参与率|环比|人口增长率|年均|复合增长|同比增量/iu.test(text))return []
+    /季度|按季|每季|一季一|[一二三四1-4]季(?:报|末)|月度|(?:19|20)\d\d年\s*\d+\s*月|预测|展望|购买力平价|PPP|失业人数|劳动力参与率|环比|人口增长率|年均|复合增长|同比增量/iu.test(text))return []
  const period=/(?:^|\D)((?:19|20)\d\d)\s*年?\s*(?:到|至|[-–—~～]|to|through)\s*((?:19|20)\d\d)(?!\d)/iu.exec(text)
  if(!period)return []
  const start=Number(period[1]),end=Number(period[2])
@@ -57,6 +57,9 @@ function annualViews(text){
   const x=assigned.get('x'),y=assigned.get('y')
   if(x&&y&&x!==y)countries.splice(0,countries.length,x,y,...countries.filter(c=>c!==x&&c!==y))
  }
+ // Weight and weight × distance describe different series. Resolve a
+ // colloquial freight label only when its own unit identifies the latter.
+ text=text.replace(/航空(?:货物运输|货运)量\s*(?=\(\s*(?:单位\s*[:为]?\s*)?百万吨[·⋅・]?\s*公里\s*\)|[,、]?\s*单位(?:是|为|[:])?\s*百万吨[·⋅・]?\s*公里(?![每/]))/gu,'航空货运周转量')
  const concepts=macroConcepts.filter(([, ,re])=>re.test(text))
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
@@ -64,6 +67,10 @@ function annualViews(text){
  // Never silently replace an explicitly different WDI series, a
  // national subcategory, a flow on a route, or a derived quantity.
  if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []
+ // The provider returns million tonne-kilometres. Leave requests in
+ // tonnes, other scales or per-unit conversions to the full planner.
+ if(indicator==='IS.AIR.GOOD.MT.K1'&&
+    /吨|按重量|货物运输量|换算/u.test(text.replace(/(?<![十百千万亿\d])百万吨[·⋅・]?\s*公里(?!\s*[每/])/gu,'')))return []
  if(indicator.startsWith('IS.')&&
     /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
  if(indicator==='SP.DYN.CBRT.IN'&&/生育率|死亡率|每万|每百|每十万|百分比|百分之|%|自然增长|出生率(?:的)?(?:变化率|增长率|增幅|同比)/u.test(text))return []
@@ -850,8 +857,9 @@ function planningOptions(raw,observed){
  }
  if(trend&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     /(?:按年|逐年|年度|历年|每年).{0,7}(?:对照|比较|对比|核对|查看)/u.test(text)&&
-    /(?:点(?:选|击)?|切换|选(?:择)?|跳到|定位到)(?:各个|任意|不同)?年份/u.test(text)&&
-    !/差距|差值|换位|排名|排序|极值|最高|最低|年均|结论|原因|导出|单独|另外|摘要|表格|明细表|热力|散点|单列|柱状|折线|色阶|多张|另[放做给]|同时显示/u.test(text))
+    (/(?:点(?:选|击)?|切换|选(?:择)?|跳到|定位到)(?:各个|任意|不同)?年份/u.test(text)||
+     /(?:按年(?:份|度)?|逐年|每年)(?:逐个|分别)?(?:查[阅看证]?|核对|看|读出|对照)[^。;,\n]{0,10}(?:数值|数字|原数|原值|具体值|实际值|读数)/u.test(text))&&
+    !/差距|差值|换位|排名|排序|极值|最高|最低|年均|结论|原因|导出|单独|另外|摘要|表格|明细表|热力|散点|单列|柱状|折线|色阶|多张|另[放做给列]|同时显示|多页|分屏|分栏|并排|独立|单开|矩阵|数据表|明细卡/u.test(text))
   return {views:[trend],note:'只提交一个 world-bank-trend，type="chart"，layout="wide"，compose=["trace"]。同一光标查看所选年度各项原值，保留全部年份和缺测，原表在卡内。省略预查、手算和单独的差值表。'}
  if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|(?:只|仅)(?:保留|要|做|放)一[张个](?:能|可以|可)?(?:切换|互动|交互|联动|操作)?的?(?:组件|图表|视图)|不要重复铺|单图)/u.test(text)&&
     !/(?:再|另|单独|额外|独立)(?:放|给|加|做|保留|一).{0,15}(?:明细|表|数据|卡)/u.test(text)){

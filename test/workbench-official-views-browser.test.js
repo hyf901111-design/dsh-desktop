@@ -1334,11 +1334,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await host.locator('[data-key="date"]').selectOption(String(j))
         const read=await reader.getAttribute('aria-valuetext')
         expect(read).toContain(data.labels[j])
+        expect(await host.locator('div.reading-label span').allInnerTexts()).toEqual([data.labels[j],'TEU'])
         for(const [i,s] of data.series.entries()){
           const n=s.values[j]
-          const label=n===null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' TEU'
+          const value=n===null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:2})
+          const label=n===null?value:value+' TEU'
           expect(read).toContain(s.name+' '+label)
-          expect(await host.locator('[data-key="trace-'+i+'"]').textContent()).toContain(label)
+          const row=host.locator('[data-key="trace-'+i+'"]')
+          expect(await row.locator('b').innerText()).toBe(value)
+          expect(await row.getAttribute('aria-label')).toContain(label)
         }
       }
     })
@@ -2802,6 +2806,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await search.fill(String(raw))
       await tbody.locator('tr:visible').first().focus()
       expect(await f.locator('.table-reading-row').textContent()).toContain(String(raw))
+    })
+  },60000)
+
+  it('uses weight-distance units to plan one real WDI chart with a shared yearly cursor',async()=>{
+    const text='用世界银行的航空货运量（百万吨公里），逐年对比中国、日本、韩国 2010 到 2023 年的情况，按年份查看三国具体数值，缺数据的别当作零。历史区间就保留这段。'
+    const {views,note}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(note).toContain('["trace"]')
+    for(const bad of ['航空货运量','航空货运量（吨）','航空货物运输量（万吨）','航空货运量（百万吨公里/人）',
+      '机场货运量（百万吨公里）','航空货运量（百万吨公里），按季显示',
+      '航空货运周转量（公吨）','航空货运周转量（亿吨公里）','航空货运周转量，按吨来算','航空货运量（百万吨公里），同比增速']){
+      expect(workbenchBindings(text.replace('航空货运量（百万吨公里）',bad)),bad).toEqual([])
+    }
+    for(const other of ['分成两张卡','另做原始明细表','再看各国差距','按排名显示','左右分栏']){
+      expect(planningBindings(text+other).views.length,other).toBeGreaterThan(1)
+    }
+    const panel={type:'chart',title:'航空货运周转量',publicData:views[0].publicData,compose:['trace']}
+    const query=panel.publicData.requests[0]
+    expect(JSON.parse(query.parameters_json)).toEqual({indicator:'IS.AIR.GOOD.MT.K1',country:'CHN;JPN;KOR',start:2010,end:2023})
+    const receipt=await client.query({operation:'query',...query})
+    const out=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    expect(out.fixedHistory).toBe(true)
+    expect(out.recipe).toBeUndefined()
+    expect(out.data.unit).toBe('百万吨公里')
+    expect(out.data.detailRows).toHaveLength(14)
+    expect(receipt.records.length).toBeGreaterThan(0)
+    for(const row of receipt.records){
+      const year=Number(row.time)-2010,i=['CHN','JPN','KOR'].indexOf(row.countryCode)
+      expect(out.data.detailRows[year][i+1]).toBe(row.value)
+      expect(out.data.series[i].values[year]).toBe(row.value)
+    }
+    await verify(out,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const date=host.locator('[data-key="date"]')
+      for(const j of [0,10,13]){
+        await date.selectOption(String(j))
+        const spoken=await host.locator('[data-key="trace-reader"]').getAttribute('aria-valuetext')
+        expect(spoken).toContain(String(j+2010))
+        expect(await host.locator('div.reading-label span').allInnerTexts()).toEqual([data.labels[j],'百万吨公里'])
+        for(const [i,s] of data.series.entries()){
+          const n=s.values[j]
+          const value=n===null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:2})
+          const label=n===null?value:value+' 百万吨公里'
+          expect(spoken).toContain(s.name+' '+label)
+          const row=host.locator('[data-key="trace-'+i+'"]')
+          expect(await row.locator('b').innerText()).toBe(value)
+          expect(await row.getAttribute('aria-label')).toContain(label)
+        }
+      }
     })
   },60000)
 
