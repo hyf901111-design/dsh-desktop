@@ -605,7 +605,26 @@ export function taskLookup(raw: string) {
   return {status, query:term}
 }
 
+// Bind a spoken connector to the entire second action. Otherwise losing
+// the pause in e.g. “切到…接着再检索…” can commit only the selector.
+// The lookup must contain a literal shared by both final transcripts.
+function taskFilterLookup(raw: string): Cell[] | false | undefined {
+  if (raw.length > 115 || /[\r\n]/u.test(raw)) return
+  const words = raw.trim().replace(/[。!！]$/u,'')
+  const match = /^((?:[你您]|请你?|劳驾|麻烦你?|帮我|替我|给我|先|现在|[，,]){0,5}(?:把|将)?(?:任务)?(?:状态|类型)[\p{Script=Han}]{2,14}?)[，,]?(?:然后再?|接着再?|再)[，,]?(?:帮我|给我|替我)?(?:搜索(?![框栏词])|搜一搜|搜(?!索)|检索(?![框栏词])|查找)(?:一下)?(.*)$/u.exec(words)
+  if (!match) return
+  const head = match[1]!.replace(/[，,]/gu,'').replace(/^[你您]/u,'').replace(/选中(?=已开启|已完成|已暂停|全部|全局任务|组件任务)/u,'选')
+  const cells = literalTaskAssignments(head)
+  if (cells?.length !== 1) return
+  const term = spokenSearchEnd(match[2]!)
+  if (/(?:这|那)[一二两三四五六七八九十俩1-9]个?字$/u.test(term)) return
+  if (term.length < 2 || !replacementTerm(term,true) ||
+      /查找|检索|开关|重来|启用|停用|改[变掉]|切回|筛成|保留|撤|关闭|不|别|先|等一?下|等会|下次|之后|稍后|要是|可能|假[如设]|如果|什么|怎么|多少|状态|类型|分类|几个|结果|任务列表|时候|告诉我|字段|说错|算啦|说说|解释|为什么|取消|退回|运行|授权|询问|第二步|先看|其他|其它|[么嘛吗呢]$|^(?:一搜|到|一下|给我)/u.test(term)) return false
+  return [cells[0]!, {field:'search', id:term}]
+}
+
 export function batchCandidate(text: string, surface: string) {
+  if (surface==='scheduled' && taskFilterLookup(text)!==undefined) return true
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true
   if (surface === 'scheduled' && politeAssignments(text)) return true
@@ -705,6 +724,19 @@ function filterKeyword(raw: string, surface: string) {
   return { words:text.replace(/[，,、]/gu,''), facets, value }
 }
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  if (surface === 'scheduled' && local) {
+    const left = taskFilterLookup(raw), right = taskFilterLookup(local)
+    if (left !== undefined || right !== undefined) {
+      if (left && right && JSON.stringify(left) === JSON.stringify(right)) return left
+      // Retain the existing strict two-clause proof for 搜/收. A new
+      // spelling of the term, a different selector or a veto never qualifies.
+      const literal = left ? raw : local
+      const steps = scan(literal, surface)
+      if (Array.isArray(steps) && sameSearchStep(literal, left ? local : raw, steps) &&
+          JSON.stringify(steps.map(step => step.cell)) === JSON.stringify(left || right)) return left || right || undefined
+      throw Error(noScope)
+    }
+  }
   const keyword = filterKeyword(raw, surface)
   const peer = local && filterKeyword(local, surface)
   if (keyword || peer) {

@@ -48,6 +48,35 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('applies a spoken filter and its following lookup together even without a comma',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    await run('搜索排班')
+    const first='您帮我将任务状态筛选选中已完成'
+    const next='接着再帮我查找下一期'
+    const words=first+'，'+next+'。'
+    for(const other of [first,first+next+'先别动',first+next+'然后关闭',first+next+'吗？',first+next+'取消',
+      first+next.slice(0,-1),first.replace('已完成','已开启')+next,first+next.replace('下一期','下一季')]){
+      for(const [a,b] of [[words,other],[other,words]] as const){
+        await run(a,b).catch(()=>{})
+        expect((await get({})).selected,other).toMatchObject({status:'paused',type:'component'})
+        expect(await field.inputValue(),other).toBe('排班')
+      }
+    }
+    await run(words,first+next)
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    expect(await field.inputValue()).toBe('下一期')
+    for(const term of ['出货量','酒吧','花呗','下周计划']){
+      const command='请把类型改成全局任务，接着再搜索'+term
+      await run(command+'。',command.replace('，',''))
+      expect((await get({})).selected).toMatchObject({status:'completed',type:'global'})
+      expect(await field.inputValue()).toBe(term)
+    }
+  }finally{await page.close()}
+})
+
 it('does not turn an unconfirmed second search into a filter followed by a report',async()=>{
   const {page,run,get,probe,navigate}=await fixture()
   try {
