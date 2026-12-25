@@ -3,13 +3,31 @@ const css=`
  body[data-publications] :is(.journal-index,.journal-directory,.journal-scope) [hidden],
  body[data-publications] :is(.journal-directory:not([open]),.journal-scope[hidden]){display:none!important}
  body[data-publications] .journal-directory input[type=search]{width:100%!important;min-height:31px!important;flex:none!important}
- body[data-publications] .journal-directory :is(.journal-facets button,.journal-close){
-  min-height:28px!important;padding:3px 8px!important;border:1px solid var(--sherlock-control-border)!important;
-  background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-text)!important;
+ body[data-publications] .journal-directory :is(.journal-facets button,.journal-close),
+ body[data-publications] .controls :is(.journal-index,#expand),
+ body[data-publications] :is(.journal-directory .journal-time,.journal-window select){
+  border:0!important;box-shadow:none!important;border-radius:4px!important;min-height:28px!important;
+  padding:3px 7px!important;background:transparent!important;color:var(--sherlock-text)!important
  }
- body[data-publications] .journal-directory :is(.journal-facets button,.journal-close):hover{
-  background:var(--journal-tint)!important;color:var(--journal-link)!important;border-color:var(--journal-link)!important
+ body[data-publications] .journal-issue summary{min-height:24px!important;line-height:22px!important}
+ body[data-publications] .controls #search{min-height:28px!important}
+ body[data-publications] .controls #search,
+ body[data-publications] .journal-directory input[type=search]{
+  border:1px solid transparent!important;box-shadow:none!important;border-radius:4px!important;
+  min-width:0!important;background:var(--sherlock-control-bg)!important
  }
+ body[data-publications] :is(.controls #search,.journal-directory input[type=search]):focus{
+  border-color:var(--journal-link)!important
+ }
+ body[data-publications] .journal-directory :is(.journal-facets button,.journal-close):hover,
+ body[data-publications] .controls :is(.journal-index,#expand):is(:hover,[aria-pressed=true]),
+ body[data-publications] :is(.journal-directory .journal-time,.journal-window select):hover{
+  background:var(--journal-tint)!important;color:var(--journal-link)!important
+ }
+ body[data-publications] .journal-window select{
+  max-width:calc(100% - 48px)!important;min-width:0!important;field-sizing:content;cursor:pointer
+ }
+ body[data-publications] .journal-window [hidden]{display:none!important}
  body[data-publications] .months button[data-no-match]:not([aria-pressed=true]){color:var(--journal-dim)!important}
  body[data-publications] .journal-matches:has(> #count[hidden]):has(>.journal-reset[hidden]){display:none!important}
  body[data-publications] .journal-directory .journal-index-row{
@@ -110,7 +128,7 @@ body[data-publications]:has(dialog.journal-directory[open]){overflow:hidden}
  body[data-publications] :is(.journal-names,.journal-matches) button{
   min-height:0!important;padding:0!important;display:inline!important;color:var(--journal-dim)!important
  }
- body[data-publications] .months > button{min-height:27px!important;padding:3px 7px!important;display:flex!important}
+ body[data-publications] .months > button{min-height:28px!important;padding:3px 7px!important;display:flex!important;white-space:nowrap!important}
  body[data-publications] .journal-matches .journal-reset{min-height:26px!important}
  body[data-publications] #empty .journal-other{
   display:block!important;min-height:29px!important;margin:7px 0 0!important;padding:4px 9px!important;
@@ -120,7 +138,7 @@ body[data-publications]:has(dialog.journal-directory[open]){overflow:hidden}
  body[data-publications] #empty .journal-other:hover{text-decoration:underline!important}
  body[data-publications] #empty:not([hidden]):has(.journal-other){color:var(--journal-dim);text-wrap:pretty}
  @media(max-width:540px){
-  body[data-publications] .months > button{padding-inline:4px!important;white-space:nowrap!important}
+  body[data-publications] .months > button{padding-inline:4px!important;gap:4px}
  }
  body[data-publications] .months > button:is([aria-pressed=true],:hover),
  body[data-publications] .journal-names button[aria-pressed=true]{background:var(--journal-tint)!important;color:var(--journal-link)!important}
@@ -145,13 +163,13 @@ body[data-publications]{
 body[data-publications] .feed-context{margin:0;border:0;white-space:normal;padding:0 0 6px}
 body[data-publications] .journal-issue{display:flex;flex-wrap:wrap;gap:3px 13px;align-items:baseline;justify-content:space-between}
 .journal-issue strong{font-size:14px;font-weight:570;line-height:20px;color:var(--sherlock-text)}
-body[data-publications] .feed-context summary{cursor:pointer;font-size:12px;line-height:19px}
+body[data-publications] .feed-context summary{cursor:pointer;font-size:12px;line-height:19px;text-wrap:balance}
 body[data-publications] .feed-context p{margin-top:4px}
 body[data-publications] .controls{
  display:flex;gap:6px;align-items:center;margin:0;padding:3px 0 5px;flex-wrap:wrap;
  background:var(--sherlock-bg);position:sticky;top:0;z-index:2
 }
-body[data-publications] .controls #search{min-width:min(153px,100%);flex:2 1 188px}
+body[data-publications] .controls #search{flex:1 1 0;width:0}
 body[data-publications] .controls select{min-width:0;max-width:100%;flex:1 1 auto}
 body[data-publications] .controls #expand{flex:none}
 body[data-publications] .controls [hidden],body[data-publications] .research-feed-item[hidden]{display:none!important}
@@ -180,14 +198,13 @@ body[data-publications] .journal-window .journal-reset{white-space:nowrap}
  line-height:inherit;border-radius:3px;max-width:100%;letter-spacing:inherit;white-space:normal;overflow-wrap:anywhere
 }
 body[data-publications] .months > button{
- display:flex;position:relative;gap:7px;align-items:baseline;justify-content:space-between;flex:0 1 auto;min-height:27px;
- font-size:12px;line-height:18px;min-width:67px;padding:4px 7px;color:var(--journal-dim)
+ display:flex;align-items:center;gap:6px;flex:none;min-height:28px;
+ font-size:12px;line-height:18px;padding:4px 7px;color:var(--journal-dim)
 }
-body[data-publications] .months b{font-size:12px;color:var(--sherlock-text);font-weight:550;text-align:end;font-variant-numeric:tabular-nums}
-body[data-publications] .months > button::after{
- position:absolute;bottom:0;left:5px;height:2px;width:calc((100% - 10px)*var(--share));
- background:var(--journal-link);content:'';opacity:.5;border-radius:2px
-}
+body[data-publications] .months b{font-size:11px;color:var(--journal-dim);font-weight:500;text-align:end;font-variant-numeric:tabular-nums}
+body[data-publications] .months > button[aria-pressed=true] b{color:inherit;font-weight:660}
+/* Keep the width stable as the left item changes from count to reset. */
+body[data-publications] .months > button:first-child b{display:none}
 body[data-publications] .months > button[aria-pressed=true]{background:var(--journal-tint);color:var(--journal-link)}
 body[data-publications] .months > button:hover,body[data-publications] .journal-names button:hover{background:var(--journal-tint)}
 body[data-publications] .journal-matches{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-left:auto}
@@ -246,7 +263,6 @@ body[data-publications] .feed-copy h2:has(a:focus-visible){
  body[data-publications] .feed-copy h2{font-size:13px}
  body[data-publications] .journal-issue{display:block}
  body[data-publications] .journal-issue strong{display:block}
- body[data-publications] .controls #search{flex-basis:139px;min-width:min(132px,100%)}
  body[data-publications] .months > button{min-width:52px;padding-inline:5px;gap:4px}
 }
 `
@@ -489,11 +505,18 @@ export function mountPublications(css,indexView=publicationIndex){
  const common=articles.every(a=>a.item.publisher===articles[0].item.publisher)
  el(heading,'strong','',common?articles[0].item.publisher:data.sources[0].label)
  const sourceInfo=el(heading,'details')
- el(sourceInfo,'summary','',data.asOf||data.sources[0].label)
- el(sourceInfo,'p','',data.sources[0].label+' · '+data.note)
+ const asOf=data.asOf||data.sources[0].label
+ const shortage=/^线上发表 · 本批可核实 (\d+) 篇，不足 (\d+) 篇$/u.exec(asOf)
+ const summary=el(sourceInfo,'summary','',shortage?'线上发表 · 已核实 '+shortage[1]+' / '+shortage[2]+' 篇':asOf)
+ if(shortage){
+  summary.title=asOf
+  summary.setAttribute('aria-label',asOf)
+ }
+ el(sourceInfo,'p','',(shortage?asOf+'。':'')+data.sources[0].label+' · '+data.note)
  context.replaceChildren(heading)
  search.placeholder=publisher?'搜索标题、作者或文章编号':'搜索标题、作者或 DOI'
  search.setAttribute('aria-label',search.placeholder)
+ search.title=search.placeholder
  search.type='search'
  const dateKind=data.asOf?.startsWith('线上发表 · ')?'上线时间':'出版时间'
  select.setAttribute('aria-label','筛选'+dateKind)
@@ -536,6 +559,7 @@ export function mountPublications(css,indexView=publicationIndex){
  })
  el(reset,'span','','筛选')
  reset.setAttribute('aria-label','清除筛选')
+ let fitMonths
  if(tabs.size||!compact){
   const filters=document.createElement('div')
   filters.className='journal-window'
@@ -543,6 +567,21 @@ export function mountPublications(css,indexView=publicationIndex){
   filters.append(matches,tabs.size?monthBar:select)
   if(tabs.size){
    const buttons=[...tabs.values()]
+   filters.append(select)
+   // Keep a single time control at the trailing edge. When the months
+   // no longer fit, use the same select, with the same active period.
+   fitMonths=()=>{
+    const focus=document.activeElement
+    const onMonth=monthBar.contains(focus)
+    monthBar.hidden=false
+    select.hidden=true
+    const narrow=buttons[0].offsetTop!==buttons.at(-1).offsetTop||monthBar.scrollWidth>monthBar.clientWidth+1
+    monthBar.hidden=narrow
+    select.hidden=!narrow
+    if(narrow&&onMonth)select.focus({preventScroll:true})
+    if(focus===select)(narrow?select:tabs.get(select.value))?.focus({preventScroll:true})
+   }
+   document.fonts?.addEventListener('loadingdone',fitMonths)
    monthBar.addEventListener('keydown',e=>{
     if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
     const i=buttons.indexOf(e.target)
@@ -605,7 +644,12 @@ export function mountPublications(css,indexView=publicationIndex){
   }
  }
  count.setAttribute('role','status')
- const reserve=()=>body.style.setProperty('--journal-toolbar',group.offsetHeight+'px')
+ const reserve=()=>{
+  body.style.setProperty('--journal-toolbar',group.offsetHeight+'px')
+  search.placeholder=search.clientWidth<142?'标题或作者':
+   search.clientWidth<175?(publisher?'标题、作者、编号':'标题、作者、DOI'):search.getAttribute('aria-label')
+  fitMonths?.()
+ }
  if(typeof ResizeObserver==='function')new ResizeObserver(reserve).observe(group)
  // The normal form snapshot retains search and month. Author lists use
  // their publication's DOI, since a new arrival can move every row. Avoid
@@ -737,13 +781,14 @@ export function mountPublications(css,indexView=publicationIndex){
 
   }
   const active=!!(mode||terms.length)
-  const peak=Math.max(1,...matchByPeriod.values())
+  let index=0
   for(const [t,tab] of tabs){
    const hits=t?matchByPeriod.get(t)||0:totalMatched
    tab.setAttribute('aria-pressed',String(select.value===t))
-   tab.setAttribute('aria-label',(t||'全部')+' · '+hits+' 篇')
+   tab.title=(t?format(t):'全部')+' · '+hits+' 篇'
+  tab.setAttribute('aria-label',tab.title)
    tab.querySelector('b').textContent=String(hits)
-   tab.style.setProperty('--share',t?String(hits/peak):'0')
+   select.options[index++].label=t?format(t)+' · '+hits+' 篇':'全部时段'
    tab.toggleAttribute('data-no-match',active&&!hits)
   }
   reset.hidden=!select.value&&(!active||!!mode&&(!terms.length||mode==='author'))
@@ -751,14 +796,15 @@ export function mountPublications(css,indexView=publicationIndex){
   count.hidden=!!mode&&tabs.size>0
   count.textContent=(!active&&!select.value?total:n+' / '+total)+' 篇'
   reset.title=count.textContent+' · 清除筛选'
+  fitMonths?.()
   empty.hidden=!!n
   if(!n){
    empty.textContent=totalMatched&&select.value?format(select.value)+' 无匹配，其他时段有 '+totalMatched+' 篇。':emptyHint
    if(totalMatched&&select.value)button(empty,'journal-other','查看全部时段',()=>{
     select.value=''
     input(select,'change')
-    const target=tabs.get('')||select
-    target.focus()
+    const target=select.hidden?tabs.get(''):select
+    target?.focus()
    })
   }
   const verb=expanded?'收起':'展开'

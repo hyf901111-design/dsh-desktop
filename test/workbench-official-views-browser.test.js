@@ -2533,7 +2533,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const result=await preparePublicDataPanel({type:'reports',title:'期刊归档',
       publicData:{profile:'journal-year',requests:[{source:'crossref',parameters_json:JSON.stringify(params)}]}},client)
     expect(result.fixedHistory).toBe(true)
-    await verify(result,async(f,data)=>{
+    await verify(result,async(f,data,width,page)=>{
       const host=f.locator('body[data-publications]')
       const search=host.locator('#search')
       const visible=host.locator('article:visible h2 a')
@@ -2564,7 +2564,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await visible.count()).toBe(data.items.length)
       const current=data.items[0],outside=periods.find(t=>!current.date.startsWith(t))
       expect(outside).toBeTruthy()
-      await tab.nth(periods.indexOf(outside)+1).click()
+      const monthTab=tab.nth(periods.indexOf(outside)+1)
+      await monthTab.click()
+      await monthTab.focus()
+      const periodPicker=host.locator('#category')
+      const resize=async size=>{
+        await page.setViewportSize({width:size,height:416})
+        await expect.poll(()=>host.evaluate(root=>{
+          const at=s=>root.querySelector(s).getBoundingClientRect()
+          const filters=at('.journal-window')
+          const tools=['#search','#expand','.journal-index'].map(at)
+          const dates=[...root.querySelectorAll('.months > button,#category')].filter(e=>e.offsetWidth>0)
+          return dates.length>0&&Math.abs(dates.at(-1).getBoundingClientRect().right-filters.right)<1&&
+            new Set(dates.map(b=>b.offsetTop)).size===1&&
+            Math.max(...tools.map(b=>b.top))-Math.min(...tools.map(b=>b.top))<2&&
+            tools.every(b=>b.height>=28)&&Math.abs(tools[0].left-filters.left)<1&&
+            Math.abs(tools[2].right-filters.right)<1&&
+            at('.research-feed').top>=filters.bottom+3
+        })).toBe(true)
+      }
+      await resize(230)
+      expect(await periodPicker.inputValue()).toBe(outside)
+      expect(await months()).toEqual([outside])
+      const focused=n=>n===document.activeElement
+      expect(await ((await periodPicker.isVisible())?periodPicker:monthTab).evaluate(focused)).toBe(true)
+      await resize(width)
+      await expect.poll(()=>monthTab.evaluate(focused)).toBe(true)
+      expect(await months()).toEqual([outside])
       const term=current.summary.split(' · DOI ').at(-1)
       await search.fill(term)
       expect(await visible.count()).toBe(0)
