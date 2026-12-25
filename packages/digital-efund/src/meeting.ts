@@ -87,13 +87,28 @@ export class Meeting {
   private respond(now: number) {
     if (this.turn && now < this.utterance && this.directive.voices.includes(this.turn.index)) return
     this.turn = undefined
+    if (
+      this.phase === 'gathering' &&
+      this.group.length > 1 &&
+      this.group.filter((w) => !w.journey && inRoom(w.place)).length < 2
+    )
+      return
     for (const i of this.directive.voices) {
       const worker = this.people[i]
-      if (!worker || !this.group.includes(worker) || worker.journey || !inRoom(worker.place) || this.heard.has(i))
+      if (
+        !worker ||
+        !this.group.includes(worker) ||
+        worker.journey ||
+        !inRoom(worker.place) ||
+        this.heard.has(i)
+      )
         continue
       this.heard.add(i)
       this.turn = worker
-      this.utterance = now + 2.08 + 0.83 * worker.energy
+      // Replies often arrive as a batch. Give each real speaker time for a
+      // complete gesture, using shorter turns only while catching up.
+      const backlog = this.directive.voices.filter((index) => !this.heard.has(index)).length
+      this.utterance = now + (backlog >= 4 ? 1.56 + 0.54 * worker.energy : 2.08 + 0.83 * worker.energy)
       break
     }
   }
@@ -122,10 +137,7 @@ export class Meeting {
       }
       if (
         stage === 'stopped' ||
-        (stage !== 'discussion' &&
-          this.phase === 'meeting' &&
-          now - this.gathered >= 5.4 &&
-          (!this.turn || now - this.gathered > 10.2))
+        (stage !== 'discussion' && this.phase === 'meeting' && now - this.gathered >= 5.4 && !this.turn)
       ) {
         this.phase = 'returning'
         this.turn = undefined

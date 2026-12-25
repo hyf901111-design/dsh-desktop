@@ -43,6 +43,7 @@ export class MeetingPane {
   private lastRead = ''
   private lastSpeaker = ''
   private latest?: HTMLButtonElement
+  private speakerLink?: HTMLButtonElement
   constructor(
     signal: AbortSignal,
     private request: Request,
@@ -75,7 +76,23 @@ export class MeetingPane {
       const progress = document.createElement('div')
       progress.className = 'progress'
       status.before(progress)
-      progress.append(status, latest)
+      const speakerLink = document.createElement('button')
+      speakerLink.className = 'speaker-link clip'
+      speakerLink.type = 'button'
+      speakerLink.hidden = true
+      this.speakerLink = speakerLink
+      progress.append(status, speakerLink, latest)
+      speakerLink.addEventListener(
+        'click',
+        () => {
+          const speech = this.feed.querySelector<HTMLElement>('.speech[data-talking]')
+          if (!speech) return
+          this.feed.scrollTop +=
+            speech.getBoundingClientRect().top - this.feed.getBoundingClientRect().top - 12
+          this.position()
+        },
+        { signal },
+      )
       latest.addEventListener(
         'click',
         () => {
@@ -313,9 +330,25 @@ export class MeetingPane {
     const status = get('room-state')
     if (status.textContent !== label) status.textContent = label
     status.hidden = !label
+    const talk =
+      current.job && speaker ? discussion(current.job).find((p) => p.agent.id === speaker) : undefined
+    const speech = talk?.id
+    if (this.speakerLink) {
+      const show = !!current.focused && !!talk?.answer
+      this.speakerLink.hidden = !show
+      if (show && talk && current.job) {
+        const { agent } = talk
+        const repeated = discussion(current.job).some(
+          (p) => p.agent.id !== agent.id && p.agent.name === agent.name,
+        )
+        const who = agent.name + (repeated ? ' · ' + (agent.mine ? '我' : agent.owner) : '')
+        const action = (current.job.round === 'work' ? '回看 ' : '发言中 ') + who
+        if (this.speakerLink.textContent !== action) this.speakerLink.textContent = action
+        this.speakerLink.title = '定位到' + who + '的发言'
+      }
+    }
     if ((speaker ?? '') === this.lastSpeaker) return
     this.lastSpeaker = speaker ?? ''
-    const speech = current.job && speaker && discussion(current.job).find((p) => p.agent.id === speaker)?.id
     for (const el of this.feed.querySelectorAll<HTMLElement>('.speech'))
       el.toggleAttribute(
         'data-talking',

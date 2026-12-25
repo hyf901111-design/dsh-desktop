@@ -98,7 +98,7 @@ export function meetingCue(task: Task | undefined, people: Identity[]): Directiv
     revision: task.interventions?.length ?? 0,
     attending: task.parts.map(here).filter((i) => i >= 0),
     voices: discussion(task)
-      .filter((p) => !!p.answer)
+      .filter((p) => !!p.answer && !p.deferred)
       .sort(byTime)
       .map(here)
       .filter((i) => i >= 0),

@@ -4,14 +4,26 @@ import type { Task } from './collaboration'
 import type { FloorProgress } from './meeting'
 
 import { boardroom as bounds } from './layout'
-const room = new T.Box3(new T.Vector3(bounds.left, 0.01, bounds.far), new T.Vector3(bounds.right, 1.965, bounds.near))
-const glassRooms = new T.Box3(new T.Vector3(bounds.right, 0.01, bounds.far), new T.Vector3(2.575, 1.864, bounds.near))
+const room = new T.Box3(
+  new T.Vector3(bounds.left, 0.01, bounds.far),
+  new T.Vector3(bounds.right, 1.965, bounds.near),
+)
+const glassRooms = new T.Box3(
+  new T.Vector3(bounds.right, 0.01, bounds.far),
+  new T.Vector3(2.575, 1.864, bounds.near),
+)
 const sign = new T.Box3(new T.Vector3(-10.81, 0, 1.574), new T.Vector3(-6.978, 2.91, 1.835))
 const ray = new T.Raycaster(),
   hit = new T.Vector3(),
   cover = new T.Vector3()
 const uv = new T.Vector2()
-export function pointsAtRoom(camera: OfficeCamera, x: number, y: number, canvas: HTMLCanvasElement, open: boolean) {
+export function pointsAtRoom(
+  camera: OfficeCamera,
+  x: number,
+  y: number,
+  canvas: HTMLCanvasElement,
+  open: boolean,
+) {
   uv.set((x * 2) / canvas.clientWidth - 1, 1 - (y * 2) / canvas.clientHeight)
   ray.setFromCamera(uv, camera)
   if (!ray.ray.intersectBox(room, hit) && !ray.ray.intersectBox(glassRooms, hit)) return false
@@ -29,7 +41,10 @@ export function makeDisplay(wall: T.Group) {
   const map = new T.CanvasTexture(board)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
-  const plane = new T.Mesh(new T.PlaneGeometry(2.89, 1.593), new T.MeshBasicMaterial({ map, toneMapped: false }))
+  const plane = new T.Mesh(
+    new T.PlaneGeometry(2.89, 1.593),
+    new T.MeshBasicMaterial({ map, toneMapped: false }),
+  )
   plane.name = '会议进度屏'
   plane.position.set(-10.558, 1.615, -5.955)
   plane.rotation.y = Math.PI / 2
@@ -48,17 +63,24 @@ export function makeDisplay(wall: T.Group) {
     if (!plane.visible || !job || !progress) return
     const gathering = progress.phase === 'gathering',
       talk = progress.phase === 'meeting'
-    const title = gathering
-      ? '集合中'
-      : talk
-        ? '讨论中'
-        : progress.phase === 'returning'
-          ? '分工就绪'
-          : job.writing
-            ? '汇总中'
-            : job.summary
-              ? '已完成'
-              : '协作中'
+    const title =
+      (gathering || talk) && job.round === 'work'
+        ? '会议回顾'
+        : gathering
+          ? '集合中'
+          : talk
+            ? '讨论中'
+            : progress.phase === 'returning'
+              ? '分工就绪'
+              : job.writing
+                ? '汇总中'
+                : job.warnings?.length || job.summaryError
+                  ? '待复核'
+                  : job.summary
+                    ? (job.summaryCount ?? job.parts.length) < job.parts.length
+                      ? '部分交付'
+                      : '已完成'
+                    : '协作中'
     const chairs = gathering || talk ? progress.present : progress.seated
     const stamp = title + chairs.join(',') + '/' + progress.total
     if (stamp === last) return
