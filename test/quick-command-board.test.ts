@@ -524,12 +524,25 @@ it('requires a second imperative and agreement on every operand before accepting
   for(const bad of [clear.replace('230','2，30'),clear.replace('230','230，像素高'),clear.replace('宽度','宽度不'),
     '当前卡片的高度调到230','当前卡片的高度调到230，宽度320','当前卡片标题改成高度调到230宽度改为320'])
     await run(bad.replace('调到','掉到'),bad).catch(()=>{})
+  for(const join of ['同时','然后','接着','并且','再','同时再']){
+    const both='当前卡片的高度调到230，'+join+'把宽度改为320'
+    for(const bad of [both+'吗',both+'不要了',both.replace('230','2 30'),both.replace('把宽','把左下卡片的宽'),
+      both.replace('改为','现在是'),both.replace('宽度','高度'),both.replace('高度','高度别')]){
+      await run(bad.replace('调到','掉到'),bad).catch(()=>{})
+    }
+    for(const other of [both.replace('230','235'),both.replace('当前','右上'),both.replace('320','322')]){
+      await run(both.replace('调到','掉到'),other).catch(()=>{})
+    }
+  }
   expect(board.calls.some(c=>c.method==='apply')).toBe(false)
 })
 
 it.each([
   ['把当前卡片的高度改成215，然后把宽度改为315', '把当前卡片的高度改成二百一十五然后把宽度改为三百一十五'],
   ['当前卡片的高度掉到215，宽度改为315。','当前卡片的高度调到215宽度改为315'],
+  ['当前卡片的高度掉到215，同时把宽度改为315。','当前卡片的高度调到215同时把宽度改为315'],
+  ['请把右上那张卡片的宽度调到315像素，并且将高度设为215像素','请把右上那张卡片的宽度掉到315像素并且将高度设为215像素'],
+  ['当前组件的高度调到215，接着再把宽度调到315','当前组件的高度调到215接着再把宽度掉到315'],
   ['请把当前卡片的宽度改为315，像素高度调到215', '请把当前卡片的宽度改为315像素高度调到215'],
   ['把右上卡片宽度设成315像素，高度调到215','把右上卡片宽度设成315像素高度掉到215'],
   ['请把当前组件宽度调到315像素，同时把高度设成215像素', '请把当前组件宽度调到315像素同时把高度设成215像素'],
