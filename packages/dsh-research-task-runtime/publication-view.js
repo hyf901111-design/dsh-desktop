@@ -18,6 +18,13 @@ const css=`
  body[data-publications] .feed-copy h2 a[href]:hover{color:var(--journal-link)!important;text-decoration:underline!important}
  body[data-publications] :is(.journal-names,.journal-matches,.controls) [hidden]{display:none!important}
  body[data-publications] .feed-copy h2{font-size:clamp(13px,2.3vw,14px)!important;line-height:1.4!important}
+ body[data-publications] article.single-column{grid-template-columns:minmax(0,1fr)!important}
+ body[data-publications] article .feed-meta[hidden]{display:none!important}
+ body[data-publications] :is(.research-feed-item,.journal-period)[hidden]{display:none!important}
+ body[data-publications] article.research-feed-item:focus-within{background:var(--journal-tint)!important}
+ body[data-publications] .journal-names button{min-height:22px!important}
+ body[data-publications] .feed-copy h2 a:focus-visible{outline:0!important}
+ body[data-publications] .journal-names .more{padding-inline:4px!important}
 }
 body[data-publications]{
  --journal-dim:var(--sherlock-muted);--journal-rule:var(--sherlock-border);
@@ -80,6 +87,28 @@ body[data-publications] .journal-names button[aria-pressed=true]{font-weight:560
 body[data-publications] .journal-names .more{color:var(--journal-link);margin-left:6px}
 body[data-publications] .journal-doi{color:var(--journal-dim);font-size:12px;overflow-wrap:anywhere;line-height:19px;margin-top:3px;font-variant-numeric:tabular-nums}
 body[data-publications] button:focus-visible,body[data-publications] a:focus-visible{outline:2px solid var(--journal-link);outline-offset:1px}
+body[data-publications] .journal-period{
+ display:flex;align-items:baseline;gap:9px;font:560 13px/1.5 var(--sherlock-font-sans);
+ margin:8px 0 0;padding:5px 0 1px;color:var(--sherlock-text);font-variant-numeric:tabular-nums
+}
+body[data-publications] .journal-period::after{content:'';align-self:center;height:1px;flex:1;background:var(--journal-rule)}
+body[data-publications] .journal-period span{font-size:12px;font-weight:450;color:var(--journal-dim)}
+body[data-publications] .journal-period[hidden],body[data-publications] article .feed-meta[hidden]{display:none!important}
+body[data-publications] .journal-matches.one-period{justify-content:flex-start;flex-wrap:wrap;gap:3px 9px;padding:3px 0;border-bottom:1px solid var(--journal-rule)}
+body[data-publications] .one-period .journal-period{padding:0;margin:0}
+body[data-publications] .one-period .journal-period::after{display:none}
+body[data-publications] .one-period .journal-reset{margin-left:auto}
+body[data-publications] :is(article.research-feed-item,.journal-names button,.feed-copy h2 a){
+ scroll-margin-top:calc(var(--journal-toolbar,36px) + 36px);scroll-margin-bottom:5px
+}
+body[data-publications] .research-feed > .journal-period,
+body[data-publications] .journal-matches.one-period{
+ position:sticky;top:var(--journal-toolbar,36px);background:var(--sherlock-bg);z-index:1;
+ margin-top:0;padding-block:5px;min-height:30px
+}
+body[data-publications] .feed-copy h2:has(a:focus-visible){
+ outline:2px solid var(--journal-link);outline-offset:2px;border-radius:2px
+}
 @media(max-width:492px){
  body[data-publications] article.research-feed-item,body[data-publications] article.research-feed-item:first-child{
   grid-template-columns:minmax(0,1fr);row-gap:3px;padding:9px 0
@@ -193,6 +222,59 @@ export function mountPublications(css){
   group.after(monthBar)
   monthBar.append(matches)
  }else group.after(matches)
+ // Keep the source order. A month is a group, not a series of
+ // identical dates. Never turn a month-only record into the first day.
+ const sections=[]
+ for(const a of articles){
+  let section=sections.at(-1)
+  if(!section||section.key!==a.key){
+   section={key:a.key,items:[]}
+   sections.push(section)
+  }
+  section.items.push(a)
+ }
+ const longDate=day=>{
+  const [y,m,d]=day.split('-')
+  return y+' 年'+(m?' '+Number(m)+' 月':'（仅年）')+(d?' '+Number(d)+' 日':'')
+ }
+ const single=sections.length===1
+ for(const [i,s] of sections.entries()){
+  const first=s.items[0]
+  const date=s.items.every(a=>a.item.date===first.item.date)?first.item.date:s.key
+  const head=el(body,'h3','journal-period')
+  const stamp=el(head,'time','',longDate(date))
+  stamp.dateTime=date
+  head.id='issue-period-'+i
+  if(single){
+   matches.prepend(head)
+   matches.classList.add('one-period')
+  }else{
+   first.row.before(head)
+   s.total=el(head,'span')
+  }
+  s.head=head
+  for(const a of s.items){
+   a.row.setAttribute('aria-describedby',head.id)
+   a.keepDate=date!==a.item.date
+   a.meta.hidden=!a.keepDate&&common
+   if(a.meta.hidden)a.row.classList.add('single-column')
+   a.link.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown')
+   a.link.addEventListener('keydown',event=>{
+    if(event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return
+    const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
+    if(!step)return
+    const shown=articles.filter(p=>!p.row.hidden)
+    const next=shown[shown.indexOf(a)+step]
+    if(!next)return
+    event.preventDefault()
+    next.link.focus({preventScroll:true})
+    next.row.scrollIntoView({block:'nearest',inline:'nearest'})
+   })
+  }
+ }
+ count.setAttribute('role','status')
+ const reserve=()=>body.style.setProperty('--journal-toolbar',group.offsetHeight+'px')
+ if(typeof ResizeObserver==='function')new ResizeObserver(reserve).observe(group)
  // The normal form snapshot retains search and month. Author lists use
  // their publication's DOI, since a new arrival can move every row. Avoid
  // a positional fallback if an identifier would exceed the view key limit.
@@ -235,6 +317,12 @@ export function mountPublications(css){
    showAuthors(a,terms)
    a.id.hidden=!expanded&&!terms.some(q=>fold(a.doi).includes(q))
   }
+  for(const section of sections){
+   const shown=section.items.filter(a=>!a.row.hidden)
+   section.head.hidden=!shown.length
+   if(section.total)section.total.textContent=(shown.length<section.items.length?shown.length+' / ':'')+section.items.length+' 篇'
+
+  }
   for(const [t,tab] of tabs)tab.setAttribute('aria-pressed',String(select.value===t))
   reset.hidden=!terms.length&&!select.value
   count.textContent=(reset.hidden?total:n+' / '+total)+' 篇'
@@ -244,7 +332,7 @@ export function mountPublications(css){
   saveDetails(expanded)
  }
  for(const a of articles){
-  a.meta.replaceChildren(a.date)
+  a.meta.replaceChildren(...(a.keepDate?[a.date]:[]))
   if(!common)el(a.meta,'span','',a.item.publisher)
   a.details.remove()
   a.link.title=a.doi
@@ -287,6 +375,7 @@ export function mountPublications(css){
  expand.onclick=()=>{expanded=!expanded;apply()}
  el(document.head,'style','',css)
  body.setAttribute('data-publications','')
+ reserve()
  apply()
 }
 
