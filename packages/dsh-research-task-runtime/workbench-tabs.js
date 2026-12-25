@@ -1,13 +1,49 @@
-export const WORKBENCH_TABS_GUIDANCE = '页面组织也是交付内容：用户要求页签切换时，必须提交 tabs:[{name:"页签名称",panelIndexes:[0,1,2]}]，panelIndexes 是 panels 的零起始下标，每卡恰好归属一个页签；宿主创建可切换的原生页签组件，不能仅在标题或 prompt 写“页签”。页签数量不等于组件数量。综合企业投研监控应按各企业分别覆盖行情/趋势、财务经营与估值、公告/资讯等互补维度；根据用户范围选择实际有用的维度和数据，不因行情资讯有快捷路径就省略其他维度。同卡可组织相关指标与历史趋势，避免堆重复报价；模板只指导样式，数据取得后再选合适呈现。不要凭规划宣称页面已创建或全部完成，以工具实际结构与完成状态为准。'
+export const WORKBENCH_TABS_GUIDANCE = '页面组织也是交付内容：组件内部页签切换同一组数据的视图，复用支持这些操作的组件或提交可交互内容，保留已选值和时间范围，省略顶层 tabs。只有工作台整页分组才提交 tabs:[{name:"页签名称",panelIndexes:[0,1,2]}]，panelIndexes 是 panels 的零起始下标，每卡恰好归属一个页签；宿主创建可切换的原生页签组件，不能仅在标题或 prompt 写“页签”。页签数量不等于组件数量。综合企业投研监控应按各企业分别覆盖行情/趋势、财务经营与估值、公告/资讯等互补维度；根据用户范围选择实际有用的维度和数据，不因行情资讯有快捷路径就省略其他维度。同卡可组织相关指标与历史趋势，避免堆重复报价；模板只指导样式，数据取得后再选合适呈现。不要凭规划宣称页面已创建或全部完成，以工具实际结构与完成状态为准。'
+
+// Only the outer navigation owns panelIndexes. A single data component can
+// switch views without moving to a different canvas page.
+function tabScope(request) {
+ const digits={'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10}
+ const mentions=/(?:([1-9]\d?|[一二三四五六七八九十两])\s*个\s*)?(?:(内部|内层|内置|全局|外层)\s*)?(?:页签|标签页|选项卡|\btabs?\b|分页|分栏)/giu
+ let board=false,internal=false,count=null
+ for(const text of String(request).normalize('NFKC').split(/[。;!?\n]/u)){
+  let end=0,lastInternal=false
+  for(const tab of text.matchAll(mentions)){
+   const before=text.slice(Math.max(end,tab.index-48),tab.index).trimEnd()
+   end=tab.index+tab[0].length
+   const after=text.slice(end,end+32).split(',')[0].trimStart()
+   if(/(?:不要|不用|无需|不需要|不设|不加|不做|不分|取消)[^,]{0,9}$/u.test(before))continue
+   // “第二个页签” points to an existing page, never specifies a count.
+   if(tab[1]&&before.endsWith('第'))continue
+   const local=tab[2]?/^(?:内部|内层|内置)$/u.test(tab[2]):
+    componentTabs(before,after)||lastInternal&&/(?:每|各)个?$/u.test(before)
+   lastInternal=local
+   if(local){internal=true;continue}
+   board=true
+   if(tab[1]&&!count)count=digits[tab[1]]??Number(tab[1])
+  }
+ }
+ return {board,internal,count}
+}
+
+function componentTabs(before,after) {
+ if(/^(?:切换|划分|组织).{0,4}(?:看板|工作台|画布)/u.test(after))return false
+ if(/^(?:都|均|分别)?(?:放|设|留|展示)?在.{0,6}(?:卡片?|组件|面板)(?:里|中|内)/u.test(after)||
+    /^(?:within|inside|in)\s+(?:the |a |one |same |single )*(?:widget|card|panel)\b/iu.test(after))return true
+ // Naming several panels before "分成两个页签" still describes board grouping.
+ const scope=before.split(/工作台|看板|画布|全局|外层|\bdashboard\b/iu).at(-1)
+ return /(?:组件|面板|卡片?|图表)(?:的?(?:里面?|中|内|上方|顶部|自带|本身)|的?$)/u.test(scope)||
+   /(?:单|一|同一|每|该|这|各)[个张]?(?:组件|卡片?|面板|图表)/u.test(scope)||
+   /\b(?:widget|card|panel)\s+(?:with|has|uses|contains)\b/iu.test(scope)
+}
 
 export function validateWorkbenchTabs(value, panelCount, originalRequest='') {
- const requested=String(originalRequest).match(/(?:具备|包含|需要|创建|分成|分为|用|有)?\s*([1-9]\d?|[一二三四五六七八九十两])\s*个\s*(?:页签|标签页)/u)
- const count=requested ? Number(requested[1])||({'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10}[requested[1]]) : null
- // A planner may serialize an absent optional array as []. Never
- // interpret that as an instruction to flatten requested pages.
- if(Array.isArray(value)&&!value.length&&!/(?:页签|标签页|分[页栏]|选项卡|\btabs?\b)/iu.test(originalRequest))return undefined
+ const {board,internal,count}=tabScope(originalRequest)
+ if(Array.isArray(value)&&!value.length&&!board)return undefined
+ if(internal&&!board&&Array.isArray(value)&&value.length)
+  throw Error('用户在组件内部切换视图。省略顶层 tabs，复用同一组数据，在组件内保留所需视图和控件。')
  if(value===undefined){
-  if(count&&!/(?:不需要|不要|无需|不用).{0,8}(?:页签|标签页)/u.test(originalRequest))throw Error(`用户要求 ${count} 个页签。请提交 tabs:[{name:"名称",panelIndexes:[0,1]}]，不能用平铺面板或文字说明代替实际页签。`)
+  if(count)throw Error(`用户要求 ${count} 个页签。请提交 tabs:[{name:"名称",panelIndexes:[0,1]}]，不能用平铺面板或文字说明代替实际页签。`)
   return undefined
  }
  if(!Array.isArray(value)||!value.length||value.length>10||count&&value.length!==count)throw Error('页签数量需与用户要求一致，最多 10 个。')
