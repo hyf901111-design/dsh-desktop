@@ -25,3 +25,26 @@ it('keeps ambiguous places, source exclusions and incomplete view lists out of t
   request+'再加上巴黎。'
  ])expect(config(ask),ask).toBeUndefined()
 })
+
+it('uses one forecast point for an explicitly named clock pair and keeps both sides of a subzero band',()=>{
+ const walk='建个日常看的研究看板。奥斯陆市中心未来两天，哪些连续时段是下一小时降水 0 毫米、气温在零下 5.5 度到零上 8 度？比较奥斯陆和北京的钟点。请接 MET Norway。'
+ for(const ask of [walk,walk.replace('比较奥斯陆和北京的钟点','并排显示北京与奥斯陆时间').replace('零下 5.5 度到零上 8 度','−5.5 至 8 摄氏度之间')]){
+  const c=config(ask)
+  expect(c).toMatchObject({locations:['奥斯陆'],intervalMinutes:60,timeZone:'Asia/Shanghai'})
+  const {join,rows}=conditionIntent(c,ask)
+  expect(join).toBe('all')
+  expect(rows.map(({op,b,a})=>[op,b,a[2]])).toEqual([['eq',0,'奥斯陆'],['gte',-5.5,'奥斯陆'],['lte',8,'奥斯陆']])
+ }
+ for(const pair of ['比较苏黎世和北京的钟点','比较奥斯陆和北京的气温','比较奥斯陆和北京的钟点和温差','比较北京和东京的时间','不要比较奥斯陆和北京的钟点'])
+  expect(config(walk.replace('比较奥斯陆和北京的钟点',pair)),pair).toBeUndefined()
+ for(const [from,to] of [
+  ['零下 5.5 度到零上 8 度','零下 5 度到零下 8 度'],
+  ['零下 5.5 度到零上 8 度','零下 5 度到零上 8 度之间，不含边界'],
+  ['零下 5.5 度到零上 8 度','零下 5 度到 8 华氏度'],
+  ['降水 0 毫米','降水 0 毫米到 3 毫米'],
+  ['降水 0 毫米','降水不是 0 毫米']
+ ]){
+  const ask=walk.replace(from,to)
+  expect(conditionIntent(config(ask),ask),ask).toBeUndefined()
+ }
+})

@@ -94,11 +94,24 @@ function confirmedCentre(text,observed){
  if(near.length===1)return near[0]
 }
 
+// Keep the place mentioned by a clock request distinct from a second
+// forecast location. The rest of the request must independently resolve
+// to this exact city, with a known local time zone.
+function pairedClocks(text){
+ const pair=/(^|[,。;?!])\s*(?:请|再|也|要|并)?\s*(?:比较|对照|对比|并排显示|同时显示|显示)\s*([\p{Script=Han}]{2,9}?)\s*(?:和|与|及|、)\s*([\p{Script=Han}]{2,9}?)的?(?:钟点|时间|时刻)\s*(?=$|[,。;?!])/u.exec(text)
+ if(!pair)return
+ const [,sep,a,b]=pair
+ const name=a==='北京'?b:b==='北京'?a:''
+ if(towns[name]?.[2])return {name,text:text.replace(pair[0],sep+'双时区')}
+}
+
 export function urbanForecast(input,observed){
  // Exclude only an expressly supported provider and a pair of clocks.
  // Do not treat “北京时间” as a second location, or strip a source ban.
- const text=forecastRequestContent(input.replace(/(?:只用|仅用|用|通过|从|根据)?\s*(?:MET\s+Norway\b|挪威气象局)\s*/iu,'')
+ const content=forecastRequestContent(input.replace(/(?:只用|仅用|用|通过|从|根据)?\s*(?:MET\s+Norway\b|挪威气象局)\s*/iu,'')
   .replace(/(?:当地|本地)时间\s*(?:和|与|及|、)\s*北京时间|北京时间\s*(?:和|与|及|、)\s*(?:当地|本地)时间/gu,'双时区'))
+ const clocks=pairedClocks(content)
+ const text=clocks?.text??content
  if(!/(?:工作台|看板|研究页|预报|天气|逐小时|小时预报)/u.test(text)||
     !/(?:未来|接下来|往后)\s*(?:[一两二12]\s*天|\d+\s*个?小时)/u.test(text)||
     !/(?:雨|气温|温度|风速|降水)/u.test(text)||
@@ -108,7 +121,7 @@ export function urbanForecast(input,observed){
  const centre=confirmedCentre(scope,observed)
  if(centre)scope=scope.replaceAll(centre.short,centre.name)
  const names=urbanNames.filter(name=>scope.includes(name))
- if(names.length!==1)return
+ if(names.length!==1||clocks&&clocks.name!==names[0])return
  const name=names[0]
  // A trip preamble may repeat the same city before the actual request.
  if(scope.indexOf(name)!==scope.lastIndexOf(name))
@@ -135,6 +148,7 @@ export function windUnits(text){
 
 export function forecastWords(text){
  return windUnits(text)
+  .replace(/((?:下一|每个?)小时(?:的)?降[水雨])量?\s*(?:0|零)\s*(?:毫米|mm)(?=\s*(?:$|[、,，。;；?!？！]|且|并且|同时|的))/gu,'$1量为0mm')
   .replace(/((?:下一|每个?)小时(?:的)?降[水雨])(?=\s*(?:是|为|=|等于)\s*(?:零|\d+(?:\.\d+)?)\s*(?:毫米|mm))/gu,'$1量')
   .replace(/(未来|接下来|往后)\s*([一两二12])\s*天/gu,(_,from,n)=>from+(/[一1]/u.test(n)?24:48)+'小时')
   .replace(/(?:不会下雨|不下雨|无雨|没(?:有)?雨|无降水|零降雨)(?!量|概率|的可能)/gu,'下一小时降水量为0mm')
