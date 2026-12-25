@@ -19,6 +19,14 @@ const build = spawnSync(process.execPath, [
 ], { encoding: 'utf8' })
 assert.equal(build.status, 0, `Native voice build failed:\n${build.stdout}\n${build.stderr}`)
 const native = createRequire(import.meta.url)(binary)
+test('a busy command snapshot preserves tap order without reusing buffers or accepting partial input', () => {
+  for (let count=0; count<=4; count++) {
+    const frames=Array.from({length:count+2},(_,i)=>i+1)
+    assert.deepEqual(native.__testAudioHandoff(count,false),[count,0,0,320*frames.length,...frames])
+    assert.deepEqual(native.__testAudioHandoff(count,true),[count,0,0,320,1])
+  }
+  for (const count of [5,6]) assert.deepEqual(native.__testAudioHandoff(count,false),[4,0,1,320,1])
+})
 test('command audio retains soft tails, counts real silence and never decodes a truncated suffix',()=>{
   const output = path.join(temporaryDirectory,'command-audio-test')
   execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],

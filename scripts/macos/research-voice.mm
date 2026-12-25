@@ -1320,6 +1320,8 @@ struct CommandSpeech {
   BOOL streamFailed;
   size_t analyzed;
   os_unfair_lock audioLock;
+  dispatch_queue_t deferredAudio;
+  std::atomic<unsigned> deferredFrames;
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
   std::atomic<double> lastSoundTime;
@@ -1375,6 +1377,9 @@ struct CommandSpeech {
 - (instancetype)init {
   if ((self = [super init])) {
     audioLock = OS_UNFAIR_LOCK_INIT;
+    deferredFrames.store(0);
+    deferredAudio = dispatch_queue_create("sherlock.voice.contended",
+      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     acceptsAudio = NO;
     peakRMS.store(0);
     lastSoundTime.store(0);
@@ -1392,6 +1397,82 @@ struct CommandSpeech {
   return self;
 }
 @end
+
+// The tap is the single producer. A snapshot of the current phrase can
+// briefly own audioLock. Preserve a contended frame without waiting on
+// the audio thread or retaining a buffer that the engine may reuse.
+static void AppendVoiceFrame(SVVoiceSession *current, AVAudioPCMBuffer *buffer, BOOL enhance) {
+  if (!current->acceptsAudio || current->audioFailed.load()) return;
+  @try {
+    if (buffer.frameLength) current->lastPCM.store(Now());
+    AVAudioPCMBuffer *audio = buffer;
+    double squares = 0;
+    const AVAudioFrameCount frames = buffer.frameLength;
+    const AVAudioChannelCount channels = buffer.format.channelCount;
+    if (buffer.floatChannelData && frames && channels) {
+      const BOOL interleaved = buffer.format.interleaved;
+      for (AVAudioChannelCount channel = 0; channel < channels; channel++) {
+        const float *values = buffer.floatChannelData[interleaved ? 0 : channel];
+        for (AVAudioFrameCount frame = 0; frame < frames; frame++) {
+          const double value = values[interleaved ? frame * channels + channel : frame];
+          squares += value * value;
+        }
+      }
+      const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
+      if (buffer.format.sampleRate == current->clip.rate)
+        current->clip.append(buffer.floatChannelData[0],frames,interleaved ? channels : 1);
+      if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
+      double prior = current->peakRMS.load();
+      while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
+      if (rms >= 0.009) {
+        current->soundRunSeconds += frames / buffer.format.sampleRate;
+        if (current->soundRunSeconds >= 0.12) {
+          current->heardAudio.store(true);
+          current->lastSoundTime.store(Now());
+        }
+      } else current->soundRunSeconds = 0;
+    }
+    [current.request appendAudioPCMBuffer:audio];
+  } @catch (__unused NSException *exception) {
+    current->acceptsAudio = NO;
+    current->audioFailed.store(true);
+  }
+}
+
+static void ReceiveVoiceFrame(SVVoiceSession *session, AVAudioPCMBuffer *buffer, BOOL enhance) {
+  if (!session || !buffer.frameLength || session->audioFailed.load()) return;
+  // Once a frame has been handed off, later buffers must not jump the queue.
+  if (!session->deferredFrames.load() && os_unfair_lock_trylock(&session->audioLock)) {
+    AppendVoiceFrame(session, buffer, enhance);
+    os_unfair_lock_unlock(&session->audioLock);
+    return;
+  }
+  if (session->deferredFrames.load() >= 4) {
+    // Treat sustained pressure as a broken input, never as a shortened phrase.
+    session->audioFailed.store(true);
+    return;
+  }
+  AVAudioPCMBuffer *saved = nil;
+  @try { saved = [buffer copy]; }
+  @catch (__unused NSException *exception) {}
+  if (!saved || saved.frameLength != buffer.frameLength) {
+    session->audioFailed.store(true);
+    return;
+  }
+  session->deferredFrames.fetch_add(1);
+  dispatch_async(session->deferredAudio, ^{
+    os_unfair_lock_lock(&session->audioLock);
+    AppendVoiceFrame(session, saved, enhance);
+    os_unfair_lock_unlock(&session->audioLock);
+    session->deferredFrames.fetch_sub(1);
+  });
+}
+
+// Only the controller or the file-clock observer may wait. Never call this
+// from a tap, a delivery block, or while holding audioLock.
+static void DrainVoiceFrames(SVVoiceSession *session) {
+  if (session->deferredFrames.load()) dispatch_sync(session->deferredAudio, ^{});
+}
 
 @interface SVVoiceController : NSObject
 @property(nonatomic) napi_threadsafe_function callback;
@@ -1482,6 +1563,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   event.code = code.UTF8String; event.message = message.UTF8String;
   [self finish:session];
   [self emit:std::move(event)];
+}
+
+- (BOOL)inputHealthy:(SVVoiceSession *)session {
+  if (!session->audioFailed.load()) return YES;
+  [self error:@"audio_error" message:@"语音输入中断，请检查麦克风后重试。" session:session];
+  return NO;
 }
 
 - (void)stopAudio:(SVVoiceSession *)session {
@@ -1743,6 +1830,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 // Keep the engine and tap alive. While Speech finalizes the previous phrase,
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
+  DrainVoiceFrames(session);
+  if (![self inputHealthy:session]) return;
   session->background = {};
 #if SV_ANALYZER
   [session.analyzer cancel];
@@ -1865,44 +1954,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #endif
     session->acceptsAudio = YES;
     AVAudioNodeTapBlock consume = ^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
-      SVVoiceSession *current = weakSession;
-      if (!current || !os_unfair_lock_trylock(&current->audioLock)) return;
-      if (!current->acceptsAudio) { os_unfair_lock_unlock(&current->audioLock); return; }
-      @try {
-      if (buffer.frameLength) current->lastPCM.store(Now());
-      AVAudioPCMBuffer *audio = buffer;
-      double squares = 0;
-      const AVAudioFrameCount frames = buffer.frameLength;
-      const AVAudioChannelCount channels = buffer.format.channelCount;
-      if (buffer.floatChannelData && frames && channels) {
-        const BOOL interleaved = buffer.format.interleaved;
-        for (AVAudioChannelCount channel = 0; channel < channels; channel++) {
-          const float *values = buffer.floatChannelData[interleaved ? 0 : channel];
-          for (AVAudioFrameCount frame = 0; frame < frames; frame++) {
-            const double value = values[interleaved ? frame * channels + channel : frame];
-            squares += value * value;
-          }
-        }
-        const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
-        if (buffer.format.sampleRate == current->clip.rate)
-          current->clip.append(buffer.floatChannelData[0],frames,interleaved ? channels : 1);
-        if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
-        double prior = current->peakRMS.load();
-        while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
-        if (rms >= 0.009) {
-          current->soundRunSeconds += frames / buffer.format.sampleRate;
-          if (current->soundRunSeconds >= 0.12) {
-            current->heardAudio.store(true);
-            current->lastSoundTime.store(Now());
-          }
-        } else current->soundRunSeconds = 0;
-      }
-      [current.request appendAudioPCMBuffer:audio];
-      } @catch (__unused NSException *exception) {
-        current->acceptsAudio = NO;
-        current->audioFailed.store(true);
-      }
-      os_unfair_lock_unlock(&current->audioLock);
+      ReceiveVoiceFrame(weakSession, buffer, enhance);
     };
 #if SHERLOCK_VOICE_PCM_LAB
     session.fileInput = consume;
@@ -1932,6 +1984,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 - (void)result:(SVVoiceSession *)session text:(NSString *)text final:(BOOL)final failed:(BOOL)failed {
   if (![self current:session] || [session.state isEqualToString:@"authorizing"]) return;
   if (session->stalled) return;
+  if (![self inputHealthy:session]) return;
   // During automatic segmentation the next request is already recording.
   // Discard a failed final instead of replaying its partial or losing the
   // next command. A second consecutive failure still surfaces an error.
@@ -2055,6 +2108,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (![session.state isEqualToString:@"listening"]) return;
   session.stoppedAt = Now();
   [self state:@"transcribing" session:session];
+  DrainVoiceFrames(session);
   [self stopAudio:session];
   if (!session.audioEnded) { session.audioEnded = YES; [session.request endAudio]; }
 }
@@ -2119,7 +2173,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #endif
 
 - (void)tick:(SVVoiceSession *)session now:(double)now {
-  if (![self current:session]) return;
+  if (![self current:session] || ![self inputHealthy:session]) return;
   if ([session.state isEqualToString:@"transcribing"]) {
     // A final callback is not guaranteed after endAudio (e.g. a recognizer
     // service interruption). Retain the last complete partial after a bound.
@@ -2130,10 +2184,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     return;
   }
   if (![session.state isEqualToString:@"listening"]) return;
-  if (session->audioFailed.load()) {
-    [self error:@"audio_error" message:@"语音输入中断，请检查麦克风后重试。" session:session];
-    return;
-  }
+  // Do not decide a pause while the next frame is waiting to be appended.
+  if (session->deferredFrames.load()) return;
   // Freefall v0.3.0 MicrophoneAudioWatch: quiet PCM is healthy input. A
   // stalled tap must never act as a pause and submit a clipped command.
   if ([session.requestID hasPrefix:@"command-"]) {
@@ -2628,6 +2680,50 @@ static napi_value TestSpeechBuffer(napi_env env, napi_callback_info info) {
   return output;
 }
 
+// Hold a real controller read across several deliveries. Reuse and change
+// the same input buffer to catch copies that alias a later callback.
+static napi_value TestAudioHandoff(napi_env env, napi_callback_info info) {
+  napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
+  uint32_t count = 0;
+  bool cancel = false;
+  if (napi_get_value_uint32(env, values[0], &count) != napi_ok || count > 6 ||
+      !BooleanArgument(env, values[1], &cancel)) return Undefined(env);
+  SVVoiceSession *session = [SVVoiceSession new];
+  session->acceptsAudio = YES;
+  session->clip.prepare(16000);
+  AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:16000 channels:1];
+  AVAudioPCMBuffer *raw = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:320];
+  raw.frameLength = 320;
+  auto send = [&](unsigned index) {
+    std::fill_n(raw.floatChannelData[0], 320, static_cast<float>(index) / 16);
+    ReceiveVoiceFrame(session, raw, NO);
+  };
+  send(1);
+  os_unfair_lock_lock(&session->audioLock);
+  for (unsigned i = 0; i < count; ++i) send(i + 2);
+  std::fill_n(raw.floatChannelData[0], 320, 0.f);
+  const unsigned queued = session->deferredFrames.load();
+  if (cancel) session->acceptsAudio = NO;
+  os_unfair_lock_unlock(&session->audioLock);
+  DrainVoiceFrames(session);
+  send(count + 2);
+  napi_value result;
+  napi_create_array(env, &result);
+  unsigned i = 0;
+  auto push = [&](unsigned n) {
+    napi_value v;
+    napi_create_uint32(env, n, &v);
+    napi_set_element(env, result, i++, v);
+  };
+  push(queued);
+  push(session->deferredFrames.load());
+  push(session->audioFailed.load() ? 1 : 0);
+  push(session->clip.total);
+  for (size_t pos = 0; pos < session->clip.total; pos += 320)
+    push(static_cast<unsigned>(session->clip.ring[pos] * 16));
+  return result;
+}
+
 static napi_value TestCommandAudio(napi_env env, napi_callback_info info) {
   napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
   AddonState *state = State(env); if (!state) return nullptr;
@@ -2713,6 +2809,7 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testConflict", nullptr, TestConflictingCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testAudioHandoff", nullptr, TestAudioHandoff, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testCommandAudio", nullptr, TestCommandAudio, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testSpeechBuffer", nullptr, TestSpeechBuffer, nullptr, nullptr, nullptr, napi_default, nullptr},

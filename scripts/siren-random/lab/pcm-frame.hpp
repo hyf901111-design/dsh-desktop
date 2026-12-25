@@ -36,7 +36,12 @@ static napi_value FileFrame(napi_env env, napi_callback_info info) {
     if (!owner) return;
     const double start = Now();
     owner.fileInput(frame, [AVAudioTime timeWithSampleTime:0 atRate:format.sampleRate]);
-    const double jitter = owner->lastPCM.load() < start ? 1000 : std::abs(start - target) * 1000;
+    // Check actual acceptance, including any handoff while a reader had
+    // the lock. An enqueued buffer alone is not a delivered sample.
+    DrainVoiceFrames(owner);
+    const double accepted = owner->lastPCM.load();
+    const double jitter = accepted < start ? 1000 :
+      std::max(std::abs(start - target), std::abs(accepted - target)) * 1000;
     double prev = owner->fileLag.load();
     while (jitter > prev && !owner->fileLag.compare_exchange_weak(prev, jitter)) {}
   });
