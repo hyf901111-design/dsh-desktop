@@ -1,5 +1,5 @@
 import { reportBody, reviewNote } from './report'
-import { arrow, resizeDraft } from './compose'
+import { arrow } from './compose'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
@@ -337,8 +337,6 @@ export function mountChat(
   function syncInput() {
     if (state && !(to === all && reselect))
       desktop?.remember?.(to, input.value, to === all ? groupIds : undefined)
-    const height = resizeDraft(input)
-    dock.style.setProperty('--extra', 'max(0px, ' + height + 'px - var(--input-lines))')
     updateComposer()
   }
   function close() {

@@ -176,16 +176,16 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await send.isDisabled()).toBe(true)
     const entry = pane.locator('#opinion')
     const arrow = pane.locator('#speak')
-    const nativeField = async (dock: any, arrow: any, background: string) => {
+    const nativeField = async (dock: any, arrow: any, background: string, height = 126) => {
       const style = await dock.evaluate((el: HTMLElement) => {
         const css = getComputedStyle(el)
         return [css.borderRadius, css.backgroundColor, el.offsetHeight]
       })
-      expect(style).toEqual(['10.5px', background, 126])
+      expect(style).toEqual(['10.5px', background, height])
       expect((await arrow.boundingBox()).width).toEqual(30)
       expect(await arrow.isDisabled()).toBe(true)
     }
-    await nativeField(scene.locator('#composer'), send, 'rgb(41, 41, 41)')
+    await nativeField(scene.locator('#composer'), send, 'rgb(41, 41, 41)', 46)
     await nativeField(pane.locator('#feedback'), arrow, 'rgb(54, 54, 54)')
     await text.fill('只验证主题切换时草稿保留')
     await expect.poll(() => entry.inputValue()).toBe('只验证主题切换时草稿保留')
@@ -195,10 +195,13 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const button = await send.boundingBox()
     const input = await text.boundingBox()
     const who = await scene.locator('#recipient').boundingBox()
-    expect(body.height).toBe(126)
+    expect(body.height).toBe(46)
     expect(button.width).toBe(30)
-    expect(input.y + input.height).toBeLessThanOrEqual(who.y)
-    expect(Math.abs(who.y + who.height / 2 - button.y - button.height / 2)).toBeLessThan(1)
+    expect(input.height).toBe(24)
+    expect(who.x + who.width).toBeLessThanOrEqual(input.x)
+    expect(input.x + input.width).toBeLessThanOrEqual(button.x)
+    for (const el of [who, input, button])
+      expect(Math.abs(el.y + el.height / 2 - body.y - body.height / 2)).toBeLessThan(1)
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.clock.setFixedTime(new Date(2026, 11, 25, 0, 20))
     await page.evaluate(() => {
@@ -210,6 +213,16 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(await entry.inputValue()).toBe('只验证主题切换时草稿保留')
     await capture('light')
+    const long = '请逐项核对费用与数量，'.repeat(28) + '\n按责任人列出明细。'
+    await text.fill(long)
+    await expect.poll(() => entry.inputValue()).toBe(long)
+    await text.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    expect(await entry.isVisible()).toBe(true)
+    expect(await scene.locator('#composer').boundingBox()).toEqual(body)
+    await entry.fill(long + '\n补充交付时间。')
+    await expect.poll(() => text.inputValue()).toBe(long + '\n补充交付时间。')
+    expect(await text.boundingBox()).toEqual(input)
+    expect(f.delivered).toEqual([])
     await entry.fill('')
     await expect.poll(() => text.inputValue()).toBe('')
     await nativeField(pane.locator('#feedback'), arrow, 'rgb(255, 255, 255)')

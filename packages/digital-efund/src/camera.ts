@@ -197,8 +197,8 @@ export class Tour {
     const aspect = w / h
     this.width = w
     this.height = h
-    // Reserve the resting composer height. Growing a draft must not move the camera.
-    const dock = h <= 420 ? 48 : w <= 630 || h <= 600 ? 98 : 138
+    // The one-line composer and its bottom inset stay fixed while editing.
+    const dock = h <= 420 ? 48 : 58
     const inset = clamp(dock / h, 0.054, 0.245)
     this.center = 0.5 - inset * 0.5
     this.available = 0.936 - inset

@@ -39,8 +39,8 @@
   <section id="dock" aria-label="主智能体协作">
     <section id="panel" hidden aria-label="对话"></section>
     <form id="composer" class="composer" autocomplete="off">
-      <textarea rows="1" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>
       <button type="button" id="recipient" aria-label="选择主智能体" aria-expanded="false"><span id="portraits" aria-hidden="true"></span><span id="who" class="clip">全体</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
+      <textarea rows="1" wrap="off" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>
       <button id="send" class="send" aria-label="发送" type="button" disabled></button>
     </form>
   </section>
