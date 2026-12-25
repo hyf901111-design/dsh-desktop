@@ -1763,6 +1763,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const resolve=raw=>continuePublicBindings(raw,[{type:'tool/call',data:{name:'public_data_query',arguments:args}}],observed)
     const offer=resolve(prompt)
     const view=offer?.views[0]
+    const probe=query=>continuePublicBindings(prompt,[
+      {type:'tool/call',data:{name:'web_search',arguments:{query}}},
+      {type:'tool/call',data:{name:'public_data_query',arguments:args}}
+    ],observed)
+    const subjectLookup=q.coverage.journal+' journal ISSN '+params.issn+' ScienceDirect'
+    expect(probe(subjectLookup)?.suggestion?.card).toContain(q.coverage.journal)
+    for(const other of [subjectLookup+' DOI',subjectLookup+' other journal',subjectLookup+' machine learning',
+      subjectLookup.replace(params.issn,'0885-2308'),subjectLookup.replace('ISSN','downloads')]){
+      expect(probe(other),other).toBeUndefined()
+    }
     expect(offer?.suggestion?.card).toContain(q.coverage.journal)
     expect(offer?.suggestion?.card).not.toContain('20 篇')
     if(q.records.length<params.limit)expect(offer.suggestion.handoff).toContain('不足 20 篇')

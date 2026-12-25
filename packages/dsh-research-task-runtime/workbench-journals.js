@@ -28,12 +28,44 @@ export function journalWindow(parameters,archive){
  return {issn,limit,...(archive?{year}:dateField?{dateField}:{})}
 }
 
+// An empty check of the *same* ISSN and publication clock contributes
+// neither dates nor titles. It must not invalidate a successful publisher
+// read. Never accept a topical search, a print date or another period.
+function emptyOnlineCheck(record,issn){
+ const a=record?.args,r=record?.response,c=r?.coverage
+ if(record?.tool!=='public_data_query'||a?.operation!=='query'||a.source!=='crossref'||
+    r?.sourceId!==a.source||r.quality!=='empty-result'||!Array.isArray(r.records)||r.records.length||
+    c?.issn!==issn||c.dateField!=='online'||c.total!==0||c.order!=='published-online-desc')return false
+ try{
+  const q=journalWindow(JSON.parse(a.parameters_json),false)
+  return q.issn===issn&&q.dateField==='online'&&q.limit===c.limit
+ }catch{return false}
+}
+
+// A bibliographic identity search can precede a verified subscription.
+// Only the validated publisher receipt may establish journal identity.
+export function journalLookup(text,search,observed){
+ const actual=namedJournal(text,observed)
+ if(!actual?.publisher||typeof search?.query!=='string'||search.query.length>400||
+    Object.keys(search).some(key=>key!=='query'))return false
+ const fold=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&').trim()
+ const journal=observed.find(r=>r.args.source==='sciencedirect-online').response.coverage.journal
+ const parts=fold(search.query).split(fold(journal))
+ if(parts.length!==2)return false
+ const words=parts.join(' ').trim().split(/\s+/u)
+ const allowed=new Set(['journal','issn','issn:','期刊','刊号','sciencedirect','elsevier','site:issn.org',
+  'site:portal.issn.org',actual.issn.toLowerCase(),actual.issn.toLowerCase().replace('-','')])
+ return words.every(w=>allowed.has(w))&&words.some(w=>['issn','issn:','刊号'].includes(w))
+}
+
 // Resolve a named publication from the same turn, not from a list of
 // approximate title aliases. A topical search, a print-only receipt or a
 // second journal cannot establish an online feed for this request.
 export function namedJournal(text,observed){
- if(!Array.isArray(observed)||observed.length!==1||!text)return
- const [{tool,args,response}]=observed
+ if(!Array.isArray(observed)||!observed.length||observed.length>2||!text)return
+ const primary=observed.length===1?observed[0]:observed.find(r=>r?.args?.source==='sciencedirect-online')
+ if(!primary)return
+ const {tool,args,response}=primary
  if(tool!=='public_data_query'||args?.operation!=='query'||
    !['sciencedirect-online','crossref'].includes(args.source)||response?.sourceId!==args.source||
    !response.records?.length||/ISSN|(?:\d{4}[-‐‑–]\d{3}[\dX])|多种期刊|各刊|跨刊|另外|另[外加]|全网|刊外|综述|专题|只要.{1,18}的论文/iu.test(text))return
@@ -43,6 +75,7 @@ export function namedJournal(text,observed){
  try{
   parameters=JSON.parse(args.parameters_json)
   if(publisher&&parameters.dateField!==undefined)return
+  if(observed.length===2&&!emptyOnlineCheck(observed[observed.indexOf(primary)===0?1:0],parameters.issn))return
   journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},response)
  }catch{return}
  const fold=value=>(typeof value==='string'?value:'').normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&').trim()

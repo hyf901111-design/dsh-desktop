@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
-import { validIssn, journalDateKind, namedJournal, journalHint } from './workbench-journals.js'
+import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel } from './workbench-measurements.js'
@@ -501,7 +501,7 @@ function verifiedPanel(text,views,observed){
  if(view.id==='journal-latest'){
   const actual=namedJournal(text,observed)
   if(!actual?.publisher)return
-  const first=observed[0].response
+  const first=observed.find(r=>r.args.source==='sciencedirect-online').response
   const {journal,limit}=first.coverage
   if(first.quality!=='source-response'||typeof journal!=='string'||journal.length>65||
      journal!==first.records[0].journal||
@@ -538,8 +538,10 @@ export function continuePublicBindings(raw,reads,observed){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
    if(e.data.name==='web_search'){
-    if(lookup||result.views.length!==1||result.views[0].id!=='github-repositories'||
-       !projectLookup(raw,args,requests,observed))return
+    if(lookup||result.views.length!==1)return
+    const id=result.views[0].id
+    if(!(id==='github-repositories'&&projectLookup(raw,args,requests,observed)||
+         id==='journal-latest'&&journalLookup(raw,args,observed)))return
     lookup=true
     continue
    }
@@ -551,7 +553,13 @@ export function continuePublicBindings(raw,reads,observed){
    if(args?.operation!=='query')return
    const receipt=observed?.find(r=>r.tool==='public_data_query'&&r.response?.sourceId===args.source&&
      r.response.records?.length&&isDeepStrictEqual(r.args,args))
-   if(!receipt)return
+   if(!receipt){
+    // namedJournal verifies the complete ancillary response, including
+    // the online clock, identifier, exact empty result and query size.
+    if(args.source==='crossref'&&namedJournal(raw,observed)?.publisher&&
+       observed.some(r=>r.response?.quality==='empty-result'&&isDeepStrictEqual(r.args,args)))continue
+    return
+   }
    const actual=params(args),same=requests.filter(r=>r.source===args.source).map(params)
    if(same.some(expected=>isDeepStrictEqual(actual,expected)))continue
    // A wider read of the same ordered window may inform planning, but it
