@@ -79,6 +79,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   }
 
+  it('links a selected real repository to its current cumulative rank across metrics',async()=>{
+    const text='用 GitHub 看 huggingface/transformers、vllm-project/vllm 和 ollama/ollama 的 Stars 和 Forks。先看 Stars 集中度，累计占比达到 80% 至少要几项？能切换指标，看选中项目详情并去原仓库。每天更新。'
+    await observation(text,'仓库占比与详情',async({data,host,control,view})=>{
+      const rows=data.rows
+      for(const metric of [1,0]){
+        await control('measure').selectOption({index:metric})
+        const rank=rows.map((_,i)=>i).sort((a,b)=>rows[b][1+metric]-rows[a][1+metric])
+        const check=async n=>{
+          const i=rank[n-1]
+          expect(await control('cover-row-'+n).getAttribute('aria-pressed')).toBe('true')
+          expect((await view()).s).toBe(rows[i][data.exploration.identity])
+          expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[i])
+        }
+        await control('cover-row-1').click()
+        await check(1)
+        await control('select-record').selectOption({index:rank[1]})
+        await check(2)
+        await control('highest').click()
+        await check(1)
+      }
+    })
+  },65000)
+
   it('orders actual repository pushes and visits the disagreements between stars and forks',async()=>{
     const text='用 GitHub 比较 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama。找出最近一次 push 离现在最久的仓库，看看 Star 多的是不是 Fork 也多。每天更新。'
     await observation(text,'项目活跃情况',async({data,host,control,view})=>{
@@ -152,6 +175,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.predicate-guide').textContent()).toContain(String(r[1]))
       }
     })
+  },65000)
+
+  it('finds the smallest cumulative share of real npm downloads without changing the source',async()=>{
+    await observation('研究 npm 包 d3、echarts、vega-lite、plotly.js 最近一周的下载次数。降序累加，至少取几项能达到 80%？每天更新。','下载量集中度',
+      async({data,host,control,view})=>{
+        const rows=[...data.rows].sort((a,b)=>b[1]-a[1])
+        expect(rows).toHaveLength(4)
+        const sum=k=>rows.slice(0,k).reduce((total,r)=>total+r[1],0)
+        const total=sum(rows.length),at=rows.findIndex((_,i)=>sum(i+1)>=.8*total)
+        const number=n=>n.toLocaleString('zh-CN')
+        const verifyCut=async i=>{
+          expect((await view()).s).toBe(rows[i][0])
+          expect(await control('cover-row-'+(i+1)).getAttribute('aria-pressed')).toBe('true')
+          expect(await host.locator('.cov-volume').textContent()).toBe(number(sum(i+1))+' / '+number(total)+' 次')
+          const labels=await host.locator('.cov-name').allTextContents()
+          expect(labels).toEqual(rows.map(r=>r[0]))
+        }
+        expect(await control('cover-input').inputValue()).toBe('80')
+        await verifyCut(at)
+        await control('cover-row-1').click()
+        await verifyCut(0)
+        await control('cover-row-1').press('ArrowDown')
+        await verifyCut(1)
+        await control('cover-mode').selectOption('over')
+        await control('cover-input').fill('100')
+        await control('cover-apply').click()
+        expect(await host.locator('.cov-error').textContent()).toContain('99')
+        await verifyCut(1)
+        await control('cover-input').fill('95')
+        await control('cover-input').press('Enter')
+        await verifyCut(rows.findIndex((_,i)=>sum(i+1)>.95*total))
+        expect((await view()).cover).toBe('>95%')
+        await control('cover-reset').click()
+        await verifyCut(at)
+        await control('cover-row-3').click()
+        await verifyCut(2)
+      })
   },65000)
 
   it('compares all npm download counts with each real package chosen as the baseline',async()=>{

@@ -1,4 +1,6 @@
 import {compositionData} from './composition-data.js'
+import {countShareRequest} from './workbench-share-request.js'
+import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
 import {conditionIntent} from './workbench-condition-intent.js'
@@ -89,7 +91,8 @@ export function readingGuidance(views){
  }
  if(Object.hasOwn(help,id)){
   return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
-   'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]
+   'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]+
+   (['npm-downloads','github-repositories'].includes(id)?' 若问这组选定项目计数的占比或集中度，用 share 可选前几项、定位累计占比目标、核对单项和合计。无需另加相同口径的排名或合计卡。':'')
  }
  const scoped=guidanceForShape(views)
  if(scoped)return scoped
@@ -110,6 +113,10 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='share'){
+    if(fields.length>1||fields.length&& !/^(?:[1-9]|[12]\d|3[0-2]|>?(?:[1-9]\d?)%|100%)$/u.test(fields[0]))return
+    row.push(fields.length?'share: '+fields[0]:'share')
+   }
    else if(kind==='matrix'){
     // Column 0 is always the row label. Reference the actual table
     // columns, never their position in a sorted or filtered metric list.
@@ -181,6 +188,16 @@ function measurementReading(panel,text){
   events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
+ // A request about concentration uses the sum of the selected
+ // counts, not the top value as the denominator. Keep separate
+ // panels and explicit first readings in their requested order.
+ const share=(project||counts)&&panel.publicData.requests?.length>1&&countShareRequest(text)
+ if(share&&!/(?:分开|单独|独立|另做|另加|分成|分别做|分别放|先看差距|先看排名)/u.test(text)){
+  const rows=authored?.some(line=>line.includes('share'))?authored.map(line=>
+    line.split(' | ').map(v=>v.split(':')[0]==='share'?share:v).join(' | ')):
+    [share+(project&&inspect?' | inspect':'')]
+  return {rows,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
+ }
  if(project&&panel.publicData.requests?.length>1){
   const requested=projectReadings(text,authored)
   if(requested)return {rows:requested,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
@@ -243,6 +260,15 @@ function compositionPlan(panel,request,neighbors){
   }
   const original=/(?:优先|首先|先看|第一眼|默认).{0,4}(?:原数|明细|原表|原图|折线图|柱状图)/u.test(request)
   return {rows,rules,first:original?'original':'composed'}
+ }
+ if(panel.artifact&&['chart','market','table'].includes(type)){
+  const share=countShareRequest(request)
+  if(share){
+   const metrics=compositionData(panel.artifact)
+   const ids=metrics.flatMap((d,i)=>countCoverage(d)?[i]:[])
+   if(ids.length===1&&!/(?:另外|另[做加]|分开|单独|分别|原表优先|只[要看]原表)/u.test(request))
+    return {rows:[share],first:'composed',metric:ids[0]}
+  }
  }
  const instrument=type==='market'&&measurementReading(panel,(panel.title??'')+' '+(request??''))
  if(instrument)return instrument

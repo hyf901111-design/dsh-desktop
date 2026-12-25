@@ -1,6 +1,8 @@
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
 import { rankAgreement, drawOrdering, orderingStyle } from './ordering-view.js'
+import { countCoverage } from './count-coverage.js'
+import { drawCountShare, coverageStyle } from './coverage-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
@@ -50,6 +52,7 @@ header,.controls,.dates,.switches,.guide,.toolbar,.chips,.details,.focal{
  display:flex;gap:6px;align-items:center;flex-wrap:wrap
 }
 header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:12px}
+header .instrument-time{margin:0}
 .controls{flex:1 1 auto}
 .metric{font-size:13px}
 .dates{gap:1px;max-width:100%}
@@ -274,7 +277,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,coverage,drawShare,shareCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -336,7 +339,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
   trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻',ledger:'同期对照',
-  age:'推送时间',order:'排名对照'
+  age:'推送时间',order:'排名对照',share:'累计占比'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
@@ -345,6 +348,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const orderEnabled=!!drawOrdering&&!!agreement
  const hasAge=orderEnabled&&!!initial.record?.push
  const canOrder=orderEnabled&&!temporal&&initial.series.length>=2&&initial.series.length<=10&&measures.length>1
+ const countFields=coverage&&drawShare&&!temporal?measures.filter(d=>coverage(d)):[]
+ let shareGoal=''
+ const fieldForShare=d=>countFields.includes(d)?d:countFields[0]
+ const shareOnly=()=>rows.length===1&&rows[0].split(' | ').every(k=>['share','inspect'].includes(kind(k)))&&rows[0].includes('share')
  const paired=!!samePeriod&&temporal&&!clock&&!initial.pairedSource&&!initial.alreadyDifferenced&&initial.series.length>1
  if(paired)names.scatter='同期散点'
  const allColumns=columns(measures,'*')
@@ -357,6 +364,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key==='ledger')return !!d.ledger&&!!ledgerView
   if(key==='age')return hasAge
   if(key==='order')return canOrder
+  if(key==='share')return countFields.length>0
   if(key==='where')return !!scope
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
@@ -377,7 +385,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const kind=word=>word.split(':')[0]
  function fit(rows){
   const result=rows.map(line=>line.split(' | ').filter(t=>can(kind(t))).map(block=>{
-   if(!block.includes(':')||['matrix','age'].includes(kind(block)))return block
+   if(!block.includes(':')||['matrix','age','share'].includes(kind(block)))return block
    const [key,fields]=block.split(': ')
    return key+': '+fields.split(' ').filter(f=>availableFields.includes(f)).join(' ')
   }).join(' | ')).filter(Boolean)
@@ -479,6 +487,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(mapped)el(root,'style','',placeCss)
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
+ if(countFields.length)el(root,'style','',shareCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
  if(paired)el(root,'style','',samePeriodStyle)
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
@@ -560,6 +569,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(mapped&&!pacific)state.pacific=false
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
+  if(shareGoal&&countFields.length)state.cover=shareGoal
   if(canOrder&&other!==person&&d.series[other])state.against=identity(d.series[other])
   if(expanded&&tableView())state.open=true
   if(alternate&&pairFirst!==defaultPair)state.pair=pairFirst
@@ -1149,7 +1159,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      btn(tools,'link','与上行并排',()=>revise([...rows.slice(0,i-1),rows[i-1]+' | '+line,...rows.slice(i+1)]),'merge-'+i)
     }
     named(btn(tools,'square','×',()=>replace(''),'remove-'+key),'移除'+names[key]).disabled=rows.length===1&&parts.length===1
-    if(key==='age')return
+    if(key==='age'||key==='share')return
     if(key==='matrix'){
      editMatrix(section,allColumns,columns(measures,part),replace,{el,btn,named,pick})
      return
@@ -1298,7 +1308,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const onlyRules=rows.length===1&&rows[0]==='where'&&!mapped&&filter.rules&&!filter.draft
   if(onlyRules&&!temporal)return
   const showMetric=!(onlyRules&&clock)&&!(rows.length===1&&['age','order'].includes(kind(rows[0])))
-  if(tableView()){
+  if(shareOnly()){
+   if(countFields.length>1){
+    const items=countFields.map(m=>m.name)
+    pick(controls,items,countFields.indexOf(fieldForShare(d)),'累计指标',i=>{
+     const next=measures.indexOf(countFields[i])
+     if(next===axis)axis=active
+     active=next
+     choose(person)
+    },'measure')
+   }
+  }else if(tableView()){
    el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='ledger'){
    if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t)))return
@@ -1347,6 +1367,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
+  if(!original&&shareOnly()){
+   const token=rows[0].split(' | ').find(key=>kind(key)==='share')
+   const point=coverage(fieldForShare(d),shareGoal||token.split(': ')[1]||'1')
+   person=point.ranked[(point.cutoff??1)-1].i
+  }
   toolbar(d)
   settings.hidden=!editing
   body.hidden=original
@@ -1380,7 +1405,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
    })
    if(observations&&data.asOf){
-    const stamp=el(body,'div','instrument-time')
+    const inline=shareOnly()&&!controls.childElementCount
+    const stamp=el(inline?controls:body,'div','instrument-time')
+    if(inline)controls.hidden=false
     if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf
@@ -1444,6 +1471,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       setPrimary:i=>{if(i===axis)axis=active;active=i;choose(person)},
       compare:(i,j)=>choose(i,undefined,j)
      })
+     else if(part==='share'){
+      const field=fieldForShare(d),saved=recipe.split(': ')[1]||''
+      const goal=shareGoal||saved||'1'
+      drawShare(slot,observation,field,coverage(field,goal),goal,saved,next=>{
+       shareGoal=next
+       const m=coverage(field,next)
+       choose(m.ranked[(m.cutoff??1)-1].i)
+      })
+     }
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')rankedDates?drawRank(slot,observation,joined):heat(slot,s)
@@ -1454,10 +1490,22 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       if(i===person)choose(peer,current)
       else{peer=i;choose(person,current)}
      },samePeriod)
+     else if(part==='inspect'&&shareOnly()){
+      // A manual selection from the detail pane is an explicit cut
+      // at that object's rank. Do not immediately jump back to the
+      // previous percentage target when repainting the same view.
+      const ranked=coverage(fieldForShare(d)).ranked
+      draw(slot,part,{...observation,choose:i=>{
+       const rank=ranked.findIndex(r=>r.i===i)
+       if(rank<0)return
+       shareGoal=String(rank+1)
+       choose(i)
+      }})
+     }
      else draw(slot,part,observation)
     }
    }
-   if(!rankedDates&&!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!rankedDates&&!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order','share'].includes(k))&&(!chart||d.series.length>1))detail(s)
    if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
    if(exact&&root.querySelector('.matched-raw'))root.querySelector('.matched-raw').open=true
@@ -1496,6 +1544,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   pacific=state.pacific!==false
   person=d.series.findIndex(r=>identity(r)===state.s)
   recent=typeof state.recent==='boolean'?state.recent:defaultRecent
+  shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
   if(person<0&&primary==='age')person=firstPush()
   other=canOrder&&typeof state.against==='string'?d.series.findIndex(r=>identity(r)===state.against):-1
   expanded=state.open===true&&person>=0
@@ -1571,6 +1620,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString()].join(''),
+ coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
@@ -1586,5 +1636,6 @@ export function enhanceComposition(html) {
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined')+
+    (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }

@@ -60,6 +60,28 @@ it('registers the full board schema with the installed tool compiler before a se
  }finally{await release()}
 })
 
+it('separates cumulative goals from package identifiers, absolute filters and comparisons',()=>{
+ const intro='用 npm 看 d3、@observablehq/plot、plotly.js 和 vega-lite 最近一周下载量，每天更新。'
+ for(const [phrase,view] of [
+   ['按下载量降序累加，前几项达到八成？','share: 80%'],
+   ['累计占比至少 85% 需要几个包？','share: 85%'],
+   ['哪几个包的下载量合计超过 90%？','share: >90%'],
+   ['这组数据里前2个包占比多少？','share: 2'],
+   ['看下载量集中度和累计占比','share'],
+   ['不要累计占比，我想点选参照看差距','offset'],
+ ]){
+  const text=intro+phrase
+  const [panel]=planningBindings(text).views
+  expect(panel?.publicData?.profile,phrase).toBe('npm-downloads')
+  expect(panel.publicData.requests.map(r=>JSON.parse(r.parameters_json).package)).toEqual(['d3','@observablehq/plot','plotly.js','vega-lite'])
+  expect(panelComposition(panel,text)?.rows[0]).toBe(view)
+ }
+ expect(cleanComposition(['share: >85% | inspect'])).toEqual(['share: >85% | inspect'])
+ for(const goal of ['-1','0%','>100%','101%','33','1e3','0','5 5','*','12% script']){
+   expect(cleanComposition(['share: '+goal])).toBeUndefined()
+ }
+})
+
 it('never accepts arbitrary content, duplicate atoms or expressions as a composition',()=>{
  for(const program of [[],['unknown'],['heat|low|high'],['lead | low','lead'],['focus: title'],['series: name bar bar'],
      ['rank: value href'],['turn','gap','lead','low','heat'],['<div>'],['shift | 3'],['pair','series: name fetch(...)']]){

@@ -1,6 +1,7 @@
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,hourlyFieldsOf,measurementPanel} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
+import {countShareRequest} from './workbench-share-request.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
 const namedSource=/(?:GitHub\b|\bnpm\b|USGS\b|MET\s+Norway\b|挪威气象局)/iu
@@ -70,7 +71,13 @@ function downloads(text){
  ].filter(([,pattern])=>pattern.test(text))
  if(windows.length!==1)return
  const period=windows[0][0]
- const tokens=text.replace(windows[0][1],' ').replace(/\bnpm\b/giu,' ').replace(/\b(?:and|vs\.?|downloads?|packages?)\b/giu,' ')
+ // A numeric coverage target is not a package. Keep digits inside
+ // package names and every other potential identifier for validation.
+ const scoped=countShareRequest(text)?text
+  .replace(/(?<![\w.+@/-])(?:100|[1-9]\d?)\s*%/gu,' ')
+  .replace(/(?:前\s*|\btop\s+)[1-9]\d?(?=\s|[项个名包位占，,。；;]|$)/giu,' ')
+  .replace(/(?<![\w.@/-])[1-9]成(?=[，,。；;\s]|$)/gu,' '):text
+ const tokens=scoped.replace(windows[0][1],' ').replace(/\bnpm\b/giu,' ').replace(/\b(?:and|vs\.?|downloads?|packages?)\b/giu,' ')
   .replace(/(?:每隔?|间隔)\s*\d+\s*(?:分钟|小时|天)/gu,' ').replace(/\s+\/\s+/gu,' ')
  const names=[...tokens.matchAll(/(?:@[a-z\d_.-]+\/)?[a-z\d_-][a-z\d_.-]*/giu)]
  const items=names.map(m=>m[0].replace(/\.$/u,''))

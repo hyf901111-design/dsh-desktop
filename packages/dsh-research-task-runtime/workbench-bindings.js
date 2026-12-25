@@ -386,9 +386,9 @@ function separatePanels(panels,menu,raw){
     conditionIntent(view.publicData,raw))return false
  const allowed={
   'met-hourly':['trace','heat','pair','focus','slope','turn','shift','series','rank'],
-  'github-repositories':['rank','series','inspect','matrix','scatter','offset','bins','age','order'],
+  'github-repositories':['rank','series','inspect','matrix','scatter','offset','share','bins','age','order'],
   'usgs-earthquakes':['rank','series','inspect','matrix','scatter','bins','map','offset'],
-  'npm-downloads':['rank','series','offset','bins','inspect']
+  'npm-downloads':['rank','series','offset','share','bins','inspect']
  }[id]
  const seen=new Set()
  for(const panel of panels){

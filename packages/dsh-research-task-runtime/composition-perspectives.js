@@ -20,7 +20,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
   ledger:year?'年度对照':'同期对照',
-  age:'推送时间',order:'排名对照',
+  age:'推送时间',order:'排名对照',share:'累计占比',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
  const caption=parts=>{
@@ -134,11 +134,13 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    suggest('bins','inspect | bins')
    suggest('scatter','scatter | inspect','震级与深度')
   }else{
+   if(available.includes('share')&&!included.includes('where')&&!included.includes('matrix')&&
+      !available.includes('age'))suggest('share')
    if(available.includes('matrix')&&!included.includes('matrix'))suggest('matrix',d.record?'matrix | inspect':'matrix')
    if(available.includes('scatter'))suggest('scatter')
    if(available.includes('age'))suggest('age')
    if(available.includes('order'))suggest('order')
-   if(!included.includes('matrix')&&!included.includes('rank'))suggest('rank','rank: name bar value')
+   if(!included.includes('matrix')&&!included.includes('rank')&&!included.includes('share'))suggest('rank','rank: name bar value')
    if(!included.includes('where'))suggest('offset')
   }
  }
