@@ -316,6 +316,33 @@ export function selectionEcho(primary:string,device:string){
   if(corroborated===key)return primary
 }
 
+// A deictic size request has no ambient gaze information. Only a
+// singular live selection can supply the target. Require an explicit
+// imperative in both readings, retain competing title interpretations
+// and leave every digit and unit to the normal dimension validators.
+export function pairedCurrentSize(view: CanvasInspection, a: string, b: string): [string,string] | undefined {
+  const part = (raw:string) => {
+    if (raw.length > 120 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) || /[\r\n?？]/u.test(raw)) return
+    const text = raw.normalize('NFKC').replace(/\s+/gu,'')
+    const m = /^((?:(?:那个|哎呀|[哎嗯哦诶好嘿喂唉]),?)?(?:麻烦(?:你|帮忙)?|请你?|给我|帮我|替我|快点?|立刻|马上|现在就|赶快|赶紧|直接){0,3}[把将])((?:我?(?:(?:现在|目前|当前)(?:正在|在)?|正(?:在)?)看着?的|(?:当前|目前|现在)(?:的)?|(?:我|当前|我现在|已)?选中的?)?(?:这(?:一|1)?(?:张|个|块))?)(卡片|卡块|组件)(的?)([宽高]度?(?:设置?|改|调整?)(?:为|成|到|至).+)$/u.exec(text)
+    if (!m || !m[2] || (m[2] === '现在' || m[2] === '现在的') && !m[4]) return
+    const role = m[2]!.replace('1','一') + m[3]
+    const address = m[1]!.replace(',','') + role
+    return {address, role, values:m[5]!}
+  }
+  const left = part(a), right = part(b)
+  if (!left || !right || left.role !== right.role) return
+  const candidates = [left.address, right.address].flatMap(s => [s,s.replace('这一','这'),s.replace('这一','这1')])
+  // A title can start within the polite lead or end at the role.
+  if (view.nodes.some(node => {
+    const label = node.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return label && label.length >= 2 && candidates.some(s => s.includes(label))
+  })) throw Error('指代与卡片标题冲突，请说明卡片的完整名称')
+  const selected = currentCard(view,'把当前卡片的')
+  if (!selected) return
+  return ['把当前卡片的' + left.values, '把当前卡片的' + right.values]
+}
+
 // “当前卡片” has no positional meaning. It can only refer to the
 // single selected node, never the first result or the last edit.
 export function currentCard(view: CanvasInspection, address: string) {

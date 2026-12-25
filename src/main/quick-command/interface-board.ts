@@ -7,7 +7,7 @@ import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { latestBoardField, protectedBoardUndo } from './recent-edit'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedCurrentSize, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -727,7 +727,7 @@ export class BoardControls {
       if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
       local=corrected
     }
-    const reconciled = local && (pairedSizeNotation(text, local) ?? pairedSizeAddress(before, text, local))
+    const reconciled = local && (pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {
       const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)

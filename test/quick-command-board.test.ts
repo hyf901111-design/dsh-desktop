@@ -904,6 +904,34 @@ it('requires a unique live selection even with an introductory filler and 现在
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('uses one live selection for both dimensions of a deictic size request and checks the entire spoken role',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const height=randomInt(200,235),width=randomInt(314,356)
+  const phrase='哎呀，赶快把我正在看的这张卡片宽度设为'+width+'，高度改到'+height+'像素吧。'
+  for(const bad of [phrase.replace('这张','那张'),phrase.replace('我正在看的这张','左下'),
+    phrase.replace(String(width),String(width+1)),phrase+'先别动',phrase.replace('吧。','行不行？')]){
+    await run(phrase,bad).catch(()=>{})
+    await run(bad,phrase).catch(()=>{})
+    expect(board.state.artifacts,bad).toEqual(before)
+  }
+  await run(phrase,phrase,true).catch(()=>{})
+  for(const selectedNodeIds of [[],['c','b']]){
+    board.state.selection.selectedNodeIds=selectedNodeIds
+    await expect(run(phrase)).rejects.toThrow()
+  }
+  board.state.selection.selectedNodeIds=['b']
+  for(const label of ['我正在看的','我正在看的这张卡片','赶快把我正在看的','这张卡片']){
+    board.state.artifacts[0]!.title=label
+    await expect(run(phrase),label).rejects.toThrow()
+  }
+  board.state.artifacts[0]!.title=before[0]!.title
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+  await run(phrase,phrase.replaceAll('，',''))
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width,height}:n))
+  expect(board.calls.filter(c=>c.method==='apply').map(c=>c.args.expectedSelection)).toEqual([['b']])
+  expect(model).not.toHaveBeenCalled()
+})
 it('does not guess a current card across title collisions, ambiguous selection or selection movement',async()=>{
   const {board,run}=setup()
   const words='把当前卡片的宽度调到335像素'
