@@ -6,6 +6,7 @@ import {parse} from 'parse5'
 import {observationComparison,renderObservationComparison} from './workbench-observation-page.js'
 import {compactWebpageCss, compactWebpageGuidance, webpageControlGuidance} from './workbench-webpage-compact.js'
 import {costComparisonGuidance, costComparisonSchema, renderCostComparison} from './workbench-cost-page.js'
+import {panelTimeScope} from './workbench-refresh-scope.js'
 
 const COMPACT_PAGE_GUIDANCE = '生成网页优先选 htmlFile.stylePreset="compact-v1"。宿主将易方达官网数据页的紧凑版样式内嵌到文件。按用户操作选用 .filters 筛选行、dl.metrics 指标组、role="tablist"/"tab" 页签、.table-scroll 表格容器和 .numeric 数值列。'
 
@@ -76,6 +77,11 @@ export function prepareWorkbenchWebpages(args, sessionId, request) {
     if (/(?:只(?:用|要|使用)|仅(?:用|要|使用))原生组件|(?:不要|不用|禁止|别)(?:生成|制作|做成|嵌入|用)?(?:独立|交互|HTML)?网页(?:文件|组件|卡片|[，。！；\s]|$)/iu.test(request ?? ''))
       throw Error('用户已指定原生交付，请按原始需求选择组件。')
     const {htmlFile, ...rest} = panel
+    // A complete static file sometimes arrives with its format as the panel
+    // type. Only repair this label. Leave the payload and all file checks intact.
+    if (rest.type === 'html' && typeof htmlFile?.html === 'string' &&
+        Object.keys(rest).every(key => ['type','title','size','layout','prompt'].includes(key)) &&
+        panelTimeScope(request,'') === 'fixed') rest.type = 'files'
     if (rest.type !== 'files' || ['content','artifact','publicData','library','view','sourceView','profile','requests','intervalMinutes','hierarchy'].some(key => rest[key] !== undefined))
       throw Error('网页文件用 type:"files" 和 htmlFile；需持续更新的信息放在绑定数据源的原生卡上。')
     const {name, stylePreset, costComparison, observationComparison:compare} = htmlFile ?? {}
