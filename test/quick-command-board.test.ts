@@ -514,6 +514,28 @@ it('keeps the selected card and complete numeric operands when spoken acknowledg
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
 })
 
+it('rechecks every dimension before accepting a confirmed unit in the canvas executor',async()=>{
+  const {board,client,binding,model}=setup()
+  const text='把当前卡片的宽度改成315像素，同时把高度改为215像素。'
+  const local=text.replaceAll('像素','向左')
+  const apply=(spoken:string,device:string,pixelUnits?:true,readOnly=false)=>
+    client.run({text:spoken,local:device,binding,pixelUnits,readOnly},new AbortController().signal,vi.fn())
+  await apply(text,local).catch(()=>{})
+  await apply(text,local,true,true).catch(()=>{})
+  for(const bad of [local+'再左移',local.replace('向左','向左移动'),local.replace('当前','左下'),
+      local.replace('315','3，15'),local.replace('215','225'),local+'吗',local.replace('高度','宽度')]){
+    await apply(text,bad,true).catch(()=>{})
+  }
+  for(const bad of [text.replace('像素','向左'),text.replace('像素',''),text.replace('215','225'),text+'取消'])
+    await apply(bad,local,true).catch(()=>{})
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  const before=structuredClone(board.state.artifacts)
+  await apply(text,local,true)
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width:315,height:215}:n))
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('requires a second imperative and agreement on every operand before accepting a homophonic size verb',async()=>{
   const {board,run}=setup()
   const words='当前卡片的高度掉到230，宽度改为320'

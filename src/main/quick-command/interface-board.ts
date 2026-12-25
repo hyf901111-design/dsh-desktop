@@ -1,4 +1,5 @@
 import { namedMeasures,readLastGroup,groupQuestion,spokenSizeCandidate } from './scene-measure'
+import { samePixels } from './pixel-unit-review'
 import type { Interpret } from './interface-choice'
 import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
@@ -721,6 +722,11 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
+    if (request.pixelUnits) {
+      const corrected=!request.readOnly&&local&&samePixels(local,text)
+      if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
+      local=corrected
+    }
     const reconciled = local && (pairedSizeNotation(text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {

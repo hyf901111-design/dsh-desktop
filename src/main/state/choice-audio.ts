@@ -4,6 +4,7 @@ import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTask
 import { choiceRevision, RevisionTrace, type RevisionHold, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
+import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
@@ -101,6 +102,11 @@ export class ChoiceAudio {
   private reviewedDevice?: string
   private readonly rowTrace = new RowReviewTrace()
   private readonly revisionTrace = new RevisionTrace()
+  private readonly pixels=new PixelReview()
+
+  pixelsConfirmed(device:string,hosted:string){
+    return this.pixels.matches(device,hosted)
+  }
 
   rowConfirmed(device:string,hosted:string) {
     return !!device && device === this.reviewedDevice && this.rowTrace.compatible(device, hosted) &&
@@ -202,6 +208,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     this.rowTrace.observe(text)
+    this.pixels.observe(source,text)
     this.revisionTrace.observe(source,text)
     this.observeSidebar(source,text)
     if (this.blocked) return
@@ -355,6 +362,16 @@ export class ChoiceAudio {
   // rollback. No restored spelling can authorize a numeric edit.
   async amountConflict(reader: CommandReader, final: string, signal: AbortSignal) {
     if (signal.aborted || !reader.ready || !this.frames.length) return false
+    // Use the numeric review already running alongside the hosted
+    // request. A decoded unit stays provisional until its final and
+    // the full prefix history have both arrived.
+    if(pixelCandidate(final)){
+      const pcm=Buffer.concat(this.frames)
+      this.frames=[]
+      const exact=await reader.decode(pcm,signal)
+      if(exact&&!signal.aborted)this.pixels.corroborate(final,exact)
+      return false
+    }
     const n = amount(final)
     const row = needsRowReview(final)
     if (n === undefined || !row && n % 10 !== 8 && !/吧(?:[，,]?快点儿?)?[。.!！]?$/u.test(final)) return false

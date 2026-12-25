@@ -795,7 +795,11 @@ export class CommandController {
               !!protectedInterfaceRead(spoken) ||
               !!protectedInterfaceRead(local) ||
               failureRevision !== this.failureRevision
+            const pixels=mode==='research'&&!readOnly&&!paired&&!pointing&&!following&&
+              observed&&!observed.office&&workspace&&sameBinding(observed.binding,binding)&&
+              sameBinding(binding,workspace.current())&&transcribe?.pixelsConfirmed?.(local,spoken)
             this.dispatch(spoken, true, true, undefined, {
+              ...(pixels?{pixelUnits:true as const}:{}),
               text: paired || read || spoken,
               local: paired || local,
               ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness, searchScene} : {}),

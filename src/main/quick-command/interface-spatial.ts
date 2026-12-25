@@ -2,6 +2,7 @@ import type { CanvasInspection, CanvasNodeSummary } from '../../../packages/dsh-
 import {spokenOrdinal} from '../../shared/command-navigation'
 import { adjacentLabel,sameLabel,syllables } from './interface-sounds'
 import { pinyin } from 'pinyin-pro'
+import { linkedSize, nextAxis } from './pixel-unit-review'
 import { splitReadback } from './interface-clauses'
 
 type Dimensions = Partial<Record<'width' | 'height', number>>
@@ -133,9 +134,6 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   return validateProposed(view, updates)
 }
 
-// Share the same boundary between two explicit measurements when
-// interpreting a command and when corroborating a homophonic verb.
-const nextAxis='(?:然后|接着|并且|顺便|另外|同时|还有|以及|和)?再?(?:把|将)?'
 const axisBoundary=new RegExp('^[，,、]?'+nextAxis+'(?=[宽高])','u')
 
 function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dimension: (s: string) => number) {
@@ -195,10 +193,6 @@ export function validateProposed(view: CanvasInspection, updates: GeometryChange
 // Polyphonic verbs only at a confirmed imperative boundary. Both
 // transcripts must independently agree on every label, axis and number.
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
-const absoluteSize = '([宽高])度?(?:调整?|改|设置?)(?:到|成|为|至)[1-9]\\d{1,3}(?:像素|px)?'
-const linkedSize = new RegExp('^(?:请你?|帮我|给我|麻烦你?|把|将){0,4}' +
-  '(?:当前|[左右][上下]角?)(?:的?[这那]一?张)?(?:卡片|组件)的?' +
-  absoluteSize + nextAxis + absoluteSize + '(?:啊|呀|吧|呗|就行)?$', 'iu')
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
   // 掉到 alone can describe a measurement. Require the literal verb

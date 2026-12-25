@@ -2378,6 +2378,49 @@ describe('Siren choice corroboration', () => {
       }finally{f.panel.dispose()}
     }
   })
+  it('carries a corroborated pixel unit only for two literal measurements on the same canvas',async()=>{
+    const address='请把左上那张卡片的宽度改成'
+    const gold=address+'405像素同时把高度调到215像素'
+    const local=gold.slice(0,-2)+'向左'
+    for(const variant of ['same','changed canvas','new amount','different unit','withdrawn','hosted drift','missing partial',
+      'different noun','hosted rollback','remote move','read instead','split number','shifted title']){
+      const {f,binding,run,editor,control}=pairedCapture(async()=>{
+        if(variant==='changed canvas')binding.generation='other'
+        return variant==='different unit'?local:variant==='new amount'?gold.replace('405','450'):
+          variant==='different noun'?gold.replace('左上','左下'):variant==='withdrawn'?gold+'不用了':
+          address+'四百零五像素，同时把高度调到两百一十五像素。'
+      })
+      try{
+        binding.mode='research'
+        startPhrase(f,address)
+        const stream=f.turns[0]!
+        await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+        const extra:Record<string,string>={
+          'hosted rollback':address+'410像素','remote move':address+'405向左挪',
+          'read instead':'看一下'+address,'shifted title':address.replace('左上','右上')
+        }
+        for(const text of [address,address+'400',extra[variant],address+'405像素',
+          gold.slice(0,-5)+'两',gold.slice(0,-5)+'210',variant==='missing partial'?undefined:gold]){
+          if(text)stream.receive({type:'partial',text})
+        }
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:local})
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        stream.receive({type:'final',text:variant==='hosted drift'?gold.replace('215','216'):
+          variant==='split number'?gold.replace('405','4 05'):gold+'。'})
+        if(variant==='same'){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:850})
+          expect(run.mock.lastCall?.[0]).toMatchObject({local,pixelUnits:true})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,42))
+          expect(run.mock.calls.some(([req])=>req.pixelUnits),variant).toBe(false)
+        }
+        for(const other of [editor,control,f.run])expect(other).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('waits for a literal correction after a guarded objection or an unfinished public role',async()=>{
     for(const role of [false,true]){
       const first=role?'请切到文件资料':'帮我切到技能这一栏'
