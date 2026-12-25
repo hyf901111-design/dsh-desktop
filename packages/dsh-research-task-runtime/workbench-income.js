@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util'
+import {expandBusinessEvidence} from './component-source-projection.js'
 import {annualRequestContent} from './workbench-tabs.js'
 import {observedEquities} from './workbench-equity-selection.js'
 
@@ -70,8 +72,10 @@ export function coversAnnualComparison(text,panel){
  let rest=annualRequestContent(text).normalize('NFKC').replace(/\s+/gu,'')
   .replace(new RegExp('(?:就)?(?:只)?(?:保留|需要)这(?:'+count+'|'+('〇一二三四五六七八九十'[count])+')年','u'),'')
   .replace(/^(?:我在|我想要?)(?=复盘)/u,'')
+  .replace(/(?:^|[,。;])我在(?=比较|对比|核对)/gu,',')
+  .replace(/(?:^|[,。;])(?:我)?想知道(?=每年|各年|逐年)/gu,',')
   .replace(/(?:只做|只要|仅做|只需)一(?:张卡片|个组件)/u,'')
-  .replace(/(?:这|上述)?([两二三四234])家(?=公司|企业|的|归母|营业收入|营收)/gu,(word,n)=>
+  .replace(/(?:这|上述)?([两二三四234])家(?=公司|企业|的|归母|营业收入|营收|(?:19|20)\d{2}年)/gu,(word,n)=>
     names.size===(({两:2,二:2,三:3,四:4})[n]??Number(n))?'':word)
   .replace(/(?:这)?几家(?:生物医药|医药|消费|家电|制造业|汽车|半导体|新能源|上市)?(?:公司|企业)(?=的?(?:营业收入|归母净利|营收))/gu,'')
   .replace(/(?:^|[,。;])(?:允许|可以)(?:从|按|根据)原始披露(?:查证|核对)(?=$|[,。;])/gu,',')
@@ -102,6 +106,65 @@ export function coversAnnualComparison(text,panel){
   rest=rest.slice(match[0].length)
  }
  return true
+}
+
+function ledgerRow(name,code,r){
+ return [name,r.year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,code]
+}
+
+// Only the planning request gets this projection. Keep every durable
+// tool result byte-for-byte for the acceptance check, rendering, the
+// source catalogue and later questions. Require the same human, live
+// reader, offer and original tool messages before removing any data.
+export function projectFilingResults(request,offer,reads,events,tool,messageId){
+ const {messages,tools}=request
+ const ledger=offer?.views?.find(v=>v.id==='income-ledger')
+ const {pagesPlan,complete}=offer?.suggestion??{}
+ if(!ledger?.artifact?.rows?.length||!tool||!messageId||!Array.isArray(messages)||
+    tools?.length!==1||tools[0].name!=='research_workbench_create'||
+    !(complete===true&&offer.views.length===1||pagesPlan&&offer.views.length===2))return request
+ const start=messages.findLastIndex(m=>m.role==='user'&&m.source?.kind==='user')
+ if(start<0||messages[start].id!==messageId)return request
+ const filings=reads.filter(e=>e.type==='tool/call'&&e.data.name===tool)
+ const all=ledger.artifact.rows
+ const remaining=new Set(all.map(row=>row[8]))
+ if(filings.length!==remaining.size||remaining.size<2||remaining.size>4)return request
+ const next=messages.slice()
+ for(const call of filings){
+  const {callId,step,turn}=call.data
+  if(!callId||!events.includes(call))return request
+  const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
+  if(hits.length!==1||hits[0].data.step!==step||hits[0].data.turn!==turn||hits[0].data.error||
+     events.indexOf(hits[0])<=events.indexOf(call))return request
+  const original=hits[0].data.message
+  const indexes=messages.flatMap((m,i)=>m.source?.callId===callId?[i]:[])
+  if(indexes.length!==1||indexes[0]<=start)return request
+  const i=indexes[0],m=messages[i]
+  if(m.role!=='user'||m.source?.kind!=='tool'||!m.id||m.id!==original.id||
+     m.content?.length!==1||!isDeepStrictEqual(m.content,original.content))return request
+  const result=m.content[0]
+  if(result.type!=='tool-result'||result.toolCallId!==callId||result.isError!==false||
+     result.content?.length!==1||result.content[0].type!=='text')return request
+  let args,source
+  try{
+   args=typeof call.data.arguments==='string'?JSON.parse(call.data.arguments):call.data.arguments
+   source=expandBusinessEvidence(JSON.parse(result.content[0].text))
+  }catch{return request}
+  const code=args?.params?.ts_code
+  if(typeof code!=='string'||!remaining.delete(code))return request
+  const rows=all.filter(row=>row[8]===code)
+  const years=rows.map(row=>row[1])
+  const series=seriesFor({args,response:source},{code:code.slice(0,6),market:code.slice(7)},years)
+  if(!series||!isDeepStrictEqual(rows,series.rows.map(r=>ledgerRow(rows[0][0],code,r))))return request
+  const summary={
+   source:source.source,api:source.api,sourceUrl:source.sourceUrl,
+   workbench:{binding:ledger.id,company:rows[0][0],ts_code:code,years,scope:'合并年报',
+    verified:rows.length,originalRows:source.records.length,
+    note:'本次规划的核验摘要。完整原表已保留，原数、利润率、差距和披露日由组件直接读取。'}
+  }
+  next[i]={...m,content:[{...result,content:[{type:'text',text:JSON.stringify(summary)}]}]}
+ }
+ return remaining.size?request:{...request,messages:next}
 }
 
 function seriesFor(entry,symbol,years){
@@ -243,10 +306,7 @@ export function incomeViews(raw,observed,tool,quotePage){
   view('income-ledger','可切换年份的同期对照，含金额差和百分点差。逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
    ...base,type:'market',variant:'table',note:basis+'币种为人民币。披露日取实际公告日，若未披露该字段则用公告日期。',
    columns:['公司','年报','营业收入（元）','归母净利润（元）','合并净利润（元）','净利率（%）','归母净利率（%）','披露日','证券代码'],
-   rows:years.flatMap((year,i)=>companies.map(c=>{
-    const r=c.rows[i]
-    return [c.name,year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,c.code]
-   }))
+   rows:years.flatMap((_,i)=>companies.map(c=>ledgerRow(c.name,c.code,c.rows[i])))
   })
  ]
  return scope.compare?views.filter(v=>v.id==='income-ledger'):views

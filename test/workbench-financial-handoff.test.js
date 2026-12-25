@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
+import {projectFilingResults} from '../packages/dsh-research-task-runtime/workbench-income.js'
 import {observedWorkbenchSourceEntries} from '../packages/dsh-research-task-runtime/workbench-source-views.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
@@ -12,8 +13,8 @@ import {
 // with one denied read-only planning step after the original filings.
 // Neither account data nor fabricated results are part of the test suite.
 const input=process.env.EWORK_VERIFY_FILING_HANDOFF
-function receipt(){
- const data=JSON.parse(readFileSync(input,'utf8'))
+function receipt(file=input){
+ const data=JSON.parse(readFileSync(file,'utf8'))
  const {request,schemas,events}=data
  const messageId=events.find(e=>e.type==='user/message').data.id
  const records=captureWorkbenchObservedSources({session:{events},messageId,schemas})
@@ -89,5 +90,58 @@ it.runIf(input)('uses the actual quote refresh and all verified filings if a two
   another.panels[price].artifact.sourceRef=entries.find(e=>e.tool===reader.name).sourceRef
   expect(bind(another)).toBeUndefined()
   expect(bind({...attempt,tabs:attempt.tabs.slice().reverse()})).toBeUndefined()
+ }
+})
+
+// Use a recorded first handoff (including original call IDs and any
+// subsequent rejected creates). No rows or source responses are invented.
+const planning=process.env.EWORK_VERIFY_FILING_PROJECTION
+it.runIf(planning)('shortens only the matched planning inputs and keeps all original filing evidence',()=>{
+ const {request,events,records,reader,schemas,reads}=receipt(planning)
+ const create=reads.find(e=>e.data.name==='research_workbench_create')
+ const initial=create?events.slice(0,events.indexOf(create)):events
+ const calls=initial.filter(e=>e.type==='tool/call')
+ const messages=initial.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const id=messages[0].id
+ const before=JSON.stringify(events)
+ const offer=financialPagesOffer(request,records,reader.name)??annualStatementOffer(request,records,reader.name)
+ expect(offer.suggestion.pagesPlan||verifiedBindingChoice(request,calls,offer.views,offer.suggestion)).toBeTruthy()
+ const wire=bindingPlanningContext({messages},schemas,offer.views,offer.hint,offer.suggestion,true)
+ const project=(req,prior=initial,owner=id)=>projectFilingResults(req,offer,calls,prior,reader.name,owner)
+ const short=project(wire)
+ expect(short.tools).toBe(wire.tools)
+ const size=list=>JSON.stringify(list.map(m=>m.content)).length
+ expect(size(short.messages)).toBeLessThan(size(wire.messages)*.4)
+ const original=offer.views.find(v=>v.id==='income-ledger').artifact.rows
+ const published=[]
+ for(const [i,m] of messages.entries()){
+  const filing=calls.some(c=>c.data.name===reader.name&&c.data.callId===m.source.callId)
+  if(!filing){
+   expect(short.messages[i]).toBe(m)
+   continue
+  }
+  const proof=JSON.parse(short.messages[i].content[0].content[0].text).workbench
+  expect(proof.binding).toBe('income-ledger')
+  expect(proof.verified).toBe(proof.years.length)
+  for(const year of proof.years)published.push([proof.company,year,proof.ts_code])
+  const missing={...wire,messages:messages.filter(x=>x!==m)}
+  expect(project(missing)).toBe(missing)
+  const repeated={...wire,messages:[...messages,m]}
+  expect(project(repeated)).toBe(repeated)
+ }
+ expect(published.sort()).toEqual(original.map(r=>[r[0],r[1],r[8]]).sort())
+ expect(project(wire,initial.slice(0,-1))).toBe(wire)
+ expect(project(wire,initial,messages.at(-1).id)).toBe(wire)
+ const broad={...wire,tools:schemas}
+ expect(project(broad)).toBe(broad)
+ expect(project(short)).toBe(short)
+ expect(JSON.stringify(events)).toBe(before)
+ const creates=reads.filter(e=>e.data.name==='research_workbench_create')
+ if(creates.length>=2){
+  const prior=events.slice(0,events.indexOf(creates[1]))
+  const first=prior.filter(e=>e.type==='tool/call')
+  expect(statementOfferReads(first,prior,reader.name)).toEqual(calls)
+  expect(statementOfferReads(first,prior.slice(0,-1),reader.name)).toBe(first)
+  expect(statementOfferReads(reads,events,reader.name)).toBe(reads)
  }
 })

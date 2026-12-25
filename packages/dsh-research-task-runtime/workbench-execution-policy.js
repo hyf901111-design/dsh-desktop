@@ -11,6 +11,7 @@ import {nativeMarketMonitoringGuidance, simpleNewsBrief, WORKBENCH_LIBRARY_GUIDA
 import {WORKBENCH_TABS_GUIDANCE} from './workbench-tabs.js'
 import {componentCreationRequest,planningHumanRequest} from './conversation-components-policy.js'
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
+import { projectFilingResults } from './workbench-income.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialDownloadContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
@@ -256,6 +257,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       planningScopes.set(agent, state); activeScopes.add(state)
     }
     state.directBoard = Boolean(human.researchComposer)
+    state.verifiedFilings = false
     // Human steering wraps each generation step in a fresh child signal.
     // The owning human and turn retain their observations across those steps.
     if (state.signal !== signal) {
@@ -392,7 +394,9 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       id: globalThis.crypto.randomUUID(),
       role: 'user',
       source: { kind: 'plugin', plugin: 'sherlock-workbench-planning', form: 'notice', summary: '继续提交组件规划' },
-      content: [{ type: 'text', text: '本轮还没有工作台受理回执。保留原需求、来源、数量、页签和交互；依据已取得的资料和具体工具错误，用简洁的面板清单续提。兼容性无法确认的可选联动先省略，复用已经取得的正文和数据，缺项只补充必要取数，不提交伪造的内容。只有受理回执才表示启动；确有不可恢复的资料或权限阻碍时明确说明。' }]
+      content: [{ type: 'text', text: state.verifiedFilings ?
+        '本轮年报已全部核验，但刚才的文字没有创建工作台。现在只调用 research_workbench_create，按本步给出的 binding 交付。保留原需求、数量、页签和交互，省略数据、脚本和说明，收到受理回执后才算启动。' :
+        '本轮还没有工作台受理回执。保留原需求、来源、数量、页签和交互；依据已取得的资料和具体工具错误，用简洁的面板清单续提。兼容性无法确认的可选联动先省略，复用已经取得的正文和数据，缺项只补充必要取数，不提交伪造的内容。只有受理回执才表示启动；确有不可恢复的资料或权限阻碍时明确说明。' }]
     })
   })
   const disposePrompt = ctx.systemPrompt.context({ name: 'sherlock:workbench-execution', order: 150,
@@ -619,7 +623,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length)return bindingPlanningContext(request,tools,prices.views,
         '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true)
-      if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
+      if(/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
         const reader=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
           ctx.tools?.get?.(t.name,agent)?.[builtinTushareRead]===true)
         if(!reads.length&&!availableSources.length){
@@ -627,19 +631,25 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
           if(discovery)return discovery
         }
         const statementReads=statementOfferReads(reads,turnEvents,reader?.name)
-        const pages=financialPagesOffer(human.text,observedSources,reader?.name)
+        const eligible=!statementReads.some(e=>e.data?.name===CREATE_TOOL)
+        const project=(planned,offer)=>{
+          const result=projectFilingResults(planned,offer,statementReads,turnEvents,reader?.name,human.messageId)
+          state.verifiedFilings=result!==planned
+          return result
+        }
+        const pages=eligible&&financialPagesOffer(human.text,observedSources,reader?.name)
         if(pages&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],pages.hint)
         if(pages?.views.length){
           const scoped=statementReads.every(e=>e.type==='tool/call'&&['public_data_query',reader.name,'skill'].includes(e.data.name))
-          return bindingPlanningContext(request,tools,pages.views,pages.hint,pages.suggestion,scoped)
+          return project(bindingPlanningContext(request,tools,pages.views,pages.hint,pages.suggestion,scoped),pages)
         }
-        const offer=annualStatementOffer(human.text,observedSources,reader?.name)
+        const offer=eligible&&annualStatementOffer(human.text,observedSources,reader?.name)
         if(offer&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],offer.hint)
-        if(offer?.views.length)return bindingPlanningContext(request,tools,offer.views,
+        if(offer?.views.length)return project(bindingPlanningContext(request,tools,offer.views,
           offer.views.length===1&&offer.views[0].id==='income-ledger'?
            '已核对本轮证券身份、合并报表口径和完整年度。若涵盖需求，只提交一个 income-ledger，type="market"，layout="wide"，省略 compose。可选年份或公司，按同一科目比较金额及净利率差（百分点），可切换走势与原表查披露日。净利率与归母净利率分列。历史快照，不附加行情或增长速览。':
           '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。',offer.suggestion,
-          verifiedBindingChoice(human.text,statementReads,offer.views,offer.suggestion))
+          verifiedBindingChoice(human.text,statementReads,offer.views,offer.suggestion)),offer)
       }
       const retry=(!availableSources.length||reads[0]?.data?.name!==CREATE_TOOL)&&
         rejectedBindingPlan(human.text,reads,events.slice(currentUser+1),observedSources)

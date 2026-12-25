@@ -487,12 +487,12 @@ export function statementDiscoveryContext(request,tools,raw,reader){
  }}
  const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
  return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,
-  '先用同一批请求核对身份和年报。'+offer.hint,
-  '本轮只需取数，不要计算、读取文件或运行脚本。下一步由宿主核验范围、科目、来源和更新方式。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'
+  '工作台分两步交付。第一步用同一批请求核对身份和年报。'+offer.hint,
+  '这一步只取数。取数后继续创建工作台，不要停下来写报告。宿主会核验范围、科目、来源和更新方式，无需读文件、重算或运行脚本。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'
  ].filter(Boolean).join('\n')}
 }
 
-// Only an explicitly denied, empty last step may return to the already
+// Only an empty, denied or schema-rejected last step may return to the already
 // verified offer. Leave the denial in the session and never retry the
 // denied tools. Do not drop a successful read, a mixed batch or an exit
 // via the catalogue. A second excursion restores ordinary planning.
@@ -505,9 +505,19 @@ export function statementOfferReads(reads,events,tool){
  if(!before.some(e=>e.data?.name===tool)||!before.some(e=>e.data?.name==='public_data_query')||
     !before.every(e=>events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&
      Number.isInteger(e.data.step)&&e.data.step<last.step&&['public_data_query','skill',tool].includes(e.data.name)))return reads
- if(new Set(denied.map(e=>e.data?.callId)).size!==denied.length||!denied.every(e=>
-   events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&e.data.step===last.step&&
-   ['read','bash','write'].includes(e.data.name)&&failedRead(events,e,'该工具不在本轮已授权的范围内。')))return reads
+ if(!denied.every(e=>events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&
+     e.data.step===last.step)||new Set(denied.map(e=>e.data.callId)).size!==denied.length)return reads
+ if(denied.length===1&&last.name==='research_workbench_create'){
+  // A failure in the argument validator happens before the tool runs.
+  // Never retry a tool error, refusal, partial submission or ambiguous result.
+  const hit=events.find(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===last.callId)
+  const reason=hit?.data?.message?.content?.[0]?.content?.[0]?.text
+  if(!hit?.data?.error&&typeof reason==='string'&&/^Error: invalid arguments: "(?:panels|tabs)(?:\[|\.|")/u.test(reason)&&
+     failedRead(events,denied[0],reason.slice(7)))return before
+  return reads
+ }
+ if(!denied.every(e=>['read','bash','write'].includes(e.data.name)&&
+    failedRead(events,e,'该工具不在本轮已授权的范围内。')))return reads
  return before
 }
 
