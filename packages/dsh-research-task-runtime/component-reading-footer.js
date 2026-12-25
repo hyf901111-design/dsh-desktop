@@ -192,10 +192,72 @@ export function refineComponentReadingFooter(html){
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',precision,{once:true})
   else precision()
+  // Permit a line break between owner and project without adding
+  // spacing to the identifier used in search and row inspection.
+  for(const link of table.querySelectorAll('td:first-child>a[href^="https://github.com/"]')){
+   if(link.childNodes.length!==1||link.firstChild.nodeType!==3)continue
+   const path=link.textContent
+   if(/^[\w.-]+\/[\w.-]+$/u.test(path)){
+    const project=link.firstChild.splitText(path.indexOf('/')+1)
+    link.insertBefore(document.createElement('wbr'),project)
+   }
+  }
   const controls=child(toolbar,'span')
   controls.className='table-move'
   controls.hidden=true
+  // Allocate the scrollable area in whole columns. Keep the browser's
+  // natural minimums, including actual digits, units and sort affordances.
+  // Respect manual widths and renderer colgroups. Long names can wrap.
+  // Keep wide prose available in the row inspector without stretching
+  // each row to the height of an offscreen abstract.
+  let slices=[],fittedWidth=-1
+  const fitColumns=()=>{
+   const width=pane.clientWidth
+   if(!width||width===fittedWidth)return
+   const old=slices.find(s=>s.start<=pane.scrollLeft+1&&s.end>pane.scrollLeft+1)
+   fittedWidth=width
+   slices=[]
+   pane.removeAttribute('data-reader-sets')
+   if(width<192||fields.length<3||fields.length>32||table.hasAttribute('data-forecast-table')||
+      table.querySelector('colgroup')||table.scrollWidth<=width+2)return
+   pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
+   const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
+   const widths=fields.map(el=>Math.ceil(el.getBoundingClientRect().width/scale))
+   if(widths.some(w=>!w))return
+   const fixed=Math.min(widths[0],Math.round(width*.4))
+   const room=width-fixed
+   for(let i=1;i<fields.length;i++){
+    if(widths[i]<=room)continue
+    if(fields[i].dataset.columnAlign==='right'&&widths[i]>room)return
+    widths[i]=room
+   }
+   const sizes=[fixed]
+   for(let i=1;i<fields.length;){
+    const from=i
+    let used=0
+    while(i<fields.length&&used+widths[i]<=room)used+=widths[i++]
+    const extra=room-used,count=i-from
+    for(let j=from;j<i;j++)sizes.push(widths[j]+Math.floor(extra/count)+(j-from<extra%count?1:0))
+    const start=room*slices.length
+    slices.push({start,end:start+room,from,to:i-1})
+   }
+   if(slices.length<2){slices=[];return}
+   fields.forEach((el,i)=>{
+    el.style.setProperty('--reader-field-width',sizes[i]+'px')
+    el.toggleAttribute('data-reader-stop',slices.some(s=>s.from===i))
+    el.querySelector('[data-workbench-column-resize]')?.setAttribute('aria-valuenow',String(sizes[i]))
+   })
+   pane.style.setProperty('--reader-first-width',fixed+'px')
+   pane.style.setProperty('--reader-table-width',(fixed+room*slices.length)+'px')
+   pane.setAttribute('data-reader-sets','')
+   if(old)pane.scrollLeft=slices.find(s=>s.from<=old.from&&old.from<=s.to)?.start??0
+  }
   const navigate=direction=>{
+   if(slices.length){
+    const target=direction>0?slices.find(s=>s.start>pane.scrollLeft+2):slices.findLast(s=>s.start<pane.scrollLeft-2)
+    if(target)pane.scrollLeft=target.start
+    return
+   }
    const edge=Math.max(0,pane.scrollWidth-pane.clientWidth)
    const pinned=pane.hasAttribute('data-reader-frozen')?fields[0].offsetWidth:0
    const page=Math.max(48,pane.clientWidth-pinned-8)
@@ -212,6 +274,17 @@ export function refineComponentReadingFooter(html){
    return b
   }
   const prev=button(-1,'查看左侧列'),next=button(1,'查看右侧列')
+  const readColumns=child(controls,'span')
+  readColumns.className='table-visible-columns'
+  const columnText=readColumns.appendChild(document.createTextNode(''))
+  // Tabbing to an offscreen sort button should reveal the whole
+  // corresponding group without moving the sticky identifier.
+  table.addEventListener('focusin',event=>{
+   const field=event.target.closest('th')
+   if(!field||!slices.length)return
+   const i=fields.indexOf(field),slice=slices.find(s=>s.from<=i&&i<=s.to)
+   if(slice)pane.scrollLeft=slice.start
+  })
   table.addEventListener('keydown',event=>{
    if(controls.hidden||event.target.tagName!=='TR'||event.altKey||event.ctrlKey||event.metaKey||
       !['ArrowRight','ArrowLeft'].includes(event.key))return
@@ -224,6 +297,19 @@ export function refineComponentReadingFooter(html){
   grid.className='table-reading-row'
   details.dataset.rowReader=''
   const updateControls=()=>{
+   const selected=slices.find(s=>s.end>pane.scrollLeft+(s.end-s.start)/2)??slices.at(-1)
+   if(selected){
+    const a=selected.from+1,b=selected.to+1
+    const span=a===b?String(a):a+'–'+b
+    const en=document.documentElement.lang?.startsWith('en')
+    const text=en?'Col '+span:span+' 列'
+    if(columnText.data!==text){
+     columnText.data=text
+     const key=fields[0].textContent
+     readColumns.title=en?'Pinned: '+key+' · Columns '+span+' of '+fields.length:'固定'+key+' · 第 '+span+' 列，共 '+fields.length+' 列'
+    }
+   }else if(columnText.data){columnText.data='';readColumns.removeAttribute('title')}
+   readColumns.hidden=!selected
    prev.disabled=pane.scrollLeft<1
    next.disabled=pane.scrollWidth-pane.scrollLeft-pane.clientWidth<2
   }
@@ -232,6 +318,7 @@ export function refineComponentReadingFooter(html){
   pane.addEventListener('scroll',updateControls,{passive:true})
   const layout=()=>{
    scheduled=false
+   fitColumns()
    const overflow=pane.scrollWidth>pane.clientWidth+2
    controls.hidden=!overflow
    pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
@@ -261,6 +348,9 @@ export function refineComponentReadingFooter(html){
   }
   const observer=new ResizeObserver(resize)
   observer.observe(pane);observer.observe(table)
+  const invalidate=()=>{fittedWidth=-1;resize()}
+  new MutationObserver(invalidate).observe(table,{attributes:true,attributeFilter:['data-workbench-chart-view','data-table-rounded']})
+  document.fonts?.ready.then(invalidate)
   new MutationObserver(show).observe(status,{childList:true,characterData:true,subtree:true})
   details.addEventListener('toggle',resize)
   show()
@@ -278,16 +368,44 @@ export function refineComponentReadingFooter(html){
     body .table-move[hidden]{display:none!important}
     body .table-move button{box-sizing:border-box;display:grid;place-items:center;min-width:24px;width:24px;height:24px;min-height:0;padding:0!important;border-radius:4px;border:1px solid var(--sherlock-border);background:transparent;color:var(--sherlock-text);cursor:pointer}
     body .table-move button:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateX(1px) rotate(-135deg)}
+    body .table-move .table-visible-columns:not([hidden]){display:inline-block;min-width:42px;font:400 11px/16px var(--sherlock-font-sans);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;color:var(--sherlock-muted)}
+    body .table-move .table-visible-columns[hidden]{display:none!important}
+    body .market-table-wrap[data-reader-sets]{scroll-padding-left:var(--reader-first-width);scroll-snap-type:x mandatory}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) td:not(:first-child){white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(th,td:first-child){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(td:first-child,th)>:is(a,button){white-space:normal!important;overflow-wrap:anywhere!important}
+    body .market-table-wrap[data-reader-sets] th[data-reader-stop]{scroll-snap-align:none start}
+    body[data-reading-mounted]>.terminal-table-toolbar:has(.table-move:not([hidden])){align-items:center!important}
+    body[data-reading-mounted]>.terminal-table-toolbar:has(.table-move:not([hidden])) input[data-market-search]{min-width:68px!important;flex:1 1 78px!important}
+    body[data-reading-mounted]>.terminal-table-toolbar .table-move{margin-inline-start:auto!important;gap:1px!important}
+    @media(max-width:273px){
+     body .market-table-wrap[data-reader-frozen] table:not(:is([data-forecast-table],:has(colgroup))) :is(th,td){padding-inline:5px!important}
+     body .market-table-wrap[data-reader-frozen] table:not(:is([data-forecast-table],:has(colgroup))) th>button[data-column]::after{margin-left:2px!important;width:8px!important}
+    }
+    @media(max-width:239px){
+     body .terminal-table-toolbar:has(.table-move:not([hidden])) [data-market-count]{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden}
+    }
+    @media(max-width:300px){
+     body[data-reading-mounted]>.terminal-table-toolbar:has(.table-move:not([hidden])){gap:4px!important}
+     body[data-reading-mounted]>.terminal-table-toolbar .table-move .table-visible-columns{min-width:35px}
+     body[data-reading-mounted]>.terminal-table-toolbar .table-move button{min-width:24px!important;width:24px!important}
+     body[data-reading-mounted]>.terminal-table-toolbar:has(.table-move:not([hidden])) input[data-market-search]{min-width:60px!important;flex-basis:60px!important;padding-inline:6px!important}
+    }
+    body .table-move button+button{order:1}
     body .table-move button+button:before{transform:translateX(-1px) rotate(45deg)}
     body .table-move button:disabled{opacity:.36;cursor:default}
     body .table-move button:not(:disabled):hover{color:var(--sherlock-control-primary);background:var(--sherlock-surface-muted)}
     body .table-move button:focus-visible{outline:1px solid var(--sherlock-control-primary)}
     body .market-table-wrap[data-reader-frozen] :is(th,td):first-child{left:0!important;position:sticky!important;box-shadow:1px 0 var(--sherlock-border);background-color:var(--sherlock-bg)!important;z-index:1}
     body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
+    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
     body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
     body [data-row-reader]{flex:none;min-width:0}
-    body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums}
-    body .table-reading-key{color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+    body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+    body [data-row-reader]>summary:before{flex:none}
+    body .table-reading-key{min-width:0;color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
     body [data-row-reader]>.terminal-table-readout{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden!important;margin:0!important;padding:0!important}
     body .table-reading-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:6px 14px;padding:4px 6px;max-height:40vh;overflow:auto;margin:0!important}
     body .table-reading-row>div{min-width:0}

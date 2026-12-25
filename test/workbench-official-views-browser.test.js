@@ -1619,6 +1619,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await lowFirst(3)
       const rising=await view()
       await control('original').click()
+      // Verify every original quote and resize preference in the same
+      // provider-backed table, including the last timestamp and percentage.
+      if(width<400){
+        const pane=f.locator('.market-table-wrap')
+        const next=f.locator('button[aria-label="查看右侧列"]')
+        const previous=f.locator('button[aria-label="查看左侧列"]')
+        const groups=async()=>pane.evaluate(el=>{
+          const headers=[...el.querySelectorAll('th')],bound=el.getBoundingClientRect()
+          const first=headers[0].getBoundingClientRect(),visible=[],partial=[]
+          for(const [i,header] of headers.entries()){
+            const box=header.getBoundingClientRect()
+            if(i===0||box.right<=first.right+1||box.left>=bound.left+el.clientWidth-1)continue
+            visible.push(i)
+            if(box.left<first.right-1||box.right>bound.left+el.clientWidth+1)partial.push(i)
+          }
+          return {visible,partial,pinned:Math.round(first.left-bound.left)}
+        })
+        for(const w of [230,312,364]){
+          await page.setViewportSize({width:w,height:362})
+          await pane.locator('table').waitFor()
+          await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
+          await pane.evaluate(el=>el.scrollLeft=0)
+          await expect.poll(()=>previous.isDisabled()).toBe(true)
+          const visited=[]
+          for(let i=0;i<data.columns.length;i++){
+            const {visible,partial,pinned}=await groups()
+            expect(pinned).toBe(0)
+            expect(partial).toEqual([])
+            expect(visible.length).toBeGreaterThan(0)
+            visited.push(...visible)
+            if(await next.isDisabled())break
+            await next.click()
+          }
+          expect(visited).toEqual(data.columns.slice(1).map((_,i)=>i+1))
+        }
+        const handle=pane.locator('th [data-workbench-column-resize]').nth(1)
+        await handle.focus()
+        await expect.poll(()=>previous.isDisabled()).toBe(true)
+        const prior=(await pane.locator('th').nth(1).boundingBox()).width
+        await handle.press('ArrowRight')
+        await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBeNull()
+        const resized=await pane.locator('th').nth(1).boundingBox()
+        expect(resized.width).toBeCloseTo(prior+10,0)
+        await page.setViewportSize({width:310,height:368})
+        expect((await pane.locator('th').nth(1).boundingBox()).width).toBeCloseTo(resized.width,0)
+        await handle.press('Home')
+        await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
+        expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+      }
       await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),rising)
       await lowFirst(3)
       await control('move-sort').click()
