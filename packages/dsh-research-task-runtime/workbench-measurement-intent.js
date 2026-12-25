@@ -61,7 +61,7 @@ function shortProjects(text){
     new Set(names.map(([word])=>word.toLowerCase())).size!==names.length)return
  let at=names[0].index
  for(const [i,m] of names.entries()){
-  if(/[.]git$|[.]$/iu.test(m[0])||i&&!/^\s*(?:[、,，+和与及]|还有|以及|加上)\s*$/u.test(text.slice(at,m.index)))return
+  if(/[.]git$|[.]$/iu.test(m[0])||i&&!/^\s*(?:[、,，+和与及]|[,，]?\s*(?:还有|以及|加上))\s*(?:GitHub\s*上?的?\s*)?$/u.test(text.slice(at,m.index)))return
   at=m.index+m[0].length
  }
  const prefix=text.slice(0,names[0].index),suffix=text.slice(at)
@@ -109,6 +109,21 @@ function observedProjects(text,observed){
 // supplied project names. Search text or snippets never establish identity.
 // Retain a binding only for an owner lookup of these exact projects and
 // after all requested names have independently matched GitHub receipts.
+// The only accepted lookup URL is a public GitHub name search for
+// one of this turn's short names. Never follow a URL here or use its
+// contents to establish a binding. Direct repository receipts are required.
+export function projectNameSearch(text,args,requests,observed){
+ if(typeof args?.url!=='string'||Object.keys(args).length!==1||args.url.length>500||
+    !args.url.startsWith('https://api.github.com/search/repositories?')||
+    !observedProjects(text,observed)||!requests.every(r=>r.source==='github-repo'))return false
+ const u=new URL(args.url),p=u.searchParams
+ if(u.hash||[...p.keys()].some(k=>!['q','sort','order','per_page'].includes(k)||p.getAll(k).length!==1)||
+    (p.has('sort')&&p.get('sort')!=='stars')||(p.has('order')&&p.get('order')!=='desc')||
+    (p.has('per_page')&&!/^(?:[1-9]|[12]\d|30)$/u.test(p.get('per_page'))))return false
+ const term=/^([\w.-]{1,100})\s+in:name$/iu.exec(p.get('q')??'')?.[1]
+ return !!term&&shortProjects(text).some(([name])=>name.toLowerCase()===term.toLowerCase())
+}
+
 export function projectLookup(text,search,requests,observed){
  const names=shortProjects(text)
  if(!names||!Array.isArray(observed)||!observedProjects(text,observed)||
@@ -125,11 +140,26 @@ export function projectLookup(text,search,requests,observed){
   allowed.add(slug)
   slugs.add(slug)
  }
- return terms.every(t=>allowed.has(t))&&terms.some(t=>slugs.has(t.split('/').at(-1)))&&
-  terms.some(t=>/^(?:github|site:github\.com|repository|repositories|owner|repo|仓库|所有者)$/u.test(t))
+ const tokens=terms.map(t=>t.replace(/^["“]([\w./-]+)["”]$/u,'$1'))
+ allowed.add('github.com')
+ allowed.add('stars')
+ if(/语音(?:识别|转写)|自动转写|\bASR\b/iu.test(text))
+  for(const word of ['asr','speech','recognition','语音识别','语音转写'])allowed.add(word)
+ const matched=new Set(tokens.map(t=>t.split('/').at(-1)).filter(t=>slugs.has(t)))
+ const unknown=tokens.filter(t=>!allowed.has(t))
+ // An owner lookup can name an alternative organization. An unmatched
+ // word may be a candidate owner only in a complete owner query. It must
+ // never replace any project, owner, URL or identifier in the receipts.
+ const owner=tokens.includes('owner')&&matched.size===slugs.size&&unknown.length===1&&
+  /^[a-z0-9]+(?:-[a-z0-9]+)+$/u.test(unknown[0])&&unknown[0].length<=39
+ return (!unknown.length||owner)&&matched.size>0&&
+  tokens.some(t=>/^(?:github|github\.com|site:github\.com|repository|repositories|owner|repo|仓库|所有者)$/u.test(t))
 }
 
 function repositories(text){
+ // Avoid a partial offer if a repeated provider introduces another
+ // short name that could not yet be resolved.
+ if(/(?:和|及|与|还有|、|加上)\s*GitHub\s*上?的?\s*[a-z][\w.-]*(?![\w./-])/iu.test(text))return
  if(/提交数|贡献者|发布版本|趋势|增速|增量|历史|增长|每[日周]新增|热门|趋势榜|上周|上个月|按天|折线|拉取请求数|最近\s*\d+\s*(?:天|日|月)|\b(?:commit|issues?|releases?|contributors?|history|clones?|trending)\b/iu.test(text))return
  const list=[...text.matchAll(/(?<![\w./@-])([a-z\d_.-]{1,80}\/[a-z\d_.-]{1,100})(?![\w./-])/giu)]
  if(!list.length||list.length>8)return

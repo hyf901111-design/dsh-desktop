@@ -282,6 +282,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },85000)
 
+  it('uses all the requested project identities after a public owner search and two transfers',async()=>{
+    // Actual search arguments from a planning turn. The metadata comes
+    // exclusively from fresh, individually verified GitHub repositories.
+    const text='我在挑语音转写的开源工具，帮我在研究应用里做一张后面可以再看的工作台，比较 GitHub 上 k2-fsa/sherpa-onnx、ggerganov/whisper.cpp、FunAudioLLM/SenseVoice 和 GitHub 上的 X-ASR。每个项目想知道最后 push 距今天几天、Stars、最近有没有更新，能点到真实仓库。'
+    const repos=['k2-fsa/sherpa-onnx','ggerganov/whisper.cpp','FunAudioLLM/SenseVoice','Gilgamesh-J/X-ASR']
+    const records=await Promise.all(repos.map(async repo=>{
+      const args={operation:'query',source:'github-repo',parameters_json:JSON.stringify({repo})}
+      return {tool:'public_data_query',args,response:await client.query(args)}
+    }))
+    const read=(name,args)=>({type:'tool/call',data:{name,arguments:JSON.stringify(args)}})
+    const before=[
+      read('public_data_query',{operation:'catalog',category:'software'}),
+      read('web_search',{query:'GitHub "X-ASR" speech recognition repository'}),
+      read('web_search',{query:'github.com X-ASR repository ASR 语音识别 X-ASR stars'}),
+      read('web_fetch',{url:'https://api.github.com/search/repositories?q=X-ASR+in:name&sort=stars&order=desc&per_page=10'})
+    ]
+    const calls=records.map(r=>read(r.tool,r.args))
+    const reads=[...before,...calls]
+    expect(planningBindings(text).views).toEqual([])
+    expect(continuePublicBindings(text,reads.slice(0,-1),records.slice(0,-1))).toBeUndefined()
+    expect(continuePublicBindings(text,[...before.slice(0,-1),before[1],...calls],records)).toBeUndefined()
+    for(const suffix of ['?q=unrelated+in:name','?q=X-ASR+in:name&page=3','?q=X-ASR+in:name&q=other','/other']){
+      const fetch=read('web_fetch',{url:'https://api.github.com/search/repositories'+suffix})
+      expect(continuePublicBindings(text,[fetch,...calls],records)).toBeUndefined()
+    }
+    const plan=continuePublicBindings(text,reads,records)
+    expect(plan.views).toHaveLength(1)
+    const [v]=plan.views
+    const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    expect(verifiedBindingChoice(text,reads,plan.views,plan.suggestion)).toBe(true)
+    expect(verifiedBindingChoice(text,reads.slice(0,-1),plan.views,plan.suggestion)).toBe(false)
+    expect(verifiedBindingChoice(text+'还要做一份分析报告。',reads,plan.views,plan.suggestion)).toBe(false)
+    expect(v.publicData.intervalMinutes).toBe(1440)
+    expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo)).toEqual(repos)
+    const result=await preparePublicDataPanel({...v,title:'最后推送和关注度',reading:panelComposition(v,text)},client)
+    expect(result.data.rows.map(r=>r[0])).toEqual(records.map(r=>r.response.records[0].name))
+    expect(result.data.rowLinks).toEqual(records.map(r=>r.response.records[0].url))
+  },90000)
+
   it('matches a spoken list of short project names to this turn’s GitHub receipts before comparing activity',async()=>{
     const text='我做语音识别，想要个回头还能看的研究页。最近几天 FunASR、whisper.cpp、sherpa-onnx 各自最后一次推送是什么时候？放一起比一下关注度和更新活跃度，点进去能回 GitHub。'
     const repos=['modelscope/FunASR','ggml-org/whisper.cpp','k2-fsa/sherpa-onnx']
@@ -300,7 +339,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const offer=continuePublicBindings(text,reads,found)
     expect(offer.note).toContain('最后推送')
     const [v]=offer.views
-    expect(v.publicData.intervalMinutes).toBe(0)
+    expect(v.publicData.intervalMinutes).toBe(1440)
+    expect(workbenchBindings(text.replace('回头还能看的',''),found)[0].publicData.intervalMinutes).toBe(0)
+    expect(workbenchBindings(text+'仅手动刷新。',found)[0].publicData.intervalMinutes).toBe(0)
     expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo)).toEqual(repos)
     expect(workbenchBindings(text+'每天更新。',found)[0].publicData.intervalMinutes).toBe(1440)
     const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

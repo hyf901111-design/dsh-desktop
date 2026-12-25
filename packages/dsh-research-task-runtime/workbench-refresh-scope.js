@@ -14,7 +14,7 @@ const closed=text=>fixedPeriod.test(text)||frozen.test(text)
 // A later visit to a rolling window calls for current figures. Reopening a
 // saved report alone says nothing about whether the data should change.
 const rolling=/(?:近|最近|过去|未来|接下来)的?\s*(?:\d+|[一二两三四五六七八九十百半几]+)\s*个?(?:小时|天|日|周|月|交易日)|盘中行情|\blast[- ](?:day|week|month)\b/iu
-const revisit=/(?:之后|以后|后面|下[次周月]|明天|往后|每天|日后|过几天|隔几天)(?:我|还|也|会|想|要|能|再|可以|都|经常|反复|回来|打开|来|继续|随时){1,8}(?:复查|检查|查看|复核|看|查一下)/u
+const revisit=/(?:之后|以后|后面|回头|下[次周月]|明天|往后|每天|日后|过几天|隔几天)(?:我|还|也|会|想|要|能|再|可以|都|经常|反复|回来|打开|来|继续|随时){1,8}(?:复查|检查|查看|复核|看|查一下)/u
 const freshVisit=/(?:明天|下[次周月]|之后|以后|每天|再打开|下回).{0,18}(?:新数(?:据)?|(?:最新|当[天日])的?(?:数据|值|数字|报价|行情|结果))/u
 const automatic=/(?:行情|数字|数据|看板|工作台|组件|价格|报价)(?:也|还|要|得|会|能|应该|可以){0,3}(?:自己|自行)(?:更新|刷新)|(?:会|能)(?:更新|刷新)的(?:工作台|看板|组件)/u
 const archived=/(?:手动|我自己)(?:点|按|去|操作)?(?:一下|才|再|来)?(?:刷新|更新)|(?:这份|这次|当时|今天的)(?:结果|样本|记录|留样)|留档|存档|留样|只留一份/u
@@ -23,7 +23,8 @@ function recurring(request,clauses){
  const eligible=clauses.filter(s=>!closed(s)&&!declined.test(s)&&!archived.test(s))
  if(eligible.some(s=>automatic.test(s)))return true
  if(closed(request)||archived.test(request)||declined.test(request))return false
- return eligible.some(s=>freshVisit.test(s))||eligible.some(s=>rolling.test(s))&&eligible.some(s=>revisit.test(s))
+ return eligible.some(s=>freshVisit.test(s))||(eligible.some(s=>rolling.test(s))||/\bGitHub\b/iu.test(request)&&eligible.some(s=>/(?:上次|最近|最后|最新).{0,8}(?:推送|push|更新)|距今天|距今/iu.test(s)))&&
+  eligible.some(s=>revisit.test(s))
 }
 
 // Scope time per card, before verifying the actual tool, identity and query.

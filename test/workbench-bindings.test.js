@@ -201,6 +201,22 @@ it('distinguishes push recency from total popularity and checks the ordering of 
  for(const bad of [['age: 3'],['age: recent','age'],['age | order: 2'],['age: asc;alert()']])expect(cleanComposition(bad)).toBeUndefined()
 })
 
+it('does not drop a short GitHub project introduced by a repeated provider',()=>{
+ const parts=['k2-fsa/sherpa-onnx','ggerganov/whisper.cpp','FunAudioLLM/SenseVoice']
+ for(const join of [' 和 GitHub 上的 ','，还有 GitHub 的 ','、GitHub 上 ',' 以及 ']){
+  const text='跟踪 GitHub 上 '+parts.join('、')+join+'X-ASR。比较 Stars 和上次推送距今天几天。'
+  const plan=planningBindings(text)
+  expect(plan.views,join).toEqual([])
+  expect(plan.note,join).toContain('X-ASR')
+  expect(plan.note,join).toContain('owner/repo')
+ }
+ const base='比较 GitHub 上 '+parts.join('、')+' 最近一次 push 是什么时候，点开回原仓库。'
+ expect(planningBindings(base).views[0].publicData.intervalMinutes).toBe(0)
+ expect(planningBindings(base+'最近几天我回头还会看。').views[0].publicData.intervalMinutes).toBe(1440)
+ for(const end of ['仅手动刷新','只留一份','不要刷新','这次结果留档'])expect(
+  planningBindings(base+'最近几天我回头还会看。'+end).views[0].publicData.intervalMinutes).toBe(0)
+})
+
 it('binds explicit city forecasts to an exact point, ordered thresholds, and the actual revisit policy',()=>{
  const plan=s=>planningBindings(s).views[0]?.publicData
  const trip='做一个会更新的工作台。用 MET Norway 看巴黎市区未来两天，每个小时降水量为零、气温在 5 到 15 摄氏度之间，哪几段连续符合？当地时间和北京时间放在一起，我要能调温度上下限。'

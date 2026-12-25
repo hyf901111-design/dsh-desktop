@@ -12,7 +12,7 @@ import { equitySelectionScope, observedEquities } from './workbench-equity-selec
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
-import { measurementOffer, measurementInterval, projectHint, projectLookup } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval, projectHint, projectLookup, projectNameSearch } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
 import { financialPageScope, coversCurrentPrices } from './workbench-financial-pages.js'
@@ -573,7 +573,7 @@ function verifiedPanel(text,views,observed){
  }
  if(view.id!=='github-repositories'||!projectHint(text))return
  const rows=panelComposition(view,text)?.rows
- if(!rows?.[0]?.startsWith('age:'))return
+ if(!['age','age: recent'].includes(rows?.[0]))return
  const names=view.publicData.requests.map(r=>JSON.parse(r.parameters_json).repo.split('/')[1])
  const prefix=names.join('、').length<=54?names.join('、'):names.length+' 个 GitHub 项目'
  return {board:prefix+' · 项目动态',card:prefix+(rows.some(s=>s.startsWith('rank:'))?' · 最后推送与指标排名':' · 最后推送'),
@@ -586,23 +586,35 @@ function verifiedPanel(text,views,observed){
 // reads belong to this offer and have successful, matching receipts.
 export function continuePublicBindings(raw,reads,observed){
  if(!reads?.length||reads.length>8||!reads.every(e=>e.type==='tool/call'&&
-   ['public_data_query','research_workbench_source_catalog','skill','web_search'].includes(e.data?.name)))return
+   ['public_data_query','research_workbench_source_catalog','skill','web_search','web_fetch'].includes(e.data?.name)))return
  const result=planningBindings(raw,observed)
  if(!result.views.length)return
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
   .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
- let refetch=false,lookup=false,publisherWindow=false
+ let refetch=false,publisherWindow=false,queried=false,fetched=false
+ const lookups=new Set()
  try{
   for(const e of reads){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+   if(e.data.name==='web_fetch'){
+    if(result.views.length!==1||result.views[0].id!=='github-repositories'||queried||fetched||
+       !projectNameSearch(raw,args,requests,observed))return
+    fetched=true
+    continue
+   }
    if(e.data.name==='web_search'){
-    if(lookup||result.views.length!==1)return
+    if(result.views.length!==1)return
     const id=result.views[0].id
-    if(!(id==='github-repositories'&&projectLookup(raw,args,requests,observed)||
-         id==='journal-latest'&&journalLookup(raw,args,observed)))return
-    lookup=true
+    if(id==='github-repositories'){
+     if(queried||lookups.size>=2||!projectLookup(raw,args,requests,observed))return
+     const key=args.query.trim().toLowerCase().replace(/\s+/gu,' ')
+     if(lookups.has(key))return
+     lookups.add(key)
+    }else if(id==='journal-latest'&&!lookups.size&&journalLookup(raw,args,observed)){
+     lookups.add(id)
+    }else return
     continue
    }
    if(e.data.name==='skill'){
@@ -611,6 +623,7 @@ export function continuePublicBindings(raw,reads,observed){
    }
    if(args?.operation==='catalog')continue
    if(args?.operation!=='query')return
+   queried=true
    const receipt=observed?.find(r=>r.tool==='public_data_query'&&r.response?.sourceId===args.source&&
      r.response.records?.length&&isDeepStrictEqual(r.args,args))
    if(!receipt){
@@ -1031,8 +1044,22 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
     typeof raw!=='string'||raw.length>350||views[0].separate||
     extraDelivery.test(raw)||
     explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
+      !(views[0].id==='github-repositories'&&e.data?.name==='web_fetch')&&
       !e.data?.name?.startsWith('ework__')))return false
  const one=views[0]
+ if(one.id==='github-repositories'){
+  if(!projectHint(raw)||!suggestion.handoff||!one.publicData?.requests?.length||
+     !['age','age: recent'].includes(panelComposition(one,raw)?.rows?.[0])||
+     /均值|平均|合计|比值|差距|对比表|额外|报告|总结|文章|前\s*\d|周报|提交|版本|许可|发布|分组|star.{0,4}变化/iu.test(raw))return false
+  // Restrict the short form to an exact set of matching source calls.
+  // A catalogue request for more options still exits the short form.
+  try{
+   const names=reads.filter(e=>e.data.name==='public_data_query').map(e=>
+    typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments).filter(a=>a?.operation==='query')
+   return names.length===one.publicData.requests.length&&one.publicData.requests.every(r=>
+    r.source==='github-repo'&&names.some(a=>a.source===r.source&&isDeepStrictEqual(JSON.parse(a.parameters_json),JSON.parse(r.parameters_json))))
+  }catch{return false}
+ }
  if(one.id==='journal-latest')return one.publicData?.requests?.[0]?.source==='sciencedirect-online'&&
     !!suggestion.handoff&&!externalPapers.test(raw)
  if(one.id!=='income-ledger'||!one.artifact?.rows?.length)return false
