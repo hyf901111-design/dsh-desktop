@@ -51,10 +51,18 @@ const tableStep = new RegExp('^(?:我后悔了|[哦嗯诶哎])?' + politeness + 
   '(?:刚刚|刚才|方才)(?:对)?(?:这张)?表格的?[那这][一1]?(?:次|步|笔)(?:改动|修改|更改)|' +
   '(?:这张)?表格[里中上](?:刚才|刚刚|方才)[那这][一1]下)' +
   '(?:还是)?(?:帮我|给我|替我)(?:撤了|撤销掉?|撤回[去来]?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
+// A short "改表" can point to a cell only after a single-cell write.
+// Keep the explicit table and time words for comparing both ASR finals.
+const oneTableWrite = '(?:刚才|刚刚|方才)(?:的?[这那][一1]?(?:次|步|笔)改表格?|改表格?的?[那这][一1]?(?:次|步|笔)|对(?:这张)?表格的(?:修改|改动|更改))'
+const revertWrite = '(?:撤销掉?|撤回(?:来|去)?|撤掉)(?:一下)?'
+const oneTableStep = new RegExp('^[嗯哦啊诶]?(?:请你?|麻烦你?|帮我|给我|替我|赶紧){0,3}(?:' +
+  revertWrite + oneTableWrite + '|[把将]?' + oneTableWrite + '(?:帮我|给我|替我)?' +
+  '(?:' + revertWrite + '|撤销?了(?=吧|啊|就好|就行))|(?:赶紧|请你?|帮我|给我|替我)[把将]' + oneTableWrite + '撤销?了' +
+  ')(?:吧|啊|就好|就行)?$', 'u')
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
-  if (tableStep.test(text))return text.replace('1','一')
+  if (tableStep.test(text) || oneTableStep.test(text))return text.replace('1','一')
   if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
   if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
   if (contentChange.test(text)||recentValue.test(text)) return text
@@ -112,10 +120,17 @@ const singleAction = new RegExp('^[嗯诶哎嘿哦]?(?:还是)?' + listener + '?
   ')(?:就行|就好)?[吧哈呗]?' + keepRest + '?$', 'u')
 const reconsider = new RegExp('^[嗯诶哎嘿哦]?还是' + listener + '?(?:撤掉|撤了|撤销掉?)' +
   moments + '[那这][一1]下(?:吧|就好|就行)$', 'u')
+// “刚才这个编辑” and “刚才那一步” both refer to one recent
+// change. They use the one-card, one-field, same-focus receipt.
+const lastCardEdit = moments + '(?:的?[那这](?:[一1]步|个(?:修改|改动|编辑))|改卡片的?[这那][一1]?(?:步|次|下))'
+const backOne = '(?:撤销掉?|撤掉|撤回[去来]?)(?:一下)?'
+const deicticCardEdit = new RegExp('^[嗯诶哎嘿哦]?' + politeness + '(?:' +
+  backOne + lastCardEdit + '|[把将]?' + lastCardEdit + listener + '?(?:' + backOne + '|撤了(?=吧|啊|就好|就行))' +
+  ')(?:吧|啊|就行|就好)?$', 'u')
 export function singleBoardUndo(raw: string) {
   if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回去/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
-  if (singleAction.test(text) || reconsider.test(text)) return text.replace('1','一')
+  if (singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text)) return text.replace('1','一')
 }
 
 export function protectedBoardUndo(text: string) {

@@ -1105,7 +1105,8 @@ it('requires a single recent write and both readings to roll back one changed re
 it('requires the live single-cell receipt even with a conversational table step',async()=>{
   const start=()=>spokenMatrix([['中心','登记量'],['北城',56],['杨浦',48]])
   const change='把杨浦的登记量改成73'
-  for(const words of ['哦，方才表格那次修改给我撤了吧。','最后在表格中改的那一下替我撤掉。',
+  for(const words of ['刚才那次改表撤掉啊！','麻烦你把刚才对表格的修改撤销一下。','啊，赶紧把刚才改表那一步撤销了！',
+    '帮我撤回方才改表格的这一步吧','哦，方才表格那次修改给我撤了吧。','最后在表格中改的那一下替我撤掉。',
     '我后悔了，刚刚在这张表上改的这一下给我撤了吧。','这张表格里刚刚那一下帮我撤回去。']){
     const f=start()
     expect(workAdmission(words,'spreadsheet')).toBe(true)
@@ -1114,6 +1115,14 @@ it('requires the live single-cell receipt even with a conversational table step'
     expect(await f.say('杨浦的登记量是多少')).toContain('48')
     await expect(f.say(words)).rejects.toThrow()
     expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const report of ['撤销了刚才那次改表','刚才改表那一步撤销了','方才对表格的更改撤了','刚才那次改表撤掉了吗？',
+    '听说刚才改表那一步撤销了','刚才改表那一步撤掉再改标题','刚才那两次改表撤回','刚才那一步改表没撤回']){
+    const f=start()
+    await f.say(change)
+    const before=f.snapshot()
+    await f.say(report).catch(()=>{})
+    expect(f.snapshot()).toEqual(before)
   }
   const request='刚刚表格这次修改给我撤掉'
   for(const peer of ['expired','batch',request+'好吗？','先别'+request,request+'再撤一步',request+'别管数字',
