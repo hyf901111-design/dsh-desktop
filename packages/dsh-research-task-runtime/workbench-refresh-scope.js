@@ -4,7 +4,7 @@ export const scopeText=value=>typeof value==='string'?value.replace(/```[\s\S]*?
 const ongoing=/(?:实时|盯盘|盯(?:着|住)|监控|监测|跟踪|追踪|滚动|持续(?:查看|看|关注|观察|更新)|一直(?:看|关注)|(?:每(?:天|日|周|月)|日常|平时)(?:都)?(?:要)?(?:查看|看|关注|打开)|自动(?:刷新|更新)|定时更新|每\s*\d*\s*(?:分钟|小时|日|天|周|月)(?:自动)?(?:更新|刷新)|\b(?:live|monitor(?:ing)?|track(?:ing)?|rolling|daily watch|auto[- ]?refresh)\b)/iu
 const watch=/(?:^|工作台|看板|帮我|日常|持续|需要|我想|请|用来|给我)(?:上|里|来|帮我)?\s*盯(?!一下|一眼|一会|一次|几分钟|不|了)(?=\s*[\p{L}\d])/u
 const current=/(?:现价|当前|最新|现在|行情|当日|盘中|\b(?:current|latest|quotes?)\b)/iu
-const stopped=/(?:不|不要|不用|不需要|禁止|无需|请勿|不必|关闭|取消|停止)(?:再|做|开启|使用|启用)?\s*(?:实时|盯|追踪|跟踪|(?:持续|自动|定时|周期|滚动)(?:刷新|更新)|监控|联网)|\b(?:offline|don't monitor|no live updates)\b/iu
+const stopped=/(?:不|不要|不用|不需要|禁止|无需|请勿|不必|关闭|取消|停止)(?:再|做|开启|使用|启用)?\s*(?:长期(?:用来)?)?(?:实时|盯|追踪|跟踪|(?:持续|自动|定时|周期|滚动)(?:刷新|更新)|监控|联网)|\b(?:offline|don't monitor|no live updates)\b/iu
 const frozen=/(?:只|仅)(?:要|需要|保留|看|查看)?(?:一次|当时|[^\n，。；]{0,8}快照)|(?:定格|冻结|静态快照|固定快照|回顾|回看|固定复盘)|\b(?:historical review|one[- ]off|frozen snapshot)\b/iu
 const parts=text=>text.split(/[，,。；;\n]|(?:另外|再放|另一块|同时|另做|但(?:是)?|而是)/u)
 const offline=/(?:禁止|不要|不许|不得|无需|不用|不允许|不)联网|仅(?:基于|使用|用)附件|\b(?:offline|no network)\b/iu
@@ -15,16 +15,19 @@ const closed=text=>fixedPeriod.test(text)||frozen.test(text)
 // saved report alone says nothing about whether the data should change.
 const rolling=/(?:近|最近|过去|未来|接下来)的?\s*(?:\d+|[一二两三四五六七八九十百半几]+)\s*个?(?:小时|天|日|周|月|交易日)|盘中行情|\blast[- ](?:day|week|month)\b/iu
 const revisit=/(?:之后|以后|后面|回头|下[次周月]|明天|往后|每天|日后|过几天|隔几天)(?:我|还|也|会|想|要|能|再|可以|都|经常|反复|回来|打开|来|继续|随时){1,8}(?:复查|检查|查看|复核|看|查一下)/u
+// A durable dashboard and a preserved report can both be kept for
+// years. Only a moving window plus explicit repeated use implies polling.
+const repeatUse=/长期(?:还|也|会|想|能|可以|反复|经常|随时|打开|用来){0,5}(?:查看|看|复查|观察|比较|使用|用(?=的|$|[。!?！？]))/u
 const freshVisit=/(?:明天|下[次周月]|之后|以后|每天|再打开|下回).{0,18}(?:新数(?:据)?|(?:最新|当[天日])的?(?:数据|值|数字|报价|行情|结果))/u
 const automatic=/(?:行情|数字|数据|看板|工作台|组件|价格|报价)(?:也|还|要|得|会|能|应该|可以){0,3}(?:自己|自行)(?:更新|刷新)|(?:会|能)(?:更新|刷新)的(?:研究|投研|数据|行情|天气)?(?:工作台|看板|组件)/u
 const archived=/(?:手动|我自己)(?:点|按|去|操作)?(?:一下|才|再|来)?(?:刷新|更新)|(?:这份|这次|当时|今天的)(?:结果|样本|记录|留样)|留档|存档|留样|只留一份/u
-const declined=/(?:不用|不要|不需(?:要)?|禁止|别|不许|不必|不能|无须|无需|不希望|不想|不打算|没打算|不会|不再).{0,12}(?:自己|自行|刷新|更新|复查|再看|再查|回来|最新|新数)/u
+const declined=/(?:不用|不要|不需(?:要)?|禁止|请勿|别|不许|不必|不能|无须|无需|不希望|不想|不打算|没打算|不会|不再).{0,12}(?:长期|自己|自行|刷新|更新|复查|再看|再查|回来|最新|新数)/u
 function recurring(request,clauses){
  const eligible=clauses.filter(s=>!closed(s)&&!declined.test(s)&&!archived.test(s))
  if(eligible.some(s=>automatic.test(s)))return true
  if(closed(request)||archived.test(request)||declined.test(request))return false
  return eligible.some(s=>freshVisit.test(s))||(eligible.some(s=>rolling.test(s))||/\bGitHub\b/iu.test(request)&&eligible.some(s=>/(?:上次|最近|最后|最新).{0,8}(?:推送|push|更新)|距今天|距今/iu.test(s)))&&
-  eligible.some(s=>revisit.test(s))
+  eligible.some(s=>revisit.test(s)||repeatUse.test(s))
 }
 
 // Scope time per card, before verifying the actual tool, identity and query.

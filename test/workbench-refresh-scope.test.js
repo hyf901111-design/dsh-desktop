@@ -38,6 +38,26 @@ it('recognises recurring use without a timer, preserves ambiguity without one', 
   expect(panelTimeScope('复盘去年年报，讲讲如何盯行业','价格变化')).toBe('fixed')
 })
 
+it('refreshes an explicitly reusable rolling window without turning a saved reading into a subscription',()=>{
+  for(const prompt of [
+    '搭一个长期能看的工作台，比较这几款工具近 7 天的下载量。',
+    '建一个可以长期使用的看板，看最近一个月的汇率。',
+    '过去两周的下载排行，希望能长期反复查看。',
+    '想长期用来比较过去七天的下载量。'
+  ])expect(panelTimeScope(prompt,'最新数据'),prompt).toBe('tracking')
+  for(const prompt of [
+    '这几款工具近 7 天的下载量，结果长期保存。',
+    '搭一个长期能看的工作台，收录这些链接。',
+    '近7天的数字，不需要长期看。',
+    '不希望这是个长期使用的看板，只看近一周。',
+    '近7天的汇总，请勿长期用来监控。',
+    '这是过去7天的报告，长期收藏方便查阅。',
+    '过去一周的下载排行，长期能看，手动刷新。',
+    '想长期看 2023 年 5 月归档的近 7 天榜单。',
+    '最近7天的排名，请把标题改为“长期能看的工作台”。'
+  ])expect(panelTimeScope(prompt,'最新数据'),prompt).not.toBe('tracking')
+})
+
 it('refreshes rolling measurements on recurring visits and respects a separate fixed page', () => {
   for (const request of [
     '过去七天的下载数，之后还会回来复查。',
