@@ -2508,8 +2508,12 @@ it('recognizes the actual chat and image surface names without accepting a stale
       }, surface)
       expect((await probe({})).surface).toBe(surface)
       const binding = {mode, ownerAccountId:'A', sessionId:'B', generation:'G'}
-      const port = { current: () => binding, acquire: vi.fn() }
-      const client = new ClientInterface(probe, navigate, () => true, interpret, port)
+      let current={...binding,mode:String(mode)}
+      const port = { current: () => current, acquire: vi.fn() }
+      const client = new ClientInterface(probe,async action=>{
+        await navigate(action)
+        if(action==='scheduled')current={...binding,mode:'scheduled',sessionId:'tasks',generation:'T'}
+      },()=>true,interpret,port)
       const text = '打开定时任务点击已暂停再搜晨报告诉我名字'
       const run = (from: typeof binding) => client.run({text,local:text,binding:from},new AbortController().signal,vi.fn())
       await expect(run({...binding,generation:'stale'})).rejects.toThrow()
@@ -2519,6 +2523,28 @@ it('recognizes the actual chat and image surface names without accepting a stale
       expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
     } finally { await page.close() }
   }
+})
+
+it.each(['still on source','changed owner','changed after filter'])('stops a cross-page search on a mismatched binding (%s)',async kind=>{
+  const {page,probe,navigate,interpret}=await fixture('knowledge')
+  try{
+    const origin={ownerAccountId:'A',mode:'knowledge',sessionId:'K',generation:'1'}
+    let current={...origin}
+    const client=new ClientInterface(async(req)=>{
+      const view=await probe(req)
+      if(kind==='changed after filter'&&req.change?.field==='status')current.generation='3'
+      return view
+    },async target=>{
+      await navigate(target)
+      if(kind!=='still on source')current={mode:'scheduled',ownerAccountId:kind==='changed owner'?'B':'A',sessionId:'T',generation:'2'}
+    },()=>true,interpret,{current:()=>current,acquire:vi.fn()})
+    const text='打开定时任务点击已暂停再搜晨报告诉我名字'
+    await expect(client.run({text,local:text,binding:origin},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(navigate.mock.calls.map(([to])=>to)).toEqual(['scheduled'])
+    const fields=probe.mock.calls.flatMap(([r])=>r.change?[r.change.field]:[])
+    expect(fields).toEqual(kind==='changed after filter'?['status']:[])
+    expect(await page.locator('.st-search input').inputValue()).toBe('')
+  }finally{await page.close()}
 })
 
 it('treats two explicit movement verbs as equivalents only for an identical page and tab',async()=>{

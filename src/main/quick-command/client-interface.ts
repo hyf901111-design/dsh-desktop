@@ -176,6 +176,11 @@ export class ClientInterface {
     }
     return LiteralQuestion.index(text)!==undefined || this.question.depends(text)
   }
+  // A scene token alone never authorizes an action. A later selection
+  // must match exactly one live control on this same version.
+  listScene(){
+    if(this.live?.targets?.length&&this.current())return this.live.sequence
+  }
   canStreamChoice(text: string, followup = false) {
     const targets = this.live?.targets
     if (!targets?.length || !this.port ||
@@ -292,7 +297,15 @@ export class ClientInterface {
     check()
     if (controlIntent(text) || (local && controlIntent(local))) {
       progress('正在核对目标控件')
-      return activateControl(request, previous, this.probe, this.navigate, signal, check)
+      const target=controlIntent(text)
+      const bound=target&&'names' in target&&target.names.length===1&&
+        /^(?:library|status|category)\./u.test(target.names[0]!)&&request.binding&&this.port
+      const guard=bound?()=>{
+        check()
+        if(!sameBinding(request.binding,bound.current()))throw Error(blocked)
+      }:check
+      guard()
+      return activateControl(request, previous, this.probe, this.navigate, signal, guard)
     }
     if (
       wantsRecordControl(text) &&
@@ -802,7 +815,7 @@ export class ClientInterface {
   }
 
   private async applySteps(view:InterfaceSnapshot, request:InterfaceCommand, steps:InterfaceStep[],
-    facts:InterfaceFact[], signal:AbortSignal, check:()=>void, options:{
+    facts:InterfaceFact[], signal:AbortSignal, checkFocus:()=>void, options:{
       program?:ReturnType<typeof watchLayout>
       batch?:InterfaceChange[]
       verify?:ReturnType<typeof batchWitness>
@@ -813,6 +826,13 @@ export class ClientInterface {
       rail?:boolean
     }){
     const {program,batch}=options
+    // A renderer token protects one control. Keep the destination's
+    // workspace identity pinned for the rest of the sequence as well.
+    let arrived:InterfaceCommand['binding']
+    const check=()=>{
+      checkFocus()
+      if(arrived&&!sameBinding(arrived,this.port?.current()))throw Error(blocked)
+    }
     for (const step of steps)
       if ('field' in step && step.field === 'search' && step.value) requireSearchWord(step.value, request)
     let {verify}=options
@@ -882,12 +902,9 @@ export class ClientInterface {
               const binding=this.port?.current()
               if (!batch || !binding || !request.binding || binding.mode!==surface ||
                   binding.ownerAccountId!==request.binding.ownerAccountId || !view.token) throw Error(blocked)
-              const verifyPage=()=>{
-                check()
-                if (!sameBinding(binding,this.port?.current())) throw Error(blocked)
-              }
-              view=await groundQuery({...request,binding},batch,view,this.probe,signal,verifyPage,'arrival')
-              verifyPage()
+              arrived={...binding}
+              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,'arrival')
+              check()
             }
           }
         }else{

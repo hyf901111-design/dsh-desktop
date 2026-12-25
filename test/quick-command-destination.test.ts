@@ -5,9 +5,9 @@ import type { CommandTranscriber } from '../src/main/hosted-composer-voice'
 
 // Feed the two recognizers through the same live controller as capture.
 // The test starts on a searchable page that is not the requested page.
-function session() {
+function session(live?:{listScene:()=>number;visibleChoice:()=>number|undefined}) {
   let binding={mode:'knowledge',ownerAccountId:'a',sessionId:'s',generation:'1'}
-  const move=(mode:string)=>{binding={...binding, mode, generation:String(Number(binding.generation)+1)}}
+  const move=(mode:string,ownerAccountId=binding.ownerAccountId)=>{binding={...binding, mode,ownerAccountId, generation:String(Number(binding.generation)+1)}}
   const workspace={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
   const actions:InterfaceCommand[]=[]
   const desk=vi.fn(async()=> 'unexpected desktop fallthrough')
@@ -23,7 +23,7 @@ function session() {
       return {ok:true,source:'cloud'}
     },stop:vi.fn(),cancel:vi.fn(),
   },{run:desk,clientFocused:()=>true,dispose:vi.fn()},next=>current=next,undefined,undefined,undefined,workspace,
-    {run})
+    {run,...live})
   c.microphone()
   async function speak(local:string, remote=local){
     for(let i=0;i<6;i++)emit({type:'level',level:.6})
@@ -32,7 +32,7 @@ function session() {
     await (c as any).recognition?.tail
     await (c as any).draining
   }
-  return {c,actions,move,speak,desk,run,state:()=>current}
+  return {c,actions,move,speak,desk,run,emit,state:()=>current}
 }
 
 it('sends a role-first option to the currently visible list as a selection',async()=>{
@@ -55,6 +55,37 @@ it('does not run a detached search on the source list when the requested list ne
     expect(s.desk).not.toHaveBeenCalled()
   }finally{s.c.dispose()}
 })
+
+it.each(['confirmed','no scene change','changed scene','another page','changed account','different finals','no target'])(
+  'binds an overlapping option only to the verified navigation with the same visible target (%s)',async kind=>{
+    let scene=19
+    const s=session({listScene:()=>scene,visibleChoice:()=>kind==='no target'?undefined:scene})
+    let done!:(v:string)=>void
+    const receipt=new Promise<string>(resolve=>{done=resolve})
+    try{
+      s.move('integrations')
+      s.desk.mockImplementationOnce(()=>receipt)
+      const first=s.speak('你马上去知识库','你马上去知识库。')
+      await vi.waitFor(()=>expect(s.run.mock.calls.length+s.desk.mock.calls.length).toBe(1))
+      for(let i=0;i<6;i++)s.emit({type:'level',level:.6})
+      s.emit({type:'command-onset'})
+      s.emit({type:'partial',text:'选标签'})
+      s.move(kind==='another page'?'scheduled':'knowledge',kind==='changed account'?'b':'a')
+      if(kind!=='no scene change')scene++
+      done('已打开页面')
+      await first
+
+      if(kind==='changed scene')scene++
+      const prior=s.actions.length,other=s.desk.mock.calls.length
+      s.emit({type:'utterance',text:'选标签经验记忆'},async()=>kind==='different finals'?'选标签文件资料。':'选标签，经验记忆。')
+      await (s.c as any).recognition?.tail
+      await (s.c as any).draining
+
+      expect(s.actions.length-prior).toBe(kind==='confirmed'?1:0)
+      if(kind==='confirmed')expect(s.actions.at(-1)).toMatchObject({binding:{mode:'knowledge'},local:'选标签经验记忆'})
+      expect(s.desk).toHaveBeenCalledTimes(other)
+    }finally{done('结束');s.c.dispose()}
+  })
 
 it('allows the next lookup after a verified switch',async()=>{
   const s=session()

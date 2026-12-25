@@ -94,6 +94,31 @@ function detachedSearch(text:string){
     .test(text.replace(/\s/gu,'').replace(listLead,''))
 }
 
+type LiveHearing=NonNullable<WorkRequest['observed']>&{
+  // A navigation can finish while the next utterance is still being
+  // heard. Keep this receipt on that utterance only, never as a default
+  // page for a later search or an editor command.
+  arrival?:{binding:NonNullable<WorkRequest['binding']>;turn:number;scene:number;at:number}
+}
+const listMode=(mode?:string)=>mode==='knowledge'||mode==='integrations'||mode==='scheduled'
+
+function singleListTarget(text:string){
+  const words=text.replace(/\s/gu,'').replace(listLead,'').replace(/[。！!]$/u,'')
+  if(!/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)(?:吧|呗)?$/u.test(words))return
+  const actions=clientCommands(words,true)
+  const target=actions?.length===1?actions[0]?.target:undefined
+  return target==='plugin'?'integrations':target==='knowledge'||target==='scheduled'?target:undefined
+}
+
+function listOption(text:string,mode:string) {
+  if(!fixedChoice(text)||interfaceVeto(text)||protectedInterfaceRead(text)||/[?？\r\n]/u.test(text))return
+  const click=controlIntent(text)
+  if(!click||!('names' in click)||click.names.length!==1||click.area&&click.area!=='center')return
+  const name=click.names[0]!
+  const field=mode==='knowledge'?'library':mode==='integrations'?'category':'status'
+  if(name.startsWith(field+'.'))return name
+}
+
 type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
 
 export class CommandController {
@@ -106,7 +131,7 @@ export class CommandController {
   private get hearingCommand() { return this.utterance === 'onset' || this.utterance === 'partial' }
   private cue?:InterfaceCommand['preview']
   private heardAt?:number
-  private editorAtSpeech?:WorkRequest['observed']
+  private editorAtSpeech?:LiveHearing
   private markedAt?:number
   private failureRevision = 0
   private scopeMiss?:{revision:number; question:boolean; fields:boolean; binding:WorkRequest['binding']}
@@ -134,7 +159,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext' | 'control'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'visibleChoice'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'visibleChoice'|'listScene'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
     private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -497,7 +522,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed'],continuationMs?:number) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:LiveHearing,continuationMs?:number) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     // Some ports update their current state in place. Keep an immutable
@@ -860,10 +885,17 @@ export class CommandController {
             const lookup = !guiding && !pointing && spoken && (mode === 'integrations' || mode === 'scheduled') &&
               observed && sameBinding(observed.binding,binding) && !interfaceVeto(local) && !interfaceVeto(spoken) &&
               repeatedLookup(local,spoken)
+            const arrival=observed?.arrival
+            const afterNavigation=!!(arrival&&binding&&spoken&&!observed?.office&&!following&&!guiding&&!inspection&&
+              arrival.turn+1===turn&&turn===this.view.turn&&Date.now()-arrival.at<4500&&
+              !this.task&&!this.pending.length&&failureRevision===this.failureRevision&&
+              sameBinding(arrival.binding,binding)&&sameBinding(binding,workspace?.current())&&
+              this.clientUI.visibleChoice?.(local)===arrival.scene&&this.clientUI.visibleChoice?.(spoken)===arrival.scene&&
+              listOption(local,binding.mode)&&listOption(local,binding.mode)===listOption(spoken,binding.mode))
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
-              (observed && !sameBinding(observed.binding,binding) && !following && (rail || fixedChoice(local))) ||
+              (observed && !sameBinding(observed.binding,binding) && !following && !afterNavigation && (rail || fixedChoice(local))) ||
               (!lookup && (!this.admitsUI(paired || local, mode, true) ||
                 !this.admitsUI(paired || read || spoken, mode, true)))
             ) {
@@ -1101,7 +1133,7 @@ export class CommandController {
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
     this.recentList=undefined
-    const voice=spoken && preferClient && this.capture && this.view.turn && !work && (ui || navigation || fixedNavigation(text))
+    const voice=spoken && preferClient && this.capture && this.view.turn && !work && (ui || navigation || fixedNavigation(text) || singleListTarget(text))
       ? {capture:this.capture,turn:this.view.turn} : undefined
     this.pending.push({ text, preferClient, work, ui, navigation, voice })
     if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
@@ -1150,6 +1182,9 @@ export class CommandController {
           const progress = (label:string) => {
             if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
           }
+          const from=voice&&this.clientUI?.listScene?this.workspace?.current():undefined
+          const origin=from&&listMode(from.mode)?{...from}:undefined
+          const previousScene=origin&&this.clientUI?.listScene?.()
           const result = navigation ? await this.navigateConfirmed(navigation,task.signal)
             : ui ? await this.clientUI!.run(ui,task.signal,progress)
             : work ? await this.workspace!.run(work,task.signal,progress)
@@ -1158,6 +1193,14 @@ export class CommandController {
             if (voice && voice.capture === this.capture && voice.turn === this.view.turn &&
                 !this.pending.length && this.execution.clientFocused?.()) {
               const current=this.workspace?.current()
+              const next=this.editorAtSpeech
+              if(next&&!next.office&&origin&&current&&current.mode!==origin.mode&&listMode(origin.mode)&&
+                  sameBinding(next.binding,origin)&&origin.ownerAccountId===current.ownerAccountId&&
+                  !ui?.readOnly&&current.mode===singleListTarget(text)&&
+                  (!ui?.local||current.mode===singleListTarget(ui.local))){
+                const scene=this.clientUI?.listScene?.()
+                if(scene!==undefined&&previousScene!==undefined&&scene!==previousScene)next.arrival={binding:{...current},scene,turn:voice.turn,at:Date.now()}
+              }
               if (current && (current.mode === 'knowledge' || current.mode === 'integrations'))
                 this.recentList={binding:{...current},turn:voice.turn,expires:Date.now()+12000}
             }
