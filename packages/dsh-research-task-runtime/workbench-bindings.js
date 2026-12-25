@@ -161,7 +161,10 @@ function journalViews(text){
  // Quantifiers that describe an expandable byline do not change how
  // many publications to retrieve. Author filters still need a query.
  const scope=text.replace(/(?:保留|查看|展开|列出|显示|附上|查阅|可查|备查)?(?:全部|所有)的?(?:署名|作者)(?:姓名|信息|名单|列表)?(?=[，,；;。.!！、\s]|备查|可查|可展开|$)/gu,'署名')
- if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(scope))return []
+ // Local controls narrow the retrieved page. Do not strip a condition
+ // about which papers the provider should return, or a named author.
+ const browsing=scope.replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|$)/gu,'')
+ if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|限定作者|仅(?:看|保留|收录)|指定作者|(?:去掉|剔除|排除|不要)(?:未列|有|无|没有)(?:作者|署名)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(browsing))return []
  const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
  const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
  // A journal name is often followed by just the number in parentheses.
@@ -178,7 +181,7 @@ function journalViews(text){
  if(!year&&(!/最新|最近|新发|新刊|新文章|新论文|追踪|跟踪|每日|每天|更新|latest/iu.test(rest)||panelTimeScope(rest,'最新出版')==='fixed'))return []
  if(year&&(!/最后|最新|最晚|年末|倒序|降序|latest/iu.test(rest)||/每天|每日|追踪|跟踪|自动更新/u.test(rest)))return []
  return [sourceView(year?'journal-year':'journal-latest',
-  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。完整题名直达 DOI，首位署名可点选，展开其余署名。出版时间浏览，支持按标题、作者、DOI 搜索。',
+  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。完整题名直达 DOI，月内署名索引按篇数排序，可筛选完整署名和缺失状态。可展开名单，按标题或 DOI 搜索。',
   {requests:[query('crossref',{issn,limit,...(year?{year}:{})})]})]
 }
 
@@ -295,7 +298,7 @@ function planningOptions(raw){
  const text=eligibleText(raw)
  if(!views.length)return {views}
  if(views.length===1&&views[0].id.startsWith('journal-'))
-  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证出版时间、署名和原文链接。一次提交 type="reports" 和 binding 即可。无需预查、逐条手录、另制表格或编写 HTML；来源没列出的作者会保留缺失状态。'}
+  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证出版时间、署名和原文链接。一次提交 type="reports" 和 binding 即可。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
  const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
  if(picker&&candidates.length>1){
