@@ -1149,6 +1149,42 @@ function directBindingTools(tools,views,paged=false){
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
+// The user has named the internal pages of one component. Shorten the
+// first planning step only when the source and all requested actions are
+// known. The renderer separately checks the actual observations after load.
+export function initialTabContext(request,tools,raw,views){
+ if(views.length!==1||views[0].separate||!eligibleText(raw)||raw.length>360||
+    !/(?:一|1)\s*(?:个|张|块)?\s*(?:组件|面板|卡片?)/u.test(raw)||
+    /(?:另外|此外|再做|补充|加上|追加|顺便|还要|还想|同时(?:要|给|做|生成)|导出|筛选出|预测|解释|原因|报告|自定义|代码|文件|嵌入|跨源|混合|多来源|分组|按月|季度|同比|环比|平均|中位|外层|全局|过滤|报警|推送通知|不要|不需要|禁止|删除)/u.test(raw))return
+ const [view]=views
+ const {profile,requests,intervalMinutes:minutes}=view.publicData??{}
+ if(!requests?.length||profile!==view.id)return
+ const tabs=panelComposition(view,raw)?.tabs
+ if(!tabs)return
+ const supported=new Set(['raw'])
+ if(profile==='world-bank-trend'&&requests.length===1&&requests[0].source==='world-bank'){
+  const {country,start,end}=JSON.parse(requests[0].parameters_json)
+  const size=country.split(';').length
+  if(!size||size>8||start>=end||(raw.match(/(?:19|20)\d{2}/gu)?.length??0)!==2)return
+  supported.add('trace')
+  if(size>1)for(const key of ['annual','rank','pair','heat','slope','peaks'])supported.add(key)
+ }else if(['npm-downloads','github-repositories'].includes(profile)&&requests.length>1){
+  for(const key of ['rank','share','inspect','offset'])supported.add(key)
+  if(profile==='github-repositories')supported.add('age')
+ }else return
+ if(!tabs.every(tab=>supported.has(tab))||tabs.includes('rank')&&tabs.includes('annual'))return
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ const [create,catalog]=choice
+ return {...request,tools:[{...create,description:'提交这一项绑定。按用户给出的次序在组件内切换视图，宿主负责取数并核验覆盖情况。'},catalog],
+  system:[request.system,view.description,
+   '这是一张有内部页签的组件。宿主已识别来源参数和所需视图，按用户顺序组织全部视图，切换时保留选中项和区间。',
+   '若范围完整，现在调用 research_workbench_create，写贴合分析问题的工作台和组件标题。只交一个 panel，type="'+view.type+'"、binding="'+view.id+'"、layout="wide"。无需再读目录、写脚本、抄数据、另加顶层 tabs 或 compose。',
+   minutes>0?'组件按 '+minutes+' 分钟周期检查更新。':'使用指定期间的历史快照。',
+   '实际数据、覆盖情况与更新状态待取数验证，不预填数值或声称已经成功。若对象、期间、来源或操作未全部覆盖，调用 research_workbench_source_catalog 继续完整规划。'
+  ].filter(Boolean).join('\n')}
+}
+
 export function bindingPlanningContext(request,tools,views,note='',suggestion,short=false){
  const separate=views.length===1&&views[0].separate===true
  const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'

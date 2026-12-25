@@ -1809,6 +1809,47 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps the requested internal tabs for one public query and lets incomplete scopes exit',async()=>{
+    const {initialTabContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const names=['research_workbench_create','research_workbench_source_catalog']
+    const tools=names.map(name=>({name}))
+    const cases=[
+      ['建一个研究工作台。只要一个组件，在组件内用三个页签看下载量排序、累计份额和原始数据。看 npm 上的 vue、react、svelte、solid-js、preact 最近七天下载量。前几名包合起来能占到这里面 80%？这个比例我想自己改。之后还会回来复查。',
+        '包下载量与累计占比',['下载排序','累计份额','原数'],['rank','share','raw']],
+      ['研究中帮我新建一个历史工作台。只要一个组件，组件内有三个页签，分别看年度对比、走势和原数，时间选择固定放在右侧。用世界银行的 CPI 年通胀率，比较西班牙、葡萄牙、意大利 2005 年至 2024 年的变化，只复盘这个区间。',
+        '南欧通胀率年度对比',['年度对比','走势','原数'],['annual','trace','raw']]
+    ]
+    for(const [raw,title,labels,keys] of cases){
+      const {views}=planningBindings(raw)
+      const scope=initialTabContext({},tools,raw,views)
+      expect(scope?.tools.map(t=>t.name)).toEqual(names)
+      expect(initialTabContext({},tools.slice(0,1),raw,views)).toBeUndefined()
+      for(const text of [raw+'另外导出表格。',raw.replace('原数','地图').replace('原始数据','地图')]){
+        expect(initialTabContext({},tools,text,planningBindings(text).views)).toBeUndefined()
+      }
+      const [view]=views,reading=panelComposition(view,raw)
+      expect(reading.tabs).toEqual(keys)
+      const result=await preparePublicDataPanel({...view,title,reading},client)
+      if(view.id==='npm-downloads'){
+        expect(result.data.rows).toHaveLength(5)
+        expect(view.publicData.intervalMinutes).toBe(1440)
+      }else{
+        expect(result.data.labels).toHaveLength(20)
+        expect(result.data.series).toHaveLength(3)
+        expect(view.publicData.intervalMinutes??0).toBe(0)
+      }
+      await verify(result,async f=>{
+        const toggles=f.locator('.switches .mode')
+        expect(await toggles.allTextContents()).toEqual(labels)
+        for(const i of [1,2,0]){
+          await toggles.nth(i).click()
+          expect(await toggles.nth(i).getAttribute('aria-pressed')).toBe('true')
+          expect(await toggles.allTextContents()).toEqual(labels)
+        }
+      })
+    }
+  },90000)
+
   it('keeps view navigation first and date navigation together above the live observations',async()=>{
     await observation('用 MET Norway 对比北京(39.9042,116.4074)和上海(31.2304,121.4737)未来24小时逐小时气温和风速，北京时间，每小时更新。','逐时预报',
       async({data,host,control,view,page,width})=>{
