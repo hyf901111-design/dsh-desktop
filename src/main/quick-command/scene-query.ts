@@ -56,7 +56,35 @@ function alternative(word: string, names: string[]) {
   return [...choices][0]
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean) {
+// “搜个…” and a final interjection are ambiguous. Do not normalize
+// arbitrary dictated text. In a complete, explicitly targeted filter,
+// accept a shorter reading only at a word boundary of a real result.
+function spokenKeyword(word: string, names: string[], readings: string[]) {
+  if (word.length < 3 || !/^个|[啊呀哦哈]$/u.test(word)) return
+  const before = readings.map(raw => {
+    const phrase = raw.trim().replace(/[。！!]+$/u, '').replace(/[吧呗]$/u, '')
+    if (!phrase.endsWith(word)) return ''
+    return phrase.slice(0, -word.length).replace(/[，,]$/u, '')
+  })
+  if (!before.every(head => /(?:搜(?:索|一搜|搜)?|查找|检索|找)(?:一下|下)?$/u.test(head))) return
+  const hasSuffix = /[啊呀哦哈]$/u.test(word)
+  const stem = hasSuffix ? word.slice(0,-1) : word
+  const classifier = /^个(?!人|体|税|性|别|股|头|案|数|资|位|子|唱|中|展)/u.test(stem) &&
+    before.every(head => /(?:搜|找)$/u.test(head))
+  const value = classifier && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
+  if (value.length < 2 || value === word) return
+  const titles = names.filter(title => title.includes(value))
+  if (!titles.length) return
+  const words = new Intl.Segmenter('zh', { granularity: 'word' })
+  if (titles.every(title => {
+    if (title === value) return true
+    const segments = [...words.segment(title)]
+    return (title.startsWith(value) && segments.some(item => item.index === value.length)) ||
+      (title.endsWith(value) && segments.some(item => item.index === title.length - value.length))
+  })) return value
+}
+
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, spokenScope?: string[]) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -66,6 +94,8 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   }
   const matches = (s: string) => group.names.some((name) => name.includes(s))
   if (matches(word)) return { term: word }
+  const spoken = spokenScope && spokenKeyword(word, group.names, spokenScope)
+  if (spoken) return { term: spoken }
   // Only a standalone, named result in a complete, unfiltered search
   // can justify a trailing spoken particle. Never clip a partial match,
   // an explicit keyword or a word that already appears in a title.
@@ -173,7 +203,10 @@ export async function groundQuery(
     })
   const repeatedVerb = spokenList && [request.text,request.local].every(raw =>
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
-  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb)
+  const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
+    (view.facts.search === '搜索框为空' || (category && category.value !== view.selected?.category))
+  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb,
+    scoped ? [request.text, request.local] : undefined)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)

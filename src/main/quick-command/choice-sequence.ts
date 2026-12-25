@@ -220,14 +220,72 @@ function pageFilter(prefix: string): Selection | null | undefined {
 // A list on a new page cannot be validated against the current one.
 // Recognize the whole request before the generic single-field planner.
 // A missing value, reversed scope or mismatched role must veto the jump.
+function directedEnd(verb: string, term: string) {
+  if (/(?:这个词|这组词)[吧呗啊嘛]?$/u.test(term)) return term
+  if (verb.endsWith('一下') && /^[\p{L}\d_.-]{2,35}嘛$/u.test(term)) return term.slice(0,-1)
+  return spokenSearchEnd(term)
+}
+
+// Pair a named list and one public option with a following lookup. Do
+// not split on punctuation inside the keyword. A scope ("在…里") is
+// not itself an action: both readings need the whole search imperative.
+function pageLookup(raw: string): Sequence | null | undefined {
+  if (raw.length > 150 || !launch.test(raw) || /[\r\n]/u.test(raw)) return
+  const words = raw.trim().replace(/[。!！]+$/u,'')
+  const slot = /(?:搜索内容|检索内容|搜索词|检索词|关键[词字])(?:换成|改[成为]|设(?:置)?[成为])/u.exec(words)
+  const find = slot ?? /(?:搜一搜|搜索(?![框栏词])|搜(?!索)|查找|找一下|检索(?![框栏词]))(?:一下)?/u.exec(words)
+  if (!find) return
+  const prefix = words.slice(0,find.index).replace(/ /gu,'')
+  if (prefix.length > 83) return
+  // Reserve the whole request when a later clause has this shape.
+  // A looser fallback must not act on a quoted or deferred fragment.
+  const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|那一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
+  const action = prefix.replace(/^(?:(?:你|您|我想要?|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|快点?)[，,]?){0,5}/u,'')
+  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?打开)(.*)$/u.exec(action)
+  if (!owner) return scoped ? null : undefined
+  const page = owner[1] ?? owner[2]!
+  const body = owner[3]!.replace(/^(?:[啊呀嘛]|[，,。]|的|里(?:面)?|在|那(?=状态|分类|类型)){0,4}/u,'')
+  const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|那一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
+  if (!match) return
+  const [, role, label, place] = match
+  if (!label || place === undefined) return
+  const connector = match[4]!.replace(/^[，,。]?(?:然后再?|接着再?|再|并且|进去)?[，,。]?(?:给我|帮我|替我)?/u,'')
+  if (connector && (!slot || !/^[把将]?(?:(?:那边的?)?列表(?:里面|里|中|内)?的?)?$/u.test(connector)))
+    return slot && namesAssignedSearch(raw) ? undefined : scoped ? null : undefined
+  if (page !== '插件中心' && (!role || /分类|类别/u.test(place))) return
+  const type = role === '类型' && page !== '插件中心' &&
+    Object.entries(interfaceFields.type).find(([,name])=>name===label)?.[0]
+  const target: Selection | null = type
+    ? {go:'scheduled',change:{field:'type',value:type as keyof typeof interfaceFields.type}}
+    : role === '类型' ? null : tabSelection(page,label.toUpperCase(),role)
+  if (!target) return null
+  const tail = words.slice(find.index+find[0].length).replace(/^[，,]/u,'')
+  if (/[“”「」"'《》]|(?:这|那)[一二两三四五六七八九\d]个?字|这个词|这组词/u.test(tail)) return
+  const query = slot ? tail : directedEnd(find[0], tail)
+  // Keep the complete token until the actual destination list can
+  // corroborate a trailing particle. A literal assignment stays exact.
+  const check = !slot && query.length>=3 ? query.replace(/[啊呀哈哦]$/u,'') : query
+  if (!replacementTerm(check,!slot) || !clearPoliteQuery(check) ||
+      extra.test(!slot && searchWordEnding.test(check) ? check.slice(0,-1) : check) ||
+      commentary.test(query) || deferredQuery.test(query) || /[?？]|别|不[是要用动]|先停|然后|撤销|改天|通知|转发|粘贴|保留|的结果|条件|搜到|搜出|打开|填入|其实|只读|发[出给到]|顺手|卸载|[讲说读]完|还没|行不|对不对|不必|之后|好像|不需要|[不没]行|运行|再说|能否|能不|切换|回答|试试看|接下来|选第/u.test(query) ||
+      /^(?:框|栏|词|结果|一下|内容|历史|出来|出|关键[词字])/u.test(check)) return null
+  return {...target,query}
+}
+
 export function namesDestinationQuery(raw: string) {
+  return pageLookup(raw) !== undefined || namesAssignedSearch(raw)
+}
+
+function namesAssignedSearch(raw: string) {
   if (raw.length > 240 || !/(?:检索词|搜索词|关键[词字])/u.test(raw) ||
       !/(?:状态|类型|分类|类别|换成|改[成为]|设(?:置)?[成为])/u.test(raw)) return false
   return /(?:(?:去|到|打开|进入|前往)(?:定时任务|计划任务|任务中心|插件中心)|[把将](?:定时任务|计划任务|任务中心|插件中心)(?:调出来|打开))/u.test(raw.replace(/ /gu,''))
 }
 
 function destinationQuery(raw: string): Sequence | null | undefined {
-  if (!namesDestinationQuery(raw)) return
+  const scoped = pageLookup(raw)
+  if (scoped !== undefined) return scoped
+  if (!namesAssignedSearch(raw)) return
   if (/[\r\n?？]/u.test(raw)) return null
   const words=raw.trim().replace(/[。！!]$/u,'')
   const slot=/[，,]?(?:然后再?|接着|并且|再)?[，,]?(?:把|将)?(?:(?:那边的?)?列表(?:里面|里|中|内)?的?)?(?:检索词|搜索词|关键[词字])(?:换成|改[成为]|设(?:置)?[成为])/u.exec(words)
@@ -312,8 +370,7 @@ function clauses(raw: string) {
     // A directed search can end with a sentence particle. Do not touch
     // assigned values, explicit word markers, or names ending in 吧/呗.
     const directed=/(?:搜索|搜一搜|搜|检索|查找)一下[、，,]?$/u.test(find[0])
-    if (directed && !/(?:这个词|这组词)[吧呗啊嘛]?$/u.test(query))
-      query = /^[\p{L}\d_.-]{2,35}嘛$/u.test(query) ? query.slice(0,-1) : spokenSearchEnd(query)
+    if (directed) query = directedEnd(find[0].replace(/[、，,]$/u, ''), query)
     // “找找 X 这个词” names a literal. Form values ("输入…") have no
     // such boundary. Consume the marker before comparing both readings.
     if (/列表[里中内](?:找(?:一找|找|一下)?|查找|检索|搜(?:索|一搜)?)(?:一下)?[、，,]?$/u.test(find[0])) {

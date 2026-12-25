@@ -3880,6 +3880,59 @@ it('grounds an appearance request in a fresh client theme, rechecks after the ow
   }
 })
 
+it('confirms the named list, filter and entire keyword together before navigating', async () => {
+  const {page, navigate, probe, state} = await fixture('plugin')
+  try {
+    let binding = {mode:'integrations', ownerAccountId:'owner', sessionId:'source', generation:'first'}
+    const go = async(target:Parameters<typeof navigate>[0]) => {
+      await navigate(target)
+      binding = {...binding, mode:'scheduled', sessionId:'tasks', generation:'second'}
+    }
+    const ui = new ClientInterface(probe, go, () => true, undefined, {current:()=>binding} as any)
+    const run = (text:string, local=text) => ui.run({text, local, binding}, new AbortController().signal, ()=>{})
+    const request = '劳驾去任务中心，把状态选中已开启，然后找一下排班啊'
+    const conflicts = [request.replace('已开启','已暂停'), request.replace('排班','排版')]
+    for (const other of [...conflicts, request.replace('任务中心','插件中心'), request+'先别动',
+      request+'行不', request+'然后运行',
+      '明天'+request, '刚才同事提到'+request, '重复一遍'+request, '举例说明'+request]) {
+      await expect(run(request,other)).rejects.toThrow()
+      await expect(run(other,request)).rejects.toThrow()
+      if (!conflicts.includes(other)) await run(other).catch(()=>{})
+      expect(navigate,other).not.toHaveBeenCalled()
+      expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('')
+    }
+    await run(request+'。', request.replaceAll('，',''))
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await page.locator('.st-search input').inputValue()).toBe('排班')
+    expect((await state()).filter).toBe('enabled')
+    expect((await state()).violations).toEqual([])
+  } finally { await page.close() }
+})
+
+it('only trims a spoken classifier or ending backed by the selected list, never an assignment', async () => {
+  for (const [command,term] of [
+    ['帮我看看插件中心的技能那一栏，搜个剪辑啊','剪辑'],
+    ['你进插件中心把分类换成技能再搜一下排版呀','排版'],
+    ['去插件中心，将分类选中技能，搜个字典','个字典'],
+    ['去插件中心，将分类选中技能，搜个地图','个地图'],
+    ['进入插件中心，把分类改为技能，然后将搜索内容换成个剪辑','个剪辑'],
+    ['去插件中心分类改为技能搜索一下个人排版','个人排版'],
+    ['去插件中心分类改为技能搜索一下酒吧','酒吧'],
+    ['去插件中心分类改为技能搜索一下花呗','花呗'],
+  ] as const) {
+    const {page, navigate, probe, state} = await fixture('plugin')
+    try {
+      const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'list',generation:'one'}
+      const ui=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding} as any)
+      await ui.run({text:command+'。', local:command.replaceAll('，',''),binding},new AbortController().signal,()=>{})
+      expect(await page.locator('.ig-tabs [aria-selected=true]').getAttribute('data-tab'),command).toBe('skills')
+      expect(await page.locator('.ig-search input[name=query]').inputValue(),command).toBe(term)
+      expect(navigate).not.toHaveBeenCalled()
+      expect((await state()).violations).toEqual([])
+    } finally { await page.close() }
+  }
+},15000)
+
 it('grounds a scoped search against the destination list before selecting a tab', async () => {
   const { page, navigate, probe } = await fixture('plugin')
   try {

@@ -95,12 +95,12 @@ const box = '(?:搜索|检索|查询|查找)(?:的?(?:框|栏|条件|内容|范�
 const queryContent = '(?:' + box + '|(?:搜索|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)?(?:输入)?的(?:内容|文字|字|关键词))'
 const clearPhrase = '(?:(?:清空|清除|清掉|清理)' + queryContent + '|' + queryContent + '(?:也|都|全|全都|全部)?(?:清空|清除|清掉|清理))'
 const clear = new RegExp('^' + clearPhrase + '$', 'u')
-const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
+const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|改为|换成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
 // During speech recognition the pause between two clauses can disappear.
 // Never send action words captured by a greedy text slot to the search box,
 // including when the general single-control planner handles the utterance.
 const mixedQuery =
-  /清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
+  /清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:内容|关键[词字]|词)(?:换成|改为|改成|设成)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
 export function assertSearchLiteral(value: string) {
   if (mixedQuery.test(value)) throw Error(noScope)
 }
