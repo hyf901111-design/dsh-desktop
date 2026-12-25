@@ -6,6 +6,7 @@ import {
   endpoints,
   tableFacts,
   numberReview,
+  questionReview,
   requestedSegments,
   segmentNames,
   observations,
@@ -134,6 +135,22 @@ function checks(job) {
   if (track.data && !plan && capacityPlan((latest || job.text).normalize('NFKC')))
     check =
       '以题面和 calculated 为准，区分实际需求与最大容量。先在所有原条件下判断可行性，预算不足时明确缺口，暂停执行并提请确认。不能建议削减用户明确要求保留的数量。'
+  if (track.experiment) {
+    const focus =
+      /(?:减少|降低|提升|提高|增加|缩短|改善|加快)([\p{Script=Han}]{2,12})(?=[”’"'。，！？、\s,.!?]|$)/u
+    const target = focus.exec(latest ?? job.text)?.[1]
+    if (
+      target &&
+      !/缩短|时长|时间|速度|金额|费用|成本|秒数|小时|分钟/.test(latest ?? job.text) &&
+      /分母|分子|比率|比例/.test(latest ?? job.text)
+    )
+      check +=
+        '试点直接测量“' +
+        target +
+        '”。分子为发生“' +
+        target +
+        '”的数量，分母为应核验的全部数量。结果是比率，按原始记录独立核对两组。禁止改成相反方向或另一种行为的指标。'
+  }
   const count = recordCount(latest || job.text)
   if (count)
     check +=
@@ -181,25 +198,31 @@ export function messageFor(job, part) {
   const reference = discussion ? shared || own?.answer : job.minutes
   const label = discussion ? (shared ? '上轮会议要点' : '你上次的发言') : '讨论要点'
   const omit = omittedTopics(job).length > 0
+  const open = trackFor(task).open
   const outdated =
     discussion &&
     latest &&
     (omit ||
+      (open && /取消|不用|不能|不允许|无需|禁止|重新|改为|改成|换成|限定/.test(latest)) ||
       (/(?:改为|改成|调整|缩短|更正|取消|换成)/.test(latest) &&
         /\d/.test(latest) &&
         /\d/.test(reference ?? '')))
   const heading = discussion
     ? '【会议讨论】发言将整理成要点分享给参会者，请勿提供个人、敏感或非公开信息。'
     : '【会后分工】从原始条件独立核实，遵守发起人的最新要求。'
-  const direction = discussion
-    ? '这是小组讨论。只讲清你负责的一点及其依据，限 80 字。无需回答整题，不添加未经提供的来源、理由、建议或假设。'
-    : '只交付你负责的部分，无需重复全组的结论。'
+  const direction = open
+    ? discussion
+      ? '每人只提一个能直接用于成品的具体想法或修正，限80字。不要替全组定稿。'
+      : '对照原始任务独立完成你的分工。会议要点仅作参考，对其中的猜测或遗漏，直接给出你改进后的版本。'
+    : discussion
+      ? '这是小组讨论。只讲清你负责的一点及其依据，限 80 字。无需回答整题，不添加未经提供的来源、理由、建议或假设。'
+      : '只交付你负责的部分，无需重复全组的结论。'
   let message = heading
   const assignment = '\n\n全组任务（背景）\n' + task
   // Optional references cannot crowd out the task, the user's amendment or
   // an approved brief, even at the maximum input length.
   // Removed details and explicit phase names also constrain discussion.
-  const includeCheck = !discussion || omit || segmentNames(job)
+  const includeCheck = open || !discussion || omit || segmentNames(job)
   const repeat = latest && latest.length <= 280 ? '\n发起人最新要求优先：' + latest : ''
   let end = '\n' + direction
   if (part.brief) end += '\n\n你的唯一分工\n' + part.brief
@@ -316,7 +339,15 @@ export async function writeMinutes(link, job, entries) {
     [],
     'minutes',
   )
-  let value = notes.trim()
+  let value = notes
+    .trim()
+    .replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i, '$1')
+    .trim()
+  // Some small models echo the entire input, including raw proposals, or
+  // insert it after an introductory line. Only an actual digest can travel.
+  const repeated = /["'](?:task|proposals|contributions|calculated|check|observed|rules|latest)["']\s*[:：]/i
+  const echo = () => new MinutesIssue('主持人返回了原始材料，未共享会议要点。按原分工继续。', 502)
+  if (repeated.test(value)) throw echo()
   // Unwrap short structured notes without losing a trailing qualification.
   const end = value.lastIndexOf('}')
   if (value.startsWith('{') && end > 0) {
@@ -326,25 +357,31 @@ export async function writeMinutes(link, job, entries) {
       const keys = Object.keys(parsed)
       if (
         keys.length === 1 &&
-        ['要点', '会议要点', 'minutes'].includes(keys[0]) &&
+        ['要点', '会议要点', 'minutes', 'meeting_summary', 'summary'].includes(keys[0]) &&
         typeof parsed[keys[0]] === 'string'
       )
         value = parsed[keys[0]].trim() + after
       else if (
         keys.length > 1 &&
         keys.length <= 12 &&
-        keys.every((key) => key.length <= 32 && typeof parsed[key] === 'string')
+        keys.every(
+          (key) =>
+            key.length <= 32 && !repeated.test(JSON.stringify(key) + ':') && typeof parsed[key] === 'string',
+        )
       )
         value = keys.map((key) => key + '　' + parsed[key]).join('\n') + after
     } catch {
       /* Retain unstructured prose for normal checks. */
     }
   }
+  if (/^(?:\{|\[\s*["{])/.test(value) || repeated.test(value)) throw echo()
   ensure(
     value.length > 0 && value.length <= 520 && !/https?:\/\/|\S+@\S+\.\S+|\d{11,}/i.test(value),
     '会议要点不适合共享，本轮仅发送原定分工。',
     502,
   )
+  if (questionReview(job, value).length)
+    throw new MinutesIssue('存在可以只回答是或否的问题，未共享会议要点。按原分工继续。', 502)
   if (scheduleReview(job, value).length)
     throw new MinutesIssue('时间有冲突，未共享会议要点。按原分工继续。', 502)
   if (omissionReview(job, value).length)

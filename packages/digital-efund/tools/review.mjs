@@ -484,6 +484,23 @@ function coverageReview(job, text) {
 // Reflow a list only when explicitly requested and all its lines have
 // a known shape. Preserve every item, condition, count and qualification.
 function groupedLines(source, raw) {
+  if (/(?:名字|名称|取名|命名)/.test(source) && /每行一个|每(?:个|项|条)(?:名字|名称)?一行/.test(source)) {
+    const lines = raw
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const names = lines.filter((_, i) => i % 2 === 0)
+    if (
+      lines.length >= 4 &&
+      !(lines.length % 2) &&
+      names.every(
+        (name, i) =>
+          /^(?:\d+[.、] *)?(?:\*\*)?[\p{Script=Han}]{2,8}(?:\*\*)?$/u.test(name) &&
+          lines[i * 2 + 1].length > 8,
+      )
+    )
+      return names.map((name, i) => name + '　' + lines[i * 2 + 1]).join('\n')
+  }
   if (!/每[组类](?:各|占|写)?一行/.test(source) || !recordCount(source)) return raw
   const rows = []
   for (const line of raw
@@ -497,6 +514,45 @@ function groupedLines(source, raw) {
     else return raw
   }
   return rows.length ? rows.join('\n') : raw
+}
+
+// Only flag an explicit request for open-ended prompts. "你如何判断是否…"
+// asks about a process; a direct "有没有…？" only asks for a yes or no.
+export function questionReview(job, answer) {
+  const ask = instructions(job).find((s) => /开放(?:式)?(?:问题|提问)|封闭(?:式)?(?:问题|提问)/.test(s))
+  if (!ask || !/开放(?:式)?(?:问题|提问)/.test(ask) || /封闭|判断题|不要开放|不用开放|不需要开放/.test(ask))
+    return []
+  const leading = answer.match(
+    /(?:决定|选择|坚持|一直|当时|怎么|为何|为什么|最后)(?:了|都|却|会|还是|直接|一直|选择)?(?:不|没有|未)(?:再|继续|去|尝试)?(?:选用|使用|尝试|打开|考虑|采用|参与|启用)[^，。？?\n]{0,24}[?？]/,
+  )
+  if (
+    leading &&
+    !/从未使用|没有用过|从没用过|明确拒绝|已经决定不|针对未使用|仅针对没|不使用的用户/.test(
+      instructions(job).join(''),
+    )
+  )
+    return [
+      '问题预设了对方没有采用某种做法。请从“最近一次具体任务是怎样完成的”开始，再中立追问步骤、选择依据和结果。',
+    ]
+  for (const [, question] of answer.matchAll(/([^？?。\n]{1,180})[?？]/g)) {
+    const end = question
+      .split(/[，,。；;：:]/)
+      .at(-1)
+      .trim()
+      .replace(/^[\d一二三四五六七八九十.、)）\s-]+/, '')
+    if (
+      /^(?:(?:当时|后来|那时|你们|您|你|大家|在此之前|最后)\s*){0,3}(?:有没有|是否|会不会|能不能|是不是|可不可以)/.test(
+        end,
+      ) ||
+      (/吗$/.test(end) && !/说说|聊聊|描述|举例|谈谈|分享/.test(end))
+    )
+      return [
+        '要求开放提问。“' +
+          end.slice(0, 32) +
+          '”可用是或否回答。请直接问具体经过、如何选择或结果怎样，去掉预设与选项。',
+      ]
+  }
+  return []
 }
 
 export function review(job, raw, editing = false) {
@@ -568,6 +624,7 @@ export function review(job, raw, editing = false) {
     ...incidentReview(job, plain),
     ...omissionReview(job, plain),
     ...coverageReview(job, plain),
+    ...questionReview(job, plain),
   ])
     warnings.add(issue)
   return { summary, warnings: [...warnings].slice(0, 3) }
