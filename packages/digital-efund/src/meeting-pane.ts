@@ -64,7 +64,11 @@ export class MeetingPane {
       latest.textContent = '回到最新 ↓'
       latest.hidden = true
       this.latest = latest
-      this.feed.after(latest)
+      const status = get('room-state')
+      const progress = document.createElement('div')
+      progress.className = 'progress'
+      status.before(progress)
+      progress.append(status, latest)
       latest.addEventListener(
         'click',
         () => {

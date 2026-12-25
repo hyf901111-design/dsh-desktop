@@ -112,7 +112,7 @@ header {
   gap: 2px;
 }
 #meeting header,
-#room-state {
+.progress {
   padding-inline: 8px;
 }
 header > div,
@@ -150,9 +150,16 @@ header > [data-act='close'] {
   font-size: 21px;
   font-weight: 300;
 }
+.progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 #room-state {
   line-height: 22px;
-  margin-bottom: 4px;
+  padding-block: 2px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 #room-feed {
@@ -264,20 +271,13 @@ header > [data-act='close'] {
   padding-left: 8px;
 }
 .latest {
-  position: absolute;
-  align-self: center;
-  z-index: 1;
-  top: 43px;
-  padding: 5px 11px;
-  color: var(--compose-fg);
-  background: var(--compose-bg);
+  margin-inline-start: auto;
+  margin-inline-end: -6px;
+  flex: none;
+  padding: 3px 6px;
+  color: var(--accent);
   font-size: 12px;
-  box-shadow: 0 2px 9px #0002;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-}
-#meeting .latest:hover {
-  background: var(--bubble);
+  line-height: 20px;
 }
 #meeting[data-editing] .latest {
   display: none;
@@ -678,7 +678,7 @@ details.plan {
   #assignments,
   #panel,
   #meeting header,
-  #room-state {
+  .progress {
     padding-inline: 4px;
   }
   .feedback-tools button,
