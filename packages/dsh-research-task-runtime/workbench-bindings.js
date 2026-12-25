@@ -458,17 +458,66 @@ export function priceDiscoveryHint(raw){
  return offer.hint
 }
 
+function quoteIdentityTool(quote){
+ return {...quote,description:'仅核对用户点名的沪深 A 股身份和当前报价。一次查询全部名称。',parameters:{
+  type:'object',additionalProperties:false,required:['operation','source','parameters_json'],properties:{
+   operation:{type:'string',enum:['query']},source:{type:'string',enum:['tencent-quotes']},
+   parameters_json:{type:'string',description:'JSON 字符串，唯一键 symbols 是字符串数组。上海 sh，深圳 sz，后接六位代码。'}
+  }}}
+}
+
+// Limit the first read, never the disclosure check. Access to both tools
+// has already been established by the request policy. A catalogue choice,
+// a partial response or an extra metric retains normal source discovery.
+export function statementDiscoveryContext(request,tools,raw,reader){
+ if(typeof raw!=='string'||raw.length>400||!reader||!tools.includes(reader))return
+ const quote=tools.find(t=>t.name==='public_data_query')
+ const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
+ if(!quote||!directory||!reader.parameters?.properties?.api_name)return
+ const pages=financialPagesOffer(raw,[],reader.name)
+ const report=pages?financialPageScope(raw)?.statements:raw
+ if(!report||!incomeWindow(report)?.compare||extraStatements.test(report)||explicitCards.test(report)||
+    /附件|上传|指定来源|导出|链接|样式|配色|布局|各做|分别做|分成|图表|柱状|折线|饼图|散点|地图|脚本|Excel|CSV|HTML/iu.test(raw)||
+    !/、|和|以及|与|两家|三家|四家|[234]家/u.test(raw))return
+ const offer=pages||annualStatementOffer(raw,[],reader.name)
+ if(!offer?.hint)return
+ const params=reader.parameters
+ const income={...reader,description:'按证券代码查合并利润表。每家公司一次，使用当前授权和指定字段。',parameters:{
+  ...params,properties:{...params.properties,api_name:{...params.properties.api_name,enum:['income']}}
+ }}
+ const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
+ return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,
+  '先用同一批请求核对身份和年报。'+offer.hint,
+  '本轮只需取数，不要计算、读取文件或运行脚本。下一步由宿主核验范围、科目、来源和更新方式。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'
+ ].filter(Boolean).join('\n')}
+}
+
+// Only an explicitly denied, empty last step may return to the already
+// verified offer. Leave the denial in the session and never retry the
+// denied tools. Do not drop a successful read, a mixed batch or an exit
+// via the catalogue. A second excursion restores ordinary planning.
+export function statementOfferReads(reads,events,tool){
+ const last=reads.at(-1)?.data
+ if(!tool||!Number.isInteger(last?.step)||!Number.isInteger(last.turn)||reads.length<3||reads.length>46)return reads
+ const index=reads.findIndex(e=>e.data?.step===last.step)
+ if(index<2||reads.length-index>3)return reads
+ const before=reads.slice(0,index),denied=reads.slice(index)
+ if(!before.some(e=>e.data?.name===tool)||!before.some(e=>e.data?.name==='public_data_query')||
+    !before.every(e=>events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&
+     Number.isInteger(e.data.step)&&e.data.step<last.step&&['public_data_query','skill',tool].includes(e.data.name)))return reads
+ if(new Set(denied.map(e=>e.data?.callId)).size!==denied.length||!denied.every(e=>
+   events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&e.data.step===last.step&&
+   ['read','bash','write'].includes(e.data.name)&&failedRead(events,e,'该工具不在本轮已授权的范围内。')))return reads
+ return before
+}
+
 export function priceDiscoveryContext(request,tools,raw){
  const hint=priceDiscoveryHint(raw)
  if(!hint)return
  const quote=tools.find(t=>t.name==='public_data_query')
  const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!quote||!directory)return
- const query={...quote,description:'仅核对用户点名的沪深 A 股身份和当前报价。一次查询全部名称。',parameters:{
-  type:'object',additionalProperties:false,required:['operation','source','parameters_json'],properties:{
-   operation:{type:'string',enum:['query']},source:{type:'string',enum:['tencent-quotes']},
-   parameters_json:{type:'string',description:'JSON 字符串，唯一键 symbols 是字符串数组。上海 sh，深圳 sz，后接六位代码。'}
-  }}}
+ const query=quoteIdentityTool(quote)
  const full={...directory,description:'无法确定全部沪深证券、需要其他市场或额外分析时，使用完整来源和规划工具。'}
  return {...request,tools:[query,full],system:[request.system,
   '当前只做证券身份核验。'+hint,
