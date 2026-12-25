@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest'
 import {createPublicFinancialWidgetData} from '../src/main/financial/public-widget-data'
 import {createPublicDataClient} from '../packages/dsh-research-task-runtime/public-data-client.js'
-import {pricePlanningOffer,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {bindingOfferReads,pricePlanningOffer,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
 
@@ -15,6 +15,20 @@ live('links a verified single name with its rolling daily closes and an ordered 
   const reads=[{type:'tool/call',data:{name:evidence[0]!.tool,arguments:args}}]
   const match=(words:string)=>pricePlanningOffer(words,reads,evidence)
   const offer=match(raw)
+  // Recorded scope error on an extra history probe. Only the id is
+  // shortened. Neither the error nor the requested symbol supplies data.
+  const quote={type:'tool/call',data:{...reads[0]!.data,turn:1,step:1}}
+  const callId='fk203t44'
+  const probe={type:'tool/call',data:{turn:1,step:2,callId,name:'public_data_query',arguments:{
+    operation:'query',source:'tencent-history',parameters_json:'{"symbol":"sh600519","limit":60}'}}}
+  const failure={type:'tool/result',data:{turn:1,step:2,message:{role:'user',source:{kind:'tool',callId},
+    content:[{type:'tool-result',toolCallId:callId,isError:true,content:[{type:'text',text:'Error: 该工具不在本轮已授权的范围内。'}]}]}}}
+  const attempts=[quote,probe],events=[...attempts,failure]
+  expect(pricePlanningOffer(raw,attempts,evidence)).toBeUndefined()
+  expect(bindingOfferReads(raw,attempts,attempts,evidence)).toBe(attempts)
+  expect(bindingOfferReads(raw,attempts,events,[])).toBe(attempts)
+  expect(bindingOfferReads(raw.replace('六十','九十'),attempts,events,evidence)).toBe(attempts)
+  expect(bindingOfferReads(raw,attempts,events,evidence)).toEqual([quote])
   expect(offer?.views.map((v:{id:string})=>v.id)).toEqual(['equity-drawdown'])
   for(const variant of ['美的集团','贵州茅台和格力电器','贵州茅台、招商银行','贵州茅台与海尔智家','600519 和 000001'])
     expect(match(raw.replace('贵州茅台',variant))?.views?.length||0,variant).toBe(0)

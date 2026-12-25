@@ -11,7 +11,7 @@ import { createPublicDataClient } from '../packages/dsh-research-task-runtime/pu
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
-import { planningBindings, workbenchBindings, pricePlanningOffer, continuePublicBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { planningBindings, workbenchBindings, pricePlanningOffer, continuePublicBindings, bindingOfferReads } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
@@ -263,6 +263,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(plan?.views.map(v=>v.id)).toEqual(['github-repositories'])
     expect(plan.suggestion?.card).toContain('whisper.cpp')
     expect(plan.suggestion?.handoff).toContain('仓库编号')
+    const owner={type:'tool/call',data:{name:'web_fetch',arguments:{url:'https://api.github.com/repos/modelscope/FunASR'}}}
+    expect(continuePublicBindings(text,[owner,...calls],receipts)?.views).toEqual(plan.views)
+    expect(continuePublicBindings(text,[...calls,owner],receipts)).toBeUndefined()
     expect(plan.views[0].publicData.intervalMinutes).toBe(1440)
     expect(continuePublicBindings(text,[lookup,...calls.slice(0,2)],receipts.slice(0,2))).toBeUndefined()
     expect(continuePublicBindings(text,[search('github whisper.cpp issue security'),...calls],receipts)).toBeUndefined()
@@ -301,7 +304,25 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const calls=records.map(r=>read(r.tool,r.args))
     const reads=[...before,...calls]
     expect(planningBindings(text).views).toEqual([])
+    expect(planningBindings(text,[]).views).toEqual([])
     expect(continuePublicBindings(text,reads.slice(0,-1),records.slice(0,-1))).toBeUndefined()
+    // A separate live run looked up an incorrect owner before completing
+    // the same four queries. Only the failed call's id has been shortened.
+    const miss=read('public_data_query',{operation:'query',source:'github-repo',parameters_json:'{"repo":"X-ASR/X-ASR"}'})
+    const callId='qpdk8lo3'
+    Object.assign(miss.data,{turn:1,step:2,callId})
+    const failure={type:'tool/result',data:{turn:1,step:2,message:{role:'user',source:{kind:'tool',callId},
+      content:[{type:'tool-result',toolCallId:callId,isError:true,content:[{type:'text',text:'Error: 来源暂不可用（HTTP 404）'}]}]}}}
+    const last=read(records[3].tool,records[3].args)
+    Object.assign(last.data,{turn:1,step:4})
+    const sequence=[before[0],read('web_search',{query:'X-ASR speech recognition GitHub repository'}),
+      read('web_search',{query:'"X-ASR" github 语音识别 开源'}),miss,failure,...calls.slice(0,3),before[3],last]
+    const attempts=sequence.filter(e=>e.type==='tool/call')
+    expect(bindingOfferReads(text,attempts,attempts,records)).toBe(attempts)
+    expect(bindingOfferReads(text,attempts,sequence,records.slice(0,3))).toBe(attempts)
+    const resolved=bindingOfferReads(text,attempts,sequence,records)
+    expect(resolved).toEqual(attempts.filter(e=>e!==miss))
+    expect(continuePublicBindings(text,resolved,records)?.views).toEqual(continuePublicBindings(text,reads,records)?.views)
     expect(continuePublicBindings(text,[...before.slice(0,-1),before[1],...calls],records)).toBeUndefined()
     for(const suffix of ['?q=unrelated+in:name','?q=X-ASR+in:name&page=3','?q=X-ASR+in:name&q=other','/other']){
       const fetch=read('web_fetch',{url:'https://api.github.com/search/repositories'+suffix})

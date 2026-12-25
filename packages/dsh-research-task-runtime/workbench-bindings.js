@@ -12,7 +12,7 @@ import { equitySelectionScope, observedEquities, closeWindow } from './workbench
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe } from './workbench-journals.js'
-import { measurementOffer, measurementInterval, projectHint, projectLookup, projectNameSearch } from './workbench-measurement-intent.js'
+import { measurementOffer, measurementInterval, projectHint, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
 import { financialPageScope, coversCurrentPrices } from './workbench-financial-pages.js'
@@ -281,13 +281,58 @@ const publicGuide=bundledNames('ework-free-data-sources')
 const quoteGuides=new Set([...publicGuide,...bundledNames('ework-finance-analysis')])
 const guide=(args,names)=>names.has(args?.name)&&isDeepStrictEqual(args,{name:args.name})
 
+// A failed read is never evidence. A narrowly identified extra probe may
+// be omitted from the offer check, once, without changing the event log,
+// the observed records, or the tools the agent is authorized to execute.
+function failedRead(events,call,reason){
+ const {turn,step,callId}=call.data
+ if(!callId||!Number.isInteger(turn)||!Number.isInteger(step))return false
+ const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
+ if(hits.length!==1||events.indexOf(hits[0])<=events.indexOf(call))return false
+ const {message,turn:t,step:s}=hits[0].data,parts=message.content
+ if(t!==turn||s!==step||message.role!=='user'||message.source.kind!=='tool'||parts?.length!==1)return false
+ const result=parts[0]
+ return result?.type==='tool-result'&&result.isError===true&&result.toolCallId===callId&&
+  result.content?.length===1&&result.content[0]?.type==='text'&&result.content[0].text==='Error: '+reason
+}
+
+export function bindingOfferReads(raw,reads,events,observed){
+ if(!observed?.length||reads.length<2||reads.length>9||reads.some(e=>e.type!=='tool/call'))return reads
+ const last=reads.at(-1),argsOf=e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+ if(last.data?.name!=='public_data_query'||!events.includes(last))return reads
+ try{
+  const query=argsOf(last)
+  if(query?.operation!=='query')return reads
+  if(query.source==='tencent-history'&&failedRead(events,last,'该工具不在本轮已授权的范围内。')){
+   const before=reads.slice(0,-1),view=pricePlanningOffer(raw,before,observed)?.views[0]
+   if(view?.id!=='equity-drawdown'||before.some(e=>e.data.turn!==last.data.turn||e.data.step>=last.data.step))return reads
+   const symbol=JSON.parse(observed[0].args.parameters_json).symbols[0]
+   if(isDeepStrictEqual(JSON.parse(query.parameters_json),{symbol,limit:view.library.options.visibleBars}))return before
+  }
+  if(query.source!=='github-repo'||!projectHint(raw))return reads
+  const current=JSON.parse(query.parameters_json)
+  if(!isDeepStrictEqual(current,{repo:current.repo})||!observed.some(r=>isDeepStrictEqual(r.args,query)))return reads
+  const missed=reads.filter(e=>e.data.name==='public_data_query'&&failedRead(events,e,'来源暂不可用（HTTP 404）'))
+  if(missed.length!==1||missed[0].data.turn!==last.data.turn||missed[0].data.step>=last.data.step)return reads
+  const previous=argsOf(missed[0])
+  if(previous?.operation!=='query'||previous.source!=='github-repo')return reads
+  const rejected=JSON.parse(previous.parameters_json)
+  if(!isDeepStrictEqual(rejected,{repo:rejected.repo})||!correctedProject(raw,observed,rejected.repo,current.repo))return reads
+  return reads.filter(e=>e!==missed[0])
+ }catch{}
+ return reads
+}
+
 export function pricePlanningOffer(raw,reads,observed){
  if(!Array.isArray(reads)||reads.length>8)return
  let requested
  for(const event of reads){
   if(event.type!=='tool/call')return
   const {name,arguments:input}=event.data??{}
-  if(name==='research_workbench_source_catalog')continue
+  if(name==='research_workbench_source_catalog'){
+   if(requested)return
+   continue
+  }
   let args
   try{args=typeof input==='string'?JSON.parse(input):input}catch{return}
   if(name==='skill'&&guide(args,quoteGuides))continue
@@ -370,7 +415,7 @@ export function financialPagesOffer(raw,observed,tool){
 }
 
 export function workbenchBindings(raw,observed,tool){
- const pages=observed?.length&&financialPagesOffer(raw,observed,tool)
+ const pages=observed?.length?financialPagesOffer(raw,observed,tool):undefined
  if(pages?.views.length)return pages.views
  const prices=observed?.length?priceComparison(raw,observed):undefined
  if(prices?.views.length)return prices.views
@@ -607,14 +652,14 @@ export function continuePublicBindings(raw,reads,observed){
   .flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
  const params=v=>JSON.parse(v.parameters_json??'{}')
  let refetch=false,publisherWindow=false,queried=false,fetched=false
- const lookups=new Set()
+ const lookups=new Set(),seenRepos=new Set()
  try{
   for(const e of reads){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
    if(e.data.name==='web_fetch'){
-    if(result.views.length!==1||result.views[0].id!=='github-repositories'||queried||fetched||
-       !projectNameSearch(raw,args,requests,observed))return
+    if(result.views.length!==1||result.views[0].id!=='github-repositories'||fetched||
+       !projectNameSearch(raw,args,requests.filter(r=>!seenRepos.has(params(r).repo)),observed))return
     fetched=true
     continue
    }
@@ -651,7 +696,10 @@ export function continuePublicBindings(raw,reads,observed){
    if(args.source==='crossref'&&!same.length&&requests.length===1&&
       requests[0].source==='sciencedirect-online'&&namedJournal(raw,observed)?.publisher&&
       journalTitleProbe(receipt,observed.find(r=>r.args.source===requests[0].source)?.response?.coverage?.journal))continue
-   if(same.some(expected=>isDeepStrictEqual(actual,expected)))continue
+   if(same.some(expected=>isDeepStrictEqual(actual,expected))){
+    if(args.source==='github-repo')seenRepos.add(actual.repo)
+    continue
+   }
    // ScienceDirect's edition can contain fewer online-first records than
    // either limit. namedJournal checks the feed identity, timestamps,
    // sorting and exact min(total,limit) cardinality before offering a view.

@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { bindingOfferReads, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -597,11 +597,13 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     if (standalone && state.directBoard && state.projectSources && !human.resumedFromMessageId &&
         !pastedBlocks.length && currentUser>=0 &&
         tools.some(t=>t.name==='public_data_query')) {
-      const reads=events.slice(currentUser+1).filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
-      const prices=pricePlanningOffer(human.text,reads,observedSources)
+      const turnEvents=events.slice(currentUser+1)
+      const reads=turnEvents.filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      const offerReads=bindingOfferReads(human.text,reads,turnEvents,observedSources)
+      const prices=pricePlanningOffer(human.text,offerReads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
       if(prices?.views[0]?.id==='equity-drawdown')return bindingPlanningContext(request,tools,prices.views,
-        '一个可刷新的原生组件已支持日线、量价、收盘最大回撤和先后的峰谷日期。省略 compose。若还有未覆盖的要求可恢复完整规划。',prices.suggestion,true)
+        '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length)return bindingPlanningContext(request,tools,prices.views,
         '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true)
       if(!reads.some(e=>e.data?.name===CREATE_TOOL)&&/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
@@ -624,12 +626,12 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const retry=(!availableSources.length||reads[0]?.data?.name!==CREATE_TOOL)&&
         rejectedBindingPlan(human.text,reads,events.slice(currentUser+1),observedSources)
       if(retry)return bindingPlanningContext(request,tools,retry.views,[sourceDirectory,retry.note].filter(Boolean).join('\n'))
-      const continued=continuePublicBindings(human.text,reads,observedSources)
+      const continued=continuePublicBindings(human.text,offerReads,observedSources)
       if(continued)return bindingPlanningContext(request,tools,continued.views,[
         continued.note,!continued.suggestion&&sourceDirectory,
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'
       ].filter(Boolean).join('\n'),continued.suggestion,
-        verifiedBindingChoice(human.text,reads,continued.views,continued.suggestion))
+        verifiedBindingChoice(human.text,offerReads,continued.views,continued.suggestion))
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
         if(views.length||note)return bindingPlanningContext(request,tools,views,note)

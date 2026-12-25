@@ -70,7 +70,7 @@ function shortProjects(text){
 }
 export function projectHint(text){
  const names=shortProjects(text)
- if(names)return '先核对 '+names.map(([name])=>name).join('、')+' 的 GitHub 所有者。对每个已确定的完整仓库名分别调用 public_data_query，operation="query"，source="github-repo"，parameters_json 是只含 repo（owner/repo）的 JSON 字符串。若同名有歧义，先查证，不猜归属。核对齐后宿主可在一个面板里比较最后推送时间和星标数，逐个点回来源。最后一次推送不能表示期间提交次数。'
+ if(names)return '先核对 '+names.map(([name])=>name).join('、')+' 的 GitHub 所有者。对每个已确定的完整仓库名分别调用 public_data_query，operation="query"，source="github-repo"，parameters_json 是只含 repo（owner/repo）的 JSON 字符串。缺少所有者时可先查 GitHub 的公开仓库名搜索，按项目说明和用途辨别。若同名有歧义，先查证，不猜归属。核对齐后宿主可在一个面板里比较最后推送时间和星标数，逐个点回来源。最后一次推送不能表示期间提交次数。'
 }
 
 function observedProjects(text,observed){
@@ -109,19 +109,33 @@ function observedProjects(text,observed){
 // supplied project names. Search text or snippets never establish identity.
 // Retain a binding only for an owner lookup of these exact projects and
 // after all requested names have independently matched GitHub receipts.
-// The only accepted lookup URL is a public GitHub name search for
-// one of this turn's short names. Never follow a URL here or use its
-// contents to establish a binding. Direct repository receipts are required.
+// Accept a public name search or a look at the exact repository before
+// its structured query. Never fetch or trust web content in this check.
+// Every repository still needs a matching, independently verified receipt.
 export function projectNameSearch(text,args,requests,observed){
  if(typeof args?.url!=='string'||Object.keys(args).length!==1||args.url.length>500||
-    !args.url.startsWith('https://api.github.com/search/repositories?')||
-    !observedProjects(text,observed)||!requests.every(r=>r.source==='github-repo'))return false
+    !requests.length||!observedProjects(text,observed)||!requests.every(r=>r.source==='github-repo'))return false
+ const repos=requests.map(r=>JSON.parse(r.parameters_json).repo.toLowerCase())
+ const url=args.url.toLowerCase()
+ if(repos.some(name=>url==='https://api.github.com/repos/'+name||url==='https://github.com/'+name))return true
+ if(!args.url.startsWith('https://api.github.com/search/repositories?'))return false
  const u=new URL(args.url),p=u.searchParams
  if(u.hash||[...p.keys()].some(k=>!['q','sort','order','per_page'].includes(k)||p.getAll(k).length!==1)||
     (p.has('sort')&&p.get('sort')!=='stars')||(p.has('order')&&p.get('order')!=='desc')||
     (p.has('per_page')&&!/^(?:[1-9]|[12]\d|30)$/u.test(p.get('per_page'))))return false
  const term=/^([\w.-]{1,100})\s+in:name$/iu.exec(p.get('q')??'')?.[1]
- return !!term&&shortProjects(text).some(([name])=>name.toLowerCase()===term.toLowerCase())
+ return !!term&&repos.some(full=>full.split('/')[1]===term.toLowerCase())&&
+  shortProjects(text).some(([name])=>name.toLowerCase()===term.toLowerCase())
+}
+
+// Only an unqualified name can have a discarded owner candidate. A user
+// who supplied owner/name must never be redirected to an unrelated owner.
+export function correctedProject(text,observed,previous,current){
+ if(!repoName(previous)||!repoName(current)||previous.toLowerCase()===current.toLowerCase()||
+    !observedProjects(text,observed))return false
+ const name=previous.split('/')[1].toLowerCase()
+ return current.split('/')[1].toLowerCase()===name&&
+   shortProjects(text).some(([word])=>word.toLowerCase()===name)
 }
 
 export function projectLookup(text,search,requests,observed){
@@ -143,6 +157,7 @@ export function projectLookup(text,search,requests,observed){
  const tokens=terms.map(t=>t.replace(/^["“]([\w./-]+)["”]$/u,'$1'))
  allowed.add('github.com')
  allowed.add('stars')
+ if(text.includes('开源'))allowed.add('开源')
  if(/语音(?:识别|转写)|自动转写|\bASR\b/iu.test(text))
   for(const word of ['asr','speech','recognition','语音识别','语音转写'])allowed.add(word)
  const matched=new Set(tokens.map(t=>t.split('/').at(-1)).filter(t=>slugs.has(t)))
