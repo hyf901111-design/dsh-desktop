@@ -8,10 +8,19 @@ const toSymbol=code=>code.slice(7).toLowerCase()+code.slice(0,6)
 const compact=v=>String(v).normalize('NFKC').replace(/\s/gu,'').toUpperCase()
 const numberOf=n=>Number(n)||'〇一二三四五六七八九十'.indexOf(n.replace('两','二'))
 
+// A closed-day display rule can describe the very same rolling close.
+// Accept a complete clause only: a weekend schedule or an extra lookback
+// still needs general planning. No date may be inferred from the weekday.
+const afterClose=/(?:盘后|收盘后|收市后)(?:再|定时|自动|统一|各)?(?:更新|刷新|同步|检查)/u
+function closingDisplay(text){
+ if(!afterClose.test(text))return text
+ return text.replace(/(^|[，,。;；!?！？])(?:遇到?|逢|如果是|若是)?(?:周末(?:(?:和|及|或|、)节假日)?|休市日?|非交易日|节假日)(?:时)?(?:就|仍|则|继续)?(?:看|显示|用|保留|沿用|查看)(?:上一个?|上个|最近(?:一个?)?|最后一个?)(?:(?:交易日|开市日)(?:的?(?:数据|行情|收盘(?:价|数据|行情)))?|的?收盘(?:价|数据|行情))(?:就好|即可|就行)?(?=$|[，,。;；!?！？])/gu,'$1')
+}
+
 // Only contract the planning menu when each requested issuer, displayed
 // field and cadence is covered. Leave unfamiliar requirements open.
 function coversFunds(request,instruments){
- let text=compact(request)
+ let text=closingDisplay(compact(request))
  // Only remove a fund name adjacent to its own code. A name verified
  // elsewhere in the same batch cannot validate a swapped pair.
  for(const {name,code} of instruments){
@@ -32,9 +41,10 @@ function coversFunds(request,instruments){
  }
  const terms=[
   /^[\s,.;:?!。、()·]+/u,
+  /^(?:[只仅]在(?=(?:每个?)?交易日)|上一个|当天|当日|顺便|哪个|成交了?多少(?:钱|金额)|排(?:一下)?(?=[,。;]|$))/u,
   /^(?:请|帮我|我想|想|创建|生成|做|建|搭|一个|个|一页|一个页面|工作台|研究|看板|观察|盯一下|看|场内|上|基金|ETF|[一二两三四五六七八\d]只)/u,
   /^(?:同一只|同只|同一行|一行|并排|旁边|列出|放在|放|显示|点开|展开|查看|保留|带上|带|排序|排行|排名|从高到低|降序|比较|对比|核对|核实|成交金额|成交额|涨跌幅|收盘价|最新价|现价|成交最活跃|最多|最高|最大|最活跃|谁|哪一?只)/u,
-  /^(?:证券简称|名称|简称|代码|日期|数据|出处|来源|报价时间|开市日|自然日|交易日|交易日期|最近|最新|最后|上一个|每个|每|每日|收盘后|收市后|盘后|收盘|更新|刷新|同步|自动|统一|检查|仅|定时)/u,
+  /^(?:证券简称|名称|简称|代码|日期|数据|出处|来源|报价时间|开市日|自然日|交易日期?|最近|最新|最后|每个|每|每日|收盘后|收市后|盘后|收盘|更新|刷新|同步|自动|统一|检查|仅|定时)/u,
   /^(?:不(?:用|要|必)?|无需|别)(?:在)?(?:盘中|实时)(?:拉取?行情|刷新|更新|盯(?:盘)?|监控|数据|行情)?/u,
   /^(?:腾讯(?:公开)?行情|腾讯财经|TUSHARE|FUND_DAILY|TRADE_CAL|SSE|交易日历|日历|日线|行情|二十个|20个|至今天|到今天|一次|只用(?=TUSHARE)|全部(?=代码)|都查|先用)/u,
   /^(?:各自|每只|这|各|和|的|按|与|及|用|加上|附|把|都|要|再)/u
@@ -60,10 +70,10 @@ export function fundCloseScope(request){
  // explicit name check. Do not send symbols elsewhere for a single-source request.
  const scoped=/腾讯/u.test(text)?text.replace(/(?:收盘行情|收盘数据|日线)(?:仅|只)用Tushare/giu,''):text
  if(/(?:只|仅|严格|必须|务必)(?:能|限)?(?:用|采用|从|取自|通过|查询|选择|访问|依赖|允许|限)|数据源|仅限|来源限定|专用|手动|快照|提醒|导出|下载|新闻|公告|来源于|https?:|(?:只|仅|限)(?:从|用|通过)?Tushare|Tushare以外|其它来源|其他来源/iu.test(scoped))return
- const raw=text.replace(/(?:不(?:用|要|必)?|无需|别)(?:在)?(?:盘中|实时)(?:拉取?行情|刷新|更新|盯(?:盘)?|监控|数据|行情)?/gu,'')
- if(/(?:不(?:要|用|必|再)?|别|无需|拒绝|禁止|排除|除外|忽略|仅供|模拟|虚构|测试数据|指定来源|指定数据源|人工|附件|文档|已上传|https?:|实时|盘中|分钟|分时|走势|图表|曲线|拆成|分别做|[多分]页|页签|明细表|日线明细|净值|折溢价|换手|趋势|净申购|做图|卡片|额外|另做|分开做|之内|成交量|申赎|资金|市值|振幅|前复权|后复权|估值|板块|港股|美股|北交|指数点位|[上下本]周|[上下本]月|周末|节假日)|\d{4}(?:年|[-/.]\d)|\d{1,2}月\d|(?:截止|截至|固定|指定日期)|\d{1,2}[:点]\d?|(?:近|过去|连续|最近)[二两三四五六七八九\d]+(?:个)?交易日/iu.test(raw))return
+ const raw=closingDisplay(text).replace(/(?:不(?:用|要|必)?|无需|别)(?:在)?(?:盘中|实时)(?:拉取?行情|刷新|更新|盯(?:盘)?|监控|数据|行情)?/gu,'')
+ if(/(?:不(?:要|用|必|再)?|别|无需|拒绝|禁止|排除|除外|忽略|仅供|模拟|虚构|测试数据|指定来源|指定数据源|人工|附件|文档|已上传|https?:|实时|盘中|分钟|分时|走势|图表|曲线|拆成|分别做|[多分]页|页签|明细表|日线明细|净值|折溢价|换手|趋势|净申购|做图|卡片|额外|另做|分开做|之内|成交量|申赎|资金|市值|振幅|前复权|后复权|估值|板块|港股|美股|北交|指数点位|[上下本]周|[上下本]月|周末|节假日|非交易日|休市)|\d{4}(?:年|[-/.]\d)|\d{1,2}月\d|(?:截止|截至|固定|指定日期)|\d{1,2}[:点]\d?|(?:近|过去|连续|最近)[二两三四五六七八九\d]+(?:个)?交易日/iu.test(raw))return
  if(/(?:按|根据|按其|按各自的?)?(?:涨跌幅|收盘价|净值|最新价)(?:从高到低|降序|排名|排序|最高|最低)|升序|从低到高|(?:最低|最少|最小)的?(?:成交|基金)/u.test(raw))return
- const when=/(?:盘后|收盘后|收市后)(?:再|定时|自动|统一|各)?(?:更新|刷新|同步|检查)/u.test(raw)
+ const when=afterClose.test(raw)
  if(/(?:交易日|盘后|收盘后|收市后)(?:以前|之前)|(?:每晚|下午|凌晨|上午)|日内|下一交易日/u.test(raw))return
  if(!when&&/每(?:天|日|个?交易日)|更新|刷新|跟踪|定时|同步/u.test(raw))return
  const symbols=[...text.matchAll(/(?<!\d)(\d{6})(?!\d)/gu)].map(m=>m[1])
