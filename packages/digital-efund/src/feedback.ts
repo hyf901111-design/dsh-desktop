@@ -1,3 +1,5 @@
+import { mentions } from '../tools/address.mjs'
+import type { Identity } from './identity'
 import { arrow, resizeDraft } from './compose'
 import { esc, type Feedback, type Task } from './collaboration'
 import { portrait } from './portraits'
@@ -21,7 +23,7 @@ export class FeedbackBox {
   private create = false
   private composing = false
   private changed = 0
-  private members?: HTMLButtonElement
+  private audience: Identity[] = []
   constructor(
     signal: AbortSignal,
     private send: (change: Feedback) => Promise<void>,
@@ -33,14 +35,6 @@ export class FeedbackBox {
       this.form.classList.add('composer')
       this.submit.classList.add('send')
       this.submit.innerHTML = arrow
-      this.members = document.createElement('button')
-      this.members.type = 'button'
-      this.members.dataset.room = 'members'
-      this.members.setAttribute('aria-label', '选择群聊成员')
-      this.members.setAttribute('aria-haspopup', 'dialog')
-      this.members.setAttribute('aria-expanded', 'false')
-      this.members.setAttribute('aria-controls', 'panel')
-      this.edit.before(this.members)
       this.form.append(this.submit)
     }
     // The client intentionally blocks native form navigation in both frames.
@@ -180,6 +174,7 @@ export class FeedbackBox {
     this.changed = edits.length
     this.resize(this.input)
     this.buttons()
+    this.address()
     if (!edited) return
     if (this.create) this.shareDraft?.(this.input.value)
     else if (this.job && !this.sample && !this.form.hidden)
@@ -219,9 +214,8 @@ export class FeedbackBox {
     sample: boolean,
     allowed: boolean,
     create: boolean,
-    total = 0,
+    people: Identity[] = [],
     note?: MeetingDraft,
-    groupSize?: number,
   ) {
     const revision = job?.interventions?.length ?? 0
     const switched = this.job?.id !== job?.id || this.sample !== sample || this.create !== create
@@ -255,13 +249,9 @@ export class FeedbackBox {
       this.dirty()
     }
     this.edit.hidden = create
-    if (this.members) {
-      this.members.hidden = !create || total < 2
-      this.members.title = groupSize ? '调整 ' + groupSize + ' 位参与成员' : '选择参与成员，默认发给全部 ' + total + ' 位'
-      this.members.textContent = groupSize ? '小组 ' + groupSize + ' 位' : '全体 ' + total + ' 位'
-    }
+    this.audience = people
     this.input.placeholder = create
-      ? '写下协作任务，@ 提及成员…'
+      ? '以分身发言，@ 指定谁回答…'
       : job?.summary
         ? '继续讨论或调整成果…'
         : '提意见或补充需求…'
@@ -276,7 +266,14 @@ export class FeedbackBox {
         : job
           ? '发给 ' + job.parts.length + ' 位，所属用户可见'
           : ''
+    this.address()
     this.buttons()
+  }
+  private address() {
+    if (!this.shareDraft || !this.audience.length || this.form.hidden) return
+    const {ids,error} = mentions(this.input.value,this.audience)
+    get('audience').textContent = error ? '请选成员' : ids.some(id=>this.audience.some(p=>p.mine && p.id===id))
+      ? '私下委派 · 静音' : ids.length ? '请 '+ids.length+' 位回应' : this.create ? '' : '发给 '+this.audience.length+' 位参会者'
   }
   private async post() {
     if (this.form.hidden || this.busy || this.composing || this.submit.disabled) return

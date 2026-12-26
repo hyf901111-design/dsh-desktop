@@ -88,7 +88,7 @@ export class OfficeDrafts {
   sent(body: Record<string, unknown>, id: string) {
     if (body.version !== this.version || !Array.isArray(body.jobs)) return
     const job = body.jobs.find((item) => item.id === id)
-    const target = job?.source === 'broadcast' ? '@broadcast' : job?.target
+    const target = job?.source === 'broadcast' ? '@broadcast' : job?.source === 'self' ? job.parts[0]?.agent.id : job?.target
     if (!job || this.texts.get(target)?.trim() !== job.text) return
     if (target === '*') {
       // A matching message with a different audience is a different draft.

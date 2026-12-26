@@ -45,6 +45,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   signal.instanceMatrix.setUsage(T.DynamicDrawUsage)
   staff.add(signal)
   const dot = new T.Matrix4()
+  let voiceIndex = -1
   const figures: Figure[] = []
   const floors = new Floors()
   function discard({ rig, shadow }: Figure) {
@@ -141,7 +142,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         selected.visible = true
         selected.position.set(p.x, ground + 0.013, p.z)
       }
-      animate(rig, style, w, time, speaker)
+      animate(rig, style, w, time, speaker, i===voiceIndex)
       // Keep depth-tested marks for the first-person view. The client uses
       // one screen-size mark in the overhead view, even at a distance.
       const speaking =
@@ -198,5 +199,5 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     const worker = floors.visible.workers[index]
     if (worker && !worker.journey && !worker.conversing) worker.greetAt = worker.lastFrame
   }
-  return { assign, update, pick, remove, head, otherHeads, greet }
+  return { assign, update, pick, remove, head, otherHeads, greet, voice(index:number) { voiceIndex=index } }
 }

@@ -1,8 +1,10 @@
+import type { Identity } from './identity'
 import { groupSpeech, timeline } from './chat-timeline'
 import { reportBody, reviewNote } from './report'
 import { portrait } from './portraits'
 import {
   active,
+  chatTurn,
   advanceLabel,
   changedReport,
   reportTitle,
@@ -198,9 +200,35 @@ function timelineEnd(job: Task, connected: boolean) {
 
 // Separate requests and direct assignments are shown to the requester
 // in one timeline. Unlike a meeting they never share replies with the group.
-function workTimeline(job: Task, connected: boolean) {
-  const say = timeline()
-  const question = say({ at: job.created, text: job.text })
+function workTimeline(job: Task, connected: boolean, self?:Identity, earlier=false) {
+  const say = timeline(self)
+  const assignment = job.intent === 'delegate'
+  const caption = assignment ? '私下委派' : job.intent === 'notice' ? '仅通知' : undefined
+  const question = say({ at: job.created, text: job.text, instruction:assignment, caption })
+  if (chatTurn(job)) {
+    let content = question
+    for (const p of job.parts) {
+      if (p.consultation && self) content += say({at:job.parts[0].answeredAt ?? job.created,
+        sender:self, caption:'向'+p.agent.owner+'咨询',text:p.consultation})
+      if (p.answer) content += say({at:p.answeredAt ?? job.created,sender:p.agent,text:p.answer,
+        response:p.id,group:!earlier && !assignment})
+      if (p.ownerReply) content += say({at:p.answeredAt ?? job.created,sender:p.agent,owner:true,text:p.ownerReply})
+      if (!p.answer && !active(p)) {
+        content += '<p class="note">'+esc(p.error || labels[p.status])+'</p>'
+        if (!earlier && !job.stopped && !job.paused && ['failed','overdue'].includes(p.status))
+          content += '<button type="button" class="action" data-room="retryPart" data-part="'+esc(p.id)+'">'+
+            (p.status === 'overdue' ? '重新检查答复' : '重试')+'</button>'
+      }
+    }
+    if (job.held) content += '<p class="note">'+esc(job.held)+'</p>'
+    if (job.summary) content += say({at:job.reportedAt ?? job.created,sender:job.parts[0].agent,
+      caption:'汇总答复',text:job.summary})
+    if (job.summaryError) content += '<p class="caution">'+esc(job.summaryError)+'</p>' +
+      (earlier ? '' : '<button type="button" data-room="summarize">重新汇总</button>')
+    if (assignment && !earlier && !job.stopped && !job.paused && !done(job))
+      content += '<button type="button" class="action" data-room="stop">停止委派</button>'
+    return content
+  }
   const replies = job.parts.filter(p => p.answer || p.ownerReply).sort(byTime).map(p =>
     (p.answer ? groupSpeech(say, p, job.created, true) : '') +
     (p.ownerReply ? say({ at: p.answeredAt ?? job.created, sender: p.agent, owner: true, text: p.ownerReply }) : ''),
@@ -249,11 +277,12 @@ function deliveryIssues(job: Task, seats: Reply[], blocked: boolean, canPost: bo
 
 export function transcript(
   job: Task | undefined, tab: Reading, connected: boolean, stream = false, canPost = false,
+  self?:Identity, earlier=false,
 ): string {
   if (!job)
     return `<div class="room-empty">${sound}<strong>还没有会议</strong>
   <div>${connected ? '在底部输入任务，选择「开会协作」。' : '可以先看看大家如何讨论和分工。<br>演练使用虚构角色，不会发送消息。'}</div></div>`
-  if (stream && job.mode !== 'meeting') return workTimeline(job, connected)
+  if (stream && job.mode !== 'meeting') return workTimeline(job, connected,self,earlier)
   const talk = discussion(job)
   const speeches = talk.filter((p) => p.answer).sort(byTime)
   const contributions = job.parts.filter((p) => p.answer).length
@@ -273,7 +302,7 @@ export function transcript(
           : inDebate(job) && !speeches.length
             ? '正在等待第一位发言…'
             : ''
-    const say = stream ? timeline() : undefined
+    const say = stream ? timeline(self) : undefined
     const blocked = stream && noDiscussion(job)
     return (
       (say ? say({ at: job.created, text: job.text }) : '') +

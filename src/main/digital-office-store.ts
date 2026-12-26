@@ -90,7 +90,7 @@ export class DigitalOfficeStore {
         // when the window closes before the IPC response comes back.
         const draft = this.draft(owner,org,id)
         if (submitted === 'message') {
-          const target = job.source === 'broadcast' ? '@broadcast' : job.target
+          const target = job.source === 'broadcast' ? '@broadcast' : job.source === 'self' ? job.parts[0]?.agent.id : job.target
           draft.texts = draft.texts.filter(([key,text]) => key !== target || text.trim() !== job.text ||
             (key === '*' && draft.group && JSON.stringify(draft.group) !== JSON.stringify(job.parts.map(p=>p.agent.id))))
           if (!draft.texts.some(([key]) => key === '*')) delete draft.group

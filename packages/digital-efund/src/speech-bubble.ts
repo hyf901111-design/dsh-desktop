@@ -6,8 +6,8 @@ import type { Speech } from './quick-chat'
 type Staff = ReturnType<typeof makeStaff>
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
-// This overlay is only for a selected person's own reply. It never consumes
-// a meeting transcript, another owner's reply, or unsent input.
+// A live spoken turn temporarily takes precedence over the selected peer.
+// Its lifetime is controlled by the host, not by the chat history.
 export class SpeechBubble {
   private element = document.getElementById('quick-reply')!
   private point = new Vector3()
@@ -28,7 +28,7 @@ export class SpeechBubble {
   }
   private expire(ms: number) {
     clearTimeout(this.timer)
-    if (this.current?.kind !== 'waiting')
+    if (!this.current?.live && this.current?.kind !== 'waiting')
       this.timer = window.setTimeout(() => {
         this.shown = false
         this.element.hidden = true
@@ -68,8 +68,9 @@ export class SpeechBubble {
     el.querySelector('span')!.textContent = excerpt
     el.dataset.kind = speech.kind
     const pause = /[。！？…!?.,，；：]$/.test(excerpt) ? '' : '。'
-    el.setAttribute('aria-label', speech.name + '，' + excerpt + pause + '查看单聊记录')
-    el.title = '查看与' + speech.name + '的单聊'
+    const action = speech.live ? (speech.peer ? '查看单聊记录' : '查看办公室对话') : '查看与' + speech.name + '的单聊'
+    el.setAttribute('aria-label', speech.name + '，' + excerpt + pause + action)
+    el.title = action
     if (!this.reduced.matches && (speech.kind === 'reply' || speech.kind === 'hello')) this.staff.greet(index)
     this.shown = true
     this.expire(speech.kind === 'hello' ? 4300 : 13500)

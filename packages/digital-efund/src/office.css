@@ -1516,3 +1516,42 @@ body:has(#panel:not([hidden])) #speech-balloon {
     flex: 1 0 70px;
   }
 }
+
+#quick-mentions {
+  position:absolute;
+  left:min(114px, 8%);
+  bottom:calc(100% + 8px);
+  width:min(298px, 92%);
+  max-height:min(320px, calc(100dvh - 90px - var(--pad)));
+  z-index:4;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:6px;
+  color:var(--glass-text);
+  background:var(--glass-bg, var(--compose-bg));
+  border:1px solid var(--glass-border);
+  border-radius:14px;
+  backdrop-filter:blur(24px);
+  box-shadow:0 6px 22px #0002;
+}
+#quick-mentions button {
+  display:flex;
+  width:100%;
+  justify-content:flex-start;
+  gap:9px;
+  padding:6px;
+  border-radius:9px;
+  font:400 14px/1.4 var(--ui-font);
+}
+#quick-mentions button:is(:hover,[aria-selected=true]){background:var(--compose-hover)}
+#quick-mentions small { margin-left:auto; padding:5px; font-size:12px; color:var(--compose-muted) }
+#quick-mentions .portrait img { max-width:29px }
+#composer:has(#quick-at:not([hidden])) { grid-template-columns:auto minmax(0,1fr) 26px 30px; }
+#composer #quick-at {
+  width:26px; height:28px; padding:0; border-radius:6px;
+  font:500 17px/1 var(--ui-font); color:var(--glass-muted);
+}
+#composer #quick-at:is(:hover,[aria-expanded=true]) { background:var(--compose-hover); color:var(--glass-text); }
+#quick-mentions {background:var(--reply-bg);left:auto;right:0}
+#quick-mentions>small { display:block;padding:5px 7px }
+#quick-mentions button small { flex:none;font-size:11px }

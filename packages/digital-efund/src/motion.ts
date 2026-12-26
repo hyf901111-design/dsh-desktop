@@ -39,7 +39,7 @@ function small(bone: T.Bone, amount: number) {
 const legPole = v(0, 0, 1)
 const ease = (a: number, b: number, d: number, e: number, t: number) => ramp(a, b, t) * (1 - ramp(d, e, t))
 
-export function animate(rig: Rig, style: Look, actor: Worker, time: number, speaker?: Worker) {
+export function animate(rig: Rig, style: Look, actor: Worker, time: number, speaker?: Worker, voicing = false) {
   const p = actor.pose,
     kind = p.place.kind,
     phase = actor.phase
@@ -52,7 +52,7 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const work = kind === 'work' ? effort : 0
   const talk =
     kind === 'meeting' || (actor.conversing && (kind === 'visit' || kind === 'welcome')) || kind === 'present'
-  const speaking =
+  const speaking = voicing ||
     talk &&
     (kind === 'meeting' || kind === 'present'
       ? speaker === actor

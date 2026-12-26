@@ -75,7 +75,7 @@ export function revise(job, data, roster) {
     const { ids, error } = mentions(text, roster)
     ensure(!error,error)
     if (ids.length) {
-      ensure(!roster.some(p=>p.mine && ids.includes(p.id)), '私下委派请在广播中 @ 自己，原指令不会发到会议。')
+      ensure(!roster.some(p=>p.mine && ids.includes(p.id)), '私下委派请在场景输入框中 @ 自己，原指令不会发到会议。')
       participants = job.parts.filter(p=>ids.includes(p.agent.id))
       ensure(participants.length === ids.length, '只能 @ 本轮参会者。')
       ensure(affected.every(p=>ids.includes(p.agent.id)), '本次仅能调整 @ 成员的分工。')

@@ -332,10 +332,10 @@ export class Office {
       mode = routing.mode
     } else if (source !== undefined) {
       ensure(source === 'direct' && !team && members === undefined && roster.some(a => a.id === target && !a.mine),
-        '委派自己的分身，请在广播中 @ 自己。')
+        '委派自己的分身，请在输入框中 @ 自己。')
       const mention = mentions(text,roster)
       ensure(!mention.error && (!mention.ids.length || (mention.ids.length === 1 && mention.ids[0] === target)),
-        '请在广播里 @ 对应的分身，避免私聊误发。')
+        '请先选择「和大家说」再 @ 对应的分身，避免私聊误发。')
     } else if (members !== undefined) {
       ensure(
         target === '*' && Array.isArray(members) && members.length >= 2 && members.length <= roster.length,
@@ -439,6 +439,7 @@ export class Office {
       const task = this.pending.get(data.id) ?? this.jobs.find((item) => item.id === data.id)
       ensure(!task || task.officeSession === data.officeSession, '会话已切换，请返回原会话继续。', 409)
     }
+    let posted
     switch (data.action) {
       case 'status':
         // Time alone can enable the explicit partial-progress control.
@@ -556,6 +557,7 @@ export class Office {
         this.changed(plan,'message')
         this.pending.delete(plan.id)
         this.jobs.push(plan)
+        posted = {id:plan.id, event:plan.id, text:plan.intent === 'delegate' ? '' : plan.text}
         this.dispatch()
         break
       }
@@ -618,6 +620,7 @@ export class Office {
           job.parts.forEach((part,i) => Object.assign(part,progress[i]))
           throw error
         }
+        posted = {id:job.id,event:data.request,text:data.text?.trim() ?? ''}
         this.dispatch()
         break
       }
@@ -779,7 +782,9 @@ export class Office {
       default:
         throw new Notice('不支持的操作。')
     }
-    return this.snapshot()
+    // A one-shot receipt, never included in snapshots, checkpoints or
+    // repeated approvals. Reading history must not make a character speak.
+    return posted ? {...this.snapshot(),posted} : this.snapshot()
   }
   dispatch() {
     if (this.closed || this.expired) return

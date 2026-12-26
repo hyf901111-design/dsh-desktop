@@ -3,7 +3,7 @@ import type { Tour, Subject } from './camera'
 import type { OfficeState } from './chat'
 import type { makeStaff } from './actors'
 import { waitingForCompany, type FloorProgress } from './meeting'
-import { changedReport, discussion, done, noDiscussion, received, reportTitle, type Task } from './collaboration'
+import { chatTurn, changedReport, discussion, done, noDiscussion, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
 import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
@@ -82,7 +82,7 @@ export class Room {
       this.sideVisible = false
       port.onmessage = ({ data }) => {
         if (data?.kind === 'teamDraft') {
-          if (this.sideVisible && !this.job) this.chat().setTeamDraft(data.value)
+          if (this.sideVisible && (!this.job || chatTurn(this.job))) this.chat().setTeamDraft(data.value)
           return
         }
         if (data?.thread) {
@@ -146,7 +146,7 @@ export class Room {
     )
   }
   shareDraft(value: string) {
-    if (!this.job) this.side?.postMessage({ kind: 'teamDraft', value })
+    if (!this.job || chatTurn(this.job)) this.side?.postMessage({ kind: 'teamDraft', value })
   }
   get isOpen() {
     return this.focused
@@ -186,13 +186,8 @@ export class Room {
           this.chat().readMeeting(req.id)
         }
         break
-      case 'members':
-        // Picking recipients is local to the composer, even during a room close-up.
-        if (!desktop) this.close()
-        this.chat().participants()
-        break
       case 'locate':
-        if (!req.id || !this.job?.parts.some((p) => p.agent.id === req.id)) return
+        if (!req.id || !(chatTurn(this.job) ? this.state.people?.some(p=>p.id===req.id) : this.job?.parts.some((p) => p.agent.id === req.id))) return
         if (this.sample) this.open()
         else {
           this.close()
@@ -245,7 +240,7 @@ export class Room {
         return
       case 'post': {
         const change = req.change
-        if (!change.id && !this.job && this.state.connected) {
+        if (!change.id && (!this.job || chatTurn(this.job)) && this.state.connected) {
           this.close()
           await this.chat().propose(change.text)
           return
@@ -285,10 +280,9 @@ export class Room {
       : this.state.working
     this.staff.assign(actors, this.state.selected, busy, job)
     const speech = this.sample ? undefined : this.state.speech
-    this.reply.bind(
-      speech,
-      actors.findIndex((person) => person.id === speech?.id),
-    )
+    const index = actors.findIndex(person=>person.id===speech?.id)
+    this.staff.voice(speech?.live ? index : -1)
+    this.reply.bind(speech,index)
     this.signature = '-'
     if (this.isOpen || this.side) this.render()
     this.request()
@@ -364,6 +358,13 @@ export class Room {
     const current = this.progress?.id === job.id ? this.progress : undefined
     if (job.stopped) return '已停止'
     if (job.paused) return '协作已暂停'
+    if (chatTurn(job)) {
+      if (job.intent === 'notice') return ''
+      if (job.writing) return '分身正在整理答复'
+      if (done(job)) return ''
+      if (job.intent === 'delegate' && job.parts.length === 1) return '分身正在处理'
+      return '等待' + job.parts.at(-1)!.agent.owner + '回应'
+    }
     if (noDiscussion(job)) return '讨论未完成'
     const count = received(job)
     if (job.writing) return '正在汇总'
@@ -436,9 +437,11 @@ export class Room {
     const value: PaneState = {
       job,
       starting: this.starting,
-      audience: job ? job.parts.map((p) => p.agent) : (this.state.group ?? this.state.people),
+      self: this.state.people?.find(p=>p.mine),
+      prior: chatTurn(job) ? this.state.topics.slice(0,this.state.topics.indexOf(job!)).filter(chatTurn).slice(-40) : undefined,
+      audience: job && !chatTurn(job) ? job.parts.map((p) => p.agent) : this.state.people,
       total: this.state.total,
-      draft: !job && this.state.connected ? this.chat()?.teamDraft() : undefined,
+      draft: (!job || chatTurn(job)) && this.state.connected ? this.chat()?.teamDraft() : undefined,
       groupSize: this.state.group?.length,
       faces: !job && this.state.connected ? (this.state.group ?? this.state.people ?? this.state.visible).slice(0, 3) : undefined,
       sample: !!this.sample,
@@ -557,7 +560,7 @@ export class Room {
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
     if (this.isOpen || this.side) this.status()
     this.balloon()
-    this.reply.frame(this.tour.camera, this.isOpen || !!this.sample)
+    this.reply.frame(this.tour.camera, (this.isOpen && !this.state.speech?.live) || !!this.sample)
     // The right conversation already shows this status and offers “看现场”.
     // Keep the room shortcut available when reading another tab or a private chat.
     const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active

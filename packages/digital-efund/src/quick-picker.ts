@@ -1,3 +1,4 @@
+import { broadcastId } from '../tools/address.mjs'
 import { esc } from './collaboration'
 import { focusControl } from './desktop'
 import type { Identity } from './identity'
@@ -66,10 +67,15 @@ export function quickPicker(
   function toggle(people: Identity[], current: string | undefined, drafts: Map<string, string>) {
     if (!popup.hidden) return close()
     search.value = ''
-    list.innerHTML = people.map((person, i) => {
+    const self = people.find(p=>p.mine)
+    list.innerHTML = (self ? `<button type="button" role="option" tabindex="-1" aria-selected="${current === broadcastId}"
+      id="quick-broadcast" data-peer="${broadcastId}" data-search="和大家说 全体 办公室 所有人 我的分身">
+      <span class="portrait" aria-hidden="true">${portrait(self)}</span><span class="clip">和大家说</span>
+      <small>${drafts.get(broadcastId)?.trim() ? '草稿' : people.length + ' 位'}</small>
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m2 8 4 4 8-8"/></svg></button>` : '') + people.filter(person=>!person.mine).map((person, i) => {
       const label = name(person)
       const terms = [label, person.owner, person.mine ? '我的' : ''].join(' ').normalize('NFKC').toLowerCase()
-      const note = drafts.get(person.id)?.trim() ? '草稿' : person.mine && !label.includes('（我）') ? '我' : ''
+      const note = drafts.get(person.id)?.trim() ? '草稿' : '单聊'
       return `<button type="button" role="option" tabindex="-1" aria-selected="${current === person.id}"
         id="quick-person-${i}" data-peer="${esc(person.id)}" data-search="${esc(terms)}">
         <span class="portrait" aria-hidden="true">${portrait(person)}</span>

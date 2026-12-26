@@ -15,12 +15,14 @@ function clock(ms: number) {
 
 // Produce the same reading order, compact runs of messages and avatar layout
 // as the client's group chat, inside the isolated conversation document.
-export function timeline() {
+export function timeline(self?: Identity) {
   let prior: MessageStamp | undefined
   return function message(options: {
     at: number
     text: string
     sender?: Identity
+    instruction?: boolean
+    caption?: string
     owner?: boolean
     response?: string
     tail?: string
@@ -28,13 +30,15 @@ export function timeline() {
     group?: boolean
     forward?: boolean
   }) {
-    const { at, sender, text, owner, group, response, tail, changes } = options
-    const stamp = { senderId: sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
+    const { at, text, owner, group, response, tail, changes } = options
+    const mine = !options.sender
+    const sender = options.sender ?? (options.instruction ? undefined : self)
+    const stamp = { senderId: !mine && sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
     const { showTime, continued } = groupMessage(stamp, prior)
     prior = stamp
     const when = showTime ? '<time class="im-time-divider">' + clock(at) + '</time>' : ''
     const name = sender ? (owner ? sender.owner + '（本人）' : sender.name) : '我'
-    const who = sender?.mine && !owner ? '我的' : ''
+    const who = options.caption ?? (sender?.mine && !owner && !mine ? '自主回应' : '')
     const avatar =
       !sender || owner
         ? '<span aria-hidden="true" class="im-message-avatar self">' +
@@ -52,11 +56,11 @@ export function timeline() {
             '</button>'
           : '<span class="im-message-avatar portrait">' + portrait(sender) + '</span>'
     const label =
-      sender && !continued
+      (sender || options.instruction) && !continued
         ? '<div class="im-sender"><strong>' +
           esc(name) +
           '</strong>' +
-          (who && group ? '<span>' + esc(who) + '</span>' : '') +
+          (who ? '<span>' + esc(who) + '</span>' : '') +
           '</div>'
         : ''
     const reply =
@@ -80,7 +84,7 @@ export function timeline() {
       '<article class="im-message' +
       (group && sender ? ' speech' : changes !== undefined ? ' amendment' : '') +
       '" data-mine="' +
-      !sender +
+      mine +
       '" data-continued="' +
       continued +
       '"' +
@@ -103,8 +107,8 @@ export function timeline() {
   }
 }
 
-export function directHistory(jobs: Task[]) {
-  const say = timeline()
+export function directHistory(jobs: Task[], self?:Identity) {
+  const say = timeline(self)
   return jobs
     .map((job) => {
       const p = job.parts[0]

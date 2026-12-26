@@ -11,6 +11,7 @@ export type Reply = {
   answeredAt?: number
   arrival?: number
   ownerReply?: string
+  consultation?: string
   calculationNote?: string
   deferred?: boolean
 }
@@ -32,6 +33,12 @@ export type Task = Turn & {
   past?: Turn[]
   id: string
   target: string
+  source?: 'broadcast' | 'team' | 'direct' | 'self'
+  intent?: 'notice' | 'broadcast' | 'mention' | 'delegate'
+  audience?: string[]
+  helper?: Identity
+  help?: boolean
+  held?: string
   subset?: boolean
   text: string
   mode: string
@@ -59,6 +66,10 @@ export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'r
     received: job.parts.filter((p) => p.status === 'answered' && p.answer).map((p) => p.id),
   }
 }
+// Short turns keep the room composer available. A meeting has its own
+// revision-bound composer and a split task its own deliverable controls.
+export const chatTurn = (j?:Task) => !!j && !!j.source && (j.intent === 'delegate' ||
+  j.intent === 'notice' || (j.mode === 'same' && j.parts.length === 1))
 export const received = (job: Task) => job.parts.filter((p) => p.answer).length
 export const summarySize = (job: Task) => job.summaryCount ?? received(job)
 export const changedReport = (job: Task) => !!job.summary && received(job) > summarySize(job)

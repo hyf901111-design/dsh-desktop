@@ -16,8 +16,8 @@ function officeMention(field: HTMLTextAreaElement) {
   return token && { ...token, from: start + token.from, to: caret }
 }
 
-// Mentions address people in the text. Only the member picker can change
-// the audience. Replacing or removing a mention never widens that audience.
+// The picker inserts a visible address. The main process resolves it again
+// against its own authenticated roster before any message is sent.
 export class Mentions {
   private field = document.getElementById('opinion') as HTMLTextAreaElement
   private pop = document.createElement('div')
@@ -26,11 +26,12 @@ export class Mentions {
   private matches: Identity[] = []
   private cursor = 0
   private composing = false
-  constructor(signal: AbortSignal) {
+  constructor(signal: AbortSignal, scene = false) {
+    if (scene) this.field = document.getElementById('message') as HTMLTextAreaElement
     const field = this.field
     const pop = this.pop
     pop.className = 'im-mentions'
-    pop.id = 'mentions'
+    pop.id = scene ? 'quick-mentions' : 'mentions'
     pop.setAttribute('role', 'listbox')
     pop.setAttribute('aria-label', '提及群成员')
     pop.hidden = true
@@ -42,8 +43,11 @@ export class Mentions {
     at.setAttribute('aria-label', at.title)
     at.setAttribute('aria-expanded', 'false')
     at.textContent = '@'
-    document.getElementById('feedback')!.append(pop)
-    document.querySelector('.feedback-tools')!.prepend(at)
+    document.getElementById(scene ? 'dock' : 'feedback')!.append(pop)
+    if (scene) {
+      at.id = 'quick-at'
+      document.getElementById('send')!.before(at)
+    } else document.querySelector('.feedback-tools')!.prepend(at)
     at.addEventListener(
       'click',
       () => {
@@ -126,10 +130,10 @@ export class Mentions {
     const token = officeMention(f)
     if (!token || f.selectionEnd !== f.selectionStart || this.composing || f.readOnly) return this.hide()
     const match = token.query.toLocaleLowerCase()
-    this.matches = this.people.filter((p) => (p.name + ' ' + p.owner).toLocaleLowerCase().includes(match))
+    this.matches = this.people.filter((p) => (p.name + ' ' + p.owner + (p.mine ? ' 自己 我 我的分身' : '')).toLocaleLowerCase().includes(match))
     if (!this.matches.length) return this.hide()
     this.pop.innerHTML =
-      '<small>提及成员 · 仍发给群内 ' + this.people.length + ' 位</small>' + this.matches
+      '<small>选择回应的分身</small>' + this.matches
         .map(
           (p, i) =>
             '<button type="button" tabindex="-1" role="option" id="mention-' +
@@ -141,7 +145,7 @@ export class Mentions {
             '</span><span class="clip">' +
             memberCaption(memberName(p, this.people)) +
             '</span><small class="clip">' +
-            (p.mine ? '我的' : '') +
+            (p.mine ? '自主发言或工作' : '') +
             '</small></button>',
         )
         .join('')

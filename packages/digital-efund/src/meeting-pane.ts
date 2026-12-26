@@ -1,7 +1,7 @@
 import { Mentions } from './mentions'
 import type { Identity } from './identity'
 import { portrait } from './portraits'
-import { control, discussion, done, noDiscussion, type MeetingControl, type Feedback, type Task } from './collaboration'
+import { chatTurn, control, discussion, done, noDiscussion, type MeetingControl, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
@@ -13,6 +13,8 @@ export type PaneState = {
   total: number
   groupSize?: number
   audience?: Identity[]
+  self?: Identity
+  prior?: Task[]
   starting?: boolean
   faces?: Identity[]
   sample: boolean
@@ -34,7 +36,6 @@ export type PaneRequest =
         | 'read'
         | 'interact'
         | 'retry'
-        | 'members'
         | 'locate'
         | 'new'
         | 'back'
@@ -185,7 +186,6 @@ export class MeetingPane {
             break
           case 'new':
           case 'back':
-          case 'members':
           case 'team':
           case 'end':
           case 'play':
@@ -290,11 +290,12 @@ export class MeetingPane {
     }
     if (this.side)
       this.panel.querySelector('header h2')!.textContent =
-        job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
+        chatTurn(job) ? '办公室群聊' : job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
           job?.subset || (!job && state.groupSize) ? '小组群聊' : '办公室群聊'
-    this.mentions?.bind(!job || canPost ? (state.audience ?? []) : [])
-    this.panel.toggleAttribute('data-readonly', !!job && !canPost)
-    this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total, state.note, state.groupSize)
+    const composing = this.side && connected && (!job || chatTurn(job))
+    this.mentions?.bind(composing || canPost ? (state.audience ?? []) : [])
+    this.panel.toggleAttribute('data-readonly', !!job && !canPost && !composing)
+    this.composer.bind(composing ? undefined : job, sample, canPost, composing, state.audience, state.note)
     if (state.draft !== undefined) this.fillDraft(state.draft)
     this.render(reset || changed)
   }
@@ -318,7 +319,7 @@ export class MeetingPane {
       ? sample
         ? '本地演练'
         : job
-          ? job.parts.length + ' 位'
+          ? (chatTurn(job) ? this.state.total : job.parts.length) + ' 位'
           : connected
             ? (this.state.groupSize ?? this.state.total) + ' 位'
             : ''
@@ -349,7 +350,7 @@ export class MeetingPane {
         ? '<button type="button" data-room="end">结束演练</button>'
         : job
           ? '<button type="button" data-room="team" aria-label="全部任务" title="本次会话的任务"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9"/></svg></button>' +
-            '<button type="button" data-room="new" title="在当前会话发起新任务">新任务</button>'
+            (chatTurn(job) ? '' : '<button type="button" data-room="new" title="在当前会话发起新任务">新任务</button>')
           : this.state.starting
             ? '<button type="button" data-room="back">返回群聊</button>'
             : ''
@@ -364,7 +365,10 @@ export class MeetingPane {
     this.footer.hidden = !foot
     let content = this.side && !job
       ? this.welcome()
-      : transcript(job, this.reading, connected, this.side, this.state.canPost && !sample)
+      : transcript(job, this.reading, connected, this.side, this.state.canPost && !sample,this.state.self)
+    if (this.side && this.state.prior?.length) content = this.state.prior.map(p =>
+      transcript(p, 'discussion', connected, true, false,this.state?.self, true)).join('') + content
+    if (connected && problem) content = '<p class="caution">本地会话保存失败，请检查磁盘空间。</p>' + content
     if (job?.paused && this.side) {
       content += '<div class="delivery-issues"><p>上次协作已暂停。继续时只处理未完成的步骤。</p>' +
         '<button class="action" data-room="resume">继续协作</button>' +
@@ -400,7 +404,7 @@ export class MeetingPane {
     return (
       '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
       (faces ?? []).map(portrait).join('') +
-      '</span><strong>想让大家一起做什么？</strong><div>写下任务，发送前可以确认成员和分工。</div></div>'
+      '</span><strong>办公室群聊</strong><div>用自己的分身和大家说话。<br>@ 同事请对方回答，@ 自己让分身处理。</div></div>'
     )
   }
   indicate(label: string, speaker?: string) {

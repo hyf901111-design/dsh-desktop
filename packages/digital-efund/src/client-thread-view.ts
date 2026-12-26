@@ -156,8 +156,6 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       chat.toggleAttribute('data-floating', data.floating)
       meeting.hidden = !!data.mode && !data.floating
       meeting.inert = data.floating
-      const members = feedback.querySelector<HTMLButtonElement>('[data-room=members]')
-      members?.setAttribute('aria-expanded', String(data.floating && data.mode === 'pick'))
       if (data.floating) position()
       if (!data.mode) {
         panel.replaceChildren()

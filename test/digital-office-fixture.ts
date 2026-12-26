@@ -6,7 +6,7 @@ import type { MessagingCloudRoute } from '../src/main/messaging/cloud'
 // Synthetic directory, message history and streaming inference. None of
 // these calls can resolve real identities, open a real room or spend quota.
 export function officeFixture(peers: { name: string; owner: string }[] = [], localLook?: (id: string) => unknown,
-  storage?: () => DigitalOfficeStore) {
+  storage?: () => DigitalOfficeStore, extraPeer = false) {
   const delivered: string[] = [],
     routes: string[] = [],
     hosted: string[] = []
@@ -15,15 +15,15 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
   const pending: (() => void)[] = []
   let delay = false
   const completions:string[] = []
-  const people = ['小岚', '翎风', '阿树'].map((name, i) => ({
+  const people = ['小岚', '翎风', '阿树', ...(extraPeer ? ['小晴'] : [])].map((name, i) => ({
     name: peers[i]?.owner ?? name,
     id: 'u' + i,
     organizationIds: [i === 2 ? 'outside' : 'same'],
   }))
   const agents = people.map(({ id }, i) => ({
-    name: peers[i]?.name ?? ['远舟', '小北', '其他助手'][i],
+    name: peers[i]?.name ?? ['远舟', '小北', '其他助手','山茶'][i],
     ownerId: id,
-    character: ['helen', 'zeus', 'helen'][i],
+    character: ['helen', 'zeus', 'helen','apollo'][i],
   }))
   const me = { id: 'reader', name: '演练用户' }
   const listeners = new Set<() => void>()
@@ -86,7 +86,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
             replyTo: data.id,
           },
         })
-        if (delay && (data.roomId === 'u1' || data.text.startsWith('【会后分工】'))) pending.push(append)
+        if (delay && (data.roomId === 'u1' || (data.roomId !== 'u3' && data.text.startsWith('【会后分工】')))) pending.push(append)
         else append()
         return Response.json({ message: { ...data, createdAt, senderId: me.id } })
       }

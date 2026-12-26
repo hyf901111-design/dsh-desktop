@@ -1326,3 +1326,16 @@ button.im-message-avatar.portrait:hover {
     display: none;
   }
 }
+
+.im-message[data-mine='true'] .im-sender { justify-content:flex-end }
+#panel .delegate-help {
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  font-size:14px;
+  line-height:1.5;
+  padding:10px 0;
+}
+#panel .delegate-help input { margin-top:4px; flex-shrink:0 }
+.delegate-help small { display:block; color:var(--secondary); margin-top:4px }
+.im-mentions button small { flex:none; font-size:11px }

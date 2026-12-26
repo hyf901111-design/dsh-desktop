@@ -1,3 +1,4 @@
+import { broadcastId, mentions } from '../tools/address.mjs'
 import { reportBody, reviewNote } from './report'
 import { arrow } from './compose'
 import { directHistory } from './chat-timeline'
@@ -34,6 +35,7 @@ type State = {
   version: string
   jobs: Task[]
   syncing?: boolean
+  saveError?: string
   changed: number
 }
 type Action = { action: string; [key: string]: unknown }
@@ -84,14 +86,15 @@ function replyHtml(part: Reply, task: Task) {
 }
 function meetingRow(task: Task) {
   const count = task.parts.filter(part => part.answer).length
-  const progress = task.paused ? '已暂停' : task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
+  const progress = task.intent === 'notice' ? '已发布' : task.paused ? '已暂停' : task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
     : task.summary ? '已有成果' : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中'
     : done(task) ? count ? '已结束' : '暂无答复' : task.mode === 'same' ? '等待回复' : '分工中'
-  const mode = task.mode === 'meeting' ? '会议' : task.mode === 'split' ? '分工' : '询问'
+  const mode = task.intent === 'notice' ? '通知' : task.intent === 'delegate' ? '委派' :
+    task.mode === 'meeting' ? '会议' : task.mode === 'split' ? '分工' : '询问'
   const time = new Date(task.created).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   return `<button class="task-row" type="button" data-meeting="${esc(task.id)}">
     <span class="task-name">${esc(task.text)}</span>
-    <small>${time} · ${mode} · ${progress} · ${count}/${task.parts.length} 已回复</small>
+    <small>${time} · ${mode} · ${progress}${task.parts.length ? ' · ' + count + '/' + task.parts.length + ' 已回复' : ''}</small>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
   </button>`
 }
@@ -153,6 +156,7 @@ export function mountChat(
     try {
       session = sessionStorage.getItem(key) ?? ''
     } catch {}
+  let speaking: Speech | undefined
   let state: State | undefined,
     to = all,
     page = 0,
@@ -168,14 +172,15 @@ export function mountChat(
   const messages = new Map<string, string>()
   const unread = new Map<string, string>()
   const displayName = (agent: Identity) => memberName(agent, roster())
-  const quick = desktop
+  const quick: QuickChat | undefined = desktop
     ? new QuickChat(
         () => state,
         messages,
         displayName,
         updateStage,
         async (target, text, version, valid) => {
-          const { plan } = await call({ action: 'plan', target, text, version, mode: 'same', auto: false })
+          if (busy || view === 'preview') throw Error('请先完成右侧的确认或返回修改。')
+          const { plan } = await call({ action: 'plan', target, text, version, mode: 'same', auto: false, source:'direct' })
           if (
             !valid() ||
             !plan ||
@@ -187,7 +192,16 @@ export function mountChat(
           )
             throw Error('角色或消息已变化，请核对后再发送。')
           apply(await call({ action: 'whisper', id: plan.id, target, text, version }))
-          if (view === 'chat' && to === target) draw(true)
+          if (quick?.peer?.id === target && (view as View) !== 'preview' && !busy) {
+            to = target
+            display('chat',true)
+          }
+        },
+        async (source) => {
+          if (busy || view === 'preview') throw Error('请先完成右侧的确认或返回修改。')
+          if (view !== 'closed') close()
+          to = all
+          await prepare('auto',true,undefined,source)
         },
         (id) => {
           if (view === 'preview' || busy || handoff) return
@@ -198,8 +212,8 @@ export function mountChat(
     : undefined
   function locate(id: string) {
     const index = state?.agents.findIndex((p) => p.id === id) ?? -1
-    if (index < 0 || !quick) return
-    page = Math.floor(index / capacity)
+    if ((index < 0 && id !== broadcastId) || !quick) return
+    if (index >= 0) page = Math.floor(index / capacity)
     quick.choose(id)
     updateStage()
     quick.focus()
@@ -282,13 +296,13 @@ export function mountChat(
       group: audience,
       visible,
       selected: quick ? (quick.selection ?? all) : to,
-      speech: quick?.speech,
+      speech: speaking ?? quick?.speech,
       working,
       // A non-meeting task has its own transcript, never a new 3D meeting.
       topics: desktop ? state?.jobs.filter((j) => j.target === all) ?? [] : meetings,
       meeting: meetings.at(-1),
       connected: !!state,
-      problem: desktop && !state ? error : undefined,
+      problem: desktop && !state ? error : state?.saveError,
       floor: page + 1,
     })
     if (quick) return
@@ -315,6 +329,7 @@ export function mountChat(
     groupIds = undefined
     reselect = false
     picking = undefined
+    speaking = undefined
     picker?.close()
     quick?.reset()
     messages.clear()
@@ -403,12 +418,23 @@ export function mountChat(
     const restore = desktop && !state && data.unsent
     state = data
     if (restore) {
-      groupIds = data.unsentMembers
+      groupIds = undefined
       for (const [id, text] of restore) messages.set(id, text)
+      // Migrate older, explicitly narrowed drafts as visible @ addresses.
+      // An unavailable recipient is blocked instead of silently widened.
+      if (data.unsentMembers?.length && messages.get(all) && !mentions(messages.get(all)!,roster()).ids.length) {
+        const names = data.unsentMembers.map(id=>'@'+(roster().find(a=>a.id===id)?.name ?? '原成员已离开'))
+        messages.set(all,names.join(' ')+' '+messages.get(all))
+      }
       // Resume on the team. An individual draft is only revealed after
       // explicitly choosing that person, even if the last view was a DM.
       if (!input.value) input.value = messages.get(all) ?? ''
       syncInput()
+      const recent = data.jobs.at(-1)
+      if (recent && recent.target !== all && roster().some(p=>p.id===recent.target) && !input.value && view === 'closed') {
+        to = recent.target
+        display('chat',true,false)
+      }
     }
     if (to !== all && !chosen()) {
       to = all
@@ -492,7 +518,13 @@ export function mountChat(
       title = single
         ? '发送给 ' + esc(selected && displayName(selected))
         : (draft.subset ? '小组协作 · ' : '确认协作 · ') + draft.parts.length + ' 位'
-      if (!single && count > 2) tools = button('pick', '选择成员')
+      const delegated = draft.intent === 'delegate'
+      const notice = draft.intent === 'notice'
+      const broadcast = !!draft.audience
+      if (desktop) title = delegated ? '委派给我的分身' : broadcast
+        ? '和大家说 · ' + draft.audience!.length + ' 位'
+        : '指定回应 · ' + draft.parts.length + ' 位'
+      if (!desktop && !single && count > 2) tools = button('pick', '选择成员')
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
       const large = draft.parts.filter((p) => !p.agent.mine).length * (meeting ? 2 : 1) > 18
@@ -502,7 +534,10 @@ export function mountChat(
         ['split', '直接分工'],
         ['same', desktop ? '分别询问' : '同题征询'],
       ]
-      const rail = group
+      if (broadcast) {
+        modes.splice(0,modes.length,['same','一人回应'],['split','分工'],['meeting','开会'],['notice','仅通知'])
+      }
+      const rail = group || broadcast
         ? `<div class="select-mode">${modes.map(([key, label]) => `<button type="button" data-act="${key}" aria-pressed="${key === draft!.mode}">${label}</button>`).join('')}</div>`
         : ''
       const rows = draft.parts
@@ -526,23 +561,36 @@ export function mountChat(
         desktop && group
           ? `<details class="plan${draft.subset ? ' subgroup' : ''}" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
           : `${options}<ul>${rows}</ul>`
+      const helper = draft.helper
+      const help = delegated && helper
+        ? '<label class="delegate-help"><input type="checkbox" id="help" '+(draft.help ? 'checked' : '')+'>' +
+          '<span>需要时可请 '+esc(displayName(helper))+' 协助<small>只发一个改写后的问题，所属用户可见。</small></span></label>' : ''
       const scope = meeting
         ? '先讨论，再向已回复的成员发送要点和分工。每人最多收到两条消息，所属用户可见。'
         : shared
-          ? (draft.mode === 'same' && group ? '把同一问题分别发给每位成员。' : group ? '按分工直接发送任务。' : '') + '所属用户可见对应会话。'
+          ? (draft.intent === 'mention' && draft.mode === 'same' ? '由你的分身发言，只请指定成员回应。' :
+            draft.mode === 'same' && group ? '把同一问题分别发给每位成员。' : group ? '按分工直接发送任务。' : '') + '所属用户可见对应会话。'
           : '使用你的主智能体设定。'
+      const disclosure = delegated
+        ? '指令仅交给自己的分身，不朗读。分身会用自己的话回应。'
+        : notice ? '仅记入本次办公室会话，不请求回复，不消耗模型额度。'
+        : (broadcast ? (group ? '只请下列成员执行。' : '只请这位同事回应。') : '') +
+            scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
+      const label = delegated ? '交给分身' : notice ? '发布通知' : meeting ? '开会并共享要点' :
+        broadcast ? '发送' : (single || draft.parts.length === 1) ? '确认发送' : '发送给 ' + draft.parts.length + ' 位'
       html = `<div class="me selectable">${esc(draft.text)}</div>
       ${rail}
-      ${plan}
-      <p class="muted scope">${scope}会使用你的模型额度。${large ? '分批发送，每分钟最多 18 次。' : ''}</p>
-      <footer>${button('edit', '返回修改')}${button('confirm', meeting ? '开会并共享要点' : single ? '确认发送' : '发送给 ' + draft.parts.length + ' 位', 'primary')}</footer>`
+      ${notice ? '' : plan}
+      ${help}
+      <p class="muted scope">${disclosure}</p>
+      <footer>${button('edit', '返回修改')}${button('confirm', label, 'primary')}</footer>`
     } else {
       title = selected
         ? esc(displayName(selected)) + (selected.mine ? ' · 我的' : '')
         : desktop ? '全部任务' : '全体协作'
-      tools = selected ? (desktop ? '' : button('all', '回到全体')) : history ? '' : button('list', '选择成员')
+      tools = selected ? (desktop ? '' : button('all', '回到全体')) : history || desktop ? '' : button('list', '选择成员')
       html = history ? jobs.slice().reverse().map(meetingRow).join('') :
-        desktop && selected ? directHistory(jobs) : jobs.map(taskHtml).join('')
+        desktop && selected ? directHistory(jobs,roster().find(p=>p.mine)) : jobs.map(taskHtml).join('')
       if (!jobs.length)
         html =
           '<p class="muted">' +
@@ -695,7 +743,7 @@ export function mountChat(
   function reviewDraft(task: Task) {
     if (input.value.trim()) throw Error('请先处理当前草稿。')
     if (!task.summary) throw Error('汇总已变化，请重新查看。')
-    const next = '请复核上一轮协作成果，指出遗漏并提出修订。\n\n' + task.summary
+    let next = '请复核上一轮协作成果，指出遗漏并提出修订。\n\n' + task.summary
     if (next.length > 7600) throw Error('成果较长，请选取需要复核的段落后复制到输入框。')
     if (to === all) {
       const ids = task.subset ? task.parts.map(p => p.agent.id) : undefined
@@ -703,7 +751,10 @@ export function mountChat(
         throw Error('原协作成员已变化，请重新核对。')
       if (desktop && groupIds && JSON.stringify(groupIds) !== JSON.stringify(ids))
         throw Error('已选择其他协作成员，请先处理当前草稿。')
-      groupIds = ids
+      if (desktop && ids?.length)
+        next = task.parts.map(p=>'@'+displayName(p.agent)).join(' ')+' '+next
+      if (next.length > 7600) throw Error('成果过长，请手动选择复核内容。')
+      groupIds = desktop ? undefined : ids
       originalBriefs.clear()
       updateStage()
     }
@@ -713,12 +764,21 @@ export function mountChat(
     thread?.draft()
     input.focus()
   }
+  function draftKey(source: unknown) {
+    return source === 'broadcast' ? broadcastId : source === 'self' ? roster().find(p=>p.mine)?.id : undefined
+  }
+  function draftText(source:unknown) {
+    const key = draftKey(source)
+    return key ? messages.get(key) ?? '' : input.value
+  }
   async function act(data: Action, next: View, bottom = false) {
     if (busy) return
     busy = true
     const life = generation
     const target = to
-    const original = input.value
+    const source = data.action === 'plan' ? data.source : draft?.source
+    const key = draftKey(source)
+    const original = draftText(source)
     if (!quick) node<HTMLButtonElement>('send').disabled = true
     for (const b of panel.querySelectorAll<HTMLButtonElement>('button:not(.close),textarea,input')) b.disabled = true
     if (data.action === 'suggest') {
@@ -728,11 +788,11 @@ export function mountChat(
     thread?.draw()
     try {
       const result = await call(data)
-      if (result.plan && (original !== input.value || target !== to)) return
+      if (result.plan && (original !== draftText(source) || target !== to || (key && quick?.peer?.id !== key))) return
       if (result.plan) {
         draft = result.plan
         for (const { agent } of draft.parts) agent.name = state?.agents.find(a => a.id === agent.id)?.name ?? agent.name
-        if (draft.target === all) {
+        if (draft.target === all && !desktop) {
           const nextIds = draft.subset ? draft.parts.map((p) => p.agent.id) : undefined
           if (reselect || JSON.stringify(groupIds) !== JSON.stringify(nextIds)) {
             for (const [key, saved] of originalBriefs) if (!saved.manual) originalBriefs.delete(key)
@@ -762,7 +822,8 @@ export function mountChat(
       } else apply(result)
       if (data.action === 'send') {
         originalBriefs.clear()
-        if (target === to && input.value === original) {
+        if (key) quick?.submitted(key,original)
+        if (!key && target === to && input.value === original) {
           input.value = ''
           if (target === all && groupIds) {
             groupIds = undefined
@@ -771,8 +832,8 @@ export function mountChat(
           }
           syncInput()
         }
-        if (messages.get(target) === original) messages.delete(target)
-        if (target === all) shareDraft(teamDraft())
+        if (!key && messages.get(target) === original) messages.delete(target)
+        if (!key && target === all) shareDraft(teamDraft())
       }
       if (data.action === 'send' && (data.approveMeeting === true || (desktop && target === all)) && target === to) {
         close()
@@ -802,20 +863,22 @@ export function mountChat(
     }
   }
   async function prepare(
-    mode = input.value.trim().length > 7000 ? 'split' : 'meeting',
+    mode = desktop ? 'auto' : input.value.trim().length > 7000 ? 'split' : 'meeting',
     auto = true,
     members = groupIds,
+    source: Task['source'] = desktop ? (draft?.source ?? 'team') : undefined,
   ) {
     if (!state) {
       connect()
       return
     }
-    if (!input.value.trim()) {
+    const content = draftText(source)
+    if (!content.trim()) {
       display('chat', true)
       input.focus()
       return
     }
-    if (to === all && reselect && members === groupIds) {
+    if (!desktop && to === all && reselect && members === groupIds) {
       picking = new Set(
         roster()
           .filter((a) => groupIds?.includes(a.id))
@@ -824,7 +887,6 @@ export function mountChat(
       draft = undefined
       view = 'preview'
       error = '组织名单已更新，请核对协作成员。'
-      desktop?.showPane()
       draw()
       return
     }
@@ -832,9 +894,10 @@ export function mountChat(
       {
         action: 'plan',
         target: to,
-        members: to === all ? members : undefined,
+        source,
+        members: desktop ? mentions(content,roster()).ids : to === all ? members : undefined,
         mode,
-        text: input.value,
+        text: content,
         auto,
         version: state.version,
       },
@@ -850,6 +913,7 @@ export function mountChat(
         else picking.delete(e.target.dataset.candidate)
         showSelection(panel)
       }
+      if (e.target instanceof HTMLInputElement && e.target.id === 'help' && draft) draft.help = e.target.checked
       if (e.target instanceof HTMLInputElement && e.target.id === 'auto' && draft) draft.auto = e.target.checked
       if (e.target instanceof HTMLTextAreaElement && draft) {
         const el = e.target
@@ -937,10 +1001,7 @@ export function mountChat(
           select(all)
           break
         case 'list':
-          if (desktop && state) {
-            picking = new Set(groupIds ?? state.agents.map(a => a.id))
-            display('preview')
-          } else display('list')
+          if (!desktop) display('list')
           break
         case 'refresh':
           await act({ action: 'refresh' }, 'list')
@@ -969,7 +1030,7 @@ export function mountChat(
           }
           break
         case 'pick':
-          if (draft?.target === all) {
+          if (!desktop && draft?.target === all) {
             picking = new Set(draft.parts.map((p) => p.agent.id))
             display('preview')
           }
@@ -993,7 +1054,7 @@ export function mountChat(
           else close()
           break
         case 'use-pick':
-          if (picking && picking.size >= 2) {
+          if (!desktop && picking && picking.size >= 2) {
             const ids = roster()
               .filter((a) => picking!.has(a.id))
               .map((a) => a.id)
@@ -1014,13 +1075,18 @@ export function mountChat(
             } else await prepare(draft?.mode, draft?.auto, ids)
           }
           break
+        case 'notice':
         case 'meeting':
         case 'split':
         case 'same':
-          if (draft?.mode !== action) await prepare(action, draft?.auto)
+          if (draft?.mode !== action) await prepare(action, draft?.parts.length === 1 ? true : draft?.auto)
           break
         case 'edit':
-          if (desktop) {
+          if (quick && draftKey(draft?.source)) {
+            const key = draftKey(draft?.source)!
+            close()
+            locate(key)
+          } else if (desktop) {
             openChat(true)
             thread?.focus()
           } else {
@@ -1033,7 +1099,12 @@ export function mountChat(
           break
         case 'confirm':
           if (draft && !picking) {
-            const briefs = draft.mode !== 'same' ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
+            if (draft.text !== draftText(draft.source).trim() || (draftKey(draft.source) && draftKey(draft.source) !== quick?.peer?.id)) {
+              error = '草稿或对话对象已变化，请返回修改后再发送。'
+              draw()
+              return
+            }
+            const briefs = ['split','meeting'].includes(draft.mode) ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
             if (briefs?.some((item) => !item.text.trim())) {
               error = '分工不能为空，或改为同题征询。'
               draw()
@@ -1043,7 +1114,8 @@ export function mountChat(
               {
                 action: 'send',
                 id: draft.id,
-                members: draft.subset ? draft.parts.map((p) => p.agent.id) : undefined,
+                allowHelp: draft.intent === 'delegate' && draft.help === true,
+                members: (draft.source || draft.subset) ? draft.parts.map((p) => p.agent.id) : undefined,
                 briefs,
                 auto: draft.auto,
                 approveMeeting: draft.mode === 'meeting',
@@ -1192,6 +1264,24 @@ export function mountChat(
   if (desktop) {
     // An edit from the native dialog only needs a local status read. Keep
     // the active task, unsent notes and current camera in this document.
+    window.addEventListener('odyssey:office-voice', (event) => {
+      const line = (event as CustomEvent<Speech | null>).detail
+      if (line && !state?.agents.some(p=>p.id===line.id)) return
+      speaking = line ?? undefined
+      updateStage()
+    }, { signal })
+    node('quick-reply').addEventListener('click',event=>{
+      if (!speaking) return
+      event.stopImmediatePropagation()
+      if (view === 'preview' || busy) return
+      if (speaking.peer) {
+        to = speaking.peer
+        display('chat',true)
+      } else {
+        close()
+        desktop?.showPane()
+      }
+    },{capture:true,signal})
     window.addEventListener('odyssey:office-profile', () => void sync(), { signal })
     window.addEventListener('odyssey:office-session', () => {
       // Keep the WebGL canvas and camera. Invalidate old async continuations
@@ -1280,13 +1370,6 @@ export function mountChat(
         input.value = value
         syncInput()
       } else messages.set(all, value)
-    },
-    participants() {
-      if (!state || busy) return
-      if (!desktop) return display('list')
-      if (state.agents.length < 2) return
-      picking = new Set(groupIds ?? state.agents.map((p) => p.id))
-      display('preview')
     },
     locate,
     showTeam() {

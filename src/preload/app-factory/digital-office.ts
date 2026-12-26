@@ -1,3 +1,4 @@
+import { OfficeVoice } from './digital-office-voice'
 import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
 import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
@@ -49,6 +50,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     host.onmessage = ({ data, ports }) => {
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
+        return
+      }
+      if (!conversation && data?.officeVoice && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:office-voice', { detail: data.line }))
         return
       }
       if (!conversation && data?.officeSwitch) {
@@ -303,6 +308,12 @@ export function mountDigitalOffice(
   let lastVisible: boolean | undefined
   const style = doc.createElement('style')
   style.textContent = `
+    .od-app-factory .af-header .im-office-voice {
+      order:4; display:grid; place-items:center; width:30px; height:30px; padding:0; flex:0 0 30px;
+      background:transparent; color:var(--af-muted); border:0; cursor:pointer; border-radius:7px;
+    }
+    .od-app-factory .af-header .im-office-voice:hover { background:var(--af-control); color:var(--af-text); }
+    .od-app-factory .af-header .im-office-voice:focus-visible { outline:2px solid var(--af-focus); }
     [data-research-conversation-panel][data-office-conversation] > [data-conversation-scroll],
     [data-research-conversation-panel][data-office-conversation] > .sRp_selectionAction,
     [data-research-conversation-panel][data-office-conversation] > .sRp_sourceMessageStatus { display:none!important }
@@ -327,10 +338,14 @@ export function mountDigitalOffice(
     }
   }
   const scene = sandbox(doc, pages.html, false, connect)
+  const voice = new OfficeVoice(doc,settings?.topbar,active,line => {
+    if (active()) scene.port.postMessage({ officeVoice:true, revision, line })
+  })
   let twin: ReturnType<OfficeSettings> | undefined
   let owner: string | undefined
   // Use the authenticated office roster, never a peer ID supplied by a frame.
   const bindSettings = (id?: string) => {
+    voice.bind(id)
     if (!settings || id === owner) return
     twin?.dispose()
     owner = id
@@ -392,11 +407,13 @@ export function mountDigitalOffice(
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
+          const {posted,...snapshot} = result.body
           if (!lastSnapshot || lastSnapshot.version !== result.body.version ||
-              Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = result.body
+              Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
           const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
           bindSettings(typeof self?.id === 'string' ? self.id : undefined)
+          voice.update(result.body,posted)
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
           result = { ...result, body: { ...result.body, plan } }
@@ -465,6 +482,7 @@ export function mountDigitalOffice(
   }
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    voice.clear()
     sessionId = id
     if (!mounted) return mountScene()
     // Invalidate both old message ports before publishing new text. A late
@@ -538,6 +556,7 @@ export function mountDigitalOffice(
       win.cancelAnimationFrame(frame)
       detach()
       bindSettings()
+      voice.dispose()
       scene.dispose()
       style.remove()
     },

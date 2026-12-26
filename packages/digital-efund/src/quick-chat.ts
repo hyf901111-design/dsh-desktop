@@ -1,3 +1,5 @@
+import { broadcastId, mentions } from '../tools/address.mjs'
+import { Mentions } from './mentions'
 import { active, inDebate, labels, type Task } from './collaboration'
 import { desktop, focusControl } from './desktop'
 import type { Identity } from './identity'
@@ -7,9 +9,12 @@ export type Speech = {
   id: string
   name: string
   turn: string
-  kind: 'hello' | 'waiting' | 'reply' | 'notice'
+  kind: 'hello' | 'waiting' | 'reply' | 'notice' | 'spoken'
+  live?: boolean
+  peer?: string
   words: string
 }
+const broadcast: Identity = {id:broadcastId,name:'',owner:'',mine:false,character:''}
 type Office = { agents: Identity[]; jobs: Task[]; version: string; elsewhere?: string[] }
 
 // Keep an actual input for the person in front of us, independent of any
@@ -20,6 +25,7 @@ export class QuickChat {
   private recipient = document.getElementById('recipient') as HTMLButtonElement
   private notice = document.getElementById('quick-notice')!
   private chosen?: string
+  private mentions: Mentions
   private faceKey = ''
   private bound = ''
   private engaged = false
@@ -34,9 +40,11 @@ export class QuickChat {
     private name: (person: Identity) => string,
     private publish: () => void,
     private post: (id: string, text: string, version: string, valid: () => boolean) => Promise<void>,
+    private preview: (source:'broadcast'|'self') => Promise<void>,
     private history: (id: string) => void,
     signal: AbortSignal,
   ) {
+    this.mentions = new Mentions(signal,true)
     this.field.addEventListener(
       'input',
       () => {
@@ -78,10 +86,12 @@ export class QuickChat {
   }
 
   get peer() {
-    return this.office()?.agents.find((a) => (this.chosen === undefined ? a.mine : a.id === this.chosen))
+    const agents = this.office()?.agents
+    if (agents?.some(p=>p.mine) && (!this.chosen || this.chosen === broadcastId)) return broadcast
+    return agents?.find(p=>p.id === this.chosen)
   }
   get selection() {
-    return this.engaged ? this.peer?.id : undefined
+    return this.engaged && this.peer !== broadcast ? this.peer?.id : undefined
   }
   get speech() {
     return this.engaged ? this.spoken : undefined
@@ -101,12 +111,25 @@ export class QuickChat {
     desktop?.remember?.(id, text)
   }
   choose(id: string, draft?: string) {
-    if (!this.office()?.agents.some((a) => a.id === id)) return
+    const agent = this.office()?.agents.find((a) => a.id === id)
+    if (id !== broadcastId && !agent) return
+    this.mentions.hide()
+    if (agent?.mine && draft !== undefined) draft = '@自己 ' + draft
     if (draft !== undefined) this.save(id, draft)
-    this.chosen = id
+    this.chosen = agent?.mine && !this.drafts.get(id) ? broadcastId : id
     this.engaged = true
     this.turn++
     this.bound = ''
+  }
+  submitted(id: string, original: string) {
+    if (this.drafts.get(id) !== original) return
+    this.save(id, '')
+    if (this.bound === id) {
+      this.field.value = this.peer?.mine ? '@自己 ' : ''
+      this.mentions.hide()
+    }
+    this.problems.delete(id)
+    this.render()
   }
   focus() {
     focusControl(this.field)
@@ -122,9 +145,13 @@ export class QuickChat {
     const target = agent?.id ?? ''
     if (this.bound !== target) {
       this.bound = target
-      this.field.value = this.drafts.get(target) ?? ''
+      const saved = this.drafts.get(target) ?? ''
+      this.field.value = agent?.mine && !mentions(saved, office?.agents ?? []).ids.includes(target)
+        ? '@自己 ' + saved : saved
+      if (agent?.mine && saved && saved !== this.field.value) this.save(target,this.field.value)
       if (!agent) this.engaged = false
     }
+    this.mentions.bind(office && (agent === broadcast || agent?.mine) ? office.agents : [])
     this.spoken = undefined
     this.field.readOnly = !agent
     this.notice.hidden = true
@@ -142,7 +169,8 @@ export class QuickChat {
       this.send.setAttribute('aria-label', '发送消息')
       return
     }
-    const name = this.name(agent)
+    const identity = agent === broadcast ? office.agents.find(p=>p.mine)! : agent
+    const name = agent.mine ? '委派' : this.name(identity)
     const owner = agent.mine ? '我的主智能体' : agent.owner + '的主智能体'
     const scope = agent.mine ? '使用你的模型额度' : agent.owner + '也能查看消息，使用你的模型额度'
     const part = office.jobs.filter((j) => j.target === target).at(-1)?.parts[0]
@@ -151,14 +179,35 @@ export class QuickChat {
     this.blocked = !!elsewhere || office.jobs.some(
       (j) => !j.paused && j.target === '*' && j.parts.some((p) => p.agent.id === target && (inDebate(j) || active(p))),
     )
-    this.recipient.title = owner + ' · 切换角色'
+    this.recipient.title = owner + ' · 切换对话对象'
+    this.recipient.setAttribute('aria-label',name + ' · 切换对话对象')
     this.recipient.toggleAttribute('data-working', waiting)
     document.getElementById('who')!.textContent = name
     const face = document.getElementById('portraits')!
-    const faceKey = JSON.stringify(agent)
+    const faceKey = JSON.stringify(identity)
     if (this.faceKey !== faceKey) {
       this.faceKey = faceKey
-      face.innerHTML = portrait(agent)
+      face.innerHTML = portrait(identity)
+    }
+    if (agent === broadcast || agent.mine) {
+      const {ids, body, error} = mentions(this.field.value,office.agents)
+      const mine = office.agents.find(p=>p.mine)
+      const privateTask = !!mine && ids.includes(mine.id)
+      this.recipient.title = agent.mine ? '委派给自己的分身 · 切换对话对象' : '以' + name + '的身份和大家说话 · 切换对话对象'
+      this.field.placeholder = agent.mine ? '给自己的分身安排任务…' : '和大家说点什么…'
+      this.field.setAttribute('aria-label',agent.mine ? '委派给自己的分身' : '以我的数字分身发言')
+      this.field.title = privateTask ? '只交给你的分身，原指令不朗读' : '发送后由自己的分身朗读'
+      this.send.disabled = this.posting.has(target) || !body.trim() || !!(agent.mine && !privateTask)
+      this.send.setAttribute('aria-busy',String(this.posting.has(target)))
+      this.send.title = this.problems.get(target) || error || (agent.mine && !privateTask ? '请 @自己 安排任务'
+        : privateTask ? '核对私下委派' : ids.length ? '请指定成员回应' : '以' + name + '的身份发言')
+      this.send.setAttribute('aria-label',this.send.title)
+      const problem = this.problems.get(target) || (agent.mine && !privateTask && this.field.value.trim() ? '请 @自己 委派任务，或选择「和大家说」。' : '')
+      if (problem) {
+        this.notice.textContent = problem
+        this.notice.hidden = false
+      }
+      return
     }
     // A focused textarea can retain an old placeholder in the desktop
     // accessibility tree. Keep the recipient and privacy hint stable and
@@ -205,6 +254,11 @@ export class QuickChat {
     this.publish()
     this.focus()
     try {
+      if (id === broadcastId || this.peer?.mine) {
+        this.mentions.hide()
+        await this.preview(id === broadcastId ? 'broadcast' : 'self')
+        return
+      }
       await this.post(
         id,
         original.trim(),
