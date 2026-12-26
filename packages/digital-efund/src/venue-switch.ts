@@ -1,4 +1,4 @@
-const venues = ['office', 'mcdonalds', 'theater'] as const
+export const venues = ['mcdonalds', 'office', 'theater'] as const
 export type Venue = (typeof venues)[number]
 export const venueKey = 'ework.digital-efund.venue'
 export const toVenue = (value: unknown): Venue =>
@@ -14,7 +14,7 @@ export const inRestaurant = () => document.documentElement.dataset.odysseyVenue 
 export const inTheater = () => document.documentElement.dataset.odysseyVenue === 'theater'
 export const meetingZone = () => (inTheater() ? '观众席' : inRestaurant() ? '长桌讨论区' : '会议室')
 export const placeName = () => (inTheater() ? '剧院' : inRestaurant() ? '门店' : '办公室')
-const labels = { office: '办公室', mcdonalds: '麦当劳', theater: '方达剧院' }
+export const venueNames: Record<Venue, string> = { mcdonalds: '餐厅', office: '数字富凯', theater: '方达剧院' }
 const paths: Record<Venue, string> = {
   office:
     'M5 2h8a1 1 0 0 1 1 1v18h-3v-5H7v5H4V3a1 1 0 0 1 1-1Zm2 3v3h2V5Zm4 0v3h1.5V5Zm-4 5v3h2v-3Zm4 0v3h1.5v-3ZM16 7h4a1 1 0 0 1 1 1v13h-5v-3h2v-2h-2v-2h2v-2h-2Z',
@@ -41,24 +41,27 @@ export function mountVenueSwitch(
   bar: HTMLElement,
   initial: Venue,
   change: (next: Venue) => void,
+  openHome: () => void,
   floating = false,
 ) {
   const win = doc.defaultView!
   const css = doc.createElement('style')
   css.textContent = `
   .od-venue {display:flex; align-items:center; order:2; flex:none; -webkit-app-region:no-drag; color:var(--af-muted,#464649);}
+  .od-venue[hidden] {display:none}
   .od-venue[data-floating] {position:fixed; top:13px; left:15px; z-index:3; border-radius:9px;
     background:rgba(255,255,255,.72); backdrop-filter:blur(14px); box-shadow:0 1px 3px #1015200d;}
   [data-night] .od-venue[data-floating] {color:#e5e5e7; background:rgba(47,48,52,.8); color-scheme:dark}
-  .od-venue button.od-venue-button,.od-venue .od-venue-list > button {
+  .od-venue button.od-venue-button,.od-venue button.od-venue-home,.od-venue .od-venue-list > button {
     border:none; background:none; box-shadow:none; font:500 13px/1.3 system-ui,sans-serif; color:inherit;
     margin:0; padding:0 8px; height:30px; border-radius:7px; display:flex; align-items:center; gap:6px; cursor:pointer;
     white-space:nowrap; -webkit-app-region:no-drag; min-width:0;
   }
   .od-venue .od-venue-button svg:last-child {width:13px;height:13px}
+  .od-venue button.od-venue-home {width:30px; padding:0; justify-content:center}
   .od-venue[data-small] .od-venue-button span {display:none}
   .od-venue[data-small] button.od-venue-button {gap:2px;padding:0 3px}
-  .od-venue button.od-venue-button:is(:hover,[aria-expanded=true]) {color:var(--af-text,inherit);background:var(--af-control,#8882)}
+  .od-venue button:is(.od-venue-button,.od-venue-home):is(:hover,[aria-expanded=true]) {color:var(--af-text,inherit);background:var(--af-control,#8882)}
   .od-venue .od-venue-list {
     position:fixed; inset:auto; margin:0; z-index:12; display:grid; gap:1px; width:151px; padding:5px; box-sizing:border-box;
     color:var(--af-text,light-dark(#2a2a2d,#eee)); background:var(--odyssey-menu,light-dark(#fff,#2c2c2e));
@@ -74,7 +77,20 @@ export function mountVenueSwitch(
   `
   const box = doc.createElement('div')
   box.className = 'od-venue'
+  box.hidden = true
   box.toggleAttribute('data-floating', floating)
+  const home = doc.createElement('button')
+  home.type = 'button'
+  home.className = 'od-venue-home'
+  home.title = '返回场景首页'
+  home.setAttribute('aria-label', home.title)
+  home.innerHTML = icon(
+    'M3 5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm10 0a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM3 15a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm10 0a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2z',
+  )
+  home.onclick = () => {
+    close()
+    openHome()
+  }
   const button = doc.createElement('button')
   button.type = 'button'
   button.className = 'od-venue-button'
@@ -90,7 +106,7 @@ export function mountVenueSwitch(
     const item = doc.createElement('button')
     item.type = 'button'
     item.setAttribute('role', 'menuitemradio')
-    item.innerHTML = icon(paths[venue]) + labels[venue] + check
+    item.innerHTML = icon(paths[venue]) + venueNames[venue] + check
     item.onclick = () => {
       close(true)
       if (selected !== venue) change(venue)
@@ -98,10 +114,11 @@ export function mountVenueSwitch(
     menu.append(item)
     return { venue, item }
   })
-  box.append(css, button, menu)
+  box.append(css, home, button, menu)
   bar.append(box)
   let selected = initial
   function reflect(value: Venue, remember = true) {
+    box.hidden = false
     selected = value
     box.dataset.venue = value
     if (remember)
@@ -110,9 +127,9 @@ export function mountVenueSwitch(
       } catch {
         /* Disabled storage is OK. */
       }
-    button.innerHTML = icon(paths[value]) + '<span>' + labels[value] + '</span>' + chevron
+    button.innerHTML = icon(paths[value]) + '<span>' + venueNames[value] + '</span>' + chevron
     button.title = '切换场景'
-    button.setAttribute('aria-label', '切换场景，当前为' + labels[value])
+    button.setAttribute('aria-label', '切换场景，当前为' + venueNames[value])
     for (const { venue, item } of choices) item.setAttribute('aria-checked', String(venue === value))
   }
   function fit() {
@@ -159,10 +176,13 @@ export function mountVenueSwitch(
   doc.addEventListener('pointerdown', outside, true)
   doc.addEventListener('focusin', outside, true)
   win.addEventListener('blur', blur)
-  reflect(initial, false)
   fit()
   return {
     reflect,
+    hide() {
+      close()
+      box.hidden = true
+    },
     dispose() {
       resize.disconnect()
       doc.removeEventListener('pointerdown', outside, true)

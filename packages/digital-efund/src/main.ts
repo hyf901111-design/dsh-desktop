@@ -10,7 +10,8 @@ import { mountVenueSwitch, preferredVenue, toVenue, type Venue } from './venue-s
 import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
-import { lighting } from './lighting'
+import { daylight, lighting } from './lighting'
+import { createVenueHome } from './venue-home'
 import { bind } from './controls'
 import { mountChat } from './chat'
 import { makeStaff } from './actors'
@@ -39,6 +40,16 @@ async function start() {
   // Only assemble the requested venue. Keep the shared avatar rigs, renderer,
   // message ports and draft controls alive for the entire document lifetime.
   const root = document.documentElement
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+  const abort = new AbortController()
+  const { signal } = abort
+  let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
+  if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
+  const home = createVenueHome(reduce, signal)
+  // Keep explicit camera and rehearsal links direct. The application opens
+  // on the picker, with the last confirmed venue selected.
+  const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
+  if (!direct) home.show(venue)
   const surfaces = new Surfaces()
   await surfaces.load()
   type World = Awaited<ReturnType<typeof buildOffice>> & {
@@ -61,7 +72,6 @@ async function start() {
     cache.set(venue, world)
     return world
   }
-  let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   let world = await load(venue)
   // A choice can arrive over the client port while the first model is loading.
   if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) {
@@ -71,9 +81,6 @@ async function start() {
   const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
   const display = new T.Group()
   world.north.add(display)
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-  const abort = new AbortController()
-  const { signal } = abort
   let frame = 0,
     lost = false,
     paused = false,
@@ -241,7 +248,8 @@ async function start() {
       resize()
       if (!bufferWidth || !bufferHeight) return
     }
-    if (!redraw && last && now - last < 1000 / 30 - 1) {
+    const browsing = home.visible && !!canvas.dataset.ready
+    if (!redraw && last && now - last < (browsing ? 110 : 1000 / 30 - 1)) {
       loop()
       return
     }
@@ -267,6 +275,12 @@ async function start() {
     const walls = projection + '|' + world.cutaway(view)
     const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
+    // Keep live assignments moving while browsing, but don't redraw a
+    // hidden WebGL viewport or run an idle lobby at the full frame rate.
+    if (browsing) {
+      if (!paused && staff.life.meeting) loop()
+      return
+    }
     if (world.cinema) theater?.follow()
     const shadows = walls !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
@@ -279,17 +293,21 @@ async function start() {
     else if (!paused) loop()
   }
   const officeLabel = canvas.getAttribute('aria-label')!
+  function publishVenue() {
+    menu?.reflect(venue)
+    window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
+  }
   function labelVenue() {
     canvas.dataset.venue = venue
-    if (!desktop) root.dataset.odysseyVenue = venue
+    root.dataset.odysseyVenue = venue
     const dining = venue === 'mcdonalds'
     canvas.setAttribute(
       'aria-label',
       world.cinema
         ? '方达剧院。点击放映室选择影片，点击空座让我的数字分身入座。按 F 入座或返回全景，空格键播放或暂停。'
         : dining
-          ? officeLabel.replace('办公室', '麦当劳门店').replace('会议室', '讨论区')
-          : officeLabel,
+          ? officeLabel.replace('办公室', '餐厅').replace('会议室', '讨论区')
+          : officeLabel.replace('三维办公室', ' · 数字富凯'),
     )
     // The installed client renders the discussion in its own document.
     const panel = document.getElementById('meeting')
@@ -301,7 +319,7 @@ async function start() {
         .querySelector('[data-room="close"]')!
         .setAttribute('aria-label', world.cinema ? '回到剧院' : dining ? '回到门店' : '回到办公室')
     }
-    window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
+    if (!home.visible) publishVenue()
   }
   let target = venue
   async function change(next: Venue) {
@@ -323,18 +341,29 @@ async function start() {
       tour.useFloor(level.layout?.plan ?? officePlan)
       setupTheater()
       chat.hover(undefined, -1, -1)
-      menu?.reflect(venue)
-      if (menu) canvas.focus({ preventScroll: true })
+      if (menu && !home.visible) canvas.focus({ preventScroll: true })
       labelVenue()
       request()
     } catch (error) {
       console.error(error)
-      root.dataset.odysseyVenue = venue
+      if (target !== next || signal.aborted) return
+      target = venue
       labelVenue()
-      notice('暂时无法切换场景，请重试。')
+      if (!home.visible) notice('暂时无法切换场景，请重试。')
     }
   }
-  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, true)
+  function openHome() {
+    if (home.visible || target !== venue) return
+    if (world.cinema) theater?.suspend()
+    tour.visit.stop()
+    chat.hover(undefined, -1, -1)
+    menu?.hide()
+    home.show(venue, true)
+    window.dispatchEvent(new Event('odyssey:venue-home-opened'))
+  }
+  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, openHome, true)
+  window.addEventListener('odyssey:venue-home', openHome, { signal })
+  window.addEventListener('odyssey:venue-resume', home.resume, { signal })
   window.addEventListener('odyssey:venuechange', () => void change(toVenue(root.dataset.odysseyVenue)), {
     signal,
   })
@@ -353,7 +382,23 @@ async function start() {
     else tour.go(areas.includes(area) ? area : 'all', true)
   }
   locate()
-  window.addEventListener('hashchange', locate, { signal })
+  home.connect(async (next) => {
+    if (next !== venue) await change(next)
+    if (signal.aborted || next !== venue) return false
+    last = 0
+    key = ''
+    publishVenue()
+    request()
+    return true
+  })
+  window.addEventListener(
+    'hashchange',
+    () => {
+      if (location.hash && home.visible) home.resume()
+      locate()
+    },
+    { signal },
+  )
   window.addEventListener(
     'pagehide',
     (event) => {
@@ -387,5 +432,8 @@ async function start() {
 }
 start().catch((error) => {
   console.error(error)
+  document.querySelector<HTMLDialogElement>('#venue-home')?.close()
+  document.documentElement.removeAttribute('data-venue-home')
+  document.querySelector('main')!.inert = false
   notice('场景未能载入，请重新打开。')
 })

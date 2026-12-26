@@ -70,7 +70,6 @@ export function theaterArt() {
   return {
     booth: lettering('放映室', 3.1, ''),
     exit: lettering('←  出口', 3.65, '#135248', '#e9fff6'),
-    house: lettering('方达剧院', 4.03, '', '#252a2e'),
     row: Array.from({ length: 6 }, (_, r) => lettering(String(r + 1), 1.07)),
     console: artwork(400, 243, (p) => {
       p.fillStyle = '#151a22'

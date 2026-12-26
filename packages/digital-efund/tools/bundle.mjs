@@ -25,7 +25,7 @@ export async function officePages(root, threeLicense, includePanel = true) {
       target: ['chrome110', 'safari16.4'],
       legalComments: 'none',
       write: false,
-      loader: { '.png': 'dataurl', '.svg': 'text' },
+      loader: { '.png': 'dataurl', '.svg': 'text', '.webp': 'dataurl', '.css': 'text' },
     })
     return bundle.text.replace(/[ \t]+$/gm, '').replaceAll(/<\/script/gi, '<\\/script')
   }

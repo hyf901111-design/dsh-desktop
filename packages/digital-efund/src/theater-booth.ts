@@ -131,7 +131,6 @@ export function foyer(k: Kit, art: TheaterArt) {
   foyer.box(0, 2.211, 0, 4.72, 4.42, 0.493, stone, s.paint)
   foyer.box(0, 4.379, 0.081, 4.722, 0.091, 0.72, graphite)
   foyer.box(0, 4.312, 0.38, 4.541, 0.049, 0.056, ivory, s.light, 1.84)
-  foyer.face(0, 2.796, 0.252, 3.507, 0.871, art.house, 0xffffff, 0.697)
   const counter = foyer.at(0, 0.046, 1.651)
   counter.slab(0, 0.491, 0, 3.134, 0.941, 0.862, 0.369, oak, s.wood)
   counter.slab(0, 0.947, 0, 3.267, 0.095, 0.958, 0.442, stone, s.stone)

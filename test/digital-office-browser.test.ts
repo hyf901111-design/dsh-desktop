@@ -228,6 +228,11 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
+    const enterScene = async () => {
+      await scene.locator('#venue-home[open] #enter-venue').click()
+      await scene.locator('#venue-home').waitFor({ state: 'hidden' })
+    }
+    await enterScene()
     await scene.locator('#view[data-ready][data-projection=overview]').waitFor()
     await scene.locator('#who').filter({ hasText: '演练用户的数字分身' }).waitFor()
     expect(await scene.locator('#meeting,#panel,#room-feed,#speech-balloon').count()).toBe(0)
@@ -321,7 +326,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await history.count()).toBe(0)
     const venue = page.locator('[data-office-sessions] .od-venue-button')
     const changeVenue = async (next: 'office' | 'mcdonalds') => {
-      const label = next === 'office' ? '办公室' : '麦当劳'
+      const label = next === 'office' ? '数字富凯' : '餐厅'
       const before = await officeView.elementHandle()
       await venue.click()
       await page.getByRole('menuitemradio', { name: label, exact: true }).click()
@@ -331,15 +336,15 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       expect(await officeView.evaluate((el: Element, prev: Element) => el === prev, before)).toBe(true)
       expect(await page.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))).toBe(next)
     }
-    expect(await venue.innerText()).toBe('办公室')
+    expect(await venue.innerText()).toBe('数字富凯')
     await venue.click()
-    const selected = page.getByRole('menuitemradio', { name: '办公室' })
+    const selected = page.getByRole('menuitemradio', { name: '数字富凯' })
     expect(await selected.getAttribute('aria-checked')).toBe('true')
     await capture('venue-menu')
     await page.keyboard.press('Escape')
     expect(await selected.isVisible()).toBe(false)
     await changeVenue('mcdonalds')
-    await pane.locator('header h2').filter({ hasText: '门店群聊' }).waitFor()
+    await pane.locator('header h2').filter({ hasText: '餐厅群聊' }).waitFor()
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(await entry.inputValue()).toBe('群聊草稿单独保存')
     expect((await brightness()).background).toBeLessThan(56)
@@ -657,6 +662,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       await page.evaluate(() => (window as any).backHome())
       await page.locator('#original').waitFor()
       await page.evaluate(() => (window as any).openOffice())
+      await enterScene()
       await scene.locator('#who').filter({ hasText: '演练用户的数字分身' }).waitFor()
     }
     await changeVenue('mcdonalds')
@@ -957,6 +963,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await page.locator('iframe[data-digital-office]').count()).toBe(0)
     expect(await settings.count()).toBe(0)
     await page.evaluate(() => (window as any).openOffice())
+    await enterScene()
     await pane.locator('.amendment').first().waitFor()
     expect(await text.inputValue()).toBe('')
     expect(await entry.inputValue()).toBe('这段建议还没有提交')

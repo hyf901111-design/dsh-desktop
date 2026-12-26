@@ -533,6 +533,12 @@ export function mountTheater(
   return {
     step,
     follow,
+    suspend() {
+      player.pause()
+      dismiss(false)
+      highlight()
+      hint.hidden = true
+    },
     activate(visible: boolean) {
       active = visible
       root.hidden = !visible

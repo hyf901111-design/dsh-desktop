@@ -5,9 +5,12 @@ import { chatTurn, control, discussion, done, noDiscussion, type MeetingControl,
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
-import { placeName } from './venue-switch'
+import { placeName, toVenue, venueNames } from './venue-switch'
 
-const groupName = () => placeName() + '群聊'
+const groupName = () => {
+  const root = document.documentElement
+  return (root.hasAttribute('data-venue-home') ? '数字易方达' : venueNames[toVenue(root.dataset.odysseyVenue)]) + '群聊'
+}
 const backLabel = () => '回到' + placeName()
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
@@ -89,14 +92,16 @@ export class MeetingPane {
     if (side) {
       const title = this.panel.querySelector('header')!
       this.mentions = new Mentions(signal)
-      title.querySelector('h2')!.textContent = groupName()
+      const heading = title.querySelector('h2')!
+      let group = groupName()
+      heading.textContent = group
       // Only change labels. Rebinding the feed would reset draft selection and scroll.
       window.addEventListener('odyssey:venuechange', () => {
-        const heading = title.querySelector('h2')!
-        if (heading.textContent === '办公室群聊' || heading.textContent === '门店群聊')
-          heading.textContent = groupName()
+        const previous = group
+        group = groupName()
+        if (heading.textContent === previous) heading.textContent = group
         const empty = this.feed.querySelector('.room-empty .team-faces + strong')
-        if (empty) empty.textContent = groupName()
+        if (empty) empty.textContent = group
         title.querySelector('[data-room="close"]')?.setAttribute('aria-label', backLabel())
       }, { signal })
       this.feed.setAttribute('role', 'log')
