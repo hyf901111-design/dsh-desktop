@@ -70,6 +70,35 @@ it.runIf(closingReceipt)('requires exact ETF identities, a complete session and 
  }
 })
 
+const fundVisit=process.env.EWORK_VERIFY_WEEKEND_FUND
+it.runIf(fundVisit)('uses a requested last close on non-trading days without treating a weekend as a dated report',async()=>{
+ const {observed,request,reader,now}=await closingEvidence(fundVisit)
+ const {remainingFundReads}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const identity=observed.find(o=>o.args.source==='tencent-quotes')
+ const codes=identity.response.records.map(r=>r.code+(r.symbol.startsWith('sh')?'.SH':'.SZ'))
+ const clause='周末看上一个交易日就好'
+ expect(request).toContain(clause)
+ const prompts=[
+  request,
+  request.replace(clause,'遇到节假日就显示最近的收盘价'),
+  request.replace(clause,'非交易日沿用上一交易日的行情'),
+  request.replace(clause,'周末和节假日保留最近一个开市日的数据'),
+  request.replace('交易日期','交易日').replace('谁最活跃','哪个成交金额最高'),
+ ]
+ for(const text of prompts){
+  expect(fundCloseScope(text),text).toEqual({codes,automatic:true})
+  expect(remainingFundReads(text,[identity],reader,now),text).toMatchObject({calendar:true,codes})
+ }
+ for(const phrase of ['周末也更新','周末看上一个交易日和本周走势','周末只看上个周五','周末显示前两个交易日',
+   '节假日看过去五个交易日','仅限节假日','在非交易日统计平均成交额','上一交易日的涨跌幅也单列','加上成交量','按收盘价降序']){
+  const text=request.replace(clause,phrase)
+  expect(remainingFundReads(text,[identity],reader,now),text).toBeUndefined()
+ }
+ // This stored first attempt lacks an exchange calendar. Never install
+ // a recurring recipe by guessing the last open day from quoted dates.
+ expect(observedFundClose(request,observed,reader,now)).toBeUndefined()
+})
+
 const creationTrace=process.env.EWORK_VERIFY_FUND_DISCOVERY
 const exactBatch=process.env.EWORK_VERIFY_EXACT_FUND_HANDOFF
 it.runIf(exactBatch&&creationTrace)('continues only verified fund steps once through ordinary tool calls',async()=>{
