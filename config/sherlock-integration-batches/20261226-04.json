@@ -247,6 +247,43 @@
           "受管理权限限制的场景仍可浏览，不强制变更排座。测试消息仅发送至隔离环境。"
         ],
         "generatedAt": "2026-12-26T15:00:45.726Z"
+      },
+      "merged": {
+        "mergeCommit": "5ba65cfe0c9a8636cd83957308afe292af7a771c",
+        "verificationCommit": "5ba65cfe0c9a8636cd83957308afe292af7a771c",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-voice.test.js",
+            "verifiedCommit": "5ba65cfe0c9a8636cd83957308afe292af7a771c",
+            "completedAt": "2026-12-26T15:01:28.027Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5ba65cfe0c9a8636cd83957308afe292af7a771c",
+            "completedAt": "2026-12-26T15:01:28.027Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-26T15:01:28.027Z"
       }
     }
   ],
