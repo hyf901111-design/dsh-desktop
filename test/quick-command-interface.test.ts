@@ -43,7 +43,12 @@ async function fixture(surface='scheduled'){
     if(!view)throw Error('unconfirmed')
     return view
   }
-  const navigate=vi.fn((target:any)=>land(target))
+  const navigate=vi.fn(async(target:any)=>{
+    if(target?.kind!=='visible')return land(target)
+    // A token is a resolved control, not a request to reopen Integrations.
+    if(!await page.evaluate((value:unknown)=>(window as any).activate(value),target))
+      throw Error('unconfirmed control')
+  })
   const ui=new ClientInterface(probe,navigate,()=>true)
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
@@ -1597,6 +1602,8 @@ it('applies a spoken option inside its stated public selector, preserving unrela
     await navigate('integrations')
     await run('帮我把分类里头的MCP点开吧，快点。','帮我把分类里头的 M C P 点开吧快点')
     expect((await get({})).selected.category).toBe('mcp')
+    await run('来，这个分类咱先用插件。','来这个分类咱先用插件')
+    expect((await get({})).selected.category).toBe('plugins')
     await run('把类别里面的应用给我点开','把类别里面的应用给我点开')
     expect((await get({})).selected.category).toBe('apps')
     for(const phrase of ['把分类里面的插件启用','把分类里头的插件点开，然后停用','把分类里头的全局任务点开','不要把分类里头的插件点开','把分类里的插件点开吗？']){
@@ -3881,6 +3888,30 @@ it('applies a composed view only when every field is bound and retained options 
     await page.close()
   }
 })
+it('binds a spoken destination, selector and list search together and leaves other inputs intact',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('任务类型，那个下拉切回全局任务。','任务类型那个下拉切回全局任务')
+    expect((await get({})).selected.type).toBe('global')
+    await run('我想看到插件中心里的技能分类，现在搜排版。','我想看到插件中心里的技能分类现在搜排版')
+    const field=page.locator('.ig-search input[name=query]')
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await field.inputValue()).toBe('排版')
+    await run('把类别改成插件，然后在列表里搜设计呗。','把类别改成插件然后再列表里搜设计呗')
+    expect((await get({})).selected.category).toBe('plugins')
+    expect(await field.inputValue()).toBe('设计')
+    await run('来，把分类改成应用，然后在列表里搜花呗。','来把分类改成应用然后在列表里搜花呗')
+    expect(await field.inputValue()).toBe('花呗')
+    for(const local of ['我要看到插件中心的技能分类现在搜税务','我要看到插件中心的应用分类现在搜预算',
+      '我要看到插件中心的技能分类现在搜预算然后卸载','如果我要看到插件中心的技能分类现在搜预算']){
+      await run('我要看到插件中心的技能分类，现在搜预算',local).catch(()=>{})
+      expect((await get({})).selected.category,local).toBe('apps')
+      expect(await field.inputValue()).toBe('花呗')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('uses visible category controls together with the query without focusing the input', async () => {
   const { page, run, get, state } = await fixture('plugin')
   try {

@@ -240,8 +240,8 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // Reserve the whole request when a later clause has this shape.
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
-  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|直接)[，,]?){0,5}/u,'')
-  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
+  const action = prefix.replace(/^(?:(?:你|您|我想(?!要?看到)要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|直接)[，,]?){0,5}/u,'')
+  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
   if (page === '插件中心' && words.includes(page) && !slot) {
@@ -256,7 +256,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   if (!match) return
   const [, role, label, place] = match
   if (!label || place === undefined) return
-  const connector = match[4]!.replace(/^[，,。]?(?:然后再?|接着再?|再|并且|进去)?[，,。]?(?:给我|帮我|替我)?/u,'')
+  const connector = match[4]!.replace(/^[，,。]?(?:然后再?|接着再?|再|并且|进去|现在(?:就)?|马上|直接)?[，,。]?(?:给我|帮我|替我)?/u,'')
   // A location before a lookup verb is not part of the term. Keep
   // unknown lists, alternate destinations and other actions in scope.
   const location = !slot && /^在(?:当前|这个)?列表(?:里面?|中|内)$/u.test(connector)
@@ -495,11 +495,15 @@ function fieldClauses(raw: string, peer?: string) {
 // 搜/收 as aliases only when one peer has the entire operation literally.
 function pickedTabSearch(phrase: string) {
   if (!phrase.includes('列表')) return
-  const scope = /^(.{3,42}?)[，,]?(然后|接着)?([在再])((?:这个|当前)?列表)(搜一搜|搜索|搜|收|查找|找找)(.+)$/u.exec(phrase)
+  const scope = /^(.{3,42}?)[，,]?(然后|接着)?([在再])((?:这个|当前)?列表(?:里面?|中|内)?)(搜一搜|搜索|搜|收|查找|找找)(.+)$/u.exec(phrase)
   const operation = scope ?? /^(.{3,42}?)[，,]?(然后|接着)?([再在])(把(?:这个|当前)?列表)(搜成|收成)(.+)$/u.exec(phrase)
   if (!operation) return
   const [,lead,link,at,list,verb,term] = operation
-  const prefix = lead!.trimEnd().replace(/^(快点?)[！!]/u,'$1')
+  // Leave a complete “再在列表里…” and quoted query particles with
+  // fieldClauses. Only resolve a missing or confused 在 after a connector.
+  if (scope && !link && !list!.endsWith('列表')) return
+  if (/(?:这个词|这组词)(?:吧|啊|呗)?$/u.test(term!) || /^一下/u.test(term!)) return
+  const prefix = lead!.trimEnd().replace(/^(快点?)[！!]/u,'$1').replace(/ *m *c *p *$/iu,'MCP')
   const assignment = assignedTab(prefix)
   if (assignment === undefined) return
   const query=spokenSearchEnd(term!)

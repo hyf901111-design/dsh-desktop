@@ -80,7 +80,7 @@ function selectorFirst(text: string, preview = false) {
   if (category && !head[3]) return
   const rest = statement.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
   const label = /^(?:点击|点开|点|选择|选中|选|挑选?|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
-    ?? /^(?:把|将)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
+    ?? /^(?:把|将)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那](?:一?项|一个|个选项))?(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
     ?? (head[3] ? /^(?:叫|名叫)([\p{Script=Han}a-z]{2,4})的[这那]个(?:点选中?|选中|点开|点一下)$/u.exec(rest)?.[1] : undefined)
   if (!label) return
   const field = head[1] && ownerFields.get(head[1])
