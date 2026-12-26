@@ -67,7 +67,7 @@ export function createComponentDataStatusStore(){
  const empty=Object.freeze({ready:false,observed:false,complete:true,rows:Object.freeze([])})
  // A bounded memory-only projection for conversation feedback. Footers retain
  // their original read/clear behavior; no source payload enters this summary.
- const project=row=>Object.freeze({nodeId:row.nodeId,status:['idle','refreshing','success','unchanged','error'].includes(row.status)?row.status:'unknown',lastRefreshFailed:row.lastRefreshFailed===true,lastSuccess:typeof row.lastSuccess==='number'&&Number.isFinite(row.lastSuccess)?row.lastSuccess:typeof row.lastSuccess==='string'&&Number.isFinite(Date.parse(row.lastSuccess))?new Date(row.lastSuccess).toISOString():null,...(typeof row.enabled==='boolean'?{enabled:row.enabled}:{}),...(typeof row.viewPaused==='boolean'?{viewPaused:row.viewPaused}:{}),...(Number.isFinite(row.intervalMinutes)&&row.intervalMinutes>=0?{intervalMinutes:row.intervalMinutes}:{}),...(row.native===true?{native:true}:{}),...(row.lastObserved===true?{lastObserved:true}:{})})
+ const project=row=>Object.freeze({nodeId:row.nodeId,status:['idle','refreshing','success','unchanged','error'].includes(row.status)?row.status:'unknown',lastRefreshFailed:row.lastRefreshFailed===true,lastSuccess:typeof row.lastSuccess==='number'&&Number.isFinite(row.lastSuccess)?row.lastSuccess:typeof row.lastSuccess==='string'&&Number.isFinite(Date.parse(row.lastSuccess))?new Date(row.lastSuccess).toISOString():null,...(typeof row.enabled==='boolean'?{enabled:row.enabled}:{}),...(typeof row.viewPaused==='boolean'?{viewPaused:row.viewPaused}:{}),...(Number.isFinite(row.intervalMinutes)&&row.intervalMinutes>=0?{intervalMinutes:row.intervalMinutes}:{}),...(row.marketClose===true?{marketClose:true}:{}),...(row.native===true?{native:true}:{}),...(row.lastObserved===true?{lastObserved:true}:{})})
  const publishSummary=(sessionId,{ready,observed,complete,rows})=>{
   const previous=summaries.get(sessionId)??empty,next={ready,observed,complete:complete!==false&&rows.length<=512,rows:Object.freeze(rows.slice(0,512).map(project).sort((a,b)=>a.nodeId.localeCompare(b.nodeId)))}
   if(JSON.stringify(previous)===JSON.stringify(next))return
@@ -103,7 +103,7 @@ export function createComponentDataStatusStore(){
    for(const row of rows){
     const old=previous.rows.get(row.nodeId)
     const advanced=Number.isInteger(row.successSequence)?row.successSequence>(old?.successSequence||0):row.lastSuccess>old?.lastSuccess
-    const snapshot={successSequence:row.successSequence||0,nodeId:row.nodeId,status:row.status,lastRefreshFailed:lastFailed(row,old),lastSuccess:row.lastSuccess||null,dataAsOf:row.dataAsOf||'',enabled:row.enabled,viewPaused:row.viewPaused,intervalMinutes:row.intervalMinutes,sourceNames:componentDataSourceNames(row),
+    const snapshot={successSequence:row.successSequence||0,nodeId:row.nodeId,status:row.status,lastRefreshFailed:lastFailed(row,old),lastSuccess:row.lastSuccess||null,dataAsOf:row.dataAsOf||'',enabled:row.enabled,viewPaused:row.viewPaused,intervalMinutes:row.intervalMinutes,...(row.marketClose===true||row.mapping?.observedWorkbench?.kind==='fund-close'?{marketClose:true}:{}),sourceNames:componentDataSourceNames(row),
      refreshSequence:(old?.refreshSequence||0)+(previous.ready&&old&&advanced&&row.status==='success'?1:0),
      completionSequence:(old?.completionSequence||0)+(previous.ready&&old&&advanced&&['success','unchanged'].includes(row.status)?1:0)}
     next.set(row.nodeId,JSON.stringify(old)===JSON.stringify(snapshot)?old:snapshot)
@@ -122,7 +122,7 @@ export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisib
  const resumeMissing=rows=>{
   if(!isMounted||!Array.isArray(rows))return
   for(const row of rows){
-   if(row?.enabled!==true||row.viewPaused||row.status!=='error'||row.error!=='组件不存在，请重新查看。'||
+   if(row?.enabled!==true||row.viewPaused||row.marketClose||row.mapping?.observedWorkbench?.kind==='fund-close'||row.status!=='error'||row.error!=='组件不存在，请重新查看。'||
      !(row.intervalMinutes>0)||!Number.isSafeInteger(row.revision)||row.revision<1||
      resumed.get(row.nodeId)===row.revision||!isMounted(row.nodeId))continue
    resumed.set(row.nodeId,row.revision)
@@ -164,11 +164,12 @@ export function componentDataStatusView(binding,completion=null,node=null,ready=
  const time=valid?'刷新 '+new Date(binding.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):binding?
   initial&&snapshot?snapshot:initial&&/^(?:检索于|获取) \d{4}-\d\d-\d\d/u.test(saved.asOf)?'首次取数':'尚未刷新':snapshot
  const minutes=binding?.intervalMinutes
- const frequency=minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动'
+ const close=minutes===1440&&(binding?.marketClose===true||binding?.mapping?.observedWorkbench?.kind==='fund-close')
+ const frequency=close?'交易日盘后':minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动'
  const phase=binding?.status==='refreshing'?'refreshing':binding?.status==='error'?'error':completion===binding?.status&&['success','unchanged'].includes(completion)?completion:null
  const detail=!binding?(ready?'静态快照':'刷新状态待确认'):phase==='refreshing'?'正在更新数据…':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
  const asOf=binding?.dataAsOf||saved.asOf
- return {time,detail,source,phase,title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(asOf?'\n数据时点：'+asOf:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
+ return {time,detail,source,phase,title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(close&&binding.enabled?'\n交易日盘后检查，17:05（北京时间）':'')+(asOf?'\n数据时点：'+asOf:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
 }
 
 // Personal technical annotations survive a card unmount. Persist only its

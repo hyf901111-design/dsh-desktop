@@ -12,6 +12,8 @@ import {WORKBENCH_TABS_GUIDANCE} from './workbench-tabs.js'
 import {componentCreationRequest,planningHumanRequest} from './conversation-components-policy.js'
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { projectFilingResults } from './workbench-income.js'
+import { fundPlanningContext } from './workbench-fund-planning.js'
+import { fundCloseScope } from './workbench-fund-close.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
@@ -615,6 +617,15 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         tools.some(t=>t.name==='public_data_query')) {
       const turnEvents=events.slice(currentUser+1)
       const reads=turnEvents.filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      if(fundCloseScope(human.text)&&(reads.length||!availableSources.length)){
+        const trusted=symbol=>tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
+          ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
+        const planned=fundPlanningContext(request,tools,human.text,{
+          reader:trusted(builtinTushareRead),catalog:trusted(builtinTushareCatalog),
+          reads,observed:observedSources,events:turnEvents,messageId:human.messageId
+        })
+        if(planned)return planned
+      }
       const offerReads=bindingOfferReads(human.text,reads,turnEvents,observedSources)
       if(!reads.length&&!availableSources.length){
         const discovery=priceDiscoveryContext(request,tools,human.text)

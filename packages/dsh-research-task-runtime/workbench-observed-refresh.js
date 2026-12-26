@@ -1,3 +1,4 @@
+import {materializeFundClose} from './workbench-fund-close.js'
 import {isDeepStrictEqual} from 'node:util'
 import {compileObservedSourceView,observedWorkbenchSourceEntries} from './workbench-source-views.js'
 import {compileDatasetChart,parseDatasetViewArtifact,validateWorkbenchDatasets} from './dataset-view-contract.js'
@@ -118,8 +119,9 @@ function exactSharedSource(dataset,entries){
  if(matches.length===1)return matches[0]
 }
 
-export function materializeObservedWorkbenchRefresh(mapping,responses){
+export function materializeObservedWorkbenchRefresh(mapping,responses,now=new Date()){
  const projection=mapping.observedWorkbench
+ if(projection.kind==='fund-close')return materializeFundClose(mapping,responses,now)
  if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses)
  if(projection.kind==='kraken-comparison')return krakenComparison(mapping,responses.q)
  if(projection.kind==='journal')return journalArticles(mapping,responses.q)

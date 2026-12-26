@@ -152,7 +152,7 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
   if(!row)label=!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true?say('静态内容','Static content'):say('刷新状态待确认','Refresh status unverified')
   else {
    const minutes=row.intervalMinutes
-   const frequency=minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
+   const frequency=minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
     minutes>0&&minutes%60===0?say(`每 ${minutes/60} 小时`,`every ${minutes/60} hours`):minutes>0?say(`每 ${minutes} 分钟`,`every ${minutes} minutes`):''
    const outcome=row.lastRefreshFailed?say('最近刷新失败','Latest refresh failed'):row.lastSuccess?say('最近刷新成功','Latest refresh succeeded'):say('尚无成功记录','No successful refresh yet')
    label=row.intervalMinutes===0?say('仅手动刷新','Manual refresh only'):row.viewPaused||row.enabled===false&&row.intervalMinutes>0?say('刷新已暂停','Refresh paused'):row.enabled===true&&frequency?say(`已配置${frequency}刷新`,`Refresh configured ${frequency}`):say('刷新配置待确认','Refresh configuration unverified')

@@ -1,3 +1,4 @@
+import { observedFundClose } from './workbench-fund-close.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
@@ -813,6 +814,8 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
 }
 
 export function workbenchBindings(raw,observed,tool){
+ const fund=observed?.length&&observedFundClose(raw,observed,tool)
+ if(fund)return [fund.view]
  const pages=observed?.length?financialPagesOffer(raw,observed,tool):undefined
  if(pages?.views.length)return pages.views
  const prices=observed?.length?priceComparison(raw,observed):undefined
@@ -1758,7 +1761,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时每 '+(v.library.options.refreshMinutes??1)+' 分钟检查':'')).join('\n')
  const one=views.length===1&&!separate?views[0]:undefined
- const ready=one&&suggestion&&['income-ledger','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
+ const ready=one&&suggestion&&['income-ledger','fund-close','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan
@@ -1781,6 +1784,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   offer,note,suggestion.handoff,
   '现在调用一次 research_workbench_create，提交这个可刷新组件，可按用户主题修改标题。'+ready,
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
+ ].filter(Boolean).join('\n')}
+ if(choice&&one?.id==='fund-close'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  '本轮代码、简称和共同开市日已核实，各基金成交额、涨跌幅、收盘价和单位齐备。',offer,note,
+  '马上调用一次 research_workbench_create，参数如下，标题可精简。'+ready,
+  '宿主负责换算成交额、按原值排序和保存原表。无需抄写数值、生成脚本或追加说明。创建状态以工具回执为准。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
   one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,

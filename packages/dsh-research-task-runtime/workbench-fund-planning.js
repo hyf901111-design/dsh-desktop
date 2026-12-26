@@ -1,0 +1,99 @@
+import {isDeepStrictEqual} from 'node:util'
+import {fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
+import {bindingPlanningContext} from './workbench-bindings.js'
+import {projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
+
+const identity='public_data_query'
+const fields={trade_cal:'exchange,cal_date,is_open,pretrade_date',fund_daily:'ts_code,trade_date,close,pct_chg,amount'}
+const one=values=>({type:'string',enum:values})
+const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false})
+
+// Match only the current turn's authorized read results. A request for
+// the full directory, another API or a failed read restores normal planning.
+function matchCalls(reads,entries,reader,catalog){
+ const remaining=entries.slice()
+ const calls=[]
+ for(const call of reads){
+  if(call.type!=='tool/call')return
+  const {name,arguments:raw}=call.data
+  const args=typeof raw==='string'?JSON.parse(raw):raw
+  if(name==='skill'&&quoteGuide(args))continue
+  if(catalog&&name===catalog.name&&Object.hasOwn(fields,args.api_name)&&
+     Object.keys(args).length===1)continue
+  if(![reader.name,identity].includes(name))return
+  const index=remaining.findIndex(v=>v.tool===name&&isDeepStrictEqual(v.args,args))
+  if(index<0)return
+  remaining.splice(index,1)
+  calls.push(call)
+ }
+ if(!remaining.length&&calls.length<=10)return calls
+}
+
+function planRead(request,tools,raw,reader,remaining){
+ const quote=tools.find(t=>t.name===identity)
+ const fallback=tools.find(t=>t.name==='research_workbench_source_catalog')
+ if(!quote||!fallback)return
+ const {window,codes,calendar,symbols}=remaining
+ const offers=[],guide=[]
+ if(symbols){
+  const args={operation:one(['query']),source:one(['tencent-quotes']),parameters_json:one([JSON.stringify({symbols})])}
+  offers.push({...quote,description:'一次核对这批 ETF 名称及代码。不将实时价用作收盘数据。',parameters:object(args)})
+  guide.push('用 public_data_query 一次核实名单，按给定的 symbols 查询腾讯行情。')
+ }
+ // If the user specifies a sequence, verify the exchange calendar before
+ // asking for fund bars. Otherwise these independent reads can run together.
+ const first=calendar&&/先(?:用|查|核对|确认)[^，。,；]{0,20}(?:trade_cal|日历|开市日|交易日)/iu.test(raw)
+ const daily=!first&&codes.length
+ if(calendar||daily){
+  const params={start_date:one([window.start]),end_date:one([window.end])}
+  const apis=[]
+  if(calendar){
+   params.exchange=one(['SSE'])
+   apis.push('trade_cal')
+   guide.push('一次 trade_cal，params 另填 exchange="SSE"，不填 ts_code。')
+  }
+  if(daily){
+   params.ts_code=one(codes)
+   apis.push('fund_daily')
+   guide.push('对 '+codes.join('、')+' 逐只并行读取 fund_daily，各一次，params 另填 ts_code，不填 exchange。')
+  }
+  const required=apis.length===1?Object.keys(params):['start_date','end_date']
+  offers.push({...reader,description:'核实交易日及基金收盘记录。'+apis.map(api=>api+' 的 fields="'+fields[api]+'"').join('。'),
+   parameters:object({api_name:one(apis),params:object(params,required),fields:one(apis.map(api=>fields[api]))})})
+  guide.push('调用 '+reader.name+' 时每次在 params 内填 start_date="'+window.start+'"、end_date="'+window.end+'"，fields 取对应接口的完整字段串。')
+ }
+ if(!offers.length)return
+ offers.push({...fallback,description:'需要其他指标、来源、时间范围或自定义设计时回到完整规划。'})
+ return {...request,tools:offers,system:[request.system,
+  '先核实场内 ETF 收盘数据，随后再创建工作台。'+guide.join(''),
+  '本步各项查询同时发出，不拆日期，不重复已完成项。'+(first?'日历核验后下一步再查各基金日线。':'')+
+  '宿主将核对开市日、单位、名称、显示列和更新时点。无需运行脚本、抄写金额或编写网页。范围不一致就调用 research_workbench_source_catalog。'
+ ].filter(Boolean).join('\n')}
+}
+
+export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],observed=[],events=[],messageId,now=new Date()}){
+ const scope=fundCloseScope(raw)
+ if(!scope||!reader||!tools.includes(reader)||!reader.parameters?.properties?.api_name||
+    !reader.parameters.properties.params||!reader.parameters.properties.fields||
+    !Array.isArray(observed)||reads.length>14||!tools.some(t=>t.name==='research_workbench_create'))return
+ let calls
+ try{calls=matchCalls(reads,observed,reader,catalog)}catch{return}
+ if(!calls)return
+ const pending=remainingFundReads(raw,observed,reader.name,now)
+ if(!pending)return
+ if(pending.symbols||pending.calendar||pending.codes.length)return planRead(request,tools,raw,reader,pending)
+ const closed=observedFundClose(raw,observed,reader.name,now)
+ if(!closed)return
+ const {view,suggestion}=closed
+ const planned=bindingPlanningContext(request,tools,[view],
+  scope.automatic?'盘后按交易日历检查，休市保留最近收盘数据，以组件绑定和实际刷新状态为准。':'保留本次收盘结果，不启用自动更新。',
+  suggestion,true)
+ // Only shorten the outbound model context. Keep every durable source
+ // record for the actual table, date verification and refresh recipe.
+ return projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
+  const receipt=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
+  if(!receipt||!isDeepStrictEqual(receipt.response,response))return
+  return {source:args.api_name??args.source,verified:args.params?.ts_code??response.records.length,
+   session:view.artifact.asOf,binding:view.id}
+ })
+}

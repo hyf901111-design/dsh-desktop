@@ -9,6 +9,11 @@ import type {CanvasActionBridge} from '../state/canvas-action-bridge'
 import {normalizeMcpQueryArguments} from '../integrations/query-arguments'
 import {createPublicDataClient,PUBLIC_DATA_CONNECTION,PUBLIC_DATA_SCHEMA} from '../../../packages/dsh-research-task-runtime/public-data-client.js'
 
+function closeSchedule(mapping:Record<string,unknown>){
+ const spec=mapping?.observedWorkbench
+ return spec&&typeof spec==='object'&&'kind' in spec&&spec.kind==='fund-close'?{marketClose:true}:{}
+}
+
 export type ComponentDataControl={signal?:AbortSignal;guardId?:string}
 
 export function componentRefreshBindings(requests:Array<{connectionId:string;connectionRevision:number;toolId:string;schemaDigest:string}>):NonNullable<ScheduledTask['integrationBindings']>{
@@ -76,7 +81,7 @@ export async function createComponentDataService(options:{file:string;integratio
    const rows=records.filter(row=>row.ownerAccountId===options.owner()),sessions=new Set(rows.map(row=>row.sessionId))
    for(const sessionId of sessions)options.onStatusChange?.(sessionId,rows.filter(row=>row.sessionId===sessionId).map(row=>{
     const names=[...new Set(row.requests.map(request=>request.sourceName?.trim()).filter((name):name is string=>Boolean(name)))],selected=row.sources?.find(source=>source.id===row.sourceId)?.name?.trim()
-    return {nodeId:row.nodeId,status:row.status,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
+    return {nodeId:row.nodeId,status:row.status,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,...closeSchedule(row.mapping),sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
    }))
   },
   load:async()=>{try{return JSON.parse(await readFile(options.file,'utf8'))}catch(error:any){if(error.code==='ENOENT')return [];throw error}},
@@ -115,7 +120,7 @@ export async function createComponentDataService(options:{file:string;integratio
  const contextTasks=():ScheduledTask[]=>engine.list().filter(b=>b.status==='refreshing').map((b:any)=>({id:'component-data:'+b.id,title:'组件数据刷新',prompt:'按已保存接口映射刷新数据',workspaceId:b.workspaceId,component:{sessionId:b.sessionId,nodeId:b.nodeId,title:'组件',boardTitle:'工作台'},state:b.enabled?'enabled':'paused',createdAt:0,nextRun:b.nextRun,schedule:{frequency:'daily',time:'00:00',timezone:'Asia/Shanghai',weekday:0,date:''},notification:'never',runs:[{id:b.id,status:'running',startedAt:b.lastAttempt??0}],integrationBindings:componentRefreshBindings(b.requests)}))
  // Provider errors may embed URLs, request parameters or plugin credentials.
  // Conversation inspection exposes state, never the saved recipe or raw error.
- const summary=(binding:any)=>({bound:true,nodeId:binding.nodeId,revision:binding.revision,status:binding.status,enabled:binding.enabled,intervalMinutes:binding.intervalMinutes,lastAttempt:binding.lastAttempt,lastSuccess:binding.lastSuccess,successSequence:binding.successSequence,dataAsOf:binding.dataAsOf,error:binding.error?'数据接口刷新失败；原有内容及上次成功记录已保留。':undefined,sourceNames:[...new Set(binding.requests.map((r:any)=>r.sourceName).filter(Boolean))]})
+ const summary=(binding:any)=>({bound:true,nodeId:binding.nodeId,revision:binding.revision,status:binding.status,enabled:binding.enabled,intervalMinutes:binding.intervalMinutes,...closeSchedule(binding.mapping),lastAttempt:binding.lastAttempt,lastSuccess:binding.lastSuccess,successSequence:binding.successSequence,dataAsOf:binding.dataAsOf,error:binding.error?'数据接口刷新失败；原有内容及上次成功记录已保留。':undefined,sourceNames:[...new Set(binding.requests.map((r:any)=>r.sourceName).filter(Boolean))]})
  const request=async(sessionId:string,args:any,control?:ComponentDataControl)=>{
   if(!args||typeof args!=='object')throw Error('数据操作参数无效')
   if(Object.hasOwn(args,'guardId')||Object.hasOwn(args,'signal'))throw Error('数据控制信息不能来自组件操作参数。')

@@ -58,9 +58,159 @@ it.runIf(closingReceipt)('requires exact ETF identities, a complete session and 
  expect(observedFundClose(request,[...observed,calendar],reader,now)).toBeUndefined()
  for(const tail of ['只用 Tushare','实时更新','还要净值走势','只看剔除一只后的快照','加一页公告','把日线明细都列出来'])
   expect(fundCloseScope(request+tail),tail).toBeUndefined()
+ const {instruments}=recipe.mapping.observedWorkbench
+ const reordered={...recipe.mapping,observedWorkbench:{...recipe.mapping.observedWorkbench,instruments:instruments.slice().reverse()}}
+ expect(()=>materializeFundClose(reordered,responses,now)).toThrow()
+ const repeated={...recipe.mapping,observedWorkbench:{...recipe.mapping.observedWorkbench,instruments:[...instruments,instruments[0]]}}
+ expect(()=>materializeFundClose(repeated,responses,now)).toThrow(/身份/)
  for(const key of Object.keys(responses)){
   const partial={...responses}
   delete partial[key]
   expect(()=>materializeFundClose(recipe.mapping,partial,now)).toThrow()
  }
+})
+
+const creationTrace=process.env.EWORK_VERIFY_FUND_DISCOVERY
+it.runIf(closingReceipt&&creationTrace)('plans only outstanding reads and closes with the real calendar and the original bars',async()=>{
+ const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence()
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {remainingFundReads}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const first={reader,catalog,now}
+ const discovery=(raw=request,evidence=first)=>fundPlanningContext({messages},schemas,raw,evidence)
+ const find=f=>f.tools.find(t=>t.name===name)?.parameters.properties
+ const opening=discovery()
+ const calendar=observed.find(e=>e.args.api_name==='trade_cal')
+ const expected=observed.filter(e=>e.args.api_name==='fund_daily').map(e=>e.args.params.ts_code)
+ expect(opening.tools.map(t=>t.name)).toEqual(['public_data_query',name,'research_workbench_source_catalog'])
+ expect(find(opening).api_name.enum).toEqual(['trade_cal'])
+ expect(find(opening).params.properties.start_date.enum).toEqual([calendar.args.params.start_date])
+ expect(find(opening).params.properties.end_date.enum).toEqual([calendar.args.params.end_date])
+ const calls=reads.filter(e=>e.data.name===name||e.data.name==='public_data_query')
+ const complete={...first,events,reads:calls,observed,messageId}
+ const read=call=>observed.find(r=>r.tool===call.data.name&&JSON.stringify(r.args)===call.data.arguments)
+ const prior=calls.slice(0,2)
+ const partial=discovery(request,{...complete,reads:prior,observed:prior.map(read)})
+ expect(find(partial).params.properties.ts_code.enum).toEqual(expected.slice(1))
+ expect(find(partial).api_name.enum).toEqual(['fund_daily'])
+ const originals=JSON.stringify(events)
+ const result=discovery(request,complete)
+ expect(result.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ expect(result.system).toContain('fund-close')
+ expect(JSON.stringify(result.messages).length).toBeLessThan(JSON.stringify(messages).length)
+ expect(JSON.stringify(events)).toBe(originals)
+ expect(discovery(request,{...complete,reads})).toBeUndefined()
+ expect(discovery(request,{...complete,observed:observed.slice(1)})).toBeUndefined()
+ expect(discovery(request,{...complete,reader:undefined})).toBeUndefined()
+ expect(remainingFundReads(request,observed,name,now).codes).toEqual([])
+ const ordinary='做一页场内基金观察工作台，华泰柏瑞沪深300ETF（510300）、华夏上证50ETF（510050）、易方达创业板ETF（159915）。我想看三只基金最近一个交易日谁成交最活跃，用成交金额比较，旁边放各自涨跌幅和最新价。每个交易日收盘后更新，不要盘中刷新，保留来源和日期。'
+ expect(find(discovery(ordinary)).api_name.enum).toEqual(['trade_cal','fund_daily'])
+ expect(discovery(ordinary,complete).tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ expect(discovery(ordinary.replace('谁成交最活跃','哪一只成交最活跃'),complete)?.tools[0]?.name).toBe('research_workbench_create')
+ for(const raw of [ordinary+'只允许用官方数据',ordinary+'只用 Tushare',ordinary+'还要做净值趋势',ordinary+'不要再查公开行情',ordinary+'，下午两点更新',ordinary+'，交易日历用上周的数据',ordinary.replace('510300','510300.SZ')])
+  expect(discovery(raw),raw).toBeUndefined()
+ for(const raw of [ordinary.replace('华夏上证50','沪深300'),ordinary.replace('三只','四只')]){
+  const plan=discovery(raw,complete)
+  if(plan)expect(plan.tools.map(t=>t.name)).not.toContain('research_workbench_create')
+ }
+})
+
+it.runIf(closingReceipt)('schedules a verified fund recipe after the Shanghai close and resolves every captured request exactly',async()=>{
+ const {ComponentDataRefresh,materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+ const {nextFundClose,afterFundClose}=await import('../packages/dsh-research-task-runtime/workbench-fund-clock.js')
+ const {acceptArtifactOutput}=await import('../packages/dsh-research-task-runtime/artifact-output.js')
+ const {readTemplateModel}=await import('../packages/dsh-research-task-runtime/component-template-registry.js')
+ const {observed,request,now,reader,messageId}=await closingEvidence()
+ const {recipe,view}=observedFundClose(request,observed,reader,now)
+ const initial=JSON.parse(acceptArtifactOutput(JSON.stringify(view.artifact)))
+ const source=observed.filter(r=>r.tool===reader)
+ const responses=Object.fromEntries(recipe.requests.map(r=>[r.key,source.find(s=>JSON.stringify(s.args)===JSON.stringify(evaluateMapping(r.args,{},now)))?.response]))
+ expect(materializeComponentMapping(recipe.mapping,responses,now)).toEqual(view.artifact)
+ // Derive the trading days from the real calendar. The schedule is
+ // exercised at exact boundaries without manufacturing a provider row.
+ const days=responses.calendar.records.slice().sort((a,b)=>a.cal_date.localeCompare(b.cal_date))
+ const trade=days.find(d=>d.is_open&&new Date(d.cal_date.replace(/^(....)(..)(..)$/,'$1-$2-$3')).getUTCDay()===5)
+ expect(trade).toBeDefined()
+ const close=Date.parse(trade.cal_date.replace(/^(....)(..)(..)$/,'$1-$2-$3T17:05:00+08:00'))
+ expect(afterFundClose(close-1)).toBe(false)
+ expect(afterFundClose(close)).toBe(true)
+ expect(afterFundClose(close+86400000)).toBe(false)
+ expect(nextFundClose(close)).toBe(close+3*86400000)
+ expect(nextFundClose(close-1)).toBe(close)
+ expect(nextFundClose(close,true)).toBe(close+30*60000)
+ let time=close-3600000
+ const calls=[]
+ const shelf=[]
+ const engine=new ComponentDataRefresh({
+  now:()=>time,owner:()=>messageId,save:async list=>{shelf.push(list)},load:async()=>shelf.at(-1),
+  inspect:async()=>({spec:initial,writable:true}),validateRequest:async r=>r,
+  execute:async(b,r,args)=>{
+   calls.push(r.key)
+   const record=source.find(v=>JSON.stringify(v.args)===JSON.stringify(args))
+   if(!record)throw Error('No matching receipt')
+   return record.response
+  },
+  apply:async()=>{throw Error('An identical receipt may not rewrite the card')}
+ })
+ const config={...recipe,workspaceId:messageId,nodeId:messageId,sessionId:messageId}
+ const b=await engine.bind(config,initial)
+ expect(b.nextRun).toBe(close)
+ expect(b.templateId).toBe(readTemplateModel(initial).templateId)
+ await expect(engine.configure(b.id,{intervalMinutes:2})).rejects.toThrow(/盘后/)
+ time=close+3*86400000-3600000
+ await engine.load()
+ time+=6000
+ engine.setVisible(messageId,true)
+ await engine.tick()
+ expect(calls).toEqual([])
+ expect(engine.list()[0].nextRun).toBe(close+3*86400000)
+ time=+now
+ const check=await engine.refresh(b.id)
+ expect(check.status,check.error).toBe('unchanged')
+ expect(check.dataAsOf).toBe(view.artifact.asOf)
+ expect(calls.sort()).toEqual(recipe.requests.map(r=>r.key).sort())
+ expect(check.nextRun).toBe(nextFundClose(time))
+ const manual=await engine.configure(b.id,{intervalMinutes:0})
+ expect(manual.nextRun).toBeNull()
+ expect(manual.enabled).toBe(false)
+ const resumed=await engine.configure(b.id,{intervalMinutes:1440,enabled:true})
+ expect(resumed.nextRun).toBe(nextFundClose(time))
+})
+
+it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the after-hours rule visible',async()=>{
+ const {observed,request,reader,now,messageId}=await closingEvidence()
+ const {verifiedFundRecipe}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const {createComponentDataStatusStore,componentDataStatusView}=await import('../scripts/lib/component-data-status.mjs')
+ const {workbenchProgressState}=await import('../scripts/lib/research-workbench-feedback.mjs')
+ const batch=observedFundClose(request,observed,reader,now)
+ const tools=new Set(observed.map(o=>o.tool))
+ const panel={title:batch.view.artifact.title,artifact:batch.view.artifact}
+ expect(()=>verifiedFundRecipe(batch,panel,new Set())).toThrow(/授权/)
+ const incomplete={...panel,artifact:{...panel.artifact,rows:panel.artifact.rows.slice(1)}}
+ expect(()=>verifiedFundRecipe(batch,incomplete,tools)).toThrow(/不一致/)
+ const recipe=verifiedFundRecipe(batch,panel,tools)
+ expect(recipe).toEqual(batch.recipe)
+ const store=createComponentDataStatusStore()
+ const row={...recipe,nodeId:messageId,enabled:recipe.intervalMinutes>0}
+ const plan=[{id:messageId,count:1}],snapshot={nodes:[{planId:messageId,id:messageId,status:'completed'}]}
+ const publish=r=>{
+  store.publish(messageId,[r])
+  const state=store.snapshotSession(messageId)
+  expect(state.rows[0]).not.toHaveProperty('mapping')
+  expect(state.rows[0]).not.toHaveProperty('requests')
+  return [componentDataStatusView(store.read(messageId,messageId)),workbenchProgressState(plan,snapshot,false,state).refreshDetail]
+ }
+ const [footer,receipt]=publish(row)
+ expect(footer.detail).toContain('交易日盘后')
+ expect(footer.title).toContain('17:05')
+ expect(receipt).toContain('交易日盘后')
+ expect(receipt).not.toContain('每天')
+ const [dto,pushed]=publish({nodeId:row.nodeId,enabled:row.enabled,intervalMinutes:recipe.intervalMinutes,marketClose:true})
+ expect(dto.detail).toBe(footer.detail)
+ expect(pushed).toBe(receipt)
+ const [manual,user]=publish({...row,enabled:false,intervalMinutes:0})
+ expect(manual.detail).toBe('仅手动')
+ expect(user).toContain('仅手动刷新')
 })

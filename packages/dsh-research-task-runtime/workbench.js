@@ -7,6 +7,7 @@ import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workben
 import {captureWorkbenchObservedSources} from './workbench-observed-sources.js';
 import {workbenchTushareDirectory} from './workbench-source-progress.js';
 import {compileObservedSourceView, observedWorkbenchSourceEntries, observedSourceViews, OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCE_VIEW_SCHEMA, OBSERVED_SOURCES_TOOL} from './workbench-source-views.js';
+import {observedFundClose,verifiedFundRecipe} from './workbench-fund-close.js';
 import {prepareObservedWorkbenchRefresh,resolveObservedWorkbenchDatasets,workbenchReplayTools} from './workbench-observed-refresh.js';
 import {assertPrivateResearchSession} from './board-runtime.js'
 import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from './workbench-webpage.js'
@@ -407,6 +408,10 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             liveFinancialPages(args,originalRequest,observedSources,incomeReader.name,observedWorkbenchSourceEntries(observedSources)) :
             observedPlan && priceComparison && livePricePlan(args,originalRequest,observedSources);
         if(pairedSource&&!livePlan)validatePlacement();
+        const closing=useBindings&&args.panels.some(panel=>panel?.binding==='fund-close');
+        const fund=closing&&observedFundClose(originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
+        if(closing&&(!fund||args.panels.length!==1||args.tabs))
+            throw Error('收盘对照需单独提交，并核实基金名称、代码、共同交易日与日线数据。');
         if(useBindings || livePlan){
             args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name);
         }
@@ -581,6 +586,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     }
                 }
             }
+            if(fund&&(input.panels.length!==1||scopeDeficits.length||workbenchOfflineRequest(originalRequest)))
+                throw Error('收盘对照无法覆盖全部要求，请按原始范围重新规划。');
+            const fundRecipe=fund&&verifiedFundRecipe(fund,input.panels[0],replayTools);
             // Resolve before queuing so ambiguous human restrictions remain explicit.
             const unavailableTushare=tushareDirectory?.snapshot();
             const contexts = new Map(originalRequest ? input.panels.filter(p => !p.publicData).map(panel => {
@@ -595,8 +603,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             const readingFor = panel => input.dataMode==='simulated' ? undefined : panelComposition(panel,originalRequest,input.panels);
             const preparedPanel=panel=>{
                 const hostContext=panelContext(panel);
-                let replay;
-                if(!scopeDeficits.some(issue=>issue.panel===panel.title)&&!workbenchOfflineRequest(originalRequest)){
+                let replay=fundRecipe&&{data:panel.artifact,recipe:fundRecipe};
+                if(!replay&&!scopeDeficits.some(issue=>issue.panel===panel.title)&&!workbenchOfflineRequest(originalRequest)){
                     try{replay=prepareObservedWorkbenchRefresh(panel,{originalRequest,observed:hostContext.sharedObservedRecords,datasets:hostContext.sharedDatasets,
                         authoredContent:args.panels?.find(p=>p?.title?.trim()===panel.title || p?.content?.title?.trim()===panel.title)?.content,
                         sourceView:sourceViewReferences.get(panel.title),datasetReference:observedDatasetInput.references.get(panel.view?.dataset),tools:replayTools});}
