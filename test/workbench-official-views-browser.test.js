@@ -3292,6 +3292,31 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       const link=host.locator('a[slot="source-link-inspect"]')
       const mobile=host.locator('a[slot="source-link-mobile-event"]')
+      const ends=await host.locator('.earth-limits time').evaluateAll(nodes=>nodes.map(n=>Date.parse(n.dateTime)))
+      const end=Date.parse(data.exploration.windowEnd)
+      expect(ends).toEqual([end-86400000,end])
+      // The compact caption is a replacement, not a second rendering
+      // of the time and both values that are visible below the map.
+      expect(await host.locator('.earth-selected .hint').isVisible()).toBe(false)
+      const compare=async(indices,index)=>{
+        const marks=await host.locator('.earth-detail .measures>div').evaluateAll(nodes=>nodes.map(box=>{
+          const dot=box.querySelector('.event-scale[role=img]>i')
+          return {x:box.getBoundingClientRect().x,at:dot?parseFloat(dot.style.left):null,
+            label:dot?.parentElement.getAttribute('aria-label')}
+        }))
+        expect(marks).toHaveLength(2)
+        expect(marks[0].x).toBeLessThan(marks[1].x)
+        for(const [j,mark] of marks.entries()){
+          const col=j+1
+          const values=indices.map(i=>data.rows[i][col]).filter(Number.isFinite)
+          const low=Math.min(...values),high=Math.max(...values),value=data.rows[index][col]
+          if(!Number.isFinite(value)||!(high>low))expect(mark.at).toBeNull()
+          else{
+            expect(mark.label).toContain(j===0?'震级':'深度')
+            expect(mark.at).toBeCloseTo(100*(value-low)/(high-low),3)
+          }
+        }
+      }
       const check=async index=>{
         expect((await view()).s).toBe(data.rows[index][identity])
         expect(await link.getAttribute('href')).toBe(data.rowLinks[index])
@@ -3312,7 +3337,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.earth-time i').count()).toBe(indices.length)
         await control('earth-map').press('Home')
         await check(indices.at(-1))
+        await compare(indices,indices.at(-1))
         if(indices.length>1){
+          expect(await host.locator('.earth-pick>span').innerText()).toContain('事件 '+indices.length+' / '+indices.length)
+          expect(await control('select-record').locator('option').count()).toBe(indices.length)
+          await control('select-record').selectOption({index:0})
+          await check(indices[0])
+          await compare(indices,indices[0])
+          await control('earth-map').press('Home')
           await control('earth-map').press('ArrowRight')
           await check(indices.at(-2))
           await control('select-record-next').click()

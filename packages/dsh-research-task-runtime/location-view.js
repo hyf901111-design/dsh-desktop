@@ -22,9 +22,59 @@ export const locationStyle=`
 
 .earth-by-depth .earth-map .preview{white-space:pre-line}
 .earth-by-depth .earth-signal{width:23px;height:23px}
+/* Keep the map key, time scale and the event controls on two distinct axes. */
+.earth-by-depth .earth-heading,.earth-by-depth .earth-limits{margin-inline:11px}
+.earth-by-depth .earth-time{margin-inline:11px}
+.earth-by-depth .earth-limits time{font-variant-numeric:tabular-nums}
+.earth-by-depth .facts{container:event-detail / inline-size}
+.earth-by-depth .measures .picked{order:0}
+.earth-by-depth .stepper{border-block-end:1px solid var(--rule);padding-block-end:6px}
+.earth-by-depth .record-heading{gap:6px 12px}
+.earth-by-depth .facts.measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.earth-by-depth .facts.measures>div{min-width:0;padding:2px 12px 2px 0}
+.earth-by-depth .facts.measures>div+div{border-inline-start:1px solid var(--rule);padding-inline:12px 0}
+.earth-by-depth .measures b{font-size:21px}
+.earth-by-depth dl.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;padding-top:9px;border-block-start:1px solid var(--rule)}
+.earth-by-depth dl.facts>div:first-child{grid-column:1/-1}
+.earth-by-depth .event-scale{margin:9px 4px 5px;height:2px;background:var(--rule);position:relative}
+.event-scale i{position:absolute;width:8px;height:8px;inset-block-start:-3px;transform:translateX(-50%);border-radius:50%;background:var(--marker,var(--action));box-shadow:0 0 0 2px var(--paper)}
+.earth-by-depth .event-limits{color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;font-size:11px;gap:2px 6px;font-variant-numeric:tabular-nums}
+.earth-by-depth .event-limits>span{white-space:nowrap}
+.earth-pick{position:relative;display:flex;align-items:center;justify-content:center;margin-inline:auto;min-width:0;padding:3px 8px;min-height:28px;border-radius:3px;font-size:12px;font-weight:500}
+.earth-pick span{display:flex;gap:8px;align-items:baseline}
+.earth-pick select{position:absolute;inset:0;min-width:100%;height:100%;opacity:0;cursor:pointer}
+.earth-pick:hover{background:var(--wash)}
+.earth-pick:focus-within{outline:2px solid var(--primary);outline-offset:-2px}
+@container (min-width:599px){
+ .earth-by-depth .earth-detail{align-self:stretch;padding-inline-start:16px;border-inline-start:1px solid var(--rule)}
+ .earth-by-depth .observations.inspect{gap:12px}
+}
+@container (min-width:810px){
+ .earth-by-depth .observations.inspect{gap:15px}
+ .earth-by-depth .earth-guide{margin-top:14px}
+}
+@container (max-width:306px){
+ .earth-by-depth .earth-heading .earth-key-label{display:none}
+}
+@container (max-width:270px){
+ .earth-by-depth .earth-caption b{flex:1 1 100%}
+ .earth-by-depth .earth-heading{gap:1px 10px}
+ .earth-by-depth .earth-heading button{padding-inline-start:0}
+ .earth-by-depth .earth-legend{margin-inline:0}
+}
+@container event-detail (max-width:264px){
+ .earth-by-depth .measures b{font-size:18px}
+}
+@container event-detail (max-width:228px){
+ .earth-by-depth dl.facts{column-gap:12px}
+ .earth-by-depth .facts.measures>div{padding-inline-end:6px}
+ .earth-by-depth .facts.measures>div+div{padding-inline:6px 0}
+}
 @container (max-width:598px){
  .earth-by-depth .earth-detail .record-heading{display:none}
- .earth-by-depth .earth-detail{flex-basis:100%}
+ .earth-by-depth .earth-detail{flex-basis:100%;border-block-start:1px solid var(--rule);padding-block-start:4px}
+ .earth-by-depth:has(.earth-detail) .earth-selected .hint{display:none}
+ .earth-by-depth .earth-heading{margin-inline:0}
  .earth-by-depth .earth-selected{gap:3px;padding:3px 0 9px}
  .earth-by-depth .earth-heading button{min-height:24px}
 }
@@ -110,7 +160,10 @@ export function drawLocations(slot,ctx,land,options) {
  const body=el(root,'div','earth-view')
  const head=el(body,'div','earth-heading')
  const heading=el(head,'strong','',result?'符合条件的震中':options.colors&&variable?'震中 · 点越大震级越高':'震中位置')
- if(band)heading.textContent=band.id==='all'?'全球震中 · 颜色表示深度':band.label+' · '+band.hint
+ if(band){
+  heading.textContent=band.id==='all'?'全球震中':band.label+' · '+band.hint
+  if(band.id==='all')el(heading,'span','earth-key-label',' · 颜色表示深度')
+ }
  const hits=result?.hits??indices
  if(result){
   const at=hits.indexOf(person)
@@ -206,7 +259,7 @@ export function drawLocations(slot,ctx,land,options) {
   legend('未满足','faint')
   if(result.unknown.length)legend('缺测','unknown')
  }else if(band){
-  if(band.id==='all')el(key,'span','','浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
+  if(band.id==='all')el(key,'span','','浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
   else el(key,'span','',indices.length+' 起事件')
  }else if(!options.colors)legend(entries.length+' 起事件')
  if(variable&&!options.colors){
@@ -237,7 +290,16 @@ export function drawLocations(slot,ctx,land,options) {
  time.addEventListener('pointerleave',hide)
  time.addEventListener('click',e=>choose(locate(e)))
  const ends=el(body,'div','earth-limits')
- for(const item of ['24 小时前','发生时刻','截至时点'])el(ends,'span','',item)
+ const end=band&&Date.parse(data.exploration?.windowEnd)
+ if(Number.isFinite(end)){
+  for(const at of [end-86400000,end]){
+   if(at===end)el(ends,'span','','UTC')
+   const value=new Date(at).toISOString()
+   const label=el(ends,'time','',value.slice(5,16).replace('T',' '))
+   label.dateTime=value
+   label.title=value
+  }
+ }else for(const item of ['24 小时前','发生时刻','截至时点'])el(ends,'span','',item)
  if(detail){
   const aside=el(root,'div','earth-detail')
   if(result){

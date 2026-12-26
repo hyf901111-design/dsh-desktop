@@ -251,7 +251,15 @@ export function drawObservation(p,part,ctx){
   const go=k=>{if(k>=0&&k<n)action(entries[k])}
   if(n===1){el(bar,'strong','',title(entries[0]));return}
   named(btn(bar,'square','‹',()=>go(index-1),key+'-prev'),'上一项').disabled=index<=0
-  pick(bar,entries.map(title),index,'查看记录',go,key)
+  if(ctx.groupAt && key==='select-record'){
+   // Keep all location names in the native menu. The selected event's
+   // untruncated name and source are already in the adjacent detail.
+   const menu=el(bar,'div','earth-pick')
+   const summary=el(menu,'span','','事件 '+(index+1)+' / '+n)
+   summary.setAttribute('aria-hidden','true')
+   el(summary,'span','hint','切换 ▾')
+   pick(menu,entries.map(title),index,'查看记录',go,key)
+  }else pick(bar,entries.map(title),index,'查看记录',go,key)
   named(btn(bar,'square','›',()=>go(index+1),key+'-next'),'下一项').disabled=index>=n-1
  }
  if(part==='inspect'){
@@ -276,6 +284,21 @@ export function drawObservation(p,part,ctx){
    }
    el(box,'b','',fmt(v))
    if(m.unit)el(box,'span','unit',m.unit)
+   if(ctx.groupAt&&finite(v)&&indices.length>1){
+    const values=indices.map(i=>value(i,m)).filter(finite)
+    const low=Math.min(...values),high=Math.max(...values)
+    if(high>low){
+     const axis=el(box,'div','event-scale')
+     axis.setAttribute('role','img')
+     named(axis,'所选范围内'+m.name+'范围 '+withUnit(low,m.unit)+' 至 '+withUnit(high,m.unit)+'，当前 '+withUnit(v,m.unit))
+     const dot=el(axis,'i')
+     dot.style.left=100*scale(v,low,high)+'%'
+     if(m.name==='深度')dot.style.setProperty('--marker',ctx.groupAt[person].color)
+     const limits=el(box,'div','event-limits')
+     el(limits,'span','',fmt(low))
+     el(limits,'span','',fmt(high))
+    }
+   }
   }
   if(context?.detail?.length)inspect(person,context.detail)
   if(context?.description!==undefined){
