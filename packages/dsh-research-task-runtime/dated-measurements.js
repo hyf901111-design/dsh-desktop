@@ -65,6 +65,48 @@ export function releaseTable(samples,ids,local,threshold){
   note:'每个仓库核对首屏 5 条 Release，取三至四段数字版本中最新的正式发布。按发布日期与检查日期相差的自然日计。'}
 }
 
+const activityTitles=local=>['仓库','稳定版本','发布时间（'+zoneLabel(local)+'）','距发版（天）',
+ '最后推送（'+zoneLabel(local)+'）','距推送（天）','推送减发版（天）','Stars','仓库编号','Release 编号']
+
+// Join by the persisted repository ID as well as name. Keep the sign of
+// the date difference: a release can follow the most recent push.
+export function activityTable(samples,ids,local){
+ const metadata=samples.filter((_,i)=>i%2===0)
+ const published=releaseTable(samples.filter((_,i)=>i%2===1),ids,local)
+ const visits=samples.map(({r})=>r.windowAt??r.receivedAt)
+ const fail='最后推送或仓库身份与发版记录不匹配，未替换当前数据。'
+ guard(visits.every(stamp)&&metadata.length===published.rows.length,fail)
+ const today=datesOf(calendar(new Date(Math.max(...visits.map(t=>Date.parse(t)))).toISOString(),local))
+ const sources=[],rowLinks=[]
+ const rows=metadata.map(({p,r},i)=>{
+  const [name,tag,time,,repoId,releaseId]=published.rows[i],item=r.records[0]
+  guard(p.repo.toLowerCase()===name.toLowerCase()&&r.sourceUrl==='https://api.github.com/repos/'+p.repo&&
+   r.quality==='source-response'&&r.records.length===1&&item?.name===name&&item.repositoryId===ids[i]&&
+   item.url==='https://github.com/'+name&&Number.isSafeInteger(item.stars)&&item.stars>=0&&
+   stamp(item.pushedAt)&&Date.parse(item.pushedAt)<=Date.parse(r.receivedAt)&&Date.parse(r.receivedAt)<=Date.parse(visits[2*i]),fail)
+  const push=calendar(item.pushedAt,local)
+  sources.push({label:name+' · 仓库',url:r.sourceUrl},{label:name+' · 发版',url:published.sources[i].url})
+  rowLinks.push(item.url)
+  return [name,tag,time,elapsed(today,time),push,elapsed(today,push),elapsed(datesOf(push),time),item.stars,repoId,releaseId]
+ })
+ return {asOf:'GitHub · '+today+' · '+zoneLabel(local),columns:activityTitles(local),rows,rowLinks,sources,
+  note:'取各仓库前 5 条 Release 中最新的正式数字版本。推送取 pushed_at，间隔按同一时区的自然日相减。Stars 是检查时的计数。'}
+}
+
+function activityView(data,today,zone){
+ const {rows,sources,columns,rowLinks}=data
+ if(!matched(columns,activityTitles(zone==='北京时间'))||sources.length!==2*rows.length||
+    new Set(rows.map(r=>r[8])).size!==rows.length||new Set(rows.map(r=>String(r[0]).toLowerCase())).size!==rows.length)return
+ const valid=(date,days)=>typeof date==='string'&&stamp(date.replace(' ','T')+'Z')&&days===elapsed(today,date)&&days>=0
+ if(rows.some(([name,tag,time,days,push,since,gap,stars,repoId,id],i)=>
+    !repoName(name)||!version(tag)||rowLinks[i]!=='https://github.com/'+name||
+    String(sources[2*i]?.url).toLowerCase()!=='https://api.github.com/repos/'+name.toLowerCase()||
+    String(sources[2*i+1]?.url).toLowerCase()!==releaseUrl(name).toLowerCase()||
+    !valid(time,days)||!valid(push,since)||days-since!==gap||!Number.isSafeInteger(stars)||stars<0||
+    ![repoId,id].every(k=>typeof k==='string'&&/^[1-9]\d{0,15}$/u.test(k)&&positive(Number(k)))))return
+ return {kind:'activity',today,zone,links:rows.map(([name,tag])=>page(name,tag))}
+}
+
 export function datedView(data){
  if(data?.type!=='market'||data.variant!=='table'||!Array.isArray(data.rows)||!data.rows.length||
     !Array.isArray(data.columns)||!Array.isArray(data.sources)||data.rows.some(r=>!Array.isArray(r)||r.length!==data.columns.length))return
@@ -78,9 +120,10 @@ export function datedView(data){
  }
  if(typeof asOf!=='string')return
  const clock=/^GitHub · (\d{4}-\d\d-\d\d) · (UTC|北京时间)$/u.exec(asOf)
- if(!clock||!day(clock[1])||rows.length>6||sources.length!==rows.length||!Array.isArray(rowLinks)||rowLinks.length!==rows.length)return
+ if(!clock||!day(clock[1])||rows.length>6||!Array.isArray(rowLinks)||rowLinks.length!==rows.length)return
  const [,today,zone]=clock,limit=Number(/^超过 ([1-9]\d{0,3}) 天$/u.exec(columns[4])?.[1]??0)
- if(!matched(columns,releaseTitles(zone==='北京时间',limit))||rows.some(([name,tag,time,days,...tail],i)=>
+ if(columns[4]?.startsWith?.('最后推送'))return activityView(data,today,zone)
+ if(sources.length!==rows.length||!matched(columns,releaseTitles(zone==='北京时间',limit))||rows.some(([name,tag,time,days,...tail],i)=>
      !repoName(name)||!version(tag)||rowLinks[i]!==page(name,tag)||typeof sources[i]?.url!=='string'||sources[i].url.toLowerCase()!==releaseUrl(name).toLowerCase()||
      typeof time!=='string'||!stamp(time.replace(' ','T')+'Z')||days!==elapsed(today,time)||days<0||
      (limit&&tail[0]!== (days>limit?'是':'否'))||tail.slice(-2).some(v=>!/^[1-9]\d{0,15}$/u.test(v))))return
@@ -95,5 +138,6 @@ export function checkDatedProgress(prior,next){
  guard(current?.kind===old.kind,fail)
  if(old.kind==='curve')guard(current.a>=old.a&&current.b>=old.b,fail)
  else guard(current.today>=old.today&&current.zone===old.zone&&current.limit===old.limit&&
-   prior.rows.length===next.rows.length&&prior.rows.every((r,i)=>r.at(-2)===next.rows[i].at(-2)&&r[2]<=next.rows[i][2]),fail)
+   prior.rows.length===next.rows.length&&prior.rows.every((r,i)=>r.at(-2)===next.rows[i].at(-2)&&r[2]<=next.rows[i][2]&&
+    (old.kind!=='activity'||r[4]<=next.rows[i][4])),fail)
 }

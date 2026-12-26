@@ -1,6 +1,6 @@
 import { afterEach, it, expect } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
-import { contributionTurns, meetingEnd, specifiedAgenda } from '../packages/digital-efund/tools/checks.mjs'
+import { contributionTurns, meetingEnd, specifiedAgenda, unitBudget } from '../packages/digital-efund/tools/checks.mjs'
 import { contributionIssue } from '../packages/digital-efund/tools/review.mjs'
 import { messageFor } from '../packages/digital-efund/tools/meeting.mjs'
 import { route, interpretDecision } from '../packages/digital-efund/tools/routing.mjs'
@@ -164,6 +164,8 @@ it('asks the explicitly approved colleague once without exposing private profile
   expect(lab.inference[0][0].content).not.toContain('private context')
   expect(lab.inference[0]).toHaveLength(2)
   expect(lab.delivered).toEqual(['每人35元，18人的总餐费是多少？'])
+  expect(JSON.parse(lab.hosted[1]).calculated).toBe('总费用 630 元，预算余额 70 元。')
+  expect(lab.delivered[0]).not.toContain('700')
   expect(lab.inference[1][0].content).toContain('private context')
 },8000)
 it('requires approval even when explicitly asking the twin to consult a colleague',async()=>{
@@ -186,4 +188,15 @@ it('distinguishes arranging or asking about a meeting from actually starting one
   expect(decide('请不要开会',{mode:'meeting'}).mode).toBe('meeting')
   expect(decide('@自己 请你自行决定是否需要联系同事').consult).toBe(false)
   expect(decide('@自己 请先向同事9咨询申报要求').helper.id).toBe('p9')
+})
+
+it('verifies only a single price and quantity in matching units in the final private calculation',()=>{
+  expect(unitBudget('每人餐费35元，18人，预算700元还剩多少？')).toMatchObject({cost:630,remainder:70})
+  expect(unitBudget('每件单价0.1元，共3件，总预算1元，余额？')).toMatchObject({cost:.3,remainder:.7})
+  expect(unitBudget('12份，每份22.50元，总预算250元，问总价。')?.calculation).toContain('超出预算 20 元')
+  for (const request of ['每人80元、12份、预算1200元，剩余多少？','每人餐费35元，18人打折，预算700元还剩多少？',
+    '每人餐费35元，约18人，预算700元还剩多少？','每人餐费35元，18人，另有场地费，预算700元还剩多少？',
+    '每人餐费35元，18人，预算700元要留100元，余额多少？','18人，每人每天30元，总预算500元还剩多少？',
+    '18人，每人1.333元，预算50元还剩多少？','单价每件3元，4.5件，预算30元还剩多少？'])
+    expect(unitBudget(request),request).toBeUndefined()
 })

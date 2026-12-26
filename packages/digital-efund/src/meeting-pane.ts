@@ -5,6 +5,10 @@ import { chatTurn, control, discussion, done, noDiscussion, type MeetingControl,
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
+import { inRestaurant } from './venue-switch'
+
+const groupName = () => inRestaurant() ? '门店群聊' : '办公室群聊'
+const backLabel = () => inRestaurant() ? '回到门店' : '回到办公室'
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
   job?: Task
@@ -85,7 +89,16 @@ export class MeetingPane {
     if (side) {
       const title = this.panel.querySelector('header')!
       this.mentions = new Mentions(signal)
-      title.querySelector('h2')!.textContent = '办公室群聊'
+      title.querySelector('h2')!.textContent = groupName()
+      // Only change labels. Rebinding the feed would reset draft selection and scroll.
+      window.addEventListener('odyssey:venuechange', () => {
+        const heading = title.querySelector('h2')!
+        if (heading.textContent === '办公室群聊' || heading.textContent === '门店群聊')
+          heading.textContent = groupName()
+        const empty = this.feed.querySelector('.room-empty .team-faces + strong')
+        if (empty) empty.textContent = groupName()
+        title.querySelector('[data-room="close"]')?.setAttribute('aria-label', backLabel())
+      }, { signal })
       this.feed.setAttribute('role', 'log')
       this.feed.setAttribute('aria-label', '群聊消息')
       title.querySelector('.close')!.before(this.footer)
@@ -290,8 +303,8 @@ export class MeetingPane {
     }
     if (this.side)
       this.panel.querySelector('header h2')!.textContent =
-        chatTurn(job) ? '办公室群聊' : job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
-          job?.subset || (!job && state.groupSize) ? '小组群聊' : '办公室群聊'
+        chatTurn(job) ? groupName() : job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
+          job?.subset || (!job && state.groupSize) ? '小组群聊' : groupName()
     const composing = this.side && connected && (!job || chatTurn(job))
     this.mentions?.bind(composing || canPost ? (state.audience ?? []) : [])
     this.panel.toggleAttribute('data-readonly', !!job && !canPost && !composing)
@@ -343,7 +356,7 @@ export class MeetingPane {
       toggle.hidden = !!this.state.starting || (!!job && job.mode !== 'meeting' && !focused)
       toggle.dataset.room = focused ? 'close' : 'focus'
       toggle.textContent = focused ? '回到全景' : '看现场'
-      toggle.setAttribute('aria-label', focused ? '回到办公室' : '查看会议现场')
+      toggle.setAttribute('aria-label', focused ? backLabel() : '查看会议现场')
     }
     const foot = this.side
       ? sample
@@ -404,7 +417,7 @@ export class MeetingPane {
     return (
       '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
       (faces ?? []).map(portrait).join('') +
-      '</span><strong>办公室群聊</strong><div>用自己的分身和大家说话。<br>@ 同事请对方回答，@ 自己让分身处理。</div></div>'
+      '</span><strong>' + groupName() + '</strong><div>用自己的分身和大家说话。<br>@ 同事请对方回答，@ 自己让分身处理。</div></div>'
     )
   }
   indicate(label: string, speaker?: string) {

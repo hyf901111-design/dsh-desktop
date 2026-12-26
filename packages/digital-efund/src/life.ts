@@ -132,9 +132,9 @@ export class Worker {
   ) {
     const desk = assigned ? plan.byId.get(assigned) : undefined
     const home = desk?.kind === 'work' ? desk : plan.homeDesks[index]
-    if (!home) throw Error('当前楼层的工位不足')
+    if (!home) throw Error('当前场景的座位不足')
     this.desk = home
-    this.place = assigned ? home : plan.byId.get(plan.initial[index]!) ?? home
+    this.place = assigned ? home : plan.byId.get(plan.initial[index] ?? '') ?? home
     this.pose = settle(this.place, 1, this.place.yaw)
     this.energy = (seed % 227) / 227
     this.gesture = (seed >>> 6) % 4

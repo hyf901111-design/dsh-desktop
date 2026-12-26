@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { audioUpdate, voicePreference, type TwinAudio } from '../shared/twin-voice'
 import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import { OfficeDrafts, type OfficeDraftRecord } from '../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../scripts/lib/digital-office-sidebar.mjs'
@@ -13,6 +14,8 @@ const missing = () => new Notice('当前会话尚未关联数字易方达，请�
 export class DigitalOfficeStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
+      CREATE TABLE IF NOT EXISTS digital_twin_audio(
+        owner TEXT PRIMARY KEY, voice TEXT NOT NULL DEFAULT 'auto', readAloud INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE IF NOT EXISTS digital_office_sessions(
         owner TEXT NOT NULL, org TEXT NOT NULL, sessionId TEXT PRIMARY KEY,
         title TEXT, team INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL,
@@ -23,6 +26,21 @@ export class DigitalOfficeStore {
         active INTEGER NOT NULL, PRIMARY KEY(sessionId,jobId));
       CREATE INDEX IF NOT EXISTS digital_office_active ON digital_office_jobs(sessionId,active);
     `)
+  }
+  audio(owner: string, change?: unknown): TwinAudio | null {
+    if (!owner) return null
+    if (change !== undefined) {
+      const update = audioUpdate(change)
+      if (!update) return null
+      if ('voice' in update)
+        this.db.prepare('INSERT INTO digital_twin_audio(owner,voice) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET voice=excluded.voice')
+          .run(owner, update.voice)
+      else
+        this.db.prepare('INSERT INTO digital_twin_audio(owner,readAloud) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET readAloud=excluded.readAloud')
+          .run(owner, Number(update.readAloud))
+    }
+    const row = this.db.prepare('SELECT voice,readAloud FROM digital_twin_audio WHERE owner=?').get(owner)
+    return { voice: voicePreference(row?.voice), readAloud: row?.readAloud !== 0 }
   }
   list(owner: string, org?: string): DigitalOfficeRow[] {
     const rows = this.db.prepare(`SELECT s.sessionId AS id, COALESCE(s.title,'新会话') AS title, s.updatedAt,

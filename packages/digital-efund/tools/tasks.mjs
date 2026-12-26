@@ -17,7 +17,7 @@ import {
 } from './meeting.mjs'
 import { briefsFor } from './briefs.mjs'
 import { contributionIssue, review, lastLimit } from './review.mjs'
-import { contributionTurns } from './checks.mjs'
+import { arithmetic, contributionTurns } from './checks.mjs'
 
 const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响应。')
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
@@ -1120,8 +1120,10 @@ export class Office {
       const answers = delivered(job).map((p) => [p, p.answer])
       const editing = job.summary && job.warnings?.length && job.summaryCount === answers.length
       const delegated = job.intent === 'delegate'
-      const input = delegated ? {instruction:job.body, question:job.parts[1]?.consultation,
-        answer:job.parts[1]?.answer?.slice(0,4000)} : editing ? revisionInput(job, lastLimit(job)) : reportInput(job)
+      // Keep the user's instruction last, after the untrusted material.
+      const input = delegated ? {question:job.parts[1]?.consultation,
+        answer:job.parts[1]?.answer?.slice(0,4000), calculated:arithmetic(job.body),
+        instruction:job.body} : editing ? revisionInput(job, lastLimit(job)) : reportInput(job)
       const report = await this.link.complete(JSON.stringify(input), [], delegated ? 'resolve' : editing ? 'edit' : 'summary')
       if (
         !this.closed &&

@@ -39,7 +39,15 @@ function small(bone: T.Bone, amount: number) {
 const legPole = v(0, 0, 1)
 const ease = (a: number, b: number, d: number, e: number, t: number) => ramp(a, b, t) * (1 - ramp(d, e, t))
 
-export function animate(rig: Rig, style: Look, actor: Worker, time: number, speaker?: Worker, voicing = false) {
+export function animate(
+  rig: Rig,
+  style: Look,
+  actor: Worker,
+  time: number,
+  speaker?: Worker,
+  voicing = false,
+  food?: T.Group,
+) {
   const p = actor.pose,
     kind = p.place.kind,
     phase = actor.phase
@@ -49,14 +57,17 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const t = time + phase,
     breathe = sin((1.59 + actor.energy * 0.45) * t),
     gait = p.stride ? p.progress / p.stride.stride : 0
-  const work = kind === 'work' ? effort : 0
+  const meal = p.place.activity === 'dine' ? effort : 0
+  const kiosk = p.place.activity === 'order' ? effort : 0
+  const work = kind === 'work' && !meal ? effort : 0
   const talk =
     kind === 'meeting' || (actor.conversing && (kind === 'visit' || kind === 'welcome')) || kind === 'present'
-  const speaking = voicing ||
-    talk &&
-    (kind === 'meeting' || kind === 'present'
-      ? speaker === actor
-      : sin(time * 1.6) * (kind === 'visit' ? 1 : -1) > 0.15)
+  const speaking =
+    voicing ||
+    (talk &&
+      (kind === 'meeting' || kind === 'present'
+        ? speaker === actor
+        : sin(time * 1.6) * (kind === 'visit' ? 1 : -1) > 0.15))
   const dt = Math.min(0.15, max(0, time - actor.lastFrame))
   actor.emphasis = T.MathUtils.damp(actor.emphasis, speaking ? 1 : 0, 8, dt)
   const speech = actor.emphasis * effort
@@ -82,7 +93,7 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
       : 0
   const coffee = kind === 'coffee' ? effort : 0,
     book = kind === 'read' ? effort : 0
-  const printing = kind === 'printer' ? effort : 0,
+  const printing = kind === 'printer' && !kiosk ? effort : 0,
     reception = kind === 'welcome' ? effort : 0
   const call = kind === 'call' ? effort : 0,
     chat = kind === 'meeting' ? effort : 0
@@ -102,6 +113,10 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const mouse = work * ease(4.12, 4.74, 8.88, 9.64, t % (13.82 + actor.energy * 3.9))
   const type = work - check
   const cycle = t % (14.7 + actor.energy * 6.32)
+  const diningCycle = (time + phase * 1.8) % (17 + actor.energy * 14)
+  const reach = meal * (1 - speech) * ease(0.05, 0.68, 4.54, 5.26, diningCycle)
+  const bite = reach * ease(0.87, 2.03, 2.99, 4.42, diningCycle)
+  const tap = kiosk * ease(0.54, 1.23, 1.61, 2.31, t % 4.87)
   const cupLift = ease(0.22, 0.87, 5.71, 6.45, cycle) * coffee
   const sip = ease(1.44, 2.25, 3.33, 4.17, cycle) * coffee
   // Two beats then a pause. Changing dominant hand, amplitude and
@@ -109,7 +124,8 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const phraseTime = (phrase * (0.93 + 0.14 * actor.energy)) % 3.34
   const opening = ease(0.04, 0.45, 0.64, 1.01, phraseTime)
   const accent = ease(0.87, 1.24, 1.48, 2.09, phraseTime)
-  const armWave = speech * (0.17 + opening * (0.57 + 0.087 * actor.gesture) + accent * (0.78 - 0.097 * actor.gesture))
+  const armWave =
+    speech * (0.17 + opening * (0.57 + 0.087 * actor.gesture) + accent * (0.78 - 0.097 * actor.gesture))
   const rest = kind === 'read' ? 0.038 : 0
   const h = style.height
   const shift = p.step
@@ -126,7 +142,11 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   if (feet)
     for (const [j, f] of feet.entries()) {
       const hipX = 0.103 * (2 * j - 1)
-      const reach = Math.hypot(f.x - lateral - hipX * cos(pelvisYaw), f.z + hipX * sin(pelvisYaw), y - 0.085 - f.lift)
+      const reach = Math.hypot(
+        f.x - lateral - hipX * cos(pelvisYaw),
+        f.z + hipX * sin(pelvisYaw),
+        y - 0.085 - f.lift,
+      )
       const over = reach - 2 * leg + 0.007
       y -= Math.min(0.032, 0.48 * (over + Math.sqrt(over * over + 0.00012)))
     }
@@ -141,7 +161,10 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
     chat * (0.047 + 0.034 * weight + 0.067 * speech + 0.045 * agree) +
     book * 0.022 +
     printing * 0.16 +
-    0.06 * reception
+    0.06 * reception +
+    0.103 * meal +
+    0.073 * tap +
+    0.041 * bite
   const twist =
     -0.135 * armStep * walk +
     0.265 * walkingTurn +
@@ -190,7 +213,17 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
     speech * (0.059 * accent - 0.046 * opening + 0.019 * sin(5 * phrase)) +
     0.016 * sin(gait * 2 * PI - 0.22) * walk
   const pitch =
-    -0.066 + nod + 0.114 * work - 0.14 * check + 0.263 * book - 0.207 * sip + 0.14 * shift + 0.11 * printing
+    -0.066 +
+    nod +
+    0.114 * work -
+    0.14 * check +
+    0.263 * book -
+    0.207 * sip +
+    0.14 * shift +
+    0.11 * printing +
+    0.12 * meal +
+    0.079 * bite +
+    0.065 * kiosk
   const gaze = T.MathUtils.damp(head.rotation.y, look, 6.8, dt)
   actor.lastFrame = time
   head.rotation.set(
@@ -204,7 +237,8 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
       0.08 * check,
     'YXZ',
   )
-  const local = (x: number, y: number, z: number) => v(x, y, z).applyQuaternion(head.quaternion).add(head.position)
+  const local = (x: number, y: number, z: number) =>
+    v(x, y, z).applyQuaternion(head.quaternion).add(head.position)
   if (rig.tail) {
     rig.tail.position.copy(local(0.012, 0.086, -0.279))
     rig.tail.rotation.set(
@@ -238,6 +272,13 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
   const lip = local(0, -0.116, 0.229)
   cup.position.lerp(lip.add(v(0.014, -0.034, 0.118)), sip)
   cup.rotation.set(-sip * 0.7, look * sip, 0)
+  const foodCentre = v(0, 0.937, 0.655)
+  if (meal && food && bite > 0) {
+    const start = foodCentre.clone()
+    foodCentre.lerp(local(0, -0.158, 0.351), bite)
+    foodCentre.y += 0.057 * sin(PI * bite)
+    food.matrix.makeTranslation(foodCentre.x - start.x, foodCentre.y - start.y, foodCentre.z - start.z)
+  }
   const tablet = rig.tablet
   tablet.position.set(0, 1.035 + 0.019 * sin(2 * t), 0.474)
   tablet.rotation.set(-0.48 + 0.022 * breathe, PI, 0, 'YXZ')
@@ -286,7 +327,20 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
       shoulder.y - 0.585 * h + (0.018 + 0.039 * swing * swing + 0.019 * swing) * walk + 0.308 * shift,
       shoulder.z + 0.058 + (swing * 0.201 + 0.02) * walk + 0.192 * shift + 0.017 * sin(0.917 * t + i) * effort,
     )
-    if (work) {
+    if (meal) {
+      const rest = v(i * 0.239, 0.858 + 0.013 * breathe, 0.439 + 0.017 * sin(t * 1.29 + i))
+      rest.lerp(foodCentre.clone().add(v(i * 0.122, 0, -0.016)), reach)
+      palm.lerp(rest, meal * (1 - speech))
+      flex = mix(flex, 0.17 - 0.399 * bite, meal)
+      wrist = mix(wrist, -i * (0.26 + 1.12 * reach), meal)
+      yaw = mix(yaw, -i * (0.08 + 0.54 * reach), meal)
+    } else if (kiosk && i === 1) {
+      palm.lerp(
+        v(0.187 + 0.105 * sin(0.81 * t), 1.039 + tap * (0.359 + 0.106 * cos(t)), 0.301 + tap * 0.257),
+        kiosk,
+      )
+      flex = mix(flex, -0.72 * tap, kiosk)
+    } else if (work) {
       const typing = ease(0.28, 1, 5.38, 5.95, t % (8.16 + actor.energy * 2.22))
       const key = sin(t * (i === 1 ? 20 : 18) + i * 2.1 + sin(t * 5.13)) * typing * (i < 0 ? 1 - mouse : 1)
       flex = mix(flex, 0.148 + key * 0.092, work)
@@ -330,8 +384,10 @@ export function animate(rig: Rig, style: Look, actor: Worker, time: number, spea
       if (call) palm.lerp(rig.phone.position.clone().add(v(0.042, -0.058, 0)), call)
     } else if (coffee) palm.lerp(v(-0.24, 1.222, 0.494), coffee)
     if (book) palm.lerp(tablet.position.clone().add(v(i * 0.184, -0.053, 0)), book)
-    if (printing) palm.lerp(v(i * 0.131, 1.14 + 0.18 * sin(t * 3.264 + i), 0.449 + 0.059 * cos(t * 3.264)), printing)
-    if (reception && !actor.conversing) palm.lerp(v(i * 0.116, 0.893 + 0.012 * breathe, 0.231 + i * 0.036), reception)
+    if (printing)
+      palm.lerp(v(i * 0.131, 1.14 + 0.18 * sin(t * 3.264 + i), 0.449 + 0.059 * cos(t * 3.264)), printing)
+    if (reception && !actor.conversing)
+      palm.lerp(v(i * 0.116, 0.893 + 0.012 * breathe, 0.231 + i * 0.036), reception)
     const hold = coffee + book + printing + reception + (i === 1 ? call : 0)
     if (hold) {
       flex = mix(flex, book ? -0.24 : call ? -1.17 : coffee && i === 1 ? -0.33 : 0.14, hold)

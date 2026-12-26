@@ -1,36 +1,42 @@
-// Presets are portable names for local Chinese voices. System identifiers
-// vary by OS and language. Never send text to a network speech service.
-const presets = {
-  'male-clear': { label:'男声 · 清朗', female:false, prefer:/瀚|^han\b|yunxi|云希|kangkang/i, pitch:1, rate:1 },
-  'male-calm': { label:'男声 · 沉稳', female:false, prefer:/reed|yunyang|云扬|danny|康康/i, pitch:.91, rate:.92 },
-  'male-bright': { label:'男声 · 活力', female:false, prefer:/eddy|yunfeng|云枫|rocko/i, pitch:1.06, rate:1.08 },
-  'female-gentle': { label:'女声 · 温柔', female:true, prefer:/婷婷|ting.?ting|xiaoxiao|晓晓|huihui/i, pitch:1, rate:.97 },
-  'female-light': { label:'女声 · 明快', female:true, prefer:/sandy|xiaoyi|晓伊|lili/i, pitch:1.08, rate:1.06 },
-  'female-steady': { label:'女声 · 知性', female:true, prefer:/shelley|xiaohan|晓涵|tracy/i, pitch:.93, rate:.96 },
-}
-export type TwinVoice = 'auto' | keyof typeof presets
-export const twinVoiceOptions = [
-  {value:'auto',label:'跟随形象'},
-  ...Object.entries(presets).map(([value,p])=>({value,label:p.label})),
-]
+import { presets, voicePreference, type TwinAudio, type TwinAudioUpdate, type TwinVoice } from '../shared/twin-voice'
+export { voicePreference, twinVoiceOptions, type TwinVoice } from '../shared/twin-voice'
 
-export function voicePreference(value:unknown):TwinVoice {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(presets,value)
-    ? value as TwinVoice : 'auto'
-}
+// The desktop shell listens on a fresh loopback port after every launch.
+// Its private IPC store survives that origin change. Browser previews have
+// no native preload and use their own storage instead.
+type AudioStore = (id: string, change?: TwinAudioUpdate) => TwinAudio | null
+let nativeStorage: AudioStore | undefined
+export function setTwinVoiceStorage(storage?: AudioStore) { nativeStorage = storage }
+
 const storageKey = (id:string) => 'ework.twin.local-voice.'+id
 export const twinVoiceChanged = 'odyssey:twin-voice-preference'
 export const sampleStart = 'odyssey:twin-voice-sample'
 export const officeSpeechStart = 'odyssey:twin-office-speech'
 export function savedVoice(id:string, win:Window = window):TwinVoice {
+  if (nativeStorage) return voicePreference(nativeStorage(id)?.voice)
   try { return voicePreference(win.localStorage.getItem(storageKey(id))) }
   catch { return 'auto' }
 }
 export function saveVoice(id:string,value:TwinVoice,win:Window = window) {
-  if (!id || savedVoice(id,win) === value) return
-  try { win.localStorage.setItem(storageKey(id),value) }
-  catch { throw Error('本机无法保存音色，请检查客户端存储权限。') }
+  if (!id) return
+  if (nativeStorage) {
+    if (nativeStorage(id, { voice: value })?.voice !== value) throw Error('本机无法保存音色，请重试。')
+  } else {
+    try { win.localStorage.setItem(storageKey(id),value) }
+    catch { throw Error('本机无法保存音色，请检查客户端存储权限。') }
+  }
   win.dispatchEvent(new Event(twinVoiceChanged))
+}
+
+const readKey = (id: string) => 'ework.office.read-aloud.' + id
+export function savedReadAloud(id: string, win: Window = window) {
+  // Never unmute a signed-in user because a native read failed.
+  if (nativeStorage) return nativeStorage(id)?.readAloud === true
+  try { return win.localStorage.getItem(readKey(id)) !== '0' } catch { return true }
+}
+export function saveReadAloud(id: string, readAloud: boolean, win: Window = window) {
+  if (nativeStorage) return nativeStorage(id, { readAloud })?.readAloud === readAloud
+  try { win.localStorage.setItem(readKey(id), readAloud ? '1' : '0'); return true } catch { return false }
 }
 
 export function localSpeech(list:SpeechSynthesisVoice[], preference:TwinVoice, female:boolean) {

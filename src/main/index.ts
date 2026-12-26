@@ -974,6 +974,13 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  ipcMain.removeAllListeners('digital-office:twin-audio')
+  registerTrustedMainWindowListener(ipcMain, 'digital-office:twin-audio', () => mainWindow,
+    (_event, id: unknown, change?: unknown) => {
+      const owner = factoryProfile()
+      if (!owner || !accountService?.authenticated || !id || id !== accountService.accountId) return null
+      try { return factoryProjects.officeStore().audio(owner, change) } catch { return null }
+    }, null)
   const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, primaryAppearance, factoryProjects.officeStore)
   app.once('will-quit', () => digitalOffice?.dispose())
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {

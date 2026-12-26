@@ -406,18 +406,24 @@ function hourly(raw,city){
 
 // Publication date is a different quantity from the last push. Never
 // use repository metadata or a search hit to fill an unspecified name.
-function publishedReleases(text){
+function publishedReleases(text,activity=false){
  if(!/GitHub\b/iu.test(text)||!/(?:稳定|正式)(?:版|发布)|stable\s+releases?/iu.test(text)||
     !/最新|最近(?:一次|一个|的)?|最后一次|上次|距今|latest/iu.test(text)||
-    /变更日志|发布说明|其他发行|历史|近\s*(?:[2-9]|\d{2,}|[两二三四五六七八九十])\s*(?:次|个|版|期|天|年|月)|提交|推送|预发布|预览版|夜间版|候选版|下载量|依赖树|上一个版本|所有版本|历次|历年|版本历史|发布次数|更新频率|平均|中位|星标|分叉|关注数|贡献者|脚本|运行代码|\b(?:stars?|forks?|push(?:ed)?|commits?|pull requests?|issues?|changelogs?|prerelease|nightly|alpha|beta|canary|rc)\b/iu.test(text))return
+    /变更日志|发布说明|其他发行|历史|近\s*(?:[2-9]|\d{2,}|[两二三四五六七八九十])\s*(?:次|个|版|期|天|年|月)|提交|预发布|预览版|夜间版|候选版|下载量|依赖树|上一个版本|所有版本|历次|历年|版本历史|发布次数|更新频率|平均|中位|分叉|关注数|贡献者|脚本|运行代码|\b(?:forks?|commits?|pull requests?|issues?|changelogs?|prerelease|nightly|alpha|beta|canary|rc)\b/iu.test(text))return
  const repos=[]
  const rest=text.replace(/(?<![\w./@-])([\w.-]{1,80}\/[\w.-]{1,100})(?![\w./-])/gu,(_,name)=>{
   repos.push(name)
   return ' '
  })
+ const metrics=/星标|推送|\b(?:stars?|push(?:ed)?|pushed_at)\b/iu
+ if(activity){
+  if(!/(?:最后|最近|最新|上次)(?:一次|一回|的)?(?:代码)?\s*(?:推送|push(?:ed)?)|推送时间|最后推送日|\bpushed_at\b/iu.test(rest)||
+    /通知|设为推送|订阅推送|不要|不用|别用|无需|排除|忽略|除了|仅看|只看(?!一次)|不看|未(?:确定|指定)|再加|额外|只保留|其他仓库|每次|频次|趋势|次数|新增|增长|增速|几次|变化率|下载|排名|增长率|日均|地区|分支|主干|添加一个/iu.test(rest))return
+ }else if(metrics.test(rest))return
+ const fields=activity?rest.replace(/\b(?:stars?|push(?:ed)?|pushed_at)\b/giu,''):rest
  if(!repos.length||repos.length>6||repos.some(s=>!repoName(s)||s.endsWith('.'))||
     /[\/@]|以及其他|这些以外|全部仓库|等等|或[者用]|其它|其余|所有项目|不要|排除|不含|不包括|仅限于|非正式|不需要|指定版本|从旧|升序|多页|分别生成|每个.{0,8}单独|只看表格/u.test(rest)||
-    /\b[a-z][\w.-]{1,99}\b/iu.test(rest.replace(/\b(?:GitHub|UTC|stable|latest|releases?|published_at|tag|repo|version|days?)\b/giu,'')))return
+    /\b[a-z][\w.-]{1,99}\b/iu.test(fields.replace(/\b(?:GitHub|UTC|stable|latest|releases?|published_at|tag|repo|version|days?)\b/giu,'')))return
  const thresholds=[...rest.matchAll(/(?:超过|大于|长于|>)\s*(\d{1,4}|[一二两三四五六七八九十]+)\s*[天日]/gu)]
  const thresholdDays=thresholds.length?Number(intervalAmount(thresholds[0][1])):undefined
  if(thresholds.length>1||/至少|不超过|小于|以内|以上|以下|不足|及以上|不低于|[≥≤<]|超过|[>]|大于|长于|\d+\s*天/u.test(rest.replace(thresholds[0]?.[0]??'','').replace(/每\s*\d+\s*天/gu,'')))return
@@ -426,6 +432,16 @@ function publishedReleases(text){
  return {profile:'github-releases',timeZone,thresholdDays,requests:repos.map(repo=>query('github-releases',{repo})),
   description:repos.join('、')+' · 各仓库首屏 5 条 GitHub Release 内最新的正式数字版本、发布时间、相隔自然日和原始链接。'+
    (thresholdDays?'标出超过 '+thresholdDays+' 天的项目。':'')}
+}
+
+// One pair per explicit owner/repo. Neither a push timestamp nor the
+// repository "updated_at" field is a substitute for a versioned release.
+function repositoryActivity(text){
+ const releases=publishedReleases(text,true)
+ if(!releases||releases.thresholdDays)return
+ const requests=releases.requests.flatMap(r=>[{...r,source:'github-repo'},r])
+ return {profile:'github-release-activity',timeZone:releases.timeZone,requests,
+  description:releases.description+' 逐个仓库核对编号，另读最后推送时间、Stars、推送距今和推送日期减发版日期的自然日差，附仓库与 Release 链接。'}
 }
 
 function treasuryCurve(text){
@@ -450,7 +466,7 @@ function datedOffer(raw,eligible){
  // A reading habit is not a second refresh cadence.
  const cadence=text.replace(/每周(?:都)?(?:会|要|想|需要)?看(?=.{0,340}(?:一天|每天|每日|每[\d一二两三四五六七八九十]+个?小时).{0,6}(?:查|刷新|更新))/gu,'看')
   .replace(/(?:一天|每日)(?:只)?(?:查询?|检查|刷新|更新)一[遍次回]/gu,'每天刷新一次')
- const result=us?treasuryCurve(text):publishedReleases(cadence)
+ const result=us?treasuryCurve(text):publishedReleases(cadence)??(text===normalized?repositoryActivity(cadence):undefined)
  if(!result)return
  return {result,cadence}
 }

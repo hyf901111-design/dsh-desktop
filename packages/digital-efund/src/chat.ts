@@ -7,6 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
+import { meetingZone } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -113,7 +114,7 @@ function taskHtml(task: Task) {
   const ready = !debate && count && !task.stopped && !task.parts.some(active)
   return `<article><div class="me selectable">${esc(task.text)}</div>
  ${(task.interventions ?? []).map((v) => '<div class="me selectable">第 ' + (v.revision + 1) + ' 轮 · ' + esc(v.text) + (v.edits.length ? ' 调整 ' + v.edits.length + ' 项分工' : '') + '</div>').join('')}
- ${task.mode === 'meeting' ? '<div class="row"><button class="action" data-meeting="' + task.id + '">查看会议室 ↗</button>' + (task.round === 'minutes' ? '正在整理会议要点…' : task.round === 'cancelled' ? '会议已停止' : task.round === 'work' ? '会后分工' : '会议讨论') + '</div>' : ''}
+ ${task.mode === 'meeting' ? '<div class="row"><button class="action" data-meeting="' + task.id + '">查看' + meetingZone() + ' ↗</button>' + (task.round === 'minutes' ? '正在整理会议要点…' : task.round === 'cancelled' ? '会议已停止' : task.round === 'work' ? '会后分工' : '会议讨论') + '</div>' : ''}
  ${team && task.parts.length > 1 ? `<details ${!task.summary && task.parts.length <= 4 ? 'open' : ''} data-ref="${task.id}"><summary>${debate ? '会议发言' : task.mode !== 'same' ? '分工进度' : '全体答复'} · ${count} / ${task.parts.length}${attention ? ' · ' + attention + ' 项待处理' : ''}</summary>${contributions}</details>` : contributions}
  ${inDebate(task) && !queued ? `<div class="row"><button type="button" class="action" data-stop="${task.id}">停止后续分工</button></div>` : queued ? `<div class="row"><span class="muted">${queued} 位待发${batchTime ? ' · 预计 ' + batchTime + ' 继续' : ''}</span><button type="button" class="action" data-stop="${task.id}">停止待发</button></div>` : ''}
  ${stopped ? `<p class="muted">已停止 ${stopped} 项，已发出的消息仍会接收答复。</p>` : ''}
@@ -245,7 +246,7 @@ export function mountChat(
         ongoing.round === 'minutes'
           ? '正在整理会议要点…'
           : ongoing.round === 'discussion'
-            ? '会议讨论中 · 点击会议室查看'
+            ? '会议讨论中 · 点击' + meetingZone() + '查看'
             : ongoing.writing
               ? '正在汇总答复…'
               : to === all
@@ -1401,7 +1402,7 @@ export function mountChat(
         return
       }
       hint.textContent =
-        room || !person ? '会议室 · 点击查看' : displayName(person)
+        room || !person ? meetingZone() + ' · 点击查看' : displayName(person)
       hint.hidden = false
       hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 13)) + 'px'
       hint.style.top = Math.max(6, y - 42) + 'px'

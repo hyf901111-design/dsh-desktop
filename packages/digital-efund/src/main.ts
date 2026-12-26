@@ -1,6 +1,11 @@
 import { desktop } from './desktop'
 import * as T from 'three'
 import { buildOffice } from './floor'
+import { buildRestaurant } from './restaurant'
+import { Surfaces } from './surfaces'
+import { officePlan } from './layout'
+import { mountVenueSwitch, preferredVenue, toVenue, type Venue } from './venue-switch'
+import type { Dining } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
 import { lighting } from './lighting'
@@ -29,9 +34,30 @@ async function start() {
     document.getElementById('dock')!.hidden = true
     return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
   }
-  const { scene, north, cutaway, surfaces, steam } = await buildOffice()
-  const renderer = createRenderer(canvas, steam)
-  const light = lighting(scene, surfaces)
+  // Only assemble the requested venue. Keep the shared avatar rigs, renderer,
+  // message ports and draft controls alive for the entire document lifetime.
+  const root = document.documentElement
+  const surfaces = new Surfaces()
+  await surfaces.load()
+  type World = Awaited<ReturnType<typeof buildOffice>> & {
+    light: ReturnType<typeof lighting>
+    dining?: Dining
+    update?(t: number): void
+  }
+  const cache = new Map<Venue, World>()
+  async function load(venue: Venue): Promise<World> {
+    const cached = cache.get(venue)
+    if (cached) return cached
+    const level = venue === 'mcdonalds' ? buildRestaurant(surfaces) : await buildOffice(surfaces)
+    const world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
+    cache.set(venue, world)
+    return world
+  }
+  let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
+  let world = await load(venue)
+  const renderer = createRenderer(canvas, world.steam, !!world.dining)
+  const display = new T.Group()
+  world.north.add(display)
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const abort = new AbortController()
   const { signal } = abort
@@ -52,12 +78,12 @@ async function start() {
     loop()
   }
   const tour = new Tour(request, reduce)
-  const staff = makeStaff(scene, surfaces, !!desktop)
+  const staff = makeStaff(world.scene, surfaces, !!desktop, world.dining)
   let chat: ReturnType<typeof mountChat>
   const room = new Room(
     tour,
     staff,
-    north,
+    display,
     () => chat,
     request,
     signal,
@@ -85,7 +111,7 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
-      const meeting = x >= 0 && !person && pointsAtRoom(tour.camera, x, y, canvas, room.isOpen)
+      const meeting = x >= 0 && !person && pointsAtRoom(tour.camera, x, y, canvas, room.isOpen, !!world.dining)
       if (select) {
         if (person) {
           if (room.preview) room.open()
@@ -189,24 +215,77 @@ async function start() {
     if (timeChanged) {
       const root = document.documentElement
       const scheme = desktop && root.dataset.odysseyTheme
-      const night = light(date, view.eye, scheme === 'light' || scheme === 'dark' ? scheme : undefined)
+      const night = world.light(date, view.eye, scheme === 'light' || scheme === 'dark' ? scheme : undefined)
       root.toggleAttribute('data-night', night)
       clock = stamp
     }
-    const walls = projection + '|' + cutaway(view)
+    world.update?.(elapsed)
+    const walls = projection + '|' + world.cutaway(view)
     const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
     const shadows = walls !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
     key = walls
-    renderer.render(scene, tour.camera, focus, view.closeUp, shadows)
+    renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
     renderer.present(tour.camera, elapsed * 1000)
     status.hidden = true
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true'
     if (view.moving) request()
     else if (!paused) loop()
   }
+  const officeLabel = canvas.getAttribute('aria-label')!
+  function labelVenue() {
+    canvas.dataset.venue = venue
+    root.dataset.odysseyVenue = venue
+    const dining = !!world.dining
+    canvas.setAttribute(
+      'aria-label',
+      dining ? officeLabel.replace('办公室', '麦当劳门店').replace('会议室', '讨论区') : officeLabel,
+    )
+    // The installed client renders the discussion in its own document.
+    const panel = document.getElementById('meeting')
+    if (panel) {
+      const name = dining ? '长桌讨论区' : '会议室'
+      panel.setAttribute('aria-label', name)
+      panel.querySelector('h2')!.textContent = name
+      panel.querySelector('[data-room="close"]')!.setAttribute('aria-label', dining ? '回到门店' : '回到办公室')
+    }
+    window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
+  }
+  let target = venue
+  async function change(next: Venue) {
+    target = next
+    if (venue === next || signal.aborted) return
+    try {
+      const level = await load(next)
+      if (signal.aborted || target !== next) return
+      renderer.changeFloor(level.steam, !!level.dining)
+      level.north.add(display)
+      staff.relocate(level.scene, level.dining)
+      world = level
+      venue = next
+      key = ''
+      clock = -1
+      last = 0
+      tour.useFloor(level.dining?.plan ?? officePlan)
+      chat.hover(undefined, -1, -1)
+      menu?.reflect(venue)
+      labelVenue()
+      request()
+    } catch (error) {
+      console.error(error)
+      labelVenue()
+      notice('暂时无法切换场景，请重试。')
+    }
+  }
+  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, true)
+  window.addEventListener('odyssey:venuechange', () => void change(toVenue(root.dataset.odysseyVenue)), {
+    signal,
+  })
   resize()
+  if (world.dining) tour.useFloor(world.dining.plan)
+  labelVenue()
+  if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) void change(toVenue(root.dataset.odysseyVenue))
   function locate() {
     const hash = new URLSearchParams(location.hash.slice(1))
     const area = hash.get('area') as Area
@@ -227,13 +306,17 @@ async function start() {
       cancelAnimationFrame(frame)
       const materials = new Set<T.Material>()
       const geometries = new Set<T.BufferGeometry>()
-      scene.traverse((item) => {
-        if (item instanceof T.Mesh) {
-          geometries.add(item.geometry)
-          materials.add(item.material)
-          if (item instanceof T.InstancedMesh) item.dispose()
-        }
-      })
+      menu?.dispose()
+      for (const { scene } of cache.values())
+        scene.traverse((item) => {
+          if (item instanceof T.DirectionalLight) item.shadow.dispose()
+          if (item instanceof T.SkinnedMesh) item.skeleton.dispose()
+          if (item instanceof T.Mesh) {
+            geometries.add(item.geometry)
+            materials.add(item.material)
+            if (item instanceof T.InstancedMesh) item.dispose()
+          }
+        })
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) {
         if ('map' in material && material.map instanceof T.Texture) material.map.dispose()
