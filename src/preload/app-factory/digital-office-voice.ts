@@ -1,18 +1,20 @@
 import { appearanceFor } from '../../../packages/digital-efund/tools/figure.mjs'
-import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud } from '../twin-voice'
+import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud, voicePreference, type TwinVoice } from '../twin-voice'
 
-type Actor = { id:string; name:string; mine:boolean; character?:string; appearance?:{ gender:number } }
+type Actor = { id:string; name:string; mine:boolean; character?:string; appearance?:{ gender:number }; voice?:TwinVoice }
 type Receipt = {id:string; event:string; text:string}
-type Part = { id:string; agent:Actor; answer?:string; arrival?:number; status:string }
+type Part = { id:string; agent:Actor; answer?:string; arrival?:number; answeredAt?:number; status:string }
 type Job = {
-  id:string; target:string; parts:Part[]; intent?:string; stopped?:boolean; mode:string
-  summary?:string; writing?:boolean
+  id:string; target:string; parts:Part[]; discussion?:Part[]; mode:string; intent?:string; stopped?:boolean; paused?:boolean
+  round?:string
 }
 type Line = {
   id:string; name:string; turn:string; words:string; peer?:string
-  kind:'spoken'; live:true
+  kind:'spoken'; live:true; meeting?:boolean
 }
-type Playback = {line:Line; read:boolean; female:boolean}
+type Playback = {line:Line; jobId:string; reply:boolean; read:boolean; female:boolean; preference?:TwinVoice}
+const responses = (job:Job) => job.discussion ? [...job.discussion,...job.parts] : job.parts
+const order = (p:Part) => p.arrival ?? p.answeredAt ?? 0
 
 const icon = (muted:boolean) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true" width="19" height="19" fill="currentColor">' +
@@ -40,11 +42,12 @@ export function speechChunks(input:string) {
   return chunks
 }
 
-// Only a fresh main-process acknowledgement can enqueue speech. A status
-// snapshot can provide a reply bubble, never a new voice instruction.
+// The two frames share one speech engine. Only follow tasks explicitly
+// submitted or resumed in this view; attaching to a transcript is silent.
 export class OfficeVoice {
   private queue: Playback[] = []
-  private watching = new Map<string,number>()
+  private watching = new Map<string,Set<string>>()
+  private receipts = new Set<string>()
   private owner = ''
   private enabled = true
   private warned = false
@@ -79,7 +82,10 @@ export class OfficeVoice {
     this.enabled = !this.enabled || this.warned
     this.warned = false
     const persisted = saveReadAloud(this.owner,this.enabled,this.win)
-    if (!this.enabled) this.clear()
+    // Discard the current sound and muted bubbles, but keep the cursor.
+    // Replies already received in silence must not become a backlog.
+    this.queue.length=0
+    this.stopPlaying()
     this.reflect()
     if (!persisted && this.button) this.button.title += '（本次有效，未能保存）'
   }
@@ -101,40 +107,74 @@ export class OfficeVoice {
     this.header.append(button)
     this.reflect()
   }
-  update(state:Record<string,unknown>, posted?:unknown) {
+  private follow(job:Job) {
+    if (!this.watching.has(job.id))
+      this.watching.set(job.id,new Set(responses(job).filter(p=>p.answer).map(p=>p.id)))
+  }
+  update(state:Record<string,unknown>, posted?:unknown, context?:{ attached?:boolean; continued?:unknown }) {
     if (!this.owner || !this.current() || this.doc.hidden || !Array.isArray(state.jobs) || !Array.isArray(state.agents)) return
     const jobs=state.jobs as Job[]
-    const self=(state.agents as Actor[]).find(p=>p.mine && p.id===this.owner)
-    if (!self) return
+    const actors=new Map((state.agents as Actor[]).map(actor=>[actor.id,actor]))
+    const self=actors.get(this.owner)
+    if (!self?.mine) return this.clear()
     const receipt = posted as Receipt|undefined
     const accepted = receipt && jobs.find(j=>j.id===receipt.id)
-    if (accepted && receipt) {
-      if (accepted.intent !== 'delegate' && receipt.text) this.add(self,receipt.event,receipt.text,true,accepted)
-      if (accepted.target==='*' && accepted.mode!=='meeting' && accepted.parts.length)
-        this.watching.set(accepted.id,Date.now())
+    if (accepted && receipt && !this.receipts.has(receipt.event)) {
+      this.receipts.add(receipt.event)
+      if (accepted.intent !== 'delegate' && receipt.text) this.add(self,receipt.event,receipt.text,accepted,false)
+      if (!this.watching.has(accepted.id)) this.watching.set(accepted.id,new Set())
     }
-    for (const [id,since] of this.watching) {
-      const job=jobs.find(j=>j.id===id)
-      if (!job || job.stopped || Date.now()-since>180000) {
-        this.watching.delete(id)
-        continue
-      }
-      const answer=job.parts.filter(p=>p.answer && p.status==='answered')
-        .sort((a,b)=>(a.arrival??0)-(b.arrival??0))[0]
-      if (answer?.answer) {
-        this.add(answer.agent,answer.id,answer.answer,false,job)
-        this.watching.delete(id)
-      } else if (!job.parts.some(p=>['waiting','sending','queued'].includes(p.status))) {
-        this.watching.delete(id)
+    // Returning while work is still pending is silent. Follow only new
+    // deliveries after that snapshot, including after a deliberate retry.
+    if (context?.continued) this.follow(context.continued as Job)
+    if (context?.attached) {
+      for (const job of jobs) {
+        if (!job.paused && !job.stopped && (job.round==='minutes' || job.round==='discussion' ||
+            job.parts.some(p=>['waiting','sending','queued'].includes(p.status)))) this.follow(job)
       }
     }
+    const fresh:{job:Job;part:Part;actor:Actor}[]=[]
+    const live=new Map<string,Part>()
+    const present=new Set<string>()
+    for (const job of jobs) {
+      const seen=this.watching.get(job.id)
+      if (!seen || job.stopped || job.paused) continue
+      present.add(job.id)
+      // When a meeting moves to work, the first answers move from
+      // parts to discussion. They keep their IDs. Past rounds, human
+      // replies, model instructions and generated reports are not speech.
+      for (const part of responses(job)) {
+        const actor=actors.get(part.agent.id)
+        if (!actor || part.status!=='answered' || !part.answer?.trim()) continue
+        live.set(part.id,part)
+        if (seen.has(part.id)) continue
+        seen.add(part.id)
+        fresh.push({job,part,actor})
+      }
+    }
+    for (const id of this.watching.keys()) if (!present.has(id)) this.watching.delete(id)
+    const valid=(item:Playback) => {
+      if (!item.reply) return true
+      const part=live.get(item.line.turn)
+      return present.has(item.jobId) && part?.answer===item.line.words && part.agent.id===item.line.id
+    }
+    this.queue=this.queue.filter(valid)
+    if (this.playing && !valid(this.playing)) this.stopPlaying()
+    // arrival is allocated by the account's office engine across all jobs,
+    // independently of roster order, polling cadence or concurrent sends.
+    for (const {job,part,actor} of fresh.sort((a,b)=>order(a.part)-order(b.part)))
+      this.add(actor,part.id,part.answer!,job,true)
     this.next()
   }
-  private add(actor:Actor,turn:string,words:string,read:boolean,job:Job) {
+  private add(actor:Actor,turn:string,words:string,job:Job,reply:boolean) {
     const peer=job.target==='*' ? undefined : job.target
-    const line:Line={id:actor.id,name:actor.name,turn,words,peer,live:true,kind:'spoken'}
+    const line:Line={id:actor.id,name:actor.name,turn,words,peer,live:true,kind:'spoken',meeting:reply && job.mode==='meeting'}
     const gender = actor.appearance?.gender ?? appearanceFor({ id:actor.id, character:actor.character ?? '' }).gender
-    this.queue.push({line,read:read && this.enabled,female:gender===1})
+    const read=this.enabled && !(actor.mine && job.intent==='delegate')
+    // The native preference store is scoped strictly to the signed-in
+    // account. A colleague's preset can only come from the verified roster.
+    const preference=actor.mine ? undefined : voicePreference(actor.voice)
+    this.queue.push({line,jobId:job.id,reply,read,female:gender===1,preference})
   }
   private next() {
     if (this.playing || !this.queue.length) return
@@ -166,7 +206,7 @@ export class OfficeVoice {
       silent()
     }
     this.doc.dispatchEvent(new Event(officeSpeechStart))
-    const preference=savedVoice(this.owner,this.win)
+    const preference=item.preference ?? savedVoice(this.owner,this.win)
     const parts=speechChunks(line.words)
     const start=Date.now()
     const speak = () => {
@@ -195,16 +235,20 @@ export class OfficeVoice {
     }
     speak()
   }
-  clear() {
+  private stopPlaying() {
     this.win.clearTimeout(this.timer)
-    this.watching.clear()
-    this.queue.length=0
     if (this.playing) this.bubble(null)
     this.playing=undefined
     if (this.utterance) {
       this.utterance=undefined
       this.synth?.cancel()
     }
+  }
+  clear() {
+    this.watching.clear()
+    this.receipts.clear()
+    this.queue.length=0
+    this.stopPlaying()
   }
   dispose() {
     this.clear()

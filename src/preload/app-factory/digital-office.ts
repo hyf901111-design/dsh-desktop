@@ -437,12 +437,15 @@ export function mountDigitalOffice(
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted,...snapshot} = result.body
+          const continued = (data.data.action === 'resume' || data.data.action === 'retry') &&
+            Array.isArray(lastSnapshot?.jobs) ? lastSnapshot.jobs.find(job =>
+              (job.officeSession ?? '') === sessionId && job.id === data.data.id) : undefined
           if (!lastSnapshot || lastSnapshot.version !== result.body.version ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
           const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
           bindSettings(typeof self?.id === 'string' ? self.id : undefined)
-          voice.update(result.body,posted)
+          voice.update(result.body,posted,{attached:data.data.action === 'attach',continued})
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
           result = { ...result, body: { ...result.body, plan } }

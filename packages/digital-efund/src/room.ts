@@ -283,7 +283,9 @@ export class Room {
     const speech = this.sample ? undefined : this.state.speech
     const index = actors.findIndex(person=>person.id===speech?.id)
     this.staff.voice(speech?.live ? index : -1)
-    this.reply.bind(speech,index)
+    // Meeting text stays in the conversation pane. Use the compact
+    // waveform on the floor and keep the normal bubble for quick chats.
+    this.reply.bind(speech?.meeting ? undefined : speech,index)
     this.signature = '-'
     if (this.isOpen || this.side) this.render()
     this.request()
@@ -409,6 +411,15 @@ export class Room {
       return
     return (this.sample ? cast : this.state.visible)[p.speaker]?.id
   }
+  private talkingTurn() {
+    // The same teammate can speak in discussion, handoff and later rounds.
+    // Highlight only the actual turn being read, not every message by them.
+    if (desktop) return this.state.speech?.live ? this.state.speech.turn : undefined
+    const job = this.current
+    if (!job || job !== this.job) return
+    const who = this.activeSpeaker()
+    return discussion(job).find(p => p.agent.id === who)?.id
+  }
   private label() {
     const job = this.job
     if (!job) return ''
@@ -451,7 +462,7 @@ export class Room {
       canPost: !!job && job === this.current && !job.stopped && !job.paused,
       focused: this.isOpen,
       label: this.label(),
-      speaker: this.job === this.current ? this.activeSpeaker() : undefined,
+      speaker: this.talkingTurn(),
       problem: this.state.problem,
     }
     if (!this.panel.hidden) this.pane?.show(value, reset)
@@ -459,7 +470,7 @@ export class Room {
     this.signature = '-'
   }
   private status() {
-    const speaker = this.job === this.current ? this.activeSpeaker() : undefined,
+    const speaker = this.talkingTurn(),
       label = this.label()
     const key = label + '|' + speaker
     if (this.signature === key) return
@@ -468,26 +479,19 @@ export class Room {
     this.side?.postMessage({ kind: 'status', label, speaker })
   }
   private balloon() {
-    const job = this.current,
-      who = this.activeSpeaker()
-    if (
-      !job ||
-      !who ||
-      this.job !== job ||
-      !this.staff.head(this.progress!.speaker!, this.balloonPoint, desktop ? 0 : 0.6)
-    ) {
+    const job = this.current
+    const live = this.state.speech
+    const index = desktop
+      ? live?.meeting && live.live ? this.state.visible.findIndex(a => a.id === live.id) : -1
+      : this.progress?.speaker ?? -1
+    if (index < 0 || !this.staff.head(index, this.balloonPoint, desktop ? 0 : 0.6)) {
       if (!this.bubble.hidden) this.bubble.hidden = true
-      return
-    }
-    const turn = discussion(job).find((p) => p.agent.id === who)
-    if (!turn?.answer) {
-      this.bubble.hidden = true
       return
     }
     const anchor = this.balloonPoint.project(this.tour.camera)
     const x = Math.round((1 + anchor.x) * 0.5 * innerWidth),
       y = Math.round((1 - anchor.y) * 0.5 * innerHeight)
-    if (desktop) {
+    if (desktop && live) {
       // Indoors, use the 3D marker so walls can hide it.
       const camera = this.tour.camera
       const mark =
@@ -500,20 +504,26 @@ export class Room {
         placeSpeakerMark(
           { x, y },
           innerHeight * camera.projectionMatrix.elements[5] * 0.5,
-          this.staff.otherHeads(this.progress!.speaker!, camera, innerWidth, innerHeight),
+          this.staff.otherHeads(index, camera, innerWidth, innerHeight),
           innerWidth,
           innerHeight,
-          this.balloonId === turn.id ? this.markOffset : undefined,
+          this.balloonId === live.turn ? this.markOffset : undefined,
         )
       if (this.bubble.hidden !== !mark) this.bubble.hidden = !mark
       if (mark) {
-        this.balloonId = turn.id
+        this.balloonId = live.turn
         this.markOffset = mark.offset
         const tail = Math.round(Math.max(-8, Math.min(8, -mark.offset.x))) + 'px'
         if (this.bubble.style.getPropertyValue('--tail') !== tail) this.bubble.style.setProperty('--tail', tail)
         const transform = 'translate3d(' + mark.x + 'px,' + mark.y + 'px,0) translate(-50%,-50%)'
         if (this.bubble.style.transform !== transform) this.bubble.style.transform = transform
       }
+      return
+    }
+    const turnId = this.talkingTurn()
+    const turn = job && discussion(job).find(p => p.id === turnId)
+    if (!turn?.answer) {
+      this.bubble.hidden = true
       return
     }
     const { width, top, left } = this.panel.getBoundingClientRect()

@@ -158,7 +158,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     signal.count = 0
     floors.advance(dt)
     const life = floors.visible
-    const speaker = life.speaker()
+    const speaker = voiceIndex >= 0 ? life.workers[voiceIndex] : life.speaker()
     selected.visible = false
     if (!stage) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
     else if (stage.meals) for (const food of stage.meals.values()) food.matrix.identity()

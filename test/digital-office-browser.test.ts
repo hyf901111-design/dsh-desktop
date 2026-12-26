@@ -154,7 +154,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     ],
   })
   let appearance: unknown
-  const f = officeFixture([], id => id === 'reader' ? appearance : undefined, undefined, true)
+  const f = officeFixture([{voice:'male-calm'}, {voice:'female-steady'}, {}, {voice:'male-bright'}],
+    id => id === 'reader' ? appearance : undefined, undefined, true)
   const browser = await pw.chromium.launch({
     executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args: ['--enable-unsafe-swiftshader'],
@@ -201,17 +202,31 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await page.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'dark'
       const say = (window as any).spoken = [] as string[]
+      const voices = (window as any).voices = [] as string[]
+      let active: SpeechSynthesisUtterance | undefined
+      ;(window as any).overlap = false
       Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {
         text:string
         constructor(text:string){ this.text=text }
       }})
       Object.defineProperty(window,'speechSynthesis',{value:{
-        getVoices:()=>['婷婷','Sandy'].map(name=>({lang:'zh-CN',name,localService:true})),
-        speak:(u:SpeechSynthesisUtterance)=>{(window as any).lastVoice = u.voice?.name; say.push(u.text); setTimeout(()=>u.onend?.call(u,{} as SpeechSynthesisEvent),800)},
-        cancel:()=>{},
+        getVoices:()=>['婷婷','Sandy','Reed','Shelley','Eddy'].map(name=>({lang:'zh-CN',name,localService:true})),
+        speak:(u:SpeechSynthesisUtterance)=>{
+          if (active) (window as any).overlap = true
+          active = u
+          voices.push(u.voice!.name)
+          ;(window as any).lastVoice = u.voice?.name
+          say.push(u.text)
+          setTimeout(()=>{
+            if (active === u) active = undefined
+            u.onend?.call(u,{} as SpeechSynthesisEvent)
+          },800)
+        },
+        cancel:()=>{ active = undefined },
       }})
     })
-    const spoken = () => page.evaluate(()=>(window as any).spoken as string[])
+    const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
+    const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
     await scene.locator('#view[data-ready][data-projection=overview]').waitFor()
     await scene.locator('#who').filter({ hasText: '演练用户的数字分身' }).waitFor()
@@ -385,7 +400,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await panel.getByRole('button', { name: '保存', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
     expect(f.delivered).toEqual([])
-    await page.evaluate(() => { (window as any).spoken.length = 0; (window as any).lastVoice = '' })
+    await page.evaluate(() => { (window as any).spoken.length = 0; (window as any).voices.length = 0; (window as any).lastVoice = '' })
     await settings.click()
     await expect.poll(() => voiceChoice.textContent()).toContain('女声 · 明快')
     await page.evaluate(() => (window as any).changeOfficeViewer('u1'))
@@ -624,7 +639,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await text.inputValue()).toBe('')
     const speechSwitch = page.getByRole('button', { name: '关闭分身朗读' })
     await speechSwitch.click()
-    expect(await text.getAttribute('title')).toBe('开启朗读后，分身会读出你发送的消息')
+    expect(await text.getAttribute('title')).toBe('开启朗读后，分身会依次读出你的发言和收到的回复')
     await page.getByRole('button', { name: '开启分身朗读' }).click()
     await scene.locator('#quick-at').click()
     const selfOption=scene.locator('#quick-mentions [data-id=reader]')
@@ -711,12 +726,15 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await scene.locator('#quick-notice').isVisible()).toBe(false)
     await send.click()
     await thread.locator('[data-act=confirm]').click()
-    await expect.poll(spoken,{timeout:9500}).toEqual(['大家早上好'])
-    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('Sandy')
+    await expect.poll(async ()=>(await spoken())[0],{timeout:9500}).toBe('大家早上好')
+    expect((await voices())[0]).toBe('Sandy')
     await pane.locator('#room-feed').getByText('大家早上好',{exact:true}).waitFor()
     expect(await text.inputValue()).toBe('')
     await capture('broadcast')
     await pane.locator('#room-feed').getByText(/会议反馈 u0/).waitFor()
+    await expect.poll(spoken,{timeout:9500}).toEqual(['大家早上好','会议反馈 u0 · 第1条'])
+    expect(await voices()).toEqual(['Sandy','Reed'])
+    await reply.filter({hasText:'会议反馈 u0'}).waitFor()
     expect(await pane.locator('#room-feed [data-mine=true] .portrait').count()).toBe(1)
     expect(await entry.inputValue()).toBe('全体协作草稿')
     expect(f.delivered).toEqual(['大家早上好'])
@@ -728,7 +746,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await thread.locator('[data-act=reply]').waitFor()
     await thread.getByText('请给我一个建议',{exact:true}).waitFor()
     await thread.getByText(/会议反馈 u0/).waitFor()
-    await expect.poll(spoken,{timeout:9500}).toEqual(['大家早上好','请给我一个建议'])
+    await expect.poll(spoken,{timeout:9500}).toEqual(['大家早上好','会议反馈 u0 · 第1条','请给我一个建议','会议反馈 u0 · 第2条'])
+    expect(await voices()).toEqual(['Sandy','Reed','Sandy','Reed'])
     await capture('direct')
     await thread.locator('[data-act=all]').click()
     await entry.waitFor()
@@ -787,11 +806,41 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await secondBrief.fill('演练需求与环节')
     expect(f.delivered).toHaveLength(2)
     await capture('preview')
+    // Collect transitions in the pane itself. Polling a particular row
+    // can miss short turns when a discussion switches to assignments.
+    const feed = pane.locator('#room-feed')
+    await feed.evaluate((el:HTMLElement) => {
+      const highlighted = new Map<string,string>()
+      const watch = new MutationObserver(() => {
+        for (const row of el.querySelectorAll<HTMLElement>('[data-response][data-talking]'))
+          highlighted.set(row.dataset.response!,row.querySelector('.words,details[data-item] > div')!.textContent!)
+      })
+      watch.observe(el,{subtree:true,attributes:true,attributeFilter:['data-talking']})
+      ;(el as any).readTurns = () => [...highlighted.values()]
+      ;(el as any).endWatch = () => watch.disconnect()
+    })
     await thread.locator('[data-act=confirm]').click()
     await pane.getByText('本轮协作成果', { exact: true }).first().waitFor({ timeout: 30000 })
     expect(await text.getAttribute('placeholder')).toContain('和大家说')
     expect(await entry.getAttribute('placeholder')).toContain('继续讨论')
     expect(f.delivered).toHaveLength(8)
+    const assignments = feed.locator('details.handoffs')
+    await assignments.locator('[data-talking]').waitFor({state:'attached',timeout:16000})
+    expect(await assignments.getAttribute('open')).toBeNull()
+    await pane.locator('.speaker-link').click({timeout:6000})
+    await assignments.locator('.speech details[open] > div').first().waitFor()
+    expect(await assignments.locator('.speech details[open]').count()).toBe(1)
+    await assignments.locator(':scope > summary').click()
+    // Three discussion turns, then three distinct handoffs. They must
+    // survive the transition from discussion to work without replay.
+    await expect.poll(async ()=>(await spoken()).length,{timeout:22000}).toBe(11)
+    const contributions = (await spoken()).slice(5)
+    expect(new Set(contributions).size).toBe(6)
+    expect((await voices()).slice(5)).toEqual(contributions.map(line =>
+      line.includes('u0') ? 'Reed' : line.includes('u1') ? 'Shelley' : 'Eddy'))
+    await expect.poll(() => feed.evaluate((el:HTMLElement) => (el as any).readTurns())).toEqual(contributions)
+    await feed.evaluate((el:HTMLElement) => (el as any).endWatch())
+    expect(await page.evaluate(()=>(window as any).overlap)).toBe(false)
     expect(f.delivered.join('')).toContain('演练需求与环节')
     await capture('report')
     expect(await pane.locator('#room-tabs').isVisible()).toBe(false)
@@ -868,7 +917,6 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await scene.locator('body').innerText()).not.toMatch(/只负责收尾|协作成果|会议反馈/)
     await capture('changes')
     await changeVenue('office')
-    const feed = pane.locator('#room-feed')
     await feed.evaluate((el: HTMLElement) => (el.scrollTop = 0))
     const latest = pane.locator('button.latest')
     await latest.waitFor()
@@ -1112,10 +1160,13 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await thread.locator('ul').innerText()).toContain('翎风')
     await thread.locator('[data-act=confirm]').click()
     await expect.poll(() => f.delivered.at(-1)).toBe('请独立检查归档时间')
-    await expect.poll(async () => (await spoken()).at(-1),{timeout:12000}).toBe(directed)
+    await expect.poll(async () => (await spoken()).includes(directed),{timeout:16000}).toBe(true)
     await pane.locator('#room-feed').getByText(directed,{exact:true}).waitFor()
     await pane.locator('#room-feed').getByText(/会议反馈 u1/).last().waitFor()
     expect(f.delivered).toHaveLength(33)
+    await expect.poll(async ()=>(await spoken()).at(-1),{timeout:9500}).toBe('会议反馈 u1 · 第33条')
+    expect((await voices()).at(-1)).toBe('Shelley')
+    expect(await page.evaluate(()=>(window as any).overlap)).toBe(false)
     expect(await entry.inputValue()).toBe(reviewDraft)
     await capture('peer-mention')
     expect(errors).toEqual([])

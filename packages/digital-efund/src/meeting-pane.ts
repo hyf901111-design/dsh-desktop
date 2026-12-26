@@ -123,7 +123,13 @@ export class MeetingPane {
         () => {
           const speech = this.feed.querySelector<HTMLElement>('.speech[data-talking]')
           if (!speech) return
-          this.feed.scrollTop += speech.getBoundingClientRect().top - this.feed.getBoundingClientRect().top - 12
+          // Keep assignments collapsed until the user requests this turn.
+          const group = speech.closest<HTMLDetailsElement>('details.handoffs')
+          const delivery = speech.querySelector<HTMLDetailsElement>('details[data-item]')
+          if (group) group.open = true
+          if (delivery) delivery.open = true
+          const target = delivery?.querySelector('div') ?? speech
+          this.feed.scrollTop += target.getBoundingClientRect().top - this.feed.getBoundingClientRect().top - 12
           this.position()
         },
         { signal },
@@ -428,22 +434,29 @@ export class MeetingPane {
     const status = get('room-state')
     if (status.textContent !== label) status.textContent = label
     status.hidden = !label
-    const talk = current.job && speaker ? discussion(current.job).find((p) => p.agent.id === speaker) : undefined
+    const talk = current.job && speaker ? discussion(current.job).find(p => p.id === speaker)
+      ?? current.job.parts.find(p => p.id === speaker) : undefined
     const speech = talk?.id
     if (this.speakerLink) {
-      const show = !!current.focused && !!talk?.answer
+      const show = !!talk?.answer && (current.focused || current.job?.mode === 'meeting')
       this.speakerLink.hidden = !show
       if (show && talk && current.job) {
         const { agent } = talk
         const who = agent.name
-        const action = (current.job.round === 'work' ? '回看 ' : '发言中 ') + who
+        const action = '发言中 ' + who
         if (this.speakerLink.textContent !== action) this.speakerLink.textContent = action
         this.speakerLink.title = '定位到' + who + '的发言'
       }
     }
     if ((speaker ?? '') === this.lastSpeaker) return
     this.lastSpeaker = speaker ?? ''
-    for (const el of this.feed.querySelectorAll<HTMLElement>('.speech'))
-      el.toggleAttribute('data-talking', !!speech && el.dataset.response === speech && this.reading === 'discussion')
+    // A reply can also appear in the recipient checklist. Mark the actual
+    // message first and never highlight a second copy of the same turn.
+    let marked = false
+    for (const el of this.feed.querySelectorAll<HTMLElement>('.speech')) {
+      const active = !marked && !!speech && el.dataset.response === speech && this.reading === 'discussion'
+      el.toggleAttribute('data-talking', active)
+      if (active) marked = true
+    }
   }
 }
