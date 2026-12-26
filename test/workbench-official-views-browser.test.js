@@ -5875,8 +5875,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const result=await preparePublicDataPanel({type:'table',title:'三国年度增速明细',publicData:{
       profile:'world-bank-table',requests:[{source:'world-bank',parameters_json:JSON.stringify(parameters)}]}},client)
-    await verify(result,async(f,data)=>{
+    await verify(result,async(f,data,width,page)=>{
       const compact=f.getByRole('button',{name:'显示原数'})
+      const table=f.locator('.market-table-wrap table')
+      const bars=f.getByRole('button',{name:'隐藏数据条'})
+      const values=data.rows.flatMap(r=>r.slice(1)).filter(Number.isFinite)
+      const low=Math.min(0,...values),high=Math.max(0,...values)
+      expect(low).toBeLessThan(0)
+      expect(high).toBeGreaterThan(0)
+      const position=v=>100*(v-low)/(high-low)
+      const endpoints=await table.locator('tbody td[data-wdi-value]').evaluateAll(cells=>
+        cells.map(td=>parseFloat(td.style.getPropertyValue('--bar-end'))))
+      expect(endpoints).toHaveLength(values.length)
+      endpoints.forEach((v,i)=>expect(v).toBeCloseTo(position(values[i]),4))
+      const origin=()=>table.evaluate(t=>parseFloat(t.style.getPropertyValue('--bar-origin')))
+      expect(await origin()).toBeCloseTo(position(0),4)
+      await expect.poll(()=>bars.isVisible()).toBe(width>=600)
+      if(width>=600){
+        const sizes=await table.locator('tbody td[data-wdi-value]').evaluateAll(cells=>cells.map(td=>{
+          const style=getComputedStyle(td,'::before')
+          return [style.backgroundImage!=='none',parseFloat(style.width),parseFloat(style.right),td.clientWidth]
+        }))
+        expect(new Set(sizes.map(s=>s[1])).size).toBe(1)
+        expect(sizes.every(([visible,bar,gap,cell])=>visible&&bar>=48&&gap>30&&bar+gap<cell)).toBe(true)
+        await bars.click()
+        expect(await table.getAttribute('data-show-bars')).toBe(null)
+        await f.getByRole('button',{name:'显示数据条'}).click()
+        expect(await table.getAttribute('data-show-bars')).toBe('')
+      }
       const tbody=f.locator('.market-table-wrap tbody')
       const first=tbody.locator('tr').first().locator('td').nth(1)
       const raw=data.rows[0][1]
@@ -5896,8 +5922,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await tbody.locator('tr:visible').allTextContents()).toContainEqual(expect.stringContaining(String(raw)))
       }
       await search.fill(String(raw))
+      expect(await origin()).toBeCloseTo(position(0),4)
+      expect(await tbody.locator('tr:visible').first().locator('td').nth(1)
+        .evaluate(td=>parseFloat(td.style.getPropertyValue('--bar-end')))).toBeCloseTo(position(raw),4)
       await tbody.locator('tr:visible').first().focus()
       expect(await f.locator('.table-reading-row').textContent()).toContain(String(raw))
+      if(width<600){
+        await search.fill('')
+        await page.setViewportSize({width:230,height:416})
+        await expect.poll(()=>compact.innerText()).toBe('原数')
+        const row=f.locator('.terminal-table-toolbar')
+        await expect.poll(()=>row.evaluate(n=>n.clientHeight<=42&&n.scrollWidth<=n.clientWidth+1)).toBe(true)
+        expect(await bars.isVisible()).toBe(false)
+        await compact.click()
+        expect(await first.innerText()).toBe(String(expected[1]))
+      }
     })
   },60000)
 

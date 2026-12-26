@@ -158,6 +158,67 @@ export function refineComponentReadingFooter(html){
     footer.setAttribute('data-method-grouped','')
    }
   }
+  // Data bars share a zero and a pixel scale. Only compare the known
+  // year-by-economy structure for a single WDI indicator. A gap, code or
+  // unrelated numeric column is never assigned a value by the renderer.
+  let fitBars
+  function annualBars(data,records){
+   if(data.columns[0]!=='年份'||fields.length<3||fields.length>13||records.length<2||
+      records.length>100||data.sources?.length!==1)return
+   const source=/^https:\/\/api\.worldbank\.org\/v2\/country\/([A-Z;]+)\/indicator\/[A-Z0-9.]+\?/u.exec(data.sources[0]?.url)
+   const units=data.columns.slice(1).map(label=>/（([^（）]+)）$/u.exec(label)?.[1])
+   if(!source||source[1].split(';').length!==units.length||!units[0]||units.some(u=>u!==units[0]))return
+   const cells=[]
+   for(const [j,r] of records.entries()){
+    const row=data.rows[j]
+    if(!Array.isArray(row)||row.length!==fields.length||!/^\d{4}$/u.test(row[0])||
+       r.cells[0]?.textContent!==String(row[0]))return
+    for(let i=1;i<fields.length;i++){
+     const value=row[i],td=r.cells[i]
+     if(value==='来源缺失')continue
+     if(!Number.isFinite(value)||!td||td.childElementCount||td.textContent!==String(value))return
+     cells.push({td,value})
+    }
+   }
+   const values=cells.map(c=>c.value)
+   const low=Math.min(0,...values),high=Math.max(0,...values),range=high-low
+   if(new Set(values).size<2||!Number.isFinite(range)||range<=0)return
+   const pos=v=>100*((v-low)/range)+'%'
+   table.toggleAttribute('data-bar-two-sides',low<0&&high>0)
+   table.style.setProperty('--bar-origin',pos(0))
+   for(const {td,value} of cells){
+    td.style.setProperty('--bar-end',pos(value))
+    td.dataset.wdiValue=value<0?'negative':'positive'
+   }
+   const toggle=child(toolbar,'button')
+   toggle.className='data-bars'
+   toggle.type='button'
+   toggle.title='各国共用零点与刻度，按全部年份的原数绘制，筛选不改变刻度'
+   toggle.hidden=true
+   let enabled=true
+   const display=()=>{
+    toggle.textContent=enabled?'隐藏数据条':'显示数据条'
+    table.toggleAttribute('data-show-bars',enabled&&!toggle.hidden)
+   }
+   toggle.addEventListener('click',()=>{enabled=!enabled;display()})
+   return ()=>{
+    const width=Math.min(...fields.slice(1).map(th=>th.offsetWidth))
+    const rounded=table.hasAttribute('data-table-rounded')
+    const digits=Math.max(...cells.map(({td,value})=>(rounded&&td.dataset.shortNumber||String(value)).length))
+    const font=parseFloat(getComputedStyle(cells[0].td).fontSize)
+    const reserve=Math.ceil(font*.67*digits)+19
+    // Empty cell space only. Never squeeze the digits, change the table's
+    // column widths or add a bar to a page of horizontally scrolled fields.
+    const size=Math.min(184,width-reserve-19)
+    const show=pane.clientWidth>=490&&size>=48&&pane.scrollWidth<=pane.clientWidth+2&&
+     !pane.hasAttribute('data-reader-sets')
+    if(show){
+     table.style.setProperty('--bar-width',size+'px')
+     table.style.setProperty('--bar-space',reserve+'px')
+    }
+    if(show===toggle.hidden){toggle.hidden=!show;display()}
+   }
+  }
   // Round only genuine numeric cells in the retained typed table. Text in
   // the original cell stays exact for sorting, search and row inspection.
   // Leave different values distinguishable or keep the whole column exact.
@@ -169,6 +230,7 @@ export function refineComponentReadingFooter(html){
       !Array.isArray(data.columns)||data.columns.length!==fields.length)return
    const records=[...table.querySelectorAll('tbody tr')]
    if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
+   fitBars=annualBars(data,records)
    const changes=[]
    for(let i=1;i<fields.length;i++){
     if(/代码|编号|序号|排名|日期|^id$/iu.test(data.columns[i]))continue
@@ -200,7 +262,11 @@ export function refineComponentReadingFooter(html){
    toggle.type='button'
    const display=exact=>{
     table.toggleAttribute('data-table-rounded',!exact)
-    toggle.textContent=exact?'显示约数':'显示原数'
+    const mode=exact?'约数':'原数'
+    toggle.replaceChildren()
+    child(toggle,'span','显示')
+    toggle.append(mode)
+    toggle.setAttribute('aria-label','显示'+mode)
     toggle.title=exact?'保留不同值的区分，缩短小数':'当前显示约数，点此查看原始精度'
     for(const [td,short] of changes){
      if(exact)td.removeAttribute('aria-label')
@@ -536,6 +602,7 @@ export function refineComponentReadingFooter(html){
   const layout=()=>{
    scheduled=false
    fitColumns()
+   fitBars?.()
    const overflow=pane.scrollWidth>pane.clientWidth+2
    controls.hidden=!overflow
    if(defaultLabel==='搜索表格内容'){
@@ -698,11 +765,33 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"]:not([data-reading-active],[data-period-view],[data-layout-profile])>.market-footer:not(:empty){
       order:3;margin-top:6px!important;padding-top:6px;border-top:1px solid var(--sherlock-border)
     }
-    body .terminal-table-toolbar .table-precision{flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
-    body .terminal-table-toolbar .table-precision:hover{text-decoration:underline}
-    body .terminal-table-toolbar .table-precision:focus-visible{outline:1px solid currentColor;outline-offset:1px}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars){flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars):hover{text-decoration:underline}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars):focus-visible{outline:1px solid currentColor;outline-offset:1px}
     body .market-table-wrap table[data-table-rounded] td[data-short-number]>.table-exact{display:none!important}
     body .market-table-wrap table[data-table-rounded] td[data-short-number]::after{content:attr(data-short-number);font-variant-numeric:tabular-nums}
+    body .terminal-table-toolbar .data-bars[hidden]{display:none!important}
+    body .terminal-table-toolbar .data-bars{margin-inline-start:auto!important}
+    body .market-table-wrap table[data-show-bars] td:not(:first-child){
+      position:relative;font-variant-numeric:tabular-nums;
+      box-shadow:inset 1px 0 color-mix(in srgb,var(--sherlock-text) 11%,transparent)
+    }
+    body .market-table-wrap table[data-show-bars][data-bar-two-sides]{
+      --baseline:var(--sherlock-muted)
+    }
+    body .market-table-wrap table[data-show-bars] td[data-wdi-value]::before{
+      --start:min(var(--bar-origin),var(--bar-end));--stop:max(var(--bar-origin),var(--bar-end));
+      --tint:color-mix(in srgb,var(--sherlock-chart-1) 80%,transparent);
+      content:'';pointer-events:none;position:absolute;inset-inline-end:var(--bar-space);
+      width:var(--bar-width);height:10px;top:calc(50% - 5px);
+      background:
+        linear-gradient(to right,transparent max(0%,calc(var(--bar-origin) - .5px)),var(--baseline,transparent) 0 calc(var(--bar-origin) + 1px),transparent 0) center / 100% 100% no-repeat,
+        linear-gradient(to right,transparent var(--start),var(--tint) 0 var(--stop),transparent 0) center / 100% 6px no-repeat,
+        linear-gradient(color-mix(in srgb,var(--sherlock-text) 8%,transparent) 0 0) center / 100% 2px no-repeat
+    }
+    body .market-table-wrap table[data-show-bars] td[data-wdi-value=negative]::before{
+      --tint:color-mix(in srgb,var(--sherlock-chart-2) 75%,transparent)
+    }
     body .table-move{flex:none;align-items:center;gap:3px}
     body .table-move:not([hidden]){display:inline-flex}
     body .table-move[hidden]{display:none!important}
@@ -745,6 +834,24 @@ export function refineComponentReadingFooter(html){
      body[data-reading-mounted]>.terminal-table-toolbar .table-move .table-visible-columns{min-width:35px}
      body[data-reading-mounted]>.terminal-table-toolbar .table-move button{min-width:24px!important;width:24px!important}
      body[data-reading-mounted]>.terminal-table-toolbar:has(.table-move:not([hidden])) input[data-market-search]{min-width:60px!important;flex-basis:60px!important;padding-inline:6px!important}
+    }
+    /* Keep the search, column navigation and precision on one line.
+       Preserve the full action and live count for assistive technology. */
+    @media(max-width:342px){
+     body[data-sherlock-market="table"]>.terminal-table-toolbar:has(.table-precision):has(.table-move:not([hidden])){
+       gap:4px!important;align-items:center!important
+     }
+     body[data-sherlock-market="table"]>.terminal-table-toolbar:has(.table-precision):has(.table-move:not([hidden])) input[data-market-search]{
+       flex:1 1 60px!important;min-width:60px!important;padding-inline:5px!important
+     }
+     body .terminal-table-toolbar:has(.table-move:not([hidden])) .table-precision>span{display:none}
+     body .terminal-table-toolbar:has(.table-precision) .table-move{gap:1px!important}
+     body .terminal-table-toolbar:has(.table-precision) .table-move .table-visible-columns{min-width:35px}
+    }
+    @media(max-width:282px){
+     body .terminal-table-toolbar:has(.table-precision):has(.table-move:not([hidden])) [data-market-count]{
+       position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden
+     }
     }
     body .table-move button+button{order:1}
     body .table-move button+button:before{transform:translateX(-1px) rotate(45deg)}
