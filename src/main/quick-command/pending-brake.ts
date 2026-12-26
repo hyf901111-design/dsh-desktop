@@ -12,6 +12,7 @@ export class PendingBrake {
     started: number
     duration: number
     hesitation?: boolean
+    negativeLead?: boolean
   }
   get pending() { return this.hold?.promise }
 
@@ -64,6 +65,14 @@ export class PendingBrake {
     this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now(), duration:ms }
   }
 
+  // Only an active result with a prior negative onset can be revoked
+  // by this unstable connector. A conditional or an object alone
+  // provides no such evidence. Never repair text for execution.
+  revisedObjection(words: string) {
+    return !!this.hold?.negativeLead &&
+      /^如果先?(?:别|不要)(?:去|过去|切换?|进|开|打开|跳)了[吧啊呀]?$/u.test(words.replace(/[\s，,。.!！、]/gu,''))
+  }
+
   partial(words: string) {
     const text = words.replace(/[\s，,。.!！、]/gu, '')
     // A vocative and a stop can arrive in separate updates. At the
@@ -96,7 +105,7 @@ export class PendingBrake {
     if (this.hold?.stage === 'clause' && call === '我' && call !== text) return
     // A hesitation can replace a filler in the next local update. Only
     // bridge an existing pause and release on any unrelated continuation.
-    const waiting = /^先?等一?会儿?/u
+    const waiting = /^(?:先?等一?会儿?|(?:先|再)?(?:等一?等|等一下|稍等)(?=我?(?:先|暂时|就|还是)?不))/u
     if (this.hold && waiting.test(call)) {
       this.hold.hesitation = true
       if (!call.replace(waiting,'')) return this.wait('clause',1440)
@@ -110,6 +119,13 @@ export class PendingBrake {
       return this.wait('clause',1440)
     const prefix = waiting.test(call) ? call.replace(waiting,'') :
       text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
+    // 不过 and 如果 sometimes exchange places across two live
+    // updates. Keep the same deadline while a veto is still forming.
+    if (this.hold && /^(?:不|不过)$/u.test(call)) this.hold.negativeLead = true
+    if (this.hold?.negativeLead && call === '如果') return
+    if (this.hold && (!prefix.startsWith('如果') || this.hold.negativeLead) &&
+        /^(?:但是?|不过|可是|还是|如果)先?(?:别|不[要用])(?:去|过去?|切换?|跳|进|打开?|开|看|点|选|改|做|弄|用)?$/u.test(prefix))
+      return this.wait('clause', 1020)
     // Do not release the first result one syllable before “不去了”.
     // This is a bounded hold, not a veto. A named object (“先不改标题”)
     // or a distinct next action releases immediately.

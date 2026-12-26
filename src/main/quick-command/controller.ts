@@ -400,7 +400,6 @@ export class CommandController {
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
-        this.brake.release()
         const preview = this.cue
         const observed=this.editorAtSpeech
         const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
@@ -408,6 +407,7 @@ export class CommandController {
           this.utterance === 'cancelled' ||
           ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text,true)) &&
             !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
+        this.brake.release()
         this.utterance = undefined
         this.cue=undefined
         this.heardAt=this.markedAt=undefined
@@ -501,7 +501,7 @@ export class CommandController {
 
   private brakeOnSpeech(words:string, final = false) {
     if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
-        !this.execution.clientFocused?.() || !interruptAtStart(words,final)) return false
+        !this.execution.clientFocused?.() || !(interruptAtStart(words,final) || this.brake.revisedObjection(words))) return false
     this.utterance='interrupted'
     this.cue=undefined
     this.heardAt=this.markedAt=undefined

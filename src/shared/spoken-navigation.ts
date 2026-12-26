@@ -12,9 +12,9 @@ const unsafe = /不要|别|不想|不对|没让|没有|不许|不是|不必|不�
 // A late change of mind may arrive as a separate speech segment. Only
 // a complete withdrawal at the start of that segment can stop a prior
 // action. Inside a sentence require the connector or the whole phrase.
-const reversal = '(?:我)?(?:先|暂时|就|还是)?不(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了(?:吧|啊|呀)?'
-const keepState = '(?:(?:(?:保持|维持)(?:原样|现状|不变|现在这样|现在的样子)|先?停在这(?:儿|里)?)[吧啊呀]?)?'
-const hesitation = '先?等一?会儿?'
+const reversal = '(?:我)?(?:先|暂时|就|还是)?(?:不[要用]?|别)(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了(?:吧|啊|呀)?'
+const keepState = '(?:(?:(?:保持|维持)(?:原样|现状|不变|现在这样|现在的样子)|先?[停留]在这(?:儿|里)?)[吧啊呀]?)?'
+const hesitation = '(?:再|先)?(?:等一?会儿?|等一?等|等一下|稍等)'
 const reversalOnly = new RegExp('^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉|嗳){0,2}(?:但是?|不过|可是|还是)?(?:爱?' + hesitation + ')?' + reversal + keepState + '$','u')
 const reversalTail = new RegExp('(?:但是?|不过|可是|还是|哎呀?|诶|欸|唉|' + hesitation + ')' + reversal + keepState + '$','u')
 const leaveUnchanged = /^(?:先|还是)?取消(?:保持|维持)原样[吧啊呀]?$/u

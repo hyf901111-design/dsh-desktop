@@ -513,6 +513,9 @@ it('keeps a pending control reversible while a cancellation object or overlappin
   for(const [parts,finish] of [
     [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
     [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
+    [[[379,'爱'],[784,'爱不'],[206,'等等不'],[12,'等等不去']],'哎等等，不去了，留在这儿。'],
+    [[[372,'不'],[350,'如果'],[234,'如果别'],[82,'如果别进']],'如果别进了'],
+    [[[232,'不'],[250,'不过'],[203,'不过别'],[132,'不过别切']],'不过别切换了'],
     [[[421,'爱'],[387,'等会儿'],[289,'等会儿不'],[179,'等会儿不切']],'等会儿不切了先停在这儿'],
     [[[402,'哎等'],[269,'哎等会'],[283,'等会我'],[237,'等会我先不点']],'等会我先不点了'],
     [[[324,'爱'],[786,'等会儿'],[216,'等会儿会不'],[18,'爱会不'],[187,'爱会切了']],'等会儿不切了'],
@@ -567,6 +570,7 @@ it('cannot prolong a cancellation indefinitely or use a cancellation prefix to s
   try {
     for(const [head,independent] of [
       ['哎先不去','哎先不去点别的菜单'],['我暂时不开','我暂时不开会'],['先不改','先不改表头'],
+      ['等等不','等等不去看原文吗'],['稍等不切','稍等不切这个标签'],['不过别去','不过别去切换默认账户'],
       ['取消','取消筛选'],['取消保','取消保护模式'],['算了不','算了不少订单'],
       ['等会儿','等会儿找我'],['哎等会我先不改','哎等会我先不改标题'],
       ['先等一下一','先等一下一个任务完成'],['取消刚','取消刚才选中的标签'],
@@ -579,6 +583,16 @@ it('cannot prolong a cancellation indefinitely or use a cancellation prefix to s
       brake.partial(independent)
       expect(brake.pending,independent).toBeUndefined()
     }
+    brake.onset()
+    expect(brake.revisedObjection('如果别去了')).toBe(false)
+    brake.partial('不')
+    brake.partial('如果')
+    expect(brake.revisedObjection('如果别去了')).toBe(true)
+    for(const s of ['如果别去了吗','如果别去了怎么办','输入如果别去了','他说如果别进了','如果他不去了','如果不去了'])
+      expect(brake.revisedObjection(s),s).toBe(false)
+    brake.partial('如果我想换页呢')
+    expect(brake.pending).toBeUndefined()
+    expect(brake.revisedObjection('如果别去了')).toBe(false)
     for(const continuation of ['会不会下雨','等会儿我想切换到表格','请先打开研究看板','哎会改标题','哎会查看']){
       brake.onset()
       brake.partial('嗯，等会儿')
