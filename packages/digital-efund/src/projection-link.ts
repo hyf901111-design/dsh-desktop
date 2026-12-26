@@ -10,8 +10,8 @@ export type ProjectionCommand =
   | { op: 'close'; book: string }
 export type ProjectionReply =
   | { kind: 'items'; rows: ProjectionItem[]; next?: number }
-  | { kind: 'book'; id: string; title: string; count: number; page: Blob }
-  | { kind: 'page'; page: Blob }
+  | { kind: 'book'; id: string; title: string; count: number; page: Blob; cue?: string }
+  | { kind: 'page'; page: Blob; cue?: string }
   | { kind: 'media'; file: File }
   | { kind: 'closed' }
 export type ProjectionLink = {

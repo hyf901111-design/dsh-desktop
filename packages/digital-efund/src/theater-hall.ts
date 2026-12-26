@@ -7,6 +7,8 @@ import {
   auditorium,
   bow,
   lectern,
+  glass,
+  rostrum,
   levelAt,
   rise,
   rowEdge,
@@ -54,10 +56,10 @@ function platform(k: Kit) {
   const s = k.surfaces
   // Three floating graphite steps, with a single shadow line below the nose.
   for (let i = 0; i < 3; i++) {
-    const top = 0.15 * (i + 1)
-    const edge = -3.99 - i * 0.318
-    sweep(k, 0, 15.95, top - 0.158, top - 0.042, -8.23, edge - 0.052, black, s.paint, 0, 0.53)
-    sweep(k, 0, 15.97, top - 0.044, top, -8.23, edge, 0x393a3b, s.fabric, 0, 0.53)
+    const top = rostrum.rise * (i + 1)
+    const edge = rostrum.start - i * rostrum.tread
+    sweep(k, 0, 15.95, top - 0.158, top - 0.042, -8.23, edge - 0.052, black, s.paint, 0, rostrum.bend)
+    sweep(k, 0, 15.97, top - 0.044, top, -8.23, edge, 0x393a3b, s.fabric, 0, rostrum.bend)
   }
   // Soft overlapping pools of light across the stage.
   for (let i = -2; i <= 2; i++) {
@@ -203,7 +205,7 @@ export function audience(k: Kit) {
   }
 }
 
-export function presentationStand(k: Kit, art: TheaterArt) {
+export function presentationStand(k: Kit) {
   const { x, y, z, yaw, width, depth } = lectern
   const a = k.at(x, y, z, yaw)
   const s = k.surfaces
@@ -212,23 +214,37 @@ export function presentationStand(k: Kit, art: TheaterArt) {
   a.slab(0, 0.038, 0, 1.109, 0.076, 0.726, 0.123, graphite, s.metal)
   a.slab(0, 0.093, 0, 0.988, 0.049, 0.631, 0.103, aluminium, s.metal)
   // The fluted oak front echoes the acoustic fins alongside the screen.
-  a.slab(0, 0.604, 0, 0.898, 0.994, 0.509, 0.098, oak, s.wood)
+  a.slab(0, 0.539, 0, 0.898, 0.865, 0.509, 0.098, oak, s.wood)
   for (let i = -5; i <= 5; i++)
-    a.box(i * 0.069, 0.604, 0.259, 0.052, 0.956, 0.027, maple, s.wood)
-  a.slab(0, 1.067, 0, 1.042, 0.042, 0.623, 0.103, ivory, s.light, 1.619)
-  a.slab(0, 1.137, 0, width, 0.107, depth, 0.117, aluminium, s.metal)
-  a.slab(0, 1.199, 0, width - 0.023, 0.029, depth - 0.023, 0.116, graphite)
-  // An angled touch display and the two flexible microphone stems face
-  // the presenter, below the lower edge of the projected picture.
-  const pad = a.at(0, 1.302, -0.026, PI, 1, -1.268)
-  pad.round(0, 0, 0, 0.687, 0.439, 0.051, 0.024, black)
-  pad.face(0, 0, 0.027, 0.623, 0.373, art.console, 0xffffff, 1.42)
+    a.box(i * 0.069, 0.539, 0.259, 0.052, 0.827, 0.027, maple, s.wood)
+  a.slab(0, 0.937, 0, 1.042, 0.042, 0.623, 0.103, ivory, s.light, 1.619)
+  a.slab(0, 1.007, 0, width, 0.107, depth, 0.117, aluminium, s.metal)
+  a.slab(0, 1.069, 0, width - 0.023, 0.029, depth - 0.023, 0.116, graphite)
+  // The two displays share one machined frame. HTML ink and the 3D glass
+  // use the same local axes, through the speaker's actual camera.
+  a.round(0,1.182,0.127,0.83,0.241,0.18,0.038,graphite,s.metal)
+  const pad = a.at(0, glass.y, glass.z, PI, 1, glass.pitch)
+  const {width:w,height:h} = glass
+  pad.round(0, 0, -0.067, w+0.124, h+0.132, 0.131, 0.051, aluminium, s.metal)
+  pad.round(0, 0, -0.033, w+0.098, h+0.102, 0.071, 0.032, 0x202326)
+  pad.box(0, 0, 0.002, w+0.025, h+0.023, 0.008, 0x080c0f)
+  // The crown catches a fine highlight. The microphone capsules stay clear
+  // of the displays even at the shallowest supported viewing angle.
+  pad.box(0, h/2+0.041, -0.006, w+0.025, 0.004, 0.006, 0x817d76, s.metal)
   for (const side of sides) {
-    const mic = a.at(side * 0.487, 1.208, 0.199, -side * 0.18)
-    mic.cyl(0, 0.029, 0, 0.061, 0.056, black)
-    mic.rod([0, 0.056, 0], [0, 0.309, -0.096], 0.018, aluminium, s.metal)
-    mic.rod([0, 0.309, -0.096], [0, 0.397, -0.334], 0.018, aluminium, s.metal)
-    mic.rod([0, 0.397, -0.334], [0, 0.436, -0.443], 0.042, 0x43464b, s.fabric, 1, 12)
+    const x = side * (w / 4 + 0.01)
+    pad.box(x,0,0.007,w/2-0.025,h,0.001,0x0e1419,s.light,0.94)
+    for (let i = -6; i <= 6; i++)
+      pad.box(x+i*0.016,-h/2-0.026,0.004,0.006,0.012,0.005,black)
+    pad.box(side * (w/2-0.014),h/2+0.022,0.004,0.033,0.006,0.005,0x69e8ba,s.light,1.32)
+    const mic = a.at(side*0.83,1.083,0.34,-side*0.13)
+    mic.cyl(0,0.024,0,0.066,0.058,black)
+    mic.rod([0,0.048,0],[side*0.071,0.471,0.038],0.014,black,s.metal)
+    mic.rod([side*0.071,0.471,0.038],[side*0.021,0.722,-0.044],0.014,black,s.metal)
+    mic.rod([side*0.021,0.722,-0.044],[-side*0.107,0.808,-0.12],0.014,black,s.metal)
+    mic.rod([-side*0.107,0.808,-0.12],[-side*0.151,0.839,-0.145],0.023,graphite,s.metal)
+    mic.rod([-side*0.142,0.832,-0.139],[-side*0.153,0.84,-0.146],0.026,0xee7656,s.light,1,14)
+    mic.rod([-side*0.153,0.84,-0.146],[-side*0.231,0.893,-0.193],0.029,0x333537,s.fabric,1,14)
   }
 }
 
@@ -310,4 +326,20 @@ export function ceiling(k: Kit) {
     }
   }
   k.box(0, 5.08, 11.567, 16.554, 10.096, 0.211, graphite, s.fabric)
+  // The reverse view from the lectern reveals the rear acoustic facade.
+  for (let i = -8; i <= 8; i++) {
+    const wall = k.at(i * 0.943, 0, 11.436, PI)
+    wall.box(0,6.57,0,0.921,6.822,0.098,i % 2 ? 0x302f30 : 0x383737, s.fabric)
+    for (let j=-3;j<=3;j++) {
+      wall.box(j*0.132,8.135,0.109,0.107,3.614,0.093, i%3 ? oak : maple,s.wood)
+      wall.box(j*0.132,3.12,0.109,0.108,1.91,0.086,oak,s.wood)
+    }
+    wall.box(0,6.294,0.099,0.943,0.055,0.086,ivory,s.light,1.33)
+    wall.box(0,4.068,0.126,0.943,0.051,0.094,maple,s.wood)
+  }
+  for (const i of [-1,1]) {
+    const grille = k.at(5.7*i,5.21,11.312,PI)
+    grille.round(0,0,0,0.937,0.703,0.161,0.039,black)
+    grille.box(0,0,0.089,0.808,0.628,0.018,graphite,s.perforated)
+  }
 }

@@ -9,6 +9,8 @@ import {
   centralSeat,
   floorHeight,
   landing,
+  lectern,
+  presenter,
   levelAt,
   theaterPlan,
 } from '../packages/digital-efund/src/theater-plan'
@@ -55,6 +57,35 @@ it('assigns the requested owner, routes them to vacant seats and keeps everyone 
   expect(me.place).toBe(vacant.at(-1))
   expect(others.map((w) => w.place)).toEqual(neighbours)
 }, 15000)
+it('walks the owner up the stage without giving a seat or someone else’s avatar to the speaker', () => {
+  const life = new OfficeLife(seeds, theaterPlan)
+  expect(life.takeStage()).toBe(false)
+  expect(theaterPlan.byId.has(presenter.id)).toBe(false)
+  life.enterTheater(7)
+  const owner = life.viewer!
+  const occupied = life.workers.filter(actor => actor !== owner).map(actor => actor.place)
+  for (const from of [landing, ...auditorium.filter(place => !occupied.includes(place))]) {
+    if (from !== landing) {
+      expect(life.takeSeat(from), from.id).toBe(true)
+      advance(life, () => !owner.journey)
+    }
+    expect(life.takeStage(), from.id).toBe(true)
+    expect(life.takeStage()).toBe(false)
+    let last = floorHeight(owner.pose.x, owner.pose.z)
+    advance(life, () => {
+      const {x,z} = owner.pose
+      const y = floorHeight(x,z)
+      if (Math.abs(last - y) > 0.143) throw Error('stage height changed abruptly')
+      last = y
+      return !owner.journey
+    })
+    expect(owner.place).toBe(presenter)
+    expect(last).toBeCloseTo(lectern.y)
+    expect(owner.pose.seat).toBe(0)
+    expect(owner.pose.yaw).toBeCloseTo(lectern.yaw)
+  }
+  expect(life.workers.filter(actor => actor !== owner).map(actor => actor.place)).toEqual(occupied)
+}, 20000)
 it('curves all six rows toward the screen while retaining the existing seat ids', () => {
   for (let row = 0; row < rows; row++) {
     const seats = auditorium.slice(row * columns, (row + 1) * columns)

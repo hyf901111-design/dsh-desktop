@@ -45,15 +45,19 @@ export function mountPicker(pane: HTMLElement, link: ProjectionLink, play: (item
   const menu = document.createElement('div')
   menu.className = 'projection-sources'
   menu.innerHTML =
-    '<div role="group" aria-label="放映来源"></div><section><input type="search" maxlength="160" />' +
-    '<nav aria-label="筛选"></nav><div class="projection-results"></div><p class="projection-tip">也可以从右侧知识库拖到银幕</p></section>'
+    '<div role="group" aria-label="放映来源"></div><section><div class="source-search"><input type="search" maxlength="160" /><button title="按应用筛选" aria-label="按应用筛选" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 4h20v3l-8 8v5l-4 2v-7L2 7z"/></svg></button></div>' +
+    '<nav aria-label="筛选"></nav><div class="projection-results"></div></section>'
   local.before(menu)
   const tabs = menu.querySelector<HTMLElement>('[role=group]')!
   const directory = menu.querySelector('section')!
   const input = menu.querySelector('input')!
+  const funnel = menu.querySelector<HTMLButtonElement>('.source-search button')!
+  funnel.onclick = () => {
+    filters.hidden = !filters.hidden
+    funnel.setAttribute('aria-expanded', String(!filters.hidden))
+  }
   const results = menu.querySelector<HTMLElement>('.projection-results')!
   const filters = menu.querySelector('nav')!
-  const tip = menu.querySelector('p')!
   let tab: Tab = 'sessions'
   let source: ProjectionSource = 'sessions'
   let filter = '全部'
@@ -78,7 +82,8 @@ export function mountPicker(pane: HTMLElement, link: ProjectionLink, play: (item
       item.querySelector('strong')!.textContent = row.title
       const stamp = new Date(row.updatedAt)
       const date = row.updatedAt ? stamp.getMonth() + 1 + '/' + stamp.getDate() : ''
-      item.querySelector('small')!.textContent = [row.group, date, row.detail].filter(Boolean).join(' · ')
+      item.querySelector('small')!.textContent = [row.group, date].filter(Boolean).join(' · ')
+      if (row.detail) item.title += ' · ' + row.detail
       content.append(item)
     }
     if (!hits.length) {
@@ -125,7 +130,8 @@ export function mountPicker(pane: HTMLElement, link: ProjectionLink, play: (item
             return button
           })
     filters.replaceChildren(...buttons)
-    filters.hidden = buttons.length < 2
+    funnel.hidden = tab !== 'sessions' || buttons.length < 2
+    filters.hidden = buttons.length < 2 || (tab === 'sessions' && funnel.getAttribute('aria-expanded') !== 'true')
   }
   async function load(offset = 0) {
     clearTimeout(timer)
@@ -190,15 +196,15 @@ export function mountPicker(pane: HTMLElement, link: ProjectionLink, play: (item
       if (next !== 'local') source = next
     }
     tab = next
+    funnel.setAttribute('aria-expanded', String(filter !== '全部'))
     for (const child of tabs.children)
       child.setAttribute('aria-pressed', String((child as HTMLElement).dataset.source === tab))
     local.hidden = tab !== 'local'
     directory.hidden = tab === 'local'
     pane.scrollTop = 0
     if (tab === 'local') return local.querySelector<HTMLButtonElement>('#add-film')!.focus({ preventScroll: true })
-    tip.hidden = tab !== 'knowledge'
-    input.placeholder = tab === 'sessions' ? '搜索会话或应用' : '搜索知识库文件'
-    input.setAttribute('aria-label', input.placeholder)
+    input.placeholder = '搜索'
+    input.setAttribute('aria-label', tab === 'sessions' ? '搜索会话或应用' : '搜索知识库文件')
     input.focus({ preventScroll: true })
     void load()
   }

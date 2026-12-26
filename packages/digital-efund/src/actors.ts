@@ -4,7 +4,7 @@ import type { Surfaces } from './surfaces'
 import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
-import { floorHeight, theaterPlan } from './theater-plan'
+import { floorHeight, presenter, theaterPlan } from './theater-plan'
 import { capacity, look, standIns, type Identity, type Look } from './identity'
 import { conference, desks, inRoom, officePlan, type FloorPlan, type Place } from './layout'
 import type { Task } from './collaboration'
@@ -158,6 +158,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     signal.count = 0
     floors.advance(dt)
     const life = floors.visible
+    const onStage = life.viewer?.place === presenter && !life.viewer.journey ? life.viewer : undefined
     const speaker = voiceIndex >= 0 ? life.workers[voiceIndex] : life.speaker()
     selected.visible = false
     if (!stage) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
@@ -178,7 +179,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         selected.visible = true
         selected.position.set(p.x, ground + 0.013, p.z)
       }
-      animate(rig, style, w, time, speaker, i === voiceIndex, stage?.meals?.get(p.place))
+      animate(rig, style, w, time, speaker, i === voiceIndex, stage?.meals?.get(p.place), onStage)
       rig.mesh.position.y = height
       // Keep depth-tested marks for the first-person view. The client uses
       // one screen-size mark in the overhead view, even at a distance.

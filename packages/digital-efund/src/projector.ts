@@ -22,6 +22,9 @@ export class Projector {
   error = ''
   loaded = false
   video?: HTMLVideoElement
+  // Both monitors sample the decoder already used by the silver screen.
+  source?: HTMLVideoElement | HTMLImageElement
+  material?: File
   private release?: () => void
   constructor(
     private screen: Cinema,
@@ -49,7 +52,7 @@ export class Projector {
   private stop() {
     this.release?.()
     this.release = undefined
-    this.video = undefined
+    this.video = this.source = this.material = undefined
     this.loaded = false
     this.selected = -1
     this.error = ''
@@ -72,6 +75,7 @@ export class Projector {
   }
   page(image: HTMLImageElement) {
     this.stop()
+    this.source = image
     const map = new T.Texture(image)
     map.colorSpace = T.SRGBColorSpace
     map.needsUpdate = true
@@ -90,6 +94,7 @@ export class Projector {
   open(file: File, index = -1) {
     this.stop()
     this.selected = index
+    this.material = file
     const url = URL.createObjectURL(file)
     let map: T.Texture | undefined
     const controller = new AbortController()
@@ -112,13 +117,14 @@ export class Projector {
       if (opts.signal.aborted) return
       this.release?.()
       this.release = undefined
-      this.video = undefined
+      this.video = this.source = this.material = undefined
       this.loaded = false
       this.error = text
       this.update()
     }
     const frame = (texture: T.Texture, w: number, h: number) => {
       if (opts.signal.aborted) return
+      this.source = image ?? media
       map = texture
       map.colorSpace = T.SRGBColorSpace
       // loadeddata already has a decoded frame. A movie paused before the

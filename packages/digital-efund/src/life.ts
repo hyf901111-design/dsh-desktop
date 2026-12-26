@@ -1,5 +1,5 @@
 import { distance, inRoom, officePlan, windowSeats, type Place, type Point } from './layout'
-import { landing, theaterPlan } from './theater-plan'
+import { landing, presenter, theaterPlan } from './theater-plan'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -189,6 +189,11 @@ export class OfficeLife {
     this.viewer = owner
     owner.place = landing
     owner.pose = settle(landing, 1, landing.yaw)
+  }
+  takeStage() {
+    const owner = this.viewer
+    if (!owner || owner.journey || this.plan !== theaterPlan) return false
+    return owner.place === presenter || this.tryTo(owner, presenter)
   }
   takeSeat(seat: Place) {
     const owner = this.viewer

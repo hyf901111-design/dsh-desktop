@@ -15,7 +15,7 @@ const right = graphic('M10 4 18 12l-8 8-2-2 6-6-6-6z')
 const expand = graphic('M3 3h7v2H5v5H3zm11 0h7v7h-2V5h-5zM3 14h2v5h5v2H3zm16 0h2v7h-7v-2h5z')
 const collapse = graphic('M3 8h5V3h2v7H3zm11-5h2v5h5v2h-7zM3 14h7v7H8v-5H3zm11 0h7v2h-5v5h-2z')
 const cross = graphic('M5 6.5 6.5 5l5.5 5.5L17.5 5 19 6.5 13.5 12l5.5 5.5-1.5 1.5-5.5-5.5L6.5 19 5 17.5l5.5-5.5z')
-type Book = { id: string; title: string; count: number; index: number }
+type Book = { id: string; title: string; count: number; index: number; cue?: string }
 
 export function mountProjectionDesk(
   root: HTMLElement,
@@ -26,6 +26,7 @@ export function mountProjectionDesk(
   dismiss: () => void,
   message: (text: string) => void,
   redraw: () => void,
+  onDrop: () => boolean,
 ) {
   const style = document.createElement('style')
   style.textContent = css
@@ -104,9 +105,11 @@ export function mountProjectionDesk(
   function end() {
     cancel()
     if (book) void link.project({ op: 'close', book: book.id }).catch(() => {})
+    book = undefined
+    // The player notifies both screens synchronously, even when the owner
+    // has gone back to a seat. Drop the private page before that callback.
     if (external) player.end()
     external = false
-    book = undefined
     turning = false
     releasePage()
     full(false)
@@ -166,7 +169,7 @@ export function mountProjectionDesk(
         }
         loading.hidden = true
         end()
-        book = { id: result.id, count: result.count, title: result.title, index: 0 }
+        book = { id: result.id, count: result.count, title: result.title, index: 0, cue: result.cue }
         desired = 0
         external = true
         present(image)
@@ -198,6 +201,7 @@ export function mountProjectionDesk(
           continue
         }
         target.index = index
+        target.cue = response.cue
         present(image)
       }
     } catch (err) {
@@ -292,7 +296,7 @@ export function mountProjectionDesk(
   }
   window.addEventListener(
     'odyssey:screen-drop',
-    (event) => void open((event as CustomEvent<ProjectionItem>).detail),
+    (event) => { if (onDrop()) void open((event as CustomEvent<ProjectionItem>).detail) },
     { signal },
   )
   window.addEventListener('odyssey:office-session', reset, { signal })
@@ -308,9 +312,10 @@ export function mountProjectionDesk(
   )
   const projected = new T.Vector3()
   let last: number[] = []
-  function track(camera: T.Camera, visible: boolean) {
+  function track(camera: T.Camera, visible: boolean, deskBounds?: number[]) {
     const points: number[] = []
     if (!reading.hidden) points.push(0, 0, 1, 0, 1, 1, 0, 1)
+    else if (deskBounds) points.push(...deskBounds)
     else if (visible && camera.position.z > screen.z) {
       for (const point of corners) {
         projected.copy(point).project(camera)
@@ -327,6 +332,7 @@ export function mountProjectionDesk(
   }
   return {
     picker,
+    get current() { return book },
     end,
     key,
     track,

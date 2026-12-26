@@ -61,7 +61,7 @@ async function start() {
     cinema?: Cinema
     bookWall?: T.Group
     catalog?: T.Group
-    update?(t: number): void
+    update?(t: number, presenting?: boolean): void
   }
   const cache = new Map<Venue, World>()
   async function load(venue: Venue): Promise<World> {
@@ -184,7 +184,7 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
-      if (world.catalog && tour.visit.anchored) return false
+      if (tour.visit.anchored) return false
       if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
         if (select && room.isOpen) room.close()
         chat.hover(undefined, -1, -1)
@@ -309,7 +309,7 @@ async function start() {
       root.toggleAttribute('data-night', night)
       clock = stamp
     }
-    world.update?.(elapsed)
+    world.update?.(elapsed, !!world.cinema && tour.visit.anchored)
     const walls = projection + '|' + world.cutaway(view)
     const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
