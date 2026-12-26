@@ -1,7 +1,8 @@
 import { appearanceFor } from '../../../packages/digital-efund/tools/figure.mjs'
+import { spokenMentions } from '../../../packages/digital-efund/tools/address.mjs'
 import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud, voicePreference, type TwinVoice } from '../twin-voice'
 
-type Actor = { id:string; name:string; mine:boolean; character?:string; appearance?:{ gender:number }; voice?:TwinVoice }
+type Actor = { id:string; name:string; owner:string; mine:boolean; character?:string; appearance?:{ gender:number }; voice?:TwinVoice }
 type Receipt = {id:string; event:string; text:string}
 type Part = { id:string; agent:Actor; answer?:string; arrival?:number; answeredAt?:number; status:string }
 type Job = {
@@ -12,7 +13,7 @@ type Line = {
   id:string; name:string; turn:string; words:string; peer?:string
   kind:'spoken'; live:true; meeting?:boolean
 }
-type Playback = {line:Line; jobId:string; reply:boolean; read:boolean; female:boolean; preference?:TwinVoice}
+type Playback = {line:Line; speech:string; jobId:string; reply:boolean; read:boolean; female:boolean; preference?:TwinVoice}
 const responses = (job:Job) => job.discussion ? [...job.discussion,...job.parts] : job.parts
 const order = (p:Part) => p.arrival ?? p.answeredAt ?? 0
 
@@ -132,14 +133,15 @@ export class OfficeVoice {
   update(state:Record<string,unknown>, posted?:unknown, context?:{ attached?:boolean; continued?:unknown }) {
     if (!this.owner || !this.current() || this.doc.hidden || !Array.isArray(state.jobs) || !Array.isArray(state.agents)) return
     const jobs=state.jobs as Job[]
-    const actors=new Map((state.agents as Actor[]).map(actor=>[actor.id,actor]))
+    const roster=state.agents as Actor[]
+    const actors=new Map(roster.map(actor=>[actor.id,actor]))
     const self=actors.get(this.owner)
     if (!self?.mine) return this.clear()
     const receipt = posted as Receipt|undefined
     const accepted = receipt && jobs.find(j=>j.id===receipt.id)
     if (accepted && receipt && !this.receipts.has(receipt.event)) {
       this.receipts.add(receipt.event)
-      if (accepted.intent !== 'delegate' && receipt.text) this.add(self,receipt.event,receipt.text,accepted,false)
+      if (accepted.intent !== 'delegate' && receipt.text) this.add(self,receipt.event,receipt.text,accepted,false,roster)
       if (!this.watching.has(accepted.id)) this.watching.set(accepted.id,new Set())
     }
     // Returning while work is still pending is silent. Follow only new
@@ -184,10 +186,10 @@ export class OfficeVoice {
     // arrival is allocated by the account's office engine across all jobs,
     // independently of roster order, polling cadence or concurrent sends.
     for (const {job,part,actor} of fresh.sort((a,b)=>order(a.part)-order(b.part)))
-      this.add(actor,part.id,part.answer!,job,true)
+      this.add(actor,part.id,part.answer!,job,true,roster)
     this.next()
   }
-  private add(actor:Actor,turn:string,words:string,job:Job,reply:boolean) {
+  private add(actor:Actor,turn:string,words:string,job:Job,reply:boolean,roster:Actor[]) {
     const peer=job.target==='*' ? undefined : job.target
     const line:Line={id:actor.id,name:actor.name,turn,words,peer,live:true,kind:'spoken',meeting:reply && job.mode==='meeting'}
     const gender = actor.appearance?.gender ?? appearanceFor({ id:actor.id, character:actor.character ?? '' }).gender
@@ -195,7 +197,9 @@ export class OfficeVoice {
     // The native preference store is scoped strictly to the signed-in
     // account. A colleague's preset can only come from the verified roster.
     const preference=actor.mine ? undefined : voicePreference(actor.voice)
-    this.queue.push({line,jobId:job.id,reply,read,female:gender===1,preference})
+    // Keep original text for visual bubbles and retract/edit checks.
+    const speech=read ? spokenMentions(words,roster) : words
+    this.queue.push({line,speech,jobId:job.id,reply,read,female:gender===1,preference})
   }
   private next() {
     if (this.preview || this.playing || !this.queue.length) return
@@ -228,7 +232,7 @@ export class OfficeVoice {
     }
     this.doc.dispatchEvent(new Event(officeSpeechStart))
     const preference=item.preference ?? savedVoice(this.owner,this.win)
-    const parts=speechChunks(line.words)
+    const parts=speechChunks(item.speech)
     const start=Date.now()
     const speak = () => {
       if (this.playing!==item) return

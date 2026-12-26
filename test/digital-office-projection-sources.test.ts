@@ -24,7 +24,7 @@ it('keeps original PDF and media bytes and extracts only visible document conten
   ] as const) {
     expect(await fromLibrary(name, data)).toEqual({ kind, name, bytes: data })
   }
-  const word = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('放映室操作说明')] }] }))
+  const word = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('演讲台操作说明')] }] }))
   expect(await fromLibrary('说明.docx', word)).toMatchObject({
     kind: 'document',
     blocks: [{ text: expect.stringContaining('操作说明') }],

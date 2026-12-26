@@ -69,6 +69,27 @@ const presets = [male,female,{...male,name:'Reed'},{...female,name:'Sandy'}]
 const agents = [actor,colleague,other]
 const answer = (agent,id,text,arrival) => ({id,agent,status:'answered',answer:text,arrival})
 const finish = u => { u.onend(); vi.advanceTimersByTime(2000) }
+it('pronounces addressed people naturally without changing the message, bubble or email addresses',()=>{
+  const {voice,lines,spoken}=setup(presets)
+  const one={...colleague,owner:'小岚',name:'小岚的数字分身'}
+  const two={...other,owner:'翎风',name:'翎风的数字分身'}
+  const roster=[actor,one,two]
+  const text='@翎风的数字分身 ＠小岚的数字分身 请分别介绍自己，发到 qa@example.com。'
+  const pending={...job,intent:'mention',parts:[one,two].map((agent,i)=>({id:String(i),agent,status:'waiting'}))}
+  voice.update({agents:roster,jobs:[pending]},{...receipt,text})
+  expect(lines[0].words).toBe(text)
+  expect(spoken[0].text).toBe('翎风、小岚，请分别介绍自己，发到 qa@example.com。')
+  const replies=[answer(one,'0','请@翎风的数字分身帮忙。',2),answer(two,'1','你好，@小岚！',1)]
+  voice.update({agents:roster,jobs:[{...pending,parts:replies}]})
+  finish(spoken[0])
+  expect(spoken[1]).toMatchObject({text:'你好，小岚！',voice:{name:'Sandy'}})
+  finish(spoken[1])
+  expect(spoken[2]).toMatchObject({text:'请翎风帮忙。',voice:{name:'Reed'}})
+  expect(lines.filter(Boolean).map(l=>l.words)).toEqual([text,replies[1].answer,replies[0].answer])
+  finish(spoken[2])
+  expect(spoken).toHaveLength(3)
+  voice.dispose()
+})
 it('serializes meeting discussion and handoffs in arrival order, with a stable per-speaker voice for all chunks',()=>{
   const {voice,lines,spoken,doc,cancel}=setup(presets)
   saveVoice(actor.id,'male-clear',doc.defaultView)

@@ -307,6 +307,7 @@ export class OfficeLife {
   }
   advance(dt: number) {
     this.time += dt
+    let waiting: Worker | undefined
     for (const worker of this.workers) {
       const trip = worker.journey
       if (trip) {
@@ -335,8 +336,15 @@ export class OfficeLife {
       if (worker.busy && worker.place === worker.desk) continue
       worker.countdown -= dt
       if (worker.busy) worker.countdown = Math.min(worker.countdown, 1.25)
-      if (worker.countdown < 0 && !this.choose(worker)) worker.countdown = 2.8 + this.chance() * 4.5
+      if (worker.countdown >= 0) continue
+      // A reserved aisle must not send a waiting desk back to the end of
+      // the queue on every retry. Return trips still have first priority.
+      if (this.plan === officePlan && worker.place === worker.desk) {
+        if (!waiting || worker.countdown < waiting.countdown) waiting = worker
+      } else if (!this.choose(worker)) worker.countdown = 2.8 + this.chance() * 4.5
     }
+    if (waiting && this.time >= this.nextBreak && !this.workers.some(w => w.journey) && !this.choose(waiting))
+      waiting.countdown = 2.8 + this.chance() * 4.5
     const atCounter =
       this.workers.some((w) => !w.journey && w.place.kind === 'visit') &&
       this.workers.some((w) => !w.journey && w.place.kind === 'welcome')

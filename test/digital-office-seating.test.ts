@@ -3,12 +3,28 @@ import { Floors } from '../packages/digital-efund/src/floors'
 import { capacity, floorOf, occupiedFloors, type Identity } from '../packages/digital-efund/src/identity'
 import { desks, homeDesks, meetingPlaces } from '../packages/digital-efund/src/layout'
 import { findPath } from '../packages/digital-efund/src/routes'
-import { automaticDesks, deskIds, deskLabel, floorCapacity } from '../packages/digital-efund/tools/seating.mjs'
+import { automaticDesks, deskIds, deskLabel, floorCapacity, officeRows } from '../packages/digital-efund/tools/seating.mjs'
 
 const person = (id:string, deskId:string, floor:number): Identity =>
   ({id, name:'同名', owner:'同名', character:'athena', mine:false, deskId, floor})
 
-it('maps each of the 34 work seats, including the separate office, to a navigable real chair', () => {
+it('keeps existing pins and inserts the missing column between the planter and the window desks', () => {
+  expect(officeRows.map(row => row.length)).toEqual([6,6,6,6,6,6,4])
+  const seats = new Map(desks.map(d => [d.id,d]))
+  const extra = officeRows.map(row => row.at(-4)!)
+  expect(extra.map(deskLabel)).toEqual(['A11','A12','B11','B12','C11','C12','D04'])
+  expect(new Set(extra.map(id => seats.get(id)!.x)).size).toBe(1)
+  for (const row of officeRows) {
+    const xs = row.map(id => seats.get(id)!.x)
+    expect(xs).toEqual([...xs].sort((a,b) => a-b))
+  }
+  for (let i=0;i<33;i++) {
+    expect(deskLabel('d'+i)).toBe('ABCD'[Math.floor(i/10)] + String(1 + i%10).padStart(2,'0'))
+  }
+})
+
+it('maps each of the 41 work seats, including the separate office, to a navigable real chair', () => {
+  expect(desks).toHaveLength(41)
   expect(desks.map(d => d.id)).toEqual(deskIds)
   expect(homeDesks.map(d => d.id)).toEqual(automaticDesks)
   expect(new Set(deskIds.map(deskLabel)).size).toBe(desks.length)
@@ -41,9 +57,12 @@ it('refreshes a moved desk even when the participants stay the same and navigate
   expect(occupiedFloors(legacy)).toEqual([1,2])
 })
 
-it('brings an entire assigned floor to a meeting and back to the configured desks', () => {
+it.each([
+  { group:'existing seats', end:['d6','d23','d27','d15','d2','d3','d25'] },
+  { group:'all seven added seats', end:['d33','d34','d35','d36','d37','d38','d39'] },
+])('brings an entire floor to a meeting and back to its configured desks ($group)', ({end}) => {
   const floors = new Floors()
-  const ids = ['director','d32','d31','d30','d24','d19','d14','d9','d4','d11','d6','d23','d27','d15','d2','d3','d25']
+  const ids = ['director','d32','d31','d30','d24','d19','d14','d9','d4','d11',...end]
   floors.assign(ids.map((desk,i) => person('p'+i,desk,1)),'',new Set())
   const life = floors.visible
   const attending = life.workers.map(w => w.index)

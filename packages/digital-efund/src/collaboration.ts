@@ -70,7 +70,7 @@ export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'r
 // Short turns keep the room composer available. A meeting has its own
 // revision-bound composer and a split task its own deliverable controls.
 export const chatTurn = (j?:Task) => !!j && !!j.source && (j.intent === 'delegate' ||
-  j.intent === 'notice' || (j.mode === 'same' && j.parts.length === 1))
+  j.intent === 'notice' || (j.mode === 'same' && (j.intent === 'mention' || j.parts.length === 1)))
 export const received = (job: Task) => job.parts.filter((p) => p.answer).length
 export const summarySize = (job: Task) => job.summaryCount ?? received(job)
 export const changedReport = (job: Task) => !!job.summary && received(job) > summarySize(job)

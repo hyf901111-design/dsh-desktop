@@ -385,7 +385,9 @@ export class Office {
       subset: routing ? routing.intent === 'mention' : team && agents.length < roster.length,
       mode: routing?.intent === 'notice' ? 'notice' : meeting ? 'meeting' : split ? 'split' : 'same',
       round: meeting ? 'discussion' : undefined,
-      auto: team && agents.length > 1 && auto === true,
+      // @A @B in ordinary chat asks for two replies, not a third model
+      // turn. A user may still opt into a summary on the confirmed send.
+      auto: team && agents.length > 1 && auto === true && (split || routing?.intent !== 'mention'),
       version,
       parts: agents.map((agent, i) => ({
         id: randomUUID(),

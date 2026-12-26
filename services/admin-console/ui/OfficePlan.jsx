@@ -1,16 +1,14 @@
 import React, {useLayoutEffect, useRef} from 'react'
-import { desks } from '../../../packages/digital-efund/src/layout'
-import { deskLabel } from '../../../packages/digital-efund/tools/seating.mjs'
+import { deskLabel, officeRows } from '../../../packages/digital-efund/tools/seating.mjs'
 
-// Schematic projection of the scene's +X / +Z axes. Widen labels and aisles
-// for selection, keeping both sides of every bay and the return wall in order.
-function position(desk) {
-  if (desk.id === 'director') return [467, 72]
-  const col = desk.x < 2 ? 0 : desk.x < 4 ? 1 : desk.x < 7 ? 2 : desk.x < 9 ? 3 : 4
-  const row = desk.z < -0.4 ? 0 : desk.z < 2 ? 1 : desk.z < 3.92 ? 2
-    : desk.z < 6 ? 3 : desk.z < 8.48 ? 4 : desk.z < 10.5 ? 5 : 6
-  return [[320, 400, 521, 601, 681][col], [165, 206, 283, 324, 401, 442, 506][row], row % 2]
-}
+// The plan and 3D scene share the physical row order. The last four desks
+// line up with the window bank, leaving room for the copier and orchids.
+const columns = [292, 362, 477, 547, 617, 687]
+const rowY = [165, 206, 283, 324, 401, 442, 506]
+const offices = officeRows.flatMap((row, r) => row.map((id, col) => ({
+  id, x:columns[columns.length - row.length + col], y:rowY[r], reverse:r % 2, shape:'desk',
+})))
+offices.push({id:'director', x:467, y:72})
 
 export function Plant({ x, y }) {
   return <g transform={`translate(${x} ${y})`}>
@@ -50,7 +48,7 @@ function Shell() {
     </g>
     <g fill="var(--plan-plant)" opacity=".58">
       <rect x="241" y="306" width="9" height="146" rx="4"/>
-      <rect x="420" y="485" width="31" height="36" rx="6"/>
+      <rect x="403" y="485" width="31" height="36" rx="6"/>
     </g>
     <g textAnchor="middle" fill="var(--plan-ink)" fontSize="13">
       <text x="110" y="70">会议室</text><text x="258" y="77">洽谈间</text>
@@ -59,10 +57,10 @@ function Shell() {
       <text x="135" y="352">前台</text><text x="73" y="411">入口</text>
       <text x="188" y="411">等候区</text><text x="331" y="508">打印区</text>
     </g>
-    <Plant x={690} y={67}/><Plant x={213} y={360}/><Plant x={436} y={503}/>
-    <Plant x={460} y={185}/><Plant x={460} y={303}/><Plant x={460} y={421}/>
+    <Plant x={690} y={67}/><Plant x={213} y={360}/><Plant x={419} y={503}/>
+    <Plant x={419} y={185}/><Plant x={419} y={303}/><Plant x={419} y={421}/>
     {[185,303,421].map(y => <g key={y} stroke="var(--plan-wall)" strokeWidth="3">
-      <path d={`M281 ${y}h158m43 0h238`}/>
+      <path d={`M258 ${y}h138m47 0h278`}/>
     </g>)}
   </g>
 }
@@ -87,9 +85,9 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
         const owner = members.get(seat?.memberId)
         const code = deskLabel(id)
         const cinema = shape === 'cinema'
-        const size = cinema ? 60 : 74
+        const size = cinema ? 60 : shape === 'desk' ? 64 : 74
         const name = owner ? owner.displayName || owner.username : ''
-        const limit = cinema ? 4 : 5
+        const limit = size < 74 ? 4 : 5
         const short = [...name].length > limit ? [...name].slice(0,limit-1).join('') + '…' : name
         const status = seat ? seat.fixed ? '固定' : '自动' : '空位'
         const title = [code, owner?.name, owner?.username, status].filter(Boolean).join(' · ')
@@ -113,10 +111,6 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
   </div>
 }
 
-const offices = desks.map(desk => {
-  const [x,y,reverse] = position(desk)
-  return {id:desk.id,x,y,reverse}
-})
 export function OfficePlan(props) {
   return <SeatMap {...props} label="办公区工位顶视图" places={offices}><Shell/></SeatMap>
 }

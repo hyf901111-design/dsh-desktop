@@ -7,9 +7,9 @@ import { mountProjectionDesk } from './projection-desk'
 import { mediaTypes, Projector, timeCode } from './projector'
 import {
   auditorium,
-  booth,
   centralSeat,
   columns,
+  lectern,
   levelAt,
   rows,
   screen,
@@ -49,7 +49,7 @@ function rootElement() {
     <nav id="cinema-bar" aria-label="观影操作">
       <button id="watch" title="入座观影 (F)"></button>
       <button id="chairs" aria-expanded="false" aria-controls="seat-map">${icon('chair')}<span>选座</span></button>
-      <button id="booth" aria-label="放映室" title="放映室" aria-expanded="false" aria-controls="film-list">${icon('film')}<span>放映室</span></button>
+      <button id="present-media" aria-label="选择放映内容" title="选择放映内容" aria-expanded="false" aria-controls="film-list">${icon('film')}<span>放映</span></button>
     </nav>
     <section id="seat-map" aria-label="选座" class="cinema-panel" hidden>
       <header><strong>选择座位</strong><span id="seat-preview"></span><button class="dismiss" aria-label="关闭选座">${icon('close')}</button></header>
@@ -57,8 +57,8 @@ function rootElement() {
       <div id="cinema-rows"></div>
       <div class="cinema-key"><span>${icon('chair')}可选</span><span>${icon('chair')}已占</span><span>${icon('chair')}我的座位</span></div>
     </section>
-    <section id="film-list" aria-label="放映室" class="cinema-panel" hidden>
-      <header><strong>放映室</strong><button class="dismiss" aria-label="关闭放映室">${icon('close')}</button></header>
+    <section id="film-list" aria-label="放映内容" class="cinema-panel" hidden>
+      <header><strong>放映内容</strong><button class="dismiss" aria-label="关闭放映面板">${icon('close')}</button></header>
       <div id="film-local">
       <input id="film-input" type="file" hidden multiple accept="${mediaTypes}" />
       <button id="add-film">${icon('upload')}选择本地影片或图片</button>
@@ -87,9 +87,12 @@ type Staff = ReturnType<typeof makeStaff>
 const ray = new T.Raycaster(),
   ndc = new T.Vector2(),
   hit = new T.Vector3()
-const boothBox = new T.Box3().setFromCenterAndSize(
-  new T.Vector3(booth.x, 2.67, booth.z),
-  new T.Vector3(booth.width, 5.44, booth.depth + 0.65),
+// Include the microphone stems and a small picking margin. The box follows
+// the lectern on stage instead of catching clicks across the rear lobby.
+const toLectern = new T.Matrix4().makeRotationY(lectern.yaw).setPosition(lectern.x, lectern.y, lectern.z).invert()
+const lecternBox = new T.Box3().setFromCenterAndSize(
+  new T.Vector3(0, 0.81, 0),
+  new T.Vector3(lectern.width + 0.36, 1.74, lectern.depth + 0.38),
 )
 const picture = new T.Box3().setFromCenterAndSize(
   new T.Vector3(screen.x, screen.y, screen.z),
@@ -105,8 +108,7 @@ const seats = auditorium.map((seat) => ({
 }))
 function target(tour: Tour, x: number, y: number) {
   ray.setFromCamera(ndc.set((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), tour.camera)
-  if (tour.visit.active) return ray.ray.intersectsBox(picture) ? 'screen' : undefined
-  let best: 'screen' | 'booth' | CinemaSeat | undefined,
+  let best: 'screen' | 'lectern' | CinemaSeat | undefined,
     distance = Infinity
   const test = (box: T.Box3, value: typeof best, probe = ray.ray) => {
     if (!probe.intersectBox(box, hit)) return
@@ -116,8 +118,9 @@ function target(tour: Tour, x: number, y: number) {
       distance = d
     }
   }
-  test(boothBox, 'booth')
+  test(lecternBox, 'lectern', localRay.copy(ray.ray).applyMatrix4(toLectern))
   if (ray.ray.direction.z < 0) test(picture, 'screen')
+  if (tour.visit.active) return best
   for (const { seat, worldToSeat } of seats)
     test(chairBox, seat, localRay.copy(ray.ray).applyMatrix4(worldToSeat))
   return best
@@ -135,7 +138,7 @@ export function mountTheater(
   const root = rootElement()
   const find = <T extends HTMLElement = HTMLButtonElement>(id: string) => root.querySelector<T>('#' + id)!
   const chairBtn = find('chairs'),
-    boothBtn = find('booth'),
+    mediaBtn = find('present-media'),
     watch = find('watch')
   const filmPane = find('film-list'),
     seatPane = find('seat-map'),
@@ -202,7 +205,7 @@ export function mountTheater(
   function dismiss(focus = true) {
     desk?.picker.hide()
     seatPane.hidden = filmPane.hidden = true
-    boothBtn.setAttribute('aria-expanded', 'false')
+    mediaBtn.setAttribute('aria-expanded', 'false')
     chairBtn.setAttribute('aria-expanded', 'false')
     if (focus) canvas.focus({ preventScroll: true })
     wake()
@@ -213,7 +216,7 @@ export function mountTheater(
     if (!show) return
     next.hidden = false
     if (next === filmPane) {
-      boothBtn.setAttribute('aria-expanded', 'true')
+      mediaBtn.setAttribute('aria-expanded', 'true')
       if (desk) desk.picker.show()
       else select.focus({ preventScroll: true })
     } else {
@@ -462,7 +465,7 @@ export function mountTheater(
     if (!me()) return message('请先登录并启用自己的主智能体。')
     panel(seatPane)
   }
-  boothBtn.onclick = () => panel(filmPane)
+  mediaBtn.onclick = () => panel(filmPane)
   watch.onclick = toggleView
   function outside(e: Event) {
     if (active && !(e.target instanceof Node && root.contains(e.target))) {
@@ -592,7 +595,7 @@ export function mountTheater(
       const seat = typeof spot === 'object' ? spot : undefined
       if (seat && (occupied(seat) || !!me()?.journey)) return false
       if (click) {
-        if (spot === 'booth') panel(filmPane)
+        if (spot === 'lectern') panel(filmPane)
         else if (spot === 'screen') {
           if (player.video) player.toggle()
           else if (tour.visit.active) {
@@ -600,9 +603,9 @@ export function mountTheater(
           }
           else move()
         } else move(spot)
-      } else if (!tour.visit.active && spot !== 'screen') {
+      } else if (spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat ? seatName(seat) + ' · 入座' : '放映室 · 选择内容'
+        hint.textContent = seat ? seatName(seat) + ' · 入座' : '演讲台 · 选择放映内容'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

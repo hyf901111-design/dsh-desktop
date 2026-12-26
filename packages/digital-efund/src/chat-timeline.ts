@@ -143,9 +143,9 @@ export function directHistory(jobs: Task[], self?:Identity) {
     .join('')
 }
 
-export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number, forward = false) {
+export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number, forward = false, interactive = true) {
   const tail =
     (p.deferred ? '<span class="note">补充发言 · 本轮未分工</span>' : '') +
     (p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : '')
-  return say({ sender: p.agent, group: true, response: p.id, at: p.answeredAt ?? at, text: p.answer ?? '', tail, forward })
+  return say({ sender: p.agent, group: interactive, response: p.id, at: p.answeredAt ?? at, text: p.answer ?? '', tail, forward: interactive && forward })
 }

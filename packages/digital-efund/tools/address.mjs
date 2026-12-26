@@ -7,6 +7,26 @@ export function memberName(person, people) {
 }
 
 export function mentions(text, people) {
+  return parseMentions(text, people)
+}
+
+// Speak the names in message order, using the same resolved spans as the
+// recipient picker. A literal @ (e.g. in an email) is not a person's name.
+export function spokenMentions(text, people) {
+  if (!/[@＠]/u.test(text)) return text
+  let spoken = '', offset = 0
+  const { error } = parseMentions(text, people, (start, end, person, alias) => {
+    const between = text.slice(offset, start)
+    spoken += offset && !between.trim() ? '、' : between
+    spoken += alias === person.name && person.owner ? person.owner : alias
+    offset = end
+  })
+  if (error || !offset) return text
+  const rest = text.slice(offset)
+  return spoken + (/^\s+[^\s\p{P}]/u.test(rest) ? '，' + rest.trimStart() : rest)
+}
+
+function parseMentions(text, people, onMatch) {
   const names = new Map()
   for (const p of people) {
     const values = [memberName(p,people), p.name, p.owner]
@@ -37,6 +57,7 @@ export function mentions(text, people) {
     recipients.add(recipient.id)
     parts.push(text.slice(offset,i))
     offset = i + 1 + alias.length
+    onMatch?.(i, offset, recipient, alias)
   }
   parts.push(text.slice(offset))
   const ids = people.filter(p => recipients.has(p.id)).map(p => p.id)

@@ -154,7 +154,7 @@ try {
   for (const invalid of [
     {name:''},{layout:'v2'},{mode:'none'},{mode:'selected',members:[member(0),member(0)]},
     {mode:'selected',members:['other']},{mode:'selected',members:[member(20)]},{mode:'selected',members:[member(21)]},
-    {seats:[null]},{seats:[pin(22,'d0')]},{seats:[pin(0,'d33')]},{seats:[pin(1,'d0',0)]},
+    {seats:[null]},{seats:[pin(22,'d0')]},{seats:[pin(0,'d40')]},{seats:[pin(1,'d0',0)]},
     {seats:[pin(0,'d1'),pin(1,'d1')]},{seats:[pin(0,'d1'),pin(0,'d0',2)]},
     {mode:'selected',seats:[pin(1,'d0')]},{seats:deskIds.slice(0,18).map((id,i)=>pin(i,id))}
   ]) await expect(save({...main,...invalid}),400)
@@ -305,6 +305,14 @@ try {
   await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   assert.equal((await sceneRead('theater')).name,'改名后')
+  const extra = ['d33','d34','d35','d36','d37','d38','d39']
+  const pins = extra.map((id,i) => pin(i+3,id))
+  await expect(save({...latest.areas[0],mode:'selected',members:pins.map(p=>p.memberId),seats:pins},10))
+  const restored = (await read('u0')).digitalOffice.seats
+  assert.equal(restored.length,extra.length)
+  for (const [i,id] of extra.entries()) assert.equal(restored.find(s=>s.userId==='u'+(i+3))?.deskId,id)
+  assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
+  console.log('富凯新增七个工位验证通过，固定后可以通过通讯录读回。')
   console.log('餐厅与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
   // The identical area id in another organization must never address the first
   // organization's plan. A permission granted by one group stays inside it.

@@ -32,7 +32,7 @@ function AreaName({area, areas, close, submit}) {
       <label className="field">办公区名称
         <input required autoFocus maxLength={40} placeholder="例如 广州办公区" value={name} onChange={e => setName(e.target.value)}/>
       </label>
-      <p className="dialog-description">沿用当前楼层布局，含 33 个开放工位和 1 个独立工位。{!area && '新办公区的名单初始为空，保存后可设为当前办公区。'}</p>
+      <p className="dialog-description">沿用当前楼层布局，含 {venuePlans.office.deskIds.length - 1} 个开放工位和 1 个独立工位。{!area && '新办公区的名单初始为空，保存后可设为当前办公区。'}</p>
       {duplicate && <p className="error" role="alert">已存在同名办公区</p>}
       <div className="dialog-footer">
         <Button onClick={close}>取消</Button><Button type="submit" className="primary" disabled={!valid}>{area ? '应用名称' : '配置成员'}</Button>

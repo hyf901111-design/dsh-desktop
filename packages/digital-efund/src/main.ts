@@ -311,7 +311,7 @@ async function start() {
     canvas.setAttribute(
       'aria-label',
       world.cinema
-        ? '方达剧院。点击放映室选择影片，点击空座让我的数字分身入座。按 F 入座或返回全景，空格键播放或暂停。'
+        ? '方达剧院。点击银幕左侧的演讲台选择放映内容，点击空座让我的数字分身入座。按 F 入座或返回全景，空格键播放或暂停。'
         : dining
           ? officeLabel.replace('办公室', '餐厅').replace('会议室', '讨论区')
           : officeLabel.replace('三维办公室', ' · 数字富凯'),

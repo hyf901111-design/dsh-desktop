@@ -5,6 +5,8 @@ import { contributionIssue, scheduleReview } from '../packages/digital-efund/too
 import { messageFor, reportInput } from '../packages/digital-efund/tools/meeting.mjs'
 import { route, interpretDecision } from '../packages/digital-efund/tools/routing.mjs'
 import { mentions, memberName } from '../packages/digital-efund/tools/address.mjs'
+import { chatTurn } from '../packages/digital-efund/src/collaboration'
+import { transcript } from '../packages/digital-efund/src/minutes'
 
 const roster = Array.from({length:17},(_,i)=>({name:'同事'+i+'的数字分身',owner:'同事'+i,id:'p'+i,mine:i===0}))
 const decide = (text,options={}) => route({roster,text,source:'broadcast',jobs:[],...options})
@@ -94,6 +96,45 @@ it('sends @only to the named peers, never to the speaker',async()=>{
   await expect.poll(()=>lab.delivered).toEqual(['请说明'])
   expect(lab.hosted).toEqual([])
 })
+it('keeps a multi-mention conversation in chat and does not infer a third answer from two introductions',async()=>{
+  const lab=await start()
+  const plan=await lab.plan('@小岚的数字分身 @翎风的数字分身 请各自介绍一下自己。')
+  expect(plan).toMatchObject({intent:'mention',mode:'same',auto:false})
+  expect(chatTurn(plan)).toBe(true)
+  await lab.send(plan)
+  await expect.poll(lab.latest,{timeout:6700}).toMatchObject({parts:[{status:'answered'},{status:'answered'}]})
+  expect(lab.delivered).toEqual(['请各自介绍一下自己。','请各自介绍一下自己。'])
+  const task=await lab.latest()
+  expect(task.summary).toBeUndefined()
+  expect(lab.hosted).toHaveLength(0)
+  const show={...task,parts:task.parts.map((p,i)=>({...p,answer:i?'先到的一句':'后到的一句',arrival:2-i}))}
+  const html=transcript(show,'discussion',true,true)
+  expect(html.indexOf('先到的一句')).toBeGreaterThan(0)
+  expect(html.indexOf('先到的一句')).toBeLessThan(html.indexOf('后到的一句'))
+  expect(html).toContain('data-room="mention"')
+  expect(html).not.toContain('交给同伴复核')
+  expect(html).toContain('汇总回复')
+  const earlier=transcript(show,'discussion',true,true,false,undefined,true)
+  expect(earlier).toContain('后到的一句')
+  expect(earlier).not.toContain('data-room=')
+},9000)
+it('keeps summaries for meetings and split work and allows explicit opt-in for separate replies',async()=>{
+  const lab=await start()
+  const question='@小岚 @翎风 请各自说两句'
+  for(const mode of ['meeting','split']) {
+    const work=await lab.plan(question,{mode})
+    expect(work.auto).toBe(true)
+    expect(chatTurn(work)).toBe(false)
+    expect((await lab.plan(question,{mode,auto:false})).auto).toBe(false)
+  }
+  const opted=await lab.plan(question,{source:'team',mode:'same'})
+  expect(opted.auto).toBe(false)
+  lab.completions.push('两位的要点已汇总。')
+  const sent=await lab.request({action:'send',id:opted.id,members:opted.parts.map(p=>p.agent.id),auto:true})
+  expect(sent.status).toBe(200)
+  await expect.poll(lab.latest,{timeout:6700}).toMatchObject({summary:'两位的要点已汇总。'})
+  expect(lab.hosted).toHaveLength(1)
+},9000)
 it('uses the user’s own persona in private, makes only one model call if independent and cannot bypass permission',async()=>{
   const lab=await start()
   lab.completions.push(JSON.stringify({reply:'我独立整理了清单',question:'可以提供会议安排吗？'}))

@@ -211,7 +211,8 @@ function workTimeline(job: Task, connected: boolean, self?:Identity, earlier=fal
   const assignment = job.intent === 'delegate'
   const caption = assignment ? '私下委派' : job.intent === 'notice' ? '仅通知' : undefined
   const question = say({ at: job.created, text: job.text, instruction:assignment, caption })
-  if (chatTurn(job)) {
+  const separate = chatTurn(job) && job.intent === 'mention' && job.parts.length > 1
+  if (chatTurn(job) && !separate) {
     let content = question
     for (const p of job.parts) {
       if (p.consultation && self) content += say({at:job.parts[0].answeredAt ?? job.created,
@@ -237,9 +238,13 @@ function workTimeline(job: Task, connected: boolean, self?:Identity, earlier=fal
     return content
   }
   const replies = job.parts.filter(p => p.answer || p.ownerReply).sort(byTime).map(p =>
-    (p.answer ? groupSpeech(say, p, job.created, true) : '') +
+    (p.answer ? groupSpeech(say, p, job.created, !separate, !earlier) : '') +
     (p.ownerReply ? say({ at: p.answeredAt ?? job.created, sender: p.agent, owner: true, text: p.ownerReply }) : ''),
   ).join('')
+  // Earlier multi-mention turns share the feed, but controls must never
+  // summarize, retry or edit a different (currently selected) turn.
+  if (earlier) return question + replies + (job.summary
+    ? '<div class="report"><strong>回复汇总</strong><div>' + reportBody(job.summary) + '</div></div>' : '')
   const received = job.parts.filter(p => p.answer).length
   const missing = job.parts.filter(needsAttention)
   const label = job.mode === 'same' ? '查看收件人' : '查看分工'
@@ -348,7 +353,8 @@ export function transcript(
   else if (connected && job.reviewId) next = summaryButton('仅修订汇总')
   else if (!report)
     next = connected
-      ? summaryButton(job.summaryError ? '重试汇总' : '汇总 ' + contributions + ' 份交付')
+      ? summaryButton(job.summaryError ? '重试汇总' :
+          job.intent === 'mention' && job.mode === 'same' ? '汇总回复' : '汇总 ' + contributions + ' 份交付')
       : render('等待汇总…')
   return report + error(job.summaryError) + next
 }

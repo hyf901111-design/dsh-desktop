@@ -2,10 +2,10 @@ import * as T from 'three'
 import { Kit, PI, sides } from './kit'
 import { daylight } from './lighting'
 import type { Surfaces } from './surfaces'
-import { graphite, ivory, standbyScreen, theaterArt } from './theater-art'
-import { aisleEdge, audience, bowl, ceiling, sideWall, stage } from './theater-hall'
-import { foyer, lens, projectionRoom } from './theater-booth'
-import { booth, levelAt, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
+import { ivory, standbyScreen, theaterArt } from './theater-art'
+import { aisleEdge, audience, bowl, ceiling, presentationStand, sideWall, stage } from './theater-hall'
+import { foyer } from './theater-foyer'
+import { levelAt, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
 
 type View = { yaw: number; eye?: boolean }
 function houseLights(scene: T.Scene, surfaces: Surfaces) {
@@ -58,27 +58,6 @@ function houseLights(scene: T.Scene, surfaces: Surfaces) {
   return { light, update }
 }
 
-// The cone is a very faint, additive volume. Fade out near the screen to
-// preserve black bars and keep the film's original aspect ratio intact.
-function projectorBeam() {
-  const length = Math.hypot(screen.x - lens.x, screen.z - lens.z, screen.y - lens.y)
-  const mat = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    side: T.DoubleSide,
-    vertexShader: `varying float v;void main(){ v=uv.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `varying float v;void main(){gl_FragColor=vec4(.52,.69,1.,.055*pow(v,3.));}`,
-  })
-  const cone = new T.Mesh(new T.CylinderGeometry(0.127, 3.656, length, 44, 1, true), mat)
-  const start = new T.Vector3(lens.x, lens.y, lens.z)
-  const end = new T.Vector3(screen.x, screen.y, screen.z)
-  cone.position.copy(start).lerp(end, 0.5)
-  cone.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), start.sub(end).normalize())
-  cone.renderOrder = 1
-  return cone
-}
-
 export function buildTheater(surfaces: Surfaces) {
   const scene = new T.Scene()
   scene.name = '方达剧院'
@@ -102,7 +81,7 @@ export function buildTheater(surfaces: Surfaces) {
   const roof = layer('弧形吸音吊顶与轨道灯', (k) => ceiling(k.at(stageX, 0, 0)))
   roof.traverse((o) => (o.castShadow = false))
   const lobby = layer('玻璃门厅与接待处', (k) => foyer(k, art))
-  const control = layer('放映室', (k) => projectionRoom(k, art))
+  layer('演讲台', (k) => presentationStand(k, art))
   // Keep the office minutes display attached to an invisible anchor; in the
   // cinema the discussion remains in chat and never replaces the feature.
   const north = new T.Group()
@@ -156,15 +135,8 @@ export function buildTheater(surfaces: Surfaces) {
     k.box(0, 1.34, 0.462, 1.081, 0.04, 0.066, ivory, surfaces.light, 2.115)
   })
   marker.visible = false
-  const beam = projectorBeam()
-  scene.add(beam)
   const lights = houseLights(scene, surfaces)
   let showing = false
-  const frontWall = layer('放映室门楣', (k) => {
-    const a = k.at(booth.x, 0, booth.z - 2.839, PI)
-    a.box(0, 2.39, 0, 4.688, 4.802, 0.087, graphite)
-    a.face(0, 3.383, 0.057, 2.72, 0.721, art.booth, 0xffffff, 1.21)
-  })
   const cinema = {
     project(texture?: T.Texture, ratio = 16 / 9) {
       showing = !!texture
@@ -196,10 +168,8 @@ export function buildTheater(surfaces: Surfaces) {
       cut.visible = !eye && !low.visible
     }
     roof.visible = eye
-    lobby.visible = control.visible = !eye
-    frontWall.visible = !eye && Math.cos(yaw) < -0.164
-    beam.visible = showing && !eye && proscenium.visible
-    return [proscenium, ...walls.map((w) => w.low), roof, frontWall].map((g) => Number(g.visible)).join('')
+    lobby.visible = !eye
+    return [proscenium, ...walls.map((w) => w.low), roof].map((g) => Number(g.visible)).join('')
   }
   let previous = 0
   return {
