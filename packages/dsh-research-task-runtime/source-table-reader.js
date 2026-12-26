@@ -37,11 +37,18 @@ export function installTableReader(html,encoded,plan,mount,style){
  body[data-period-view]{height:auto!important;min-height:100%!important;overflow:auto!important;reading-flow:flex-visual}
  body[data-period-view]>section[data-period-reader]{flex:none!important;max-width:100%!important;display:block!important}
  body[data-period-view=values]>:is(.terminal-table-toolbar,.market-table-wrap,.terminal-table-pagination,.terminal-table-readout,[data-row-reader],details:has(.terminal-table-readout)){display:none!important}
- body[data-period-view=source]>section[data-period-reader]{margin-bottom:10px!important}
- body[data-period-view=source]>.terminal-table-toolbar{order:1!important;margin:0 0 7px!important;flex-wrap:wrap!important;gap:6px!important}
- body[data-period-view=source]>.terminal-table-toolbar input{flex:1 1 86px!important}
+ /* Allocate the space left by the actual controls and note. A fixed
+    percentage clipped additional rows while leaving room below the table. */
+ body[data-period-view=source]{height:100%!important}
+ body[data-period-view=source]>section[data-period-reader]{margin-bottom:8px!important}
+ body[data-period-view=source]>.terminal-table-toolbar{order:1!important;margin:0 0 6px!important;align-items:center!important;flex-wrap:wrap!important;gap:5px!important}
+ body[data-period-view=source]>.terminal-table-toolbar input[data-market-search]{
+  flex:1 1 64px!important;min-width:60px!important;max-width:360px!important;width:auto!important;
+  padding:3px 7px!important;background:var(--sherlock-surface-muted)!important;border-color:transparent!important
+ }
+ body[data-period-view=source]>.terminal-table-toolbar [data-market-count]{font-size:11px;color:var(--sherlock-muted)}
  body[data-period-view=source]>.terminal-table-toolbar .table-move{margin-left:auto!important}
- body[data-period-view=source]>.market-table-wrap{order:2!important;flex:none!important;max-height:max(130px,65vh)!important}
+ body[data-period-view=source]>.market-table-wrap{order:2!important;flex:0 1 auto!important;min-height:var(--reader-minimum,54px)!important;max-height:none!important}
  body[data-period-view=source]>.terminal-table-pagination{order:3!important;flex-wrap:wrap!important}
  body[data-period-view=source]>details:has(.terminal-table-readout){order:4!important}
  /* Keep the title and period selector first, even with a long report note. */

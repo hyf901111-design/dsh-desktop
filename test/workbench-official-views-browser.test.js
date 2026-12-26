@@ -780,6 +780,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)('uses only the reported session days and previous sessions in calendar and table views',async()=>{
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)){
+      const saved=JSON.parse(readFileSync(file,'utf8'))
+      expect(saved.plan.dataMode).not.toBe('simulated')
+      const artifact=saved.cards.map(c=>typeof c.output==='string'?JSON.parse(c.output):c.output)
+        .find(o=>readTemplateModel(o)?.data.columns?.some(k=>['is_open','是否开市'].includes(k)))
+      const {data}=readTemplateModel(artifact)
+      expect(data.sources.some(s=>/tushare.*trade_cal/i.test(s.label))).toBe(true)
+      const idx=(a,b)=>data.columns.findIndex(c=>c===a||c===b)
+      const d=idx('日期','cal_date'),s=idx('是否开市','is_open'),p=idx('上一交易日','pretrade_date')
+      const day=value=>String(value).replace(/^(\d{4})(\d\d)(\d\d)$/u,'$1-$2-$3')
+      const records=data.rows.map(r=>[day(r[d]),[1,'1','开市'].includes(r[s]),day(r[p])]).sort()
+      await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const host=f.locator('[data-dated-reader="trading-calendar"]'),tabs=host.locator('[role=tab]')
+        const days=host.locator('.days button'),selected=days.and(host.locator('[aria-pressed=true]'))
+        const last=records.at(-1)
+        expect(await days.count()).toBe(records.length)
+        const labels=await days.evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label')))
+        expect(labels).toEqual(records.map(([date,open])=>date+' · '+(open?'开市':'休市')))
+        expect(await host.locator('.prior button').innerText()).toBe(last[2])
+        await host.locator('.prior button').click()
+        expect(await selected.getAttribute('aria-label')).toContain(last[2])
+        await selected.press('Home')
+        expect(await host.locator('.prior button').isDisabled()).toBe(true)
+        expect(await selected.getAttribute('aria-label')).toContain(records[0][0])
+        await selected.press('ArrowRight')
+        expect(await selected.getAttribute('aria-label')).toContain(records[1][0])
+        for(const w of [width,312,230,463]){
+          await page.setViewportSize({width:w,height:550})
+          const layout=await host.evaluate(el=>{
+            const box=sel=>el.shadowRoot.querySelector(sel).getBoundingClientRect()
+            return {edge:Math.abs(box('.bar').right-box('.time').right),gap:box('.totals').top-box('.bar').bottom,
+             over:document.documentElement.scrollWidth-innerWidth}
+          })
+          expect(layout.edge).toBeLessThanOrEqual(1)
+          expect(layout.gap).toBeGreaterThanOrEqual(0)
+          expect(layout.over).toBeLessThanOrEqual(1)
+        }
+        await tabs.first().press('ArrowRight')
+        const rows=f.locator('.market-table-wrap tbody tr')
+        await rows.first().waitFor({state:'visible'})
+        const selectedRow=f.locator('.market-table-wrap tbody tr[aria-selected=true]')
+        expect(day(await selectedRow.locator('td').nth(d).textContent())).toBe(records[1][0])
+        const index=3
+        await rows.nth(index).locator('td').nth(d).click()
+        await tabs.first().click()
+        expect(await selected.getAttribute('aria-label')).toContain(day(model.rows[index][d]))
+        const source=await f.locator('#sherlock-template-data').evaluate(s=>JSON.parse(s.textContent).data)
+        expect(source).toEqual(data)
+      })
+    }
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_FUND_TIMELINE)('keeps audit actions above short and long provider tables and identifies the selected row',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_TIMELINE,'utf8'))
     expect(board.plan.dataMode).not.toBe('simulated')
@@ -790,6 +843,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const {data}=readTemplateModel(artifact)
       expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
       await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const calendar=f.locator('[data-dated-reader="trading-calendar"]')
+        if(await calendar.count())await calendar.locator('[role=tab]').last().click()
         const pane=f.locator('.market-table-wrap')
         const read=()=>pane.evaluate(el=>{
           const rect=sel=>document.querySelector(sel).getBoundingClientRect()

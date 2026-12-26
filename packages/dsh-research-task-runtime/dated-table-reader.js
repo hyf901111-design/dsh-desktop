@@ -1,4 +1,5 @@
 import { datedView } from './dated-measurements.js'
+import { tradingCalendar } from './trading-calendar-reader.js'
 import { tableReaderControls, installTableReader } from './source-table-reader.js'
 
 // The saved artifact is still the full-width, sortable market table.
@@ -11,6 +12,10 @@ export function enhanceDatedTable(html){
  if(!encoded||encoded.length>512000)return html
  let model
  try{model=JSON.parse(encoded)}catch{return html}
+ if(model?.version==='21m-20260923-v1'&&model.data){
+  const calendar=tradingCalendar(html,encoded,model)
+  if(calendar!==html)return calendar
+ }
  if(model?.templateId!=='market.table'||model.version!=='21m-20260923-v1'||model.reading||
     model.data?.version!==1||model.data.exploration)return html
  const plan=datedView(model.data)
