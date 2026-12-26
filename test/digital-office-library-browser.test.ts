@@ -140,6 +140,11 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-access-changed')))
     await dialog.getByText('信息设计与可视化.docx').waitFor()
     expect(await choices.count()).toBe(2)
+    await input.fill('信息')
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-account-changed')))
+    await trigger.click()
+    await dialog.getByText('信息设计与可视化.docx').waitFor()
+    expect(await input.inputValue()).toBe('')
     await input.press('Escape')
     await trigger.waitFor()
     pause=true

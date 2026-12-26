@@ -157,6 +157,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     if (!host.contains(event.target as Node)) hide()
   }
   doc.addEventListener('sherlock:knowledge-identity-changed', reset)
+  doc.addEventListener('sherlock:knowledge-account-changed', reset)
   doc.addEventListener('pointerdown', away, true)
   open(null)
   return {
@@ -167,6 +168,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     dispose() {
       disposed = true
       doc.removeEventListener('sherlock:knowledge-identity-changed', reset)
+      doc.removeEventListener('sherlock:knowledge-account-changed', reset)
       doc.removeEventListener('pointerdown', away, true)
       root.unmount()
       host.remove()
