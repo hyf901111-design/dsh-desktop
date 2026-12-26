@@ -127,7 +127,7 @@ export function drawPriceMove(slot,ui,view,set){
  for(const ref of other){
   const field=btn(filters,'price-base',ref.name,()=>set(ref),'move-base-'+ref.column)
   field.setAttribute('aria-pressed',String(ref===b))
-  named(field,'按'+a.name+'相对'+ref.name+'的变化率排序')
+  named(field,'按'+a.name+'相对'+ref.name+'的变化率'+(view.magnitude?'绝对值':'')+'排序')
  }
  const valid=items.filter(r=>r.value!==null)
  const above=valid.filter(r=>r.value>0).length
@@ -177,8 +177,9 @@ export function drawPriceMove(slot,ui,view,set){
  el(axis,'span','',extent?pct(plus*step):'')
  const order=view.ascending?'由低到高':'由高到低'
  const reverse=view.ascending?'由高到低':'由低到高'
- const sort=btn(head,'move-pct','变化率 '+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
- named(sort,'变化率'+order+'，切换为'+reverse)
+ const sort=btn(head,'move-pct',(view.magnitude?'幅度 ':'变化率 ')+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
+ named(sort,(view.magnitude?'变化率绝对值':'变化率')+order+'，切换为'+reverse)
+ if(view.magnitude)sort.title='按变化率的绝对值排序，正负号保留涨跌方向'
  for(const item of ranked){
   const {name,value,x,y,i}=item
   const side=value>0?'rise':value<0?'fall':''

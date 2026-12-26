@@ -19,9 +19,10 @@ export function ratioSpace(measures){
   f.series.every((s,i)=>s.name===d.series[i].name))
  const fields=slots.filter(d=>peers(d).length)
  if(!fields.length)return
- const signature=(a,b,u,ascending=false)=>'ratio: '+a.column+'/'+b.column+' '+u+(ascending&&u==='change'?' asc':'')
+ const signature=(a,b,u,ascending=false,magnitude=false)=>
+  'ratio: '+a.column+'/'+b.column+' '+u+(u==='change'?(magnitude?' abs':'')+(ascending?' asc':''):'')
  function evaluate(token){
-  const match=/^ratio: (\d+)\/(\d+) (1|100|1000|10000|%|change)( asc)?$/u.exec(token)
+  const match=/^ratio: (\d+)\/(\d+) (1|100|1000|10000|%|change)( abs)?( asc)?$/u.exec(token)
   if(!match&&token!=='ratio')return
   const a=match?fields.find(d=>d.column===Number(match[1])):fields[0]
   if(!a)return
@@ -33,8 +34,8 @@ export function ratioSpace(measures){
   const relative=!count&&a.record?.quote&&a.name==='最新价'
   if(relative)scales.push('change')
   const unit=match?match[3]:relative?'change':'1'
-  const ascending=!!match?.[4]
-  if(!scales.includes(unit)||ascending&&unit!=='change')return
+  const magnitude=!!match?.[4],ascending=!!match?.[5]
+  if(!scales.includes(unit)||(ascending||magnitude)&&unit!=='change')return
   const multiple=unit==='%'?100:Number(unit)
   const items=a.series.map(({name,values:[y]},i)=>{
    const x=b.series[i].values[0]
@@ -44,11 +45,12 @@ export function ratioSpace(measures){
   })
   const ranked=items.slice().sort((l,r)=>{
    if(l.value===null||r.value===null)return Number(l.value===null)-Number(r.value===null)
+   if(magnitude)return (ascending?1:-1)*(Math.abs(l.value)-Math.abs(r.value))
    if(!count)return ascending?l.value-r.value:r.value-l.value
    const delta=BigInt(r.y)*BigInt(l.x)-BigInt(l.y)*BigInt(r.x)
    return delta>0n?1:delta<0n?-1:0
   })
-  return {a,b,unit,scales,items,ranked,count,other,ascending}
+  return {a,b,unit,scales,items,ranked,count,other,ascending,magnitude}
  }
  return {fields,peers,evaluate,signature}
 }

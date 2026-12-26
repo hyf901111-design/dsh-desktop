@@ -201,10 +201,9 @@ export function cleanComposition(value) {
     if(!fields.length){row.push('ratio')}
     else{
      const pair=/^([1-9]|[12]\d|3[01])\/([1-9]|[12]\d|3[01])$/u.exec(fields[0])
-     const asc=fields[1]==='change'&&fields[2]==='asc'
-     if(!pair||pair[1]===pair[2]||fields.length>(asc?3:2)||
-        fields.length>=2&&!/^(?:1|100|1000|10000|%|change)$/u.test(fields[1]))return
-     row.push('ratio: '+pair[0]+' '+(fields[1]||'1')+(asc?' asc':''))
+     const scale=fields.slice(1).join(' ')||'1'
+     if(!pair||pair[1]===pair[2]||!/^(?:1|100|1000|10000|%|change(?: abs)?(?: asc)?)$/u.test(scale))return
+     row.push('ratio: '+pair[0]+' '+scale)
     }
    }
    else if(kind==='share'){
@@ -428,7 +427,7 @@ function compositionPlan(panel,request,neighbors){
  }
  if(type==='market'&&panel.publicData?.profile==='equity-prices'){
   const ref=priceReference(request)??priceReference(panel.title)
-  const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
+  const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.magnitude?' abs':'')+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
   return {rows,first:tableFirst?'original':'composed'}
  }
@@ -560,7 +559,7 @@ export function panelComposition(panel,request,neighbors){
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&
-   /^ratio: 2\/[3456] change(?: asc)?$/u.test(plan.rows[0])&&tabs.includes('movement')
+   /^ratio: 2\/[3456] change(?: abs)?(?: asc)?$/u.test(plan.rows[0])&&tabs.includes('movement')
   const windows=panel.publicData?.profile==='met-hourly'&&plan.rules&&plan.rows[0]==='where'&&tabs.includes('windows')
   if((!reserved&&!plan.rules||movement||windows)&&(!tabs.includes('movement')||movement)&&(!tabs.includes('windows')||windows))
    plan={...plan,tabs,first:tabs[0]==='raw'?'original':'composed'}

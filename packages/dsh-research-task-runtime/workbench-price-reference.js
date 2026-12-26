@@ -44,7 +44,12 @@ export function priceReference(raw){
   '|'+pattern.source+'(?:为基[准数]|作(?:为)?参照|以来|到(?:现在|最新价|现价)|至(?:今|最新价|现价))','u').test(text))
  if(selected.length!==1)return
  const [[label,,column]]=selected
- return {label,column,ascending:lowFirst(text)}
+ // “变化最大” asks which price moved furthest, including a decline.
+ // A signed rate, a directional superlative or an explicit order remains signed.
+ const magnitude=/(?:变化|变动)(?:幅度)?最[大小]|(?:涨跌幅|变化率|变动率)的?绝对值/u.test(text)&&
+  !/(?:不要|不用|不按|不是|无需|别|不看).{0,6}(?:绝对值|变化|变动)|(?:涨幅|跌幅|变化率|变动率)(?:按|用|排)?(?:升序|降序|[从由][高低大小]到)|涨得|跌得|(?:涨幅|跌幅)最/u.test(text)
+ return {label,column,ascending:magnitude?/(?:变化|变动)(?:幅度)?最小|绝对值(?:升序|最小|[从由](?:低到高|小到大))/u.test(text):lowFirst(text),
+  ...(magnitude?{magnitude:true}:{})}
 }
 
 // Do not seal a partial set when another security is introduced

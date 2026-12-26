@@ -2182,7 +2182,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       if(comparison.unit==='change'&&moveView){
        slot.classList.add('move-surface')
        moveView(slot,observation,comparison,(ref,ascending=comparison.ascending)=>
-        apply(fractions.signature(comparison.a,ref,'change',ascending)))
+        apply(fractions.signature(comparison.a,ref,'change',ascending,comparison.magnitude)))
       }else ratioView(slot,observation,fractions,comparison,apply)
      }
      else if(part==='share'){
@@ -2299,7 +2299,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   depthRecipe=byDepth&&typeof state.depth==='string'&&state.depth.startsWith('depth: ')&&
    !state.depth.includes('|')&&clean([state.depth])?.[0]===state.depth?state.depth:byDepth
   shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
-  formula=typeof state.ratio==='string'&&state.ratio.length<=22&&fractions?.evaluate(state.ratio)?state.ratio:''
+  formula=typeof state.ratio==='string'&&state.ratio.length<=28&&fractions?.evaluate(state.ratio)?state.ratio:''
   if(person<0&&primary==='age')person=firstPush()
   other=canOrder&&typeof state.against==='string'?d.series.findIndex(r=>identity(r)===state.against):-1
   expanded=state.open===true&&person>=0

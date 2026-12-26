@@ -278,11 +278,11 @@ export function priceComparison(raw,observed){
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
  const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
  const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
-  '的百分比变化，'+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
+  '的百分比变化，'+(reference.magnitude?'按变化率绝对值':'')+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
  const view=sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })
- const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+'的涨跌与原价'}
+ const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+(reference.magnitude?'的变动幅度与原价':'的涨跌与原价')}
  // The full planner can still present a partial quote, but never close
  // over it as a verified ranking when a basis is zero or dates differ.
  if(coversCurrentPrices(text,symbols)){

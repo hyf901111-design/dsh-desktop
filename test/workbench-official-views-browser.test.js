@@ -28,6 +28,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   const publishedCurve='看美国财政部最近两天公布的美债名义收益率曲线，请按 10 年减 2 年列利差变化，每天刷新。'
   const releaseWatch='给我个能一直用的看板，每周都要看 GitHub 上 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 SYSTRAN/faster-whisper 最近一次稳定版的发版时间、版本号和距今天数，突出超过 30 天的。不要用 push 时间替代，一天查一次就够了。'
+  // The same authorized turn must include all stock identities and the original income reports.
+  async function pairedEvidence(){
+    const {events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FINANCIAL_PAIR,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const reader=observed.find(r=>r.args.api_name==='income').tool
+    const quote=observed.find(r=>r.args.source==='tencent-quotes')
+    const companies=quote.response.records.map(r=>r.name)
+    return {observed,reader,quote,companies}
+  }
+
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('orders actual quote moves by distance from the named price without losing their sign',async()=>{
+    const {observed,quote,companies}=await pairedEvidence()
+    const request=companies.join('、')+'，最新价相对昨收变化最大的是谁，能点开核对报价时间和昨收。行情自动更新。'
+    const {priceComparison}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const offer=priceComparison(request,observed)
+    expect(offer?.suggestion?.complete).toBe(true)
+    const panel={...offer.views[0],title:offer.suggestion.card}
+    const {data}=measurementProjection(panel,panel.publicData,[quote.response])
+    const reading=panelComposition(panel,request)
+    expect(reading.rows).toEqual(['ratio: 2/4 change abs'])
+    for(const [word,rule] of [['涨得最多',''],['跌得最多',' asc'],['变动幅度最大',' abs'],['变化率从高到低','']]){
+      expect(panelComposition(panel,request.replace('变化最大',word)).rows).toEqual(['ratio: 2/4 change'+rule])
+    }
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const button=k=>host.locator('[data-key="'+k+'"]')
+      const sort=button('move-sort')
+      const check=async(col,order)=>{
+        const list=data.rows.map((r,i)=>({i,v:(r[2]/r[col]-1)*100})).sort((a,b)=>order*(Math.abs(b.v)-Math.abs(a.v)))
+        const items=host.locator('.move-item')
+        expect(await items.evaluateAll(els=>els.map(el=>el.dataset.key))).toEqual(list.map(p=>'move-'+p.i))
+        for(const [j,{v}] of list.entries()){
+          const displayed=await items.nth(j).locator('.move-pct').innerText()
+          expect(Number(displayed.replace('−','-').replace('%',''))).toBeCloseTo(v,2)
+        }
+        expect(await sort.getAttribute('aria-label')).toContain('绝对值')
+        expect(await sort.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+        return list[0].i
+      }
+      const first=await check(4,1)
+      expect(await button('move-'+first).getAttribute('aria-pressed')).toBe('true')
+      expect(await host.locator('.move-detail').innerText()).toContain(data.rows[first][7].slice(-8))
+      await sort.click()
+      await check(4,-1)
+      await button('move-base-3').click()
+      await check(3,-1)
+      await sort.press('Enter')
+      await check(3,1)
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_RELEASE_ACTIVITY)('pairs repository activity with release dates only for the same verified GitHub project',async()=>{
     const batch=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RELEASE_ACTIVITY,'utf8'))
     const repos=batch.filter(v=>v.args.source==='github-repo').map(v=>JSON.parse(v.args.parameters_json).repo)
