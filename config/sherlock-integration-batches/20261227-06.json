@@ -251,6 +251,46 @@
           "提词修改在本次放映内存中，不改文件或同步到其他人。无文本层的材料支持自行输入。沿用知识库权限和既有场景名单，无线上变更。"
         ],
         "generatedAt": "2026-12-26T19:36:57.872Z"
+      },
+      "merged": {
+        "mergeCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+        "verificationCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+            "completedAt": "2026-12-26T19:38:11.007Z",
+            "timeoutMs": 230000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/knowledge-recent-ipc.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-library-ipc.test.js test/digital-office-library.test.ts test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-foyer.test.js test/knowledge-recent-ipc.test.js test/digital-office-venue-seating.test.ts",
+            "verifiedCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+            "completedAt": "2026-12-26T19:38:11.007Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T19:38:11.007Z"
       }
     }
   ],
