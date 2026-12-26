@@ -74,6 +74,40 @@
           "仅变更本地知识库侧栏读数和回归覆盖，不修改线上文件、共享范围或场景成员。"
         ],
         "generatedAt": "2026-12-26T19:00:22.095Z"
+      },
+      "merged": {
+        "mergeCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+        "verificationCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+            "completedAt": "2026-12-26T19:00:51.356Z",
+            "timeoutMs": 210000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/knowledge-library.test.ts",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/knowledge-library.test.ts test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+            "verifiedCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+            "completedAt": "2026-12-26T19:00:51.356Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T19:00:51.356Z"
       }
     }
   ],
