@@ -367,9 +367,10 @@ function listReplacement(raw: string) {
   const rest = asking ? object.replace(/([吗呢])[？?，,]?谢谢$/u,'$1').replace(/[？?]$/u,'') : object
   // A restatement can only point back to this very term. Never store
   // a second search (or an unfinished one) as part of the first term.
-  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛][，,]?(?:快点儿?|赶紧|马上|立刻)|[呗吧呀啊哦嘛]?(?:[，,]?(?:现在就[改做办弄搞]|这次就?[查找搜]这个))?)$/u.exec(rest)!
+  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛][，,]?(?:快点儿?|赶紧|马上|立刻)|[呗吧呀啊哦嘛]?(?:[，,]?(?:现在就(?:[改做办弄搞]|执行)|这次就?[查找搜]这个))?)$/u.exec(rest)!
   const term = rest.slice(0,end.index)
   if (/这次就?[查找搜]/u.test(term)) return false
+  if (end[0].endsWith('执行') && (asking || plan || /[不没别再先或和并]|然后|接着|马上|运行|执行|任务|取消|如果|看看|试试|等下/u.test(term))) return false
   if (plan && (!end[0].includes('现在就') ||
       /[我你您他她没不别先但再说问等还让]|自己|刚才|以后|之前|一会|稍后|立刻|马上/u.test(term))) return false
   // “改成月报了吗” checks a previous operation. A bare question
@@ -642,6 +643,7 @@ function taskSearchCells(field:Cell,term:string):Cell[]|false|undefined{
 // consumed only if the remaining utterance describes exactly two edits.
 function taskAssignment(phrase: string) {
   const text=phrase
+    .replace(/^在((?:任务)?(?:状态|类型))(?:里面?|中|内)(?=选|挑|切|设|改|换|筛)/u,'$1')
     .replace(/^((?:把|将)?(?:任务)?(?:状态|类型))(?:[这那](?:边|里|儿|一?[栏项])|筛选[框栏])/u,'$1')
     .replace(/(状态|类型)(?:筛选)?(?:挑|选中)(?=已|以|全|组)/u,'$1选')
     .replace(/(状态|类型)筛选(?=筛[成为])/u,'$1')
@@ -682,7 +684,7 @@ function queryBeforeFilter(raw: string) {
   const prefix = /(?:搜索词|检索词|关键[字词])(?:直接)?(?:改[成为]|换成|设(?:置)?[成为])/u.exec(text)
   if (!prefix) return
   const rest = text.slice(prefix.index + prefix[0].length)
-  const edge = /(?:把|将)?(?:任务)?(?:状态|类型)(?:筛选)?(?=切|换|改|设|选|筛|调|挑)/u.exec(rest)
+  const edge = /(?:[把将]?(?:任务)?(?:状态|类型)(?:筛选)?|在(?:任务)?(?:状态|类型)(?:里面?|中|内))(?=切|换|改|设|选|筛|调|挑)/u.exec(rest)
   if (!edge) return
   const left = rest.slice(0, edge.index)
   const word = left.replace(/[，, ]*(?:(?:然后再?|之后再|再|接着|并且|同时|顺便)[，, ]*)?$/u, '')
@@ -725,7 +727,7 @@ function linkedTaskEdits(raw:string) {
   const verb=action??assign
   if(!verb)return
   const word=remaining.slice(verb[0].length)
-  const tail=/([，, ]*)(现在就做|谢谢你?|就好|就行)$/u.exec(word)
+  const tail=/([，, ]*)(现在就做|谢谢你?|就好|就行|就这(?:两个|两项|两个条件))$/u.exec(word)
   const term=tail?word.slice(0,tail.index):word
   const literal=action?lookupObject(spokenTaskTerm(verb[0],term)):spokenSearchEnd(term)
   if(!literal||!taskSearchCells(first.cell,literal)||/现在就|谢谢|马上|执行|回到|发给|打开|等下|是吗|改回|点击|新建|密码|可以|已经|要不|才对|就是|的意思|这[个组]词|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(literal))return
@@ -1066,6 +1068,31 @@ export function needsTaskLookup(raw:string) {
   return /(?:状态|类型)(?:筛选[栏框]?|[这那](?:边|里|儿|一?[栏项]))?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|挑|选[中为成择]?|筛选?[成为到])(?:[已以](?:开启|暂停|完成)|全部(?:类型)?|全局任务|组[件建]任务)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围|关键[字词]))|(?:查找|检索)(?![框栏词]|条件|内容|范围)|(?:把|将)?(?:关键[字词]|检索词|搜索词)(?:改[成为]|设[为成]|换成))/u.test(text)
 }
 
+// A stated preference (“我想…”) may describe a future action. Require a
+// whole, immediate request anchored to one named, literal list control.
+function immediateSelector(raw:string){
+  if(raw.length>64||/[\r\n?？]/u.test(raw))return
+  const words=raw.trim().replace(/[。!！]$/u,'').replace(/[，, ]/gu,'')
+  const match=/^(?:我想要?|我要|帮我|替我|给我|请你?|麻烦你?)?(在(?:任务)?(?:状态|类型)(?:里面?|中|内).{2,12})(?:现在就|马上|立刻)(?:做|办|切过去)$/u.exec(words)
+  if(!match)return
+  const choice=taskAssignment(match[1]!)
+  if(choice?.literal)return {value:choice.cell,words}
+}
+
+// Explicitly addressed text in a search box. One recognizer can hear
+// the fixed noun 字 as 自 before 清. Never repair a literal query or the
+// clearing verb. A report of completion and an inquiry are not commands.
+function addressedClear(raw:string){
+  if(raw.length>62||/[\r\n]/u.test(raw))return
+  const question=/[?？]$/u.test(raw.trim())
+  const words=raw.trim().replace(/[。!！?？]$/u,'').replace(/[，, ]/gu,'')
+  if(!/行了|好了|[这那]个|[这那]几个字|现在可以/u.test(words))return
+  const key=words.replace(/的自(?=清)/u,'的字')
+  const match=/^(?:好了|行了)?(?:帮我|给我|替我|请你?)?[把将]?(?:[这那]个|当前的?)?(?:搜索|检索)[框栏](?:里面?|中|内)的?(?:[这那](?:些|几个))?(?:文字|字|内容|关键[字词])(?:现在可以|现在就|直接|都|全部)?(?:清干净|清[空掉除]|去掉)(?:[吧呗]|[了啦])$/u.test(key)
+  if(!match||(/[了啦]$/u.test(key)&&!key.includes('现在可以')))return
+  return {key,question,literal:key===words}
+}
+
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
@@ -1078,6 +1105,13 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   }
   const first=view.surface==='scheduled'?pairedQueryFirst(raw,local):undefined
   if(first)return batchPlan(first,view)
+  if(view.surface==='scheduled'){
+    const a=immediateSelector(raw),b=local&&immediateSelector(local)
+    if(a||b){
+      if(!a||!b||a.words!==b.words)throw Error(noScope)
+      return batchPlan([a.value],view)
+    }
+  }
   const located = pairedReplacement(raw,local,view.facts.search === '已输入搜索词')
   if (located) {
     if (view.busy || !view.fields.search) throw Error(noScope)
@@ -1099,6 +1133,12 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   // Clearing results is a reversible change to the active query only.
   // Do not replace a result set, reset unrelated filters or choose a field
   // on a page that no longer has the search the user referred to.
+  const a=addressedClear(raw),b=local&&addressedClear(local)
+  if(a||b){
+    if(!a||!b||a.key!==b.key||(!a.literal&&!b.literal)||(a.question&&b.question)||
+       view.busy||!view.fields.search||view.facts.search!=='已输入搜索词')throw Error(noScope)
+    return {steps:[{field:'search',value:''} as InterfaceChange],expectedQuery:undefined}
+  }
   const discard = (value: string) =>
     /^(?:刚才|刚刚|这次|这回|上次|现在|当前)?的?(?:搜索|检索|查询)(?:结果|条件|关键词|词|框里的内容)(?:麻烦你?|请你?|再|就|给我|帮我){0,4}(?:清空|清除|清掉)(?:一下|下)?$/u.test(
       value

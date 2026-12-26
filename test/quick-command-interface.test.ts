@@ -186,6 +186,64 @@ it('keeps a requested task subset and replacement search together across both re
   } finally {await page.close()}
 })
 
+it('binds a located selector to the same spoken query and never loses its second condition',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    const choose='我想在任务状态里面选已完成，现在就办。'
+    const request='请将列表里的检索词换成夜间，然后在状态中选已开启吧。'
+    const words=request.replace(/[，。]/gu,'')
+    const wrong=[words.replace('夜间','夜景'),words.replace('已开启','已暂停'),words.split('然后')[0]!,
+      words.replace('状态','类型'),words+'先别动',words.replace('选已开启','选'),words+'吗？']
+    for(const other of wrong){
+      await run(request,other).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),other).toBe('')
+    }
+    await run(choose,choose.replace('，','').replace('选已','选，已'))
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    await run(request,words)
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await field.inputValue()).toBe('夜间')
+    const pair='将任务状态换成已暂停，再查找排班，就这两项。'
+    await run(pair,pair.replace(/[，。]/gu,''))
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    expect(await field.inputValue()).toBe('排班')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('distinguishes an order to clear just the current query from a report about the field',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已开启的全局任务')
+    const field=page.locator('.st-search input')
+    const query='将列表里的搜索词换成晨报，现在就执行。'
+    await run(query,query.replace(/[，。]/gu,''))
+    expect(await field.inputValue()).toBe('晨报')
+    const key='行了，那个检索框里的字清干净吧'
+    for(const blocked of [key+'？',key+'先别',key+'等一下',key.replace('检索框','输入框'),
+      '好了那个检索框里的字清干净了','那个检索框里的字已经清掉啦','那个检索框里的字清掉了吗',
+      '那个搜索栏里那几个字可以清掉吗','这个搜索框里有几个字','那个搜索栏里那几个字我现在可以清掉了',
+      '把列表里的检索词改成新任务然后现在就执行','把列表里的检索词改成晨报现在就执行这个任务']){
+      await run(blocked,blocked).catch(()=>{})
+      expect(await field.inputValue(),blocked).toBe('晨报')
+    }
+    for(const other of [key+'别动',key.replace('检索框','输入框'),key.replace('字','设置'),key.replace('字','自')]){
+      await run(key.replace('字','自'),other).catch(()=>{})
+      expect(await field.inputValue(),other).toBe('晨报')
+    }
+    await run(key.replace('字','自')+'？',key.replace('，',''))
+    expect(await field.inputValue()).toBe('')
+    await run('搜索夜间')
+    await run('搜索栏里这几个字现在可以清掉啦')
+    expect(await field.inputValue()).toBe('')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'global'})
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks both tasks and text when the list location comes before a second selection',async()=>{
   const {page,run,get,state}=await fixture()
   try{
