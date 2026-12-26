@@ -363,6 +363,11 @@ export class Room {
     if (job.paused) return '协作已暂停'
     if (chatTurn(job)) {
       if (job.intent === 'notice') return ''
+      if (job.intent === 'mention' && job.parts.length > 1) {
+        if (job.writing) return '正在汇总回复'
+        if (job.summaryError) return '汇总待处理'
+        return '已回复 ' + received(job) + ' / ' + job.parts.length
+      }
       if (job.writing) return '分身正在整理答复'
       if (done(job)) return ''
       if (job.intent === 'delegate' && job.parts.length === 1) return '分身正在处理'

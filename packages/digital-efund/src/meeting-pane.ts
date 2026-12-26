@@ -64,6 +64,7 @@ export class MeetingPane {
   private state?: PaneState
   private reading: Reading = 'discussion'
   private follow = true
+  private atBottom = true
   private lastContent = ''
   private lastTab = ''
   private lastFooter = ''
@@ -148,7 +149,14 @@ export class MeetingPane {
         { signal },
       )
       this.feed.addEventListener('scroll', () => this.position(), { signal, passive: true })
-      const observer = new ResizeObserver(() => this.position())
+      // A send commits while the recipient preview still hides the feed.
+      // Its scrollHeight is then zero. Reapply the saved position when
+      // layout returns, without pulling a reader away from older messages.
+      const observer = new ResizeObserver(() => {
+        if (!this.feed.clientHeight) return
+        if (this.atBottom) this.feed.scrollTop = this.feed.scrollHeight
+        this.position()
+      })
       observer.observe(this.feed)
       signal.addEventListener('abort', () => observer.disconnect(), { once: true })
     }
@@ -231,7 +239,9 @@ export class MeetingPane {
       )
   }
   private position() {
+    if (!this.feed.clientHeight) return
     const bottom = this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 35
+    this.atBottom = bottom
     const job = this.state?.job
     if (this.latest) this.latest.hidden = !job || this.feed.hidden || bottom
     if (
@@ -302,6 +312,7 @@ export class MeetingPane {
     get('room-topic').textContent = ''
     this.lastContent = ''
     this.lastRead = ''
+    this.atBottom = true
   }
   show(state: PaneState, reset = false) {
     const { job, sample, canPost, connected } = state
@@ -326,7 +337,7 @@ export class MeetingPane {
   private render(reset = false) {
     if (!this.state) return
     const { job, connected, sample, problem, focused, label, speaker } = this.state
-    const pinned = this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 35
+    const pinned = this.side ? this.atBottom : this.feed.scrollHeight - this.feed.clientHeight - this.feed.scrollTop < 35
     if (
       !this.side &&
       job &&
@@ -410,8 +421,8 @@ export class MeetingPane {
         const message = this.feed.querySelector('.room-empty .problem')
         if (message) message.textContent = problem
       }
-      this.feed.scrollTop =
-        this.reading === 'discussion' && (pinned || reset) ? this.feed.scrollHeight : reset ? 0 : top
+      this.atBottom = this.reading === 'discussion' && (pinned || reset)
+      this.feed.scrollTop = this.atBottom ? this.feed.scrollHeight : reset ? 0 : top
       this.lastSpeaker = '*'
     }
     this.indicate(label, speaker)

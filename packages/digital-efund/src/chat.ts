@@ -557,8 +557,9 @@ export function mountChat(
             `<li><span class="portrait">${portrait(p.agent)}</span><div><strong>${esc(displayName(p.agent))}</strong>　<span class="muted">${esc(tag(p.agent))}</span>${p.brief || draft!.mode !== 'same' ? '<textarea class="brief" data-part="' + p.id + '" aria-label="' + esc(displayName(p.agent) + '的分工') + '" rows="2" maxlength="240">' + esc(p.brief) + '</textarea>' : ''}</div></li>`,
         )
         .join('')
+      const addressed = desktop && draft.intent === 'mention' && draft.mode === 'same'
       const options = group
-        ? `<div class="row options">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>自动汇总成果</label></div>`
+        ? `<div class="row options">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>${addressed ? '收到回复后自动汇总' : '自动汇总成果'}</label></div>`
         : ''
       const recipients = draft.subset
         ? draft.parts.slice(0, 6).map(p => '<span class="audience-name">' +
@@ -1092,7 +1093,10 @@ export function mountChat(
         case 'meeting':
         case 'split':
         case 'same':
-          if (draft?.mode !== action) await prepare(action, draft?.parts.length === 1 ? true : draft?.auto)
+          if (draft?.mode !== action) {
+            const fromChat = desktop && draft?.mode === 'same' && draft.intent === 'mention'
+            await prepare(action, fromChat || draft?.parts.length === 1 ? true : draft?.auto)
+          }
           break
         case 'edit':
           if (quick && draftKey(draft?.source)) {
