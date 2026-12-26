@@ -5,6 +5,7 @@ import {arrange, areaForVenue, deskLabel, emptyArea, floorCapacity, maxFloor, ve
 import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
+import {LibraryPlan} from './LibraryPlan'
 import './office.css'
 
 const path = '/api/digital-office'
@@ -12,7 +13,8 @@ const officeName = venuePlans.office.name
 const drawings = {
   office: {Plan:OfficePlan,seat:'工位',title:'工位顶视图'},
   mcdonalds: {Plan:DiningPlan,seat:'餐位',title:'餐位顶视图'},
-  theater: {Plan:TheaterPlan,seat:'座位',title:'观众席顶视图'}
+  theater: {Plan:TheaterPlan,seat:'座位',title:'观众席顶视图'},
+  library: {Plan:LibraryPlan,seat:'阅览席',title:'阅览席顶视图'}
 }
 const unavailable = {missing:'未同步', closed:'未开放', disabled:'已停用'}
 const locationOf = seat => seat.floor + 'F · ' + deskLabel(seat.deskId)

@@ -6,10 +6,25 @@ import { findPath } from '../packages/digital-efund/src/routes'
 import { OfficeLife } from '../packages/digital-efund/src/life'
 import { deskLabel, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { knowledgeSharedCategories } from '../src/shared/knowledge-library'
+import { libraryPlaces } from '../services/admin-console/ui/library-map'
 
 it('matches every reservable reading seat to its admin id and a distinct category to each bookcase', () => {
   expect(libraryPlan.homeDesks).toHaveLength(capacity)
   expect(readingSeats.map(p => p.id)).toEqual(venuePlans.library.deskIds)
+  expect(libraryPlaces.map(p => p.id)).toEqual(venuePlans.library.deskIds)
+  for (const p of libraryPlaces) {
+    const seat = libraryPlan.byId.get(p.id)!
+    expect(p.shape === 'rail').toBe(seat.yaw === Math.PI / 2)
+    expect(p.reverse).toBe(seat.yaw === Math.PI)
+    expect(p.x).toBeGreaterThan(290)
+    expect(p.x).toBeLessThan(690)
+    for (const q of libraryPlaces) {
+      const other = libraryPlan.byId.get(q.id)!
+      expect(Math.sign(p.x-q.x)).toBe(Math.sign(seat.x-other.x))
+      expect(Math.sign(p.y-q.y)).toBe(Math.sign(seat.z-other.z))
+      if (p!==q) expect(Math.abs(p.x-q.x)>=75 || Math.abs(p.y-q.y)>=45).toBe(true)
+    }
+  }
   expect(new Set(readingSeats.map(p => deskLabel(p.id))).size).toBe(18)
   expect(libraryPlan.initial).toEqual(venuePlans.library.automaticDesks)
   expect(stacks.map(s => knowledgeSharedCategories[s.category])).toEqual(knowledgeSharedCategories)
