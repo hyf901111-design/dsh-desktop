@@ -716,18 +716,24 @@ static double FirstFieldPause(NSString *s, double span) {
        "(?:改|换)一?下表头)$" options:0 error:nil];
   if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.70, 3.8 * pace);
-  // An explicit row/column scope can govern multiple named targets.
-  // A pause at the first value is not a safe place to commit a prefix.
-  // 列里 may still be 列表 on the rolling decoder. This only reserves
-  // audio time. Never correct the transcript or infer an edit from it.
-  if ([s containsString:@"列"] || [s containsString:@"栏"] ||
-      [s containsString:@"项"] || [s containsString:@"条"] || [s containsString:@"行"]) {
-    static NSRegularExpression *const scoped = [NSRegularExpression regularExpressionWithPattern:
-        @"^[嗯诶哎啊嘿]?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|直接){0,2}[把将]"
-         "(?!.*(?:说|如果|输入|搜索|再把|再将|然后|接着|[改调设换][到为成].+[改调设换]))"
-         "[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内)|列表)|[这那]一?(?:行|项|条(?:记录)?)的)"
-         "[\\p{Han}]{2,10}(?:改[成为到]|调到|设[为成]|换成)[0-9一二三四五六七八九十百千零两]{1,8}$"
-        options:0 error:nil];
+  // An explicit row/column scope or a card dimension can govern two
+  // assignments. A recognizer may still be revising the measure or 里
+  // at the pause. Only reserve audio time here. No transcript is
+  // repaired and a second value, a unit or a final particle ends it.
+  if ([s containsString:@"把"] || [s containsString:@"将"]) {
+    static NSRegularExpression *const scoped = [] {
+      NSString *lead = @"^(?:[嗯诶哎啊嘿]对?)?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|马上|赶紧|直接){0,3}";
+      NSString *subject =
+        @"(?:[把将](?:[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内)|列表)|[这那]一?(?:行|项|条(?:记录)?)的?)"
+         "[\\p{Han}]{2,10}|[\\p{Han}]{1,6}[量额数率价值][里中内立力李][\\p{Han}]{2,8}|"
+         "[\\p{Han}]{0,12}(?:卡片|组件)的?[\\p{Han}]{1,2})|"
+         "看(?:着|看|一下|下)?(?:[这那]张?)?表格?呢?[把将][\\p{Han}]{4,16})";
+      NSString *verb = @"(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)";
+      NSString *request = [NSString stringWithFormat:
+          @"%@(?!.*(?:说|如果|输入|搜索|只|仅|再把|再将|然后|接着|%@.+%@))"
+           "%@%@[0-9一二三四五六七八九十百千零两]{1,8}$",lead,verb,verb,subject,verb];
+      return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+    }();
     if ([scoped firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
       return std::min(.82, 4.8 * pace);
   }
@@ -767,9 +773,21 @@ static double AddressedPause(NSString *words, double span) {
   if (s.length <= 22 && [topic firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.82, 3.8 * pace);
   static NSRegularExpression *const table = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:我(?:正在|正|在)?)?看着?(?:这张)?表格?呢?$" options:0 error:nil];
+      @"^(?:我(?:正在|正|在)?)?看(?:看|着|一下|下)?(?:这张?)?表格?呢?$" options:0 error:nil];
   if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.8, 3 * pace);
+
+  // Speech can emit 那 / 这一 just before committing a row reference.
+  // The fragment cannot name a target and buys no time for a complete
+  // question, a quotation or any text after the reference.
+  if (s.length <= 24 && [s containsString:@"看"]) {
+    static NSRegularExpression *const stem = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:我|请你?|麻烦你?|帮我|给我|先|再){0,3}看(?:看|一下|下)?"
+         "(?!.*(?:说|输入|搜索|改|多少|哪|别|不|取消|设|调|然后|是否))"
+         "[\\p{Han}a-zA-Z0-9]{2,10}[这那]一?$" options:0 error:nil];
+    if ([stem firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.82, 3.8 * pace);
+  }
 
   // A row or cell can be the topic of a question or of an edit.
   // Keep the actual audio together. The eventual predicate and target
