@@ -515,6 +515,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    Math.abs(n)<.1&&n!==0?{maximumSignificantDigits:3}:{maximumFractionDigits:2}
   return (n>0&&signed?'+':'')+(Object.is(n,-0)?0:n).toLocaleString('zh-CN',options)
  }
+ // Keep the decimal point aligned in a pair of monetary columns.
+ // Very small amounts retain significant digits instead of showing zero.
+ const ledgerNumber=(value,m,signed=false)=>{
+  if(m.rawUnit!=='元'||Math.abs(value)<.1&&value!==0)return fmt(value,signed,!!m.rate)
+  return (signed&&value>0?'+':'')+(Object.is(value,-0)?0:value).toLocaleString('zh-CN',{
+   minimumFractionDigits:2,maximumFractionDigits:2
+  })
+ }
  const withUnit=(n,unit,signed=false,rate=false)=>finite(n)?fmt(n,signed,rate)+(unit==='%'?unit:unit?' '+unit:''):'缺测'
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
@@ -2064,7 +2072,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
-   const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
+   const observation={node,onResize,el,btn,named,pick,vec,fmt,ledgerNumber,withUnit:level,pigment,scale,choose,navigate,
     fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames}:undefined,
     mini,fullTrace,traceFocus:!sliced()&&!rangeOpen?(all,index)=>{
      fullTrace=all

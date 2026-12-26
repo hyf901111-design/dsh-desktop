@@ -1091,6 +1091,30 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       await control('angle-trace').click()
       expect((await state()).m).toBe('归母净利率')
+      const history=host.locator('.trace-reports')
+      expect(await history.count()).toBe(1)
+      expect(await history.locator('div.reading-label').textContent()).toContain('百分点')
+      const metric=compositionData(data).find(m=>m.name==='归母净利率')
+      for(const [j,line] of metric.series.entries()){
+        const row=control('trace-'+j)
+        expect(num(await row.locator('.report-before').textContent())).toBe(line.values[best-1])
+        expect(num(await row.locator('.report-value').textContent())).toBe(line.values[best])
+        expect(num(await row.locator('.report-change').textContent())).toBeCloseTo(line.values[best]-line.values[best-1],4)
+        const record=data.rows[metric.ledger.members.get(line.name).get(years[best])]
+        expect(await row.locator('.report-date').textContent()).toBe(record[data.columns.indexOf('披露日')])
+      }
+      for(const size of [224,312,382,485,540,610,786,width]){
+        await page.setViewportSize({width:size,height:430})
+        await expect.poll(()=>history.evaluate(el=>{
+          const [header,...rows]=el.children
+          const rect=n=>n.getBoundingClientRect()
+          return el.scrollWidth<=el.clientWidth+1&&rows.every(row=>[...row.children].every((c,i)=>
+            Math.abs(rect(c).right-rect(header.children[i]).right)<1&&c.scrollWidth<=c.clientWidth+1))
+        })).toBe(true)
+      }
+      await control('date').selectOption('0')
+      expect(await history.locator('.report-change').count()).toBe(0)
+      await control('date').selectOption(String(best))
       await control('original').click()
       const selected=f.locator('.market-table-wrap tr[aria-selected=true]')
       expect(await selected.locator('td').nth(0).textContent()).toBe(series[1].name)

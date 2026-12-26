@@ -171,6 +171,37 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-basis .legs{gap:2px 8px}
  .trace-basis .legs span+span{padding-inline-start:0;border:none}
 }
+.trace-labels:has(>.trace-reports){container:report / inline-size}
+.trace-grid.trace-reports{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) minmax(94px,1.08fr);border-top:1px solid var(--rule)}
+.trace-grid.trace-reports.first-period{grid-template-columns:minmax(0,1.4fr) 1fr 1fr}
+.trace-reports .reading-label{gap:10px;padding:7px 6px;border-radius:0;border-bottom:1px solid var(--rule)}
+.trace-reports button[aria-pressed=true]{box-shadow:inset 2px 0 var(--plot-color)}
+.trace-reports div.reading-label,.trace-reports .report-date,.trace-reports .report-before{color:var(--muted)}
+.trace-reports .report-code,.trace-reports .report-date{font-size:12px}
+.trace-reports .report-code{color:var(--muted);font-weight:400}
+.trace-reports .series-label{font-weight:530}
+.trace-reports .report-value{font-weight:630}
+@container report (width<820px){
+ .trace-reports:not(.first-period) .report-code{display:none}
+}
+@container report (width<555px){
+ .trace-grid.trace-reports:not(.first-period){grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr))}
+ .trace-reports:not(.first-period) .report-date,.trace-reports .report-code{display:none}
+ .trace-reports .reading-label{gap:6px;padding-inline:4px;font-size:12px}
+ .trace-reports .series-label{gap:5px}
+}
+@container report (width<405px){
+ .trace-grid.trace-reports:not(.first-period){grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.08fr)}
+ .trace-reports .report-before{display:none}
+ .trace-reports .series-label svg{width:14px}
+ .trace-reports div.reading-label{font-size:11px}
+ .trace-reports .reading-label{padding-inline:3px;gap:4px}
+}
+@container report (width<277px){
+ .trace-grid.trace-reports:not(.first-period),.trace-grid.trace-reports.first-period{grid-template-columns:minmax(0,1.13fr) minmax(0,1fr)}
+ .trace-reports .report-date,.trace-reports .report-change{display:none}
+ .trace-reports .series-label{gap:3px}
+}
 .series-label{display:flex;align-items:center;gap:7px}
 .series-label svg{flex:none}
 .row .context{grid-column:1/-1;flex:1 0 100%;text-align:left;order:5;font-size:12px;margin-top:3px;color:var(--muted)}
@@ -572,7 +603,23 @@ export function drawObservation(p,part,ctx){
  const readout=el(group,'div','trace-labels')
  const table=el(readout,'div','trace-grid')
  const columns=d.clock?measures:[d]
- const commonUnit=!d.clock&&columns.length===1&&d.unit?.length>=3
+ // Annual filings have a known period and actual release date. Only
+ // compare adjacent years in this window. Never reach outside a brush.
+ const release=regularYears&&d.ledger&&data.columns[0]==='公司'&&data.columns[d.ledger.when]==='年报'
+  ?d.ledger.metadata.find(i=>/^(?:披露日|披露日期|公告日期)$/u.test(data.columns[i])):undefined
+ const filing=release!==undefined&&['元','万元','亿元','%'].includes(d.unit)
+ const prior=filing&&current>begin&&s.people.some(r=>finite(r.values[current-1]))
+ if(filing){
+  table.classList.add('trace-reports')
+  table.classList.toggle('first-period',!prior)
+  const top=el(table,'div','reading-label')
+  el(top,'span','',d.name+' · '+d.unit)
+  if(prior)el(top,'span','report-before',d.ticks[current-1]+' 年')
+  el(top,'span','report-value',s.at+' 年')
+  if(prior)el(top,'span','report-change',d.unit==='%'?'变动 · 百分点':'较上年')
+  el(top,'span','report-date','披露日')
+ }
+ const commonUnit=!filing&&!d.clock&&columns.length===1&&d.unit?.length>=3
  if(fx){
   table.classList.add('trace-fixings')
   const top=el(table,'div','reading-label')
@@ -588,7 +635,7 @@ export function drawObservation(p,part,ctx){
   if(currency!=='EUR')el(legs,'span','','EUR/'+currency+' '+denominator)
   el(basis,'span','','期初 '+fx.basis)
  }
- if(!fx&&columns.length===1&&!d.clock)table.classList.add('one-value')
+ if(!filing&&!fx&&columns.length===1&&!d.clock)table.classList.add('one-value')
  // A high-volume series can flatten the rest on the shared axis.
  // In that case add independent profiles to the actual value readout.
  const details=commonUnit&&span>=4&&s.people.length>=2&&s.people.length<=8&&
@@ -638,6 +685,25 @@ export function drawObservation(p,part,ctx){
    continue
   }
   el(item,'span','',r.name)
+  if(filing){
+   const record=ctx.sourceRow(r.i),code=record?.[d.ledger.code],date=record?.[release]
+   const before=r.values[current-1]
+   const amount=(v,signed=false)=>finite(v)?ctx.ledgerNumber(v,d,signed):'缺测'
+   const diff=finite(r.level)&&finite(before)?r.level-before:null
+   const change=finite(diff)?amount(diff,true):'—'
+   row.style.setProperty('--plot-color',paint(r.i))
+   if(code)el(item,'span','report-code',code)
+   if(prior)el(row,'span','report-before',amount(before))
+   el(row,'b','report-value',amount(r.level))
+   if(prior)el(row,'span','report-change',change)
+   el(row,'span','report-date',date||'—')
+   const description=[r.name,code,s.at+' 年'+d.name+' '+amount(r.level)+(finite(r.level)?d.unit:'')]
+   if(prior)description.push(d.ticks[current-1]+' 年 '+amount(before)+(finite(before)?d.unit:''),
+    finite(diff)?'较上年 '+change+s.differenceUnit:'无可比差额')
+   if(date)description.push('披露日 '+date)
+   named(row,description.filter(Boolean).join('，'))
+   continue
+  }
   let detail=''
   if(details){
    const cell=el(row,'span','trace-local')

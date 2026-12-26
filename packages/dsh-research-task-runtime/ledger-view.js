@@ -111,14 +111,7 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,comp
  const {sourceRow:source,exact}=ctx
  const pair=m=>ids.map(i=>m.series[i].values[current])
  const diff=([a,b])=>[a,b,a-b].every(Number.isFinite)?a-b:null
- // Keep the decimal point aligned in a pair of monetary columns.
- // Very small amounts retain significant digits instead of showing zero.
- const number=(value,m,signed=false)=>{
-  if(m.rawUnit!=='元'||Math.abs(value)<.1&&value!==0)return fmt(value,signed,!!m.rate)
-  return (signed&&value>0?'+':'')+(Object.is(value,-0)?0:value).toLocaleString('zh-CN',{
-   minimumFractionDigits:2,maximumFractionDigits:2
-  })
- }
+ const number=ctx.ledgerNumber
  const drawBar=(cell,i,v,lo,hi)=>{
   if(!Number.isFinite(v)||!Number.isFinite(hi-lo)||hi===lo)return
   const bar=el(cell,'span','ledger-bar')
