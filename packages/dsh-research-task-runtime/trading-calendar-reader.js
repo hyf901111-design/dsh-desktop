@@ -110,10 +110,26 @@ function mount({days,date},style){
  const grid=el(panel,'div','days',undefined,{role:'group'})
  const detail=el(panel,'div','detail',undefined,{'aria-live':'polite'})
  const focus=el(detail,'div','selected')
- const back=el(detail,'div','prior')
+ const back=el(detail,'div','session prior')
  el(back,'span','',t('上一交易日','Previous session'))
  const link=el(back,'button')
  link.addEventListener('click',()=>{const i=byDate.get(days[index].previous);if(i!==undefined){choose(i);cells.get(i)?.focus({preventScroll:true})}})
+ const forward=el(detail,'div','session following')
+ el(forward,'span','',t('下一交易日','Next session'))
+ const later=el(forward,'button')
+ // The next scheduled session must be in the same returned series.
+ // Check the full chain, including holidays. Never jump across a gap.
+ function following(index){
+  const prior=days[index].open?days[index].day:days[index].previous
+  for(let i=index+1;i<days.length;i++){
+   if(Date.parse(days[i].day)-Date.parse(days[i-1].day)!==86400000||days[i].previous!==prior)return
+   if(days[i].open)return i
+  }
+ }
+ later.addEventListener('click',()=>{
+  const i=following(index)
+  if(i!==undefined){choose(i);cells.get(i)?.focus({preventScroll:true})}
+ })
  function month(m){
   if(drawn===m)return
   drawn=m
@@ -131,7 +147,9 @@ function mount({days,date},style){
   grid.replaceChildren()
   const start=Date.parse(first)-dow(first)*86400000
   const end=Date.parse(last)+(6-dow(last))*86400000
-  grid.style.setProperty('--weeks',String(((end-start)/86400000+1)/7))
+  const weeks=((end-start)/86400000+1)/7
+  grid.style.setProperty('--weeks',String(weeks))
+  panel.classList.toggle('split',weeks>=3)
   for(let at=start;at<=end;at+=86400000){
    const day=new Date(at).toISOString().slice(0,10),i=byDate.get(day)
    if(i===undefined||monthOf(i)!==m){
@@ -186,6 +204,11 @@ function mount({days,date},style){
    link.textContent=d.previous
    link.disabled=!byDate.has(d.previous)
    link.setAttribute('aria-label',t('上一交易日 ','Previous session ')+d.previous)
+   const nextDay=days[following(i)]?.day
+   later.textContent=nextDay??t('样本未覆盖','Not covered')
+   later.disabled=!nextDay
+   later.toggleAttribute('data-missing',!nextDay)
+   later.setAttribute('aria-label',t('下一交易日 ','Next session ')+(nextDay??t('当前记录未覆盖','Outside reported dates')))
   }
   host.dataset.workbenchChartView=JSON.stringify({day:d.day,source:raw})
   if(notify)host.dispatchEvent(new Event('input',{bubbles:true}))
@@ -210,32 +233,52 @@ function mount({days,date},style){
 const calendarStyle=`
  .views{margin-inline-start:-6px}
  .month{font-size:12px;font-weight:550;line-height:24px;font-variant-numeric:tabular-nums}
- .totals,.totals span,.detail,.prior,.selected{display:flex;align-items:baseline;flex-wrap:wrap}
- .totals,.detail{gap:5px 14px;font-size:12px;color:var(--quiet)}
- .totals{padding:10px 0}
- .totals span,.prior,.selected{gap:5px}
- .range,.prior{margin-inline-start:auto}
+ .panel{display:flex;flex:1 0 auto;flex-direction:column}
+ .totals,.totals span,.session,.selected{display:flex;align-items:center}
+ .totals{gap:4px 14px;padding:9px 0 10px;flex-wrap:wrap}
+ .totals,.detail{font-size:12px;color:var(--quiet)}
+ .totals span{gap:5px}
+ .range{margin-inline-start:auto}
  .totals b,.selected b{font-weight:620;color:var(--sherlock-text);font-size:13px}
  .week,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
  .week{font-size:11px;text-align:center;color:var(--quiet);padding:6px 0;background:var(--sherlock-surface-muted)}
- .panel{display:flex;flex-direction:column;flex:1 0 auto}
  .days{margin-block:6px 10px;flex:1 0 auto;grid-auto-rows:minmax(auto,1fr);max-height:calc(var(--weeks)*56px - 4px)}
  .days>*{min-height:clamp(32px,9cqi,42px)}
- .days button{position:relative;display:grid;place-items:center;padding:0;height:auto;border-radius:3px}
- .days .closed{background:color-mix(in srgb,var(--quiet) 6%,transparent);color:var(--quiet)}
+ .days button{position:relative;display:grid;place-items:center;padding:0;height:auto;border-radius:3px;font-weight:540}
+ .days .closed{background:color-mix(in srgb,var(--quiet) 7%,transparent);color:var(--quiet)}
  .days .closed::after,.totals span:nth-child(2)::before{content:'';display:block;width:10px;height:2px;background:currentColor;opacity:.7}
  .days .closed::after{position:absolute;bottom:3px}
- .totals span:nth-child(2)::before{align-self:center}
  .days button:hover{background:var(--wash);color:var(--ink)}
  .days button[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink);box-shadow:inset 0 0 0 1px currentColor;font-weight:650}
- .detail{border-top:1px solid var(--rule);padding-block:9px 2px}
- .selected b{padding-left:7px;border-left:1px solid var(--rule)}
- .prior button{padding:1px 3px;color:var(--ink);font-weight:550;height:24px;margin-inline-end:-3px}
- .prior button:disabled{opacity:1;color:var(--sherlock-text)}
- @container detail (max-width:326px){
-  .detail{display:grid;gap:4px}
-  .prior,.selected{justify-content:space-between;margin:0}
-  .selected b{border:0}
+ .detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--rule);padding-block:9px 0;row-gap:8px;align-content:start}
+ .selected{grid-column:1/-1;gap:8px;justify-content:space-between}
+ .selected span{font-weight:570;color:var(--sherlock-text);font-size:13px}
+ .selected b{font-weight:540;color:var(--quiet)}
+ .session{gap:2px 8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+ .prior{padding-inline-end:12px;border-right:1px solid var(--rule)}
+ .following{padding-inline-start:12px}
+ .session button{padding:1px 4px;color:var(--ink);font-weight:560;min-height:26px;line-height:20px;height:auto;margin-inline:-4px}
+ .session button:disabled{opacity:1;color:var(--sherlock-text)}
+ .session button[data-missing]{color:var(--quiet);font-weight:400}
+ @container detail (max-width:398px){
+  .session{flex-direction:column;align-items:flex-start;gap:0}
+  .following{align-items:flex-end}
+  .session:lang(en){font-size:11px}
   .totals{column-gap:10px}.week,.days{gap:2px}
+ }
+ @container detail (min-width:620px){
+  .panel.split{display:grid;grid-template-columns:minmax(0,1fr) clamp(204px,29%,292px);grid-template-rows:auto auto 1fr;column-gap:18px}
+  .split .totals{grid-column:1/-1}
+  .split .detail{grid-column:2;grid-row:2/4;grid-template-columns:1fr;border:0;border-left:1px solid var(--rule);padding:0 0 0 18px;gap:7px}
+  .split .days{margin-bottom:0}
+  .split .selected{flex-direction:column;align-items:flex-start;gap:2px;padding-block:2px 10px;border-bottom:1px solid var(--rule);margin-block-end:2px}
+  .split .selected span{font-size:17px;line-height:1.45}
+  .split .session{padding:0;border:0}
+  .split .session:lang(en){font-size:11px}
+  .split .session button{font-size:13px;min-height:31px}
+  .split .days button:nth-child(7n+8){--start:0}
+  .split .days button:nth-child(7n){--end:0}
+  .split .days button:nth-child(n+8)::before{content:'';position:absolute;top:-2px;inset-inline:var(--start,-2px) var(--end,-2px);height:1px;background:color-mix(in srgb,var(--rule) 70%,transparent)}
+  .split .days button{font-size:14px}
  }
 `

@@ -1132,6 +1132,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const labels=await days.evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label')))
         expect(labels).toEqual(records.map(([date,open])=>date+' · '+(open?'开市':'休市')))
         expect(await host.locator('.prior button').innerText()).toBe(last[2])
+        const following=host.locator('.following button')
+        expect(await following.innerText()).toBe('样本未覆盖')
+        expect(await following.isDisabled()).toBe(true)
+        // A closure is a real observation, not a missing row. Only
+        // navigate forwards to a session proven by this same calendar.
+        const pause=records.findIndex(([,open],i)=>!open&&records.slice(i+1).some(row=>row[1]))
+        const reopen=records.slice(pause+1).find(row=>row[1])
+        expect(pause).toBeGreaterThan(0)
+        expect(reopen[2]).toBe(records[pause][2])
+        await days.nth(pause).click()
+        expect(await host.locator('.prior button').innerText()).toBe(records[pause][2])
+        expect(await following.innerText()).toBe(reopen[0])
+        await following.click()
+        expect(await selected.getAttribute('aria-label')).toContain(reopen[0])
+        expect(await selected.evaluate(b=>b.matches(':focus'))).toBe(true)
+        await selected.press('End')
         await host.locator('.prior button').click()
         expect(await selected.getAttribute('aria-label')).toContain(last[2])
         await selected.press('Home')
@@ -1155,8 +1171,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const cell=()=>days.first().evaluate(b=>b.getBoundingClientRect().height)
         const at=async(w,h)=>{
           await page.setViewportSize({width:w,height:h})
-          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          await page.waitForFunction(width=>window.latestReadingSize?.width===width,w)
           return page.evaluate(()=>window.latestReadingSize.height)
+        }
+        for(const w of width>600?[934,680,580]:[680,308,227]){
+          const natural=await at(w,280)
+          await at(w+1,650)
+          const tall=await at(w,650)
+          expect(Math.abs(tall-natural),String(w)).toBeLessThanOrEqual(1)
+          await at(w+1,300)
+          await at(w,tall)
+          const layout=await host.evaluate(el=>{
+            const rect=s=>el.shadowRoot.querySelector(s).getBoundingClientRect()
+            const dates=rect('.days'),labels=rect('.week'),detail=rect('.detail')
+            return {wide:detail.left>=dates.right+10,under:detail.top>=dates.bottom+6,
+              gap:Math.abs(labels.left-dates.left)+Math.abs(labels.right-dates.right),
+              over:document.documentElement.scrollWidth-innerWidth,clip:document.documentElement.scrollHeight-innerHeight}
+          })
+          expect(layout.gap).toBeLessThanOrEqual(1)
+          expect(layout.wide,String(w)).toBe(w>=680)
+          expect(layout.under).toBe(w<680)
+          expect(layout.over).toBeLessThanOrEqual(1)
+          expect(layout.clip,String(w)).toBeLessThanOrEqual(2)
         }
         const short=await at(316,268),initial=await cell()
         await at(438,540)
@@ -1180,7 +1216,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(source).toEqual(data)
       })
     }
-  },30000)
+  },60000)
 
   it.runIf(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)('leads with the measured ranking in ordered exports and links the retained source by name',async()=>{
     for(const file of JSON.parse(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)){
