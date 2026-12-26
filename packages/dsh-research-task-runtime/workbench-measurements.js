@@ -1,4 +1,4 @@
-import {curveTable,releaseTable,checkDatedProgress} from './dated-measurements.js'
+import {curveTable,releaseTable,activityTable,checkDatedProgress} from './dated-measurements.js'
 import {cityPoint,cityClock,localForecastTimes} from './workbench-city-forecast.js'
 
 // A workbench measurement is an ordinary, inspectable table. The public
@@ -6,6 +6,7 @@ import {cityPoint,cityClock,localForecastTimes} from './workbench-city-forecast.
 // visual encodings reference columns by index and never contain observations.
 const specs={
  'treasury-curve':{source:'treasury-curve',max:1,minMinutes:60,standard:1440},
+ 'github-release-activity':{source:['github-repo','github-releases'],max:12,minMinutes:60,standard:1440},
  'github-releases':{source:'github-releases',max:6,minMinutes:60,standard:1440},
  'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
  'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
@@ -47,7 +48,9 @@ export function measurementPanel(config){
   '此来源的自动检查间隔至少为 '+minMinutes+' 分钟，快照使用 0。')
  check(Array.isArray(config.requests)&&config.requests.length&&config.requests.length<=max,'此来源支持 1–'+max+' 项请求。')
  const paired=Array.isArray(sources)
- if(paired)check(config.requests.length>=4&&config.requests.length%2===0,'至少需要两组逐项匹配的仓库和包名。')
+ const activity=profile==='github-release-activity'
+ if(activity)check(config.requests.length%2===0,'每个仓库需同时核对推送和稳定版。')
+ else if(paired)check(config.requests.length>=4&&config.requests.length%2===0,'至少需要两组逐项匹配的仓库和包名。')
  const hourly=profile==='met-hourly'
  if(config.hourlyFields!==undefined){
   const fields=config.hourlyFields
@@ -56,7 +59,7 @@ export function measurementPanel(config){
  }
  const releases=profile==='github-releases'
  if(config.thresholdDays!==undefined)check(releases&&positive(config.thresholdDays)&&config.thresholdDays<=3650,'版本天数阈值应为 1 至 3650 的整数。')
- const zoned=hourly||profile==='usgs-earthquakes'||releases
+ const zoned=hourly||activity||profile==='usgs-earthquakes'||releases
  const timeZone=config.timeZone??'UTC'
  check((zoned||config.timeZone===undefined)&&['UTC','Asia/Shanghai'].includes(timeZone),'可指定 UTC 或北京时间，其他时区请保留普通来源任务。')
  check(config.locations===undefined||hourly&&Array.isArray(config.locations)&&config.locations.length===config.requests.length&&
@@ -65,7 +68,7 @@ export function measurementPanel(config){
  const requests=config.requests.map((r,i)=>{
   const source=paired?sources[i%2]:sources
   check(only(r,['source','parameters_json'])&&r.source===source&&clean(r.parameters_json,1200),
-   paired?'请按 GitHub 仓库、npm 包的顺序逐对请求。':'要求同一来源的标准查询。')
+   activity?'请按 github-repo、github-releases 顺序逐个核对同一仓库。':paired?'请按 GitHub 仓库、npm 包的顺序逐对请求。':'要求同一来源的标准查询。')
   let p
   try{p=JSON.parse(r.parameters_json)}catch{throw Error('来源 parameters_json 需为有效的参数对象。')}
   let args
@@ -76,7 +79,8 @@ export function measurementPanel(config){
   }else if(source==='github-repo'||source==='github-releases'){
    check(only(p,['repo'])&&repoName(p.repo),'请填写明确的 GitHub owner/repo。')
    args={repo:p.repo}
-   identities.push('git:'+p.repo.toLowerCase())
+   if(activity&&i%2===1)check(JSON.parse(config.requests[i-1].parameters_json).repo===p.repo,'每组查询的仓库名称必须相同。')
+   else identities.push('git:'+p.repo.toLowerCase())
   }else if(source==='npm-downloads'){
    check(only(p,['package','period'])&&clean(p.package,214)&&/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(p.package)&&
     !['.','..'].includes(p.package)&&typeof p.period==='string'&&Object.hasOwn(periodDays,p.period),'请指定 npm 包和 last-day、last-week 或 last-month。')
@@ -293,7 +297,8 @@ function hourlyForecast(samples,locations,local,keys){
 }
 
 export function measurementProjection(panel,settings,responses){
- const repositoryIds=['github-repositories','github-releases','repository-packages'].includes(settings.profile)?
+ const repositoryIds=settings.profile==='github-release-activity'?responses.filter((_,i)=>i%2===0).map(r=>r.records[0]?.repositoryId):
+  ['github-repositories','github-releases','repository-packages'].includes(settings.profile)?
   responses.filter((_,i)=>['github-repo','github-releases'].includes(settings.requests[i]?.source)).map(r=>r.records[0]?.repositoryId):undefined
  const mapping={version:1,type:panel.type,variant:'table',title:panel.title,
   observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{})}}
@@ -314,6 +319,7 @@ export function measurementRows(mapping,results){
  })
  const local=timeZone==='Asia/Shanghai'
  const view=profile==='treasury-curve'?curveTable(samples[0]):
+  profile==='github-release-activity'?activityTable(samples,repositoryIds,local):
   profile==='github-releases'?releaseTable(samples,repositoryIds,local,settings.thresholdDays):
   profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):

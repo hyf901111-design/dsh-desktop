@@ -28,6 +28,79 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   const publishedCurve='看美国财政部最近两天公布的美债名义收益率曲线，请按 10 年减 2 年列利差变化，每天刷新。'
   const releaseWatch='给我个能一直用的看板，每周都要看 GitHub 上 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 SYSTRAN/faster-whisper 最近一次稳定版的发版时间、版本号和距今天数，突出超过 30 天的。不要用 push 时间替代，一天查一次就够了。'
+  it.runIf(process.env.EWORK_VERIFY_RELEASE_ACTIVITY)('pairs repository activity with release dates only for the same verified GitHub project',async()=>{
+    const batch=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RELEASE_ACTIVITY,'utf8'))
+    const repos=batch.filter(v=>v.args.source==='github-repo').map(v=>JSON.parse(v.args.parameters_json).repo)
+    expect(repos.length).toBeGreaterThan(1)
+    const prompt='做一页跟踪 GitHub 的 '+repos.join('、')+'。分开看它们最后一次推送离今天多久、各有多少 Stars，最新稳定版是哪一版，发布时间和推送时间差几天。保留到仓库和 Release 的链接，每天更新。'
+    const pick=raw=>planningBindings(raw).views.find(v=>v.id==='github-release-activity')
+    const binding=pick(prompt)
+    expect(binding?.publicData).toMatchObject({intervalMinutes:1440,timeZone:'UTC'})
+    expect(pick(prompt.replace('每天更新','本次只看一次，固定快照')).publicData.intervalMinutes).toBe(0)
+    for(const extra of ['再加一个未确定的仓库','也列最近十次提交','请给我发布说明','再对比下载量','不要用推送时间','用 GitLab 交叉核对','加上 npm']){
+      expect(pick(prompt+extra),extra).toBeUndefined()
+    }
+    const {measurementPanel,measurementProjection,measurementRows}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const settings=measurementPanel(binding.publicData)
+    expect(settings.requests).toHaveLength(repos.length*2)
+    const requests=settings.requests.slice()
+    ;[requests[1],requests[3]]=[requests[3],requests[1]]
+    expect(()=>measurementPanel({...settings,requests})).toThrow()
+    const responses=settings.requests.map(q=>batch.find(v=>q.source===v.args.source&&q.parameters_json===v.args.parameters_json).response)
+    expect(responses.every(r=>r.quality==='source-response')).toBe(true)
+    const title='仓库推送与稳定版'
+    const {data,mapping}=measurementProjection({type:'market',title},settings,responses)
+    const store=Object.fromEntries(responses.map((r,i)=>['q'+i,r]))
+    expect(measurementRows(mapping,store)).toEqual(data)
+    expect(()=>measurementRows(mapping,{...store,q1:store.q3,q3:store.q1})).toThrow()
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-dated-reader="activity"]')
+      const rows=host.locator('.activity-item:visible')
+      expect(await rows.count()).toBe(repos.length)
+      for(const [i,name] of repos.entries()){
+        const repo=responses[i*2].records[0],version=responses[i*2+1].records[0]
+        expect(repo.repositoryId).toBe(version.repositoryId)
+        const day=stamp=>Date.parse(stamp.slice(0,10))/86400000
+        const diff=day(repo.pushedAt)-day(version.time)
+        const row=rows.nth(i)
+        expect(await row.locator('.project').getAttribute('href')).toBe(repo.url)
+        expect(await row.locator('.tag').getAttribute('href')).toBe(version.url)
+        expect(await row.innerText()).toContain(version.version)
+        expect(await row.innerText()).toContain(repo.pushedAt.slice(0,10))
+        expect(await row.innerText()).toContain(version.time.slice(0,10))
+        expect(await row.locator('.difference').innerText()).toContain(diff?'晚 '+Math.abs(diff)+' 天':'同日')
+        expect(data.rows[i][0]).toBe(name)
+        expect(data.rows[i][6]).toBe(diff)
+      }
+      for(const w of [225,342,492,578,805]){
+        await page.setViewportSize({width:w,height:562})
+        for(const label of ['最近推送','发版对照']){
+          await host.getByRole('tab',{name:label}).click()
+          const fits=await host.evaluate(el=>[...el.shadowRoot.querySelectorAll('.activity-item,.bar,a,.difference')].every(n=>
+            n.scrollWidth<=n.clientWidth+1&&(!n.clientWidth||n.localName!=='a'||n.offsetHeight>=24)))
+          expect(fits,w+'px '+label).toBe(true)
+          if(label==='发版对照'&&w<415){
+            const offsets=await rows.evaluateAll(list=>list.map(row=>{
+              const left=sel=>row.querySelector(sel).getBoundingClientRect().left
+              const right=sel=>row.querySelector(sel).getBoundingClientRect().right
+              return [left('.project')-left('.tag'),right('.pushed')-row.getBoundingClientRect().right]
+            }))
+            expect(offsets.flat().every(x=>Math.abs(x)<1)).toBe(true)
+          }
+          if(label==='最近推送'){
+            const sorted=data.rows.slice().sort((a,b)=>b[4].localeCompare(a[4]))
+            const links=await rows.locator('.project').evaluateAll(items=>items.map(x=>x.href))
+            expect(links).toEqual(sorted.map(r=>'https://github.com/'+r[0]))
+            expect(await rows.first().innerText()).toContain(sorted[0][7].toLocaleString('en-US'))
+          }
+        }
+      }
+      await host.getByRole('tab',{name:'原表'}).click()
+      expect(await f.locator('.market-table-wrap table').isVisible()).toBe(true)
+    })
+  },45000)
+
   it('distinguishes dated publication requests from additional and conflicting series',()=>{
     const pick=text=>planningBindings(text).views.filter(v=>['treasury-curve','github-releases'].includes(v.id)).map(v=>v.publicData)
     expect(pick(publishedCurve)[0]).toMatchObject({intervalMinutes:1440,profile:'treasury-curve'})

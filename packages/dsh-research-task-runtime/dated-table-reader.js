@@ -49,7 +49,8 @@ function mount(plan,style){
  function short(date){return date.slice(5).replace('-','/')}
  const curve=plan.kind==='curve'
  const limited=!curve&&plan.limit>0
- const choices=curve?['曲线','日变动','原表']:limited?['稳定版','仅看超期','原表']:['稳定版','原表']
+ const paired=plan.kind==='activity'
+ const choices=paired?['发版对照','最近推送','原表']:curve?['曲线','日变动','原表']:limited?['稳定版','仅看超期','原表']:['稳定版','原表']
  const last=choices.length-1
  let active=0
  el(root,'style','',style)
@@ -73,7 +74,7 @@ function mount(plan,style){
  el(date,'span','short',sameYear?plan.a.slice(0,4)+' · '+short(plan.a)+' → '+short(plan.b):calendar)
  el(date,'span','tiny',sameYear?short(plan.a)+' → '+short(plan.b):calendar)
  const panel=attr(el(root,'div','panel'),{id:'analytical',role:'tabpanel'})
- const detail=curve?yieldCurve():versions()
+ const detail=curve?yieldCurve():paired?activity():versions()
  function save(notify){
   host.dataset.workbenchChartView=JSON.stringify({view:active,...detail.read()})
   if(notify)host.dispatchEvent(new Event('input',{bubbles:true}))
@@ -99,6 +100,71 @@ function mount(plan,style){
  })
  body.append(host)
  select(0,false)
+
+ // Two clocks share the calendar printed in the toolbar. A 30-day
+ // window keeps recent pushes legible even if a tag is years old.
+ function activity(){
+  const compare=el(panel,'div','activity-list')
+  const recent=el(panel,'div','activity-list recent')
+  const byPush=rows.map((row,i)=>i).sort((a,b)=>rows[b][4].localeCompare(rows[a][4]))
+  const max=Math.max(1,...rows.map(r=>r[5]))
+  const header=(root,names)=>{
+   const row=el(root,'div','activity-head')
+   names.forEach(([key,label])=>el(row,'span',key,label))
+  }
+  header(compare,[['','仓库'],['','稳定版 · 发布日'],['pushed','最后推送'],['window','30 天前 → 今日'],['','日期差']])
+  header(recent,[['','仓库'],['pushed','最后推送'],['window','0 – '+max+' 天'],['','距今'],['','Stars']])
+  function item(list,i){
+   const [name,tag,time,age,push,since,gap,stars]=rows[i]
+   const row=el(list,'div','activity-item')
+   const [owner,project]=name.split('/')
+   const anchor=(key,url,title)=>attr(el(row,'a',key),{
+    href:url,target:'_blank',rel:'noopener noreferrer',title,'aria-label':title})
+   const repo=anchor('project',rowLinks[i],'打开仓库 '+name)
+   el(repo,'b','',project+' ↗')
+   el(repo,'span','sub',owner)
+   const pair=list===compare
+   if(pair){
+    const link=anchor('tag',plan.links[i],name+' · '+tag+' · '+time+' '+plan.zone+' 发布')
+    el(link,'span','version',tag+' ↗')
+    el(link,'time','sub',time.slice(0,10))
+   }
+   const stamp=el(row,'div','pushed')
+   stamp.title=push+' '+plan.zone
+   el(stamp,'time','',push.slice(0,10))
+   el(stamp,'span','sub',pair?'距今 '+since+' 天':push.slice(11))
+   const track=attr(el(row,'div','window'),{'aria-hidden':true})
+   if(pair){
+    const place=(days,type)=>{
+     const dot=el(track,'i',type+(days>30?' earlier':''))
+     dot.style.left=(100-100*Math.min(days,30)/30)+'%'
+    }
+    place(age,'published-at');place(since,'pushed-at')
+    el(row,'b','difference',gap===0?'同日':(gap>0?'推送':'发版')+'晚 '+Math.abs(gap)+' 天')
+   }else{
+    el(track,'i','duration').style.width=100*since/max+'%'
+    el(row,'b','since',since+' 天')
+    el(row,'span','stars',stars.toLocaleString('en-US'))
+   }
+  }
+  rows.forEach((_,i)=>item(compare,i))
+  byPush.forEach(i=>item(recent,i))
+  const note=el(panel,'div','coverage activity-key')
+  const legend=el(note,'div','window')
+  el(legend,'span','symbol-tag','稳定版')
+  el(legend,'span','symbol-push','推送')
+  el(legend,'span','','‹ 早于 30 天')
+  const caption=el(note,'div','')
+  function paint(){
+   const push=active===1
+   compare.hidden=push
+   recent.hidden=!push
+   legend.hidden=push
+   caption.textContent=push?'按最后推送时间从新到旧排列，Stars 取查询时的计数。':
+    '按自然日比较，取最近 5 条 Release 中最新的正式数字版本。'
+  }
+  return {paint,read:()=>({}),restore:()=>{}}
+ }
 
  function versions(){
   let days=plan.limit
@@ -379,6 +445,67 @@ const style=`
  .pair{display:flex;gap:6px;align-items:center;margin-left:auto}
  .pair span{color:var(--quiet)}
  .movement{min-width:5.1em;text-align:right;border-left:1px solid var(--rule);padding-left:8px}
+ .activity-head,.activity-item{display:grid;grid-template-columns:minmax(100px,1.32fr) minmax(83px,.95fr) minmax(86px,1fr) minmax(91px,.85fr);
+  gap:4px clamp(10px,2cqi,24px);align-items:center;padding-block:8px;overflow-wrap:anywhere}
+ .activity-head{color:var(--quiet);font-size:11px;padding-block:7px}
+ .activity-item{border-top:1px solid var(--fine)}
+ .activity-item:hover{background:var(--wash)}
+ .activity-item b{font-weight:570}
+ .activity-item a{display:block;line-height:1.35;min-height:28px;padding-block:2px;text-decoration:none;max-width:100%}
+ .activity-item a:hover :is(b,.version){text-decoration:underline;text-underline-offset:3px}
+ .project{color:inherit;justify-self:start}
+ .activity-item .sub{display:block;font-size:11.5px;line-height:16px;margin-top:2px}
+ .activity-head>:last-child,.activity-list .pushed,.difference,.since,.stars,.recent .activity-head>:nth-last-child(2){text-align:right}
+ .activity-list time,.difference,.stars,.since{white-space:nowrap}
+ .activity-list time{font-size:12px}
+ .activity-list .window,.activity-key .window{display:none}
+ .recent :is(.activity-head,.activity-item){grid-template-columns:minmax(105px,1.4fr) minmax(80px,1fr) minmax(61px,.65fr) minmax(70px,.7fr)}
+ @container detail (min-width:580px){
+  .activity-head,.activity-item{grid-template-columns:minmax(114px,1.25fr) minmax(87px,.9fr) minmax(87px,1fr) minmax(120px,1.6fr) minmax(94px,.93fr)}
+  .recent :is(.activity-head,.activity-item){grid-template-columns:minmax(113px,1.45fr) minmax(85px,1fr) minmax(120px,2fr) minmax(50px,.5fr) minmax(68px,.65fr)}
+  .activity-head .window{display:block;text-align:center}
+  .activity-item .window{display:block;height:24px;margin-inline:6px;position:relative}
+  .activity-item .window::before{content:"";position:absolute;inset:50% 0 auto;height:1px;background:var(--rule)}
+  .activity-item .window i{position:absolute;transform:translateX(-50%)}
+  .published-at,.pushed-at,.activity-key .window span:not(:last-child)::before{height:7px;width:7px}
+  .published-at,.symbol-tag::before{top:3px;border:1.5px solid var(--neg);background:var(--wash)}
+  .pushed-at,.symbol-push::before{bottom:3px;border-radius:50%;background:var(--ink)}
+  .activity-item .window .earlier{background:none;border-radius:0;border:solid var(--quiet);border-width:0 0 2px 2px;transform:translateX(-50%) rotate(45deg)}
+  .activity-key .window{display:flex;align-items:center;flex-wrap:wrap;gap:3px 15px;float:right;margin-left:14px}
+  .activity-key .window span:not(:last-child)::before{content:"";display:inline-block;margin-right:5px}
+  .activity-key{display:flow-root}
+  .recent .activity-item .window{background:var(--fine);height:5px}
+  .recent .activity-item .window::before{display:none}
+  .recent .activity-item .window .duration{left:0;transform:none;height:5px;background:var(--ink)}
+ }
+ @container detail (max-width:414px){
+  .activity-head{display:none}
+  .activity-item,.recent .activity-item{grid-template-columns:minmax(0,1fr) minmax(94px,auto);gap:6px 10px;padding-block:9px}
+  .activity-item:nth-child(2){border-top:0}
+  .activity-item .project{grid-area:1/1}
+  .activity-item :is(.since,.difference){grid-area:1/2}
+  .activity-item .tag,.activity-item .stars{grid-area:2/1;justify-self:start;text-align:left}
+  .activity-item .pushed{grid-area:2/2}
+  .stars::after{content:" Stars";font-size:11px;color:var(--quiet)}
+  .project .sub{margin:0}
+  .activity-list:not(.recent) .pushed{display:flex;flex-direction:column-reverse}
+  .activity-list:not(.recent) .pushed .sub{margin:0 0 2px;line-height:18px}
+  .activity-list:not(.recent) .pushed .sub::before{content:"推送 · "}
+  .activity-list:not(.recent) time{font-size:12px;color:inherit}
+  .version::before{content:"发布 ";font-size:11px;color:var(--quiet)}
+  .since::before{content:"距今 ";font-size:11px;font-weight:400;color:var(--quiet)}
+  .recent .activity-item{row-gap:2px}
+ }
+ @container detail (max-width:260px){
+  .activity-item,.recent .activity-item{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 6px;font-size:12px}
+  .activity-item .project{grid-area:1/1/2/3}
+  .activity-item .difference{grid-area:3/1/4/3;text-align:left}
+  .recent .activity-item .since{grid-area:2/2}
+  .recent .activity-item .pushed{grid-area:3/1/4/3;display:flex;gap:6px;align-items:baseline;text-align:left}
+  .activity-item .version,.activity-item time,.activity-item .sub{font-size:11px}
+  .activity-list:not(.recent) .pushed .sub::before{content:"推送 "}
+  .version::before{content:none}
+ }
  .pair b,.movement,.releases b{font-weight:600}
  .filter{padding-block:8px;border-bottom:1px solid var(--rule);gap:4px}
  .filter label{display:flex;align-items:center;white-space:nowrap;gap:5px}
@@ -429,7 +556,7 @@ const style=`
   .repo .sub,.published .sub{display:inline-block}
   .published{grid-row:2;grid-column:1;text-align:left;font-size:11px;color:var(--quiet)}
   .published .sub{margin-left:5px}
-  .tag{grid-row:1;grid-column:2;justify-self:end}
+  .release .tag{grid-row:1;grid-column:2;justify-self:end}
   .age{grid-row:2;grid-column:2;font-size:12px}
   .age .sub:not(:empty){display:inline-block;margin-left:6px}
  }

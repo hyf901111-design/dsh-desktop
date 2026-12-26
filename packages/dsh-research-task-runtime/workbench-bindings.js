@@ -826,10 +826,11 @@ function planningOptions(raw,observed){
   const note=!observed?.length&&(projectHint(text)||journalHint(text))
   return note?{views,note}:{views}
  }
- if(views.length===1&&['treasury-curve','github-releases'].includes(views[0].id)){
+ if(views.length===1&&['treasury-curve','github-releases','github-release-activity'].includes(views[0].id)){
   const view=views[0],curve=view.id==='treasury-curve'
-  const title=curve?'美国国债收益率曲线':'GitHub 稳定版追踪'
-  const card=curve?'期限曲线与 10 年减 2 年利差':'最新稳定版本与发布时间'
+  const activity=view.id==='github-release-activity'
+  const title=curve?'美国国债收益率曲线':activity?'GitHub 项目动态':'GitHub 稳定版追踪'
+  const card=curve?'期限曲线与 10 年减 2 年利差':activity?'推送与稳定版间隔':'最新稳定版本与发布时间'
   const plan={title,panels:[{type:'market',binding:view.id,title:card,layout:'wide'}]}
   return {views,note:view.description+' 若覆盖所需字段，直接调用 research_workbench_create，参数示意 '+JSON.stringify(plan)+
    '。卡内已有交互视图、原表和来源链接，宿主会执行并校验查询。不要提前查数、另抄快照或重复生成。'}
