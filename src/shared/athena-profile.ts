@@ -1,4 +1,5 @@
 import { readAppearance, type Appearance } from '../../packages/digital-efund/tools/appearance.mjs'
+import { voicePreference, type TwinVoice } from './twin-voice'
 import { readInstructionSkills, type InstructionSkill } from './assistant-instructions'
 import { isSkillId } from './integration-ui'
 import avatarManifest from '../../build/brand/subagent-avatars/manifest.json'
@@ -15,6 +16,7 @@ export type AthenaIdentity = { character: string; name: string; appearance?: App
 export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; share: boolean; screenshot: boolean }
 export type AssistantSkill = { id: string; name: string; description: string; enabled: boolean; portableInstructions?: boolean }
 export type AthenaProfile = AthenaIdentity & {
+  voice?: TwinVoice
   persona: string; model?: AthenaModel; knowledgeFolderId?: string; cloudKnowledge?: boolean; shareGroupKnowledge?: boolean
   skillIds?: string[]
   instructionSkills?: InstructionSkill[]
@@ -31,9 +33,9 @@ export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPe
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
 
 export function portableAthenaProfile({
-  character, name, persona, appearance, skillIds, instructionSkills, model, knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, shareContactCloudKnowledge, groupMentionEnabled, groupSharedMemory
+  character, name, persona, appearance, voice, skillIds, instructionSkills, model, knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, shareContactCloudKnowledge, groupMentionEnabled, groupSharedMemory
 }: AthenaProfile): PortableAthenaProfile {
-  return { character, name, persona, ...(appearance && { appearance }), ...(instructionSkills?.length && { instructionSkills }),
+  return { character, name, persona, ...(appearance && { appearance }), ...(voice && { voice }), ...(instructionSkills?.length && { instructionSkills }),
     ...(skillIds?.length && { skillIds }), ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
     ...(cloudKnowledge !== undefined && { cloudKnowledge }), ...(shareGroupKnowledge !== undefined && { shareGroupKnowledge }),
     ...(shareContactCloudKnowledge !== undefined && { shareContactCloudKnowledge }),
@@ -51,6 +53,7 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
       typeof profile.persona !== 'string' || profile.persona.length > ATHENA_PERSONA_LIMIT || profile.persona.includes('\0'))
     throw new Error('助手设置无效，请检查名称和角色设定。')
   const appearance = readAppearance(profile.appearance)
+  if (profile.voice !== undefined && voicePreference(profile.voice) !== profile.voice) throw Error('分身音色无效，请重新选择。')
   if (profile.appearance !== undefined && !appearance) throw new Error('角色形象无效，请重新选择。')
   const { skillIds } = profile
   const instructionSkills = profile.instructionSkills === undefined ? undefined : readInstructionSkills(profile.instructionSkills)
@@ -73,6 +76,7 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
       Object.keys(defaultGroupPermissions).some(key => typeof groupPermissions[key as keyof AthenaGroupPermissions] !== 'boolean')))
     throw Error('群聊能力设置无效。')
   return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(), ...(appearance && { appearance }),
+    ...(profile.voice && { voice: profile.voice }),
     ...(instructionSkills?.length && { instructionSkills }),
     ...(skillIds?.length && { skillIds: [...new Set(skillIds)] }),
     ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),

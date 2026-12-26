@@ -576,7 +576,7 @@ export async function handleMessaging(request, env, ctx) {
     if (path === '/directory') {
       const directory = await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request))
       if (request.headers.get('x-ework-digital-office') === '1') await applyOfficeDirectory(db, directory)
-      return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true,
+      return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
         ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     }

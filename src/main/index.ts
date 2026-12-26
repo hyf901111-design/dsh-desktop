@@ -215,6 +215,7 @@ import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migrat
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
 import { createDigitalOffice } from './digital-office'
+import { audioUpdate } from '../shared/twin-voice'
 import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -312,7 +313,7 @@ let localSearchRuntime: LocalSearchRuntime | undefined
 let researchBoardIntegration:ResearchBoardIntegration|undefined
 let researchClipboardService:ResearchCanvasClipboard|undefined
 let factoryGoalScope: ((sessionId:string)=>{owner:string;projectId:string}|undefined) | undefined
-let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft' | 'conversationLocation'> | undefined
+let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft' | 'conversationLocation' | 'officeStore'> | undefined
 let researchContextBridge: ResearchContextBridge | undefined
 let disposeResearchContextHandlers: (() => void) | undefined
 let launchDirectory: string
@@ -943,7 +944,7 @@ const factoryProfile = () => {
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
-  primaryAppearance: (id: string) => unknown): void {
+  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice'>): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -978,10 +979,19 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
   registerTrustedMainWindowListener(ipcMain, 'digital-office:twin-audio', () => mainWindow,
     (_event, id: unknown, change?: unknown) => {
       const owner = factoryProfile()
-      if (!owner || !accountService?.authenticated || !id || id !== accountService.accountId) return null
-      try { return factoryProjects.officeStore().audio(owner, change) } catch { return null }
+      if (!owner || !accountService?.authenticated || typeof id !== 'string' || !id || id !== accountService.accountId) return null
+      try {
+        const update = audioUpdate(change)
+        if (change !== undefined && !update) return null
+        // Only the preset follows the account. The listener's mute switch
+        // remains private to this device, including on older services.
+        const audio = factoryProjects.officeStore().audio(owner, update && 'readAloud' in update ? update : undefined)
+        if (!audio) return null
+        const voice = messaging.primaryVoice(id, update && 'voice' in update ? update.voice : undefined)
+        return voice ? { voice, readAloud: audio.readAloud } : null
+      } catch { return null }
     }, null)
-  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, primaryAppearance, factoryProjects.officeStore)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore)
   app.once('will-quit', () => digitalOffice?.dispose())
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
     const [html, conversation] = await Promise.all([
@@ -2316,6 +2326,11 @@ async function bootstrap(): Promise<void> {
   })
   const disposeMessaging = registerMessaging({
     ipcMain, account: accountService, athena, assistantMemories, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    legacyVoice(accountId) {
+      const owner = factoryProfile()
+      if (!owner || accountId !== accountService?.accountId) return
+      try { return athenaFactory?.officeStore().audio(owner)?.voice } catch { return }
+    },
     async readKnowledgeAttachment(id, signal) {
       if (id.length === 32) {
         const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
@@ -2836,7 +2851,7 @@ async function bootstrap(): Promise<void> {
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
   app.once('before-quit',()=>chatReviews.cancel())
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, id => messagingService?.primaryAppearance(id))
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown

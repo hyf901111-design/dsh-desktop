@@ -18,6 +18,7 @@ export function registerMessaging(options: {
   root: string
   getWindow: () => BrowserWindow | undefined
   athena?: import('./athena').AthenaService
+  legacyVoice?(accountId: string): import('../../shared/twin-voice').TwinVoice | undefined
   assistantMemories: import('../memory/assistant-memories').AssistantMemories
   received(notice: MessagingIncomingNotice): void
   unreadChanged?(count: number): void
@@ -65,6 +66,7 @@ export function registerMessaging(options: {
     root,
     account,
     athena: options.athena,
+    legacyVoice: options.legacyVoice,
     assistantMemories: options.assistantMemories,
     interpretBrief: completeAssistantText,
     twin: { complete: completeAssistantText, encryption: safeStorage },

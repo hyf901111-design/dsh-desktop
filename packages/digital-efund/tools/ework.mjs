@@ -1,6 +1,6 @@
 import { deskIds, efundOrganization, floorCapacity, layoutId } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
-import { readAppearance, primaryName } from './appearance.mjs'
+import { readAppearance, primaryName, readVoice } from './appearance.mjs'
 
 // The desktop's public messaging and account contracts, used as an independent
 // client. No Electron profile files or account tokens are read from disk.
@@ -70,8 +70,10 @@ export function scope(directory, profile, expected) {
     const name = clean(identity?.name, 48)
     const character = clean(identity?.character, 24)
     const appearance = readAppearance(identity?.appearance)
+    const voice = readVoice(identity?.voice)
     if (owner && name && /^[a-z-]+$/.test(character))
-      agents.set(id, { id, owner, name: primaryName(owner), character, mine, ...seats?.get(id), ...(appearance && { appearance }) })
+      agents.set(id, { id, owner, name: primaryName(owner), character, mine, ...seats?.get(id),
+        ...(appearance && { appearance }), ...(voice && { voice }) })
   }
   if (profile) add(self.id, clean(self.name), profile, true)
   for (const assistant of directory.contactAssistants ?? []) {

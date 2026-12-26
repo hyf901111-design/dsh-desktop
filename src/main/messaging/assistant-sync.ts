@@ -20,6 +20,7 @@ type Options = {
   memoryPages?: true
   nativeSkills?: string[]
   appearance?: true
+  voice?: true
   cloud: MessagingCloud
   signal: AbortSignal
   current(): void
@@ -29,7 +30,7 @@ type Options = {
 }
 
 const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
-const profileFields = ['character', 'appearance', 'name', 'persona', 'model', 'skillIds', 'instructionSkills', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
+const profileFields = ['character', 'appearance', 'voice', 'name', 'persona', 'model', 'skillIds', 'instructionSkills', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
 
 function hash(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
@@ -39,7 +40,10 @@ function hash(value: unknown) {
 }
 
 function profileHashes(profile: PortableAthenaProfile | null) {
-  return profile ? Object.fromEntries(profileFields.map(key => [key, hash(profile[key])])) : {}
+  // No new hash for a missing preset. Old clients, children and profiles
+  // with no voice choice should not trigger an upload on upgrade.
+  return profile ? Object.fromEntries(profileFields.filter(key => key !== 'voice' || profile.voice !== undefined)
+    .map(key => [key, hash(profile[key])])) : {}
 }
 
 function memoryHashes(value: AssistantMemorySyncValue) {
@@ -145,8 +149,9 @@ async function writeMemory(options: Options, id: string, revision: number, value
 async function syncProfile(options: Options, id: string, item: AssistantSyncMetadata | undefined) {
   const { store, cloud, signal, nativeSkills } = options
   const syncAppearance = options.appearance && id === MESSAGING_ATHENA
-  const catalogHash = hash(syncAppearance
-    ? { appearance: true, nativeSkills, guides: assistantGuideIds }
+  const syncVoice = options.voice && id === MESSAGING_ATHENA
+  const catalogHash = hash(syncAppearance || syncVoice
+    ? { ...(syncAppearance && { appearance: true }), ...(syncVoice && { voice: true }), nativeSkills, guides: assistantGuideIds }
     : nativeSkills && { nativeSkills, guides: assistantGuideIds })
   // A directory with a skill catalog always supports instruction snapshots.
   // Keep one selection per skill locally, independent of the server version.
@@ -158,6 +163,10 @@ async function syncProfile(options: Options, id: string, item: AssistantSyncMeta
     if (!syncAppearance && profile.appearance) {
       profile = { ...profile }
       delete profile.appearance
+    }
+    if (!syncVoice && profile.voice) {
+      profile = { ...profile }
+      delete profile.voice
     }
     if (supported) return portableAthenaProfile({ ...profile, skillIds: profile.skillIds?.filter(id => supported.includes(id)) })
     const { skillIds, instructionSkills, ...legacy } = profile

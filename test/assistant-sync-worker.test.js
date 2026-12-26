@@ -18,7 +18,7 @@ import { restoreGuideSelections, skillsForCatalog } from '../src/shared/assistan
 
 const native = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
 const skill = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
-const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64), guides: '4'.repeat(64), portrait: '5'.repeat(64) }
+const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64), guides: '4'.repeat(64), portrait: '5'.repeat(64), speaker: '6'.repeat(64), twin: '7'.repeat(64) }
 const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
   model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }, knowledgeFolderId: 'a'.repeat(32) }
 const memory = { enabled: false, records: [{
@@ -74,6 +74,91 @@ async function json(pending, status = 200) {
 }
 
 describe('account-bound assistant sync', () => {
+  it('migrates the local voice once, persists changes through the account service and never reads another account', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'office-primary-voice-'))
+    const services = []
+    const legacyVoice = vi.fn(()=>'male-bright')
+    function device(folder, legacy) {
+      const service = new MessagingService({
+        root:join(root,folder), account:{authenticated:true,accountId:'twin',generation:1,subscribeSessionChanged:()=>()=>{}},
+        legacyVoice:legacy, athena:new AthenaService({skills:()=>[]}),
+        cloud:new MessagingCloud((route,init,signal)=>route==='/directory' ?
+          Promise.resolve(Response.json({self:{id:'twin',name:'小钟'},organization:null,contacts:[],rooms:[],
+            assistantSync:true,assistantAppearance:true,assistantVoice:true})) : request(route,'twin',{...init,signal})),
+        changed(){},foreground:()=>true,chooseFiles:async()=>[],capture:async()=>null
+      })
+      services.push(service)
+      return service
+    }
+    const getVoice = async()=> (await json(request(syncPath('profile'),'twin'))).value.voice
+    try {
+      const first = device('first',legacyVoice)
+      expect(first.primaryVoice('twin')).toBe('male-bright')
+      expect(first.primaryVoice('other','male-clear')).toBeUndefined()
+      expect(first.primaryVoice('twin','unknown')).toBeUndefined()
+      await first.request({action:'refresh'})
+      await vi.waitFor(async()=>expect(await getVoice()).toBe('male-bright'))
+      const old=await first.request({action:'athena-profile',accountId:'twin'})
+      expect(first.primaryVoice('twin','female-light')).toBe('female-light')
+      await first.request({action:'save-athena-profile',accountId:'twin',initialProfile:old,profile:{...old,persona:'新设定'}})
+      await vi.waitFor(async()=>expect(await getVoice()).toBe('female-light'))
+      await expect(first.request({action:'create-assistant',accountId:'twin',profile:{...profile,voice:'female-steady'}}))
+        .rejects.toThrow('只有主智能体')
+      const second=device('second')
+      await second.request({action:'refresh'})
+      await vi.waitFor(()=>expect(second.primaryVoice('twin')).toBe('female-light'))
+      expect(first.primaryVoice('twin','auto')).toBe('auto')
+      await vi.waitFor(async()=>expect(await getVoice()).toBe('auto'))
+      first.stop()
+      services.shift()
+      expect(device('first',legacyVoice).primaryVoice('twin')).toBe('auto')
+      expect(legacyVoice).toHaveBeenCalledTimes(1)
+      expect(legacyVoice).toHaveBeenCalledWith('twin')
+    } finally {
+      for (const service of services) service.stop()
+      await rm(root,{recursive:true,force:true})
+    }
+  })
+  it('syncs just the primary voice preset, supports old clients and explicit auto, and keeps device mute private', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'office-voice-devices-'))
+    const first = new MessagingStore(join(root,'one'), 'speaker', '小林')
+    const second = new MessagingStore(join(root,'two'), 'speaker', '小林')
+    const cloud = new MessagingCloud((path, init, signal) => request(path, 'speaker', { ...init, signal }))
+    const sync = (store, voice) => syncAccountAssistants({
+      owner:'speaker', store, cloud, appearance:true, voice, signal:new AbortController().signal, current() {}, changed() {}
+    })
+    const path = syncPath('profile')
+    const read = () => json(request(path, 'speaker'))
+    try {
+      first.saveAthenaProfile({...profile,voice:'male-calm'})
+      await sync(first)
+      expect((await read()).value.voice).toBeUndefined()
+      expect(first.athenaProfile().voice).toBe('male-calm')
+      await sync(first,true)
+      expect((await read()).value.voice).toBe('male-calm')
+      await sync(second,true)
+      expect(second.athenaProfile().voice).toBe('male-calm')
+      await json(put(path,(await read()).revision,{...profile,persona:'旧端编辑角色'},'speaker'))
+      expect((await read()).value.voice).toBe('male-calm')
+      second.saveAthenaProfile({...second.athenaProfile(),voice:'female-light'})
+      await sync(second,true)
+      await sync(first,true)
+      expect(first.athenaProfile()).toMatchObject({voice:'female-light',persona:'旧端编辑角色'})
+      first.saveAthenaProfile({...first.athenaProfile(),voice:'auto'})
+      await sync(first,true)
+      await sync(second,true)
+      expect(second.athenaProfile().voice).toBe('auto')
+      const { revision } = await read()
+      for (const invalid of [{voice:'constructor'},{voice:'custom'},{voice:0},{voice:null},{readAloud:true},{voice:{name:'x'}}])
+        await json(put(path, revision, {...profile,...invalid}, 'speaker'),400)
+      await json(put(syncPath('profile','athena:'+randomUUID()),0,{...profile,voice:'female-light'},'speaker'),400)
+      expect((await read()).revision).toBe(revision)
+    } finally {
+      first.close()
+      second.close()
+      await rm(root, { recursive:true, force:true })
+    }
+  })
   it('locks primary names on old conversations, directory changes and local profile writes without renaming children', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ework-locked-primary-'))
     const main = 'athena:personal', child = 'athena:' + randomUUID(), seat = 'assistant-' + randomUUID()

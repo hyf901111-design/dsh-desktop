@@ -713,6 +713,7 @@ export class MessagingStore {
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile,
         ...(assistantId === MESSAGING_ATHENA && !profile.appearance && existing?.appearance && { appearance: existing.appearance }),
+        ...(assistantId === MESSAGING_ATHENA && !profile.voice && existing?.voice && { voice: existing.voice }),
         ...(!native && existing?.instructionSkills && { instructionSkills: existing.instructionSkills }),
         ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {

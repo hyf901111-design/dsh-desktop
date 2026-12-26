@@ -19,6 +19,13 @@ const sizes = {
 const flags = ['freckles', 'beard', 'earrings']
 const size = 1 + Object.keys(sizes).length + flags.length
 
+// Public identity contains only a portable preset, never an engine name,
+// sample, URL or the listener's choice to enable/disable local playback.
+const voices = new Set(['auto', 'male-clear', 'male-calm', 'male-bright', 'female-gentle', 'female-light', 'female-steady'])
+export function readVoice(value) {
+  if (voices.has(value)) return value
+}
+
 export function readAppearance(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.v !== 1 ||
       Object.keys(value).length !== size) return

@@ -19,4 +19,5 @@ export type Appearance = {
   earrings: boolean
 }
 export function readAppearance(value: unknown): Appearance | undefined
+export function readVoice(value: unknown): string | undefined
 export function primaryName(owner?: string): string
