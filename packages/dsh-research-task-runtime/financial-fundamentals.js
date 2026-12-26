@@ -126,18 +126,62 @@ function statementRuntime(datasets,names){
   tabs.hidden=false
  }
  symbol.parentElement.hidden=short||companies.length===1
+ // Measure the longest unabridged amount, independent of which columns
+ // are visible. The rightmost date is the end of a rolling window. When
+ // narrower than a full history, a card still opens on the latest filing.
+ const scroller=root.querySelector('.company-financial-table-wrap')
+ let available=0,column=0,subject=0,measuredFont=''
+ const gauge=document.createElement('canvas').getContext('2d')
+ const capacity=()=>{
+  const label=body.querySelector('td'),cell=label?.nextElementSibling
+  const font=cell&&getComputedStyle(cell)
+  const signature=font?font.fontSize+' '+font.fontFamily:''
+  if(!column||measuredFont!==signature){
+   const d=datasets[current]
+   measuredFont=signature
+   if(gauge&&font)gauge.font='600 '+signature
+   const span=word=>gauge?gauge.measureText(word).width:word.length*8
+   const widths=new Map()
+   const widthOf=word=>{
+    if(!widths.has(word))widths.set(word,span(word))
+    return widths.get(word)
+   }
+   const amount=Math.max(0,...[...body.querySelectorAll('[data-refresh-value]')].map(n=>widthOf(n.firstChild?.textContent??'')))
+   const date=span('披露 2024-12-31')
+   const size=Math.max(...d.rows.map(r=>widthOf(r.label)))
+   subject=Math.ceil(Math.min(192,Math.max(88,size+20)))
+   column=Math.ceil(Math.max(112,amount+20,date+10))
+  }
+  available=scroller.clientWidth
+  const room=Math.max(1,Math.floor((available-subject)/column))
+  return Math.min(room,datasets[current].periods.length)
+ }
  const showWindow=()=>{
   const d=datasets[current],dates=d.periods.map(p=>p.endDate)
   if(!dates.includes(chosen))chosen=''
-  const value=chosen||(narrow?.matches?dates.at(-1):'')
-  const index=dates.indexOf(value)
+  const room=capacity()
+  const end=chosen?dates.indexOf(chosen):dates.length-1
+  const count=Math.min(end+1,room)
+  const focus=!!chosen||count<dates.length||narrow?.matches
+  const start=end-count+1
+  const value=chosen||(narrow?.matches?dates[end]:'')
   if(windowPicker.value!==value)windowPicker.value=value
-  root.classList.toggle('statement-one',index!==-1)
-  for(const row of readout.querySelectorAll('[data-report-end]'))row.setAttribute('aria-pressed',String(row.dataset.reportEnd===value))
-  previous.hidden=next.hidden=index<0
-  previous.disabled=index<=0;next.disabled=index>=dates.length-1
+  const all=windowPicker.querySelector('option[value=""]')
+  const summary=room<dates.length?'最近 '+room+' 期':'全部期间'
+  if(all&&all.textContent!==summary)all.textContent=summary
+  root.classList.toggle('statement-one',count===1)
+  root.style.setProperty('--subject-width',Math.max(subject,Math.min(196,available-count*column,available*.26))+'px')
+  const active=focus?dates[end]:''
+  for(const row of readout.querySelectorAll('[data-report-end]'))row.setAttribute('aria-pressed',String(row.dataset.reportEnd===active))
+  previous.hidden=next.hidden=!focus||dates.length===1
+  previous.disabled=end<=0;next.disabled=end>=dates.length-1
   for(const row of [head,...body.children]){
-   for(let i=0;i<dates.length;i++)row.children[i+1].hidden=index!==-1&&index!==i
+   for(let i=0;i<dates.length;i++){
+    const cell=row.children[i+1]
+    const hidden=i<start||i>end
+    if(cell.hidden!==hidden)cell.hidden=hidden
+    cell.toggleAttribute('data-current-report',focus&&i===end)
+   }
   }
   saveView()
  }
@@ -154,13 +198,21 @@ function statementRuntime(datasets,names){
  windowPicker.addEventListener('change',()=>{chosen=windowPicker.value;showWindow()})
  const shift=step=>{
   const periods=datasets[current].periods
-  const target=periods[periods.findIndex(p=>p.endDate===windowPicker.value)+step]
+  const at=windowPicker.value?periods.findIndex(p=>p.endDate===windowPicker.value):periods.length-1
+  const target=periods[at+step]
   if(target){chosen=target.endDate;showWindow()}
  }
  previous.addEventListener('click',()=>shift(-1))
  next.addEventListener('click',()=>shift(1))
  narrow?.addEventListener('change',arrange)
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  if(available!==scroller.clientWidth)showWindow()
+ }).observe(scroller)
+ const remeasure=()=>{column=0;showWindow()}
+ document.fonts?.ready.then(remeasure)
+ document.fonts?.addEventListener?.('loadingdone',remeasure)
  const draw=()=>{
+  column=0
   const d=datasets[current],byId=new Map(d.rows.map(r=>[r.id,r])),number=v=>v===null?'未提供':v.toLocaleString('en-US',{maximumFractionDigits:20})
   const units=d.rows.some(r=>r.unit&&r.unit!==d.unit)
   meta.replaceChildren()
@@ -168,7 +220,6 @@ function statementRuntime(datasets,names){
   for(const [i,text] of parts.entries()){
    const part=document.createElement('span')
    part.textContent=text
-   if(i)meta.append(' · ')
    meta.appendChild(part)
   }
   head.replaceChildren();body.replaceChildren();readout.replaceChildren()
@@ -252,17 +303,46 @@ body .financial-statements .statement-stepper{flex-wrap:nowrap}
 body .financial-statements .statement-stepper button{width:26px!important;height:26px!important;padding:0!important;font-size:19px!important;line-height:20px!important}
 body .financial-statements .statement-stepper button:disabled{opacity:.36;cursor:default}
 body .financial-statements .statement-stepper select{max-width:min(168px,54vw)!important}
-body .financial-statements [data-statement-meta]{margin:0!important;white-space:normal!important}
-body .financial-statements [data-statement-meta]>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+body .financial-statements [data-statement-meta]{display:flex;flex-wrap:wrap;gap:1px 14px;overflow:clip;margin:0!important;white-space:normal!important}
+body .financial-statements [data-statement-meta]>span{position:relative;max-width:100%;overflow-wrap:anywhere}
+body .financial-statements [data-statement-meta]>span+span::before{content:"";position:absolute;top:.7em;left:-8px;width:2px;height:2px;background:currentColor;border-radius:50%}
 body .financial-statements [data-statement-readout]{white-space:normal!important;overflow:visible!important}
 body .financial-statements [data-statement-readout]:empty{display:none!important}
 body .financial-statements .company-financial-table-wrap{min-height:72px;max-height:none;flex:0 1 auto;scrollbar-gutter:auto}
 body .financial-statements th small{font-size:11px!important;line-height:16px!important}
 body .financial-statements table{font-variant-numeric:tabular-nums!important}
-body .financial-statements :is(th,td):first-child{min-width:clamp(120px,22vw,210px)}
-body .financial-statements.statement-one table{width:100%!important;min-width:0!important;table-layout:fixed!important}
-body .financial-statements.statement-one :is(th,td){min-width:0!important;max-width:none!important;text-overflow:clip!important;white-space:normal!important;overflow-wrap:anywhere!important}
-body .financial-statements.statement-one :is(th,td):first-child{width:39%!important;position:static}
+body[data-sherlock-market] .financial-profile.financial-statements .company-financial-table-wrap table{
+ min-width:0!important;width:100%!important;table-layout:fixed!important;border-collapse:separate!important;border-spacing:0!important
+}
+body[data-sherlock-market] .financial-profile.financial-statements table :is(th,td){
+ min-width:0!important;max-width:none!important;white-space:normal!important;overflow-wrap:anywhere!important;
+ text-overflow:clip!important;padding-block:7px!important;line-height:18px!important;border:none!important;
+ box-shadow:inset 0 -1px var(--sherlock-border)!important
+}
+body[data-sherlock-market] .financial-profile.financial-statements table :is(th,td):not(:first-child){padding-inline:6px!important;text-align:right!important}
+body[data-sherlock-market] .financial-profile.financial-statements table :is(th,td):first-child{width:var(--subject-width)!important;text-align:left!important}
+body[data-sherlock-market] .financial-profile.financial-statements.statement-one table :is(th,td):first-child{width:35%!important}
+@media(min-width:720px){
+ body[data-sherlock-market] .financial-profile.financial-statements.statement-one table :is(th,td):first-child{width:230px!important}
+}
+@media(max-width:280px){
+ body[data-sherlock-market] .financial-profile.financial-statements.statement-one table :is(th,td){font-size:12px!important;padding-inline:4px!important}
+}
+body[data-sherlock-market] .financial-profile.financial-statements table td{background:transparent!important}
+body[data-sherlock-market] .financial-profile.financial-statements table th{vertical-align:bottom!important;white-space:normal!important;background:var(--sherlock-surface-muted,var(--sherlock-bg))!important}
+body[data-sherlock-market] .financial-profile.financial-statements table th small{white-space:pre-line!important;margin-top:1px!important}
+body[data-sherlock-market] .financial-profile.financial-statements table th[data-current-report]{color:var(--sherlock-control-primary)!important}
+body[data-sherlock-market] .financial-profile.financial-statements table td[data-current-report]{font-weight:610!important}
+body[data-sherlock-market] .financial-profile.financial-statements table tr[aria-selected=true] td{
+ background:var(--sherlock-row-selected)!important
+}
+body[data-sherlock-market] .financial-profile.financial-statements table tr[aria-selected=true] td:first-child{
+ box-shadow:inset 2px 0 var(--sherlock-control-primary),inset 0 -1px var(--sherlock-border)!important
+}
+body[data-sherlock-market] .financial-profile.financial-statements table tbody tr:not([aria-selected=true]):hover td{
+ background:color-mix(in srgb,var(--sherlock-control-primary) 6%,var(--sherlock-bg))!important
+}
+body .financial-statements.statement-one :is(th,td):first-child{position:static}
 body .financial-statements.statement-one th:first-child{position:sticky}
 body .financial-statements.statement-one th small{white-space:pre-line!important}
 body .financial-statements.statement-one td:not(:first-child){font-weight:560}
@@ -281,7 +361,6 @@ body .financial-statements .statement-bar i{position:absolute;top:0;height:100%;
 body .financial-statements [aria-pressed=true] .statement-bar i{opacity:1}
 @media(max-width:345px){
  body .financial-statements.statement-one :is(th,td){padding:5px 4px!important}
- body .financial-statements.statement-one :is(th,td):first-child{width:36%!important}
 }
 }
 `

@@ -1331,6 +1331,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await height()).toBe(expanded)
       await raw.press('Enter')
       await expect.poll(height).toBe(compact)
+      // A mid-width card used to show only the left half of the most
+      // recent figure. Inspect the inner scroll box and the last date.
+      for (const w of [220,354,545,680,1104]){
+        await page.setViewportSize({width:w,height:420})
+        await expect.poll(()=>statement.evaluate((el,w)=>{
+          const box=el.querySelector('.company-financial-table-wrap')
+          const columns=[...el.querySelectorAll('thead th')].filter(c=>!c.hidden).slice(1)
+          const right=columns.at(-1)
+          return innerWidth===w && (w<545||columns.length>=2) && box.scrollWidth<=box.clientWidth+1 &&
+            right?.hasAttribute('data-current-report') && right.getBoundingClientRect().right<=box.getBoundingClientRect().right+1 &&
+            [...el.querySelectorAll('tbody td:not(:first-child):not([hidden])')].every(td=>{
+              const range=document.createRange()
+              range.selectNodeContents(td.firstChild)
+              return td.scrollWidth<=td.clientWidth+1&&range.getClientRects().length===1
+            })
+        },w)).toBe(true)
+        expect(await date.inputValue()).toBe(next.endDate)
+        const actual=await raw.locator('td:not(:first-child):visible').allTextContents()
+        expect(actual.map(x=>Number(x.replaceAll(',','')))).toEqual(d.rows.at(-1).values.slice(-1-actual.length,-1))
+      }
+      await f.locator('[data-statement-next]').click()
+      expect(await date.inputValue()).toBe(d.periods.at(-1).endDate)
+      expect(await f.locator('[data-statement-next]').isDisabled()).toBe(true)
     })
   },30000)
 
