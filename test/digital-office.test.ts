@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { memberName, type Identity } from '../packages/digital-efund/src/identity'
 import { officeFixture } from './digital-office-fixture'
 import { OfficeDrafts, OfficeSessions } from '../src/preload/app-factory/digital-office'
@@ -148,6 +148,43 @@ it('updates only the current account avatar with no new send and preserves roste
   }
 })
 
+it('dates office sessions by actual activity without bumping the time on a reattach', () => {
+  const now = vi.spyOn(Date, 'now')
+  try {
+    const sessions = new OfficeSessions()
+    const blank = { version: 'login', agents: [{id:'me'}, {id:'other'}], jobs: [] }
+    const stamp = () => sessions.label('one')?.updatedAt
+    now.mockReturnValue(100)
+    sessions.project(blank, 'one', true)
+    expect(stamp()).toBe(100)
+    now.mockReturnValue(200)
+    sessions.forSession('one').write('*', '整理周报')
+    expect(stamp()).toBe(200)
+    now.mockReturnValue(300)
+    sessions.project(blank, 'two', true)
+    sessions.project(blank, 'one', true)
+    sessions.forSession('one').write('*', '整理周报')
+    expect(stamp()).toBe(200)
+    const reply = { officeSession: 'one', target: '*', text: '整理周报', created: 400,
+      parts: [{ status:'done', agent:{id:'me'}, answeredAt:500 }] }
+    sessions.project({ ...blank, jobs: [reply] }, 'two', false)
+    expect(stamp()).toBe(500)
+    expect(sessions.label('two')?.updatedAt).toBe(300)
+    sessions.project({ ...blank, jobs: [{ ...reply, reportedAt:600 }] }, 'one', false)
+    expect(stamp()).toBe(600)
+    now.mockReturnValue(700)
+    sessions.forSession('one').rememberNote({ id:'job', text:'补充交付日', revision:0, edits:[] })
+    now.mockReturnValue(800)
+    sessions.forSession('one').rememberNote({ id:'job', text:'补充交付日', revision:0, edits:[] })
+    expect(stamp()).toBe(700)
+    sessions.project({ ...blank, version:'another login' }, 'two', true)
+    expect(sessions.label('one')).toBeUndefined()
+    expect(sessions.label('two')?.updatedAt).toBe(800)
+  } finally {
+    now.mockRestore()
+  }
+})
+
 it('separates native office sessions, drafts, private inference context and plan approvals', async () => {
   const f = officeFixture()
   const sessions = new OfficeSessions()
@@ -158,13 +195,14 @@ it('separates native office sessions, drafts, private inference context and plan
     const version = body.version
     sessions.project(body, first, true)
     expect(sessions.label(second)).toBeUndefined()
-    expect(sessions.label(first)?.title).toBe('新会话 1')
+    expect(sessions.label(first)?.title).toBe('数字易方达 1')
     sessions.forSession(first).write('reader', '第一条草稿')
     sessions.forSession(first).write('*', '小组计划', ['reader', 'u1'])
     expect(sessions.project(body, second, true).unsent).toEqual([])
     sessions.forSession(second).write('reader', '第二条草稿')
-    expect(sessions.label(second)).toEqual({title:'新会话 2', status:'草稿'})
-    expect(sessions.label(first)).toEqual({title:'小组计划', status:'草稿'})
+    expect(sessions.label(second)).toMatchObject({title:'数字易方达 2', status:'草稿'})
+    expect(sessions.label(first)).toMatchObject({title:'数字易方达 1', status:'草稿'})
+    expect(sessions.sidebarSnapshot).not.toMatch(/小组计划|第一条草稿|第二条草稿/)
     async function ask(officeSession: string, text: string, count: number) {
       const request = {target:'reader', text, version, officeSession}
       const plan = (await f.request({...request, action:'plan',mode:'same'})).body.plan as {id:string}
@@ -183,6 +221,7 @@ it('separates native office sessions, drafts, private inference context and plan
     const snapshot = (await f.request({action:'status'})).body
     const a = sessions.project(snapshot,first,true)
     const b = sessions.project(snapshot,second,true)
+    expect(sessions.sidebarSnapshot).not.toMatch(/独立的一号问题|独立的二号问题|请接着一号回答/)
     expect(a.jobs).toHaveLength(2)
     expect(b.jobs).toHaveLength(1)
     expect(JSON.stringify(a)).not.toContain(second)

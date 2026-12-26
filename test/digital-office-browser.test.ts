@@ -8,12 +8,18 @@ import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 import { officeFixture } from './digital-office-fixture'
 
 const html = `<!doctype html><html lang="zh"><head><style>
+  [data-dsh-sidebar-root] { padding: 28px 14px; box-sizing: border-box; height: 100vh; font: 14px system-ui; color: #313237; background:#f5f5f6 }
+  [data-dsh-sidebar-root] strong { display: block; margin: 10px 10px 22px; font-size: 17px }
+  [data-dsh-sidebar-root] small { display: block; padding: 6px 10px; opacity: .65 }
+  [data-dsh-sidebar-root] button { display: block; width: 100%; margin: 2px 0; padding: 9px 10px; border: 0; border-radius: 8px; color: inherit; background: transparent; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; cursor: pointer }
+  [data-dsh-sidebar-root] button:hover,[data-dsh-sidebar-root] button[aria-current=true] { background: color-mix(in srgb,currentColor 9%,transparent) }
+  :is(html[data-odyssey-theme=dark],body[data-ds-dark-theme]) [data-dsh-sidebar-root] { color: #e0e0e1; background: #161616 }
   #odyssey-right-workspace-panel { background: #f2f2f2 }
   html[data-odyssey-theme=dark] #odyssey-right-workspace-panel,
   html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] #odyssey-right-workspace-panel { background: #1f1f1f }
 </style></head><body style="margin:0">
-  <aside data-dsh-sidebar-root style="width:60px"></aside>
-  <main class="pI_x6G_centerCol" style="position:absolute;left:60px;right:400px;top:6px;height:888px">
+  <aside data-dsh-sidebar-root style="width:220px"><strong>EWork Odyssey</strong><small>工作区</small><nav></nav></aside>
+  <main class="pI_x6G_centerCol" style="position:absolute;left:220px;right:400px;top:6px;height:888px">
     <article class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article>
   </main>
   <aside id="odyssey-right-workspace-panel" style="position:fixed;right:0;top:0;width:390px;height:900px">
@@ -25,6 +31,7 @@ const html = `<!doctype html><html lang="zh"><head><style>
     </section>
   </aside></body></html>`
 const main = `
+import { projectDigitalOfficeSessions } from './scripts/lib/digital-office-sidebar.mjs'
 import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
@@ -58,26 +65,38 @@ const personal = officeTwin({
     throw Error('unexpected profile request')
   }
 })
-mountAppFactory(document, host, () => '', personal)
+const factory = mountAppFactory(document, host, () => '', personal)
 mountWorkspaceTopbarStyles(document)
 // Supply the same bindings that the native workspace publishes. The allocation
 // and blank-session rules themselves are covered in resident-conversations.
 const catalog = []
+function renderSessions() {
+  const current = document.body.dataset.appFactoryChatSession
+  const {byId} = projectDigitalOfficeSessions({
+    current, byId: Object.fromEntries(catalog.map(row=>[row.id,row]))
+  },JSON.parse(factory.officeSessionRows()))
+  const visible = Object.values(byId).filter(row => !row.blank || row.id === current).sort((a,b)=>b.updatedAt-a.updatedAt)
+  document.querySelector('[data-dsh-sidebar-root] nav').replaceChildren(...visible.map(row=>{
+    const button = document.createElement('button')
+    button.dataset.session = row.id
+    button.dataset.updated = row.updatedAt
+    button.textContent = row.title
+    button.setAttribute('aria-current', String(row.id === current))
+    button.onclick = () => selectSession(row.id)
+    return button
+  }))
+}
 function selectSession(sessionId) {
   if (!sessionId) {
     sessionId = 'session-' + crypto.randomUUID()
-    catalog.unshift({id:sessionId,title:'应用会话',updatedAt:Date.now()})
+    catalog.unshift({id:sessionId,title:catalog.length ? '' : '新应用',blank:true,updatedAt:Date.UTC(2020,0,1)})
   }
   document.body.dataset.appFactoryChatSession = sessionId
   document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId}}))
+  renderSessions()
 }
+document.addEventListener('sherlock:digital-office-sessions',renderSessions)
 selectSession()
-document.addEventListener('sherlock:app-factory-chat-catalog-request',event=>{
-  document.dispatchEvent(new CustomEvent('sherlock:app-factory-chat-catalog',{
-    detail:{requestId:event.detail.requestId,entries:catalog}
-  }))
-})
-document.addEventListener('sherlock:app-factory-open-chat',event=>selectSession(event.detail.sessionId))
 mountSessionWorkspaceViewShortcuts(document,()=>{},undefined,mode=>{
   if(mode!=='app-factory') throw Error('wrong session mode')
   selectSession()
@@ -271,7 +290,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const history = page.getByRole('button', { name: '会话历史', exact: true })
     await addSession.waitFor()
     expect(await addSession.count()).toBe(1)
-    expect(await history.isVisible()).toBe(true)
+    expect(await history.count()).toBe(0)
     await settings.hover()
     await settings.locator('[data-render="model"] img').waitFor()
     expect(await settings.evaluate((el: HTMLButtonElement) => {
@@ -285,10 +304,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
         strip.offsetHeight / cell.offsetHeight]
     })).toEqual([true, 'rgba(0, 0, 0, 0)', 'none', 6, 1])
     const settingsRect = await settings.boundingBox()
-    const historyRect = await history.boundingBox()
     const plusRect = await addSession.boundingBox()
-    expect(settingsRect.x + settingsRect.width).toBeLessThanOrEqual(historyRect.x + 1)
-    expect(historyRect.x + historyRect.width).toBeLessThanOrEqual(plusRect.x + 1)
+    expect(settingsRect.x + settingsRect.width).toBeLessThanOrEqual(plusRect.x + 1)
     await capture('twin-entry')
     const ownPortrait = scene.locator('#portraits svg').first()
     const initialPortrait = await ownPortrait.getAttribute('data-figure')
@@ -546,30 +563,24 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await thread.locator('[data-candidate=u1]').uncheck()
     await thread.locator('[data-act=use-pick]').click()
     await participants.filter({hasText:'小组 2 位'}).waitFor()
-    await history.click()
-    const sessionRows = page.getByRole('menuitemradio')
-    await sessionRows.nth(1).waitFor()
-    expect(await sessionRows.first().innerText()).toContain('新会话 2')
-    await sessionRows.nth(1).click()
+    const sessionRows = page.locator('[data-dsh-sidebar-root] nav button')
+    const firstRow = page.locator('[data-session="' + oldSession + '"]')
+    const secondRow = page.locator('[data-session="' + secondSession + '"]')
+    await secondRow.filter({hasText:'数字易方达 2 · 草稿'}).waitFor()
+    expect(await sessionRows.count()).toBe(2)
+    expect(await sessionRows.evaluateAll((items: HTMLButtonElement[]) =>
+      items.every(item => Number(item.dataset.updated) >= Date.now()))).toBe(true)
+    await firstRow.click()
     await participants.filter({hasText:'全体 3'}).waitFor()
-    await history.click()
-    await sessionRows.first().click()
+    await secondRow.click()
     await participants.filter({hasText:'小组 2 位'}).waitFor()
     expect(await entry.inputValue()).toBe('')
     const otherTopic = '讨论周一例会的议程与负责人'
     await entry.fill(otherTopic)
-    await history.click()
-    await sessionRows.nth(1).waitFor()
-    const selectedRow = sessionRows.first()
-    await selectedRow.filter({hasText: otherTopic}).waitFor()
-    expect(await selectedRow.getAttribute('aria-checked')).toBe('true')
-    expect(await selectedRow.evaluate((el: HTMLElement) => {
-      const label = el.querySelector<HTMLElement>('.af-menu-label')!
-      const when = el.querySelector('time')!
-      return label.scrollWidth <= label.clientWidth && label.getBoundingClientRect().bottom <= when.getBoundingClientRect().top
-    })).toBe(true)
-    await capture('session-history')
-    await sessionRows.nth(1).click()
+    expect(await secondRow.getAttribute('aria-current')).toBe('true')
+    expect((await sessionRows.allInnerTexts()).join(' ')).not.toMatch(/小北的单聊草稿|全体协作草稿|周一例会/)
+    await capture('sidebar-sessions')
+    await firstRow.click()
     await expect.poll(session).toBe(oldSession)
     await expect.poll(() => entry.inputValue()).toBe('全体协作草稿')
     await selectAgent('u1')
@@ -811,15 +822,14 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await pane.locator('#adjust').click()
     await selectAgent('reader')
     expect(await text.inputValue()).toBe('')
-    await history.click()
-    await sessionRows.first().click()
+    expect(await firstRow.getAttribute('aria-current')).toBe('true')
+    await secondRow.click()
     await expect.poll(session).toBe(secondSession)
     await expect.poll(() => entry.inputValue()).toBe(otherTopic)
     await participants.filter({hasText:'小组 2 位'}).waitFor()
     expect(await pane.locator('.amendment').count()).toBe(0)
     expect(await scene.locator('#quick-reply').isVisible()).toBe(false)
-    await history.click()
-    await sessionRows.nth(1).click()
+    await firstRow.click()
     await expect.poll(() => entry.inputValue()).toBe('这段建议还没有提交')
     await pane.locator('#adjust').click()
     expect(await pane.locator('#assignments textarea').last().inputValue()).toBe('调整还没有提交')

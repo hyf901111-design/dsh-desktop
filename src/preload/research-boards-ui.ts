@@ -111,6 +111,7 @@ export { selectionNodeReady } from './research-board-presentation'
 import { boardOnlySession, boardRequestPresentation, boardEditTime, boardTaskStatus, boardTaskAttempts, boardMembers, boardEntryActions, boardAvatarBackground } from './research-board-presentation'
 export { followResearchConversation } from './research-conversation-follow'
 import { taskFailureMessage } from '../../packages/dsh-research-collaboration/protocol.js'
+import { projectDigitalOfficeSessions } from '../../scripts/lib/digital-office-sidebar.mjs'
 import { flushSpreadsheetBeforeSessionChange } from '../../scripts/lib/sidebar-session-recency.mjs'
 import {
   selectedBoardSession,
@@ -294,6 +295,12 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     () => win.dispatchEvent(new win.Event('sherlock-sidebar-skin')))
   doc.addEventListener('sherlock:knowledge-identity-changed', appSessions.reset)
   cleanups.push(() => { appSessions.reset(); doc.removeEventListener('sherlock:knowledge-identity-changed', appSessions.reset) })
+  // Recent views and search read the registry directly, outside SessionTree.
+  const sidebarSessions = () => {
+    const list = deps.sessions.list.getSnapshot()
+    const office = (win as any).dshDesktop?.appFactoryOfficeSessions?.()
+    return !office || office === '[]' ? list : projectDigitalOfficeSessions(list, JSON.parse(office))
+  }
   const sidebarEdits = trackSidebarEdits(doc, notify)
   cleanups.push(sidebarEdits.dispose)
   const view = (id?: string): BoardView | null =>
@@ -2026,7 +2033,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     sessionListLoading: () => deps.sessions.list.getSnapshot().phase === 'pending',
     appSessionsLoading: appSessions.loading,
     recentSessions(english: boolean, app?: NavigationApp) {
-      const sessions = deps.sessions.list.getSnapshot(), workspace = deps.workspaces.list.getSnapshot()
+      const sessions = sidebarSessions(), workspace = deps.workspaces.list.getSnapshot()
       const workspaceRows = (win as any).__sherlockWorkspaceSidebarSkin?.recentWorkspaceSessions?.(sessions, workspace, english) ?? []
       const excluded = new Set<string>(workspace.archivedSessionIds)
       const rows = recentSidebarRows(visibleBoardState(), workspaceRows,
@@ -2046,7 +2053,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         : undefined
       return appSessions.rows(rows, app, id => sessions.byId[id]?.projectionValues?.sessionListMetadata, activeId)
     },
-    searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
+    searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), sidebarSessions().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
     messagingSearch: bridge.messagingSearch,
     async searchHistory(query: string) {
       const result = await bridge.searchHistory?.(query)
@@ -2061,7 +2068,12 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     subscribeSearch(listener: () => void) {
       listeners.add(listener)
       const off = deps.workspaces.list.subscribe(listener)
-      return () => { listeners.delete(listener); off() }
+      doc.addEventListener('sherlock:digital-office-sessions', listener)
+      return () => {
+        listeners.delete(listener)
+        off()
+        doc.removeEventListener('sherlock:digital-office-sessions', listener)
+      }
     },
     async openSearchSession(id: string) {
       const turn = ++navigation, selected = selectionIntent()

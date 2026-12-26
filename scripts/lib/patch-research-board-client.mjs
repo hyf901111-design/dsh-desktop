@@ -15,6 +15,7 @@ import { patchFigmaFinalCanvas } from './figma-canvas-client.mjs'
 import { patchFigmaFilePreview } from './figma-file-preview-client.mjs'
 import { patchIntegrationSkillComposer } from './patch-integration-skill-composer.mjs'
 import {patchSidebarSessionExperience} from './sidebar-session-recency.mjs'
+import {patchDigitalOfficeSidebar} from './digital-office-sidebar.mjs'
 import { readSidebarViewMode, writeSidebarViewMode, sidebarViewKey } from '../../src/shared/sidebar-session-storage.mjs'
 import {patchSkillConversationPresentation,patchSkillWorkspacePresentation,patchSkillToolPresentation} from './skill-presentation.mjs'
 import { build } from 'esbuild'
@@ -1020,6 +1021,10 @@ function installDirectoryActions(source) {
 }
 
 export function patchResearchBoardWorkspace(source) {
+  return patchDigitalOfficeSidebar(patchWorkspaceSidebar(source))
+}
+
+function patchWorkspaceSidebar(source) {
   source = patchWorkspaceResearchPresence(source)
   source = patchAppDirectory(patchDirectoryWorkspace(source))
   if (!source.includes('directory?.activeConversation')) {

@@ -1,4 +1,3 @@
-import { browserIcons } from '../browser/icons'
 import { mountDigitalOffice, OfficeSessions, type OfficeSettings } from './digital-office'
 import type { OfficePages } from '../../shared/digital-office'
 import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
@@ -105,7 +104,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let pendingPreview: Promise<void> = Promise.resolve()
   const iconRequests = new Set<AbortController>()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
-  const officeSessions = new OfficeSessions()
+  const officeSessions = new OfficeSessions(() => {
+    doc.dispatchEvent(new win.Event('sherlock:digital-office-sessions'))
+  })
   let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
@@ -229,8 +230,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   function showProjectConversations(anchor: HTMLButtonElement, p: ProjectDraft) {
     return factoryConversationMenu(doc, anchor, {
       projectId:p.id, current:()=>current(p), editorMenu, close:closeDialog,
-      conversations:ids=>conversations(p.id,ids), bind:id=>bindConversation(p.id,id), report,
-      office: installedOffices.has(p) ? { label:id=>officeSessions.label(id), show:()=>officePreview?.show() } : undefined
+      conversations:ids=>conversations(p.id,ids), bind:id=>bindConversation(p.id,id), report
     })
   }
   function dialog(title: string, returnTo?: HTMLElement, canDismiss = () => true) {
@@ -561,18 +561,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       heading.append(icon,title)
       if(p.hideBackButton!==true)mountRunBack()
       header.append(heading)
-      if (office) {
-        header.dataset.officeSessions = p.id
-        const history = button('', () => showProjectConversations(history, p), 'af-office-history')
-        history.setAttribute('aria-label', '会话历史')
-        history.title = '会话历史'
-        configureFactoryMenuButton(history)
-        const clock = el('i')
-        clock.setAttribute('aria-hidden', 'true')
-        clock.style.maskImage = 'url("' + browserIcons.history + '")'
-        history.append(clock)
-        header.append(history)
-      } else if (p.id !== troyAppId) header.append(managementButton(p))
+      if (office) header.dataset.officeSessions = p.id
+      else if (p.id !== troyAppId) header.append(managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
       draftHeader(p,next)
@@ -1311,6 +1301,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
     conversations, bindConversation, restoreConversation, sidebarProjects, openSidebarProject,
+    officeSessionRows: () => officeSessions.sidebarSnapshot,
     playDocumentCompareDemo: runDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()

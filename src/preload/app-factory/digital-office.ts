@@ -162,13 +162,16 @@ type MeetingNote = {
   edits: { agent: string; brief: string }[]
 }
 export class OfficeDrafts {
+  constructor(private readonly changed: () => void = () => {}) {}
   private version = ''
+  private modified = 0
   private recipients = new Set<string>()
   private texts = new Map<string, string>()
   private group?: string[]
   private note?: MeetingNote
   clear() {
     this.version = ''
+    this.modified = 0
     this.recipients.clear()
     this.texts.clear()
     this.group = undefined
@@ -179,6 +182,7 @@ export class OfficeDrafts {
     if (body.version !== this.version) {
       this.clear()
       this.version = body.version
+      this.modified = Date.now()
       this.recipients.add('*')
       for (const agent of body.agents) this.recipients.add(agent.id)
     }
@@ -187,8 +191,8 @@ export class OfficeDrafts {
       body.unsentMembers = this.group?.slice()
     }
   }
-  get topic() {
-    return this.texts.get('*')?.trim()
+  get updatedAt() {
+    return this.modified
   }
   get hasDraft() {
     return !!(this.texts.size || this.note || this.group)
@@ -201,9 +205,13 @@ export class OfficeDrafts {
     )) return
     // A confirmed subset is a recipient choice even before typing. Never
     // broaden it to the entire office on an empty-draft session switch.
+    if ((this.texts.get(target) ?? '') === text &&
+        (target !== '*' || JSON.stringify(this.group) === JSON.stringify(members))) return
+    this.modified = Date.now()
     if (target === '*') this.group = members?.slice()
     if (text) this.texts.set(target, text)
     else this.texts.delete(target)
+    this.changed()
   }
   // The scene may have closed while waiting for the confirmed send to
   // finish. Remove only the submitted draft, never a newer edit or account.
@@ -218,6 +226,7 @@ export class OfficeDrafts {
       this.group = undefined
     }
     this.texts.delete(job.target)
+    this.changed()
   }
   rememberNote(note: MeetingNote) {
     if (
@@ -233,7 +242,15 @@ export class OfficeDrafts {
       )
     )
       return
-    this.note = note.text || note.edits.length ? note : undefined
+    const next = note.text || note.edits.length ? note : undefined
+    const previous = this.note
+    if (!previous && !next) return
+    if (previous && next && previous.id === next.id && previous.revision === next.revision &&
+        previous.text === next.text && previous.edits.length === next.edits.length &&
+        previous.edits.every((edit, i) => edit.agent === next.edits[i]?.agent && edit.brief === next.edits[i]?.brief)) return
+    this.modified = Date.now()
+    this.note = next
+    this.changed()
   }
   noteFor(job: { id: string; interventions?: unknown[] }) {
     if (this.note?.id !== job.id) return
@@ -244,11 +261,16 @@ export class OfficeDrafts {
 
 type OfficeJob = {
   officeSession?: string
+  created: number
+  reportedAt?: number
+  assignedAt?: number
+  interventions?: { at: number }[]
+  discussion?: { answeredAt?: number }[]
   target: string
   text: string
   round?: string
   writing?: boolean
-  parts: { status: string; agent: { id: string; name: string } }[]
+  parts: { status: string; agent: { id: string; name: string }; answeredAt?: number }[]
 }
 
 const pending = (job: OfficeJob, status: string) =>
@@ -260,15 +282,34 @@ export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
   private version = ''
   private jobs: OfficeJob[] = []
+  private sidebar = '[]'
+  constructor(private readonly changed: () => void = () => {}) {}
+  // Stable scalar for React's external store across Electron's context bridge.
+  // Never project unsent text, private messages, recipients or meeting notes.
+  get sidebarSnapshot() { return this.sidebar }
+  private publish = () => {
+    const ids = new Set([...this.drafts.keys(), ...this.jobs.map(job => job.officeSession)])
+    const rows = []
+    for (const id of ids) {
+      if (!id) continue
+      const label = this.label(id)
+      if (label) rows.push({ id, ...label })
+    }
+    const snapshot = JSON.stringify(rows)
+    if (snapshot === this.sidebar) return
+    this.sidebar = snapshot
+    this.changed()
+  }
   clear() {
     for (const drafts of this.drafts.values()) drafts.clear()
     this.drafts.clear()
     this.jobs = []
     this.version = ''
+    this.publish()
   }
   forSession(id: string) {
     let drafts = this.drafts.get(id)
-    if (!drafts) this.drafts.set(id, drafts = new OfficeDrafts())
+    if (!drafts) this.drafts.set(id, drafts = new OfficeDrafts(this.publish))
     return drafts
   }
   label(id: string) {
@@ -280,11 +321,20 @@ export class OfficeSessions {
     const index = [...this.drafts.keys()].filter(Boolean).indexOf(id) + 1
     const team = tasks.find(job => job.target === '*')
     const peer = tasks[0]?.parts[0]?.agent
-    const title = (team?.text ?? drafts?.topic)?.replace(/\s+/g, ' ').trim().slice(0, 48) ||
-      (peer ? '与' + peer.name + '的对话' : index ? '新会话 ' + index : '新会话')
+    const title = team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
+      (peer ? '与' + peer.name + '的对话' : index ? '数字易方达 ' + index : '数字易方达')
     const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
     const status = active ? '进行中' : drafts?.hasDraft ? '草稿' : undefined
-    return { title, status }
+    // A native session can predate this sign-in and does not record office
+    // traffic. Count only local edits and events belonging to this session.
+    let updatedAt = drafts?.updatedAt ?? 0
+    for (const task of tasks) {
+      updatedAt = Math.max(updatedAt, task.created, task.assignedAt ?? 0, task.reportedAt ?? 0,
+        task.interventions?.at(-1)?.at ?? 0)
+      for (const part of task.discussion ?? []) updatedAt = Math.max(updatedAt, part.answeredAt ?? 0)
+      for (const part of task.parts) updatedAt = Math.max(updatedAt, part.answeredAt ?? 0)
+    }
+    return { title, status, updatedAt }
   }
   project(body: Record<string, unknown>, id: string, restore: boolean): Record<string, unknown> {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
@@ -304,6 +354,7 @@ export class OfficeSessions {
     // Never give either document the other sessions' messages or IDs.
     const result = { ...body, jobs, elsewhere: Array.from(elsewhere) }
     this.forSession(id).bind(result, restore)
+    this.publish()
     return result
   }
 }
