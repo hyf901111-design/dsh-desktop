@@ -101,6 +101,9 @@ export class Projector {
       if (opts.signal.aborted) return
       map = texture
       map.colorSpace = T.SRGBColorSpace
+      // loadeddata already has a decoded frame. A movie paused before the
+      // next video frame callback would otherwise keep a black texture.
+      map.needsUpdate = true
       this.screen.project(map, w / h)
       this.loaded = true
       this.update()
@@ -110,9 +113,7 @@ export class Projector {
       photo.addEventListener(
         'load',
         () => {
-          const texture = new T.Texture(photo)
-          texture.needsUpdate = true
-          frame(texture, photo.naturalWidth, photo.naturalHeight)
+          frame(new T.Texture(photo), photo.naturalWidth, photo.naturalHeight)
         },
         opts,
       )

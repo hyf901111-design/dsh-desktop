@@ -180,12 +180,14 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       const canvas = document.createElement('canvas')
       canvas.width = 240
       canvas.height = 135
+      const pen = canvas.getContext('2d')!
+      pen.fillStyle = '#fc8e44'
+      pen.fillRect(0, 0, canvas.width, canvas.height)
       const stream = canvas.captureStream(15)
       const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
       const data: Blob[] = []
       recorder.ondataavailable = (e) => data.push(e.data)
       const stopped = new Promise<void>((res) => (recorder.onstop = () => res()))
-      const pen = canvas.getContext('2d')!
       recorder.start()
       for (let i = 0; i < 20; i++) {
         pen.fillStyle = i % 2 ? '#319cff' : '#fc8e44'
@@ -201,6 +203,23 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       process.env.OFFICE_FILM || { name: '验片.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) },
     )
     await scene.locator('#cinema[data-loaded]').waitFor()
+    if (!process.env.OFFICE_FILM) {
+      // Pause as soon as the first frame is ready. Both colours in this
+      // clip are saturated. An uninitialised video texture is solid black.
+      await view.press('Space')
+      await scene.locator('#cinema[data-loaded]:not([data-playing])').waitFor()
+      const saturated = await tab.evaluate(async (url: string) => {
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.drawImage(image, Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1, 0, 0, 1, 1)
+        const [r, , b] = ctx.getImageData(0, 0, 1, 1).data
+        return Math.abs(r! - b!) > 120
+      }, 'data:image/png;base64,' + (await view.screenshot()).toString('base64'))
+      expect(saturated).toBe(true)
+      await view.press('Space')
+    }
     await shots('project')
     await scene.locator('#film-sound').click()
     await expect
