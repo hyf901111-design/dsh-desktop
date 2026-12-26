@@ -61,7 +61,14 @@ export function createResearchGrid() {
         const responsive=band[0].responsiveOrder!==undefined;
         for(const row of splitRow(band.sort((a,b)=>a.x-b.x),minWidth)){
           const widths=fitWidths(row,row.map(minWidth));let x=0
-          const cards=row.map((c,i)=>{const placed={...c,x,y:top,w:widths[i],h:height(c)};x+=placed.w;return placed})
+          // Width-specific content reports belong to the displayed frame.
+          // A saved half-column may now occupy a full row after splitting.
+          const cards=row.map((c,i)=>{
+            const placed={...c,x,y:top,w:widths[i]}
+            placed.h=height(placed)
+            x+=placed.w
+            return placed
+          })
           const h=Math.max(...cards.map(c=>c.h))
           for(const card of cards)result.set(card.id,responsive?card:{...card,h})
           top+=h
