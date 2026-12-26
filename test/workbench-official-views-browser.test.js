@@ -780,6 +780,81 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_DAILY_QUOTES)('keeps same-day measures paired with the exact security through paging and source sort',async()=>{
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_DAILY_QUOTES)){
+      const saved=JSON.parse(readFileSync(file,'utf8'))
+      expect(saved.plan.dataMode).not.toBe('simulated')
+      const artifact=saved.cards.map(c=>typeof c.output==='string'?JSON.parse(c.output):c.output)
+        .find(o=>readTemplateModel(o)?.data.rows?.length>20&&readTemplateModel(o)?.data.columns?.includes('收盘价(元)'))
+      const {data}=readTemplateModel(artifact)
+      expect(data.sources.some(s=>/tushare.*fund_daily/i.test(s.label))).toBe(true)
+      const {rows,columns}=data
+      const days=[...new Set(rows.map(r=>r[0]))].sort()
+      const amount=columns.indexOf('成交额(亿元)')>=0?columns.indexOf('成交额(亿元)'):columns.indexOf('成交额(千元)')
+      await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const host=f.locator('[data-dated-reader="daily-quotes"]')
+        const tabs=host.locator('[role=tab]'),sel=host.locator('.time select')
+        await page.setViewportSize({width:312,height:467})
+        await sel.waitFor({state:'visible'})
+        expect(await tabs.first().getAttribute('aria-selected')).toBe('true')
+        await page.setViewportSize({width:1140,height:568})
+        await f.locator('.market-table-wrap').waitFor({state:'visible'})
+        await page.setViewportSize({width,height:416})
+        await tabs.first().click()
+        expect(await sel.locator('option').allTextContents()).toEqual(days)
+        const check=async(day)=>{
+          expect(await sel.inputValue()).toBe(day)
+          const a=rows.filter(r=>r[0]===day)
+          const b=await host.locator('.quote').evaluateAll(items=>items.map(r=>
+            ['code','name','close','change','amount'].map(k=>r.querySelector('.'+k).textContent)))
+          expect(b).toEqual(a.map(r=>[r[1],r[2],r[columns.indexOf('收盘价(元)')],r[columns.indexOf('涨跌幅(%)')],r[amount]].map(String)))
+        }
+        await check(days.at(-1))
+        const plot=host.locator('.plot button')
+        expect(await plot.count()).toBe(days.length)
+        await plot.last().press('Home')
+        await check(days[0])
+        await tabs.last().click()
+        const table=f.locator('.market-table-wrap')
+        const chosen=table.locator('tbody tr[aria-selected=true]')
+        expect((await chosen.locator('td').allTextContents())[0]).toBe(days[0])
+        await tabs.first().click()
+        await plot.first().press('End')
+        await check(days.at(-1))
+        await host.locator('.time button').first().click()
+        await check(days.at(-2))
+        await sel.selectOption(days[0])
+        await check(days[0])
+        expect(await host.locator('.time button').first().isDisabled()).toBe(true)
+        for(const x of [216,274,312,344,401,455,493,532,699,957,width]){
+          await page.setViewportSize({width:x,height:481})
+          const dims=await host.evaluate(el=>{
+            const root=el.shadowRoot
+            const rect=k=>root.querySelector(k).getBoundingClientRect()
+            const box=rect('.bar')
+            return [rect('.views').left-box.left,box.right-rect('.time').right,
+              ...[...root.querySelectorAll('.quote,.name,.code,.amount,.change,.close,.bar,.fields')].map(n=>n.scrollWidth-n.clientWidth)]
+          })
+          expect(Math.max(...dims.map(Math.abs)),'width '+x).toBeLessThanOrEqual(1)
+        }
+        await sel.selectOption(days.at(-1))
+        await host.locator('.quote').last().click()
+        const entry=rows.filter(r=>r[0]===days.at(-1)).at(-1)
+        await tabs.first().press('ArrowRight')
+        const list=f.locator('.market-table-wrap')
+        const selected=list.locator('tbody tr[aria-selected=true]')
+        expect(await selected.locator('td').allTextContents()).toEqual(entry.map(String))
+        await list.locator('thead button[data-column]').nth(amount).click()
+        const target=list.locator('tbody tr:visible').nth(1)
+        const original=await target.locator('td').allTextContents()
+        await target.locator('td').first().click()
+        await tabs.last().press('ArrowLeft')
+        await check(original[0])
+        expect(await host.locator('.quote[aria-pressed=true] .code').textContent()).toBe(original[1])
+      })
+    }
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)('uses only the reported session days and previous sessions in calendar and table views',async()=>{
     for(const file of JSON.parse(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)){
       const saved=JSON.parse(readFileSync(file,'utf8'))

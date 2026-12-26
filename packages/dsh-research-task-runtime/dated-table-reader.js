@@ -1,3 +1,4 @@
+import { dailyQuotes } from './daily-quote-reader.js'
 import { datedView } from './dated-measurements.js'
 import { tradingCalendar } from './trading-calendar-reader.js'
 import { tableReaderControls, installTableReader } from './source-table-reader.js'
@@ -15,6 +16,8 @@ export function enhanceDatedTable(html){
  if(model?.version==='21m-20260923-v1'&&model.data){
   const calendar=tradingCalendar(html,encoded,model)
   if(calendar!==html)return calendar
+  const daily=dailyQuotes(html,encoded,model)
+  if(daily!==html)return daily
  }
  if(model?.templateId!=='market.table'||model.version!=='21m-20260923-v1'||model.reading||
     model.data?.version!==1||model.data.exploration)return html
