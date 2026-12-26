@@ -656,7 +656,7 @@ function taskAssignment(phrase: string) {
 }
 
 const taskAddress=/^(?:(?:哎呀?|嗯|哎|诶|哦|嘿|好|来|帮个忙|你帮我|帮忙|[你您]|麻烦你?|帮我|给我|请你?|这边|快点?|赶紧|立刻|直接|现在就?|先)[，, ]*){0,5}/u
-const nextCondition=/^[，, ]*(?:接着再?|然后再?|再|顺便|同时|并且)?[，, ]*(?:帮我|给我|替我){0,2}/u
+const nextCondition=/^[，, ]*(?:接着再?|然后再?|再|顺便|同时|并且|我(?:还)?(?:想|要)再(?=帮我|给我|替我|搜|检索|查找))?[，, ]*(?:帮我|给我|替我){0,2}/u
 const conditionsEnd=/(?:[，, ]*(?:就好|就行|谢谢你?|现在就做|马上就做|[吧呗啊])){1,2}$/u
 
 // Only the short colloquial verb 搜 can absorb a separate 下. A

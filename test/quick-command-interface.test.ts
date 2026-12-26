@@ -77,6 +77,32 @@ it('applies a spoken filter and its following lookup together even without a com
   }finally{await page.close()}
 })
 
+it('joins first-person follow-up searches to the selected task filter without changing a disputed field', async () => {
+  const { page, run, get } = await fixture()
+  try {
+    const search = page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    await run('搜索值班')
+    const first = '把状态改成已开启'
+    const find = '我想再搜一下远程项目'
+    for (const other of [first, first + find + '先别动', first + find + '吗？', first + find.replace('远程','远洋'),
+      first.replace('已开启','已完成') + find, first + '我不想再搜一下远程项目']) {
+      for (const [a,b] of [[first + '，' + find,other],[other,first + find]] as const) {
+        await run(a,b).catch(() => {})
+        expect((await get({})).selected,other).toMatchObject({status:'paused',type:'component'})
+        expect(await search.inputValue(),other).toBe('值班')
+      }
+    }
+    await run(first + '，' + find + '。',first + find)
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await search.inputValue()).toBe('远程项目')
+    const all = '类型设为全局任务，我还要再检索下周排班'
+    await run(all,all.replace('，',''))
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'global'})
+    expect(await search.inputValue()).toBe('下周排班')
+  } finally { await page.close() }
+})
+
 it('does not turn an unconfirmed second search into a filter followed by a report',async()=>{
   const {page,run,get,probe,navigate}=await fixture()
   try {
