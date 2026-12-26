@@ -281,6 +281,54 @@ it.runIf(priceSplit)('keeps the verified comparison after a denied guide and joi
 
 // Use a recorded first handoff (including original call IDs and any
 // subsequent rejected creates). No rows or source responses are invented.
+const pairedBatch=process.env.EWORK_VERIFY_PAIRED_BATCH
+it.runIf(pairedBatch)('submits one matched pair with the original page order only while the complete read batch is current',async()=>{
+ const {request,schemas,events,reader,reads,records}=receipt(pairedBatch)
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const before=JSON.stringify(events)
+ const quote=records.find(r=>r.args.source==='tencent-quotes').response
+ const offer=financialPagesOffer(request,records,reader.name)
+ const {pagesPlan}=offer.suggestion
+ const ledger=offer.views.find(v=>v.id==='income-ledger').artifact
+ const years=[...new Set(ledger.rows.map(r=>r[1]))].sort()
+ const discovery=statementDiscoveryContext({},schemas,request,reader)
+ expect(discovery.system).toContain(years[0]+'–'+years.at(-1)+' 年合并年报')
+ expect(discovery.system).toContain('年报不自动更新')
+ const {registerFundHandoff}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const hooks=new Map(),handoff=registerFundHandoff({on:(k,v)=>{hooks.set(k,v);return()=>hooks.delete(k)}})
+ const wire=bindingPlanningContext({messages},schemas,offer.views,offer.hint,offer.suggestion,true)
+ const stream=plan=>hooks.get('llm/stream')(plan,()=>null)
+ const plan=(prior=events,calls=reads,id=messages[0].id,current=()=>true)=>
+  projectFilingResults(wire,offer,calls,prior,reader.name,id,{prepare:handoff.prepare,current})
+ try{
+  const once=plan(),blocks=[]
+  for await(const chunk of stream(once))if(chunk.type==='block-end')blocks.push(chunk.block)
+  expect(stream(once)).toBeNull()
+  expect(blocks).toHaveLength(2)
+  expect(blocks[0].text).toContain(quote.dataTime)
+  expect(blocks[0].text).toContain(ledger.rows.length+' 份')
+  expect(blocks[0].text).not.toMatch(/已创建|已更新|已绑定|已刷新/u)
+  expect(blocks[1].name).toBe('research_workbench_create')
+  const args=JSON.parse(blocks[1].arguments)
+  expect(args).toEqual(pagesPlan)
+  const expanded=expandWorkbenchBindings(args,request,records,reader.name)
+  const full=validateWorkbench({...expanded,requestId:'verified-pages',originalRequest:request})
+  const price=pagesPlan.panels.findIndex(p=>p.binding==='equity-prices')
+  expect(full.panels[price].publicData.intervalMinutes).toBeGreaterThan(0)
+  expect(full.panels[1-price].publicData).toBeUndefined()
+  expect(full.panels[1-price].artifact.rows).toEqual(ledger.rows)
+  expect(stream(plan(events.slice(0,-1)))).toBeNull()
+  expect(stream(plan(events,reads.slice(1)))).toBeNull()
+  expect(stream(plan(events,reads,messages.at(-1).id))).toBeNull()
+  expect(stream(plan(events,reads,messages[0].id,()=>false))).toBeNull()
+  expect(stream({...plan(),tools:[]})).toBeNull()
+  const signal=AbortSignal.abort()
+  expect(()=>stream({...plan(),signal})).toThrow()
+  expect(financialPagesOffer(request+'再加一页分红明细。',records,reader.name)?.views?.length??0).toBe(0)
+  expect(JSON.stringify(events)).toBe(before)
+ }finally{handoff.dispose()}
+})
+
 const planning=process.env.EWORK_VERIFY_FILING_PROJECTION
 it.runIf(planning)('shortens only the matched planning inputs and keeps all original filing evidence',()=>{
  const {request,events,records,reader,schemas,reads}=receipt(planning)

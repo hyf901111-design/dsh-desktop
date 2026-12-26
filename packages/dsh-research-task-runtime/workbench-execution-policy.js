@@ -618,13 +618,16 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         tools.some(t=>t.name==='public_data_query')) {
       const turnEvents=events.slice(currentUser+1)
       const reads=turnEvents.filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
-      if(fundCloseScope(human.text)&&(reads.length||!availableSources.length)){
-        const trusted=symbol=>tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
-          ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
-        const reader=trusted(builtinTushareRead),allowed=state.allowedTools
-        const current=()=>currentPlanning(agent)===state&&state.signal===signal&&
-          state.allowedTools===allowed&&state.projectSources&&state.directBoard&&
-          trusted(builtinTushareRead)===reader&&workbenchCreationRequest(agent.session)?.text===human.text
+      const trusted=symbol=>tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
+        ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
+      const closing=fundCloseScope(human.text)&&(reads.length||!availableSources.length)
+      const filings=/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)
+      const reader=(closing||filings)?trusted(builtinTushareRead):undefined
+      const allowed=state.allowedTools
+      const current=()=>currentPlanning(agent)===state&&state.signal===signal&&
+        state.allowedTools===allowed&&state.projectSources&&state.directBoard&&
+        trusted(builtinTushareRead)===reader&&workbenchCreationRequest(agent.session)?.text===human.text
+      if(closing){
         const planned=fundPlanningContext(request,tools,human.text,{
           reader,catalog:trusted(builtinTushareCatalog),handoff:fundHandoff,current,
           reads,observed:observedSources,events:turnEvents,messageId:human.messageId
@@ -647,16 +650,13 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         state.verifiedPrices=result!==planned
         return result
       }
-      if(/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)){
-        const reader=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
-          ctx.tools?.get?.(t.name,agent)?.[builtinTushareRead]===true)
+      if(filings){
         if(!reads.length&&!availableSources.length){
           const discovery=statementDiscoveryContext(request,tools,human.text,reader)
           if(discovery)return discovery
         }
         if(reader&&reads.length&&reads.length<=6&&observedSources?.length&&observedSources.length<5){
-          const catalog=tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
-            ctx.tools?.get?.(t.name,agent)?.[builtinTushareCatalog]===true)
+          const catalog=trusted(builtinTushareCatalog)
           const pending=statementDiscoveryContext(request,tools,human.text,reader,{
             observed:observedSources,reads,events:turnEvents,catalog,
           })
@@ -665,7 +665,9 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         const statementReads=statementOfferReads(reads,turnEvents,reader?.name)
         const eligible=!statementReads.some(e=>e.data?.name===CREATE_TOOL)
         const project=(planned,offer)=>{
-          const result=projectFilingResults(planned,offer,statementReads,turnEvents,reader?.name,human.messageId)
+          const continuation=reader&&offer.suggestion?.pagesPlan&&reads.length===statementReads.length&&
+            reads.length===observedSources?.length&&{prepare:fundHandoff.prepare,current}
+          const result=projectFilingResults(planned,offer,statementReads,turnEvents,reader?.name,human.messageId,continuation)
           state.verifiedFilings=result!==planned
           return result
         }

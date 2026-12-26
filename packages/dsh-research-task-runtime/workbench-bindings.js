@@ -555,7 +555,8 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!quote||!directory||!reader.parameters?.properties?.api_name)return
  const pages=financialPagesOffer(raw,[],reader.name)
- const report=pages?financialPageScope(raw)?.statements:raw
+ const section=pages&&financialPageScope(raw)
+ const report=section?.statements??raw
  const scope=incomeWindow(report)
  if(!scope?.compare||extraStatements.test(scope.growth?.remaining??report)||explicitCards.test(report)||
     /附件|上传|指定来源|导出|链接|样式|配色|布局|各做|分别做|分成|图表|柱状|折线|饼图|散点|地图|脚本|Excel|CSV|HTML/iu.test(raw)||
@@ -567,11 +568,10 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
   const {observed}=follow
   let prices,selected=report
   if(pages){
-   const sections=financialPageScope(raw)
-   prices=sections.prices
+   prices=section.prices
    const current=priceComparison(prices,observed)
    if(current?.suggestion?.complete!==true||!(current.views[0]?.publicData?.intervalMinutes>0))return
-   const names=expandReportGroup(report,observedEquities(prices,observed),sections.priceIndex)
+   const names=expandReportGroup(report,observedEquities(prices,observed),section.priceIndex)
    if(!names)return
    if(names!==report)selected='比较各年'+names
   }
@@ -586,7 +586,13 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  }
  const income=incomeRangeReader(reader,scope)
  if(!income)return
- return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,
+ // Restate the parsed page boundary before discovery. Do not put
+ // free-form user text or unchecked company names into the system role.
+ const parts=section?.stacked?['上方卡片','下方卡片']:['第一页','第二页']
+ const outline=section&&('这项需求包含两部分。'+parts[section.priceIndex]+'跟踪当前行情，'+
+  parts[1-section.priceIndex]+'复盘 '+scope.start+'–'+scope.end+' 年合并年报，年报不自动更新。'+
+  '按原文理解两部分的对象和指标，先核对身份和报表。行情卡的查看方式不改变年报的范围。')
+ return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,outline,
   '工作台分两步交付。第一步用同一批请求核对身份和年报。'+offer.hint,
   '这一步只取数。取数后继续创建工作台，不要停下来写报告。宿主会核验范围、科目、来源和更新方式，无需读文件、重算或运行脚本。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'
  ].filter(Boolean).join('\n')}

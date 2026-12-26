@@ -95,7 +95,7 @@ function ledgerRow(name,code,r){
  return [name,r.year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,code]
 }
 
-export function projectFilingResults(request,offer,reads,events,tool,messageId){
+export function projectFilingResults(request,offer,reads,events,tool,messageId,continuation){
  const ledger=offer?.views?.find(v=>v.id==='income-ledger')
  const {pagesPlan,complete}=offer?.suggestion??{}
  if(!ledger?.artifact?.rows?.length||!tool||
@@ -106,10 +106,13 @@ export function projectFilingResults(request,offer,reads,events,tool,messageId){
  if(filings.length!==remaining.size||remaining.size<2||remaining.size>4)return request
  const quotes=pagesPlan?reads.filter(e=>e.type==='tool/call'&&e.data.name==='public_data_query'):[]
  if(pagesPlan&&quotes.length!==1)return request
+ let matchedQuote
  const next=projectPlanningResults(request,[...filings,...quotes],events,messageId,(args,source,call)=>{
   if(call===quotes[0]){
    const view=offer.views.find(v=>v.id==='equity-prices')?.publicData
-   return quoteReceiptSummary(args,source,view,true)
+   const summary=quoteReceiptSummary(args,source,view,true)
+   if(summary)matchedQuote=source
+   return summary
   }
   const code=args?.params?.ts_code
   if(typeof code!=='string'||!remaining.delete(code))return
@@ -124,7 +127,22 @@ export function projectFilingResults(request,offer,reads,events,tool,messageId){
     note:'本次规划的核验摘要。完整原表已保留，原数、利润率、差距和披露日由组件直接读取。'}
   }
  })
- return remaining.size?request:next
+ if(remaining.size||next===request)return request
+ // Both views were selected by the complete-scope checks. Continue
+ // only an exact batch with the same issuers on both sides, never a
+ // partial, extra, retried or implicitly added tool call.
+ if(!continuation||!pagesPlan||!matchedQuote||reads.length!==filings.length+1)return next
+ const companies=new Set(all.map(row=>row[8]))
+ const dates=new Set(all.map(row=>row[1]))
+ const {dataTime,records}=matchedQuote
+ if(records.length!==companies.size||dates.size*companies.size!==all.length||
+    !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u.test(dataTime)||
+    !records.some(r=>r.time===dataTime)||records.some(r=>r.timezone!=='Asia/Shanghai'||typeof r.time!=='string'||r.time>dataTime||
+      !companies.has(r.symbol.slice(2)+'.'+r.symbol.slice(0,2).toUpperCase())))return next
+ const years=[...dates].sort()
+ const summary='腾讯财经最近报价时间为 '+dataTime+'（北京时间）。已通过 Tushare 核对 '+
+  companies.size+' 家公司 '+years[0]+'–'+years.at(-1)+' 年的 '+all.length+' 份合并年报。'
+ return continuation.prepare(next,[{name:'research_workbench_create',args:pagesPlan}],continuation.current,summary)
 }
 
 function seriesFor(entry,symbol,years){
