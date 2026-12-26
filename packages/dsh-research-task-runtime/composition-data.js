@@ -160,7 +160,21 @@ export function compositionData(data) {
  }
  if(!Array.isArray(columns)||!unique(columns)||columns.length>32||
     !Array.isArray(rows)||rows.length<2||rows.length>366||
-    rows.some(r=>!Array.isArray(r)||r.length!==columns.length||!text(r[0])))return []
+    rows.some(r=>!Array.isArray(r)||r.length!==columns.length))return []
+ // In ranked exports the ordinal occupies the first column. It is
+ // neither an entity nor a comparable measure. Resolve a unique subject
+ // independently, leaving column numbers and the original table intact.
+ const ordered=/^(?:排名|名次|rank)$/iu.test(columns[0])
+ let subject=0
+ if(ordered){
+  const names=columns.flatMap((title,i)=>/^(?:(?:证券|股票|基金|产品|公司|企业|机构|团队|项目|品牌|仓库)?(?:简称|名称)|公司|企业|机构|仓库|品牌|国家|地区|城市|品种|产品|name)$/iu.test(title)?[i]:[])
+  if(names.length!==1||rows.some((r,i)=>String(r[0])!==String(i+1)))return []
+  subject=names[0]
+  if(!unique(rows.map(r=>r[subject]))||rows.some(r=>r[subject].trim()!==r[subject]))return []
+  const times=columns.flatMap((field,i)=>/^(?:交易日(?:期)?|数据日期|报告期|日期|date)$/iu.test(field)?[i]:[])
+  if(times.some(i=>!text(rows[0][i])||rows.some(r=>r[i]!==rows[0][i])))return []
+ }
+ if(rows.some(r=>!text(r[subject])))return []
  const num=v=>{
   if(v===null||['—','来源缺失','缺测','未披露','暂无数据'].includes(v))return null
   if(finite(v))return v
@@ -169,7 +183,7 @@ export function compositionData(data) {
    if(finite(n))return n
   }
  }
- const labels=rows.map(r=>r[0])
+ const labels=rows.map(r=>r[subject])
  const time=chronological(labels)
  // A unit carried per row is evidence, not another measure. With
  // different currencies or units a common numerical axis would lie.
@@ -178,7 +192,7 @@ export function compositionData(data) {
  const measures=[]
  for(let i=1;i<columns.length;i++){
   const field=columns[i]
-  if(units.includes(i)||/代码|序号|排名|编号|证券|名称|单位|币种|日期|报告期|年度?|时间|标识|交易日|成交量（枚）|最后报价|^id$/iu.test(field))continue
+  if(i===subject||units.includes(i)||/代码|序号|排名|编号|证券|名称|单位|币种|日期|报告期|年度?|时间|标识|交易日|成交量（枚）|最后报价|^id$/iu.test(field))continue
   const v=rows.map(r=>num(r[i]))
   if(!v.every(cell)||!v.some(finite))continue
   const suffix=new Set(rows.filter((r,j)=>finite(v[j])).map(r=>String(r[i]).endsWith('%')))
@@ -194,6 +208,21 @@ export function compositionData(data) {
   measures.push({name,unit:denomination,values:v,column:i})
  }
  if(!measures.length)return []
+ // A column can lead the comparison only when both the caption and
+ // the actual sequence agree. Never infer a sort key from correlated
+ // figures in a small sample, a rounded tie or a unit in a different row.
+ let ranking
+ if(ordered){
+  if(mixed||time||measures.length<2||typeof data.title!=='string')return []
+  const title=data.title.normalize('NFKC').replace(/\s/gu,'')
+  const keys=measures.filter(m=>{
+   const label=m.name.normalize('NFKC').replace(/\s/gu,'')
+   if(!['降序','从高到低','由高到低','从大到小'].some(order=>title.includes('按'+label+order)))return false
+   return m.values.every((v,i)=>finite(v)&&(!i||m.values[i-1]>v))
+  })
+  if(keys.length!==1)return []
+  ranking={subject,metric:keys[0].column}
+ }
  // Do not assume arbitrary adjacent columns are comparable. Even when
  // units match the fields may describe different economic concepts.
  if(time) {
@@ -255,10 +284,10 @@ export function compositionData(data) {
   })}))).map(b=>({...b,column:m.column,ledger,...(m.rate&&{rate:m.rate})})))
  }
  // Prefer a comparable return to comparing unit prices across assets.
- const change=measures.findIndex(m=>/日内涨跌|涨跌幅|变化率|收益率/u.test(m.name))
+ const change=measures.findIndex(m=>ranking?m.column===ranking.metric:/日内涨跌|涨跌幅|变化率|收益率/u.test(m.name))
  if(change>0)measures.unshift(...measures.splice(change,1))
  return measures.flatMap(m=>block(m.name,m.unit,[''],labels.map((name,i)=>({name,values:[m.values[i]]})))
-  .map(d=>({...d,column:m.column})))
+  .map(d=>({...d,column:m.column,...(ranking&&{ranking})})))
 }
 
 export function compositionStats(dataset,index) {

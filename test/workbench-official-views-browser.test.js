@@ -833,6 +833,48 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },30000)
 
+  it.runIf(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)('leads with the measured ranking in ordered exports and links the retained source by name',async()=>{
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_EXCHANGE_CALENDARS)){
+      const board=JSON.parse(readFileSync(file,'utf8'))
+      expect(board.plan.dataMode).not.toBe('simulated')
+      const card=board.cards[0]
+      const artifact=typeof card.output==='string'?JSON.parse(card.output):card.output
+      const {data}=readTemplateModel(artifact)
+      const primary=data.columns.indexOf('成交额(亿元)'),key=data.columns.indexOf('证券简称')
+      const measures=compositionData(data)
+      expect(measures[0].column).toBe(primary)
+      expect(measures[0].ranking.subject).toBe(key)
+      expect(measures[0].series.map(s=>s.name)).toEqual(data.rows.map(row=>row[key]))
+      // Real rows reordered or stripped of their authoritative caption
+      // cannot establish which (if any) metric supports the ordinal.
+      expect(compositionData({...data,rows:data.rows.slice().reverse()})).toEqual([])
+      expect(compositionData({...data,title:''})).toEqual([])
+      await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const byKey=key=>host.locator('[data-key="'+key+'"]')
+        const rows=host.locator('.quote-columns .field-row')
+        expect(await rows.count()).toBe(data.rows.length)
+        expect(await host.locator('.mode').count()).toBe(3)
+        expect(await rows.locator('.field-value.bar b').allTextContents()).toEqual(data.rows.map(r=>r[primary].toFixed(2)))
+        const next=data.rows[1]
+        await rows.nth(1).click()
+        expect(await host.locator('.field-receipt dd').allTextContents()).toEqual(next.filter((_,i)=>i!==key).map(String))
+        await byKey('original').click()
+        const pane=f.locator('.market-table-wrap')
+        await expect.poll(()=>pane.locator('tr[aria-selected=true]').textContent()).toContain(next[key])
+        await pane.locator('th button[data-column]').first().click()
+        await pane.locator('tbody tr').filter({hasText:data.rows[0][key]}).locator('td').first().click()
+        await byKey('analysis').click()
+        expect(await host.locator('.field-row[aria-pressed=true]').textContent()).toContain(data.rows[0][key])
+        for(const w of [width,276,224,460]){
+          await page.setViewportSize({width:w,height:654})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          expect(await host.locator('.column-scroll').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+        }
+      })
+    }
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_FUND_TIMELINE)('keeps audit actions above short and long provider tables and identifies the selected row',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_TIMELINE,'utf8'))
     expect(board.plan.dataMode).not.toBe('simulated')
@@ -845,6 +887,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
         const calendar=f.locator('[data-dated-reader="trading-calendar"]')
         if(await calendar.count())await calendar.locator('[role=tab]').last().click()
+        const raw=f.locator('[data-reading-composition] [data-key="original"]')
+        if(await raw.count())await raw.click()
         const pane=f.locator('.market-table-wrap')
         const read=()=>pane.evaluate(el=>{
           const rect=sel=>document.querySelector(sel).getBoundingClientRect()

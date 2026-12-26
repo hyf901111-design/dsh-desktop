@@ -147,6 +147,13 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   }
   if(consolidated||included.includes('where'))suggest('trace')
  }
+ // A verified ordered export already answers one ranking question.
+ // Offer its ranking and the retained source before adding unrelated
+ // correlations or reference differences on a handful of observations.
+ if(!authored&&d.ranking&&cols.length===1&&cols[0]==='matrix'){
+  suggest('rank','rank: name bar value')
+  return choices
+ }
  // Stars beside push times answer the first question. Keep the linked
  // inspection with the count ranking instead of creating two extra tabs.
  if(!authored&&included[0]==='age'&&rows.length===2&&rows[1]==='rank: name bar value context | inspect'){

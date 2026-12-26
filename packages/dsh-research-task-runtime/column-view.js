@@ -162,7 +162,19 @@ export function columnPlan(measures,word='matrix'){
   return {m,low,high,kind}
  })
  if(word==='*')return typed
- if(word==='matrix')return typed.slice(0,5)
+ if(word==='matrix'){
+  const rank=items[0].ranking
+  if(!rank)return typed.slice(0,5)
+  const main=typed.find(c=>c.m.column===rank.metric)
+  if(!main)return []
+  const find=(name,unit)=>typed.filter(({m})=>name.test(m.name)&&m.unit===unit)
+  const prices=find(/^(?:收盘价|最新价)$/u,'元'),changes=find(/^涨跌幅$/u,'%')
+  // A quote's amount in a second unit remains in the expandable
+  // original record. Do not take two headline slots for one measure.
+  if(/^成交(?:金额|额)$/u.test(main.m.name)&&main.m.unit==='亿元'&&prices.length===1&&changes.length===1)
+   return [{...main,kind:'bar'},{...changes[0],kind:'value'},{...prices[0],kind:'value'}]
+  return [main,...typed.filter(c=>c!==main)].slice(0,5)
+ }
  const requested=word.slice(8).split(' ').map(s=>{
   const [ordinal,kind]=s.split('='),match=typed.find(c=>c.m.column===Number(ordinal))
   if(match&&['value','bar','dot','tint'].includes(kind))return {...match,kind}
@@ -212,7 +224,8 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
  }
  // Identify price/turnover lists by their fields, independent of
  // source and title. Custom column arrangements retain their own marks.
- const symbol=data.columns.findIndex(s=>/^(?:证券|产品|股票|基金)代码$/u.test(s))
+ const subject=shown[0].m.ranking?.subject??0
+ const symbol=data.columns.findIndex(s=>/^(?:证券|产品|股票|基金)?代码$/u.test(s))
  const prices=symbol>0&&shown.length===3&&shown[0].kind==='bar'&&
   /成交[额金]/u.test(shown[0].m.name)&&shown[0].m.unit==='亿元'&&
   shown[1].m.unit==='%'&&/涨跌幅/u.test(shown[1].m.name)&&/收盘价|最新价/u.test(shown[2].m.name)&&
@@ -236,7 +249,7 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
  }
  const scroll=el(group,'div','column-scroll')
  const head=el(scroll,'div','field-head')
- el(head,'span','hint',data.columns[0])
+ el(head,'span','hint',data.columns[subject])
  const colors={bar:'长度从零开始',dot:'点标出本列区间位置',tint:'底色随数值增大而加深',value:'数值'}
  const axes=[]
  for(const c of shown){
@@ -310,7 +323,7 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
    dl.setAttribute('aria-label',r.name+'原始字段')
    row.setAttribute('aria-controls',dl.id)
    data.columns.forEach((title,k)=>{
-    if(k===0)return
+    if(k===subject)return
     const value=data.rows[i][k]
     const line=el(dl,'div')
     el(line,'dt','hint',title)

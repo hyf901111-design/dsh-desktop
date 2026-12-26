@@ -1771,7 +1771,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Use the stable source key, never the current DOM offset. Sorting the
  // table must not change the selected entity. A search intentionally
  // hiding a record remains in place until the reader changes it.
- const table=(initial.record||clock||initial.ledger)&&document.querySelector('.market-table-wrap table')
+ // Flat matrices have one label per original row. Require a one-to-one,
+ // exact key match before linking selection across the two renderers.
+ const matrixKey=initial.ranking?.subject??0
+ const sharedMatrix=!temporal&&!chart&&!initial.record&&allColumns.length>1&&
+  initial.series.length===data.rows?.length&&initial.series.every((r,i)=>
+    r.name===data.rows[i][matrixKey]&&r.name.trim()===r.name)&&
+  new Set(initial.series.map(r=>r.name)).size===initial.series.length
+ const table=(initial.record||clock||initial.ledger||sharedMatrix)&&document.querySelector('.market-table-wrap table')
  const sharedLedger=table&&initial.ledger
  if(sharedLedger&&table.tBodies[0]){
   // Add visual punctuation only. Text, clipboard values, search
@@ -1803,10 +1810,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
- const field=sharedClock?0:data.exploration?.identity
+ const field=sharedClock?0:sharedMatrix?matrixKey:data.exploration?.identity
  const sourceIndex=sharedLedger?sharedLedger.members:sharedClock?new Map(stamps.map((t,i)=>[t,i])):
   table&&Number.isInteger(field)&&initial.series.length===data.rows?.length?
-   new Map(initial.series.map((s,i)=>[String(s.key),i])):null
+   new Map(initial.series.map((s,i)=>[sharedMatrix?s.name:String(s.key),i])):null
  const indexInSource=row=>sharedLedger?
   sourceIndex.get(row.cells[0]?.textContent.trim())?.get(row.cells[sharedLedger.when]?.textContent.trim()):
   sourceIndex?.get(row.cells[field]?.textContent.trim())
@@ -1835,8 +1842,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   controls.querySelector('.clock-hidden')?.remove()
   controls.hidden=!controls.childElementCount
   if(!target||!revealSourceRow(target)){
-   if(sharedLedger||sharedClock&&document.querySelector('[data-market-search]')?.value.trim()){
-    const message=sharedLedger?(!target?'所选对象缺少该期记录':'搜索结果未包含所选记录'):'搜索结果未包含所选时刻'
+   if(sharedLedger||(sharedClock||sharedMatrix)&&document.querySelector('[data-market-search]')?.value.trim()){
+    const message=sharedLedger||sharedMatrix?(!target?'所选对象缺少该期记录':'搜索结果未包含所选记录'):'搜索结果未包含所选时刻'
     const note=el(controls,'span','hint clock-hidden',message)
     note.setAttribute('role','status')
     controls.hidden=false
@@ -1880,7 +1887,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(sourceIndex){
   table.addEventListener('click',acceptSource)
   table.addEventListener('focusin',acceptSource)
-  if(sharedClock||sharedLedger){
+  if(sharedClock||sharedLedger||sharedMatrix){
    // Run after the native table has applied its sort, page size or text
    // filter. Preserve explicit page navigation until a row is chosen.
    const resync=()=>{if(original)queueMicrotask(selectSource)}
@@ -1980,7 +1987,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const b=btn(toggles,'mode',label,()=>switchReading(item.id),item.id)
    // Keep the full name in the accessibility tree and on hover. Only
    // abbreviate the visible label in a crowded group of adjacent views.
-   if(!suffix&&(list.length>=4||requested||list.some(v=>v.label.length>4))){
+   if(!suffix&&(list.length>=4||requested||d.ranking||list.some(v=>v.label.length>4))){
     const short={
      '年度对比':'对比','下载排序':'排序','累计份额':'份额','年度对照':'对照','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
