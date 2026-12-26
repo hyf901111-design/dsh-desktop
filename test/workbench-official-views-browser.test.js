@@ -5187,8 +5187,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
              issue.left<box('.journal-index').right+8)return false
           return [...b.querySelectorAll('article:not([hidden]) .feed-copy')].every(row=>{
             const title=box('h2',row),names=box('.journal-names',row),doi=box('.journal-doi',row)
-            return names.left>=title.right+20&&Math.abs(names.top-title.top)<1&&
-              (!doi.width||Math.abs(doi.left-title.left)<1&&doi.top>=title.bottom&&doi.top-title.bottom<6)
+            if(doi.width&&(Math.abs(doi.left-title.left)>=1||doi.top<title.bottom||doi.top-title.bottom>=6))return false
+            if(row.hasAttribute('data-roster')){
+              return Math.abs(names.left-title.left)<1&&Math.abs(names.right-title.right)<1&&
+                names.top>=Math.max(title.bottom,doi.bottom)
+            }
+            return names.left>=title.right+20&&Math.abs(names.top-title.top)<1
           })
         })).toBe(true)
       }
@@ -5214,6 +5218,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await visor(width)
     })
   },60000)
+
+  it.runIf(process.env.EWORK_VERIFY_LARGE_BYLINE)('lays out a verified long byline below its title with a reachable collapse action',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_LARGE_BYLINE,'utf8'))
+    const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
+    const {data}=readTemplateModel(card.output)
+    expect(data.sources[0].label).toMatch(/^Crossref · /)
+    const people=data.items.map(r=>r.summary.split(' · DOI ')[0].split('、'))
+    const i=people.findIndex(list=>list.length>30)
+    expect(i).toBeGreaterThanOrEqual(0)
+    await verify({data,output:JSON.stringify(card.output)},async(f,_,width,page)=>{
+      const host=f.locator('body[data-publications]')
+      const article=host.locator('article').nth(i)
+      const names=article.locator('.journal-person button:visible')
+      const toggle=article.locator('button.more')
+      const check=async w=>{
+        await page.setViewportSize({width:w,height:414})
+        await expect.poll(()=>article.evaluate(row=>{
+          const box=s=>row.querySelector(s).getBoundingClientRect()
+          const title=box('h2'),head=box('.byline-heading'),list=box('.byline-people'),action=box('button.more')
+          const cells=[...row.querySelectorAll('.journal-person button')].map(b=>b.getBoundingClientRect())
+          return list.top>=title.bottom&&Math.abs(title.left-list.left)<1&&Math.abs(title.right-list.right)<1&&
+            action.top>=head.top-1&&action.bottom<=head.bottom+1&&action.right<=list.right+1&&
+            cells.every(r=>r.left>=list.left-1&&r.right<=list.right+1&&r.top>=list.top-1)&&
+            (innerWidth<810||cells[3].top===cells[0].top)&&document.documentElement.scrollWidth<=innerWidth+1
+        })).toBe(true)
+        expect(await names.allTextContents()).toEqual(people[i])
+        expect(await article.locator('h2 a').getAttribute('href')).toBe(data.items[i].url)
+      }
+      await toggle.click()
+      for(const w of [928,620,230,312])await check(w)
+      await article.evaluate(row=>window.scrollBy(0,row.getBoundingClientRect().top+244))
+      await expect.poll(()=>toggle.evaluate(node=>{
+        const box=node.getBoundingClientRect()
+        return box.top>=document.querySelector('.controls').getBoundingClientRect().bottom&&
+          document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===node
+      })).toBe(true)
+      await toggle.click()
+      expect(await names.allTextContents()).toEqual([people[i][0]])
+      await expect.poll(()=>article.evaluate(row=>row.querySelector('h2').getBoundingClientRect().top>=
+        document.querySelector('.controls').getBoundingClientRect().bottom-1)).toBe(true)
+      const expand=host.locator('#expand')
+      await expand.click()
+      await check(911)
+      await toggle.click()
+      expect(await names.count()).toBe(1)
+      expect(await article.locator('.journal-doi').innerText()).toBe('DOI '+data.items[i].summary.split(' · DOI ')[1])
+      await expand.click()
+      await host.locator('input#search').fill(people[i].at(-1))
+      expect(await names.allTextContents()).toEqual(people[i])
+      expect(await names.last().getAttribute('aria-pressed')).toBe('true')
+      await page.setViewportSize({width,height:416})
+    })
+  },45000)
 
   it.runIf(process.env.EWORK_VERIFY_PUBLICATION_FEED)('fits the real short online bylines without losing focus, links or the reader choice on resize',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PUBLICATION_FEED,'utf8'))

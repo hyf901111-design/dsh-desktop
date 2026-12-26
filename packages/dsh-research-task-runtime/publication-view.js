@@ -81,11 +81,11 @@ const css=`
   body[data-publications] .feed-copy h2{text-wrap:pretty!important}
   /* Keep the identifier next to its title. A long byline must not
      push it to the baseline of an unrelated column. */
-  body[data-publications] .feed-copy:has(>.journal-doi:not([hidden])){
+  body[data-publications] .feed-copy:not([data-roster]):has(>.journal-doi:not([hidden])){
    grid-template-columns:minmax(0,1fr) clamp(245px,39%,520px)!important;
    grid-template-rows:max-content max-content 1fr!important
   }
-  body[data-publications] .feed-copy:has(>.journal-doi:not([hidden])) .journal-names{
+  body[data-publications] .feed-copy:not([data-roster]):has(>.journal-doi:not([hidden])) .journal-names{
    grid-column:2!important;grid-row:1/-1!important
   }
   body[data-publications] .journal-doi{grid-column:1!important;grid-row:2!important}
@@ -94,6 +94,60 @@ const css=`
    content:'';width:1px;position:absolute;inset-block:2px;inset-inline-start:-15px;
    background:var(--journal-rule)!important
   }
+ }
+}
+/* A long byline should read across the available width. Do not reserve
+   a title-height column alongside dozens of names. */
+@layer ework-workbench.ework-workbench{
+ @media(min-width:493px){
+  body[data-publications] article.research-feed-item:not(.single-column):has(.feed-meta time:only-child){
+   grid-template-columns:76px minmax(0,1fr)!important
+  }
+  body[data-publications] .feed-meta time:only-child{font-size:12px!important}
+ }
+ body[data-publications] :is(.byline-heading,.byline-people){display:contents}
+ body[data-publications] .byline-heading strong{display:none}
+ body[data-publications] .feed-copy[data-roster]{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto!important;
+  column-gap:0!important;row-gap:0!important
+ }
+ body[data-publications] article.research-feed-item:focus-within:has(.feed-copy[data-roster]){
+  background:transparent!important
+ }
+ body[data-publications] .feed-copy[data-roster] .journal-names{
+  grid-column:1!important;grid-row:3!important;margin:6px 0 0!important;
+  display:flex!important;flex-direction:column!important;min-width:0!important;gap:5px!important
+ }
+ body[data-publications] .feed-copy[data-roster] .journal-names::before{display:none!important}
+ body[data-publications] .feed-copy[data-roster] .byline-heading{
+  display:flex;align-items:center;gap:8px;order:-1;justify-content:space-between;
+  border-bottom:1px solid var(--journal-rule);min-height:28px;background:var(--sherlock-bg);
+  position:sticky;top:calc(var(--journal-toolbar,36px) + 32px);z-index:1
+ }
+ body[data-publications] .feed-copy[data-roster] .byline-heading strong{
+  display:block;font-size:12px;font-weight:540;color:var(--journal-dim)
+ }
+ body[data-publications] .feed-copy[data-roster] .byline-people{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:2px 14px
+ }
+ body[data-publications] .feed-copy[data-roster] .byline-people>span:not(.journal-person,[hidden]){display:contents}
+ body[data-publications] .feed-copy[data-roster] .byline-heading .more{min-height:26px!important}
+ body[data-publications] .feed-copy[data-roster] .byline-partial{grid-column:1/-1}
+ body[data-publications] .feed-copy[data-roster] .journal-comma{display:none!important}
+ body[data-publications] .feed-copy[data-roster] .journal-person button{
+  white-space:normal!important;overflow-wrap:anywhere!important;max-width:100%!important;
+  margin:0!important;scroll-margin-top:calc(var(--journal-toolbar,36px) + 68px)
+ }
+ body[data-publications] .feed-copy[data-roster] .journal-person button:is(:hover,[data-matched]){
+  color:var(--journal-link)!important;text-decoration:underline;text-underline-offset:3px
+ }
+ @media(max-width:419px){
+  body[data-publications] .feed-copy[data-roster] .byline-people{
+   grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));column-gap:10px
+  }
+ }
+ @media(max-height:299px){
+  body[data-publications] .feed-copy[data-roster] .byline-heading{position:static}
  }
 }
 body[data-publications] .journal-index{flex:none}
@@ -755,10 +809,12 @@ export function mountPublications(css,indexView=publicationIndex){
   // remains possible without first clearing the search.
   const reveal=terms.length>0&&terms.some(q=>fold(a.extra.textContent).includes(q))
   const unfold=a.fits&&!a.more&&a.folded!==search.value
-  a.extra.hidden=!expanded&&!unfold&&!a.more&&(!reveal||a.folded===search.value)
+  if(!expanded||a.closedForDetails!==search.value)delete a.closedForDetails
+  a.extra.hidden=expanded?a.closedForDetails!==undefined:!unfold&&!a.more&&(!reveal||a.folded===search.value)
   if(a.toggle){
+   a.copy.toggleAttribute('data-roster',!!a.roster&&!a.extra.hidden)
    a.saveMore(!!a.more)
-   a.toggle.hidden=expanded||!!unfold
+   a.toggle.hidden=expanded&&!a.roster||!!unfold
    a.toggle.textContent=a.extra.hidden?a.hint:'收起'
    a.toggle.title=(a.extra.hidden?'展开':'收起')+'署名 · '+a.item.title
    a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
@@ -854,7 +910,9 @@ export function mountPublications(css,indexView=publicationIndex){
    a.row.hidden=!pass||!!(select.value&&a.key!==select.value)
    if(!a.row.hidden)n++
    for(const btn of a.authorsList){
-    btn.setAttribute('aria-pressed',String(mode==='author'?btn.textContent===search.value:fold(btn.textContent)===word))
+    const byline=fold(btn.textContent)
+    btn.setAttribute('aria-pressed',String(mode==='author'?btn.textContent===search.value:byline===word))
+    btn.toggleAttribute('data-matched',mode!=='author'&&terms.some(part=>part.length>=2&&byline.includes(part)))
    }
    showAuthors(a,terms)
    a.id.hidden=!expanded&&!terms.some(q=>fold(a.doi).includes(q))
@@ -925,15 +983,35 @@ export function mountPublications(css,indexView=publicationIndex){
    a.authorsList.push(author)
   })
   names.append(line)
-  if(note)line.append(note)
+  if(note)el(line,'span','byline-partial',note)
   if(authors.length>1||note){
    a.hint=note?'查看署名（部分）':'另 '+(authors.length-1)+' 人'
    a.toggle=button(names,'more',a.hint,()=>{
-    a.more=a.extra.hidden
-    a.folded=a.more?undefined:search.value
+    const returnToTitle=a.roster&&!a.extra.hidden&&a.copy.getBoundingClientRect().top<group.getBoundingClientRect().bottom
+    if(expanded&&a.roster){
+     // Collapse just this long list without hiding the DOI or changing
+     // what the reader had opened before showing all details.
+     a.closedForDetails=a.extra.hidden?undefined:search.value
+    }else{
+     a.more=a.extra.hidden
+     a.folded=a.more?undefined:search.value
+    }
     apply()
+    if(returnToTitle)a.row.scrollIntoView({block:'start',inline:'nearest'})
    })
    a.toggle.setAttribute('aria-expanded','false')
+   if(authors.length>=6||a.authors.length>98){
+    // Reuse the author's original buttons, in publication order. A
+    // partial list only counts the names we can actually expose.
+    a.roster=true
+    const people=document.createElement('div')
+    people.className='byline-people'
+    people.append(names.firstElementChild,line)
+    names.prepend(people)
+    const head=el(names,'div','byline-heading')
+    el(head,'strong','',(note?'已列署名':'作者')+' '+a.authorsList.length+' 人')
+    head.append(a.toggle)
+   }
    a.saveMore=disclosure(names,'publication-byline:'+a.doi.slice(4).toLowerCase(),v=>{
     a.more=v
     showAuthors(a,fold(search.value).split(' ').filter(Boolean))
@@ -946,7 +1024,7 @@ export function mountPublications(css,indexView=publicationIndex){
  // Auto-fitting is local to the viewport, never a persisted user action.
  if(total<=6&&typeof ResizeObserver==='function'){
   body.toggleAttribute('data-compact-feed',true)
-  const lines=new Map(articles.filter(a=>a.toggle&&!a.partial).map(a=>[a.toggle.parentElement,a]))
+  const lines=new Map(articles.filter(a=>a.toggle&&!a.partial&&!a.roster).map(a=>[a.toggle.parentElement,a]))
   const fit=entries=>{
    const pending=entries.filter(([,a])=>a.naturalWidth===undefined)
    const focus=document.activeElement
