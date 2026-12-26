@@ -441,7 +441,7 @@ it('keeps decision items in an agenda, shares its overall time and points compet
   const first = 'session-00000000-0000-4000-8000-000000000001'
   const second = 'session-00000000-0000-4000-8000-000000000002'
   const text = '请一起安排周五上午九点开始的产品例会。总长 30 分钟，进展 10 分钟、风险 8 分钟、决策 12 分钟。请核对每段起止时间并列出议程。'
-  const digest = '确认产品例会时间为周五上午9:00-9:30，总时长30分钟。议程为进展10分钟（9:00-9:10）、风险8分钟（9:10-9:18）、决策12分钟（9:18-9:30）。'
+  const digest = '会议要点：周五上午9:00-9:30，总时长30分钟。进展段9:00-9:10（10分钟），风险段9:10-9:18（8分钟），决策段9:18-9:30（12分钟）。各段时长精确匹配，起止连续，无重叠。'
   const host = f.account.officeHostedRequest
   f.account.officeHostedRequest = async (path, signal, body, id) => {
     if (path === 'catalog') return host(path, signal, body, id)
@@ -477,6 +477,9 @@ it('keeps decision items in an agenda, shares its overall time and points compet
     expect(job.minutes).toBe(digest)
     expect(job.warnings).toEqual([])
     expect(f.delivered.filter(message => message.includes(digest))).toHaveLength(2)
+    expect(f.delivered).toHaveLength(4)
+    expect(f.delivered.every(message => message.includes('按原始条件核算') && message.includes('09:10–09:18'))).toBe(true)
+    expect(f.delivered.every(message => message.includes('不引用其他私聊或会议内容'))).toBe(true)
   } finally {
     f.service.dispose()
   }

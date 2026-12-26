@@ -8,7 +8,7 @@ import {
   adviceFocus,
   wantsAdvice,
 } from './briefs.mjs'
-import { arithmetic, contributionTurns, currentCapacity, eventWindow, fixedSlot } from './checks.mjs'
+import { arithmetic, contributionTurns, currentCapacity, eventWindow, fixedSlot, specifiedAgenda } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
@@ -179,6 +179,11 @@ function checks(job, purpose = 'report', notice = currentNotice(job)) {
       check +=
         '未指定时请建议一个具体观察期。到期后直接比较两组指标，实验组更好可继续试点，否则停止。写明更好是更低还是更高。不要照抄材料中的虚构百分比。'
   }
+  const agenda = track.schedule && !window && specifiedAgenda(latest || job.text)
+  if (agenda) {
+    calculated = agenda.calculation
+    check = '使用已核算的起止时间和各环节原名，另列要求的其他字段。只按发起人指定的时长排程，不增加环节、指标或未确认的要求。'
+  }
   if (window) {
     if (track.schedule) check = ''
     check +=
@@ -238,9 +243,12 @@ export function messageFor(job, part) {
     const brief = part.brief ? '\n\n' + part.brief : ''
     // Independent answers and private messages receive the original task.
     // A direct split has no meeting digest to supply these boundaries.
-    if (job.mode === 'split' && window && !costOnly && brief) {
-      const guide = '\n\n只交付分工要求的部分。时间字段直接采用以下核算的起止时刻。\n' + window.calculation
-      if (task.length + guide.length + brief.length <= 8000) return task + brief + guide
+    if (job.mode === 'split' && !costOnly && brief) {
+      const schedule = window || (trackFor(task).schedule && specifiedAgenda(task))
+      if (schedule) {
+        const guide = '\n\n只交付分工要求的部分。时间字段直接采用以下核算的起止时刻。\n' + schedule.calculation
+        if (task.length + guide.length + brief.length <= 8000) return task + brief + guide
+      }
     }
     return task + brief
   }
@@ -283,7 +291,7 @@ export function messageFor(job, part) {
     : discussion
       ? '这是小组讨论。只讲清你负责的一点及其依据，限 80 字。无需回答整题，不添加未经提供的来源、理由、建议或假设。'
       : '只交付你负责的部分，无需重复全组的结论。'
-  let message = heading
+  let message = heading + '本轮以本条所列任务、分工和要点为准，不引用其他私聊或会议内容。'
   const assignment = '\n\n全组任务（背景）\n' + task
   // Optional references cannot crowd out the task, the user's amendment or
   // an approved brief, even at the maximum input length.

@@ -1,4 +1,4 @@
-import { fixedSlot, pairedCounts, currentCapacity, eventWindow } from './checks.mjs'
+import { fixedSlot, pairedCounts, currentCapacity, eventWindow, specifiedAgenda } from './checks.mjs'
 import { currentNotice, noticeIssue } from './notices.mjs'
 import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
@@ -54,6 +54,28 @@ export function segmentNames(job) {
 }
 
 const minuteDelta = (end, start) => Math.round((end - start) * 1000) / 1000
+
+// A speaker can give the whole clock span without naming it. Accept only
+// a first or last line with no segment name and the same outer boundaries
+// as its subintervals. Keep individual slots for duration and overlap checks.
+function separateOverview(intervals, warnings, window) {
+  if (intervals.length < 3) return
+  for (const index of [0, intervals.length - 1]) {
+    const span = intervals[index]
+    if (!span.unlabelled) continue
+    const parts = index === 0 ? intervals.slice(1) : intervals.slice(0, -1)
+    if (
+      parts[0].start !== span.start || parts.at(-1).end !== span.end ||
+      !parts.every(p => p.kind && p.start >= span.start && p.end <= span.end && p.end - p.start < span.end - span.start)
+    ) continue
+    if (span.total !== undefined && span.end - span.start !== span.total)
+      warnings.add(span.interval + ' 实际为 ' + (span.end - span.start) + ' 分钟，与标注的 ' + span.total + ' 分钟不符。')
+    if (window && (span.start !== window.event.start || span.end !== window.event.end))
+      warnings.add('整场时间应为 ' + window.event.display + '，已包含' + window.name + '。')
+    intervals.splice(index, 1)
+    return span
+  }
+}
 
 // Personal contributions may omit the rest of the agenda. Check only
 // explicit ranges and durations here. Completeness belongs to the final draft.
@@ -115,8 +137,14 @@ function intervalFacts(answer, window, slot) {
       (start !== window.portion.start || end !== window.portion.end)
     )
       warnings.add(window.name + '应安排在 ' + window.portion.display + '。')
-    intervals.push({ start, end, kind: !!m1, interval })
+    const after = answer.slice(match.index + raw.trimEnd().length, match.index + raw.length + 28)
+    const unlabelled = !!m1 &&
+      /(?:^|[。;\n])\s*(?:会议要点|会议纪要|议程安排|议程|时间安排|时间表|例会|会议)?[ \t:]*$/.test(heading) &&
+      /^[ \t]*(?:[,。;:\n]|$|\((?:总时长|全程|总长)|(?:进行|举行|召开|安排)?[\p{L}]{0,10}(?:例会|周会|会议|培训|活动|分享会)(?:[,。;\n]|$))/u.test(after)
+    const total = unlabelled && after.match(/^[ \t]*[,;(]\s*(?:共|总长|总时长|全程|合计)(?:为|是|:)?\s*(\d{1,3})\s*分钟/)
+    intervals.push({ start, end, kind: !!m1, interval, unlabelled, total: total ? Number(total[1]) : undefined })
   }
+  const overview = separateOverview(intervals, warnings, window)
   // A per-segment claim must agree with each actual interval. Do not treat
   // an average, limit, alternative, or rejected suggestion as a fixed length.
   if (intervals.length >= 2 && !/并行|同时进行|备选|可选|方案[一二]/.test(answer)) {
@@ -128,22 +156,28 @@ function intervalFacts(answer, window, slot) {
         minuteDelta(conflict.end, conflict.start) + ' 分钟不符。')
     }
   }
-  return { warnings, intervals }
+  return { warnings, intervals, overview }
 }
 
 export function scheduleReview(job, answer) {
   const sources = instructions(job)
   const text = sources.join('\n')
   const window = eventWindow(job)
-  const slot = fixedSlot(sources.find((v) => v.trim()) ?? '')
+  const source = sources.find((v) => v.trim()) ?? ''
+  const slot = fixedSlot(source)
+  const agenda = specifiedAgenda(source)
   answer = scheduleText(answer)
 
   if (
-    (!window && !slot && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
+    (!window && !slot && !agenda && !/议程|环节|时间表|日程|分段|排期|时段|起止分钟|相对时间|每段起止/.test(text)) ||
     /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
   )
     return []
-  const { warnings, intervals } = intervalFacts(answer, window, slot)
+  const { warnings, intervals, overview } = intervalFacts(answer, window, slot)
+  if (agenda && intervals.length === agenda.parts.length && intervals.every(i => i.kind)) {
+    const incorrect = agenda.parts.find((p, i) => p.start !== intervals[i].start || p.end !== intervals[i].end)
+    if (incorrect) warnings.add(incorrect.name + '应安排在 ' + incorrect.display + '。请按本轮起点和各段时长重新核对。')
+  }
   const requested = requestedSegments(job)
   if (
     requested &&
@@ -189,6 +223,8 @@ export function scheduleReview(job, answer) {
     const before = intervals[i - 1],
       current = intervals[i]
     if (before.kind !== current.kind) continue
+    if (overview && current.start > before.end && !/休息|留白|间隔|缓冲|空档/.test(text + answer))
+      warnings.add(before.interval + ' 和 ' + current.interval + ' 之间有 ' + (current.start - before.end) + ' 分钟空档。')
     if (
       slot &&
       !current.kind &&
