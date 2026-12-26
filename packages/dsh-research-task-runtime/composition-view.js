@@ -1658,6 +1658,62 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // hiding a record remains in place until the reader changes it.
  const table=(initial.record||clock||initial.ledger)&&document.querySelector('.market-table-wrap table')
  const sharedLedger=table&&initial.ledger
+ if(sharedLedger&&table.tBodies[0]){
+  // Add visual punctuation only. Text, clipboard values, search
+  // filters, selection keys and sort values stay at source precision.
+  const records=[...table.querySelectorAll('tbody tr')]
+  for(let i=1;i<data.columns.length;i++){
+   if(!/[（(]元[）)]$/u.test(data.columns[i]))continue
+   const values=records.map(r=>r.cells[i]).filter(c=>c&&!c.childElementCount&&/^-?\d+(?:\.\d{1,2})?$/u.test(c.textContent))
+   if(!values.some(c=>/\d{5}/u.test(c.textContent)))continue
+   const digits=Math.max(...values.map(c=>c.textContent.split('.')[1]?.length||0))
+   for(const cell of values){
+    const [whole,part]=cell.textContent.split('.')
+    const pieces=whole.split(/(?<=\d)(?=(?:\d{3})+$)/u)
+    const pad=digits-(part?.length||0)
+    cell.replaceChildren(pieces.shift())
+    for(const piece of pieces){
+     const span=document.createElement('span')
+     span.className='filing-triad'
+     span.textContent=piece
+     cell.append(span)
+    }
+    if(part)cell.append('.'+part)
+    if(pad)cell.dataset.filingPad=(part?'':'.')+'0'.repeat(pad)
+   }
+  }
+  // Identify groups in the current page, not in the input array. A sort
+  // by an amount can interleave years and companies. In that case keep
+  // ordinary stripes and don't imply a grouping that no longer exists.
+  const bands=()=>{
+   const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
+   const groupedBy=i=>{
+    const seen=new Set()
+    let last,band=-1
+    const ids=[]
+    for(const row of rows){
+     const key=row.cells[i]?.textContent.trim()
+     if(!key)return
+     if(last!==key){
+      if(seen.has(key))return
+      seen.add(key)
+      last=key
+      band++
+     }
+     ids.push(band)
+    }
+    if(band>0&&rows.length>=1.5*seen.size)return ids
+   }
+   const ids=groupedBy(sharedLedger.when)??groupedBy(0)
+   rows.forEach((row,i)=>{
+    if(ids)row.dataset.readingBand=String(ids[i]%2)
+    else row.removeAttribute('data-reading-band')
+    row.toggleAttribute('data-reading-break',!!ids&&i>0&&ids[i-1]!==ids[i])
+   })
+  }
+  bands()
+  new MutationObserver(bands).observe(table.tBodies[0],{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})
+ }
  const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
  const field=sharedClock?0:data.exploration?.identity
