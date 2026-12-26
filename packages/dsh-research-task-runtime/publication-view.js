@@ -150,6 +150,74 @@ const css=`
   body[data-publications] .feed-copy[data-roster] .byline-heading{position:static}
  }
 }
+@layer ework-workbench.ework-workbench{
+ @media(max-width:492px){
+  /* A short date belongs with the byline. Keep the whole width for
+     the title and fall back to stacked rows for expanded details. */
+  body[data-publications] article.research-feed-item:has(.feed-meta time:only-child):has(>.feed-copy:not([data-roster])>.journal-doi[hidden]){
+   grid-template-columns:max-content minmax(0,1fr)!important;row-gap:3px!important;column-gap:9px!important
+  }
+  body[data-publications] article.research-feed-item:has(.feed-meta time:only-child):has(>.feed-copy:not([data-roster])>.journal-doi[hidden]) .feed-meta{
+   grid-column:1!important;grid-row:2!important
+  }
+  body[data-publications] article.research-feed-item:has(.feed-meta time:only-child)>.feed-copy:not([data-roster]):has(.journal-doi[hidden]){
+   display:contents!important
+  }
+  body[data-publications] .feed-copy:not([data-roster]):has(.journal-doi[hidden]) h2{grid-column:1/-1!important}
+  body[data-publications] .feed-copy:not([data-roster]):has(.journal-doi[hidden]) .journal-names{
+   margin:0!important;position:relative;line-height:20px
+  }
+  body[data-publications] article:has(.feed-meta time:only-child) .feed-copy:not([data-roster]):has(.journal-doi[hidden]) .journal-names{
+   grid-column:2!important;grid-row:2!important;padding-inline-start:9px!important
+  }
+  body[data-publications] article:has(.feed-meta time:only-child) .feed-copy:not([data-roster]):has(.journal-doi[hidden]) .journal-names::before{
+   content:'';position:absolute;left:0;top:4px;width:1px;height:14px;background:var(--journal-rule)
+  }
+ }
+ @media(min-width:355px) and (max-width:492px){
+  body[data-publications] .journal-issue{display:flex!important;align-items:baseline;flex-wrap:wrap!important;column-gap:8px!important}
+ }
+ @media(max-height:370px),(max-width:266px){
+  body[data-publications] .research-feed .feed-copy h2{line-height:1.34!important}
+  body[data-publications] .research-feed .feed-copy h2>a{display:block!important}
+  body[data-publications] .research-feed .feed-copy h2>a::after{line-height:0!important}
+ }
+
+ body[data-publications] .journal-pages[hidden]{display:none!important}
+ body[data-publications][data-issue-pages] .journal-pages{
+  position:sticky;bottom:0;z-index:2;margin:0 -10px;padding:3px 10px;
+  display:flex;align-items:center;justify-content:flex-end;gap:4px;
+  background:var(--sherlock-bg);border-top:1px solid var(--journal-rule);
+  box-shadow:0 calc(-1 * var(--overlap,0px)) 0 var(--sherlock-bg);
+  font-size:12px;font-variant-numeric:tabular-nums;color:var(--journal-dim)
+ }
+ body[data-publications][data-issue-pages] .journal-pages span{margin-inline-end:auto}
+ body[data-publications][data-issue-pages] .journal-pages button{
+  background:transparent!important;color:var(--sherlock-text)!important;border-radius:4px!important;
+  min-height:26px!important;border:none!important;box-shadow:none!important;padding:2px 6px!important;
+  font:450 12px/18px var(--sherlock-font-sans)!important;white-space:nowrap!important;cursor:pointer!important
+ }
+ body[data-publications][data-issue-pages] .journal-pages button:disabled{
+  opacity:.50!important;cursor:default!important
+ }
+ body[data-publications][data-issue-pages] .journal-pages button:hover:not(:disabled){
+  background:var(--journal-tint)!important;color:var(--journal-link)!important
+ }
+ body[data-publications][data-issue-pages] .research-feed article.research-feed-item{
+  padding-block:var(--article-space,8px)!important
+ }
+ body[data-publications][data-issue-pages] .research-feed :is(article,a,button){scroll-margin-bottom:38px!important}
+ @media(max-height:370px),(max-width:266px){
+  body[data-publications] .research-feed>.journal-period{min-height:26px!important;padding-block:2px!important}
+  body[data-publications][data-issue-pages] .journal-pages button{min-height:24px!important}
+  body[data-publications][data-issue-pages] .journal-pages{padding-block:1px!important}
+ }
+ @media(max-height:370px){
+  body[data-publications] .journal-tools .controls{padding-block:0 3px!important}
+  body[data-publications] .journal-tools{margin-bottom:1px!important}
+  body[data-publications] .journal-window{padding-block:0 3px!important}
+ }
+}
 body[data-publications] .journal-index{flex:none}
 body[data-publications] .journal-scope{
  flex:1 1 100%;display:flex;align-items:center;gap:6px;min-height:24px;margin-top:-3px;
@@ -577,10 +645,159 @@ function publicationIndex({body,group,articles,select,el,button,fold,choose,curr
  return trigger
 }
 
+function publicationPages({body,articles,sections,toolbar,group,context,single,matches,button,el}){
+ // Use the document's existing scroll surface. Keep every article
+ // searchable, selectable and reachable with the keyboard.
+ const feed=body.querySelector('.research-feed')
+ if(feed&&articles.length>=4&&typeof ResizeObserver==='function'){
+  const rail=el(body,'nav','journal-pages')
+  rail.setAttribute('aria-label','浏览论文列表')
+  rail.hidden=true
+  const position=el(rail,'span')
+  const back=button(rail,'','上一屏',()=>turn(-1))
+  const next=button(rail,'','下一屏',()=>turn(1))
+  const edge=()=>{
+   const pinned=toolbar&&toolbar.offsetHeight?toolbar:group
+   const y=Math.max(0,pinned.getBoundingClientRect().bottom)
+   const h=sections.find(s=>!s.head.hidden)?.head
+   const period=single?matches:h
+   const top=y+(period?.offsetHeight||0)
+   const sticky=pinned.offsetHeight+(period?.offsetHeight||0)
+   const bottom=rail.hidden?innerHeight:Math.min(innerHeight,rail.getBoundingClientRect().top)
+   const cards=articles.filter(a=>!a.row.hidden).map(a=>a.row.getBoundingClientRect())
+   return {top,bottom,cards,sticky}
+  }
+  const trail=[]
+  const turn=direction=>{
+   const before=scrollY
+   const lastTurn=trail.at(-1)
+   if(lastTurn&&Math.abs(before-lastTurn.to)>2)trail.length=0
+   if(direction<0&&trail.length){
+    window.scrollTo({top:trail.pop().from,behavior:'instant'})
+    return
+   }
+   const {top,bottom,cards,sticky}=edge()
+   const room=Math.max(36,bottom-sticky-26)
+   // Let an oversized author list advance like a document. At an
+   // ordinary page break, keep the next complete paper in view.
+   let step=direction*room
+   if(direction===1){
+    const first=cards.find(r=>r.bottom>bottom+1)
+    if(first&&first.top-top>room*.28)step=first.top-sticky
+   }else{
+    const last=cards.findLast(r=>r.top<top-1)
+    const first=last&&cards.find(r=>r.top>=last.bottom-room)
+    if(first&&top-first.top>room*.28)step=first===cards[0]?-before:first.top-sticky
+   }
+   window.scrollBy({top:step,behavior:'instant'})
+   if(direction>0&&scrollY>before)trail.push({from:before,to:scrollY})
+  }
+  let frame=0
+  const paint=()=>{
+   frame=0
+   if(rail.hidden)return
+   const {top,bottom,cards}=edge()
+   const first=cards.findIndex(r=>r.bottom>top+14)
+   // Keep a stray line or border of the next article out of the
+   // controls. Do not cover a focused record or a full title.
+   const final=cards.findLast(r=>r.top<bottom)
+   const overlap=final&&final.bottom>bottom+1?Math.ceil(bottom-final.top):0
+   const cover=overlap<=36&&!feed.contains(document.activeElement)?overlap:0
+   rail.style.setProperty('--overlap',cover+'px')
+   const last=cards.findLastIndex(r=>r.top<bottom-cover-18)
+   const range=first<0||last<first?'':(first===last?(first+1):first+1+'–'+(last+1))+' / '
+   const text=range+cards.length+' 篇'
+   if(position.textContent!==text)position.textContent=text
+   back.disabled=scrollY<1
+   next.disabled=scrollY+innerHeight>=document.documentElement.scrollHeight-1||
+    !cards.length||cards.at(-1).bottom<=bottom+1
+  }
+  const update=()=>{if(!frame)frame=requestAnimationFrame(paint)}
+  let geometry=''
+  const fit=()=>{
+   const list=articles.filter(a=>!a.row.hidden)
+   const viewport=innerHeight
+   if(list.length<4||viewport<318){
+    geometry=''
+    trail.length=0
+    body.removeAttribute('data-issue-pages')
+    rail.hidden=true
+    return
+   }
+   // Recover the natural row heights, keeping month headers in the
+   // measured gaps. Never make a layout decision from prior padding.
+   let extra=0,previous=0
+   const rows=list.map(({row})=>{
+    // Computed style serializes a rounded decimal, while layout uses
+    // 1/64 px. Prevent alternating row heights on successive frames.
+    const box=row.getBoundingClientRect(),pad=Math.round(parseFloat(getComputedStyle(row).paddingTop)*64)/64
+    const gap=box.top-previous
+    previous=box.bottom
+    extra+=2*(pad-8)
+    return {row,gap,content:box.height-2*pad,pad:8}
+   })
+   const key=[innerWidth,viewport,articles.map(a=>Number(a.row.hidden)).join(''),
+    ...rows.map((r,i)=>[r.gap+(i?0:scrollY),r.content])].join('/')
+   if(geometry===key)return
+   geometry=key
+   const needed=previous+scrollY-extra>viewport+16
+   trail.length=0
+   rail.hidden=!needed
+   body.toggleAttribute('data-issue-pages',needed)
+   if(!needed)return
+   const room=viewport-rail.offsetHeight
+   const header=toolbar&&toolbar.offsetHeight?toolbar:group
+   const stamp=single?matches:sections.find(s=>!s.head.hidden)?.head
+   const pinned=header.offsetHeight+(stamp?.offsetHeight||0)
+   // Fit complete rows starting at each page boundary. Allow a small
+   // change in breathing room, never truncate text to make a page fit.
+   for(let i=0;i<rows.length;){
+    const space=room-(i?pinned:rows[0].gap+scrollY)
+    let content=0,fit=0,chosen=0,pad=8,best=Infinity
+    for(let j=i;j<rows.length;j++){
+     content+=rows[j].content+(i===j?0:rows[j].gap)
+     const count=j-i+1
+     const target=(space-content)/(count*2)
+     if(target<4)break
+     if(target>=8)fit=count
+     if(target<=14&&Math.abs(target-8)<best){
+      chosen=count
+      pad=target
+      best=Math.abs(target-8)
+     }
+    }
+    const count=chosen||fit||1
+    // A very tall record may not fit at all. Avoid spreading the
+    // preceding rows beyond a comfortable maximum just to fill space.
+    if(chosen||fit)for(let j=i;j<i+count;j++)rows[j].pad=chosen?pad:14
+    i+=count
+   }
+   for(const {row,pad} of rows){
+    const value=(Math.floor(pad*64)/64)+'px'
+    if(row.style.getPropertyValue('--article-space')!==value)row.style.setProperty('--article-space',value)
+   }
+   update()
+  }
+  let resizeFrame
+  const resize=()=>{
+   if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;fit()})
+  }
+  const observer=new ResizeObserver(resize)
+  observer.observe(feed)
+  observer.observe(context)
+  observer.observe(toolbar||group)
+  observer.observe(matches)
+  feed.addEventListener('focusin',update)
+  feed.addEventListener('focusout',update)
+  window.addEventListener('resize',resize)
+  window.addEventListener('scroll',update,{passive:true})
+ }
+}
+
 // Progressive enhancement of an existing, source-backed bibliography.
 // Reuse the approved title links. Page scripts cannot supply a URL, an
 // author or a date. Other report feeds keep their ordinary controls.
-export function mountPublications(css,indexView=publicationIndex){
+export function mountPublications(css,indexView=publicationIndex,pages=publicationPages){
  const body=document.body
  if(!body||body.hasAttribute('data-publications')||body.dataset.researchKind!=='reports')return
  const query=s=>body.querySelector(s)
@@ -1067,12 +1284,13 @@ export function mountPublications(css,indexView=publicationIndex){
  expand.onclick=()=>{expanded=!expanded;apply()}
  el(document.head,'style','',css)
  body.setAttribute('data-publications','')
+ pages({body,articles,sections,toolbar,group,context,single,matches,button,el})
  reserve()
  apply()
 }
 
 export const PUBLICATION_RUNTIME=[
- '<script data-publication-runtime>(',mountPublications.toString(),')(',JSON.stringify(css),',',publicationIndex.toString(),')</script>'
+ '<script data-publication-runtime>(',mountPublications.toString(),')(',JSON.stringify(css),',',publicationIndex.toString(),',',publicationPages.toString(),')</script>'
 ].join('')
 
 export function enhancePublications(html){

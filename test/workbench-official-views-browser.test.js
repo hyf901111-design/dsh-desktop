@@ -5219,6 +5219,54 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_LARGE_BYLINE)('steps through a real journal by complete rows and returns to the same article',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_LARGE_BYLINE,'utf8'))
+    const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
+    const {data}=readTemplateModel(card.output)
+    const links=data.items.map(a=>a.url)
+    expect(links.length).toBeGreaterThan(10)
+    await verify({data,output:JSON.stringify(card.output)},async(f,_,width,page)=>{
+      const host=f.locator('body[data-publications]')
+      const next=host.getByRole('button',{name:'下一屏'})
+      const back=host.getByRole('button',{name:'上一屏'})
+      const foot=host.locator('.journal-pages')
+      const w=width<500?312:931
+      await page.setViewportSize({width:w,height:526})
+      await expect.poll(()=>next.isVisible()).toBe(true)
+      const frame=()=>host.evaluate(async b=>{
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+        const rail=b.querySelector('.journal-pages')
+        const top=b.querySelector('.journal-matches').getBoundingClientRect().bottom
+        const bottom=rail.getBoundingClientRect().top-(parseFloat(rail.style.getPropertyValue('--overlap'))||0)
+        const shown=[...b.querySelectorAll('article')].filter(r=>{
+          const h=r.querySelector('h2').getBoundingClientRect()
+          return h.top>=top-1&&r.querySelector('.journal-names').getBoundingClientRect().bottom<=bottom+1
+        })
+        return {y:scrollY,visible:shown.map(r=>r.querySelector('h2 a').href)}
+      })
+      const seen=new Set(),visited=[]
+      for(let i=0;i<links.length;i++){
+        const now=await frame()
+        expect(now.visible.length).toBeGreaterThan(0)
+        now.visible.forEach(url=>seen.add(url))
+        expect(now.y).toBeGreaterThan(visited.at(-1)??-1)
+        if(await next.isDisabled())break
+        visited.push(now.y)
+        await next.click()
+      }
+      expect(visited.length).toBeGreaterThan(0)
+      expect([...seen]).toEqual(links)
+      for(const y of visited.reverse()){
+        await back.click()
+        await expect.poll(async()=>Math.abs((await frame()).y-y)).toBeLessThanOrEqual(2)
+      }
+      expect(await back.isDisabled()).toBe(true)
+      await host.locator('#search').fill(data.items[0].summary.split(' · DOI ').at(-1))
+      await expect.poll(()=>foot.isVisible()).toBe(false)
+      expect(await host.locator('article:visible h2 a').getAttribute('href')).toBe(links[0])
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_LARGE_BYLINE)('lays out a verified long byline below its title with a reachable collapse action',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_LARGE_BYLINE,'utf8'))
     const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
