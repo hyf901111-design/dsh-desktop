@@ -74,14 +74,42 @@ export function advancedChartView(spec,width=624,options={}){
   elements.push(text(left,12,axisLabel(spec.yAxis)),text(right,bottom+33,axisLabel(spec.xAxis),{'text-anchor':'end'}));
   metrics.points=[];metrics.xDomain=xd;metrics.yDomain=yd;
   const radiusMax=Math.min(22,(bottom-top)*.16),visiblePoints=spec.points.filter(p=>options.visible?.[groups.indexOf(p.group??'样本')]!==false);
+  // Highlighting is orthogonal to the original series. Keep the full
+  // domain, source order and one row per observation, including ties.
+  const rule=kind==='scatter'&&(options.highlight??spec.highlight);
+  const markers=rule&&['x','y'].includes(rule.axis)&&['lt','lte','gt','gte'].includes(rule.op)&&Number.isFinite(rule.value);
+  const tally=new Map(),topmost=new Map(),key=p=>p.x+','+p.y;
+  if(kind==='scatter')for(const p of visiblePoints){tally.set(key(p),(tally.get(key(p))??0)+1);topmost.set(key(p),p);}
+  let count=0;
+  if(markers){
+   const horizontal=rule.axis==='y',value=rule.value,[lo,hi]=horizontal?yd:xd;
+   if(value>=lo&&value<=hi){
+    const a={class:'scatter-guide',stroke:'var(--sherlock-control-primary)','stroke-dasharray':'4 3','pointer-events':'none'};
+    elements.push(horizontal?line(left,y(value),right,y(value),a):line(x(value),top,x(value),bottom,a));
+   }
+  }
   visiblePoints.forEach(p=>{
    const gi=groups.indexOf(p.group??'样本'),radius=kind==='bubble'?(max?radiusMax*Math.sqrt(p.size/max):0):4;
    const detail=`${p.label} · ${spec.xAxis.label} ${fmt(p.x)} ${spec.xAxis.unit} · ${spec.yAxis.label} ${fmt(p.y)} ${spec.yAxis.unit}${kind==='bubble'?' · '+spec.sizeLabel+' '+fmt(p.size)+' '+spec.sizeUnit:''} · ${groups[gi]}`;
    const i=row(p.label,[fmt(p.x),fmt(p.y),...(kind==='bubble'?[fmt(p.size)]:[]),groups[gi]],detail);
    const marks=[node('circle',{class:'hit',cx:x(p.x),cy:y(p.y),r:Math.max(8,radius),fill:'transparent'})];
-   // A zero bubble has no encoded area; the cross is a discoverable zero marker.
-   if(radius)marks.push(node('circle',{class:'point',cx:x(p.x),cy:y(p.y),r:radius,fill:color(gi),'fill-opacity':kind==='bubble'?.45:.8,stroke:color(gi),'stroke-width':1}));
+   const hit=markers&&(rule.op==='lt'?p[rule.axis]<rule.value:rule.op==='lte'?p[rule.axis]<=rule.value:rule.op==='gt'?p[rule.axis]>rule.value:p[rule.axis]>=rule.value);
+   const tone=hit?color(0):markers&&groups.length===1?'var(--sherlock-muted)':color(gi);
+   const cluster=tally.get(key(p))??1;
+   const markerRadius=cluster>99?12:cluster>9?9:cluster>1?7:radius;
+   const status=hit?'符合':'不符合';
+   if(markers){
+    if(hit)count++;
+    rows[i].cells.push(status);rows[i].detail+=' · '+status;
+    rows[i].matched=hit;
+   }
+   if(cluster>1)rows[i].detail+=' · 同一坐标 '+cluster+' 条';
+   // Overlapping observations retain their real coordinates and keyboard
+   // stops. Only the top observation draws a count above the others.
+   if(radius)marks.push(node('circle',{class:'point',cx:x(p.x),cy:y(p.y),r:markerRadius,fill:cluster>1?'var(--sherlock-text)':markers&&groups.length>1?color(gi):tone,'fill-opacity':cluster>1?1:kind==='bubble'?0.45:markers&&!hit?0.5:0.88,stroke:tone,'stroke-width':1}));
    else marks.push(line(x(p.x)-3,y(p.y)-3,x(p.x)+3,y(p.y)+3,{stroke:'var(--sherlock-muted)'}),line(x(p.x)-3,y(p.y)+3,x(p.x)+3,y(p.y)-3,{stroke:'var(--sherlock-muted)'}));
+   if(hit)marks.push(node('circle',{class:'scatter-match',cx:x(p.x),cy:y(p.y),r:markerRadius+2.5,fill:'none',stroke:'var(--sherlock-control-primary)','stroke-width':1.25,'pointer-events':'none'}));
+   if(cluster>1&&topmost.get(key(p))===p)marks.push(text(x(p.x),y(p.y)+3.5,String(cluster),{class:'scatter-tally','text-anchor':'middle'}));
    elements.push(group(i,marks));metrics.points.push({...p,cx:x(p.x),cy:y(p.y),radius});
   });
   if(kind==='bubble'&&max>0){
@@ -91,6 +119,12 @@ export function advancedChartView(spec,width=624,options={}){
   }
   headers=['样本',spec.xAxis.label+' / '+spec.xAxis.unit,spec.yAxis.label+' / '+spec.yAxis.unit,...(kind==='bubble'?[spec.sizeLabel+' / '+spec.sizeUnit]:[]),'分组'];summary=`${visiblePoints.length} / ${spec.points.length} 个样本`;
   footnote=kind==='bubble'?`气泡面积对应${spec.sizeLabel}（${spec.sizeUnit}）；最大 ${fmt(max)}，零值以叉号标记；相关不等于因果`:'每点为一个具名样本；筛选保留坐标范围，相关不等于因果';
+  if(markers){
+   headers.push('标记');
+   metrics.matches=count;
+   summary='符合 '+count+' / '+visiblePoints.length+' 条';
+   footnote='圆环标记符合条件的点'+([...tally.values()].some(n=>n>1)?'，数字表示同一坐标的记录数':'')+ (groups.length>1?'。切换分组保留原坐标范围。':'。');
+  }else if([...tally.values()].some(n=>n>1))footnote='数字表示同一坐标的记录数。';
  }else if(kind==='heatmap'){
   const n=spec.labels.length;h=Math.max(h,n*15+76);const top=24,size=Math.min((w-78)/n,(h-top-52)/n),left=Math.max(66,(w-size*n)/2),right=left+size*n;
   for(let i=0;i<n;i++){

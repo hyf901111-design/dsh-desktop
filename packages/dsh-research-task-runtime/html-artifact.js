@@ -745,6 +745,11 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           }
         }
       }
+      if (workbench && document.body.matches('body:is([data-chart-template="scatter"],[data-chart-template="bubble"]):not([data-reading-mounted])') &&
+          document.body.querySelector('figure .special-plot > svg.special-chart')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
+      }
       // All generated dataset views flow in one shell. A pager is optional.
       // Include row padding, the last divider, and changes to filters or
       // selection without retaining the frame reserved by the planner.

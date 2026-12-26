@@ -153,6 +153,57 @@ body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4p
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
 body[data-chart-template] figure:has(svg.template-chart){--workbench-fit-chart:1}
+/* Give source scatter plots a single axis/condition row, then a live
+   readout, the plot and its own interpretation key. */
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) .special-plot{--workbench-scatter:1}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) figure{
+ display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px 12px!important
+}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) figure>.chart-context{
+ float:none!important;margin:0!important;max-width:100%!important;min-height:24px!important;font-size:11px!important
+}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) figure>:is(.chart-breadcrumb:empty,.chart-series[data-default-series],figcaption:empty,.chart-method:empty){display:none!important}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) figure>:is(.chart-summary,.chart-main,.chart-method,figcaption){
+ flex:1 0 100%;max-width:100%;box-sizing:border-box
+}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) figure>.chart-summary{
+ padding:6px 0 0!important;border-top:1px solid var(--sherlock-border)!important;border-radius:0!important;
+ background:none!important;min-height:24px!important;height:auto!important;line-height:18px!important;margin:0!important;
+ white-space:normal!important;overflow-wrap:anywhere;font-weight:550;font-variant-numeric:tabular-nums
+}
+body:is([data-chart-template="scatter"],[data-chart-template="bubble"]) .chart-method{font-size:11px!important;line-height:17px!important}
+body[data-chart-template="scatter"] figure>.scatter-condition{
+ display:flex!important;flex:0 1 auto;align-items:center;justify-content:end;flex-wrap:wrap;gap:4px 5px;margin-left:auto;
+ font-size:11px;color:var(--sherlock-muted);min-width:0;max-width:100%;overflow-wrap:anywhere
+}
+body[data-chart-template="scatter"] .scatter-condition :is(input,button,select){
+ font:inherit!important;font-size:12px!important;min-width:0!important;height:26px!important;min-height:26px!important;
+ border:0!important;border-radius:3px!important;padding:2px 6px!important;color:var(--sherlock-text)!important
+}
+body[data-chart-template="scatter"] .scatter-condition input{
+ width:62px!important;background:var(--sherlock-surface-muted)!important;text-align:right;font-variant-numeric:tabular-nums
+}
+body[data-chart-template="scatter"] .scatter-condition input::-webkit-inner-spin-button{appearance:none}
+body[data-chart-template="scatter"] .scatter-condition button{background:none!important;color:var(--sherlock-control-primary)!important}
+body[data-chart-template="scatter"] .scatter-condition select{width:44px!important;background-color:var(--sherlock-surface-muted)!important}
+body[data-chart-template="scatter"] .scatter-condition :is(select,button):enabled:hover{background-color:var(--sherlock-control-bg)!important}
+body[data-chart-template="scatter"] .special-chart text.scatter-tally{font-size:10px!important;font-weight:600!important;fill:var(--sherlock-bg)!important}
+body[data-chart-template="scatter"] tr[data-match]>td:last-child{font-weight:600;color:var(--sherlock-control-primary)!important}
+body[data-chart-template="scatter"] .chart-series:not([data-default-series]){flex-basis:100%;margin:0}
+body[data-chart-template="scatter"] figure>.chart-summary[data-match-summary]{
+ order:-2;flex:0 1 auto;width:auto!important;display:flex!important;align-items:center;
+ gap:6px;min-height:26px!important;padding:0!important;border:0!important
+}
+body[data-chart-template="scatter"] .chart-summary[data-match-summary]::before{
+ content:"";box-sizing:border-box;flex:none;width:10px;height:10px;border-radius:50%;
+ border:1px solid var(--sherlock-control-primary);background:var(--sherlock-chart-1);box-shadow:inset 0 0 0 2px var(--sherlock-bg)
+}
+body[data-chart-template="scatter"] figure>.scatter-condition{order:-1}
+body[data-chart-template="scatter"] figure:has(.scatter-condition) .chart-main{
+ border-top:1px solid var(--sherlock-border);padding-top:7px
+}
+body[data-chart-template="scatter"] figure>.chart-context[hidden]{display:none!important}
+body[data-chart-template="scatter"] .chart-method.scatter-inspection{color:var(--sherlock-text)!important;font-variant-numeric:tabular-nums}
 /* Leave the tab strip clear when an undated comparison places its legend
    on the same row. A narrow card can give the legend its own full row. */
 body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-context .comparison-switch):not(:has(>.chart-dates,.chart-exceptions)){

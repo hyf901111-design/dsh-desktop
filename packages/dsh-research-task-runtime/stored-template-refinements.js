@@ -12,7 +12,7 @@ const refineStoredViewFlowSigns=upgradeSavedFlowSigns;
 import {refineStoredIdentityFilter as upgradeSavedIdentity} from './stored-view-identity-filter.js';
 import {datasetViewBody as renderViewBody,datasetViewBodyTools as nativeViewBodyTools} from './dataset-view-artifact.js';
 const refineStoredIdentityFilter=upgradeSavedIdentity, datasetViewBody=renderViewBody, datasetViewBodyTools=nativeViewBodyTools;
-import {specialChartRuntime} from './special-chart-artifact.js';
+import {specialChartRuntime,installScatterHighlight} from './special-chart-artifact.js';
 import {advancedChartView} from './advanced-chart-view.js';
 import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
@@ -45,6 +45,7 @@ export const MARKET_SERIES_OBSERVE_RUNTIME=observeMarketSeries.toString();
 export {FINANCIAL_PERFORMANCE_RUNTIME, PRICE_HISTORY_CSS};
 
 export const ADVANCED_VISUAL_RUNTIME=specialChartRuntime.toString();
+export const SCATTER_HIGHLIGHT_RUNTIME=installScatterHighlight.toString();
 export const ADVANCED_VISUAL_VIEW=advancedChartView.toString();
 export const OPERATIONS_DENSITY_CSS='.task-copy{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;flex:1;min-width:0;overflow-wrap:anywhere}.task-copy strong{min-width:0}body:has(#task-filter option[value=""]:checked) #task-visible{display:none!important}'+OPERATIONS_HEADER_CSS;
 
@@ -188,11 +189,26 @@ export function refineStoredTemplateHtml(html){
   // shifts every recorded route. Append it after all existing controls.
   return html+`<style data-operations-density="v3">${OPERATIONS_DENSITY_CSS}</style>`;
  }
- const body=html.match(/<body data-research-kind="chart" data-chart-template="(waterfall|candlestick|ohlc)" data-chart-layout="centered-v2">/);
+ const body=html.match(/<body data-research-kind="chart" data-chart-template="(waterfall|candlestick|ohlc|scatter|bubble)" data-chart-layout="centered-v2">/);
  if(!body||html.includes('data-chart-visual="v2"')||model.version!=='22a-20260930'||model.templateId!=='chart.'+body[1]||model.data.type!=='chart'||model.data.variant!==body[1])return html;
- const script=/<script>\(function specialChartRuntime\(spec,project\)\{[\s\S]*?<\/script>/;
+ const script=/<script>\(function specialChartRuntime\(spec,project(?:,bindHighlight)?\)\{[\s\S]*?<\/script>/;
  if(!script.test(html))return html;
- const data=JSON.stringify(model.data).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
- return html.replace(script,()=>`<script>(${ADVANCED_VISUAL_RUNTIME})(${data},${ADVANCED_VISUAL_VIEW});</script>`)
+ // Some saved depth plots declared a strict cutoff in BOTH the source
+ // note and title, but only serialized the ungrouped points. Require one
+ // agreement, a known axis and units. Other data stays unclassified.
+ let viewData=model.data;
+ if(body[1]==='scatter'&&!viewData.highlight&&/^(?:震源)?深度$/u.test(viewData.yAxis?.label)&&
+    /^(?:km|千米|公里)$/iu.test(viewData.yAxis?.unit)&&typeof viewData.note==='string'&&typeof viewData.title==='string'){
+  const title=viewData.title.normalize('NFKC'),note=viewData.note.normalize('NFKC');
+  const limits=text=>[...text.matchAll(/(?:浅源|(?:震源)?深度|depth)\s*(<=|≥|>=|≤|<|>|小于|低于|高于|大于)\s*(\d{1,4}(?:\.\d{1,4})?)\s*(?:km|公里|千米)/giu)];
+  const op=s=>({'<':'lt','>':'gt','<=':'lte','>=':'gte','≤':'lte','≥':'gte','小于':'lt','低于':'lt','大于':'gt','高于':'gt'})[s];
+  const a=limits(title),b=limits(note);
+  if(a.length&&b.length&&[...a,...b].every(m=>op(m[1])===op(a[0][1])&&Number(m[2])===Number(a[0][2]))&&
+      /标记|标出|突出|高亮/u.test(title)&&!/(?:不|未|无需|取消|不再).{0,8}(?:标记|标出|突出|高亮)/u.test(title+note)){
+   viewData={...viewData,highlight:{axis:'y',op:op(a[0][1]),value:Number(a[0][2])}};
+  }
+ }
+ const data=JSON.stringify(viewData).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ return html.replace(script,()=>`<script>(${ADVANCED_VISUAL_RUNTIME})(${data},${ADVANCED_VISUAL_VIEW}${body[1]==='scatter'&&viewData.highlight?','+SCATTER_HIGHLIGHT_RUNTIME:''});</script>`)
   .replace(body[0],body[0].slice(0,-1)+' data-chart-visual="v2">');
 }

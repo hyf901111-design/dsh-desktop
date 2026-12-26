@@ -1,17 +1,19 @@
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {it,expect} from 'vitest'
+import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {buildResearchHtmlPreview} from '../packages/dsh-research-task-runtime/html-artifact.js'
 
 // Use completed research receipts. Keep all labels, units, missing values and
 // source items exactly as the original providers returned them.
 const annual=process.env.EWORK_VERIFY_GDP_COMPARISON
-const withPlot=async(file,variant,check)=>{
+const withPlot=async(file,variant,check,regenerate=null)=>{
   const {plan,cards}=JSON.parse(readFileSync(file,'utf8'))
   expect(plan.dataMode).not.toBe('simulated')
   const {html,title}=cards.find(c=>c.status==='completed'&&c.output?.html?.includes('data-chart-template="'+variant+'"')).output
   const {data}=JSON.parse(html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/)[1])
-  const preview=buildResearchHtmlPreview(html,title,'light',{workbench:true,notoFont:'runtime'})
+  const content=regenerate?JSON.parse(acceptArtifactOutput(JSON.stringify({...data,highlight:regenerate}))).html:html
+  const preview=buildResearchHtmlPreview(content,title,regenerate?'dark':'light',{workbench:true,notoFont:'runtime'})
   const {chromium}=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT).href)
   const browser=await chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM})
   try{
@@ -90,3 +92,71 @@ it.runIf(annual&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('fits the same saved annu
     }
   })
 },40000)
+
+const seismic=process.env.EWORK_VERIFY_DEPTH_SCATTER
+it.runIf(seismic&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps coincident USGS events and reapplies a declared depth cutoff to the actual observations',async()=>{
+  const rule={axis:'y',op:'lt',value:30}
+  for(const regeneration of [null,rule]){
+    await withPlot(seismic,'scatter',async({page,f,data,fit})=>{
+      const svg=f.locator('svg.special-chart')
+      const text=f.locator('.chart-summary')
+      const cutoff=f.locator('.scatter-condition input')
+      const op=f.locator('.scatter-condition select')
+      const reset=f.locator('.scatter-condition button')
+      await cutoff.waitFor()
+      const {points}=data
+      expect(points.length).toBe(17)
+      expect(points.filter(p=>p.y<rule.value).length).toBe(9)
+      const table=f.locator('.chart-table tbody tr')
+      const matches=async predicate=>{
+        const hits=points.filter(predicate)
+        await expect.poll(()=>text.textContent()).toBe('符合 '+hits.length+' / '+points.length+' 条')
+        expect(await svg.locator('.point').count()).toBe(points.length)
+        expect(await svg.locator('.scatter-match').count()).toBe(hits.length)
+        expect(await table.count()).toBe(points.length)
+        const actual=await f.locator('.chart-table tbody tr[data-match] td:first-child').allTextContents()
+        expect(actual).toEqual(hits.map(p=>p.label))
+        const counts=new Map()
+        for(const row of points){
+          const key=row.x+','+row.y
+          counts.set(key,(counts.get(key)||0)+1)
+        }
+        expect((await svg.locator('.scatter-tally').allTextContents()).map(Number).sort())
+          .toEqual([...counts.values()].filter(n=>n>1).sort())
+      }
+      for(const width of [306,377,665]){
+        await page.setViewportSize({width,height:850})
+        await fit()
+        const label=await text.boundingBox()
+        const controls=await f.locator('.scatter-condition').boundingBox()
+        expect(controls.x+controls.width).toBeCloseTo(width-10,0)
+        expect(label.x).toBeCloseTo(10,0)
+        expect(controls.y+2>=label.y+label.height||controls.x>label.x+label.width).toBe(true)
+        await matches(p=>p.y<rule.value)
+      }
+      const stable=await svg.boundingBox()
+      await svg.press('Home')
+      expect(await f.locator('.chart-method').textContent()).toContain(points[0].label)
+      await matches(p=>p.y<rule.value)
+      expect((await svg.boundingBox()).y).toBe(stable.y)
+      await svg.press('Escape')
+      const mode=points.map(p=>p.y).sort((a,b)=>points.filter(p=>p.y===b).length-points.filter(p=>p.y===a).length)[0]
+      await cutoff.fill(String(mode))
+      await cutoff.press('Enter')
+      await matches(p=>p.y<mode)
+      await op.selectOption('lte')
+      await matches(p=>p.y<=mode)
+      await op.selectOption('gt')
+      await matches(p=>p.y>mode)
+      await reset.click()
+      await matches(p=>p.y<rule.value)
+      expect(await reset.isDisabled()).toBe(true)
+      const summary=f.locator('details summary').first()
+      const before=await fit()
+      await summary.click()
+      expect(await fit()).toBeGreaterThan(before)
+      await summary.click()
+      expect(await fit()).toBe(before)
+    },regeneration)
+  }
+},42000)

@@ -71,6 +71,14 @@ it('constructs a workbench preview inside the shipped client closure rather than
    if(preview.includes('>时间待定')||!preview.includes(' data-default-heading>')||!preview.includes('activity-date'))
     throw Error('Saved activity timestamps missing from client preview');
   }
+  if(process.env.EWORK_VERIFY_DEPTH_SCATTER){
+   const {plan,cards}=JSON.parse(await readFile(process.env.EWORK_VERIFY_DEPTH_SCATTER,'utf8'));
+   const spec=cards.find(c=>c.status==='completed'&&c.output?.html?.includes('data-chart-template="scatter"'))?.output;
+   if(plan.dataMode==='simulated'||!spec)throw Error('Missing USGS scatter snapshot');
+   const preview=exports.__preview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'});
+   if(!preview.includes('function installScatterHighlight(')||!preview.includes('scatter-match'))
+    throw Error('Missing scatter highlighting in stored preview');
+  }
   const receipts=process.env.EWORK_VERIFY_WORKBENCH_RECEIPTS;
   if(receipts){
    for(const {file,index,reader} of JSON.parse(receipts)){

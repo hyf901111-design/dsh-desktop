@@ -4,7 +4,7 @@ export const ADVANCED_CHART_TEMPLATES=Object.freeze([
  ['waterfall','瀑布图','1918:357949',['增减明细','累计值','完整数据']],
  ['funnel','漏斗图','1918:359500',['阶段转化','完整数据']],
  ['sankey','桑基图','1918:359694',['节点与路径','来源占比','完整数据']],
- ['scatter','散点图','1918:359876',['分组切换','样本详情','完整数据']],
+ ['scatter','散点图','1918:359876',['分组切换','标记条件','样本详情','完整数据']],
  ['bubble','气泡图','1918:360198',['分组切换','面积图例','样本详情']],
  ['heatmap','相关性热力图','1918:360995',['指标对明细','固定色阶','完整数据']],
  ['calendar','日历热力图','1918:361573',['日期详情','缺失值区分','完整数据']],
@@ -16,7 +16,7 @@ const shapes={
  waterfall:'start:{label:"期初",value:120},steps:[{label:"新增",delta:26},{label:"成本",delta:-18}],endLabel:"期末"；1–24项有正负号的增减，期末由宿主累计，不再提交独立总额',
  funnel:'stages:[{label:"访问",value:10000},{label:"浏览",value:6800},{label:"成交",value:960}]；2–12阶段同单位非负且人数不递增，宽度按原值，占初始和环节转化由宿主计算',
  sankey:'columns:["来源","客群","结果"],nodes:[{id:"a",label:"搜索",column:0},{id:"b",label:"新客",column:1},{id:"c",label:"成交",column:2}],links:[{source:"a",target:"b",value:100},{source:"b",target:"c",value:100}]；2–5列，≤40节点，每列≤10节点，≤100条正值流量；边只连相邻下一列，中间节点输入输出守恒，无重复边和孤立节点',
- scatter:'xAxis:{label:"客单价",unit:"元"},yAxis:{label:"转化率",unit:"%"},points:[{label:"样本A",x:120,y:6,group:"A组"}]；1–600个具名样本、最多6组；x/y为有限原值，各轴单位独立，不使用labels/series冒充样本',
+ scatter:'xAxis:{label:"客单价",unit:"元"},yAxis:{label:"转化率",unit:"%"},points:[{label:"样本A",x:120,y:6,group:"A组"}]；1–600个具名样本、最多6组；x/y为有限原值，各轴单位独立，不使用labels/series冒充样本。仅当需求明确给出某轴标记条件，按原单位传highlight:{axis:"x"或"y",op:"lt"或"lte"或"gt"或"gte",value:原数值}，保留所有原始点，条件可调',
  bubble:'xAxis:{label:"客单价",unit:"元"},yAxis:{label:"转化率",unit:"%"},sizeLabel:"订单量",sizeUnit:"单",points:[{label:"样本A",x:120,y:6,size:400,group:"A组"}]；1–300个具名样本、最多6组；面积与非负size成比例，零值不伪造成有面积',
  heatmap:'labels:["收入","利润"],values:[[1,0.6],[0.6,1]]；2–16个不同指标，方阵、对称、对角线1、固定范围[-1,1]；未知相关系数用null，不用0替代缺失；须使用实际计算或明确模拟的相关系数',
  calendar:'start:"2026-09-01",end:"2026-09-30",values:[{date:"2026-09-01",value:8},{date:"2026-09-02",value:0}]；ISO自然日范围≤366天，每日最多一条非负值；显式0是零值，未提供的日期是缺失而非0，范围外留白',
@@ -35,7 +35,7 @@ export function advancedChartDataIssue(s){
  const list=(a,n)=>Array.isArray(a)&&a.length>0&&a.length<=n;
  const unique=a=>new Set(a).size===a.length;
  const date=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
- const fields={waterfall:['start','steps','endLabel'],funnel:['stages'],sankey:['columns','nodes','links'],scatter:['xAxis','yAxis','points'],bubble:['xAxis','yAxis','points','sizeLabel','sizeUnit'],heatmap:['labels','values'],calendar:['start','end','values'],candlestick:['candles','volumeUnit'],ohlc:['candles','volumeUnit']};
+ const fields={waterfall:['start','steps','endLabel'],funnel:['stages'],sankey:['columns','nodes','links'],scatter:['xAxis','yAxis','points','highlight'],bubble:['xAxis','yAxis','points','sizeLabel','sizeUnit'],heatmap:['labels','values'],calendar:['start','end','values'],candlestick:['candles','volumeUnit'],ohlc:['candles','volumeUnit']};
  if(!fields[s?.variant]||s.version!==1||s.type!=='chart'||!text(s.title)||!obj(s,['version','type','title','variant','unit','asOf','subtitle','note','sources',...fields[s.variant]]))return '图表版本、类型或字段无效';
  for(const k of ['unit','asOf','subtitle','note'])if(s[k]!==undefined&&!text(s[k],k==='note'?2000:256))return `${k} 无效`;
  if(s.variant==='waterfall'){
@@ -59,6 +59,8 @@ export function advancedChartDataIssue(s){
  }else if(['scatter','bubble'].includes(s.variant)){
   for(const a of [s.xAxis,s.yAxis])if(!obj(a,['label','unit'])||!text(a.label,128)||!text(a.unit,64))return '散点图每条轴必须标注名称与原始单位';
   const bubble=s.variant==='bubble';
+  if(s.highlight!==undefined&&(!obj(s.highlight,['axis','op','value'])||!['x','y'].includes(s.highlight.axis)||
+    !['lt','lte','gt','gte'].includes(s.highlight.op)||!num(s.highlight.value)))return '标记条件需要明确的坐标轴、比较符和同单位的有限数值';
   if(bubble&&(!text(s.sizeLabel,128)||!text(s.sizeUnit,64)))return '气泡图需sizeLabel和sizeUnit说明面积指标';
   if(!list(s.points,bubble?300:600)||!s.points.every(p=>obj(p,['label','x','y','group',...(bubble?['size']:[])])&&text(p.label,128)&&num(p.x)&&num(p.y)&&(p.group===undefined||text(p.group,128))&&(!bubble||num(p.size)&&p.size>=0))||!unique(s.points.map(p=>p.label))||new Set(s.points.map(p=>p.group??'样本')).size>6)return '散点/气泡需具名不同样本、有限x/y、最多6组；气泡size必须非负';
  }else if(s.variant==='heatmap'){
