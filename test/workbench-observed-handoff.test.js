@@ -3,7 +3,10 @@ import {expect,it} from 'vitest'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
 import {preserveWorkbenchRefreshPreference} from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
-import {expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {journalWindow} from '../packages/dsh-research-task-runtime/workbench-journals.js'
+import {
+ expandWorkbenchBindings,journalDiscoveryContext,continuePublicBindings,planningBindings,verifiedBindingChoice,bindingPlanningContext
+} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 
 // Unedited submissions and source receipts stay on the machine that ran
 // the private board. Don't substitute a generated series or a fake tool.
@@ -39,3 +42,52 @@ it.runIf(annual)('keeps the complete reported annual commentary with three bound
  }
  expect(()=>compile({text:'  '})).toThrow()
 })
+
+const journal=process.env.EWORK_VERIFY_JOURNAL_HANDOFF
+const extended=process.env.EWORK_VERIFY_JOURNAL_EXTENDED
+for(const [i,file] of [journal,extended].entries()){
+ it.runIf(file)('uses the verified online journal window for title search and month navigation, receipt '+(i+1),()=>{
+  const {observed,reader,request,schemas,events,submitted,expand}=readReceipt(file)
+  const initial=journalDiscoveryContext({},schemas,request)
+  expect(initial?.tools.map(t=>t.name)).toEqual(['public_data_query','web_search','research_workbench_source_catalog'])
+  const live=submitted.panels.find(p=>p.publicData?.profile==='journal-latest')
+  const query=live.publicData.requests[0]
+  const params=JSON.parse(query.parameters_json)
+  expect(initial.system).toContain('limit='+params.limit)
+  expect(initial.system).toContain('dateField="online"')
+  expect(planningBindings(request).note).toBeTruthy()
+  // Stop at the original provider reads, before the redundant file work.
+  const calls=events.filter(e=>e.type==='tool/call')
+  const firstFile=calls.findIndex(e=>e.data.name==='bash')
+  const reads=calls.slice(0,firstFile<0?undefined:firstFile)
+  const lookup=reads.findIndex(x=>x.data.name==='web_search')
+  const nextRead=journalDiscoveryContext({},schemas,request,reads.slice(0,lookup+1))
+  expect(nextRead?.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+  expect(nextRead.system).toContain('limit='+params.limit)
+  expect(journalDiscoveryContext({},schemas,request,reads)).toBeUndefined()
+  const result=continuePublicBindings(request,reads,observed)
+  expect(result?.views.map(v=>v.id)).toEqual(['journal-latest'])
+  const {views,suggestion,note}=result
+  const actual=views[0].publicData
+  expect(JSON.parse(actual.requests[0].parameters_json)).toEqual(params)
+  expect(actual.requests[0].source).toBe('crossref')
+  expect(suggestion?.handoff).toContain('月份')
+  expect(verifiedBindingChoice(request,reads,views,suggestion)).toBe(true)
+  const next=bindingPlanningContext({},schemas,views,note,suggestion,true)
+  expect(next.tools[0].name).toBe('research_workbench_create')
+  expect(next.tools.some(t=>t.name==='bash')).toBe(false)
+  expect(next.system).toContain('journal-latest')
+  const plan=expand({title:submitted.title,panels:[{binding:views[0].id,type:'reports',title:suggestion.card,layout:'wide'}]})
+  expect(plan.panels[0].publicData.requests).toEqual(actual.requests)
+  expect(reader.name).toBe('public_data_query')
+  expect(continuePublicBindings(request,reads,[])).toBeUndefined()
+  if(firstFile>=0)expect(continuePublicBindings(request,calls,observed)).toBeUndefined()
+  for(const constraint of ['只收录标题包含电池的文章','另查跨刊作者','按月统计篇数','另做一份摘要','还要导出文件']){
+   const extra=request+constraint
+   expect(journalDiscoveryContext({},schemas,extra)).toBeUndefined()
+   const other=continuePublicBindings(extra,reads,observed)
+   expect(verifiedBindingChoice(extra,reads,other?.views,other?.suggestion)).toBe(false)
+  }
+  expect(()=>journalWindow(JSON.parse(observed.at(-1).args.parameters_json),false)).toThrow()
+ })
+}

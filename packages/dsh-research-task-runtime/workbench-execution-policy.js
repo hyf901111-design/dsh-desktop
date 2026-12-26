@@ -701,6 +701,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '预览可能只显示部分记录。匹配本轮范围的绑定会读取完整结构化结果并核验范围，直接提交即可。若目录或结果与需求不符仍需核查。'
       ].filter(Boolean).join('\n'),continued.suggestion,
         verifiedBindingChoice(human.text,offerReads,continued.views,continued.suggestion))
+      if(observedSources?.length===0&&reads.at(-1)?.data?.name==='web_search'){
+        const journal=journalDiscoveryContext(request,tools,human.text,reads)
+        if(journal)return journal
+      }
       const discovery=projectDiscoveryContext(request,tools,human.text,reads,observedSources)
       if(discovery)return discovery
       if(!availableSources.length&&!reads.length){

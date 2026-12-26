@@ -12,7 +12,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
-import { validIssn, journalDateKind, journalLimit, journalScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
+import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
@@ -195,7 +195,7 @@ function journalViews(text,observed){
  const scope=text.replace(/(?:保留|查看|展开|列出|显示|附上|查阅|可查|备查)?(?:全部|所有)的?(?:署名|作者)(?:姓名|信息|名单|列表)?(?=[，,；;。.!！、\s]|备查|可查|可展开|$)/gu,'署名')
  // Local controls narrow the retrieved page. Do not strip a condition
  // about which papers the provider should return, or a named author.
- const browsing=scope.replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|$)/gu,'')
+ const browsing=journalBrowsingScope(scope).replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|$)/gu,'')
  if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|限定作者|仅(?:看|保留|收录)|指定作者|(?:去掉|剔除|排除|不要)(?:未列|有|无|没有)(?:作者|署名)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(browsing))return []
  const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
  const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
@@ -1062,7 +1062,21 @@ function verifiedPanel(text,views,observed){
  const [view]=views
  if(view.id==='journal-latest'){
   const actual=namedJournal(text,observed)
-  if(!actual?.publisher)return
+  if(!actual)return
+  if(!actual.publisher){
+   const scope=journalBrowsingScope(text)
+   const {coverage,records}=observed.at(-1).response
+   const {journal}=records[0]
+   const request=view.publicData.requests[0]
+   const params=JSON.parse(request.parameters_json)
+   if(request.source!=='crossref'||params.issn!==actual.issn||params.dateField!=='online'||
+      params.limit!==journalLimit(scope)||params.limit>coverage.limit||records.length<params.limit||
+      !journalHint(scope)||!dailyJournal(scope)||externalPapers.test(scope)||extraDelivery.test(scope)||
+      typeof journal!=='string'||journal.length>65||/[<>\r\n]/u.test(journal)||
+      records.slice(0,params.limit).some(r=>r.authorCount!==r.authors.length))return
+   return {board:journal+' · 论文追踪',card:journal+' · 最近上线',handoff:
+    '期刊名称、ISSN、正式上线时间及来源署名范围已核对。一个阅读组件按上线月份翻阅，支持在本批按关键词检索标题、展开署名、查看 DOI 与原文。每天检查一次。无需另写网页或重新取数。未列作者的论文标明来源未提供。'}
+  }
   const first=observed.find(r=>r.args.source==='sciencedirect-online').response
   const {journal}=first.coverage
   // The preview may have asked for more. Describe the requested window
@@ -1197,7 +1211,7 @@ export function continuePublicBindings(raw,reads,observed){
  }catch{return}
  if(cityLookup)result.note=[result.note,'本轮查到的邻近点只能核实城市。按描述标明城市全称，采用 Natural Earth 市区代表点，绑定会重新取数。不要把邻近点数据当作绑定结果。'].filter(Boolean).join('\n')
  else if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
- if(!refetch||publisherWindow){
+ if(!refetch||publisherWindow||result.views.length===1&&result.views[0].id==='journal-latest'){
   const suggestion=verifiedPanel(raw,result.views,observed)
   if(suggestion)result.suggestion=suggestion
  }
@@ -1591,21 +1605,43 @@ const extraDelivery=/另外|此外|再做|补充|加上|追加|顺便|还要|还
 const externalPapers=/跨刊|海外|跨库|全网|域外|更多|追溯|引文|作者主页|作者信息|所有(?:其他|合作)|批次外|刊外|历史|往期|影响因子|高被引|合作网络|作者网络|作者关系图|关系网络|翻译|总结|摘要|分类|统计|按月|趋势|图谱|机构|单位|ORCID/iu
 const extraStatements=/现金流|成本|费用|毛利|营业利润|营业外|利润总额|利润表明细|销售额|分部|每股|股息|派息|分红|估值|负债|存货|研发|收益率|资产|周转|增速|增幅|同比|环比|趋势|增长|占比|中位数|平均|复合|经营性|股价|行业|汇率|英[镑文]|万[元亿]|亿元|EPS|PE\b|RO[AEIC]|贡献|拆解|原公告|原文|出处链接|来源链接|回到.*年报|会计准则/iu
 
+const dailyJournal=text=>/(?:每天|每日)(?:(?:自动)?(?:检查|更新|刷新|查)(?:一?次)?|一次(?:检查|更新|刷新))/u.test(text)
+
 // For an ongoing journal reader, start with bibliographic identity and
 // the requested online window. Never infer an ISSN from similar spelling.
 // A search, catalog call or incomplete response restores the wider planner.
-export function journalDiscoveryContext(request,tools,raw){
+export function journalDiscoveryContext(request,tools,raw,reads=[]){
  const text=eligibleText(raw)
- if(!text||text.length>500||!/(?:每天|每日|每周|每月|定期)(?:自动)?(?:更新|检查|刷新)/u.test(text)||
+ if(!text||text.length>500)return
+ const scope=journalBrowsingScope(text)
+ if(!dailyJournal(scope)&&!/(?:每周|每月|定期)(?:自动)?(?:更新|检查|刷新)/u.test(scope)||
     !/作者|署名/u.test(text)||!/链接|原文/u.test(text)||
-    extraDelivery.test(journalScope(text))||externalPapers.test(text)||explicitCards.test(text)||
-    /(?:各刊|两本|多本|跨刊|两种|分别|对照|比较|对比|快照|双源|补齐|找齐|至少|所有|全部|另外|其他期刊|刊外|关键词|Crossref|\bDOI\b)/iu.test(journalScope(text))||
+    extraDelivery.test(scope)||externalPapers.test(scope)||explicitCards.test(text)||
+    /(?:各刊|两本|多本|跨刊|两种|分别|对照|比较|对比|快照|双源|补齐|找齐|至少|所有|全部|另外|其他期刊|刊外|关键词)/iu.test(scope)||
     journalDateKind(text)!=='online')return
  const hint=journalHint(text)
  if(!hint)return
  const names=['public_data_query','web_search','research_workbench_source_catalog']
  const offered=names.map(name=>tools.find(t=>t.name===name))
  if(!offered.every(Boolean))return
+ // Keep an ISSN-only discovery on the same track. A lookup is never
+ // evidence of identity: the complete provider receipt still has to match.
+ if(reads.length){
+  if(reads.length>2||reads.at(-1).data?.name!=='web_search'||reads.some(e=>e.type!=='tool/call'))return
+  try{
+   const args=e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+   if(reads.length===2&&(reads[0].data.name!=='public_data_query'||args(reads[0]).operation!=='catalog'))return
+   const lookup=args(reads.at(-1))
+   if(typeof lookup.query!=='string'||Object.keys(lookup).length!==1||lookup.query.length>240||
+      !/\bISSN\b|刊号/iu.test(lookup.query))return
+   const title=lookup.query.replace(/\b(?:issn|journal|crossref|sciencedirect|elsevier|\d{4}-?\d{3}[\dx])\b|刊号/giu,' ')
+      .trim().replace(/\s+/gu,' ').toLowerCase()
+   if(title.length<3||!scope.toLowerCase().includes(title))return
+  }catch{return}
+  return {...request,tools:[offered[0],offered[2]],system:[request.system,hint,
+   '已检索刊号。可核实时直接按用户篇数执行一次来源查询，不扩大范围。无法确认或需要其他来源时调用 research_workbench_source_catalog。'
+  ].filter(Boolean).join('\n')}
+ }
  return {...request,tools:offered,system:[request.system,hint,
   '先核对一个刊名。刊号不确定时，先用一次 web_search，query 只写完整刊名和 ISSN。多刊、需要额外字段、来源不符或无法核实时调用 research_workbench_source_catalog，保留完整需求。'
  ].filter(Boolean).join('\n')}
@@ -1670,7 +1706,7 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
  // batch and a guide. Extra instructions must survive the scope check.
  const ledger=views[0].id==='income-ledger'&&suggestion.complete===true&&coversAnnualComparison(raw,views[0])
  const limit=ledger?Math.max(10,views[0].artifact.rows.length+2):10
- const scopeText=views[0].id==='journal-latest'?journalScope(raw):raw
+ const scopeText=views[0].id==='journal-latest'?journalBrowsingScope(raw):raw
  if(reads.length>limit||(!ledger&&extraDelivery.test(scopeText))||
     explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
       !(views[0].id==='github-repositories'&&e.data?.name==='web_fetch')&&
@@ -1689,8 +1725,8 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
     r.source==='github-repo'&&names.some(a=>a.source===r.source&&isDeepStrictEqual(JSON.parse(a.parameters_json),JSON.parse(r.parameters_json))))
   }catch{return false}
  }
- if(one.id==='journal-latest')return one.publicData?.requests?.[0]?.source==='sciencedirect-online'&&
-    !!suggestion.handoff&&!externalPapers.test(raw)
+ if(one.id==='journal-latest')return ['sciencedirect-online','crossref'].includes(one.publicData?.requests?.[0]?.source)&&
+    !!suggestion.handoff&&!externalPapers.test(scopeText)
  if(one.id!=='income-ledger'||!one.artifact?.rows?.length)return false
  // Restrict the short path to the measures present in the audited ledger.
  const scope=ledger?incomeWindow(raw):undefined

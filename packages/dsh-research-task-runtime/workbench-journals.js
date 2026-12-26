@@ -14,6 +14,13 @@ export function journalScope(text){
  return text.replace(/(?:^|[，,。；;！!\s])(?:请|也)?(?:别|不要|不必|不用|不能|不得|禁止)(?:再)?(?:用|拿|按|采用|使用|以)?(?:纸刊|纸质版?|纸版|印刷)(?:的)?(?:出[版刊]|发行|发表)?(?:日期|日|时间)(?:来)?(?:补[齐足数]?|填[充数]?|凑[齐数]?|代替|替代)(?:篇数|缺口|数量|上线日[期]?)?(?=[，,。；;！!\s]|$)/gu,' ')
 }
 
+// A local search box and a month selector operate on the retrieved
+// window. Only remove complete navigation clauses. A search phrase,
+// a date range, or a condition on the provider result stays in scope.
+export function journalBrowsingScope(text){
+ return journalScope(text).replace(/(?:^|[，,。；;！!、\s])(?:支持|可以|能够?|可|希望|允许)?(?:按(?:上线|发表|出版)?月份?(?:翻阅?|浏览|切换|查看|翻页)|(?:按|用)关键[词字](?:检索|搜索|查找)(?:文章|论文)?(?:标题|题名))(?=[，,。；;！!、\s]|$)/gu,' ')
+}
+
 // A maximum can be repeated in a request to disclose a shortfall.
 // No second cap, threshold or supplemental query is implied by it.
 export function journalLimit(text){
@@ -39,11 +46,14 @@ export function journalDateKind(text){
 }
 
 export function journalWindow(parameters,archive){
+ return windowParameters(parameters,archive,40)
+}
+function windowParameters(parameters,archive,maxLimit){
  const {issn,year,limit=10,dateField}=parameters
  if(Object.keys(parameters).some(k=>!['issn','limit','year','dateField'].includes(k))||
     dateField!==undefined&&(dateField!=='online'||archive)||
     !validIssn(issn)||
-    !Number.isInteger(limit)||limit<1||limit>40)
+    !Number.isInteger(limit)||limit<1||limit>maxLimit)
    throw Error('期刊阅读需要一个已核实的 ISSN 和 1–40 篇的条数。按主题检索请使用 Crossref 的 query。')
  if(archive? !Number.isInteger(year)||year<1600||year>=new Date().getUTCFullYear():year!==undefined)
    throw Error('固定期刊档案请指定一个已结束的出版年。追踪最新发表请省略 year。')
@@ -106,16 +116,42 @@ export function journalTitleProbe(record,journal){
 // Only the validated publisher receipt may establish journal identity.
 export function journalLookup(text,search,observed){
  const actual=namedJournal(text,observed)
- if(!actual?.publisher||typeof search?.query!=='string'||search.query.length>400||
+ if(!actual||typeof search?.query!=='string'||search.query.length>400||
     Object.keys(search).some(key=>key!=='query'))return false
  const fold=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&').trim()
- const journal=observed.find(r=>r.args.source==='sciencedirect-online').response.coverage.journal
+ const journal=actual.publisher?observed.find(r=>r.args.source==='sciencedirect-online').response.coverage.journal:
+    observed[0].response.records[0].journal
  const parts=fold(search.query).split(fold(journal))
  if(parts.length!==2)return false
  const words=parts.join(' ').trim().split(/\s+/u)
- const allowed=new Set(['journal','issn','issn:','期刊','刊号','sciencedirect','elsevier','site:issn.org',
+ const allowed=new Set(['journal','issn','issn:','期刊','刊号',...(actual.publisher?['sciencedirect','elsevier']:['crossref']),'site:issn.org',
   'site:portal.issn.org',actual.issn.toLowerCase(),actual.issn.toLowerCase().replace('-','')])
  return words.every(w=>allowed.has(w))&&words.some(w=>['issn','issn:','刊号'].includes(w))
+}
+
+// A wider discovery read may confirm a title. Never install its size as
+// a saved recipe. If the planner widened a previous read, require exactly
+// the same edition and original order for their shared prefix.
+function checkedJournalPreview(record){
+ const {args,response,tool}=record
+ if(tool!=='public_data_query'||args?.operation!=='query'||args.source!=='crossref'||
+    response?.quality!=='source-response')throw Error('未核实的期刊预查。')
+ const parameters=JSON.parse(args.parameters_json)
+ const mapping={type:'reports',observedWorkbench:{source:args.source,parameters}}
+ const result=crossrefArticles(mapping,response,100)
+ const {records}=response
+ if(records.some((r,i)=>i>0&&records[i-1].time<r.time))throw Error('预查顺序与上线时间不符。')
+ return result.items
+}
+function matchingCrossrefWindows(records){
+ if(records.length!==2||records.some(r=>r.args?.source!=='crossref'))return false
+ try{
+  const [a,b]=records.map(r=>r.response.coverage)
+  if(!a||!b||a.dateField!=='online'||b.dateField!=='online'||a.issn!==b.issn||
+    a.through!==b.through||a.total!==b.total||a.limit>=b.limit)return false
+  const first=checkedJournalPreview(records[0]),next=checkedJournalPreview(records[1])
+  return first.every((r,i)=>JSON.stringify(r)===JSON.stringify(next[i]))
+ }catch{return false}
 }
 
 // Resolve a named publication from the same turn, not from a list of
@@ -123,7 +159,8 @@ export function journalLookup(text,search,observed){
 // second journal cannot establish an online feed for this request.
 export function namedJournal(text,observed){
  if(!Array.isArray(observed)||!observed.length||observed.length>3||!text)return
- const primary=observed.length===1?observed[0]:observed.find(r=>r?.args?.source==='sciencedirect-online')
+ const wider=matchingCrossrefWindows(observed)
+ const primary=wider?observed[1]:observed.length===1?observed[0]:observed.find(r=>r?.args?.source==='sciencedirect-online')
  if(!primary)return
  const {tool,args,response}=primary
  if(tool!=='public_data_query'||args?.operation!=='query'||
@@ -137,13 +174,14 @@ export function namedJournal(text,observed){
   if(publisher&&parameters.dateField!==undefined)return
   const others=observed.filter(r=>r!==primary)
   if(others.length!==observed.length-1)return
-  if(others.length){
+  if(others.length&&!wider){
    const titles=others.filter(r=>journalTitleProbe(r,response.coverage?.journal))
    const empty=others.filter(r=>emptyOnlineCheck(r,parameters.issn))
    const printed=others.filter(r=>publicationProbe(r,response.coverage))
    if(titles.length>1||empty.length>1||printed.length>1||titles.length+empty.length+printed.length!==others.length)return
   }
-  journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},response)
+  if(publisher)journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},response)
+  else if(!wider)checkedJournalPreview(primary)
  }catch{return}
  const fold=value=>(typeof value==='string'?value:'').normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').replace(/\s*&\s*/gu,'&').trim()
  const title=fold(response.records[0].journal)
@@ -157,6 +195,7 @@ export function namedJournal(text,observed){
 }
 
 export function journalHint(text){
+ if(text)text=journalBrowsingScope(text)
  if(!text||text.length>750||!/期刊|论文|学术|杂志/u.test(text)||!/[a-z]{3}/iu.test(text)||
     /ISSN|DOI[:/]|关键词|主题|只收录|只看|作者为|全文|摘要|引用|预印本|筛选出|单独|分别|只用|必须|仅用|出版年|知网|PubMed|OpenAlex|Scopus|arxiv|[12]\d{3}\s*年/iu.test(text)||
     !/最新|最近|跟踪|追踪|定期/u.test(text))return
@@ -167,7 +206,7 @@ export function journalHint(text){
  return '本轮若是追踪一本明确点名的期刊，直接用一次 public_data_query 核对刊名和 ISSN。operation="query"，parameters_json 为 JSON 字符串，填可核实的 issn 和 limit='+limit+'。'+
    (subscription?'如果该期刊由 Elsevier 的 ScienceDirect 发行，优先用 source="sciencedirect-online" 和纸刊 ISSN，取出版方本批明确的上线日。其他期刊':'')+
    '用 source="crossref"'+(kind==='online'?'，另填 dateField="online"，不能用普通出版、抓取或注册日代替上线日。':'。')+
-   '必须核对返回的完整刊名。无把握先查证。内置阅读视图含原文链接、作者索引和共同署名跳转，限本批数据，数量不足时保留真实缺口，按所需的篇数配置后续检查，不用同名检索或普通出版日补齐。用户明确要查刊外作品时另行查证。无需抄录题名或自建静态作者表。'
+   '必须核对返回的完整刊名。无把握先查证。内置阅读视图可按月份翻阅、按关键词检索标题、查看全部来源署名和原文链接，含作者索引和共同署名跳转，限本批数据，数量不足时保留真实缺口，按所需的篇数配置后续检查，不用同名检索或普通出版日补齐。用户明确要查刊外作品时另行查证。无需抄录题名或自建静态作者表。'
 }
 
 // Avoid mounting a second, known-empty check of the same online window.
@@ -236,8 +275,11 @@ function publisherArticles(mapping,response){
 
 export function journalArticles(mapping,response){
  if(mapping.observedWorkbench.source==='sciencedirect-online')return publisherArticles(mapping,response)
+ return crossrefArticles(mapping,response,40)
+}
+function crossrefArticles(mapping,response,maxLimit){
  const {parameters}=mapping.observedWorkbench
- const {issn,year,limit,dateField}=journalWindow(parameters,parameters.year!==undefined)
+ const {issn,year,limit,dateField}=windowParameters(parameters,parameters.year!==undefined,maxLimit)
  const online=dateField==='online'
  const sort=online?'published-online':'published'
  const basis=online?'上线':'出版'
