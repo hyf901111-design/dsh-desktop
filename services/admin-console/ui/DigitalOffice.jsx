@@ -1,12 +1,18 @@
 import React, {useEffect, useState} from 'react'
 import {api, time, useResource} from './api'
 import {Button, Confirm, Feedback, Header, Icon, Modal} from './components'
-import {arrange, deskLabel, emptyArea, floorCapacity, maxFloor} from '../../../packages/digital-efund/tools/seating.mjs'
+import {arrange, areaForVenue, deskLabel, emptyArea, floorCapacity, maxFloor, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
 import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
+import {DiningPlan, TheaterPlan} from './VenuePlan'
 import './office.css'
 
 const path = '/api/digital-office'
+const drawings = {
+  office: {Plan:OfficePlan,seat:'工位',title:'工位顶视图'},
+  mcdonalds: {Plan:DiningPlan,seat:'餐位',title:'餐位顶视图'},
+  theater: {Plan:TheaterPlan,seat:'座位',title:'观众席顶视图'}
+}
 const unavailable = {missing:'未同步', closed:'未开放', disabled:'已停用'}
 const locationOf = seat => seat.floor + 'F · ' + deskLabel(seat.deskId)
 const discard = () => window.confirm('有尚未保存的办公区配置，放弃这些修改吗？')
@@ -34,12 +40,16 @@ function AreaName({area, areas, close, submit}) {
   </Modal>
 }
 
-function Editor({data, area, edit, onToast}) {
+function Editor({data, area, edit, onToast, venue, parent}) {
+  const {Plan,seat:unit,title} = drawings[venue]
+  const office = venue === 'office'
+  const inherited = area.mode === 'inherit'
   const [floor, setFloor] = useState(1)
-  const [desk, setDesk] = useState('d0')
+  const [zoom, setZoom] = useState(false)
+  const [desk, setDesk] = useState(venuePlans[venue].deskIds[0])
   const [scope, setScope] = useState(!area.id)
   const [query, setQuery] = useState('')
-  const seats = arrange(area, data.members)
+  const seats = arrange(area, data.members, parent)
   const byMember = new Map(seats.map(s => [s.memberId, s]))
   const members = new Map(data.members.map(m => [m.membershipId, m]))
   const available = data.members.filter(m => m.available).map(m => m.membershipId)
@@ -62,7 +72,7 @@ function Editor({data, area, edit, onToast}) {
     edit({...area, mode:'selected', members:ids, seats:area.seats.filter(s => chosen.has(s.memberId))})
   }
   function toggle(id) {
-    const ids = new Set(area.mode === 'all' ? available : area.members)
+    const ids = new Set(byMember.keys())
     if (ids.has(id)) ids.delete(id)
     else ids.add(id)
     selectMembers([...ids])
@@ -78,12 +88,17 @@ function Editor({data, area, edit, onToast}) {
     edit({...area, seats:pins})
     setQuery('')
   }
+  function inherit() {
+    const visible = new Set(parent.members)
+    edit({...area,mode:'inherit',members:[],seats:area.seats.filter(s=>parent.mode === 'all' || visible.has(s.memberId))})
+  }
   const all = area.mode === 'all'
   return <div className="office-grid">
     <section className="panel office-map">
       <div className="office-map-bar">
         <div className="office-tools">
-          <h2>工位顶视图</h2>
+          <h2>{title}</h2>
+          <button className="office-link office-zoom" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? '看全图' : '放大'}</button>
           <select aria-label="楼层" value={floor} onChange={e => setFloor(Number(e.target.value))}>
             {Array.from({length:Math.max(last,floor)}, (_, i) => <option value={i+1} key={i}>第 {i+1} 层</option>)}
             {Math.max(last,floor) < maxFloor && <option value={Math.max(last,floor)+1}>＋ 添加楼层</option>}
@@ -97,26 +112,29 @@ function Editor({data, area, edit, onToast}) {
           }}>固定本层</button>
         </div>
       </div>
-      <OfficePlan seats={current} members={members} selected={desk} onPick={id => {setDesk(id);changeTab(false)}}/>
+      <Plan zoom={zoom} seats={current} members={members} selected={desk} onPick={id => {setDesk(id);changeTab(false)}}/>
       <div className="office-legend">
         <span><i data-kind="fixed"/>固定</span><span><i data-kind="auto"/>自动</span><span><i/>空位</span>
-        <span className="office-hint">点选工位后，在名单中安排智能体</span>
+        <span className="office-hint">{venue === 'theater' ? '观影视角为本人预留' : '点选' + unit + '后，在名单中安排智能体'}</span>
       </div>
     </section>
     <section className="panel office-inspector">
       <div className="office-tabs">
-        <button aria-pressed={!scope} onClick={() => changeTab(false)}>工位安排</button>
+        <button aria-pressed={!scope} onClick={() => changeTab(false)}>{unit}安排</button>
         <button aria-pressed={scope} onClick={() => changeTab(true)}>显示范围 · {seats.length}</button>
       </div>
       {scope ? <>
         <div className="office-scope">
-          <label><input type="radio" name="scope" checked={all} onChange={() => edit({...area,mode:'all',members:[]})}/>全部可用成员</label>
-          <label><input type="radio" name="scope" checked={!all} onChange={() => selectMembers(available)}/>指定成员</label>
+          {!office && <label><input type="radio" name="scope" checked={inherited} onChange={inherit}/>跟随办公室</label>}
+          <label><input type="radio" name="scope" checked={all} onChange={() => edit({...area,mode:'all',members:[]})}/>{office ? '全部可用成员' : '全部可用'}</label>
+          <label><input type="radio" name="scope" checked={!all && !inherited} onChange={() => selectMembers(available)}/>指定成员</label>
         </div>
-        <p className="office-help">{all ? '新开放的主智能体也会自动加入。取消勾选任一成员即改为指定名单。' : '仅勾选用户的主智能体会出现在此办公区。移出名单会一并取消固定工位。'}</p>
+        <p className="office-help">{inherited ? '名单随办公室更新，固定座位仅在本场景生效。勾选或取消勾选会切换为指定名单。' :
+          all ? '新开放的主智能体也会自动加入。取消勾选任一成员即改为指定名单。' :
+          '只显示勾选的主智能体。移出名单会一并取消固定' + unit + '。'}</p>
       </> : <div className="office-detail">
-        <div className="office-line"><h2>{floor}F · {deskLabel(desk)} 工位</h2>
-          <span className="secondary">{seat ? seat.fixed ? '固定工位' : '自动安排' : '空位'}</span>
+        <div className="office-line"><h2>{floor}F · {deskLabel(desk)} {unit}</h2>
+          <span className="secondary">{seat ? seat.fixed ? '固定' + unit : '自动安排' : '空位'}</span>
         </div>
         {owner ? <>
           <div className="office-line office-owner">
@@ -128,10 +146,10 @@ function Editor({data, area, edit, onToast}) {
             {seat.fixed && <button className="office-link" onClick={() =>
               edit({...area, seats:area.seats.filter(s => s.memberId !== seat.memberId)})}>取消固定</button>}
           </div>
-        </> : <p className="office-help">选择下方成员，将其移动到这个工位。</p>}
+        </> : <p className="office-help">选择下方成员，将其移动到这个{unit}。</p>}
       </div>}
       <label className="search"><Icon name="search" size={16}/>
-        <input type="search" aria-label="搜索办公区成员" placeholder="搜索姓名、账号、工位或用户 ID"
+        <input type="search" aria-label="搜索办公区成员" placeholder={'搜索姓名、账号、' + unit + '或用户 ID'}
           value={query} onChange={e => setQuery(e.target.value)}/>
       </label>
       <div className="office-line office-results">
@@ -160,7 +178,7 @@ function Editor({data, area, edit, onToast}) {
           return <button className="office-row" key={id} aria-label={action + ' ' + m.username} data-here={here}
             disabled={full || (here && seat.fixed)} onClick={() => {
               assign(m)
-              onToast((here ? '已固定工位' : seat ? '已互换两个工位' : '已移动工位') + '，保存后生效')
+              onToast((here ? '已固定' : seat ? '已互换两个' : '已移动') + unit + '，保存后生效')
             }}><Portrait person={m}/>{identity}<span>{action}</span></button>
         })}
       </div>
@@ -172,9 +190,12 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
   const resource = useResource(path,revision)
   const {data} = resource
   const [selected, setSelected] = useState()
+  const [venue, setVenue] = useState('office')
+  const office = venue === 'office'
   const [draft, setDraft] = useState()
   const [dialog, setDialog] = useState('')
-  const saved = data?.areas.find(a => a.id === (selected ?? data.currentId))
+  const parent = data?.areas.find(a => a.id === (selected ?? data.currentId))
+  const saved = parent && areaForVenue(parent, venue)
   const area = draft?.area ?? saved
   const stale = draft && (draft.revision !== data?.revision || draft.orgId !== data?.organization.id)
   const active = area && area.id === data.currentId
@@ -194,47 +215,59 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
     setDraft(undefined)
     setSelected(id)
   }
+  function changeVenue(next) {
+    if (venue === next || (draft && !discard())) return
+    setDraft(undefined)
+    setVenue(next)
+  }
   async function save(reason,operationId) {
     const result = await api(path, {reason,operationId,organizationId:data.organization.id,
-      revision:draft?.revision ?? data.revision,area,activate:dialog === 'activate'})
+      revision:draft?.revision ?? data.revision,area,venue,activate:dialog === 'activate'})
     setDialog('')
     setDraft(undefined)
     setSelected(result.id)
-    onToast(dialog === 'activate' ? '已切换当前办公区' : '办公区配置已保存')
+    onToast(dialog === 'activate' ? '已切换当前办公区' : (office ? '办公区' : venuePlans[venue].name) + '配置已保存')
     refresh()
   }
   if (!data) return <><Header title="数字易方达" description="配置办公区、智能体工位和显示范围。"/><Feedback {...resource}/></>
   if (!area) return <Feedback loading={!resource.error} error={resource.error}/>
-  const total = arrange(area, data.members).length
+  const total = arrange(area, data.members, parent).length
   const close = () => setDialog('')
   return <div className="office-page">
-    <Header title="数字易方达" description={data.organization.name + ' · 管理办公区内主智能体的显示范围与固定工位'}>
+    <Header title="数字易方达" description={data.organization.name + ' · 分场景管理主智能体的显示范围和座位'}>
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}
-      {!active && !draft && <Button onClick={() => setDialog('activate')} disabled={resource.loading}>设为当前办公区</Button>}
+      {office && !active && !draft && <Button onClick={() => setDialog('activate')} disabled={resource.loading}>设为当前办公区</Button>}
       <Button className="primary" disabled={!draft || stale || resource.loading} onClick={() => setDialog('save')}>保存配置</Button>
     </Header>
     <Feedback {...resource}/>
     <div className="office-bar">
       <div className="office-tools">
+        <div className="office-tabs venue-tabs" role="group" aria-label="场景">
+          {Object.entries(venuePlans).map(([id,plan]) =>
+            <button key={id} aria-pressed={venue === id} onClick={() => changeVenue(id)}>{plan.name}</button>)}
+        </div>
         <select aria-label="办公区" value={area.id ?? ''} onChange={e => switchTo(e.target.value)}>
           {!area.id && <option value="">{area.name}</option>}
           {data.areas.map(a => <option key={a.id} value={a.id}>{a.id === area.id ? area.name : a.name}{a.id === data.currentId ? ' · 当前' : ''}</option>)}
         </select>
-        <Button className="text-button" onClick={() => setDialog('rename')}>编辑名称</Button>
-        <Button icon="plus" onClick={() => {if (!draft || discard()) setDialog('new')}}>新建办公区</Button>
+        {office && <Button className="text-button" onClick={() => setDialog('rename')}>编辑名称</Button>}
+        {office && <Button icon="plus" onClick={() => {if (!draft || discard()) setDialog('new')}}>新建办公区</Button>}
+        {!office && <span className="secondary">{area.mode === 'inherit' ? '名单跟随办公室' : area.mode === 'all' ? '全部可用成员' : '单独指定成员'}</span>}
       </div>
       <small className="secondary">{stale ? '配置已更新，请撤销修改后重新核对' : draft ? '有未保存的修改' :
         !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '当前使用自动排座'}</small>
     </div>
-    <Editor key={area.id ?? 'new'} {...{data,area,edit,onToast}}/>
+    <Editor key={venue + '/' + (area.id ?? 'new')} {...{data,area,edit,onToast,venue,parent}}/>
     {(dialog === 'new' || dialog === 'rename') && <AreaName area={dialog === 'rename' ? area : null} areas={data.areas}
       close={close} submit={name => {edit(dialog === 'new' ? emptyArea(null,name) : {...area,name});close()}}/>}
     {(dialog === 'save' || dialog === 'activate') && <Confirm action={{
-      title:dialog === 'activate' ? '切换当前办公区' : '保存办公区配置',
-      icon:'office',target:`${area.name} · ${total} 位智能体 · ${area.seats.length} 个固定工位`,
-      description:(dialog === 'activate' || active ? '客户端刷新名单后将使用此配置，办公区的协作选人范围也会同步更新。' :
-        '配置将保存到备用办公区，当前办公区不变。') + (total ? '' : '此办公区将不显示任何智能体。'),
-      placeholder:'例如 调整团队工位和显示范围'
+      title:dialog === 'activate' ? '切换当前办公区' : '保存' + (office ? '办公区' : venuePlans[venue].name) + '配置',
+      icon:'office',target:[area.name,venuePlans[venue].name,total+' 位智能体',area.seats.length+' 个固定'+drawings[venue].seat].join(' · '),
+      description:(dialog === 'activate' ? '此办公区及其全部场景的配置将一起启用。' :
+        !active ? '配置将保存到备用办公区，当前办公区不变。' :
+        office ? '办公室和跟随其名单的场景会在客户端刷新后更新。' : '只更新当前场景的名单和座位，其他场景保持不变。') +
+        (total ? '' : '此场景将不显示任何智能体。'),
+      placeholder:'例如 调整团队' + drawings[venue].seat + '和显示范围'
     }} onClose={close} onConfirm={save}/>}
   </div>
 }

@@ -1,6 +1,6 @@
 import { AdminError } from './repository.mjs'
 import { officeCandidates, officeSettings } from '../messaging/digital-office.js'
-import { deskIds, efundOrganization, floorCapacity, layoutId, maxFloor } from '../../packages/digital-efund/tools/seating.mjs'
+import { efundOrganization, floorCapacity, isVenue, maxFloor, venuePlans } from '../../packages/digital-efund/tools/seating.mjs'
 
 function requireValue(valid, message, status = 400) {
   if (!valid) throw new AdminError(message, status)
@@ -15,6 +15,16 @@ async function organization(repo) {
   return org
 }
 
+function trimScenes(area, valid) {
+  if (!area.scenes) return
+  const inherited = area.mode === 'all' ? valid : new Set(area.members)
+  for (const scene of Object.values(area.scenes)) {
+    scene.members = scene.members.filter(id => valid.has(id))
+    const allowed = scene.mode === 'inherit' ? inherited : valid
+    scene.seats = scene.seats.filter(seat => allowed.has(seat.memberId))
+  }
+}
+
 export async function readOffice(repo) {
   const org = await organization(repo)
   const settings = await officeSettings(repo.db, org.id)
@@ -22,29 +32,35 @@ export async function readOffice(repo) {
   for (const area of settings.areas) {
     area.members = area.members.filter(id => valid.has(id))
     area.seats = area.seats.filter(s => valid.has(s.memberId))
+    trimScenes(area,valid)
   }
   return { organization: org, ...settings }
 }
 
-function validateArea(input, settings) {
+function validateArea(input, settings, venue) {
   const { id, name, mode, layout, members, seats } = input ?? {}
   requireValue(typeof name === 'string' && name.trim() && [...name.trim()].length <= 40 &&
     !/[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029]/u.test(name), '请填写 1–40 字的办公区名称。')
-  requireValue(layout === layoutId, '不支持此办公区布局。')
+  const plan = venuePlans[venue]
+  requireValue(layout === plan.layout, '不支持此场景布局。')
+  const parent = settings.areas.find(a => a.id === id)
+  if (venue !== 'office') requireValue(parent && parent.name === name, '请先在办公室中保存办公区名称。')
   const creating = id === null
   requireValue(creating ? settings.areas.length < 24 : settings.areas.some(a => a.id === id),
     creating ? '最多可配置 24 个办公区。' : '办公区不存在。')
   requireValue(!settings.areas.some(a => a.id !== id && a.name.toLowerCase() === name.trim().toLowerCase()),
     '已存在同名办公区。')
-  requireValue((mode === 'all' || mode === 'selected') && Array.isArray(members) && Array.isArray(seats) &&
-    (mode !== 'all' || !members.length), '请选择有效的显示范围。')
+  const inherit = venue !== 'office' && mode === 'inherit'
+  requireValue((inherit || mode === 'all' || mode === 'selected') && Array.isArray(members) && Array.isArray(seats) &&
+    (mode === 'selected' || !members.length), '请选择有效的显示范围。')
   const valid = new Set(settings.members.filter(m => m.available).map(m => m.membershipId))
   const chosen = new Set(members)
   requireValue(chosen.size === members.length && members.every(id => valid.has(id)), '成员不可用或重复，请刷新后核对。')
+  const allowed = inherit ? parent.mode === 'all' ? valid : new Set(parent.members) : mode === 'all' ? valid : chosen
   const fixed = new Set(), taken = new Set(), counts = new Map()
   const pins = seats.map(({ memberId, deskId, floor } = {}) => {
-    requireValue(valid.has(memberId) && (mode === 'all' || chosen.has(memberId)), '只能安排显示范围内已开放的主智能体。')
-    requireValue(deskIds.includes(deskId) && Number.isInteger(floor) && floor >= 1 && floor <= maxFloor, '工位或楼层无效。')
+    requireValue(valid.has(memberId) && allowed.has(memberId), '只能安排显示范围内已开放的主智能体。')
+    requireValue(plan.deskIds.includes(deskId) && Number.isInteger(floor) && floor >= 1 && floor <= maxFloor, '工位或楼层无效。')
     const key = floor + '/' + deskId
     requireValue(!fixed.has(memberId) && !taken.has(key), '每个工位和每位成员只能分配一次。')
     fixed.add(memberId)
@@ -63,16 +79,32 @@ export async function saveOffice(repo, input) {
   const conflict = '配置或成员已变化，请刷新后重新核对。'
   requireValue(input.revision === settings.revision, conflict, 409)
   requireValue(Array.isArray(input.area?.seats) && input.area.seats.every(s => s && typeof s === 'object'), '工位数据无效。')
-  const area = validateArea(input.area, settings)
+  const venue = input.venue ?? 'office'
+  requireValue(isVenue(venue), '场景无效。')
+  requireValue(venue === 'office' || !input.activate, '请在办公室中切换当前办公区。')
+  const area = validateArea(input.area, settings, venue)
   const creating = input.area.id === null
   requireValue(typeof input.activate === 'boolean' && !(creating && input.activate), '请先保存新办公区，再设为当前办公区。')
-  const areas = creating ? [...settings.areas, area] : settings.areas.map(a => a.id === area.id ? area : a)
+  const areas = creating ? [...settings.areas, area] : settings.areas.map(saved => {
+    if (saved.id !== area.id) return saved
+    if (venue !== 'office') {
+      const {layout,mode,members,seats} = area
+      return {...saved, scenes:{...saved.scenes,[venue]:{layout,mode,members,seats}}}
+    }
+    // Preserve server-side projections even if an older editor submitted
+    // the office without them. Discard inherited pins removed by this edit.
+    if (saved.scenes) {
+      area.scenes = saved.scenes
+      trimScenes(area,new Set(settings.members.filter(m=>m.available).map(m=>m.membershipId)))
+    }
+    return area
+  })
   const currentId = input.activate ? area.id : settings.currentId
   const plans = JSON.stringify(areas)
   requireValue(Buffer.byteLength(plans) <= 1024 * 1024, '办公区配置过大，请减少固定工位。')
   // Recheck live membership, profile opt-in and revision in the same D1
   // statement as the write. A stale save must never emit a successful audit.
-  const keys = area.mode === 'all' ? area.seats.map(s => s.memberId) : area.members
+  const keys = area.mode === 'selected' ? area.members : area.seats.map(s => s.memberId)
   const statement = repo.statement(`
     INSERT INTO digital_office_settings(organization_id,revision,current_area,areas,updated_at)
     SELECT ?1, ?2 + 1, ?3, ?4, unixepoch()
@@ -86,7 +118,8 @@ export async function saveOffice(repo, input) {
       areas=excluded.areas,updated_at=excluded.updated_at WHERE digital_office_settings.revision=?2`,
     org.id, settings.revision, currentId, plans, org.name, JSON.stringify(keys))
   const action = creating ? 'create-office' : input.activate && settings.currentId !== currentId ? 'activate-office' : 'update-office'
-  const label = `${org.name} · ${area.name} · ${area.mode === 'all' ? '全部' : '指定 ' + area.members.length + ' 人'} · 固定 ${area.seats.length} 席`
+  const scope = area.mode === 'inherit' ? '跟随办公室' : area.mode === 'all' ? '全部' : '指定 ' + area.members.length + ' 人'
+  const label = [org.name, area.name, venuePlans[venue].name, scope, '固定 ' + area.seats.length + ' 席'].join(' · ')
   await repo.mutateOrganization(input, action, area.id, label, statement, conflict)
   return { id: area.id, currentId, revision: settings.revision + 1 }
 }

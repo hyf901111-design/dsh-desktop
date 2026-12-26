@@ -18,7 +18,8 @@ export class Floors {
     const key = JSON.stringify(people.map((p) => [p.id, p.floor, p.deskId]))
     let floor = this.floors.get(key)
     if (!floor) {
-      const assignments = this.plan === officePlan ? people.map(p => p.deskId) : undefined
+      // A previous venue can still be attached while a new one loads.
+      const assignments = people.map(p => p.deskId && this.plan.byId.get(p.deskId)?.kind === 'work' ? p.deskId : undefined)
       const life = new OfficeLife(people.map(p => seedOf(p.id)), this.plan, assignments)
       floor = { people, life, at: this.now }
     }

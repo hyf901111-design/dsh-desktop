@@ -1,4 +1,4 @@
-import { arrange, efundOrganization, emptyArea } from '../../packages/digital-efund/tools/seating.mjs'
+import { arrange, areaForVenue, efundOrganization, emptyArea, isVenue } from '../../packages/digital-efund/tools/seating.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
@@ -32,13 +32,15 @@ export async function officeSettings(db, orgId) {
 
 // Only the dedicated office request receives seating. Normal messaging and
 // private assistant-contact permissions are independent of office visibility.
-export async function applyOfficeDirectory(db, directory) {
+export { isVenue }
+export async function applyOfficeDirectory(db, directory, venue = 'office') {
   const org = efundOrganization(directory.organizations ?? (directory.organization ? [directory.organization] : []))
   if (!org) return
   const { areas, currentId, members } = await officeSettings(db, org.id)
-  const area = areas.find(a => a.id === currentId)
+  const office = areas.find(a => a.id === currentId)
+  const area = areaForVenue(office, venue)
   const contacts = new Set((directory.contactAssistants ?? []).filter(a => !a.unavailable).map(a => a.ownerId))
-  const seats = arrange(area, members)
+  const seats = arrange(area, members, office)
     .filter(s => s.userId === directory.self.id || contacts.has(s.userId))
     .map(({ userId, floor, deskId }) => ({ userId, floor, deskId }))
   const visible = new Set(seats.map(s => s.userId))

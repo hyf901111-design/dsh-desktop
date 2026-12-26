@@ -1,0 +1,126 @@
+import { expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
+import { officeFixture } from './digital-office-fixture'
+
+const pageShell = `<!doctype html><html data-odyssey-theme="dark"><head>
+<style>body{margin:0;background:#262626;color:#eee}
+header {display:flex;height:50px;align-items:center;color-scheme:dark;--af-muted:#d0d0d0}
+main {width:calc(100vw - 350px);height:762px;display:flex}
+aside {width:350px;position:fixed;right:0;top:0}
+aside section {display:flex;height:812px}</style></head>
+<body data-app-factory-chat-session="test-theater"><header></header><main></main><aside id="odyssey-right-workspace-panel">
+<section data-research-conversation-panel data-research-active="true"></section></aside>
+</body></html>`
+const boot = `
+import {mountDigitalOffice} from './src/preload/app-factory/digital-office'
+window.attach=(pages)=>mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
+ topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
+})
+`
+
+it('changes the managed roster and home positions with the live venue, leaving the WebGL canvas in place', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: boot, resolveDir: process.cwd() },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    minify: true,
+    target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const f = officeFixture([], undefined, undefined, true)
+  const transport = f.account.messagingRequest.bind(f.account)
+  const visits: string[] = []
+  const layouts = {
+    office: { layout:'efund-v1', seats:[{userId:'reader',floor:1,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
+    mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
+    theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u0',floor:1,deskId:'cinema-5-8'}] }
+  }
+  f.account.messagingRequest = async (path, init) => {
+    const response = await transport(path,init)
+    if (path !== '/directory') return response
+    const headers = new Headers(init.headers)
+    expect(headers.get('x-ework-digital-office')).toBe('1')
+    const venue = (headers.get('x-ework-digital-venue') ?? 'office') as keyof typeof layouts
+    visits.push(venue)
+    return Response.json({...await response.json(),digitalOffice:{
+      id:'main',name:'测试办公区',organizationId:'same',...layouts[venue]
+    }})
+  }
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader'],
+  })
+  // Leave room under the embedded document for native Chromium toolbar
+  // geometry. Otherwise a bottom-row click can land below a macOS OOPIF.
+  const tab = await browser.newPage({ viewport: { width: 1320, height: 922 }, reducedMotion: 'reduce' })
+  const scene = tab.frameLocator('[data-digital-office="scene"]'),
+    side = tab.frameLocator('[data-digital-office="conversation"]')
+  const errors: string[] = []
+  tab.on('pageerror', (e: Error) => errors.push(e.message))
+  tab.on('console', (m: any) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 151))
+  })
+  tab.setDefaultTimeout(30000)
+  try {
+    await tab.route('**/*', (r: any) =>
+      r.request().url() === 'http://localhost/'
+        ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageShell })
+        : (errors.push('unexpected request'), r.abort()),
+    )
+    await tab.exposeFunction('officeRequest', (data: object) => f.request(data))
+    await tab.goto('http://localhost/')
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((pages: unknown) => {
+      ;(window as any).attach(pages)
+    }, pages)
+    const view = scene.locator('#view')
+    await scene.locator('#view[data-ready]').waitFor()
+    await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
+    const original = await view.elementHandle()
+    const venue = tab.locator('.od-venue-button')
+    const go = async (name: string, id: string) => {
+      await venue.click()
+      await tab.getByRole('menuitemradio', { name, exact: true }).click()
+      await scene.locator('#view[data-venue="' + id + '"]').waitFor()
+      await side.locator('html[data-odyssey-venue="' + id + '"]').waitFor()
+      expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
+    }
+    const check = async (visible: string[], labels: string[], hidden: string[]) => {
+      const trigger = scene.locator('#recipient')
+      const picker = scene.locator('#quick-picker')
+      await trigger.click()
+      await picker.waitFor()
+      for (const [i,id] of visible.entries()) {
+        const row = picker.locator('[data-peer="'+id+'"]')
+        await row.waitFor()
+        expect(await row.innerText()).toContain(labels[i])
+      }
+      for (const id of hidden) expect(await picker.locator('[data-peer="'+id+'"]').count()).toBe(0)
+      await picker.getByRole('combobox').press('Escape')
+      await picker.waitFor({state:'hidden'})
+    }
+    await check(['@broadcast','u0'],['2 位','D03'],['u1'])
+    await go('麦当劳','mcdonalds')
+    await check(['u1'],['2F · 窗6'],['u0','@broadcast'])
+    await go('方达剧院','theater')
+    await check(['@broadcast','u0'],['2 位','6排9座'],['u1'])
+    await go('办公室','office')
+    await check(['@broadcast','u0'],['2 位','D03'],['u1'])
+    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
+    expect(f.delivered).toEqual([])
+    expect(errors).toEqual([])
+  } catch (error) {
+    console.error({visits, errors, scene:await scene.locator('#view').getAttribute('data-venue',{timeout:2000}).catch(()=>null)})
+    throw error
+  } finally {
+    f.service.dispose()
+    await browser.close()
+  }
+}, 155000)
