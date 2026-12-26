@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {expandBusinessEvidence} from './component-source-projection.js'
 import {annualMovement,annualRequestContent} from './workbench-tabs.js'
+import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {observedEquities} from './workbench-equity-selection.js'
 
 export {annualMovement}
@@ -34,6 +35,11 @@ export function incomeWindow(raw){
     !/营业收入|营收/u.test(raw)||!/归(?:属于母公司|母).*?净利/u.test(raw)||
     !/净利率|净利润率|同比|增速|增长|复合/u.test(raw)||
     /修订|更正|重述|追溯|母公司报表|快报|预告|总收入|营业总收入|扣非|季报|半年报|英文|港股|美股|境外|银行|保险|证券公司|公告原文|逐页|链接到|最近|最新|动态|滚动|定期更新|实时|每年(?:自动)?(?:更新|跟踪|刷新)|预测|未来|示例|拟合|文件|上传|指定|模拟|沙盘|原型|练手|历史假设|外币|美元|港币|预算|季度|PDF|[A-Z]{2,}\.[A-Z]{2,}/iu.test(raw))return
+ const growth=revenueGrowthStudy(raw)
+ if(growth){
+  const {start,end}=growth
+  return {start,end,compare:true,growth,years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
+ }
  const years=[...raw.matchAll(/(?<!\d)((?:19|20)\d{2})(?!\d)/gu)]
  if(years.length!==2||!/^\s*年?\s*(?:[-~–—至到]|一直到|截至)\s*$/u.test(raw.slice(years[0].index+4,years[1].index)))return
  const [start,end]=years.map(y=>Number(y[0]))
@@ -46,7 +52,8 @@ export function incomeReadHint(scope,tool,sharedQuote=false){
  const identities=sharedQuote?'本次同一批腾讯报价也用于核对各公司的证券简称。只按年报页明确要求的公司读取报表。':
   '本轮若是 2 至 4 家沪深 A 股公司的固定年报对比，宿主可以直接从原表计算。先核实各证券代码，使用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位数字，仅核对名称，不展示或使用当前行情。'
  return identities+'同时通过当轮可用的 Tushare 读取工具 '+tool+' 逐家公司查询 api_name="income"，params 含 ts_code（六位代码.SH 或 .SZ）、start_date="'+start+'0101"、end_date="'+(end+1)+'1231"、report_type="1"，fields="'+incomeFields.join(',')+'"，limit=200。日期覆盖区间后的年报披露。'+
-  (scope.compare?'若已取得完整原表，宿主提供能切换年份、看各科目差额和利润率差、核对原数与披露日的对照视图。':
+  (scope.growth?'宿主按相邻年原始营业收入计算营收同比，以首年为基期，标出各公司同比相差最多的年份，并联动归母净利率、原始金额和披露日。':
+   scope.compare?'若已取得完整原表，宿主提供能切换年份、看各科目差额和利润率差、核对原数与披露日的对照视图。':
    '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图。')+'不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
 }
 
@@ -65,7 +72,7 @@ export function coversAnnualComparison(text,panel){
 function coversAnnualRequest(text,names,scope){
  const count=scope.years.length
  // Only an exact restatement of this period is redundant.
- let rest=annualRequestContent(text).normalize('NFKC').replace(/\s+/gu,'')
+ let rest=annualRequestContent(scope.growth?.remaining??text).normalize('NFKC').replace(/\s+/gu,'')
   .replace(new RegExp('(?:就)?(?:只)?(?:保留|需要)这(?:'+count+'|'+('〇一二三四五六七八九十'[count])+')年','u'),'')
   .replace(/^(?:我在|我想要?)(?=复盘)/u,'')
   .replace(/(?:^|[,。;])我在(?=比较|对比|核对)/gu,',')
@@ -76,6 +83,14 @@ function coversAnnualRequest(text,names,scope){
   .replace(/(?:这)?几家(?:生物医药|医药|消费|家电|制造业|汽车|半导体|新能源|上市)?(?:公司|企业)(?=的?(?:营业收入|归母净利|营收))/gu,'')
   .replace(/(?:^|[,。;])(?:允许|可以)(?:从|按|根据)原始披露(?:查证|核对)(?=$|[,。;])/gu,',')
   .replace(/(?:^|[,。;])(?:不需要|不用|无需)(?:展示|显示|列出|做)?(?:实时)?行情(?=$|[,。;])/gu,',')
+ if(scope.growth){
+  rest=rest.replace(/(?:用|以)营业收入(?:计算|算)(?:各家|各公司|各家公司)?的?/gu,'')
+   .replace(/年报(?:数据|数字|原数)/gu,'年报')
+   .replace(/(?:也|还)?(?:我)?(?:想|希望|能|可以|支持)?(?:自己|手动|直接)?(?:选中|点选|点击|选择|切换)(?:任意|不同)?(?:年份|年度|报告期|财年)(?:后|来)?/gu,'')
+   .replace(/(?:年份|年度)(?=固定)/gu,'')
+   .replace(/(?:这段|这份|这部分|这批|上述|该)?历史(?:记录|数据|区间)?(?=(?:不用|不需要|无需|不必|不要)(?:更新|刷新))/gu,'')
+   .replace(/再(?=对照|比较|对比|核对)/gu,'')
+ }
  if(annualMovement(text))rest=rest.replace(/(营业收入|营收|归母净利润|归母净利率|合并净利润|净利率)(?:的)?(?:逐年|历年|年度)?(?:变化|变动)(?:情况)?/u,'$1')
  for(const [name,code] of [...names].sort(([a],[b])=>b.length-a.length)){
   if(typeof name!=='string'||!name||typeof code!=='string'||!/^\d{6}\.(SH|SZ)$/u.test(code))return false
@@ -345,7 +360,7 @@ export function incomeViews(raw,observed,tool,quotePage){
    detailColumns:['报告期',...companies.flatMap(c=>[c.name+(parent?' 归母净利润（元）':' 合并净利润（元）'),c.name+' 营业收入（元）'])],
    detailRows:years.map((year,i)=>[year,...companies.flatMap(c=>[c.rows[i][parent?'n_income_attr_p':'n_income'],c.rows[i].revenue])])
   }),
-  view('income-ledger','可切换年份的同期对照，含金额差和百分点差。逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
+  view('income-ledger',scope.growth?'以首年为基期的营收同比及最高与最低增速之差，联动逐年归母净利率、原始金额与披露日，建议宽卡':'可切换年份的同期对照，含金额差和百分点差。逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
    ...base,type:'market',variant:'table',note:basis+'币种为人民币。披露日取实际公告日，若未披露该字段则用公告日期。',
    columns:['公司','年报','营业收入（元）','归母净利润（元）','合并净利润（元）','净利率（%）','归母净利率（%）','披露日','证券代码'],
    rows:years.flatMap((_,i)=>companies.map(c=>ledgerRow(c.name,c.code,c.rows[i])))

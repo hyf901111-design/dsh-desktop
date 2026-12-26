@@ -527,12 +527,12 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  if(!quote||!directory||!reader.parameters?.properties?.api_name)return
  const pages=financialPagesOffer(raw,[],reader.name)
  const report=pages?financialPageScope(raw)?.statements:raw
- if(!report||!incomeWindow(report)?.compare||extraStatements.test(report)||explicitCards.test(report)||
+ const scope=incomeWindow(report)
+ if(!scope?.compare||extraStatements.test(scope.growth?.remaining??report)||explicitCards.test(report)||
     /附件|上传|指定来源|导出|链接|样式|配色|布局|各做|分别做|分成|图表|柱状|折线|饼图|散点|地图|脚本|Excel|CSV|HTML/iu.test(raw)||
     !/、|和|以及|与|两家|三家|四家|[234]家/u.test(raw))return
  const offer=pages||annualStatementOffer(raw,[],reader.name)
  if(!offer?.hint)return
- const scope=incomeWindow(report)
  const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
  if(follow){
   const {observed}=follow
@@ -659,8 +659,12 @@ export function annualStatementOffer(raw,observed,tool){
  const scope=incomeWindow(text)
  if(!scope)return
  const views=incomeViews(text,observed,tool)
- const suggestion=views.length===1&&views[0].id==='income-ledger'?
-  {board:scope.start+'–'+scope.end+' 年报对照',card:annualMovement(text)?annualMovement(text)+'变化与年报对照':'营业收入、归母净利与净利率差异',complete:coversAnnualComparison(text,views[0])}:undefined
+ const movement=annualMovement(text)
+ const card=scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
+ const suggestion=views.length===1&&views[0].id==='income-ledger'?{
+  board:scope.start+'–'+scope.end+' 年报对照',card,complete:coversAnnualComparison(text,views[0]),
+  ...(scope.growth&&{handoff:'营收同比按连续年度原值计算，首年只作基期。组件会直接定位增速差最大的年份，可查逐年归母净利率、分子分母、金额和披露日。'})
+ }:undefined
  return {hint:incomeReadHint(scope,tool),views,suggestion}
 }
 
@@ -1546,7 +1550,8 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
     !!suggestion.handoff&&!externalPapers.test(raw)
  if(one.id!=='income-ledger'||!one.artifact?.rows?.length)return false
  // Restrict the short path to the measures present in the audited ledger.
- return !extraStatements.test(raw)
+ const scope=ledger?incomeWindow(raw):undefined
+ return !extraStatements.test(scope?.growth?.remaining??raw)
 }
 
 function directBindingTools(tools,views,paged=false){

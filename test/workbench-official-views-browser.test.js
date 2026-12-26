@@ -942,6 +942,111 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('uses consecutive original revenue figures to locate and inspect the widest filing growth spread',async()=>{
+    const {events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {annualStatementOffer,verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {pendingIncomeCodes}=await import('../packages/dsh-research-task-runtime/workbench-income.js')
+    const reads=events.filter(e=>e.type==='tool/call')
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const records=captureWorkbenchObservedSources({session:{events},messageId,schemas:reads.map(e=>e.data)})
+    const income=records.filter(r=>r.args.api_name==='income')
+    const reader=income[0].tool
+    const identity=records.filter(r=>r.args.source==='tencent-quotes')
+    const names=identity[0].response.records.map(r=>r.name)
+    const table=new Map(income.map(r=>[r.args.params.ts_code.slice(0,6),r.response.records]))
+    const series=identity[0].response.records.map(({name,code})=>{
+      const filings=table.get(code).filter(r=>r.end_date.endsWith('1231'))
+      return {name,filings:new Map(filings.map(r=>[r.end_date.slice(0,4),r]))}
+    })
+    const years=[...series[0].filings.keys()].filter(t=>series.every(s=>s.filings.has(t))).sort().slice(-6)
+    expect(years.length).toBeGreaterThanOrEqual(3)
+    const since=years[0],end=years.at(-1)
+    const raw='我想用研究工作台复盘'+names.join('、')+'的年报，年份固定在 '+since+' 到 '+end+' 年。用营业收入算各公司的营收同比，'+since+' 年作为基期，再对照逐年的归母净利率。我想看哪一年的增长分化最大，也想选中年份查归母净利润、营业收入和披露日。用真实年报数字，这段历史不用更新。'
+    const offer=text=>annualStatementOffer(text,records,reader)
+    const {suggestion,views}=offer(raw)
+    expect(suggestion.complete).toBe(true)
+    expect(verifiedBindingChoice(raw,reads,views,suggestion)).toBe(true)
+    expect(pendingIncomeCodes(raw,identity,reader).sort()).toEqual(income.map(e=>e.args.params.ts_code).sort())
+    for(const text of [raw.replace(since+' 年作为',end+' 年作为'),raw.replace('营收同比','归母净利润同比'),
+      raw.replace('营收同比','营收同比和复合增速'),raw.replace('营收同比','营收同比增长额'),
+      raw.replace(since+' 年作为基期，',''),raw+'另做一张增长曲线。',raw+'还要看每股收益。',
+      raw.replace('增长分化最大','归母净利率分化最大'),raw+'要求以欧元计价。'])
+      expect(offer(text)?.suggestion?.complete,text).not.toBe(true)
+    const [panel]=views,data={...panel.artifact,title:suggestion.card}
+    const reading=panelComposition(panel,raw)
+    expect(reading.rows).toEqual(['growth'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const change=(s,i)=>100*(s.filings.get(years[i]).revenue/s.filings.get(years[i-1]).revenue-1)
+    const gaps=years.map((_,i)=>{
+      if(!i)return null
+      const rates=series.map(s=>change(s,i))
+      return Math.max(...rates)-Math.min(...rates)
+    })
+    const best=gaps.indexOf(Math.max(...gaps.slice(1)))
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const snapshot=await f.locator('#sherlock-template-data').textContent()
+      const num=s=>Number.parseFloat(s.replaceAll(',',''))
+      expect(await control('date').inputValue()).toEqual(String(best))
+      expect(await host.locator('button.yg-line').count()).toBe(years.length-1)
+      for(const [i,year] of years.entries()){
+        if(i)await control('growth-year-'+year).click()
+        else await control('date').selectOption('0')
+        expect(await control('date').inputValue()).toBe(String(i))
+        const heading=host.locator('.yg-heading')
+        if(!i)expect(await heading.textContent()).toContain('基期，不计算同比')
+        else expect(num(await heading.locator('b').innerText())).toBeCloseTo(gaps[i],4)
+        for(const [j,s] of series.entries()){
+          const row=control('growth-firm-'+j)
+          const values=await row.evaluate(n=>[...n.children].map(c=>c.textContent))
+          const actual=s.filings.get(year),date=actual.f_ann_date||actual.ann_date
+          expect(values[0]).toBe(s.name)
+          if(i)expect(num(values[1])).toBeCloseTo(change(s,i),2)
+          else expect(values[1]).toBe('基期')
+          expect(num(values[2])).toBeCloseTo(actual.n_income_attr_p/actual.revenue*100,2)
+          expect(values[5].replaceAll('-','')).toBe(date)
+        }
+      }
+      if(best===years.length-1)await control('date').selectOption('0')
+      await control('growth-peak').click()
+      await control('growth-firm-1').click()
+      await host.locator('.yg-audit summary').click()
+      const saved=await state()
+      const source=series[1].filings.get(years[best])
+      const amounts=await host.locator('.yg-amounts b').allTextContents()
+      expect(amounts.map(num)).toEqual([source.revenue,source.n_income_attr_p,series[1].filings.get(years[best-1]).revenue])
+      for(const size of [229,312,390,521,635,740,width]){
+        await page.setViewportSize({width:size,height:530})
+        await expect.poll(()=>host.locator('.yg').evaluate(grid=>{
+          if(grid.scrollWidth>grid.clientWidth+1)return false
+          const rect=node=>node.getBoundingClientRect()
+          const header=Array.from(grid.querySelector('.yg-labels').children)
+          const aligned=[...grid.querySelectorAll('button.yg-row')].every(button=>
+            [...button.children].every((c,i)=>Math.abs(rect(c).right-rect(header[i]).right)<1))
+          return aligned&&[...grid.querySelectorAll('.yg-band')].every(b=>{
+            const dots=[...b.querySelectorAll('i.yg-point')].map(rect)
+            return dots.every((d,i)=>d.left>=rect(b).left-1&&d.right<=rect(b).right+1&&
+              dots.slice(0,i).every(other=>Math.hypot(other.x-d.x,other.y-d.y)>=Math.min(other.width,d.width)))
+          })
+        })).toBe(true)
+      }
+      await control('angle-trace').click()
+      expect((await state()).m).toBe('归母净利率')
+      await control('original').click()
+      const selected=f.locator('.market-table-wrap tr[aria-selected=true]')
+      expect(await selected.locator('td').nth(0).textContent()).toBe(series[1].name)
+      expect(await selected.locator('td').nth(1).textContent()).toBe(years[best])
+      await control('analysis').click()
+      expect((await state()).s).toBe(saved.s)
+      expect(await control('date').inputValue()).toBe(String(best))
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(snapshot)
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('ties both margin definitions, fixed peers and yearly gaps to real annual filings',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

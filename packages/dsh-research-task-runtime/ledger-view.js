@@ -100,7 +100,7 @@ export const ledgerStyle=`
  .ledger-source b{flex-basis:100%;margin:0}
 }
 `
-export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,compare,toggle}={}){
+export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,compare,toggle,growth}={}){
  const {node,el,btn,named,pick,fmt,pigment,scale,choose,navigate,d,measures,active,current,person,data}=ctx
  const {ledger,ticks,series}=d
  const at=ticks[current],ids=[person,peer],unit=u=>u==='%'?'百分点':u
@@ -126,6 +126,11 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,comp
   if(lo<0)el(bar,'b').style.left=zero+'%'
  }
  const area=el(panel,'div','ledger')
+ if(growth){
+  growth(area)
+  sourcesNote()
+  return
+ }
  const multi=overview&&series.length>2&&data.columns[ledger.when]==='年报'&&data.columns[0]==='公司'&&
   ledger.metadata.some(i=>/^(?:披露日|披露日期|公告日期)$/u.test(data.columns[i]))&&measures.length>=3&&
   measures.some(m=>m.rate)&&ticks.every(t=>/^\d{4}$/u.test(t))
@@ -209,27 +214,30 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,comp
   }
  }
  if(data.note)el(audit,'div','hint',data.note)
- // Reuse only host-validated links already present in this artifact.
- // In light DOM the normal trusted-click and destination checks still run.
- const footer=el(area,'div','ledger-note')
- if(data.asOf){
-  // Wrap provenance at a whole source or date, not midway through a year.
-  const asOf=el(footer,'div','ledger-asof')
-  for(const part of String(data.asOf).split(/\s*·\s*/u)){
-   if(part)el(asOf,'span','',part)
+ sourcesNote()
+ function sourcesNote(){
+  // Reuse only host-validated links already present in this artifact.
+  // In light DOM the normal trusted-click and destination checks still run.
+  const footer=el(area,'div','ledger-note')
+  if(data.asOf){
+   // Wrap provenance at a whole source or date, not midway through a year.
+   const asOf=el(footer,'div','ledger-asof')
+   for(const part of String(data.asOf).split(/\s*·\s*/u)){
+    if(part)el(asOf,'span','',part)
+   }
   }
- }
- const links=el(footer,'div','ledger-sources')
- const anchors=[...document.querySelectorAll('footer.market-footer a[href],.component-reading-footer a[href]')]
- const sources=Array.isArray(data.sources)?data.sources:[]
- for(const [i,s] of sources.entries()){
-  if(!s?.label)continue
-  const src=anchors.find(a=>a.getAttribute('href')===s.url)
-  if(!src){el(links,'span','',s.label);continue}
-  const link=src.cloneNode(false)
-  link.textContent=s.label+' ↗'
-  link.slot='ledger-link-'+i
-  node.append(link)
-  el(links,'slot').name=link.slot
+  const links=el(footer,'div','ledger-sources')
+  const anchors=[...document.querySelectorAll('footer.market-footer a[href],.component-reading-footer a[href]')]
+  const sources=Array.isArray(data.sources)?data.sources:[]
+  for(const [i,s] of sources.entries()){
+   if(!s?.label)continue
+   const src=anchors.find(a=>a.getAttribute('href')===s.url)
+   if(!src){el(links,'span','',s.label);continue}
+   const link=src.cloneNode(false)
+   link.textContent=s.label+' ↗'
+   link.slot='ledger-link-'+i
+   node.append(link)
+   el(links,'slot').name=link.slot
+  }
  }
 }

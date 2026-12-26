@@ -19,7 +19,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',depth:'分层震级',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
-  ledger:year?'年度对照':'同期对照',position:'区间位置',
+  ledger:year?'年度对照':'同期对照',growth:'营收同比',position:'区间位置',
   age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
@@ -162,6 +162,11 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   return choices
  }
  if(d.ledger){
+  if(included.includes('growth')){
+   suggest('trace')
+   suggest('ledger')
+   return choices
+  }
   suggest('ledger')
   if(inferred&&d.unit==='%'&&multi)suggest('pair')
   suggest('trace')
