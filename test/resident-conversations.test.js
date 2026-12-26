@@ -194,6 +194,33 @@ it('waits for the catalog, coalesces a double launch and reuses the allocated id
  expect(h.list.byId[h.list.current].title).toBe('新应用')
  h.route.dispose()
 })
+it('allocates native office sessions even with an empty generic chat, deduplicating the same click',async()=>{
+ const h=fixture()
+ try {
+  const header=h.doc.createElement('header')
+  header.dataset.officeSessions='office'
+  h.doc.body.append(header)
+  h.doc.body.dataset.appFactoryConversationScope='published'
+  h.project('office',{scope:'published'})
+  h.present('app-factory')
+  await vi.waitFor(()=>expect(h.doc.body.dataset.appFactoryChatSession).toBeTruthy())
+  const first=h.doc.body.dataset.appFactoryChatSession
+  expect(h.list.byId[first].blank).toBe(true)
+  h.emit('workspace-new-session','app-factory')
+  h.emit('workspace-new-session','app-factory')
+  await vi.waitFor(()=>expect(h.list.current).not.toBe(first))
+  const second=h.list.current
+  expect(h.doc.body.dataset.appFactoryChatSession).toBe(second)
+  expect(h.store.get('office')).toEqual([second,first])
+  h.emit('app-factory-open-chat',{projectId:'office',sessionId:first})
+  await vi.waitFor(()=>expect(h.list.current).toBe(first))
+  header.remove()
+  await h.route.start()
+  expect(h.list.current).toBe(first)
+  expect(h.sessions.create).toHaveBeenCalledTimes(2)
+  expect(h.error).not.toHaveBeenCalled()
+ } finally {h.route.dispose();h.win.close()}
+})
 it('moves a blank factory draft to another workspace and selects the replacement session only once',async()=>{
  const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[]})
  h.project('factory',{existing:false,createSession:true});h.present('app-factory')

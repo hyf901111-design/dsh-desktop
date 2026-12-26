@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { memberName, type Identity } from '../packages/digital-efund/src/identity'
 import { officeFixture } from './digital-office-fixture'
-import { OfficeDrafts } from '../src/preload/app-factory/digital-office'
+import { OfficeDrafts, OfficeSessions } from '../src/preload/app-factory/digital-office'
 
 it('keeps the selected group with the draft and never expands it on remount or a delayed send', () => {
   const drafts = new OfficeDrafts()
@@ -143,6 +143,49 @@ it('updates only the current account avatar with no new send and preserves roste
   } finally {
     f.service.dispose()
   }
+})
+
+it('separates native office sessions, drafts, private inference context and plan approvals', async () => {
+  const f = officeFixture()
+  const sessions = new OfficeSessions()
+  try {
+    const first = 'session-00000000-0000-4000-8000-000000000001'
+    const second = 'session-00000000-0000-4000-8000-000000000002'
+    const {body} = await f.request({action:'attach'})
+    const version = body.version
+    sessions.project(body, first, true)
+    sessions.forSession(first).write('reader', '第一条草稿')
+    sessions.forSession(first).write('*', '小组计划', ['reader', 'u1'])
+    expect(sessions.project(body, second, true).unsent).toEqual([])
+    sessions.forSession(second).write('reader', '第二条草稿')
+    async function ask(officeSession: string, text: string, count: number) {
+      const request = {target:'reader', text, version, officeSession}
+      const plan = (await f.request({...request, action:'plan',mode:'same'})).body.plan as {id:string}
+      const whisper = {...request, action:'whisper',id:plan.id}
+      expect((await f.request({...whisper,officeSession:officeSession===first?second:first})).status).toBe(409)
+      expect((await f.request(whisper)).status).toBe(200)
+      await expect.poll(()=>f.hosted.length).toBe(count)
+      await expect.poll(async()=>JSON.stringify((await f.request({action:'status'})).body.jobs).match(/已收到，请继续。/g)?.length).toBe(count)
+    }
+    await ask(first, '独立的一号问题',1)
+    await ask(second, '独立的二号问题',2)
+    await ask(first, '请接着一号回答',3)
+    expect(JSON.stringify(f.inference[1])).not.toContain('独立的一号问题')
+    expect(JSON.stringify(f.inference[2])).toContain('独立的一号问题')
+    expect(JSON.stringify(f.inference[2])).not.toContain('独立的二号问题')
+    const snapshot = (await f.request({action:'status'})).body
+    const a = sessions.project(snapshot,first,true)
+    const b = sessions.project(snapshot,second,true)
+    expect(a.jobs).toHaveLength(2)
+    expect(b.jobs).toHaveLength(1)
+    expect(JSON.stringify(a)).not.toContain(second)
+    expect(a.unsentMembers).toEqual(['reader','u1'])
+    expect(b.unsent).toEqual([['reader','第二条草稿']])
+    f.switch()
+    const next = (await f.request({action:'attach'})).body
+    expect(sessions.project(next,first,true).unsent).toEqual([])
+    expect(sessions.project(next,second,true).unsent).toEqual([])
+  } finally { f.service.dispose() }
 })
 
 it('allows one scene message to its named agent only and rejects group plans without the conversation pane', async () => {

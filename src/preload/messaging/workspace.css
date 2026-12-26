@@ -1606,6 +1606,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 /* Keep the shortcut in the trusted, draggable window bar, outside the scene. */
 .im-workspace.im-office-editor { display: contents; }
 .od-app-factory .af-header .im-office-twin {
+  order: 3;
   position: relative; box-sizing: border-box; flex: 0 0 36px; display: grid; place-items: center;
   width: 36px; height: 36px; margin-inline-start: auto; padding: 0; cursor: pointer;
   border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--af-text);

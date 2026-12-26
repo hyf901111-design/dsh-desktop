@@ -163,6 +163,11 @@ export class FeedbackBox {
     this.input.value = value
     this.dirty()
   }
+  disconnect() {
+    this.job = undefined
+    this.create = this.composing = false
+    this.clear()
+  }
   clear() {
     this.input.value = ''
     this.input.style.removeProperty('height')

@@ -345,7 +345,10 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       `[data-workspace-surface="${surface}"]:not(body,[hidden]) .workspace-app-topbar`)
     if (!header || (surface === 'app-factory' && !isFactoryAppId(active?.mode))) return
     const detail = (surface === 'scheduled' || surface === 'integrations') && header.querySelector('[data-workspace-origin-back]')
-    if (detail || surface === eworkActiveConversationMode) return { app: surface, container: header }
+    // The office keeps its messages in its own panel, so the native chat
+    // transcript can be empty even when a meeting is already in progress.
+    const office = surface === 'app-factory' && !!active && header.dataset.officeSessions === active.mode
+    if (office || detail || surface === eworkActiveConversationMode) return { app: surface, container: header }
   }
   function syncCreation(active: ReturnType<typeof activeWorkspace>) {
     if (!newSession) return

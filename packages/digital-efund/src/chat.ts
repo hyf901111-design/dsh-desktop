@@ -26,6 +26,7 @@ import {
 } from './collaboration'
 
 type State = {
+  elsewhere?: string[]
   agents: Identity[]
   me: string
   organization: string
@@ -253,7 +254,7 @@ export function mountChat(
   function updateStage() {
     hint.hidden = true
     const visible = roster().slice(page * capacity, (page + 1) * capacity)
-    const working = new Set<string>()
+    const working = new Set<string>(state?.elsewhere)
     for (const j of state?.jobs ?? [])
       for (const part of j.parts)
         if (part.status === 'sending' || part.status === 'waiting') working.add(part.agent.id)
@@ -286,8 +287,10 @@ export function mountChat(
     recipient.title = selected ? displayName(selected) : state ? '选择主智能体' : '预览 · 连接 EWork'
     updateComposer()
   }
-  function reset() {
+  function reset(next?: ClientResult) {
     generation++
+    busy = false
+    refreshing = false
     to = all
     state = undefined
     draft = undefined
@@ -304,8 +307,9 @@ export function mountChat(
     syncInput()
     page = 0
     setSession('')
-    updateStage()
     close()
+    if (next) apply(next)
+    else updateStage()
   }
   async function call(data: Action): Promise<ClientResult> {
     const life = generation
@@ -577,18 +581,22 @@ export function mountChat(
   }
   async function attach() {
     if (!desktop || busy) return
+    const life = generation
     busy = true
     try {
       apply(await call({ action: 'attach' }))
       error = ''
       if (view === 'offline') close()
     } catch (e) {
+      if (life !== generation && state) return
       error = e instanceof Error ? e.message : '尚未连接客户端。'
       updateStage()
       if (view !== 'closed') draw()
     } finally {
-      busy = false
-      updateComposer()
+      if (generation === life) {
+        busy = false
+        updateComposer()
+      }
     }
   }
   function connect() {
@@ -657,6 +665,7 @@ export function mountChat(
   async function act(data: Action, next: View, bottom = false) {
     if (busy) return
     busy = true
+    const life = generation
     const target = to
     const original = input.value
     if (!quick) node<HTMLButtonElement>('send').disabled = true
@@ -721,6 +730,7 @@ export function mountChat(
       }
       if (target === to && (view !== 'closed' || data.action === 'plan')) display(next, bottom)
     } catch (e) {
+      if (life !== generation && state) return
       error = e instanceof Error ? e.message : '暂时无法连接 EWork。'
       if (view === 'closed') {
         view = 'chat'
@@ -730,12 +740,14 @@ export function mountChat(
       draw()
       if (!session && hosted) connect()
     } finally {
-      for (const b of panel.querySelectorAll<HTMLButtonElement>('button:disabled,textarea:disabled,input:disabled'))
-        b.disabled = false
-      if (picking) showSelection(panel)
-      busy = false
-      updateComposer()
-      thread?.draw()
+      if (life === generation) {
+        for (const b of panel.querySelectorAll<HTMLButtonElement>('button:disabled,textarea:disabled,input:disabled'))
+          b.disabled = false
+        if (picking) showSelection(panel)
+        busy = false
+        updateComposer()
+        thread?.draw()
+      }
     }
   }
   async function prepare(
@@ -1117,6 +1129,7 @@ export function mountChat(
   )
   async function sync(refresh = false) {
     if (!session || !hosted || refreshing || busy || document.hidden) return
+    const life = generation
     refreshing = true
     try {
       const result = await call(refresh ? { action: 'refresh' } : { action: 'status', changed: state?.changed })
@@ -1131,12 +1144,12 @@ export function mountChat(
         }
       }
     } catch (e) {
-      if (!signal.aborted) {
+      if (!signal.aborted && life === generation) {
         error = e instanceof Error ? e.message : '连接失败。'
         if (view !== 'closed') draw()
       }
     } finally {
-      refreshing = false
+      if (life === generation) refreshing = false
     }
   }
   updateStage()
@@ -1144,13 +1157,19 @@ export function mountChat(
     // An edit from the native dialog only needs a local status read. Keep
     // the active task, unsent notes and current camera in this document.
     window.addEventListener('odyssey:office-profile', () => void sync(), { signal })
+    window.addEventListener('odyssey:office-session', (event) => {
+      // Keep the WebGL canvas and camera. Invalidate old async continuations
+      // before the new conversation and its local drafts become interactive.
+      reset((event as CustomEvent<ClientResult>).detail)
+      void sync()
+    }, { signal })
     void attach()
   } else if (session) void sync(true)
   else if (location.hash === '#connect') connect()
   let rounds = 0
   const timer = window.setInterval(() => {
     rounds++
-    const working = state?.jobs.some((j) => !done(j))
+    const working = state?.elsewhere?.length || state?.jobs.some((j) => !done(j))
     if (working || rounds % 6 === 0) void sync(rounds % 60 === 0)
   }, 1500)
   signal.addEventListener('abort', () => clearInterval(timer), { once: true })

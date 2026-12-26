@@ -242,7 +242,7 @@ export class MeetingPane {
   }
   disconnect() {
     this.state = undefined
-    this.composer.clear()
+    this.composer.disconnect()
     this.feed.replaceChildren()
     get('room-topic').textContent = ''
     this.lastContent = ''

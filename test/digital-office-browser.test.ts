@@ -29,6 +29,8 @@ import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
 import { officeTwin } from './src/preload/messaging/office-twin'
+import { mountSessionWorkspaceViewShortcuts } from './src/preload/workspace-view-shortcuts'
+import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
 import css from './src/preload/messaging/workspace.css?raw'
 document.head.appendChild(document.createElement('style')).textContent = css
 setFactoryProfile('fixture')
@@ -57,6 +59,29 @@ const personal = officeTwin({
   }
 })
 mountAppFactory(document, host, () => '', personal)
+mountWorkspaceTopbarStyles(document)
+// Supply the same bindings that the native workspace publishes. The allocation
+// and blank-session rules themselves are covered in resident-conversations.
+const catalog = []
+function selectSession(sessionId) {
+  if (!sessionId) {
+    sessionId = 'session-' + crypto.randomUUID()
+    catalog.unshift({id:sessionId,title:'应用会话',updatedAt:Date.now()})
+  }
+  document.body.dataset.appFactoryChatSession = sessionId
+  document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId}}))
+}
+selectSession()
+document.addEventListener('sherlock:app-factory-chat-catalog-request',event=>{
+  document.dispatchEvent(new CustomEvent('sherlock:app-factory-chat-catalog',{
+    detail:{requestId:event.detail.requestId,entries:catalog}
+  }))
+})
+document.addEventListener('sherlock:app-factory-open-chat',event=>selectSession(event.detail.sessionId))
+mountSessionWorkspaceViewShortcuts(document,()=>{},undefined,mode=>{
+  if(mode!=='app-factory') throw Error('wrong session mode')
+  selectSession()
+})
 const container = document.getElementById('odyssey-right-workspace-panel')
 const resident = () => container.querySelector('[data-research-conversation-panel]')
 const show = () => {
@@ -146,7 +171,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await page.exposeFunction('native', (channel: string, args: unknown[]) => {
       if (channel === 'app-factory:digital-office') return pages
       if (channel === 'app-factory:digital-office-request') return f.service.request(args[0], args[1])
-      if (channel === 'app-factory:project' && args[0] === 'conversations') return []
+      if (channel === 'app-factory:project' && args[0] === 'conversations') return (args[3] as {visibleIds: string[]}).visibleIds
+      if (channel === 'app-factory:project' && ['bindConversation','rememberConversationView'].includes(String(args[0]))) return
       throw Error('Unexpected IPC ' + channel)
     })
     // A light system and a dark client at midday should still show the night office.
@@ -241,6 +267,11 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await send.isEnabled()).toBe(true)
     const settings = page.getByRole('button', { name: '主智能体设置', exact: true })
     const officeView = scene.locator('#view')
+    const addSession = page.locator('[data-office-sessions] > [data-workspace-new-session="app-factory"]')
+    const history = page.getByRole('button', { name: '会话历史', exact: true })
+    await addSession.waitFor()
+    expect(await addSession.count()).toBe(1)
+    expect(await history.isVisible()).toBe(true)
     await settings.hover()
     await settings.locator('[data-render="model"] img').waitFor()
     expect(await settings.evaluate((el: HTMLButtonElement) => {
@@ -248,11 +279,16 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       const button = el.getBoundingClientRect()
       const strip = el.querySelector('img')!
       const cell = strip.parentElement!
-      return [!!bar && button.top >= bar.top && button.bottom <= bar.bottom && bar.right - button.right < 24,
+      return [!!bar && button.top >= bar.top && button.bottom <= bar.bottom && bar.right - button.right < 134,
         getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow,
         Math.round(strip.getBoundingClientRect().width / cell.getBoundingClientRect().width),
         strip.offsetHeight / cell.offsetHeight]
     })).toEqual([true, 'rgba(0, 0, 0, 0)', 'none', 6, 1])
+    const settingsRect = await settings.boundingBox()
+    const historyRect = await history.boundingBox()
+    const plusRect = await addSession.boundingBox()
+    expect(settingsRect.x + settingsRect.width).toBeLessThanOrEqual(historyRect.x + 1)
+    expect(historyRect.x + historyRect.width).toBeLessThanOrEqual(plusRect.x + 1)
     await capture('twin-entry')
     const ownPortrait = scene.locator('#portraits svg').first()
     const initialPortrait = await ownPortrait.getAttribute('data-figure')
@@ -460,6 +496,26 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await thread.locator('[data-act=all]').click()
     await entry.waitFor()
     await text.fill('小北的单聊草稿')
+    const session = () => page.evaluate(() => document.body.dataset.appFactoryChatSession)
+    const oldSession = await session()
+    const oldCanvas = await officeView.elementHandle()
+    await addSession.click()
+    const secondSession = await session()
+    expect(secondSession).not.toBe(oldSession)
+    await expect.poll(() => entry.inputValue()).toBe('')
+    expect(await text.inputValue()).toBe('')
+    expect(await officeView.evaluate((el: Element, before: Element) => el === before, oldCanvas)).toBe(true)
+    await expect.poll(() => entry.evaluate(focused)).toBe(true)
+    await entry.fill('第二场会议的草稿')
+    await history.click()
+    const sessionRows = page.getByRole('menuitemradio')
+    await sessionRows.nth(1).waitFor()
+    await capture('session-history')
+    await sessionRows.nth(1).click()
+    await expect.poll(session).toBe(oldSession)
+    await expect.poll(() => entry.inputValue()).toBe('全体协作草稿')
+    await selectAgent('u1')
+    expect(await text.inputValue()).toBe('小北的单聊草稿')
     await selectAgent('reader')
     expect(await text.inputValue()).toBe('')
     await text.fill('个人任务')
@@ -685,6 +741,18 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await pane.locator('#adjust').click()
     await selectAgent('reader')
     expect(await text.inputValue()).toBe('')
+    await history.click()
+    await sessionRows.first().click()
+    await expect.poll(session).toBe(secondSession)
+    await expect.poll(() => entry.inputValue()).toBe('第二场会议的草稿')
+    expect(await pane.locator('.amendment').count()).toBe(0)
+    expect(await scene.locator('#quick-reply').isVisible()).toBe(false)
+    await history.click()
+    await sessionRows.nth(1).click()
+    await expect.poll(() => entry.inputValue()).toBe('这段建议还没有提交')
+    await pane.locator('#adjust').click()
+    expect(await pane.locator('#assignments textarea').last().inputValue()).toBe('调整还没有提交')
+    await pane.locator('#adjust').click()
     await text.fill('需要清除的单聊草稿')
     await scene.locator('#view').press('m')
     await entry.waitFor()

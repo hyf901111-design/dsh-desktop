@@ -403,7 +403,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const current = selected
     if (current?.loading) return
     if (current?.failure) {loadFactory(current);publish();return}
-    if (current ? blank(current.id) : view.vacant || view.pending) {focus();return}
+    // Office messages are deliberately absent from the generic chat log.
+    // An explicit + must still allocate a real, project-bound session.
+    const office = view.mode === 'app-factory' && factory?.scope === 'published' && factory.projectId &&
+      doc.querySelector('[data-office-sessions]')?.dataset.officeSessions === factory.projectId
+    if (!office && (current ? blank(current.id) : view.vacant || view.pending)) {focus();return}
     const entry = (current ? current.next : view.next) ?? makeEntry()
     if (current) current.next = entry
     else view.next = entry
@@ -414,7 +418,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       if (revision !== request || !isCurrent(entry)) return
       selectSession(entry,id)
       if (entry.mode === 'app-factory') emit('app-factory-new-chat',{sessionId:id})
-      focus()
+      if (!office) focus()
     })()
     newAttempt = {entry,work}
     try {await work} finally {if (newAttempt?.entry === entry) newAttempt = undefined}

@@ -22,6 +22,7 @@ function visibleConversations(doc: Document): Conversation[] {
 
 export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonElement, options: {
   projectId: string
+  office?: { label(id: string): {title: string; status?: string}; show(): void }
   current(): boolean
   editorMenu(anchor: HTMLButtonElement, options: FactoryEditorMenuOptions): Menu | undefined
   close(): void
@@ -30,11 +31,15 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
   report(error: unknown): void
 }) {
   const win = doc.defaultView!
+  const office = options.office
   const action = doc.createElement('button')
   action.type = 'button'
-  action.textContent = '关联已有对话'
-  factoryMenuItem(action, 'add')
-  const menu = options.editorMenu(anchor, {title:'项目对话', section:'对话历史', align:'start', actions:[action]})
+  action.textContent = office ? '打开右侧对话' : '关联已有对话'
+  factoryMenuItem(action, office ? 'conversation' : 'add')
+  const menu = options.editorMenu(anchor, {
+    title:office ? '会话历史' : '项目对话',
+    section:office ? '数字易方达' : '对话历史', align:office ? 'end' : 'start', actions:[action]
+  })
   if (!menu) return
   const { list } = menu
   const available = visibleConversations(doc)
@@ -58,12 +63,14 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
       ? available.filter(item=>!linked.includes(item.id) && item.title.toLocaleLowerCase().includes(term))
         .sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,60)
       : linked.map(id=>byId.get(id)).filter((item): item is Conversation=>!!item)
-    if (!rows.length) return message(linking ? '没有匹配的对话。' : '这个项目还没有已关联的对话。')
+    if (!rows.length) return message(office ? '暂无会话记录。' : linking ? '没有匹配的对话。' : '这个项目还没有已关联的对话。')
     list.replaceChildren(...rows.map(entry=>{
       const row = doc.createElement('button')
       row.type = 'button'
-      row.textContent = entry.title
-      factoryMenuItem(row,'conversation',{timestamp:entry.updatedAt || undefined, checked:entry.id === doc.body.dataset.appFactoryChatSession})
+      const session = office?.label(entry.id)
+      row.textContent = session?.title ?? entry.title
+      factoryMenuItem(row,'conversation',{timestamp:entry.updatedAt || undefined, status:session?.status,
+        checked:entry.id === doc.body.dataset.appFactoryChatSession})
       row.onclick = async () => {
         if (selecting || !active()) return
         selecting = true
@@ -71,6 +78,7 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
           await options.bind(entry.id)
           if (!active()) return
           options.close()
+          office?.show()
           doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-open-chat', {detail:{projectId:options.projectId,sessionId:entry.id}}))
         } catch (error) { if (active()) options.report(error) }
         finally { selecting = false }
@@ -78,11 +86,13 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
       return row
     }))
   }
-  action.disabled = true
-  message('正在读取项目对话…')
+  action.disabled = !office
+  if (office) action.onclick = () => { options.close(); office.show() }
+  message(office ? '正在读取会话…' : '正在读取项目对话…')
   try { linked = await options.conversations([...byId.keys()]) }
   catch (error) { if (active()) message(error instanceof Error ? error.message : String(error)); return }
   if (!active()) return
+  if (office) return render()
   action.disabled = false
   action.onclick = () => {
     linking = !linking

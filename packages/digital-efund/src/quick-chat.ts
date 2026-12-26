@@ -10,7 +10,7 @@ export type Speech = {
   kind: 'hello' | 'waiting' | 'reply' | 'notice'
   words: string
 }
-type Office = { agents: Identity[]; jobs: Task[]; version: string }
+type Office = { agents: Identity[]; jobs: Task[]; version: string; elsewhere?: string[] }
 
 // Keep an actual input for the person in front of us, independent of any
 // task, preview, or unfinished meeting reply in the other document.
@@ -147,7 +147,8 @@ export class QuickChat {
     const scope = agent.mine ? '使用你的模型额度' : agent.owner + '也能查看消息，使用你的模型额度'
     const part = office.jobs.filter((j) => j.target === target).at(-1)?.parts[0]
     const waiting = this.posting.has(target) || !!(part && active(part))
-    this.blocked = office.jobs.some(
+    const elsewhere = office.elsewhere?.includes(target)
+    this.blocked = !!elsewhere || office.jobs.some(
       (j) => j.target === '*' && j.parts.some((p) => p.agent.id === target && (inDebate(j) || active(p))),
     )
     this.recipient.title = owner + ' · 切换角色'
@@ -163,7 +164,7 @@ export class QuickChat {
     // accessibility tree. Keep the recipient and privacy hint stable and
     // expose the transient wait on the send action and the speech bubble.
     this.field.placeholder = this.blocked
-      ? '协作中，可以先写下消息…'
+      ? elsewhere ? '其他会话协作中，可以先写下消息…' : '协作中，可以先写下消息…'
       : agent.mine
         ? '和我的主智能体聊聊…'
         : '发消息，' + agent.owner + '也可见'

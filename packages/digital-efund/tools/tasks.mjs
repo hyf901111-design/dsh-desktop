@@ -102,6 +102,7 @@ function view(job) {
   const { id, target, text, created, mode, auto, summary, summaryError, writing, resumeAt } = job
   return {
     id,
+    ...(job.officeSession ? { officeSession: job.officeSession } : {}),
     target,
     text,
     created,
@@ -246,7 +247,9 @@ export class Office {
         })
     await this.reloading
   }
-  draft({ text, target, mode, version, auto, members }) {
+  draft({ text, target, mode, version, auto, members, officeSession }) {
+    ensure(officeSession === undefined || (typeof officeSession === 'string' &&
+      /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(officeSession)), '应用会话标识无效。')
     ensure(!this.closed && version === this.version, '成员已变化，请刷新后重新选择。', 409)
     ensure(typeof text === 'string' && text.trim() && text.length <= 7600, '请输入 1 至 7600 个字。')
     // A narrower audience is resolved against this snapshot, never against
@@ -275,6 +278,7 @@ export class Office {
     const job = {
       id: randomUUID(),
       created: Date.now(),
+      officeSession,
       text: text.trim(),
       target,
       subset: team && agents.length < roster.length,
@@ -343,6 +347,12 @@ export class Office {
   }
   async command(data) {
     if (this.expired) throw new Notice('登录已过期，请重新连接。', 401)
+    // Sessions share the authenticated queue and its delivery limits. An
+    // approval, retry, or intervention is only valid in its original session.
+    if (typeof data.id === 'string') {
+      const task = this.pending.get(data.id) ?? this.jobs.find((item) => item.id === data.id)
+      ensure(!task || task.officeSession === data.officeSession, '会话已切换，请返回原会话继续。', 409)
+    }
     switch (data.action) {
       case 'status':
         // Time alone can enable the explicit partial-progress control.
@@ -381,7 +391,7 @@ export class Office {
           '角色或消息已变化，请核对后再发送。',
           409,
         )
-        return this.command({ action: 'send', id: plan.id })
+        return this.command({ action: 'send', id: plan.id, officeSession: plan.officeSession })
       }
       case 'send': {
         if (this.jobs.some((job) => job.id === data.id)) break
@@ -422,7 +432,9 @@ export class Office {
         if (plan.mode === 'meeting')
           ensure(
             !this.jobs.some((j) => !j.stopped && inDiscussion(j)),
-            '会议室正在协作中，请在当前会议补充或等结束后再发起。',
+            this.jobs.some((j) => !j.stopped && inDiscussion(j) && j.officeSession !== plan.officeSession)
+              ? '另一个会话正在开会，可从会话历史返回讨论，或等会议结束后再发起。'
+              : '会议室正在协作中，请在当前会议补充或等结束后再发起。',
             409,
           )
         ensure(
@@ -463,7 +475,7 @@ export class Office {
         ensure(
           !this.closed &&
             !this.expired &&
-            this.jobs.filter((j) => j.mode === 'meeting').at(-1) === job &&
+            this.jobs.filter((j) => j.mode === 'meeting' && j.officeSession === job.officeSession).at(-1) === job &&
             !job.stopped,
           '会议已关闭，请重新发起。',
           409,
@@ -703,7 +715,7 @@ export class Office {
           job.target === '*'
             ? []
             : this.jobs
-                .filter((j) => j.target === a.id && j.parts[0].answer && j.created < job.created)
+                .filter((j) => j.officeSession === job.officeSession && j.target === a.id && j.parts[0].answer && j.created < job.created)
                 .slice(-5)
                 .flatMap((j) => [
                   { role: 'user', content: j.text.slice(0, 3000) },

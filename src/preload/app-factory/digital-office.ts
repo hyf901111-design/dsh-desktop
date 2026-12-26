@@ -27,7 +27,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   let listener: Receive | undefined
   let held: MessagePort | undefined
   const queued: (object | 'show')[] = []
-  let serial = 0
+  let serial = 0, revision = 0
   const waiting = new Map<number, (value: OfficeReply) => void>()
   const send = (data: object | 'show') => {
     if (host) host.postMessage(data)
@@ -47,6 +47,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     host.onmessage = ({ data, ports }) => {
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
+        return
+      }
+      if (!conversation && data?.officeSwitch) {
+        revision = data.revision
+        window.dispatchEvent(new CustomEvent('odyssey:office-session', { detail: data.officeSwitch }))
         return
       }
       if (!conversation && data === 'profileChanged') {
@@ -81,9 +86,9 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         clearTimeout(timeout)
         resolve(result)
       })
-      send({ id, data })
+      send({ id, data, revision })
     })
-  const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members } })
+  const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
   Object.defineProperty(window, conversation ? 'officeConversation' : 'digitalOffice', {
     value: Object.freeze(
       conversation ? { onOffice: register } : { request, remember, onPane: register, showPane: () => send('show') },
@@ -182,6 +187,12 @@ export class OfficeDrafts {
       body.unsentMembers = this.group?.slice()
     }
   }
+  get topic() {
+    return this.texts.get('*')?.trim()
+  }
+  get hasDraft() {
+    return !!(this.texts.size || this.note)
+  }
   write(target: string, text: string, members?: string[]) {
     if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
     if (members !== undefined && (
@@ -229,6 +240,67 @@ export class OfficeDrafts {
   }
 }
 
+type OfficeJob = {
+  officeSession?: string
+  target: string
+  text: string
+  round?: string
+  writing?: boolean
+  parts: { status: string; agent: { id: string; name: string } }[]
+}
+
+const pending = (job: OfficeJob, status: string) =>
+  job.round === 'discussion' || job.round === 'minutes' || ['queued', 'sending', 'waiting'].includes(status)
+
+// Native conversations share one account, roster and delivery queue. Keep
+// unsent text and titles in this window only. A sign-in creates a new version.
+export class OfficeSessions {
+  private drafts = new Map<string, OfficeDrafts>()
+  private version = ''
+  private jobs: OfficeJob[] = []
+  clear() {
+    for (const drafts of this.drafts.values()) drafts.clear()
+    this.drafts.clear()
+    this.jobs = []
+    this.version = ''
+  }
+  forSession(id: string) {
+    let drafts = this.drafts.get(id)
+    if (!drafts) this.drafts.set(id, drafts = new OfficeDrafts())
+    return drafts
+  }
+  label(id: string) {
+    const tasks = this.jobs.filter(job => job.officeSession === id)
+    const team = tasks.find(job => job.target === '*')
+    const peer = tasks[0]?.parts[0]?.agent
+    const title = (team?.text ?? this.drafts.get(id)?.topic)?.replace(/\s+/g, ' ').trim().slice(0, 48) ||
+      (peer ? '与' + peer.name + '的对话' : '新会话')
+    const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
+    const status = active ? '进行中' : this.drafts.get(id)?.hasDraft ? '草稿' : undefined
+    return { title, status }
+  }
+  project(body: Record<string, unknown>, id: string, restore: boolean) {
+    if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
+    if (this.version !== body.version) {
+      this.clear()
+      this.version = body.version
+    }
+    this.jobs = body.jobs
+    const elsewhere = new Set<string>()
+    const jobs = []
+    for (const {officeSession, ...job} of this.jobs) {
+      if ((officeSession ?? '') === id) jobs.push(job)
+      else for (const p of job.parts) {
+        if (pending(job, p.status)) elsewhere.add(p.agent.id)
+      }
+    }
+    // Never give either document the other sessions' messages or IDs.
+    const result = { ...body, jobs, elsewhere: Array.from(elsewhere) }
+    this.forSession(id).bind(result, restore)
+    return result
+  }
+}
+
 // Only called for an installed immutable snapshot. The right hand document
 // occupies the resident Conversation tab, inside its native tab strip and
 // resize boundaries. Original chat DOM, history, drafts and focus live on.
@@ -237,7 +309,7 @@ export function mountDigitalOffice(
   pages: OfficePages,
   current: () => boolean,
   request: OfficeRequest,
-  drafts = new OfficeDrafts(),
+  sessions = new OfficeSessions(),
   settings?: { topbar: HTMLElement; mount: OfficeSettings },
 ) {
   const doc = container.ownerDocument,
@@ -245,6 +317,11 @@ export function mountDigitalOffice(
   let disposed = false,
     frame = 0
   const active = () => !disposed && container.isConnected && current()
+  let sessionId = doc.body.dataset.appFactoryChatSession ?? ''
+  let revision = 0
+  let lastSnapshot: Record<string, unknown> | undefined
+  let focusSession = false
+  const currentDrafts = () => sessions.forSession(sessionId)
   let panel: HTMLElement | undefined
   let right: ReturnType<typeof sandbox> | undefined
   let leftLink: MessagePort | undefined, rightLink: MessagePort | undefined
@@ -307,30 +384,46 @@ export function mountDigitalOffice(
   }
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
+    if (data?.revision !== revision) {
+      if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
     if (data?.localDraft) {
-      if (active()) drafts.write(data.localDraft.target, data.localDraft.text, data.localDraft.members)
+      if (active()) currentDrafts().write(data.localDraft.target, data.localDraft.text, data.localDraft.members)
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
     // The office engine validates a whisper against a single named
     // recipient and the exact text. Bulk and meeting actions stay here.
     const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
-    const result: OfficeReply = !active()
+    const scope = sessionId
+    const attempt = revision
+    const drafts = currentDrafts()
+    let result: OfficeReply = !active()
       ? closed
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
-        : await request(data.data).catch(() => unavailable)
+        : await request({ ...data.data, officeSession: scope || undefined }).catch(() => unavailable)
     if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
       drafts.sent(result.body, data.data.id)
+    if (attempt !== revision) {
+      if (!disposed) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
     if (active()) {
       if (result.status === 401 || result.body.expired) {
-        drafts.clear()
+        lastSnapshot = undefined
+        sessions.clear()
         bindSettings()
       } else if (result.status === 200) {
-        drafts.bind(result.body, data.data.action === 'attach')
         if (Array.isArray(result.body.agents)) {
-          const self = result.body.agents.find(agent => agent.mine === true)
+          if (!lastSnapshot || Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = result.body
+          result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
+          const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
           bindSettings(typeof self?.id === 'string' ? self.id : undefined)
+        } else if (result.body.plan) {
+          const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
+          result = { ...result, body: { ...result.body, plan } }
         }
       }
     }
@@ -357,15 +450,22 @@ export function mountDigitalOffice(
     leftLink.onmessage = ({ data }) => {
       if (!active() || leftLink !== a.port1) return
       if (data?.kind === 'state' && data.value?.job && !data.value.sample && data.value.canPost)
-        data.value.note = drafts.noteFor(data.value.job)
+        data.value.note = currentDrafts().noteFor(data.value.job)
       if (data?.kind === 'focus' && right) focusFrame(scene.frame, right.frame)
       b.port1.postMessage(data)
+      if (focusSession && data?.kind === 'state' && data.value?.connected && visible() && right) {
+        focusSession = false
+        if (win.navigator.userActivation.isActive) {
+          right.frame.focus({ preventScroll: true })
+          b.port1.postMessage({kind: 'focus'})
+        }
+      }
     }
     rightLink.onmessage = ({ data }) => {
       if (!active() || rightLink !== b.port1) return
       announce()
       if (data?.kind === 'meetingDraft') {
-        if (visible() && data.note) drafts.rememberNote(data.note)
+        if (visible() && data.note) currentDrafts().rememberNote(data.note)
         return
       }
       if (right && (data?.data?.action === 'close' || data?.data?.action === 'locate' ||
@@ -380,13 +480,29 @@ export function mountDigitalOffice(
     right.port.postMessage('link', [b.port2])
   }
   const size = new win.ResizeObserver(announce)
-  function detach() {
-    size.disconnect()
+  function unlink() {
     leftLink?.postMessage({ visible: false })
     leftLink?.close()
     rightLink?.close()
     leftLink = rightLink = undefined
     lastVisible = undefined
+  }
+  function switchSession(id: string) {
+    if (!active() || !id || sessionId === id) return
+    sessionId = id
+    if (!lastSnapshot) return // Initial native binding can arrive before attach.
+    // Invalidate both old message ports before publishing new text. A late
+    // receipt may still settle the draft in its own slot, never in the new one.
+    unlink()
+    const body = sessions.project(lastSnapshot, sessionId, true)
+    scene.port.postMessage({ officeSwitch: { ...body, session: 'client' }, revision: ++revision })
+    focusSession = true
+    connect()
+    show()
+  }
+  function detach() {
+    size.disconnect()
+    unlink()
     right?.dispose()
     right = undefined
     panel?.removeAttribute('data-office-conversation')
@@ -436,6 +552,7 @@ export function mountDigitalOffice(
   mountTab()
   return {
     show,
+    switchSession,
     dispose() {
       if (disposed) return
       disposed = true
