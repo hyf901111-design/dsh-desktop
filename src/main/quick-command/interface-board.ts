@@ -212,7 +212,7 @@ function namedCard(view:Board, address:string) {
 function literalSizeCard(view: Board, address: string) {
   const explicit = namedCard(view,address)
   if (explicit) return explicit
-  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那]一?[张块个])?(?:卡片|组件))的?$/u.exec(address)
+  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那](?:一?[张块个])?)?(?:卡片|组件))的?$/u.exec(address)
   if (!subject) return
   const name = subject[2]!
   if (/当前|现在|选中|圈选|这|那|第|[左右上下]角|左上|左下|右上|右下|之前|刚才|调整|尺寸|改|其他|所有|每个|两个|一起|另外|分别/u.test(name)) return
@@ -255,7 +255,10 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
     raw='选中的'
   }
   const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
-  const target=reference(selectedAddress?.[1]??raw)
+  // "我选的" carries the demonstrative. Stripping its final 的 makes
+  // the fragment look like a name. Reject a live literal interpretation.
+  if(selectedAddress&&write&&view.nodes.some(n=>n.title&&[raw,selectedAddress[1]!,reference(raw)].some(s=>normal(s)===normal(n.title!))))throw Error(unique)
+  const target=selectedAddress?.[1]??reference(raw)
   const {nodes}=view
   const selected=chosen.test(target)
   const p=position.exec(raw)

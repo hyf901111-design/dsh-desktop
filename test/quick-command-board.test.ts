@@ -117,6 +117,39 @@ it('binds a greeting to the selected card without absorbing it into a longer tit
   await expect(other.run('喂，把现在选中的卡片高度改成'+height+'吧。')).rejects.toThrow()
   expect(other.board.calls.filter(c=>c.method==='apply')).toEqual([])
 })
+it('accepts either leading axis only with two complete measurements and one literal target',async()=>{
+  for(const reverse of [false,true]){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    const height=randomInt(194,232),width=randomInt(333,367)
+    const lead='把退货原因那卡片直接调成'
+    const pair=reverse?'高'+height+'，宽'+width:'宽'+width+'高'+height
+    const full=lead+pair+'吧。'
+    for(const other of [full.replace(String(height),String(height+1)),full.replace('宽','高'),
+      full.replace('退货原因','上周汇总'),full+'别改了。',full.replace('宽','宽大概'),full.replace('高','高不改')]){
+      await run(full,other).catch(()=>{})
+    }
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+    await run(full,lead+pair.replace('，',''))
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width,height}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('resolves an omitted selection verb ending before a property without erasing live title ambiguity',async()=>{
+  const {board,run}=setup()
+  const name=['东部销售','财务复核','本月安排'][randomInt(3)]!
+  const phrase='我选的这张，标题给我改成'+name
+  const before=structuredClone(board.state.artifacts)
+  await run(phrase,phrase.replace('，',''))
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,title:name}:n))
+  for(const title of ['我选的这张','我选的','我选']){
+    const alt=setup()
+    alt.board.state.artifacts[0]!.title=title
+    await alt.run(phrase).catch(()=>{})
+    expect(alt.board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+})
 it('checks both postfixed axes before changing a spoken corner or a named card',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()

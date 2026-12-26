@@ -138,6 +138,21 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await expect
       .poll(() => scene.locator('#film-sound').getAttribute('aria-label'), { timeout: 4200 })
       .toBe('取消静音')
+    // The sliders must retain native adjustments without trapping the
+    // play shortcut or leaving the controls permanently over the image.
+    const seek = scene.locator('#film-seek')
+    await seek.press('Home')
+    if (await scene.locator('#cinema[data-playing]').count()) await scene.locator('#film-play').click()
+    await scene.locator('#cinema:not([data-playing])').waitFor()
+    const volume = scene.locator('#film-volume')
+    await volume.fill('0.46')
+    await volume.press('ArrowRight')
+    expect(await volume.inputValue()).toBe('0.47')
+    await volume.press('Space')
+    await scene.locator('#cinema[data-playing]').waitFor()
+    await scene.locator('#view:focus').waitFor()
+    await seek.click({ position: { x: 5, y: 5 } })
+    await scene.locator('#view:focus').waitFor()
     await go('麦当劳', 'mcdonalds')
     expect(await scene.locator('#cinema').isVisible()).toBe(false)
     await go('方达剧院', 'theater')
