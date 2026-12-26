@@ -43,9 +43,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
   const f = officeFixture([], undefined, undefined, true)
   const transport = f.account.messagingRequest.bind(f.account)
   const visits: string[] = [], moves: string[] = []
-  const presence = { venue:'office', revision:0, allowed:['office','theater'] }
+  const presence = { venue:'theater', revision:0, allowed:['office','theater'] }
   const layouts = {
-    office: { layout:'efund-v1', seats:[{userId:'reader',floor:1,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
+    office: { layout:'efund-v1', seats:[{userId:'reader',floor:2,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
     mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
     theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u3',floor:1,deskId:'cinema-5-8'}] }
   }
@@ -103,35 +103,47 @@ it('changes the managed roster and home positions with the live venue, leaving t
     const view = scene.locator('#view')
     await scene.locator('#view[data-ready]').waitFor()
     const home = scene.locator('#venue-home[open]')
-    const hasHome = await home.count() > 0
-    if (hasHome) {
-      for (const [id, plan] of Object.entries(venuePlans)) {
-        expect(await home.locator('#venue-options [data-venue="' + id + '"]').innerText()).toBe(plan.name)
-      }
-      await home.getByRole('button', { name:venuePlans.office.name, exact:true }).click()
+    const back = tab.getByRole('button', {name:'返回大厅', exact:true})
+    const original = await view.elementHandle()
+    const enter = async (id: keyof typeof layouts) => {
+      await home.waitFor()
+      expect(await back.isVisible()).toBe(false)
+      const before = [...moves]
+      await home.getByRole('button', { name:venuePlans[id].name, exact:true }).click()
+      expect(moves).toEqual(before)
       await home.locator('#enter-venue').click()
       await home.waitFor({state:'hidden'})
-    }
-    await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
-    const original = await view.elementHandle()
-    const venue = tab.locator('.od-venue-button')
-    const go = async (legacyName: string, id: keyof typeof layouts) => {
-      const name = hasHome ? venuePlans[id].name : legacyName
-      if (hasHome && id === 'mcdonalds') {
-        await tab.getByRole('button', { name:'返回场景首页' }).click()
-        await home.getByRole('button', { name, exact:true }).click()
-        // Highlighting a card is a preview. Only entry changes the active roster.
-        expect(visits.at(-1)).toBe('office')
-        await home.locator('#enter-venue').click()
-        await home.waitFor({state:'hidden'})
-      } else {
-        await venue.click()
-        await tab.getByRole('menuitemradio', { name, exact: true }).press('Enter')
-      }
+      await back.waitFor()
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
-      await side.locator('html[data-odyssey-venue="' + id + '"]').waitFor()
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
     }
+    const go = async (id: keyof typeof layouts) => {
+      const before = [...moves]
+      await back.click()
+      await home.waitFor()
+      expect(moves).toEqual(before)
+      await enter(id)
+    }
+    for (const [id, plan] of Object.entries(venuePlans)) {
+      expect(await home.locator('#venue-options [data-venue="' + id + '"]').innerText()).toBe(plan.name)
+    }
+    expect(await tab.locator('.od-venue-button,.od-presence-button,.od-venue-list,.im-office-voice').count()).toBe(0)
+    expect(moves).toEqual([])
+    // The last displayed room is preloaded, but the account is elsewhere.
+    await enter('office')
+    expect(moves).toEqual(['office'])
+    await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
+    await scene.locator('#recipient').click()
+    const floors = scene.locator('#quick-area select')
+    expect(await floors.inputValue()).toBe('2')
+    await floors.selectOption('1')
+    await go('office')
+    await scene.locator('#recipient').click()
+    expect(await floors.inputValue()).toBe('2')
+    await scene.locator('#quick-picker').getByRole('combobox', { name: '搜索主智能体' }).press('Escape')
+    expect(moves).toEqual(['office'])
+    await side.getByRole('log',{name:'聊天记录'}).waitFor()
+    expect(await side.locator('button,input,textarea,select,[contenteditable]').count()).toBe(0)
     const check = async (visible: string[], labels: string[], hidden: string[]) => {
       const trigger = scene.locator('#recipient')
       const picker = scene.locator('#quick-picker')
@@ -143,68 +155,39 @@ it('changes the managed roster and home positions with the live venue, leaving t
         expect(await row.innerText()).toContain(labels[i])
       }
       for (const id of hidden) expect(await picker.locator('[data-peer="'+id+'"]').count()).toBe(0)
-      await picker.getByRole('combobox').press('Escape')
+      await picker.getByRole('combobox', { name: '搜索主智能体' }).press('Escape')
       await picker.waitFor({state:'hidden'})
     }
     await check(['@broadcast','u0'],['2 位','D03'],['u1'])
-    await go('麦当劳','mcdonalds')
+    await go('mcdonalds')
     await check(['u1'],['2F · 窗6'],['u0','@broadcast'])
     expect(await scene.locator('#recipient').getAttribute('aria-label')).toBe('选择主智能体')
-    const location = tab.locator('.od-presence-button')
-    expect(await location.innerText()).toContain('数字富凯')
-    expect(moves).toEqual([])
-    await location.click()
-    const placement = tab.getByRole('menu',{name:'选择分身所在场景'})
-    expect(await placement.getByRole('menuitemradio',{name:'餐厅'}).isDisabled()).toBe(true)
-    expect(await placement.getByRole('menuitemradio',{name:'数字富凯'}).getAttribute('aria-checked')).toBe('true')
-    if (process.env.OFFICE_PRESENCE_CAPTURE)
-      await tab.screenshot({path:resolve(process.env.OFFICE_PRESENCE_CAPTURE,'presence-menu.png'),clip:{x:0,y:0,width:610,height:290}})
-    await placement.getByRole('menuitemradio',{name:'方达剧院'}).click()
-    await expect.poll(()=>location.innerText()).toContain('方达剧院')
-    expect(await view.getAttribute('data-venue')).toBe('mcdonalds')
-    expect(moves).toEqual(['theater'])
-    await go('方达剧院','theater')
+    // A managed venue that is not open to this twin remains viewable.
+    expect(moves).toEqual(['office'])
+    await go('theater')
     await check(['@broadcast','u3'],['2 位','6排9座'],['u1','u0'])
-    expect(await scene.locator('#recipient').getAttribute('aria-label')).toContain('切换对话对象')
-    await go('办公室','office')
-    await check(['u0'],['D03'],['u1','u3','@broadcast'])
-    expect(await location.innerText()).toContain('方达剧院')
-    // A second device changed the account. A stale click must not overwrite it.
-    presence.revision++
-    presence.venue = 'office'
-    await location.click()
-    await placement.getByRole('menuitemradio',{name:'数字富凯'}).press('Enter')
-    await tab.locator('.od-presence-note').filter({hasText:'其他设备'}).waitFor()
-    await expect.poll(()=>location.innerText()).toContain('数字富凯')
-    expect(moves).toEqual(['theater'])
+    expect(moves).toEqual(['office','theater'])
+    await go('office')
     await check(['@broadcast','u0'],['2 位','D03'],['u1','u3'])
+    expect(moves).toEqual(['office','theater','office'])
     expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
-    // Visiting a show must never move the owner's avatar or suggest
-    // signing in again when it is in a different scene.
-    await go('方达剧院','theater')
-    const hint = scene.locator('#cinema-status')
-    await scene.locator('#watch').click()
-    await hint.waitFor()
-    expect(await hint.innerText()).toContain('顶部「分身」')
-    expect(await hint.innerText()).toContain('方达剧院')
-    await scene.locator('#chairs').click()
-    expect(await hint.innerText()).toContain('顶部「分身」')
-    // A visitor can present in an empty theater. No one has disconnected,
-    // and merely looking at a movie or a seating plan must not move anyone.
-    await go('办公室','office')
-    layouts.theater.seats = layouts.theater.seats.filter(s => s.userId === 'reader')
-    const teamDraft = side.locator('#opinion')
+    // The location changed remotely. Re-entering the same room must read
+    // the newest revision before moving, even without a scene rebuild.
+    presence.revision++
+    presence.venue = 'theater'
+    await go('office')
+    expect(moves).toEqual(['office','theater','office','office'])
+    const teamDraft = scene.locator('#message')
     await teamDraft.fill('测试保留的草稿')
-    await go('方达剧院','theater')
+    layouts.theater.seats = layouts.theater.seats.filter(s => s.userId === 'reader')
+    presence.allowed = ['office']
+    await go('theater')
+    const hint = scene.locator('#cinema-status')
     const guide = scene.locator('#cinema-guide')
-    const empty = side.locator('#room-feed .room-empty')
     expect(await scene.locator('#composer').isVisible()).toBe(false)
     expect(await guide.isVisible()).toBe(true)
     expect(await guide.innerText()).toContain('演讲台')
-    await expect.poll(()=>empty.innerText()).toContain('定位图标')
-    expect(await empty.innerText()).toContain('方达剧院')
-    expect(await side.locator('[data-room="retry"]').count()).toBe(0)
-    expect(await side.locator('#feedback').isVisible()).toBe(false)
+    expect(await side.locator('#empty').innerText()).toBe('暂无聊天记录')
     if (process.env.OFFICE_PRESENCE_CAPTURE)
       await tab.screenshot({path:resolve(process.env.OFFICE_PRESENCE_CAPTURE,'empty-theater.png')})
     await scene.locator('#present-media').click()
@@ -217,22 +200,19 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(await deck.evaluate((el: HTMLElement) => innerHeight - el.getBoundingClientRect().bottom)).toBeLessThan(22)
     await deck.getByRole('button',{name:'结束放映'}).click()
     await guide.waitFor()
-    await go('办公室','office')
+    await go('office')
     await scene.locator('#composer').waitFor()
     await teamDraft.waitFor()
     expect(await teamDraft.inputValue()).toBe('测试保留的草稿')
     expect(await guide.isVisible()).toBe(false)
     presence.allowed = ['office']
-    await go('方达剧院','theater')
+    await go('theater')
     await scene.locator('#chairs').click()
     await hint.waitFor()
     expect(await hint.innerText()).toContain('未开放')
     expect(await hint.innerText()).not.toContain('登录')
-    await expect.poll(()=>empty.innerText()).toContain('未开放')
-    expect(await empty.innerText()).not.toContain('定位图标')
-    expect(await side.locator('[data-room="retry"]').count()).toBe(0)
-    expect(await location.innerText()).toContain('数字富凯')
-    expect(moves).toEqual(['theater'])
+    expect(await side.locator('body').innerText()).toBe('暂无聊天记录')
+    expect(moves).toEqual(['office','theater','office','office'])
     expect(f.delivered).toEqual([])
     expect(errors).toEqual([])
   } catch (error) {

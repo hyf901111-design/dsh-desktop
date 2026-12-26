@@ -54,8 +54,8 @@ export type PaneRequest =
   | { action: 'manage'; change: MeetingControl }
 export type Request = (req: PaneRequest) => Promise<void>
 
-// The meeting overlay and the client's right conversation pane have one
-// renderer. Each surface owns its own scroll position and unsent draft.
+// The standalone preview keeps its own meeting overlay. The desktop client
+// mounts only the in-scene feedback controls and a read-only transcript.
 export class MeetingPane {
   private feed = get('room-feed')
   private footer = get('room-actions')
@@ -441,7 +441,7 @@ export class MeetingPane {
       const theater = venue === 'theater'
       const title = theater ? '无需入座也能放映' : venueNames[venue] + '暂时没有分身'
       const detail = access === 'closed' ? '此场景暂未开放给你的分身。'
-        : access === 'elsewhere' ? '点顶栏的定位图标，选择「' + venueNames[venue] + '」' + (theater ? '后即可入座。' : '让分身来这里。')
+        : access === 'elsewhere' ? '请返回大厅，重新进入「' + venueNames[venue] + '」。'
         : theater ? '点击银幕左侧的演讲台选择内容。' : '有分身加入后就可以聊天了。'
       return '<div class="room-empty"><strong>' + title + '</strong><div>' + detail + '</div></div>'
     }

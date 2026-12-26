@@ -1,10 +1,8 @@
 import { broadcastId, mentions } from '../tools/address.mjs'
 import { reportBody, reviewNote } from './report'
 import { arrow } from './compose'
-import { directHistory } from './chat-timeline'
 import { QuickChat, type Speech } from './quick-chat'
 import { quickPicker } from './quick-picker'
-import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
 import { placeName, meetingZone, venueNames, type Presence, type VacantVenue, type Venue } from './venue-switch'
@@ -29,6 +27,7 @@ import {
 } from './collaboration'
 
 type State = {
+  meetingNote?: Omit<Feedback, 'request'>
   elsewhere?: string[]
   agents: Identity[]
   me: string
@@ -52,6 +51,7 @@ type ClientResult = State & {
 }
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
+  meetingNote?: Omit<Feedback, 'request'>
   total: number
   vacant?: VacantVenue
   people?: Identity[]
@@ -137,16 +137,15 @@ export function mountChat(
   stage: Stage,
   signal: AbortSignal,
   openRoom: (id: string) => void,
-  shareDraft: (value: string) => void,
   venue: Venue = 'office',
-  onPresence?: (value?: Presence) => void,
 ) {
   const dock = node('dock'),
     panel = node('panel'),
     account = node<HTMLDialogElement>('account'),
     login = node<HTMLFormElement>('connect')
   const sceneInput = node<HTMLTextAreaElement>('message')
-  // Only the group editor in the conversation sandbox uses this detached draft.
+  // The installed scene owns its input through QuickChat. The standalone
+  // editor must not bind a second set of send handlers to that field.
   const input = desktop ? document.createElement('textarea') : sceneInput
   input.maxLength = sceneInput.maxLength
   const recipient = node<HTMLButtonElement>('recipient'),
@@ -172,9 +171,6 @@ export function mountChat(
     refreshing = false,
     error = '',
     generation = 0
-  const thread = clientThread(panel, input, () => {
-    if (!busy && view !== 'preview') void prepare()
-  })
   const messages = new Map<string, string>()
   const unread = new Map<string, string>()
   const displayName = (agent: Identity) => memberName(agent, roster())
@@ -198,20 +194,13 @@ export function mountChat(
           )
             throw Error('角色或消息已变化，请核对后再发送。')
           apply(await call({ action: 'whisper', id: plan.id, target, text, version }))
-          if (quick?.peer?.id === target && (view as View) !== 'preview' && !busy) {
-            to = target
-            display('chat',true)
-          }
         },
         async (source) => {
           if (view !== 'closed') close()
           to = all
           await prepare('auto',true,undefined,source)
         },
-        (id) => {
-          if (view === 'preview' || busy || handoff) return
-          select(id, true)
-        },
+        () => desktop?.showPane(),
         signal,
       )
     : undefined
@@ -219,6 +208,7 @@ export function mountChat(
     const index = state?.agents.findIndex((p) => p.id === id) ?? -1
     if ((index < 0 && id !== broadcastId) || !quick) return
     if (index >= 0 && state) floor = floorOf(state.agents, index)
+    if (view === 'preview') close()
     quick.choose(id)
     updateStage()
     quick.focus()
@@ -244,7 +234,6 @@ export function mountChat(
     if (quick) {
       node('composer').hidden = !!vacantVenue()
       recipient.disabled = !state && busy
-      input.placeholder = '发起新话题…'
       quick.render()
       return
     }
@@ -274,9 +263,7 @@ export function mountChat(
     send.disabled = busy || view === 'preview' || !input.value.trim()
     const action =
       view === 'preview'
-        ? desktop
-          ? '请在右侧对话中确认发送'
-          : '请在上方确认发送'
+        ? '请在上方确认发送'
         : selected
           ? '预览消息'
           : '预览任务'
@@ -320,6 +307,7 @@ export function mountChat(
       // A non-meeting task has its own transcript, never a new 3D meeting.
       topics: desktop ? state?.jobs.filter((j) => j.target === all) ?? [] : meetings,
       meeting: meetings.at(-1),
+      meetingNote: state?.meetingNote,
       connected: !!state,
       problem: desktop && !state ? error : state?.saveError,
       floor,
@@ -344,7 +332,6 @@ export function mountChat(
     refreshing = false
     to = all
     state = undefined
-    onPresence?.()
     draft = undefined
     groupIds = undefined
     reselect = false
@@ -389,6 +376,7 @@ export function mountChat(
     if (data.unchanged || !data.agents || (state && state.changed > data.changed)) return
     if (state && state.version !== data.version) {
       if (quick) {
+        if (view === 'preview') close()
         picker?.close()
         quick.reset()
         for (const id of messages.keys()) if (id !== all) messages.delete(id)
@@ -435,13 +423,12 @@ export function mountChat(
         }
       }
     }
-    if (!state || state.area?.id !== data.area?.id || state.area?.venue !== data.area?.venue) {
+    if (entering || !state || state.area?.id !== data.area?.id || state.area?.venue !== data.area?.venue) {
       floor = data.agents.find(agent => agent.mine)?.floor ?? 1
     }
-    const restore = desktop && !state && data.unsent
+    const restore = desktop && state?.version !== data.version && data.unsent
     state = data
     if (speaking && !data.agents.some(a => a.id === speaking?.id)) speaking = undefined
-    onPresence?.(data.presence)
     if (restore) {
       groupIds = undefined
       for (const [id, text] of restore) messages.set(id, text)
@@ -451,14 +438,14 @@ export function mountChat(
         const names = data.unsentMembers.map(id=>'@'+(roster().find(a=>a.id===id)?.name ?? '原成员已离开'))
         messages.set(all,names.join(' ')+' '+messages.get(all))
       }
-      // Resume on the team. An individual draft is only revealed after
-      // explicitly choosing that person, even if the last view was a DM.
-      if (!input.value) input.value = messages.get(all) ?? ''
-      syncInput()
-      const recent = data.jobs.at(-1)
-      if (recent && recent.target !== all && roster().some(p=>p.id===recent.target) && !input.value && view === 'closed') {
-        to = recent.target
-        display('chat',true,false)
+      // Move a previous right-pane draft to the one scene composer. Never
+      // overwrite a newer draft or silently strip its original @ recipients.
+      const old = messages.get(all)
+      if (old && !messages.has(broadcastId)) {
+        messages.set(broadcastId, old)
+        messages.delete(all)
+        desktop?.remember?.(broadcastId, old)
+        desktop?.remember?.(all, '')
       }
     }
     if (to !== all && !chosen()) {
@@ -474,19 +461,16 @@ export function mountChat(
     updateStage()
   }
   function syncInput() {
-    if (state && !reselect) desktop?.remember?.(all, input.value, groupIds)
     updateComposer()
   }
   function close() {
     panel.hidden = true
     panel.replaceChildren()
-    thread?.close()
     view = 'closed'
     draft = undefined
     picking = undefined
     handoff = undefined
     error = ''
-    // A return to the group only changes the right-hand thread.
     if (desktop) to = all
     if (!quick) recipient.setAttribute('aria-expanded', 'false')
     updateComposer()
@@ -496,6 +480,13 @@ export function mountChat(
     `<button type="button" class="${cls}" data-act="${action}">${text}</button>`
   function draw(bottom = false) {
     if (view === 'closed') return
+    if (desktop && view !== 'preview') {
+      // No history is rendered over the 3D scene. The resident transcript
+      // already contains every sent message in this session.
+      if (error) quick?.problem(error)
+      close()
+      return
+    }
     const scroll = panel.scrollTop
     const pinned = panel.scrollHeight - scroll - panel.clientHeight < 45
     const expanded = new Set([...panel.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-ref')))
@@ -504,7 +495,6 @@ export function mountChat(
     const jobs = state?.jobs.filter((j) => j.target === to) ?? []
     const count = roster().length
     const reviewing = !!desktop && !!handoff && view === 'list' && to === all
-    const history = !!desktop && view === 'chat' && !selected && jobs.length > 0
     let title = '',
       html = '',
       tools = ''
@@ -548,9 +538,11 @@ export function mountChat(
       const notice = draft.intent === 'notice'
       const broadcast = !!draft.audience
       const action = draft.mode === 'meeting' ? '参会' : draft.mode === 'split' ? '分工' : '回应'
-      if (desktop) title = delegated ? '委派给我的分身' : broadcast
-        ? '和大家说 · ' + (notice ? '仅通知' : draft.parts.length + ' 位' + action)
-        : '指定回应 · ' + draft.parts.length + ' 位'
+      if (desktop) title = delegated ? '交给我的分身' : notice ? '发送消息' :
+        draft.mode === 'meeting' ? '与 ' + draft.parts.length + ' 位成员开会' :
+        draft.mode === 'split' ? '分配给 ' + draft.parts.length + ' 位成员' :
+        draft.parts.length === 1 ? '请' + esc(displayName(draft.parts[0]!.agent)) + '回应' :
+        '请 ' + draft.parts.length + ' 位成员回应'
       if (!desktop && !single && count > 2) tools = button('pick', '选择成员')
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
@@ -561,10 +553,7 @@ export function mountChat(
         ['split', '直接分工'],
         ['same', desktop ? '分别询问' : '同题征询'],
       ]
-      if (broadcast) {
-        modes.splice(0,modes.length,['same','一人回应'],['split','分工'],['meeting','开会'],['notice','仅通知'])
-      }
-      const rail = group || broadcast
+      const rail = !desktop && group
         ? `<div class="select-mode">${modes.map(([key, label]) => `<button type="button" data-act="${key}" aria-pressed="${key === draft!.mode}">${label}</button>`).join('')}</div>`
         : ''
       const rows = draft.parts
@@ -600,56 +589,32 @@ export function mountChat(
             draft.mode === 'same' && group ? '把同一问题分别发给每位成员。' : group ? '按分工直接发送任务。' : '') + '所属用户可见对应会话。'
           : '使用你的主智能体设定。'
       const disclosure = delegated
-        ? '指令仅交给自己的分身，不朗读。分身会用自己的话回应。'
-        : notice ? '仅记入本次会话，不请求回复，不消耗模型额度。'
-        : (broadcast && !group ? '只请这位同事回应。' : '') +
-            scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
+        ? '原指令仅分身可见，不朗读。'
+        : notice ? '只记入本次会话，无需回复。'
+        : scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
       const label = delegated ? '交给分身' : notice ? '发布通知' : meeting ? '开会并共享要点' :
         broadcast ? '发送' : (single || draft.parts.length === 1) ? '确认发送' : '发送给 ' + draft.parts.length + ' 位'
-      html = `<div class="me selectable">${esc(draft.text)}</div>
+      html = `${desktop ? '' : '<div class="me selectable">' + esc(draft.text) + '</div>'}
       ${rail}
-      ${notice ? '' : plan}
+      ${notice || (desktop && !group) ? '' : plan}
       ${help}
       <p class="muted scope">${disclosure}</p>
       <footer>${button('edit', '返回修改')}${button('confirm', label, 'primary')}</footer>`
     } else {
-      title = selected
-        ? esc(displayName(selected)) + (selected.mine ? ' · 我的' : '')
-        : desktop ? '全部任务' : '全体协作'
-      tools = selected ? (desktop ? '' : button('all', '回到全体')) : history || desktop ? '' : button('list', '选择成员')
-      html = history ? jobs.slice().reverse().map(meetingRow).join('') :
-        desktop && selected ? directHistory(jobs,roster().find(p=>p.mine)) : jobs.map(taskHtml).join('')
-      if (!jobs.length)
-        html =
-          '<p class="muted">' +
-          (selected
-            ? selected.mine
-              ? desktop
-                ? '在场景中和自己的分身聊聊。'
-                : '已连接你同步的主智能体设定，使用 EWork 托管模型。'
-              : desktop
-                ? '在场景中发消息，' + esc(selected.owner) + '也能查看这段会话。'
-                : '在下方输入消息。所属用户也能查看这段会话。'
-            : '向 ' + count + ' 位主智能体分配任务或征询意见，发送前可以核对分工。') +
-          '</p>'
+      title = selected ? esc(displayName(selected)) + (selected.mine ? ' · 我的' : '') : '全体协作'
+      tools = selected ? button('all', '回到全体') : button('list', '选择成员')
+      html = jobs.map(taskHtml).join('')
+      if (!jobs.length) html = '<p class="muted">' + (selected
+        ? selected.mine ? '已连接你同步的主智能体设定，使用 EWork 托管模型。' : '给' + esc(displayName(selected)) + '发送消息，所属用户也可见。'
+        : '向 ' + count + ' 位主智能体分配任务或征询意见，发送前可以核对分工。') + '</p>'
       if (state.syncing) html += '<p class="muted">答复同步中，稍后自动重试。</p>'
     }
     if (view === 'chat') markRead()
     else updateComposer()
-    const singleChat = desktop && view === 'chat' && !!selected
-    panel.dataset.view = reviewing ? 'reviewer' : picking ? 'pick' : history ? 'history' : singleChat ? 'peer' : view
-    panel.toggleAttribute('data-floating', reviewing || (!!picking && !draft && !!desktop))
-    if (desktop && view === 'chat') {
-      // Keep the recipient and return action in place as the conversation grows.
-      html = '<div class="messages" role="log" aria-label="对话记录">' + html + '</div>'
-      if (singleChat) html += button('reply', '在场景中回复', 'scene-reply')
-    }
-    const showClose = !desktop || (view !== 'preview' && !(view === 'chat' && selected))
-    const avatar =
-      singleChat && selected
-        ? button('all', '‹ 群聊', 'group-back') + '<span class="portrait">' + portrait(selected) + '</span>'
-        : ''
-    panel.innerHTML = `<header>${avatar}<strong class="clip">${title}</strong>${tools}${showClose ? '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>' : ''}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
+    panel.dataset.view = picking ? 'pick' : view
+    panel.toggleAttribute('data-confirm', !!desktop)
+    const dismiss = desktop ? '' : '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>'
+    panel.innerHTML = `<header><strong class="clip">${title}</strong>${tools}${dismiss}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
     panel.dataset.recipient = selected ? displayName(selected) : groupLabel()
     if (picking) showSelection(panel)
     panel.hidden = false
@@ -661,9 +626,8 @@ export function mountChat(
       filterMembers(panel, el.value)
     }
     panel.scrollTop = bottom || (view === 'chat' && pinned) ? panel.scrollHeight : scroll
-    thread?.draw(bottom && !history)
   }
-  function display(next: View, bottom = false, reveal = true) {
+  function display(next: View, bottom = false) {
     view = next
     error = ''
     hint.hidden = true
@@ -673,7 +637,6 @@ export function mountChat(
     }
     if (view !== 'list') handoff = undefined
     panel.scrollTop = 0
-    if (reveal) desktop?.showPane()
     draw(bottom)
   }
   async function attach() {
@@ -788,8 +751,6 @@ export function mountChat(
     }
     input.value = next
     syncInput()
-    if (to === all) shareDraft(input.value)
-    thread?.draft()
     input.focus()
   }
   function draftKey(source: unknown) {
@@ -814,7 +775,6 @@ export function mountChat(
       const button = panel.querySelector('[data-act=suggest]')
       if (button) button.textContent = '正在拟分工…'
     }
-    thread?.draw()
     try {
       const result = await call(data)
       if (result.plan && (original !== draftText(source) || target !== to || (key && quick?.peer?.id !== key))) return
@@ -862,7 +822,6 @@ export function mountChat(
           syncInput()
         }
         if (!key && messages.get(target) === original) messages.delete(target)
-        if (!key && target === all) shareDraft(teamDraft())
       }
       if (data.action === 'send' && (data.approveMeeting === true || (desktop && target === all)) && target === to) {
         close()
@@ -873,10 +832,7 @@ export function mountChat(
     } catch (e) {
       if (life !== generation && state) return
       error = e instanceof Error ? e.message : '暂时无法连接 EWork。'
-      if (view === 'closed') {
-        view = 'chat'
-        desktop?.showPane()
-      }
+      if (view === 'closed') view = 'chat'
       if (!picking && !draft && view === 'preview') view = 'chat'
       draw()
       if (!session && hosted) connect()
@@ -887,7 +843,6 @@ export function mountChat(
         if (picking) showSelection(panel)
         busy = false
         updateComposer()
-        thread?.draw()
       }
     }
   }
@@ -1075,7 +1030,6 @@ export function mountChat(
               else picking.delete(field.dataset.candidate!)
             }
             showSelection(panel)
-            thread?.draw()
           }
           break
         case 'cancel-pick':
@@ -1094,7 +1048,6 @@ export function mountChat(
               syncInput()
               close()
               updateStage()
-              thread?.focus()
             } else if (
               draft &&
               draft.parts.length === ids.length &&
@@ -1121,7 +1074,6 @@ export function mountChat(
             locate(key)
           } else if (desktop) {
             openChat(true)
-            thread?.focus()
           } else {
             close()
             input.focus()
@@ -1197,8 +1149,13 @@ export function mountChat(
     },
     { signal },
   )
-  if (!quick)
-    node('send').addEventListener(
+  if (quick) {
+    // Editing a request invalidates a proposed delivery, including when
+    // switching recipients or composing with an IME.
+    sceneInput.addEventListener('input', () => {
+      if (view === 'preview' && !busy) close()
+    }, { signal })
+  } else node('send').addEventListener(
       'click',
       (e) => {
         e.preventDefault()
@@ -1209,6 +1166,7 @@ export function mountChat(
   recipient.addEventListener(
     'click',
     () => {
+      if (quick && view === 'preview' && !busy) close()
       if (quick && state) return picker?.toggle(state.agents, quick.peer?.id, messages, floor, state.area?.name)
       if (!state) return connect()
       if (!panel.hidden && view === 'list') close()
@@ -1221,12 +1179,10 @@ export function mountChat(
     () => {
       originalBriefs.clear()
       syncInput()
-      thread?.draft()
       if (view === 'preview') {
         if (desktop) openChat()
         else close()
       }
-      if (to === all) shareDraft(input.value)
     },
     { signal },
   )
@@ -1268,17 +1224,6 @@ export function mountChat(
     },
     { signal },
   )
-  async function setPresence(next: Venue, revision: number) {
-    try {
-      const result = await call({ action: 'set-presence', venue: next, revision })
-      apply(result)
-      if (view !== 'closed') draw()
-      if (result.presence?.venue !== next) throw Error('分身位置已在其他设备上更新。')
-    } catch (err) {
-      await sync(true)
-      throw err
-    }
-  }
   let entering = false
   async function sync(refresh = false) {
     if (!session || !hosted || refreshing || entering || busy || document.hidden) return
@@ -1313,7 +1258,7 @@ export function mountChat(
       // roster. A failed load must never reveal the previous venue's cast.
       entering = true
       try {
-        const result = await call({ action:'refresh', venue:next })
+        const result = await call({ action: 'enter-venue', venue: next })
         if (!result.agents || result.area?.venue !== next) throw Error('场景名单未更新。')
         apply(result)
         if (view === 'preview' && !draft && !picking) view = 'chat'
@@ -1338,13 +1283,7 @@ export function mountChat(
       if (!speaking) return
       event.stopImmediatePropagation()
       if (view === 'preview' || busy) return
-      if (speaking.peer) {
-        to = speaking.peer
-        display('chat',true)
-      } else {
-        close()
-        desktop?.showPane()
-      }
+      desktop?.showPane()
     },{capture:true,signal})
     window.addEventListener('odyssey:office-profile', () => void sync(), { signal })
     window.addEventListener('odyssey:office-session', () => {
@@ -1368,11 +1307,13 @@ export function mountChat(
   }, 1500)
   signal.addEventListener('abort', () => clearInterval(timer), { once: true })
   return {
-    thread,
-    close,
+    close() {
+      picker?.close()
+      quick?.dismiss()
+      close()
+    },
     attach,
     enterVenue,
-    setPresence,
     revise(id: string, part?: string) {
       const task = state?.jobs.find(j => j.id === id && j.target === all)
       if (!task || busy || view !== 'closed') throw Error('任务已切换，请核对后再试。')
@@ -1426,21 +1367,6 @@ export function mountChat(
       await prepare()
     },
     teamDraft,
-    setTeamDraft(value: string) {
-      if (
-        !state ||
-        view !== 'closed' ||
-        typeof value !== 'string' ||
-        value.length > input.maxLength ||
-        teamDraft() === value
-      )
-        return
-      if (to === all) {
-        originalBriefs.clear()
-        input.value = value
-        syncInput()
-      } else messages.set(all, value)
-    },
     locate,
     showOwner(): string | undefined {
       if (!state) return
@@ -1449,8 +1375,8 @@ export function mountChat(
         const placement = state.presence
         if (!placement) return
         if (!placement.allowed.includes(venue))
-          return `「${venueNames[venue]}」暂未开放给你的分身，请核对主智能体设置或联系管理员。`
-        if (placement.venue !== venue) return `请点顶部「分身」定位图标，选择「${venueNames[venue]}」后再入座。`
+          return `「${venueNames[venue]}」暂未向你的分身开放，请联系管理员。`
+        if (placement.venue !== venue) return `请返回大厅，重新进入「${venueNames[venue]}」后再入座。`
         return '当前未找到你的分身，请重新进入场景。'
       }
       floor = floorOf(state.agents, index)

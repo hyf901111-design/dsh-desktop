@@ -11,6 +11,7 @@ export type Reply = {
   answeredAt?: number
   arrival?: number
   ownerReply?: string
+  ownerRepliedAt?: number
   consultation?: string
   calculationNote?: string
   deferred?: boolean

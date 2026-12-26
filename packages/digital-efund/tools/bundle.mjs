@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // The scene and desktop conversation panel are separate sandbox documents.
-// Only the first entry point includes Three.js, textures or character meshes.
+// Both use the same local character renderer for transparent animated faces.
 export async function officePages(root, threeLicense, includePanel = true) {
   const read = (name) => readFile(join(root, name), 'utf8')
   const [document, shared, css, notice, license] = await Promise.all([
@@ -41,24 +41,17 @@ export async function officePages(root, threeLicense, includePanel = true) {
     .replace(tag, () => '<script>' + scene + '</script>')
     .replace('</body>', () => '<!--\n' + license + '\n' + notice + '\n-->\n</body>')
   if (html.includes('./src/') || !html.includes('<script>')) throw Error('未能内联全部入口')
-  const thread = `<section id="thread" hidden>
-  <section id="panel" aria-label="主智能体对话"></section>
-  <form id="direct" class="composer" autocomplete="off" hidden>
-    <textarea id="direct-text" aria-label="输入消息或协作任务" rows="1" maxlength="7600" enterkeyhint="send"></textarea>
-    <span id="direct-target" class="clip"></span>
-    <button type="button" class="send" aria-label="预览消息" disabled></button>
-  </form>
-</section>`
+  const transcript = `<body class="conversation"><main>
+    <div id="room-feed" role="log" tabindex="0" aria-label="聊天记录" aria-live="polite" aria-relevant="additions text"></div>
+    <p id="empty">暂无聊天记录</p>
+  </main>`
   const sideCss = includePanel ? await read('src/conversation.css') : ''
   const conversation = panel
     ? page(sideCss)
-        .replace(
-          /<body>[\s\S]*?(<aside id="meeting"[\s\S]*?<\/aside>)[\s\S]*?<\/main>/,
-          (_match, meeting) => '<body class="conversation"><main>' + meeting + thread + '</main>',
-        )
+        .replace(/<body>[\s\S]*?<\/main>/, () => transcript)
         .replace(tag, () => '<script>' + panel + '</script>')
     : ''
   if (panel && (!conversation.includes('class="conversation"') || conversation.includes('id="account"')))
-    throw Error('客户端会议面板模板无效')
+    throw Error('客户端聊天记录模板无效')
   return { html, conversation }
 }

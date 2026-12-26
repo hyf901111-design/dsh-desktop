@@ -224,7 +224,7 @@ function PermissionSwitch({ label, enabled, disabled, toggle }: {
   </button>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved, section }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved, section, readAloud }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
@@ -233,6 +233,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   skillCatalog?: MessagingDirectory['assistantSkillCatalog']
   primaryAssistantName: string
   section?: 'profile' | 'capabilities'
+  readAloud?: React.ReactNode
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
@@ -502,6 +503,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       {primary && <FigurePreview person={{ id: accountId, character: profile.character, appearance: profile.appearance }}
         disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }}>
         {!memory.page && <fieldset className="im-twin-voice" disabled={busy} aria-label="分身音色">
+          {readAloud}
           <AssistantSelect label="音色" choices={twinVoiceOptions} value={voice}
             onChange={value => setVoiceDraft({ owner: accountId, value: voicePreference(value) })} />
           <TwinVoiceButton value={voice} disabled={busy}

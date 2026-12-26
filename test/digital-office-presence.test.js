@@ -2,6 +2,62 @@ import { expect, it } from 'vitest'
 import { combineSeats } from '../services/messaging/digital-office.js'
 import { floorCapacity, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { scope } from '../packages/digital-efund/tools/ework.mjs'
+import { Office } from '../packages/digital-efund/tools/tasks.mjs'
+
+function managedRoom(overrides) {
+  const moves = []
+  const account = { venue: 'office', revision: 4, allowed: ['office', 'theater'] }
+  const directory = venue => ({
+    orgId: 'org', accountId: 'self', area: { id: venue, venue },
+    presence: structuredClone(account),
+    agents: account.venue === venue ? [{ id: 'self', mine: true }] : [],
+  })
+  const office = new Office({
+    roster: async venue => directory(venue),
+    setPresence: async (venue, revision) => {
+      moves.push({ venue, revision })
+      if (overrides) return overrides(account)
+      account.venue = venue
+      account.revision++
+    },
+  }, directory('office'))
+  const enter = venue => office.command({ action:'enter-venue', venue, revision: 0, idOfUser:'another' })
+  return { account, enter, moves }
+}
+
+it('reads the current seat and permission at entry and moves the account only once', async () => {
+  const { account, enter, moves } = managedRoom()
+  account.revision = 6
+  expect((await enter('theater')).agents).toEqual([{ id: 'self', mine: true }])
+  expect((await enter('theater')).presence.revision).toBe(7)
+  expect((await enter('mcdonalds')).agents).toEqual([])
+  await expect(enter('unknown')).rejects.toThrow(/场景无效/)
+  expect(moves).toEqual([{ venue: 'theater', revision: 6 }])
+})
+
+it('respects a concurrent change of access without retrying or displaying a stale twin', async () => {
+  const { enter, moves } = managedRoom(account => {
+    account.allowed = ['office']
+    account.revision++
+    throw Object.assign(new Error('access changed'), { status: 403 })
+  })
+  const result = await enter('theater')
+  expect(result).toMatchObject({ agents: [], area:{venue:'theater'}, presence:{venue:'office', revision:5} })
+  expect(moves).toHaveLength(1)
+})
+
+it('accepts an already completed move but never overwrites a newer visit from another device', async () => {
+  for (const destination of ['theater', 'office']) {
+    const { enter, moves } = managedRoom(account => {
+      account.venue = destination
+      account.revision++
+      throw Object.assign(new Error('visit changed'), { status: 409 })
+    })
+    if (destination === 'office') await expect(enter('theater')).rejects.toThrow('visit changed')
+    else expect((await enter('theater')).agents).toEqual([{ id: 'self', mine: true }])
+    expect(moves).toHaveLength(1)
+  }
+})
 
 for (const venue of ['office','mcdonalds','theater']) {
   it('merges shared groups without duplicate people or overlapping reserved seats in ' + venue, () => {

@@ -8,6 +8,7 @@ import { sound } from './minutes'
 import { inRestaurant, inTheater } from './venue-switch'
 import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
+import { meetingActions } from './meeting-actions'
 import type { mountChat } from './chat'
 import { Rehearsal, cast } from './rehearsal'
 import { makeDisplay } from './meeting-display'
@@ -23,9 +24,7 @@ export class Room {
   private reply: SpeechBubble
   private pin = get('meeting-pin')
   private pane?: MeetingPane
-  private side?: MessagePort
-  private sideVisible = false
-  private focusOnShow = false
+  private actions?: ReturnType<typeof meetingActions>
   private focused = false
   private bubble = get('speech-balloon')
   private balloonId = ''
@@ -65,6 +64,7 @@ export class Room {
     )
     this.pin.addEventListener('click', () => this.open(), { signal })
     if (desktop) {
+      this.actions = meetingActions(signal, req => this.handle(req))
       this.panel.remove()
       // The desktop marker contains only the waveform used by the dialogue
       // tab. No names or message excerpts, even when the tab is closed.
@@ -77,47 +77,6 @@ export class Room {
       this.starting = false
       this.findPerson = ''
     }, { signal })
-    desktop?.onPane((port) => {
-      this.side?.close()
-      this.side = port
-      this.sideVisible = false
-      port.onmessage = ({ data }) => {
-        if (data?.kind === 'teamDraft') {
-          if (this.sideVisible && (!this.job || chatTurn(this.job))) this.chat().setTeamDraft(data.value)
-          return
-        }
-        if (data?.thread) {
-          if (this.sideVisible && !this.sample) this.chat().thread?.receive(data.thread)
-          return
-        }
-        if (data?.ready) {
-          this.render(true)
-          this.chat().thread?.connect(port)
-          return
-        }
-        if (typeof data?.visible === 'boolean') {
-          this.sideVisible = data.visible
-          if (this.focused) this.tour.reframe()
-          if (data.visible) {
-            this.render()
-            if (this.focusOnShow && this.focused) port.postMessage({ kind: 'focus' })
-            this.focusOnShow = false
-          }
-          return
-        }
-        if (!Number.isSafeInteger(data?.serial) || !data.data?.action) return
-        const reply = (error?: string) => port.postMessage({ kind: 'result', serial: data.serial, error })
-        if (!this.sideVisible) {
-          reply('请展开对话屏。')
-          return
-        }
-        void this.handle(data.data).then(
-          () => reply(),
-          (e) => reply(e instanceof Error ? e.message : '暂时无法处理。'),
-        )
-      }
-    })
-    signal.addEventListener('abort', () => this.side?.close(), { once: true })
     window.addEventListener(
       'keydown',
       (e) => {
@@ -146,9 +105,6 @@ export class Room {
       { signal },
     )
   }
-  shareDraft(value: string) {
-    if (!this.job || chatTurn(this.job)) this.side?.postMessage({ kind: 'teamDraft', value })
-  }
   get isOpen() {
     return this.focused
   }
@@ -161,6 +117,7 @@ export class Room {
   private get job() {
     if (this.starting) return
     if (this.sample) return this.current
+    if (desktop && this.focused) return this.current
     const topics = this.state.topics
     return (this.selected && topics.find(task => task.id === this.selected)) || topics.at(-1)
   }
@@ -202,7 +159,6 @@ export class Room {
         this.close()
         this.starting = req.action === 'new'
         this.render(true)
-        this.side?.postMessage({ kind: 'focus' })
         break
       case 'team':
         this.close()
@@ -231,11 +187,10 @@ export class Room {
         if (req.action === 'review') {
           this.starting = true
           this.render(true)
-          this.side?.postMessage({ kind: 'focus' })
         }
         return
       case 'manage':
-        if (this.sample || !this.state.connected || !this.job || req.change?.id !== this.job.id)
+        if (this.sample || !this.state.connected || !this.actionJob || req.change?.id !== this.actionJob.id)
           throw Error('会议已切换，请核对后再试。')
         await this.chat().manage(req.change)
         return
@@ -287,7 +242,7 @@ export class Room {
     // waveform on the floor and keep the normal bubble for quick chats.
     this.reply.bind(speech?.meeting ? undefined : speech,index)
     this.signature = '-'
-    if (this.isOpen || this.side) this.render()
+    if (this.isOpen || desktop) this.render()
     this.request()
   }
   rehearse() {
@@ -325,12 +280,10 @@ export class Room {
     this.focused = true
     this.panel.hidden = !!desktop
     if (desktop && !guided) desktop.showPane()
-    get('dock').hidden = true
+    get('dock').hidden = !desktop
     this.tour.frameRoom(this.panel, this.subject())
     this.render(true)
-    this.focusOnShow = !!desktop && !guided && !this.sideVisible
-    if (!guided && this.sideVisible) this.side?.postMessage({ kind: 'focus' })
-    else get('view').focus({ preventScroll: true })
+    get('view').focus({ preventScroll: true })
     this.request()
   }
   close(guided = false) {
@@ -338,10 +291,9 @@ export class Room {
     if (!this.isOpen) return
     this.panel.hidden = true
     this.focused = false
-    this.focusOnShow = false
+    this.actions?.(this.actionJob)
     // Returning to the floor changes the camera, not the task being read.
     if (!desktop) this.selected = ''
-    if (this.side) this.render()
     get('dock').hidden = !!this.sample && this.state.connected
     this.tour.leaveRoom()
     focusControl(get('view'))
@@ -449,8 +401,18 @@ export class Room {
     }
     return label
   }
+  private get actionJob() {
+    if (!desktop) return this.job
+    // Restoring a queued task never sends it automatically. Keep consent
+    // in the scene, including for a task that did not require a meeting.
+    return this.focused ? this.current : this.state.topics.find(job => job.paused && !job.stopped)
+  }
   private render(reset = false) {
     if (!this.state) return
+    if (desktop) {
+      this.actions?.(this.actionJob, this.state.meetingNote, this.focused)
+      return
+    }
     const job = this.job
     const value: PaneState = {
       job,
@@ -472,7 +434,6 @@ export class Room {
       problem: this.state.problem,
     }
     if (!this.panel.hidden) this.pane?.show(value, reset)
-    this.side?.postMessage({ kind: 'state', value, reset })
     this.signature = '-'
   }
   private status() {
@@ -482,7 +443,6 @@ export class Room {
     if (this.signature === key) return
     this.signature = key
     if (!this.panel.hidden) this.pane?.indicate(label, speaker)
-    this.side?.postMessage({ kind: 'status', label, speaker })
   }
   private balloon() {
     const job = this.current
@@ -576,13 +536,11 @@ export class Room {
     const job = this.current
     this.wall(job, progress?.id === job?.id ? progress : undefined)
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
-    if (this.isOpen || this.side) this.status()
+    if (this.isOpen && !desktop) this.status()
     this.balloon()
     this.reply.frame(this.tour.camera, (this.isOpen && !this.state.speech?.live) || !!this.sample)
-    // The right conversation already shows this status and offers “看现场”.
-    // Keep the room shortcut available when reading another tab or a private chat.
-    const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active
-    const hide = !job || this.isOpen || (inTheater() && this.tour.visit.active) || inConversation || (!sample && done(job) && this.viewed === job.id)
+    const hide = !job || this.isOpen || (!!desktop && job.paused === true) ||
+      (inTheater() && this.tour.visit.active) || (!sample && done(job) && this.viewed === job.id)
     if (this.pin.hidden !== hide) this.pin.hidden = hide
     if (!job || hide) return
     const description = (sample ? '演练 · ' : '') + this.describe(job, true)

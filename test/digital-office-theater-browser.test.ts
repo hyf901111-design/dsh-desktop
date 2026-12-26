@@ -82,9 +82,11 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const view = scene.locator('#view')
     await scene.locator('#view[data-ready]').waitFor()
     const home = scene.locator('#venue-home[open]')
-    const back = tab.getByRole('button', { name: '返回场景首页' })
+    const back = tab.getByRole('button', { name: '返回大厅' })
     const enter = scene.getByRole('button', { name: '进入场景' })
-    const header = side.locator('header h2')
+    const log = side.getByRole('log', { name:'聊天记录' })
+    await log.waitFor()
+    expect(await side.locator('input,textarea,select,button').count()).toBe(0)
     const chosen = () => home.getAttribute('data-selected')
     const checkNames = async (left: string, center: string, right: string) => {
       const row = await home.evaluate((el: HTMLElement) => {
@@ -110,7 +112,8 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     }
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
     const current = (title: string) =>
-      expect.poll(() => header.innerText(), { timeout: 6000 }).toBe(title + '群聊')
+      expect.poll(() => tab.locator('[data-digital-office="scene"]').getAttribute('title'), { timeout: 6000 })
+        .toBe('数字易方达 · ' + (title === '数字易方达' ? '选择场景' : title))
     await home.waitFor()
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
     await current('数字易方达')
@@ -162,29 +165,26 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await scene.locator('main').getAttribute('inert')).toBeNull()
     await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
     const original = await view.elementHandle()
-    const venue = tab.locator('.od-venue-button')
     const go = async (name: string, id: string) => {
-      await venue.click()
-      await tab.getByRole('menuitemradio', { name, exact: true }).click()
+      await back.click()
+      await home.getByRole('button',{name,exact:true}).click()
+      await enter.click()
+      await home.waitFor({state:'hidden'})
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
-      await side.locator('html[data-odyssey-venue="' + id + '"]').waitFor()
       await current(name)
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
     }
-    const draft = scene.locator('#message'),
-      group = side.locator('#opinion')
+    const draft = scene.locator('#message')
     await draft.fill('离线验片草稿')
-    await group.fill('讨论草稿')
     await back.click()
     await current('数字易方达')
     const box = await scene.locator('#venue-strip').boundingBox()
-    // Scrolling over the scene picker must not take keyboard focus away
-    // from a reply being composed in the adjacent chat frame.
-    await group.click()
+    // Previewing other scenes leaves the adjacent transcript untouched.
+    await log.focus()
     await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await tab.mouse.wheel(180, 0)
     await expect.poll(chosen).toBe('theater')
-    expect(await group.evaluate((el: Element) => el === document.activeElement)).toBe(true)
+    expect(await log.evaluate((el: Element) => el === document.activeElement)).toBe(true)
     await scene.locator('#venue-options [data-venue=office]').click()
     const drag = async (from: number, to: number) => {
       const y = box.y + box.height / 2
@@ -201,7 +201,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await chosen()).toBe('theater')
     await checkNames('数字富凯', '方达剧院', '餐厅')
     expect(await persisted()).toBe('office')
-    expect(await group.inputValue()).toBe('讨论草稿')
+    expect(await side.locator('#empty').innerText()).toBe('暂无聊天记录')
     await tab.keyboard.press('Enter')
     await current('方达剧院')
     expect(await persisted()).toBe('theater')
@@ -433,15 +433,16 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await current('数字易方达')
     await tab.keyboard.press('ArrowRight')
     expect(await chosen()).toBe('theater')
-    // Looking at an active meeting from the right side takes us back
-    // to its real location, ignoring the unconfirmed preview.
-    await side.getByRole('button', { name: '查看会议现场' }).click()
+    // There is no second way to enter a room from the chat log.
+    await log.focus()
+    expect(await home.isVisible()).toBe(true)
+    await home.getByRole('button', {name:'数字富凯',exact:true}).click()
+    await enter.click()
+    await home.waitFor({state:'hidden'})
     await current('数字富凯')
-    await home.waitFor({ state: 'hidden' })
-    await side.getByRole('button', { name: '回到办公室' }).click()
     expect(await persisted()).toBe('office')
     expect(await draft.inputValue()).toBe('离线验片草稿')
-    expect(await group.inputValue()).toBe('讨论草稿')
+    expect(await side.locator('#empty').innerText()).toBe('暂无聊天记录')
     expect(f.delivered).toHaveLength(0)
     expect(errors).toEqual([])
   } catch (err) {

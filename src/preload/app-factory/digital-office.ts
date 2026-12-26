@@ -1,7 +1,9 @@
-import { mountVenueSwitch, preferredVenue, venueNames, type Presence, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
+import type { Identity } from '../../../packages/digital-efund/src/identity'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
-import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
+import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
 import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
@@ -13,6 +15,7 @@ export type OfficeSettings = (
   current: () => boolean,
   dark: boolean,
   saved: () => void,
+  voice: HTMLElement,
 ) => { theme: (dark: boolean) => void; dispose: () => void }
 
 // Serialized with the built-in document. A port is handed in by the trusted
@@ -28,12 +31,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   applyTheme(initialTheme)
   document.documentElement.dataset.odysseyVenue = initialVenue
-  if (conversation) document.documentElement.setAttribute('data-venue-home', '')
-  else window.addEventListener('odyssey:venue-home-opened', () => send({ venueHome: true }))
-  type Receive = (channel: MessagePort) => void
+  if (!conversation) window.addEventListener('odyssey:venue-home-opened', () => send({ venueHome: true }))
   let host: MessagePort | undefined
-  let listener: Receive | undefined
-  let held: MessagePort | undefined
   const queued: (object | 'show')[] = []
   let serial = 0, revision = 0
   const waiting = new Map<number, (value: OfficeReply) => void>()
@@ -61,35 +60,42 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       revision,
     })
   }, true)
-  const register = (receive: Receive) => {
-    listener = receive
-    if (held) {
-      listener(held)
-      held = undefined
-    }
+  // A review action is authorised by the user's click inside the scene,
+  // never by the mere visibility of a second window.
+  let approval: string | undefined
+  function approve(action: string) {
+    approval = action
+    setTimeout(() => { approval = undefined }, 0)
   }
+  if (!conversation) document.addEventListener('click', event => {
+    if (!event.isTrusted || !(event.target instanceof Element)) return
+    const button = event.target.closest<HTMLButtonElement>('#panel[data-confirm] button, #meeting-actions button')
+    if (!button || button.disabled) return
+    if (button.id === 'speak') approve('feedback')
+    else if (button.dataset.act === 'confirm') approve('send')
+    else if (button.dataset.act === 'suggest') approve('suggest')
+    else if (button.dataset.command) approve(button.dataset.command)
+  }, true)
+  if (!conversation) document.addEventListener('keydown', event => {
+    if (!event.isTrusted || event.isComposing || event.shiftKey || event.repeat || event.key !== 'Enter' ||
+        !(event.target instanceof Element) || !event.target.matches('#meeting-actions #opinion')) return
+    approve('feedback')
+  }, true)
   function receive(event: MessageEvent) {
     if (!event.isTrusted || event.source !== parent || event.data !== nonce || event.ports.length !== 1) return
     window.removeEventListener('message', receive)
     host = event.ports[0]!
-    host.onmessage = ({ data, ports }) => {
-      if (!conversation && (data === 'venueHome' || data === 'venueResume')) {
-        window.dispatchEvent(new Event(data === 'venueHome' ? 'odyssey:venue-home' : 'odyssey:venue-resume'))
-        return
-      }
-      if (conversation && data?.venueHome === true) {
-        document.documentElement.setAttribute('data-venue-home', '')
-        window.dispatchEvent(new Event('odyssey:venuechange'))
+    host.onmessage = ({ data }) => {
+      if (!conversation && data === 'venueHome') {
+        window.dispatchEvent(new Event('odyssey:venue-home'))
         return
       }
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
         return
       }
-      if (data?.venue === 'office' || data?.venue === 'mcdonalds' || data?.venue === 'theater') {
-        if (conversation) document.documentElement.removeAttribute('data-venue-home')
-        document.documentElement.dataset.odysseyVenue = data.venue
-        window.dispatchEvent(new Event('odyssey:venuechange'))
+      if (conversation) {
+        if (data?.history) window.dispatchEvent(new CustomEvent('odyssey:office-history', { detail: data }))
         return
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
@@ -107,14 +113,6 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (!conversation && data === 'profileChanged') {
         window.dispatchEvent(new Event('odyssey:office-profile'))
-        return
-      }
-      if (data === 'link' && ports[0]) {
-        if (listener) listener(ports[0])
-        else {
-          held?.close()
-          held = ports[0]
-        }
         return
       }
       const complete = waiting.get(data?.id)
@@ -137,9 +135,12 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         clearTimeout(timeout)
         resolve(result)
       })
-      send({ id, data, revision })
+      const reviewing = !!approval && approval === (data as { action?: string }).action
+      if (reviewing) approval = undefined
+      send({ id, data, revision, reviewing })
     })
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
+  const rememberNote = (note: MeetingNote) => send({ meetingNote: note, revision })
   const projection = canProject ? {
     async project(command: object) {
       const { status, body } = await request({ action: 'theater', command })
@@ -148,10 +149,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     },
     screen(points: number[]) { send({ screen: points, revision }) }
   } : undefined
-  Object.defineProperty(window, conversation ? 'officeConversation' : 'digitalOffice', {
-    value: Object.freeze(
-      conversation ? { onOffice: register } : { request, remember, projection, onPane: register, showPane: () => send('show') },
-    ),
+  if (!conversation) Object.defineProperty(window, 'digitalOffice', {
+    value: Object.freeze({ request, remember, rememberNote, projection, showPane: () => send('show') }),
   })
 }
 
@@ -217,6 +216,8 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
 export { OfficeDrafts }
 
 type OfficeJob = {
+  id: string
+  mode: string
   officeSession?: string
   created: number
   reportedAt?: number
@@ -241,6 +242,7 @@ export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
   private saved = new Map<string, DigitalOfficeRow>()
   private version = ''
+  private managedOwner = ''
   private jobs: OfficeJob[] = []
   private sidebar = '[]'
   constructor(
@@ -273,6 +275,7 @@ export class OfficeSessions {
     this.drafts.clear()
     this.jobs = []
     this.version = ''
+    this.managedOwner = ''
     this.publish()
   }
   forSession(id: string) {
@@ -310,10 +313,18 @@ export class OfficeSessions {
   }
   project(body: Record<string, unknown>, id: string, restore: boolean): Record<string, unknown> {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
+    const owner = typeof body.selfId === 'string' ? body.selfId : ''
+    let rebound: OfficeDraftRecord | undefined
     if (this.version !== body.version) {
-      if (this.version) this.clear()
+      // In a managed office, entering a room or another twin moving changes
+      // the roster version. Revalidate drafts against the new recipients.
+      // A new attach or an account change must never use the previous copy.
+      if (!restore && owner && owner === this.managedOwner) {
+        rebound = this.drafts.get(id)?.record()
+      } else if (this.version) this.clear()
       this.version = body.version
     }
+    this.managedOwner = owner
     if (restore && Array.isArray(body.rows))
       this.saved = new Map((body.rows as DigitalOfficeRow[]).map(row => [row.id, row]))
     this.jobs = body.jobs
@@ -329,7 +340,11 @@ export class OfficeSessions {
     const { rows: _rows, savedDraft, ...state } = body
     const result: Record<string, unknown> = { ...state, jobs, elsewhere: Array.from(elsewhere) }
     if (restore && savedDraft) result.savedDraft = savedDraft
-    this.forSession(id).bind(result, restore)
+    else if (rebound) result.savedDraft = rebound
+    const slot = this.forSession(id)
+    slot.bind(result, restore || !!rebound)
+    const meeting = jobs.filter(job => job.mode === 'meeting').at(-1)
+    if (meeting) result.meetingNote = slot.noteFor(meeting)
     delete result.savedDraft
     this.publish()
     return result
@@ -356,12 +371,10 @@ export function mountDigitalOffice(
   let sessionId = doc.body.dataset.appFactoryChatSession ?? ''
   let revision = 0
   let lastSnapshot: Record<string, unknown> | undefined
-  let focusSession = false
+  let history: ChatHistory = { lines: [] }
   const currentDrafts = () => sessions.forSession(sessionId)
   let panel: HTMLElement | undefined
   let right: ReturnType<typeof sandbox> | undefined
-  let leftLink: MessagePort | undefined, rightLink: MessagePort | undefined
-  let lastVisible: boolean | undefined
   const style = doc.createElement('style')
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
@@ -372,72 +385,31 @@ export function mountDigitalOffice(
       padding:8px 14px; color:#fff; font-size:13px; font-weight:550; border-radius:9px;
       background:#172632dc; box-shadow:0 2px 10px #10252f22;
     }
-    .od-app-factory .af-header .im-office-voice {
-      order:4; display:grid; place-items:center; width:30px; height:30px; padding:0; flex:0 0 30px;
-      background:transparent; color:var(--af-muted); border:0; cursor:pointer; border-radius:7px;
-    }
-    .od-app-factory .af-header .im-office-voice:hover { background:var(--af-control); color:var(--af-text); }
-    .od-app-factory .af-header .im-office-voice:focus-visible { outline:2px solid var(--af-focus); }
     [data-research-conversation-panel][data-office-conversation] > [data-conversation-scroll],
     [data-research-conversation-panel][data-office-conversation] > .sRp_selectionAction,
     [data-research-conversation-panel][data-office-conversation] > .sRp_sourceMessageStatus { display:none!important }
     [data-research-conversation-panel][data-office-conversation] > iframe[data-digital-office] { grid-area:1/1/-1/-1; }
     [data-research-conversation-panel][data-research-active=false] > iframe[data-digital-office] {display:none!important}
   `
-  const visible = () =>
-    !!(
-      active() &&
-      panel &&
-      right?.frame.isConnected &&
-      panel.dataset.researchActive !== 'false' &&
-      !panel.closest('[hidden],[aria-hidden="true"],[inert]') &&
-      right.frame.clientHeight &&
-      right.frame.clientWidth
-    )
-  const announce = () => {
-    const value = visible()
-    if (leftLink && lastVisible !== value) {
-      lastVisible = value
-      leftLink.postMessage({ visible: value })
-    }
+  function publishHistory() {
+    if (active() && right?.ready) right.port.postMessage({ history, revision })
   }
-  const scene = sandbox(doc, pages.html, false, connect, !!theater)
+  const scene = sandbox(doc, pages.html, false, mountTab, !!theater)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}))
-  const venueSwitch = settings
-    ? mountVenueSwitch(
-        doc,
-        settings.topbar,
-        preferredVenue(win),
-        (venue) => { if (active()) scene.port.postMessage({ venue }) },
-        () => {
-          if (!active()) return
-          scene.frame.focus({ preventScroll: true })
-          scene.port.postMessage('venueHome')
-        },
-        false,
-        async (venue, expected) => {
-          const scope = sessionId, attempt = revision
-          if (!active()) throw Error('当前场景已关闭。')
-          const result: OfficeReply = await request({
-            action: 'set-presence', officeSession: scope, venue, revision: expected,
-          }).catch(() => unavailable)
-          if (!active() || attempt !== revision) return
-          // This controls the account's presence, independently of which
-          // scene is being visited. Apply the authoritative roster via status.
-          if (result.status === 200) venueSwitch?.locate(result.body.presence as Presence)
-          scene.port.postMessage('profileChanged')
-          if (result.status !== 200) throw Error(String(result.body.error || '无法确认分身位置。'))
-          if ((result.body.presence as Presence)?.venue !== venue)
-            throw Error('分身位置已在其他设备上更新。')
-        },
-      )
-    : undefined
-  const voice = new OfficeVoice(doc,settings?.topbar,active,line => {
+  const home = settings && mountVenueHome(doc, settings.topbar, () => {
+    if (!active() || !entered) return
+    scene.frame.focus({ preventScroll: true })
+    scene.port.postMessage('venueHome')
+  })
+  // Keep playback independent of the settings dialog's lifetime. Only its
+  // toggle is mounted in the editor alongside voice selection and audition.
+  const voiceControl = doc.createElement('span')
+  const voice = new OfficeVoice(doc, voiceControl, active, line => {
     if (active()) scene.port.postMessage({ officeVoice:true, revision, line })
   })
   let twin: ReturnType<OfficeSettings> | undefined
@@ -451,7 +423,7 @@ export function mountDigitalOffice(
     const valid = () => owner === id && active()
     twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
       if (valid()) scene.port.postMessage('profileChanged')
-    }) : undefined
+    }, voiceControl) : undefined
   }
   // Observe the same native markers as the regular app preview. Do not
   // replace either document on theme changes, even while its tab is hidden.
@@ -477,9 +449,8 @@ export function mountDigitalOffice(
       if (active()) {
         projection?.reset()
         entered = undefined
-        venueSwitch?.hide()
+        home?.hide()
         scene.frame.title = '数字易方达 · 选择场景'
-        right?.port.postMessage({ venueHome: true })
       }
       return
     }
@@ -488,9 +459,8 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
-        venueSwitch?.reflect(venue)
+        home?.reflect(venue)
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
-        right?.port.postMessage({ venue })
       }
       return
     }
@@ -507,6 +477,10 @@ export function mountDigitalOffice(
     }
     if (data?.screenRelease && entered === 'theater' && active()) {
       projection?.screenRelease(data.screenRelease)
+      return
+    }
+    if (data?.meetingNote) {
+      if (active()) currentDrafts().rememberNote(data.meetingNote)
       return
     }
     if (data?.localDraft) {
@@ -534,10 +508,11 @@ export function mountDigitalOffice(
     const scope = sessionId
     const attempt = revision
     const drafts = currentDrafts()
-    let result: OfficeReply = !active() || ['sidebar', 'save-draft', 'set-presence'].includes(data.data.action)
+    let result: OfficeReply = !active() || (data.data.action === 'enter-venue' && !!entered) ||
+        ['sidebar', 'save-draft', 'set-presence'].includes(data.data.action)
       ? closed
-      : needsConfirmation && !visible()
-        ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
+      : needsConfirmation && (!data.reviewing || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight)
+        ? { status: 409, body: { error: '请在场景中确认此操作。' } }
         : await request({ ...data.data, officeSession: scope, switching: attempt > 0 && !lastSnapshot }).catch(() => unavailable)
     if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
       drafts.sent(result.body, data.data.id)
@@ -548,8 +523,9 @@ export function mountDigitalOffice(
     if (active()) {
       if (result.status === 401 || result.body.expired) {
         lastSnapshot = undefined
+        history = { lines: [] }
+        publishHistory()
         sessions.clear()
-        venueSwitch?.locate()
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
@@ -561,8 +537,10 @@ export function mountDigitalOffice(
           if (!lastSnapshot || data.data.action === 'attach' ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
-          const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
-          venueSwitch?.locate(result.body.presence as Presence | undefined)
+          const self = (result.body.agents as Identity[]).find(agent => agent.mine === true)
+          const cached = history.self?.id === result.body.selfId ? history.self : undefined
+          history = chatHistory(Array.isArray(result.body.jobs) ? result.body.jobs : [], self ?? cached)
+          publishHistory()
           bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
             typeof self?.id === 'string' ? self.id : undefined)
           voice.update(result.body,posted,{attached:data.data.action === 'attach',continued})
@@ -575,84 +553,21 @@ export function mountDigitalOffice(
     if (!disposed) scene.port.postMessage({ id: data.id, result: active() ? result : closed })
   }
 
-  function connect() {
-    if (!active() || !scene.ready || !right?.ready || leftLink) return
-    const a = new win.MessageChannel(),
-      b = new win.MessageChannel()
-    leftLink = a.port1
-    rightLink = b.port1
-    // The two sandboxed frames have separate focus scopes. On an explicit
-    // transition, move focus to the frame before it focuses its own control.
-    // A late message must never pull focus away from another client surface.
-    const focusFrame = (from: HTMLIFrameElement, to: HTMLIFrameElement) => {
-      if (!visible() || !win.navigator.userActivation.isActive) return
-      if (doc.activeElement !== from && doc.activeElement !== to) return
-      // Chromium can leave activeElement on the destination while focus
-      // is still in the source frame during pointer activation.
-      if (doc.activeElement === to) to.blur()
-      to.focus({ preventScroll: true })
-    }
-    leftLink.onmessage = ({ data }) => {
-      if (!active() || leftLink !== a.port1) return
-      if (data?.kind === 'state' && data.value?.job && !data.value.sample && data.value.canPost)
-        data.value.note = currentDrafts().noteFor(data.value.job)
-      if (data?.kind === 'focus' && right) focusFrame(scene.frame, right.frame)
-      b.port1.postMessage(data)
-      if (focusSession && data?.kind === 'state' && data.value?.connected && visible() && right) {
-        focusSession = false
-        if (win.navigator.userActivation.isActive) {
-          right.frame.focus({ preventScroll: true })
-          b.port1.postMessage({kind: 'focus'})
-        }
-      }
-    }
-    rightLink.onmessage = ({ data }) => {
-      if (!active() || rightLink !== b.port1) return
-      announce()
-      if (data?.kind === 'meetingDraft') {
-        if (visible() && data.note) currentDrafts().rememberNote(data.note)
-        return
-      }
-      if (right && visible() && (data?.data?.action === 'close' || data?.data?.action === 'focus' ||
-          data?.data?.action === 'locate' || (data?.thread?.type === 'click' && data.thread.focusScene))) {
-        if (!entered) scene.port.postMessage('venueResume')
-        focusFrame(right.frame, scene.frame)
-      }
-      if (data?.ready || visible()) a.port1.postMessage(data)
-      else if (Number.isSafeInteger(data?.serial))
-        b.port1.postMessage({ kind: 'result', serial: data.serial, error: '请展开右侧对话。' })
-    }
-    announce()
-    scene.port.postMessage('link', [a.port2])
-    right.port.postMessage(entered ? { venue: entered } : { venueHome: true })
-    right.port.postMessage('link', [b.port2])
-  }
-  const size = new win.ResizeObserver(announce)
-  function unlink() {
-    leftLink?.postMessage({ visible: false })
-    leftLink?.close()
-    rightLink?.close()
-    leftLink = rightLink = undefined
-    lastVisible = undefined
-  }
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
     voice.clear()
     projection?.reset()
     sessionId = id
     if (!mounted) return mountScene()
-    // Invalidate both old message ports before publishing new text. A late
-    // receipt may still settle the draft in its own slot, never in the new one.
-    unlink()
+    // Clear immediately. Late replies carry their original revision and
+    // cannot populate the newly selected conversation.
     lastSnapshot = undefined
+    history = { lines: [] }
     scene.port.postMessage({ officeSwitch: true, revision: ++revision })
-    focusSession = true
-    connect()
+    publishHistory()
     show()
   }
   function detach() {
-    size.disconnect()
-    unlink()
     right?.dispose()
     right = undefined
     panel?.removeAttribute('data-office-conversation')
@@ -669,12 +584,10 @@ export function mountDigitalOffice(
     if (tab !== panel || !right?.frame.isConnected) {
       detach()
       panel = tab
-      right = sandbox(doc, pages.conversation, true, connect)
+      right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
       panel.append(right.frame)
-      size.observe(right.frame)
     }
-    announce()
   }
   function schedule() {
     if (!disposed && !frame) frame = win.requestAnimationFrame(mountTab)
@@ -712,7 +625,7 @@ export function mountDigitalOffice(
       win.cancelAnimationFrame(frame)
       detach()
       bindSettings()
-      venueSwitch?.dispose()
+      home?.dispose()
       voice.dispose()
       projection?.dispose()
       scene.dispose()

@@ -141,23 +141,27 @@ export class FeedbackBox {
   private expand(editing: boolean) {
     if (editing) this.buildAssignments()
     this.list.hidden = !editing
-    const feed = get('room-feed')
-    const pinned = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 34
-    feed.hidden = editing && !this.shareDraft
-    get('room-tabs').hidden = !!this.shareDraft || editing || !this.job
+    // The installed scene reuses only the meeting editor. Its transcript
+    // lives in the client's separate, read-only conversation tab.
+    const feed = document.getElementById('room-feed')
+    const pinned = feed && feed.scrollHeight - feed.clientHeight - feed.scrollTop < 34
+    if (feed) {
+      feed.hidden = editing && !this.shareDraft
+      get('room-tabs').hidden = !!this.shareDraft || editing || !this.job
+      get('meeting').toggleAttribute('data-editing', editing)
+    }
     this.edit.setAttribute('aria-expanded', String(editing))
-    get('meeting').toggleAttribute('data-editing', editing)
     if (editing) {
       const search = this.list.querySelector<HTMLInputElement>('[data-assignment-search]')
       if (search) search.value = ''
       this.filterAssignments('')
     }
-    if (this.shareDraft && pinned) feed.scrollTop = feed.scrollHeight
+    if (this.shareDraft && feed && pinned) feed.scrollTop = feed.scrollHeight
     this.buttons()
   }
   private buttons() {
     const n = this.changed
-    this.edit.textContent = (this.list.hidden ? '调整分工' : this.shareDraft ? '收起分工' : '返回讨论') + (n ? ' · ' + n : '')
+    this.edit.textContent = (this.list.hidden ? '调整分工' : this.shareDraft || this.shareNote ? '收起分工' : '返回讨论') + (n ? ' · ' + n : '')
     const label = this.busy ? '处理中' : this.create ? '预览任务' : n ? '调整并发言' : '发言'
     if (this.shareDraft) {
       this.submit.title = label
@@ -194,6 +198,10 @@ export class FeedbackBox {
     if (!this.create || this.composing || this.input.value === value) return
     this.input.value = value
     this.dirty()
+  }
+  dismiss() {
+    this.composing = false
+    if (!this.list.hidden) this.expand(false)
   }
   disconnect() {
     this.job = undefined
@@ -270,7 +278,7 @@ export class FeedbackBox {
     this.buttons()
   }
   private address() {
-    if (!this.shareDraft || !this.audience.length || this.form.hidden) return
+    if ((!this.shareDraft && !this.shareNote) || !this.audience.length || this.form.hidden) return
     const {ids,error} = mentions(this.input.value,this.audience)
     get('audience').textContent = error ? '请选成员' : ids.some(id=>this.audience.some(p=>p.mine && p.id===id))
       ? '私下委派 · 静音' : ids.length ? '请 '+ids.length+' 位回应' : this.create ? '' : '发给 '+this.audience.length+' 位参会者'

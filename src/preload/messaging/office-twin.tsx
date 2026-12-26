@@ -10,8 +10,9 @@ import { DigitalAvatar } from './digital-avatar'
 
 // The button and the editor both live in the trusted client. The office
 // document never sees the profile, its permissions, or the settings bridge.
-function OfficeTwin({ doc, source, accountId, dark, current, saved }: {
+function OfficeTwin({ doc, source, accountId, dark, current, saved, voice }: {
   doc: Document; source: TwinSource; accountId: string; dark: boolean; current: () => boolean; saved: () => void
+  voice: HTMLElement
 }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -28,13 +29,14 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved }: {
   }
   return <>
     <button ref={trigger} type="button" className="im-office-twin" data-dark={dark}
-      aria-label="主智能体设置" title="主智能体设置" aria-haspopup="dialog" aria-expanded={editing}
+      aria-label="智能体设置" title="智能体设置" aria-haspopup="dialog" aria-expanded={editing}
       onClick={() => { if (current() && source.getSnapshot()?.accountId === accountId) setEditing(true) }}>
       <DigitalAvatar person={person} />
       <span aria-hidden="true"><MessagingIcon name="settings" /></span>
     </button>
     {editing && createPortal(<div className="im-workspace im-office-editor" data-dark={dark}>
       <AssistantSettings accountId={accountId} assistantId={MESSAGING_ATHENA} request={source.request}
+        readAloud={<span ref={slot => { if (slot) slot.append(voice) }} />}
         accountSync={snapshot.assistantAccountSync} primaryAssistantName={person.name}
         cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
         skillCatalog={snapshot.directory?.assistantSkillCatalog} dismiss={dismiss} saved={() => { dismiss(); saved() }} />
@@ -43,13 +45,13 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved }: {
 }
 
 export function officeTwin(source: TwinSource): OfficeSettings {
-  return (topbar, accountId, current, dark, saved) => {
+  return (topbar, accountId, current, dark, saved, voice) => {
     const mount = topbar.ownerDocument.createElement('div')
     mount.style.display = 'contents'
     topbar.append(mount)
     const root = createRoot(mount)
     const theme = (dark: boolean) => root.render(<OfficeTwin doc={mount.ownerDocument}
-      current={current} saved={saved} source={source} accountId={accountId} dark={dark} />)
+      current={current} saved={saved} source={source} accountId={accountId} dark={dark} voice={voice} />)
     theme(dark)
     return {
       theme,

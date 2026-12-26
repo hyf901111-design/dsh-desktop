@@ -1,4 +1,4 @@
-import { esc, labels, type Task, type Reply } from './collaboration'
+import { esc, type Reply } from './collaboration'
 import type { Identity } from './identity'
 import { portrait } from './portraits'
 import { groupMessage, type MessageStamp } from './chat-behavior'
@@ -21,6 +21,7 @@ export function timeline(self?: Identity) {
     at: number
     text: string
     sender?: Identity
+    label?: string
     instruction?: boolean
     caption?: string
     owner?: boolean
@@ -31,17 +32,18 @@ export function timeline(self?: Identity) {
     forward?: boolean
   }) {
     const { at, text, owner, group, response, tail, changes } = options
-    const mine = !options.sender
-    const sender = options.sender ?? (options.instruction ? undefined : self)
-    const stamp = { senderId: !mine && sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
+    const mine = !options.sender && !options.label
+    const sender = options.sender ?? (options.instruction || options.label ? undefined : self)
+    const stamp = { senderId: options.label ? 'record/' + options.label :
+      !mine && sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
     const { showTime, continued: sameSender } = groupMessage(stamp, prior)
     const continued = sameSender && changes === undefined
     prior = stamp
     const when = showTime ? '<time class="im-time-divider">' + clock(at) + '</time>' : ''
-    const name = sender ? (owner ? sender.owner + '（本人）' : sender.name) : '我'
+    const name = options.label ?? (sender ? (owner ? sender.owner + '（本人）' : sender.name) : '我')
     const who = options.caption ?? (sender?.mine && !owner && !mine ? '自主回应' : '')
     const avatar =
-      !sender || owner
+      options.label ? '<span class="im-record" aria-hidden="true"></span>' : !sender || owner
         ? '<span aria-hidden="true" class="im-message-avatar self">' +
           esc(sender ? Array.from(sender.owner)[0] : '我') +
           '</span>'
@@ -57,7 +59,7 @@ export function timeline(self?: Identity) {
             '</button>'
           : '<span class="im-message-avatar portrait">' + portrait(sender) + '</span>'
     const label =
-      (sender || options.instruction) && !continued
+      (sender || options.instruction || options.label) && !continued
         ? '<div class="im-sender"><strong>' +
           esc(name) +
           '</strong>' +
@@ -106,41 +108,6 @@ export function timeline(self?: Identity) {
       '</article>'
     )
   }
-}
-
-export function directHistory(jobs: Task[], self?:Identity) {
-  const say = timeline(self)
-  return jobs
-    .map((job) => {
-      const p = job.parts[0]
-      if (!p) return ''
-      const retry = !job.stopped && !job.writing && ['failed', 'overdue'].includes(p.status)
-      const action = p.answer
-        ? '<button type="button" class="action forward" data-handoff="' +
-          esc(p.id) +
-          '" data-job="' +
-          esc(job.id) +
-          '">交给同伴复核</button>'
-        : retry
-          ? '<button type="button" class="action" data-retry="' +
-            esc(p.id) +
-            '" data-job="' +
-            esc(job.id) +
-            '">' +
-            (p.status === 'overdue' ? '重新检查答复' : '重试') +
-            '</button>'
-          : ''
-      return (
-        say({ at: job.created, text: job.text }) +
-        (p.answer
-          ? say({ at: p.answeredAt ?? job.created, sender: p.agent, text: p.answer, tail: action })
-          : '<div class="thread-status">' + esc(p.error || labels[p.status]) + action + '</div>') +
-        (p.ownerReply
-          ? say({ at: p.answeredAt ?? job.created, sender: p.agent, owner: true, text: p.ownerReply })
-          : '')
-      )
-    })
-    .join('')
 }
 
 export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number, forward = false, interactive = true) {

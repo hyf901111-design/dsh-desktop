@@ -18,8 +18,7 @@ export type Speech = {
 const broadcast: Identity = {id:broadcastId,name:'',owner:'',mine:false,character:''}
 type Office = { agents: Identity[]; jobs: Task[]; version: string; elsewhere?: string[] }
 
-// Keep an actual input for the person in front of us, independent of any
-// task, preview, or unfinished meeting reply in the other document.
+// One scene composer keeps separate, local drafts for each recipient.
 export class QuickChat {
   private field = document.getElementById('message') as HTMLTextAreaElement
   private send = document.getElementById('send') as HTMLButtonElement
@@ -71,7 +70,7 @@ export class QuickChat {
     this.field.addEventListener(
       'keydown',
       (e) => {
-        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey) return
+        if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey) return
         e.preventDefault()
         void this.submit()
       },
@@ -123,6 +122,13 @@ export class QuickChat {
     this.turn++
     this.bound = ''
   }
+  problem(message: string) {
+    if (this.peer) this.problems.set(this.peer.id, message)
+    else {
+      this.notice.textContent = message
+      this.notice.hidden = false
+    }
+  }
   submitted(id: string, original: string) {
     if (this.drafts.get(id) !== original) return
     this.save(id, '')
@@ -138,6 +144,7 @@ export class QuickChat {
   }
   dismiss() {
     this.engaged = false
+    this.mentions.hide()
     this.field.blur()
   }
 
@@ -150,7 +157,7 @@ export class QuickChat {
     // and give the user a way back when the confirmation pane is hidden.
     this.send.disabled = state === 'busy'
     this.send.setAttribute('aria-busy', String(state === 'busy'))
-    this.send.title = state === 'review' ? '回到右侧确认或修改' : '正在处理，请稍候'
+    this.send.title = state === 'review' ? '核对后发送' : '正在处理，请稍候'
     this.send.setAttribute('aria-label', this.send.title)
   }
 
@@ -266,7 +273,7 @@ export class QuickChat {
   private async submit() {
     const state = this.composerState()
     if (state === 'review') {
-      desktop?.showPane()
+      focusControl(document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]'))
       return
     }
     if (state === 'busy') return

@@ -6,7 +6,7 @@ import { mountTheater } from './theater-ui'
 import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
-import { mountVenueSwitch, preferredVenue, toVenue, type Venue } from './venue-switch'
+import { mountVenueHome, preferredVenue, toVenue, type Venue } from './venue-switch'
 import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
@@ -119,9 +119,7 @@ async function start() {
     (state) => room.setState(state),
     signal,
     (id) => room.open(id),
-    (text) => room.shareDraft(text),
     venue,
-    value => menu?.locate(value),
   )
   let theater: ReturnType<typeof mountTheater> | undefined
   const setupTheater = () => {
@@ -328,17 +326,18 @@ async function start() {
     }
     if (!home.visible) publishVenue()
   }
-  let target = venue
   let switching = false
   async function change(next: Venue) {
-    target = next
-    if (switching || venue === next || signal.aborted) return
+    if (switching || signal.aborted) return false
     switching = true
     try {
-      const level = await load(next)
-      if (signal.aborted || target !== next) return
+      const level = next === venue ? world : await load(next)
+      if (signal.aborted) return false
+      // Confirm even a preloaded scene. Opening the app, previewing a card
+      // and returning to the lobby must have no presence side effects.
       await chat.enterVenue(next)
-      if (signal.aborted) return
+      if (signal.aborted) return false
+      if (next === venue) return true
       if (world.cinema) theater?.activate(false)
       if ((level.cinema || world.cinema) && room.isOpen) room.close()
       renderer.changeFloor(level.steam, next === 'mcdonalds', !!level.cinema)
@@ -352,40 +351,32 @@ async function start() {
       tour.useFloor(level.layout?.plan ?? officePlan)
       setupTheater()
       chat.hover(undefined, -1, -1)
-      if (menu && !home.visible) canvas.focus({ preventScroll: true })
       labelVenue()
-      request()
+      return true
     } catch (error) {
-      console.error(error)
-      if (target !== next || signal.aborted) return
-      target = venue
-      labelVenue()
-      if (!home.visible) notice('暂时无法切换场景，请重试。')
+      if (!signal.aborted) console.error(error)
+      return false
     } finally {
       switching = false
-      if (target !== next && target !== venue) void change(target)
     }
   }
   function openHome() {
-    if (home.visible || target !== venue) return
+    if (home.visible || switching) return
     if (world.cinema) theater?.suspend()
+    if (room.isOpen) room.close()
+    chat.close()
     tour.visit.stop()
     chat.hover(undefined, -1, -1)
     menu?.hide()
     home.show(venue, true)
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
   }
-  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, openHome, true, chat.setPresence)
+  const menu = desktop ? undefined : mountVenueHome(document, document.body, openHome, true)
   window.addEventListener('odyssey:venue-home', openHome, { signal })
-  window.addEventListener('odyssey:venue-resume', home.resume, { signal })
-  window.addEventListener('odyssey:venuechange', () => void change(toVenue(root.dataset.odysseyVenue)), {
-    signal,
-  })
   resize()
   if (world.layout) tour.useFloor(world.layout.plan)
   setupTheater()
   labelVenue()
-  if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) void change(toVenue(root.dataset.odysseyVenue))
   function locate() {
     const hash = new URLSearchParams(location.hash.slice(1))
     const area = hash.get('area') as Area
@@ -397,8 +388,7 @@ async function start() {
   }
   locate()
   home.connect(async (next) => {
-    if (next !== venue) await change(next)
-    if (signal.aborted || next !== venue) return false
+    if (!(await change(next))) return false
     last = 0
     key = ''
     publishVenue()
