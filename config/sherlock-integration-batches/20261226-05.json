@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261226-05",
+  "branch": "codex/integration/20261226-05",
+  "baseMainCommit": "e45ee8d75550ca7cad86ea6539b6242ee1b95d77",
+  "expectedMainCommit": "e45ee8d75550ca7cad86ea6539b6242ee1b95d77",
+  "createdAt": "2026-12-26T15:26:27.171Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达三个场景分开保存群聊和模型历史",
+        "branch": "codex/feat/chat-venues-20261226",
+        "baseCommit": "f28acdd57d59ef50bc67888838a4e4b76dffd44e",
+        "tipCommit": "6c51ff637f113561692cef81eb366a2d3d525eb9",
+        "commits": [
+          {
+            "commit": "6c51ff637f113561692cef81eb366a2d3d525eb9",
+            "parents": [
+              "f28acdd57d59ef50bc67888838a4e4b76dffd44e"
+            ],
+            "subject": "按场景隔离数字易方达群聊、历史会话与分身上下文，保留旧记录只读查阅"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/meeting-actions.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/room.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/routing.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-group-knowledge-matrix.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/group-knowledge.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/theater-sessions.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/digital-office-archive.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-fixture.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-sources.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-venue-history.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-projection-sources.test.ts",
+              "--no-file-parallelism"
+            ],
+            "outcome": "passed",
+            "summary": "同一用户同一会话三场景隔离、持久化、旧版历史只读、会话及投屏、晚到回复、旧消息服务保护",
+            "verifiedCommit": "6c51ff637f113561692cef81eb366a2d3d525eb9",
+            "completedAt": "2026-12-26T15:26:07.645Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-group-knowledge-matrix.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "隔离环境验证模型实际收到的历史，同一联系人不同场景、普通私聊、人工补充和分身回答",
+            "verifiedCommit": "6c51ff637f113561692cef81eb366a2d3d525eb9",
+            "completedAt": "2026-12-26T15:26:07.645Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "办公区配置、组织和人员移动、场景权限与收件人重验",
+            "verifiedCommit": "6c51ff637f113561692cef81eb366a2d3d525eb9",
+            "completedAt": "2026-12-26T15:26:07.645Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chrome 验证同一会话多次进出富凯、餐厅和剧院，右侧消息、侧栏、草稿与会议反馈独立，重开后按场景恢复。大厅旧记录只能查阅。"
+        },
+        "acceptanceCriteria": [
+          "数字富凯、餐厅、方达剧院相互隔离，换场后不可引用其他场景的发言",
+          "同一会话返回原场景、重启后可接续本场景历史，迟到回复回原处",
+          "旧版无场景记录不自动分配，在大厅只读，普通私聊与其他场景不进入模型历史"
+        ],
+        "risks": [
+          "旧版消息服务缺少独立的场景上下文，新客户端在服务支持前拒绝向同事分身投递。",
+          "线上消息服务已单独更新到 65e3ab01 并核对原有绑定，客户端只在本机验证，不对外发布。"
+        ],
+        "generatedAt": "2026-12-26T15:26:07.645Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "test/digital-office-venue-history.test.ts",
+        "test/digital-office-storage.test.ts",
+        "test/digital-office-routing.test.js",
+        "test/digital-office-chat-history.test.ts",
+        "test/digital-office-presence.test.js",
+        "test/digital-office-projection-sources.test.ts",
+        "--no-file-parallelism"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-group-knowledge-matrix.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-digital-office-admin.mjs"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
