@@ -4501,11 +4501,13 @@ it.each([false,true])('keeps the locative and verifies spoken digits on both sid
   }
 })
 
-it.each([false,true])('checks a short named axis before applying every record update, rotated %s',async rotated=>{
+it.each([
+  [false,'请改一下'],[true,'请改一下'],[false,'改'],[true,'改'],[false,'修改'],[true,'修改'],
+] as const)('checks a short named axis before applying every record update, rotated %s, lead %s',async (rotated,verb)=>{
   const axis=rotated?'行':'列'
   const rows=[['站点','周转量','损耗'],['西滨',17,3],['东林',43,12],['云港',71,29]]
   const f=spokenMatrix(rows,rotated)
-  const lead='请改一下周转量'+axis
+  const lead=verb+'周转量'+axis
   const value=lead+'，东林改成十九，云港改为七十二，西滨设为二十三。'
   const compact=lead+'东林改成19云港改为72西滨设为23'
   expect(workAdmission(compact,'spreadsheet')).toBe(true)
@@ -4521,7 +4523,7 @@ it.each([false,true])('checks a short named axis before applying every record up
   const q=compact.replace('19','31')
   const saved=f.snapshot()
   for(const peer of [q.replace(axis,rotated?'列':'行'),q.replace(axis,''),q.replace('东林','西滨'),q.replace('31','13'),
-    q.replace('改一下','把'),q.replace('周转量','损耗'),q+'吗',q+'，算了','只看看'+q,'有人说'+q,q+'再加三']){
+    q.replace(verb,'把'),q.replace('周转量','损耗'),q+'吗',q+'，算了','只看看'+q,'有人说'+q,q+'再加三']){
     await expect(f.say(q,peer),peer).rejects.toThrow()
     expect(f.snapshot()).toEqual(saved)
   }
@@ -4531,7 +4533,7 @@ it.each([false,true])('checks a short named axis before applying every record up
     expect(f.snapshot()).toEqual(saved)
   }
   await expect(f.runner.run({text:q,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
-  for(const label of ['周转量'+axis,'下周转量',axis+'东林','东林','周转量'+axis+'东林']){
+  for(const label of ['周转量'+axis,verb.slice(-1)+'周转量',axis+'东林','东林','周转量'+axis+'东林']){
     const g=spokenMatrix(rows.map((row,i)=>[...row,i?3:label]),rotated)
     const original=g.snapshot()
     await expect(g.say(q),label).rejects.toThrow()
@@ -7072,6 +7074,8 @@ it('keeps both names, the axis and the surrounding speech for colloquial header 
   const table=[['仓库','入库数','库存'],['南河',16,88],['云岚',26,75]]
   for (const text of [
     '请你，列名这个入库数改叫当日入库数。',
+    '帮我把当前表格里列名入库数改成当日入库数。',
+    '我看一下这个表格，把入库数那个列头改为当日入库数。',
     '表头，入库数这一格换个名字叫当日入库数。',
     '我看着这张表，把入库数的列名称换成当日入库数。',
     '改下表格里入库数那一列的名字，改成当日入库数。',
@@ -7091,6 +7095,10 @@ it('keeps both names, the axis and the surrounding speech for colloquial header 
   }
   for (const [title,text] of [
     ['那个入库数','表头那个入库数改叫本月入库数'],
+    ['列名入库数','把当前表里列名入库数改成本月入库数'],
+    ['入库数这个列头','我看下这张表，把入库数这个列头改成本月入库数'],
+    ['出库数','把当前表格里的列明入库数改成本月入库数'],
+    ['访问数','我看下这表格，把入库数那个猎头改成本月入库数'],
     ['入库数这一格','表头入库数这一格换个名字叫本月入库数'],
     ['入库数这列','改下表里入库数这列的名称改成本月入库数'],
     ['门店数','请把库存的行名改叫本月库存'],
