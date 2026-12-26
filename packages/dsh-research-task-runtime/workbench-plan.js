@@ -742,15 +742,14 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             if (p.artifact != null || p.view !== undefined || p.publicData !== undefined || p.profile !== undefined || p.requests !== undefined || p.library !== undefined)
                 throw Error('已取得的content不能与另一份artifact、view或取数配置混用；保留同一份完整内容。');
             const {content:provided,...planned}=p;
-            // A Markdown panel may label the prose after its type. Only map a
-            // single unambiguous body, then run the ordinary content checks.
-            // Never drop an unknown field, a second body or structured rows.
+            // Map only one unambiguous prose field. Keep the usual validation
+            // for conflicting bodies, unknown fields and structured records.
             let content=provided;
-            if (p.type==='markdown' && provided && !Array.isArray(provided) &&
-                typeof provided.markdown==='string' && provided.body===undefined &&
+            if (p.type==='markdown' && provided && !Array.isArray(provided) && provided.body===undefined &&
                 provided.rows===undefined && provided.metrics===undefined && provided.visualization===undefined) {
-                const {markdown,...attributes}=provided;
-                content={...attributes,body:markdown};
+                const {markdown,text,...attributes}=provided;
+                if (typeof markdown==='string' && text===undefined) content={...attributes,body:markdown};
+                if (typeof text==='string' && markdown===undefined) content={...attributes,body:text};
             }
             const compiled=compileComponentContent(content && typeof content==='object'&&!Array.isArray(content)&&content.title===undefined
                 ? {...content,title:planned.title} : content, {panelTitle:planned.title,panelRequest:planned.prompt,

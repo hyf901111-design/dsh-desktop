@@ -34,12 +34,17 @@ export function requestedComponentRefreshInterval(text) {
 function configureRefresh(panel, interval) {
   const native = {refreshMinutes:interval,refreshEnabled:interval>0};
   const directive = interval===0 ? manualDirective : `宿主刷新设置：每${interval}分钟自动刷新（intervalMinutes=${interval}）。`;
+  // A refresh directive cannot stand in for a missing generation task.
+  // Use the same title fallback as the compiler for already supplied data.
+  const supplied = panel.content || panel.artifact || panel.view || panel.publicData || panel.library;
+  const prompt = panel.prompt === undefined && supplied
+    ? panel.title ?? panel.artifact?.title ?? panel.content?.title : panel.prompt;
   return { ...panel,
     ...(panel.publicData ? { publicData:{...panel.publicData,intervalMinutes:interval}, ...(Object.hasOwn(panel,'intervalMinutes')?{intervalMinutes:interval}:{}) } : {}),
     ...(panel.profile!==undefined&&panel.requests!==undefined ? {intervalMinutes:interval} : {}),
     ...(panel.library?.id&&panel.library.id!=='builtin-calendar' ? {library:{...panel.library,options:{...panel.library.options,...native}}} : {}),
     ...(panel.artifact?.type==='financial-widget' ? {artifact:{...panel.artifact,...native}} : {}),
-    prompt: `${panel.prompt}\n${directive}`,
+    ...(typeof prompt === 'string' && prompt.trim() ? {prompt:`${prompt}\n${directive}`} : {}),
   };
 }
 
