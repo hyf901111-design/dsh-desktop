@@ -720,7 +720,14 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => feed.evaluate((el:HTMLElement)=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(35)
     await resizePanel(290,630)
     expect(await feed.evaluate((el:HTMLElement)=>el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    await feed.evaluate((el:HTMLElement)=>{el.scrollTop=0})
+    // Returning from the native composer to the sandbox must immediately
+    // restore scrolling, even while the textarea retains keyboard focus.
+    await groupText.click()
+    const bounds = await feed.boundingBox()
+    await page.mouse.move(bounds.x + 40, bounds.y + 90, {steps:8})
+    await feed.hover()
+    await page.mouse.wheel(0, -10000)
+    await expect.poll(() => feed.evaluate((el:HTMLElement)=>el.scrollTop)).toBeLessThan(12)
     await capture('reading')
     await officeView.press('m')
     const actions = scene.locator('#meeting-actions')

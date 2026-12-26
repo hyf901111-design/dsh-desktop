@@ -449,6 +449,12 @@ export function mountDigitalOffice(
       flex-direction:column; grid-template-rows:minmax(0,1fr) auto!important;
     }
     [data-research-conversation-panel][data-office-conversation] > iframe[data-digital-office] { grid-area:1/1; }
+    /* Chromium may keep stale cross-process hit regions for a few frames.
+       Hand off as soon as the pointer or keyboard enters the composer,
+       returning scrolling to the transcript when the pointer moves back. */
+    [data-office-conversation]:is(:has(.im-office-composer:hover),:has(.im-office-composer .im-popover),
+        :not(:hover):has(.im-office-composer:focus-within))
+      > iframe[data-digital-office=conversation] { pointer-events:none }
     [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer) {display:none!important}
   `
   function publishHistory() {
