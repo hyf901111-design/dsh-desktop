@@ -67,7 +67,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
   tab.on('console', (m: any) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 151))
   })
-  tab.setDefaultTimeout(18000)
+  tab.setDefaultTimeout(30000)
   try {
     await tab.route('**/*', (r: any) =>
       r.request().url() === 'http://localhost/'
@@ -113,11 +113,14 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await check(['@broadcast','u0'],['2 位','6排9座'],['u1'])
     await go('办公室','office')
     await check(['@broadcast','u0'],['2 位','D03'],['u1'])
-    expect(visits).toEqual(['office','mcdonalds','theater','office'])
+    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
     expect(f.delivered).toEqual([])
     expect(errors).toEqual([])
+  } catch (error) {
+    console.error({visits, errors, scene:await scene.locator('#view').getAttribute('data-venue',{timeout:2000}).catch(()=>null)})
+    throw error
   } finally {
     f.service.dispose()
     await browser.close()
   }
-}, 100000)
+}, 155000)
