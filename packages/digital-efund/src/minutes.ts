@@ -55,7 +55,10 @@ function entry(p: Reply, isTask: boolean, preview = false, retry = false, status
   const who = p.agent.mine ? '我的' : ''
   const flag = preview ? '待分工' : isTask && p.answer && !statusOnly ? '已交付' : labels[p.status]
   const note = p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : ''
-  return `<article class="speech"${needsAttention(p) ? ' data-unresolved' : ''} data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
+  // A status-only recipient has a separate message bubble below the list.
+  // Only the row containing the answer can be a playback target.
+  const response = statusOnly ? '' : ' data-response="' + esc(p.id) + '"'
+  return `<article class="speech"${needsAttention(p) ? ' data-unresolved' : ''} data-person="${esc(p.agent.id)}"${response}>
    <div class="portrait">${portrait(p.agent)}</div>
    <div><div class="caption"><strong class="clip">${esc(p.agent.name)}</strong>
    ${who ? `<span class="clip">${esc(who)}</span>` : ''}

@@ -1119,7 +1119,12 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
       await thread.locator('[data-act=' + mode + '][aria-pressed=true]').waitFor()
       await thread.locator('[data-act=confirm]').click()
       await feed.getByText(prompt, { exact: true }).waitFor()
+      // A recipient checklist and a reply refer to the same task part.
+      // The speaking marker must be on the bubble, even with the list shut.
+      await feed.locator('.im-message[data-talking] .words').first().waitFor({timeout:22000})
       await report.waitFor({timeout: 24000})
+      expect(await feed.locator('details.handoffs [data-response]').count()).toBe(0)
+      expect(await feed.locator('.im-message[data-response]').count()).toBe(3)
       expect(await feed.locator('.im-message[data-mine=false]').count()).toBe(3)
       expect(await feed.locator('.im-message[data-mine=true]').count()).toBe(1)
       expect(await feed.innerText()).not.toContain('下周例会安排')
