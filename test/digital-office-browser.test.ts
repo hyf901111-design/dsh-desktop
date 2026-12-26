@@ -38,6 +38,20 @@ import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
 import { officeTwin } from './src/preload/messaging/office-twin'
+import { setTwinSpeechPlayer } from './src/preload/twin-speech'
+let speaking
+setTwinSpeechPlayer(({owner,text,voice},signal,done)=>{
+  if (owner !== 'reader') throw Error('Unexpected speech owner')
+  if (speaking) window.overlap = true
+  speaking = signal
+  window.voices.push(voice)
+  window.lastVoice = voice
+  window.spoken.push(text)
+  signal.addEventListener('abort',()=>{if(speaking===signal)speaking=undefined},{once:true})
+  setTimeout(()=>{
+    if (speaking===signal) {speaking=undefined;done()}
+  },800)
+})
 import { mountSessionWorkspaceViewShortcuts } from './src/preload/workspace-view-shortcuts'
 import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
 import css from './src/preload/messaging/workspace.css?raw'
@@ -221,29 +235,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await page.goto('http://localhost/')
     await page.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'dark'
-      const say = (window as any).spoken = [] as string[]
-      const voices = (window as any).voices = [] as string[]
-      let active: SpeechSynthesisUtterance | undefined
-      ;(window as any).overlap = false
-      Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {
-        text:string
-        constructor(text:string){ this.text=text }
-      }})
-      Object.defineProperty(window,'speechSynthesis',{value:{
-        getVoices:()=>['婷婷','Sandy','Reed','Shelley','Eddy'].map(name=>({lang:'zh-CN',name,localService:true})),
-        speak:(u:SpeechSynthesisUtterance)=>{
-          if (active) (window as any).overlap = true
-          active = u
-          voices.push(u.voice!.name)
-          ;(window as any).lastVoice = u.voice?.name
-          say.push(u.text)
-          setTimeout(()=>{
-            if (active === u) active = undefined
-            u.onend?.call(u,{} as SpeechSynthesisEvent)
-          },800)
-        },
-        cancel:()=>{ active = undefined },
-      }})
+      Object.assign(window, { spoken: [], voices: [], overlap: false })
     })
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
@@ -415,7 +407,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await panel.getByRole('option', { name: '女声 · 明快' }).click()
     await panel.getByRole('button', { name: '试听音色' }).click()
     await expect.poll(spoken).toEqual(['你好，我是演练用户的数字分身，很高兴认识你。'])
-    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('Sandy')
+    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('female-light')
     await panel.getByRole('button', { name: '保存', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
     expect(f.delivered).toEqual([])
@@ -582,7 +574,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await feed.getByText(/会议反馈 u0/).first().waitFor()
     expect(f.delivered).toHaveLength(1)
     await expect.poll(async () => (await spoken()).length,{timeout:15000}).toBe(2)
-    expect(await voices()).toEqual(['Sandy','Reed'])
+    expect(await voices()).toEqual(['female-light','male-calm'])
     const direct = '请帮我看下第一段'
     await selectAgent('u1')
     await text.fill(direct)

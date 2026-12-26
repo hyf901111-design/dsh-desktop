@@ -92,6 +92,7 @@ import { mountDesktopComputerStop } from './desktop-computer-stop'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { setTwinVoiceStorage } from './twin-voice'
+import { hostedTwinPlayer, setTwinSpeechPlayer } from './twin-speech'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
@@ -288,6 +289,10 @@ const requestBrowser = browserRequest((method, input) => ipcRenderer.invoke('bro
 
 function initializeUi(): void {
   setTwinVoiceStorage((accountId, change) => ipcRenderer.sendSync('digital-office:twin-audio', accountId, change))
+  setTwinSpeechPlayer(hostedTwinPlayer(
+    (id, request) => ipcRenderer.invoke('digital-office:twin-speech', id, request),
+    id => { void ipcRenderer.invoke('digital-office:cancel-twin-speech', id).catch(() => {}) }
+  ))
   // Native window controls do not scale with the web content zoom level.
   const syncAuthNativeScale = (): void => {
     const value = String(1 / webFrame.getZoomFactor())
