@@ -6,6 +6,7 @@ import {
   aisleX,
   auditorium,
   bow,
+  lectern,
   levelAt,
   rise,
   rowEdge,
@@ -58,7 +59,7 @@ function platform(k: Kit) {
     sweep(k, 0, 15.95, top - 0.158, top - 0.042, -8.23, edge - 0.052, black, s.paint, 0, 0.53)
     sweep(k, 0, 15.97, top - 0.044, top, -8.23, edge, 0x393a3b, s.fabric, 0, 0.53)
   }
-  // Soft overlapping pools of light on an otherwise empty presentation floor.
+  // Soft overlapping pools of light across the stage.
   for (let i = -2; i <= 2; i++) {
     const x = i * 2.15
     k.face(x, 0.455, -5.82 + 0.49 * bow(x), 5.24, 2.06, s.halo, 0x647ea1, 0.55, -PI / 2)
@@ -199,6 +200,35 @@ export function audience(k: Kit) {
       arm.slab(0, 0.672, 0.018, 0.128, 0.071, 0.71, 0.06, 0x774f39)
       arm.round(0, 0.72, 0.016, 0.132, 0.073, 0.713, 0.036, saddle)
     }
+  }
+}
+
+export function presentationStand(k: Kit, art: TheaterArt) {
+  const { x, y, z, yaw, width, depth } = lectern
+  const a = k.at(x, y, z, yaw)
+  const s = k.surfaces
+  a.face(0, 0.004, 0, 2.44, 1.66, s.halo, 0xffdcab, 0.47, -PI / 2)
+  a.shadow(0, 0.005, 0, 1.76, 1.212)
+  a.slab(0, 0.038, 0, 1.109, 0.076, 0.726, 0.123, graphite, s.metal)
+  a.slab(0, 0.093, 0, 0.988, 0.049, 0.631, 0.103, aluminium, s.metal)
+  // The fluted oak front echoes the acoustic fins alongside the screen.
+  a.slab(0, 0.604, 0, 0.898, 0.994, 0.509, 0.098, oak, s.wood)
+  for (let i = -5; i <= 5; i++)
+    a.box(i * 0.069, 0.604, 0.259, 0.052, 0.956, 0.027, maple, s.wood)
+  a.slab(0, 1.067, 0, 1.042, 0.042, 0.623, 0.103, ivory, s.light, 1.619)
+  a.slab(0, 1.137, 0, width, 0.107, depth, 0.117, aluminium, s.metal)
+  a.slab(0, 1.199, 0, width - 0.023, 0.029, depth - 0.023, 0.116, graphite)
+  // An angled touch display and the two flexible microphone stems face
+  // the presenter, below the lower edge of the projected picture.
+  const pad = a.at(0, 1.302, -0.026, PI, 1, -1.268)
+  pad.round(0, 0, 0, 0.687, 0.439, 0.051, 0.024, black)
+  pad.face(0, 0, 0.027, 0.623, 0.373, art.console, 0xffffff, 1.42)
+  for (const side of sides) {
+    const mic = a.at(side * 0.487, 1.208, 0.199, -side * 0.18)
+    mic.cyl(0, 0.029, 0, 0.061, 0.056, black)
+    mic.rod([0, 0.056, 0], [0, 0.309, -0.096], 0.018, aluminium, s.metal)
+    mic.rod([0, 0.309, -0.096], [0, 0.397, -0.334], 0.018, aluminium, s.metal)
+    mic.rod([0, 0.397, -0.334], [0, 0.436, -0.443], 0.042, 0x43464b, s.fabric, 1, 12)
   }
 }
 

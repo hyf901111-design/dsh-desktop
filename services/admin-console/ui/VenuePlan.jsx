@@ -67,14 +67,16 @@ export function TheaterPlan(props) {
       <path d="M68 81Q374 -11 680 81Q374 25 68 81" fill="var(--plan-room)"/>
       <path d="M68 81Q374 -11 680 81" fill="none" stroke="var(--plan-glass)" strokeWidth="5" strokeLinecap="round"/>
       <text x="374" y="74">银　幕</text>
+      <g transform="translate(86 51)">
+        <rect x="-31" y="-13" width="62" height="26" rx="6" className="scene-table"/>
+        <text y="5">演讲台</text>
+      </g>
       {aisles.map(({x,labels})=><g key={x}>
         <path d={'M'+x+' 111v385'} fill="none" stroke="var(--plan-line)" strokeDasharray="6 8" strokeWidth="2"/>
         {labels.map(({row,y})=><text key={row} x={x} y={y+5} className="scene-row">{row+1}排</text>)}
       </g>)}
       <rect x={reserved.x-31} y={reserved.y-18} width="62" height="39" rx="9" stroke="var(--plan-wall)" strokeDasharray="4 2" fill="var(--plan-room)"/>
       <text x={reserved.x} y={reserved.y+6}>观影视角</text>
-      <rect x="322" y="500" width="102" height="33" rx="4" className="scene-table"/>
-      <text x="373" y="521">放映室</text>
       {aisles.map(({x})=><g key={x}>
         <path d={'M'+(x-28)+' 534h56'} stroke="var(--plan-floor)" strokeWidth="5"/>
         <text x={x} y="520">入口</text>

@@ -68,7 +68,6 @@ function lettering(words: string, ratio: number, bg = '#282a2c', fg = '#f4f3f0')
 
 export function theaterArt() {
   return {
-    booth: lettering('放映室', 3.1, ''),
     exit: lettering('←  出口', 3.65, '#135248', '#e9fff6'),
     row: Array.from({ length: 6 }, (_, r) => lettering(String(r + 1), 1.07)),
     console: artwork(400, 243, (p) => {

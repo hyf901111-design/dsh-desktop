@@ -4,7 +4,9 @@ import { obstacleDistance, type Block, type FloorPlan, type Place } from './layo
 // its seats. Only the two longitudinal aisles climb between those landings.
 export const stageX = -2.34
 export const screen = { x: stageX, z: -7.25, width: 12.32, height: 6.93, y: 5.54 }
-export const booth = { x: 8.27, y: 2.16, z: 8.57, width: 4.72, depth: 5.64 }
+// Audience left, on the top step. The controls and their ray target share
+// this transform in the overview and from every seat.
+export const lectern = { x: screen.x - screen.width / 2 - 0.12, y: 0.45, z: -6.064, yaw: 0.32, width: 1.32, depth: 0.81 }
 export const firstZ = -0.46,
   rowPitch = 2.07,
   rise = 0.432
