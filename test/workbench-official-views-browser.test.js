@@ -864,6 +864,75 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_COMPARISON)('ties annual sparklines, dates and ranked extremes to the same observed rows',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COMPARISON,'utf8'))
+    const {panels}=saved.plan
+    expect(saved.plan.dataMode).not.toBe('simulated')
+    expect(panels[0].publicData).toMatchObject({profile:'world-bank-trend',intervalMinutes:0})
+    expect(saved.cards[0].status).toBe('completed')
+    const raw=saved.cards[0].output
+    const data=readTemplateModel(typeof raw==='string'?JSON.parse(raw):raw).data
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(typeof raw==='string'?raw:JSON.stringify(raw),panelComposition(panels[0],saved.prompt,panels))
+    const {series,labels}=data
+    const readings=series.flatMap(r=>r.values).filter(Number.isFinite)
+    const bottom=Math.min(...readings),top=Math.max(...readings)
+    expect(series.length).toBeGreaterThan(1)
+    expect(labels.length).toBeGreaterThan(8)
+    await verify({data,output},async(f,_data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const button=k=>host.locator('[data-key="'+k+'"]')
+      const row=i=>button('row-rank-'+i)
+      const head=host.locator('.trend-rows .labels .spark')
+      const current=async(i,j)=>{
+        expect(await row(i).getAttribute('aria-pressed')).toBe('true')
+        expect(await button('date').inputValue()).toBe(String(j))
+        expect(await host.locator('.trend-facts>div .when').textContent()).toBe(labels[j])
+        const names=series.slice().sort((a,b)=>b.values[j]-a.values[j]).map(r=>r.name)
+        expect(await host.locator('.trend-rows button .name span').allTextContents()).toEqual(names)
+      }
+      await head.waitFor()
+      expect(await head.textContent()).toContain('同一刻度')
+      expect(await head.locator('span').allTextContents()).toEqual([labels[0],labels.at(-1)])
+      for(const [i,{values}] of series.entries()){
+        const graphic=row(i).locator('svg.mini')
+        // Independently check each point on the common vertical scale.
+        const path=await graphic.locator('path').first().getAttribute('d')
+        const ordinates=Array.from(path.matchAll(/(?:M|L)[\d.]+ ([\d.]+)/gu),m=>Number(m[1]))
+        expect(ordinates).toHaveLength(values.filter(Number.isFinite).length)
+        values.filter(Number.isFinite).forEach((n,j)=>expect(ordinates[j]).toBeCloseTo(28-25*(n-bottom)/(top-bottom),1))
+        for(const [step,which] of [['min',Math.min],['max',Math.max]]){
+          await row(i).locator('.name').click()
+          const j=values.indexOf(which(...values.filter(Number.isFinite)))
+          expect(await button(step).locator('.when').textContent()).toBe(labels[j])
+          await button(step).click()
+          await current(i,j)
+        }
+      }
+      const target=1, index=Math.floor(labels.length/3)
+      const graph=row(target).locator('svg.mini'), rect=await graph.boundingBox()
+      await graph.click({position:{x:rect.width*(3+112*index/(labels.length-1))/118,y:rect.height/2}})
+      await current(target,index)
+      await row(0).press('ArrowRight')
+      await current(0,index+1)
+      expect(await row(0).evaluate(el=>el.matches(':focus'))).toBe(true)
+      for(const size of [230,286,312,354,390,411,415,491,512,561,620,748,940]){
+        await page.setViewportSize({width:size,height:568})
+        await page.waitForFunction(w=>innerWidth===w,size)
+        const layout=await host.evaluate(el=>{
+          const root=el.shadowRoot
+          const r=k=>root.querySelector('[data-key="'+k+'"]').getBoundingClientRect()
+          const containers=[...root.querySelectorAll('.trend-rows,.trend-facts,.trend-facts>*')]
+          const endpoints=root.querySelectorAll('.trend-rows .labels .spark span')
+          const visible=[...endpoints].every(n=>n.offsetWidth>0&&n.offsetHeight>0)
+          return {equal:Math.abs(r('min').top-r('max').top)<1,inline:r('min').right<=r('max').left+1,
+            fits:visible&&containers.every(c=>c.scrollWidth<=c.clientWidth+1)&&document.body.scrollWidth<=innerWidth+1}
+        })
+        expect(layout,String(size)).toEqual({equal:true,inline:true,fits:true})
+      }
+    })
+  },35000)
+
   it.runIf(process.env.EWORK_VERIFY_PAIRED_STATEMENT)('keeps exact filing values beside both companies and scales only the current measure',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PAIRED_STATEMENT,'utf8'))
     expect(saved.plan.dataMode).not.toBe('simulated')

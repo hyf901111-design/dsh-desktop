@@ -276,6 +276,44 @@ ${editorStyle}
 .track>.start{background:var(--paper);border:1.5px solid var(--ink)}
 .row>:is(.spark,.span,.bar){align-self:center}
 .mini{display:block;height:30px;width:100%}
+.trend-rows .spark{border-inline-start:1px solid var(--rule);padding-inline:10px 4px}
+.trend-rows .labels .spark{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
+.trend-rows .labels .spark span{line-height:1.35}
+.trend-rows .spark .mini{cursor:crosshair}
+.trend-rows .mini-guide{visibility:hidden;pointer-events:none}
+.trend-rows .mini:hover .mini-guide{visibility:visible}
+.trend-rows .labels .spark small{font:inherit;text-align:center}
+@container (min-width:391px) and (max-width:536px){
+ .trend-rows .labels .spark{display:grid;grid-template-columns:1fr 1fr;row-gap:0}
+ .trend-rows .labels .spark small{grid-row:1;grid-column:1/-1}
+ .trend-rows .labels .spark span:last-child{text-align:right}
+}
+@container (max-width:390px){
+ .trend-rows .labels{display:block;padding-block:2px 5px;min-height:0}
+ .trend-rows .labels>span:not(.spark){display:none}
+ .trend-rows .spark{border:0;padding-inline:2px}
+ .trend-rows .row:not(.labels){padding-block:7px}
+}
+.details.trend-facts{
+ display:grid;grid-template-columns:1.2fr repeat(2,1fr);gap:0;padding-left:0;align-items:stretch
+}
+.trend-facts>div,.trend-facts>.inline{
+ display:flex;align-items:baseline;justify-content:space-between;gap:2px 10px;flex-wrap:wrap;
+ border-radius:0;padding:4px 12px;text-align:start
+}
+.trend-facts>.inline{border-inline-start:1px solid var(--rule)}
+.trend-facts .when{color:var(--muted);font-size:12px;margin-inline-start:6px}
+.trend-facts b{font-size:13px;overflow-wrap:anywhere}
+.trend-facts>.inline[aria-current=true]{background:var(--wash)}
+@container reading (max-width:470px){
+ .details.trend-facts{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:3px}
+ .trend-facts>div{grid-column:1/-1;padding:0 7px 3px}
+ .trend-facts>.inline{padding:3px 7px}
+ .trend-facts>.inline:first-of-type{border:0}
+}
+@container reading (max-width:354px){
+ .trend-facts>.inline{display:grid;gap:1px}
+}
 .analysis>.band:first-child .record-list:has(>.row:last-child:nth-child(-n+4)) .mini{height:clamp(40px,10cqi,66px)}
 @container (max-width:390px){
  .record-list{display:block}
@@ -1016,12 +1054,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   live.textContent=d.ticks[current]+' '+row.name+' '+withUnit(row.values[current],d.unit)
   record()
  }
- function navigate(e){
+ function navigate(e,row=person){
   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
   const moves={ArrowLeft:-1,ArrowRight:1,Home:-current,End:selected().ticks.length-1-current}
   if(Object.hasOwn(moves,e.key)&&temporal){
    e.preventDefault()
-   choose(endpointMode()?undefined:person,Math.min(selected().ticks.length-1,Math.max(0,current+moves[e.key])))
+   choose(endpointMode()?undefined:row,Math.min(selected().ticks.length-1,Math.max(0,current+moves[e.key])))
   }
  }
  function pick(p,items,index,label,fn,key){
@@ -1032,14 +1070,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   select.addEventListener('change',()=>{if(select.selectedIndex>=0)fn(select.selectedIndex)})
   return select
  }
- function mini(parent,r,d,large=false,start=0){
+ function mini(parent,r,d,large=false,start=0,comparison){
+  const domain=comparison??r
   const n=r.values.length,w=large?500:118,h=large?118:31,pad=large?7:3
   const x=j=>pad+(w-2*pad)*(j-start)/Math.max(n-1-start,1)
-  const y=v=>h-pad-(h-2*pad)*scale(v,r.low,r.high)
+  const y=v=>h-pad-(h-2*pad)*scale(v,domain.low,domain.high)
   const graph=vec(parent,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none','aria-hidden':'true',class:large?'trace':'mini'})
   const stroke=(attrs)=>({'vector-effect':'non-scaling-stroke','stroke-width':1.5,fill:'none',stroke:'var(--ink)',...attrs})
   if(!finite(r.low))return
-  if(r.low<0&&r.high>0)vec(graph,'line',stroke({x1:0,x2:w,y1:y(0),y2:y(0),stroke:'var(--rule)','stroke-width':1}))
+  if(domain.low<0&&domain.high>0)vec(graph,'line',stroke({x1:0,x2:w,y1:y(0),y2:y(0),stroke:'var(--rule)','stroke-width':1}))
   const line=[],singles=[]
   let continuous=false
   r.values.forEach((v,j)=>{
@@ -1061,12 +1100,30 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    dot(current,r.level,large?10:7,'var(--paper)')
    dot(current,r.level,large?7:5,'var(--ink)')
   }
+  const locate=e=>{
+   const box=graph.getBoundingClientRect()
+   if(box.width<=0)return
+   return start+Math.round(scale((e.clientX-box.left)*w/box.width,pad,w-pad)*(n-1-start))
+  }
+  if(comparison&&n>1){
+   const guide=vec(graph,'line',stroke({y1:0,y2:h,'stroke-width':1,class:'mini-guide'}))
+   let last=-1
+   graph.addEventListener('pointermove',e=>{
+    const j=locate(e)
+    if(j===undefined||last===j)return
+    last=j
+    guide.setAttribute('x1',x(j))
+    guide.setAttribute('x2',x(j))
+    parent.title=d.ticks[j]+' · '+r.name+' '+withUnit(r.values[j],d.unit)
+   })
+   graph.addEventListener('click',e=>{
+    const j=locate(e)
+    if(j===undefined)return
+    e.stopPropagation()
+    choose(r.i,j)
+   })
+  }
   if(large){
-   const locate=e=>{
-    const box=graph.getBoundingClientRect()
-    if(box.width<=0)return
-    return Math.round(scale((e.clientX-box.left)*w/box.width,pad,w-pad)*(n-1))
-   }
    graph.addEventListener('click',e=>{
     const j=locate(e)
     if(j!==undefined&&j!==current)choose(person,j)
@@ -1128,10 +1185,25 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const order=key==='rank'?[...s.ranked,...s.people.filter(r=>!finite(r.level))]:s.people
   const cols={name:'minmax(60px,1.35fr)',value:'minmax(54px,auto)',change:'minmax(60px,auto)',bar:'minmax(58px,1.9fr)',spark:'minmax(68px,2fr)',span:'minmax(62px,1.6fr)'}
   const caption={name:key==='rank'?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
+  // Compare actual levels on one vertical scale when that still
+  // leaves each varying series at least a quarter of the plot height.
+  // Name the scale explicitly when magnitudes require local ranges.
+  const nameWidth=()=>Math.max(...order.map(r=>Array.from(r.name).reduce((n,c)=>n+(/[一-龥]/u.test(c)?2:1),0)))
+  const trends=temporal&&fields.includes('spark')
+  const shared=trends&&finite(s.low)&&finite(s.high)&&s.people.every(r=>
+   !finite(r.low)||r.low===r.high||r.high-r.low>=(s.high-s.low)/4)
+  if(trends){
+   group.classList.add('trend-rows')
+   caption.spark=shared?'走势 · 同一刻度':'走势 · 各行独立刻度'
+   if(!showContext){
+    const count=nameWidth()
+    cols.name='minmax(60px,min(32%,'+Math.min(240,Math.max(110,count*7+(key==='rank'?56:36)))+'px))'
+   }
+  }
   if(group.classList.contains('row-list-bars')){
     // Keep a useful label width for long names while leaving the shared
     // scale enough room for comparisons between shorter names.
-    const chars=Math.max(...order.map(r=>Array.from(r.name).reduce((n,c)=>n+(/[一-龥]/u.test(c)?2:1),0)))
+    const chars=nameWidth()
     const minimum=key==='rank'?98:76
     cols.name='minmax(64px,min(38%,'+Math.min(272,Math.max(minimum,chars*7+52))+'px))'
     if(packageWindow){
@@ -1142,12 +1214,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
   group.style.setProperty('--columns',fields.map(f=>cols[f]).join(' '))
   const labels=el(group,'div','row labels')
-  for(const f of fields)el(labels,'span',f,caption[f])
+  for(const f of fields){
+   if(f!=='spark'||!trends){el(labels,'span',f,caption[f]);continue}
+   const cell=el(labels,'span',f)
+   el(cell,'span','',d.ticks[0])
+   el(cell,'small','',caption[f])
+   el(cell,'span','',d.ticks.at(-1))
+  }
   for(const r of order){
    const hit=btn(group,'row','',()=>choose(r.i,current),'row-'+key+'-'+r.i)
    hit.style.setProperty('--ink',pigment(r.i))
    hit.setAttribute('aria-pressed',String(person===r.i))
-   if(temporal)hit.addEventListener('keydown',navigate)
+   if(temporal)hit.addEventListener('keydown',e=>navigate(e,r.i))
    const rank=key==='rank'&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
    named(hit,[rank&&'第'+rank+'名',r.name,valueLabel(s,r.level),temporal&&'较期初 '+withUnit(r.change,s.differenceUnit,true),
     temporal&&'区间最低 '+withUnit(r.low,s.unit),temporal&&'最高 '+withUnit(r.high,s.unit)].filter(Boolean).join('，'))
@@ -1160,7 +1238,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      if(f==='change')el(cell,'small','narrow','较期初 ')
      el(cell,'b','',f==='value'?valueText(s,r.level):fmt(r.change,true))
      el(cell,'small','narrow',f==='value'?s.unit:s.differenceUnit)
-    }else if(f==='spark')mini(cell,r,d)
+    }else if(f==='spark')mini(cell,r,d,false,0,shared?s:r)
     else if(finite(r.level)){
      const track=el(cell,'i','track')
      if(f==='bar'){
@@ -1604,6 +1682,28 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(other){
     const diff=r.level-other.level
     cell('与 '+other.name+' 相比',diff===0?'持平':(diff>0?'多 ':'少 ')+valueLabel(s,Math.abs(diff),s.differenceUnit))
+   }
+   return
+  }
+  // Keep the selected reading and both extremes together. The date
+  // is useful before the user follows a minimum or maximum, especially
+  // on touch screens where a title alone is not discoverable.
+  if(temporal&&chart&&body.querySelector('.trend-rows')){
+   box.classList.add('trend-facts')
+   const fact=(parent,name,index,n)=>{
+    const title=el(parent,'span','',name)
+    if(finite(n))el(title,'span','when',d.ticks[index])
+    el(parent,'b','',valueLabel(s,n))
+   }
+   fact(el(box,'div'),r.name,current,r.level)
+   for(const [key,name,j,value] of [['min','最低',r.lowIndex,r.low],['max','最高',r.highIndex,r.high]]){
+    const link=btn(box,'inline','',()=>choose(person,j),key)
+    fact(link,name,j,value)
+    link.disabled=!finite(value)
+    if(!link.disabled){
+     named(link,'定位到 '+d.ticks[j]+'，'+r.name+'区间'+name+' '+valueLabel(s,value))
+     if(current===j)link.setAttribute('aria-current','true')
+    }
    }
    return
   }
