@@ -79,6 +79,13 @@ export class PendingBrake {
       return this.wait('clause', 1440)
     if (this.hold && /^先?(?:[别憋鳖]|不[要用])(?:动|点|做|改|操作|执行)了?我(?:改主?|反悔?|自[己]?|说[错反]?|不想?)?$/u.test(call))
       return this.wait('clause', 1440)
+    // A repeated wait can arrive as a vocative, a rolling "再等等",
+    // then a cancellation. Even an uncertain address may hold an
+    // existing result, never cancel it. A concrete object releases it.
+    if (this.hold && /^(?:再|先)?(?:等一?等|稍等)(?:先?(?:取(?:消(?:先?别(?:动|做|点|改|执行?|操作?)?了?)?)?|别(?:动|做|点|改|执行?|操作?)?了?)?)?$/u.test(call))
+      return this.wait('revision',1840)
+    if (this.hold && /^(?:再|先)?(?:等一?|稍)$/u.test(call))
+      return this.wait('word',880)
     // A spoken correction may repeat before its object arrives.
     // Keep a single deadline from the first 不对. A named object such
     // as 取消筛选 releases it, and only a final can withdraw the action.

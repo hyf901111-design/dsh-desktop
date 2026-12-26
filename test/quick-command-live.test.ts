@@ -637,6 +637,53 @@ it('caps speech evidence once and frees the earlier result on a normal word',()=
   }finally{brake.release();vi.useRealTimers()}
 })
 
+it('keeps a repeated wait and its object together even as the address is revised',async()=>{
+  vi.useFakeTimers()
+  const t=control()
+  const brake=new PendingBrake()
+  try {
+    let finish!:(word:string)=>void
+    t.speak('回工作首页',async()=>new Promise<string>(resolve=>{finish=resolve}))
+    await vi.advanceTimersByTimeAsync(1)
+    t.emit({type:'command-onset'})
+    t.emit({type:'command-sustained'})
+    finish('回工作首页')
+    for(const [delay,text] of [[719,'爱'],[293,'爱等'],[398,'爱'],[210,'爱等等'],[2,'爱等等取'],
+      [2,'再等等取'],[488,'再等等'],[318,'再等等取消别'],[180,'哎等等取消别'],[102,'哎等等取消别动']] as const){
+      await vi.advanceTimersByTimeAsync(delay)
+      t.emit({type:'partial',text})
+      expect(t.run,text).not.toHaveBeenCalled()
+    }
+    t.speak('哎等等取消别动')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(t.run).not.toHaveBeenCalled()
+    t.speak('展开左侧栏')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(t.run).toHaveBeenCalledOnce()
+    for(const phrase of ['先等等，取消','等一等，别执行了','嗯，稍等，先取消，别改。']){
+      expect(retractedAction(phrase,false)).toBe(false)
+      expect(retractedAction(phrase,true)).toBe(true)
+    }
+    for(const literal of ['再等等取消筛选','哎等等，先别改第一列','等一等取消保护','他说稍等，取消','“等等取消”','爱等等取消别动']){
+      expect(retractedAction(literal,true),literal).toBe(false)
+      brake.onset()
+      brake.partial('爱等等取')
+      brake.partial(literal+'标题')
+      expect(brake.pending,literal).toBeUndefined()
+    }
+    brake.partial('爱等等取')
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    const held=brake.pending
+    for(let i=0;i<10;i++){
+      brake.partial(i%2?'爱等等':'再等等取消别')
+      expect(brake.pending).toBe(held)
+      vi.advanceTimersByTime(190)
+    }
+    expect(brake.pending).toBeUndefined()
+  }finally{brake.release();vi.useRealTimers()}
+})
+
 it('preserves one bounded pause across a repeated correction until the stop has a final object',async()=>{
   vi.useFakeTimers()
   const t=control()
