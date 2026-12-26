@@ -71,6 +71,41 @@ it.runIf(closingReceipt)('requires exact ETF identities, a complete session and 
 })
 
 const creationTrace=process.env.EWORK_VERIFY_FUND_DISCOVERY
+const orderedBatch=process.env.EWORK_VERIFY_FUND_HANDOFF
+it.runIf(orderedBatch&&creationTrace)('switches a verified calendar to daily reads without resending quote prices or calendar rows',async()=>{
+ const {request,events,now,reader:name,messageId}=await closingEvidence(orderedBatch)
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {fundCalendar}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+ const first=events.filter(e=>e.type==='user/message'||e.data.step===1)
+ const reads=first.filter(e=>e.type==='tool/call')
+ const observed=captureWorkbenchObservedSources({session:{events:first},messageId,schemas:reads.map(e=>e.data)})
+ const calendar=observed.find(e=>e.args.api_name==='trade_cal')
+ const target=fundCalendar(calendar.response,now).target
+ const quote=observed.find(e=>e.tool==='public_data_query')
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const messages=first.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const original=JSON.stringify(events)
+ const opens=(options={},context=messages)=>fundPlanningContext({messages:context},schemas,request,
+   {reader,catalog,reads,observed,events:first,messageId,now,...options})
+ const next=opens()
+ expect(next.tools.find(t=>t.name===name).parameters.properties.api_name.enum).toEqual(['fund_daily'])
+ expect(next.tools.map(t=>t.name)).not.toContain('research_workbench_create')
+ expect(next.system).toContain(target)
+ const exchange=next.messages.slice(1).map(m=>JSON.parse(m.content[0].content[0].text)).find(v=>v.source==='trade_cal')
+ expect(exchange.latestClose).toBe(target)
+ expect(exchange.todayOpen).toBe(fundCalendar(calendar.response,now).open)
+ expect(next.messages[0]).toBe(messages[0])
+ expect(JSON.stringify(next.messages).length).toBeLessThan(JSON.stringify(messages).length/2)
+ for(const row of quote.response.records)expect(JSON.stringify(next.messages)).toContain(row.code)
+ expect(JSON.stringify(next.messages)).not.toMatch(/changePercent|pretrade_date/)
+ expect(JSON.stringify(events)).toBe(original)
+ expect(opens({events:first.slice(0,-1)}).messages).toBe(messages)
+ expect(opens({},messages.slice(1)).messages).toEqual(messages.slice(1))
+ expect(opens({reader:undefined})).toBeUndefined()
+})
+
 it.runIf(closingReceipt&&creationTrace)('plans only outstanding reads and closes with the real calendar and the original bars',async()=>{
  const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence()
  const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))

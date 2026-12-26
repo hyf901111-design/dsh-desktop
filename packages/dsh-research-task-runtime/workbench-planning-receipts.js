@@ -38,9 +38,22 @@ export function planningReceipt(call,events){
 // durable evidence, tool identities and the actual user's original words.
 // Any missing, ambiguous or changed receipt restores the entire request.
 export function projectPlanningResults(request,calls,events,messageId,project){
- const {messages,tools}=request
- if(!messageId||!Array.isArray(messages)||tools?.length!==1||tools[0].name!=='research_workbench_create'||
-    !calls.length||!Array.isArray(events))return request
+ const {tools}=request
+ if(tools?.length!==1||tools[0].name!=='research_workbench_create')return request
+ return projectReceipts(request,calls,events,messageId,project)
+}
+
+// A confirmed instrument list and exchange calendar can precede the
+// creation step. Only the specifically scoped daily reader may follow.
+export function projectDailyReadResults(request,calls,events,messageId,reader,project){
+ const tool=request.tools?.find(t=>t.name===reader)
+ if(!tool||!isDeepStrictEqual(tool.parameters?.properties?.api_name?.enum,['fund_daily']))return request
+ return projectReceipts(request,calls,events,messageId,project)
+}
+
+function projectReceipts(request,calls,events,messageId,project){
+ const {messages}=request
+ if(!messageId||!Array.isArray(messages)||!calls.length||!Array.isArray(events))return request
  const start=messages.findLastIndex(m=>m.role==='user'&&m.source?.kind==='user')
  if(start<0||messages[start].id!==messageId)return request
  const next=messages.slice(),seen=new Set()

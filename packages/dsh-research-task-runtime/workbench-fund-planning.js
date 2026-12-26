@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
-import {fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
+import {fundCalendar,fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
 import {bindingPlanningContext} from './workbench-bindings.js'
-import {planningReceipt,projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
+import {planningReceipt,projectDailyReadResults,projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
 
 const identity='public_data_query'
 const fields={trade_cal:'exchange,cal_date,is_open,pretrade_date',fund_daily:'ts_code,trade_date,close,pct_chg,amount'}
@@ -106,7 +106,26 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  const {calls,repeated}=matched
  const pending=remainingFundReads(raw,observed,reader.name,now)
  if(!pending)return
- if(pending.symbols||pending.calendar||pending.codes.length)return planRead(request,tools,raw,reader,pending,catalog)
+ if(pending.symbols||pending.calendar||pending.codes.length){
+  const next=planRead(request,tools,raw,reader,pending,catalog)
+  // Only reduce the handoff when both prerequisites have passed the
+  // source checks above and no fund bars or unrelated pages were read.
+  if(!next||pending.symbols||pending.calendar||observed.length!==2)return next
+  const calendar=observed.find(e=>e.tool===reader.name&&e.args.api_name==='trade_cal')
+  if(!calendar)return next
+  const {target,open}=fundCalendar(calendar.response,now)
+  const compact=projectDailyReadResults(next,calls,events,messageId,reader.name,(args,response,call)=>{
+   const entry=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
+   if(!entry||!sameRead(entry.response,response))return
+   if(entry===calendar)return {source:'trade_cal',exchange:'SSE',window:pending.window,latestClose:target,todayOpen:open}
+   if(entry.tool===identity)return {source:args.source,instruments:response.records.map(({code,name})=>({code,name}))}
+  })
+  if(compact===next)return next
+  return {...compact,system:[compact.system,
+   '本步可用接口已切换。代码与最近完整开市日 '+target+' 已核实，直接用 '+reader.name+
+   ' 调用 fund_daily。trade_cal 是上一步的选项。先完成各只基金的区间查询，拿到日线回执再创建工作台。'
+  ].join('\n')}
+ }
  const closed=observedFundClose(raw,observed,reader.name,now)
  if(!closed)return
  const {view,suggestion}=closed
