@@ -8,6 +8,7 @@ import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { assistantBrief, assistantPersona, assistantPlanDraft, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
 import { PlanPreview, SimpleBrief, SkillSyncNote } from './assistant-simple'
 import { FigureEditor, FigurePreview } from './figure-editor'
+import { AssistantResourceMenu, AssistantSelect, type AssistantChoice } from './assistant-menu'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 import { GroupMemory, PersonalMemory, useMemoryPage } from './assistant-memory'
@@ -58,14 +59,6 @@ function AssistantAvatarPicker({ character, onSelect }: {
   </div>
 }
 
-function AssistantSelect({ compactLabel, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { compactLabel?: string }) {
-  return <span className="im-assistant-select">
-    <select {...props} />
-    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true"><span>{compactLabel}</span></span>}
-    <MessagingIcon name="chevron" />
-  </span>
-}
-
 function modelValue({ provider, model }: AthenaModel) {
   return provider === defaultAthenaModel.provider && model === defaultAthenaModel.model ? '' : JSON.stringify([provider, model])
 }
@@ -89,103 +82,26 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   })) }))
   const choices = groups.flatMap(group => group.models)
   const selected = model ? modelValue(model) : ''
+  const options: AssistantChoice[] = [
+    { value: '', label: choices.find(choice => !choice.value)?.name ?? deepSeekFlash.name, note: '默认' }
+  ]
+  if (selected && model && !choices.some(choice => choice.value === selected)) {
+    options.push({ value: selected, label: model.model, note: catalog ? '暂不可用' : undefined, disabled: true })
+  }
+  for (const group of groups) {
+    for (const item of group.models) {
+      if (item.value) options.push({ value: item.value, label: item.name, group: group.name })
+    }
+  }
   return <>
-    <label>
-      <span>模型</span>
-      <AssistantSelect value={selected} onChange={event => {
-        const value = event.currentTarget.value
-        onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)
-      }}>
-        <option value="">{choices.find(choice => !choice.value)?.name ?? deepSeekFlash.name}（默认）</option>
-        {selected && !choices.some(choice => choice.value === selected) &&
-          <option value={selected} disabled>{model?.model}{catalog ? '（暂不可用）' : ''}</option>}
-        {groups.map(group => group.models.some(item => item.value) &&
-          <optgroup key={group.id} label={group.name}>
-            {group.models.filter(item => item.value).map(item =>
-              <option key={item.id} value={item.value}>{item.name}</option>)}
-          </optgroup>)}
-      </AssistantSelect>
-    </label>
+    <AssistantSelect label="模型" value={selected} choices={options}
+      onChange={value => onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)} />
     {!catalog && <div className="im-assistant-model-status" role="status">
       {unavailable ? <>暂时无法加载模型列表
         <button type="button" onClick={() => { setUnavailable(false); setAttempt(value => value + 1) }}>重试</button>
       </> : '正在加载模型列表…'}
     </div>}
   </>
-}
-
-function AssistantResourceMenu({ label, title, action, caption, children, icon }: {
-  icon?: 'skills' | 'permissions'
-  label: string; title: string; action: string; caption: string; children: React.ReactNode
-}) {
-  const id = useId()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
-
-  useLayoutEffect(() => {
-    const button = trigger.current
-    const panel = menu.current
-    if (!button || !panel) return
-    const doc = button.ownerDocument
-    const win = doc.defaultView!
-    const edge = 8
-    const gap = 6
-    button.setAttribute('popovertarget', id)
-    panel.popover = 'auto'
-
-    const position = () => {
-      if (!panel.matches(':popover-open')) return
-      const { right, top, bottom } = button.getBoundingClientRect()
-      const below = bottom + gap
-      const roomAbove = top - gap - edge
-      const roomBelow = win.innerHeight - edge - below
-      const space = Math.max(roomAbove, roomBelow)
-      panel.style.maxHeight = Math.max(80, space) + 'px'
-      const up = panel.offsetHeight > roomBelow && roomAbove >= roomBelow
-      const maxLeft = win.innerWidth - edge - panel.offsetWidth
-      panel.style.left = `${Math.max(edge, Math.min(maxLeft, right - panel.offsetWidth))}px`
-      panel.style.top = `${Math.max(edge, up ? top - gap - panel.offsetHeight : below)}px`
-      panel.style.visibility = 'visible'
-    }
-    const updateOpen = () => {
-      const visible = panel.matches(':popover-open')
-      setOpen(visible)
-      if (visible) position()
-      else panel.style.visibility = ''
-    }
-    // Reposition immediately when the async catalog replaces the loading row.
-    const content = new MutationObserver(position)
-    content.observe(panel, { childList: true, subtree: true })
-    const resize = new ResizeObserver(position)
-    resize.observe(panel)
-    panel.addEventListener('toggle', updateOpen)
-    win.addEventListener('resize', position)
-    doc.addEventListener('scroll', position, true)
-    return () => {
-      content.disconnect()
-      resize.disconnect()
-      panel.removeEventListener('toggle', updateOpen)
-      win.removeEventListener('resize', position)
-      doc.removeEventListener('scroll', position, true)
-    }
-  }, [id])
-
-  return <div className="im-assistant-resource-field" onKeyDown={event => {
-    if (event.key !== 'Escape' || !menu.current?.matches(':popover-open')) return
-    event.preventDefault()
-    event.stopPropagation()
-    menu.current.hidePopover()
-    trigger.current?.focus({ preventScroll: true })
-  }}>
-    <span>{icon && <MessagingIcon name={icon} />}{label}</span>
-    <button type="button" ref={trigger} aria-label={action} aria-description={caption} aria-expanded={open} aria-controls={id}>
-      <span>{caption}</span> <MessagingIcon name="chevron" />
-    </button>
-    <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label={title}>
-      {open && children}
-    </div>
-  </div>
 }
 
 // Keep the full catalog description available for search and on hover.
@@ -481,24 +397,20 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
         onClick={() => { setSaving(true); void applyMemory(retryMemory.use, retryMemory.created) }}>{saving ? '正在重试…' : '重试记忆设置'}</button>
     </footer>
   </Modal>
-  const libraryField = <label>
-    <span id={knowledgeHint + '-label'}>{primary && <MessagingIcon name="library" />}知识库</span>
-    <AssistantSelect aria-labelledby={knowledgeHint + '-label'} aria-describedby={knowledgeHint}
-      compactLabel={allKnowledge ? '全部知识库' : selectedLocalFolder?.name} title={selectedLocalFolder?.name}
-      value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
-        const choice = event.currentTarget.value
-        setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
-          knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
-          shareContactCloudKnowledge: false, shareGroupKnowledge: false })
-      }}>
-      <option value="">全部知识库（仅限本人私聊）</option>
-      {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
-        <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
-      {profile.knowledgeFolderId && !selectedLocalFolder &&
-        <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹在本机不可用' : '已选文件夹'}</option>}
-      {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}（需主人在线）</option>)}
-    </AssistantSelect>
-  </label>
+  const libraries: AssistantChoice[] = [{ value: '', label: '全部知识库', note: '仅限本人私聊' }]
+  if (cloudKnowledgeAvailable || profile.cloudKnowledge) {
+    libraries.push({ value: 'cloud', label: cloudKnowledgeDisplayName(primaryAssistantName),
+      disabled: !cloudKnowledgeAvailable, note: cloudKnowledgeAvailable ? undefined : '暂不可用' })
+  }
+  if (profile.knowledgeFolderId && !selectedLocalFolder) {
+    libraries.push({ value: profile.knowledgeFolderId, disabled: true, label: folders ? '已选文件夹在本机不可用' : '已选文件夹' })
+  }
+  for (const folder of folders ?? []) libraries.push({ value: folder.id, label: folder.name, note: '需主人在线' })
+  const libraryField = <AssistantSelect label="知识库" icon={primary ? 'library' : undefined} description={knowledgeHint}
+    choices={libraries} value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''}
+    onChange={choice => setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
+      knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
+      shareContactCloudKnowledge: false, shareGroupKnowledge: false })} />
   const memoryField = (group: boolean) => {
     const label = group ? '群聊记忆' : '长期记忆'
     const caption = group ? profile.groupSharedMemory?.trim() ? '已设置 · 各群通用' : '团队约定 · 选填'

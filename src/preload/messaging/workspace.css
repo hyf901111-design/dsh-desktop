@@ -1076,10 +1076,13 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-group-permissions {
   display: none; position: fixed; inset: auto; margin: 0; visibility: hidden;
   width: min(340px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 8px; overflow-y: auto;
-  color: var(--im-ink); background: var(--im-popup); border: 1px solid var(--im-line);
-  border-radius: 9px; box-shadow: 0 7px 25px #0005;
+  color: var(--im-ink); background: var(--odyssey-menu,var(--im-popup));
+  border: 1px solid var(--odyssey-menu-border,var(--im-line)); border-radius: 12px;
+  box-shadow: var(--odyssey-menu-shadow,0 8px 24px -4px #0003);
+  backdrop-filter: var(--odyssey-menu-blur,blur(36px) saturate(1.2));
+  overscroll-behavior: contain; font: inherit;
 }
-.im-group-permissions:popover-open { display: grid; gap: 4px; }
+.im-group-permissions:popover-open { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; }
 .im-group-permissions p { margin: 0; padding: 3px 6px; color: var(--im-muted); font-size: 12px; }
 .im-assistant-scope { display: grid; gap: 1px; min-width: 0; }
 .im-assistant-scope > strong { font-size: 12px; font-weight: 550; margin: 4px 8px; color: var(--im-muted); }
@@ -1122,24 +1125,29 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 ) { animation: none; }
 .im-assistant-characters button:not(:is(:hover,:focus-visible,[aria-pressed=true])) .im-athena-gaze::after { animation: none; }
 .im-assistant-settings label { display: grid; gap: 6px; min-width: 0; }
-.im-assistant-settings :is(input,textarea,select) {
+.im-assistant-settings :is(input,textarea) {
   box-sizing: border-box; width: 100%; padding: 8px 9px; color: inherit; font: inherit;
   background: var(--im-panel); border: 1px solid var(--im-line); border-radius: 7px;
 }
-.im-assistant-select { position: relative; min-width: 0; }
-.im-assistant-select select { display: block; appearance: none; padding-inline-end: 36px; text-overflow: ellipsis; }
-.im-assistant-select-caption {
-  position: absolute; inset: 1px 28px 1px 1px; padding-inline-start: 9px; border-radius: 6px 0 0 6px;
-  background: var(--im-panel); pointer-events: none; display: flex; align-items: center; white-space: nowrap; overflow: hidden;
+.im-assistant-listbox:popover-open {
+  display: block; width: min(322px,calc(100vw - 16px)); padding: 5px; scroll-padding-block: 5px;
 }
-.im-assistant-select-caption > span { overflow: hidden; text-overflow: ellipsis; }
-.im-assistant-select .im-icon {
-  position: absolute; top: 50%; inset-inline-end: 12px; transform: translateY(-50%) rotate(90deg);
-  color: var(--im-muted); pointer-events: none;
+.im-assistant-option-group {
+  margin: 4px 5px 2px; padding: 8px 4px 2px; border-top: 1px solid var(--odyssey-menu-border,var(--im-line));
+  font-size: 12px; font-weight: 500; color: var(--im-muted); overflow-wrap: anywhere;
 }
+.im-assistant-listbox [role=option] {
+  display: grid; grid-template-columns: minmax(0,1fr) auto 16px; gap: 8px; align-items: center;
+  min-height: 34px; padding: 7px 9px; border-radius: 7px; cursor: pointer;
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.im-assistant-listbox [role=option][data-active=true] { background: var(--odyssey-menu-row,var(--im-active)); }
+.im-assistant-listbox [role=option][aria-disabled=true] { opacity: .55; cursor: default; }
+.im-assistant-listbox [role=option] small { font-size: 12px; color: var(--im-muted); }
+.im-assistant-listbox [role=option] .im-icon { grid-column: 3; color: currentColor; }
 @media (forced-colors: active) {
-  .im-assistant-select select { appearance: auto; }
-  .im-assistant-select :is(.im-icon, .im-assistant-select-caption) { display: none; }
+  .im-assistant-listbox [role=option][data-active=true] { outline: 1px solid Highlight; }
+  .im-assistant-listbox [role=option][aria-disabled=true] { color: GrayText; opacity: 1; }
 }
 .im-assistant-model-status { display: flex; align-items: center; gap: 8px; margin-top: -6px; color: var(--im-muted); font-size: 12px; }
 .im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }
@@ -1148,9 +1156,9 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-resources { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 @media (max-width: 560px) {
   .im-assistant-identity { grid-template-columns: 68px minmax(0, 1fr); }
-  .im-assistant-identity label:nth-child(3), .im-assistant-identity .im-assistant-model-status { grid-column: 1 / -1; }
+  .im-assistant-identity .im-assistant-select:nth-child(3), .im-assistant-identity .im-assistant-model-status { grid-column: 1 / -1; }
   .im-assistant-resources { grid-auto-flow: row; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .im-assistant-resources:has(> :nth-child(3):last-child) > label { grid-column: 1 / -1; }
+  .im-assistant-resources:has(> :nth-child(3):last-child) > .im-assistant-select { grid-column: 1 / -1; }
 }
 .im-assistant-skills { display: grid; min-width: 0; gap: 6px; }
 .im-assistant-skill-list { max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -1167,7 +1175,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   border: 1px solid var(--im-line); border-radius: 7px; padding: 8px 9px; background: var(--im-panel);
 }
-.im-workspace .im-assistant-resource-field > button:hover { background: var(--im-active); }
+.im-workspace .im-assistant-resource-field > button:is(:hover:enabled,[aria-expanded=true]) { background: var(--im-active); }
+.im-assistant-identity .im-assistant-select > button { padding-inline-end: 11px; }
 .im-assistant-resource-field > button > span { overflow: hidden; text-overflow: ellipsis; }
 .im-assistant-resource-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
 .im-assistant-resource-field button[aria-expanded] .im-icon { rotate: 90deg; }
@@ -1516,13 +1525,13 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-twin-settings .im-assistant-settings-fields > fieldset { gap: 13px; font-size: 13px; }
 .im-twin-settings .im-assistant-identity { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
 .im-twin-settings .im-assistant-identity .im-assistant-model-status { grid-column: 1 / -1; }
-.im-twin-settings .im-assistant-settings-fields :is(input,textarea,select) { border-color: var(--im-line); font-size: 13px; }
+.im-twin-settings .im-assistant-settings-fields :is(input,textarea) { border-color: var(--im-line); font-size: 13px; }
 .im-twin-settings .im-assistant-settings-fields textarea { line-height: 1.55; }
 .im-twin-settings .im-assistant-resources {
   display: flex; flex-direction: column; gap: 0; padding: 3px 4px;
   border: 1px solid var(--im-line); border-radius: 11px; background: var(--im-panel);
 }
-.im-twin-settings .im-assistant-resources > :is(label,.im-assistant-resource-field) {
+.im-twin-settings .im-assistant-resources > .im-assistant-resource-field {
   display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 43px; min-width: 0;
   position: relative; padding: 0 4px 0 9px; border-radius: 8px; transition: background-color var(--im-motion);
 }
@@ -1533,12 +1542,9 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-twin-settings .im-assistant-resources .im-assistant-resource-field > button::before {
   content: ''; position: absolute; inset: 0; border-radius: 8px;
 }
-.im-twin-settings .im-assistant-resources > .im-assistant-resource-field:has(> button:is(:hover:enabled,:focus-visible,[aria-expanded=true])),
-.im-twin-settings .im-assistant-resources > label:has(select:enabled):is(:hover,:focus-within) {
+.im-twin-settings .im-assistant-resources > .im-assistant-resource-field:has(> button:is(:hover:enabled,:focus-visible,[aria-expanded=true])) {
   background: color-mix(in srgb,var(--im-ink) 6%,var(--im-panel));
 }
-.im-twin-settings .im-assistant-resources > label:has(select:enabled),
-.im-twin-settings .im-assistant-resources select:enabled { cursor: pointer; }
 .im-twin-settings .im-assistant-scope > button.im-group-permission-row { border-radius: 6px; border-block-start: 0; }
 .im-twin-settings .im-group-permissions button.im-group-permission-row:hover:enabled {
   background: color-mix(in srgb,var(--im-ink) 7%,var(--im-popup));
@@ -1547,22 +1553,13 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   flex: none; display: inline-flex; align-items: center; gap: 8px; color: var(--im-ink);
 }
 .im-twin-settings .im-assistant-resources > * > span:first-child svg { width: 18px; height: 18px; color: var(--im-muted); }
-.im-twin-settings .im-assistant-resources .im-assistant-resource-field > button,
-.im-twin-settings .im-assistant-resources .im-assistant-select {
+.im-twin-settings .im-assistant-resources .im-assistant-resource-field > button {
   flex: 1; justify-content: flex-end; gap: 9px; max-width: 65%; border: 0; background: transparent; font-size: 13px;
   color: var(--im-muted); padding: 6px 5px;
 }
-.im-twin-settings .im-assistant-resources .im-assistant-select { padding: 0; }
-.im-twin-settings .im-assistant-resources .im-assistant-select :is(select,.im-assistant-select-caption) {
-  border: 0; background: transparent; text-align: right; width: 100%;
-}
-.im-twin-settings .im-assistant-resources .im-assistant-select:has(.im-assistant-select-caption) select { color: transparent; }
 .im-dialog.im-twin-settings .im-assistant-resources .im-assistant-resource-field > button:is(:hover,[aria-expanded=true]) {
   background: transparent; color: var(--im-ink);
 }
-.im-twin-settings .im-assistant-resources .im-assistant-select option { color: var(--im-ink); }
-.im-twin-settings .im-assistant-select-caption { justify-content: flex-end; width: auto !important; }
-.im-twin-settings .im-assistant-resources .im-assistant-select .im-icon { inset-inline-end: 5px; }
 .im-twin-settings .im-figure-stage canvas { bottom: 56px; height: calc(100% - 58px); }
 .im-twin-settings .im-figure-rotate { right: auto; left: 12px; bottom: 14px; }
 .im-twin-settings .im-figure-rotate button { min-width: 26px; }
