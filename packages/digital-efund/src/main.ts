@@ -121,6 +121,7 @@ async function start() {
     (id) => room.open(id),
     (text) => room.shareDraft(text),
     venue,
+    value => menu?.locate(value),
   )
   let theater: ReturnType<typeof mountTheater> | undefined
   const setupTheater = () => {
@@ -374,7 +375,7 @@ async function start() {
     home.show(venue, true)
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
   }
-  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, openHome, true)
+  const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, openHome, true, chat.setPresence)
   window.addEventListener('odyssey:venue-home', openHome, { signal })
   window.addEventListener('odyssey:venue-resume', home.resume, { signal })
   window.addEventListener('odyssey:venuechange', () => void change(toVenue(root.dataset.odysseyVenue)), {

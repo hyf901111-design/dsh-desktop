@@ -11,9 +11,9 @@ const securityHeaders={
   'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'x-frame-options':'DENY','cross-origin-resource-policy':'same-origin','permissions-policy':'camera=(), microphone=(), geolocation=()'
 }
-export async function startAdminServer({db,actor,port=4318,assets=new URL('./dist/',import.meta.url).pathname,runtimeDirectory}) {
+export async function startAdminServer({db,actor,port=4318,assets=new URL('./dist/',import.meta.url).pathname,runtimeDirectory,openOffice=false}) {
   const repo=new AdminRepository(db,{actor}),bootstrap=randomBytes(32).toString('hex'),session=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex')
-  const expires=Date.now()+8*3600000;let bootstrapped=false,origin
+  const expires=Date.now()+8*3600000;let bootstrapped=false,origin,cookiePrefix
   const server=createServer(async(req,res)=>{
     const send=async response=>{res.writeHead(response.status,{...securityHeaders,...Object.fromEntries(response.headers)});res.end(Buffer.from(await response.arrayBuffer()))}
     try {
@@ -33,10 +33,10 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
         let input;try{input=JSON.parse(body.toString())}catch{return send(apiJson({error:'无效管理凭据'},401))}
         if(Date.now()>expires||!same(input.code,bootstrap))return send(apiJson({error:'管理码已失效，请重新启动后台'},401))
         bootstrapped=true
-        return send(new Response(JSON.stringify({ok:true,csrf}),{headers:{'content-type':'application/json','set-cookie':`odyssey_admin=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`}}))
+        return send(new Response(JSON.stringify({ok:true,csrf}),{headers:{'content-type':'application/json','set-cookie':`${cookiePrefix}${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`}}))
       }
       if(url.pathname.startsWith('/api/')){
-        const supplied=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('odyssey_admin='))?.slice(14)
+        const supplied=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookiePrefix))?.slice(cookiePrefix.length)
         if(!bootstrapped||Date.now()>expires||!same(supplied,session))return send(apiJson({error:'管理会话已失效，请使用本机启动入口重新打开',code:'ADMIN_LOGIN_REQUIRED'},401))
         if(req.method==='POST'&&!same(req.headers['x-admin-csrf'],csrf))return send(apiJson({error:'操作校验失败，请刷新后重试'},403))
         if(url.pathname==='/api/context'&&req.method==='GET')return send(apiJson({actor,environment:db.environment||'local',label:db.label||'本地验证数据',database:'sherlock-accounts',csrf,ready:await repo.ready(),expiresAt:Math.floor(expires/1000)}))
@@ -55,11 +55,15 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
   server.requestTimeout=12000;server.headersTimeout=10000
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)})
   origin=`http://127.0.0.1:${server.address().port}`
+  // Browsers share loopback cookies across ports. Keep parallel operator
+  // windows independent so opening another never invalidates an active draft.
+  cookiePrefix = `odyssey_admin_${server.address().port}=`
   let launcher
   if(runtimeDirectory){
     await mkdir(runtimeDirectory,{recursive:true,mode:0o700})
     launcher=resolve(runtimeDirectory,'open-admin.html')
-    await writeFile(launcher,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>打开 EWork 管理台</title><meta http-equiv="refresh" content="0;url=${origin}/#${bootstrap}"><a href="${origin}/#${bootstrap}">打开管理后台</a></html>`,{mode:0o600})
+    const entry = origin + (openOffice ? '/?tab=office' : '/')
+    await writeFile(launcher,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>打开 EWork 管理台</title><meta http-equiv="refresh" content="0;url=${entry}#${bootstrap}"><a href="${entry}#${bootstrap}">打开管理后台</a></html>`,{mode:0o600})
   }
   return {server,origin,launcher,bootstrap,close:()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
 }

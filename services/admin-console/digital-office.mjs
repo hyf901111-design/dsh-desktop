@@ -6,13 +6,16 @@ function requireValue(valid, message, status = 400) {
   if (!valid) throw new AdminError(message, status)
 }
 
-async function organization(repo) {
+async function officeContext(repo, organizationId) {
   const ready = await repo.first(`SELECT count(*) AS tables FROM sqlite_master WHERE type='table'
-    AND name IN ('digital_office_settings','yigoutong_org_assignments','yigoutong_assistant_sync')`)
-  requireValue(ready.tables === 3, '请先应用账号数据库迁移 0041_digital_office.sql。', 503)
-  const org = efundOrganization(await repo.rows('SELECT id, name FROM yigoutong_organizations'))
-  requireValue(org, '未找到唯一的易方达组织，请先在组织管理中核对名称。', 409)
-  return org
+    AND name IN ('digital_office_settings','digital_office_presence','yigoutong_org_assignments','yigoutong_assistant_sync')`)
+  requireValue(ready.tables === 4, '请先应用数字易方达数据库迁移 0041 和 0042。', 503)
+  const organizations = await repo.rows('SELECT id, name FROM yigoutong_organizations ORDER BY name COLLATE NOCASE, id')
+  requireValue(organizations.length, '请先在组织管理中创建组织。', 409)
+  const organization = organizationId == null ? efundOrganization(organizations) ?? organizations[0]
+    : organizations.find(org => org.id === organizationId)
+  requireValue(organization, '组织已变化，请刷新后重新选择。', 409)
+  return { organization, organizations }
 }
 
 function trimScenes(area, valid) {
@@ -25,16 +28,16 @@ function trimScenes(area, valid) {
   }
 }
 
-export async function readOffice(repo) {
-  const org = await organization(repo)
-  const settings = await officeSettings(repo.db, org.id)
+export async function readOffice(repo, organizationId) {
+  const context = await officeContext(repo, organizationId)
+  const settings = await officeSettings(repo.db, context.organization.id)
   const valid = new Set(settings.members.filter(m => m.available).map(m => m.membershipId))
   for (const area of settings.areas) {
     area.members = area.members.filter(id => valid.has(id))
     area.seats = area.seats.filter(s => valid.has(s.memberId))
     trimScenes(area,valid)
   }
-  return { organization: org, ...settings }
+  return { ...context, ...settings }
 }
 
 function validateArea(input, settings, venue) {
@@ -72,8 +75,8 @@ function validateArea(input, settings, venue) {
   return { id: creating ? crypto.randomUUID() : id, name: name.trim(), layout, mode, members, seats: pins }
 }
 
-export async function saveOffice(repo, input) {
-  const org = await organization(repo)
+export async function saveOffice(repo, input, organizationId) {
+  const { organization: org } = await officeContext(repo, organizationId)
   requireValue(org.id === input.organizationId, '组织已切换，请刷新后核对。', 409)
   const settings = await officeSettings(repo.db, org.id)
   const conflict = '配置或成员已变化，请刷新后重新核对。'

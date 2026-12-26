@@ -25,6 +25,18 @@ try {
   assert.equal((await request('/api/users/nope/status',{method:'POST',headers:{...headers,origin:app.origin,'content-type':'application/json'},body:'{}'})).status,403)
   assert.equal((await request('/api/users/nope/status',{method:'POST',headers:{...headers,origin:'https://evil.example','content-type':'application/json','x-admin-csrf':csrf},body:'{}'})).status,403)
   assert.equal((await request('/api/bootstrap',{method:'POST',headers:{origin:app.origin,'content-type':'application/json'},body:JSON.stringify({code:app.bootstrap})})).status,200)
+  const another=await startAdminServer({db,actor:'parallel',port:0,assets:dir})
+  try {
+    const res=await fetch(another.origin+'/api/bootstrap',{method:'POST',headers:{origin:another.origin,'content-type':'application/json'},body:JSON.stringify({code:another.bootstrap})})
+    assert.equal(res.status,200)
+    const second=res.headers.get('set-cookie').split(';')[0]
+    assert.notEqual(second.split('=')[0],headers.cookie.split('=')[0])
+    const together={cookie:headers.cookie+'; '+second}
+    assert.equal((await request('/api/context',{headers:together})).status,200)
+    assert.equal((await fetch(another.origin+'/api/context',{headers:together})).status,200)
+    assert.equal((await request('/api/context',{headers:{cookie:second}})).status,401)
+    assert.equal((await fetch(another.origin+'/api/context',{headers})).status,401)
+  } finally {await another.close()}
   const page=await request('/');assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/)
   assert.equal((await request('/%2e%2e%2fsecret')).status,404)
   console.log('PASS 本机入口：错误Host、跨站、未登录、无CSRF、错误启动凭据、路径穿越均阻断；HttpOnly会话、CSP与本机再次打开生效。')

@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { placeName, meetingZone, type Venue } from './venue-switch'
+import { placeName, meetingZone, type Presence, type Venue } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -34,6 +34,7 @@ type State = {
   me: string
   organization: string
   area?: { id: string; name: string; venue?: Venue }
+  presence?: Presence
   version: string
   jobs: Task[]
   syncing?: boolean
@@ -137,6 +138,7 @@ export function mountChat(
   openRoom: (id: string) => void,
   shareDraft: (value: string) => void,
   venue: Venue = 'office',
+  onPresence?: (value?: Presence) => void,
 ) {
   const dock = node('dock'),
     panel = node('panel'),
@@ -331,6 +333,7 @@ export function mountChat(
     refreshing = false
     to = all
     state = undefined
+    onPresence?.()
     draft = undefined
     groupIds = undefined
     reselect = false
@@ -426,6 +429,8 @@ export function mountChat(
     }
     const restore = desktop && !state && data.unsent
     state = data
+    if (speaking && !data.agents.some(a => a.id === speaking?.id)) speaking = undefined
+    onPresence?.(data.presence)
     if (restore) {
       groupIds = undefined
       for (const [id, text] of restore) messages.set(id, text)
@@ -497,7 +502,7 @@ export function mountChat(
       html = desktop
         ? '<p>使用当前 EWork 账号连接主智能体。</p>' + button('login', '重新连接', 'primary')
         : hosted
-          ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
+          ? `<p>连接 EWork，查看与自己有共同组织的分身。</p>${button('login', '连接 EWork', 'primary')}`
           : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
     } else if (view === 'list') {
       title = handoff ? '选择复核人' : desktop ? placeName() + '成员' : esc(state.organization) + ' · ' + count + ' 位主智能体'
@@ -1248,8 +1253,20 @@ export function mountChat(
     },
     { signal },
   )
+  async function setPresence(next: Venue, revision: number) {
+    try {
+      const result = await call({ action: 'set-presence', venue: next, revision })
+      apply(result)
+      if (view !== 'closed') draw()
+      if (result.presence?.venue !== next) throw Error('分身位置已在其他设备上更新。')
+    } catch (err) {
+      await sync(true)
+      throw err
+    }
+  }
+  let entering = false
   async function sync(refresh = false) {
-    if (!session || !hosted || refreshing || busy || document.hidden) return
+    if (!session || !hosted || refreshing || entering || busy || document.hidden) return
     const life = generation
     refreshing = true
     try {
@@ -1279,11 +1296,16 @@ export function mountChat(
     if (state?.area && session) {
       // The old scene remains on screen until its replacement has a valid
       // roster. A failed load must never reveal the previous venue's cast.
-      const result = await call({ action:'refresh', venue:next })
-      if (!result.agents || result.area?.venue !== next) throw Error('场景名单未更新。')
-      apply(result)
-      if (view === 'preview' && !draft && !picking) view = 'chat'
-      if (view !== 'closed') draw()
+      entering = true
+      try {
+        const result = await call({ action:'refresh', venue:next })
+        if (!result.agents || result.area?.venue !== next) throw Error('场景名单未更新。')
+        apply(result)
+        if (view === 'preview' && !draft && !picking) view = 'chat'
+        if (view !== 'closed') draw()
+      } finally {
+        entering = false
+      }
     }
     venue = next
   }
@@ -1319,11 +1341,15 @@ export function mountChat(
     connecting = attach()
   } else if (session) connecting = sync(true)
   else if (location.hash === '#connect') connect()
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state?.presence) void sync(true)
+  }, { signal })
   let rounds = 0
   const timer = window.setInterval(() => {
     rounds++
     const working = state?.elsewhere?.length || state?.jobs.some((j) => !done(j))
-    if (working || rounds % 6 === 0) void sync(rounds % 60 === 0)
+    const refresh = rounds % (state?.presence ? 10 : 60) === 0
+    if (working || refresh || rounds % 6 === 0) void sync(refresh)
   }, 1500)
   signal.addEventListener('abort', () => clearInterval(timer), { once: true })
   return {
@@ -1331,6 +1357,7 @@ export function mountChat(
     close,
     attach,
     enterVenue,
+    setPresence,
     revise(id: string, part?: string) {
       const task = state?.jobs.find(j => j.id === id && j.target === all)
       if (!task || busy || view !== 'closed') throw Error('任务已切换，请核对后再试。')

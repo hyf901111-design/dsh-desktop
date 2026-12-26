@@ -6,5 +6,6 @@ export type OfficeTransport = (url: string, init: RequestInit & { signal: AbortS
 export class EWork {
   constructor(transport: OfficeTransport)
   attach(accountId: string, venue?: import('./seating.mjs').VenueId): Promise<object>
+  setPresence(venue: import('./seating.mjs').VenueId, revision: number): Promise<void>
   close(): Promise<void>
 }

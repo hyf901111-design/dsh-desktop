@@ -19,7 +19,7 @@ export async function handleAdminApi(request,repo) {
       return apiJson({error:'聊天组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
     }
     if(request.method==='GET'){
-      if(path==='/api/digital-office')return apiJson(await readOffice(repo))
+      if(path==='/api/digital-office')return apiJson(await readOffice(repo,params.get('organizationId')))
       if(path==='/api/overview')return apiJson(await repo.overview())
       if(path==='/api/users')return apiJson(await repo.users(params))
       if (path === '/api/organizations') return apiJson(await repo.organizations(params))
@@ -52,7 +52,7 @@ export async function handleAdminApi(request,repo) {
     }
     if(request.method==='POST'){
       const input=await readAdminBody(request)
-      if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input))
+      if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input,params.get('organizationId')))
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
       if(path==='/api/notifications/broadcast')return apiJson(await repo.broadcastNotification(input))
       if (path === '/api/organizations') return apiJson(await repo.createOrganization(input))

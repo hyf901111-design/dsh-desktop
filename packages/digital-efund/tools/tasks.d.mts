@@ -15,12 +15,18 @@ export class DeliveryWindow {}
 export class Office {
   constructor(link: EWork, directory: object, budget?: DeliveryWindow)
   expired?: boolean
-  readonly directory: {orgId:string; agents:unknown[]; area?: {venue?: import('./seating.mjs').VenueId}}
+  readonly directory: {
+    orgId: string
+    organizationIds: string[]
+    agents: unknown[]
+    area?: {venue?: import('./seating.mjs').VenueId}
+    presence?: { venue: import('./seating.mjs').VenueId; revision: number; allowed: import('./seating.mjs').VenueId[] }
+  }
   readonly version: string
   checkpoint?: (entry:SavedOfficeJob, active:boolean) => void
   restore(id:string, history:SavedOfficeJob[]): void
   setLocalAppearance(id: string, value: unknown): void
-  refresh(venue?: import('./seating.mjs').VenueId): Promise<void>
+  refresh(venue?: import('./seating.mjs').VenueId, force?: boolean): Promise<void>
   snapshot(): Record<string, unknown>
   command(data: object): Promise<Record<string, unknown>>
   close(): Promise<void>

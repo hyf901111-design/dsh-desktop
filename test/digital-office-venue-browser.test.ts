@@ -37,13 +37,26 @@ it('changes the managed roster and home positions with the live venue, leaving t
   const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
   const f = officeFixture([], undefined, undefined, true)
   const transport = f.account.messagingRequest.bind(f.account)
-  const visits: string[] = []
+  const visits: string[] = [], moves: string[] = []
+  const presence = { venue:'office', revision:0, allowed:['office','theater'] }
   const layouts = {
     office: { layout:'efund-v1', seats:[{userId:'reader',floor:1,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
     mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
-    theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u0',floor:1,deskId:'cinema-5-8'}] }
+    theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u3',floor:1,deskId:'cinema-5-8'}] }
   }
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/presence') {
+      expect(init.method).toBe('POST')
+      const body = JSON.parse(String(init.body))
+      expect(Object.keys(body).sort()).toEqual(['revision','venue'])
+      expect(presence.allowed).toContain(body.venue)
+      if (body.revision !== presence.revision)
+        return Response.json({ error:{ code:'OFFICE_PRESENCE_CHANGED' } },{status:409})
+      moves.push(body.venue)
+      presence.venue = body.venue
+      presence.revision++
+      return Response.json({venue:presence.venue, revision:presence.revision})
+    }
     const response = await transport(path,init)
     if (path !== '/directory') return response
     const headers = new Headers(init.headers)
@@ -51,7 +64,8 @@ it('changes the managed roster and home positions with the live venue, leaving t
     const venue = (headers.get('x-ework-digital-venue') ?? 'office') as keyof typeof layouts
     visits.push(venue)
     return Response.json({...await response.json(),digitalOffice:{
-      id:'main',name:'测试办公区',organizationId:'same',...layouts[venue]
+      id:'main',name:'测试办公区',organizationId:'same',layout:layouts[venue].layout,presence,
+      seats: layouts[venue].seats.filter(s=>s.userId!=='reader'||presence.venue===venue),
     }})
   }
   const browser = await pw.chromium.launch({
@@ -131,11 +145,34 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await go('麦当劳','mcdonalds')
     await check(['u1'],['2F · 窗6'],['u0','@broadcast'])
     expect(await scene.locator('#recipient').getAttribute('aria-label')).toBe('选择主智能体')
+    const location = tab.locator('.od-presence-button')
+    expect(await location.innerText()).toContain('数字富凯')
+    expect(moves).toEqual([])
+    await location.click()
+    const placement = tab.getByRole('menu',{name:'选择分身所在场景'})
+    expect(await placement.getByRole('menuitemradio',{name:'餐厅'}).isDisabled()).toBe(true)
+    expect(await placement.getByRole('menuitemradio',{name:'数字富凯'}).getAttribute('aria-checked')).toBe('true')
+    if (process.env.OFFICE_PRESENCE_CAPTURE)
+      await tab.screenshot({path:resolve(process.env.OFFICE_PRESENCE_CAPTURE,'presence-menu.png'),clip:{x:0,y:0,width:610,height:290}})
+    await placement.getByRole('menuitemradio',{name:'方达剧院'}).click()
+    await expect.poll(()=>location.innerText()).toContain('方达剧院')
+    expect(await view.getAttribute('data-venue')).toBe('mcdonalds')
+    expect(moves).toEqual(['theater'])
     await go('方达剧院','theater')
-    await check(['@broadcast','u0'],['2 位','6排9座'],['u1'])
+    await check(['@broadcast','u3'],['2 位','6排9座'],['u1','u0'])
     expect(await scene.locator('#recipient').getAttribute('aria-label')).toContain('切换对话对象')
     await go('办公室','office')
-    await check(['@broadcast','u0'],['2 位','D03'],['u1'])
+    await check(['u0'],['D03'],['u1','u3','@broadcast'])
+    expect(await location.innerText()).toContain('方达剧院')
+    // A second device changed the account. A stale click must not overwrite it.
+    presence.revision++
+    presence.venue = 'office'
+    await location.click()
+    await placement.getByRole('menuitemradio',{name:'数字富凯'}).press('Enter')
+    await tab.locator('.od-presence-note').filter({hasText:'其他设备'}).waitFor()
+    await expect.poll(()=>location.innerText()).toContain('数字富凯')
+    expect(moves).toEqual(['theater'])
+    await check(['@broadcast','u0'],['2 位','D03'],['u1','u3'])
     expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
     expect(f.delivered).toEqual([])
     expect(errors).toEqual([])

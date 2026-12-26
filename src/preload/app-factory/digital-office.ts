@@ -1,4 +1,4 @@
-import { mountVenueSwitch, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import { mountVenueSwitch, preferredVenue, venueNames, type Presence, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { OfficeVoice } from './digital-office-voice'
 import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
@@ -378,6 +378,22 @@ export function mountDigitalOffice(
           scene.frame.focus({ preventScroll: true })
           scene.port.postMessage('venueHome')
         },
+        false,
+        async (venue, expected) => {
+          const scope = sessionId, attempt = revision
+          if (!active()) throw Error('当前场景已关闭。')
+          const result: OfficeReply = await request({
+            action: 'set-presence', officeSession: scope, venue, revision: expected,
+          }).catch(() => unavailable)
+          if (!active() || attempt !== revision) return
+          // This controls the account's presence, independently of which
+          // scene is being visited. Apply the authoritative roster via status.
+          if (result.status === 200) venueSwitch?.locate(result.body.presence as Presence)
+          scene.port.postMessage('profileChanged')
+          if (result.status !== 200) throw Error(String(result.body.error || '无法确认分身位置。'))
+          if ((result.body.presence as Presence)?.venue !== venue)
+            throw Error('分身位置已在其他设备上更新。')
+        },
       )
     : undefined
   const voice = new OfficeVoice(doc,settings?.topbar,active,line => {
@@ -450,7 +466,7 @@ export function mountDigitalOffice(
     const scope = sessionId
     const attempt = revision
     const drafts = currentDrafts()
-    let result: OfficeReply = !active() || ['sidebar', 'save-draft'].includes(data.data.action)
+    let result: OfficeReply = !active() || ['sidebar', 'save-draft', 'set-presence'].includes(data.data.action)
       ? closed
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
@@ -465,6 +481,7 @@ export function mountDigitalOffice(
       if (result.status === 401 || result.body.expired) {
         lastSnapshot = undefined
         sessions.clear()
+        venueSwitch?.locate()
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
@@ -472,11 +489,14 @@ export function mountDigitalOffice(
           const continued = (data.data.action === 'resume' || data.data.action === 'retry') &&
             Array.isArray(lastSnapshot?.jobs) ? lastSnapshot.jobs.find(job =>
               (job.officeSession ?? '') === sessionId && job.id === data.data.id) : undefined
-          if (!lastSnapshot || lastSnapshot.version !== result.body.version ||
+          // A delayed poll must not undo a newer roster after a move.
+          if (!lastSnapshot || data.data.action === 'attach' ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
           const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
-          bindSettings(typeof self?.id === 'string' ? self.id : undefined)
+          venueSwitch?.locate(result.body.presence as Presence | undefined)
+          bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
+            typeof self?.id === 'string' ? self.id : undefined)
           voice.update(result.body,posted,{attached:data.data.action === 'attach',continued})
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>

@@ -48,22 +48,30 @@ export function scope(directory, profile, expected, venue = 'office') {
   const self = directory?.self
   ensure(self?.id === expected && idPattern.test(expected), '登录账号已改变，请重新连接。', 401)
   const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
-  const org = efundOrganization(orgs)
-  ensure(org, '当前账号未找到唯一的易方达组织。', 403)
-  ensure(
-    self.organizationIds === undefined ||
-      (Array.isArray(self.organizationIds) && self.organizationIds.includes(org.id)),
-    '当前账号不在易方达组织中。',
-    403,
-  )
+  const invalid = '组织或场景信息已变化，请重新连接。'
+  ensure(Array.isArray(orgs) && orgs.every(o => o && typeof o.id === 'string' && idPattern.test(o.id) &&
+    clean(o.name) && (self.organizationIds === undefined ||
+      (Array.isArray(self.organizationIds) && self.organizationIds.includes(o.id)))), invalid, 403)
+  const shared = new Set(orgs.map(o => o.id))
+  ensure(shared.size === orgs.length, invalid, 403)
+  // The anchor preserves existing local conversations. Membership and display
+  // rights use the union of shared organizations, not the anchor's name.
+  const org = efundOrganization(orgs) ?? orgs[0]
   const office = directory.digitalOffice
-  const seats = officeSeats(office, org.id, venue)
+  const seats = officeSeats(office, org?.id ?? null, venue)
+  const presence = office?.presence
+  if (presence !== undefined) {
+    ensure(isVenue(presence?.venue) && Number.isSafeInteger(presence.revision) && presence.revision >= 0 &&
+      Array.isArray(presence.allowed) && presence.allowed.every(isVenue) &&
+      new Set(presence.allowed).size === presence.allowed.length &&
+      (!seats.has(expected) || (venue === presence.venue && presence.allowed.includes(venue))), invalid, 403)
+  }
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
     const member = contact.organizationIds === undefined
       ? orgs.length === 1 && directory.organization?.id === org.id
-      : Array.isArray(contact.organizationIds) && contact.organizationIds.includes(org.id)
+      : Array.isArray(contact.organizationIds) && contact.organizationIds.some(id => shared.has(id))
     if (member) people.set(contact.id, clean(contact.name))
   }
   const agents = new Map()
@@ -84,9 +92,11 @@ export function scope(directory, profile, expected, venue = 'office') {
   }
   return {
     accountId: expected,
-    organization: clean(org.name),
+    organization: orgs.map(o => clean(o.name)).join('、') || '个人空间',
+    organizationIds: [...shared].sort(),
     me: clean(self.name),
-    orgId: org.id,
+    orgId: org?.id ?? 'private:' + expected,
+    ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed } }),
     ...(office && { area: { id: office.id, name: clean(office.name), venue } }),
     agents: [...agents.values()],
   }
@@ -114,6 +124,8 @@ function reason(status, code) {
   if (code === 'CONTACT_ASSISTANT_UNAVAILABLE' || code === 'MESSAGE_TARGET_UNAVAILABLE')
     return '主智能体暂不可联系，请刷新组织。'
   if (code === 'MESSAGE_RECALLED') return '消息已撤回。'
+  if (code === 'OFFICE_PRESENCE_CHANGED') return '分身位置已在其他设备上更新，请重新选择。'
+  if (code === 'OFFICE_VENUE_UNAVAILABLE') return '分身暂时不能进入这个场景，请核对显示范围。'
   if (status === 403) return '当前账号没有此项权限。'
   if (status === 402 || code?.includes?.('QUOTA')) return 'EWork 模型额度暂不可用。'
   return 'EWork 暂时无法完成请求，请稍后再试。'
@@ -240,9 +252,14 @@ export class EWork {
     roster.aliases = JSON.stringify(roster.agents.map(a => this.#aliases.get(a.id)))
     return roster
   }
+  async setPresence(venue, revision) {
+    ensure(isVenue(venue) && Number.isSafeInteger(revision) && revision >= 0, '场景选择无效。')
+    const result = await this.#request(im + '/digital-office/presence', { venue, revision })
+    ensure(result.venue === venue && result.revision === revision + 1, '未能确认分身位置，请刷新。', 502)
+  }
   async open(agent) {
     ensure(!agent.mine && agent.id !== this.#account && idPattern.test(agent.id) && this.#aliases.has(agent.id),
-      '请从当前易方达组织中选择主智能体。', 403)
+      '请从当前场景中选择有共同组织的主智能体。', 403)
     const { room } = await this.#request(im + '/contacts/assistant-chat', { ownerId: agent.id })
     const peer = room?.contactAssistant
     // Never send into a regular group, a room for a different requester, or

@@ -1,3 +1,4 @@
+import { isVenue } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
 import { busyWith, interpretDecision, route } from './routing.mjs'
 import { mentions } from './address.mjs'
@@ -272,6 +273,7 @@ export class Office {
     return {
       organization,
       ...(area && { area }),
+      ...(this.directory.presence && { presence: this.directory.presence, selfId: this.directory.accountId }),
       me,
       agents,
       version: this.version,
@@ -282,12 +284,12 @@ export class Office {
       changed: this.updates,
     }
   }
-  async refresh(venue) {
+  async refresh(venue, force = false) {
     // A changed venue must not reuse an in-flight refresh of the old one.
     // Revalidation of an existing task always uses the active venue.
     if (this.reloading) {
       await this.reloading
-      if (venue !== undefined && this.directory.area?.venue !== venue) return this.refresh(venue)
+      if (force || (venue !== undefined && this.directory.area?.venue !== venue)) return this.refresh(venue, force)
       return
     }
     this.reloading = this.link
@@ -295,11 +297,15 @@ export class Office {
       .then((directory) => {
         ensure(
           !this.closed && directory.orgId === this.directory.orgId,
-          '易方达组织已切换，请重新登录。',
+          '所属组织已切换，请重新连接。',
           401,
         )
-        const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id
-        if (renamed || this.directory.area?.venue !== directory.area?.venue || this.directory.area?.name !== directory.area?.name || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
+        const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id ||
+          JSON.stringify(this.directory.organizationIds) !== JSON.stringify(directory.organizationIds)
+        if (renamed || this.directory.area?.venue !== directory.area?.venue || this.directory.area?.name !== directory.area?.name ||
+          this.directory.organization !== directory.organization ||
+          JSON.stringify(directory.presence) !== JSON.stringify(this.directory.presence) ||
+          JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
           // A wardrobe change must not invalidate recipients, private
           // drafts or an approved send. Identity changes still do.
           if (renamed || directory.agents.length !== this.directory.agents.length ||
@@ -460,6 +466,22 @@ export class Office {
           }
         }
         return data.changed === this.updates ? { unchanged: true } : this.snapshot()
+      case 'set-presence': {
+        const current = this.directory.presence
+        ensure(isVenue(data.venue) && Number.isSafeInteger(data.revision), '无效的场景选择。')
+        ensure(current && current.revision === data.revision, '分身位置已变化，请重新选择。', 409)
+        ensure(current.allowed.includes(data.venue), '分身暂时不能进入这个场景。', 403)
+        // A visit to another scene is read-only. Only this explicit command
+        // may update the signed-in account's position, never a peer's.
+        try {
+          await this.link.setPresence(data.venue, data.revision)
+        } catch (error) {
+          if (error.status === 409 || error.status === 403) await this.refresh(undefined, true)
+          throw error
+        }
+        await this.refresh(undefined, true)
+        break
+      }
       case 'refresh':
         await this.refresh(data.venue)
         break

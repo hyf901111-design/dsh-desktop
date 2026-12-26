@@ -1,4 +1,4 @@
-import { applyOfficeDirectory, isVenue } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, setOfficePresence } from './digital-office.js'
 import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
@@ -540,6 +540,7 @@ export async function handleMessaging(request, env, ctx) {
   const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
+    '/digital-office/presence': 'POST',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -573,6 +574,20 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
+    if (path === '/digital-office/presence') {
+      const body = await readJson(request, 512)
+      const { venue, revision } = body
+      requireRequest(Object.keys(body).length === 2 && isVenue(venue) &&
+        Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER)
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      const status = await setOfficePresence(db, user.id, venue, revision)
+      if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
+      if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
+      return json({ venue, revision: revision + 1 })
+    }
     if (path === '/directory') {
       const directory = await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request))
       if (request.headers.get('x-ework-digital-office') === '1') {

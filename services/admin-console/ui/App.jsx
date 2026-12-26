@@ -13,12 +13,13 @@ import {Broadcasts} from './Broadcasts'
 import './style.css'
 import {AdminLogin,AdminPassword} from './AdminLogin'
 const nav=[['users','users','用户管理'],['organizations','organization','组织管理'],['office','office','数字易方达'],['invites','invite','邀请码'],['usage','cloud','云端用量'],['collaboration','board','协作概览'],['feedback','info','问题反馈'],['broadcasts','info','群发通知'],['audit','audit','操作记录']]
+const initialTab=new URLSearchParams(location.search).get('tab')==='office'?'office':'users'
 let initialCode=location.hash.slice(1)
-if(initialCode)history.replaceState(null,'',location.pathname)
+if(initialCode)history.replaceState(null,'',location.pathname+(initialTab==='office'?'?tab=office':''))
 const bootstrapPromise=initialCode?api('/api/bootstrap',{code:initialCode}):Promise.resolve()
 initialCode=''
 function App(){
-  const [context,setContext]=useState(null),[authError,setAuthError]=useState(''),[tab,setTab]=useState('users'),[revision,setRevision]=useState(0),[action,setAction]=useState(null),[secret,setSecret]=useState(null),[toast,setToast]=useState(''),[theme,setTheme]=useState(()=>localStorage.getItem('odyssey-admin-theme')||'system'),[mode,setMode]=useState(null),[passwordDialog,setPasswordDialog]=useState(false),[loggingOut,setLoggingOut]=useState(false)
+  const [context,setContext]=useState(null),[authError,setAuthError]=useState(''),[tab,setTab]=useState(initialTab),[revision,setRevision]=useState(0),[action,setAction]=useState(null),[secret,setSecret]=useState(null),[toast,setToast]=useState(''),[theme,setTheme]=useState(()=>localStorage.getItem('odyssey-admin-theme')||'system'),[mode,setMode]=useState(null),[passwordDialog,setPasswordDialog]=useState(false),[loggingOut,setLoggingOut]=useState(false)
   const officeDirty=useRef(false),reads=useReadActivity(),manualRefresh=useRef(null),authGeneration=useRef(0)
   useEffect(()=>{if(manualRefresh.current!==null&&reads.count===0){setToast(reads.failures===manualRefresh.current?'数据已刷新':{text:'刷新未完成，请查看页面错误提示',tone:'error'});manualRefresh.current=null}},[reads.count,reads.failures])
   useEffect(()=>{
