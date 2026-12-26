@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {projectPlanningResults,quoteReceiptSummary} from './workbench-planning-receipts.js'
 import {annualMovement,annualRequestContent} from './workbench-tabs.js'
-import {incomeWindow} from './workbench-income-scope.js'
+import {incomeWindow,annualLevels} from './workbench-income-scope.js'
 import {observedEquities} from './workbench-equity-selection.js'
 
 export {annualMovement,incomeWindow}
@@ -61,6 +61,8 @@ function coversAnnualRequest(text,names,scope){
    .replace(/(?:这段|这份|这部分|这批|上述|该)?历史(?:记录|数据|区间)?(?=(?:不用|不需要|无需|不必|不要)(?:更新|刷新))/gu,'')
    .replace(/再(?=对照|比较|对比|核对)/gu,'')
  }
+ const levels=annualLevels(text)
+ if(levels)rest=rest.replace(levels.phrase,levels.names.join('和'))
  if(annualMovement(text))rest=rest.replace(/(营业收入|营收|归母净利润|归母净利率|合并净利润|净利率)(?:的)?(?:逐年|历年|年度)?(?:变化|变动)(?:情况)?/u,'$1')
  for(const [name,code] of [...names].sort(([a],[b])=>b.length-a.length)){
   if(typeof name!=='string'||!name||typeof code!=='string'||!/^\d{6}\.(SH|SZ)$/u.test(code))return false
@@ -75,10 +77,10 @@ function coversAnnualRequest(text,names,scope){
   /^(?:年度报告|年度财报|年度利润表|年报|营业收入|营收|归属于母公司|归母|合并|净利润率|净利率|净利润|净利|百分(?:点|比))/u,
   /^(?:报告期|披露日|公告日|财年|年份|每一年|每年|各年|逐年|历年|年度|年|一直到|截至|到|至|从)/u,
   /^(?:分别|各自|各|同一|同期|公司|和|与|跟|及|并|对比|对照|比较|相差|差多少|差距|差额|差值|差|几个|多少|哪家|更高|更低|高|低|是多少|是什么)/u,
-  /^(?:原始数据|原始数字|原始金额|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|点一下|公开|真实|数据)/u,
+  /^(?:保留(?:原始)?(?:报表)?原值|原始数据|原始数字|原始金额|原始值|原数|原值|原表|查阅|查看|核对|核查|查|切换|选择|点击|点开|点一下|公开|真实|数据)/u,
   /^(?:研究|工作台|看板|页面|表格|一张|一个|个|创建|搭建|生成|建立|做|建|搭)/u,
   /^(?:请|帮我|给我|我想|我要|想要|想|看看|看|能|可以|按|把|用|来|在|有|的|了|吗|呢)/u,
-  /^(?:定稿|这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|只复盘|复盘|(?:不要|不用|无需|不需要|不)(?:自动|滚动)?(?:刷新|更新))/u
+  /^(?:定稿|这个|这段|这|时间|区间|范围|定住|固定|静态|快照|保持|就|为|部分|历史复盘|只复盘|复盘|(?:不要|别|不用|无需|不需要|不)(?:自动|滚动)?(?:刷新|更新))/u
  ]
  rest=rest.replaceAll(String(scope.start),' ').replaceAll(String(scope.end),' ')
  while(rest){

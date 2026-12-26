@@ -15,6 +15,33 @@ it('keeps the shared composition path usable by the sandboxed preload',async()=>
 
 // Remaining tests cover request language only. End-to-end checks use the user's
 // authorized sources and their original records, never generated quotes.
+const both='做两个研究看板页签，第一个平时盯三家风电企业的盘中表现，金风科技、明阳智能、运达股份，想知道现价相对开盘价涨跌多少，点开能核对最高最低和最新行情时间。第二个只复盘这三家 2020 到 2024 年年报，看营业收入和归母净利率怎么变化，保留报表原值，历史复盘别自动更新。'
+
+it('binds an explicit two-page heading with short ordinals to two different time policies',()=>{
+ for(const ask of [both,both.replaceAll('个',' 个 ').replace('第 一','第一'),both.replace('研究看板页签','研究工作台标签页').replace('第二个','第2个')]){
+  const page=financialPageScope(ask)
+  expect(page,ask).toMatchObject({priceIndex:0})
+  expect(page.prices).toContain('盘中表现')
+  expect(page.prices).not.toContain('复盘')
+  expect(priceReference(page.prices)?.label).toBe('今开')
+  expect(incomeWindow(page.statements)).toMatchObject({start:2020,end:2024,compare:true})
+ }
+ for(const ask of [
+  both.replace('第一个','第二个'),both.replace('两个','三个'),both.replace('两个研究看板页签','一个组件里的两个页签'),
+  both+'再加一个页签。',both+'第三个画图。',both.replace('平时盯','盯一下'),both.replace('平时盯','别盯'),
+  both.replace('别自动更新','别自动更新，整个看板都别自动更新'),both.replace('平时盯','只查一次'),
+  both.replace('开盘价','开盘价和昨收'),both.replace('复盘这三家','复盘这三家最近')
+ ])expect(financialPageScope(ask),ask).toBeUndefined()
+})
+
+it('keeps an annual level comparison separate from derived growth and split requests',()=>{
+ const history=financialPageScope(both).statements
+ for(const phrase of ['归母净利润率及营收逐年变动情况','营业收入和归母净利率有何变化'])
+  expect(incomeWindow(history.replace('营业收入和归母净利率怎么变化',phrase))?.compare).toBe(true)
+ for(const phrase of ['归母净利率何时变化率最高','营业收入和归母净利率的变化额','营业收入和归母净利率分别画折线','不要看营业收入和归母净利率如何变化'])
+  expect(incomeWindow(history.replace('营业收入和归母净利率怎么变化',phrase))?.compare).not.toBe(true)
+})
+
 it('scopes identity checks to current price comparisons and rolling close studies',()=>{
  const compare='做个银行股行情工作台，盯招商银行、兴业银行的最新价相对今开的涨跌幅。'
  const study='想看宁德时代最近八十个交易日的日线，收盘价最大回撤是多少？'

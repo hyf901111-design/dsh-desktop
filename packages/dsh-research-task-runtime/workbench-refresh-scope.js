@@ -2,9 +2,9 @@ export const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}\s*(?:[-/.年]\d{1,2}|年|[Q�
 const staticOnly=/(?:只|仅)(?:要|用|需|使用|保留|显示|提供)?(?:一份|本次)?(?:静态|快照|已取得的资料|附件)|(?:禁止|不要|不许|不得|无需|不用)联网|(?:不|不要|无需|禁止|不用|不需要)(?:建立|启用)?(?:刷新绑定|刷新|更新)|\b(?:static only|snapshot only|offline only|do not refresh)\b/iu
 export const scopeText=value=>typeof value==='string'?value.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,''):''
 const ongoing=/(?:实时|盯盘|盯(?:着|住)|监控|监测|跟踪|追踪|滚动|持续(?:查看|看|关注|观察|更新)|一直(?:看|关注)|(?:每(?:天|日|周|月)|日常|平时)(?:都)?(?:要)?(?:查看|看|关注|打开)|自动(?:刷新|更新)|定时更新|每\s*\d*\s*(?:分钟|小时|日|天|周|月)(?:自动)?(?:更新|刷新)|\b(?:live|monitor(?:ing)?|track(?:ing)?|rolling|daily watch|auto[- ]?refresh)\b)/iu
-const watch=/(?:^|工作台|看板|帮我|日常|持续|需要|我想|请|用来|给我)(?:上|里|来|帮我)?\s*盯(?!一下|一眼|一会|一次|几分钟|不|了)(?=\s*[\p{L}\d])/u
+const watch=/(?:^|工作台|看板|帮我|日常|平时|持续|需要|我想|请|用来|给我)(?:上|里|来|帮我)?\s*盯(?!一下|一眼|一会|一次|几分钟|不|了)(?=\s*[\p{L}\d])/u
 const current=/(?:现价|当前|最新|现在|行情|当日|盘中|\b(?:current|latest|quotes?)\b)/iu
-const stopped=/(?:不|不要|不用|不需要|禁止|无需|请勿|不必|关闭|取消|停止)(?:再|做|开启|使用|启用)?\s*(?:长期(?:用来)?)?(?:实时|盯|追踪|跟踪|(?:持续|自动|定时|周期|滚动)(?:刷新|更新)|监控|联网)|\b(?:offline|don't monitor|no live updates)\b/iu
+const stopped=/(?:不|不要|别|不用|不需要|禁止|无需|请勿|不必|关闭|取消|停止)(?:再|做|开启|使用|启用)?\s*(?:长期(?:用来)?)?(?:实时|盯|追踪|跟踪|(?:持续|自动|定时|周期|滚动)(?:刷新|更新)|监控|联网)|\b(?:offline|don't monitor|no live updates)\b/iu
 const frozen=/(?:只|仅)(?:要|需要|保留|看|查看)?(?:一次|当时|[^\n，。；]{0,8}快照)|(?:定格|冻结|静态快照|固定快照|回顾|回看|固定复盘)|\b(?:historical review|one[- ]off|frozen snapshot)\b/iu
 const parts=text=>text.split(/[，,。；;\n]|(?:另外|再放|另一块|同时|另做|但(?:是)?|而是)/u)
 const offline=/(?:禁止|不要|不许|不得|无需|不用|不允许|不)联网|仅(?:基于|使用|用)附件|\b(?:offline|no network)\b/iu

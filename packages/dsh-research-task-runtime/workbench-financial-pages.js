@@ -12,6 +12,14 @@ function boardPages(text){
      !/(?:另|还有|再加|多加)(?:外)?一(?:个)?页/u.test(text))return numbered
   return
  }
+ // A two-page heading supplies the noun in “第一个…第二个…”.
+ // Only count boundary markers, never an ordinal inside a quote or metric.
+ const first=text.match(/^[^,。;:!\n]{0,44}?(?:两|二|2)\s*个?\s*(?:研究)?(?:工作台|看板)?\s*(?:页签|标签页|页面)\s*[,。;:\n]/u)
+ if(first&&!/组件(?:里|内)|卡片(?:里|内)|再加|还有|另外|外加|第三|第3/u.test(text)){
+  const markers=[...text.matchAll(/(?:^|[,。;:\n])\s*第\s*([一二三四五六七八九十\d]+)\s*个\s*[:、]?\s*/gu)]
+  if(markers.length===2&&markers[0].index===first[0].length-1&&
+     ['一','1'].includes(markers[0][1])&&['二','2'].includes(markers[1][1]))return markers
+ }
  const pair=[...text.matchAll(/(?:^|[,。;:])\s*((?:另(?:外)?)?一(?:个)?页面?)\s*[:、]?\s*/gu)]
  if(pair.length===2&&!pair[0][1].startsWith('另')&&pair[1][1].startsWith('另')&&
     /工作台|研究看板/u.test(text.slice(0,pair[0].index))&&!/页签|标签页|组件内|另外加|还有一页|第三/u.test(text))return pair
@@ -108,12 +116,19 @@ export function coversCurrentPrices(raw,symbols){
  for(const s of [...symbols].sort((a,b)=>b.name.length-a.name.length)){
   text=text.replaceAll(s.name,' ').replace(new RegExp('(?<![0-9])'+s.code+'(?![0-9])','gu'),' ')
  }
+ // A counted sector heading may describe the supplied list. Only
+ // consume it when every named instrument was verified and the count fits.
+ text=text.replace(/([两二三四234])家(?:汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能|家电|制造业|消费|白酒)(?:上市)?(?:公司|企业)(?=的?(?:盘中|股价|行情|现价|报价))/gu,
+  (phrase,n)=>symbols.length===(({两:2,二:2,三:3,四:4})[n]??Number(n))?'':phrase)
+  .replace(/盘中表现(?=[,。;:]|$)/gu,'盘中行情')
+  .replace(/(?:当[天日]|日内)?最高(?:价)?(?:和|与|、)?最低(?:价)?(?=和|与|及|[,。;:]|$)/gu,'高低价')
+  .replace(/最新(?:的)?(?:行情|报价)(?=时间|时刻)/gu,'报价')
  const vocabulary=[
   /^[\s。.,:、;?！!()]+/u,
   /^(?:盘中行情|盘中|行情|现价|最新价|当前价|今开|昨收盘价|昨收|报价|股价|价格|原价|原数|原表|开盘以来|开盘价|日高|日低|开盘|最低价|最高价)/u,
   /^(?:各自|本交易日|当天|当日|今天|日内|最高点|最低点|高点|低点|高低价|回落|回吐|回调|反弹|回升|下跌|上涨|跌下来|涨上来|最深|百分比|百分率|哪只|平时|排一下)/u,
   /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|幅度|绝对值|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
-  /^(?:我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
+  /^(?:想知道|我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
   /^(?:工作台|研究应用|看板|个股|沪深|A股|股票|腾讯|研究里?|生成|做|搭|建|一个|个)/u,
   // The binding validates the actual interval separately. Consume the
   // complete phrase only so a reference to an intraday series cannot fit.

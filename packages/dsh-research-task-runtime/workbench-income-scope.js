@@ -3,12 +3,23 @@
 import {annualMovement} from './workbench-tabs.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 
+// The levels and rates share reporting dates, not a unit. A question
+// about how both evolved is distinct from a request for growth rates.
+export function annualLevels(raw){
+ if(typeof raw!=='string'||/不看|排除|不比较|不要(?:再)?(?:看|比较)|同比|环比|增速|增幅|复合|增长|变化率|增长率|变化量|变化额|变化幅度|变化百分比|分别画|只要原表/u.test(raw))return
+ const pattern=/(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?:的)?(?:逐年|历年|年度)?(?:怎么|如何|有何|有哪些)?(?:变化|变动)(?:情况)?(?=$|[，。！？,;；!?、\s]|并|再)/gu
+ const found=[...raw.normalize('NFKC').replace(/[ \t]/gu,'').matchAll(pattern)]
+ if(found.length!==1)return
+ const names=found[0].slice(1,3).map(s=>s.startsWith('归母')?'归母净利率':'营业收入')
+ if(names[0]!==names[1])return {names,phrase:found[0][0]}
+}
+
 // Keep growth rates and level comparisons distinct. For a direct
 // comparison the long table already has all the fields, dates, exact
 // inputs and a choice of two companies. Do not add unrelated CAGR cards.
 function annualComparison(raw){
  if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
- return !!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
+ return !!annualLevels(raw)||!!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 
 // Only closed annual periods on one consolidated income basis. A request for
