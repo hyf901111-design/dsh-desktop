@@ -28,9 +28,14 @@ const service = {
   setPanelState(state){window.revealed=state.open}
 }
 installKnowledgeSidebar({service})
+window.addEventListener('sherlock:knowledge-open', event => window.management=event.detail.section)
 window.attach=pages=>{window.office=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
  topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
-},undefined,(node,active)=>mountLibraryCatalog(node, active, window.loadCatalog))}
+},undefined,(node,active)=>mountLibraryCatalog(node, active, {
+    received: window.loadCatalog,
+    add: file => window.addShare(file.name, file.size),
+    publish: window.publishShare,
+  }))}
 `
 
 it('opens public shelves by a real pointer tap and reads only explicit choices in the session’s native right tab', async () => {
@@ -69,11 +74,13 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
   const id = 'b'.repeat(32)
   let files = [
     {id,name:'季度研究简报.pdf',owner:'小岚',category:'行业研究'},
-    {id:'a'.repeat(32),name:'学习笔记与参考资料汇编第十二册 · 模型培训说明.pptx',owner:'我的共享',category:'技术文档'},
+    {id:'a'.repeat(32),name:'学习笔记与参考资料汇编第十二册 · 模型培训说明.pptx',owner:'同事',category:'培训资料与内部工作参考手册（第二版）'},
     {id:'c'.repeat(32),name:'信息设计与可视化.docx',owner:'小北',category:'产品设计'},
     {id:'e'.repeat(32),name:'指标字典.xlsx',owner:'小岚',category:'数据分析'},
   ]
+  const additions: string[] = [], publications: string[] = []
   let loads = 0, pause = false, resume: (()=>void)|undefined
+  let delayImport = false, finishImport: (() => void)|undefined
   try {
     tab.setDefaultTimeout(20000)
     await tab.route('**/*',(r:any)=>r.request().url()==='http://localhost/'?
@@ -83,6 +90,15 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
       loads++
       if(pause) await new Promise<void>(resolve=>{resume=resolve})
       return files
+    })
+    await tab.exposeFunction('addShare',async(name:string,size:number)=>{
+      additions.push(name)
+      if (delayImport) await new Promise<void>(resolve=>{finishImport=resolve})
+      return { id: String(additions.length), name, size }
+    })
+    await tab.exposeFunction('publishShare',async(id:string, category:string)=>{
+      publications.push(id+' '+category)
+      if (publications.length === 1) throw Error('暂时无法上传，请重试。')
     })
     await tab.goto('http://localhost/')
     await tab.addScriptTag({content:client.outputFiles[0]!.text})
@@ -94,8 +110,8 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await home.locator('#venue-strip img[data-preview="library"][data-selected]').click()
     await home.waitFor({state:'hidden'})
     const view=scene.locator('#view[data-venue="library"]')
-    const trigger=tab.getByRole('button',{name:'查找公共文件'})
-    const dialog=tab.getByRole('dialog',{name:'公共知识库'})
+    const trigger=tab.getByRole('button',{name:'查找共享文件'})
+    const dialog=tab.getByRole('dialog',{name:'他人共享'})
     await trigger.waitFor()
     await scene.locator('#owner-mark').waitFor()
     expect(presence.venue).toBe('library')
@@ -103,20 +119,36 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await view.evaluate(()=>(window as any).digitalOffice?.library?.(0))
     await capture('day-one')
     expect(loads).toBe(0)
-    // Probe with hover only, then send a real Playwright click to the canvas.
-    const at = await view.evaluate((canvas:HTMLCanvasElement) => {
-      const tip=document.getElementById('library-shelf')!
-      for(let y=120;y<canvas.height && y<innerHeight-90;y+=12) for(let x=100;x<innerWidth*.58;x+=14){
-        canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:x,clientY:y}))
-        if(!tip.hidden && tip.textContent==='行业研究') return {x,y}
+    // Probe geometry without granting catalog access. Only a real hover
+    // may resolve folder labels, and the labels stay outside the 3D frame.
+    const spots = await view.evaluate((canvas:HTMLCanvasElement) => {
+      const result: Record<string,{x:number;y:number}> = {}
+      for(let y=80;y<innerHeight-80;y+=12) for(let x=12;x<innerWidth-12;x+=14){
+        canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:x,clientY:y,bubbles:true}))
+        const slot = canvas.dataset.libraryShelf
+        if (slot && !result[slot]) result[slot]={x,y}
+        if (result['0'] && result['-2'] && result['-1']) return result
       }
+      return result
     })
-    expect(at).toBeDefined()
-    await view.click({position:at})
-    await dialog.getByText('季度研究简报.pdf',{exact:true}).waitFor()
-    expect(await dialog.getByRole('button',{name:'行业研究',exact:true}).getAttribute('aria-pressed')).toBe('true')
+    expect(loads).toBe(0)
+    expect(spots['0']).toBeDefined()
+    expect(spots['-2']).toBeDefined()
+    const tip = tab.locator('.af-library-tip')
+    await view.hover({position:spots['0']})
+    await tip.waitFor()
+    const category = await tip.innerText()
+    expect(files.map(row=>row.category)).toContain(category)
+    expect(await view.evaluate((_: any, name:string)=>document.body.innerText.includes(name),category)).toBe(false)
+    await capture('shelf')
+    await view.click({position:spots['0']})
     const choices=dialog.locator('.library-results button')
+    await choices.first().waitFor()
+    expect(await dialog.getByRole('button',{name:category,exact:true}).getAttribute('aria-pressed')).toBe('true')
     expect(await choices.count()).toBe(1)
+    expect(await choices.first().innerText()).toContain(files.find(file=>file.category===category)!.name)
+    const folders=dialog.getByRole('group',{name:'书架'}).getByRole('button')
+    expect(new Set(await folders.allTextContents())).toEqual(new Set(['全部',...files.map(row=>row.category)]))
     await dialog.getByRole('button',{name:'全部',exact:true}).click()
     expect(await choices.count()).toBe(4)
     await capture('results')
@@ -136,10 +168,18 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(await tab.evaluate(()=>(window as any).selected)).toBe('knowledge-file:'+'a'.repeat(32))
     expect(await dialog.evaluate((node:HTMLElement)=>node.scrollWidth<=node.clientWidth)).toBe(true)
     await capture('narrow')
-    files=files.slice(2)
+    await dialog.getByRole('button',{name:'行业研究',exact:true}).click()
+    files=[{id:'1'.repeat(32),name:'目录新文件.pdf',category:'A新目录',owner:'小齐'},...files]
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-catalog')))
+    await dialog.getByRole('button',{name:'A新目录',exact:true}).waitFor()
+    expect(await choices.count()).toBe(1)
+    expect(await choices.first().innerText()).toContain('季度研究简报')
+    files=files.slice(3)
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-access-changed')))
     await dialog.getByText('信息设计与可视化.docx').waitFor()
     expect(await choices.count()).toBe(2)
+    expect(await dialog.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed')).toBe('true')
+    expect(await dialog.innerText()).not.toContain('行业研究')
     await input.fill('信息')
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-account-changed')))
     await trigger.click()
@@ -147,9 +187,54 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(await input.inputValue()).toBe('')
     await input.press('Escape')
     await trigger.waitFor()
+    await tab.setViewportSize({width:1320,height:900})
+    await expect.poll(async()=>(await view.boundingBox()).width).toBe(980)
+    await view.hover({position:spots['-2']})
+    await tip.filter({hasText:'上传共享'}).waitFor()
+    await view.click({position:spots['-2']})
+    const upload=tab.getByRole('dialog',{name:'上传共享'})
+    await upload.waitFor()
+    const picker=upload.locator('input[type=file]')
+    const publish=upload.getByRole('button',{name:'共享文件',exact:true})
+    expect(await publish.isDisabled()).toBe(true)
+    const file={name:'本机说明.txt',mimeType:'text/plain',buffer:Buffer.from('fixture')}
+    await picker.setInputFiles(file)
+    await upload.getByText(file.name).waitFor()
+    expect(await publish.isDisabled()).toBe(true)
+    await upload.getByRole('button',{name:'业务流程'}).click()
+    await capture('share')
+    await publish.evaluate((button:HTMLButtonElement)=>button.click())
+    expect(additions).toEqual([])
+    await publish.click()
+    await upload.getByRole('alert').waitFor()
+    expect(additions).toEqual([file.name])
+    expect(publications).toEqual(['1 业务流程'])
+    await publish.click()
+    await upload.getByText(/1 份文件已同步/).waitFor()
+    expect(additions).toEqual([file.name])
+    expect(publications).toEqual(['1 业务流程','1 业务流程'])
+    expect(await view.evaluate(()=>document.body.textContent!.includes('本机说明.txt'))).toBe(false)
+    await upload.getByRole('button',{name:'我的共享',exact:true}).click()
+    expect(await tab.evaluate(()=>(window as any).management)).toBe('shared')
+    files=[]
+    await trigger.click()
+    await dialog.getByText('暂时没有他人共享的文件').waitFor()
+    expect(await folders.count()).toBe(0)
+    expect(await choices.count()).toBe(0)
+    expect(await dialog.innerText()).not.toContain('本机说明')
+    await capture('empty')
+    await dialog.getByRole('button',{name:'上传共享'}).click()
+    await picker.setInputFiles(file)
+    await upload.getByRole('button',{name:'行业研究'}).click()
+    delayImport=true
+    await publish.click()
+    await expect.poll(()=>!!finishImport).toBe(true)
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-identity-changed')))
+    await trigger.waitFor()
+    finishImport!()
     pause=true
     await trigger.click()
-    await dialog.getByText('正在查找公共文件…').waitFor()
+    await dialog.getByText('正在加载他人共享…').waitFor()
     await expect.poll(()=>!!resume).toBe(true)
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-identity-changed')))
     await trigger.waitFor()
@@ -157,6 +242,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await tab.getByRole('button',{name:'返回大厅'}).click()
     await home.waitFor()
     expect(await tab.locator('.af-library').count()).toBe(0)
+    expect(publications).toHaveLength(2)
     expect(errors).toEqual([])
     expect(f.delivered).toHaveLength(0)
   } catch(error) {

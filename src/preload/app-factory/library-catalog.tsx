@@ -1,70 +1,92 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { findLibraryFiles, type LibraryFile } from '../../shared/public-library'
-import { knowledgeFormat, knowledgeSharedCategories, knowledgeSharedCatalogError } from '../../shared/knowledge-library'
+import { displayStand, information, stacks } from '../../../packages/digital-efund/src/library-targets'
+import { findLibraryFiles, libraryCategories, type LibraryFile } from '../../shared/public-library'
+import { knowledgeFormat, knowledgeSharedCatalogError } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
+import { LibrarySharingPanel, type LibrarySharing } from './library-sharing'
 import styles from './library-catalog.css?raw'
 
-type Catalog = (refresh: boolean) => Promise<LibraryFile[]>
-type Request = { category?: number } | null
+type Service = LibrarySharing & { received: (refresh: boolean) => Promise<LibraryFile[]> }
+type Hover = { slot: number; x: number; y: number }
 type Props = {
   doc: Document
   active: () => boolean
-  load: Catalog
-  request: Request
-  open: (request: Request) => void
+  load: Service['received']
+  slot: number
+  close: () => void
+  upload: () => void
 }
-const options = ['全部', ...knowledgeSharedCategories]
 const pageSize = 50
+const catalogEvents = ['sherlock:knowledge-changed', 'sherlock:knowledge-shared-access-changed', 'sherlock:knowledge-shared-catalog']
+const validSlot = (slot: number) => Number.isInteger(slot) && slot >= information.slot && slot < stacks.length
 
-function Library({ doc, active, load, request, open }: Props) {
+function Library({ doc, active, load, slot, close, upload }: Props) {
   const [files, list] = useState<LibraryFile[]>()
   const [error, report] = useState('')
-  const [shelf, select] = useState(-1)
+  const [category, select] = useState<string>()
   const [query, type] = useState('')
   const [selected, mark] = useState('')
   const [limit, show] = useState(pageSize)
   const [revision, refresh] = useState(0)
   const search = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const visible = !!request
-  const matches = useMemo(() => findLibraryFiles(files ?? [], shelf, query), [files, shelf, query])
-  useLayoutEffect(() => {
-    if (!request) return
-    // Clicking a physical shelf always shows its contents without stale filters.
-    if (request.category !== undefined) { select(request.category); type('') }
-    search.current?.focus({ preventScroll: true })
-  }, [request])
+  const first = useRef(true)
+  const options = useMemo(() => libraryCategories(files ?? []), [files])
+  const matches = useMemo(() => findLibraryFiles(files ?? [], category, query), [files, category, query])
+  useLayoutEffect(() => { search.current?.focus({ preventScroll: true }) }, [])
   useLayoutEffect(() => {
     show(pageSize)
     results.current?.scrollTo(0,0)
-  }, [query, shelf, request])
+  }, [query, category])
   useLayoutEffect(() => {
-    if (!visible || !active()) { list(undefined); return }
-    let live = true
-    list(undefined)
-    report('')
-    load(revision > 0).then(rows => {
-      if (live && active()) list(rows)
-    }, error => {
-      if (live && active()) report(knowledgeSharedCatalogError(error).replace('他人共享', '公共知识库'))
-    })
-    return () => { live = false }
-  }, [visible, active, load, revision])
-  useLayoutEffect(() => {
-    if (!visible) return
-    const update = () => refresh(value => value + 1)
-    const events = ['sherlock:knowledge-changed', 'sherlock:knowledge-shared-access-changed', 'sherlock:knowledge-shared-catalog']
-    for (const name of events) doc.addEventListener(name, update)
-    return () => { for (const name of events) doc.removeEventListener(name, update) }
-  }, [doc, visible])
+    const win = doc.defaultView!
+    let sequence = 0
+    let pending = false
+    async function update(clear: boolean) {
+      if (!active()) return
+      const request = ++sequence
+      pending = true
+      if (clear) { list(undefined); report('') }
+      try {
+        const rows = await load(true)
+        if (request !== sequence || !active()) return
+        const names = libraryCategories(rows)
+        // Resolve a physical position once. A category insertion, rename or
+        // revocation must not point an open filter at a different name.
+        if (first.current) select(names[slot])
+        else select(old => old && names.includes(old) ? old : undefined)
+        first.current = false
+        mark(id => rows.some(file => file.id === id) ? id : '')
+        report('')
+        list(rows)
+      } catch (error) {
+        if (request !== sequence || !active()) return
+        list(undefined)
+        report(knowledgeSharedCatalogError(error))
+      } finally {
+        if (request === sequence) pending = false
+      }
+    }
+    const changed = () => { void update(true) }
+    const recheck = () => { if (!doc.hidden && !pending) void update(false) }
+    changed()
+    // Other publishers need not be on this device. Recheck while browsing,
+    // never while the panel is closed or the user is uploading a file.
+    const timer = win.setInterval(recheck, 30_000)
+    for (const name of catalogEvents) doc.addEventListener(name, changed)
+    win.addEventListener('focus', recheck)
+    return () => {
+      sequence++
+      win.clearInterval(timer)
+      for (const name of catalogEvents) doc.removeEventListener(name, changed)
+      win.removeEventListener('focus', recheck)
+    }
+  }, [slot, active, load, revision, doc])
 
   function preview(row: LibraryFile) {
     if (!active() || !files?.includes(row)) return
     const {id, name} = row
-    // File handles only travel between the trusted catalog and the existing
-    // right-pane preview. The reader checks the live share again on open.
     const event = new doc.defaultView!.CustomEvent('sherlock:knowledge-preview-file', {
       detail: { id, name }, cancelable: true,
     })
@@ -72,12 +94,8 @@ function Library({ doc, active, load, request, open }: Props) {
     report('')
     mark(id)
   }
-  function close() {
-    open(null)
-    doc.defaultView!.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
-  }
   function keys(e: React.KeyboardEvent) {
-    if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -95,26 +113,29 @@ function Library({ doc, active, load, request, open }: Props) {
       else search.current?.focus()
     }
   }
-  if (!request) return <button className="library-trigger" ref={trigger} type="button"
-    onClick={() => open({})} aria-haspopup="dialog">
-    <KnowledgeIcon name="search"/>查找公共文件
-  </button>
-  return <section role="dialog" aria-label="公共知识库" onKeyDown={keys}>
+  return <section role="dialog" aria-label="他人共享" onKeyDown={keys}>
+    <div className="library-header">
+      <strong>他人共享</strong>
+      <button type="button" onClick={upload}><KnowledgeIcon name="upload"/>上传共享</button>
+      <button type="button" aria-label="刷新他人共享" title="刷新" disabled={!files && !error}
+        onClick={() => refresh(n => n+1)}><KnowledgeIcon name="refresh"/></button>
+      <button type="button" aria-label="关闭他人共享" onClick={close}><KnowledgeIcon name="close"/></button>
+    </div>
     <div className="library-query">
       <KnowledgeIcon name="search"/>
-      <input ref={search} aria-label="搜索公共文件" placeholder="搜索文件名、共享者或格式" value={query}
+      <input ref={search} aria-label="搜索共享文件" placeholder="搜索文件名、共享者或格式" value={query}
         onChange={e => type(e.currentTarget.value)} autoComplete="off" spellCheck={false}/>
-      <button type="button" aria-label="关闭公共知识库" onClick={close}><KnowledgeIcon name="close"/></button>
     </div>
-    <div className="library-shelves" role="group" aria-label="书架">
-      {options.map((value, i) => <button key={value} type="button" aria-pressed={i-1 === shelf}
-        onClick={() => select(i-1)}>{value}</button>)}
-    </div>
+    {!!options.length && <div className="library-shelves" role="group" aria-label="书架">
+      <button type="button" aria-pressed={!category} onClick={() => select(undefined)}>全部</button>
+      {options.map(value => <button key={value} type="button" title={value} aria-pressed={value === category}
+        onClick={() => select(value)}><span>{value}</span></button>)}
+    </div>}
     {error && <p role="alert">{error} <button type="button" onClick={() => refresh(n=>n+1)}>重试</button></p>}
-    {!files && !error && <p role="status">正在查找公共文件…</p>}
+    {!files && !error && <p role="status">正在加载他人共享…</p>}
     {files && !matches.length && <p role="status">
-      {!files.length ? '还没有共享文件' : query.trim() ? '没有找到匹配的文件' : '这个书架暂时没有文件'}
-      {!!files.length && <button type="button" onClick={() => { select(-1); type('') }}>查看全部</button>}
+      {!files.length ? '暂时没有他人共享的文件' : '没有找到匹配的文件'}
+      {!!files.length && <button type="button" onClick={() => { select(undefined); type('') }}>查看全部</button>}
     </p>}
     {!!matches.length && <div className="library-results" ref={results} onScroll={e => {
       const area = e.currentTarget
@@ -123,55 +144,114 @@ function Library({ doc, active, load, request, open }: Props) {
       {matches.slice(0, limit).map(row => <button type="button" key={row.id} title={row.name}
         onClick={() => preview(row)} aria-current={row.id === selected}>
         <KnowledgeItemIcon format={knowledgeFormat(row.name)} tile />
-        <span><strong>{row.name}</strong><small>{row.owner} · {row.category}</small></span>
+        <span><strong>{row.name}</strong><small>{[row.owner, row.category].filter(Boolean).join(' · ')}</small></span>
       </button>)}
     </div>}
   </section>
 }
 
-// Keep this overlay outside the offline 3D document. The only incoming
-// scene action is a shelf number, never a document id, filename or path.
-export function mountLibraryCatalog(container: HTMLElement, active: () => boolean, load: Catalog) {
+// The trusted client owns both dialogs. The sandbox knows only shelf numbers.
+export function mountLibraryCatalog(container: HTMLElement, active: () => boolean, service: Service) {
   const doc = container.ownerDocument
+  const win = doc.defaultView!
   const host = doc.createElement('div')
   host.className = 'af-library'
   const style = doc.createElement('style')
   style.textContent = styles
-  host.append(style)
   const portal = doc.createElement('div')
-  host.append(portal)
-  container.append(host)
+  const tip = doc.createElement('span')
+  tip.className = 'af-library-tip'
+  tip.hidden = true
+  host.append(style, portal)
+  container.append(host, tip)
   const root = createRoot(portal)
   let disposed = false
   let generation = 0
   let visible = false
-  function open(request: Request) {
-    if (disposed || (request && !active())) return
-    visible = !!request
-    host.toggleAttribute('data-expanded', visible)
-    root.render(<Library key={generation} doc={doc} active={active} load={load} request={request} open={open}/>)
+  let hoverId = 0
+  let timer = 0
+  function unhover() {
+    ++hoverId
+    win.clearTimeout(timer)
+    tip.hidden = true
+    tip.textContent = ''
   }
-  function hide() { if (visible) open(null) }
-  function reset() { generation++; open(null) }
+  function hover(point: Hover | null) {
+    unhover()
+    if (!point || disposed || visible || !active() || !validSlot(point.slot) ||
+        !(point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return
+    const id = hoverId
+    const label = (text: string) => {
+      if (id !== hoverId || disposed || !active()) return
+      tip.textContent = text
+      tip.hidden = false
+      const { clientWidth: width, clientHeight: height } = container
+      const margin = tip.offsetWidth / 2 + 8
+      tip.style.left = Math.max(margin, Math.min(width - margin, point.x * width)) + 'px'
+      tip.style.top = (point.y * height + (point.y * height > 56 ? -42 : 18)) + 'px'
+    }
+    if (point.slot === information.slot) return label('上传共享')
+    if (point.slot === displayStand.slot) return label('他人共享')
+    timer = win.setTimeout(() => {
+      if (id !== hoverId || disposed || !active()) return
+      service.received(false).then(rows => label(libraryCategories(rows)[point.slot] ?? '他人共享'), () => label('他人共享'))
+    }, 125)
+  }
+  function open(slot?: number) {
+    if (disposed || (slot !== undefined && (!validSlot(slot) || !active()))) return
+    unhover()
+    visible = slot !== undefined
+    host.toggleAttribute('data-expanded', visible)
+    const stamp = ++generation
+    const current = () => !disposed && stamp === generation && active()
+    const browse = () => open(displayStand.slot)
+    const upload = () => open(information.slot)
+    const close = () => {
+      open()
+      win.requestAnimationFrame(() => portal.querySelector<HTMLButtonElement>('.library-trigger')?.focus({preventScroll:true}))
+    }
+    const manage = () => {
+      if (!current()) return
+      open()
+      win.dispatchEvent(new win.CustomEvent('sherlock:knowledge-open', { detail: { section: 'shared' } }))
+    }
+    if (slot === undefined) root.render(<div className="library-tools">
+      <button className="library-trigger" type="button" onClick={browse} aria-haspopup="dialog">
+        <KnowledgeIcon name="search"/>查找共享文件
+      </button>
+      <button type="button" aria-label="上传共享" title="上传共享" onClick={upload} aria-haspopup="dialog">
+        <KnowledgeIcon name="upload"/>
+      </button>
+    </div>)
+    else if (slot === information.slot) root.render(<LibrarySharingPanel key={stamp} service={service}
+      active={current} back={browse} close={close} manage={manage}/>)
+    else root.render(<Library key={stamp} doc={doc} active={current} load={service.received} slot={slot}
+      close={close} upload={upload}/>)
+  }
+  function hide() {
+    unhover()
+    if (visible) open()
+  }
   function away(event: Event) {
     if (!host.contains(event.target as Node)) hide()
   }
-  doc.addEventListener('sherlock:knowledge-identity-changed', reset)
-  doc.addEventListener('sherlock:knowledge-account-changed', reset)
+  doc.addEventListener('sherlock:knowledge-identity-changed', hide)
+  doc.addEventListener('sherlock:knowledge-account-changed', hide)
   doc.addEventListener('pointerdown', away, true)
-  open(null)
+  for (const name of catalogEvents) doc.addEventListener(name, unhover)
+  open()
   return {
-    lookup(category: number) {
-      if (Number.isInteger(category) && category >= -1 && category < knowledgeSharedCategories.length) open({category})
-    },
-    hide, reset,
+    lookup: open, hover, hide, reset: hide,
     dispose() {
       disposed = true
-      doc.removeEventListener('sherlock:knowledge-identity-changed', reset)
-      doc.removeEventListener('sherlock:knowledge-account-changed', reset)
+      unhover()
+      doc.removeEventListener('sherlock:knowledge-identity-changed', hide)
+      doc.removeEventListener('sherlock:knowledge-account-changed', hide)
       doc.removeEventListener('pointerdown', away, true)
+      for (const name of catalogEvents) doc.removeEventListener(name, unhover)
       root.unmount()
       host.remove()
+      tip.remove()
     },
   }
 }

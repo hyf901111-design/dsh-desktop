@@ -165,7 +165,29 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // identify or open a file. All file interactions stay in the native host.
   let shelfGesture = false
   if (!conversation) {
+    // The scene hit-tests the geometry. Keep even category names in the
+    // trusted desktop layer and only read the catalog on real interaction.
+    let hovered: number | undefined
+    const unhover = () => {
+      if (hovered !== undefined) send({ libraryHover: null, revision })
+      hovered = undefined
+    }
+    window.addEventListener('pointermove', event => {
+      if (!event.isTrusted) return
+      if (event.buttons || event.pointerType !== 'mouse' || !(event.target instanceof HTMLCanvasElement) ||
+          event.target.id !== 'view' || document.documentElement.dataset.odysseyVenue !== 'library') return unhover()
+      const slot = Number(event.target.dataset.libraryShelf)
+      if (!Number.isInteger(slot)) return unhover()
+      if (slot === hovered) return
+      hovered = slot
+      send({ libraryHover: { slot, x: event.clientX / innerWidth, y: event.clientY / innerHeight }, revision })
+    })
+    window.addEventListener('pointerout', unhover)
+    window.addEventListener('blur', unhover)
+    window.addEventListener('wheel', unhover, { passive: true })
+    window.addEventListener('odyssey:venue-home-opened', unhover)
     window.addEventListener('pointerdown', event => {
+      unhover()
       if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library') send({ libraryHide: true, revision })
     }, true)
     window.addEventListener('pointerup', event => {
@@ -579,6 +601,10 @@ export function mountDigitalOffice(
     }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
+    if (data?.libraryHover !== undefined) {
+      if (reading()) catalog?.hover(data.libraryHover)
       return
     }
     if (data?.libraryHide || Number.isInteger(data?.libraryLookup)) {

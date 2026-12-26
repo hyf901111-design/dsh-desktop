@@ -401,8 +401,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
           officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
             collection: session => clientTheaterCollection(doc, p.owner, session),
             open: openTheaterBook
-          }, (host, active) => mountLibraryCatalog(host, active, refresh =>
-            ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh })))
+          }, (host, active) => mountLibraryCatalog(host, active, {
+            received: refresh => ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh }),
+            add: file => ipcRenderer.invoke('knowledge:request', 'import-file', {
+              transferId: crypto.randomUUID(), path: filePath(file),
+            }),
+            publish: async (id, category) => {
+              await ipcRenderer.invoke('knowledge:request', 'share', { id, category })
+            },
+          }))
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)
