@@ -86,6 +86,28 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const enter = scene.getByRole('button', { name: '进入场景' })
     const header = side.locator('header h2')
     const chosen = () => home.getAttribute('data-selected')
+    const checkNames = async (left: string, center: string, right: string) => {
+      const row = await home.evaluate((el: HTMLElement) => {
+        const middle = (node: Element) => {
+          const rect = node.getBoundingClientRect()
+          return rect.x + rect.width / 2
+        }
+        const tabs = Array.from(el.querySelectorAll('#venue-options button'))
+          .sort((a, b) => middle(a) - middle(b))
+        const active = tabs[1]!
+        const preview = el.querySelector('[data-preview="' + active.getAttribute('data-venue') + '"]')!
+        return {
+          names: tabs.map((tab) => tab.textContent),
+          pressed: active.getAttribute('aria-pressed'),
+          offset: Math.abs(middle(active.querySelector('span')!) - middle(el)),
+          previewOffset: Math.abs(middle(preview) - middle(el)),
+        }
+      })
+      expect(row.names).toEqual([left, center, right])
+      expect(row.pressed).toBe('true')
+      expect(row.offset).toBeLessThan(1)
+      expect(row.previewOffset).toBeLessThan(1)
+    }
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
     const current = (title: string) =>
       expect.poll(() => header.innerText(), { timeout: 6000 }).toBe(title + '群聊')
@@ -93,11 +115,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
     await current('数字易方达')
     expect(await chosen()).toBe('office')
-    expect(await scene.locator('#venue-options button').allTextContents()).toEqual([
-      '餐厅',
-      '数字富凯',
-      '方达剧院',
-    ])
+    await checkNames('餐厅', '数字富凯', '方达剧院')
     await scene
       .locator('#venue-strip img')
       .evaluateAll(async (images: HTMLImageElement[]) => Promise.all(images.map((img) => img.decode())))
@@ -105,8 +123,10 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await shots('home')
     await scene.getByRole('button', { name: '上一个场景' }).click()
     expect(await chosen()).toBe('mcdonalds')
+    await checkNames('方达剧院', '餐厅', '数字富凯')
     await scene.getByRole('button', { name: '上一个场景' }).click()
     expect(await chosen()).toBe('theater')
+    await checkNames('数字富凯', '方达剧院', '餐厅')
     await shots('home-theater')
     // The selector uses the current client theme even before the first
     // visit. Neither a theme change nor a preview persists a selection.
@@ -175,6 +195,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await chosen()).toBe('office')
     await tab.keyboard.press('ArrowRight')
     expect(await chosen()).toBe('theater')
+    await checkNames('数字富凯', '方达剧院', '餐厅')
     expect(await persisted()).toBe('office')
     expect(await group.inputValue()).toBe('讨论草稿')
     await tab.keyboard.press('Enter')

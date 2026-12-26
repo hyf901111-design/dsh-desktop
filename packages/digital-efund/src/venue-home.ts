@@ -95,14 +95,20 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   // only while fully outside the viewport, including when swiping backwards.
   function draw(at: number) {
     position = at
-    for (const [i, { image }] of cards.entries()) {
+    for (const [i, { image, tab }] of cards.entries()) {
       const d = apart(i - at)
       const t = Math.min(1, Math.abs(d))
       const weight = t * t * (3 - 2 * t)
+      const fade = Math.max(0, 1 - Math.max(0, Math.abs(d) - 1) * 4)
       image.style.transform =
         'translate(-50%, -50%) translate3d(' + d * pitch + 'px,0,0) scale(' + (1 - 0.44 * weight) + ')'
-      image.style.opacity = String((1 - 0.28 * weight) * Math.max(0, 1 - Math.max(0, Math.abs(d) - 1) * 4))
+      image.style.opacity = String((1 - 0.28 * weight) * fade)
       image.style.filter = weight > 0 ? 'blur(' + weight * 3.5 + 'px)' : ''
+      // One label width per scene, using the model's position even mid-drag.
+      tab.style.translate = d * 100 + '%'
+      tab.style.setProperty('--emphasis', String(1 - weight))
+      tab.style.opacity = String(fade)
+      tab.style.pointerEvents = fade ? '' : 'none'
     }
   }
   function measure() {
@@ -120,7 +126,6 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     error.hidden = true
     index = wrap(next)
     dialog.dataset.selected = venues[index]!
-    options.style.setProperty('--choice', String(index))
     for (const [i, { tab }] of cards.entries()) {
       tab.setAttribute('aria-pressed', String(i === index))
       tab.tabIndex = i === index ? 0 : -1

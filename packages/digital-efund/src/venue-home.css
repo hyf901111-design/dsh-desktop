@@ -133,45 +133,42 @@
   transform: scale(0.95);
 }
 #venue-options {
-  display: flex;
+  display: grid;
+  justify-items: center;
+  width: calc(3 * var(--tab-width));
   position: absolute;
   top: var(--row);
   left: 50%;
   transform: translate(-50%, -50%);
 }
 #venue-options button {
-  position: relative;
+  grid-area: 1 / 1;
   white-space: nowrap;
   width: var(--tab-width);
   min-height: 44px;
-  font-weight: 540;
+  font-weight: calc(540 + var(--emphasis) * 110);
   line-height: 1.5;
   letter-spacing: 0.018em;
   font-size: var(--type);
-  color: var(--dim);
+  color: color-mix(in srgb, var(--ink) calc(var(--emphasis) * 100%), var(--dim));
+  transition: none;
 }
 #venue-options span {
-  transition: transform 0.24s;
+  transform: scale(calc(1 + var(--emphasis) * 0.17));
 }
-#venue-options button[aria-pressed='true'],
 #venue-options button:hover {
   color: var(--ink);
-}
-#venue-options button[aria-pressed='true'] span {
-  transform: scale(1.17);
-  font-weight: 650;
 }
 #venue-options::after {
   content: '';
   position: absolute;
-  left: calc(var(--tab-width) * 0.5);
+  left: 50%;
   top: calc(50% + 1.28 * var(--type));
   width: calc(2.25 * var(--type));
   height: clamp(3px, 0.45vw, 6px);
   border-radius: 12px;
-  transform: translateX(calc(var(--choice) * var(--tab-width) - 50%));
+  transform: translateX(-50%);
   background: currentColor;
-  transition: transform 0.32s cubic-bezier(0.22, 0.76, 0.28, 1);
   pointer-events: none;
 }
 #venue-home #enter-venue {
@@ -249,8 +246,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #venue-home *,
-  #venue-home button,
-  #venue-home #venue-options::after {
+  #venue-home button {
     transition: none;
   }
 }
