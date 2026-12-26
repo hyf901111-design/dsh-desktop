@@ -1,5 +1,5 @@
 import { Kit, PI, random, sides } from './kit'
-import { downlight, fronds, gold, print, slats, tree } from './props'
+import { downlight, fronds, gold, goldEmblem, print, slats, tree } from './props'
 
 const clay = 0x765446,
   cream = 0xf4eee9,
@@ -24,19 +24,7 @@ export function brandWall(k: Kit) {
     const x = i * 1.139
     mark.face(x, 0.185, 0.064, 1.87, 1.68, s.halo, 0xfff7ec, 2.04)
   }
-  // Stepped, shadowed edges give the gold mounting its depth from the side.
-  mark.face(-0.008, -0.043, 0.069, 2.856, 0.621, s.brand, 0x75674e, 0.49)
-  for (let j = 0; j < 13; j++)
-    mark.face(
-      0,
-      0,
-      0.074 + 0.0053 * j,
-      2.861,
-      0.621,
-      s.brand,
-      j === 12 ? 0xc59752 : j === 11 ? 0xf7daa5 : 0x826133,
-      j === 11 ? 1.44 : 0.83,
-    )
+  goldEmblem(mark.at(0, 0, 0.064))
   f.box(0, 2.933, 0, 3.822, 0.065, 0.175, clay, s.wood)
 }
 export function lobbyEnd(k: Kit) {

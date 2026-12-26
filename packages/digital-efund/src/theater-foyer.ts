@@ -1,39 +1,35 @@
-import * as T from 'three'
-import { Kit, PI, sides, TAU } from './kit'
-import { tree } from './props'
+import { Kit, PI, sides } from './kit'
+import { fronds, goldEmblem, tree } from './props'
 import { aluminium, graphite, ivory, maple, oak, stone, type TheaterArt } from './theater-art'
 import { levelAt, rows } from './theater-plan'
 
-function atrium(k: Kit) {
-  const s = k.surfaces
-  // A section through a small glass rotunda. The annular cap leaves the
-  // indoor tree and the circular bench visible from the overhead camera.
-  function band(y: number, r: number, inner: number, h: number, color: number, material: T.Material) {
-    const profile = [
-      [r, 0],
-      [r, h],
-      [inner, h],
-      [inner, 0],
-      [r, 0],
-    ].map(([x, height]) => new T.Vector2(x, height))
-    const ring = new T.LatheGeometry(profile, 64)
-    k.shape(ring, new T.Matrix4().makeTranslation(0, y, 0), color, material)
+// Keep the centre of the foyer and both door approaches completely clear.
+// The planted seat and low glass return share the stair guardrail line.
+function gardenSeat(a: Kit) {
+  const s = a.surfaces
+  const rail = a.at(2.257, 0.042, -2.707, -PI / 2)
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 1.671
+    rail.box(x, 0.51, 0, 1.662, 0.94, 0.026, 0xb8d8e2, s.glass)
+    rail.box(x - 0.831, 0.51, 0, 0.012, 0.94, 0.032, 0xdce7ec, s.etch)
+    rail.box(x, 0.07, 0, 1.67, 0.102, 0.069, aluminium, s.metal)
   }
-  k.cyl(0, 0.034, 0, 2.241, 0.08, stone, s.stone, 1, 64)
-  band(0.061, 2.253, 2.211, 0.043, aluminium, s.metal)
-  band(3.079, 2.19, 2.033, 0.041, ivory, s.light)
-  band(3.118, 2.314, 2.006, 0.111, graphite, s.paint)
-  band(3.226, 2.264, 2.066, 0.025, 0x393b3d, s.paint)
-  for (let i = 0; i < 20; i++) {
-    if (i === 0 || i === 19 || i === 9 || i === 10) continue
-    const p = k.at(0, 0, 0, ((i + 0.5) * TAU) / 20)
-    p.box(0, 1.588, 2.128, 0.663, 3.04, 0.031, 0xb6d3da, s.glass)
-    p.box(0.333, 1.588, 2.128, 0.018, 3.04, 0.036, 0xc5d6de, s.etch)
-    p.box(0, 0.134, 2.128, 0.664, 0.127, 0.055, aluminium, s.metal)
+  rail.box(0, 0.989, 0, 10.035, 0.038, 0.049, aluminium, s.metal)
+  const ledge = a.at(1.858, 0.043, -1.77, -PI / 2)
+  ledge.shadow(0, 0, 0, 7.19, 1.08)
+  ledge.slab(0, 0.181, 0, 6.58, 0.357, 0.623, 0.243, graphite)
+  ledge.slab(0, 0.351, 0, 6.636, 0.035, 0.673, 0.277, ivory, s.light)
+  ledge.slab(0, 0.424, 0, 6.746, 0.119, 0.748, 0.31, maple, s.wood)
+  for (const side of sides) {
+    ledge.slab(side * 0.755, 0.526, 0, 1.441, 0.104, 0.65, 0.124, 0xc6b7a1, s.fabric)
+    const bed = ledge.at(side * 2.422, 0.473, 0)
+    bed.slab(0, 0.072, 0, 1.803, 0.167, 0.709, 0.28, stone, s.stone)
+    bed.slab(0, 0.16, 0, 1.683, 0.013, 0.581, 0.23, 0x342d23)
+    for (let j = 0; j < 5; j++) {
+      const seed = 115 + side * 8 + j
+      fronds(bed.at((j - 2) * 0.306, 0.167, -0.03, j * 2.31, 0.38 + (j % 3) * 0.101), seed, 12)
+    }
   }
-  band(0.074, 0.923, 0.619, 0.372, graphite, s.paint)
-  band(0.434, 1.044, 0.595, 0.108, maple, s.wood)
-  tree(k.at(0, 0.077, 0, 0, 1.05), 47, 0xe9e7de)
 }
 
 export function foyer(k: Kit, art: TheaterArt) {
@@ -51,6 +47,9 @@ export function foyer(k: Kit, art: TheaterArt) {
   foyer.box(0, 2.211, 0, 4.72, 4.42, 0.493, stone, s.paint)
   foyer.box(0, 4.379, 0.081, 4.722, 0.091, 0.72, graphite)
   foyer.box(0, 4.312, 0.38, 4.541, 0.049, 0.056, ivory, s.light, 1.84)
+  for (const x of [-1.21, 0, 1.21])
+    foyer.face(x, 2.91, 0.249, 2.04, 2.599, s.halo, 0xfff3db, 1.16)
+  goldEmblem(foyer.at(0, 2.653, 0.251, 0, 1.11))
   const counter = foyer.at(0, 0.046, 1.651)
   counter.slab(0, 0.491, 0, 3.134, 0.941, 0.862, 0.369, oak, s.wood)
   counter.slab(0, 0.947, 0, 3.267, 0.095, 0.958, 0.442, stone, s.stone)
@@ -60,9 +59,13 @@ export function foyer(k: Kit, art: TheaterArt) {
     tablet.round(0, 0, 0, 0.581, 0.384, 0.072, 0.031, graphite)
     tablet.face(0, 0, 0.043, 0.534, 0.331, art.console)
   }
-  atrium(a.at(0, 0.024, -2.516))
-  a.slab(1.883, 0.229, 1.062, 0.739, 0.404, 2.16, 0.315, graphite)
-  a.slab(1.883, 0.445, 1.062, 0.784, 0.113, 2.271, 0.349, maple, s.wood)
+  gardenSeat(a)
+  // Flush metal inlays lead from the stair flights to the reception desk.
+  for (const side of sides) {
+    a.box(side * 1.29, 0.043, -1.73, 0.026, 0.004, 8.09, aluminium, s.metal)
+    for (let i = 0; i < 5; i++)
+      a.box(side * 1.287, 0.046, 1.778 - i * 1.564, 0.048, 0.004, 0.279, ivory, s.light, 1.36)
+  }
   for (let i = 0; i < 12; i++) {
     const h = ((i + 1) * height) / 12
     const z = landing - (11.5 - i) * 0.286

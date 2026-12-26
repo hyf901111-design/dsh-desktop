@@ -12,6 +12,24 @@ export const teal = 0x376d6c
 export const red = 0xbd6445
 const books = [0x244467, 0x348388, 0xffcb7d, 0xc24d34, 0xe1dabb, 0x385a72, 0xc17343, 0x537b84]
 
+// Position the base flush against the finished wall. The office and the
+// theatre use the same cut-out and the same stepped metallic profile.
+export function goldEmblem(mark: Kit) {
+  const s = mark.surfaces
+  mark.face(-0.008, -0.043, 0.005, 2.856, 0.621, s.brand, 0x75674e, 0.49)
+  for (let j = 0; j < 13; j++)
+    mark.face(
+      0,
+      0,
+      0.01 + 0.0053 * j,
+      2.861,
+      0.621,
+      s.brand,
+      j === 12 ? 0xc59752 : j === 11 ? 0xf7daa5 : 0x826133,
+      j === 11 ? 1.44 : 0.83,
+    )
+}
+
 function bladeGeometry() {
   const pos: number[] = [],
     uv: number[] = [],
