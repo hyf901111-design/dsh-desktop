@@ -85,6 +85,35 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },30000)
 
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('fits whole annual rows below the sticky heading and keeps free scrolling',async()=>{
+    const {request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FINANCIAL_PAIR,'utf8'))
+    const {observed,reader}=await pairedEvidence()
+    const {annualStatementOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const panel=annualStatementOffer(request,observed,reader).views.find(v=>v.id==='income-ledger')
+    const data={...panel.artifact,title:panel.description.slice(0,26)}
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),{rows:['ledger'],first:'original'})
+    await verify({data,output},async(f,_,width,page)=>{
+      const pane=f.locator('body>.market-table-wrap')
+      const settle=()=>pane.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))))
+      for(const height of [458,327,550,410]){
+        await page.setViewportSize({width,height})
+        await settle()
+        const edges=await pane.evaluate(node=>{
+          const rect=el=>el.getBoundingClientRect()
+          const a=rect(node.querySelector('th')).bottom,b=rect(node).bottom
+          const rows=[...node.querySelectorAll('tbody tr:not([hidden])')].map(rect).filter(r=>r.top<b-1&&r.bottom>a+1)
+          const selected=rect(node.querySelector('tr[aria-selected="true"]'))
+          return [Math.abs(a-rows[0].top),Math.abs(b-rows.at(-1).bottom),a-selected.top,selected.bottom-b]
+        })
+        expect(Math.max(...edges),JSON.stringify({width,height,edges})).toBeLessThanOrEqual(1)
+      }
+      await pane.evaluate(node=>{node.scrollTop=11})
+      await settle()
+      expect(await pane.evaluate(node=>node.scrollTop)).toBe(11)
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('keeps a live price ranking and a fixed annual margin on one page with the same real subjects',async()=>{
     const {observed,reader,companies}=await pairedEvidence()
     const {financialPagesOffer,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

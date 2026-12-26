@@ -330,6 +330,36 @@ export function refineComponentReadingFooter(html){
    prev.disabled=pane.scrollLeft<1
    next.disabled=pane.scrollWidth-pane.scrollLeft-pane.clientWidth<2
   }
+  // Distribute the last fraction of a row over a viewport of compact
+  // records. Keep natural heights for wrapping, short or custom tables.
+  // The initial reveal may precede this reader. Preserve the row index
+  // on resize without snapping trackpad scrolling or changing columns.
+  let rowGeometry='',rowPitch=0
+  const fitRows=()=>{
+   const area=pane.clientHeight-(table.tHead?.offsetHeight||0)
+   if(area<=0||!pane.clientWidth)return
+   const rows=table.querySelectorAll('tbody tr:not([hidden])')
+   const custom=!!table.querySelector('colgroup')
+   const geometry=[pane.clientWidth,area,rows.length,custom].join('/')
+   if(geometry===rowGeometry)return
+   rowGeometry=geometry
+   const before=pane.scrollTop,previous=rowPitch
+   rowPitch=0
+   pane.style.removeProperty('--reader-row-height')
+   if(custom||rows.length<5||rows.length>500)return
+   const natural=rows[0].offsetHeight
+   if(!natural||natural>34)return
+   const count=Math.floor(area/natural)
+   if(count<4||count>=rows.length||area/count>natural+5)return
+   for(const row of rows)if(row.offsetHeight!==natural)return
+   const prior=previous||natural
+   const index=Math.round(before/prior)
+   rowPitch=area/count
+   if(rowPitch>natural)pane.style.setProperty('--reader-row-height',rowPitch+'px')
+   const active=Array.prototype.findIndex.call(rows,r=>r.getAttribute('aria-selected')==='true')
+   const start=active<0?index:Math.max(active-count+1,Math.min(index,active))
+   pane.scrollTop=Math.round(start*rows[0].getBoundingClientRect().height)
+  }
   let userSelected=false,scheduled=false
   summary.addEventListener('click',()=>{userSelected=true})
   pane.addEventListener('scroll',updateControls,{passive:true})
@@ -363,6 +393,7 @@ export function refineComponentReadingFooter(html){
     const room=Math.max(0,Math.floor(free-1))
     grid.style.maxHeight=open?Math.min(cap,room)+'px':''
    }else grid.style.maxHeight=Math.min(cap,Math.max(54,Math.floor(space-minimum-2)))+'px'
+   fitRows()
    // On a resize or row change, reveal the record associated with the
    // readout below the sticky headers. Ordinary scrolling remains free
    // and the user's horizontal column group does not change.
@@ -393,7 +424,7 @@ export function refineComponentReadingFooter(html){
   }
   const observer=new ResizeObserver(resize)
   observer.observe(pane);observer.observe(table);observer.observe(document.body)
-  const invalidate=()=>{fittedWidth=-1;resize()}
+  const invalidate=()=>{fittedWidth=-1;rowGeometry='';resize()}
   new MutationObserver(invalidate).observe(table,{attributes:true,attributeFilter:['data-workbench-chart-view','data-table-rounded']})
   document.fonts?.ready.then(invalidate)
   new MutationObserver(show).observe(status,{childList:true,characterData:true,subtree:true})
@@ -454,6 +485,7 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
     body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
     body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
+    body .market-table-wrap table:not(:has(colgroup)) tbody tr{height:var(--reader-row-height,revert-layer)}
     body [data-row-reader]{flex:none;min-width:0}
     body[data-sherlock-market="table"]:has(>[data-row-reader]){overflow-y:auto!important}
     body[data-sherlock-market="table"]>.market-table-wrap:has(~ [data-row-reader]){flex-grow:0!important;min-height:var(--reader-minimum,0px)!important}
