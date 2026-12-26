@@ -5331,6 +5331,39 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await article.locator('h2 a').getAttribute('href')).toBe(data.items[i].url)
       }
       await toggle.click()
+      // A last row sitting behind the sticky rail cannot be reached by
+      // checking only the DOM or the unobstructed first button.
+      for(const w of [784,412]){
+        await page.setViewportSize({width:w,height:526})
+        await host.evaluate(b=>b.ownerDocument.defaultView.scrollTo(0,0))
+        const read=()=>article.evaluate(async row=>{
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+          const rail=document.querySelector('.journal-pages')
+          const floor=rail.getBoundingClientRect().top-(parseFloat(rail.style.getPropertyValue('--overlap'))||0)
+          const ceiling=row.querySelector('.byline-heading').getBoundingClientRect().bottom
+          const seen=[],clipped=[]
+          for(const btn of row.querySelectorAll('.journal-person button')){
+            const range=document.createRange()
+            range.selectNodeContents(btn)
+            const {top,bottom}=range.getBoundingClientRect()
+            if(bottom<=ceiling+1||top>=floor-1)continue
+            if(top<ceiling-1||bottom>floor+1)clipped.push(btn.textContent)
+            else seen.push(btn.textContent)
+          }
+          return {seen,clipped}
+        })
+        const all=new Set()
+        for(let p=0;p<12;p++){
+          const {seen,clipped}=await read()
+          expect(clipped).toEqual([])
+          expect(seen.length).toBeGreaterThan(0)
+          seen.forEach(x=>all.add(x))
+          if(w===784||all.size===people[i].length)break
+          await host.getByRole('button',{name:'下一屏'}).click()
+        }
+        expect([...all]).toEqual(people[i])
+      }
+      await host.evaluate(()=>window.scrollTo(0,0))
       for(const w of [928,620,230,312])await check(w)
       await article.evaluate(row=>window.scrollBy(0,row.getBoundingClientRect().top+244))
       await expect.poll(()=>toggle.evaluate(node=>{

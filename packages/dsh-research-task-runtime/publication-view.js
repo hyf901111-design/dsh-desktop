@@ -122,13 +122,17 @@ const css=`
  body[data-publications] .feed-copy[data-roster] .byline-heading{
   display:flex;align-items:center;gap:8px;order:-1;justify-content:space-between;
   border-bottom:1px solid var(--journal-rule);min-height:28px;background:var(--sherlock-bg);
-  position:sticky;top:calc(var(--journal-toolbar,36px) + 32px);z-index:1
+  position:sticky;top:calc(var(--journal-toolbar,36px) + 32px);z-index:1;
+  box-shadow:0 -6px 0 var(--sherlock-bg)
  }
  body[data-publications] .feed-copy[data-roster] .byline-heading strong{
   display:block;font-size:12px;font-weight:540;color:var(--journal-dim)
  }
  body[data-publications] .feed-copy[data-roster] .byline-people{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:2px 14px
+ }
+ body[data-publications][data-issue-pages] .feed-copy[data-roster] .byline-people{
+  row-gap:var(--name-gap,2px)
  }
  body[data-publications] .feed-copy[data-roster] .byline-people>span:not(.journal-person,[hidden]){display:contents}
  body[data-publications] .feed-copy[data-roster] .byline-heading .more{min-height:26px!important}
@@ -665,9 +669,49 @@ function publicationPages({body,articles,sections,toolbar,group,context,single,m
    const sticky=pinned.offsetHeight+(period?.offsetHeight||0)
    const bottom=rail.hidden?innerHeight:Math.min(innerHeight,rail.getBoundingClientRect().top)
    const cards=articles.filter(a=>!a.row.hidden).map(a=>a.row.getBoundingClientRect())
+   // Break a tall roster between lines, including when the last
+   // name wraps. Only inspect the list crossing the footer.
+   for(const a of articles){
+    if(a.row.hidden||!a.roster||!a.copy.hasAttribute('data-roster'))continue
+    const grid=a.copy.querySelector('.byline-people')
+    const bounds=grid.getBoundingClientRect()
+    if(bounds.top>=bottom||bounds.bottom<=bottom)continue
+    const line=a.authorsList.find(b=>b.parentElement.getBoundingClientRect().bottom>bottom)
+    if(!line)continue
+    const start=line.parentElement.getBoundingClientRect().top
+    const label=a.copy.querySelector('.byline-heading')
+    const lead=Math.max(sticky,parseFloat(getComputedStyle(label).top))+label.offsetHeight
+    const active=grid.contains(document.activeElement)&&document.activeElement.getBoundingClientRect().bottom>start
+    return {top,bottom,cards,sticky,line:start-lead,trim:active?0:Math.max(0,Math.ceil(bottom-start))}
+   }
    return {top,bottom,cards,sticky}
   }
   const trail=[]
+  // On the last screen the browser clamps a page turn to the document
+  // end. Leave just enough trailing space to clear a clipped name under
+  // the pinned heading, without reserving a blank page for short feeds.
+  const alignEnd=()=>{
+   if(innerHeight+scrollY<document.documentElement.scrollHeight-1||rail.style.marginTop)return
+   for(const a of articles){
+    if(a.row.hidden||!a.roster||!a.copy.hasAttribute('data-roster'))continue
+    const head=a.copy.querySelector('.byline-heading').getBoundingClientRect().bottom
+    const grid=a.copy.querySelector('.byline-people').getBoundingClientRect()
+    if(head<=grid.top||head>=grid.bottom)continue
+    const item=a.authorsList.find(b=>b.parentElement.getBoundingClientRect().bottom>head)
+    const box=item?.parentElement.getBoundingClientRect()
+    if(!box||box.top>=head-1||box.bottom>head+36)return
+    // If the last person in a roster would disappear, take up the
+    // final article's excess bottom padding instead, when available.
+    const last=articles.findLast(a=>!a.row.hidden).copy.getBoundingClientRect()
+    const slack=rail.getBoundingClientRect().top-last.bottom-4
+    const back=Math.ceil(head-box.top+1)
+    const gap=grid.bottom<=box.bottom+1&&back<=slack?-back:Math.ceil(box.bottom-head)
+    const dest=scrollY+gap
+    rail.style.marginTop=gap+'px'
+    window.scrollTo({top:dest,behavior:'instant'})
+    return
+   }
+  }
   const turn=direction=>{
    const before=scrollY
    const lastTurn=trail.at(-1)
@@ -676,33 +720,38 @@ function publicationPages({body,articles,sections,toolbar,group,context,single,m
     window.scrollTo({top:trail.pop().from,behavior:'instant'})
     return
    }
-   const {top,bottom,cards,sticky}=edge()
+   const {top,bottom,cards,sticky,line=0}=edge()
    const room=Math.max(36,bottom-sticky-26)
    // Let an oversized author list advance like a document. At an
    // ordinary page break, keep the next complete paper in view.
    let step=direction*room
    if(direction===1){
     const first=cards.find(r=>r.bottom>bottom+1)
-    if(first&&first.top-top>room*.28)step=first.top-sticky
+    if(line>room*.28)step=line
+    else if(first&&first.top-top>room*.28)step=first.top-sticky
    }else{
     const last=cards.findLast(r=>r.top<top-1)
     const first=last&&cards.find(r=>r.top>=last.bottom-room)
     if(first&&top-first.top>room*.28)step=first===cards[0]?-before:first.top-sticky
    }
    window.scrollBy({top:step,behavior:'instant'})
-   if(direction>0&&scrollY>before)trail.push({from:before,to:scrollY})
+   if(direction>0&&scrollY>before){
+    alignEnd()
+    trail.push({from:before,to:scrollY})
+   }
   }
   let frame=0
   const paint=()=>{
    frame=0
    if(rail.hidden)return
-   const {top,bottom,cards}=edge()
+   const {top,bottom,cards,trim}=edge()
    const first=cards.findIndex(r=>r.bottom>top+14)
    // Keep a stray line or border of the next article out of the
    // controls. Do not cover a focused record or a full title.
    const final=cards.findLast(r=>r.top<bottom)
    const overlap=final&&final.bottom>bottom+1?Math.ceil(bottom-final.top):0
-   const cover=overlap<=36&&!feed.contains(document.activeElement)?overlap:0
+   const cover=trim!==undefined?Math.min(trim,40):
+    overlap<=36&&!feed.contains(document.activeElement)?overlap:0
    rail.style.setProperty('--overlap',cover+'px')
    const last=cards.findLastIndex(r=>r.top<bottom-cover-18)
    const range=first<0||last<first?'':(first===last?(first+1):first+1+'–'+(last+1))+' / '
@@ -727,19 +776,24 @@ function publicationPages({body,articles,sections,toolbar,group,context,single,m
    // Recover the natural row heights, keeping month headers in the
    // measured gaps. Never make a layout decision from prior padding.
    let extra=0,previous=0
-   const rows=list.map(({row})=>{
+   const rows=list.map(({row,roster})=>{
     // Computed style serializes a rounded decimal, while layout uses
     // 1/64 px. Prevent alternating row heights on successive frames.
     const box=row.getBoundingClientRect(),pad=Math.round(parseFloat(getComputedStyle(row).paddingTop)*64)/64
     const gap=box.top-previous
     previous=box.bottom
-    extra+=2*(pad-8)
-    return {row,gap,content:box.height-2*pad,pad:8}
+    const grid=roster&&row.querySelector('[data-roster] .byline-people')
+    const style=grid&&getComputedStyle(grid)
+    const spaces=style?style.gridTemplateRows.split(' ').length-1:0
+    const packed=spaces?(2-parseFloat(style.rowGap))*spaces:0
+    extra+=2*(pad-8)-packed
+    return {row,gap,content:box.height-2*pad+packed,spaces,pad:8}
    })
    const key=[innerWidth,viewport,articles.map(a=>Number(a.row.hidden)).join(''),
-    ...rows.map((r,i)=>[r.gap+(i?0:scrollY),r.content])].join('/')
+    ...rows.map((r,i)=>[r.gap+(i?0:scrollY),r.content,r.spaces])].join('/')
    if(geometry===key)return
    geometry=key
+   rail.style.marginTop=''
    const needed=previous+scrollY-extra>viewport+16
    trail.length=0
    rail.hidden=!needed
@@ -753,6 +807,13 @@ function publicationPages({body,articles,sections,toolbar,group,context,single,m
    // change in breathing room, never truncate text to make a page fit.
    for(let i=0;i<rows.length;){
     const space=room-(i?pinned:rows[0].gap+scrollY)
+    // Reclaim only the space between name rows if this keeps the
+    // complete roster on screen. Never reduce a button's hit area.
+    const row=rows[i]
+    if(row.spaces&&row.content+8>space&&row.content+8-2*row.spaces<=space){
+     row.nameGap=Math.min(1,Math.floor((space-row.content-8)/row.spaces)+2)
+     row.content-=row.spaces*(2-row.nameGap)
+    }
     let content=0,fit=0,chosen=0,pad=8,best=Infinity
     for(let j=i;j<rows.length;j++){
      content+=rows[j].content+(i===j?0:rows[j].gap)
@@ -772,7 +833,9 @@ function publicationPages({body,articles,sections,toolbar,group,context,single,m
     if(chosen||fit)for(let j=i;j<i+count;j++)rows[j].pad=chosen?pad:14
     i+=count
    }
-   for(const {row,pad} of rows){
+   for(const {row,pad,nameGap} of rows){
+    const spacing=nameGap===undefined?'':nameGap+'px'
+    if(row.style.getPropertyValue('--name-gap')!==spacing)row.style.setProperty('--name-gap',spacing)
     const value=(Math.floor(pad*64)/64)+'px'
     if(row.style.getPropertyValue('--article-space')!==value)row.style.setProperty('--article-space',value)
    }
