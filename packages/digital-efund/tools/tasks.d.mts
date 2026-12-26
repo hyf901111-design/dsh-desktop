@@ -1,9 +1,10 @@
+import type { VenueId } from './seating.mjs'
 import type { EWork } from './ework.mjs'
 
 type SavedPart = { agent:{id:string; name:string}; answeredAt?:number }
 export type SavedOfficeJob = {
   job:{
-    id:string; officeSession:string; version?:string; offered?:boolean; text:string; target:string; source?:string; intent?:string
+    id:string; officeSession:string; venue:VenueId; version?:string; offered?:boolean; text:string; target:string; source?:string; intent?:string
     created:number; assignedAt?:number; reportedAt?:number; interventions?:{at:number}[]
     parts:SavedPart[]; discussion?:SavedPart[]
   }
@@ -22,6 +23,7 @@ export class Office {
     area?: {venue?: import('./seating.mjs').VenueId}
     presence?: { venue: import('./seating.mjs').VenueId; revision: number; allowed: import('./seating.mjs').VenueId[] }
   }
+  readonly venue: VenueId
   readonly version: string
   checkpoint?: (entry:SavedOfficeJob, active:boolean) => void
   restore(id:string, history:SavedOfficeJob[]): void

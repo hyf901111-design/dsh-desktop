@@ -38,7 +38,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
     serviceBindings: { HOSTED_GROUP_AI: { name: 'hosted', entrypoint: 'GroupKnowledgeInference' } } },
   { ...workerd, name: 'hosted', script: models.outputFiles[0].text,
     bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'fixture-provider-key' },
-    ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
+    // The complete synthetic matrix exercises more than 60 model calls on one fixture user.
+    ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 90, period: 60 } } },
     outboundService: async request => {
       assert.equal(request.url, 'https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions')
       const input = await request.json()
@@ -579,6 +580,31 @@ try {
   const spoken = await askContact(sharedRoom, '语音测试，无需本人回复。请分身用一句话介绍自己，最后说一会儿见。')
   assert.equal(spoken.text, '我是李栋的数字分身，负责核对资料。一会儿见。')
   assert.equal(spoken.senderName, '李栋的数字分身')
+  // The same two participants and the same IM room are deliberately reused.
+  // Check what actually reaches the model, not merely the renderer transcript.
+  const officeAsk = async (thread, text) => {
+    const item = { ...firstShared, id:randomUUID(), text, officeThread:thread }
+    await json(sharedPost('/digital-office/messages','asker',item))
+    await reply(item.id,sharedRoom.contactAssistant.id)
+    return { id:item.id, recent:sentToModel.at(-1).recent }
+  }
+  const officeThread = 'a'.repeat(64)
+  await json(sharedPost('/messages','asker',{ ...firstShared,id:randomUUID(),officeThread }),400)
+  await json(sharedPost('/digital-office/messages','asker',{ ...firstShared,id:randomUUID() }),400)
+  const inOffice = await officeAsk(officeThread,'富凯白板只写周三')
+  assert.deepEqual(inOffice.recent,[])
+  const note = { ...human, id:randomUUID(), text:'富凯本人补充', replyTo:inOffice.id }
+  await json(sharedPost('/messages','owner',note))
+  assert.deepEqual((await officeAsk('b'.repeat(64),'餐厅菜单上的安排')).recent,[])
+  assert.deepEqual((await officeAsk('c'.repeat(64),'剧院排片是什么？')).recent,[])
+  const returned = await officeAsk(officeThread,'继续核对刚才的日期')
+  assert.deepEqual(returned.recent.map(x=>x.speaker),['requester','assistant','owner'])
+  assert.equal(returned.recent[0].text,'富凯白板只写周三')
+  assert.equal(returned.recent.at(-1).text,note.text)
+  await askContact(sharedRoom,'普通聊天的安排是什么？')
+  assert.ok(!sentToModel.at(-1).recent.some(x=>/富凯白板|富凯本人|餐厅菜单|剧院排片|继续核对刚才/.test(x.text)))
+  await json(sharedPost('/digital-office/messages','owner',{...note,id:randomUUID(),officeThread}),400)
+  await json(sharedPost('/digital-office/messages','asker',{...firstShared,id:randomUUID(),officeThread:'invalid'}),400)
   await display('owner', null)
   await display('asker', null)
   const drain = () => json(request('/fixture-drain', 'asker'))

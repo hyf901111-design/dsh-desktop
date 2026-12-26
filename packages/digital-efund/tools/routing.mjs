@@ -16,7 +16,7 @@ export const busyWith = (job,id) => !job.paused &&
 // Publication is one local event per office session. Delivering to an IM
 // assistant always triggers a model turn, so only selected speakers get a
 // request. Never use a model (or private profile data) to pick a speaker.
-export function route({roster, jobs, text, mode, source, officeSession, members}) {
+export function route({roster, jobs, text, mode, source, officeSession, members, venue}) {
   ensure(source === 'team' || source === 'broadcast' || source === 'self','发言入口无效。')
   const self = roster.find(p => p.mine)
   ensure(self, '没有找到你的数字分身，请刷新成员后再试。')
@@ -28,7 +28,7 @@ export function route({roster, jobs, text, mode, source, officeSession, members}
   ensure(source !== 'self' || ids.includes(self.id),'请 @ 自己委派任务，或选择「和大家说」。')
   const targeted = roster.filter(p => !p.mine && ids.includes(p.id))
   const publicPost = !ids.length
-  const previous = jobs.filter(j => j.officeSession === officeSession && j.audience?.length)
+  const previous = jobs.filter(j => j.officeSession === officeSession && j.venue === venue && j.audience?.length)
   const last = previous.at(-1)
   const recent = new Map()
   for (const j of previous) for (const p of j.parts) recent.set(p.agent.id,j.created)

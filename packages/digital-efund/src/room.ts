@@ -71,12 +71,14 @@ export class Room {
       this.bubble.id = 'speaker-signal'
       this.bubble.innerHTML = sound
     } else this.pane = new MeetingPane(signal, (req) => this.handle(req))
-    if (desktop) window.addEventListener('odyssey:office-session', () => {
+    const clearConversation = () => {
       this.close()
       this.selected = this.viewed = ''
       this.starting = false
       this.findPerson = ''
-    }, { signal })
+    }
+    if (desktop) window.addEventListener('odyssey:office-session', clearConversation, { signal })
+    window.addEventListener('odyssey:office-venue', clearConversation, { signal })
     window.addEventListener(
       'keydown',
       (e) => {

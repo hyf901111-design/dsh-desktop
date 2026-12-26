@@ -34,6 +34,7 @@ type State = {
   organization: string
   area?: { id: string; name: string; venue?: Venue }
   presence?: Presence
+  venue?: Venue
   version: string
   jobs: Task[]
   syncing?: boolean
@@ -354,7 +355,7 @@ export function mountChat(
   async function call(data: Action): Promise<ClientResult> {
     const life = generation
     const response = desktop
-      ? await desktop.request(data)
+      ? await desktop.request({ ...data, fromVenue: venue })
       : await fetch('/office', {
           method: 'POST',
           credentials: 'omit',
@@ -1253,14 +1254,20 @@ export function mountChat(
   let connecting: Promise<void> | undefined
   async function enterVenue(next: Venue) {
     if (connecting) await connecting
-    if (state?.area && session) {
+    if (state && session) {
       // The old scene remains on screen until its replacement has a valid
       // roster. A failed load must never reveal the previous venue's cast.
       entering = true
       try {
         const result = await call({ action: 'enter-venue', venue: next })
-        if (!result.agents || result.area?.venue !== next) throw Error('场景名单未更新。')
-        apply(result)
+        if (!result.agents || (result.area?.venue ?? result.venue) !== next) throw Error('场景名单未更新。')
+        if (next !== venue) {
+          // Replace the conversation atomically. Rendering a signed-out
+          // state between two rooms would also erase the viewer's seat.
+          window.dispatchEvent(new Event('odyssey:office-venue'))
+          venue = next
+          reset({ ...result, session: result.session ?? session })
+        } else apply(result)
         if (view === 'preview' && !draft && !picking) view = 'chat'
         if (view !== 'closed') draw()
       } finally {

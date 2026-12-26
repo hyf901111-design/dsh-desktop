@@ -18,6 +18,7 @@ type Account = Pick<
 const actions = new Set([
   'attach',
   'sidebar',
+  'archive',
   'save-draft',
   'resume',
   'status',
@@ -58,7 +59,7 @@ function transport(account: Account, current: () => boolean): OfficeTransport {
           path === '/directory' ||
           path === '/assistant-sync/profile/athena%3Apersonal' ||
           /^\/history\?after=\d{1,16}$/.test(path)
-        const write = path === '/contacts/assistant-chat' || path === '/messages' || path === '/digital-office/presence'
+        const write = path === '/contacts/assistant-chat' || path === '/digital-office/messages' || path === '/digital-office/presence'
         if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
           return account.messagingRequest(path as MessagingCloudRoute, init, signal)
       }
@@ -77,7 +78,7 @@ type Session = {
   link: EWork
   ready: Promise<Office>
   office?: Office
-  loaded: Set<string>
+  loaded: Map<string, Set<VenueId>>
 }
 
 // One coordination session per signed-in account generation. Detaching a
@@ -110,7 +111,7 @@ export function createDigitalOffice(
       owner,
       generation,
       link,
-      loaded: new Set(),
+      loaded: new Map(),
       ready: Promise.resolve().then(async () => {
         const directory = await link.attach(id, venue)
         if (!current()) throw loggedOut()
@@ -146,44 +147,71 @@ export function createDigitalOffice(
           JSON.stringify(data).length > 1048576
         )
           return failure(400, '请求不完整。')
-        if (action === 'sidebar')
-          return { status:200, body:{ rows:storage?.().list(owner) ?? [] } }
         if (
           session &&
           (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
         )
           close()
+        if (action === 'sidebar') {
+          const venue = (data as {venue?:unknown}).venue ?? session?.office?.venue ?? 'office'
+          if (!isVenue(venue)) return failure(400,'场景无效。')
+          return { status:200, body:{ rows:storage?.().list(owner,undefined,venue) ?? [], venue } }
+        }
         if (!session && action !== 'attach') throw loggedOut()
         // Reopening a resident office must not remount a former member
         // from the cached session. Concurrent first loads share one request.
-        const input = data as { officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown }
-        const venue = input.venue === undefined ? 'office' : input.venue
+        const input = data as {
+          officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
+        }
+        const venue = input.venue === undefined
+          ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
+          : input.venue
         if (!isVenue(venue)) return failure(400, '场景无效。')
         const reopening = action === 'attach' && !!session?.office && !input.switching
         used = session ?? open(owner, id, venue)
         const office = await used.ready
+        if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        const opening = action === 'attach' || action === 'enter-venue'
+        if (input.fromVenue !== undefined && input.fromVenue !== office.venue && !opening)
+          return failure(409,'场景已切换，请重新打开。')
         const db = storage?.()
         const org = office.directory.orgId
-        const scope = db?.bind(owner,org,input.officeSession)
-        if (reopening || (action === 'attach' && office.directory.area && office.directory.area.venue !== venue))
-          await office.refresh(venue)
+        const entering = opening || action === 'refresh'
+        const current = entering ? venue : office.venue
+        const changedVenue = current !== office.venue
+        // Never create a blank history slot from a late draft, receipt or
+        // action for an unopened session. Entry may move the account's twin,
+        // so it must also originate from an attached native session.
+        const loaded = typeof input.officeSession === 'string' && used.loaded.get(input.officeSession)
+        if (db && ((!entering && (!loaded || !loaded.has(current))) || (action === 'enter-venue' && !loaded)))
+          return failure(409,'请先打开对应的办公室会话。')
+        if (action === 'enter-venue') await office.command(data)
+        else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
-        if (db && scope && !used.loaded.has(scope)) {
-          if (action !== 'attach') return failure(409,'请先打开对应的办公室会话。')
-          office.restore(scope,db.history(owner,org,scope))
-          used.loaded.add(scope)
+        if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
+        const scope = db?.bind(owner,org,input.officeSession,current)
+        if (db && scope) {
+          const rooms = used.loaded.get(scope) ?? new Set<VenueId>()
+          if (!rooms.has(current)) {
+            office.restore(scope,db.history(owner,org,scope,current))
+            rooms.add(current)
+            used.loaded.set(scope,rooms)
+          }
         }
+        if (action === 'archive') return {status:200,body:{archive:db?.archive(owner,org) ?? []}}
         if (action === 'save-draft') {
           if (office.version !== input.version) return failure(409,'成员已变化，请刷新后重新选择。')
           if (db && scope)
-            db.write(owner,org,scope,input.draft,{version:office.version,agents:office.directory.agents})
+            db.write(owner,org,scope,current,input.draft,{version:office.version,agents:office.directory.agents})
           return {status:200,body:{}}
         }
         if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
-        const body = action === 'attach' ? {
+        const body = opening || changedVenue ? {
           ...office.snapshot(), session:'client',
-          ...(db && scope && { rows:db.list(owner,org), savedDraft:db.draft(owner,org,scope) })
-        } : await office.command(data)
+          ...(db && scope && { rows:db.list(owner,org,current), savedDraft:db.draft(owner,org,scope,current),
+            hasLegacy:db.hasLegacy(owner,org) })
+        } : action === 'refresh' ? office.snapshot() : await office.command(data)
+        if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
         if (
           used !== session ||
           !account.authenticated ||

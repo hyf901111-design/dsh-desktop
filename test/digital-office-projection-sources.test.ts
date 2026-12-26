@@ -130,7 +130,8 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     throw Error(method)
   })
   const notes = vi.fn(() => ({ saved: { blocks: [{ type: 'paragraph', content: '周三加场' }] } }))
-  const history = vi.fn(() => [])
+  const list = vi.fn(() => [{ id: id(8), title: '观影群聊', updatedAt: 10 }])
+  const history = vi.fn(() => [{ job: { target: '*', created: 1, text: '剧院场次', parts: [] } }])
   const access = {
     rpc,
     allowed: (s: string) => s !== id(3),
@@ -139,7 +140,7 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     view: () => null,
     office: {
       projectionScope: () => 'org',
-      list: () => [{ id: id(8), title: '观影群聊', updatedAt: 10 }],
+      list,
       history,
     },
     hasResearch: (s: string) => s === id(5),
@@ -174,6 +175,12 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     kind: 'document',
     blocks: [{ text: '分享片单' }],
   })
+  expect(list).toHaveBeenCalledWith('profile', 'org', 'theater', true)
+  expect(await store.read({ kind: 'digital-office', id: id(8) })).toMatchObject({
+    kind: 'document',
+    blocks: [{ text: '剧院场次' }],
+  })
+  expect(history).toHaveBeenCalledWith('profile', 'org', id(8), 'theater')
   archived.push(id(0))
   await expect(store.read({ kind: 'conversation', id: id(0) })).rejects.toThrow('不可用')
   await expect(store.read({ kind: 'conversation', id: id(8) })).rejects.toThrow('不可用')
