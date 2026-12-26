@@ -1,11 +1,11 @@
-import {unitNavColumns} from './template-data-contract.js'
+import {unitNavColumns,defaultNavRanking} from './template-data-contract.js'
 import {installTableReader,tableReaderControls} from './source-table-reader.js'
 
 // Recognize only a complete unit-NAV table. No interpreting announcement
 // dates as observations, interpolating missing NAVs or guessing a share class.
 export function fundNavTable(html,encoded,model){
  const {data,reading,templateId}=model
- if(templateId!=='market.table'||reading||data.version!==1||data.type!=='market'||data.variant!=='table'||
+ if(templateId!=='market.table'||(reading&&!defaultNavRanking(data,reading))||data.version!==1||data.type!=='market'||data.variant!=='table'||
     data.exploration||data.rowLinks||html.includes('data-reading-composition=')||
     !Array.isArray(data.sources)||!['fund_nav','fund_basic'].every(api=>
       data.sources.some(s=>s?.label?.startsWith('Tushare · '+api+' ')))||

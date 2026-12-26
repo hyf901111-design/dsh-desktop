@@ -2,6 +2,8 @@ import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifa
 import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
+import {panelComposition,composeOutput} from '../packages/dsh-research-task-runtime/workbench-composition.js'
+import {compactHostDashboardHtml} from '../packages/dsh-research-task-runtime/html-artifact.js'
 import {fundNavScope,fundNavPages} from '../packages/dsh-research-task-runtime/workbench-fund-nav.js'
 import {singleBindingPlan,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
@@ -39,7 +41,24 @@ it.runIf(process.env.EWORK_VERIFY_FUND_NAV)('binds each real valuation and its p
  const {view,suggestion}=fundNavPages(scope,observed,reader)
  const bound=expandWorkbenchBindings(singleBindingPlan(view,suggestion),request,observed,reader)
  const data=bound.panels[0].artifact
- const retained=readTemplateModel(JSON.parse(acceptArtifactOutput(JSON.stringify(data))))
+ const output=acceptArtifactOutput(JSON.stringify(data))
+ const retained=readTemplateModel(JSON.parse(output))
+ // Exercise the same composition pass as the real workbench. An explicit
+ // “明细联动” used to replace the linked NAV table with an unrelated rank.
+ const layout=panelComposition(bound.panels[0],request,bound.panels)
+ expect(layout).toBeUndefined()
+ const fallback={rows:['lead','rank: name bar value'],first:'original'}
+ const before=composeOutput(output,fallback)
+ expect(readTemplateModel(JSON.parse(before)).reading).toEqual(fallback)
+ const preview=compactHostDashboardHtml(JSON.parse(before).html)
+ expect(preview).not.toContain('data-composition-runtime')
+ expect(preview).toContain('data-period-reader-style')
+ expect(readTemplateModel({...JSON.parse(before),html:preview}).data).toEqual(data)
+ for(const custom of [{...fallback,first:'composed'},{...fallback,metric:2},{...fallback,rows:['matrix']}]){
+   const html=compactHostDashboardHtml(JSON.parse(composeOutput(output,custom)).html)
+   expect(html).toContain('data-composition-runtime')
+   expect(html).not.toContain('data-period-reader-style')
+ }
  expect(retained.data.rows).toEqual(data.rows)
  const order=scope.codes
  expect(bound.panels).toHaveLength(1)

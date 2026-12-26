@@ -1,3 +1,4 @@
+import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {annualLevels} from './workbench-income-scope.js'
 import {filingTrends} from './filing-trends.js'
@@ -621,6 +622,9 @@ export function panelComposition(panel,request,neighbors){
  const kind=panel.publicData?.profile,variant=panel.artifact?.variant
  const possible=kind==='met-hourly'||panel.type==='chart'&&
   !['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&kind!=='crypto-activity'
+ // A valuation date selects all funds and their separate announcement
+ // dates. A generic ranking can only show one of them at a time.
+ if(panel.type==='market'&&defaultNavRanking(panel.artifact,plan))return
  if(!possible||!requestsWindow(request))return plan
  const first=/(?:先看|首先|第一眼|优先|默认).{0,5}(?:原图|原表|原始数据|原始明细)/u.test(request)?'original':'composed'
  return {...plan,rows:plan?.rows??['trace'],first:plan?.tabs?plan.first:first,brush:true}

@@ -34,6 +34,18 @@ export function unitNavColumns(data){
  return [...names]
 }
 
+// Older workbenches put the generic “明细” fallback on the typed
+// historical NAV comparison. Never replace a configured view, a metric,
+// a list of tabs or a table without both of the actual provider sources.
+export function defaultNavRanking(data,reading){
+ return reading?.first==='original'&&Object.keys(reading).length===2&&
+  Array.isArray(reading.rows)&&reading.rows.length===2&&reading.rows[0]==='lead'&&
+  reading.rows[1]==='rank: name bar value'&&!!unitNavColumns(data)&&
+  typeof data.note==='string'&&data.note.includes('按净值日期对齐，单位为元/份。')&&
+  Array.isArray(data.sources)&&['fund_nav','fund_basic'].every(api=>
+    data.sources.some(s=>typeof s?.label==='string'&&s.label.startsWith('Tushare · '+api+' ')))
+}
+
 // Only dimensions are relaxed for sourced generic tables. Other market
 // tables and native tables keep their scalar and text capacities.
 export function tableShapeIssue(data,{generic=false,maxColumns=TEMPLATE_LIMITS.tableColumns}={}){

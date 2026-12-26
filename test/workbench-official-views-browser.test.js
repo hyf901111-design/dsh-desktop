@@ -6557,7 +6557,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const {view,suggestion}=fundNavPages(scope,observed,reader)
     const bound=expandWorkbenchBindings(singleBindingPlan(view,suggestion),request,observed,reader)
     const data=bound.panels[0].artifact
-    const output=acceptArtifactOutput(JSON.stringify(data))
+    // Verify the saved result when available, including any generic reading
+    // attached after binding. Otherwise exercise the full composition pass.
+    const {composeOutput,panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const layout=panelComposition(bound.panels[0],request,bound.panels)
+    let output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),layout)
+    if(process.env.EWORK_VERIFY_SAVED_NAV){
+      const archived=JSON.parse(readFileSync(process.env.EWORK_VERIFY_SAVED_NAV,'utf8'))
+      expect(archived.prompt).toBe(request)
+      expect(archived.cards[0].status).toBe('completed')
+      output=JSON.stringify(archived.cards[0].output)
+    }
     const quotes=observed.filter(x=>x.args.api_name==='fund_nav').flatMap(x=>x.response.records)
     const date=s=>s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)
     const dates=[...new Set(quotes.map(q=>date(q.nav_date)))].sort()

@@ -60,8 +60,11 @@ export function researchHtmlText(html, { maxCharacters = 120_000 } = {}) {
 // their expandable detail. The signature avoids rewriting arbitrary model HTML.
 export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
-  html = enhanceComposition(refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html)))))
-  html = enhancePeriodTable(enhanceDatedTable(enhancePublications(html)))
+  html = refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html))))
+  // Some saved NAV comparisons carry an automatic, unconfigured ranking.
+  // Give the dated reader first refusal, preserving the original model.
+  const linked = html.includes('"columns":["净值日期",') && html.includes('"reading":') ? enhanceDatedTable(html) : html
+  html = linked !== html ? linked : enhancePeriodTable(enhanceDatedTable(enhancePublications(enhanceComposition(html))))
   html = enhanceCorporateActions(html)
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
