@@ -161,7 +161,8 @@ export function drawLocations(slot,ctx,land,options) {
  const head=el(body,'div','earth-heading')
  const heading=el(head,'strong','',result?'符合条件的震中':options.colors&&variable?'震中 · 点越大震级越高':'震中位置')
  if(band){
-  heading.textContent=band.id==='all'?'全球震中':band.label+' · '+band.hint
+  heading.textContent=band.id==='all'?'全球震中':options.ceiling&&band.id!=='other'?
+   '震源深度 '+band.label:band.label+' · '+band.hint
   if(band.id==='all')el(heading,'span','earth-key-label',' · 颜色表示深度')
  }
  const hits=result?.hits??indices
@@ -259,7 +260,7 @@ export function drawLocations(slot,ctx,land,options) {
   legend('未满足','faint')
   if(result.unknown.length)legend('缺测','unknown')
  }else if(band){
-  if(band.id==='all')el(key,'span','','浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
+  if(band.id==='all')el(key,'span','',options.ceiling?'震源深度 · 以 '+options.ceiling+' km 分组':'浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
   else el(key,'span','',indices.length+' 起事件')
  }else if(!options.colors)legend(entries.length+' 起事件')
  if(variable&&!options.colors){
@@ -314,7 +315,7 @@ export function drawLocations(slot,ctx,land,options) {
    heading.dataset.key='earth-guide'
    el(guide,'p','','在俯冲带，两块板块的接触面可以发生浅源地震。深源地震则发生在向下俯冲的板块内部。')
    el(guide,'p','','震级相同时，震源越深，地震波到震中地表的路程越长，震动通常越弱。')
-   el(guide,'p','hint','按 USGS 深度分组，70 和 300 km 计入较深一组。仅凭震中与深度无法判断单次地震与海沟的关系。')
+   el(guide,'p','hint',(options.ceiling?'按指定上限筛选，恰好 '+options.ceiling+' km 计入上限以内。':'按 USGS 深度分组，70 和 300 km 计入较深一组。')+'仅凭震中与深度无法判断单次地震与海沟的关系。')
    const href='https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth'
    const source=[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')===href)
    if(source){

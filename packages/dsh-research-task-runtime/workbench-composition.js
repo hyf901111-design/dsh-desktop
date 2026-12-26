@@ -5,7 +5,7 @@ import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers} from './depth-layers.js'
+import {depthLayers,depthReading,mapDepthCeiling} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
@@ -341,6 +341,8 @@ function measurementReading(panel,request){
  if(places&&!/(?:优先|首先|第一眼|重点|只看).{0,7}(?:散点|直方图|表格|震级分布|深度分布)/u.test(text)&&
    !/(?:分[为成]?|分别|单独).{0,6}(?:卡片|组件|张卡|两块)/u.test(text)){
   rows=['map']
+  const ceiling=mapDepthCeiling(intent)
+  if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value}
   // Offer the standard depth classes only on an unbounded map.
   // Custom cut points and numeric conditions have their own honest scales.
   if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?震/u.test(intent)&&
@@ -640,7 +642,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...(reading.depthFilter===true?{depthFilter:true}:{}),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

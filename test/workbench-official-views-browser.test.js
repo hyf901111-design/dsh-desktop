@@ -3280,6 +3280,42 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('keeps an inclusive depth ceiling and the requested quarter-hour cadence on the live USGS map',async()=>{
+    const request='想用 USGS 做个研究工作台，每隔一刻钟看看过去 24 小时里全球 4.5 级及以上地震。最多列最新 50 条，先从地图上看分布，点一下核对震级、深度和发生时间，有原始事件链接。能单独筛出深度在 10 公里以内的地震。'
+    const {views,note}=planningBindings(request)
+    expect(views).toHaveLength(1)
+    expect(views[0].publicData.intervalMinutes).toBe(15)
+    expect(panelComposition(views[0],request)).toMatchObject({rows:['map'],depthFilter:true,depthCeiling:10})
+    expect(note).toContain('≤ 10 km')
+    for(const more of ['限半径 30 公里以内。','东京周边 20 公里。','海沟附近。','另按 300 公里以内筛一次。'])
+      expect(planningBindings(request+more).views,more).toEqual([])
+    const manual=request.replace('每隔一刻钟','仅手动刷新，')
+    expect(planningBindings(manual).views[0].publicData.intervalMinutes).toBe(0)
+    const strict=request.replace('在 10 公里以内','小于 10 公里')
+    expect(panelComposition(planningBindings(strict).views[0],strict).rules.rows[0].op).toBe('lt')
+    await observation(request,'震源深度筛选',async({data,control,host,view})=>{
+      const within=[],beyond=[]
+      data.rows.forEach((row,i)=>{
+        const z=row[2]
+        if(Number.isFinite(z)&&z>=0)(z<=10?within:beyond).push(i)
+      })
+      for(const [group,indices] of [['within',within],['beyond',beyond],['all',data.rows.map((_,i)=>i)]]){
+        const button=control('earth-'+group)
+        expect(await button.locator('b').textContent()).toBe(String(indices.length))
+        if(!indices.length){expect(await button.isDisabled()).toBe(true);continue}
+        await button.click()
+        const actual=await host.locator('.earth-signal').evaluateAll(arr=>arr.map(a=>Number(a.dataset.row)))
+        expect(actual).toEqual(indices)
+        expect(await host.locator('.earth-time i').count()).toBe(indices.length)
+        const selected=await view()
+        expect(selected.depthBand).toBe(group==='all'?undefined:group)
+        const index=data.rows.findIndex(row=>row[data.exploration.identity]===selected.s)
+        expect(indices).toContain(index)
+        expect(await host.locator('a[slot="source-link-inspect"]').getAttribute('href')).toBe(data.rowLinks[index])
+      }
+    })
+  },65000)
+
   it('filters USGS epicentres by depth without losing event indices, the active article or keyboard order',async()=>{
     const request='工作台从地图看全球过去一天震级 4.5 以上的地震。海沟附近的深震和浅震有什么区别？按震源深度筛，点震中看 USGS 详情。'
     await observation(request,'全球地震与深度',async({data,control,view,host,width})=>{

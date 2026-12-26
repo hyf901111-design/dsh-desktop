@@ -1,3 +1,25 @@
+// A radius is geographic, a focal depth is an attribute of each
+// event. Keep the matched words so only this exact numeric clause
+// can be removed when checking for an unsupported geographic scope.
+export function mapDepthCeiling(raw){
+ if(typeof raw!=='string'||raw.length>2000)return
+ const text=raw.normalize('NFKC')
+ if(!/地图|震中分布|地理分布/u.test(text)||!/(?:筛|过滤|切换|挑出)/u.test(text)||
+    /(?:不想|不必|不要|不需要|不用|无需|不按|取消|去掉|(?<![区分辨])别).{0,10}(?:深度|筛|过滤|地图)|(?:分成|分为|分层|分组|或是|或者|也要|自定义|阈值|半径)/u.test(text))return
+ const hits=[...text.matchAll(/(?:震源)?深度\s*(?:在|为)?\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km)\s*(?:及?以内|之内)/giu)]
+ if(hits.length!==1)return
+ const value=Number(hits[0][1])
+ const rest=text.replace(hits[0][0],'')
+ if(!Number.isFinite(value)||value<=0||/(?:\d|[一二三四五六七八九十百])\s*(?:公里|千米|km)|以内|以外|之内|之外/iu.test(rest))return
+ return {value,rest}
+}
+
+export function depthReading(reading){
+ if(reading?.depthFilter!==true)return {}
+ const limit=reading.depthCeiling
+ return {depthFilter:true,...(Number.isFinite(limit)&&limit>0&&limit<1000&&Number(limit.toFixed(4))===limit?{depthCeiling:limit}:{})}
+}
+
 // Parse only declared, contiguous depth intervals. Keep the numeric
 // cut points, never an event count, as the user's viewing preference.
 export function depthLayers(text){

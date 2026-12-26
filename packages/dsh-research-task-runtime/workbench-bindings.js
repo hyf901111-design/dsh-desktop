@@ -999,6 +999,7 @@ function planningOptions(raw,observed){
  }
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
+  if(reading?.depthCeiling)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动地图，省略 compose。内置海岸线、点选震中、时间轴、震级与深度详情和 USGS 事件链接。保留所有查询结果，能单独切换到深度 ≤ '+reading.depthCeiling+' km 和超出该深度的事件。边界值归入前者。'}
   if(reading?.depthFilter)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的全球地图，省略 compose，直接提交。内置浅源、中源、深源切换、事件联动、USGS 详情和俯冲带深浅震说明。分界为 70 和 300 千米，仅按震源深度分组，不推断某事件距海沟的距离或成因。'}
   const primary=reading?.rows[0]
   if(primary?.startsWith('depth: ')){
@@ -1801,22 +1802,41 @@ export function initialAnnualContext(request,tools,raw,views){
   ].filter(Boolean).join('\n')}
 }
 
+// Only offer a single map when all the requested readings are
+// provided by the event feed. Leave regions, extra views, exports
+// and custom analysis to the ordinary planner.
+function eventMapScope(raw,view){
+ if(view?.id!=='usgs-earthquakes'||view.publicData?.requests?.length!==1)return
+ const reading=panelComposition(view,raw)
+ if(!reading?.depthCeiling||reading.first!=='composed'||reading.rows.length!==1||reading.rows[0]!=='map')return
+ const text=raw.normalize('NFKC').replace(/\s+/gu,'')
+ // Preserve additional requests such as a city radius, a regional
+ // breakdown, an alert or a custom map format.
+ const residue=text
+  .replace(/USGS|北京时间|UTC|全球|全世界|世界各地|地震目录|地震|震源深度|震中|震级|浅源|公里|千米|km|发生时间|发生时刻|时间|时刻|位置|经纬度|事件|来源|原始|链接|详情|地图|分布|深度/giu,'')
+  .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
+  .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[0-9.,。、;!?]/gu,'')
+ if(residue)return
+ return '按 USGS 发布的全球事件画可刷新地图。内置陆地轮廓和时间轴。保留最近 24 小时内请求的震级和条数范围，打开默认看全部，能单独查看深度 ≤ '+reading.depthCeiling+' km 的事件，点震中可核对震级、深度、发生时间和 USGS 事件链接。'
+}
 // A known observation query still needs a coverage decision and good
 // titles. Offer a small creation schema alongside the ordinary escape to
 // the catalogue. Never issue a query or infer results from this offer.
 export function initialObservationContext(request,tools,raw,views){
  if(views.length!==1||views[0].separate||!eligibleText(raw,true)||raw.length>360||
-    extraDelivery.test(raw)||explicitCards.test(raw)||separateReadings(raw)||
-    /页签|标签页|独立|多[屏页图栏]|叠加|两[页栏]|上下[方排]|分组|分区|通知|地图|提醒|分布|报告|方案|摘要|建议|文字|公式|二次计算|推送给|对比图|雷达|占比|数量|批量|警报|预警|图片|视频|链接到|保存到|先查|先看|确认后|核对后|暂缓|等我|仅供/u.test(raw))return
+    explicitCards.test(raw)||separateReadings(raw))return
+ const map=eventMapScope(raw,views[0])
+ if(!map&&(extraDelivery.test(raw)||/页签|标签页|独立|多[屏页图栏]|叠加|两[页栏]|上下[方排]|分组|分区|通知|地图|提醒|分布|报告|方案|摘要|建议|文字|公式|二次计算|推送给|对比图|雷达|占比|数量|批量|警报|预警|图片|视频|链接到|保存到|先查|先看|确认后|核对后|暂缓|等我|仅供/u.test(raw)))return
  const [view]=views
  const source=view.publicData
  if(!source||view.type!=='market'||source.profile!==view.id||!source.requests?.length||
-    !['met-hourly','github-repositories'].includes(view.id))return
+    !map&&!['met-hourly','github-repositories'].includes(view.id))return
  const reading=panelComposition(view,raw)
  if(reading?.first!=='composed'||reading.tabs)return
  const rows=reading.rows
  let scope
- if(view.id==='met-hourly'){
+ if(map)scope=map
+ else if(view.id==='met-hourly'){
   if(rows.length!==1||rows[0]!=='where'||!source.locations?.length||
      source.locations.length!==source.requests.length||source.requests.some(r=>r.source!=='met-weather')||
      !reading.rules||reading.rules.join!=='all'||requestsWindow(raw)||/[（(]/u.test(raw)||
