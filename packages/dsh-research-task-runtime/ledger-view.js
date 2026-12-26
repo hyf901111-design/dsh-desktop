@@ -48,8 +48,11 @@ export const ledgerStyle=`
 .ledger-source+.ledger-source,.ledger-audit>.hint{border-top:1px solid var(--rule)}
 .ledger-audit>.hint{padding:8px 0 6px;line-height:1.65}
 .ledger-note{font-size:12px;color:var(--muted);padding:8px 6px 0;line-height:1.55}
+.ledger-asof{display:flex;flex-wrap:wrap;gap:0 14px;overflow:clip}
+.ledger-asof span{position:relative;max-width:100%;text-wrap:pretty}
+.ledger-asof span+span::before{content:"";position:absolute;left:-8px;top:.75em;width:2px;height:2px;background:currentColor;border-radius:50%}
 .ledger-sources{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 14px}
-.ledger-note ::slotted(a){display:inline-block;color:var(--action);text-decoration:none;line-height:22px}
+.ledger-note ::slotted(a){display:inline-block;color:var(--action);text-decoration:none;line-height:24px}
 .ledger-note ::slotted(a:hover){text-decoration:underline}
 @container ledger (max-width:485px){
  .ledger-row,.ledger-head{padding:4px 5px;gap:6px}
@@ -97,7 +100,7 @@ export const ledgerStyle=`
  .ledger-source b{flex-basis:100%;margin:0}
 }
 `
-export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
+export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,compare,toggle}={}){
  const {node,el,btn,named,pick,fmt,pigment,scale,choose,navigate,d,measures,active,current,person,data}=ctx
  const {ledger,ticks,series}=d
  const at=ticks[current],ids=[person,peer],unit=u=>u==='%'?'百分点':u
@@ -112,63 +115,79 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
    minimumFractionDigits:2,maximumFractionDigits:2
   })
  }
- const area=el(panel,'div','ledger')
- const top=el(area,'div','ledger-strip')
- const delta=diff(pair(d))
- const who=delta>0?person:peer
- const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高出 '
- el(top,'span','ledger-metric',d.name)
- const summaryLine=el(top,'strong','',result)
- if(delta)el(summaryLine,'span','ledger-amount',number(Math.abs(delta),d)+' '+unit(d.unit))
- if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label+' × 100%')
- const head=el(area,'div','ledger-head')
- named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
- for(const i of ids){
-  const name=el(head,'span','ledger-name')
-  name.style.setProperty('--series',pigment(i))
-  el(name,'i')
-  const label=el(name,'span','',series[i].name)
-  if(series.length>2){
-   label.setAttribute('aria-hidden','true')
-   pick(name,series.map(s=>s.name),i,i===person?'第一项':'第二项',
-    j=>i===person?choose(j,current):selectPeer(j),'ledger-'+(i===person?'a':'b'))
-  }
+ const drawBar=(cell,i,v,lo,hi)=>{
+  if(!Number.isFinite(v)||!Number.isFinite(hi-lo)||hi===lo)return
+  const bar=el(cell,'span','ledger-bar')
+  const mark=el(bar,'i')
+  bar.style.setProperty('--series',pigment(i))
+  const zero=scale(0,lo,hi)*100,end=scale(v,lo,hi)*100
+  mark.style.left=Math.min(zero,end)+'%'
+  mark.style.width=Math.abs(zero-end)+'%'
+  if(lo<0)el(bar,'b').style.left=zero+'%'
  }
- const deltaTitle=el(head,'span')
- el(deltaTitle,'span','difference-label','差额 · ')
- el(deltaTitle,'span','','左减右')
- named(deltaTitle,'差额，左侧数值减去右侧数值')
- measures.forEach((m,j)=>{
-  const values=pair(m),u=m.unit
-  const gap=diff(values)
-  const row=btn(area,'ledger-row','',()=>selectMetric(j),'ledger-row-'+m.column)
-  row.setAttribute('aria-pressed',String(j===active))
-  const field=el(row,'span','ledger-field',m.name)
-  el(field,'small','',u)
-  const lo=Math.min(0,...values.filter(Number.isFinite)),hi=Math.max(0,...values.filter(Number.isFinite))
-  values.forEach((v,x)=>{
-   const cell=el(row,'span','ledger-value',v===null?'缺测':number(v,m))
-   if(v===null)return
-   const raw=source(ids[x])[m.column]
-   cell.title=exact(raw)+(String(raw).endsWith('%')?'':' '+(m.rawUnit??m.unit))
-   if(!Number.isFinite(hi-lo)||hi===lo)return
-   const bar=el(cell,'span','ledger-bar')
-   const mark=el(bar,'i')
-   bar.style.setProperty('--series',pigment(ids[x]))
-   const zero=scale(0,lo,hi)*100,end=scale(v,lo,hi)*100
-   mark.style.left=Math.min(zero,end)+'%'
-   mark.style.width=Math.abs(zero-end)+'%'
-   if(lo<0)el(bar,'b').style.left=zero+'%'
+ const area=el(panel,'div','ledger')
+ const multi=overview&&series.length>2&&data.columns[ledger.when]==='年报'&&data.columns[0]==='公司'&&
+  ledger.metadata.some(i=>/^(?:披露日|披露日期|公告日期)$/u.test(data.columns[i]))&&measures.length>=3&&
+  measures.some(m=>m.rate)&&ticks.every(t=>/^\d{4}$/u.test(t))
+ const switchMode=host=>{
+  const next=compare?'全部公司':'两两对比'
+  named(btn(host,'link filing-toggle',next,toggle,'filing-switch'),'切换到'+next)
+ }
+ let inspect=ids
+ if(multi&&!compare){
+  inspect=overview(area,ctx,{selectMetric,number,switchMode,drawBar})
+ }else{
+  const top=el(area,'div','ledger-strip')
+  const delta=diff(pair(d))
+  const who=delta>0?person:peer
+  const result=delta===null?'缺少同期数值':delta===0?'两者相同':series[who].name+'高出 '
+  el(top,'span','ledger-metric',d.name)
+  const summaryLine=el(top,'strong','',result)
+  if(delta)el(summaryLine,'span','ledger-amount',number(Math.abs(delta),d)+' '+unit(d.unit))
+  if(d.rate)el(top,'span','ledger-basis',d.rate.profit+' ÷ '+d.rate.label+' × 100%')
+  if(multi)switchMode(top)
+  const head=el(area,'div','ledger-head')
+  named(btn(head,'link','交换 ⇄',()=>choose(peer,current),'ledger-swap'),'交换对照顺序')
+  for(const i of ids){
+   const name=el(head,'span','ledger-name')
+   name.style.setProperty('--series',pigment(i))
+   el(name,'i')
+   const label=el(name,'span','',series[i].name)
+   if(series.length>2){
+    label.setAttribute('aria-hidden','true')
+    pick(name,series.map(s=>s.name),i,i===person?'第一项':'第二项',
+     j=>i===person?choose(j,current):selectPeer(j),'ledger-'+(i===person?'a':'b'))
+   }
+  }
+  const deltaTitle=el(head,'span')
+  el(deltaTitle,'span','difference-label','差额 · ')
+  el(deltaTitle,'span','','左减右')
+  named(deltaTitle,'差额，左侧数值减去右侧数值')
+  measures.forEach((m,j)=>{
+   const values=pair(m),u=m.unit
+   const gap=diff(values)
+   const row=btn(area,'ledger-row','',()=>selectMetric(j),'ledger-row-'+m.column)
+   row.setAttribute('aria-pressed',String(j===active))
+   const field=el(row,'span','ledger-field',m.name)
+   el(field,'small','',u)
+   const lo=Math.min(0,...values.filter(Number.isFinite)),hi=Math.max(0,...values.filter(Number.isFinite))
+   values.forEach((v,x)=>{
+    const cell=el(row,'span','ledger-value',v===null?'缺测':number(v,m))
+    if(v===null)return
+    const raw=source(ids[x])[m.column]
+    cell.title=exact(raw)+(String(raw).endsWith('%')?'':' '+(m.rawUnit??m.unit))
+    drawBar(cell,ids[x],v,lo,hi)
+   })
+   const value=el(row,'span','ledger-delta',gap===null?'—':number(gap,m,true))
+   if(u==='%'&&gap!==null)el(value,'small','','百分点')
+   row.title=m.rate?m.name+' = '+m.rate.profit+' ÷ '+m.rate.label+' × 100%':'选择'+m.name+'并核对原值'
   })
-  const value=el(row,'span','ledger-delta',gap===null?'—':number(gap,m,true))
-  if(u==='%'&&gap!==null)el(value,'small','','百分点')
-  row.title=m.rate?m.name+' = '+m.rate.profit+' ÷ '+m.rate.label+' × 100%':'选择'+m.name+'并核对原值'
- })
+ }
  const {income,profit,sales}=d.rate??{}
  const audit=el(area,'details','ledger-audit')
  const summary=el(audit,'summary')
  el(summary,'strong','',at+' · 核对'+d.name+'原值')
- for(const i of ids){
+ for(const i of inspect){
   const sourceRow=source(i)
   const line=el(audit,'div','ledger-source')
   el(line,'strong','',series[i].name)
@@ -193,7 +212,13 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric){
  // Reuse only host-validated links already present in this artifact.
  // In light DOM the normal trusted-click and destination checks still run.
  const footer=el(area,'div','ledger-note')
- if(data.asOf)el(footer,'div','ledger-asof',data.asOf)
+ if(data.asOf){
+  // Wrap provenance at a whole source or date, not midway through a year.
+  const asOf=el(footer,'div','ledger-asof')
+  for(const part of String(data.asOf).split(/\s*·\s*/u)){
+   if(part)el(asOf,'span','',part)
+  }
+ }
  const links=el(footer,'div','ledger-sources')
  const anchors=[...document.querySelectorAll('footer.market-footer a[href],.component-reading-footer a[href]')]
  const sources=Array.isArray(data.sources)?data.sources:[]

@@ -18,6 +18,7 @@ import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.
 import { connectDatedRows } from './dated-source-table.js'
 import { mountDatedConversion } from './dated-conversion.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
+import { drawFilingGroup, filingStyle } from './ledger-overview.js'
 import { drawLocations, locationStyle } from './location-view.js'
 import { drawDepthLayers, depthStyle } from './depth-view.js'
 import { landOutline } from './land-outline.js'
@@ -439,7 +440,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -611,7 +612,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let restoredView
  const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
- let ascending=false,expanded=false
+ let ascending=false,expanded=false,compareFilings=false
  const tableView=()=>rows.flatMap(line=>line.split(' | ')).find(word=>kind(word)==='matrix')
  const visibleColumns=()=>{
   const view=tableView()
@@ -744,6 +745,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(mapped)el(root,'style','',placeCss)
  if(available.includes('depth'))el(root,'style','',depthCss)
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
+ if(initial.ledger&&filingCss&&initial.series.length>2)el(root,'style','',filingCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
  if(countFields.length)el(root,'style','',shareCss)
  if(fractions)el(root,'style','',ratioCss)
@@ -849,7 +851,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Preserve the peer and comparison axis while inspecting the same
   // object in a different view. Never convert an absent item into a key.
   if(available.includes('scatter'))state.x=measures[axis]?.name
-  if(available.includes('pair')&&d.series[peer])state.p=identity(d.series[peer])
+  if((available.includes('pair')||d.ledger)&&d.series[peer])state.p=identity(d.series[peer])
+  if(compareFilings&&d.ledger&&d.series.length>2)state.compareFilings=true
   if(follow||followEndpoint)state.follow=true
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
@@ -2120,7 +2123,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       if(j===axis)axis=active
       active=j
       choose(person,current)
-     })
+     },{overview:filingView,compare:compareFilings,toggle:()=>{
+      compareFilings=!compareFilings
+      choose(person,current)
+     }})
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
       recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')),
       sort:r=>{recent=r;choose(firstPush())},
@@ -2285,6 +2291,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     moved=leftWindow?'所选事件已离开当前时段，现显示组内最新事件。':'原事件已离开该深度组，现显示组内最新事件。'
    }
   }
+  compareFilings=state.compareFilings===true&&!!d.ledger&&d.series.length>2
   peer=d.series.findIndex(r=>identity(r)===state.p)
   axis=measures.findIndex(m=>m.name===state.x)
   if(axis===active||axis<0)axis=active?0:1
@@ -2362,6 +2369,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  temperature:[',',drawTemperatureBand.toString(),',',JSON.stringify(bandStyle)].join(''),
  rain:[',',drawRainSchedule.toString(),',',JSON.stringify(rainWindowStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
+ filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels)].join(''),
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
@@ -2385,6 +2393,7 @@ export function enhanceComposition(html) {
     (tag.includes('"clock":0')&&tag.includes('下一小时降水量')?COMPOSITION_RUNTIME.rain:',undefined,undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
+    (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined,undefined,undefined,undefined')+
     (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+

@@ -963,6 +963,57 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       if(movement)await control(ledger).click()
       const labels=host.locator('.ledger-name>span')
       const names=metrics[0].series.map(s=>s.name)
+      if(names.length>2){
+        // Opening the annual comparison must expose every filing, even
+        // when the saved request did not name a particular pair.
+        const overview=host.locator('.filing-entry')
+        const pick=control('filing-metric')
+        const change=control('filing-switch')
+        expect(await overview.count()).toBe(names.length)
+        const first=await pick.inputValue()
+        const num=s=>Number.parseFloat(s.replaceAll(',',''))
+        for(const column of [2,5,6]){
+          const j=metrics.findIndex(m=>m.column===column),m=metrics[j]
+          await pick.selectOption(String(j))
+          const i=m.ticks.length-1
+          const levels=m.series.map(s=>s.values[i])
+          const order=names.map((name,index)=>({name,index,value:levels[index]})).sort((a,b)=>b.value-a.value)
+          expect(await overview.locator('.filing-name').allTextContents()).toEqual(order.map(r=>r.name))
+          for(const r of order){
+            const entry=control('filing-'+r.index)
+            const source=data.rows[m.ledger.members.get(r.name).get(m.ticks[i])]
+            const actual=num(await entry.locator('.filing-primary').textContent())
+            const diff=num(await entry.locator('.filing-change').textContent())
+            const factor=m.unit==='元'?1e8:1
+            expect(actual).toBeCloseTo(r.value/factor,m.rate?4:2)
+            expect(diff).toBeCloseTo((r.value-m.series[r.index].values[i-1])/factor,m.rate?4:2)
+            expect(await entry.locator('.filing-date').textContent()).toBe(source[data.columns.indexOf('披露日')])
+          }
+          expect(await host.locator('.filing-gap strong').textContent()).toContain(m.rate?'百分点':'亿元')
+        }
+        await control('filing-2').click()
+        for(const size of [220,312,366,514,660,width]){
+          await page.setViewportSize({width:size,height:416})
+          await expect.poll(()=>overview.evaluateAll(nodes=>nodes.every(n=>{
+            const root=n.getRootNode()
+            const box=q=>q.getBoundingClientRect()
+            const cols=[...root.querySelectorAll('.filing-cols>span')]
+            const fields=[...n.children]
+            const ok=fields.every((e,j)=>!e.offsetHeight||e.scrollWidth<=e.clientWidth+1&&
+              (!cols[j].offsetHeight||Math.abs(box(e).right-box(cols[j]).right)<1))
+            return ok&&(!cols.at(-1).offsetHeight||cols.at(-1).querySelector('small').offsetHeight>0)
+          }))).toBe(true)
+          expect(await control('filing-2').getAttribute('aria-pressed')).toBe('true')
+        }
+        await change.click()
+        expect(await labels.first().textContent()).toBe(names[2])
+        await change.click()
+        expect(await control('filing-2').getAttribute('aria-pressed')).toBe('true')
+        await pick.selectOption(first)
+        await control('filing-0').click()
+        await change.click()
+        await control('ledger-b').selectOption('1')
+      }
       for(const size of [230,285,312,385,width]){
         await page.setViewportSize({width:size,height:416})
         // Preserve complete names when they fit. On narrow cards keep a
