@@ -112,9 +112,13 @@ export function installMarketStudy(root,labels,type,options){
   const budget=Math.floor(win.innerHeight-top+plot.getBoundingClientRect().height-8)
   // Keep the axis labels separate when the entire component is short.
   // In still smaller frames the document can scroll beneath the chart.
-  const minimum=plot!==chart?184:plot.clientWidth>=320?110:126
+  const minimum=plot!==chart?184:type==='valuation'?106:plot.clientWidth>=320?110:126
   const reserve=Math.max(minimum,Math.min(278,Math.round(win.innerHeight*.38)))
-  const count=Math.max(1,Math.min(6,Math.floor((budget-reserve-head)/item)))
+  // A single row below a fixed header repeats the readout and hides
+  // changes over time. Keep neighbouring records in the room left by
+  // the axes. Never shrink a distribution below its six hit targets.
+  const nearby=Math.min(3,Math.floor((budget-minimum-head)/item))
+  const count=Math.max(1,nearby,Math.min(8,Math.floor((budget-reserve-head)/item)))
   const height=Math.ceil(head+Math.min(count*item,table.offsetHeight-table.tHead.offsetHeight))
   details.style.setProperty('--study-summary',bar+'px')
   details.style.maxHeight=height+'px'
@@ -165,7 +169,7 @@ export function installMarketStudy(root,labels,type,options){
   if(summary)summary.textContent=(type==='drawdown'?'净值与回撤':'估值')+'明细 · '+length+' 期'
   reveal()
   label.textContent=labels[start]+' – '+labels[end]
-  if(type==='valuation')summary?.appendChild(label)
+  if(type==='valuation'&&length!==labels.length)summary?.appendChild(label)
   for(const b of buttons){
    const key=b.getAttribute('data-'+type+'-range')
    const active=!locked&&end===labels.length-1&&(start===0?key==='all':Number(key)===length)
@@ -223,6 +227,8 @@ body[data-sherlock-market] .market-study details table{margin:0!important;min-wi
 body[data-sherlock-market] .market-study details>summary::before{top:50%!important;translate:0 -50%}
 body[data-sherlock-market] .market-study details tr[hidden]{display:none!important}
 body[data-sherlock-market] .market-study details tbody tr{cursor:pointer}
+body[data-sherlock-market] .market-study details td{padding-block:2px!important;font-variant-numeric:tabular-nums}
+body[data-sherlock-market] .market-study details tr[aria-current=true] td:first-child{box-shadow:inset 2px 0 var(--sherlock-chart-1)}
 body[data-sherlock-market] .market-study details td .study-date{max-width:100%;white-space:normal!important;overflow-wrap:anywhere;color:var(--terminal-link,var(--sherlock-text))!important;padding:0!important;border:0!important;background:transparent!important;font:inherit!important;text-align:left;min-height:24px!important;height:auto!important;cursor:pointer}
 body[data-sherlock-market] .market-study details td .study-date:hover{text-decoration:underline}
 body[data-sherlock-market] .market-study details td .study-date:focus-visible{outline:2px solid var(--sherlock-control-primary);outline-offset:1px}
@@ -230,6 +236,9 @@ body[data-sherlock-market] .market-study details tr[aria-current=true] td{backgr
 body[data-sherlock-market] .market-study details tr:hover td{background:var(--sherlock-control-bg)!important}
 body[data-sherlock-market] .market-study details>summary{position:sticky;top:0;z-index:3;padding-inline:4px;background:var(--sherlock-surface)!important}
 body[data-sherlock-market] .market-study details[open] th{top:var(--study-summary,32px)}
+@media(max-width:300px){
+ body[data-sherlock-market] .market-valuation-band.market-study details td{padding-block:1px!important}
+}
 @media(max-width:440px){
  body[data-sherlock-market] .market-study svg{height:clamp(126px,calc(100vh - 242px),225px)}
  body[data-sherlock-market] .market-study details :is(td,th){padding-inline:3px!important;font-size:11px!important}

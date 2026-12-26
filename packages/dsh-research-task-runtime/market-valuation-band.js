@@ -13,6 +13,7 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
  make(valuation,'i',' · ','study-separator')
  make(valuation,'span','当前 ','study-caption')
  const number=make(valuation,'b','')
+ make(readout,'i',' · ','study-separator')
  const interval=make(readout,'span','','valuation-bracket')
  const delta=make(readout,'span','','study-caption valuation-delta')
  legend.replaceChildren()
@@ -27,6 +28,9 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
  }
  const ns='http://www.w3.org/2000/svg',add=(name,attributes)=>{const el=document.createElementNS(ns,name);for(const [key,value] of Object.entries(attributes))el.setAttribute(key,String(value));svg.appendChild(el);return el}
  let count=labels.length,selected=labels.length-1,locked=null,layout
+ const annual=labels.every(label=>/^\d{4}$/u.test(label))
+ if(annual)root.classList.add('valuation-years')
+ if([...scale.querySelectorAll('b')].some(cell=>cell.textContent.length>7))scale.classList.add('wide-numbers')
  const range=()=>{if(locked){const start=labels.indexOf(locked.start),end=labels.indexOf(locked.end);return {start,length:end-start+1}}return {start:Math.max(0,labels.length-count),length:Math.min(count,labels.length)}}
  const grade=value=>value<bands.p10?'低于 P10':value<bands.p25?'P10–P25':value<bands.p50?'P25–P50':value<bands.p75?'P50–P75':value<bands.p90?'P75–P90':value===bands.p90?'P90':'高于 P90'
  // Keep the time buttons together for both old and new cards. The
@@ -43,14 +47,16 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
  const bins=make(root,'div','','valuation-distribution')
  bins.hidden=true
  svg.after(bins)
+ const setView=key=>{
+  for(const b of switches)b.setAttribute('aria-pressed',String(b.dataset.valuationView===key))
+  bins.hidden=key==='line'
+  svg.style.display=bins.hidden?'':'none'
+ }
  const switches=[['line','估值走势'],['distribution','区间分布']].map(([key,name])=>{
   const b=make(views,'button',name)
   b.type='button';b.dataset.valuationView=key;b.setAttribute('aria-pressed',String(key==='line'))
   b.addEventListener('click',()=>{
-   for(const other of switches)other.setAttribute('aria-pressed',String(other===b))
-   bins.hidden=key==='line'
-   svg.style.display=bins.hidden?'':'none'
-   draw();reveal()
+   setView(key);draw();reveal()
   })
   return b
  })
@@ -117,7 +123,10 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
   const {start,length}=range(),subset=values.slice(start,start+length),low=Math.min(...subset,bands.p10),high=Math.max(...subset,bands.p90),span=high-low||1,min=locked?.min??low-span*.08,max=locked?.max??high+span*.08
   layout=viewport(svg,['P10','P50','P90']);const {left,right,top,bottom}=layout
   const y=value=>bottom-(value-min)/(max-min)*(bottom-top),x=index=>layout.x(index,length)
-  svg.setAttribute('data-workbench-chart-view',JSON.stringify({min,max,start:labels[start],end:labels[start+length-1]}))
+  selected=Math.max(start,Math.min(start+length-1,selected))
+  svg.setAttribute('data-workbench-chart-view',JSON.stringify({
+   min,max,start:labels[start],end:labels[start+length-1],at:labels[selected],mode:bins.hidden?'line':'distribution'
+  }))
   svg.replaceChildren()
   for(const [a,b,role] of [['p10','p25','outer'],['p25','p75','middle'],['p75','p90','outer']]){const top=y(bands[b]),bottom=y(bands[a]);add('rect',{class:`valuation-band-${role}`,x:left,y:top,width:right-left,height:Math.max(0,bottom-top)})}
   // Keep all reference lines; label the median first when bands are very close.
@@ -132,13 +141,13 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
   }
   add('polyline',{class:'valuation-line',points:subset.map((value,index)=>`${x(index)},${y(value)}`).join(' ')})
   layout.dates(labels,start,length)
-  selected=Math.max(start,Math.min(start+length-1,selected));const xx=x(selected-start)
+  const xx=x(selected-start)
   add('line',{class:'valuation-crosshair',x1:xx,y1:top,x2:xx,y2:bottom});add('circle',{'data-refresh-key':'valuation:'+labels[selected],'data-refresh-value':values[selected],class:'valuation-dot',cx:xx,cy:y(values[selected]),r:3})
   const value=values[selected]
   if(!bins.hidden)distribution(start,length)
   markRow(selected)
   stamp.textContent=labels[selected];number.textContent=value+' '+unit
-  interval.textContent=' · '+grade(value)
+  interval.textContent=grade(value)
   delta.textContent='较中位数 '+vs(value)
   showRange(start,length,Boolean(locked&&start+length<labels.length))
   svg.dataset.selectedIndex=String(selected);svg.setAttribute('aria-label',readout.textContent+'；方向键切换时点')
@@ -164,7 +173,11 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
   if(!v||![v.min,v.max].every(Number.isFinite)||v.max<=v.min||typeof v.start!=='string'||typeof v.end!=='string')return
   const start=labels.indexOf(v.start),end=labels.indexOf(v.end)
   if(start<0||end<=start)return
-  locked=v;selected=end;draw()
+  const at=labels.indexOf(v.at)
+  locked=v
+  selected=at>=start&&at<=end?at:end
+  setView(v.mode==='distribution'?'distribution':'line')
+  draw();reveal()
  })
  draw();observe(svg,draw)
 }
@@ -178,6 +191,14 @@ export const VALUATION_BAND_CSS=MARKET_STUDY_CSS+`
 .valuation-crosshair{stroke:var(--sherlock-chart-crosshair);stroke-dasharray:3 3}
 .valuation-dot{fill:var(--sherlock-surface);stroke:var(--sherlock-chart-1);stroke-width:2}
 body[data-sherlock-market] .market-study .valuation-delta{margin-inline-start:auto}
+body[data-sherlock-market] .market-study .valuation-readout{column-gap:clamp(6px,2cqi,12px)}
+body[data-sherlock-market] .market-study .valuation-bracket{color:var(--sherlock-muted);padding-inline-start:8px;border-inline-start:1px solid var(--sherlock-border)}
+@media(max-width:305px){
+ body[data-sherlock-market] .market-study .valuation-readout{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline}
+ body[data-sherlock-market] .market-study .valuation-readout>span:nth-child(2){grid-row:2}
+ body[data-sherlock-market] .market-study .valuation-readout .valuation-bracket{border:0;padding:0;justify-self:end}
+ body[data-sherlock-market] .market-study .valuation-readout .valuation-delta{grid-column:2}
+}
 body[data-sherlock-market] .market-study .valuation-legend{white-space:normal;overflow:visible;line-height:16px;font-size:11px;color:var(--sherlock-muted)}
 .valuation-rank-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:4px 0}
 .valuation-scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-variant-numeric:tabular-nums}
@@ -186,7 +207,15 @@ body[data-sherlock-market] .market-study .valuation-legend{white-space:normal;ov
 .valuation-scale>div:nth-child(3){background:color-mix(in srgb,var(--sherlock-chart-2) 25%,transparent)}
 .valuation-scale b{display:block;color:var(--sherlock-text);font-size:12px;font-weight:500}
 @media(max-width:335px){.valuation-scale b{font-size:11px}}
+.valuation-scale>div+div{box-shadow:inset 1px 0 var(--sherlock-surface)}
 @media(max-width:256px){
+ .valuation-scale b{letter-spacing:-.025em}
+}
+@media(max-width:300px){
+ .valuation-scale.wide-numbers{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column}
+ .valuation-scale.wide-numbers>div:nth-child(3){grid-area:1/2/3/3;display:flex;flex-direction:column;justify-content:center}
+}
+@media(max-width:222px){
  .valuation-scale{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column}
  .valuation-scale>div:nth-child(3){grid-area:1/2/3/3;display:flex;flex-direction:column;justify-content:center}
 }
@@ -232,10 +261,21 @@ body .market-valuation-band button .bin-track::after{
 @media(max-width:470px){
  body .market-valuation-band .valuation-grade{display:none!important}
 }
+@media(min-width:402px) and (max-width:500px){
+ body .market-valuation-band.valuation-years .bin-last{display:block}
+ body .market-valuation-band.valuation-years :is(.valuation-bin,.bin-head){grid-template-columns:80px minmax(0,1fr) 62px 46px 51px;column-gap:6px}
+}
 @media(max-width:330px){
  body .market-valuation-band :is(.valuation-bin,.bin-head){
-  grid-template-columns:minmax(0,1fr) 44px 48px;column-gap:5px;padding-inline:4px!important;font-size:11px!important
+  grid-template-columns:67px minmax(0,1fr) 37px 41px;column-gap:4px;padding-inline:3px!important;font-size:11px!important
  }
+}
+@media(max-width:234px){
+ body .market-valuation-band .bin-head .bin-track{justify-content:flex-end}
+ body .market-valuation-band .bin-head .bin-track span:first-child{display:none}
+}
+@media(max-width:212px){
+ body .market-valuation-band :is(.valuation-bin,.bin-head){grid-template-columns:minmax(0,1fr) 42px 48px}
  body .market-valuation-band .bin-track,body .market-valuation-band .bin-head .bin-track{display:none}
 }
 @media(max-width:300px){

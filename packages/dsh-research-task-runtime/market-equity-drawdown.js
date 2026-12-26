@@ -66,7 +66,7 @@ export function equityDrawdownRuntime(labels,equity,benchmark,unit,viewport,obse
   root.dataset.mode=mode
   svg.dataset.selectedIndex=String(selected)
   svg.setAttribute('aria-label',readout.textContent+'。'+note.textContent+'。方向键切换时点')
-  svg.setAttribute('data-workbench-chart-view',JSON.stringify({mode,start:labels[start],end:labels[end]}))
+  svg.setAttribute('data-workbench-chart-view',JSON.stringify({mode,start:labels[start],end:labels[end],at:labels[selected]}))
   showRange(start,length)
   views.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.drawdownView===mode)))
  }
@@ -87,7 +87,8 @@ export function equityDrawdownRuntime(labels,equity,benchmark,unit,viewport,obse
   if(!v||!['equity','drawdown'].includes(v.mode))return
   const i=labels.indexOf(v.start),j=labels.indexOf(v.end)
   if(i<0||j<=i)return
-  start=i;end=selected=j;mode=v.mode;draw()
+  const at=labels.indexOf(v.at)
+  start=i;end=j;selected=at>=i&&at<=j?at:j;mode=v.mode;draw()
  })
  draw();observe(svg,draw)
 }

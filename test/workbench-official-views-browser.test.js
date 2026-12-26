@@ -2093,6 +2093,25 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await selectedVisible()).toBe(true)
         await page.setViewportSize({width,height:416})
         expect(await selectedVisible()).toBe(true)
+        if(!equity){
+          expect(await f.locator('details summary .study-range-label').count()).toBe(0)
+          for(const w of [225,270,312,734]){
+            await page.setViewportSize({width:w,height:418})
+            expect(await selectedVisible(),String(w)).toBe(true)
+            const fit=await f.locator('.market-study').evaluate(root=>{
+              const box=el=>el.getBoundingClientRect()
+              const head=box(root.querySelector('thead th'))
+              const area=box(root.querySelector('details'))
+              const rows=[...root.querySelectorAll('tbody tr')].map(box)
+              const full=rows.filter(row=>row.top>=head.bottom-1&&row.bottom<=Math.min(innerHeight,area.bottom)+1)
+              const scale=[...root.querySelectorAll('.valuation-scale b')]
+              return full.length>=(innerWidth>=310?3:2)&&
+                scale.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight<=18)
+            })
+            expect(fit,String(w)).toBe(true)
+          }
+          await page.setViewportSize({width,height:416})
+        }
         const range=f.locator('[data-'+prefix+'-range="20"]')
         expect(await range.innerText()).toBe(equity?'20期':'20年')
         expect(await bar.innerText()).not.toContain('1月')
@@ -2121,6 +2140,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await page.keyboard.press('ArrowDown')
         expect(await svg.getAttribute('data-selected-index')).toBe(String(point+3))
         expect(await f.locator('.market-study tr[aria-current=true] .study-date').innerText()).toBe(data.labels[point+3])
+        const restore=detail=>svg.evaluate((el,state)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail:state})),detail)
+        const picked=JSON.parse(await svg.getAttribute('data-workbench-chart-view'))
+        expect(picked.at).toBe(data.labels[point+3])
+        await svg.press('End')
+        await restore(picked)
+        expect(await svg.getAttribute('data-selected-index')).toBe(String(point+3))
         await svg.press('End')
         expect(await svg.getAttribute('data-selected-index')).toBe(String(data.labels.length-1))
         expect(await selectedVisible()).toBe(true)
@@ -2153,6 +2178,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const distribution=f.locator('[data-valuation-view="distribution"]')
           await distribution.click()
           const bars=f.locator('.valuation-bin')
+          const savedDistribution=JSON.parse(await svg.getAttribute('data-workbench-chart-view'))
+          await f.locator('[data-valuation-view="line"]').click()
+          await restore(savedDistribution)
+          expect(await distribution.getAttribute('aria-pressed')).toBe('true')
+          for(const w of [225,244,280,310,330,406,790]){
+            await page.setViewportSize({width:w,height:530})
+            expect(await bars.evaluateAll(list=>list.every(row=>{
+              const track=row.querySelector('.bin-track')
+              const cells=[...row.children].filter(c=>c.offsetWidth)
+              return track.offsetWidth>30&&cells.every(el=>el.scrollWidth<=el.clientWidth+1)
+            })),String(w)).toBe(true)
+          }
           const expected=Array.from({length:6},()=>[])
           const cutoffs=['p10','p25','p50','p75','p90'].map(k=>data.bands[k])
           data.values.forEach((value,i)=>{
