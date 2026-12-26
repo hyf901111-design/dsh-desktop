@@ -267,7 +267,55 @@ function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names):
 // matrix can settle a name. Keep record evidence literal. For a measurement
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
+// With the possessive explicitly present there is no boundary to
+// reconstruct. A single tone-identical character in an otherwise literal
+// measure may be resolved *only* from the complete current sheet. Never
+// combine this with an inferred row, qualifier, unit, or second edit.
+function measuredCell(a: NumericRequest, b: NumericRequest, names?: Names): NumericRequest | undefined {
+  if (a.changes.length !== 1 || b.changes.length !== 1 || a.groupAxis || a.unit || a.distribution ||
+      a.changes[0]!.op !== 'set' || a.changes[0]!.limit) return
+  const cue = a.locationCue
+  if (!a.joined && (!a.locator || !cue || cue.alternate || cue.link !== '的')) return
+  const at = (request: NumericRequest, target: string) =>
+    ({ ...request, changes: [{ ...request.changes[0]!, target }] })
+  if (!isDeepStrictEqual(at(a,''), at(b,''))) return
+  const split = (q: NumericRequest) =>
+    /^(\p{Script=Han}{2,16})的(\p{Script=Han}{3,16})$/u.exec(q.changes[0]!.target)
+  const x = split(a), y = split(b)
+  if (!x || !y || x[1] !== y[1]) return
+  const row = x[1]!, left = x[2]!, right = y[2]!
+  if (left.length !== right.length || /的/u.test(row + left + right)) return
+  const chars = [...left], other = [...right]
+  const index = chars.findIndex((v,i) => other[i] !== v)
+  // Polyphonic characters outside the difference can switch tone with
+  // context. Compare the changed syllable with tone and all base sounds.
+  const tone = gridSound(left)?.split(' ')
+  if (index < 0 || !tone?.[index] || chars.slice(index+1).join('') !== other.slice(index+1).join('') ||
+      tone[index] !== gridSound(right)?.split(' ')[index] ||
+      gridSound(left,false) !== gridSound(right,false)) return
+  if (!names) return a // preflight, both readings are retained for the resolver
+  const labels = [...names.records, ...names.measures, names.category ?? ''].filter(Boolean)
+  if (labels.length > 512 || names.records.filter(value => value === row).length !== 1) return
+  const heard = recordKey(left), anchor = recordKey(row)
+  if (!heard || !anchor || labels.filter(label => recordKey(label) === anchor).length !== 1) return
+  const choices = labels.filter(label => recordKey(label) === heard)
+  const literal = choices[0]
+  if (choices.length !== 1 || !literal || !names.measures.includes(literal) ||
+      (literal !== left && literal !== right)) return
+  // Check both surfaces for a longer literal heading or record.
+  const stem = (a.joined?.intro ?? cue!.lead) + row + (a.locator ?? '') + '的'
+  const end = a.joined?.verb ?? cue!.ending + cue!.verb
+  if (labels.some(name => name.length > 1 && name !== row && name !== literal &&
+      [left, right].some(word => (stem + word + end).includes(name)))) return
+  return at(a, row + '的' + literal)
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
+  if (first.kind === 'numbers' && second.kind === 'numbers' && (first.joined || first.locationCue) &&
+      first.changes[0]?.target !== second.changes[0]?.target) {
+    const resolved = measuredCell(first,second,names)
+    if (resolved) return names && resolved.joined ? joinedCell(resolved,names) : resolved
+  }
   if(abbreviatedRecords(first)||abbreviatedRecords(second)){
     if(first.kind!=='numbers'||second.kind!=='numbers')return
     return sharedMeasure(first,second,names)

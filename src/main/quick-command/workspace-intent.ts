@@ -17,7 +17,7 @@ import { slideControl, slideRequest, sameSection, literalFence } from './slide-r
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { addressedAccountingMetric, directSign, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
+import { addressedAccountingMetric, signedAdjustment, directSign, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -163,9 +163,21 @@ export function inquiryOnly(request:WorkRequest) {
     if (a || b) return !a || !b || (!a.pause && !b.pause) || !isDeepStrictEqual(a.plan,b.plan) ||
       !!request.readOnly || !!request.opening || !!request.following
   }
+  // Only the speaker's own first-person preface can precede a command.
+  // The two complete named adjustments, including the 把/将, sign and
+  // amount, have to agree. A request to inspect the sheet is still a read.
+  let preface = false
+  if (request.binding?.mode === 'spreadsheet' && request.local &&
+      /^我看一下表格?[，,]?[把将]/u.test(request.text) && !request.readOnly && !request.opening && !request.following) {
+    const pair = signedAdjustment(request.text, request.local)
+    const a = pair?.[0] ?? tableRequest(request.text)
+    const b = pair?.[1] ?? tableRequest(request.local)
+    preface = a?.kind === 'numbers' && !!a.addressedDelta && isDeepStrictEqual(a,b)
+  }
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
     let words=(controlWords(text)??text).replace(/\s+/gu,'')
+    if (preface) words=words.replace(/^我看一下表格?[，,]?(?=[把将])/u,'')
     // An explicit scalar question must stay read-only even when it is
     // outside the cell parser and a general planner proposes a write.
     if (request.binding?.mode === 'spreadsheet' &&

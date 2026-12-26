@@ -5058,6 +5058,54 @@ it.each([false,true])('binds a place suffix and urgency to just one confirmed ce
   const long=spokenMatrix([['站点','访问量'],['新城那边',32],['港湾',18]],rotated)
   expect(await long.say('把新城那边的访问量改成193')).toContain('193')
 })
+it.each([false,true])('verifies a single spoken syllable against an explicit row and a unique current measure, transposed %s',async rotated=>{
+  const base=[['仓库','预订量','退货量'],['河湾',11,8],['秋山',10,4]]
+  const f=spokenMatrix(base,rotated)
+  const say='快把秋山的预订量改成218。'
+  const other=say.replace('预订','预定')
+  await f.say(other,say)
+  expect(await f.say('秋山的预订量是多少')).toContain('218')
+  const byItem='麻烦帮忙把河湾这条的预订量改成76吧'
+  await f.say(byItem,byItem.replace('预订','预定'))
+  expect(await f.say('河湾的预订量是多少')).toContain('76')
+  const before=f.snapshot()
+  for(const peer of [other.replace('218','217'),other.replace('秋山','河湾'),other.replace('定','顶'),
+    other.replace('的',''),other.replace('改成','减'),other.replace('快把','如果把'),other+'先别改',
+    other.replace('预定','御定'),other.replace('秋山','秋衫'),other.replace('量','辆')]){
+    await expect(f.say(say,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['预定量','预订量','秋山的预定量','预定量改','秋衫']){
+    const conflict=spokenMatrix(base.map((row,i)=>[...row,i?3:name]),rotated)
+    const saved=conflict.snapshot()
+    await expect(conflict.say(say,other),name).rejects.toThrow()
+    expect(conflict.snapshot()).toEqual(saved)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('pairs a table preface with one explicit delta without promoting signs or narration, transposed %s',async rotated=>{
+  const base=[['站点','到货量','发货量'],['湖东',56,32],['新南',51,13]]
+  const f=spokenMatrix(base,rotated)
+  const text='我看一下表格，把湖东的到货量减17。'
+  const signed='我看一下表格把湖东的到货量-17'
+  await f.say(text,signed)
+  expect(await f.say('湖东的到货量是多少')).toContain('39')
+  const set='麻烦帮忙。把新南那条的发货量改成28就行。'
+  await f.say(set,set.replace('。',''))
+  expect(await f.say('新南的发货量是多少')).toContain('28')
+  const saved=f.snapshot()
+  for(const peer of [signed,signed.replace('-','+'),text.replace('减','加'),text.replace('17','7'),
+      text.replace('湖东','新南'),text.replace('到货','发货'),text.replace('把',''),text.replace('17','1 7'),
+      '他说'+text,'假如'+text,text+'算了',text+'是多少',text.replace('。','？')]){
+    await expect(f.say(signed,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  await expect(f.say(set,set.replace('帮忙','帮忙取消'))).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('requires a spoken delta and an unambiguous named axis before an arithmetic sign, rotated %s',async rotated=>{
   const axis=rotated?'列':'行'
   const rows=[['区域','进货量','签收量'],['东港',310,420],['北苑',148,165]]

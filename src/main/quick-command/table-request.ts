@@ -112,8 +112,12 @@ function recipientDelta(input: string, confirm = false) {
   if (!/[给把将]/u.test(input) || input.length > 80) return
   const normalized = input.normalize('NFKC')
   if (/\d\s+\d|[\r\n]/u.test(normalized)) return
+  // Keep the table preface as part of the verified address. The
+  // following 把/将 and an explicit verb in one reading are mandatory.
   const text = normalized.replace(/ /gu,'')
-  const intro = /^(?:麻烦你?|请你?)?(?:帮忙|赶紧|快点?|马上|立刻)?[把将]/u.exec(text)?.[0]
+    .replace(/^(我(?:看一?下|在看|正看)表格?),(?=[把将])/u,'$1')
+  const intro = /^我(?:看一?下|在看|正看)表格?[把将]/u.exec(text)?.[0]
+    ?? /^(?:麻烦你?|请你?)?(?:帮忙|赶紧|快点?|马上|立刻)?[把将]/u.exec(text)?.[0]
     ?? (confirm ? /^(?:麻烦你?|请你?)?(?:帮我|替我|给我)[把将]/u.exec(text)?.[0] : undefined)
   const given = /^(?:请你?|麻烦你?|帮我)?给/u.exec(text)?.[0]
   if (!intro && !given) return
@@ -122,7 +126,7 @@ function recipientDelta(input: string, confirm = false) {
   if (!match) return
   const [,row,qualifier = "",metric,op,digits,counter,ending] = match
   if (counter && !(confirm && intro)) return
-  if (intro ? !confirm && !qualifier && !/帮忙|赶紧|快|马上|立刻/u.test(intro) : qualifier || ending) return
+  if (intro ? !confirm && !qualifier && !/帮忙|赶紧|快|马上|立刻|^我.*表/u.test(intro) : qualifier || ending) return
   // 直接 modifies an explicit 给…加/减 request. Retain it in the
   // address until the live sheet can exclude a longer literal heading.
   const labels = row! + (given ? metric!.replace(/^(.{2,})直接$/u,'$1') : metric!)
@@ -335,9 +339,11 @@ function spokenAmount(input: string) {
   if (!/[把将给]/u.test(input) || input.length > 96) return
   const normalized = input.normalize('NFKC')
   if (/[\r\n]|\d\s+\d/u.test(normalized)) return
-  const words = normalized.replace(/ /gu,'')
+  const original = normalized.replace(/ /gu,'')
+  const words = original
+    .replace(/^((?:请你?|麻烦你?)?帮忙)[。!,](?=[把将])/u,'$1')
   const match = /^(?:[嗯啊哎诶唉嘿哦],?)?((?:请你?|麻烦你?)?(?:帮我|替我|给我|帮忙|赶紧|快点?|马上|立刻|劳驾)?[把将给]\p{Script=Han}{4,48}?(?:改[成为到]|设[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[零一二三四五六七八九十两百千\d]{1,9})(?:就好|就行|即可)?[嘛呗啦啊呀吧哦]?[。!]?$/u.exec(words)
-  if (!match || match[1] === words.replace(/[。!啊呀吧哦]+$/u,'')) return
+  if (!match || match[1] === original.replace(/[。!啊呀吧哦]+$/u,'')) return
   return match[1]
 }
 
