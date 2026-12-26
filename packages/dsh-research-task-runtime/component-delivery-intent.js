@@ -264,7 +264,17 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       /(?:可以|可|能|支持|让我)(?:直接|自己)?在(?:曲线|折线|表格|图表?|列表)(?:里|内|中|上)?(?:选择|点选|定位|切换|筛选|拖选)(?:不同|任意|各个)?(?:期限|日期|交易日|区间|品种|月份|项目|指标|系列)/u.test(request)&&
       /(?:每天|每日|每周|每月|定期|(?:数据|数据公布|公布|发布|披露|开市|收盘)(?:之后|后|时))\s*(?:要|请)?(?:能|可以)?(?:跟着|自动|及时|同步|定时)?(?:更新|刷新)/u.test(request)
     )
+  // A new comparison *page* with an explicit chart-to-record interaction
+  // is a board request in the research composer. Neither a comparison on
+  // its own nor a slide, a file, a code sample or an existing page is one.
+  const linkedComparison=pageRequest&&
+    !/(?:介绍|说明|教程|话术|讲稿|提纲|示意|截图|设计稿|原型|海报|摘要|文章|封面|插画|幻灯|表述|目录|代码|已有|原来|上次|现成|下载|发给|发送|程序|取消|停止|暂不|先不|不要|禁止|问一下|先别|(?:不(?:用|要|需要)?|无需|不必|无法|不能|别)(?:再|做|让)?(?:联动|联查|点击|点选|框选|选择|拖动)|[？?]|Excel|Word|CSV|PDF|React|JSX|PPT)/iu.test(request)&&
+    /(?:20\d\d|19\d\d|逐[时日月年]|每[时日月年]|时间范围|日期|月份|年份|年度|近[一二三四五六七八九十\d]+[天周月年])/u.test(request)&&
+    /(?:趋势|曲线|走势|折线|图中|图上|图形|图表|时间轴|排名|地图|热力图|柱图|柱状图)/u.test(request)&&
+    /(?:原表|详情|明细|原始值|原值|数据表|记录|读数)/u.test(request)&&
+    /(?:联动|联查|点选|框选|点击|选(?:择|个|定)?(?:日期|时间|年份|月份|时刻)|拖动(?:时间|日期|游标|滑块))/u.test(request)
   function researchPage(action){
+    if(linkedComparison&&/^(?:(?:请|麻烦|帮我|给我|替我|为我)\s*)*(?:做|搭|建|创建|新建|搭建|生成|制作)\s*一页\s*(?:[\p{L}\d .·+-]{1,36}?(?:对照|对比|比较|分析|趋势|走势|复盘|跟踪)|(?:对照|对比|比较|分析|复盘|跟踪)[\p{L}\d .·+-]{1,36})(?:吧|即可)?$/u.test(action))return true
     return pageRequest&&(
       /^(?:(?:请|麻烦|帮我|给我|替我|我想)\s*)*在?研究(?:(?:应用|区|模式)[里中内上]?|[里中内上])\s*(?:帮我|给我)?(?:建|搭|做|新建|创建|生成|搭建)一?[个张页][\p{L}\d ·+.-]{1,36}?页(?:面)?(?:吧|即可)?$/u.test(action)||
       /^(?:(?:请|麻烦|帮我|给我|替我)\s*)*(?:我?想要|我需要|我要|希望有|建|搭|做|新建|创建|生成|搭建)(?:一[个张页]|个|张)[\p{L}\d ·+.-]{0,38}研究页(?:面)?(?:吧|即可)?$/u.test(action))

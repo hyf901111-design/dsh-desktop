@@ -34,6 +34,26 @@ it('routes requested research pages and interactive data briefs only on the rese
  for(const raw of read)for(const run of [classify,renderer])expect(run(raw,'research'),raw).toBeNull()
 })
 
+it('recognizes a new dated comparison page with linked records only in research',()=>{
+ const funds='做一页公募基金对比，000001.OF、110022.OF、161725.OF 在 2025 年 8 月每天的单位净值，走势和明细联动，带上简称和公告日。缺报留空。'
+ const rain='请搭一页各地降水对照，过去30天走势和逐日明细联动。'
+ const trade='帮我创建一页出口分析，点击2024年的柱状图查看当月记录。'
+ for(const parse of [classify,renderer]){
+  for(const raw of [funds,rain,trade]){
+   expect(parse(raw,'research'),raw).toMatchObject({kind:'workbench',request:raw})
+   expect(parse(raw,'creation')?.kind).not.toBe('workbench')
+   expect(parse(raw,'document')?.kind).not.toBe('workbench')
+  }
+  for(const raw of [
+   rain.replace('联动','暂时不用联动'),rain.replace('联动','无法联动'),
+   rain.replace('联动',''),rain.replace('请搭一页','查看现有的'),funds+'导出 CSV。',
+   funds+'用 PPT 展示。',funds+'做成研究报告。',funds+'只修改现有的组件。',
+   '能不能'+rain+'？',rain+'先别操作。',rain.replace('过去30天','').replace('逐日',''),
+   '做一页降水对比，过去30天按地点列出逐日明细。'
+  ])expect(parse(raw,'research')?.kind,raw).not.toBe('workbench')
+ }
+})
+
 it('distinguishes placing a research board and setting up a live monitor from reading an existing one',()=>{
  const placements=[
   '在研究里放一张供应链看板，数据取自年报。',
