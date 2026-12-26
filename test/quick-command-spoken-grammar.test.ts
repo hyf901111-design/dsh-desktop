@@ -84,6 +84,22 @@ it('requires an imperative pointing to the same built-in destination as a spoken
   }
 })
 
+it('keeps stated personal intent distinct from an added document operation',()=>{
+  for(const [page,target] of [['笔记','note'],['表格','spreadsheet'],['研究看板','research'],['图像工厂','image-factory']]){
+    for(const text of ['帮我赶紧去'+page+'里看看，现在就做','去把'+page+'打开，我要整理下思路',
+      '先将'+page+'页面调出来我需要梳理一下想法','请进'+page+'里面看一眼马上进去']){
+      expect(targets(text),text).toEqual([target])
+      expect(clientCommands(text,false),text).toBeUndefined()
+      for(const extra of ['吗？','，先别动','，把标题发给他','，然后把那份表调出来']){
+        expect(targets(text+extra),text+extra).not.toEqual([target])
+      }
+    }
+    for(const phrase of ['有人说去把'+page+'打开，我要整理下思路','把'+page+'那份文件打开我要整理思路',
+      '帮我去'+page+'里看看余额，现在就做','去把'+page+'打开，我要整理下第二页'])
+      expect(targets(phrase),phrase).toBeUndefined()
+  }
+})
+
 it('binds an urgent final aside only to a complete request to enter one workspace',()=>{
  for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']] as const){
   for(const word of ['麻烦你去','帮我转到','请进入','带我打开']){

@@ -580,6 +580,14 @@ const usePage = new RegExp('^(?:(?:这会儿?|现在|此刻)[，,]?)?我(?:现�
 // same named page. Never consume a second object, a query or an edit.
 const repeatDisplay = new RegExp('^去[把将](' + publicPageName + ')(?:[这那]个(?:页面|应用)?)?' +
   '(?:给我)?(?:打开|点开)[，,]?(?:顺便|顺手|再)?(?:给我|帮我|替我)(?:调出来|拉出来|显示出来)$','u')
+// A location followed by “看看” is an explicit request to enter the
+// page. Do not accept a bare document name or an action after the visit.
+const visitPage = new RegExp('^(?:去|进|进入|到)(' + publicPageName +
+  ')(?:里面?|[这那]边)(?:去)?(?:看看|看一下|看一眼)[吧呀啊呗]?[，,]?(?:现在就|立刻|马上)(?:做|弄|进去)$','u')
+// The speaker, not the assistant, is collecting their own thoughts.
+// An attachment, a name or something to edit stays in the full request.
+const openForWork = new RegExp('^去?[把将](' + publicPageName + ')(?:页面|应用)?(?:给我)?(?:打开|调出来)(?:一下)?[，,]?' +
+  '我(?:要|想|得|需要|自己)(?:先)?(?:整理|梳理|理一?理)(?:一?下)?(?:思路|想法|头绪)$','u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
 const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点|先|给我|替我|帮我)?(' + paneAction + ')(?:一下)?$', 'u')
 // 收了 can also report a past action. A reason after it only belongs
@@ -635,7 +643,7 @@ export function fixedNavigationPhrase(text: string) {
   const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
-    showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body)
+    showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   // A direction and a literal sidebar noun must both be present.
