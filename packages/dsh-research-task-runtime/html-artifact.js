@@ -678,6 +678,23 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         bottom = document.body.getBoundingClientRect().height;
         intrinsicMetrics = true;
       }
+      // Use the actual controls, legend, readout and source disclosure.
+      // Give a daily plot its own height independent of the old viewport.
+      if (workbench && document.body.matches('[data-chart-template]:not([data-reading-mounted])')) {
+        const figure=document.querySelector('body>figure:has(>.chart-dates)');
+        const plot=figure?.querySelector('svg.template-chart');
+        const grid=figure?.querySelector('.comparison-map');
+        if (figure && plot) {
+          const plotHeight=Math.max(176,Math.min(240,Math.round(figure.clientWidth*.4)));
+          if(visible(plot)){
+            bottom=document.body.getBoundingClientRect().height+plotHeight-plot.getBoundingClientRect().height;
+            intrinsicMetrics=true;
+          }else if(grid&&visible(grid)){
+            bottom=document.body.getBoundingClientRect().height+Math.min(320,grid.scrollHeight)-grid.clientHeight;
+            intrinsicMetrics=true;
+          }
+        }
+      }
       if (workbench && document.body.dataset.researchKind === 'view' && document.querySelector('[data-view-page-size]')) intrinsicTable = true;
       // Let short bibliographies size to the last visible paper. Lengthy
       // results scroll inside the reader, keeping adjacent panels nearby.

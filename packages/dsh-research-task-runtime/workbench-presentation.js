@@ -60,6 +60,110 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+/* Let a dated, standalone chart put modes and the actual observation
+   selector on one baseline. Composed charts own their own date control. */
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates){
+  grid-template-columns:minmax(0,auto) minmax(0,1fr) auto!important;column-gap:8px!important
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{
+  grid-area:1/1!important;min-width:0;padding:0!important;gap:4px 10px!important;overflow-wrap:anywhere
+}
+body[data-chart-template]:not([data-reading-mounted]) figure[data-comparison]:has(>.chart-dates)>.chart-context{
+  grid-column:1/3!important
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.legend{
+  grid-area:1/2!important;justify-content:center!important;min-width:0
+}
+body[data-chart-template]:not([data-reading-mounted]) .chart-dates{
+  display:flex!important;align-items:center;justify-self:end;grid-area:1/3;min-height:31px;gap:1px
+}
+body .chart-dates :is(button,select){
+  border:0!important;border-radius:3px!important;background:transparent!important;font-variant-numeric:tabular-nums;
+  color:var(--sherlock-text)!important;padding:2px 3px!important;height:26px!important;cursor:pointer
+}
+body .chart-dates select{max-width:118px;font-weight:550}
+body .chart-dates button{display:grid;place-items:center;width:25px}
+body .chart-dates button::before{
+  content:'';display:block;width:7px;height:7px;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+  transform:translateX(1px) rotate(-135deg)
+}
+body .chart-dates button:last-child::before{transform:translateX(-1px) rotate(45deg)}
+body .chart-dates button:disabled{opacity:.3;cursor:default}
+body .chart-dates :is(button,select):enabled:hover{background:var(--sherlock-surface-muted)!important}
+@media(min-width:266px) and (max-width:609px){
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-content:has(>.chart-readout-series:nth-child(4):last-child){
+    grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+}
+body[data-chart-template] .comparison-switch{
+  padding:0!important;gap:14px;background:transparent!important;border-radius:0!important
+}
+body[data-chart-template] .comparison-switch button[aria-pressed]{
+  position:relative;color:var(--sherlock-muted)!important;border:0!important;border-radius:0!important;
+  padding:3px 0!important;background:transparent!important;min-width:24px;min-height:28px!important;font-weight:500
+}
+body[data-chart-template] .comparison-switch button:is([aria-pressed="true"],:hover){
+  color:var(--sherlock-text)!important;font-weight:600
+}
+body[data-chart-template] .comparison-switch button[aria-pressed="true"]::after{
+  content:'';position:absolute;inset:auto 0 0;height:2px;background:var(--sherlock-control-primary)
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)::before{
+  content:'';grid-area:2/1/3/-1;margin-top:3px;background:var(--sherlock-border);height:1px
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout{
+  margin:4px 0!important;border-radius:0!important;padding:6px 8px!important;min-height:30px
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-content{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(156px,100%),1fr));row-gap:6px;width:100%
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) :is(.chart-readout-category,.chart-break){display:none}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-series{
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1px 6px;
+  min-width:0;overflow-wrap:anywhere;padding:0 12px;border-inline-start:1px solid var(--sherlock-border)
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-category+.chart-readout-series{border:0!important;padding-inline-start:2px!important}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-series:last-child{padding-inline-end:2px!important}
+body[data-chart-template]:not([data-reading-mounted]) .chart-name{font-size:11px;color:var(--sherlock-muted)}
+body[data-chart-template]:not([data-reading-mounted]) .chart-amount strong{font-size:13px}
+@media(max-width:609px){
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-content{
+    grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr))
+  }
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .chart-readout-series{
+    flex-direction:column;align-items:center;justify-content:start;text-align:center;padding:0 4px
+  }
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .legend button[data-chart-series]{
+    gap:3px!important;font-size:11px!important;padding-inline:0!important;height:auto!important;min-height:24px!important;line-height:16px!important
+  }
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates) .legend i{width:9px!important}
+}
+body[data-component-reading-tabs]:not([data-reading-mounted]):has(>figure>.chart-dates)>figure{grid-row:1!important}
+body[data-component-reading-tabs]:not([data-reading-mounted]):has(>figure>.chart-dates)>[data-component-body]{
+  grid-row:2!important;margin:3px 0 0!important;color:var(--sherlock-muted)!important;font-size:11px!important;line-height:17px!important
+}
+body[data-component-reading-tabs]:has(>figure>.chart-dates) .component-reading-tabs{margin-top:6px!important}
+body[data-reading-active][data-component-reading-tabs]>[data-component-body]:has(>[data-component-narrative]){
+  margin:2px 0 0!important
+}
+body[data-reading-active][data-component-reading-tabs]:has(>[data-component-body]>[data-component-narrative]) .component-reading-tabs{
+  margin-top:3px!important
+}
+body[data-reading-active][data-component-reading-tabs] details[data-component-narrative]>summary{
+  font-size:12px!important;padding-inline-start:0!important;gap:6px
+}
+@media(max-width:669px){
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.legend{
+    grid-area:3/1/4/-1!important;justify-content:flex-start!important;gap:0 7px!important;padding-top:4px
+  }
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/3!important}
+}
+@media(max-width:298px){
+  body[data-chart-template]:not([data-reading-mounted]) .chart-dates{grid-area:2/1/3/-1}
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)::before{grid-row:3}
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.legend{grid-row:4!important}
+  body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/-1!important}
+}
 /* This disclosure opens the sortable source table even when the chart
    already has a comparison matrix. Keep the full row clickable. */
 body[data-component-reading-tabs] .component-reading-tabs{

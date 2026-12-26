@@ -11,6 +11,7 @@ export const WORKBENCH_ENGLISH={
  '当前来源执行边界不可用，尚未发起取数。':'The source execution boundary is unavailable; no data request has started.',
  '来源缺失项：':'Missing from the source: ',
  '来源查询':'Source search','全部查询':'All searches',
+ '图表日期':'Chart dates','上一日期':'Previous date','下一日期':'Next date','选中日期':'Selected date',
  '搜索完整数据':'Search all data','浏览全部':'Browse all','完整来源数据':'Complete source data','日期 / 期间':'Date / period',
  '指标':'Metric','原值':'Original value','指标说明':'Metric detail','缺失说明':'Missing data explanation',
  '来源未提供可用数值；已保留实际字段与来源。':'No usable values were provided; actual fields and sources are retained.',

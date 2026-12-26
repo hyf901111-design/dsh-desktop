@@ -335,6 +335,23 @@ export function cartesianChartPresentation(spec) {
 }
 
 export function cartesianChartReadingRuntime(spec, geometry, presentation, comparison) {
+  // Some quote APIs return the newest daily observation first. Only
+  // reorient an unambiguous time axis. The source table and saved model
+  // retain their original order, and each detail follows its own observation.
+  const daily=['line','step'].includes(spec.variant)&&spec.labels.length>1&&
+    ![spec.title,spec.subtitle,spec.note,spec.body].some(s=>/倒序|逆序|由新到旧|从新到旧|降序|newest first|reverse chronolog/iu.test(s))&&
+    spec.labels.every(day=>{
+      if(!/^(?:19|20|21)\d\d-\d\d-\d\d$/u.test(day))return false;
+      const date=new Date(day);
+      return Number.isFinite(+date)&&date.toISOString().slice(0,10)===day;
+    });
+  if(daily&&spec.labels.every((day,i)=>!i||spec.labels[i-1]>day)){
+    spec={...spec,labels:spec.labels.slice().reverse(),
+      series:spec.series.map(s=>({...s,values:s.values.slice().reverse()})),
+      ...(Array.isArray(spec.detailRows)?{detailRows:spec.detailRows.slice().reverse()}:{})};
+  }
+  const dated=daily&&spec.labels.every((day,i)=>!i||spec.labels[i-1]<day);
+  let calendar;
   const svg=document.querySelector('.template-chart'),readout=document.querySelector('.chart-readout');
   const legend=[...document.querySelectorAll('[data-chart-series]')], visible=spec.series.map(()=>true);
   const {unit,seriesNames,seriesHeaders,detailColumns,duplicateDetails}=presentation(spec);
@@ -365,6 +382,7 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   readoutContent.className='chart-readout-content';
   readout.replaceChildren(readoutContent);
   const describe=()=>{
+    calendar?.();
     const total=spec.variant==='percentBar'?spec.series.reduce((sum,s,i)=>sum+(visible[i]?s.values[selected]:0),0):0;
     const category=document.createElement('span');
     category.className='chart-readout-category';category.textContent=spec.labels[selected];
@@ -379,7 +397,17 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       value.textContent=Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
       if(value.textContent!==literal){value.title=literal;value.setAttribute('aria-label',literal)}
       const percent=spec.variant==='percentBar'?' ('+(total?raw/total*100:0).toFixed(1)+'%)':'';
-      field.append(' · '+seriesNames[i]+' ',value,(unit&&raw!==null?' '+unit:'')+percent);
+      const suffix=(unit&&raw!==null?' '+unit:'')+percent;
+      if(dated){
+        const marker=document.createElement('span'),label=document.createElement('span'),amount=document.createElement('span');
+        marker.className='chart-break';
+        marker.textContent=' · ';
+        label.className='chart-name';
+        label.textContent=seriesNames[i]+' ';
+        amount.className='chart-amount';
+        amount.append(value,suffix);
+        field.append(marker,label,amount);
+      }else field.append(' · '+seriesNames[i]+' ',value,suffix);
       fields.push(field);
     }
     readoutContent.replaceChildren(...fields);
@@ -440,7 +468,7 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     const tabBar=document.querySelector('.component-reading-tabs:not([hidden])');
     const footerHeight=tabBar?outerHeight(tabBar):compactFooter?Math.max(0,...disclosures):disclosures.reduce((sum,h)=>sum+h,0);
     const headerHeight=svg.getBoundingClientRect().top-svg.parentElement.getBoundingClientRect().top;
-    const chrome=headerHeight+[...document.querySelectorAll('.chart-readout,figcaption,body[data-reading-mounted]:not([data-reading-active])>[data-reading-composition]')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
+    const chrome=headerHeight+[...document.querySelectorAll('.chart-readout,figcaption,body[data-reading-mounted]:not([data-reading-active])>[data-reading-composition],body>[data-component-body]')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
     // The host fits the card to its open records. Use an intrinsic plot height
     // here instead of feeding the newly enlarged iframe back into the plot.
     // This also keeps the tabs in place when switching between detail panels.
@@ -455,6 +483,43 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       new CustomEvent('sherlock-chart-date',{detail:spec.labels[selected],bubbles:true}));
   };
   const showMatrix=comparison?.(spec,svg,seriesNames,unit,select,()=>selected);
+  if(dated){
+    const figure=svg.parentElement;
+    const nav=document.createElement('div');
+    nav.className='chart-dates';
+    nav.style.display='none';
+    nav.setAttribute('role','group');
+    const english=document.documentElement.lang.startsWith('en');
+    nav.setAttribute('aria-label',english?'Chart dates':'图表日期');
+    const selectDay=i=>{select(i);showMatrix?.(true)};
+    const step=(label,offset)=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.setAttribute('aria-label',label);
+      button.addEventListener('click',()=>selectDay(selected+offset));
+      return button;
+    };
+    const prev=step(english?'Previous date':'上一日期',-1);
+    const next=step(english?'Next date':'下一日期',1);
+    const picker=document.createElement('select');
+    picker.setAttribute('aria-label',english?'Selected date':'选中日期');
+    spec.labels.forEach(day=>{
+      const option=document.createElement('option');
+      option.value=day;
+      option.textContent=day;
+      picker.append(option);
+    });
+    picker.addEventListener('change',()=>{if(picker.selectedIndex>=0)selectDay(picker.selectedIndex)});
+    nav.append(prev,picker,next);
+    // Append, so existing SVG, matrix and legend control paths stay stable.
+    figure.append(nav);
+    calendar=()=>{
+      picker.value=spec.labels[selected];
+      prev.disabled=selected===0;
+      next.disabled=selected===spec.labels.length-1;
+    };
+    calendar();
+  }
   svg.addEventListener('sherlock-reading-date',event=>{
     if(event.target!==svg||!document.body.hasAttribute('data-reading-mounted'))return;
     const i=spec.labels.indexOf(event.detail);

@@ -722,6 +722,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_FUND_TIMELINE)('keeps dated lines, the comparison matrix and the untouched daily receipt in sync',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_TIMELINE,'utf8'))
+    expect(saved.plan.dataMode).not.toBe('simulated')
+    const artifact=saved.cards.map(c=>typeof c.output==='string'?JSON.parse(c.output):c.output)
+      .find(o=>readTemplateModel(o)?.data.variant==='line')
+    const {data}=readTemplateModel(artifact)
+    expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
+    const days=[...data.labels].sort()
+    expect(data.labels).toEqual(days.slice().reverse())
+    await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+      const chooser=f.locator('.chart-dates select')
+      const date=async day=>{
+        expect(await chooser.inputValue()).toBe(day)
+        const values=await f.locator('.chart-readout-series strong').allTextContents()
+        expect(values.map(Number)).toEqual(model.series.map(s=>s.values[model.labels.indexOf(day)]))
+      }
+      await expect.poll(()=>chooser.count()).toBe(1)
+      await date(days.at(-1))
+      const original=await f.locator('#sherlock-template-data').evaluate(s=>JSON.parse(s.textContent).data)
+      expect(original).toEqual(model)
+      for(const w of [width,312,282,530,855]){
+        await page.setViewportSize({width:w,height:317})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        const size=await page.evaluate(()=>window.latestReadingSize)
+        expect(size.intrinsicMetrics).toBe(true)
+        await page.setViewportSize({width:w,height:size.height})
+        const dimensions=await chooser.evaluate(async el=>{
+          await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))
+          const rect=selector=>document.querySelector(selector).getBoundingClientRect()
+          const nav=rect('.chart-dates'),tabs=rect('.comparison-switch'),plot=rect('svg.template-chart')
+          return [Math.ceil(document.documentElement.scrollHeight-innerHeight),innerWidth-plot.width,
+            tabs.left,innerWidth-nav.right,document.documentElement.scrollWidth-innerWidth,
+            rect('.component-reading-toggle').bottom<=innerHeight&&tabs.bottom<=plot.top&&nav.bottom<=plot.top]
+        })
+        const [gap,margin,left,right,over,aligned]=dimensions
+        expect(gap).toBeLessThanOrEqual(2)
+        expect(margin).toBeLessThanOrEqual(26)
+        expect(Math.abs(left-right)).toBeLessThanOrEqual(2)
+        expect(over).toBeLessThanOrEqual(1)
+        expect(aligned).toBe(true)
+      }
+      const plot=f.locator('svg.template-chart')
+      await plot.press('Home')
+      await date(days[0])
+      await f.locator('.chart-dates button').last().click()
+      await date(days[1])
+      await f.locator('.comparison-switch button').last().click()
+      const cell=f.locator('.comparison-map td[aria-selected=true]')
+      expect(await cell.getAttribute('title')).toContain(days[1])
+      await chooser.selectOption(days.at(-1))
+      expect(await cell.getAttribute('title')).toContain(days.at(-1))
+      await f.locator('.comparison-map [role=grid]').press('ArrowUp')
+      await date(days.at(-2))
+      await f.locator('.comparison-switch button').first().click()
+      await date(days.at(-2))
+      await f.locator('.component-reading-toggle').click()
+      expect(await f.locator('body>details tbody tr').first().locator('td').first().textContent()).toBe(model.labels[0])
+    })
+  },30000)
+
   // A real close-of-day ranking with a companion price table. Keep the
   // private execution receipt outside the repository.
   it.runIf(process.env.EWORK_VERIFY_FUND_RANKING)('keeps the same rank scale, closing precision and selected record at narrow widths',async()=>{
