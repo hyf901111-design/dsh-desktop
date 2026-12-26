@@ -559,6 +559,32 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(result.data.rowLinks).toEqual(records.map(r=>r.response.records[0].url))
   },90000)
 
+  const checkActivitySpacing=async(host,w)=>{
+    expect(await host.locator('.push-columns').isVisible()).toBe(w>=520)
+    const issues=await host.locator('.activity-rows').evaluate(root=>{
+      const problems=[]
+      const r=n=>n.getBoundingClientRect()
+      const headers=root.querySelector('.push-columns')
+      const wide=headers.offsetHeight>0
+      const axis=rows=>[...rows].map(c=>r(c))
+      const track=axis(headers.children)
+      for(const row of root.querySelectorAll('.activity-line')){
+        if(row.scrollWidth>row.clientWidth+1)problems.push('overflow')
+        if(!wide)continue
+        const targets=axis(row.querySelectorAll('.push-name,time,.push-rail,b,.push-stars'))
+        if(targets.length!==track.length)problems.push('count')
+        else for(let i=0;i<track.length;i++){
+          if(Math.abs(track[i].right-targets[i].right)>1)problems.push('end-'+i)
+          if(i&&targets[i].left-targets[i-1].right<7)problems.push('gap-'+i)
+        }
+        if(targets[0].width>root.clientWidth*.36)problems.push('gap')
+        if(Math.abs(targets[1].top+targets[1].height/2-targets[2].top)>2)problems.push('center')
+      }
+      return problems
+    })
+    expect(issues).toEqual([])
+  }
+
   it('matches a spoken list of short project names to this turn’s GitHub receipts before comparing activity',async()=>{
     const text='我做语音识别，想要个回头还能看的研究页。最近几天 FunASR、whisper.cpp、sherpa-onnx 各自最后一次推送是什么时候？放一起比一下关注度和更新活跃度，点进去能回 GitHub。'
     const repos=['modelscope/FunASR','ggml-org/whisper.cpp','k2-fsa/sherpa-onnx']
@@ -596,8 +622,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await host.locator('.activity-line').count()).toBe(3)
       expect(await ctrl('angle-inspect').count()).toBe(0)
       expect(await host.locator('.activity-line').evaluateAll(els=>els.map(e=>e.dataset.key))).toEqual(chronology.map(i=>'push-'+i))
-      for(const w of width>400?[width,468,466,445]:[width,330,273]){
+      for(const w of width>400?[width,575,468,466,445]:[width,330,273]){
         await page.setViewportSize({width:w,height:416})
+        await checkActivitySpacing(host,w)
         for(const i of chronology){
           const row=ctrl('push-'+i)
           await row.click()
@@ -618,6 +645,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const order=prefix=>host.locator('[data-key^="'+prefix+'-"]').evaluateAll(ns=>ns.map(n=>Number(n.dataset.key.split('-').at(-1))))
       const chronological=rows.map((r,i)=>[i,Date.parse(r[3].replace(' ','T'))]).sort((a,b)=>a[1]-b[1]).map(r=>r[0])
       expect(await order('push')).toEqual(chronological)
+      await checkActivitySpacing(host,width)
       if(width<400){
         await page.setViewportSize({width:312,height:321})
         await expect.poll(()=>host.locator('.activity-line').last().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight)).toBe(true)

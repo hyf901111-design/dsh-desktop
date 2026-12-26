@@ -50,6 +50,28 @@ export const orderingStyle=`
 .push-rail i{display:block;position:absolute;top:-1px;right:0;height:3px;background:var(--ink);border-radius:2px}
 .push-rail i::before{content:'';position:absolute;left:-3px;top:-2px;width:7px;height:7px;border-radius:50%;background:var(--ink)}
 .activity-line[aria-pressed=false] .push-rail i{opacity:.54}
+.push-columns{display:none}
+@container ordering (min-width:500px){
+ /* Keep the timestamp next to its origin. The elapsed track consumes
+    the variable space and shares its scale and right edge across rows. */
+ .activity-rows{grid-template-columns:minmax(121px,27%) max-content minmax(64px,1fr) max-content}
+ .activity-rows.has-stars{grid-template-columns:minmax(112px,22%) max-content minmax(58px,1fr) max-content max-content}
+ .activity-line,.push-columns{column-gap:12px;padding-inline:6px}
+ .activity-line .push-elapsed{display:contents}
+ .activity-line .push-missing{grid-column:2/5;color:var(--muted)}
+ .push-columns .push-scale,.activity-line .push-rail{margin-inline:6px}
+ .has-stars :is(.push-columns>span:last-child,.push-stars){
+  border-inline-start:1px solid var(--rule);padding-inline-start:clamp(9px,1.7cqi,15px)
+ }
+ .activity-line .push-rail{margin-block:0}
+ .activity-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
+ .push-columns{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;padding-block:2px 7px;
+  border-bottom:1px solid var(--rule);font-size:12px;color:var(--muted)}
+ .push-columns>span:nth-child(n+4){text-align:right}
+ .push-columns .push-scale{display:flex;justify-content:space-between;gap:4px;font-size:11px}
+ .activity .chosen-observation>b{font-size:13px}
+ .activity .chosen-observation>span{border-inline-start:1px solid var(--rule);padding-inline-start:10px}
+}
 .order-question{justify-content:start;gap:4px 13px}
 .catalogue{gap:6px}
 .catalogue .order-question{min-height:28px;gap:4px 10px}
@@ -138,7 +160,8 @@ export const orderingStyle=`
  .order-grid .right .order-entry{text-align:right}
  .order-grid .right .number{margin-right:5px;min-width:0}
  .order-grid .right b{text-align:right;padding-left:0}
- .activity-line{gap:0 8px;padding:5px 3px}
+ .activity-line,.push-columns{column-gap:8px;padding-inline:3px}
+ .activity-line{padding-block:5px}
  .push-elapsed time{font-size:11px}
  .activity-line .push-name,.chosen-observation b{font-size:13px}
  .activity-line>b{font-size:12px}
@@ -245,6 +268,14 @@ export function drawOrdering(p,part,ctx,agreement,options){
   }
   const popularity=options.showStars?data.columns.indexOf('Stars'):-1
   const table=el(host,'div','activity-rows'+(popularity>0?' has-stars':''))
+  const head=el(table,'div','push-columns')
+  el(head,'span','','仓库')
+  el(head,'span','','推送时间 · '+zone)
+  const scale=el(head,'span','push-scale')
+  el(scale,'span','','较早')
+  el(scale,'span','','较近')
+  el(head,'span','',clock?'相隔天数':'经过时长')
+  if(popularity>0)el(head,'span','','星标数')
   for(const i of [...byTime,...unknown]){
    const known=Number.isFinite(times[i])
    const row=btn(table,'activity-line','',()=>pickRow(i),'push-'+i)
@@ -256,8 +287,8 @@ export function drawOrdering(p,part,ctx,agreement,options){
    el(repo,'span','hint',parts[0])
    el(repo,'span','',parts.slice(1).join('/'))
    const stars=popularity>0&&Number.isFinite(data.rows[i][popularity])?data.rows[i][popularity].toLocaleString('en-US')+' Stars':''
-   const stamp=el(row,'span','push-elapsed')
    if(known){
+    const stamp=el(row,'span','push-elapsed')
     const raw=data.rows[i][col],local=stampAt(times[i])
     const short=local.slice(0,4)===stampAt(end).slice(0,4)?local.slice(5,16):local.slice(0,10)
     const date=el(stamp,'time','',short)
@@ -268,7 +299,10 @@ export function drawOrdering(p,part,ctx,agreement,options){
     const label=clock?distance(i)+' 天':duration(i)
     el(row,'b','',label).title=clock?'实际经过约 '+duration(i):'距本次获取的时长'
     named(row,name(i)+'，最后推送 '+date.title+'，'+(clock?'按'+zone+'日期相隔 '+label:'距获取约 '+label)+(stars?'，'+stars:''))
-   }else el(row,'span','hint','未提供')
+   }else{
+    el(row,'span','push-elapsed hint push-missing','未提供推送时间')
+    named(row,name(i)+'，未提供推送时间'+(stars?'，'+stars:''))
+   }
    if(popularity>0)el(row,'span','push-stars',stars)
   }
   const footer=current(host)
