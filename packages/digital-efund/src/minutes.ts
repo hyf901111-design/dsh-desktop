@@ -40,19 +40,28 @@ export function actions(job: Task | undefined, sample: boolean, connected: boole
   return button('team', '查看完整对话')
 }
 
-function entry(p: Reply, isTask: boolean, preview = false, retry = false) {
+const needsAttention = (p: Reply) =>
+  !p.answer && ['overdue', 'failed', 'unavailable', 'recalled'].includes(p.status)
+function unresolved(job: Task) {
+  if (job.stopped) return ''
+  const count = job.parts.filter(needsAttention).length
+  return count ? '<button class="action unresolved" data-room="unresolved" type="button">查看 ' +
+    count + ' 项未完成的任务</button>' : ''
+}
+
+function entry(p: Reply, isTask: boolean, preview = false, retry = false, statusOnly = false) {
   const who = p.agent.mine ? '我的' : ''
-  const flag = preview ? '待分工' : isTask && p.answer ? '已交付' : labels[p.status]
+  const flag = preview ? '待分工' : isTask && p.answer && !statusOnly ? '已交付' : labels[p.status]
   const note = p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : ''
-  return `<article class="speech" data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
+  return `<article class="speech"${needsAttention(p) ? ' data-unresolved' : ''} data-person="${esc(p.agent.id)}" data-response="${esc(p.id)}">
    <div class="portrait">${portrait(p.agent)}</div>
    <div><div class="caption"><strong class="clip">${esc(p.agent.name)}</strong>
    ${who ? `<span class="clip">${esc(who)}</span>` : ''}
    ${p.answer && !isTask ? sound : ''}
    <time>${p.answeredAt && !isTask ? when(p.answeredAt) : esc(flag)}</time></div>
-   ${isTask ? '<div class="briefing">' + esc(p.brief) + '</div>' : ''}
+   ${isTask && p.brief ? '<div class="briefing">' + esc(p.brief) + '</div>' : ''}
    ${p.deferred && !isTask && p.answer ? '<div class="note">补充发言 · 本轮未分工</div>' : ''}
-   ${p.answer && !preview ? (isTask ? `<details data-item="${esc(p.id)}"><summary>查看交付</summary><div>${esc(p.answer)}</div>${note}</details>` : `<div class="words">${esc(p.answer)}</div>${note}`) : ''}
+   ${p.answer && !preview && !statusOnly ? (isTask ? `<details data-item="${esc(p.id)}"><summary>查看交付</summary><div>${esc(p.answer)}</div>${note}</details>` : `<div class="words">${esc(p.answer)}</div>${note}`) : ''}
    ${p.error ? '<div class="caution">' + esc(p.error) + '</div>' : ''}
    ${retry && (p.status === 'failed' || p.status === 'overdue') ? `<button class="action" data-room="retryPart" data-part="${esc(p.id)}" type="button">${p.status === 'overdue' ? '重新检查答复' : '重试此分工'}</button>` : ''}</div></article>`
 }
@@ -183,8 +192,35 @@ function timelineEnd(job: Task, connected: boolean) {
     handoffs(job) +
     '</details>' +
     advance(job) +
-    summary
+    summary + unresolved(job)
   )
+}
+
+// Separate requests and direct assignments are shown to the requester
+// in one timeline. Unlike a meeting they never share replies with the group.
+function workTimeline(job: Task, connected: boolean) {
+  const say = timeline()
+  const question = say({ at: job.created, text: job.text })
+  const replies = job.parts.filter(p => p.answer || p.ownerReply).sort(byTime).map(p =>
+    (p.answer ? groupSpeech(say, p, job.created, true) : '') +
+    (p.ownerReply ? say({ at: p.answeredAt ?? job.created, sender: p.agent, owner: true, text: p.ownerReply }) : ''),
+  ).join('')
+  const received = job.parts.filter(p => p.answer).length
+  const missing = job.parts.filter(needsAttention)
+  const label = job.mode === 'same' ? '查看收件人' : '查看分工'
+  const details = '<details class="handoffs" data-item="work-' + esc(job.id) +
+    '"><summary>' + label + '<span>' + (missing.length ? missing.length + ' 项待处理' :
+      received + ' / ' + job.parts.length + ' 已回复') + '</span></summary>' +
+    job.parts.map(p => entry(p, true, false, !job.stopped && !job.writing, true)).join('') + '</details>'
+  const waiting = job.parts.some(p => p.status === 'queued') ? advance(job)
+    : job.mayAdvance ? '<button type="button" class="action" data-room="advance">' + advanceLabel(job) + '</button>' : ''
+  const copy = job.summary
+    ? '<button type="button" class="copy" data-room="copy">复制成果</button>' +
+      '<button type="button" class="action" data-room="review">起草下一轮复核</button>'
+    : ''
+  const final = job.writing || job.summary || (done(job) && (job.stopped || (received && job.parts.length > 1)))
+    ? transcript(job, 'result', connected) : ''
+  return question + details + replies + waiting + final + copy + unresolved(job)
 }
 
 function deliveryIssues(job: Task, seats: Reply[], blocked: boolean, canPost: boolean) {
@@ -217,6 +253,7 @@ export function transcript(
   if (!job)
     return `<div class="room-empty">${sound}<strong>还没有会议</strong>
   <div>${connected ? '在底部输入任务，选择「开会协作」。' : '可以先看看大家如何讨论和分工。<br>演练使用虚构角色，不会发送消息。'}</div></div>`
+  if (stream && job.mode !== 'meeting') return workTimeline(job, connected)
   const talk = discussion(job)
   const speeches = talk.filter((p) => p.answer).sort(byTime)
   const contributions = job.parts.filter((p) => p.answer).length

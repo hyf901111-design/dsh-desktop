@@ -40,6 +40,7 @@ export type PaneRequest =
         | 'back'
       id?: string
     }
+  | { action: 'forward' | 'review'; id: string; part?: string }
   | { action: 'post'; change: Feedback }
   | { action: 'manage'; change: MeetingControl }
 export type Request = (req: PaneRequest) => Promise<void>
@@ -146,6 +147,28 @@ export class MeetingPane {
           case 'retryPart':
             void this.manage(button, action === 'retryPart' ? 'retry' : action)
             break
+          case 'unresolved': {
+            const details = this.feed.querySelector<HTMLDetailsElement>('details.handoffs')
+            const seat = details?.querySelector<HTMLElement>('[data-unresolved]:has([data-room=retryPart])') ??
+              details?.querySelector<HTMLElement>('[data-unresolved]')
+            if (details && seat) {
+              details.open = true
+              const retry = seat.querySelector<HTMLButtonElement>('[data-room=retryPart]')
+              const target = retry ?? seat
+              if (!retry) target.tabIndex = -1
+              target.focus({ preventScroll: true })
+              const box = (seat.offsetHeight < this.feed.clientHeight ? seat : target).getBoundingClientRect()
+              this.feed.scrollTop += box.top - this.feed.getBoundingClientRect().top -
+                (this.feed.clientHeight - box.height) / 2
+              this.position()
+            }
+            break
+          }
+          case 'review':
+          case 'forward':
+            if (this.state?.job)
+              void this.perform(button, { action, id: this.state.job.id, part: button.dataset.part })
+            break
           case 'retryDraft':
             if (this.state?.canPost && !this.state.sample && this.state.job && noDiscussion(this.state.job))
               this.composer.retryDraft()
@@ -211,11 +234,13 @@ export class MeetingPane {
   private async manage(button: HTMLButtonElement, action: MeetingControl['action']) {
     const state = this.state
     if (!state?.job || state.sample || !state.connected || button.disabled) return
-    const change = control(state.job, action, button.dataset.part)
+    return this.perform(button, { action: 'manage', change: control(state.job, action, button.dataset.part) })
+  }
+  private async perform(button: HTMLButtonElement, request: PaneRequest) {
     this.feed.querySelector('.control-error')?.remove()
     button.disabled = true
     try {
-      await this.request({ action: 'manage', change })
+      await this.request(request)
     } catch (e) {
       if (!button.isConnected) return
       const issue = document.createElement('p')
@@ -264,7 +289,8 @@ export class MeetingPane {
     }
     if (this.side)
       this.panel.querySelector('header h2')!.textContent =
-        job?.subset || (!job && state.groupSize) ? '小组群聊' : '办公室群聊'
+        job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
+          job?.subset || (!job && state.groupSize) ? '小组群聊' : '办公室群聊'
     this.mentions?.bind(!job || canPost ? (state.audience ?? []) : [])
     this.panel.toggleAttribute('data-readonly', !!job && !canPost)
     this.composer.bind(job, sample, canPost, this.side && connected && !job, state.total, state.note, state.groupSize)
@@ -312,7 +338,7 @@ export class MeetingPane {
     }
     if (this.side) {
       const toggle = this.panel.querySelector<HTMLButtonElement>('.close')!
-      toggle.hidden = !!this.state.starting
+      toggle.hidden = !!this.state.starting || (!!job && job.mode !== 'meeting' && !focused)
       toggle.dataset.room = focused ? 'close' : 'focus'
       toggle.textContent = focused ? '回到全景' : '看现场'
       toggle.setAttribute('aria-label', focused ? '回到办公室' : '查看会议现场')

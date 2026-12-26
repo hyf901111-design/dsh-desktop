@@ -26,6 +26,7 @@ export function timeline() {
     tail?: string
     changes?: string
     group?: boolean
+    forward?: boolean
   }) {
     const { at, sender, text, owner, group, response, tail, changes } = options
     const stamp = { senderId: sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
@@ -59,7 +60,11 @@ export function timeline() {
           '</div>'
         : ''
     const reply =
-      group && sender && response
+      options.forward && response
+        ? '<button type="button" class="forward-reply" data-room="forward" data-part="' + esc(response) +
+          '" aria-label="交给同伴复核" title="交给同伴复核"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+          '<path d="M13 5.7a.9.9 0 0 1 1.48-.69l6.95 6.32a.9.9 0 0 1 0 1.34l-6.95 6.32A.9.9 0 0 1 13 18.3V14H3.35A1.35 1.35 0 0 1 2 12.65v-1.3A1.35 1.35 0 0 1 3.35 10H13V5.7Z"/></svg></button>'
+        : group && sender && response
         ? '<button type="button" class="mention-speaker" data-room="mention" data-id="' +
           esc(sender.id) +
           '" aria-label="在群里提及' +
@@ -133,9 +138,9 @@ export function directHistory(jobs: Task[]) {
     .join('')
 }
 
-export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number) {
+export function groupSpeech(say: ReturnType<typeof timeline>, p: Reply, at: number, forward = false) {
   const tail =
     (p.deferred ? '<span class="note">补充发言 · 本轮未分工</span>' : '') +
     (p.calculationNote ? '<div class="caution">复核提示 · ' + esc(p.calculationNote) + '</div>' : '')
-  return say({ sender: p.agent, group: true, response: p.id, at: p.answeredAt ?? at, text: p.answer ?? '', tail })
+  return say({ sender: p.agent, group: true, response: p.id, at: p.answeredAt ?? at, text: p.answer ?? '', tail, forward })
 }

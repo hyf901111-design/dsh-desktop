@@ -18,9 +18,16 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
   function emit(event: Omit<ThreadEvent, 'revision'>) {
     if (state?.mode) port.postMessage({ thread: { ...event, revision: state.revision } })
   }
+  let reviewAnchor: HTMLElement | null = null
+  meeting.addEventListener('click', e => {
+    reviewAnchor = (e.target as Element).closest<HTMLElement>('[data-room=forward]')
+  }, { signal, capture: true })
   const position = () => {
     if (!state?.floating) return
-    const lift = innerHeight - feedback.getBoundingClientRect().top + 7
+    const box = state.mode === 'reviewer' && reviewAnchor?.isConnected ? reviewAnchor.getBoundingClientRect() : null
+    const below = !!box && box.top < innerHeight / 2
+    chat.toggleAttribute('data-below', below)
+    const lift = box ? (below ? box.bottom : innerHeight - box.top) + 6 : innerHeight - feedback.getBoundingClientRect().top + 7
     chat.style.setProperty('--picker-lift', Math.max(8, Math.min(lift, innerHeight - 230)) + 'px')
   }
   const geometry = new ResizeObserver(position)
@@ -33,7 +40,9 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     chat.removeAttribute('data-floating')
     panel.replaceChildren()
   }, { once: true })
-  const cancelPicker = () => panel.querySelector<HTMLButtonElement>('[data-act=cancel-pick]')?.click()
+  const cancelPicker = () => panel.querySelector<HTMLButtonElement>(
+    state?.mode === 'reviewer' ? '[data-act=close]' : '[data-act=cancel-pick]',
+  )?.click()
   window.addEventListener('blur', () => {
     if (state?.floating) cancelPicker()
   }, { signal })
@@ -44,15 +53,18 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
     }
   }, { signal })
   chat.addEventListener('keydown', (event) => {
-    if (state?.mode !== 'pick' || event.isComposing || event.keyCode === 229) return
+    const reviewing = state?.mode === 'reviewer'
+    if ((!reviewing && state?.mode !== 'pick') || event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       cancelPicker()
       return
     }
     const target = event.target as HTMLElement
-    const visible = Array.from(panel.querySelectorAll<HTMLInputElement>('.member:not([hidden]) input'))
-    const current = visible.indexOf(target as HTMLInputElement)
+    const visible = Array.from(panel.querySelectorAll<HTMLElement>(
+      reviewing ? 'button.member:not([hidden]):enabled' : '.member:not([hidden]) input',
+    ))
+    const current = visible.indexOf(target)
     if (target.id === 'search' || current !== -1) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -145,12 +157,14 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       meeting.hidden = !!data.mode && !data.floating
       meeting.inert = data.floating
       const members = feedback.querySelector<HTMLButtonElement>('[data-room=members]')
-      members?.setAttribute('aria-expanded', String(data.floating))
+      members?.setAttribute('aria-expanded', String(data.floating && data.mode === 'pick'))
       if (data.floating) position()
       if (!data.mode) {
         panel.replaceChildren()
         field.value = ''
-        if (prev?.floating) focusControl(el('opinion'))
+        if (prev?.floating && prev.mode === 'pick') focusControl(el('opinion'))
+        if (prev?.mode === 'reviewer' && document.hasFocus() && reviewAnchor?.isConnected)
+          reviewAnchor.focus({ preventScroll: true })
         return
       }
       const area = scrollArea()
@@ -160,7 +174,7 @@ export function installThread(port: MessagePort, signal: AbortSignal) {
       const same = prev?.mode === data.mode && prev?.recipient === data.recipient
       panel.dataset.view = data.mode
       panel.setAttribute('role', data.floating ? 'dialog' : 'region')
-      panel.setAttribute('aria-label', data.mode === 'pick' ? '选择协作成员' : data.mode === 'history' ? '全部任务' : '主智能体对话')
+      panel.setAttribute('aria-label', data.mode === 'reviewer' ? '选择复核人' : data.mode === 'pick' ? '选择协作成员' : data.mode === 'history' ? '全部任务' : '主智能体对话')
       if (!same || prev?.html !== data.html) {
         panel.innerHTML = data.html
         bindFigures(panel, data.figures)

@@ -155,11 +155,13 @@ export class Room {
     return !!this.sample
   }
   private get current() {
-    return this.sample?.task ?? this.state.meetings.at(-1)
+    return this.sample?.task ?? this.state.meeting
   }
   private get job() {
     if (this.starting) return
-    return this.state.meetings.find((task) => task.id === this.selected) ?? this.current
+    if (this.sample) return this.current
+    const topics = this.state.topics
+    return (this.selected && topics.find(task => task.id === this.selected)) || topics.at(-1)
   }
   private async handle(req: PaneRequest) {
     this.guide = false
@@ -180,7 +182,7 @@ export class Room {
         break
       case 'read':
         if (req.id) {
-          this.viewed = req.id
+          if (req.id === this.current?.id) this.viewed = req.id
           this.chat().readMeeting(req.id)
         }
         break
@@ -202,7 +204,6 @@ export class Room {
       case 'back':
         if (this.sample || !this.state.connected) return
         this.close()
-        this.selected = ''
         this.starting = req.action === 'new'
         this.render(true)
         this.side?.postMessage({ kind: 'focus' })
@@ -225,6 +226,18 @@ export class Room {
           this.request()
         }
         break
+      case 'review':
+      case 'forward':
+        if (this.sample || !this.state.connected || !this.job || req.id !== this.job.id ||
+            (req.action === 'forward' && !req.part))
+          throw Error('任务已切换，请重新查看。')
+        this.chat().revise(req.id, req.action === 'forward' ? req.part : undefined)
+        if (req.action === 'review') {
+          this.starting = true
+          this.render(true)
+          this.side?.postMessage({ kind: 'focus' })
+        }
+        return
       case 'manage':
         if (this.sample || !this.state.connected || !this.job || req.change?.id !== this.job.id)
           throw Error('会议已切换，请核对后再试。')
@@ -250,7 +263,7 @@ export class Room {
     }
   }
   setState(next: OfficeState) {
-    if (this.state?.meetings.at(-1)?.id !== next.meetings.at(-1)?.id || !next.connected) {
+    if (this.state?.topics.at(-1)?.id !== next.topics.at(-1)?.id || !next.connected) {
       this.starting = false
       this.selected = ''
     }
@@ -296,7 +309,16 @@ export class Room {
     if (!guided) this.guide = false
     this.chat().close()
     this.starting = false
-    this.selected = id
+    const requested = id && this.state.topics.find(task => task.id === id)
+    if (desktop && requested && requested.mode !== 'meeting') {
+      // Opening a delivery in the task list shouldn't move the 3D camera.
+      this.close()
+      this.selected = id
+      this.render(true)
+      return
+    }
+    this.selected = id || this.current?.id || ''
+    if (desktop && !id && !this.current && this.state.topics.length) this.starting = true
     const job = this.job
     if (job && done(job)) {
       this.viewed = job.id
@@ -320,7 +342,8 @@ export class Room {
     this.panel.hidden = true
     this.focused = false
     this.focusOnShow = false
-    this.selected = ''
+    // Returning to the floor changes the camera, not the task being read.
+    if (!desktop) this.selected = ''
     if (this.side) this.render()
     get('dock').hidden = !!this.sample && this.state.connected
     this.tour.leaveRoom()
@@ -347,6 +370,10 @@ export class Room {
     if (changedReport(job)) return '收到新交付'
     if (job.warnings?.length) return '成果待复核'
     if (job.summary) return reportTitle(job) + '已就绪'
+    if (job.mode !== 'meeting') {
+      if (done(job) && !count) return '暂未收到答复'
+      return '已回复 ' + count + ' / ' + job.parts.length
+    }
     if (done(job)) return count ? '已交付 ' + count + ' / ' + job.parts.length : '暂无交付'
     if (job.round === 'minutes') return '整理会议要点'
     if (desktop && !count && job.round === 'work') return '等待交付'

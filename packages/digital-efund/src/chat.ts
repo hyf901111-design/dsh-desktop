@@ -17,6 +17,7 @@ import {
   control,
   done,
   inDebate,
+  noDiscussion,
   esc,
   labels,
   reportTitle,
@@ -53,7 +54,8 @@ export type OfficeState = {
   selected: string
   speech?: Speech
   working: Set<string>
-  meetings: Task[]
+  topics: Task[]
+  meeting?: Task
   connected: boolean
   problem?: string
   floor: number
@@ -82,12 +84,14 @@ function replyHtml(part: Reply, task: Task) {
 }
 function meetingRow(task: Task) {
   const count = task.parts.filter(part => part.answer).length
-  const progress = task.stopped ? '已停止' : task.writing ? '汇总中' : task.summary ? '已有成果'
-    : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中' : done(task) ? '已结束' : '分工中'
+  const progress = task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
+    : task.summary ? '已有成果' : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中'
+    : done(task) ? count ? '已结束' : '暂无答复' : task.mode === 'same' ? '等待回复' : '分工中'
+  const mode = task.mode === 'meeting' ? '会议' : task.mode === 'split' ? '分工' : '询问'
   const time = new Date(task.created).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   return `<button class="task-row" type="button" data-meeting="${esc(task.id)}">
     <span class="task-name">${esc(task.text)}</span>
-    <small>${time} · ${progress} · ${count}/${task.parts.length} 已回复</small>
+    <small>${time} · ${mode} · ${progress} · ${count}/${task.parts.length} 已回复</small>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
   </button>`
 }
@@ -271,6 +275,7 @@ export function mountChat(
         if (part.status === 'sending' || part.status === 'waiting') working.add(part.agent.id)
     const audience = groupIds ? roster().filter((p) => groupIds!.includes(p.id)) : undefined
     if (quick) updateComposer()
+    const meetings = state?.jobs.filter((j) => j.mode === 'meeting') ?? []
     stage({
       total: roster().length,
       people: state?.agents,
@@ -279,7 +284,9 @@ export function mountChat(
       selected: quick ? (quick.selection ?? all) : to,
       speech: quick?.speech,
       working,
-      meetings: state?.jobs.filter((j) => j.mode === 'meeting') ?? [],
+      // A non-meeting task has its own transcript, never a new 3D meeting.
+      topics: desktop ? state?.jobs.filter((j) => j.target === all) ?? [] : meetings,
+      meeting: meetings.at(-1),
       connected: !!state,
       problem: desktop && !state ? error : undefined,
       floor: page + 1,
@@ -444,7 +451,8 @@ export function mountChat(
     const selected = chosen()
     const jobs = state?.jobs.filter((j) => j.target === to) ?? []
     const count = roster().length
-    const history = !!desktop && view === 'chat' && !selected && jobs.length > 0 && jobs.every(j => j.mode === 'meeting')
+    const reviewing = !!desktop && !!handoff && view === 'list' && to === all
+    const history = !!desktop && view === 'chat' && !selected && jobs.length > 0
     let title = '',
       html = '',
       tools = ''
@@ -460,16 +468,20 @@ export function mountChat(
       tools = desktop ? '' : button('refresh', '刷新')
       const members = state.agents
         .map(
-          (a) =>
-            `<button type="button" class="member" ${unread.has(a.id) ? 'data-unread' : ''} aria-current="${a.id === to}" data-peer="${esc(a.id)}"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(displayName(a))}</strong><span class="muted clip">${esc(tag(a))}</span></button>`,
+          (a) => {
+            const unsent = reviewing && messages.get(a.id)?.trim()
+            return `<button type="button" class="member" ${unread.has(a.id) ? 'data-unread' : ''}
+              ${unsent ? 'disabled title="已有私聊草稿，请先处理"' : ''}
+              aria-current="${a.id === to}" data-peer="${esc(a.id)}"><span class="portrait">${portrait(a)}</span><strong class="clip">${esc(displayName(a))}</strong><span class="muted clip">${unsent ? '有草稿' : esc(tag(a))}</span></button>`
+          },
         )
         .join('')
       const floors = Math.ceil(count / capacity)
       const team = desktop ? '' : `<button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>`
-      html = `${count > 7 ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
+      html = `${reviewing ? '<small class="review-help">在办公区起草复核消息，确认后再发送。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
       ${team}
       ${!desktop && floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
-      <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}</div>
+      <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}${reviewing ? '<p class="muted" data-empty hidden>没有匹配的成员</p>' : ''}</div>
       ${desktop ? '' : '<footer><span class="muted clip">' + esc(state.me) + '</span><span class="spacer"></span>' + button('logout', '退出登录') + '</footer>'}`
     } else if (view === 'preview' && picking) {
       title = (desktop ? '协作成员 ' : '') + '<span aria-live="polite" data-picked></span>'
@@ -549,8 +561,8 @@ export function mountChat(
     if (view === 'chat') markRead()
     else updateComposer()
     const singleChat = desktop && view === 'chat' && !!selected
-    panel.dataset.view = picking ? 'pick' : history ? 'history' : singleChat ? 'peer' : view
-    panel.toggleAttribute('data-floating', !!picking && !draft && !!desktop)
+    panel.dataset.view = reviewing ? 'reviewer' : picking ? 'pick' : history ? 'history' : singleChat ? 'peer' : view
+    panel.toggleAttribute('data-floating', reviewing || (!!picking && !draft && !!desktop))
     if (desktop && view === 'chat') {
       // Keep the recipient and return action in place as the conversation grows.
       html = '<div class="messages" role="log" aria-label="对话记录">' + html + '</div>'
@@ -626,8 +638,7 @@ export function mountChat(
   // Only new group topics use this slot. Meetings have a separate editor.
   const teamDraft = () => (desktop || to === all ? input.value : (messages.get(all) ?? ''))
   function teamHome() {
-    const latest = state?.jobs.filter((job) => job.target === all).at(-1)
-    return desktop && to === all && (!latest || latest.mode === 'meeting')
+    return desktop && to === all
   }
   function openChat(bottom = false) {
     if (teamHome()) {
@@ -652,6 +663,7 @@ export function mountChat(
       draw()
       return
     }
+    const keepTask = quick && handoff && to === all
     to = id
     if (!quick) input.value = messages.get(to) ?? ''
     let review: string | undefined
@@ -666,10 +678,40 @@ export function mountChat(
     syncInput()
     if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
     updateStage()
-    if (history || (quick && id !== all)) display('chat', true)
+    if (keepTask) close()
+    else if (history || (quick && id !== all)) display('chat', true)
     else openChat(true)
     if (!desktop) input.focus({ preventScroll: true })
     else if (id !== all) quick?.focus()
+  }
+  function forward(task: Task, partId: string) {
+    const answer = task.parts.find(p => p.id === partId)?.answer
+    if (!answer) throw Error('答复已变化，请重新查看。')
+    if (answer.length + task.text.length > 7510)
+      throw Error('原文较长，请选取需要复核的段落后复制到输入框。')
+    handoff = { question: task.text, answer }
+    display('list')
+  }
+  function reviewDraft(task: Task) {
+    if (input.value.trim()) throw Error('请先处理当前草稿。')
+    if (!task.summary) throw Error('汇总已变化，请重新查看。')
+    const next = '请复核上一轮协作成果，指出遗漏并提出修订。\n\n' + task.summary
+    if (next.length > 7600) throw Error('成果较长，请选取需要复核的段落后复制到输入框。')
+    if (to === all) {
+      const ids = task.subset ? task.parts.map(p => p.agent.id) : undefined
+      if (ids?.some(id => !roster().some(a => a.id === id)))
+        throw Error('原协作成员已变化，请重新核对。')
+      if (desktop && groupIds && JSON.stringify(groupIds) !== JSON.stringify(ids))
+        throw Error('已选择其他协作成员，请先处理当前草稿。')
+      groupIds = ids
+      originalBriefs.clear()
+      updateStage()
+    }
+    input.value = next
+    syncInput()
+    if (to === all) shareDraft(input.value)
+    thread?.draft()
+    input.focus()
   }
   async function act(data: Action, next: View, bottom = false) {
     if (busy) return
@@ -732,7 +774,7 @@ export function mountChat(
         if (messages.get(target) === original) messages.delete(target)
         if (target === all) shareDraft(teamDraft())
       }
-      if (data.action === 'send' && data.approveMeeting === true && target === to) {
+      if (data.action === 'send' && (data.approveMeeting === true || (desktop && target === all)) && target === to) {
         close()
         input.blur()
         return
@@ -833,15 +875,12 @@ export function mountChat(
       }
       if (button.dataset.handoff) {
         const task = state?.jobs.find((j) => j.id === job)
-        const answer = task?.parts.find((p) => p.id === button.dataset.handoff)?.answer
-        if (!answer || !task) return
-        if (answer.length + task.text.length > 7510) {
-          error = '原文较长，请选取需要复核的段落后复制到输入框。'
+        if (!task) return
+        try { forward(task, button.dataset.handoff) }
+        catch (e) {
+          error = e instanceof Error ? e.message : '无法起草复核。'
           draw()
-          return
         }
-        handoff = { question: task.text, answer }
-        display('list')
         return
       }
       if (button.dataset.advance) {
@@ -872,32 +911,11 @@ export function mountChat(
             button.textContent = '请选中成果复制'
           }
         } else {
-          if (input.value.trim()) {
-            error = '请先处理当前草稿。'
+          try { reviewDraft(task) }
+          catch (e) {
+            error = e instanceof Error ? e.message : '无法起草复核。'
             draw()
-            return
           }
-          const next = '请复核上一轮协作成果，指出遗漏并提出修订。\n\n' + task.summary
-          if (next.length > 7600) {
-            error = '成果较长，请选取需要复核的段落后复制到输入框。'
-            draw()
-            return
-          }
-          if (to === all && task.subset) {
-            const ids = task.parts.map((p) => p.agent.id)
-            if (ids.some((id) => !roster().some((a) => a.id === id))) {
-              error = '原协作成员已变化，请重新核对。'
-              draw()
-              return
-            }
-            groupIds = ids
-            updateStage()
-          }
-          input.value = next
-          syncInput()
-          if (to === all) shareDraft(input.value)
-          thread?.draft()
-          input.focus()
         }
         return
       }
@@ -1195,8 +1213,14 @@ export function mountChat(
     thread,
     close,
     attach,
+    revise(id: string, part?: string) {
+      const task = state?.jobs.find(j => j.id === id && j.target === all)
+      if (!task || busy || view !== 'closed') throw Error('任务已切换，请核对后再试。')
+      if (part) forward(task, part)
+      else reviewDraft(task)
+    },
     async manage(change: MeetingControl) {
-      const task = state?.jobs.find((j) => j.id === change.id && j.mode === 'meeting')
+      const task = state?.jobs.find((j) => j.id === change.id && j.target === all)
       if (
         !state ||
         !task ||
