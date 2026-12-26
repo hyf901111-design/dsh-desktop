@@ -1,3 +1,4 @@
+import { mountVenueSwitch, preferredVenue, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { OfficeVoice } from './digital-office-voice'
 import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
@@ -15,7 +16,7 @@ export type OfficeSettings = (
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -25,6 +26,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.dispatchEvent(new Event('odyssey:themechange'))
   }
   applyTheme(initialTheme)
+  document.documentElement.dataset.odysseyVenue = initialVenue
   type Receive = (channel: MessagePort) => void
   let host: MessagePort | undefined
   let listener: Receive | undefined
@@ -36,6 +38,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     if (host) host.postMessage(data)
     else queued.push(data)
   }
+  if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
+    const venue = (event as CustomEvent).detail
+    if (venue === 'office' || venue === 'mcdonalds') send({ venueReady: venue })
+  })
   const register = (receive: Receive) => {
     listener = receive
     if (held) {
@@ -50,6 +56,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     host.onmessage = ({ data, ports }) => {
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
+        return
+      }
+      if (data?.venue === 'office' || data?.venue === 'mcdonalds') {
+        document.documentElement.dataset.odysseyVenue = data.venue
+        window.dispatchEvent(new Event('odyssey:venuechange'))
         return
       }
       if (!conversation && data?.officeVoice && data.revision === revision) {
@@ -122,7 +133,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}")`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}")`
   frame.srcdoc = source.replace(
     '<head>',
     () =>
@@ -338,6 +349,13 @@ export function mountDigitalOffice(
     }
   }
   const scene = sandbox(doc, pages.html, false, connect)
+  // Keep both existing documents, their drafts and the active task connected.
+  // Only remember a choice after the renderer confirms the new floor.
+  const venueSwitch = settings
+    ? mountVenueSwitch(doc, settings.topbar, preferredVenue(win), (venue) => {
+        if (active()) scene.port.postMessage({ venue })
+      })
+    : undefined
   const voice = new OfficeVoice(doc,settings?.topbar,active,line => {
     if (active()) scene.port.postMessage({ officeVoice:true, revision, line })
   })
@@ -374,6 +392,14 @@ export function mountDigitalOffice(
   }
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
+    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds') {
+      if (active()) {
+        venueSwitch?.reflect(data.venueReady)
+        scene.frame.title = data.venueReady === 'mcdonalds' ? '数字易方达麦当劳门店' : '数字易方达三维办公区'
+        right?.port.postMessage({ venue: data.venueReady })
+      }
+      return
+    }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
       return
@@ -556,6 +582,7 @@ export function mountDigitalOffice(
       win.cancelAnimationFrame(frame)
       detach()
       bindSettings()
+      venueSwitch?.dispose()
       voice.dispose()
       scene.dispose()
       style.remove()

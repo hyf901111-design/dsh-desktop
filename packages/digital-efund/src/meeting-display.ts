@@ -23,9 +23,11 @@ export function pointsAtRoom(
   y: number,
   canvas: HTMLCanvasElement,
   open: boolean,
+  restaurant = false,
 ) {
   uv.set((x * 2) / canvas.clientWidth - 1, 1 - (y * 2) / canvas.clientHeight)
   ray.setFromCamera(uv, camera)
+  if (restaurant) return !!ray.ray.intersectBox(room, hit)
   if (!ray.ray.intersectBox(room, hit) && !ray.ray.intersectBox(glassRooms, hit)) return false
   if (!open && ray.ray.intersectBox(sign, cover)) {
     if (ray.ray.origin.distanceTo(hit) > cover.distanceTo(ray.ray.origin)) return false
@@ -41,10 +43,7 @@ export function makeDisplay(wall: T.Group) {
   const map = new T.CanvasTexture(board)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
-  const plane = new T.Mesh(
-    new T.PlaneGeometry(2.89, 1.593),
-    new T.MeshBasicMaterial({ map, toneMapped: false }),
-  )
+  const plane = new T.Mesh(new T.PlaneGeometry(2.89, 1.593), new T.MeshBasicMaterial({ map, toneMapped: false }))
   plane.name = '会议进度屏'
   plane.position.set(-10.558, 1.615, -5.955)
   plane.rotation.y = Math.PI / 2

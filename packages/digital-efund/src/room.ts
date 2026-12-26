@@ -571,7 +571,7 @@ export class Room {
     if (this.pin.dataset.label !== description) {
       this.pin.innerHTML = (done(job) ? '<b>✓</b>' : sound) + '<span>' + description + '</span>'
       this.pin.dataset.label = description
-      this.pin.title = '查看会议室'
+      this.pin.title = '查看讨论现场'
     }
     anchor.set(-7.615, 3.228, -6.079).project(this.tour.camera)
     const x = Math.max(94, Math.min(innerWidth - 94, (1 + anchor.x) * 0.5 * innerWidth))

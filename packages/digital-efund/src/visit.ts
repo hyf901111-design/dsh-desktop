@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clearance, rearOffset } from './layout'
+import { officePlan, rearOffset } from './layout'
 
 type Stop = { x: number; y: number; z: number; yaw: number; pitch: number; fov: number }
 function at(x: number, z: number, yaw: number, pitch = 0.081, fov = 66, y = 1.54): Stop {
@@ -40,10 +40,28 @@ export const stations = {
   utilities: at(0.345, 8.981, 1.551, 0.136, 75),
 }
 export type Station = keyof typeof stations
+const restaurantStops: Partial<Record<Station, Stop>> = {
+  welcome: at(1.57, 7.66, 0.013, 0.035, 70),
+  entry: at(1.74, 12.85, -0.008, -0.105, 73),
+  passage: at(-0.239, 3.127, -0.31, 0.028, 73),
+  coffee: at(-3.537, -1.368, -0.449, -0.119, 77),
+  lounge: at(-6.109, 2.619, 1.596, 0.092, 78),
+  meeting: at(-4.743, -3.948, 1.042, 0.08, 75),
+  booth: at(-6.014, -2.485, 0.556, 0.096, 71),
+  work: at(3.148, -0.833, 0, -0.118, 81),
+  print: at(7.43, -1.444, -0.169, 0.036, 73),
+  salon: at(1.53, 4.27, 0, 0.068, 79),
+  bar: at(2.591, -2.118, -0.129, -0.156, 83),
+  island: at(4.113, 3.06, -0.941, 0.09, 68),
+  window: at(8.918, 7.522, 0.129, 0.119, 73),
+  rear: at(-4.143, -1.947, -1.051, -0.07, 74),
+  hall: at(-5.511, 9.832, -1.998, 0.128, 79),
+}
 export const shortcuts = Object.keys(stations).slice(0, 9) as Station[]
 const clamp = T.MathUtils.clamp
 const lerp = T.MathUtils.lerp
 export class Visit {
+  plan = officePlan
   readonly camera = new T.PerspectiveCamera(65, 1, 0.038, 80)
   private pose?: Stop
   private motion = new Set<string>()
@@ -56,7 +74,10 @@ export class Visit {
   enter(station: string) {
     if (!Object.hasOwn(stations, station)) return false
     this.leave()
-    this.pose = { ...stations[station as Station] }
+    const place = station as Station
+    this.pose = {
+      ...(this.plan === officePlan ? stations[place] : (restaurantStops[place] ?? restaurantStops.welcome!)),
+    }
     return true
   }
   leave() {
@@ -86,6 +107,7 @@ export class Visit {
   }
   private step(dx: number, dz: number) {
     const p = this.pose!
+    const { clearance } = this.plan
     const ok = (x: number, z: number) => {
       const to = clearance(x, z)
       if (to > 0.213) return true

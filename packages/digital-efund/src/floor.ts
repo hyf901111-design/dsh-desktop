@@ -144,9 +144,8 @@ function corridorOutside(k: Kit) {
   for (let i = 0; i < 5; i++) k.box(-10.082 + 0.93 * i, 0.001, 7.913, 0.009, 0.002, 4.62, 0x938979)
 }
 type View = { yaw: number; x: number; z: number; height: number; pitch: number; meeting: boolean; eye?: boolean }
-export async function buildOffice() {
-  const surfaces = new Surfaces()
-  await surfaces.load()
+export async function buildOffice(surfaces = new Surfaces()) {
+  if (!surfaces.brand.map) await surfaces.load()
   const scene = new T.Scene()
   const layer = (name: string, build: (k: Kit) => void) => {
     const group = Kit.build(name, surfaces, build)

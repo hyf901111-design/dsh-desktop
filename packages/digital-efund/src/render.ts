@@ -40,6 +40,7 @@ varying vec2 vUv;
 uniform sampler2D source, depth, glowA, glowB;
 uniform vec2 resolution, viewport, groundCentre, groundRight, groundUp;
 uniform float unit, rangeZ, focus, closeUp, lens;
+uniform bool restaurant;
 float bayer2(vec2 a){ a=floor(a); return fract(a.x*.5+a.y*a.y*.75); }
 float bayer4(vec2 a){ return bayer2(.5*a)*.25+bayer2(a); }
 float bayer8(vec2 a){ return bayer4(.5*a)*.25+bayer2(a); }
@@ -85,6 +86,7 @@ void main(){
     vec2 c=abs(mid-vec2(${((returnWall - 5.945) / 2).toFixed(3)},${((halfZ + serviceEnd) / 2).toFixed(3)}))-vec2(2.47,.71);
     vec2 wing=abs(mid-vec2(${((returnWall + halfX) / 2).toFixed(3)},${((halfZ + workEnd) / 2).toFixed(3)}))-vec2(${((halfX - returnWall) / 2 - 0.1).toFixed(3)},${((workEnd - halfZ) / 2 - 0.023).toFixed(3)});
     float d=max(0.,min(min(length(max(off,0.)),length(max(wing,0.))),min(length(max(b,0.)),length(max(c,0.))))-.119);
+    if (restaurant) d=length(max(abs(mid-vec2(0.,2.28))-vec2(10.88,10.86),vec2(0.)));
     float shade=1.-.32*exp(-5.5*d)-.27*exp(-1.36*d);
     vec2 q=(vUv-.5)*vec2(.85,1.);
     float soft=1.046+.104*q.y-.19*dot(q,q);
@@ -125,7 +127,7 @@ void main(){
   gl_FragColor=vec4(col,1.);
 }`
 
-export function createRenderer(canvas: HTMLCanvasElement, sources: T.Vector3[]) {
+export function createRenderer(canvas: HTMLCanvasElement, sources: T.Vector3[], restaurant = false) {
   const gl = new T.WebGLRenderer({
     canvas,
     alpha: false,
@@ -158,10 +160,11 @@ export function createRenderer(canvas: HTMLCanvasElement, sources: T.Vector3[]) 
   const pixel = new T.Vector2(),
     resolution = new T.Vector2(),
     viewport = new T.Vector2()
-  const ambient = air(viewport, world.depthTexture!, sources)
+  let ambient = air(viewport, world.depthTexture!, sources)
   const source = { value: world.texture }
   const uniforms = {
     source,
+    restaurant: { value: restaurant },
     groundCentre: { value: new T.Vector2() },
     groundRight: { value: new T.Vector2() },
     groundUp: { value: new T.Vector2() },
@@ -204,6 +207,12 @@ export function createRenderer(canvas: HTMLCanvasElement, sources: T.Vector3[]) 
     v = new T.Vector3()
   return {
     gl,
+    changeFloor(sources: T.Vector3[], restaurant: boolean) {
+      ambient.dispose()
+      ambient = air(viewport, world.depthTexture!, sources)
+      ambient.plate.setSize(viewport.x, viewport.y)
+      uniforms.restaurant.value = restaurant
+    },
     resize(w: number, h: number) {
       const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4200000 / (w * h)))
       viewport.set(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)))

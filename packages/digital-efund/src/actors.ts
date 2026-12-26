@@ -5,18 +5,23 @@ import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
 import { capacity, look, type Identity, type Look } from './identity'
-import { conference, desks, inRoom } from './layout'
+import { conference, desks, inRoom, officePlan, type FloorPlan, type Place } from './layout'
 import type { Task } from './collaboration'
 import { Floors } from './floors'
 import { sculpt, type Rig } from './sculpt'
 import { animate } from './motion'
 
 type Figure = { person: Identity; style: Look; rig: Rig; shadow: T.Group }
-export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = false) {
+export type Dining = { plan: FloorPlan; meals: Map<Place, T.Group> }
+export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = false, dining?: Dining) {
   const staff: T.Group = new T.Group()
   staff.name = '主智能体'
   scene.add(staff)
   const coating = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91, metalness: 0 })
+  const officeChairs = new T.Group()
+  officeChairs.name = '办公室座椅'
+  officeChairs.visible = !dining
+  staff.add(officeChairs)
   const seats = [...desks, ...conference].map((place, i) => {
     const task = place.kind === 'work'
     const mesh = Kit.build(place.id, surfaces, (k) => {
@@ -25,7 +30,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     })
     mesh.position.set(place.x, 0, place.z)
     mesh.rotation.y = place.yaw
-    staff.add(mesh)
+    officeChairs.add(mesh)
     return { place, mesh }
   })
   const selected = Kit.build('当前对话', surfaces, (k) =>
@@ -47,7 +52,21 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   const dot = new T.Matrix4()
   let voiceIndex = -1
   const figures: Figure[] = []
-  const floors = new Floors()
+  const plans = new Map<FloorPlan, Floors>()
+  function simulation() {
+    const plan = dining?.plan ?? officePlan
+    if (!plans.has(plan)) plans.set(plan, new Floors(plan))
+    return plans.get(plan)!
+  }
+  let floors = simulation()
+  let last: Parameters<typeof assign> | undefined
+  function relocate(next: T.Scene, layout?: Dining) {
+    next.add(staff)
+    dining = layout
+    officeChairs.visible = !dining
+    floors = simulation()
+    if (last) assign(...last)
+  }
   function discard({ rig, shadow }: Figure) {
     rig.mesh.skeleton.dispose()
     rig.mesh.geometry.dispose()
@@ -100,14 +119,18 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     return match
   }
   function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
+    last = [people, key, tasks, job]
     // A change in the settings dialog should replace one rig, not rebuild
     // an entire floor of colleagues in the middle of a meeting.
     while (figures.length > people.length) discard(figures.pop()!)
     people.forEach((person, i) => {
       const previous = figures[i]?.person
-      if (previous?.id === person.id && previous.character === person.character &&
-          (previous.appearance === person.appearance ||
-           JSON.stringify(previous.appearance) === JSON.stringify(person.appearance))) {
+      if (
+        previous?.id === person.id &&
+        previous.character === person.character &&
+        (previous.appearance === person.appearance ||
+          JSON.stringify(previous.appearance) === JSON.stringify(person.appearance))
+      ) {
         figures[i].person = person
         return
       }
@@ -126,7 +149,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     const life = floors.visible
     const speaker = life.speaker()
     selected.visible = false
-    for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
+    if (!dining) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
+    else for (const food of dining.meals.values()) food.matrix.identity()
     life.workers.forEach((w, i) => {
       const { rig, style, shadow } = figures[i]
       const p = w.pose
@@ -142,7 +166,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         selected.visible = true
         selected.position.set(p.x, ground + 0.013, p.z)
       }
-      animate(rig, style, w, time, speaker, i===voiceIndex)
+      animate(rig, style, w, time, speaker, i === voiceIndex, dining?.meals.get(p.place))
       // Keep depth-tested marks for the first-person view. The client uses
       // one screen-size mark in the overhead view, even at a distance.
       const speaking =
@@ -158,7 +182,10 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         const r = 0.072 + 0.009 * Math.sin(3 * time - w.phase)
         dot.makeScale(r, r, r).setPosition(p.x, rig.face.position.y + 0.632, p.z)
         signal.setMatrixAt(signal.count++, dot)
-      } else if (speaking || (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')) {
+      } else if (
+        speaking ||
+        (w.busy && !w.journey && w.place === w.desk && life.meeting?.phase !== 'gathering')
+      ) {
         for (let j = -1; j <= 1; j++) {
           const wave = Math.pow((Math.cos(5 * time - w.phase - j * 1.26) + 1) * 0.5, 3)
           const r = 0.035 + wave * 0.023
@@ -199,5 +226,17 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     const worker = floors.visible.workers[index]
     if (worker && !worker.journey && !worker.conversing) worker.greetAt = worker.lastFrame
   }
-  return { assign, update, pick, remove, head, otherHeads, greet, voice(index:number) { voiceIndex=index } }
+  return {
+    assign,
+    relocate,
+    update,
+    pick,
+    remove,
+    head,
+    otherHeads,
+    greet,
+    voice(index: number) {
+      voiceIndex = index
+    },
+  }
 }

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { halfX, halfZ, workEnd, rearOffset } from './layout'
+import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
 import { TAU } from './kit'
 import { Visit, type OfficeCamera } from './visit'
 
@@ -52,6 +52,19 @@ const shots = {
   entry: { x: -7.517, y: 1.262, z: 4.55, yaw: -2.935, pitch: 0.421, width: 7.284, height: 5.1 },
 }
 
+const restaurantShots: Partial<typeof shots> = {
+  welcome: { x: 2.1, y: 1.793, z: -4.94, yaw: 0.149, pitch: 0.486, width: 17.792, height: 8.291 },
+  work: { x: 0.133, y: 1.29, z: 2.344, yaw: 0.297, pitch: 0.698, width: 20.1, height: 14.2 },
+  lounge: { x: -8.142, y: 1.471, z: 2.486, yaw: 1.161, pitch: 0.39, width: 9.941, height: 6.003 },
+  coffee: { x: -1.826, y: 1.572, z: -5.358, yaw: 0.412, pitch: 0.487, width: 6.07, height: 5.186 },
+  entry: { x: 1.286, y: 1.733, z: 8.931, yaw: 0.205, pitch: 0.305, width: 18.733, height: 7.201 },
+  salon: { x: 1.331, y: 1.007, z: 1.37, yaw: 0.319, pitch: 0.531, width: 6.276, height: 5.16 },
+  booth: { x: -8.61, y: 1.12, z: 5.431, yaw: 1.32, pitch: 0.382, width: 4.56, height: 3.465 },
+  director: { x: 5.261, y: 1.512, z: -6.581, yaw: 0.304, pitch: 0.764, width: 8.936, height: 6.204 },
+  print: { x: 7.531, y: 1.45, z: -3.449, yaw: 0.46, pitch: 0.516, width: 6.632, height: 5.21 },
+  row: { x: -4.414, y: 1.32, z: 10.377, yaw: -0.317, pitch: 0.499, width: 13.218, height: 6.76 },
+}
+
 function nearestAngle(start: number, target: number) {
   return target + Math.round((start - target) / TAU) * TAU
 }
@@ -73,11 +86,13 @@ function floorSize(yaw: number, pitch: number, aspect: number, available = 0.86)
   )
 }
 
-function preset(area: Area, aspect: number, available = 0.86): Pose {
+function preset(area: Area, aspect: number, available = 0.86, dining = false): Pose {
   if (area === 'all') {
     const portrait = easing(clamp((1.46 - aspect) / 0.865, 0, 1))
-    const yaw = lerp(baseYaw, 1.493, portrait)
-    const pitch = clamp(0.692 + (1.6 - aspect) * 0.173 + 0.089 * portrait, 0.51, 0.931)
+    const yaw = dining ? lerp(0.413, 0.702, portrait) : lerp(baseYaw, 1.493, portrait)
+    const pitch = dining
+      ? clamp(0.717 + (1.2 - aspect) * 0.177, 0.578, 0.84)
+      : clamp(0.692 + (1.6 - aspect) * 0.173 + 0.089 * portrait, 0.51, 0.931)
     return {
       framing: 0,
       x: 0,
@@ -88,7 +103,7 @@ function preset(area: Area, aspect: number, available = 0.86): Pose {
       height: floorSize(yaw, pitch, aspect, available),
     }
   }
-  const { x, y, z, yaw, pitch, width, height } = shots[area]
+  const { x, y, z, yaw, pitch, width, height } = (dining && restaurantShots[area]) || shots[area]
   return {
     framing: 0,
     x,
@@ -103,6 +118,14 @@ function preset(area: Area, aspect: number, available = 0.86): Pose {
 export type Subject = 'meeting' | 'floor' | 'work'
 export class Tour {
   readonly visit = new Visit()
+  private dining = false
+  useFloor(plan: FloorPlan) {
+    this.dining = plan !== officePlan
+    this.visit.plan = plan
+    if (this.saved)
+      this.saved = { area: 'all', manual: false, end: preset('all', this.aspect, this.available, this.dining) }
+    this.go('all', true)
+  }
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
   get camera(): OfficeCamera {
     return this.visit.active ? this.visit.camera : this.overview
@@ -148,7 +171,7 @@ export class Tour {
     }
     const { x, y, z, width, height, yaw, pitch } =
       this.subject === 'work'
-        ? { ...shots.work, y: 1.179, yaw: -0.21 }
+        ? { ...(this.dining ? restaurantShots.work! : shots.work), y: 1.179, yaw: -0.21 }
         : { ...shots.meeting, width: 8.846, height: 6.671, y: 1.4, yaw: 0.42, pitch: 0.53 }
     p.x = x
     p.y = y
@@ -195,7 +218,7 @@ export class Tour {
     this.area = before.area
     this.saved = undefined
     this.panel = undefined
-    const dest = before.manual ? before.end : preset(before.area, this.aspect, this.available)
+    const dest = before.manual ? before.end : preset(before.area, this.aspect, this.available, this.dining)
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
     this.move(dest, 650)
   }
@@ -218,7 +241,7 @@ export class Tour {
       this.move(this.fitRoom(), 0)
     } else if (!this.manual || Math.abs(aspect - this.aspect) > 0.36) {
       this.aspect = aspect
-      const dest = preset(this.area, this.aspect, this.available)
+      const dest = preset(this.area, this.aspect, this.available, this.dining)
       this.manual = false
       this.move(dest, 0)
     } else {
@@ -236,7 +259,7 @@ export class Tour {
       Math.max(2.31, 2.19 / this.aspect),
       Math.max(
         1.15 * floorSize(p.yaw, p.pitch, this.aspect, this.available),
-        preset('all', this.aspect, this.available).height,
+        preset('all', this.aspect, this.available, this.dining).height,
       ),
     )
     this.end = p
@@ -249,7 +272,7 @@ export class Tour {
 
   go(area: Area, snap = false) {
     this.visit.leave()
-    const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available)
+    const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available, this.dining)
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
     this.area = area
     this.manual = false
@@ -317,7 +340,8 @@ export class Tour {
       return
     }
     const p = { ...(ms ? this.end : this.view) }
-    const follow = this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
+    const follow =
+      this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available) * 0.985
     p.yaw += yaw
     p.pitch = clamp(p.pitch + pitch, 0.282, 1.305)
     if (follow) p.height = floorSize(p.yaw, p.pitch, this.aspect, this.available)
