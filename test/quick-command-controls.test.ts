@@ -470,6 +470,48 @@ it('resolves a conversational lead only for fixed choices and a single search re
   }
 })
 
+it('binds split selector requests to an explicit field and a single observed value',()=>{
+  for(const [role,field,page] of [
+    ['分类','category','integrations'],['任务状态','status','scheduled'],['类型','type','scheduled'],
+  ] as const){
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const expected={field,id}
+      for(const phrase of [
+        role+'那项改一下呀，我要'+label,
+        role+'麻烦你改一下，选'+label,
+        '帮我换个'+role+'，我这回用'+label,
+        role+'点成'+label+'，我想看这块儿',
+      ]){
+        expect(literalFilter(phrase),phrase).toEqual(expected)
+        expect(viewForm(phrase,phrase.replaceAll('，',''),page)?.cells,phrase).toEqual([expected])
+        for(const bad of ['别'+phrase,'他说'+phrase,phrase+'，不对',phrase+'吗？',phrase+'，然后删除',phrase+'和应用']){
+          expect(literalFilter(bad),bad).toBeFalsy()
+          let cells
+          try{cells=viewForm(phrase,bad,page)?.cells}catch{}
+          expect(cells,bad).toBeFalsy()
+        }
+      }
+    }
+  }
+})
+
+it('accepts a delayed imperative for a public tab only, never a row, question about the label or second intent',()=>{
+  for(const [text,expected] of [
+    ['插件中心这边分类就选插件，帮我切一下','category.plugins'],
+    ['分类就选应用替我切一下','category.apps'],
+    ['快把分类里技能那个点开','category.skills'],
+    ['经验记忆那个标签，你给我点一下吧？','library.memory'],
+    ['文件资料页签您帮我选中','library.files'],
+  ]){
+    expect(controlIntent(text!),text).toEqual({area:'center',names:[expected]})
+    for(const bad of ['请问'+text+'的意思','同事说'+text,'不要'+text,text+'，再删除',text+'，取消'])
+      expect(controlIntent(bad),bad).toBeUndefined()
+  }
+  for(const bad of ['插件中心这边分类就选已暂停，帮我切一下','文件资料那个列表你给我点一下','分类里已开启那个点开',
+    '技能那个分类你给我点一下吧？','经验记忆那个标签你给我点一下行吗？','任务状态里插件那个点开'])
+    expect(controlIntent(bad),bad).toBeUndefined()
+})
+
 it('binds a spoken request to change a selector to the following explicit choice in the same turn',()=>{
   for(const [role,field,page] of [
     ['任务状态','status','scheduled'],['任务类型','type','scheduled'],['分类','category','integrations']

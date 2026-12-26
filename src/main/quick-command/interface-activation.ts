@@ -100,12 +100,13 @@ function namedOption(text: string): ControlLookup | undefined {
   const first=/^(?:我,?)?(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(subject)
   const field=/^我?[把将在从]?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|之中|中|内|这儿|这里)?的?,?(?:给我|帮我)?/u.exec(subject)
   const rest=field&&subject.slice(field[0].length)
-  const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?),?(?:给我|帮我)?(?:选上|选中|点一下)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
+  const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那]个)?,?(?:给我|帮我)?(?:选上|选中|点一下|点开)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
   // A role added after a pause still qualifies this one exact option.
   // Require an explicit selection and a complete location, never a row.
   const after = /^(?:我要|我)?(?:选[择中]?|挑选?|点选)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}),?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内|[这那][里儿])的(?:[这那]个)?$/u.exec(subject)
-  const label=first?.[2]??tail??after?.[1]
-  const role=first?.[1]??field?.[1]??after?.[2]
+  const change=/^(?:插件中心这(?:边|里|儿),?)?(分类|类别)(?:就)?选[择中]?([\p{Script=Han}a-z]{2,4}?),?(?:帮我|给我|替我)?切换?(?:一下|下)$/u.exec(subject)
+  const label=first?.[2]??tail??after?.[1]??change?.[2]
+  const role=first?.[1]??field?.[1]??after?.[2]??change?.[1]
   if(!role||!label)return
   const name=/^(?:分类|类别)$/u.test(role)?'category':role.endsWith('状态')?'status':undefined
   const options=[...choiceLabels].filter(([id,title])=>
@@ -185,6 +186,12 @@ function conversationalTab(words:string) {
 function politeChoice(raw: string) {
   if (raw.length > 48 || /[\r\n]/u.test(raw)) return
   const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
+  const directed=/^(.+?(?:标签页?|页签|选项卡)),?[你您](?:给我|帮我|替我)(?:点(?:一下|开)|选中|选择)(?:呗|吧)?$/u.exec(words)
+  if (directed) {
+    const tab=tabRole.exec(directed[1]!)
+    const name=tab&&[...choiceLabels].find(([,label])=>label.toLowerCase()===tab[1])?.[0]
+    if(name)return {words:words.replace(/,/gu,''),names:[name],area:'center' as const}
+  }
   if (!/[?？]/u.test(raw) && /标签|页签|选项|栏|类/u.test(words)) {
     const name = conversationalTab(words)
     if (name) return {words:words.replace(/,/gu,''), names:[name], area:'center' as const}
