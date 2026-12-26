@@ -567,6 +567,16 @@ const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|�
 const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + publicPageName + ')' +
   '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就|立刻){0,2}' +
   '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|(?:执行)?跳转(?:过去|操作)?)$','u')
+// The speaker may name a tool first, then ask to switch there. Only
+// consume the time adverb with an immediate instruction back to that
+// same built-in page. A statement of intent or a named file is not one.
+const usePage = new RegExp('^(?:(?:这会儿?|现在|此刻)[，,]?)?我(?:现在)?(?:想要?|要|得)用(' + publicPageName +
+  ')(?:应用|页面)?[，,]?(?:直接|马上|现在就|立刻|请你?|帮我|给我|替我|带我){0,3}' +
+  '(?:切换?过去|转过去|跳过去|切到那一?页)$','u')
+// In “去把 X 那个打开，顺便给我拉出来” both verbs display the
+// same named page. Never consume a second object, a query or an edit.
+const repeatDisplay = new RegExp('^去[把将](' + publicPageName + ')(?:[这那]个(?:页面|应用)?)?' +
+  '(?:给我)?(?:打开|点开)[，,]?(?:顺便|顺手|再)?(?:给我|帮我|替我)(?:调出来|拉出来|显示出来)$','u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
 const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点|先|给我|替我|帮我)?(' + paneAction + ')(?:一下)?$', 'u')
 // 收了 can also report a past action. A reason after it only belongs
@@ -621,7 +631,8 @@ export function fixedNavigationPhrase(text: string) {
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
   const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
-    namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ?? showPage.exec(words)
+    namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
+    showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   // A direction and a literal sidebar noun must both be present.

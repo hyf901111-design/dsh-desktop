@@ -67,6 +67,23 @@ it('keeps movement and viewing attached to a known object', () => {
   ])
 })
 
+it('requires an imperative pointing to the same built-in destination as a spoken intention',()=>{
+  for(const [page,to] of [['表格','spreadsheet'],['笔记','note'],['演示文稿','presentation'],['知识库','knowledge'],['研究看板','research']]){
+    for(const text of ['这会儿我要用'+page+'，直接帮我切过去。','我现在想用'+page+'应用帮我跳过去',
+      '去把'+page+'那个打开，顺便给我拉出来呗','此刻，我得用'+page+'，请切换过去']){
+      expect(targets(text),text).toEqual([to])
+      expect(clientCommands(text,false),text).toBeUndefined()
+    }
+    for(const other of ['帮我把'+page+'那份报告打开','我明天要用'+page+'，帮我切过去',
+      '同事说这会我要用'+page+'直接帮我切过去','我要用'+page+'处理报销，直接帮我切过去',
+      '我要用'+page+'，不用切过去','这会儿我要用'+page+'，帮我切过去吗？','这会我要用'+page+'，先别切过去',
+      '去把'+page+'那个打开，顺便帮我把文件拉出来','我要用'+page+'，帮我切过去，算了',
+      '去把'+page+'那个打开，顺便给我拉出来先等等']){
+      expect(targets(other),other).toBeUndefined()
+    }
+  }
+})
+
 it('binds an urgent final aside only to a complete request to enter one workspace',()=>{
  for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']] as const){
   for(const word of ['麻烦你去','帮我转到','请进入','带我打开']){
