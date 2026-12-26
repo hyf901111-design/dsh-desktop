@@ -818,6 +818,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(layout.gap).toBeGreaterThanOrEqual(0)
           expect(layout.over).toBeLessThanOrEqual(1)
         }
+        // Fill a shared row without turning its height into a larger
+        // minimum on the next pass through automatic grid arrangement.
+        const cell=()=>days.first().evaluate(b=>b.getBoundingClientRect().height)
+        const at=async(w,h)=>{
+          await page.setViewportSize({width:w,height:h})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          return page.evaluate(()=>window.latestReadingSize.height)
+        }
+        const short=await at(316,268),initial=await cell()
+        await at(438,540)
+        const tall=await at(316,546)
+        expect(await cell()).toBeGreaterThan(initial+7)
+        expect(Math.abs(tall-short)).toBeLessThanOrEqual(1)
+        await at(431,468)
+        const back=await at(316,short)
+        expect(Math.abs(back-short)).toBeLessThanOrEqual(1)
+        expect(Math.abs(await cell()-initial)).toBeLessThanOrEqual(1)
         await tabs.first().press('ArrowRight')
         const rows=f.locator('.market-table-wrap tbody tr')
         await rows.first().waitFor({state:'visible'})

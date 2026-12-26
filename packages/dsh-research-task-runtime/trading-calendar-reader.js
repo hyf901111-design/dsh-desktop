@@ -131,6 +131,7 @@ function mount({days,date},style){
   grid.replaceChildren()
   const start=Date.parse(first)-dow(first)*86400000
   const end=Date.parse(last)+(6-dow(last))*86400000
+  grid.style.setProperty('--weeks',String(((end-start)/86400000+1)/7))
   for(let at=start;at<=end;at+=86400000){
    const day=new Date(at).toISOString().slice(0,10),i=byDate.get(day)
    if(i===undefined||monthOf(i)!==m){
@@ -217,8 +218,10 @@ const calendarStyle=`
  .totals b,.selected b{font-weight:620;color:var(--sherlock-text);font-size:13px}
  .week,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
  .week{font-size:11px;text-align:center;color:var(--quiet);padding:6px 0;background:var(--sherlock-surface-muted)}
- .days{margin-block:6px 10px}
- .days button{position:relative;display:grid;place-items:center;padding:0;height:clamp(32px,9cqi,42px);border-radius:3px}
+ .panel{display:flex;flex-direction:column;flex:1 0 auto}
+ .days{margin-block:6px 10px;flex:1 0 auto;grid-auto-rows:minmax(auto,1fr);max-height:calc(var(--weeks)*56px - 4px)}
+ .days>*{min-height:clamp(32px,9cqi,42px)}
+ .days button{position:relative;display:grid;place-items:center;padding:0;height:auto;border-radius:3px}
  .days .closed{background:color-mix(in srgb,var(--quiet) 6%,transparent);color:var(--quiet)}
  .days .closed::after,.totals span:nth-child(2)::before{content:'';display:block;width:10px;height:2px;background:currentColor;opacity:.7}
  .days .closed::after{position:absolute;bottom:3px}

@@ -641,6 +641,19 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
                 const cap=fields&&pixels(getComputedStyle(fields).getPropertyValue('--reader-cap'));
                 if(cap&&visible(fields))height+=Math.max(0,Math.min(cap,fields.scrollHeight)-fields.clientHeight);
               }
+              // A calendar in a shared grid row distributes the spare
+              // height over weeks. Do not feed that space back into Arrange.
+              const days=element.matches('[data-dated-reader="trading-calendar"]')&&element.shadowRoot?.querySelector('.days');
+              if(days&&visible(days)&&days.children.length){
+                const weeks=days.children.length/7;
+                const cell=pixels(getComputedStyle(days.firstElementChild).minHeight);
+                const gap=pixels(getComputedStyle(days).rowGap);
+                const detail=days.nextElementSibling;
+                if(cell>0&&Number.isInteger(weeks)&&detail?.classList.contains('detail')){
+                  height-=Math.max(0,days.getBoundingClientRect().height-cell*weeks-gap*(weeks-1));
+                  height-=Math.max(0,element.getBoundingClientRect().bottom-detail.getBoundingClientRect().bottom);
+                }
+              }
               // A short, manually resized ranking may show a pager. Arrange
               // to the actual header and rows, independent of its clipping.
               const list=element.shadowRoot?.querySelector('.quote-columns .column-scroll');
