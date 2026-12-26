@@ -746,11 +746,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           contentHeight += Math.max(0,children.length - 1) * pixels(getComputedStyle(profile).rowGap);
           for (const element of children) {
             let height = element.getBoundingClientRect().height;
-            if (element.classList.contains('snapshot-table-wrap')) {
+            if (profile.dataset.priceLayout === 'v4' && element.tagName === 'CANVAS') {
+              // Flex fills a manually sized card. Arrange needs a stable
+              // preferred height independent of the previous frame.
+              height = Math.max(176, Math.min(305, element.clientWidth * .44));
+            } else if (element.classList.contains('snapshot-table-wrap') || element.hasAttribute('data-price-table')) {
               const table = element.querySelector('table');
               const header = table?.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-              const rows = Array.from(table?.querySelectorAll('tbody tr') ?? []).filter(visible).slice(0, 6);
-              height = Math.max(120, Math.min(320, header + rows.reduce((total,row) => total + row.getBoundingClientRect().height, 0))) + insets(element);
+              const price = element.hasAttribute('data-price-table');
+              const rows = Array.from(table?.querySelectorAll('tbody tr') ?? []).filter(visible).slice(0, price ? 10 : 6);
+              const minimum = price ? (rows.length <= 2 ? 60 : 122) : 120;
+              height = Math.max(minimum, Math.min(320, header + rows.reduce((total,row) => total + row.getBoundingClientRect().height, 0))) + insets(element);
             } else if (element.classList.contains('company-financial-table-wrap')) {
               const table = element.querySelector('table');
               if (table) height = Math.min(352,table.getBoundingClientRect().height + insets(element) +
@@ -766,7 +772,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           }
           const footer = document.body.querySelector(':scope > .market-footer');
           let footerHeight = 0;
-          if (footer) {
+          if (visible(footer)) {
             // An empty source slot still occupies a wrapped flex line and its
             // trailing gap; include its position even when its height is zero.
             const boxes = Array.from(footer.children).filter(visible).map(element => element.getBoundingClientRect());
@@ -810,7 +816,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       observer.observe(document.body)
       // A profile has a viewport-height body. Its visible rows and the
       // selected subject can change size without resizing the frame.
-      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, body > [data-period-reader]')) {
+      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, [data-price-layout="v4"] > *, [data-price-table] table, body > [data-period-reader]')) {
         observer.observe(child)
       }
     }

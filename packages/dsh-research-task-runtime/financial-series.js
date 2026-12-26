@@ -85,6 +85,17 @@ function performanceRuntime(s) {
  const dateIndex=new Map(s.candles.map((v,i)=>[v.date,i]))
  let page='candle',plotWidth=0,lastWindow='',frozen=false
  const range = () => locked ? s.candles.filter(c => c.date >= locked.start && c.date <= locked.end) : s.candles.slice(-count)
+ // A day can span two lines in a narrow card. Measure the sticky header
+ // and the actual row, without scrolling the surrounding board.
+ const revealDay=()=>{
+  if(!table||table.hidden)return
+  const active=table.querySelector('[aria-selected=true]')
+  if(!active)return
+  const row=active.getBoundingClientRect(),head=table.querySelector('thead')?.getBoundingClientRect()??table.getBoundingClientRect()
+  const bottom=table.getBoundingClientRect().top+table.clientTop+table.clientHeight
+  if(row.top<head.bottom)table.scrollTop-=Math.ceil(head.bottom-row.top)
+  else if(row.bottom>bottom)table.scrollTop+=Math.ceil(row.bottom-bottom)
+ }
  const describe=(c,rows)=>{
   // The previous observation can lie immediately outside the chosen
   // interval. Do not assume it is the preceding calendar day.
@@ -135,15 +146,22 @@ function performanceRuntime(s) {
     b.disabled=action==='left'?start===s.candles[0].date:action==='right'?end===s.candles.at(-1).date:action==='in'?rows.length<=1:all&&action!=='reset'
    }
    if(page==='table'){
+    table.dataset.short=String(rows.length<=2)
     dayRows.forEach(tr=>{tr.hidden=tr.dataset.priceDay<start||tr.dataset.priceDay>end})
-    table.scrollTop=0
    }
   }
   if(table){
    canvas.hidden=page==='table'
    table.hidden=page!=='table'
    pages.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pricePage===page)))
-   if(page==='table')for(const tr of dayRows)tr.setAttribute('aria-selected',String(tr.dataset.priceDay===c.date))
+   if(page==='table'){
+    for(const tr of dayRows){
+     const active=tr.dataset.priceDay===c.date
+     if(tr.tabIndex!==(active?0:-1))tr.tabIndex=active?0:-1
+     if(tr.getAttribute('aria-selected')!==String(active))tr.setAttribute('aria-selected',String(active))
+    }
+    revealDay()
+   }
   }
   canvas.setAttribute('aria-label',`${page==='line'?'收盘线':'K线'}，${c.date}，收盘 ${c.close} ${s.priceUnit}，开盘 ${c.open}，最高 ${c.high}，最低 ${c.low}，成交量 ${volume}。左右键切换，回车锁定，双击恢复范围`)
  }
@@ -251,10 +269,6 @@ function performanceRuntime(s) {
   page=b.dataset.pricePage
   canvas.hidden=page==='table'
   draw()
-  if(page==='table'){
-   const active=table.querySelector('[aria-selected=true]')
-   if(active)table.scrollTop=Math.max(0,active.offsetTop-table.clientHeight/2)
-  }
  }))
  dayRows.forEach(tr=>{
   const select=()=>{if(!tr.hidden)choose(dateIndex.get(tr.dataset.priceDay)-dateIndex.get(range()[0].date))}
@@ -265,7 +279,7 @@ function performanceRuntime(s) {
    e.preventDefault()
    const visible=dayRows.filter(r=>!r.hidden),i=visible.indexOf(tr)
    const j=e.key==='Home'?0:e.key==='End'?visible.length-1:Math.max(0,Math.min(visible.length-1,i+(e.key==='ArrowDown'?1:-1)))
-   visible[j]?.focus();visible[j]?.click()
+   visible[j]?.focus({preventScroll:true});visible[j]?.click()
   })
  })
  canvas.addEventListener('pointerdown',e=>{
@@ -295,6 +309,7 @@ function performanceRuntime(s) {
  })
  canvas.addEventListener('dblclick',()=>navigate('reset'))
  new ResizeObserver(()=>{if(!canvas.hidden)draw()}).observe(canvas)
+ if(table)new ResizeObserver(revealDay).observe(table)
  window.addEventListener('sherlock-theme-change',draw)
  draw()
 }
@@ -398,89 +413,6 @@ body .target-dot[aria-selected=true]{stroke:var(--sherlock-text);stroke-width:2}
 body .target-expired{fill:var(--sherlock-muted);stroke-dasharray:2 2}
 body .financial-series [aria-selected=true] :is(td,small){color:var(--sherlock-text)!important}
 body .series-controls input[type=checkbox]{width:14px;height:14px!important;min-height:14px!important}
-@layer ework-workbench {
-body [data-price-layout]{container:price / inline-size;font-variant-numeric:tabular-nums}
-body [data-price-layout] [hidden]{display:none!important}
-body [data-price-layout] [data-price-bar]{display:flex;justify-content:space-between;align-items:center;gap:5px 12px;border-bottom:1px solid var(--sherlock-border);padding-bottom:6px}
-body [data-price-bar] [role=group],body [data-price-pan]{display:flex;gap:3px;align-items:center;max-width:100%}
-body [data-price-views]{justify-content:flex-start}
-body [data-price-dates]{margin-inline-start:auto;justify-content:flex-end}
-body [data-price-layout] [data-price-bar] button{padding:2px 7px!important;min-height:28px!important;background:transparent!important;color:var(--sherlock-muted)!important;border:0!important;font-size:12px!important;white-space:nowrap}
-body [data-price-layout] [data-price-bar] button:hover{background:var(--sherlock-control-bg)!important;color:var(--sherlock-text)!important}
-body [data-price-layout] [data-price-dates] button[aria-pressed=true]{background:var(--sherlock-row-selected)!important;color:var(--sherlock-control-text)!important;font-weight:650!important}
-body [data-price-layout] .price-domain{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0}
-body [data-price-layout] .price-domain p{font-size:11px!important;line-height:16px!important;text-wrap:balance}
-body [data-price-pan]{margin-inline-start:auto;gap:3px;flex:none}
-body [data-price-pan] button{display:flex;align-items:center;justify-content:center;width:28px!important;height:27px!important;border:0!important;padding:1px!important;background:transparent!important;color:var(--sherlock-text)!important}
-body [data-price-pan] button:hover:not(:disabled){background:var(--sherlock-control-bg)!important}
-body [data-price-pan] button:disabled{opacity:.42!important}
-body .financial-series [data-price-pan] svg{width:17px!important;height:17px!important;margin:0!important;flex:none}
-body [data-price-layout] [data-series-readout]{display:grid;gap:3px;min-height:0!important;max-height:none!important;overflow:visible!important}
-body .price-daily,body .price-detail{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 13px}
-body .price-daily{font-size:12px!important;line-height:21px!important}
-body .price-daily time,body .price-detail b{font-weight:500;color:var(--sherlock-text)}
-body .price-daily strong{font-size:18px;font-weight:650;color:var(--sherlock-text)}
-body [data-price-change]{font-size:13px;font-weight:600}
-body [data-price-change][data-move=up]{color:var(--sherlock-market-positive)}
-body [data-price-change][data-move=down]{color:var(--sherlock-market-negative)}
-body [data-price-layout] canvas{cursor:crosshair;touch-action:pan-y;height:clamp(150px,100vh - 180px,320px)!important}
-@container price (max-width:390px){
- body [data-price-layout] canvas{height:clamp(148px,100vh - 212px,286px)!important}
-}
-@media (max-height:320px){
- body [data-price-layout] .price-domain{gap:1px}
- body [data-price-layout] .price-domain p{font-size:10.5px!important}
- body [data-price-layout] .price-source{padding-top:4px}
-}
-body [data-price-layout] canvas.locked{cursor:pointer;outline:1px dashed var(--sherlock-border);outline-offset:-1px}
-body .price-detail span{max-width:100%;font-size:12px!important;line-height:17px!important}
-body [data-price-layout] .price-source{margin:2px 0 0!important;padding-top:6px;border-top:1px solid var(--sherlock-border);line-height:16px!important}
-body [data-price-layout] [data-price-table]{min-height:80px;max-height:unset;flex:1 0 190px;position:relative;overflow:auto}
-body [data-price-table] table{min-width:640px;table-layout:auto!important}
-body [data-price-table] table :is(th,td){vertical-align:middle;font-variant-numeric:tabular-nums;white-space:nowrap!important}
-body [data-price-table] table :is(th,td):first-child{min-width:93px;position:sticky;left:0;z-index:1;background:var(--sherlock-surface)!important}
-body [data-price-table] table th{z-index:2;top:0;background:var(--sherlock-surface-muted)!important}
-body [data-price-table] table th:first-child{z-index:3;background:var(--sherlock-surface-muted)!important}
-body [data-price-table] table tr[aria-selected=true] td{background:var(--sherlock-row-selected)!important}
-body [data-price-table] table :is(th,td):last-child{white-space:normal!important;overflow-wrap:anywhere;min-width:111px}
-body [data-price-table] [data-price-day]{cursor:pointer;scroll-margin-top:33px}
-@container price (max-width:460px){
- body [data-price-layout] [data-price-bar] button{padding-inline:6px!important}
- body .price-daily,body .price-detail{gap:3px 9px}
- body .price-daily strong{font-size:16px}
-}
-body [data-price-window]{display:none!important}
-body [data-price-layout] .price-domain p span::before{content:' · '}
-body [data-price-change][data-move=up]{color:color-mix(in srgb,var(--sherlock-market-positive) 62%,var(--sherlock-text))}
-body [data-price-change][data-move=down]{color:color-mix(in srgb,var(--sherlock-market-negative) 68%,var(--sherlock-text))}
-body [data-price-layout] [data-series-readout]{position:relative}
-body [data-price-layout] [data-price-pan] [data-price-pin]{font-size:11px!important;padding:0 6px!important;width:40px!important;min-width:40px!important;background:var(--sherlock-control-bg)!important;white-space:nowrap!important}
-body [data-price-layout] [data-price-pan] [data-price-pin][aria-pressed=true]{background:var(--sherlock-row-selected)!important}
-@container price (max-width:518px){
- body [data-price-layout] .price-domain p span{display:block}
- body [data-price-layout] .price-domain p span::before{content:''}
-}
-@container price (max-width:360px){
- body [data-price-dates] button{display:none!important}
- body [data-price-bar] [data-price-window]{display:block!important;width:auto!important;max-width:104px!important;min-width:84px!important;font-size:11px!important;min-height:28px!important}
- body [data-price-layout] [data-price-views] button{padding-inline:4px!important}
- body [data-price-layout] .price-domain p span{white-space:nowrap}
-}
-@container price (max-width:390px){
- body [data-price-layout] .price-domain{flex-wrap:wrap}
- body [data-price-layout] .price-domain p span{display:none}
- body [data-price-pan]{gap:4px;justify-content:flex-end;width:100%}
- body [data-price-pan] [data-price-pin]{margin-right:auto}
- body .price-detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
- body .price-detail span:last-of-type{grid-column:1/-1}
- body [data-price-layout] [data-price-bar]{gap:4px}
- body [data-price-layout] [data-price-bar] [role=group]{gap:2px}
- body [data-price-layout] .price-domain p{white-space:nowrap}
- body [data-price-layout] .price-domain{gap:2px 6px}
- body [data-price-pan]{gap:3px}
- body [data-price-layout] .price-domain p{text-wrap:pretty}
-}
-}
 `
 export const FINANCIAL_PERFORMANCE_RUNTIME=performanceRuntime.toString()
 
@@ -500,7 +432,7 @@ export function renderFinancialSeries(s) {
    ['in','放大选中时段','M4 9h10M9 4v10'],['out','缩小至更长时段','M4 9h10'],
    ['reset','恢复全部范围','M3 3v5h5M3 8a6 6 0 1 1 1 5']
   ].map(([key,label,d])=>`<button type="button" data-performance-action="${key}" aria-label="${label}" title="${label}"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join('')
-  const rows=s.candles.map(c=>`<tr data-price-day="${c.date}" aria-selected="false" tabindex="0">${['date','close','open','high','low','volume'].map(k=>`<td title="${esc(c.missing??'')}" data-refresh-key="performance:${c.date}:${k}" data-refresh-value="${esc(c[k])}">${c[k]===null?'未提供':esc(c[k])}</td>`).join('')}<td>${esc(c.missing??'—')}</td></tr>`)
+  const rows=s.candles.map(c=>`<tr data-price-day="${c.date}" aria-selected="false" tabindex="-1">${['date','close','open','high','low','volume'].map(k=>`<td title="${esc(c.missing??'')}" data-refresh-key="performance:${c.date}:${k}" data-refresh-value="${esc(c[k])}">${c[k]===null?'未提供':esc(c[k])}</td>`).join('')}<td>${esc(c.missing??'—')}</td></tr>`)
   const cols=['日期','收盘','开盘','最高','最低'].concat('成交量','成交量缺失说明')
   const table=`<div class="series-table-wrap" data-price-table hidden>
    <table aria-label="所选范围内的价格与成交量"><thead><tr>${cols.map(v=>`<th>${v}</th>`).join('')}</tr></thead><tbody>${rows.reverse().join('')}</tbody></table>
@@ -510,7 +442,7 @@ export function renderFinancialSeries(s) {
     <div class="price-detail"></div>
   </div>`
   const identity=[s.symbol,s.market,s.period,s.adjustmentBasis].map(esc).join(' · ')
-  return {body:`<section class="financial-profile financial-series" data-series-date-labels="v2" data-price-layout="v3">
+  return {body:`<section class="financial-profile financial-series" data-series-date-labels="v2" data-price-layout="v4">
    ${options}
    <div class="price-domain"><p data-series-coverage></p><div role="group" aria-label="调整区间" data-price-pan><button type="button" data-price-pin title="锁定十字线，也可单击图表">锁定</button>${actions}</div></div>
    ${readout}

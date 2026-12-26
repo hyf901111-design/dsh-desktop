@@ -2059,6 +2059,87 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_PRICE_READING)('keeps real traded prices grouped and the chosen date in view on resize and restore',async()=>{
+    const stored=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PRICE_READING,'utf8'))
+    const {data}=readTemplateModel(stored)
+    expect(data.variant).toBe('price-performance')
+    expect(data.candles.length).toBeGreaterThan(20)
+    expect(stored.html).toContain('data-price-layout="v3"')
+    const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+    const upgraded=refineStoredTemplateHtml(stored.html)
+    expect(upgraded).toContain('data-price-layout="v4"')
+    expect(refineStoredTemplateHtml(upgraded)).toBe(upgraded)
+    expect(readTemplateModel({...stored,html:upgraded}).data).toEqual(data)
+    const dates=data.candles.slice().reverse()
+    for(const output of [JSON.stringify(stored),acceptArtifactOutput(JSON.stringify(data))]){
+      await verify({data,output},async(f,_,width,page)=>{
+        const root=f.locator('[data-price-layout]'),table=root.locator('[data-price-table]')
+        const canvas=root.locator('canvas')
+        const current=()=>canvas.evaluate(c=>JSON.parse(c.dataset.workbenchChartView))
+        const tab=key=>root.locator('[data-price-page="'+key+'"]').click()
+        const selected=table.locator('[aria-selected=true]')
+        const check=async(w,h,n)=>{
+          await page.setViewportSize({width:w,height:h})
+          await expect.poll(()=>root.evaluate(b=>{
+            const table=b.querySelector('[data-price-table]'),rect=e=>e.getBoundingClientRect()
+            const tools=rect(b.querySelector('[data-price-bar]')),left=rect(b.querySelector('[data-price-views]'))
+            const right=rect(b.querySelector('[data-price-dates]')),domain=rect(b.querySelector('.price-domain'))
+            const head=rect(table.querySelector('thead')),area=rect(table),source=rect(b.querySelector('.price-source'))
+            const active=table.querySelector('[aria-selected=true]')
+            if(!active||table.scrollWidth>table.clientWidth+1||b.scrollWidth>b.clientWidth+1||
+               Math.abs(left.left-tools.left)>1||Math.abs(right.right-tools.right)>1||
+               left.right>right.left||right.top>=left.bottom||domain.bottom>rect(b.querySelector('[data-series-readout]')).top||
+               area.bottom>source.top+1||rect(active).top<head.bottom-1||rect(active).bottom>area.bottom+1)return -1
+            const rows=[...table.querySelectorAll('[data-price-day]:not([hidden])')]
+            if(rows.some(tr=>{
+              const cells=[...tr.cells].slice(0,6)
+              return cells.some(c=>!c.offsetWidth||rect(c).right>area.right+1||rect(c).left<area.left-1)
+            }))return -2
+            return rows.filter(r=>rect(r).top>=head.bottom-1&&rect(r).bottom<=area.bottom+1).length
+          })).toBeGreaterThanOrEqual(n)
+        }
+        await tab('table')
+        const values=await table.locator('[data-price-day]').evaluateAll(rows=>rows.map(r=>[...r.cells].slice(0,6).map(c=>c.textContent)))
+        expect(values).toEqual(dates.map(r=>['date','close','open','high','low','volume'].map(k=>String(r[k]??'未提供'))))
+        await check(width,416,width===740?8:3)
+        await selected.press('End')
+        await selected.press('ArrowUp')
+        expect((await current()).date).toBe(dates.at(-2).date)
+        const saved=await current()
+        await check(225,418,2)
+        await check(308,420,4)
+        expect(await table.locator('[data-price-day][tabindex="0"]').count()).toBe(1)
+        await tab('line')
+        expect((await current()).date).toBe(saved.date)
+        await tab('table')
+        await check(390,418,3)
+        await root.locator('[data-performance-action="in"]').click()
+        expect((await current()).date).toBe(saved.date)
+        await check(590,426,8)
+        await root.locator('[data-performance-range="5"]').click()
+        await check(590,426,5)
+        const height=()=>page.evaluate(()=>window.latestReadingSize?.height)
+        await expect.poll(height).toBeLessThan(360)
+        const compact=await height()
+        await check(590,compact,5)
+        expect(await root.evaluate(b=>{
+          const end=b.querySelector('.price-source').getBoundingClientRect().bottom
+          return Math.ceil(Math.abs(innerHeight-end))
+        })).toBeLessThanOrEqual(12)
+        expect(await table.locator('[data-price-day]:not([hidden])').count()).toBe(5)
+        await canvas.evaluate((c,detail)=>c.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+        await check(724,526,11)
+        await expect.poll(height).toBeGreaterThan(compact+100)
+        expect((await current()).date).toBe(saved.date)
+        expect(await selected.getAttribute('data-price-day')).toBe(saved.date)
+        expect(await root.locator('time').textContent()).toBe(saved.date)
+        await selected.press('Home')
+        await check(354,416,3)
+        expect((await current()).date).toBe(dates[0].date)
+      })
+    }
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_STUDY_RECEIPTS)('keeps annual valuations and daily drawdowns legible and anchored to their own periods',async()=>{
     // Two public observations with their original source links. Keep the
     // provider output outside the repo, as with the filing receipt below.

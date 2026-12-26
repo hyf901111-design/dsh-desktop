@@ -14,6 +14,7 @@ import {advancedChartView} from './advanced-chart-view.js';
 import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
 import {FINANCIAL_PERFORMANCE_RUNTIME} from './financial-series.js';
+import {PRICE_HISTORY_CSS} from './price-history-presentation.js';
 import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.js';
 import {valuationBandRuntime,VALUATION_BAND_CSS} from './market-valuation-band.js';
 import {equityDrawdownRuntime,EQUITY_DRAWDOWN_CSS} from './market-equity-drawdown.js';
@@ -38,7 +39,7 @@ export const MARKET_SERIES_RUNTIME={study:installMarketStudy.toString(),ranges:m
 export const MARKET_SERIES_VIEWPORT_RUNTIME=marketSeriesViewport.toString();
 export const MARKET_SERIES_OBSERVE_RUNTIME=observeMarketSeries.toString();
 
-export {FINANCIAL_PERFORMANCE_RUNTIME};
+export {FINANCIAL_PERFORMANCE_RUNTIME, PRICE_HISTORY_CSS};
 
 export const ADVANCED_VISUAL_RUNTIME=specialChartRuntime.toString();
 export const ADVANCED_VISUAL_VIEW=advancedChartView.toString();
@@ -135,11 +136,14 @@ export function refineStoredTemplateHtml(html){
   });
   return html+`<style data-kpi-value-fit="v5">${KPI_VALUE_FIT_CSS}</style>`;
  }
- if(model.templateId==='market.price-performance'&&model.data.type==='market'&&model.data.variant==='price-performance'&&html.includes('class="financial-profile financial-series"')&&!html.includes('data-series-date-labels="v2"')){
+ if(model.templateId==='market.price-performance'&&model.data.type==='market'&&model.data.variant==='price-performance'&&html.includes('class="financial-profile financial-series"')&&(!html.includes('data-series-date-labels="v2"')||html.includes('data-price-layout="v3"'))){
   const script=/<script>\(function performanceRuntime\(s\)\s*\{[\s\S]*?<\/script>/;
   if(!script.test(html))return html;
   const data=JSON.stringify(model.data).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
-  return html.replace(script,()=>`<script>(${FINANCIAL_PERFORMANCE_RUNTIME})(${data});</script>`).replace('class="financial-profile financial-series"','class="financial-profile financial-series" data-series-date-labels="v2"');
+  html=html.replace(script,()=>`<script>(${FINANCIAL_PERFORMANCE_RUNTIME})(${data});</script>`);
+  if(!html.includes('data-series-date-labels="v2"'))html=html.replace('class="financial-profile financial-series"','class="financial-profile financial-series" data-series-date-labels="v2"');
+  if(html.includes('data-price-layout="v3"'))html=html.replace('data-price-layout="v3"','data-price-layout="v4"').replace('</head>',()=>`<style>${PRICE_HISTORY_CSS}</style></head>`);
+  return html;
  }
  if(['market.revenue-geography','market.revenue-business'].includes(model.templateId)&&model.data.type==='market'&&model.templateId==='market.'+model.data.variant&&html.includes('class="financial-profile financial-revenue"')&&!html.includes('data-revenue-viewport="v2"'))return html+`<style data-revenue-viewport="v2">${REVENUE_EXPANSION_CSS}</style>`;
  if(model.templateId==='code'&&model.data.type==='code'&&model.version==='21z-20260930'&&html.includes('<body data-research-kind="code" data-sherlock-template="code">')&&!html.includes('data-code-viewport="v2"')){

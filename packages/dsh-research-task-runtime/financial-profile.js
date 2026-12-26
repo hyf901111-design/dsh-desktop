@@ -4,6 +4,7 @@ import {openTerminalQuote} from './openterminal-layout.js'
 import {FINANCIAL_CHARTING_FIELDS,financialChartingDataIssue,renderFinancialCharting,FINANCIAL_CHARTING_CSS} from './financial-charting.js'
 import {FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_FIELDS,financialRecordsDataIssue,renderFinancialRecords,FINANCIAL_RECORDS_CSS} from './financial-records.js'
 import {FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_FIELDS,financialSnapshotDataIssue,renderFinancialSnapshot,FINANCIAL_SNAPSHOT_CSS,FINANCIAL_TABLE_SCROLL_CSS} from './financial-snapshot.js'
+import {PRICE_CONTROLS_CSS,PRICE_HISTORY_CSS} from './price-history-presentation.js'
 import {FINANCIAL_SERIES_VARIANTS,FINANCIAL_SERIES_FIELDS,financialSeriesDataIssue,renderFinancialSeries,FINANCIAL_SERIES_CSS} from './financial-series.js'
 import {FINANCIAL_OWNERSHIP_VARIANTS,FINANCIAL_OWNERSHIP_FIELDS,financialOwnershipDataIssue,renderFinancialOwnership,FINANCIAL_OWNERSHIP_CSS} from './financial-ownership.js'
 import {FINANCIAL_ACTION_VARIANTS,FINANCIAL_ACTION_FIELDS,financialActionDataIssue,renderFinancialActions,FINANCIAL_ACTION_CSS} from './financial-actions.js'
@@ -148,11 +149,11 @@ const profileStyles=[
  [FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_CSS,FINANCIAL_TABLE_SCROLL_CSS],
  [['charting'],FINANCIAL_CHARTING_CSS],
 ]
-export const FINANCIAL_PROFILE_CSS=profileBaseCss+profileStyles.map(([,css])=>css).join('')
+export const FINANCIAL_PROFILE_CSS=profileBaseCss+profileStyles.map(([,css])=>css).join('')+PRICE_CONTROLS_CSS+PRICE_HISTORY_CSS
 export function financialProfileCss(variant){
  if(!FINANCIAL_PROFILE_VARIANTS.includes(variant))return ''
  const [,css='',shared='']=profileStyles.find(([variants])=>variants.includes(variant))??[]
- return profileBaseCss+shared+css
+ return profileBaseCss+shared+css+(variant==='price-performance'?PRICE_CONTROLS_CSS+PRICE_HISTORY_CSS:'')
 }
 export function renderFinancialProfile(s){
  if(s.variant==='charting')return renderFinancialCharting(s)
