@@ -65,6 +65,9 @@ const directTopic = /^((?:请你?|麻烦你?|帮我)?(?:改一下|修改一下|�
 function measureFrame(input: string) {
   if (input.length > 132 || !/(?:改[成为到]|设[为成]|调到).{1,48}(?:改[成为到]|设[为成]|调到)/u.test(input)) return
   const direct = directTopic.exec(input)
+  // A bare measure can also prefix a physical row/column. Keep the
+  // spoken axis when the remaining utterance has full assignments.
+  if (direct && /^[行列]/u.test(input.slice(direct[0].length)) && shortAxis(input)) return
   const m = direct ?? topicWithAxis.exec(input)
   if (!m || (!direct && !m[3] && !m[4]) || unsafeName(m[2]!) || unsafeTopic.test(m[2]!)) return
   const intro = m[1]!
