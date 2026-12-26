@@ -645,13 +645,15 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
           state.verifiedFilings=result!==planned
           return result
         }
-        const pages=eligible&&financialPagesOffer(human.text,observedSources,reader?.name)
+        // After an unaccepted call the ordinary planner must still be
+        // able to correct its input. A false boolean is not an offer.
+        const pages=eligible?financialPagesOffer(human.text,observedSources,reader?.name):undefined
         if(pages&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],pages.hint)
         if(pages?.views.length){
           const scoped=statementReads.every(e=>e.type==='tool/call'&&['public_data_query',reader.name,'skill'].includes(e.data.name))
           return project(bindingPlanningContext(request,tools,pages.views,pages.hint,pages.suggestion,scoped),pages)
         }
-        const offer=eligible&&annualStatementOffer(human.text,observedSources,reader?.name)
+        const offer=eligible?annualStatementOffer(human.text,observedSources,reader?.name):undefined
         if(offer&&reads.length===0&&!availableSources.length)return bindingPlanningContext(request,tools,[],offer.hint)
         if(offer?.views.length)return project(bindingPlanningContext(request,tools,offer.views,
           offer.views.length===1&&offer.views[0].id==='income-ledger'?
