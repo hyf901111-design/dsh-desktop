@@ -12,6 +12,7 @@ type Upload = { file: File; id?: string; error?: string; phase?: 'adding' | 'pub
 type Props = {
   service: LibrarySharing
   active: () => boolean
+  running: { current: boolean }
   back: () => void
   close: () => void
   manage: () => void
@@ -24,19 +25,18 @@ function uploadError(error: unknown) {
 
 // File objects stay in the main client. The scene can open this panel but
 // cannot supply a path, choose a file or initiate publication.
-export function LibrarySharingPanel({ service, active, back, close, manage }: Props) {
+export function LibrarySharingPanel({ service, active, running, back, close, manage }: Props) {
   const [items, setItems] = useState<Upload[]>([])
   const [category, select] = useState('')
   const [notice, report] = useState('')
   const [shared, finish] = useState(0)
   const [busy, setBusy] = useState(false)
-  const running = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
     choose.current?.focus({preventScroll: true})
     return () => { running.current = false }
-  }, [])
+  }, [running])
 
   function include(files: File[]) {
     if (running.current || !active()) return
