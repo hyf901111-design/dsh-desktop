@@ -13,6 +13,7 @@ import { refineComponentReadingFooter } from './component-reading-footer.js'
 import { enhanceComposition } from './composition-view.js'
 import { enhancePeriodTable } from './period-table-reader.js'
 import { enhanceDatedTable } from './dated-table-reader.js'
+import { enhanceCorporateActions } from './financial-actions.js'
 import { enhancePublications } from './publication-view.js'
 import { refineCandlestickHtml } from './market-candlestick.js'
 import { createWorkbenchRefreshSurface, installWorkbenchRefresh, isWorkbenchViewState, workbenchContentRevision, workbenchRefreshCss } from './workbench-refresh.js'
@@ -61,6 +62,7 @@ export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
   html = enhanceComposition(refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html)))))
   html = enhancePeriodTable(enhanceDatedTable(enhancePublications(html)))
+  html = enhanceCorporateActions(html)
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
   if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V4'))

@@ -1408,14 +1408,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Feed both original, published corporate-action receipts through the
   // renderer. In particular, the OS appearance and the canvas can differ.
-  it.runIf(process.env.EWORK_VERIFY_ACTION_RECEIPTS)('aligns the calendar, event column and visible count across board and desktop themes',async()=>{
-    const receipts=JSON.parse(process.env.EWORK_VERIFY_ACTION_RECEIPTS).map(p=>JSON.parse(readFileSync(p,'utf8')))
-    expect(receipts.map(a=>a.variant).sort()).toEqual(['dividends','stock-splits'])
-    for(const data of receipts){
+  for(const saved of [false,true])it.runIf(saved?process.env.EWORK_VERIFY_SAVED_ACTIONS:process.env.EWORK_VERIFY_ACTION_RECEIPTS)(
+    'aligns the calendar, event column and visible count across board and desktop themes'+(saved?' on saved cards':''),async()=>{
+    const paths=JSON.parse(saved?process.env.EWORK_VERIFY_SAVED_ACTIONS:process.env.EWORK_VERIFY_ACTION_RECEIPTS)
+    const records=paths.map(p=>{
+      const output=readFileSync(p,'utf8')
+      if(!saved)return {data:JSON.parse(output),output:acceptArtifactOutput(output)}
+      const {html}=JSON.parse(output)
+      expect(html).toContain('<div data-action-overview>')
+      const {data}=JSON.parse(html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/)[1])
+      return {data,output}
+    })
+    expect(records.map(a=>a.data.variant).sort()).toEqual(['dividends','stock-splits'])
+    for(const {data,output} of records){
       expect(data.sources.every(s=>new URL(s.url).protocol==='https:')).toBe(true)
       const dates=data.events.map(r=>r[data.variant==='dividends'?'exDate':'date']).sort()
       expect(dates[0]).not.toBe(dates.at(-1))
-      const output=acceptArtifactOutput(JSON.stringify(data))
       await verify({data,output},async(f,_,width,page)=>{
         const appearance=width>540?'dark':'light'
         await page.evaluate(colorScheme=>{

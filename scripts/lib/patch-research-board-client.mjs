@@ -47,14 +47,14 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 // drops those bindings and can break even a plain, unrelated preview.
 const readerBundle = await build({
   stdin: {
-    contents: "export { enhancePeriodTable } from './period-table-reader.js'; export { enhanceDatedTable } from './dated-table-reader.js'",
+    contents: "export { enhancePeriodTable } from './period-table-reader.js'; export { enhanceDatedTable } from './dated-table-reader.js'; export { enhanceCorporateActions } from './financial-actions.js'",
     resolveDir: join(root, 'packages/dsh-research-task-runtime')
   },
   bundle: true, platform: 'browser', target: 'es2022', format: 'iife',
   globalName: 'workbenchTableReaders', charset: 'utf8', write: false
 })
 const tableReaders = readerBundle.outputFiles[0].text +
-  'const { enhancePeriodTable, enhanceDatedTable } = workbenchTableReaders;\n'
+  'const { enhancePeriodTable, enhanceDatedTable, enhanceCorporateActions } = workbenchTableReaders;\n'
 const componentThemeSource = (await readFile(join(root, 'packages/dsh-research-task-runtime/html-artifact.js'), 'utf8'))
   .match(/\/\/ RESEARCH_COMPONENT_THEME_START[\s\S]*?\/\/ RESEARCH_COMPONENT_THEME_END/)[0]
   .replace(/^export /gm, '')

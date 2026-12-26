@@ -393,8 +393,7 @@ body .corporate-action-table-wrap th:first-child{z-index:3;background:var(--sher
 body .corporate-action-table-wrap tr[aria-selected=true] td{background:var(--sherlock-row-selected)!important;color:var(--sherlock-text)!important}
 body .corporate-actions [data-action-events] [hidden],body .action-controls [hidden]{display:none!important}
 }`
-export function renderFinancialActions(s){
- if(financialActionDataIssue(s))return null
+function actionPresentation(s){
  const div=s.variant==='dividends',statuses=div?{paid:'已支付',planned:'公告计划',cancelled:'已取消'}:{executed:'已执行',planned:'公告计划',cancelled:'已取消'},num=v=>v===null?'未提供':v.toLocaleString('en-US',{maximumFractionDigits:20}),value=v=>v??'未提供'
  const labels=div?['除息日','调整后每股金额','每股金额','登记日','支付日','公告日','状态']:['执行 / 计划日','拆股前股数','拆股后股数','状态'],companies=[...new Map(s.events.map(e=>[e.symbol,e.name]))]
  const amount=(v,currency)=>v===null?'未提供':num(v)+' '+currency
@@ -405,7 +404,7 @@ export function renderFinancialActions(s){
  // A split ratio is dimensionless. Scale against all disclosed events,
  // independent of sort and filters. Never plot a missing or cancelled event.
  const magnitude=e=>e.status==='cancelled'?null:div?comparable?e.amount:null:
-   e.to!==null&&e.from!==null&&finite(e.to/e.from)?e.to/e.from:null
+   e.to!==null&&e.from!==null&&finite(e.to/e.from)&&e.to/e.from>0?e.to/e.from:null
  const scale=div?top:Math.max(1,...s.events.map(e=>magnitude(e)??0))
  const compare=scale>0&&s.events.filter(e=>magnitude(e)!==null).length>1
  const ceiling=num(scale).length<=6?num(scale):'≈'+scale.toExponential(1)
@@ -427,6 +426,46 @@ export function renderFinancialActions(s){
     ${plot}<span class="action-amount">${esc(main)}${bar}</span>
   </button>`
  }).join('')
+ const overview=`<div data-action-overview data-columns="${compare?'compare':'status'}"><div class="action-legend">
+   <button type="button" data-action-order aria-label="按${div?'除息':'事件'}日排序">${div?'除息日':'事件日期'}</button>
+   <span>${div?'支付日':'类型'}<em class="action-combined"> · 状态</em></span>
+   <span class="action-state-heading">状态</span>${axis}
+   <span>${div?'每股金额':'旧股 → 新股'}</span>
+ </div><div data-action-events>${badges}</div></div>`
+ return {div,statuses,num,value,labels,companies,amount,overview}
+}
+
+// Only replace the overview from the v3 host renderer. Leave the saved table,
+// event details, controls, script and source model intact for interaction replay.
+export function enhanceCorporateActions(html){
+ const old='<div data-action-overview><div class="action-legend">'
+ if(typeof html!=='string'||!html.includes(old))return html
+ const section='<section class="financial-profile corporate-actions" data-action-layout="v3"'
+ const root=html.indexOf(section),head=html.indexOf('</head>')
+ if(head<0||root<head||html.indexOf(section,root+1)!==-1)return html
+ const start=html.indexOf(old,root)
+ if(start<0)return html
+ const end=html.indexOf('<div class="snapshot-table-wrap corporate-action-table-wrap"',start)
+ if(end<start||end>html.indexOf('</section>',start))return html
+ const record=html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/)?.[1]
+ if(!record||record.length>512000)return html
+ let model
+ try{model=JSON.parse(record)}catch{return html}
+ const data=model?.data
+ if(data?.type!=='market'||data.version!==1||model.version!=='21m-20260923-v1'||
+    !FINANCIAL_ACTION_VARIANTS.includes(data.variant)||model.templateId!=='market.'+data.variant||
+    !html.slice(head,root).includes('data-sherlock-market="'+data.variant+'" data-sherlock-design="'+model.version+'"')||
+    financialActionDataIssue(data))return html
+ const ids=[...html.slice(start,end).matchAll(/<button type="button" data-action-item="([^"]+)"/g)]
+ if(ids.length!==data.events.length||ids.some((m,i)=>m[1]!==esc(data.events[i].id)))return html
+ const {overview}=actionPresentation(data)
+ return html.slice(0,head)+'<style data-action-overview-style>'+FINANCIAL_ACTION_CSS+'</style>'+
+   html.slice(head,start)+overview+html.slice(end)
+}
+
+export function renderFinancialActions(s){
+ if(financialActionDataIssue(s))return null
+ const {div,statuses,num,value,labels,companies,amount,overview}=actionPresentation(s)
  const switches=`<div class="action-switches" role="group" aria-label="事件视图">
   <button type="button" data-action-page="overview" aria-pressed="true">${div?'分红记录':'拆股与合股'}</button>
   <button type="button" data-action-page="table" aria-pressed="false">原表</button>
@@ -446,12 +485,6 @@ export function renderFinancialActions(s){
    </div>
  </div>`
  const heading=`<div class="action-scope"><span>${companies.length===1?esc(companies[0][0])+' · ':''}${esc(s.period)}</span><small data-applied-dates hidden></small><span data-action-count role="status"></span></div>`
- const overview=`<div data-action-overview data-columns="${compare?'compare':'status'}"><div class="action-legend">
-   <button type="button" data-action-order aria-label="按${div?'除息':'事件'}日排序">${div?'除息日':'事件日期'}</button>
-   <span>${div?'支付日':'类型'}<em class="action-combined"> · 状态</em></span>
-   <span class="action-state-heading">状态</span>${axis}
-   <span>${div?'每股金额':'旧股 → 新股'}</span>
- </div><div data-action-events>${badges}</div></div>`
  const guide=div?'每股金额按来源币种列示。选择记录可核对登记日和复权口径。':'比例按拆分前后股数展示。关联行情的复权口径可逐笔查看。'
  const records=s.events.map(e=>{
   const day=e[div?'exDate':'date'],kind=!div&&e.from!==null&&e.to!==null?(e.to>e.from?'拆股':e.to<e.from?'合股':'股数不变'):'比例未提供'

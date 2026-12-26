@@ -19,7 +19,7 @@ it('constructs a workbench preview inside the shipped client closure rather than
   window.__ModuleLoader__={load:value=>{module=value}};
   const fallback=new Proxy(function(){},{get:()=>fallback,apply:()=>undefined,construct:()=>({})});
   if(!source.includes('exports.apply = apply;'))throw Error('Client export anchor missing');
-  runInNewContext(source.replace('exports.apply = apply;','exports.__preview=buildResearchHtmlPreview;\nexports.apply = apply;'),{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,sessionStorage:window.sessionStorage,CustomEvent:window.CustomEvent,AbortController,TextEncoder,TextDecoder,console,setTimeout,clearTimeout,queueMicrotask});
+  runInNewContext(source.replace('exports.apply = apply;','exports.__preview=buildResearchHtmlPreview;\nexports.apply = apply;'),{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,sessionStorage:window.sessionStorage,CustomEvent:window.CustomEvent,URL,AbortController,TextEncoder,TextDecoder,console,setTimeout,clearTimeout,queueMicrotask});
   const exports=module.factory(()=>fallback);
   for(const size of [301859,MAX_RESEARCH_HTML_BYTES,MAX_RESEARCH_HTML_BYTES+1]){
    const spec={version:1,type:'html',title:'产品明细',html:'<p>'+'x'.repeat(size-7)+'</p>'};
@@ -46,6 +46,13 @@ it('constructs a workbench preview inside the shipped client closure rather than
       throw Error('Wrong table reader in '+file);
     if(!table&&!preview.includes('data-reading-composition'))throw Error('Composition missing in '+file);
    }
+  }
+  for(const path of JSON.parse(process.env.EWORK_VERIFY_SAVED_ACTIONS||'[]')){
+   const spec=JSON.parse(await readFile(path,'utf8'));
+   if(!spec.html.includes('<div data-action-overview>'))throw Error('Missing old corporate action receipt');
+   const preview=exports.__preview(spec.html,spec.title,'light',{workbench:true,notoFont:'runtime'});
+   if(!preview.includes('data-action-overview-style')||!preview.includes('action-state-heading')||
+     !preview.includes('data-action-events')||!preview.includes('data-action-item='))throw Error('Corporate action reader missing');
   }
   await window.happyDOM.abort();
   console.log('client closure preview passed');
