@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261226-03",
+  "branch": "codex/integration/20261226-03",
+  "baseMainCommit": "1ceb7f844e3238ddee4d3675f0160fbdbb86c940",
+  "expectedMainCommit": "1ceb7f844e3238ddee4d3675f0160fbdbb86c940",
+  "createdAt": "2026-12-26T09:22:45.217Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达按共同组织展示、分身跨场景唯一位置和分组织管理",
+        "branch": "codex/feat/office-presence-20261226",
+        "baseCommit": "9ba8d7626f628c36e5ad365549cf2adc16818364",
+        "tipCommit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+        "commits": [
+          {
+            "commit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+            "parents": [
+              "9ba8d7626f628c36e5ad365549cf2adc16818364"
+            ],
+            "subject": "按共同组织隔离数字易方达三场景，支持分身唯一位置、跨设备同步与后台按组织排座"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-switch.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-admin-server.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-digital-office-admin.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0042_digital_office_presence.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/api.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/digital-office.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/server.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/App.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/DigitalOffice.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/digital-office.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-admin-scope.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-fixture.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-presence.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "管理后台生产构建及组织选择器、按成员显示所选场景",
+            "verifiedCommit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+            "completedAt": "2026-12-26T09:17:03.798Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-admin-server.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "本机管理服务并行窗口互不影响，跨站及未授权访问被拒绝",
+            "verifiedCommit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+            "completedAt": "2026-12-26T09:17:03.798Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "模拟账号、两个组织、三场景、移除组织、个人联系人、并发改位、组织级配置及失效收件人回归",
+            "verifiedCommit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+            "completedAt": "2026-12-26T09:17:03.798Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-admin-scope.test.js",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "未保存草稿保护、共同组织交集、跨组冲突排座与三场景席位约束验证",
+            "verifiedCommit": "3b92151d47e41e8f53e23a06c473fcb16a5556f2",
+            "completedAt": "2026-12-26T09:17:03.798Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离 Chrome 实测后台组织切换、放弃修改确认、剧院名单保存回读和窄屏。三维客户端验证分身移动不切换浏览视角、置灰和并发冲突恢复。独立版完成登录、当前成员、协作范围验证。"
+        },
+        "acceptanceCriteria": [
+          "仅显示本人和具有共同组织且在当前场景获准出现的主智能体，多组织去重，无组织用户只看到自己",
+          "分身位置由本人在顶部单独选择，持久化并在三个场景中互斥显示",
+          "管理后台可切组织、切办公区和场景，保存时再次核对组织与配置版本，兼容原有排座"
+        ],
+        "risks": [
+          "此前未设置的用户默认在数字富凯。新客户端以进入场景、回到前台或定时刷新同步位置，未开放当前选择时显示未入场。",
+          "不分发客户端。线上消息服务只叠加数字易方达改动，保留现行消息版本的其他功能。"
+        ],
+        "generatedAt": "2026-12-26T09:17:03.798Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "admin:build"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-admin-server.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-digital-office-admin.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-admin-scope.test.js",
+        "test/digital-office-presence.test.js",
+        "test/digital-office-venue-seating.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
