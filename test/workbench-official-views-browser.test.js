@@ -899,6 +899,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_SHARED_WATCHLIST)('aligns selected annual levels and all reported trend points across real statement views',async()=>{
+    const {request,submitted}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_SHARED_WATCHLIST,'utf8'))
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {panels}=validateWorkbench({...submitted,originalRequest:request})
+    for (const panel of panels.filter(p=>p.type==='chart')){
+      const data=panel.artifact
+      const bars=data.unit==='亿元'
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(panel,request,panels))
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=k=>host.locator('[data-key="'+k+'"]')
+        const row=i=>control('row-series-'+i)
+        expect(await control('analysis').textContent()).toBe(bars?'年度对照':'逐项走势')
+        expect(await control('date').inputValue()).toBe('4')
+        const source=await f.locator('#sherlock-template-data').textContent()
+        if(!bars){
+          const dots=await row(0).locator('.mini-point').count()
+          expect(dots).toBe(data.labels.length-1)
+        }
+        for(const i of [0,1,2]){
+          await row(i).locator('.name').click()
+          const line=data.series[i]
+          for(const [key,fn] of [['min',Math.min],['max',Math.max]]){
+            const step=line.values.indexOf(fn(...line.values))
+            const label=await control(key).locator('.when').textContent()
+            expect(label).toBe(data.labels[step])
+            await control(key).click()
+            expect(await control('date').inputValue()).toBe(String(step))
+            expect(await row(i).getAttribute('aria-pressed')).toBe('true')
+            for (const [j,series] of data.series.entries()){
+              const value=await row(j).locator('.value b').textContent()
+              expect(Number(value.replaceAll(',',''))).toBe(series.values[step])
+              expect(value).toMatch(/\.\d{2}$/u)
+            }
+          }
+        }
+        for(const w of width>700?[931,602,489,416]:[391,354,312,263]){
+          await page.setViewportSize({width:w,height:520})
+          const layout=await host.locator('.trend-facts').evaluate(el=>{
+            const children=[...el.children].map(c=>c.getBoundingClientRect())
+            const clash=children.some((a,i)=>children.slice(i+1).some(b=>a.right>b.left+.8&&a.left<b.right-.8&&a.bottom>b.top+.8&&a.top<b.bottom-.8))
+            const root=el.getRootNode()
+            const overflow=[el,...el.children,root.querySelector('.record-list')].some(c=>c.scrollWidth>c.clientWidth+1)
+            const ends=[...root.querySelectorAll('.row button.value,button.row .value b')].map(n=>n.getBoundingClientRect().right)
+            return {clash,overflow,skew:Math.max(...ends)-Math.min(...ends)}
+          })
+          expect(layout.clash).toBe(false)
+          expect(layout.overflow).toBe(false)
+          expect(layout.skew).toBeLessThan(1)
+        }
+        expect(await f.locator('#sherlock-template-data').textContent()).toBe(source)
+      })
+    }
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_COMPARISON)('ties annual sparklines, dates and ranked extremes to the same observed rows',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COMPARISON,'utf8'))
     const {panels}=saved.plan

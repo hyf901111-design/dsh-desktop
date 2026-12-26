@@ -280,7 +280,11 @@ ${editorStyle}
 .trend-rows .spark{border-inline-start:1px solid var(--rule);padding-inline:10px 4px}
 .trend-rows .labels .spark{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
 .trend-rows .labels .spark span{line-height:1.35}
-.trend-rows .spark .mini{cursor:crosshair}
+.trend-rows .spark .mini{cursor:crosshair;--line:color-mix(in srgb,var(--ink) 56%,var(--sherlock-text))}
+@supports (color:oklch(from white l c h)){
+ .trend-rows .spark .mini{--line:oklch(from var(--ink) min(l,.54) c h)}
+}
+:host-context([data-sherlock-theme="dark"]) .trend-rows .spark .mini{--line:var(--ink)}
 .trend-rows .mini-guide{visibility:hidden;pointer-events:none}
 .trend-rows .mini:hover .mini-guide{visibility:visible}
 .trend-rows .labels .spark small{font:inherit;text-align:center}
@@ -1129,7 +1133,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const x=j=>pad+(w-2*pad)*(j-start)/Math.max(n-1-start,1)
   const y=v=>h-pad-(h-2*pad)*scale(v,domain.low,domain.high)
   const graph=vec(parent,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none','aria-hidden':'true',class:large?'trace':'mini'})
-  const stroke=(attrs)=>({'vector-effect':'non-scaling-stroke','stroke-width':1.5,fill:'none',stroke:'var(--ink)',...attrs})
+  const ink='var(--line,var(--ink))'
+  const stroke=(attrs)=>({'vector-effect':'non-scaling-stroke','stroke-width':1.5,fill:'none',stroke:ink,...attrs})
   if(!finite(r.low))return
   if(domain.low<0&&domain.high>0)vec(graph,'line',stroke({x1:0,x2:w,y1:y(0),y2:y(0),stroke:'var(--rule)','stroke-width':1}))
   const line=[],singles=[]
@@ -1147,11 +1152,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const dot=(j,value,size,color)=>vec(graph,'path',stroke({
    d:'M'+x(j)+' '+y(value)+'h0','stroke-linecap':'round','stroke-width':size,stroke:color
   }))
-  for(const j of singles)dot(j,r.values[j],4,'var(--ink)')
+  // Mark sparse annual observations, keeping the active date distinct
+  // and leaving gaps where a source has no reading.
+  if(comparison&&n<=12&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+   r.values.forEach((v,j)=>{
+    if(j!==current&&finite(v)&&!singles.includes(j))
+     dot(j,v,3.5,ink).classList.add('mini-point')
+   })
+  }
+  for(const j of singles)dot(j,r.values[j],4,ink)
   vec(graph,'line',stroke({x1:x(current),x2:x(current),y1:0,y2:h,'stroke-width':1,stroke:'var(--muted)','stroke-dasharray':'3 3'}))
   if(finite(r.level)){
    dot(current,r.level,large?10:7,'var(--paper)')
-   dot(current,r.level,large?7:5,'var(--ink)')
+   dot(current,r.level,large?7:5,ink)
   }
   const locate=e=>{
    const box=graph.getBoundingClientRect()
@@ -1200,7 +1213,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   s.formatValue=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format
  }
  const valueText=(s,n)=>s.formatValue&&finite(n)?s.formatValue(Object.is(n,-0)?0:n):fmt(n)
- const valueLabel=(s,n,unit=s.unit)=>s.formatValue&&finite(n)?valueText(s,n)+' '+unit:withUnit(n,unit)
+ const valueLabel=(s,n,unit=s.unit)=>s.formatValue&&finite(n)?valueText(s,n)+(unit==='%'?'':' ')+unit:withUnit(n,unit)
  function summary(p,key,s,compact){
   const d=selected()
   const variable=key==='shift',interval=key==='gap'
@@ -1245,6 +1258,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Name the scale explicitly when magnitudes require local ranges.
   const nameWidth=()=>Math.max(...order.map(r=>Array.from(r.name).reduce((n,c)=>n+(/[一-龥]/u.test(c)?2:1),0)))
   const trends=temporal&&fields.includes('spark')
+  if(temporal&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+   if(group.classList.contains('row-list-bars')){
+    group.classList.add('year-bars')
+    caption.bar=d.ticks[current]+' 年'
+   }
+   if(trends&&s.unit)caption.value='当期 · '+s.unit
+  }
   const shared=trends&&finite(s.low)&&finite(s.high)&&s.people.every(r=>
    !finite(r.low)||r.low===r.high||r.high-r.low>=(s.high-s.low)/4)
   if(trends){
@@ -1766,7 +1786,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Keep the selected reading and both extremes together. The date
   // is useful before the user follows a minimum or maximum, especially
   // on touch screens where a title alone is not discoverable.
-  if(temporal&&chart&&body.querySelector('.trend-rows')){
+  if(temporal&&chart&&body.querySelector('.trend-rows,.year-bars')){
    box.classList.add('trend-facts')
    const fact=(parent,name,index,n)=>{
     const title=el(parent,'span','',name)
@@ -2508,6 +2528,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(compactRank){
     body.classList.add('rank-board')
     rankScale(d,s)
+   }
+   // Align the value column across years. Never round a small figure
+   // into zero or infer decimal places beyond the supported precision.
+   if(temporal&&d.ticks.every(t=>/^\d{4}$/u.test(t))&&/^(?:%|(?:百万|千万|万|亿|万亿)?元)$/u.test(s.unit)&&
+      visible.some(line=>/^(?:rank|series): /u.test(line))){
+    const levels=s.ranked.map(p=>p.level)
+    if(levels.length&&levels.every(v=>Number(v.toFixed(4))===v)){
+     const digits=levels.reduce((n,v)=>Math.max(n,String(v).split('.')[1]?.length??0),s.unit==='%'?0:2)
+     s.formatValue=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:4}).format
+    }
    }
    for(const line of visible){
     const band=el(body,'div',compactRank&&line===visible[0]?'band rank-totals':'band')

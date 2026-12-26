@@ -23,6 +23,9 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
+ // A bar for one selected period does not show a time path.
+ if(temporal&&cols.some(c=>c.startsWith('series: ')&&c.includes(' bar'))&&
+    !cols.some(c=>c.startsWith('series: ')&&c.includes(' spark')))names.series=year?'年度对照':'同期对照'
  const caption=parts=>{
   if(parts.includes('map'))return names.map
   if(parts.includes('turn')&&parts.includes('focus'))return '走势与极值'
