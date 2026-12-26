@@ -164,11 +164,15 @@ function recipientDelta(input: string, confirm = false) {
     ?? (confirm ? /^(?:麻烦你?|请你?)?(?:帮我|替我|给我)[把将]/u.exec(text)?.[0] : undefined)
   const given = /^(?:请你?|麻烦你?|帮我)?给/u.exec(text)?.[0]
   if (!intro && !given) return
-  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录))?的(\p{Script=Han}{2,18}?)(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧啊呀]?[。!]?$/u
+  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录|行|列))?的(\p{Script=Han}{2,18}?)(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧啊呀]?[。!]?$/u
     .exec(text.slice((intro ?? given)!.length))
   if (!match) return
   const [,row,qualifier = "",metric,op,digits,counter,ending] = match
-  if (counter && !(confirm && intro)) return
+  // Only signedAdjustment can reconcile a physical locator with a
+  // sign. Ordinary wording keeps its existing path. Preserve the axis
+  // and both label boundaries until the current sheet verifies them.
+  const physical = /[行列]$/u.test(qualifier)
+  if ((physical || counter) && !(confirm && intro)) return
   if (intro ? !confirm && !qualifier && !/帮忙|赶紧|快|马上|立刻|^我.*表/u.test(intro) : qualifier || ending) return
   // 直接 modifies an explicit 给…加/减 request. Retain it in the
   // address until the live sheet can exclude a longer literal heading.
@@ -183,7 +187,10 @@ function recipientDelta(input: string, confirm = false) {
   const amount = officeQuantity(digits!)
   if (amount === undefined || amount <= 0) return
   const change: Change = { target: row + '的' + metric, op: op === '+' || op!.startsWith('加') ? 'add' : 'subtract', amount }
-  const scope = intro ? {addressedDelta:{intro,qualifier,...(counter && {counter})}} : {recipient:true as const}
+  const scope = intro ? {
+    ...(physical && { locator: qualifier }),
+    addressedDelta: { intro, qualifier, ...(physical && {ending:''}), ...(counter && {counter}) },
+  } : {recipient:true as const}
   return { sign, request: { kind: 'numbers', ...scope, changes: [change] } satisfies TableRequest }
 }
 
@@ -607,6 +614,10 @@ function locatedAssignment(words: string): TableRequest | undefined {
   const entry = link!.startsWith('条目')
   const determiner = locator!.startsWith('的')
   if ((entry && !locator!.endsWith('个')) || (determiner && link) || ((entry || determiner) && !action)) return
+  // In “那条记录里 / 中” the preposition belongs to the record,
+  // even without 的. Let numericAddress preserve both possible labels
+  // for comparison instead of attaching 里 to the column name.
+  if (locator!.endsWith('条记录') && !link && /^[里中]/u.test(measure!)) return
   const extended = spoken || frame || ending || direct || front || entry || determiner ||
     /^(?:喂|嘿)|帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // A generic record qualifier carries no physical orientation. Leave

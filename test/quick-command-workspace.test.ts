@@ -5558,6 +5558,50 @@ it.each([false,true])('distinguishes a budget heading from a request to calculat
   }
 })
 
+it.each([false,true])('keeps a locative that might start a different measure ambiguous, transposed %s',async rotated=>{
+  const f=spokenMatrix([['站点','中转量','转量'],['荷塘',62,37],['荷西',8,19]],rotated)
+  const before=f.snapshot()
+  const message='把荷塘这条记录中转量的数值改成九。'
+  for (const peer of [message,'把荷塘这条记录中的转量改成9']) {
+    await f.say(message,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await f.say('把荷塘这条记录中的转量改成9')
+  expect(await f.say('荷塘的转量是多少')).toContain('9')
+  expect(await f.say('荷塘的中转量是多少')).toContain('62')
+})
+
+it.each([false,true])('uses the spoken arithmetic verb to check a sign on an explicit physical axis, rotated %s',async rotated=>{
+  const data=[['区域','调拨量','签收量'],['石桥',202,86],['仙林',57,39]]
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const f=spokenMatrix(data,rotated)
+  const words='麻烦帮忙把石桥这一'+axis+'的签收量加上十四就行。'
+  const sign='麻烦帮忙把石桥这一'+axis+'的签收量+14就行'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(words,sign)
+  expect(await f.say('石桥的签收量是多少')).toContain('100')
+  const second='请将仙林那'+axis+'的调拨量'
+  await f.say(second+'−12',second+'减去十二。')
+  expect(await f.say('仙林的调拨量是多少')).toContain('45')
+  const saved=f.snapshot()
+  for (const alt of [sign,words.replace('加上','减去'),words.replace('石桥','仙林'),
+    words.replace('签收量','调拨量'),words.replace('十四','四十'),words.replace('十四','1 4'),
+    words.replace('这一','那一'),words.replace(axis,other),words.replace('这一'+axis,''),
+    words.replace('麻烦帮忙',''),words+'先别改',words.replace('。','吗？'),'看看'+words,'如果'+words]) {
+    await f.say(alt,sign).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  await f.say(words.replace(axis,other),sign.replace(axis,other)).catch(()=>undefined)
+  await f.runner.run({text:sign,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for (const grid of [[...data,['石桥这一'+axis,6,7]],[...data,['帮忙把石桥',4,5]],
+      [['区域','签收量加','签收量'],...data.slice(1)],[...data,['石桥',26,72]]]) {
+    const g=spokenMatrix(grid,rotated),before=g.snapshot()
+    await g.say(words,sign).catch(()=>undefined)
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('checks short spoken adjustments against the complete named item and the signed peer, rotated %s',async rotated=>{
   const data=[['站点','库存','销量'],['春江',57,24],['东岭',31,53]]
   const f=spokenMatrix(data,rotated)

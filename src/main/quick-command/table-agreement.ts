@@ -474,8 +474,17 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // A longer row plus a short literal heading can address a different
   // cell from a spoken “的数值”. Never discard this interpretation.
   if (names && [first, second].some(q => q.kind === 'numbers' && q.changes.some(({target}) => {
+    const address = numericAddress(target)
+    if (!address) return false
+    const [record,measure] = address
+    // Without 的 the preposition can instead start another heading
+    // (e.g. 中转量). Check both literal splits against the actual sheet.
+    if (/条记录[里中]$/u.test(record) && !target.startsWith(record+'的')) {
+      const other = record.slice(-1) + measure
+      if (names.measures.includes(other) || names.measures.includes(numericLabel(other))) return true
+    }
     const split = /^(.+)的(数值|数字|值)$/u.exec(target)
-    if (!numericAddress(target)?.[1].includes('的')) return false
+    if (!measure.includes('的')) return false
     return split && names.records.includes(split[1]!) && names.measures.includes(split[2]!)
   }))) return
   if (first.kind === 'inquiry' && second.kind === 'inquiry') {
