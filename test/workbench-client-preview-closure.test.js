@@ -19,8 +19,39 @@ it('constructs a workbench preview inside the shipped client closure rather than
   window.__ModuleLoader__={load:value=>{module=value}};
   const fallback=new Proxy(function(){},{get:()=>fallback,apply:()=>undefined,construct:()=>({})});
   if(!source.includes('exports.apply = apply;'))throw Error('Client export anchor missing');
-  runInNewContext(source.replace('exports.apply = apply;','exports.__preview=buildResearchHtmlPreview;\nexports.apply = apply;'),{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,sessionStorage:window.sessionStorage,CustomEvent:window.CustomEvent,URL,AbortController,TextEncoder,TextDecoder,console,setTimeout,clearTimeout,queueMicrotask});
+  runInNewContext(source.replace('exports.apply = apply;','exports.__preview=buildResearchHtmlPreview;exports.__grid=createBoardTabsGridState;\nexports.apply = apply;'),{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,sessionStorage:window.sessionStorage,CustomEvent:window.CustomEvent,URL,AbortController,TextEncoder,TextDecoder,console,setTimeout,clearTimeout,queueMicrotask});
   const exports=module.factory(()=>fallback);
+  // The installed client always wraps the grid, even with no tab strip.
+  // Exercise the first toolbar measurement before any iframe mounts.
+  const grid=exports.__grid(null,'toolbar-mount');
+  grid.enable(860);
+  if(grid.toolbarLimit(690)!==false)throw Error('Empty toolbar should not request a rerender');
+  if(process.env.EWORK_VERIFY_PAGED_TABLE){
+    const {plan,cards}=JSON.parse(await readFile(process.env.EWORK_VERIFY_PAGED_TABLE,'utf8'));
+    const card=cards.find(c=>c.status==='completed'&&c.output?.type==='html');
+    const panel=plan.panels.find(p=>p.title===card.title);
+    if(plan.dataMode==='simulated'||!panel||!card.output.html.includes('data-sherlock-market="table"'))
+      throw Error('Need an actual completed table');
+    for(const orientation of ['none','horizontal','vertical']){
+      const state=exports.__grid(null,plan.parentSessionId);
+      const id=panel.nodeId, table={...panel,id,kind:'generated-container',workbenchId:plan.id,containerSpec:card.output};
+      const strip={id:'tabs',kind:'generated-container',containerSpec:{version:1,type:'board-tabs',title:'页签',revision:0,
+        orientation,tabs:[{id:'one',name:'净值',nodeIds:[id]}]}};
+      state.enable(900);
+      state.toolbarLimit(690);
+      let snap=state.reconcile({files:[],artifacts:orientation==='none'?[table]:[table,strip],viewport:{y:0}});
+      const width=snap.artifacts[0].width;
+      if(!state.contentHeight(id,{html:card.output.html,width,height:730,layoutFit:true,scrollableRows:true}))
+        throw Error('Lost card measurement '+orientation);
+      for(const limit of [690,650,820]){
+        state.toolbarLimit(limit);
+        snap=state.reconcile(snap);
+        const card=snap.artifacts[0],bottom=card.y+card.height/2;
+        if(!(bottom<=limit&&(limit===820?card.height>=730:bottom>limit-44)))
+          throw Error('Toolbar clearance '+orientation+': '+limit+' / '+bottom);
+      }
+    }
+  }
   for(const size of [301859,MAX_RESEARCH_HTML_BYTES,MAX_RESEARCH_HTML_BYTES+1]){
    const spec={version:1,type:'html',title:'产品明细',html:'<p>'+'x'.repeat(size-7)+'</p>'};
    if(Boolean(exports.parseResearchContainerSpec(spec))!==Boolean(parseResearchHtmlArtifact(spec)))throw Error('Client and runtime disagree at '+size+' bytes');

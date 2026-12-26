@@ -2,7 +2,7 @@
 // Page cells are local to the content area. Project them beside or below navigation.
 export function createBoardTabsGridState(storage,sessionId,shared=false) {
  const normal=createWorkbenchGridState(storage,sessionId,shared),pages=new Map(),viewKey='ework.research.tabs.view.v1:'+sessionId
- let nav=null,activeId=null,width=0,saved=null,viewports={},override=null,presentation=null,viewportDirty=false
+ let nav=null,activeId=null,width=0,toolbarLimit=0,saved=null,viewports={},override=null,presentation=null,viewportDirty=false
  const plannedTargets=new Map(),planTargets=new Map()
  try{saved=JSON.parse(storage?.getItem(viewKey)||'null');viewports=saved?.viewports??{};presentation=saved?.presentation??null}catch{}
   try{for(const [id,value] of saved?.plannedTargets??[])if(typeof id==='string'&&Number.isFinite(value?.startedAt)&&value?.target)plannedTargets.set(id,value);for(const [id,value] of saved?.planTargets??[])if(typeof id==='string'&&value)planTargets.set(id,value)}catch{}
@@ -21,12 +21,16 @@ export function createBoardTabsGridState(storage,sessionId,shared=false) {
  const current=()=>nav?page(activeId):normal
  const shift=(node,area,sign=1)=>({...node,x:node.x+sign*area.left,y:node.y+sign*area.top})
  const reconcile=snapshot=>{
-  sync(snapshot);if(!nav)return normal.reconcile(snapshot)
+  sync(snapshot)
+  if(!nav){normal.toolbarLimit(toolbarLimit);return normal.reconcile(snapshot)}
   const size=width||snapshot.canvasSize.availableWidth||snapshot.canvasSize.width||1000,area=layout(size),projected=new Map()
   for(const tab of nav.containerSpec.tabs){
    const state=page(tab.id),ids=new Set(tab.nodeIds),cells=state.get()
    // Removing/moving a card leaves its neighbours exactly where they were.
    if(width)state.enable(area.width)
+   // A tab can be created or moved below a horizontal tab strip after
+   // the toolbar has already reported its position.
+   state.toolbarLimit(Math.max(0,toolbarLimit-area.top))
    if(cells.some(c=>!ids.has(c.id)))state.set(cells.filter(c=>ids.has(c.id)))
    const part={...snapshot,files:snapshot.files.filter(n=>ids.has(n.id)).map(n=>shift(n,area,-1)),artifacts:snapshot.artifacts.filter(n=>ids.has(n.id)).map(n=>shift(n,area,-1))}
    const next=state.reconcile(part)
@@ -125,6 +129,11 @@ export function createBoardTabsGridState(storage,sessionId,shared=false) {
   enabled:()=>width>0,
   get:()=>current().get(),visible:()=>current().visible(),set:(cells,options)=>current().set(cells,options),
   save(){persistView();return normal.save()&&[...pages.values()].every(state=>state.save())},
+  toolbarLimit(height){
+   if(!Number.isFinite(height)||height<0)return false
+   toolbarLimit=height
+   return current().toolbarLimit(Math.max(0,height-layout().top))
+  },
   contentHeight:(...args)=>current().contentHeight(...args),clearContentOverrides:()=>current().clearContentOverrides(),
   planningNodes:()=>current().planningNodes().map(n=>shift(n,layout())),
   reservePlanning(intent,snapshot,position){sync(snapshot);if(!plannedTargets.has(intent.id)){plannedTargets.set(intent.id,{startedAt:intent.startedAt,target:{navId:nav?.id??null,tabId:activeId}});if(plannedTargets.size>100)plannedTargets.delete(plannedTargets.keys().next().value);persistView()}const target=plannedTargets.get(intent.id).target,state=nav&&target.navId===nav.id&&nav.containerSpec.tabs.some(t=>t.id===target.tabId)?page(target.tabId):current(),visible=nav?boardTabsVisible(snapshot,target.tabId):snapshot,area=layout();return state.reservePlanning(intent,{...visible,files:visible.files.map(n=>shift(n,area,-1)),artifacts:visible.artifacts.map(n=>shift(n,area,-1))},{x:position.x-area.left,y:position.y-area.top})},
