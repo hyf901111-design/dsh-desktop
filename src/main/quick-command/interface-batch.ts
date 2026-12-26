@@ -6,7 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
-import { lookupObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
+import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
 import { echoedTaskField, formFilter, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
@@ -629,7 +629,8 @@ function taskFilterLookup(raw: string): Cell[] | false | undefined {
   const head = match[1]!.replace(/[，,]/gu,'').replace(/^[你您]/u,'').replace(/选中(?=已开启|已完成|已暂停|全部|全局任务|组件任务)/u,'选')
   const cells = literalTaskAssignments(head)
   if (cells?.length !== 1) return
-  return taskSearchCells(cells[0]!,lookupObject(spokenSearchEnd(match[2]!)))
+  const term=repeatedSearchObject(match[2]!,words.slice(0,words.length-match[2]!.length))
+  return taskSearchCells(cells[0]!,lookupObject(spokenSearchEnd(term)))
 }
 
 function taskSearchCells(field:Cell,term:string):Cell[]|false|undefined{
@@ -736,7 +737,7 @@ function linkedTaskEdits(raw:string) {
   const word=remaining.slice(verb[0].length)
   const tail=/([，, ]*)(现在就做|谢谢你?|就好|就行|就这(?:两个|两项|两个条件))$/u.exec(word)
   const term=tail?word.slice(0,tail.index):word
-  const literal=action?lookupObject(spokenTaskTerm(verb[0],term)):spokenSearchEnd(term)
+  const literal=action?lookupObject(spokenTaskTerm(verb[0],repeatedSearchObject(term,text.slice(0,text.length-word.length)))):spokenSearchEnd(term)
   if(!literal||!taskSearchCells(first.cell,literal)||/现在就|谢谢|马上|执行|回到|发给|打开|等下|是吗|改回|点击|新建|密码|可以|已经|要不|才对|就是|的意思|这[个组]词|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(literal))return
   return {first,second:{cell:{field:'search',id:literal},literal:!verb[0].endsWith('射程')},ending:tail?.[2]??'',boundary:!!tail?.[1],particle:term.match(/[啊吧呗]$/u)?.[0]}
 }

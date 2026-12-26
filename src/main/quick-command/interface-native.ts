@@ -130,7 +130,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const search=/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一搜|搜)?|查找)/u.exec(body)
   const object=search?body.slice(0,search.index):body
   if(search){
-    const tail=searchTail(body.slice(search.index+search[0].length).replace(/[。.!！]+$/u,''))
+    const tail=searchTail(body.slice(search.index+search[0].length).replace(/[。.!！]+$/u,''),body.slice(0,search.index+search[0].length))
     const word=/^(?:关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:相关的文件|的文件|这个词|吧|就行)?$/u.exec(tail)
     const query=/这(?:[一二两三四五六七八九1-9]个|俩)字/u.test(body)?extractQuery(body):literal??word?.[1]
     if(!query||!safeInterfaceQuery(query)||/排序|然后|筛选|并且|接着|切到|设置|搜一下|打开|只看|转到|带我|再把|只要/u.test(query))throw Error('没有确认文件关键词')

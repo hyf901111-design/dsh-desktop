@@ -30,10 +30,21 @@ export function splitReadback(raw: string) {
   }
 }
 
+export function repeatedSearchObject(tail:string,lead:string) {
+  // “再搜一遍…” repeats the action. The same syllables can begin a
+  // title (“一遍过…”) or be quoted/assigned data. Match the whole verb
+  // and remove only one modifier, before unwrapping any explicit text.
+  if (/(?:再|重新)(?:帮我|给我|替我)?(?:搜(?:索)?|查找|检索)$/u.test(lead) &&
+      /^一遍(?!遍|过|就|又|能|不|再|[的地])[，,:：]?[\p{L}\d“「"‘《'][^。！!?？]+/u.test(tail))
+    return tail.slice(2)
+  return tail
+}
 // Consume at most one spoken modifier after a search verb. A single
 // 下 needs an explicit boundary, otherwise it can begin 下载 or 下周.
 // Never run this again on the literal or inside a matched quote.
-export function searchTail(tail: string) {
+export function searchTail(tail: string, lead='') {
+  const repeated=repeatedSearchObject(tail,lead)
+  if(repeated!==tail)return repeated
   return tail.replace(/^(?:一下子?|下(?=$|[，,。:：「“《‘"']|(?:标题|名称|名字|文件名)?(?:带|含|包含).+的))/u, '')
 }
 
@@ -61,7 +72,7 @@ export function searchLiteral(raw: string) {
       text,
     )
   if (!start) return
-  const body = searchTail(text.slice(start[0].length)).replace(/^[，,。:：]/u, '')
+  const body = searchTail(text.slice(start[0].length),start[0]).replace(/^[，,。:：]/u, '')
   const explicit = /^(?:[“「‘"'])(.{1,60})(?:[”」’"'])$/u.exec(body)
   if (resultComplement.test(body)) return
   const containment =

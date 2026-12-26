@@ -53,7 +53,7 @@ export function extractQuery(text:string){
   const body=/在(?:这个|当前|本)?列表(?:里|中|内)/u.test(text.slice(0,start.index))
     ? tail.replace(/^([\p{L}\d_.-]{2,32})[，,]?(?:帮我|替我|给我)(?:找找|查查|搜搜)(?:看)?$/u,'$1')
     : tail
-  const rest=searchTail(body).replace(/^(?:关键[词字](?:为|是)?|名字里有|有没有|包含|名叫|带有|叫做?)/u,'').replace(/^[，,:：]+/u,'')
+  const rest=searchTail(body,text.slice(0,start.index+start[0].length)).replace(/^(?:关键[词字](?:为|是)?|名字里有|有没有|包含|名叫|带有|叫做?)/u,'').replace(/^[，,:：]+/u,'')
   // In a scoped lookup the complete list can disambiguate the ending.
   // Let groundQuery inspect it before discarding a character.
   const unquoted=!explicitSearch.test(text) && !/列表(?:里|中|内)$/u.test(text.slice(0,start.index)) &&
