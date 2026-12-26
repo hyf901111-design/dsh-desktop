@@ -55,6 +55,11 @@ async function start() {
   }
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   let world = await load(venue)
+  // A choice can arrive over the client port while the first model is loading.
+  if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) {
+    venue = toVenue(root.dataset.odysseyVenue)
+    world = await load(venue)
+  }
   const renderer = createRenderer(canvas, world.steam, !!world.dining)
   const display = new T.Group()
   world.north.add(display)
@@ -236,7 +241,7 @@ async function start() {
   const officeLabel = canvas.getAttribute('aria-label')!
   function labelVenue() {
     canvas.dataset.venue = venue
-    root.dataset.odysseyVenue = venue
+    if (!desktop) root.dataset.odysseyVenue = venue
     const dining = !!world.dining
     canvas.setAttribute(
       'aria-label',
@@ -270,10 +275,12 @@ async function start() {
       tour.useFloor(level.dining?.plan ?? officePlan)
       chat.hover(undefined, -1, -1)
       menu?.reflect(venue)
+      if (menu) canvas.focus({ preventScroll: true })
       labelVenue()
       request()
     } catch (error) {
       console.error(error)
+      root.dataset.odysseyVenue = venue
       labelVenue()
       notice('暂时无法切换场景，请重试。')
     }

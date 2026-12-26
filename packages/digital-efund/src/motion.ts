@@ -58,10 +58,13 @@ export function animate(
     breathe = sin((1.59 + actor.energy * 0.45) * t),
     gait = p.stride ? p.progress / p.stride.stride : 0
   const meal = p.place.activity === 'dine' ? effort : 0
+  const counter = p.place.activity === 'pickup'
   const kiosk = p.place.activity === 'order' ? effort : 0
   const work = kind === 'work' && !meal ? effort : 0
   const talk =
-    kind === 'meeting' || (actor.conversing && (kind === 'visit' || kind === 'welcome')) || kind === 'present'
+    kind === 'meeting' ||
+    (!counter && actor.conversing && (kind === 'visit' || kind === 'welcome')) ||
+    kind === 'present'
   const speaking =
     voicing ||
     (talk &&
@@ -91,10 +94,15 @@ export function animate(
     listen >= 0 && (listen + actor.index + actor.gesture) % 4 === 0
       ? effort * ease(0.13, 0.33, 0.41, 0.74, elapsed - lag - 0.16 * actor.gesture)
       : 0
+  // Return the burger to the tray before reaching for a work tablet.
+  const handling = meal ? T.MathUtils.damp(actor.tabletBlend, actor.busy ? 1 : 0, 4.3, dt) : 0
+  actor.tabletBlend = handling
   const coffee = kind === 'coffee' ? effort : 0,
-    book = kind === 'read' ? effort : 0
+    book = kind === 'read' ? effort : meal * ramp(0.47, 0.98, handling)
+  const checkOrder = counter && kind !== 'coffee' ? effort * (1 - speech) : 0
+  const glanceDown = checkOrder * ease(0.6, 1.55, 5.68, 6.49, t % (12 + actor.energy * 6))
   const printing = kind === 'printer' && !kiosk ? effort : 0,
-    reception = kind === 'welcome' ? effort : 0
+    reception = !counter && kind === 'welcome' ? effort : 0
   const call = kind === 'call' ? effort : 0,
     chat = kind === 'meeting' ? effort : 0
   const present = kind === 'present' ? effort : 0
@@ -114,7 +122,7 @@ export function animate(
   const type = work - check
   const cycle = t % (14.7 + actor.energy * 6.32)
   const diningCycle = (time + phase * 1.8) % (17 + actor.energy * 14)
-  const reach = meal * (1 - speech) * ease(0.05, 0.68, 4.54, 5.26, diningCycle)
+  const reach = meal * (1 - speech) * (1 - ramp(0.03, 0.46, handling)) * ease(0.05, 0.68, 4.54, 5.26, diningCycle)
   const bite = reach * ease(0.87, 2.03, 2.99, 4.42, diningCycle)
   const tap = kiosk * ease(0.54, 1.23, 1.61, 2.31, t % 4.87)
   const cupLift = ease(0.22, 0.87, 5.71, 6.45, cycle) * coffee
@@ -203,9 +211,10 @@ export function animate(
   // Look up from the desk, acknowledge the visitor and settle back into
   // the current pose, without interrupting a stride or a meeting gesture.
   const greeting = time - actor.greetAt
-  const hello = ease(0, 0.37, 1.21, 1.86, greeting) * work * (1 - speech)
+  const hello = ease(0, 0.37, 1.21, 1.86, greeting) * (work + meal * (1 - bite)) * (1 - speech)
   if (actor.focus) look *= 0.5
   look += hello * actor.handedness * 0.34
+  look += checkOrder * (1 - glanceDown) * (0.35 + 0.06 * sin(t))
   const nod =
     hello * (-0.29 + 0.16 * ease(0.46, 0.68, 0.73, 1.05, greeting)) +
     0.019 * sin(t * 1.41) +
@@ -221,7 +230,9 @@ export function animate(
     0.207 * sip +
     0.14 * shift +
     0.11 * printing +
-    0.12 * meal +
+    0.12 * meal * (1 - book) +
+    0.347 * glanceDown -
+    0.125 * (checkOrder - glanceDown) +
     0.079 * bite +
     0.065 * kiosk
   const gaze = T.MathUtils.damp(head.rotation.y, look, 6.8, dt)
@@ -268,6 +279,7 @@ export function animate(
 
   const cup = rig.mug
   cup.position.set(0.142, 1.217, 0.592)
+  if (counter) cup.position.set(0.148, 1.14 + 0.014 * breathe, 0.393)
   cup.position.lerp(v(0.176, 1.258, 0.424), cupLift)
   const lip = local(0, -0.116, 0.229)
   cup.position.lerp(lip.add(v(0.014, -0.034, 0.118)), sip)
@@ -281,9 +293,14 @@ export function animate(
   }
   const tablet = rig.tablet
   tablet.position.set(0, 1.035 + 0.019 * sin(2 * t), 0.474)
+  if (meal) tablet.position.set(0, 1.098 + 0.012 * sin(1.33 * t), 0.372)
   tablet.rotation.set(-0.48 + 0.022 * breathe, PI, 0, 'YXZ')
   rig.phone.position.copy(local(0.288, -0.065, 0.027))
   rig.phone.quaternion.copy(head.quaternion)
+  if (checkOrder) {
+    rig.phone.position.set(0.171, 0.973 + glanceDown * 0.282 + 0.011 * breathe, 0.255 + glanceDown * 0.164)
+    rig.phone.rotation.set(-0.67 + glanceDown * 0.289, PI / 2, 0, 'YXZ')
+  }
   for (const limb of rig.limbs) {
     const i = limb.side
     const foot = feet?.[i > 0 ? 1 : 0]
@@ -381,16 +398,22 @@ export function animate(
     }
     if (i === 1) {
       if (coffee) palm.lerp(cup.position.clone().add(v(0.111, 0, 0)), coffee)
+      if (checkOrder) palm.lerp(rig.phone.position.clone().add(v(0.042, -0.052, 0)), checkOrder)
       if (call) palm.lerp(rig.phone.position.clone().add(v(0.042, -0.058, 0)), call)
-    } else if (coffee) palm.lerp(v(-0.24, 1.222, 0.494), coffee)
-    if (book) palm.lerp(tablet.position.clone().add(v(i * 0.184, -0.053, 0)), book)
+    } else if (coffee && !counter) palm.lerp(v(-0.24, 1.222, 0.494), coffee)
+    if (book) {
+      const touch = i === 1 && meal ? ease(1.1, 1.85, 2.59, 3.24, t % 5.92) : 0
+      const hand = v(i * 0.184 - touch * 0.114, -0.053 + touch * (0.074 + 0.024 * sin(6 * t)), -0.041 * touch)
+      palm.lerp(tablet.position.clone().add(hand), book)
+    }
     if (printing)
       palm.lerp(v(i * 0.131, 1.14 + 0.18 * sin(t * 3.264 + i), 0.449 + 0.059 * cos(t * 3.264)), printing)
     if (reception && !actor.conversing)
       palm.lerp(v(i * 0.116, 0.893 + 0.012 * breathe, 0.231 + i * 0.036), reception)
-    const hold = coffee + book + printing + reception + (i === 1 ? call : 0)
+    const hold =
+      (i === 1 || !counter ? coffee : 0) + book + printing + reception + (i === 1 ? call + checkOrder : 0)
     if (hold) {
-      flex = mix(flex, book ? -0.24 : call ? -1.17 : coffee && i === 1 ? -0.33 : 0.14, hold)
+      flex = mix(flex, book ? -0.24 : checkOrder ? -0.67 : call ? -1.17 : coffee && i === 1 ? -0.33 : 0.14, hold)
       wrist = mix(wrist, -i * (printing || reception || (coffee && i < 0) ? 0.18 : 1.17), hold)
     }
     // Pull hands up before reaching past a desk edge when sitting down,
@@ -408,5 +431,5 @@ export function animate(
   }
   small(cup, coffee)
   small(tablet, book)
-  small(rig.phone, call)
+  small(rig.phone, call + checkOrder)
 }

@@ -87,7 +87,7 @@ void main(){
     vec2 wing=abs(mid-vec2(${((returnWall + halfX) / 2).toFixed(3)},${((halfZ + workEnd) / 2).toFixed(3)}))-vec2(${((halfX - returnWall) / 2 - 0.1).toFixed(3)},${((workEnd - halfZ) / 2 - 0.023).toFixed(3)});
     float d=max(0.,min(min(length(max(off,0.)),length(max(wing,0.))),min(length(max(b,0.)),length(max(c,0.))))-.119);
     if (restaurant) d=length(max(abs(mid-vec2(0.,2.28))-vec2(10.88,10.86),vec2(0.)));
-    float shade=1.-.32*exp(-5.5*d)-.27*exp(-1.36*d);
+    float shade=lens>0. ? 1. : 1.-.32*exp(-5.5*d)-.27*exp(-1.36*d);
     vec2 q=(vUv-.5)*vec2(.85,1.);
     float soft=1.046+.104*q.y-.19*dot(q,q);
     vec3 paper=pow(max(vec3(0.),col*soft*shade),vec3(1./2.2));

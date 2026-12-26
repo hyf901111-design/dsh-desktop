@@ -113,6 +113,7 @@ export class Worker {
   lastFrame = 0
   greetAt = -Infinity
   emphasis = 0
+  tabletBlend = 0
   talking = false
   speechStart = 0
   listenerStart = 0
@@ -140,11 +141,15 @@ export class Worker {
     this.phase = 0.67 * index + this.energy * 6
     this.speed = 0.981 + 0.187 * this.energy
     this.countdown =
-      this.place.kind === 'work'
-        ? 92 + ((index * 41) % 145) + this.energy * 56
-        : this.place.kind === 'welcome'
-          ? 270 + this.energy * 120
-          : 26 + ((index * 21) % 51) + this.energy * 36
+      this.place.activity === 'order'
+        ? 13 + this.energy * 12
+        : this.place.activity === 'pickup'
+          ? 26 + this.energy * 21
+          : this.place.kind === 'work'
+            ? 92 + ((index * 41) % 145) + this.energy * 56
+            : this.place.kind === 'welcome'
+              ? 270 + this.energy * 120
+              : 26 + ((index * 21) % 51) + this.energy * 36
   }
   get destination() {
     return this.journey?.to ?? this.place
@@ -261,7 +266,8 @@ export class OfficeLife {
             visit: 31,
             call: 47,
           }
-          worker.countdown = seconds[worker.place.kind] * (0.71 + this.chance() * 0.75)
+          const stay = worker.place.activity === 'pickup' ? 32 : seconds[worker.place.kind]
+          worker.countdown = stay * (0.71 + this.chance() * 0.75)
         }
         continue
       }

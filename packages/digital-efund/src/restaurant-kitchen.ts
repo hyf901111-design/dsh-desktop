@@ -167,6 +167,20 @@ export function kitchen(k: Kit, art: RestaurantArt) {
   tray(k.at(2.584, 1.106, -4.047, 0.078), art, 4)
   fountain(k.at(7.934, 1.113, -4.254), art)
   for (let j = 0; j < 3; j++) stack(k.at(6.614, 1.105, -4.228 + j * 0.229), red)
+  // The pastry bags, receipt rail and a small dispatch rack occupy the
+  // end of the bar. No new selectable people are added to the roster.
+  const rack = k.at(-0.987, 0, -5.532)
+  cabinet(rack, 1.934, 0.99)
+  for (const side of sides) rack.box(0.91 * side, 1.449, -0.282, 0.047, 0.938, 0.049, steel, s.metal)
+  rack.box(0, 1.839, -0.274, 1.928, 0.047, 0.149, black, s.metal)
+  for (let i = 0; i < 7; i++) {
+    const strip = rack.at(-0.772 + i * 0.247, 1.812, -0.245, 0, 1, -0.056 * i, 0.037 * Math.cos(i))
+    const h = 0.137 + (i % 3) * 0.059
+    strip.box(0, -h / 2, 0, 0.132, h, 0.008, cream)
+    strip.box(0, -0.022, 0.008, 0.072, 0.018, 0.005, 0x45444a)
+    for (let j = 0; j < 4; j++) strip.box(0, -0.046 - 0.017 * j, 0.008, 0.093 - 0.009 * j, 0.005, 0.005, 0x5c5151)
+  }
+  for (let j = 0; j < 4; j++) bag(rack.at(-0.736 + 0.477 * j, 1.031, 0.109, 0.136 * j, 0.915), art, 0.917)
   const rear = k.at(0, 0, -7.508)
   for (let j = 0; j < 2; j++) cabinet(rear.at(-2.756 + 1.746 * j, 0, 0), 1.72, 1.048)
   espresso(rear.at(-2.809, 1.102, 0.019))
