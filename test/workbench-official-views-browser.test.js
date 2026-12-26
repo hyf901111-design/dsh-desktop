@@ -315,6 +315,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         return value
       })
       expect(numbers).toContain(original)
+      // Period and company must still identify every row on the last
+      // page. Test the stacked and pinned alternatives on one selection.
+      const summary=f.locator('.table-reading-key')
+      const selected=body.locator('tr[aria-selected=true]')
+      const key=(await selected.locator('td').allTextContents())
+      const amount=f.locator('details[data-row-reader] dd').nth(revenue-1)
+      await expect.poll(()=>summary.textContent()).toBe(key[0]+' · '+key[year])
+      expect(await amount.textContent()).toBe(key[revenue])
+      expect(await amount.locator('.filing-triad').first().evaluate(el=>getComputedStyle(el,'::before').content)).toBe('","')
+      for(const w of [312,230,600]){
+        await page.setViewportSize({width:w,height:515})
+        await settle()
+        await pane.evaluate(el=>el.scrollLeft=el.scrollWidth)
+        await settle()
+        await expect.poll(()=>pane.evaluate((el,i)=>{
+          const left=el.getBoundingClientRect().left
+          return el.scrollLeft>0&&[...el.querySelectorAll('tbody tr:not([hidden])')].every(r=>{
+            const key=r.cells[0],when=r.cells[i]
+            const anchor=key.getBoundingClientRect(),period=when.getBoundingClientRect()
+            const stacked=getComputedStyle(key,'::after').content===JSON.stringify(when.textContent)
+            return Math.abs(anchor.left-left)<=1&&key.scrollWidth<=key.clientWidth+1&&
+              (innerWidth<250?stacked:Math.abs(period.left-anchor.right)<=1&&!stacked)
+          })
+        },year)).toBe(true)
+        expect(await summary.textContent()).toBe(key[0]+' · '+key[year])
+        const detail=f.locator('details[data-row-reader]')
+        if(!await detail.evaluate(el=>el.open))await detail.locator('summary').click()
+        await settle()
+        expect(await amount.evaluate(el=>{
+          const range=document.createRange()
+          range.selectNodeContents(el)
+          const selection=window.getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          const value=selection.toString()
+          selection.removeAllRanges()
+          return [value,el.scrollWidth<=el.clientWidth+1&&el.offsetHeight<=22]
+        })).toEqual([key[revenue],true])
+        await detail.locator('summary').click()
+      }
+      await page.setViewportSize({width,height:410})
+      await pane.evaluate(el=>el.scrollLeft=0)
+      await settle()
       const sort=pane.locator('thead th button')
       await sort.nth(revenue).click()
       await settle()

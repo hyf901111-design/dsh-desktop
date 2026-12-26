@@ -230,6 +230,7 @@ export function refineComponentReadingFooter(html){
    fittedWidth=width
    slices=[]
    pane.removeAttribute('data-reader-sets')
+   pane.removeAttribute('data-reader-dual')
    pane.removeAttribute('data-reader-compact')
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
@@ -243,7 +244,12 @@ export function refineComponentReadingFooter(html){
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
    const widths=fields.map(el=>Math.ceil(el.getBoundingClientRect().width/scale))
    if(widths.some(w=>!w))return
-   const fixed=Math.min(widths[0],Math.round(width*.4))
+   const key=Math.min(widths[0],Math.round(width*.4))
+   // A reporting year distinguishes the same company across filings.
+   // Keep the real sortable year column when every other field can
+   // still fit in full. Narrow cards repeat the year below the name.
+   const dual=periodColumn()===1&&key+widths[1]+Math.max(...widths.slice(2))<=width
+   const fixed=key+(dual?widths[1]:0)
    const room=width-fixed
    for(let i=1;i<fields.length;i++){
     if(widths[i]<=room)continue
@@ -266,8 +272,8 @@ export function refineComponentReadingFooter(html){
       best[from]={pages,cost,end}
     }
    }
-   const sizes=[fixed]
-   for(let i=1;i<last;){
+   const sizes=dual?[key,widths[1]]:[key]
+   for(let i=sizes.length;i<last;){
     const from=i
     let used=0
     // Keep forecast clocks together, followed by the hourly readings.
@@ -284,6 +290,8 @@ export function refineComponentReadingFooter(html){
     el.toggleAttribute('data-reader-stop',slices.some(s=>s.from===i))
     el.querySelector('[data-workbench-column-resize]')?.setAttribute('aria-valuenow',String(sizes[i]))
    })
+   pane.style.setProperty('--reader-key-width',key+'px')
+   pane.toggleAttribute('data-reader-dual',dual)
    pane.style.setProperty('--reader-first-width',fixed+'px')
    pane.style.setProperty('--reader-table-width',(fixed+room*slices.length)+'px')
    pane.setAttribute('data-reader-sets','')
@@ -357,10 +365,15 @@ export function refineComponentReadingFooter(html){
    if(shared)for(const row of rows)row.cells[0].dataset.readingCode=row.cells[symbol].textContent.trim()
    return shared
   })()
+  const periodColumn=()=>Number(table.dataset.readingPeriod??(datesFirst?0:-1))
   const bands=()=>{
-   const period=table.hasAttribute('data-reading-period')?Number(table.dataset.readingPeriod):datesFirst?0:-1
+   const period=periodColumn()
    if(!Number.isInteger(period)||period<0||period>=fields.length)return
    const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
+   if(period>0)for(const row of rows){
+    const when=row.cells[period]?.textContent.trim()
+    if(when)row.cells[0].dataset.readingYear=when
+   }
    const groupedBy=i=>{
     const seen=new Set()
     let last,band=-1
@@ -386,7 +399,13 @@ export function refineComponentReadingFooter(html){
    })
   }
   bands()
-  const regroup=new MutationObserver(bands)
+  const regroup=new MutationObserver(changes=>{
+   bands()
+   if(changes.some(change=>change.attributeName==='data-reading-period')){
+    invalidate()
+    show()
+   }
+  })
   regroup.observe(table,{attributes:true,attributeFilter:['data-reading-period']})
   if(table.tBodies[0])regroup.observe(table.tBodies[0],{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})
   const grid=child(details,'dl')
@@ -398,8 +417,10 @@ export function refineComponentReadingFooter(html){
   details.dataset.rowReader=''
   const updateControls=()=>{
    const selected=slices.find(s=>s.end>pane.scrollLeft+(s.end-s.start)/2)??slices.at(-1)
-   if(hasSymbols){
-    const show=!!selected&&![symbol,name].some(i=>i>=selected.from&&i<=selected.to)
+   const period=periodColumn()
+   if(hasSymbols||period>0){
+    const visible=i=>i>=selected.from&&i<=selected.to
+    const show=!!selected&&(period>0?!pane.hasAttribute('data-reader-dual')&&!visible(period):![symbol,name].some(visible))
     if(show!==pane.hasAttribute('data-reader-context')){
      pane.toggleAttribute('data-reader-context',show)
      resize()
@@ -412,7 +433,7 @@ export function refineComponentReadingFooter(html){
     const text=en?'Col '+span:span+' 列'
     if(columnText.data!==text){
      columnText.data=text
-     const key=fields[0].textContent
+     const key=fields.slice(0,pane.hasAttribute('data-reader-dual')?2:1).map(field=>field.textContent).join(' / ')
      readColumns.title=en?'Pinned: '+key+' · Columns '+span+' of '+fields.length:'固定'+key+' · 第 '+span+' 列，共 '+fields.length+' 列'
     }
    }else if(columnText.data){columnText.data='';readColumns.removeAttribute('title')}
@@ -507,7 +528,8 @@ export function refineComponentReadingFooter(html){
    grid.replaceChildren()
    const cells=row?[...row.cells]:[]
    const key=cells[0]?.textContent??status.textContent
-   const subject=identity>0&&cells[identity]?.textContent?.trim()
+   const period=periodColumn(),detail=period>0?period:identity
+   const subject=detail>0&&cells[detail]?.textContent?.trim()
    label.textContent=subject&&subject!==key?key+' · '+subject:key
    label.title=label.textContent
    label.toggleAttribute('data-identity',!!subject&&subject!==key)
@@ -517,7 +539,14 @@ export function refineComponentReadingFooter(html){
     const unit=/^(.+?)([（(][^()（）]{1,5}[）)])$/u.exec(heading)
     const title=child(pair,'dt',unit?unit[1]:heading)
     if(unit)child(title,'span',unit[2])
-    child(pair,'dd',cells[i].textContent)
+    const value=child(pair,'dd',cells[i].textContent)
+    // Repeat only the visual thousands grouping, not markup or handlers
+    // from the source cell. Selection still copies the exact number.
+    if(cells[i].querySelector('.filing-triad')){
+     const pieces=value.textContent.split(/(?<=\d)(?=(?:\d{3})+(?:\.\d{1,2})?$)/u)
+     value.textContent=pieces.shift()
+     for(const piece of pieces)child(value,'span',piece).className='filing-triad'
+    }
    }
    grid.scrollTop=0
    resize()
@@ -595,8 +624,10 @@ export function refineComponentReadingFooter(html){
     body .table-move .table-visible-columns[hidden]{display:none!important}
     body .market-table-wrap[data-reader-compact] table:not(:has(colgroup)) :is(th,td){padding-inline:5px!important}
     body .market-table-wrap[data-reader-compact] td[data-reading-code]{font-size:11px!important}
-    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]{line-height:16px!important;padding-block:3px!important}
-    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]::after{content:attr(data-reading-code);display:block;font-weight:500;color:var(--sherlock-muted);font-variant-numeric:tabular-nums}
+    body .market-table-wrap[data-reader-sets][data-reader-context] :is(td[data-reading-code],td[data-reading-year]){line-height:16px!important;padding-block:3px!important}
+    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-year]::after{content:attr(data-reading-year)}
+    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]::after{content:attr(data-reading-code)}
+    body .market-table-wrap[data-reader-sets][data-reader-context] :is(td[data-reading-code],td[data-reading-year])::after{display:block;font-weight:500;color:var(--sherlock-muted);font-variant-numeric:tabular-nums}
     body .market-table-wrap[data-reader-sets]{scroll-padding-left:var(--reader-first-width);scroll-snap-type:x mandatory}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
@@ -632,18 +663,22 @@ export function refineComponentReadingFooter(html){
     body .table-move button:disabled{opacity:.36;cursor:default}
     body .table-move button:not(:disabled):hover{color:var(--sherlock-control-primary);background:var(--sherlock-surface-muted)}
     body .table-move button:focus-visible{outline:1px solid var(--sherlock-control-primary)}
-    body .market-table-wrap[data-reader-frozen] :is(th,td):first-child{left:0!important;position:sticky!important;box-shadow:1px 0 var(--sherlock-border);background-color:var(--sherlock-bg)!important;z-index:1}
-    body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
-    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
-    body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
+    body .market-table-wrap[data-reader-frozen] :is(th,td):is(:first-child,[data-reader-dual] tr>:nth-child(2)){left:var(--reader-left,0)!important;position:sticky!important;box-shadow:1px 0 var(--sherlock-border);background-color:var(--sherlock-bg)!important;z-index:1}
+    body .market-table-wrap[data-reader-frozen] th:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:var(--sherlock-surface-muted)!important}
+    body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
     body .market-table-wrap table:not(:has(colgroup)) tbody tr{height:var(--reader-row-height,revert-layer)}
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover),
-    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover) td:first-child{background-color:var(--sherlock-bg)!important}
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover) td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:var(--sherlock-bg)!important}
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
-    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:first-child{background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
+    body .market-table-wrap[data-reader-dual] tr>:nth-child(2){--reader-left:var(--reader-key-width)}
     body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--sherlock-border),var(--sherlock-border))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
-    @media(min-width:254px){
+    body .table-reading-row dd .filing-triad::before{content:","}
+    @media(min-width:224px){
      body .market-table-wrap td .filing-triad::before{content:","}
+    }
+    @media(min-width:254px){
      body .market-table-wrap td[data-filing-pad]::after{content:attr(data-filing-pad);visibility:hidden}
     }
     body [data-row-reader]{flex:none;min-width:0}
@@ -685,6 +720,13 @@ export function refineComponentReadingFooter(html){
     @media(max-width:350px){body .table-reading-row{--reader-column:clamp(86px,40vw,128px);column-gap:10px}}
     @media(max-width:305px){body .table-reading-row dd{font-size:12px;line-height:18px}}
     @media(max-width:233px){body .table-reading-row{padding-inline:4px;column-gap:8px}}
+    body .table-reading-row:has(.filing-triad){--reader-column:132px}
+    @media(max-width:349px){
+     body .table-reading-row:has(.filing-triad){grid-template-columns:minmax(0,1fr)}
+     body .table-reading-row:has(.filing-triad)>div{grid-row:auto;grid-template-rows:auto;grid-template-columns:1fr auto;align-items:center;column-gap:8px}
+     body .table-reading-row:has(.filing-triad) dd{text-align:right;align-self:center}
+    }
+    @media(max-width:253px){body .table-reading-row:has(.filing-triad)>div{padding-block:4px}}
    }
   </style>`
   html=html.replace('</body>',()=>tableStyles+'<script>('+installTableReader.toString()+')();</script></body>')
