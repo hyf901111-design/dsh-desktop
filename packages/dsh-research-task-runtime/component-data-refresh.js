@@ -593,7 +593,9 @@ export class ComponentDataRefresh {
   const intervalMinutes=retain?previous.intervalMinutes:input.intervalMinutes
   checkCloseInterval(mapping,intervalMinutes)
   const enabled=intervalMinutes>0&&(retain?previous.enabled:true)
-  const binding={id:previous?.id??randomUUID(),revision:(previous?.revision??0)+1,ownerAccountId:owner,sessionId:input.sessionId,nodeId:input.nodeId,workspaceId:input.workspaceId,templateId:model.templateId,templateVersion:model.version,requests,mapping,...(input.newsScope?{newsScope:input.newsScope}:{}),...(sources?{sources,sourceId:selectedSource}:{}),intervalMinutes,enabled,status:enabled?'idle':'paused',failures:0,nextRun:enabled?nextComponentCheck(mapping,intervalMinutes,this.now()):null}
+  const binding={id:previous?.id??randomUUID(),revision:(previous?.revision??0)+1,ownerAccountId:owner,sessionId:input.sessionId,nodeId:input.nodeId,workspaceId:input.workspaceId,templateId:model.templateId,templateVersion:model.version,requests,mapping,...(input.newsScope?{newsScope:input.newsScope}:{}),...(sources?{sources,sourceId:selectedSource}:{}),
+   ...(isFundClose(mapping)&&typeof model.data?.asOf==='string'?{dataAsOf:model.data.asOf}:{}),
+   intervalMinutes,enabled,status:enabled?'idle':'paused',failures:0,nextRun:enabled?nextComponentCheck(mapping,intervalMinutes,this.now()):null}
   this.active.get(binding.id)?.controller.abort()
   this.records=this.records.filter(b=>b.id!==binding.id);this.records.push(binding);await this.persist();return structuredClone(binding)
  }

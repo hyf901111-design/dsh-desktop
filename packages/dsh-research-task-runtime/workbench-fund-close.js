@@ -237,7 +237,7 @@ export function observedFundClose(request,entries,reader,now=new Date()){
   const artifact=materializeFundClose(mapping,responses,now)
   const intervalMinutes=scope.automatic?1440:0
   const description=artifact.asOf+' · '+verified.instruments.map(i=>i.name+' '+i.code).join('、')+
-   '。按已收盘的最近一个交易日成交额排序，同一行对照涨跌幅和收盘价，点击查明细与原值。简称来自腾讯财经，交易日历和日线来自 Tushare。'
+   '。按最近已收盘交易日的成交额原值降序排列。成交额由千元换算为亿元，同一行对照涨跌幅（%）和收盘价（元）。点击查明细与原值。简称来自腾讯财经，交易日历和日线来自 Tushare。'
   return {view:{id:'fund-close',type:'market',description,artifact},
    recipe:{requests,mapping,intervalMinutes},
    suggestion:{board:'场内基金收盘对照',card:title,complete:true}}

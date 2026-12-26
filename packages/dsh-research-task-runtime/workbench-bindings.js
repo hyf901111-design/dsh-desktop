@@ -813,8 +813,8 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
  return {...args,...plan}
 }
 
-export function workbenchBindings(raw,observed,tool){
- const fund=observed?.length&&observedFundClose(raw,observed,tool)
+export function workbenchBindings(raw,observed,tool,referenceTime){
+ const fund=observed?.length&&observedFundClose(raw,observed,tool,referenceTime)
  if(fund)return [fund.view]
  const pages=observed?.length?financialPagesOffer(raw,observed,tool):undefined
  if(pages?.views.length)return pages.views
@@ -1444,11 +1444,16 @@ export function checkProjectComparison(panels,raw){
  }
 }
 
-export function expandWorkbenchBindings(args,raw,observed,tool){
+export function expandWorkbenchBindings(args,raw,observed,tool,referenceTime){
  if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
- const menu=workbenchBindings(raw,observed,tool)
+ const menu=workbenchBindings(raw,observed,tool,referenceTime)
+ // A rolling close's title must survive a change of trading day. The
+ // trusted asOf and the table itself display the exact observation date.
+ const fund=menu.find(view=>view.id==='fund-close')
+ const rollingName=(name,fallback)=>fund&&typeof name==='string'&&
+  /(?:20\d\d[-年/.]?\d{1,2}[-月/.]?\d{1,2}|\d{1,2}月\d{1,2}日|[千亿万]元|快照|实时|盘中)/u.test(name)?fallback:name
  // The workbench title is plain text, not HTML. Restore only a literal &
  // present in the user's request. Leave intentional entity examples intact.
  const plainTitle=t=>{
@@ -1470,12 +1475,14 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
    throw Error(bindingPlacementError)
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
-  const label=plainTitle(title)
+  const label=rollingName(plainTitle(title),item.artifact?.title)
   const display=groupTitle(label,item)
   const name=item.window&&!windowPattern.test(display)?display+' · '+item.window:display
   // The library contract uses the wording to distinguish switchable price
   // charts from an overlay. A model label cannot invent a different request.
-  const text=[name,label!==display&&label,item.description,prompt].filter(Boolean).join('\n')
+  // A free-form restatement can contradict a confirmed denomination
+  // or time window. The native comparison takes both from the receipt.
+  const text=[name,label!==display&&label,item.description,!fund&&prompt].filter(Boolean).join('\n')
   if(item.artifact)return {...layout,title:name,prompt:text,type:item.type,artifact:{...item.artifact,title:name}}
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
@@ -1489,7 +1496,7 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
      Array.isArray(args.links)&&args.links.some(l=>l?.targetPanel===targetPanel&&l?.sourcePanel!==sourcePanel))
    throw Error('联动简写需要同一页的一张自选列表和一张日线图。多组联动或分页请配置普通面板和 links。')
  }
- return {...args,title:plainTitle(args.title),panels}
+ return {...args,title:rollingName(plainTitle(args.title),'场内基金收盘对照'),panels}
 }
 
 function retryableField(panel,key){
@@ -1787,7 +1794,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  ].filter(Boolean).join('\n')}
  if(choice&&one?.id==='fund-close'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
   '本轮代码、简称和共同开市日已核实，各基金成交额、涨跌幅、收盘价和单位齐备。',offer,note,
-  '马上调用一次 research_workbench_create，参数如下，标题可精简。'+ready,
+  '马上调用一次 research_workbench_create，只提交这些字段。标题不要写死日期、金额和换算单位。省略 prompt。'+ready,
   '宿主负责换算成交额、按原值排序和保存原表。无需抄写数值、生成脚本或追加说明。创建状态以工具回执为准。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,

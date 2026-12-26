@@ -6,8 +6,8 @@ import {fundCloseScope,observedFundClose,materializeFundClose} from '../packages
 // Opt in with unmodified tool events of a real, completed data read.
 // No prices, labels or synthetic calendars are checked into the repo.
 const closingReceipt=process.env.EWORK_VERIFY_FUND_CLOSE
-async function closingEvidence(){
- const {request,rows:events}=JSON.parse(readFileSync(closingReceipt,'utf8'))
+async function closingEvidence(file=closingReceipt){
+ const {request,rows:events}=JSON.parse(readFileSync(file,'utf8'))
  const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
  const reads=events.filter(e=>e.type==='tool/call')
  const messageId=events.find(e=>e.type==='user/message').data.id
@@ -84,7 +84,8 @@ it.runIf(closingReceipt&&creationTrace)('plans only outstanding reads and closes
  const opening=discovery()
  const calendar=observed.find(e=>e.args.api_name==='trade_cal')
  const expected=observed.filter(e=>e.args.api_name==='fund_daily').map(e=>e.args.params.ts_code)
- expect(opening.tools.map(t=>t.name)).toEqual(['public_data_query',name,'research_workbench_source_catalog'])
+ expect(opening.tools.map(t=>t.name)).toEqual(['public_data_query',name,catalog.name,'research_workbench_source_catalog'])
+ expect(opening.tools.find(t=>t.name===catalog.name).parameters.properties.api_name.enum).toEqual(['trade_cal'])
  expect(find(opening).api_name.enum).toEqual(['trade_cal'])
  expect(find(opening).params.properties.start_date.enum).toEqual([calendar.args.params.start_date])
  expect(find(opening).params.properties.end_date.enum).toEqual([calendar.args.params.end_date])
@@ -107,6 +108,7 @@ it.runIf(closingReceipt&&creationTrace)('plans only outstanding reads and closes
  expect(remainingFundReads(request,observed,name,now).codes).toEqual([])
  const ordinary='做一页场内基金观察工作台，华泰柏瑞沪深300ETF（510300）、华夏上证50ETF（510050）、易方达创业板ETF（159915）。我想看三只基金最近一个交易日谁成交最活跃，用成交金额比较，旁边放各自涨跌幅和最新价。每个交易日收盘后更新，不要盘中刷新，保留来源和日期。'
  expect(find(discovery(ordinary)).api_name.enum).toEqual(['trade_cal','fund_daily'])
+ expect(discovery(ordinary).tools.some(t=>t.name===catalog.name)).toBe(false)
  expect(discovery(ordinary,complete).tools.map(t=>t.name)).toEqual(['research_workbench_create'])
  expect(discovery(ordinary.replace('谁成交最活跃','哪一只成交最活跃'),complete)?.tools[0]?.name).toBe('research_workbench_create')
  for(const raw of [ordinary+'只允许用官方数据',ordinary+'只用 Tushare',ordinary+'还要做净值趋势',ordinary+'不要再查公开行情',ordinary+'，下午两点更新',ordinary+'，交易日历用上周的数据',ordinary.replace('510300','510300.SZ')])
@@ -156,6 +158,8 @@ it.runIf(closingReceipt)('schedules a verified fund recipe after the Shanghai cl
  })
  const config={...recipe,workspaceId:messageId,nodeId:messageId,sessionId:messageId}
  const b=await engine.bind(config,initial)
+ expect(b.dataAsOf).toBe(view.artifact.asOf)
+ expect(b.lastSuccess).toBeUndefined()
  expect(b.nextRun).toBe(close)
  expect(b.templateId).toBe(readTemplateModel(initial).templateId)
  await expect(engine.configure(b.id,{intervalMinutes:2})).rejects.toThrow(/盘后/)
@@ -213,4 +217,35 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
  const [manual,user]=publish({...row,enabled:false,intervalMinutes:0})
  expect(manual.detail).toBe('仅手动')
  expect(user).toContain('仅手动刷新')
+})
+
+const secondReceipt=process.env.EWORK_VERIFY_ROLLING_CLOSE
+it.runIf(secondReceipt&&creationTrace)('keeps the actual fund denomination and trading date independent of model commentary',async()=>{
+ const {observed,request,now,reader,events,reads,messageId}=await closingEvidence(secondReceipt)
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const tool=schemas.find(t=>t.name===reader)
+ const catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==tool)
+ const submit=reads.find(e=>e.data.name==='research_workbench_create')
+ const args=JSON.parse(submit.data.arguments)
+ const first=reads.slice(0,2)
+ const names=first.map(e=>e.data.name)
+ const pending=observed.filter(o=>names.includes(o.tool)&&o.args.api_name!=='fund_daily')
+ const context={events,messageId,reader:tool,catalog,now,observed:pending,reads:first}
+ const plan=fundPlanningContext({},schemas,request,context)
+ const directory=plan.tools.find(t=>t.name===catalog.name)
+ expect(directory?.parameters.properties.api_name.enum).toEqual(['fund_daily'])
+ expect(directory.parameters.properties).not.toHaveProperty('query')
+ expect(fundPlanningContext({},schemas,request,{...context,catalog:undefined}).tools.some(t=>t.name===catalog.name)).toBe(false)
+ const result=expandWorkbenchBindings(args,request,observed,reader,now)
+ const p=result.panels[0]
+ const {artifact}=observedFundClose(request,observed,reader,now).view
+ expect(p.artifact.rows).toEqual(artifact.rows)
+ expect(p.artifact.asOf).toEqual(artifact.asOf)
+ expect(p.title).not.toContain(artifact.asOf)
+ expect(p.artifact.title).toBe(p.title)
+ expect(p.prompt).toContain('千元')
+ expect(p.prompt).not.toContain('万元')
+ expect(p.prompt.length).toBeLessThan(330)
 })

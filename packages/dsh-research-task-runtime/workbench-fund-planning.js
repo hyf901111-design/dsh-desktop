@@ -29,7 +29,7 @@ function matchCalls(reads,entries,reader,catalog){
  if(!remaining.length&&calls.length<=10)return calls
 }
 
-function planRead(request,tools,raw,reader,remaining){
+function planRead(request,tools,raw,reader,remaining,catalog){
  const quote=tools.find(t=>t.name===identity)
  const fallback=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!quote||!fallback)return
@@ -60,7 +60,13 @@ function planRead(request,tools,raw,reader,remaining){
   const required=apis.length===1?Object.keys(params):['start_date','end_date']
   offers.push({...reader,description:'核实交易日及基金收盘记录。'+apis.map(api=>api+' 的 fields="'+fields[api]+'"').join('。'),
    parameters:object({api_name:one(apis),params:object(params,required),fields:one(apis.map(api=>fields[api]))})})
-  guide.push('调用 '+reader.name+' 时每次在 params 内填 start_date="'+window.start+'"、end_date="'+window.end+'"，fields 取对应接口的完整字段串。')
+  // Offer the existing read-only field directory for explicitly named
+  // provider queries. Limit it to the APIs still needed by this step.
+  if(catalog&&tools.includes(catalog)&&catalog.parameters?.properties?.api_name&&
+     /Tushare|fund_daily|trade_cal/iu.test(raw)){
+   offers.push({...catalog,description:'仅当需要确认字段定义或单位时读取对应接口目录。',parameters:object({api_name:one(apis)})})
+  }
+  guide.push('参数和单位已按接口定义提供，直接取数。调用 '+reader.name+' 时每次在 params 内填 start_date="'+window.start+'"、end_date="'+window.end+'"，fields 取对应接口的完整字段串。')
  }
  if(!offers.length)return
  offers.push({...fallback,description:'需要其他指标、来源、时间范围或自定义设计时回到完整规划。'})
@@ -81,7 +87,7 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  if(!calls)return
  const pending=remainingFundReads(raw,observed,reader.name,now)
  if(!pending)return
- if(pending.symbols||pending.calendar||pending.codes.length)return planRead(request,tools,raw,reader,pending)
+ if(pending.symbols||pending.calendar||pending.codes.length)return planRead(request,tools,raw,reader,pending,catalog)
  const closed=observedFundClose(raw,observed,reader.name,now)
  if(!closed)return
  const {view,suggestion}=closed
