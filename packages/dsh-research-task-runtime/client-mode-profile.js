@@ -302,6 +302,15 @@ function describeTurn(mode, text, factory, videoRevision, attachedImage = false)
 const offlineBrowserOps = ['observe','edit','undo','close']
 const imageTools = new Set(['image_generate', 'image_edit_layer'])
 const pastConversation = /(?:跨会话|历史(?:会话|对话|聊天|消息)(?:记录)?|(?:之前|此前|上次|上回|过去|其他|另一个|以前).{0,12}(?:对话|会话|聊天)|\b(?:past|previous|earlier|prior|other|older) (?:chat|conversation|session)s?\b|\bchat history\b)/iu
+// Keep mode restrictions intact. A question about the behaviour of a
+// series may nevertheless be part of an explicit board brief. Only use
+// this exception for deciding when to narrate planning progress.
+export function asksAboutTrendOnly(turn) {
+  if (turn?.mode !== 'research' || turn.simple || !turn.readOnly || !turn.text) return false
+  const prose = turn.text.replace(/(?:怎么|怎样|如何)(?:变化|变动|波动|演变|增长|下降|走势)/gu, '')
+  return prose !== turn.text && !advice.test(prose) && !explicitlyReadOnly.test(turn.text)
+}
+
 export function requestsHistorySearch(text) {
   return typeof text === 'string' && pastConversation.test(text) &&
     /(?:找|搜|检索|查|核对|核实|确认|回顾|回忆|提到|说过|聊过|讨论|继续|上次|上回|根据|依据|参考|哪|什么|怎么做的|是否|\b(?:search|find|check|recall|review|look up|continue|what|where|when|did|mentioned|said|based on)\b)/iu.test(text) &&

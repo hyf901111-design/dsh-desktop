@@ -1,5 +1,5 @@
 import {canvasLayoutIntent} from './image-canvas-intent.js'
-import {claimedWorkspaceMessage,clientModeTurn,conversationMediaTool} from './client-mode-profile.js'
+import {asksAboutTrendOnly,claimedWorkspaceMessage,clientModeTurn,conversationMediaTool} from './client-mode-profile.js'
 import {authoredInstruction} from './client-web-scope.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {pastedWorkbenchInput} from './workbench-pasted-tables.js'
@@ -81,7 +81,7 @@ export function acceptsProgress(turn) {
 function inlineWorkbenchProgress(turn) {
   return turn?.mode === 'research' && (turn.create?.kind === 'workbench' ||
     !turn.create && typeof turn.text==='string' && classifyResearchCreationRequest(turn.text,'research')?.kind==='workbench') &&
-    !turn.readOnly && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
+    (!turn.readOnly || asksAboutTrendOnly(turn)) && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
     !turn.workspaceTargets?.length && !turn.appFactory && !turn.noTools &&
     !/(?:先.{0,12}(?:确认|问我|给我方案|等我)|(?:等待|等我).{0,12}(?:同意|确认)|\b(?:ask me|wait for|confirm first)\b)/iu.test(turn.text) &&
     !pastedWorkbenchInput(turn.text).blocks.length
