@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util'
-import {expandBusinessEvidence} from './component-source-projection.js'
+import {projectPlanningResults,quoteReceiptSummary} from './workbench-planning-receipts.js'
 import {annualMovement,annualRequestContent} from './workbench-tabs.js'
 import {incomeWindow} from './workbench-income-scope.js'
 import {observedEquities} from './workbench-equity-selection.js'
@@ -93,84 +93,36 @@ function ledgerRow(name,code,r){
  return [name,r.year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,code]
 }
 
-// Only project an already bound, complete live comparison. Keep the
-// quote records in the original tool result for every calculation and
-// refresh. Copying prices into the next model call invites transcription.
-function quoteReceiptSummary(args,source,view){
- if(args?.operation!=='query'||args.source!=='tencent-quotes'||source?.sourceId!==args.source||
-    source.quality!=='source-response'||!source.dataTime||source.missingSymbols?.length||
-    !Array.isArray(source.records)||!source.records.length||view?.profile!=='equity-prices'||
-    !(view.intervalMinutes>0)||view.requests?.length!==1||view.requests[0]?.source!==args.source)return
- const symbols=source.records.map(r=>r?.symbol)
- if(new Set(symbols).size!==symbols.length||symbols.some(s=>!/^(?:sz|sh)\d{6}$/u.test(s))||
-    !isDeepStrictEqual(symbols,JSON.parse(args.parameters_json).symbols)||
-    !isDeepStrictEqual(symbols,JSON.parse(view.requests[0].parameters_json).symbols))return
- return {workbench:{binding:'equity-prices',symbols,verified:symbols.length,dataTime:source.dataTime,
-  note:'报价与时点已核验。行情和年报均由宿主从原始回执生成，创建时只提交给定的两项绑定和标题。'}}
-}
-
-// Only the planning request gets this projection. Keep every durable
-// tool result byte-for-byte for the acceptance check, rendering, the
-// source catalogue and later questions. Require the same human, live
-// reader, offer and original tool messages before removing any data.
 export function projectFilingResults(request,offer,reads,events,tool,messageId){
- const {messages,tools}=request
  const ledger=offer?.views?.find(v=>v.id==='income-ledger')
  const {pagesPlan,complete}=offer?.suggestion??{}
- if(!ledger?.artifact?.rows?.length||!tool||!messageId||!Array.isArray(messages)||
-    tools?.length!==1||tools[0].name!=='research_workbench_create'||
+ if(!ledger?.artifact?.rows?.length||!tool||
     !(complete===true&&offer.views.length===1||pagesPlan&&offer.views.length===2))return request
- const start=messages.findLastIndex(m=>m.role==='user'&&m.source?.kind==='user')
- if(start<0||messages[start].id!==messageId)return request
  const filings=reads.filter(e=>e.type==='tool/call'&&e.data.name===tool)
  const all=ledger.artifact.rows
  const remaining=new Set(all.map(row=>row[8]))
  if(filings.length!==remaining.size||remaining.size<2||remaining.size>4)return request
- const next=messages.slice()
  const quotes=pagesPlan?reads.filter(e=>e.type==='tool/call'&&e.data.name==='public_data_query'):[]
  if(pagesPlan&&quotes.length!==1)return request
- for(const call of [...filings,...quotes]){
-  const {callId,step,turn}=call.data
-  if(!callId||!events.includes(call))return request
-  const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
-  if(hits.length!==1||hits[0].data.step!==step||hits[0].data.turn!==turn||hits[0].data.error||
-     events.indexOf(hits[0])<=events.indexOf(call))return request
-  const original=hits[0].data.message
-  const indexes=messages.flatMap((m,i)=>m.source?.callId===callId?[i]:[])
-  if(indexes.length!==1||indexes[0]<=start)return request
-  const i=indexes[0],m=messages[i]
-  if(m.role!=='user'||m.source?.kind!=='tool'||!m.id||m.id!==original.id||
-     m.content?.length!==1||!isDeepStrictEqual(m.content,original.content))return request
-  const result=m.content[0]
-  if(result.type!=='tool-result'||result.toolCallId!==callId||result.isError!==false||
-     result.content?.length!==1||result.content[0].type!=='text')return request
-  let args,source
-  try{
-   args=typeof call.data.arguments==='string'?JSON.parse(call.data.arguments):call.data.arguments
-   source=expandBusinessEvidence(JSON.parse(result.content[0].text))
-   if(call===quotes[0]){
-    const view=offer.views.find(v=>v.id==='equity-prices')?.publicData
-    const summary=quoteReceiptSummary(args,source,view)
-    if(!summary)return request
-    next[i]={...m,content:[{...result,content:[{type:'text',text:JSON.stringify(summary)}]}]}
-    continue
-   }
-  }catch{return request}
+ const next=projectPlanningResults(request,[...filings,...quotes],events,messageId,(args,source,call)=>{
+  if(call===quotes[0]){
+   const view=offer.views.find(v=>v.id==='equity-prices')?.publicData
+   return quoteReceiptSummary(args,source,view,true)
+  }
   const code=args?.params?.ts_code
-  if(typeof code!=='string'||!remaining.delete(code))return request
+  if(typeof code!=='string'||!remaining.delete(code))return
   const rows=all.filter(row=>row[8]===code)
   const years=rows.map(row=>row[1])
   const series=seriesFor({args,response:source},{code:code.slice(0,6),market:code.slice(7)},years)
-  if(!series||!isDeepStrictEqual(rows,series.rows.map(r=>ledgerRow(rows[0][0],code,r))))return request
-  const summary={
+  if(!series||!isDeepStrictEqual(rows,series.rows.map(r=>ledgerRow(rows[0][0],code,r))))return
+  return {
    source:source.source,api:source.api,sourceUrl:source.sourceUrl,
    workbench:{binding:ledger.id,company:rows[0][0],ts_code:code,years,scope:'合并年报',
     verified:rows.length,originalRows:source.records.length,
     note:'本次规划的核验摘要。完整原表已保留，原数、利润率、差距和披露日由组件直接读取。'}
   }
-  next[i]={...m,content:[{...result,content:[{type:'text',text:JSON.stringify(summary)}]}]}
- }
- return remaining.size?request:{...request,messages:next}
+ })
+ return remaining.size?request:next
 }
 
 function seriesFor(entry,symbol,years){

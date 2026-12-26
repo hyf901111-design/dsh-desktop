@@ -183,6 +183,44 @@ it.runIf(pending)('keeps one range per verified issuer across a split request an
  expect(JSON.stringify({schemas,events})).toBe(before)
 })
 
+// A real standalone lookup can be interrupted before a create call.
+// The creation schema stays visible, but the binding cannot be used
+// until the original quote result has passed source checks.
+const standalone=process.env.EWORK_VERIFY_PRICE_HANDOFF
+it.runIf(standalone)('retains the creation tool after discovery and projects exactly the verified live quote',async()=>{
+ const {projectPriceResults}=await import('../packages/dsh-research-task-runtime/workbench-planning-receipts.js')
+ const {priceDiscoveryContext,pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {request,schemas,events}=JSON.parse(readFileSync(standalone,'utf8'))
+ const reads=events.filter(e=>e.type==='tool/call')
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const messageId=messages[0].id
+ const before=JSON.stringify(events)
+ const original=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ const discovery=priceDiscoveryContext({messages:messages.slice(0,1)},schemas,request)
+ expect(discovery.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_create','research_workbench_source_catalog'])
+ const offer=pricePlanningOffer(request,reads,original)
+ expect(offer.suggestion.complete).toBe(true)
+ const wire=bindingPlanningContext({messages},schemas,offer.views,'',offer.suggestion,true)
+ expect(wire.tools).toHaveLength(1)
+ expect(wire.tools[0].parameters).toEqual(discovery.tools[1].parameters)
+ const plan={title:offer.suggestion.board,panels:[{binding:offer.views[0].id,type:offer.views[0].type,title:offer.suggestion.card,layout:'wide'}]}
+ expect(()=>expandWorkbenchBindings(plan,request,[])).toThrow(/来源绑定/u)
+ expect(expandWorkbenchBindings(plan,request,original).panels[0].publicData).toEqual(offer.views[0].publicData)
+ const project=(req,prior=events,owner=messageId)=>projectPriceResults(req,offer,reads,prior,owner)
+ const result=project(wire)
+ expect(result.tools).toBe(wire.tools)
+ messages.slice(0,-1).forEach((m,i)=>expect(result.messages[i]).toBe(m))
+ const text=result.messages.at(-1).content[0].content[0].text
+ expect(JSON.parse(text).workbench.symbols).toEqual(original[0].response.records.map(r=>r.symbol))
+ expect(text).not.toContain('"price"')
+ expect(text.length).toBeLessThan(messages.at(-1).content[0].content[0].text.length/2)
+ expect(project(wire,events.filter(e=>e.type!=='tool/result'))).toBe(wire)
+ expect(project(wire,events,messages.at(-1).id)).toBe(wire)
+ const duplicated={...wire,messages:[...messages,messages.at(-1)]}
+ expect(project(duplicated)).toBe(duplicated)
+ expect(JSON.stringify(events)).toBe(before)
+})
+
 // Use a recorded first handoff (including original call IDs and any
 // subsequent rejected creates). No rows or source responses are invented.
 const planning=process.env.EWORK_VERIFY_FILING_PROJECTION

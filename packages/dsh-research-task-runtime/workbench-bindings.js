@@ -467,7 +467,7 @@ export function bindingOfferReads(raw,reads,events,observed){
 }
 
 // At this point neither exchange nor symbol has been verified. Offer
-// only a read, with the normal directory available for other markets,
+// the identity check, with the normal directory available for other markets,
 // unknown identifiers, extra outputs and custom data requirements.
 export function priceDiscoveryHint(raw){
  const offer=priceComparison(raw)
@@ -610,9 +610,16 @@ export function priceDiscoveryContext(request,tools,raw){
  if(!quote||!directory)return
  const query=quoteIdentityTool(quote)
  const full={...directory,description:'无法确定全部沪深证券、需要其他市场或额外分析时，使用完整来源和规划工具。'}
- return {...request,tools:[query,full],system:[request.system,
-  '当前只做证券身份核验。'+hint,
-  '一次调用 public_data_query，保留用户点名的次序。名称或市场不确定、还有其他任务就调用 research_workbench_source_catalog。只有来源核验通过后才会提供组件。'
+ // Keep the creation schema visible across both steps. A planner may
+ // otherwise keep reasoning from the original read-only tool list.
+ // No binding resolves at creation until this turn verifies the quotes.
+ const comparison=!closeWindow(eligibleText(raw))
+ const next=comparison&&directBindingTools(tools,[{id:'equity-prices',type:'market'}])?.[0]
+ const create=next&&{...next,description:'仅在本轮收到全部证券的核验结果后，第二步用 equity-prices 创建交互排名。未经核验不能创建。'}
+ return {...request,tools:[query,...(create?[create]:[]),full],system:[request.system,
+  '先做证券身份核验。'+hint,
+  '先单独调用一次 public_data_query，保留用户点名的次序。名称或市场不确定、还有其他任务就调用 research_workbench_source_catalog。',
+  create?'收到全部报价后的下一步，调用 research_workbench_create 完成交付。两次调用分两步，不并发，不能以文字排名代替创建。':'只有来源核验通过后才会提供组件。'
  ].filter(Boolean).join('\n')}
 }
 
@@ -1748,7 +1755,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。点公司名可联动核对今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪，点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
   '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}
