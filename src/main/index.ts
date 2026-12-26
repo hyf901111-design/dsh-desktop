@@ -2863,7 +2863,7 @@ async function bootstrap(): Promise<void> {
     logPath: join(app.getPath('logs'), 'harness.log'),
     launchProcess: (executablePath, args, options) => spawn(executablePath, args, options),
     onChanged: (snapshot) => {
-      if (snapshot.phase === 'starting') integrationService?.rotateIdentity()
+      if (snapshot.phase === 'starting') integrationService?.rotateRuntime()
       if (snapshot.phase === 'ready' && snapshot.url) {
         void researchBoardsService?.installStarterBoard(launchDirectory)
         void openHarness(snapshot.url).catch(showUnexpectedError)
