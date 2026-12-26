@@ -6,6 +6,7 @@ import { memberName } from '../../../packages/digital-efund/tools/address.mjs'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
+import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
 import type { GroupReview, GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
@@ -46,7 +47,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
-    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater') send({ venueReady: venue })
+    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
   })
   // A coalesced move and release may both reach the cross-process frame
   // before Chromium applies pointer capture in the host. Report only the
@@ -170,6 +171,27 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
   const groupStatus = (status: GroupStatus) => send({ groupStatus: status, revision })
   const rememberNote = (note: MeetingNote) => send({ meetingNote: note, revision })
+  // The 3D frame can point at a shelf during a real tap, never enumerate,
+  // identify or open a file. All file interactions stay in the native host.
+  let shelfGesture = false
+  if (!conversation) {
+    window.addEventListener('pointerdown', event => {
+      if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library') send({ libraryHide: true, revision })
+    }, true)
+    window.addEventListener('pointerup', event => {
+      if (!event.isTrusted || event.button !== 0 || !event.isPrimary ||
+          !(event.target instanceof HTMLCanvasElement) || event.target.id !== 'view' ||
+          document.documentElement.dataset.odysseyVenue !== 'library') return
+      shelfGesture = true
+      setTimeout(() => { shelfGesture = false }, 0)
+    }, true)
+  }
+  const library = (index: number) => {
+    if (shelfGesture && Number.isInteger(index)) {
+      shelfGesture = false
+      send({ libraryLookup: index, revision })
+    }
+  }
   const projection = canProject ? {
     async project(command: object) {
       const { status, body } = await request({ action: 'theater', command })
@@ -179,7 +201,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     screen(points: number[]) { send({ screen: points, revision }) }
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, showPane: () => send('show') }),
   })
 }
 
@@ -415,6 +437,7 @@ export function mountDigitalOffice(
   sessions = new OfficeSessions(),
   settings?: OfficeControls & { topbar: HTMLElement },
   theater?: TheaterService,
+  library?: LibraryMount,
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -515,6 +538,12 @@ export function mountDigitalOffice(
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
+  let catalog: ReturnType<LibraryMount> | undefined
+  const reading = () => active() && entered === 'library'
+  function leaveLibrary() {
+    catalog?.dispose()
+    catalog = undefined
+  }
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}))
@@ -565,6 +594,7 @@ export function mountDigitalOffice(
     if (data === 'show') return show()
     if (data?.venueHome === true) {
       if (active()) {
+        leaveLibrary()
         projection?.reset()
         revealGroup()
         entered = undefined
@@ -575,11 +605,13 @@ export function mountDigitalOffice(
       }
       return
     }
-    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater') {
+    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater' || data?.venueReady === 'library') {
       if (active()) {
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        if (venue === 'library') catalog ??= library?.(container, reading)
+        else leaveLibrary()
         publishHistory()
         home?.reflect(venue)
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
@@ -588,6 +620,13 @@ export function mountDigitalOffice(
     }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
+    if (data?.libraryHide || Number.isInteger(data?.libraryLookup)) {
+      if (reading()) {
+        if (data.libraryHide) catalog?.hide()
+        else catalog?.lookup(data.libraryLookup)
+      }
       return
     }
     // The first paint can precede venueReady. A stationary camera only sends
@@ -702,6 +741,7 @@ export function mountDigitalOffice(
 
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    catalog?.reset()
     voice.clear()
     projection?.reset()
     proposed = review = undefined
@@ -782,6 +822,7 @@ export function mountDigitalOffice(
       detach()
       bindSettings()
       home?.dispose()
+      leaveLibrary()
       voice.dispose()
       projection?.dispose()
       scene.dispose()

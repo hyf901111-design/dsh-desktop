@@ -80,7 +80,7 @@ export function buildTheater(surfaces: Surfaces) {
   })
   const roof = layer('弧形吸音吊顶与轨道灯', (k) => ceiling(k.at(stageX, 0, 0)))
   roof.traverse((o) => (o.castShadow = false))
-  const lobby = layer('玻璃门厅与接待处', (k) => foyer(k, art))
+  const lobby = layer('通廊、花槽座椅与接待处', (k) => foyer(k, art))
   layer('演讲台', (k) => presentationStand(k, art))
   // Keep the office minutes display attached to an invisible anchor; in the
   // cinema the discussion remains in chat and never replaces the feature.

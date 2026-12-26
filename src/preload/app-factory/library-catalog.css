@@ -1,0 +1,102 @@
+.af-library {
+  --ink: var(--af-text, light-dark(#26282c, #e6e6e6));
+  --muted: var(--af-muted, light-dark(#65686f, #b5b5b9));
+  --edge: light-dark(#1b243524, #ffffff21);
+  --hover: light-dark(#1b243510, #ffffff12);
+  --picked: light-dark(#1b24351a, #ffffff20);
+  position: absolute;
+  inset: 16px auto auto 17px;
+  max-width: calc(100% - 34px);
+  z-index: 6;
+  color: var(--ink);
+  font: 13px/1.45 var(--odyssey-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
+  -webkit-app-region: no-drag;
+}
+.af-library * { box-sizing: border-box; }
+.af-library :is(button, input) {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+.af-library button { display: flex; align-items: center; cursor: pointer; border-radius: 7px; }
+.af-library button:focus-visible { outline: 2px solid var(--af-focus, #5387c3); outline-offset: -2px; }
+.af-library section button:hover { background: var(--hover); }
+.af-library .knowledge-icon { display: block; width: 17px; height: 17px; flex: none; }
+.af-library :is(.library-trigger, section) {
+  background: light-dark(#fffffff2, #272729ed);
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  box-shadow: 0 5px 25px #00000018, 0 2px 5px #0000000a;
+  backdrop-filter: blur(22px) saturate(1.12);
+}
+.af-library button.library-trigger {
+  gap: 6px;
+  height: 33px;
+  padding: 0 12px 0 10px;
+  border-radius: 18px;
+  color: var(--muted);
+  background: light-dark(#ffffffaf, #303033aa);
+  box-shadow: 0 1px 6px #0000000d;
+}
+.af-library .library-trigger:hover { background: light-dark(#fff, #414144); color: var(--ink); }
+.af-library[data-expanded] { width: 344px; bottom: 84px; pointer-events: none; }
+.af-library[data-expanded] > div { height: 100%; }
+.af-library section {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: min(100%, 520px);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.af-library .library-query {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 1px 2px 7px 7px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--edge);
+}
+.af-library .library-query input {
+  min-width: 0;
+  height: 30px;
+  flex: 1;
+  outline: none;
+  color: var(--ink);
+  user-select: text;
+  font-size: 14px;
+}
+.af-library input::placeholder { color: var(--muted); opacity: .83; }
+.af-library .library-query button { justify-content: center; width: 27px; height: 27px; }
+.af-library .library-shelves { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 3px; padding: 8px 1px; }
+.af-library .library-shelves button { justify-content: center; padding: 5px 0; white-space: nowrap; color: var(--muted); }
+.af-library .library-shelves button[aria-pressed=true] { color: var(--ink); background: var(--picked); font-weight: 550; }
+.af-library .library-results { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 72px; }
+.af-library .library-results button { text-align: left; padding: 8px; gap: 10px; width: 100%; }
+.af-library .library-results button[aria-current=true] { background: var(--picked); }
+.af-library .knowledge-file-icon {
+  --knowledge-icon-color: light-dark(#747b89, #738095);
+  flex: none; width: 32px; height: 32px;
+  display: grid; place-items: center;
+  background: light-dark(#edf0f5, #ffffff12);
+  border-radius: 8px;
+  color: #fff;
+}
+.af-library .knowledge-file-icon .knowledge-icon { width: 23px; height: 23px; }
+.af-library .knowledge-file-icon[data-format=pdf] { --knowledge-icon-color: #b33948; }
+.af-library .knowledge-file-icon[data-format=ppt] { --knowledge-icon-color: #bd4e26; }
+.af-library .knowledge-file-icon[data-format=excel] { --knowledge-icon-color: #22805a; }
+.af-library .knowledge-file-icon[data-format=word] { --knowledge-icon-color: #3569b9; }
+.af-library .knowledge-file-icon[data-format=markdown] { --knowledge-icon-color: #277787; }
+.af-library .knowledge-file-icon[data-format=image] { --knowledge-icon-color: #8759b6; }
+.af-library .library-results button > span:last-child { flex: 1; min-width: 0; }
+.af-library :is(strong,small) { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.af-library strong { font-size: 14px; font-weight: 500; }
+.af-library small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.af-library p { margin: 0; padding: 26px 6px; text-align: center; color: var(--muted); }
+.af-library p button { display: inline-flex; padding: 5px 8px; color: var(--ink); font-weight: 530; }

@@ -61,7 +61,8 @@ export function animate(
   const counter = p.place.activity === 'pickup'
   const kiosk = p.place.activity === 'order' ? effort : 0
   const watching = p.place.activity === 'watch' ? effort : 0
-  const work = kind === 'work' && !meal && !watching ? effort : 0
+  const studying = p.place.activity === 'study'
+  const work = kind === 'work' && !meal && !watching && !studying ? effort : 0
   const talk =
     kind === 'meeting' ||
     (!counter && actor.conversing && (kind === 'visit' || kind === 'welcome')) ||
@@ -100,7 +101,7 @@ export function animate(
   const handling = meal ? T.MathUtils.damp(actor.tabletBlend, actor.busy ? 1 : 0, 4.3, dt) : 0
   actor.tabletBlend = handling
   const coffee = kind === 'coffee' ? effort : 0,
-    book = kind === 'read' ? effort : meal * ramp(0.47, 0.98, handling)
+    book = kind === 'read' || studying ? effort : meal * ramp(0.47, 0.98, handling)
   const checkOrder = counter && kind !== 'coffee' ? effort * (1 - speech) : 0
   const glanceDown = checkOrder * ease(0.6, 1.55, 5.68, 6.49, t % (12 + actor.energy * 6))
   const printing = kind === 'printer' && !kiosk ? effort : 0,
@@ -297,6 +298,7 @@ export function animate(
   }
   const tablet = rig.tablet
   tablet.position.set(0, 1.035 + 0.019 * sin(2 * t), 0.474)
+  if (studying) tablet.position.set(0, 1.1 + 0.014 * sin(1.48 * t), 0.399)
   if (meal) tablet.position.set(0, 1.098 + 0.012 * sin(1.33 * t), 0.372)
   tablet.rotation.set(-0.48 + 0.022 * breathe, PI, 0, 'YXZ')
   rig.phone.position.copy(local(0.288, -0.065, 0.027))

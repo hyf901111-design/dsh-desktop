@@ -1,11 +1,11 @@
-export const venues = ['mcdonalds', 'office', 'theater'] as const
+export const venues = ['mcdonalds', 'office', 'theater', 'library'] as const
 export type Venue = (typeof venues)[number]
 export type Presence = { venue: Venue; revision: number; allowed: Venue[] }
 // Only a connected, managed scene with a confirmed empty roster is vacant.
 export type VacantVenue = { venue: Venue; access: 'elsewhere' | 'closed' | 'unknown' }
 export const venueKey = 'ework.digital-efund.venue'
 export const toVenue = (value: unknown): Venue =>
-  value === 'mcdonalds' || value === 'theater' ? value : 'office'
+  value === 'mcdonalds' || value === 'theater' || value === 'library' ? value : 'office'
 export function preferredVenue(win: Window): Venue {
   try {
     return toVenue(win.localStorage.getItem(venueKey))
@@ -15,9 +15,10 @@ export function preferredVenue(win: Window): Venue {
 }
 export const inRestaurant = () => document.documentElement.dataset.odysseyVenue === 'mcdonalds'
 export const inTheater = () => document.documentElement.dataset.odysseyVenue === 'theater'
-export const meetingZone = () => (inTheater() ? '观众席' : inRestaurant() ? '长桌讨论区' : '会议室')
-export const placeName = () => (inTheater() ? '剧院' : inRestaurant() ? '门店' : '办公室')
-export const venueNames: Record<Venue, string> = { mcdonalds: '餐厅', office: '数字富凯', theater: '方达剧院' }
+export const inLibrary = () => document.documentElement.dataset.odysseyVenue === 'library'
+export const meetingZone = () => (inTheater() ? '观众席' : inLibrary() ? '共读区' : inRestaurant() ? '长桌讨论区' : '会议室')
+export const placeName = () => (inTheater() ? '剧院' : inLibrary() ? '图书馆' : inRestaurant() ? '门店' : '办公室')
+export const venueNames: Record<Venue, string> = { mcdonalds: '餐厅', office: '数字富凯', theater: '方达剧院', library: '图书馆' }
 
 // The lobby is the only scene picker. The renderer confirms entry before we
 // remember the selection, so swiping through cards never changes a visit.

@@ -3,6 +3,8 @@ import * as T from 'three'
 import { buildOffice } from './floor'
 import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
+import { buildLibrary } from './library'
+import { libraryPicker } from './library-picker'
 import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
@@ -56,14 +58,15 @@ async function start() {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
     cinema?: Cinema
+    bookWall?: T.Group
     update?(t: number): void
   }
   const cache = new Map<Venue, World>()
   async function load(venue: Venue): Promise<World> {
     const cached = cache.get(venue)
     if (cached) return cached
-    if (venue === 'theater') {
-      const hall = buildTheater(surfaces)
+    if (venue === 'theater' || venue === 'library') {
+      const hall = venue === 'library' ? buildLibrary(surfaces) : buildTheater(surfaces)
       cache.set(venue, hall)
       return hall
     }
@@ -143,6 +146,7 @@ async function start() {
     )
     theater.activate(true)
   }
+  const shelf = desktop?.library && libraryPicker(desktop.library, canvas, signal)
   bind(
     canvas,
     tour,
@@ -153,6 +157,11 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
+        if (select && room.isOpen) room.close()
+        chat.hover(undefined, -1, -1)
+        return true
+      }
       if (world.cinema && theater?.hit(x, y, select, !!person)) {
         chat.hover(undefined, -1, -1)
         return true
@@ -161,7 +170,7 @@ async function start() {
         x >= 0 &&
         !world.cinema &&
         !person &&
-        pointsAtRoom(tour.camera, x, y, canvas, room.isOpen, venue === 'mcdonalds')
+        pointsAtRoom(tour.camera, x, y, canvas, room.isOpen, venue === 'mcdonalds' || venue === 'library')
       if (select) {
         if (person) {
           if (room.preview) room.open()
@@ -310,19 +319,21 @@ async function start() {
       'aria-label',
       world.cinema
         ? '方达剧院。点击银幕左侧的演讲台选择放映内容，点击空座让我的数字分身入座。按 F 入座或返回全景，空格键播放或暂停。'
-        : dining
+        : venue === 'library'
+          ? '图书馆。点书架按分类查找，点检索台查看全部共享文件。'
+          : dining
           ? officeLabel.replace('办公室', '餐厅').replace('会议室', '讨论区')
           : officeLabel.replace('三维办公室', ' · 数字富凯'),
     )
     // The installed client renders the discussion in its own document.
     const panel = document.getElementById('meeting')
     if (panel) {
-      const name = world.cinema ? '观众席' : dining ? '长桌讨论区' : '会议室'
+      const name = world.cinema ? '观众席' : venue === 'library' ? '共读区' : dining ? '长桌讨论区' : '会议室'
       panel.setAttribute('aria-label', name)
       panel.querySelector('h2')!.textContent = name
       panel
         .querySelector('[data-room="close"]')!
-        .setAttribute('aria-label', world.cinema ? '回到剧院' : dining ? '回到门店' : '回到办公室')
+        .setAttribute('aria-label', world.cinema ? '回到剧院' : venue === 'library' ? '回到图书馆' : dining ? '回到门店' : '回到办公室')
     }
     if (!home.visible) publishVenue()
   }

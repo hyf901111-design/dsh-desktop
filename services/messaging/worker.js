@@ -600,6 +600,15 @@ export async function handleMessaging(request, env, ctx) {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
         await applyOfficeDirectory(db, directory, venue, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+        if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
+          // Three-venue clients reject the whole roster on unknown enum values.
+          // Their presence check only distinguishes "here" from "elsewhere".
+          // Encode the latter using a different known venue on this wire only.
+          // Seats, permissions and the stored location always use the real venue.
+          const presence = directory.digitalOffice.presence
+          presence.allowed = presence.allowed.filter(id => id !== 'library')
+          if (presence.venue === 'library') presence.venue = venue === 'theater' ? 'mcdonalds' : 'theater'
+        }
         directory.officeThreads = true
       }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,

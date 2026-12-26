@@ -1,5 +1,6 @@
 import type { KnowledgeContent } from './content'
 import { theaterFile } from './theater-file'
+import { publicLibraryFiles } from '../../shared/public-library'
 import { renderPowerPointPdf } from '../presentation/archive-renderer'
 import type { KnowledgeFilePreview } from './file-preview'
 import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../messaging/native-preview'
@@ -147,6 +148,11 @@ export function installKnowledgeIpc({
         return store.rememberSearch(args.query)
       }
       case 'received': return sharing.received(args.refresh === true)
+      case 'public-catalog': {
+        const [received, local] = await Promise.all([sharing.received(args.refresh === true), store.snapshot()])
+        check()
+        return publicLibraryFiles(received, local.documents)
+      }
       case 'markdown': return store.markdown(id(args.id))
       case 'save-markdown': {
         if (typeof args.revision !== 'string' || !/^[a-f0-9]{64}$/u.test(args.revision) || typeof args.text !== 'string') {

@@ -21,6 +21,7 @@ export const maxFloor = 100
 // assignable. Never reserve a discussion seat, the pickup queue or the
 // central theater seat used for first-person viewing.
 const pairs = (prefix, n) => Array.from({ length:n }, (_, i) => [prefix+i+'a',prefix+i+'b']).flat()
+const reader = i => 'reading-' + 'abc'[Math.floor(i / 6)] + (1 + i % 6)
 const cinema = i => 'cinema-' + Math.floor(i / 9) + '-' + (i % 9)
 export const venuePlans = {
   office: { name:'数字富凯', layout:layoutId, deskIds, automaticDesks },
@@ -34,6 +35,11 @@ export const venuePlans = {
     name:'方达剧院', layout:'theater-v1',
     deskIds:Array.from({length:54}, (_, i) => cinema(i)).filter(id => id !== 'cinema-2-4'),
     automaticDesks:[24,12,32,38,5,16,28,34,20,48,42,9,3,26,46,52,36].map(cinema)
+  },
+  library: {
+    name:'图书馆', layout:'library-v1',
+    deskIds:Array.from({length:18}, (_, i) => reader(i)),
+    automaticDesks:[7,3,13,9,0,16,11,5,14,8,2,17,6,4,12,10,1].map(reader)
   }
 }
 export const isVenue = id => typeof id === 'string' && Object.hasOwn(venuePlans,id)
@@ -51,6 +57,8 @@ export function withOfficeMembers(area, office) {
   return area.mode === 'inherit' ? {...area, mode:office.mode, members:office.members} : area
 }
 export function deskLabel(id) {
+  const reader = /^reading-([abc])([1-6])$/.exec(id)
+  if (reader) return (reader[1] === 'c' ? '窗' : reader[1].toUpperCase()) + '0' + reader[2]
   const theater = /^cinema-(\d)-(\d)$/.exec(id)
   if (theater) return (+theater[1]+1) + '排' + (+theater[2]+1) + '座'
   const dining = /^(booth|table|rail)(\d)([ab]?)$/.exec(id)

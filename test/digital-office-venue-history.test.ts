@@ -9,9 +9,9 @@ import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 import { officeFixture } from './digital-office-fixture'
 
-const venues: VenueId[] = ['office','mcdonalds','theater']
+const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
-const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片'}
+const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
 function setup(follow = false) {
   const presence = {venue:'office' as VenueId, revision:0, allowed:venues}
@@ -86,11 +86,11 @@ it('keeps group messages, titles, unsent drafts and confirmed recipients in thei
       versions.add(state.version)
       expect(state.jobs).toEqual([])
       expect(state.savedDraft).toMatchObject({texts:[]})
-      expect(JSON.stringify(state.rows)).not.toMatch(/富凯白板|餐厅菜单|剧院排片/)
+      expect(JSON.stringify(state.rows)).not.toMatch(/富凯白板|餐厅菜单|剧院排片|馆藏索引/)
       await l.say(state.version,'仅通知，'+names[venue])
       await l.ok({action:'save-draft',version:state.version,draft:{texts:[['*',names[venue]+'草稿'],['@broadcast',names[venue]+'广播草稿']]}})
     }
-    expect(versions.size).toBe(3)
+    expect(versions.size).toBe(venues.length)
     expect((await l.call({action:'send',id:stale.id})).status).toBe(409)
     for(const restart of [false,true]){
       if(restart)l.restart()
@@ -112,16 +112,16 @@ it('limits automatic follow-ups and model history to the previous public post in
   try {
     const {version}=await l.attach('office')
     await l.say(version,'仅通知，富凯白板')
-    for(const venue of ['mcdonalds','theater','office'] as const) {
+    for(const [index,venue] of [...venues.slice(1),'office' as const].entries()) {
       const next=await l.visit(venue)
       await l.say(next.version,'@小岚 刚才的通知是什么？')
-      await expect.poll(()=>l.posts.length).toBe(venue==='mcdonalds'?1:venue==='theater'?2:3)
+      await expect.poll(()=>l.posts.length).toBe(index+1)
       const sent=l.posts.at(-1)!
       expect(sent.text.includes('富凯白板')).toBe(venue==='office')
       expect(sent.officeThread).toBeTruthy()
       expect(sent.officeThread).not.toContain(l.officeSession)
     }
-    expect(new Set(l.posts.map(p=>p.officeThread)).size).toBe(3)
+    expect(new Set(l.posts.map(p=>p.officeThread)).size).toBe(venues.length)
     l.restart()
     const restored=await l.attach('theater')
     expect(JSON.stringify(restored)).not.toContain('富凯白板')

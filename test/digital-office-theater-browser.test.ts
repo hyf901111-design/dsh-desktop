@@ -94,7 +94,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
           const rect = node.getBoundingClientRect()
           return rect.x + rect.width / 2
         }
-        const tabs = Array.from(el.querySelectorAll('#venue-options button'))
+        const tabs = Array.from(el.querySelectorAll('#venue-options button:not([aria-hidden])'))
           .sort((a, b) => middle(a) - middle(b))
         const active = tabs[1]!
         const preview = el.querySelector('[data-preview="' + active.getAttribute('data-venue') + '"]')!
@@ -128,10 +128,14 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await shots('home')
     await scene.getByRole('button', { name: '上一个场景' }).click()
     expect(await chosen()).toBe('mcdonalds')
-    await checkNames('方达剧院', '餐厅', '数字富凯')
+    await checkNames('图书馆', '餐厅', '数字富凯')
+    await scene.getByRole('button', { name: '上一个场景' }).click()
+    expect(await chosen()).toBe('library')
+    await checkNames('方达剧院', '图书馆', '餐厅')
+    await shots('home-library')
     await scene.getByRole('button', { name: '上一个场景' }).click()
     expect(await chosen()).toBe('theater')
-    await checkNames('数字富凯', '方达剧院', '餐厅')
+    await checkNames('数字富凯', '方达剧院', '图书馆')
     await shots('home-theater')
     // The selector uses the current client theme even before the first
     // visit. Neither a theme change nor a preview persists a selection.
@@ -169,6 +173,9 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const original = await view.elementHandle()
     const go = async (name: string, id: string) => {
       await back.click()
+      await home.waitFor()
+      if (!(await home.getByRole('button',{name,exact:true}).count()))
+        await home.getByRole('button',{name:'下一个场景'}).click()
       await home.getByRole('button',{name,exact:true}).click()
       await enter.click()
       await home.waitFor({state:'hidden'})
@@ -201,7 +208,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await chosen()).toBe('office')
     await tab.keyboard.press('ArrowRight')
     expect(await chosen()).toBe('theater')
-    await checkNames('数字富凯', '方达剧院', '餐厅')
+    await checkNames('数字富凯', '方达剧院', '图书馆')
     expect(await persisted()).toBe('office')
     expect(await side.locator('#empty').innerText()).toBe('暂无聊天记录')
     await tab.keyboard.press('Enter')
@@ -363,7 +370,8 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await current('数字易方达')
     expect(await chosen()).toBe('theater')
     expect(await scene.locator('#cinema[data-playing]').count()).toBe(0)
-    await scene.locator('#venue-options [data-venue=mcdonalds]').click()
+    await scene.locator('#venue-options [data-venue=library]').click()
+    expect(await chosen()).toBe('library')
     await tab.keyboard.press('Escape')
     await current('方达剧院')
     expect(await scene.locator('#film-play').getAttribute('aria-label')).toBe('播放')

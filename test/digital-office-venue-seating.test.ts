@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { Floors } from '../packages/digital-efund/src/floors'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
+import { libraryPlan } from '../packages/digital-efund/src/library-plan'
 import { auditorium, centralSeat, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { deskLabel, floorCapacity, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 
@@ -17,7 +18,7 @@ it('keeps the cinema entry and the central viewer seat free', () => {
   expect(plan.deskIds).not.toContain('cinema-entry')
 })
 
-for (const [venue, scene] of [['mcdonalds', restaurantPlan], ['theater', theaterPlan]] as const) {
+for (const [venue, scene] of [['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan]] as const) {
   it('matches the 3D plan, home seats and seat names for ' + venue, () => {
     const plan = venuePlans[venue]
     expect(plan.automaticDesks).toHaveLength(floorCapacity)

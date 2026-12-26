@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { VenueArrival } from './venue-home'
 import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
+import { libraryPlan } from './library-plan'
 import { theaterPlan } from './theater-plan'
 import { TAU } from './kit'
 import { Visit, type OfficeCamera } from './visit'
@@ -99,6 +100,12 @@ function preset(area: Area, aspect: number, available = 0.86, plan = officePlan)
       ((21.4 * s + 20 * c) * Math.sin(pitch) + 10.65 * Math.cos(pitch)) / (available - 0.02),
     )
     return { framing: 0, x: 0, y: 4.768, z: 1.513, yaw, pitch, height }
+  }
+  if (plan === libraryPlan && area === 'all') {
+    const yaw = clamp(0.55 - 0.247 * (aspect - 1), 0.32, 0.694)
+    const pitch = clamp(0.63 - 0.13 * (aspect - 1), 0.46, 0.716)
+    return { framing: 0, x: 0, y: 2.485, z: rearOffset / 2, yaw, pitch,
+      height: floorSize(yaw, pitch, aspect, available) + 0.707 }
   }
   const dining = plan !== officePlan
   if (area === 'all') {

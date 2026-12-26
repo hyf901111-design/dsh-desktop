@@ -1,6 +1,8 @@
 import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
 import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
 import { clientTheaterCollection } from './theater-client'
+import { ipcRenderer } from 'electron'
+import { mountLibraryCatalog } from './library-catalog'
 import { openTheaterBook } from './theater-render'
 import type { OfficePages } from '../../shared/digital-office'
 import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
@@ -399,7 +401,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
           officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
             collection: session => clientTheaterCollection(doc, p.owner, session),
             open: openTheaterBook
-          })
+          }, (host, active) => mountLibraryCatalog(host, active, refresh =>
+            ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh })))
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)
