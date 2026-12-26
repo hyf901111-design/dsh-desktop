@@ -27,6 +27,8 @@ import { openTheaterBook } from './src/preload/app-factory/theater-render'
 const row = document.getElementById('material')
 const file={ id:row.dataset.knowledgeFileId, label:row.querySelector('span').title }
 row.ondragstart=e=>e.dataTransfer.setData('application/x-ework-knowledge-file',JSON.stringify(file))
+row.querySelector('button').onclick=()=>row.dataset.previews=String(1+Number(row.dataset.previews||0))
+row.onpointerdown=e=>row.dataset.captured=String(e.target.hasPointerCapture(e.pointerId))
 mountKnowledgePointerDrag(document)
 const item=(id,title,group,kind)=>({id,title,group,kind,updatedAt:Date.now()})
 const sessions=[
@@ -100,8 +102,9 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
   const sceneFrame = tab.locator('[data-digital-office="scene"]')
   const frameReceivesPointer = (x: number, y: number) =>
     sceneFrame.evaluate((el: Element, point: number[]) => document.elementFromPoint(point[0]!, point[1]!) === el, [x, y])
+  const material = tab.locator('[data-knowledge-file-id]')
   const pressFile = async () => {
-    const box = await tab.locator('#material').boundingBox()
+    const box = await material.boundingBox()
     await tab.mouse.move(box.x + 60, box.y + 18)
     await tab.mouse.down()
     return box
@@ -158,12 +161,65 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     const movie = process.env.OFFICE_FILM
     if (movie) await tab.exposeFunction('filmSource', async () => (await readFile(movie)).toString('base64'))
     await tab.goto('http://localhost/')
+    await tab.evaluate(() => localStorage.setItem('ework.digital-efund.venue', 'theater'))
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
     await tab.evaluate((data: unknown) => (window as any).attach(data), { pages, pdf: Array.from(pdf) })
     await scene.locator('#view[data-ready]').waitFor({ timeout: 27000 })
-    await scene.locator('#venue-options [data-venue=theater]').click()
+    await scene.locator('#venue-options [data-venue=theater][aria-pressed=true]').waitFor()
+    const source = await pressFile()
+    await tab.mouse.move(source.x + 34, source.y + 19, { steps: 3 })
+    expect(await material.getAttribute('data-captured')).toBe('false')
+    expect(await tab.locator('[data-theater-drop]').count()).toBe(0)
+    await tab.mouse.up()
+    expect(await reads()).toEqual([])
     await scene.getByRole('button', { name: '进入场景' }).click()
     await media.waitFor()
+    // The idle screen must accept files before any camera movement, picker
+    // or reading mode has caused the renderer to send a second set of bounds.
+    await tab.locator('[data-digital-office="scene"][title$="方达剧院"]').waitFor()
+    const fileId = await material.getAttribute('data-knowledge-file-id')
+    await material.locator('span').click()
+    expect(await material.getAttribute('data-previews')).toBe('1')
+    expect(await material.getAttribute('data-captured')).toBe('true')
+    const idle = await drag('overview')
+    expect(await reads()).toEqual([fileId])
+    // No intermediate movement or paint between file press and release.
+    await scene.locator('#page-next').click()
+    await page(2)
+    await pressFile()
+    await tab.mouse.move(idle.x, idle.y)
+    await tab.mouse.up()
+    await page(1)
+    expect(await material.getAttribute('data-previews')).toBe('1')
+    expect(await reads()).toEqual([fileId, fileId])
+    // Reproduce Chromium delivering the entire jump to the remote frame
+    // before the host's pointer capture and compositor update take effect.
+    const releaseInFrame = async (x: number, y: number) => {
+      await material.evaluate((row: HTMLElement) => {
+        row.addEventListener('pointerdown', (event) => {
+          const from = event.target as Element
+          from.releasePointerCapture(event.pointerId)
+          document.querySelector<HTMLIFrameElement>('[data-digital-office="scene"]')!.style.pointerEvents = 'auto'
+        }, { once: true })
+      })
+      await pressFile()
+      await tab.mouse.move(x, y)
+      await tab.mouse.up()
+      await tab.waitForFunction(() =>
+        document.querySelector<HTMLIFrameElement>('[data-digital-office="scene"]')?.style.pointerEvents === '',
+      )
+    }
+    await scene.locator('#page-next').click()
+    await page(2)
+    await releaseInFrame(202, 668)
+    await page(2)
+    expect(await reads()).toEqual([fileId, fileId])
+    await releaseInFrame(idle.x, idle.y)
+    await page(1)
+    const initialReads = [fileId, fileId, fileId]
+    expect(await reads()).toEqual(initialReads)
+    await scene.locator('#page-end').click()
+    await scene.locator('#page-deck').waitFor({ state: 'hidden' })
     const view = scene.locator('#view')
     const hint = scene.locator('#cinema-hint')
     // These are actual canvas positions in the 970×762 overview.
@@ -179,12 +235,12 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     const search = scene.locator('.projection-sources input')
     await scene.locator('.projection-item').first().waitFor()
     await shots('sessions')
-    expect(await reads()).toEqual([])
+    expect(await reads()).toEqual(initialReads)
     await search.fill('周一')
     expect(await scene.locator('.projection-item').count()).toBe(1)
     await search.press('Enter')
     await page(1)
-    expect(await reads()).toEqual(['first'])
+    expect(await reads()).toEqual([...initialReads, 'first'])
     expect(await scene.locator('#page-prev').isDisabled()).toBe(true)
     await scene.locator('#page-next').click()
     await page(2)
@@ -219,7 +275,8 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await tab.keyboard.press('Escape')
     expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
     await tab.mouse.up()
-    expect(await reads()).toEqual(['first', 'pending', 'second'])
+    expect(await material.getAttribute('data-previews')).toBe('1')
+    expect(await reads()).toEqual([...initialReads, 'first', 'pending', 'second'])
     await pressFile()
     // The remote iframe and the host have separate hit-test surfaces. Start the
     // single jump once Chromium presents the pressed frame (no dragover yet).
@@ -232,8 +289,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await scene.locator('#book-title').filter({ hasText: '放映测试.pdf' }).waitFor()
     await page(1)
     expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
-    const fileId = await tab.locator('#material').getAttribute('data-knowledge-file-id')
-    expect(await reads()).toEqual(['first', 'pending', 'second', fileId])
+    expect(await reads()).toEqual([...initialReads, 'first', 'pending', 'second', fileId])
     await scene.locator('#page-next').click()
     await page(2)
     await drag('overview')

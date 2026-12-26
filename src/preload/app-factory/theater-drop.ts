@@ -1,5 +1,5 @@
 import { isKnowledgeDragSource, readKnowledgeDrag, type KnowledgeDragFile } from '../../shared/knowledge-drag'
-import { knowledgePointerRow } from '../knowledge/pointer-drag'
+import { knowledgePointerRow, releaseKnowledgePointer } from '../knowledge/pointer-drag'
 
 // The knowledge panel routes pointer drags in the host document. An iframe
 // cannot see that DataTransfer. Clip a temporary drop zone to the four live
@@ -14,7 +14,9 @@ export function mountScreenDrop(
   let corners: number[] = []
   let surface: HTMLElement | undefined, zone: HTMLElement | undefined
   let priorPointerEvents: string | undefined
+  let press: PointerEvent | undefined
   function clear() {
+    press = undefined
     if (priorPointerEvents !== undefined) {
       frame.style.pointerEvents = priorPointerEvents
       priorPointerEvents = undefined
@@ -74,6 +76,10 @@ export function mountScreenDrop(
     if (!event.isTrusted || !event.isPrimary || event.button !== 0 || !corners.length) return
     const target = event.target
     if (!(target instanceof win.Element) || !knowledgePointerRow(target) || !visible()) return
+    // A fast press and release can both precede the compositor's next frame.
+    // Capture on the exact hit element so an ordinary file click still works.
+    press = event
+    target.setPointerCapture(event.pointerId)
     priorPointerEvents ??= frame.style.pointerEvents
     frame.style.pointerEvents = 'none'
   }
@@ -136,6 +142,19 @@ export function mountScreenDrop(
   win.addEventListener('resize', layout, opts)
   win.addEventListener('blur', clear, opts)
   return {
+    release(point: { id: number; x: number; y: number; at: number }) {
+      if (!press || !visible() || point.id !== press.pointerId) return
+      if (!Number.isFinite(point.at) || point.at < win.performance.timeOrigin + press.timeStamp) return
+      if (![point.x, point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return
+      const bounds = frame.getBoundingClientRect()
+      releaseKnowledgePointer(
+        press,
+        bounds.left + point.x * bounds.width,
+        bounds.top + point.y * bounds.height,
+        target => target === zone,
+      )
+      clear()
+    },
     update(points: unknown) {
       corners =
         Array.isArray(points) && points.length === 8 && points.every((n) => Number.isFinite(n) && Math.abs(n) < 20)

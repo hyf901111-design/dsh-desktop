@@ -115,6 +115,7 @@ export function mountTheaterHost(
     request,
     reset,
     screen: drop.update,
+    screenRelease: drop.release,
     dispose() {
       reset()
       drop.dispose()

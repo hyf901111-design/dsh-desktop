@@ -45,6 +45,22 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater') send({ venueReady: venue })
   })
+  // A coalesced move and release may both reach the cross-process frame
+  // before Chromium applies pointer capture in the host. Report only the
+  // release position. The host owns the press, the file and the hit test.
+  if (canProject && !conversation) window.addEventListener('pointerup', (event) => {
+    if (!event.isTrusted || !event.isPrimary || event.button !== 0 ||
+        document.documentElement.dataset.odysseyVenue !== 'theater') return
+    send({
+      screenRelease: {
+        id: event.pointerId,
+        x: event.clientX / innerWidth,
+        y: event.clientY / innerHeight,
+        at: performance.timeOrigin + event.timeStamp,
+      },
+      revision,
+    })
+  }, true)
   const register = (receive: Receive) => {
     listener = receive
     if (held) {
@@ -482,8 +498,15 @@ export function mountDigitalOffice(
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
       return
     }
-    if (data?.screen && entered === 'theater' && active()) {
+    // The first paint can precede venueReady. A stationary camera only sends
+    // these bounds once. Cache them now, keeping file access and drops gated
+    // by the theater host's active venue check.
+    if (data?.screen && active()) {
       projection?.screen(data.screen)
+      return
+    }
+    if (data?.screenRelease && entered === 'theater' && active()) {
+      projection?.screenRelease(data.screenRelease)
       return
     }
     if (data?.localDraft) {
