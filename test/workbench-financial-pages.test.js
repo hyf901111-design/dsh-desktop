@@ -27,6 +27,28 @@ it('scopes identity checks to current price comparisons and rolling close studie
  expect(priceDiscoveryHint(study.replace('交易日','自然日'))).toBeUndefined()
 })
 
+it('separates a named intraday extreme from a path, an amount or a restricted source',()=>{
+ const base='股票盯盘看板，现价按百分比比较，'
+ for(const phrase of ['哪只从当天最高价跌下来最多','哪只自今日高点回落最多','比较现价较盘中最高价的回撤幅度，回撤最深排在前面']){
+  const request=base+phrase
+  expect(priceReference(request),phrase).toMatchObject({column:5,ascending:true})
+  expect(priceDiscoveryHint(request),phrase).toContain('tencent-quotes')
+ }
+ for(const phrase of ['哪只从今天的最低价涨上来最多','哪只自日内低点反弹最大']){
+  const request=base+phrase
+  expect(priceReference(request),phrase).toMatchObject({column:6,ascending:false})
+  expect(priceDiscoveryHint(request),phrase).toContain('tencent-quotes')
+ }
+ const fall=base+'哪只从当日高点回落最多'
+ for(const tail of ['只从证券公司终端取数','只用我指定的行情源','只从北交所取数','另看上周的价格','加看成交额']){
+  expect(priceDiscoveryHint(fall+'，'+tail),tail).toBeUndefined()
+ }
+ for(const phrase of ['从当天最高价到最低价的跌幅','不要从日内高点回落算起','从当日高点回落多少元',
+    '从当日最低价反弹，再从当日最高价回落','从上周高点回落最多','从当天最高价下跌的最大回撤','从日内高点跌到午间价']){
+  expect(priceReference(base+phrase),phrase).toBeUndefined()
+ }
+})
+
 it('distinguishes relative movement from an amount or a different intraday period',()=>{
  expect(priceReference('盘中行情和相对今开的变化')?.label).toBe('今开')
  expect(priceReference('最新价相对昨收的变动')?.label).toBe('昨收')
