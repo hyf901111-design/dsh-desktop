@@ -103,7 +103,7 @@ import { watchCommandScene } from './command-live'
 import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
-import { onSidebarAppSession } from './sidebar-app-sessions'
+import { onSidebarAppSession, switchActiveOfficeSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, isPanelGame, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
@@ -1053,6 +1053,7 @@ function initializeUi(): void {
     const request = ++workspaceViewRequest, origin = workspaceSurfaceHost.current()
     await flushBeforeCreate()
     if (request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin) return
+    if (switchActiveOfficeSession(document, app, sessionId)) return
     if (app === 'image-factory') return openImageFactorySource(sessionId)
     const native = app === 'note' ? 'notes' : app === 'research' || app === 'spreadsheet' || app === 'presentation' ? app : 'chat'
     if (!await openKnowledgeSession(document, sessionId, native, false, true)) throw Error('无法打开此会话')

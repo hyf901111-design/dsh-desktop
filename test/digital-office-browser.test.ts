@@ -34,6 +34,7 @@ const html = `<!doctype html><html lang="zh"><head><style>
   </aside></body></html>`
 const main = `
 import { projectDigitalOfficeSessions } from './scripts/lib/digital-office-sidebar.mjs'
+import { onSidebarAppSession, openSidebarAppSession, switchActiveOfficeSession } from './src/preload/sidebar-app-sessions'
 import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
@@ -98,7 +99,7 @@ function renderSessions() {
     button.dataset.updated = row.updatedAt
     button.textContent = row.title
     button.setAttribute('aria-current', String(row.id === current))
-    button.onclick = () => selectSession(row.id)
+    button.onclick = () => openSidebarAppSession(document, '${digitalEfundAppId}', row.id)
     return button
   }))
 }
@@ -112,6 +113,16 @@ function selectSession(sessionId) {
   renderSessions()
 }
 document.addEventListener('sherlock:digital-office-sessions',renderSessions)
+document.addEventListener('sherlock:app-factory-open-chat', event => {
+  if (!catalog.some(row => row.id === event.detail.sessionId)) return
+  event.preventDefault()
+  selectSession(event.detail.sessionId)
+})
+onSidebarAppSession(document, async (app,id) => {
+  if (!switchActiveOfficeSession(document,app,id)) {
+    document.dispatchEvent(new CustomEvent('sherlock:sidebar-document-will-open',{detail:{view:'chat'}}))
+  }
+})
 selectSession()
 mountSessionWorkspaceViewShortcuts(document,()=>{},undefined,mode=>{
   if(mode!=='app-factory') throw Error('wrong session mode')
@@ -587,6 +598,9 @@ it('shares one conversation and group draft between the trusted composer and the
     await groupConfirm.waitFor()
     await firstRow.click()
     await groupConfirm.waitFor({state:'hidden'})
+    expect(await session()).toBe(oldSession)
+    expect(await officeView.evaluate((el: Element, prior: Element) => el === prior, oldCanvas)).toBe(true)
+    expect(await scene.locator('#venue-home[open]').count()).toBe(0)
     expect(f.delivered).toEqual([])
     await expect.poll(() => text.inputValue()).toBe('会议开始前的草稿')
     await selectAgent('u1')
