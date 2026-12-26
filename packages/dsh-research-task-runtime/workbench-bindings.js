@@ -1984,7 +1984,8 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
  ].filter(Boolean).join('\n')}
  if(choice&&one?.id==='fund-nav'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  offer,note,'本轮净值和简称已核实，直接调用 research_workbench_create，按以下字段提交：'+ready,
+  offer,note,suggestion.gap?suggestion.gap+'请明确说明缺报，不得替换代码或补值。':'本轮净值和简称已核实。',
+  '直接调用 research_workbench_create，按以下字段提交：'+ready,
   '宿主自动显示各基金的单位净值走势，按净值日期联动读数、公告日和原表。无需重录数值或另写网页。'
  ].filter(Boolean).join('\n')}
  if(choice&&one?.id==='fund-close'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,

@@ -67,7 +67,10 @@ export function fundNavScope(raw,now=new Date()){
  const codes=[]
  const rest=text.replace(window.token,',').replace(/(?<![A-Za-z.\d])(\d{6})(?:\.OF)?(?![A-Za-z.\d])/giu,(_,code)=>{codes.push(code+'.OF');return ','})
  if(codes.length<2||codes.length>4||new Set(codes).size!==codes.length||!covered(rest,codes.length))return
- return {codes,start:window.start,end:window.end,period:window.name}
+ // A zero-row response and a missing/failed request are different. Permit
+ // an entirely empty series only for an explicit request to leave gaps.
+ const allowMissing=/(?:缺报|缺失值?|没有?(?:公布|发布|数据|记录|披露)|未(?:公布|披露))(?:的|时|就|则|请)*(?:留空|空着)/u.test(rest)
+ return {codes,start:window.start,end:window.end,period:window.name,allowMissing}
 }
 
 const navFields=['ts_code','nav_date','unit_nav','ann_date']
@@ -95,11 +98,12 @@ function cleanPage(scope,reader,{tool,args,response:r}){
  if(r?.source!=='Tushare'||r.api!==api||r.sourceUrl!==contract[api].url||
     r.timezone!=='Asia/Shanghai'||!Number.isFinite(Date.parse(r.receivedAt))||
     compact(Date.parse(r.receivedAt)+8*3600000)<=scope.end||
-    !Array.isArray(r.records)||!r.records.length||r.records.length>args.limit||
+    !Array.isArray(r.records)||r.records.length>args.limit||
     page?.offset!==0||page.limit!==args.limit||page.possiblyMore!==false||
     page.returned!==r.records.length||page.nextOffset!==null||
     !Array.isArray(r.fields)||!contract[api].fields.every(k=>r.fields.includes(k)&&fields.includes(k))||
     r.records.some(v=>v?.ts_code!==code))return
+ if(!r.records.length)return scope.allowMissing?{code,api,records:[]}:undefined
  if(api==='fund_basic'){
   const [{name,market}]=r.records
   if(r.records.length!==1||market!=='O'||typeof name!=='string'||!name.trim()||
@@ -131,13 +135,19 @@ export function fundNavPages(scope,observed,reader){
   if(!received.has(api+':'+code))pending.push(navRead(scope,code,api))
  }
  if(pending.length)return {pending}
+ const missing=scope.codes.filter(code=>!received.get('fund_nav:'+code).records.length)
+ // Never attribute prices without an exact identity. Never silently change
+ // markets or substitute a similarly named share class for an empty result.
+ if(missing.length===scope.codes.length||scope.codes.some(code=>
+  !missing.includes(code)&&!received.get('fund_basic:'+code).name))return
+ const gap=missing.length?missing.join('、')+' 在所选区间未返回净值，保留空列。':''
  // A quarter of two funds often exceeds the table's 100 records when
  // stored vertically. Pair by NAV day, preserving each announcement date
  // and each original value. Never assume the two calendars coincide.
  const days=new Set(),columns=['净值日期']
  const series=scope.codes.map(code=>{
   const name=received.get('fund_basic:'+code).name
-  columns.push(code+' '+name+'（元/份）')
+  columns.push(code+(name?' '+name:'')+'（元/份）')
   const entries=new Map()
   for(const {nav_date:day,unit_nav:value,ann_date:ann} of received.get('fund_nav:'+code).records){
    days.add(day)
@@ -151,9 +161,9 @@ export function fundNavPages(scope,observed,reader){
  const title=scope.period+' · 基金单位净值'
  const artifact={version:1,type:'market',variant:'table',title,columns,rows,
   asOf:iso(scope.start)+' 至 '+iso(scope.end)+' · 历史快照',
-  note:'按净值日期对齐，单位为元/份。只列至少一只基金有记录的日期，缺报留空。基金简称取自基金基本信息。公告日期可能晚于净值日期。',
+  note:gap+'按净值日期对齐，单位为元/份。只列至少一只基金有记录的日期，缺报留空。基金简称取自基金基本信息。公告日期可能晚于净值日期。',
   sources:[{label:'Tushare · fund_nav 基金净值',url:navUrl},{label:'Tushare · fund_basic 基金基本信息',url:basicUrl}]}
  return {view:{id:'fund-nav',type:'market',artifact,description:scope.period+'，'+scope.codes.join('、')+
-  '，按净值日期对齐单位净值，选日联查基金代码、简称和公告日期。保留历史快照及原表。'},
-  suggestion:{board:title,card:'每日单位净值与公告日期',complete:true}}
+  '，按净值日期对齐单位净值，选日联查基金代码、简称和公告日期。保留历史快照及原表。'+gap},
+  suggestion:{board:title,card:'每日单位净值与公告日期',complete:true,gap}}
 }

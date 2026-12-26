@@ -1,3 +1,4 @@
+import {unitNavColumns} from './template-data-contract.js'
 import {installTableReader,tableReaderControls} from './source-table-reader.js'
 
 // Recognize only a complete unit-NAV table. No interpreting announcement
@@ -8,15 +9,11 @@ export function fundNavTable(html,encoded,model){
     data.exploration||data.rowLinks||html.includes('data-reading-composition=')||
     !Array.isArray(data.sources)||!['fund_nav','fund_basic'].every(api=>
       data.sources.some(s=>s?.label?.startsWith('Tushare · '+api+' ')))||
-    !Array.isArray(data.columns)||data.columns[0]!=='净值日期'||
-    ![5,7,9].includes(data.columns.length)||!Array.isArray(data.rows)||data.rows.length<3||data.rows.length>100)return html
- const size=(data.columns.length-1)/2,names=new Map(),counts=new Map()
+    !Array.isArray(data.rows)||data.rows.length<3||data.rows.length>100)return html
+ const instruments=unitNavColumns(data)
+ if(!instruments)return html
+ const size=instruments.length,counts=new Map()
  const date=v=>typeof v==='string'&&/^(?:19|20)\d\d-\d\d-\d\d$/u.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v
- for(let i=1;i<=size;i++){
-  const match=/^(\d{6}\.OF) (.{1,80})（元\/份）$/u.exec(data.columns[i])
-  if(!match||names.has(match[1])||data.columns[i+size]!==match[1]+' 公告日期')return html
-  names.set(match[1],match[2])
- }
  let previous=''
  for(const row of data.rows){
   if(!Array.isArray(row)||row.length!==data.columns.length||!date(row[0])||row[0]<=previous)return html
@@ -27,11 +24,23 @@ export function fundNavTable(html,encoded,model){
    if(value!==null)counts.set(i,(counts.get(i)||0)+1)
   }
  }
- if(counts.size!==names.size||[...counts.values()].some(n=>n<2))return html
- return installTableReader(html,encoded,{instruments:[...names]},mountNav,tableReaderControls+style,tableStyle)
+ if(!counts.size||[...counts.values()].some(n=>n<2))return html
+ const missing=[]
+ for(const [i,[symbol,name]]of instruments.entries()){
+  if(counts.has(i+1)){
+   if(!name)return html
+  }else{
+   // Blank price columns from an unfinished or unrelated table are not
+   // evidence of an empty source. Require the explicit coverage note too.
+   if(data.rows.some(row=>row[i+size+1]!==null))return html
+   missing.push(symbol)
+  }
+ }
+ if(missing.length&&(typeof data.note!=='string'||!data.note.startsWith(missing.join('、')+' 在所选区间未返回净值，保留空列。')))return html
+ return installTableReader(html,encoded,{instruments,missing},mountNav,tableReaderControls+style,tableStyle)
 }
 
-function mountNav({instruments},style){
+function mountNav({instruments,missing},style){
  const body=document.body,pane=body.querySelector(':scope > .market-table-wrap'),toolbar=body.querySelector(':scope > .terminal-table-toolbar')
  if(!pane||!toolbar||body.hasAttribute('data-period-view'))return
  const {rows}=JSON.parse(document.getElementById('sherlock-template-data').textContent).data
@@ -57,8 +66,9 @@ function mountNav({instruments},style){
  }
  const axis=i=>i/last*100
  const money=t('元/份','CNY/unit'),dateLabel=t('净值日','NAV date')
- const nameOf=code=>instruments.find(([k])=>k===code)?.[1]
- let index=last,code=instruments[0][0],raw=false
+ const known=code=>instruments.some(([k])=>k===code)
+ const live=instruments.map(([symbol],i)=>missing.includes(symbol)?-1:i).filter(i=>i>=0)
+ let index=last,code=instruments[live[0]][0],raw=false
  el(root,'style','',style)
  const bar=el(root,'div','bar')
  const views=el(bar,'div','views',undefined,{role:'tablist','aria-label':t('查看净值','NAV views')})
@@ -83,6 +93,9 @@ function mountNav({instruments},style){
  // with all NAVs, so even the first narrow page can compare funds directly.
  const heads=[...pane.querySelectorAll('thead th > button[data-column]')]
  if(heads.length!==rows[0].length)return
+ // Only use surplus width for gutters. Padding sized for two funds
+ // forced three and four funds onto extra pages even on a wide screen.
+ pane.style.setProperty('--nav-columns',String(heads.length))
  for(let i=1;i<heads.length;i++){
   const price=i<=instruments.length
   const symbol=instruments[(i-1)%instruments.length][0].slice(0,6)
@@ -97,6 +110,7 @@ function mountNav({instruments},style){
    // Reserve fractional places without inventing trailing zeroes or
    // changing the data used by sort, clipboard and accessibility.
    const cells=originals.map(tr=>tr.cells[i])
+   for(const cell of [button.parentElement,...cells])cell.dataset.numeric='true'
    const formats=cells.map(cell=>/^(?:\d+)(?:\.(\d+))?$/u.exec(cell.textContent))
    const places=Math.max(...formats.map(value=>value?.[1]?.length||0))
    formats.forEach((value,j)=>{
@@ -113,7 +127,7 @@ function mountNav({instruments},style){
  for(const [symbol,name]of instruments){
   const item=el(key,'span','fund')
   el(item,'b','',symbol.slice(0,6))
-  el(item,'span','',name)
+  el(item,'span','',missing.includes(symbol)?[name,t('区间无净值','No NAV in period')].filter(Boolean).join(' · '):name)
  }
  const measure=el(bar,'span','money',money)
  const panel=el(root,'div','panel',undefined,{role:'tabpanel',id:'nav-trends','aria-labelledby':tabs[0].id})
@@ -127,7 +141,8 @@ function mountNav({instruments},style){
   parent.append(element)
   return element
  }
- const lanes=instruments.map(([symbol,name],number)=>{
+ const lanes=live.map(number=>{
+  const [symbol,name]=instruments[number]
   const line=el(panel,'section','lane',undefined,{'aria-label':name})
   line.style.setProperty('--series',['#197bd2','#c3741e','#158876','#8b66cc'][number])
   const header=el(line,'div','identity')
@@ -167,7 +182,7 @@ function mountNav({instruments},style){
   const dot=el(cursor,'span','dot selected')
   const scrub=el(plot,'input','seek',undefined,{type:'range',min:0,max:last,step:1,'aria-label':name+' · '+dateLabel})
   scrub.oninput=()=>show(Number(scrub.value),symbol)
-  if(number===instruments.length-1){
+  if(number===live.at(-1)){
    const marks=el(graph,'div','ticks',undefined,{'aria-hidden':'true'})
    for(const i of [...new Set([0,Math.round(last/3),Math.round(2*last/3),last])]){
     const mark=el(marks,'span',i===0?'start':i===last?'end':'middle',days[i].slice(5))
@@ -189,6 +204,11 @@ function mountNav({instruments},style){
   }
  })
 
+ if(missing.length){
+  const gap=el(panel,'div','gap')
+  el(gap,'b','',missing.join(t('、',', ')))
+  el(gap,'span','',t('本期数据源未返回净值，明细留空。','No NAV returned for this period. Values left blank.'))
+ }
  function reveal(){
   const tr=byKey.get(days[index])
   if(!tr)return
@@ -208,7 +228,7 @@ function mountNav({instruments},style){
   if(delta<head||delta+tr.offsetHeight>pane.clientHeight)pane.scrollTop+=delta-head
  }
  function show(i,symbol,table=false,notify=true){
-  if(!Number.isInteger(i)||!days[i]||!nameOf(symbol))return
+  if(!Number.isInteger(i)||!days[i]||!known(symbol))return
   const entering=!raw&&table
   index=i;code=symbol
   raw=table
@@ -237,7 +257,7 @@ function mountNav({instruments},style){
  pane.addEventListener('focusin',follow)
  host.addEventListener('sherlock-chart-restore',event=>{
   const state=event.detail
-  if(event.target===host&&typeof state?.source==='boolean'&&byKey.has(state.day)&&nameOf(state.code))
+  if(event.target===host&&typeof state?.source==='boolean'&&byKey.has(state.day)&&known(state.code))
    show(days.indexOf(state.day),state.code,state.source,false)
  })
  body.append(host)
@@ -255,7 +275,7 @@ const tableStyle=`
     user-sized columns and the narrow, paged grid. */
  @media(min-width:640px){
   body .market-table-wrap:not([data-reader-sets]) table:has([data-nav-label]):not(:has(colgroup)) :is(th,td):not(:first-child){
-   padding-inline:clamp(9px,calc((100vw - 555px)/10),60px)!important
+   padding-inline:clamp(8px,calc((100vw - 25px - 106px * var(--nav-columns)) / (2 * var(--nav-columns))),60px)!important
   }
  }
  @media(max-width:560px){
@@ -279,7 +299,9 @@ const style=`
  .lane{--line:color-mix(in srgb,var(--series) 82%,var(--sherlock-text));
   display:grid;grid-template-columns:clamp(178px,24%,242px) minmax(0,1fr);
   grid-template-areas:"id plot" "quote plot";align-items:center;gap:5px 14px;padding:12px 4px 12px 0}
- .lane+.lane{border-top:1px solid var(--rule)}
+ .lane+.lane,.gap{border-top:1px solid var(--rule)}
+ .gap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;color:var(--quiet);font-size:12px;line-height:18px;padding:9px 0 2px;overflow-wrap:anywhere}
+ .gap b{font-weight:550;color:var(--sherlock-text)}
  .identity{grid-area:id;align-self:end}
  .name{height:auto;min-height:24px;padding:2px 0;max-width:100%;font-weight:600;line-height:18px;overflow-wrap:anywhere;text-align:left;display:block;border-radius:2px}
  .name::before{display:inline-block;vertical-align:.15em;content:"";width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--line)}

@@ -6561,12 +6561,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const quotes=observed.filter(x=>x.args.api_name==='fund_nav').flatMap(x=>x.response.records)
     const date=s=>s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)
     const dates=[...new Set(quotes.map(q=>date(q.nav_date)))].sort()
-    const expected=dates.map(day=>scope.codes.map(code=>{
+    const live=scope.codes.filter(code=>quotes.some(q=>q.ts_code===code))
+    const absent=scope.codes.filter(code=>!live.includes(code))
+    const expected=dates.map(day=>live.map(code=>{
       const q=quotes.find(x=>x.ts_code===code&&date(x.nav_date)===day)
       return [String(q?.unit_nav??'—'),!q?.ann_date&&q?.unit_nav==null?'当日无记录':'公告 '+(q?.ann_date?date(q.ann_date):'—')]
     }))
     await verify({data,output},async(f,model,width,page)=>{
       const nav=f.locator('[data-dated-reader=fund-nav]')
+      expect(await nav.locator('.lane').count()).toBe(live.length)
+      expect(await nav.locator('.gap').count()).toBe(absent.length?1:0)
+      for(const code of absent)expect(await nav.locator('.gap').textContent()).toContain(code)
+      expect(await nav.locator('.ticks').count()).toBe(1)
       const range=nav.locator('input[type=range]').last()
       const picker=nav.locator('.time select')
       const tabs=nav.getByRole('tab')
@@ -6592,11 +6598,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await tabs.last().getAttribute('aria-selected')).toBe('true')
       const selected=table.locator('tbody tr[aria-selected=true] td:first-child')
       expect(await selected.textContent()).toBe(dates[1])
+      for(const code of absent){
+        const i=1+scope.codes.indexOf(code)
+        for(const n of [i,i+scope.codes.length]){
+          const cells=await table.locator('tbody tr td:nth-child('+(n+1)+')').allTextContents()
+          expect(cells).toEqual(dates.map(()=>''))
+        }
+      }
       // A page can have zero document overflow while the first price is
       // completely outside the scrollport. Verify every column at its stop.
-      for(const w of [...new Set([width,308,216])]){
+      for(const w of [...new Set([width,1150,308,216])]){
         await page.setViewportSize({width:w,height:475})
         await settle()
+        if(w>=1150)expect(await pane.evaluate(p=>p.scrollWidth-p.clientWidth)).toBeLessThanOrEqual(2)
         const covered=new Set()
         for(let i=0;i<data.columns.length;i++){
           await table.locator('th button[data-column="'+i+'"]').focus()
@@ -6619,6 +6633,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         expect(covered.size).toBe(data.columns.length)
       }
+      const grip=table.locator('th [data-workbench-column-resize]').nth(1)
+      const colWidth=async()=>(await table.locator('th').nth(1).boundingBox()).width
+      await grip.focus()
+      const before=await colWidth()
+      await grip.press('ArrowRight')
+      await expect.poll(colWidth).toBeCloseTo(before+10,0)
+      await page.setViewportSize({width:371,height:438})
+      await settle()
+      expect(await colWidth()).toBeCloseTo(before+10,0)
+      await grip.press('Home')
+      await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
+      expect(await selected.textContent()).toBe(dates[1])
       await page.setViewportSize({width,height:416})
       await settle()
       await table.locator('th button[data-column="0"]').click()

@@ -1,3 +1,5 @@
+import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
+import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {readFileSync} from 'node:fs'
 import {expect,it} from 'vitest'
 import {fundNavScope,fundNavPages} from '../packages/dsh-research-task-runtime/workbench-fund-nav.js'
@@ -9,6 +11,8 @@ it('limits the shortcut to fully specified, completed daily fund comparisons',()
  const text='做一页公募基金对比，000001.OF、110022.OF、161725.OF 在 2025 年 8 月这三只基金每天的单位净值，走势和明细联动，带上简称和公告日。缺报留空。'
  const result=fundNavScope(text,now)
  expect(result).toMatchObject({start:'20250801',end:'20250831',codes:['000001.OF','110022.OF','161725.OF']})
+ expect(result.allowMissing).toBe(true)
+ expect(fundNavScope(text.replace('缺报留空。',''),now).allowMissing).toBe(false)
  expect(fundNavScope('基金 110022 2025Q1 单位净值变化',now)).toBeUndefined()
  expect(fundNavScope(text,new Date('2025-08-31T15:59:59Z'))).toBeUndefined()
  expect(fundNavScope(text,new Date('2025-08-31T16:00:00Z'))).toEqual(result)
@@ -35,6 +39,8 @@ it.runIf(process.env.EWORK_VERIFY_FUND_NAV)('binds each real valuation and its p
  const {view,suggestion}=fundNavPages(scope,observed,reader)
  const bound=expandWorkbenchBindings(singleBindingPlan(view,suggestion),request,observed,reader)
  const data=bound.panels[0].artifact
+ const retained=readTemplateModel(JSON.parse(acceptArtifactOutput(JSON.stringify(data))))
+ expect(retained.data.rows).toEqual(data.rows)
  const order=scope.codes
  expect(bound.panels).toHaveLength(1)
  expect(bound.panels[0].dataRequest).toBeUndefined()
@@ -45,9 +51,15 @@ it.runIf(process.env.EWORK_VERIFY_FUND_NAV)('binds each real valuation and its p
  const expected=[...new Set(received.flatMap(o=>o.response.records.map(r=>r.nav_date)))].sort()
  expect(data.rows.map(r=>r[0])).toEqual(expected.map(day))
  for(const [i,code] of order.entries()){
-  const {name}=names.find(o=>o.args.params.ts_code===code).response.records[0]
-  expect(data.columns[1+i]).toContain(code+' '+name)
+  const name=names.find(o=>o.args.params.ts_code===code).response.records[0]?.name
+  expect(data.columns[1+i]).toEqual(code+(name?' '+name:'')+'（元/份）')
   const prices=received.find(o=>o.args.params.ts_code===code).response.records
+  if(!prices.length){
+   expect(scope.allowMissing).toBe(true)
+   expect(suggestion.gap).toContain(code)
+   expect(data.note).toContain(suggestion.gap)
+   expect(fundNavPages({...scope,allowMissing:false},observed,reader)).toBeUndefined()
+  }else expect(name).toBeTruthy()
   for(const [j,date] of expected.entries()){
    const r=prices.find(p=>p.nav_date===date)
    expect(data.rows[j][1+i]).toEqual(r?.unit_nav??null)
@@ -61,8 +73,17 @@ it.runIf(process.env.EWORK_VERIFY_FUND_NAV)('binds each real valuation and its p
   expect(propose(others).view).toBeUndefined()
   expect(propose(others).pending).toMatchObject([{api_name:item.args.api_name,params:item.args.params}])
   expect(propose([...others,others[0]])).toBeUndefined()
-  const swap=others.find(v=>v.args.api_name===item.args.api_name)
-  expect(propose([...others,{...item,response:swap.response}])).toBeUndefined()
+  const swap=others.find(v=>v.args.api_name===item.args.api_name&&v.response.records.length)
+  if(swap){
+   expect(propose([...others,{...item,response:swap.response}])).toBeUndefined()
+  }
+  if(!item.response.records.length){
+   // An empty response must still have a complete pagination receipt.
+   const {pagination,...response}=item.response
+   expect(pagination.returned).toBe(0)
+   expect(propose([...others,{...item,response}])).toBeUndefined()
+   continue
+  }
   const partial=structuredClone(item)
   partial.response.records.pop()
   expect(propose([...others,partial])).toBeUndefined()

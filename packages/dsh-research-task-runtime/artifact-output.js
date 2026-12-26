@@ -9,7 +9,7 @@ import {renderInputArtifact} from './input-artifact.js';
 import {renderAdvancedChart} from './advanced-chart-artifact.js';
 import {renderSpecialChart} from './special-chart-artifact.js';
 import { renderCartesianChart } from './cartesian-chart-artifact.js';
-import { normalizeIndexedTableRows, templateDataIssue } from './template-data-contract.js';
+import { normalizeIndexedTableRows, templateDataIssue, unitNavColumns } from './template-data-contract.js';
 import { CHART_VARIANTS, chartDataIssue, normalizeChartMetadata } from './chart-template-contract.js';
 import {retainTemplateModel,readTemplateModel} from './component-template-registry.js';
 import { renderMarketArtifact } from './market-artifact.js';
@@ -324,6 +324,9 @@ function normalizeTemplateAliases(value) {
   const {asOf,note,...outline}=value;
   return {...outline,source:{title:'来源与说明',text:[asOf,note].filter(Boolean).join('\n\n')}};
  }
+ // Keep gaps machine-readable across preview, persistence and re-opening.
+ // A dash in a price or announcement column is not a dated observation.
+ if(unitNavColumns(value))return value;
  const keyed=normalizeKeyedTableProjection(value).data;
  if(keyed!==value)value={...keyed,rows:keyed.rows.map(row=>row.map(cell=>cell===null?'—':cell))};
  // Explicitly empty cells display as missing. Keep the row, including all
