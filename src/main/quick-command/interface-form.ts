@@ -656,6 +656,31 @@ function frontedFilter(words: string): Cell | null | undefined {
 export function pairedFilterRequest(local: string, hosted: string, mode?: string) {
   if (mode !== 'scheduled' && mode !== 'integrations' || !local || !hosted ||
       local.length > 55 || hosted.length > 55 || /[\r\n]/u.test(local+hosted)) return
+  // The agent may hear a z/zh variation across the object/verb
+  // boundary. Never repair a query or a field name. The other transcript
+  // must literally request clearing this search input, including the suffix.
+  const form = (s: string) => s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!]$/u,'')
+  const aForm=form(local), bForm=form(hosted)
+  const clear = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|现在){0,3}[把将](?:搜索|检索|查找)(?:框|栏)(?:里面?|中|内)的字清(?:空|了|掉|除)(?:一下)?(?:吧|呗)?$/u
+  for(const [exact,heard] of [[aForm,bForm],[bForm,aForm]] as const){
+    if(exact===heard||exact.length!==heard.length||!clear.test(exact))continue
+    const start=exact.indexOf('字清')
+    if(exact.slice(0,start)===heard.slice(0,start)&&exact.slice(start+2)===heard.slice(start+2)&&
+       /^zh?i\.qing$/u.test(syllables(heard.slice(start,start+2))))return '清空搜索词'
+  }
+  // A repeated request for the full list is unambiguous only with
+  // both role names and both explicit values. Do not clear a search.
+  if(mode==='scheduled'){
+    const both=/^我(?:想|要)看到?(?:所有|全部)任务状态选(?:成|为)?全部类型也?选(?:成|为)?全部类型吧?$/u
+    if(both.test(aForm)&&aForm===bForm.replace(/(?<=吧)\?$/u,''))
+      return '状态选全部，类型选全部类型'
+    const filter=/^(?:请你?|麻烦你?|帮我|给我|替我){0,3}[把将]任务(状态|类型)(?:选成|选为|切到|切换到|换成)(全部|全部类型|已完成|已暂停|已开启|组件任务|全局任务)给我看下$/u
+    const normalize=(s: string)=>s.replace('任务的','任务').replace(/看一下$/u,'看下')
+    const x=normalize(aForm),y=normalize(bForm)
+    const m=filter.exec(x)
+    if(m&&x===y&&(m[1]==='状态'?/^(?:全部|已完成|已暂停|已开启)$/u:/^(?:全部类型|组件任务|全局任务)$/u).test(m[2]!))
+      return '把任务'+m[1]+'切换到'+m[2]
+  }
   const request = (raw: string, device: boolean) => {
     const normalized = raw.normalize('NFKC').replace(/ /gu, '')
     const polite = /^((?:麻烦[你您]?|请[你您]?|(?:你|您)?(?:帮我|给我|替我))(?:帮我)?)([把将].{4,21}?)([吧呗]?)(?:,|(?<=[吧呗])\?)?(可以吗|好不好|行不行|好吗|行吗)[?。.!]?$/u.exec(normalized)

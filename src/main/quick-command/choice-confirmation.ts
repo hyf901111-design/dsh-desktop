@@ -194,14 +194,32 @@ function reiteratedPage(text: string) {
   const target = travel?.[1] ?? travel?.[2] ?? askThenGo.exec(compact)?.[1]
   if (target) return {target, wording:compact.replace(/[，,？?。!！]/gu,'')}
 }
+// A final location belongs to the named page. A task list must not
+// consume “切换到” as a filter change. Both paths must retain the full
+// imperative and page, with optional erhua or a pause. A voiced 把 is required on at least
+// one path before interpreting a solitary 吧 as the object marker.
+const directedPage = new RegExp('^((?:嘿[，,]?搭档[，,]?)?(?:(?:你?赶紧|快点?|马上|请你?|帮我|给我|替我|带我)[，,]?){0,3}' +
+  '(?:去|切换?到|切回|转到|回到|换到|跳到|点开|打开))' + namedPage +
+  '((?:那(?:儿|里|边)?去|里(?:头|面)?看看)(?:吧|呗|啊|呀)?)$', 'u')
+const openNow = new RegExp('^(去[把将吧])[，,]?' + namedPage +
+  '(打开|调出来|点开)[，,]?((?:现在就|马上|立刻)(?:做|办|执行))$', 'u')
+function directedRequest(text: string) {
+  if(text.length>40||/[\r\n?？]/u.test(text))return
+  const words=text.replace(/ /gu,'').replace(/[。.!！]$/u,'')
+  const match=directedPage.exec(words)??openNow.exec(words)
+  if(match)return {target:match[2]!,wording:words.replace(/[，,]/gu,'').replace(/那儿去/u,'那去').replace(/^去吧/u,'去把')}
+}
+
 export function pageReview(text: string) {
-  return !!pageVerbReview(text) || !!endpoints(text) || !!reiteratedPage(text)
+  return !!pageVerbReview(text) || !!endpoints(text) || !!reiteratedPage(text) || !!directedRequest(text)
 }
 
 export function samePageRequest(local: string, hosted: string, mode?: string) {
-  const left = reiteratedPage(local), right = reiteratedPage(hosted)
+  const left = reiteratedPage(local) ?? directedRequest(local)
+  const right = reiteratedPage(hosted) ?? directedRequest(hosted)
   if (left || right) {
-    if (!left || !right || left.wording !== right.wording) return
+    if (!left || !right || left.target !== right.target || left.wording !== right.wording ||
+        /^去吧/u.test(local.replace(/ /gu,'')) && /^去吧/u.test(hosted.replace(/ /gu,''))) return
     const route = fixedNavigation('打开' + left.target)
     if (route && typeof route.target === 'string') return {route, exact:hosted}
     return
