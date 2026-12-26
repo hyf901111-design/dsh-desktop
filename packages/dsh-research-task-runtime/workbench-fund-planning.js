@@ -137,8 +137,8 @@ function closingSummary({asOf,rows}){
  const [first,second]=rows
  const name=/^[\p{L}\p{N}·（）() -]+$/u.test(first[0])?first[0]:first[4]
  const amount=first[1]===0?'0 元':first[1]<0.01?first[6]:first[1].toFixed(2)+' 亿元'
- const top=first[1]>second[1]?name+' 的成交额最高，达 '+amount:'最高成交额为 '+amount
- return '按 '+asOf+' 的收盘数据，'+rows.length+' 只基金中'+top+'。日线来自 Tushare，简称来自腾讯财经。'
+ const top=first[1]>second[1]?'成交额最高的是'+name+'（'+amount+'）':'最高成交额为 '+amount
+ return asOf+' 收盘，这 '+rows.length+' 只基金中'+top+'。日线来自 Tushare，简称来自腾讯财经。'
 }
 
 export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],observed=[],events=[],messageId,now=new Date(),handoff,current}){
