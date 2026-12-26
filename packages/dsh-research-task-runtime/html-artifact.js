@@ -728,7 +728,11 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       const height = Math.min(12000, Math.ceil(bottom > viewportHeight + 2 ? bottom + 32 : viewportHeight))
       const key = width + ':' + height
       if (workbench && bottom > 0) {
-        const disclosureOpen = Array.from(document.querySelectorAll('details[open]')).some(element => visible(element) && element.getClientRects().length > 0)
+        // A user-sized card is allowed to grow temporarily for an open
+        // disclosure. Its trusted analysis lives outside the document query.
+        const hasOpenDetails = scope => Array.from(scope.querySelectorAll('details[open]')).some(element => visible(element) && element.getClientRects().length > 0)
+        const analysis = document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot
+        const disclosureOpen = hasOpenDetails(document) || !!analysis && hasOpenDetails(analysis)
         const naturalHeight = Math.min(12000, Math.ceil(bottom)), intrinsicKey = viewportWidth + ':' + naturalHeight + ':' + intrinsicMetrics + ':' + intrinsicTable + ':' + disclosureOpen
         if (intrinsicKey !== previousIntrinsic) {
           previousIntrinsic = intrinsicKey

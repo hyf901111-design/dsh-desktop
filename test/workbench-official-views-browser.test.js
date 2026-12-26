@@ -1048,7 +1048,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const links=host.locator('a[slot^="ledger-link-"]')
       expect(await links.count()).toBeGreaterThan(0)
       expect(await links.first().isVisible()).toBe(false)
+      const footprint=()=>page.evaluate(()=>window.latestReadingSize)
+      const waitForFootprint=async open=>{
+        const height=await f.locator('body').evaluate(el=>Math.ceil(el.getBoundingClientRect().height))
+        await expect.poll(async()=>{
+          const size=await footprint()
+          return size?.width===width&&!!size.disclosureOpen===open&&Math.abs(size.height-height)<=1
+        }).toBe(true)
+        return height
+      }
+      const collapsed=await waitForFootprint(false)
       await toggle.press('Enter')
+      expect(await waitForFootprint(true)).toBeGreaterThan(collapsed)
       expect(await links.first().isVisible()).toBe(true)
       const hrefs=await links.evaluateAll(items=>items.map(a=>a.getAttribute('href')))
       expect(hrefs).toEqual(data.sources.map(s=>s.url))
@@ -1056,6 +1067,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await audit.evaluate(node=>node.open)).toBe(true)
       await control('date').selectOption(String(best))
       expect(await links.first().isVisible()).toBe(true)
+      await toggle.click()
+      expect(await waitForFootprint(false)).toBe(collapsed)
+      await toggle.click()
       const saved=await state()
       const source=series[1].filings.get(years[best])
       const amounts=await host.locator('.yg-amounts b').allTextContents()
