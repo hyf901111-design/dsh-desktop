@@ -1,7 +1,7 @@
 // All coordinates are metres. Forward is local +Z for both a chair and its occupant.
 export type Point = { x: number; z: number }
 export type Activity = 'work' | 'meeting' | 'present' | 'coffee' | 'read' | 'call' | 'printer' | 'welcome' | 'visit'
-export type Place = Point & { id: string; kind: Activity; yaw: number; door: Point; turn: number; seat: number }
+export type Place = Point & { id: string; kind: Activity; yaw: number; door: Point; turn: number; seat: number; activity?: 'dine' | 'order' | 'pickup' }
 const pi = Math.PI
 export const places: Place[] = []
 function add(kind: Activity, id: string, x: number, z: number, yaw: number, side = 0, seat = 0) {
@@ -112,7 +112,7 @@ export const initial = homeDesks.map((desk, i) => morning[i] ?? desk.id)
 export function distance(a: Point, b: Point) {
   return Math.hypot(a.x - b.x, a.z - b.z)
 }
-type Block = [number, number, number, number]
+export type Block = [number, number, number, number]
 const blocks: Block[] = [
   ...deskFrames.map(({ x, z, yaw }) =>
     Math.abs(Math.cos(yaw)) > 0.99 ? ([x, z, 0.882, 0.429] as Block) : ([x, z, 0.429, 0.882] as Block),
@@ -201,6 +201,10 @@ const rounds: [number, number, number][] = [
   [3.142, -7.978, 0.297],
 ]
 export function clearance(x: number, z: number) {
+  return obstacleDistance(x, z, blocks, rounds)
+}
+
+export function obstacleDistance(x: number, z: number, blocks: Block[], rounds: [number, number, number][]) {
   let gap = Math.min(halfX - 0.21 - Math.abs(x), halfZ + z - 0.21, workEnd - z - 0.21)
   for (const [a, b, w, d] of blocks) {
     const dx = Math.max(0, Math.abs(x - a) - w)
@@ -213,3 +217,8 @@ export function clearance(x: number, z: number) {
   }
   return gap
 }
+
+// The two venues share the same meeting capacity and world coordinates.
+// Keep the navigation grid tied to its furniture, including hidden floors.
+export const officePlan = { homeDesks, initial, places, byId, clearance }
+export type FloorPlan = typeof officePlan

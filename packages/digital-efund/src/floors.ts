@@ -1,6 +1,7 @@
 import { seedOf, type Identity } from './identity'
 import { meetingCue, type Task } from './collaboration'
 import { OfficeLife } from './life'
+import { officePlan } from './layout'
 
 // Retain movement on visited floors while switching views. Only the visible
 // floor needs meshes. Simulate one hidden floor at a time in short steps,
@@ -12,11 +13,12 @@ export class Floors {
   private index = 0
   private now = 0
   visible = new OfficeLife([])
+  constructor(private plan = officePlan) {}
   assign(people: Identity[], selected: string, busy: Set<string>, job?: Task) {
     const key = JSON.stringify(people.map((p) => p.id))
     let floor = this.floors.get(key)
     if (!floor) {
-      floor = { people, life: new OfficeLife(people.map((p) => seedOf(p.id))), at: this.now }
+      floor = { people, life: new OfficeLife(people.map((p) => seedOf(p.id)), this.plan), at: this.now }
     }
     this.floors.delete(key)
     // Meetings are the only reason to animate unmounted floors.

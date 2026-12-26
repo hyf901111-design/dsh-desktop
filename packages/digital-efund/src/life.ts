@@ -1,4 +1,4 @@
-import { byId, distance, homeDesks, initial, places, windowSeats, type Place, type Point } from './layout'
+import { distance, officePlan, windowSeats, type Place, type Point } from './layout'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -127,9 +127,10 @@ export class Worker {
   constructor(
     readonly index: number,
     seed: number,
+    plan = officePlan,
   ) {
-    this.place = byId.get(initial[index])!
-    this.desk = homeDesks[index]
+    this.place = plan.byId.get(plan.initial[index])!
+    this.desk = plan.homeDesks[index]
     this.pose = settle(this.place, 1, this.place.yaw)
     this.energy = (seed % 227) / 227
     this.gesture = (seed >>> 6) % 4
@@ -172,8 +173,8 @@ export class OfficeLife {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
   }
-  constructor(seeds: number[]) {
-    this.workers = seeds.map((seed, i) => new Worker(i, seed))
+  constructor(seeds: number[], private plan = officePlan) {
+    this.workers = seeds.map((seed, i) => new Worker(i, seed, plan))
   }
   private tryTo(actor: Worker, p: Place, called = false) {
     const others = this.workers.filter((w) => w !== actor)
@@ -181,7 +182,7 @@ export class OfficeLife {
     const idle = others
       .map((w) => w.destination)
       .filter((place) => distance(actor.place.door, place) > 0.7 && distance(p.door, place) > 0.7)
-    const route = findPath(actor.place, p, idle)
+    const route = findPath(actor.place, p, idle, this.plan)
     if (!route) return false
     const trip = new Journey(actor.place, p, route, actor.speed * (called ? 1.114 : 1), actor)
     let end = trip.duration - trip.time
@@ -223,7 +224,7 @@ export class OfficeLife {
       welcome: this.workers.length >= 4 ? 1.65 : 0,
       visit: count('welcome') ? 2.4 : 0.12,
     }
-    const options = places
+    const options = this.plan.places
       .filter(
         (p) =>
           p.id !== 'board' &&

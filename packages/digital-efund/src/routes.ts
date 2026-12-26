@@ -1,4 +1,4 @@
-import { clearance, distance, halfX, halfZ, workEnd, places, type Point, type Place } from './layout'
+import { distance, halfX, halfZ, workEnd, officePlan, type FloorPlan, type Point, type Place } from './layout'
 
 // A 10 cm horizontal navigation grid. The extra cost near obstacles keeps
 // paths in the open aisle, while still allowing side access to desk chairs.
@@ -16,9 +16,10 @@ const A = new Float64Array(N),
   seen = new Uint8Array(N)
 const price = new Float32Array(N)
 const offsets = [1, -1, W, -W, 1 + W, 1 - W, -1 + W, -1 - W]
-let ready = false
+let prepared: FloorPlan | undefined
 
-function prepare() {
+function prepare(plan: FloorPlan) {
+  const { clearance, places } = plan
   for (let i = 0; i < N; i++) {
     const { x, z } = point(i)
     const gap = (floor[i] = clearance(x, z))
@@ -26,7 +27,7 @@ function prepare() {
     for (const p of places) if (!p.seat) other = Math.min(other, Math.hypot(x - p.x, z - p.z))
     price[i] = 1 + 3.8 * Math.max(0, 0.6 - gap) + 6 * Math.max(0, 0.81 - other)
   }
-  ready = true
+  prepared = plan
 }
 
 function closest(p: Point) {
@@ -35,7 +36,7 @@ function closest(p: Point) {
   return offsets.map((d) => i + d).sort((a, b) => floor[b] - floor[a])[0]
 }
 const blend = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })
-function clear(a: Point, b: Point, others: Point[]) {
+function clear(a: Point, b: Point, others: Point[], clearance: FloorPlan['clearance']) {
   const n = Math.ceil(distance(a, b) * 19)
   for (let i = 1; i < n; i++) {
     const p = blend(a, b, i / n)
@@ -47,11 +48,11 @@ function clear(a: Point, b: Point, others: Point[]) {
 
 // Lines of sight remove the jagged grid. Short tangent arcs let a walker
 // progressively turn their head and shoulders instead of snapping at corners.
-function simplify(list: Point[], others: Point[]) {
+function simplify(list: Point[], others: Point[], clearance: FloorPlan['clearance']) {
   const steps = [list[0]]
   for (let i = 0; i < list.length - 1; ) {
     let j = list.length - 1
-    while (j > i + 1 && !clear(list[i], list[j], others)) j--
+    while (j > i + 1 && !clear(list[i], list[j], others, clearance)) j--
     steps.push(list[j])
     i = j
   }
@@ -75,8 +76,8 @@ function simplify(list: Point[], others: Point[]) {
   return route
 }
 
-export function findPath(start: Place, finish: Place, others: Point[] = []) {
-  if (!ready) prepare()
+export function findPath(start: Place, finish: Place, others: Point[] = [], plan = officePlan) {
+  if (prepared !== plan) prepare(plan)
   const origin = closest(start.door),
     target = closest(finish.door)
   const blocked = new Uint8Array(N)
@@ -125,7 +126,7 @@ export function findPath(start: Place, finish: Place, others: Point[] = []) {
       const line = [finish.door]
       for (let k = parent[i]; k >= 0 && k !== origin; k = parent[k]) line.push(point(k))
       line.push(start.door)
-      return new Track(simplify(line.reverse(), others))
+      return new Track(simplify(line.reverse(), others, plan.clearance))
     }
     for (let j = 0; j < 8; j++) {
       const n = i + offsets[j]
