@@ -202,6 +202,13 @@ export function refineComponentReadingFooter(html){
     link.insertBefore(document.createElement('wbr'),project)
    }
   }
+  // Allow a timestamp to break at its space. Truncating seconds makes
+  // distinct quotes in the same minute look like the same observation.
+  for(const cell of table.querySelectorAll('tbody td:not(:first-child)')){
+   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?$/u.test(cell.textContent))continue
+   cell.setAttribute('data-reading-time','')
+   fields[cell.cellIndex]?.toggleAttribute('data-reading-time',true)
+  }
   const controls=child(toolbar,'span')
   controls.className='table-move'
   controls.hidden=true
@@ -210,6 +217,8 @@ export function refineComponentReadingFooter(html){
   // Respect manual widths and renderer colgroups. Long names can wrap.
   // Keep wide prose available in the row inspector without stretching
   // each row to the height of an offscreen abstract.
+  const filter=toolbar.querySelector('input[data-market-search]')
+  const defaultLabel=filter?.placeholder
   let slices=[],fittedWidth=-1
   const fitColumns=()=>{
    const width=pane.clientWidth
@@ -219,7 +228,7 @@ export function refineComponentReadingFooter(html){
    slices=[]
    pane.removeAttribute('data-reader-sets')
    const forecast=table.hasAttribute('data-forecast-table')
-   if(width<(forecast?176:192)||fields.length<3||fields.length>32||
+   if(width<176||fields.length<3||fields.length>32||
       table.querySelector('colgroup')||table.scrollWidth<=width+2)return
    pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
@@ -329,6 +338,10 @@ export function refineComponentReadingFooter(html){
    fitColumns()
    const overflow=pane.scrollWidth>pane.clientWidth+2
    controls.hidden=!overflow
+   if(defaultLabel==='搜索表格内容'){
+    const label=filter.clientWidth<104?'搜索':defaultLabel
+    if(filter.placeholder!==label)filter.placeholder=label
+   }
    pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
    updateControls()
    // Keep the selected record next to a short table. The auto margin
@@ -406,6 +419,13 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) td:not(:first-child){white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) td[data-reading-time]:not(:first-child){white-space:normal!important;overflow-wrap:normal!important;word-break:keep-all!important}
+    @media(max-width:242px){
+     body .market-table-wrap[data-reader-sets][data-reader-frozen] table:not(:has(colgroup)) td[data-reading-time]{
+      padding-inline:3px!important;font-size:11px!important
+     }
+     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th[data-reading-time]>button[data-column]{display:flex!important;align-items:center;font-size:11px!important;min-width:0!important}
+    }
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(th,td:first-child){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(td:first-child,th)>:is(a,button){white-space:normal!important;overflow-wrap:anywhere!important}
     body .market-table-wrap[data-reader-sets] th[data-reader-stop]{scroll-snap-align:none start}

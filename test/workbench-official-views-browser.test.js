@@ -2935,7 +2935,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           }
           return {visible,partial,pinned:Math.round(first.left-bound.left)}
         })
-        for(const w of [230,312,364]){
+        for(const w of [205,212,230,312,364]){
           await page.setViewportSize({width:w,height:362})
           await pane.locator('table').waitFor()
           await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
@@ -2947,6 +2947,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             expect(pinned).toBe(0)
             expect(partial).toEqual([])
             expect(visible.length).toBeGreaterThan(0)
+            const time=data.columns.findIndex(k=>k.includes('最后报价'))
+            if(visible.includes(time)){
+              const cells=pane.locator('tr:not([hidden])>td:nth-child('+(time+1)+')')
+              expect(await cells.count()).toBe(data.rows.length)
+              expect(await cells.evaluateAll(ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1))).toBe(true)
+            }
             visited.push(...visible)
             if(await next.isDisabled())break
             await next.click()
