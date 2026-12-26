@@ -22,7 +22,7 @@ it('translates recently added component menu, refresh and source status copy',()
   ['重置页面大小','Reset page zoom'],['刷新行情与资讯','Refresh market data'],['已请求重新载入组件','Component reload requested'],
   ['刷新尚未完成，保留上次数据','Refresh pending; previous data retained'],['等待下一次更新','Waiting for next refresh'],
   ['每 1 小时','Every 1 hour'],['每 5 分钟','Every 5 minutes'],['基于所选 1 个组件','Based on 1 selected component'],
-  ['核对接口并更新','Check and refresh'],
+  ['核对接口并更新','Check and refresh'],['交易日盘后 · 17:05','After close · 17:05'],['下次检查','Next check'],
   ['每天','Daily'],['每小时','Hourly'],['首次取数','Initial data']
  ])expect(workbenchText(zh,'en')).toBe(en)
  expect(workbenchText(scopeError(),'en')).toContain('Regenerate this component')
@@ -33,6 +33,7 @@ it('localizes the actual settings and RSS helpers while preserving source fields
  const panel=localized(ComponentDataSettingsPanel),rss=localized(componentRssStatusView)
  expect(panel).toContain('useWorkbenchLocale()');expect(panel).toContain('workbenchText(error||binding.error)')
  expect(panel).toContain('workbenchText("核对接口并更新")')
+ expect(panel).toContain('workbenchText("交易日盘后 · 17:05")')
  expect(panel).not.toContain('workbenchText(title)');expect(panel).not.toContain('workbenchText(binding.dataAsOf)')
  expect(rss).toContain('workbenchText("尚未读取订阅源")')
  const rssView=new Function('workbenchText','return '+rss)(text=>workbenchText(text,'en'))
