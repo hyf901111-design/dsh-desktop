@@ -1,5 +1,5 @@
 import { appearanceFor } from '../../../packages/digital-efund/tools/figure.mjs'
-import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice } from '../twin-voice'
+import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud } from '../twin-voice'
 
 type Actor = { id:string; name:string; mine:boolean; character?:string; appearance?:{ gender:number } }
 type Receipt = {id:string; event:string; text:string}
@@ -65,7 +65,6 @@ export class OfficeVoice {
   }
   private interrupt = () => this.clear()
   private visibility = () => { if (this.doc.hidden) this.clear() }
-  private get key() { return 'ework.office.read-aloud.' + this.owner }
   private reflect() {
     const button=this.button
     if (!button) return
@@ -79,9 +78,10 @@ export class OfficeVoice {
   private toggle = () => {
     this.enabled = !this.enabled || this.warned
     this.warned = false
-    try { this.win.localStorage.setItem(this.key,this.enabled ? '1' : '0') } catch {}
+    const persisted = saveReadAloud(this.owner,this.enabled,this.win)
     if (!this.enabled) this.clear()
     this.reflect()
+    if (!persisted && this.button) this.button.title += '（本次有效，未能保存）'
   }
   bind(id='') {
     if (id === this.owner) return
@@ -92,7 +92,7 @@ export class OfficeVoice {
     this.button?.remove()
     this.button = undefined
     if (!id) return
-    try { this.enabled = this.win.localStorage.getItem(this.key) !== '0' } catch {}
+    this.enabled = savedReadAloud(this.owner,this.win)
     if (!this.header) return
     const button = this.button = this.doc.createElement('button')
     button.type = 'button'

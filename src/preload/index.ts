@@ -91,6 +91,7 @@ import { mountDesktopWindowControls } from './desktop-window-controls'
 import { mountDesktopComputerStop } from './desktop-computer-stop'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
+import { setTwinVoiceStorage } from './twin-voice'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
@@ -286,6 +287,7 @@ contextBridge.exposeInMainWorld('dshDesktopDirectoryPicker', {
 const requestBrowser = browserRequest((method, input) => ipcRenderer.invoke('browser-app:request', method, input))
 
 function initializeUi(): void {
+  setTwinVoiceStorage((accountId, change) => ipcRenderer.sendSync('digital-office:twin-audio', accountId, change))
   // Native window controls do not scale with the web content zoom level.
   const syncAuthNativeScale = (): void => {
     const value = String(1 / webFrame.getZoomFactor())

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { deepSeekFlash } from '../../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
@@ -240,7 +240,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const creating = assistantId === undefined
   const memory = useMemoryPage()
   const [voiceDraft, setVoiceDraft] = useState<{ owner: string; value: TwinVoice }>()
-  const currentVoice = savedVoice(accountId)
+  const currentVoice = useMemo(() => assistantId === MESSAGING_ATHENA ? savedVoice(accountId) : 'auto', [accountId, assistantId])
   const voice = voiceDraft?.owner === accountId ? voiceDraft.value : currentVoice
   const origin = useRef<{ trigger: HTMLButtonElement; top: number }>()
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? {

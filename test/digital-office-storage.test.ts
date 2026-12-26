@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 import { OfficeSessions } from '../src/preload/app-factory/digital-office'
+import { savedReadAloud, saveReadAloud, savedVoice, saveVoice, setTwinVoiceStorage } from '../src/preload/twin-voice'
 import { officeFixture } from './digital-office-fixture'
 
 type Task = {
@@ -194,3 +195,38 @@ it('keeps long histories and removes the submitted draft even if the renderer ha
     expect(lab.client.hosted).toHaveLength(0)
   } finally { lab.close() }
 },20000)
+
+it('keeps a local voice and mute setting across renderer ports, restarts, and unrelated saves', () => {
+  const root = mkdtempSync(join(tmpdir(), 'twin-audio-restart-'))
+  let db = new FactoryProjectStore(root)
+  const first = new EventTarget() as Window
+  const next = new EventTarget() as Window
+  try {
+    setTwinVoiceStorage((id, change) => db.office.audio(id, change))
+    expect(savedVoice('self', first)).toBe('auto')
+    expect(savedReadAloud('self', first)).toBe(true)
+    expect(saveReadAloud('self', false, first)).toBe(true)
+    saveVoice('self', 'female-light', first)
+    saveVoice('other', 'male-clear', first)
+    db.close()
+    db = new FactoryProjectStore(root)
+    expect(savedVoice('self', next)).toBe('female-light')
+    expect(savedReadAloud('self', next)).toBe(false)
+    expect(savedVoice('other', next)).toBe('male-clear')
+    expect(savedReadAloud('other', next)).toBe(true)
+    expect(db.office.audio('self', {voice:'constructor'})).toBeNull()
+    expect(db.office.audio('self', {voice:'auto',readAloud:true})).toBeNull()
+    expect(db.office.audio('self', {readAloud:1})).toBeNull()
+    expect(db.office.audio('self')).toEqual({voice:'female-light',readAloud:false})
+    expect(db.office.audio('')).toBeNull()
+    expect(saveReadAloud('self', true, next)).toBe(true)
+    expect(savedVoice('self', next)).toBe('female-light')
+    setTwinVoiceStorage(()=>null)
+    expect(savedReadAloud('self', next)).toBe(false)
+    expect(()=>saveVoice('self', 'auto', next)).toThrow('无法保存音色')
+  } finally {
+    setTwinVoiceStorage()
+    db.close()
+    rmSync(root,{recursive:true,force:true})
+  }
+})
