@@ -224,6 +224,26 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(await dialog.innerText()).not.toContain('本机说明')
     await capture('empty')
     await dialog.getByRole('button',{name:'上传共享'}).click()
+    // Reading or typing in the right pane during an upload must not
+    // silently abandon the rest of a batch.
+    await picker.setInputFiles([file, file, {...file, name:'第二份.txt'}])
+    await upload.getByText('已跳过重复选择的文件。').waitFor()
+    await upload.getByRole('button',{name:'行业研究'}).click()
+    delayImport=true
+    await upload.getByRole('button',{name:'共享 2 份文件'}).click()
+    await expect.poll(()=>!!finishImport).toBe(true)
+    await tab.locator('#odyssey-right-workspace-panel').click()
+    expect(await upload.isVisible()).toBe(true)
+    await view.click({position:spots['-2']})
+    expect(await upload.getAttribute('aria-busy')).toBe('true')
+    delayImport=false
+    finishImport!()
+    finishImport=undefined
+    await upload.getByText(/2 份文件已同步/).waitFor()
+    expect(publications.slice(-2)).toEqual(['2 行业研究','3 行业研究'])
+    await upload.getByRole('button',{name:'完成'}).click()
+    await trigger.waitFor()
+    await tab.getByRole('button',{name:'上传共享',exact:true}).click()
     await picker.setInputFiles(file)
     await upload.getByRole('button',{name:'行业研究'}).click()
     delayImport=true
@@ -242,7 +262,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await tab.getByRole('button',{name:'返回大厅'}).click()
     await home.waitFor()
     expect(await tab.locator('.af-library').count()).toBe(0)
-    expect(publications).toHaveLength(2)
+    expect(publications).toHaveLength(4)
     expect(errors).toEqual([])
     expect(f.delivered).toHaveLength(0)
   } catch(error) {

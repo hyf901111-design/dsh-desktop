@@ -168,6 +168,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   let disposed = false
   let generation = 0
   let visible = false
+  let uploadRun: { current: boolean } | undefined
   let hoverId = 0
   let timer = 0
   function unhover() {
@@ -199,6 +200,10 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   }
   function open(slot?: number) {
     if (disposed || (slot !== undefined && (!validSlot(slot) || !active()))) return
+    // A click in the right pane or another tap on a shelf must not
+    // unmount an in-flight batch. Account and session changes still reset it.
+    if (uploadRun?.current) return
+    uploadRun = slot === information.slot ? {current: false} : undefined
     unhover()
     visible = slot !== undefined
     host.toggleAttribute('data-expanded', visible)
@@ -223,8 +228,8 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
         <KnowledgeIcon name="upload"/>
       </button>
     </div>)
-    else if (slot === information.slot) root.render(<LibrarySharingPanel key={stamp} service={service}
-      active={current} back={browse} close={close} manage={manage}/>)
+    else if (uploadRun) root.render(<LibrarySharingPanel key={stamp} service={service}
+      running={uploadRun} active={current} back={browse} close={close} manage={manage}/>)
     else root.render(<Library key={stamp} doc={doc} active={current} load={service.received} slot={slot}
       close={close} upload={upload}/>)
   }
@@ -232,21 +237,25 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     unhover()
     if (visible) open()
   }
+  function reset() {
+    if (uploadRun) uploadRun.current = false
+    hide()
+  }
   function away(event: Event) {
     if (!host.contains(event.target as Node)) hide()
   }
-  doc.addEventListener('sherlock:knowledge-identity-changed', hide)
-  doc.addEventListener('sherlock:knowledge-account-changed', hide)
+  doc.addEventListener('sherlock:knowledge-identity-changed', reset)
+  doc.addEventListener('sherlock:knowledge-account-changed', reset)
   doc.addEventListener('pointerdown', away, true)
   for (const name of catalogEvents) doc.addEventListener(name, unhover)
   open()
   return {
-    lookup: open, hover, hide, reset: hide,
+    lookup: open, hover, hide, reset,
     dispose() {
       disposed = true
       unhover()
-      doc.removeEventListener('sherlock:knowledge-identity-changed', hide)
-      doc.removeEventListener('sherlock:knowledge-account-changed', hide)
+      doc.removeEventListener('sherlock:knowledge-identity-changed', reset)
+      doc.removeEventListener('sherlock:knowledge-account-changed', reset)
       doc.removeEventListener('pointerdown', away, true)
       for (const name of catalogEvents) doc.removeEventListener(name, unhover)
       root.unmount()
