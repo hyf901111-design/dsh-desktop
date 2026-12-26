@@ -576,6 +576,32 @@ it('checks the complete corner address and literal title after a repeated edit v
   expect(board.state.artifacts[0]).toMatchObject({title:'门店进度',excerpt:'原始内容d'})
 })
 
+it('checks a verb before a card corner against ambiguous titles and the second spoken address',async()=>{
+  const name='客流变化'+String(randomInt(200,900))
+  const command='改左上卡片标题为'+name
+  for(const literal of ['左上','左上卡片','左上卡片标题','改左上卡片','改左上卡片的标题']){
+    const {board,run}=setup()
+    board.state.artifacts[0]!.title=literal
+    await expect(run(command,command)).rejects.toThrow()
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+  const {board,run,model,navigate}=setup()
+  board.state.selection.selectedNodeIds=['a']
+  const before=structuredClone(board.state.artifacts)
+  for(const peer of [command.replace('左上','当前'),command.replace('上','下'),command+'，算了',
+    '先别'+command,command.replace(name,'其他指标'),command+'，再改高度']){
+    await run(command,peer).catch(()=>{})
+    expect(board.state.artifacts,peer).toEqual(before)
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  await run(command+'。',command)
+  const height=randomInt(200,260)
+  await run('设置右下角组件的高度为'+height+'像素')
+  expect(board.state.artifacts).toEqual(before.map(c=>c.id==='a'?{...c,title:name}:c.id==='d'?{...c,height}:c))
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
 it('binds fronted property verbs to the full current selection and preserves the new value',async()=>{
   const {board,run,model,navigate}=setup()
   const before=structuredClone(board.state.artifacts)

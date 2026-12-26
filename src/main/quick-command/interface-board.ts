@@ -550,11 +550,11 @@ function spokenProperty(view:Board,address:string) {
 
 function frontedAssignment(raw:string){
   if (raw.length>124 || /[\r\n?？]|能不能|有没有|我说|比如|假如|如果|取消|不要|别动|不对|还是|多选|所有|先不|转述|删除|清空/u.test(raw)) return
-  return /^((?:请你?|麻烦你?|帮我|替我|给我|先|直接){0,4})((?:修改|更改|改|设置|设|调整|调|换)(?:一下)?)(当前的?(?:这(?:[一1]?[个张块])?)?|(?:当前|已)?(?:选中|圈选)的?(?:这(?:[一1]?[个张块])?)?)(卡片|组件|卡块)的?(主?标题|名称|名字|宽度|高度)(成|为|到)\s*[:：]?\s*(.+)$/u.exec(raw.trim())
+  return /^((?:请你?|麻烦你?|帮我|替我|给我|先|直接){0,4})((?:修改|更改|改|设置|设|调整|调|换)(?:一下)?)([左右][上下](?:角|方|边)?的?|当前的?(?:这(?:[一1]?[个张块])?)?|(?:当前|已)?(?:选中|圈选)的?(?:这(?:[一1]?[个张块])?)?)(卡片|组件|卡块)的?(主?标题|名称|名字|宽度|高度)(成|为|到)\s*[:：]?\s*(.+)$/u.exec(raw.trim())
 }
 
 // In “修改当前卡片标题为…” the verb precedes both object and field.
-// Only reorder an explicit selection reference. The ordinary property
+// Only reorder a selection or a unique corner. The ordinary property
 // parser still validates the complete value, evidence and revision.
 function frontedProperty(view:Board,raw:string){
   const hit=frontedAssignment(raw)
@@ -563,7 +563,9 @@ function frontedProperty(view:Board,raw:string){
   const title=/标题|名称|名字/u.test(field!)
   if (title&&(/调/u.test(verb!)||link==='到') || !title&&/换/u.test(verb!)) return
   const subject=role!+kind
+  const position=corner.exec(role!)
   const names=new Set([role!,role!.replace(/^(?:当前|已)(?=选中|圈选)/u,''),role!.replace(/的$/u,'')])
+  if (position) names.add(position[1]!+position[2]!)
   const labels=new Set<string>()
   for (const name of names) {
     const card=name+kind
@@ -573,7 +575,7 @@ function frontedProperty(view:Board,raw:string){
     }
   }
   const {matches,selection}=candidates(view,'把'+subject+'的',true)
-  if(matches.length!==1 || selection?.length!==1 || selection[0]!==matches[0]!.id ||
+  if(matches.length!==1 || (!position&&(selection?.length!==1||selection[0]!==matches[0]!.id)) ||
      view.nodes.some(n=>n.title&&labels.has(normal(n.title)))) throw Error(unique)
   return '把'+subject+'的'+field+'改为'+value
 }
@@ -780,7 +782,10 @@ export class BoardControls {
     if (local) {
       const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)
       if (direct || counterpart) {
-        if (!direct || !counterpart) throw Error(unique)
+        // A corner and the selection can temporarily coincide. Never
+        // use that coincidence as agreement between different addresses.
+        const address=(s:string)=>/^把([左右][上下])/u.exec(s)?.[1]
+        if (!direct || !counterpart || address(direct)!==address(counterpart)) throw Error(unique)
         text=direct
         local=counterpart
       }
