@@ -410,6 +410,8 @@ export function mountTheater(
   }
   seek.oninput = () => player.seek(+seek.value)
   volume.oninput = () => player.sound(+volume.value, false)
+  // After a drag, release the controls so they can fade out over the film.
+  seek.onpointerup = volume.onpointerup = () => canvas.focus({ preventScroll: true })
   select.onclick = () => input.click()
   function add(files: FileList | null) {
     if (!files?.length) return
@@ -469,7 +471,15 @@ export function mountTheater(
       const key = e.key.toLowerCase()
       if (key === 'escape' && (!seatPane.hidden || !filmPane.hidden)) dismiss()
       else if (key === 'escape' && tour.visit.active) overview()
-      else if ((e.target as HTMLElement)?.closest('input,textarea,[contenteditable],button')) return
+      else if (e.target === seek || e.target === volume) {
+        // Keep native arrow, Home and End adjustments on the focused slider.
+        if (key !== ' ' && key !== 'f') return
+        if (!e.repeat) {
+          canvas.focus({ preventScroll: true })
+          if (key === ' ') player.toggle()
+          else toggleView()
+        }
+      } else if ((e.target as HTMLElement)?.closest('input,textarea,[contenteditable],button')) return
       else if (key === 'f') {
         if (!e.repeat) toggleView()
       } else if (key === ' ') {
