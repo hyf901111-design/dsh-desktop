@@ -428,6 +428,38 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
       }
       await check(4)
+      const readout=host.locator('.filing-plot-title .filing-label')
+      const sameIssuer=async i=>{
+        const name=revenue.series[i].name
+        expect(await readout.locator('span').allTextContents()).toEqual([name,name])
+        expect(await readout.locator('strong').allTextContents()).toEqual(await rows.nth(i).locator('.current').allTextContents())
+        expect(await rows.nth(i).evaluate(r=>r.classList.contains('highlight'))).toBe(true)
+      }
+      await sameIssuer(0)
+      // Use actual screen positions. Hovering over a point must not change
+      // the stored report or the selected row until the user clicks it.
+      const mark=paths.first().locator('i[data-shape="2"]').nth(2)
+      await paths.first().scrollIntoViewIfNeeded()
+      const p=await mark.boundingBox()
+      const x=p.x+p.width/2,y=p.y+p.height/2
+      await page.mouse.move(x,y)
+      await sameIssuer(2)
+      await check(2)
+      expect(await rows.nth(0).getAttribute('aria-pressed')).toBe('true')
+      expect(await paths.first().getAttribute('aria-valuenow')).toBe(revenue.ticks[4])
+      await page.mouse.move(5,5)
+      await sameIssuer(0)
+      await check(4)
+      await page.mouse.click(x,y)
+      await sameIssuer(2)
+      await check(2)
+      expect(await rows.nth(2).getAttribute('aria-pressed')).toBe('true')
+      await page.mouse.move(5,5)
+      await paths.first().press('ArrowUp')
+      await sameIssuer(1)
+      await paths.first().press('ArrowUp')
+      await sameIssuer(0)
+      await check(2)
       await paths.first().press('Home')
       await check(0)
       await paths.last().press('ArrowRight')
@@ -451,7 +483,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const fields=e=>[...e.querySelectorAll('.current,.previous')].filter(t=>t.offsetWidth>0)
           const head=fields(root.querySelector('.filing-key'))
           const paths=[...root.querySelectorAll('.filing-path')].map(box)
+          const keys=[...root.querySelectorAll('.filing-values .filing-label')]
+          const labels=[...root.querySelectorAll('.filing-plot-title')]
           return root.scrollWidth<=root.clientWidth+1&&(paths[0].top===paths[1].top||Math.abs(paths[0].left-paths[1].left)<1)&&
+           labels.every(t=>t.scrollWidth<=t.clientWidth+1)&&keys.every(k=>k.textContent.length>4||box(k).height<24)&&
            [...root.querySelectorAll('.filing-values button')].every(row=>fields(row).every((v,k)=>
             Math.abs(box(v).right-box(head[k]).right)<1&&getComputedStyle(head[k]).textAlign!=='left'&&v.scrollWidth<=v.clientWidth+1))
         })

@@ -16,14 +16,19 @@ export const filingTrendStyle=`
 .trends-slot{container:ledger / inline-size}
 .filing-plots{--axis:3.8em;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 15px;padding:3px 6px 8px}
 .filing-plot+.filing-plot{border-inline-start:1px solid var(--rule);padding-inline-start:15px}
-.filing-plot-title{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;line-height:1.4}
+.filing-plot-title{display:flex;align-items:baseline;gap:2px 6px;flex-wrap:wrap;line-height:1.45;font-variant-numeric:tabular-nums}
 .filing-plot-title b{font-weight:580}
-.filing-plot-title span,.filing-ticks,.filing-ys{color:var(--muted);font-size:12px}
+.filing-plot-title small{font-size:12px;color:var(--muted);margin-inline-start:6px;font-weight:450}
+.filing-plot-title .filing-label{margin-inline-start:auto;gap:5px;font-size:12px;justify-content:flex-end;align-items:baseline}
+.filing-plot-title .filing-label i{align-self:center}
+.filing-plot-title .filing-label strong{font-weight:620;font-size:13px;margin-inline-start:2px;white-space:nowrap}
+.filing-ticks,.filing-ys{color:var(--muted);font-size:12px}
 .filing-axes{display:grid;grid-template-columns:var(--axis) minmax(0,1fr);gap:5px 9px;padding:11px 15px 0 0;font-variant-numeric:tabular-nums}
 .filing-ys{display:grid;text-align:right;height:100%;transform:translateY(-.6em)}
 .filing-ys span{line-height:1.2}
 .filing-ys span:last-child{height:0}
 .filing-path{position:relative;cursor:crosshair;height:clamp(104px,15cqi,168px);touch-action:pan-y}
+.filing-path:before{content:"";position:absolute;inset:-6px}
 .filing-path:focus-visible{outline:2px solid var(--action);outline-offset:4px}
 .filing-ticks{display:flex;grid-column:2;justify-content:space-between;align-items:baseline;padding-top:2px;line-height:1.6}
 .filing-ticks span{width:0;display:flex;justify-content:center;white-space:nowrap}
@@ -32,11 +37,13 @@ export const filingTrendStyle=`
 .filing-path svg *{vector-effect:non-scaling-stroke}
 .filing-indicator{position:absolute;inset-block:0;width:1px;background:var(--muted);transform:translateX(-.5px)}
 .filing-path i,.filing-label i{width:8px;height:8px;background:var(--series);border-radius:50%}
+.filing-path i.chosen{z-index:2;outline:1px solid var(--series)}
+.filing-path i[data-shape="3"],.filing-label i[data-shape="3"]{border-radius:0;clip-path:polygon(0 100%,50% 0,100% 100%)}
 .filing-path i{position:absolute;transform:translate(-50%,-50%);border:1px solid var(--paper);pointer-events:none;width:6px;height:6px}
 .filing-path i.on{width:10px;height:10px;z-index:1;border-width:1.5px}
 .filing-path i[data-shape="1"],.filing-label i[data-shape="1"]{border-radius:1px}
 .filing-label i[data-shape="2"]{border-radius:1px;rotate:45deg}
-.filing-path i[data-shape="2"]{transform:rotate(45deg);translate:-50% -50%}
+.filing-path i[data-shape="2"]{border-radius:1px;transform:rotate(45deg);translate:-50% -50%}
 .filing-values{border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}
 .filing-values>*{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,1.07fr));align-items:center;gap:6px;text-align:right;padding:7px 9px;line-height:1.4;width:100%;min-height:32px;font-size:13px}
 .filing-values>*+*{border-top:1px solid var(--rule)}
@@ -45,9 +52,11 @@ export const filingTrendStyle=`
 .filing-values .filing-key small{margin-left:.35em;white-space:nowrap;font-size:11px}
 .filing-values .filing-key .filing-col{font-weight:500}
 .filing-values button{border-radius:0}
-.filing-values button[aria-pressed=true]{background:var(--wash)}
-.filing-values button[aria-pressed=true] .filing-label{font-weight:620}
-.filing-label{display:flex;gap:7px;align-items:center;text-align:left;overflow-wrap:anywhere}
+.filing-values button.highlight{background:var(--wash)}
+.filing-values button[aria-pressed=true]:not(.highlight){background-color:transparent}
+.filing-values button[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
+.filing-values button.highlight .filing-label{font-weight:620}
+.filing-label{display:flex;gap:7px;align-items:center;text-align:left;overflow-wrap:anywhere;text-wrap:balance}
 .filing-label i{flex:none}
 .filing-values b{font-weight:570}
 .filing-values .filing-col{display:block}
@@ -73,16 +82,20 @@ export const filingTrendStyle=`
  .filing-values>*{padding:6px 4px}
 }
 @container ledger (max-width:355px){
- .filing-values>*{font-size:12px;padding:6px 3px;gap:4px}
+ .filing-values>*{font-size:12px;padding:6px 3px 6px 6px;gap:4px}
  .filing-values .filing-key small{margin-left:2px}
  .filing-label{gap:4px}
  .filing-axes{column-gap:6px}
  .filing-plots{--axis:3em}
- .filing-values>*{grid-template-columns:minmax(0,.74fr) repeat(2,minmax(0,1fr))}
+ .filing-values>*{grid-template-columns:minmax(62px,.74fr) repeat(2,minmax(0,1fr))}
 }
 @container ledger (max-width:250px){
- .filing-values>*{font-size:11px}
+ .filing-values>*{font-size:11px;grid-template-columns:minmax(58px,.94fr) repeat(2,minmax(0,1fr))}
  .filing-values .filing-key{font-size:11px}
+ .filing-plot-title{font-size:12px;gap:1px 4px}
+ .filing-plot-title .filing-label{font-size:11px;gap:4px}
+ .filing-plot-title small{margin-inline-start:3px;font-size:11px}
+ .filing-plot-title .filing-label strong{font-size:12px}
  .filing-values b{letter-spacing:-.025em}
 }
 @container ledger (max-width:276px){
@@ -110,8 +123,9 @@ export function drawFilingTrends(area,ctx,first){
  const plots=pair.map(m=>{
   const plot=el(layout,'div','filing-plot')
   const title=el(plot,'div','filing-plot-title')
-  el(title,'b','',m.name)
-  el(title,'span','',m.unit)
+  el(el(title,'b','',m.name),'small','',m.unit)
+  const focus=el(title,'span','filing-label')
+  const symbol=mark(focus,person),label=el(focus,'span'),reading=el(focus,'strong')
   const values=m.series.flatMap(s=>s.values).filter(Number.isFinite)
   const bottom=Math.min(...values),top=Math.max(...values)
   const target=(top-bottom||Math.abs(top)*.15||1)/3
@@ -127,13 +141,18 @@ export function drawFilingTrends(area,ctx,first){
   const graph=el(axes,'div','filing-path')
   graph.tabIndex=0
   graph.dataset.key='filing-path-'+m.column
-  named(graph,m.name+'（'+m.unit+'），用左右键切换年报')
+  graph.setAttribute('aria-label',m.name+'（'+m.unit+'），左右键切换年报，上下键切换公司')
   graph.setAttribute('role','slider')
   graph.setAttribute('aria-valuemin',ticks[0])
   graph.setAttribute('aria-valuemax',ticks[end])
   graph.setAttribute('aria-valuenow',ticks[current])
   graph.setAttribute('aria-valuetext',ticks[current]+' 年，'+m.series.map(s=>s.name+' '+format(s.values[current],m)).join('，'))
-  graph.onkeydown=navigate
+  graph.onkeydown=e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+   if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return navigate(e)
+   e.preventDefault()
+   choose(Math.min(series.length-1,Math.max(0,person+(e.key==='ArrowDown'?1:-1))),current)
+  }
   const svg=vec(graph,'svg',{viewBox:'0 0 500 120',preserveAspectRatio:'none','aria-hidden':true})
   const x=j=>j/end*100
   const y=v=>(high-v/step)/intervals*100
@@ -144,7 +163,7 @@ export function drawFilingTrends(area,ctx,first){
    vec(svg,'line',{x1:0,y1:offset,x2:500,y2:offset,stroke:tick?'var(--rule)':'var(--muted)','stroke-dasharray':tick?'3 3':'none'})
   }
   const cursor=el(graph,'div','filing-indicator')
-  const points=[]
+  const points=[],lines=[]
   for(const [i,s] of m.series.entries()){
    const color=pigment(i)
    let path='',connect=false
@@ -155,30 +174,54 @@ export function drawFilingTrends(area,ctx,first){
     const point=mark(graph,i)
     point.style.left=x(j)+'%'
     point.style.top=y(v)+'%'
-    point.title=s.name+' · '+ticks[j]+' 年 · '+format(v,m)+' '+m.unit
-    points.push({point,j})
+    points.push({point,j,i})
    })
-   if(path)vec(svg,'path',{d:path,fill:'none',stroke:color,'stroke-width':i===person?2.5:1.7,
-    'stroke-linejoin':'round',opacity:i===person?1:.8,'data-series':s.name})
+   if(path)lines[i]=vec(svg,'path',{d:path,fill:'none',stroke:color,'stroke-linejoin':'round','data-series':s.name})
   }
   const years=el(axes,'div','filing-ticks')
   const marks=ticks.map(t=>el(years,'span','',t))
-  function space(){
-   const stride=Math.ceil(end*31/Math.max(1,years.clientWidth))
-   marks.forEach((tag,j)=>{tag.style.visibility=j&&j!==end&&((end-j)%stride||j<stride)?'hidden':''})
-  }
-  ctx.onResize(years,space)
-  const at=e=>{
+  let active=current,stride=1
+  const space=()=>marks.forEach((tag,j)=>{
+   const show=j===active||Math.abs(j-active)>=stride&&(!j||j===end||!((end-j)%stride)&&j>=stride)
+   tag.style.visibility=show?'':'hidden'
+  })
+  ctx.onResize(years,()=>{
+   stride=Math.ceil(end*32/Math.max(1,years.clientWidth))
+   space()
+  })
+  // Blank space only picks a year. A nearby mark also selects its issuer.
+  const at=(e,act)=>{
    const r=graph.getBoundingClientRect()
-   return Math.max(0,Math.min(end,Math.round((e.clientX-r.left)*end/r.width)))
+   if(!r.width||!r.height)return
+   const dx=e.clientX-r.left,dy=e.clientY-r.top
+   const j=Math.max(0,Math.min(end,Math.round(dx*end/r.width)))
+   let which=person,nearest=e.pointerType==='touch'?16:10
+   for(const [i,s] of m.series.entries()){
+    const distance=Math.hypot(dx-x(j)*r.width/100,dy-y(s.values[j])*r.height/100)
+    if(distance<nearest){which=i;nearest=distance}
+   }
+   act(which,j)
   }
-  graph.addEventListener('pointermove',e=>preview(at(e)))
-  graph.addEventListener('pointerleave',()=>preview(current))
-  graph.addEventListener('click',e=>choose(person,at(e)))
-  return index=>{
+  graph.addEventListener('pointermove',e=>at(e,preview))
+  graph.addEventListener('pointerleave',()=>preview(person,current))
+  graph.addEventListener('click',e=>at(e,choose))
+  return (index,who)=>{
+   active=index
    cursor.style.left=x(index)+'%'
    marks.forEach((tag,j)=>tag.setAttribute('aria-current',String(j===index)))
-   for(const {point,j} of points)point.classList.toggle('on',j===index)
+   space()
+   symbol.dataset.shape=String(who)
+   symbol.style.setProperty('--series',pigment(who))
+   label.textContent=series[who].name
+   reading.textContent=format(m.series[who].values[index],m)
+   lines.forEach((line,i)=>{
+    line.setAttribute('stroke-width',i===who?'2.5':'1.65')
+    line.setAttribute('opacity',i===who?'1':'.76')
+   })
+   for(const {point,j,i} of points){
+    point.classList.toggle('on',j===index)
+    point.classList.toggle('chosen',i===who&&j===index)
+   }
   }
  })
 
@@ -202,7 +245,8 @@ export function drawFilingTrends(area,ctx,first){
    const cell=el(row,'span','filing-col')
    return [el(cell,'b','current'),el(cell,'span','previous')]
   })
-  return j=>{
+  return (j,who)=>{
+   row.classList.toggle('highlight',i===who)
    const labels=[]
    for(const [k,m] of pair.entries()){
     const list=m.series[i].values,v=list[j],previous=list[j-1]
@@ -216,15 +260,16 @@ export function drawFilingTrends(area,ctx,first){
    named(row,s.name+' · '+ticks[j]+' 年 · '+labels.join('，'))
   }
  })
- let shown=-1
- function preview(j){
-  if(j===shown)return
+ let shown=-1,issuer=-1
+ function preview(who,j){
+  if(j===shown&&who===issuer)return
   shown=j
-  period.textContent=ticks[j]+(j===current?' 年报':' 预览')
-  plots.forEach(show=>show(j))
-  rows.forEach(show=>show(j))
+  issuer=who
+  period.textContent=ticks[j]+(j===current&&who===person?' 年报':' 预览')
+  plots.forEach(show=>show(j,who))
+  rows.forEach(show=>show(j,who))
  }
- preview(current)
+ preview(person,current)
  const audit=el(area,'details','ledger-audit')
  const summary=el(audit,'summary')
  el(el(summary,'span'),'strong','',ticks[current]+' · 核对报表原值')
