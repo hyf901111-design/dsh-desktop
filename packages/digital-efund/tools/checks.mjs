@@ -369,7 +369,26 @@ function timetable(text) {
   )
 }
 
+// Explicit flat unit price, one matching quantity and one budget. Use
+// integer cents, and decline rather than guess at discounts or extra lines.
+export function unitBudget(input) {
+  const text = input.normalize('NFKC')
+  if (!/预算/.test(text) || !/费用|单价|总[价额]|总(?:成本|餐费|费用)|余额|结余|还剩|剩余|超支|余款|花费/.test(text) ||
+      /约|预计|近似|或|折|优惠|免费|含税|另|补贴|阶梯|减免|满减|改为|调整|涨|降|单独计|每天|每日|每周|每月|每次|每晚|每小时|多次|预留|至少|至多|最多|不超过|退款|加收|税费|服务费|运费|额外|原价|附加|分摊|[+\-%~]/.test(text) ||
+      (text.match(/\d+(?:\.\d+)?/g) ?? []).length !== 3 || (text.match(/元/g) ?? []).length !== 2) return
+  const price = text.match(/每([人件份个张套本桌])(?:固定)?(?:餐费|票价|价格|单价|费用|成本|收费|需|花费|租金)?(?:为|是|:)?\s*(\d{1,6}(?:\.\d{1,2})?)\s*元/)
+  const quantity = text.match(/(?<![\d.])([1-9]\d{0,5})\s*([人件份个张套本桌])/)
+  const budget = text.match(/(?:总)?预算(?:为|是|:)?\s*(\d{1,8}(?:\.\d{1,2})?)\s*元/)
+  if (!price || !quantity || !budget || price[1] !== quantity[2]) return
+  const cents = amount => Math.round(Number(amount) * 100)
+  const cost = cents(price[2]) * Number(quantity[1])
+  const remainder = cents(budget[1]) - cost
+  const calculation = '总费用 ' + cost / 100 + ' 元，' +
+    (remainder >= 0 ? '预算余额 ' + remainder / 100 : '超出预算 ' + -remainder / 100) + ' 元。'
+  return { cost: cost / 100, remainder: remainder / 100, calculation }
+}
+
 export function arithmetic(input, plan) {
   const text = input.normalize('NFKC')
-  return pairedCounts(text)?.calculation ?? capacityCheck(plan ?? capacityPlan(text)) ?? timetable(text)
+  return pairedCounts(text)?.calculation ?? capacityCheck(plan ?? capacityPlan(text)) ?? unitBudget(text)?.calculation ?? timetable(text)
 }
