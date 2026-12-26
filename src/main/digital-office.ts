@@ -1,3 +1,4 @@
+import { isVenue, type VenueId } from '../../packages/digital-efund/tools/seating.mjs'
 import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
 import type { OfficeReply } from '../shared/digital-office'
@@ -93,7 +94,7 @@ export function createDigitalOffice(
     if (old) void (old.office ?? old.link).close().catch(() => {})
   }
   const unsubscribe = account.subscribeSessionChanged(close)
-  function open(owner: string, id: string) {
+  function open(owner: string, id: string, venue: VenueId) {
     const generation = account.generation
     const current = () =>
       !disposed &&
@@ -109,7 +110,7 @@ export function createDigitalOffice(
       link,
       loaded: new Set(),
       ready: Promise.resolve().then(async () => {
-        const directory = await link.attach(id)
+        const directory = await link.attach(id, venue)
         if (!current()) throw loggedOut()
         const office = new Office(link, directory)
         if (storage) office.checkpoint = (entry, active) => {
@@ -153,14 +154,17 @@ export function createDigitalOffice(
         if (!session && action !== 'attach') throw loggedOut()
         // Reopening a resident office must not remount a former member
         // from the cached session. Concurrent first loads share one request.
-        const input = data as { officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean }
+        const input = data as { officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown }
+        const venue = input.venue === undefined ? 'office' : input.venue
+        if (!isVenue(venue)) return failure(400, '场景无效。')
         const reopening = action === 'attach' && !!session?.office && !input.switching
-        used = session ?? open(owner, id)
+        used = session ?? open(owner, id, venue)
         const office = await used.ready
         const db = storage?.()
         const org = office.directory.orgId
         const scope = db?.bind(owner,org,input.officeSession)
-        if (reopening) await office.refresh()
+        if (reopening || (action === 'attach' && office.directory.area && office.directory.area.venue !== venue))
+          await office.refresh(venue)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
         if (db && scope && !used.loaded.has(scope)) {
           if (action !== 'attach') return failure(409,'请先打开对应的办公室会话。')

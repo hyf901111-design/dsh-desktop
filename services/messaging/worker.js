@@ -1,4 +1,4 @@
-import { applyOfficeDirectory } from './digital-office.js'
+import { applyOfficeDirectory, isVenue } from './digital-office.js'
 import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
@@ -575,7 +575,11 @@ export async function handleMessaging(request, env, ctx) {
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
     if (path === '/directory') {
       const directory = await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request))
-      if (request.headers.get('x-ework-digital-office') === '1') await applyOfficeDirectory(db, directory)
+      if (request.headers.get('x-ework-digital-office') === '1') {
+        const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
+        requireRequest(isVenue(venue))
+        await applyOfficeDirectory(db, directory, venue)
+      }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
         ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })

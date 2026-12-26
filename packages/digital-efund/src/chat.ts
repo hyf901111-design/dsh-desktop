@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { placeName, meetingZone } from './venue-switch'
+import { placeName, meetingZone, type Venue } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -33,7 +33,7 @@ type State = {
   agents: Identity[]
   me: string
   organization: string
-  area?: { id: string; name: string }
+  area?: { id: string; name: string; venue?: Venue }
   version: string
   jobs: Task[]
   syncing?: boolean
@@ -136,6 +136,7 @@ export function mountChat(
   signal: AbortSignal,
   openRoom: (id: string) => void,
   shareDraft: (value: string) => void,
+  venue: Venue = 'office',
 ) {
   const dock = node('dock'),
     panel = node('panel'),
@@ -421,7 +422,7 @@ export function mountChat(
         }
       }
     }
-    if (!state || state.area?.id !== data.area?.id) {
+    if (!state || state.area?.id !== data.area?.id || state.area?.venue !== data.area?.venue) {
       floor = data.agents.find(agent => agent.mine)?.floor ?? 1
     }
     const restore = desktop && !state && data.unsent
@@ -664,7 +665,7 @@ export function mountChat(
     const life = generation
     busy = true
     try {
-      apply(await call({ action: 'attach' }))
+      apply(await call({ action: 'attach', venue }))
       error = ''
       if (view === 'offline') close()
     } catch (e) {
@@ -1154,7 +1155,7 @@ export function mountChat(
       btn.textContent = '正在连接…'
       node('problem').hidden = true
       const pending = call({
-        action: 'login',
+        action: 'login', venue,
         username: data.get('username'),
         password: data.get('password'),
       })
@@ -1252,7 +1253,7 @@ export function mountChat(
     const life = generation
     refreshing = true
     try {
-      const result = await call(refresh ? { action: 'refresh' } : { action: 'status', changed: state?.changed })
+      const result = await call(refresh ? { action: 'refresh', venue } : { action: 'status', changed: state?.changed })
       if (!result.unchanged) {
         const version = state?.version
         apply(result)
@@ -1271,6 +1272,20 @@ export function mountChat(
     } finally {
       if (life === generation) refreshing = false
     }
+  }
+  let connecting: Promise<void> | undefined
+  async function enterVenue(next: Venue) {
+    if (connecting) await connecting
+    if (state?.area && session) {
+      // The old scene remains on screen until its replacement has a valid
+      // roster. A failed load must never reveal the previous venue's cast.
+      const result = await call({ action:'refresh', venue:next })
+      if (!result.agents || result.area?.venue !== next) throw Error('场景名单未更新。')
+      apply(result)
+      if (view === 'preview' && !draft && !picking) view = 'chat'
+      if (view !== 'closed') draw()
+    }
+    venue = next
   }
   updateStage()
   if (desktop) {
@@ -1299,10 +1314,10 @@ export function mountChat(
       // Keep the WebGL canvas and camera. Invalidate old async continuations
       // before the new conversation and its local drafts become interactive.
       reset()
-      void attach()
+      connecting = attach()
     }, { signal })
-    void attach()
-  } else if (session) void sync(true)
+    connecting = attach()
+  } else if (session) connecting = sync(true)
   else if (location.hash === '#connect') connect()
   let rounds = 0
   const timer = window.setInterval(() => {
@@ -1315,6 +1330,7 @@ export function mountChat(
     thread,
     close,
     attach,
+    enterVenue,
     revise(id: string, part?: string) {
       const task = state?.jobs.find(j => j.id === id && j.target === all)
       if (!task || busy || view !== 'closed') throw Error('任务已切换，请核对后再试。')

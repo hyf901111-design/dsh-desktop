@@ -282,41 +282,47 @@ export class Office {
       changed: this.updates,
     }
   }
-  async refresh() {
-    if (!this.reloading)
-      this.reloading = this.link
-        .roster()
-        .then((directory) => {
-          ensure(
-            !this.closed && directory.orgId === this.directory.orgId,
-            '易方达组织已切换，请重新登录。',
-            401,
-          )
-          const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id
-          if (renamed || this.directory.area?.name !== directory.area?.name || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
-            // A wardrobe change must not invalidate recipients, private
-            // drafts or an approved send. Identity changes still do.
-            if (renamed || directory.agents.length !== this.directory.agents.length ||
-                directory.agents.some((agent, index) => fingerprint(agent) !== fingerprint(this.directory.agents[index]))) {
-              this.version = randomUUID()
-              this.pending.clear()
-            }
-            this.updates++
+  async refresh(venue) {
+    // A changed venue must not reuse an in-flight refresh of the old one.
+    // Revalidation of an existing task always uses the active venue.
+    if (this.reloading) {
+      await this.reloading
+      if (venue !== undefined && this.directory.area?.venue !== venue) return this.refresh(venue)
+      return
+    }
+    this.reloading = this.link
+      .roster(venue === undefined ? this.directory.area?.venue : venue)
+      .then((directory) => {
+        ensure(
+          !this.closed && directory.orgId === this.directory.orgId,
+          '易方达组织已切换，请重新登录。',
+          401,
+        )
+        const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id
+        if (renamed || this.directory.area?.venue !== directory.area?.venue || this.directory.area?.name !== directory.area?.name || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
+          // A wardrobe change must not invalidate recipients, private
+          // drafts or an approved send. Identity changes still do.
+          if (renamed || directory.agents.length !== this.directory.agents.length ||
+              directory.agents.some((agent, index) => fingerprint(agent) !== fingerprint(this.directory.agents[index]))) {
+            this.version = randomUUID()
+            this.pending.clear()
           }
-          this.directory = directory
-          this.checkedAt = Date.now()
-        })
-        .catch((error) => {
-          // Losing the organization must clear the mounted roster just
-          // like signing out. A transient network error is retryable.
-          if (error.status !== 401 && error.status !== 403) throw error
-          this.expired = true
-          this.pending.clear()
-          throw new Notice(error.message, 401)
-        })
-        .finally(() => {
-          this.reloading = null
-        })
+          this.updates++
+        }
+        this.directory = directory
+        this.checkedAt = Date.now()
+      })
+      .catch((error) => {
+        // Losing the organization must clear the mounted roster just
+        // like signing out. A transient network error is retryable.
+        if (error.status !== 401 && error.status !== 403) throw error
+        this.expired = true
+        this.pending.clear()
+        throw new Notice(error.message, 401)
+      })
+      .finally(() => {
+        this.reloading = null
+      })
     await this.reloading
   }
   draft({ text, target, mode, version, auto, members, officeSession, source }) {
@@ -455,7 +461,7 @@ export class Office {
         }
         return data.changed === this.updates ? { unchanged: true } : this.snapshot()
       case 'refresh':
-        await this.refresh()
+        await this.refresh(data.venue)
         break
       case 'plan':
         return this.draft(data)

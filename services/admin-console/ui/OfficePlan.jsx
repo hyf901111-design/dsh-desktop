@@ -1,4 +1,4 @@
-import React from 'react'
+import React, {useLayoutEffect, useRef} from 'react'
 import { desks } from '../../../packages/digital-efund/src/layout'
 import { deskLabel } from '../../../packages/digital-efund/tools/seating.mjs'
 
@@ -12,7 +12,7 @@ function position(desk) {
   return [[320, 400, 521, 601, 681][col], [165, 206, 283, 324, 401, 442, 506][row], row % 2]
 }
 
-function Plant({ x, y }) {
+export function Plant({ x, y }) {
   return <g transform={`translate(${x} ${y})`}>
     <circle r="11" fill="var(--plan-line)"/>
     {[0, 72, 144, 216, 288].map(angle =>
@@ -67,34 +67,56 @@ function Shell() {
   </g>
 }
 
-export function OfficePlan({ selected, seats, members, onPick }) {
+export function SeatMap({ label, seats, members, selected, onPick, places, children, zoom }) {
   const occupied = new Map(seats.map(s => [s.deskId, s]))
-  return <div className="office-drawing">
-    <svg viewBox="0 0 748 549" role="group" aria-label="办公区工位顶视图">
-      <Shell/>
-      {desks.map(desk => {
-        const seat = occupied.get(desk.id)
+  const drawing = useRef(null)
+  useLayoutEffect(() => {
+    const container = drawing.current
+    if (!container) return
+    const current = container.querySelector('[aria-pressed="true"]')
+    if (!zoom || !current) { container.scrollLeft = 0; return }
+    const rect = current.getBoundingClientRect()
+    const box = container.getBoundingClientRect()
+    container.scrollLeft += rect.x + rect.width / 2 - box.x - box.width / 2
+  },[zoom])
+  return <div className="office-drawing" data-zoom={zoom} ref={drawing}>
+    <svg viewBox="0 0 748 549" role="group" aria-label={label}>
+      {children}
+      {places.map(({id,x,y,reverse,shape}) => {
+        const seat = occupied.get(id)
         const owner = members.get(seat?.memberId)
-        const code = deskLabel(desk.id)
-        const [x,y,reverse] = position(desk)
-        const label = owner ? owner.displayName || owner.username : ''
-        const short = [...label].length > 5 ? [...label].slice(0,4).join('') + '…' : label
+        const code = deskLabel(id)
+        const cinema = shape === 'cinema'
+        const size = cinema ? 60 : 74
+        const name = owner ? owner.displayName || owner.username : ''
+        const limit = cinema ? 4 : 5
+        const short = [...name].length > limit ? [...name].slice(0,limit-1).join('') + '…' : name
         const status = seat ? seat.fixed ? '固定' : '自动' : '空位'
         const title = [code, owner?.name, owner?.username, status].filter(Boolean).join(' · ')
-        return <g key={desk.id} transform={`translate(${x} ${y})`} tabIndex="0" role="button"
+        return <g key={id} transform={'translate(' + x + ' ' + y + ')'} tabIndex="0" role="button"
           className="office-desk" data-kind={seat ? seat.fixed ? 'fixed' : 'auto' : 'empty'}
-          aria-label={title} aria-pressed={selected === desk.id} onClick={() => onPick(desk.id)}
+          aria-label={title} aria-pressed={selected === id} onClick={() => onPick(id)}
           onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(desk.id) }
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(id) }
           }}>
           <title>{title}</title>
-          <rect className="office-chair" x="-12" y={reverse ? 18 : -28} width="24" height="10" rx="5"/>
-          <rect className="office-top" x="-37" y="-18" width="74" height="36" rx="6"/>
-          <text x="0" y={label ? -4 : 5} textAnchor="middle" fontSize={label ? 11 : 13}>{code}</text>
-          {seat?.fixed && <circle cx="27" cy="-9" r="3" fill="currentColor"/>}
-          {label && <text x="0" y="11" fontSize="13" fontWeight="500" textAnchor="middle">{short}</text>}
+          {cinema ? <path className="office-chair" d="M-32-8Q-35-8-33 5L-31 19Q-30 25-19 25H19Q30 25 31 19L33 5Q35-8 32-8Z"/>
+            : shape === 'rail' ? <rect className="office-chair" x="-45" y="-12" width="10" height="24" rx="5"/>
+            : <rect className="office-chair" x="-12" y={reverse ? 18 : -28} width="24" height="10" rx="5"/>}
+          <rect className="office-top" x={-size/2} y="-18" width={size} height="36" rx={cinema ? 9 : 6}/>
+          <text x="0" y={name ? -4 : 5} textAnchor="middle" fontSize={name ? 11 : 13}>{code}</text>
+          {seat?.fixed && <circle cx={size/2-7} cy="-10" r={cinema ? 2 : 3} fill="currentColor"/>}
+          {name && <text x="0" y="11" fontSize="13" fontWeight="500" textAnchor="middle">{short}</text>}
         </g>
       })}
     </svg>
   </div>
+}
+
+const offices = desks.map(desk => {
+  const [x,y,reverse] = position(desk)
+  return {id:desk.id,x,y,reverse}
+})
+export function OfficePlan(props) {
+  return <SeatMap {...props} label="办公区工位顶视图" places={offices}><Shell/></SeatMap>
 }

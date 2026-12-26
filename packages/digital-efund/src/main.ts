@@ -113,6 +113,7 @@ async function start() {
     signal,
     (id) => room.open(id),
     (text) => room.shareDraft(text),
+    venue,
   )
   let theater: ReturnType<typeof mountTheater> | undefined
   const setupTheater = () => {
@@ -304,12 +305,16 @@ async function start() {
     window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
   }
   let target = venue
+  let switching = false
   async function change(next: Venue) {
     target = next
-    if (venue === next || signal.aborted) return
+    if (switching || venue === next || signal.aborted) return
+    switching = true
     try {
       const level = await load(next)
       if (signal.aborted || target !== next) return
+      await chat.enterVenue(next)
+      if (signal.aborted) return
       if (world.cinema) theater?.activate(false)
       if ((level.cinema || world.cinema) && room.isOpen) room.close()
       renderer.changeFloor(level.steam, next === 'mcdonalds', !!level.cinema)
@@ -332,6 +337,9 @@ async function start() {
       root.dataset.odysseyVenue = venue
       labelVenue()
       notice('暂时无法切换场景，请重试。')
+    } finally {
+      switching = false
+      if (target !== next && target !== venue) void change(target)
     }
   }
   const menu = desktop ? undefined : mountVenueSwitch(document, document.body, venue, change, true)

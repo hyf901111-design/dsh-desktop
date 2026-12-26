@@ -102,7 +102,7 @@
   .office-page .page-heading p {max-width:none}
   .office-hint {margin:0;width:100%}
   .office-map-bar {font-size:11px}
-  .office-drawing svg {min-width:490px}
+  .office-drawing svg {min-width:0}
 }
 @media (min-width:1081px) {
   .workspace:has(.office-page) .page-content {padding-top:8px}
@@ -117,7 +117,20 @@
   .office-legend {padding-block:5px 14px}
   .office-drawing svg {max-height:max(395px,calc(100dvh - 265px))}
 }
-@media (max-width:580px) {
-  .office-drawing {direction:rtl}
-  .office-drawing svg {direction:ltr;min-width:clamp(485px,137vw,565px)}
+.office-zoom {display:none}
+@media (max-width:610px) {
+  .office-zoom {display:inline-flex;min-height:32px;align-items:center}
+  .office-drawing[data-zoom=true] svg {min-width:748px}
+  .office-drawing[data-zoom=true] {overscroll-behavior-x:contain;scrollbar-width:thin}
+  .office-tools .venue-tabs {width:100%}
+  .office-tools .venue-tabs button {flex:1}
 }
+.office-tabs.venue-tabs {display:inline-flex;align-items:center;gap:2px}
+.venue-tabs button {flex:none;min-width:68px;padding:7px 12px;white-space:nowrap}
+.venue-tabs button:hover {color:var(--text)}
+.scene-shell {fill:var(--plan-line);font-size:13px;text-anchor:middle}
+.scene-shell text {fill:var(--plan-ink);font-weight:500}
+.scene-shell .scene-walls {fill:var(--plan-floor);stroke:var(--plan-wall);stroke-width:3}
+.scene-shell .scene-wall {stroke:var(--plan-wall);stroke-width:3;fill:none}
+.scene-shell .scene-table {fill:var(--plan-furniture);stroke:var(--plan-line);stroke-width:1.5}
+.scene-shell .scene-row {paint-order:stroke;stroke:var(--plan-floor);stroke-width:6;font-size:12px}

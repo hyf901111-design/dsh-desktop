@@ -1,4 +1,4 @@
-import { deskIds, efundOrganization, floorCapacity, layoutId } from './seating.mjs'
+import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
 import { readAppearance, primaryName } from './appearance.mjs'
 
@@ -25,16 +25,17 @@ function clean(value, max = 160) {
         .slice(0, max)
     : ''
 }
-function officeSeats(office, orgId) {
+function officeSeats(office, orgId, venue) {
   if (office === undefined) return // Older directory service, before managed offices.
   const invalid = '办公区配置无效，请联系管理员。'
-  ensure(office?.organizationId === orgId && office.layout === layoutId && Array.isArray(office.seats) &&
+  const plan = venuePlans[venue]
+  ensure(office?.organizationId === orgId && office.layout === plan.layout && Array.isArray(office.seats) &&
     typeof office.id === 'string' && idPattern.test(office.id) && clean(office.name), invalid, 403)
   const seats = new Map(), taken = new Set(), counts = new Map()
   for (const seat of office.seats) {
     const { userId, floor, deskId } = seat ?? {}
     ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId) &&
-      Number.isSafeInteger(floor) && floor > 0 && deskIds.includes(deskId) &&
+      Number.isSafeInteger(floor) && floor > 0 && plan.deskIds.includes(deskId) &&
       !taken.has(floor + '/' + deskId) && (counts.get(floor) ?? 0) < floorCapacity, invalid, 403)
     seats.set(userId, { floor, deskId })
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
@@ -42,7 +43,8 @@ function officeSeats(office, orgId) {
   }
   return seats
 }
-export function scope(directory, profile, expected) {
+export function scope(directory, profile, expected, venue = 'office') {
+  ensure(isVenue(venue), '场景无效。')
   const self = directory?.self
   ensure(self?.id === expected && idPattern.test(expected), '登录账号已改变，请重新连接。', 401)
   const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
@@ -55,7 +57,7 @@ export function scope(directory, profile, expected) {
     403,
   )
   const office = directory.digitalOffice
-  const seats = officeSeats(office, org.id)
+  const seats = officeSeats(office, org.id, venue)
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
@@ -83,7 +85,7 @@ export function scope(directory, profile, expected) {
     organization: clean(org.name),
     me: clean(self.name),
     orgId: org.id,
-    ...(office && { area: { id: office.id, name: clean(office.name) } }),
+    ...(office && { area: { id: office.id, name: clean(office.name), venue } }),
     agents: [...agents.values()],
   }
 }
@@ -125,7 +127,7 @@ export class EWork {
   constructor(transport = fetch) {
     this.transport = transport
   }
-  async #request(path, body, requestId, stream = false) {
+  async #request(path, body, requestId, stream = false, venue = 'office') {
     const live = this.#abort.signal
     const headers = {
       'content-type': 'application/json',
@@ -133,7 +135,10 @@ export class EWork {
     }
     if (this.#token) headers.authorization = 'Bearer ' + this.#token
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
-    if (path === im + '/directory') headers['x-ework-digital-office'] = '1'
+    if (path === im + '/directory') {
+      headers['x-ework-digital-office'] = '1'
+      if (venue !== 'office') headers['x-ework-digital-venue'] = venue
+    }
     if (requestId) headers['x-ework-request-id'] = requestId
     let response
     try {
@@ -160,16 +165,16 @@ export class EWork {
   }
   // The desktop supplies a profile-bound transport. It never hands its
   // credential to the office, and close() cannot log the desktop out.
-  async attach(accountId) {
+  async attach(accountId, venue = 'office') {
     ensure(
       !this.#account && typeof accountId === 'string' && idPattern.test(accountId),
       '当前账号不可用。',
       401,
     )
     this.#account = accountId
-    return this.roster()
+    return this.roster(venue)
   }
-  async login(username, password) {
+  async login(username, password, venue = 'office') {
     ensure(
       typeof username === 'string' &&
         username.trim() &&
@@ -187,7 +192,7 @@ export class EWork {
     )
     this.#token = data.token
     this.#account = data.user.id
-    return this.roster()
+    return this.roster(venue)
   }
   async close() {
     this.#abort.abort()
@@ -203,9 +208,10 @@ export class EWork {
       signal: AbortSignal.timeout(4500),
     }).catch(() => {})
   }
-  async roster() {
-    const directory = await this.#request(im + '/directory')
-    scope(directory, null, this.#account)
+  async roster(venue = 'office') {
+    ensure(isVenue(venue), '场景无效。')
+    const directory = await this.#request(im + '/directory', undefined, undefined, false, venue)
+    scope(directory, null, this.#account, venue)
     let profile
     if (directory.assistantSync && (!directory.digitalOffice || directory.digitalOffice.seats.some(s => s.userId === this.#account))) {
       try {
@@ -217,7 +223,7 @@ export class EWork {
     }
     // Validate the wire identity separately. Older servers can still use
     // a private alias while every displayed primary is named after its owner.
-    const roster = scope(directory, profile, this.#account)
+    const roster = scope(directory, profile, this.#account, venue)
     const members = new Set(roster.agents.filter(a => !a.mine).map(a => a.id))
     this.#aliases = new Map((directory.contactAssistants ?? [])
       .filter(a => members.has(a.ownerId) && !a.unavailable)

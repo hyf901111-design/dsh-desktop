@@ -156,4 +156,72 @@ try {
   await expect(save(office,5),400)
   assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
   console.log('数字易方达管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
+  // Only an explicit venue request changes the roster. A dormant area,
+  // unrelated message directory, or legacy office editor stays independent.
+  const sceneRead = async (venue, id = 'u0', status = 200) => {
+    const response = await transport(id)('https://local.test/v1/messaging/directory', {
+      method:'GET', headers:{'x-ework-digital-office':'1','x-ework-digital-venue':venue}
+    })
+    assert.equal(response.status,status)
+    return (await response.json()).digitalOffice
+  }
+  for (const invalid of ['unknown','constructor','__proto__']) await sceneRead(invalid,'u0',400)
+  assert.equal(await sceneRead('theater','u23'),undefined)
+  const theater = await sceneRead('theater')
+  assert.equal(theater.layout,'theater-v1')
+  assert.equal(theater.seats.length,1)
+  assert.equal(theater.seats[0].userId,'u0')
+  assert.ok(theater.seats[0].deskId.startsWith('cinema-'))
+  const base = (await expect(call())).areas[0]
+  const movie = {...base,layout:'theater-v1',mode:'selected',members:[member(3),member(4)],seats:[pin(3,'cinema-5-8')]}
+  const meal = {...base,layout:'mcdonalds-v1',mode:'inherit',members:[],seats:[pin(0,'booth1a')]}
+  const saveVenue = (venue,area,revision=5,extra={}) => save(area,revision,{venue,...extra})
+  for(const override of [
+    {layout:main.layout},{seats:[pin(3,'cinema-2-4')]},{seats:[pin(3,'cinema-entry')]},
+    {seats:[pin(3,'table1a')]},{seats:[pin(3,'cinema-6-0')]},{seats:[pin(3,'cinema-2-2'),pin(4,'cinema-2-2')]},
+    {id:null},{name:'其他办公区'},{mode:'inherit',members:[],seats:[pin(3,'cinema-2-2')]}
+  ]) await expect(saveVenue('theater',{...movie,...override}),400)
+  await expect(saveVenue('theater',movie,5,{activate:true}),400)
+  await expect(saveVenue('invalid',movie),400)
+  await expect(saveVenue('constructor',movie),400)
+  await expect(saveVenue('mcdonalds',{...meal,seats:[pin(0,'order0')]}),400)
+  await expect(saveVenue('theater',movie))
+  await expect(saveVenue('mcdonalds',meal),409)
+  await expect(saveVenue('mcdonalds',meal,6))
+  const cinema = await sceneRead('theater')
+  assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),['u3','u4'])
+  assert.ok(cinema.seats.some(s=>s.userId==='u3' && s.deskId==='cinema-5-8'))
+  assert.deepEqual((await sceneRead('mcdonalds')).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
+  assert.equal((await read('u0')).digitalOffice.seats[0].deskId,'director')
+  assert.equal((await read('u0',false)).digitalOffice,undefined)
+  const visitorLink = new EWork(transport('u0'))
+  const visitor = new Office(visitorLink, await visitorLink.attach('u0','theater'))
+  const audience = visitor.snapshot()
+  assert.deepEqual(audience.agents.map(p=>p.id),['u3','u4'])
+  assert.equal(audience.agents[0].deskId,'cinema-5-8')
+  const approval = visitor.draft({target:'*',text:'不会发送',mode:'same',version:audience.version}).plan
+  await visitor.command({action:'refresh',venue:'mcdonalds'})
+  assert.deepEqual(visitor.snapshot().agents.map(p=>p.deskId),['booth1a'])
+  await visitor.refresh()
+  assert.equal(visitor.snapshot().agents[0].deskId,'booth1a')
+  await assert.rejects(visitor.command({action:'send',id:approval.id}),e=>e.status===409)
+  await assert.rejects(visitor.command({action:'refresh',venue:'constructor'}),e=>e.status===400)
+  await Promise.all([visitor.refresh(),visitor.refresh('theater')])
+  assert.equal(visitor.snapshot().agents.length,2)
+  await visitor.refresh('office')
+  assert.equal(visitor.snapshot().agents[0].deskId,'director')
+  await visitor.close()
+  await expect(save({...base,members:[],seats:[],scenes:{theater:{mode:'all'}}},7))
+  assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
+  assert.deepEqual(await sceneRead('theater'),cinema)
+  const latest=await expect(call())
+  assert.deepEqual(latest.areas[0].scenes.mcdonalds.seats,[])
+  assert.deepEqual(latest.areas[0].scenes.theater.members,movie.members)
+  await expect(save({...backup,id:created.id},8,{activate:true}))
+  assert.deepEqual((await sceneRead('theater')).seats,[])
+  assert.equal((await sceneRead('theater')).id,created.id)
+  await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
+  assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
+  assert.equal((await sceneRead('theater')).name,'改名后')
+  console.log('麦当劳与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
 } finally {await mf.dispose()}
