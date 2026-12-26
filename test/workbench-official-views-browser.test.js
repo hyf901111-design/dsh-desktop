@@ -3515,6 +3515,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
   },55000)
 
+  it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('recognizes an interactive scheduled reading request sent from Research without capturing searches or advice',async()=>{
+    const {request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
+    const {classifyResearchCreationRequest:classify}=await import('../packages/dsh-research-task-runtime/component-delivery-intent.js')
+    const {journalDiscoveryContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const names=['public_data_query','web_search','research_workbench_source_catalog']
+    const tools=[...names,'research_workbench_create','bash'].map(name=>({name}))
+    const begin=(text,set=tools)=>journalDiscoveryContext({},set,text)
+    expect(classify(request,'creation')).toBeNull()
+    for(const t of [request,request.replace('想在研究里跟踪','请在研究应用中帮我持续追踪'),
+      request.replace('每天检查一次','每周自动更新').replace('按作者看','按作者筛选')]){
+      expect(classify(t,'research')).toMatchObject({kind:'workbench',request:t})
+      expect(begin(t)?.tools.map(tool=>tool.name)).toEqual(names)
+      expect(begin(t)?.system).toContain('sciencedirect-online')
+    }
+    for(const text of [request.replace('在研究里跟踪','查询'),request.replace('每天检查一次','今天检查一次'),
+      request.replace('能按作者看本批共同署名的文章','给我论文标题'),request.replace('在研究里','在当前研究看板里'),
+      request+'应该怎么做？',request+'只想咨询。',request+'别建看板。',request+'请发提醒。',
+      '他们刚才说，'+request,'有人说，'+request,'假设'+request,
+      request+'今天先别做。',request+'请修改已有阅读台。']){
+      expect(classify(text,'research'),text).toBeNull()
+    }
+    for(const text of [request+'另做一张作者关系图。',request+'还要统计影响因子。',request+'另查跨刊作品。',
+      request+'只用 Crossref。',request+'对比两本期刊。',request+'不联网。']){
+      expect(begin(text)).toBeUndefined()
+    }
+    expect(begin(request,tools.slice(1))).toBeUndefined()
+  })
+
   it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('distinguishes a shortfall disclosure and a print exclusion from extra journal windows',async()=>{
     const {request,sources}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
     const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

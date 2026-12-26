@@ -14,7 +14,7 @@ import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-p
 import { projectFilingResults } from './workbench-income.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialDownloadContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialDownloadContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -682,6 +682,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         if(tabs)return tabs
         const downloads=initialDownloadContext(request,tools,human.text,views)
         if(downloads)return downloads
+        if(!views.length&&note){
+          const journal=journalDiscoveryContext(request,tools,human.text)
+          if(journal)return journal
+        }
         if(views.length||note)return bindingPlanningContext(request,tools,views,note)
         if(equityBindingScope(human.text))return bindingPlanningContext(request,tools,[],
           '本轮若为沪深个股自选联动，先核对证券身份。首步仅调用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为包含 symbols 数组的 JSON 字符串，代码用小写 sh 或 sz 加六位数字。把所需 1 至 12 只个股放同一批。代码有歧义时先查明。核对后宿主自动提供带最新价、涨跌幅和成交额的可刷新自选表及联动日 K、成交量，勿为这些字段另查历史和财务接口。')
