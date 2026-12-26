@@ -609,6 +609,7 @@ function typeMenuWords(raw: string) {
     // The field itself can head the imperative. Dropping 把 must
     // still leave a named type menu, never just "那个下拉框".
     ?? /^(?:把|将|(?=(?:任务)?类型))((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:切换?[到成]|改[为成]|调整?[到成为]|设(?:置)?[为成]|换成)(\p{Script=Han}{0,4})$/u.exec(words)
+    ?? /^(?:我(?:这边)?(?:得|想|要)(?:看全|看全部),?)?[把将]?((?:任务)?类型),?(?:[这那]个)?下拉(?:框|菜单)?(?:切换?[回到]|换[回成]|改[成为]|调[回到])(全部类型|组件任务|全局任务)$/u.exec(words)
   if (match) return {named:!!match[1], value:match[2]!, phrase:match[1] ? words.replace(match[1],'') : words}
 }
 export function typeMenuPrefix(phrase: string) {
@@ -710,7 +711,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
     return id ? {field:'type',id} : null
   }
   const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
-    .replace(/^(?:(?:哎|诶|嘿|嗯|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
+    .replace(/^(?:(?:哎|诶|嘿|嗯|来|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|办|弄|改|切换?|切过去|换过去))[啊呀]?$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
   const topic = frontedFilter(words)
@@ -722,6 +723,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
     // Require an explicit selector location and a complete display request.
     // A row or a report about the current selection is not a field setter.
     ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)
+    ?? /^(?:[这那]个)?(分类|类别),?(?:咱们?|我们|我)?(?:先|现在|直接|就)(?:用|选[中择]?|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
     ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?项|个))?,?(?:麻烦你?|帮我|给我|请你?)?(?:改|换|调|切换?)(?:一下|下)(?:呀|啊|吧)?,?(?:我(?:这次|这回)?(?:要|用)|就?选[择中]?)([\p{Script=Han}a-zA-Z]{2,5})$/u.exec(words)

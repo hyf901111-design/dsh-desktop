@@ -289,6 +289,22 @@ it('binds a fronted option to its exact selector before accepting a trailing sel
   } finally {await page.close()}
 })
 
+it('checks the visible selector when the speaker appends a demonstrative to a label',async()=>{
+  const {page,run,probe,state}=await fixture('integrations')
+  try{
+    await run('快把分类里技能那项点开','快把分类里技能那项点开')
+    expect((await probe({})).selected?.category).toBe('skills')
+    await run('请把分类里应用这一项选中。','请把分类里应用这一项选中')
+    expect((await probe({})).selected?.category).toBe('apps')
+    for(const peer of ['快把分类里技能那项点开','快把分类里插件那项点开吗','快把分类里插件那项点开再停用',
+      '不要把分类里插件那项点开','他说快把分类里插件那项点开','快把分类里那项点开']){
+      await expect(run('快把分类里插件那项点开',peer),peer).rejects.toThrow()
+      expect((await probe({})).selected?.category,peer).toBe('apps')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('matches a named task filter before the verb without swapping state and type',async()=>{
   const {page,run,probe,state}=await fixture()
   try {
