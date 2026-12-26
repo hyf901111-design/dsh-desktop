@@ -26,6 +26,60 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
   },20000)
   afterAll(async()=>browser?.close())
 
+  const publishedCurve='看美国财政部最近两天公布的美债名义收益率曲线，请按 10 年减 2 年列利差变化，每天刷新。'
+  const releaseWatch='给我个能一直用的看板，每周都要看 GitHub 上 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 SYSTRAN/faster-whisper 最近一次稳定版的发版时间、版本号和距今天数，突出超过 30 天的。不要用 push 时间替代，一天查一次就够了。'
+  it('distinguishes dated publication requests from additional and conflicting series',()=>{
+    const pick=text=>planningBindings(text).views.filter(v=>['treasury-curve','github-releases'].includes(v.id)).map(v=>v.publicData)
+    expect(pick(publishedCurve)[0]).toMatchObject({intervalMinutes:1440,profile:'treasury-curve'})
+    expect(pick(publishedCurve.replace('每天刷新','本次只看一次，固定快照'))[0].intervalMinutes).toBe(0)
+    expect(pick(releaseWatch.replace('一天查一次','每两小时检查一次'))[0]).toMatchObject({intervalMinutes:120,thresholdDays:30})
+    expect(pick('用北京时间看 GitHub 上 ggml-org/whisper.cpp 最近一次稳定版本。只查一次。')[0]).toMatchObject({intervalMinutes:0,timeZone:'Asia/Shanghai'})
+    for(const s of ['不要用美国财政部','用美联储和美国财政部','不用美国财政部','请别采用美国财政部'])expect(pick(publishedCurve.replace('美国财政部',s))).toEqual([])
+    for(const s of ['最近五天','最近一周','最近三个月'])expect(pick(publishedCurve.replace('最近两天',s))).toEqual([])
+    expect(pick(publishedCurve.replace('名义','实际'))).toEqual([])
+    for(const s of ['2 年减 10 年','10 年减 2 年和 30 年减 5 年'])expect(pick(publishedCurve.replace('10 年减 2 年',s))).toEqual([])
+    expect(pick(releaseWatch.replace('不要用','还要看'))).toEqual([])
+    for(const s of ['还要比较最近三次版本','平均有多久发一次','历史版本'])expect(pick(releaseWatch+s)).toEqual([])
+    expect(pick(releaseWatch.replace('超过','至少'))).toEqual([])
+    expect(pick(releaseWatch.replace('SYSTRAN/',''))).toEqual([])
+  })
+
+  async function datedPublication(text,title){
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    const {datedView,checkDatedProgress}=await import('../packages/dsh-research-task-runtime/dated-measurements.js')
+    const [v]=planningBindings(text).views
+    const panel={title,type:v.type,publicData:v.publicData}
+    const receipts={}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},{
+      ...client,query:async(args,signal)=>{
+        const response=await client.query(args,signal)
+        receipts[args.parameters_json]=response
+        return response
+      }
+    })
+    const {data,recipe}=result
+    expect(recipe.intervalMinutes).toBe(1440)
+    const responses=Object.fromEntries(recipe.requests.map(({key,args})=>[key,receipts[args.parameters_json]]))
+    const replay=materializeComponentMapping(recipe.mapping,responses)
+    expect(replay).toEqual(data)
+    checkDatedProgress(data,replay)
+    return {result,view:datedView(data)}
+  }
+
+  it('replays verified dates and release links from the official publication receipts',async()=>{
+    const curve=await datedPublication(publishedCurve,'美国国债收益率')
+    expect(curve.view.kind).toBe('curve')
+    expect(curve.result.data.rows).toHaveLength(14)
+    const release=await datedPublication(releaseWatch,'语音依赖发布')
+    expect(release.view).toMatchObject({kind:'releases',zone:'UTC',limit:30})
+    expect(release.result.data.rows).toHaveLength(3)
+    for(const [i,[name,tag,time,days,over]] of release.result.data.rows.entries()){
+      expect(release.result.data.rowLinks[i]).toBe('https://github.com/'+name+'/releases/tag/'+tag)
+      expect(days).toBe((Date.parse(release.view.today)-Date.parse(time.slice(0,10)))/86400000)
+      expect(over).toBe(days>30?'是':'否')
+    }
+  },60000)
+
   it('places the term selector before the two Treasury dates and keeps the exact curve readable at card widths',async()=>{
     const text=readFileSync(new URL('./fixtures/workbench-yield-comparison.tsv.txt',import.meta.url),'utf8').trimEnd()
     const data=observationComparison(text)

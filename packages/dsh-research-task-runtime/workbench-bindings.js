@@ -235,7 +235,7 @@ function eligibleText(raw,measurement=false){
  // Do not turn a mention in an exclusion, an alternative or an unknown
  // mandatory source into a positive suggestion.
  if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return
- if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref|ScienceDirect|GitHub|npm|USGS|MET Norway|挪威气象局))/iu.test(text))return
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|美国财政部|U\.?S\.?\s+Treasury|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref|ScienceDirect|GitHub|npm|USGS|MET Norway|挪威气象局))/iu.test(text))return
  return text
 }
 
@@ -818,6 +818,14 @@ function planningOptions(raw,observed){
  if(!views.length){
   const note=!observed?.length&&(projectHint(text)||journalHint(text))
   return note?{views,note}:{views}
+ }
+ if(views.length===1&&['treasury-curve','github-releases'].includes(views[0].id)){
+  const view=views[0],curve=view.id==='treasury-curve'
+  const title=curve?'美国国债收益率曲线':'GitHub 稳定版追踪'
+  const card=curve?'期限曲线与 10 年减 2 年利差':'最新稳定版本与发布时间'
+  const plan={title,panels:[{type:'market',binding:view.id,title:card,layout:'wide'}]}
+  return {views,note:view.description+' 若覆盖所需字段，直接调用 research_workbench_create，参数示意 '+JSON.stringify(plan)+
+   '。卡内已有交互视图、原表和来源链接，宿主会执行并校验查询。不要提前查数、另抄快照或重复生成。'}
  }
  if(views.length===1&&views[0].publicData?.requests?.[0]?.source==='sciencedirect-online')
   return {views,note:'只绑定本批出版方明确标记为上线的文章。标题勿承诺足额或全刊覆盖，注明批次和缺口，不用其他日期拼凑篇数。用一个 journal-latest，type="reports"，layout="wide"。题名直达原文，作者索引可切换到共同署名，能在本批文章间跳转，不按同名推断身份。若还需查询批次以外的文章可用其他可靠来源另查。'}

@@ -404,8 +404,64 @@ function hourly(raw,city){
   description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐'+metrics+'，非实测。'}
 }
 
+// Publication date is a different quantity from the last push. Never
+// use repository metadata or a search hit to fill an unspecified name.
+function publishedReleases(text){
+ if(!/GitHub\b/iu.test(text)||!/(?:稳定|正式)(?:版|发布)|stable\s+releases?/iu.test(text)||
+    !/最新|最近(?:一次|一个|的)?|最后一次|上次|距今|latest/iu.test(text)||
+    /变更日志|发布说明|其他发行|历史|近\s*(?:[2-9]|\d{2,}|[两二三四五六七八九十])\s*(?:次|个|版|期|天|年|月)|提交|推送|预发布|预览版|夜间版|候选版|下载量|依赖树|上一个版本|所有版本|历次|历年|版本历史|发布次数|更新频率|平均|中位|星标|分叉|关注数|贡献者|脚本|运行代码|\b(?:stars?|forks?|push(?:ed)?|commits?|pull requests?|issues?|changelogs?|prerelease|nightly|alpha|beta|canary|rc)\b/iu.test(text))return
+ const repos=[]
+ const rest=text.replace(/(?<![\w./@-])([\w.-]{1,80}\/[\w.-]{1,100})(?![\w./-])/gu,(_,name)=>{
+  repos.push(name)
+  return ' '
+ })
+ if(!repos.length||repos.length>6||repos.some(s=>!repoName(s)||s.endsWith('.'))||
+    /[\/@]|以及其他|这些以外|全部仓库|等等|或[者用]|其它|其余|所有项目|不要|排除|不含|不包括|仅限于|非正式|不需要|指定版本|从旧|升序|多页|分别生成|每个.{0,8}单独|只看表格/u.test(rest)||
+    /\b[a-z][\w.-]{1,99}\b/iu.test(rest.replace(/\b(?:GitHub|UTC|stable|latest|releases?|published_at|tag|repo|version|days?)\b/giu,'')))return
+ const thresholds=[...rest.matchAll(/(?:超过|大于|长于|>)\s*(\d{1,4}|[一二两三四五六七八九十]+)\s*[天日]/gu)]
+ const thresholdDays=thresholds.length?Number(intervalAmount(thresholds[0][1])):undefined
+ if(thresholds.length>1||/至少|不超过|小于|以内|以上|以下|不足|及以上|不低于|[≥≤<]|超过|[>]|大于|长于|\d+\s*天/u.test(rest.replace(thresholds[0]?.[0]??'','').replace(/每\s*\d+\s*天/gu,'')))return
+ const timeZone=/北京时间|上海时间|中国时间/u.test(text)?'Asia/Shanghai':'UTC'
+ if(timeZone!=='UTC'&&/UTC/iu.test(text)||/纽约时间|当地时间|伦敦时间|美东/u.test(text))return
+ return {profile:'github-releases',timeZone,thresholdDays,requests:repos.map(repo=>query('github-releases',{repo})),
+  description:repos.join('、')+' · 各仓库首屏 5 条 GitHub Release 内最新的正式数字版本、发布时间、相隔自然日和原始链接。'+
+   (thresholdDays?'标出超过 '+thresholdDays+' 天的项目。':'')}
+}
+
+function treasuryCurve(text){
+ if(!/(?:美国财政部|U\.?S\.?\s+Treasury)/iu.test(text)||!/(?:美债|美国国债|国债|Treasury)/iu.test(text)||
+    !/收益率|利差|yield/iu.test(text)||!/曲线|各期限|全期限|期限结构|利差|curve/iu.test(text)||
+    !/最近|最新|前一(?:期|个?交易日)|今[天日]|每日|每天|跟踪|追踪|最新两期|latest/iu.test(text)||
+    /实际收益率|通胀|通涨|零息|到期收益率预测|远期|久期|债券价格|实时|盘中|收盘价|美联储|拍卖|投标|国库券|预测|基准利率|日内|历史|不使用|不采用|不要用|别用|排除|不含|自定义|换算成|曲率|斜率|蝶式|(?:[三四五六七八九十3-9]|\d{2,})个(?:已公布)?交易日|(?:最近|过去|近)\s*(?:[3-9]|\d{2,}|[三四五六七八九十])\s*(?:个|天|日|周|月|期)|\b(?:bond price|forecast|TIPS|real yields?|spread change alert|SOFR|fed)\b/iu.test(text))return
+ const spread=/(?:10|十)\s*年(?:期)?\s*(?:减去?|[-−–])\s*(?:2|二|两)\s*年(?:期)?|10\s*[yY]\s*[-−–]\s*2\s*[yY]/u
+ if(/利差|基点|倒挂|spread|\bbps?\b/iu.test(text)&&!spread.test(text))return
+ if(/利差|减去?|[-−–]\s*(?:\d|[一二三五七十])|20[0-9]{2}|(?:过去|上周|本月|近一)(?:个?月|周|年|日)/u.test(text.replace(spread,'').replace(/(?:的|期|与|和|看|年|两日|日间|期限)?利差/u,'')))return
+ return {profile:'treasury-curve',requests:[query('treasury-curve',{})],
+  description:'美国财政部最新两个已公布日期的 14 个期限名义国债平价收益率曲线。逐期限定位、日变动基点、10 年减 2 年利差及其变化。'}
+}
+
+function datedOffer(raw,eligible){
+ const normalized=raw.normalize('NFKC').replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
+ const text=normalized.replace(/(?:不要|不用|别用|不要用|禁止使用|不能用|无需)(?:用)?\s*(?:push|推送|提交)(?:\s*(?:日期|时间))?(?:替代|代替|充当)?(?=$|[,。;！!])/giu,'')
+ if(/(?:不|别|禁止|避免|无需|拒绝|除去|排除|去掉|不要用|不允许)(?:再|仅|只|得|能|要|去|用|采用|使用|访问|查看|允许|通过|来自|取自|接入|提供|由|选|从|参考|的|\s)*(?:美国财政部|U\.?S\.?\s+Treasury|GitHub)/iu.test(text))return
+ if(!eligible(text,true)||/附件|来源任选|只读本地|生成文件|离线|导出|下载文件|另[外加做]|通知我|定时推送|报警|提醒我|过去一年|过去\d+|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken|USGS|MET Norway|\bnpm\b/iu.test(text))return
+ const github=/GitHub\b/iu.test(text),us=/美国财政部|U\.?S\.?\s+Treasury/iu.test(text)
+ if(github===us)return
+ // A reading habit is not a second refresh cadence.
+ const cadence=text.replace(/每周(?:都)?(?:会|要|想|需要)?看(?=.{0,340}(?:一天|每天|每日|每[\d一二两三四五六七八九十]+个?小时).{0,6}(?:查|刷新|更新))/gu,'看')
+  .replace(/(?:一天|每日)(?:只)?(?:查询?|检查|刷新|更新)一[遍次回]/gu,'每天刷新一次')
+ const result=us?treasuryCurve(text):publishedReleases(cadence)
+ if(!result)return
+ return {result,cadence}
+}
+
 export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000)return
+ if(/美国财政部|U\.?S\.?\s+Treasury|稳定版|正式版|stable\s+releases?/iu.test(raw)){
+  const dated=datedOffer(raw,eligible)
+  if(dated)return offerPanel(dated.result,measurementInterval(dated.cadence))
+  if(/美国财政部|U\.?S\.?\s+Treasury|GitHub\b/iu.test(raw))return
+ }
  const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC')),observed):undefined
  if(!city&&!namedSource.test(raw))return
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
@@ -439,6 +495,9 @@ export function measurementOffer(raw,eligible,observed){
  const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&
   /地图|震中分布|地理分布/u.test(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
  const cadence=measurementInterval(eventMap?timingText+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
+ return offerPanel(result,cadence)
+}
+function offerPanel(result,cadence){
  if(cadence===null)return
  try{
   const {description,...config}=result

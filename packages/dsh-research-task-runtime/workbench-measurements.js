@@ -1,9 +1,12 @@
+import {curveTable,releaseTable,checkDatedProgress} from './dated-measurements.js'
 import {cityPoint,cityClock,localForecastTimes} from './workbench-city-forecast.js'
 
 // A workbench measurement is an ordinary, inspectable table. The public
 // adapter owns the endpoint, the units and the source identity. Optional
 // visual encodings reference columns by index and never contain observations.
 const specs={
+ 'treasury-curve':{source:'treasury-curve',max:1,minMinutes:60,standard:1440},
+ 'github-releases':{source:'github-releases',max:6,minMinutes:60,standard:1440},
  'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
  'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
  'equity-prices':{source:'tencent-quotes',max:1,minMinutes:1,standard:1},
@@ -36,7 +39,7 @@ export const forecastFields={
 export const hourlyFieldsOf=config=>config.hourlyFields??['air_temperature','wind_speed']
 
 export function measurementPanel(config){
- check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
+ check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields','thresholdDays'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
  const {profile}=config
  const {source:sources,max,minMinutes,standard}=specs[profile]
  const intervalMinutes=config.intervalMinutes??standard
@@ -51,7 +54,9 @@ export function measurementPanel(config){
   check(hourly&&Array.isArray(fields)&&fields.length>0&&fields.length<=3&&unique(fields)&&
     fields.every(key=>typeof key==='string'&&Object.hasOwn(forecastFields,key)),'请选择预报接口提供的逐小时字段，不能重复。')
  }
- const zoned=hourly||profile==='usgs-earthquakes'
+ const releases=profile==='github-releases'
+ if(config.thresholdDays!==undefined)check(releases&&positive(config.thresholdDays)&&config.thresholdDays<=3650,'版本天数阈值应为 1 至 3650 的整数。')
+ const zoned=hourly||profile==='usgs-earthquakes'||releases
  const timeZone=config.timeZone??'UTC'
  check((zoned||config.timeZone===undefined)&&['UTC','Asia/Shanghai'].includes(timeZone),'可指定 UTC 或北京时间，其他时区请保留普通来源任务。')
  check(config.locations===undefined||hourly&&Array.isArray(config.locations)&&config.locations.length===config.requests.length&&
@@ -64,7 +69,11 @@ export function measurementPanel(config){
   let p
   try{p=JSON.parse(r.parameters_json)}catch{throw Error('来源 parameters_json 需为有效的参数对象。')}
   let args
-  if(source==='github-repo'){
+  if(source==='treasury-curve'){
+   check(only(p,[]),'美债曲线只查询最新两个已公布日期。')
+   args={}
+   identities.push(source)
+  }else if(source==='github-repo'||source==='github-releases'){
    check(only(p,['repo'])&&repoName(p.repo),'请填写明确的 GitHub owner/repo。')
    args={repo:p.repo}
    identities.push('git:'+p.repo.toLowerCase())
@@ -95,6 +104,7 @@ export function measurementPanel(config){
  })
  check(unique(identities)&&ranges.size<=1,'同一对比不能重复对象或混用统计窗口。')
  return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),
+  ...(config.thresholdDays?{thresholdDays:config.thresholdDays}:{}),
   ...(config.hourlyFields?{hourlyFields:[...config.hourlyFields]}:{}),...(zoned?{timeZone}:{})}
 }
 
@@ -283,8 +293,8 @@ function hourlyForecast(samples,locations,local,keys){
 }
 
 export function measurementProjection(panel,settings,responses){
- const repositoryIds=['github-repositories','repository-packages'].includes(settings.profile)?
-  responses.filter((_,i)=>settings.requests[i]?.source==='github-repo').map(r=>r.records[0]?.repositoryId):undefined
+ const repositoryIds=['github-repositories','github-releases','repository-packages'].includes(settings.profile)?
+  responses.filter((_,i)=>['github-repo','github-releases'].includes(settings.requests[i]?.source)).map(r=>r.records[0]?.repositoryId):undefined
  const mapping={version:1,type:panel.type,variant:'table',title:panel.title,
   observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{})}}
  const keyed=Object.fromEntries(responses.map((v,i)=>['q'+i,v]))
@@ -303,7 +313,9 @@ export function measurementRows(mapping,results){
   return {r,p:JSON.parse(parameters_json)}
  })
  const local=timeZone==='Asia/Shanghai'
- const view=profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
+ const view=profile==='treasury-curve'?curveTable(samples[0]):
+  profile==='github-releases'?releaseTable(samples,repositoryIds,local,settings.thresholdDays):
+  profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):
   profile==='equity-prices'?priceRows(samples[0]):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
@@ -314,6 +326,7 @@ export function measurementRows(mapping,results){
 // Pin identity across renames; avoid moving on-screen windows backwards
 // when a cache or provider returns an older edition.
 export function assertObservationProgress(prior,next){
+ checkDatedProgress(prior,next)
  const a=prior.exploration,b=next.exploration
  if(!a||!b)return
  if(b.published&&a.published)

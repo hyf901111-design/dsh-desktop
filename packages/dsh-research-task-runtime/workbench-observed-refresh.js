@@ -15,7 +15,7 @@ import {fixedPeriod,panelTimeScope,scopeText as textOf} from './workbench-refres
 const rollingPublicSources=new Map([
  ['ecb-fx',1440],['tencent-quotes',1],['tencent-history',60],['kraken-ticker',1],['kraken-candles',5],
  ['coinbase-ticker',1],['coinbase-candles',5],['met-weather',60],['usgs-earthquakes',15],
- ['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
+ ['treasury-curve',1440],['github-releases',1440],['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
 ])
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 const unknownDay='来源未提供数据时点'
