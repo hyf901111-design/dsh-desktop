@@ -1575,6 +1575,24 @@ it('never applies a rejected selection and requires the whole replacement on the
     expect(action).toHaveBeenCalledTimes(1)
     expect(action.mock.calls[0]![0]).toMatchObject({text:'点击插件标签',local:'点击插件标签',binding})
     action.mockClear()
+    const retract='技能哎说岔了我是想让你选择插件'
+    const corrected='技能，哎说岔了，我是想让你选择插件。'
+    await speak(retract,corrected)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action.mock.calls[0]![0]).toMatchObject({text:'点击插件标签',local:'点击插件标签',binding})
+    action.mockClear()
+    await speak('插件爱说差了麻烦你换到技能','插件爱说。差了，麻烦你换到技能。')
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action.mock.calls[0]![0]).toMatchObject({text:'点击技能标签',local:'点击技能标签',binding})
+    action.mockClear()
+    for(const peer of ['技能，哎说岔了','技能，哎说岔了，插件','应用，哎说岔了，我是想让你选择插件',
+      '技能，哎说岔了，我是想让你选择应用','同事提到'+corrected,corrected+'取消',corrected+'然后停用','']){
+      await speak(retract,peer)
+      if(peer)await speak(peer,retract)
+      expect(action,peer).not.toHaveBeenCalled()
+    }
+    await speak(retract,corrected,()=>show(targets))
+    expect(action).not.toHaveBeenCalled()
     for(const peer of [heard.replace('技能','应用'),heard.replace('插件','应用'),heard.replace('插件','技能'),
       heard.replace('立刻',''),heard.replace('我不','我'),heard+'算了',heard+'请再点应用',
       heard+'可以吗','同事说'+heard,'我不选技能','我没有选技能','点击技能标签','']){

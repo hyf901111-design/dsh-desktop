@@ -370,15 +370,24 @@ function sameSelector(field: string, from: string, to: string) {
 const refusal = new RegExp('^(?:我)?不' + selectVerb + noun + tabSuffix +
   '[,，]?(?:我要你|请你?|帮我|给我|替我|请帮我)?(?:立即|马上|立刻|现在|直接|改为)?' +
   selectVerb + noun + '((?:[这那](?:一|个)?)?类|分类|类别|标签页?|选项卡|页签|[这那]一栏)?(?:吧|就好|就行)?$', 'u')
+// A bare name may be abandoned before the first selection verb.
+// Require a complete retraction and a directed request for a different
+// visible option. Do not treat a second name alone as consent to switch.
+const correctedName = new RegExp('^' + noun + tabSuffix +
+  '(?:哎|诶|爱|啊|嗯)?(?:我)?(?:说[错反岔差]了|口误了?)' +
+  '(?:我(?:是)?(?:想|要)让你|我让你|请你?|麻烦你?|帮我|请帮我|现在|还是|直接)' +
+  selectVerb + noun + '((?:[这那]个)?(?:分类|类别|标签页?|页签|选项卡))?' + finish + '$','u')
+
 export function replacementSelection(raw:string){
   if(raw.length>64||/[\r\n?？]/u.test(raw))return
   const text=raw.toLowerCase().replace(/ /gu,'').replace(/[。!！]$/u,'')
-  const parts=refusal.exec(text)
+  const words=text.replace(/[，,]/gu,'').replace(/说。(?=[错反岔差]了)/u,'说')
+  const parts=refusal.exec(text)??correctedName.exec(words)
   if(!parts)return
   const [,from,to,role='']=parts
   const chosen=sameSelector(role.includes('类')?'分类':'页签',from!,to!)
   if(!chosen||(!role&&to==='全部')||text.includes('分类')&&chosen.page!=='integrations')return
-  return {page:chosen.page,words:revisionWords(text),
+  return {page:chosen.page,words:revisionWords(words),
     before:'点击'+labels.get(from!)!.value+'标签',after:'点击'+chosen.value+'标签'}
 }
 
