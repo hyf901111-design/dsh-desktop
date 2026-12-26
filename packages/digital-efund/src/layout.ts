@@ -1,4 +1,4 @@
-import { automaticDesks } from '../tools/seating.mjs'
+import { automaticDesks, deskIds, officeRows } from '../tools/seating.mjs'
 
 // All coordinates are metres. Forward is local +Z for both a chair and its occupant.
 export type Point = { x: number; z: number }
@@ -7,7 +7,10 @@ export type Place = Point & { id: string; kind: Activity; yaw: number; door: Poi
 const pi = Math.PI
 export const places: Place[] = []
 function add(kind: Activity, id: string, x: number, z: number, yaw: number, side = 0, seat = 0) {
-  const turn = (side * pi) / 2,
+  // At the narrower window desks, stand diagonally into the aisle.
+  // A purely sideways step lands inside a seated neighbour's clearance.
+  const angle = kind === 'work' && windowColumns.includes(x) ? pi / 2 + 0.46 : pi / 2
+  const turn = side * angle,
     dist = seat ? (side ? 0.715 : 0.729) : 0
   const door = { x: x + dist * Math.sin(yaw + turn), z: z + dist * Math.cos(yaw + turn) }
   const place = { id, kind, x, z, yaw, door, turn, seat }
@@ -29,35 +32,36 @@ export const bays = [-0.404, 3.916, 8.476] as const
 export const rearOffset = bays[2] - bays[1]
 export const workEnd = halfZ + rearOffset
 export const returnWall = -0.825
-export const deskColumns = [1.789, 3.595, 6.235, 8.014, 9.79]
+// The pillar separates the two aisle desks from four window desks. The
+// latter continue along the return wall, beyond the orchid planter.
+const windowColumns = [6.023, 7.359, 8.695, 10.031]
+export const deskColumns = [1.789, 3.595, ...windowColumns]
 export const deskDepth = 1.197
-export const desks: Place[] = []
 for (const [row, z] of bays.entries())
-  for (const side of [-1, 1])
+  for (const side of [-1, 1]) {
+    const ids = officeRows[2 * row + (side > 0 ? 1 : 0)]
     for (const [i, x] of deskColumns.entries()) {
-      const id = 'd' + desks.length
+      const id = ids[i]
       if (i === 0) {
         const facesWindow = row === 1 ? side < 0 : side > 0
-        desks.push(
-          facesWindow
-            ? add('work', id, 1.357, z + side * 0.724, pi / 2, side, 0.502)
-            : add('work', id, 1.781, z + side * 1.65, side > 0 ? pi : 0, side, 0.502),
-        )
-      } else
-        desks.push(
-          add('work', id, x, z + side * deskDepth, side > 0 ? pi : 0, (i === 0 || i === 4 ? 1 : -1) * side, 0.502),
-        )
+        if (facesWindow) add('work', id, 1.357, z + side * 0.724, pi / 2, side, 0.502)
+        else add('work', id, 1.781, z + side * 1.65, side > 0 ? pi : 0, side, 0.502)
+      } else {
+        const exit = i === deskColumns.length - 1 ? side : -side
+        add('work', id, x, z + side * deskDepth, side > 0 ? pi : 0, exit, 0.502)
+      }
     }
-// Beyond the orchid planter, three more stations back onto the white wall.
-// The separate corner office opens only onto the short service corridor.
-export const wallRow = [6.213, 7.995, 9.777].map((x, i) =>
-  add('work', 'd' + (desks.length + i), x, 6.833 + rearOffset, 0, i === 2 ? -1 : 1, 0.502),
+  }
+export const wallRow = windowColumns.map((x, i) =>
+  add('work', officeRows[bays.length * 2][i], x, 6.833 + rearOffset, 0, i === windowColumns.length - 1 ? -1 : 1, 0.502),
 )
-desks.push(...wallRow)
 export const director = add('work', 'director', 4.414, -6.986, 0, 1, 0.502)
-desks.push(director)
+// Keep accessories and saved home positions keyed to the original desks.
+const workSeats = new Map(places.map(p => [p.id, p]))
+export const desks = deskIds.map(id => workSeats.get(id)!)
 export const directorDoor = { x: 8.582, z: -5.49, width: 1.17 }
 export const deskFrames = desks.map(({ x, z, yaw }) => ({
+  width: windowColumns.includes(x) ? 1.31 : 1.756,
   x: x + Math.sin(yaw) * (deskDepth - 0.421),
   z: z + Math.cos(yaw) * (deskDepth - 0.421),
   yaw: yaw + pi,
@@ -116,8 +120,8 @@ export function distance(a: Point, b: Point) {
 }
 export type Block = [number, number, number, number]
 const blocks: Block[] = [
-  ...deskFrames.map(({ x, z, yaw }) =>
-    Math.abs(Math.cos(yaw)) > 0.99 ? ([x, z, 0.882, 0.429] as Block) : ([x, z, 0.429, 0.882] as Block),
+  ...deskFrames.map(({ x, z, yaw, width }): Block =>
+    Math.abs(Math.cos(yaw)) > 0.99 ? [x, z, width / 2 + 0.004, 0.429] : [x, z, 0.429, width / 2 + 0.004],
   ),
   [boardroom.x, boardroom.z, 1.963, 0.764],
   [windowBench.x, windowBench.z, windowBench.width / 2, windowBench.depth / 2],

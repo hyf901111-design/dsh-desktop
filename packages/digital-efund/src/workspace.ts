@@ -59,11 +59,14 @@ function taskLight(k: Kit) {
   hood.cyl(0, -0.073, 0, 0.105, 0.013, 0xffdf8e, s.light, 1, 12, 3)
 }
 
-function place(k: Kit, i: number) {
+function place(k: Kit, i: number, width: number) {
   // The screen faces local +Z. The timber edge and writing mat align with the aisle.
   const s = k.surfaces
-  const f = k.at(0, 0.81, 0)
-  const two = [0, 1, 2, 4, 6, 7, 9, 11, 13, 16, 17, 18, 21, 22, 24, 27, 29, 31].includes(i)
+  // Scale the desktop accessories about the keyboard, keeping the seated
+  // typing position and the height of the worktop the same for both sizes.
+  const scale = width / 1.756
+  const f = k.at(0, 0.81, 0.168 * (1 - scale), 0, scale)
+  const two = [0, 1, 2, 4, 6, 7, 9, 11, 13, 16, 17, 18, 21, 22, 24, 27, 29, 31, 33, 36, 38].includes(i)
   if (i === 4) {
     // Window-end engineer station, two small displays below the wide top one.
     f.box(-0.111, 0.411, -0.271, 0.052, 0.813, 0.056, iron, s.metal)
@@ -122,7 +125,7 @@ function place(k: Kit, i: number) {
   }
   // Lockable pedestal, on alternating ends of the pods.
   if (i % 3 !== 1 && i !== 15) {
-    const a = i % 3 === 0 ? -0.664 : 0.664
+    const a = (width / 2 - 0.214) * (i % 3 === 0 ? -1 : 1)
     k.shadow(a, 0, 0, 0.96, 1.07)
     k.round(a, 0.342, 0.016, 0.403, 0.619, 0.648, 0.027, 0xdde1d6)
     for (let j = 0; j < 3; j++) {
@@ -234,35 +237,36 @@ export function chairJacket(k: Kit, i: number) {
 }
 function workStation(k: Kit, i: number) {
   const s = k.surfaces
-  const w = 1.756
-  k.shadow(0, 0, 0, 2.512, 1.681)
+  const w = deskFrames[i].width
+  const half = w / 2
+  k.shadow(0, 0, 0, w + 0.756, 1.681)
   for (const sign of sides) {
-    const t = k.at(sign * 0.776, 0, 0)
+    const t = k.at(sign * (half - 0.102), 0, 0)
     t.box(0, 0.039, 0, 0.098, 0.057, 0.764, white, s.paint)
     t.box(0, 0.248, 0, 0.091, 0.426, 0.087, white)
     t.box(0, 0.582, 0, 0.078, 0.362, 0.078, 0xd6dbd9)
     t.box(0, 0.727, 0, 0.092, 0.075, 0.662, white)
   }
-  k.box(0, 0.697, 0, 1.554, 0.082, 0.078, white)
+  k.box(0, 0.697, 0, w - 0.202, 0.082, 0.078, white)
   k.box(0, 0.779, 0, w, 0.049, 0.829, 0xd3af83, s.wood)
   k.box(0, 0.808, 0, w, 0.008, 0.829, 0xf2dcb5, s.wood)
   const divider = i % 6 === 3 ? 0x919699 : i % 2 ? 0xb6b2a9 : 0xc5bfb1
   if (!wallRow.includes(desks[i])) {
-    k.round(0, 1.076, -0.407, 1.752, 0.661, 0.03, 0.014, divider, s.fabric)
-    k.box(-0.532, 1.351, -0.387, 0.431, 0.102, 0.023, 0xf3f2e9)
+    k.round(0, 1.076, -0.407, w - 0.004, 0.661, 0.03, 0.014, divider, s.fabric)
+    k.box(0.346 - half, 1.351, -0.387, 0.431, 0.102, 0.023, 0xf3f2e9)
     if (![0, 6, 9, 11, 15, 17, 18, 20, 21, 22, 27].includes(i)) {
       const sign = desks[i].yaw === PI ? -1 : 1
-      k.round(0.87 * sign, 1.074, -0.041, 0.028, 0.649, 0.743, 0.014, divider, s.fabric)
+      k.round((half - 0.008) * sign, 1.074, -0.041, 0.028, 0.649, 0.743, 0.014, divider, s.fabric)
     }
   } else {
     // The last row faces the plain illuminated wall, without raised fabric screens.
-    k.box(0, 0.631, -0.389, 1.723, 0.221, 0.025, 0xcfcec8)
-    if (desks[i] === wallRow[0]) stack(k.at(-0.661, 0.819, -0.181), 5)
+    k.box(0, 0.631, -0.389, w - 0.033, 0.221, 0.025, 0xcfcec8)
+    if (desks[i] === wallRow[0]) stack(k.at(0.217 - half, 0.819, -0.181), 5)
   }
-  k.box(-0.552, 0.761, 0.394, 0.129, 0.037, 0.058, 0x303438)
-  place(k, i)
+  k.box(0.326 - half, 0.761, 0.394, 0.129, 0.037, 0.058, 0x303438)
+  place(k, i, w)
   if (i % 3 === 1 || i === 15) {
-    const t = k.at(-0.609, 0, -0.049)
+    const t = k.at(0.269 - half, 0, -0.049)
     t.round(0, 0.236, 0, 0.227, 0.457, 0.469, 0.011, 0x262929)
     t.box(0, 0.35, 0.235, 0.196, 0.026, 0.011, 0x1a1b1a)
     t.box(0, 0.282, 0.237, 0.028, 0.022, 0.011, 0x5098b5)
@@ -272,7 +276,7 @@ function workStation(k: Kit, i: number) {
     cup(k.at(-0.376, 0.818, -0.029), 0xc8dd99)
   }
   if (i === 0 || i === 11 || i === 27) {
-    const p = k.at(0.621, 0.812, 0.156, 0.21, 1, -0.527)
+    const p = k.at(half - 0.257, 0.812, 0.156, 0.21, 1, -0.527)
     p.round(0, 0.078, 0.012, 0.195, 0.181, 0.05, 0.018, 0xd6d6d0)
     p.round(-0.106, 0.086, 0.034, 0.064, 0.211, 0.063, 0.02, 0x303235)
     for (let j = 0; j < 9; j++)

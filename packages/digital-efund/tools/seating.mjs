@@ -1,7 +1,19 @@
 // Stable ids shared by the 3D scene, the admin floor plan and the directory.
 // Meeting capacity is smaller than the number of physical desks.
 export const layoutId = 'efund-v1'
-export const deskIds = [...Array.from({ length: 33 }, (_, i) => 'd' + i), 'director']
+// Physical order from the aisle to the windows. The extra column beside
+// the pillar is appended in storage, so saved assignments keep their IDs.
+export const officeRows = [
+  ['d0',  'd1',  'd33', 'd2',  'd3',  'd4'],
+  ['d5',  'd6',  'd34', 'd7',  'd8',  'd9'],
+  ['d10', 'd11', 'd35', 'd12', 'd13', 'd14'],
+  ['d15', 'd16', 'd36', 'd17', 'd18', 'd19'],
+  ['d20', 'd21', 'd37', 'd22', 'd23', 'd24'],
+  ['d25', 'd26', 'd38', 'd27', 'd28', 'd29'],
+                ['d39', 'd30', 'd31', 'd32'],
+]
+export const deskIds = [...officeRows.flat().sort((a,b) => +a.slice(1) - +b.slice(1)), 'director']
+const extraLabels = ['A11', 'A12', 'B11', 'B12', 'C11', 'C12', 'D04']
 export const automaticDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map(i => 'd' + i)
 export const floorCapacity = automaticDesks.length
 export const maxFloor = 100
@@ -45,6 +57,7 @@ export function deskLabel(id) {
   if (dining) return ({booth:'卡',table:'桌',rail:'窗'})[dining[1]] + (+dining[2]+1) + dining[3].toUpperCase()
   if (id === 'director') return '独立'
   const index = deskIds.indexOf(id)
+  if (index >= 33) return extraLabels[index - 33]
   return 'ABCD'[Math.floor(index / 10)] + String(1 + index % 10).padStart(2, '0')
 }
 
