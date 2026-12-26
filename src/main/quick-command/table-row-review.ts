@@ -4,7 +4,7 @@ import type { TableRequest } from './table-request'
 // 镇一行 or 镇银行 can be part of a real name. Treat a disagreement
 // about this boundary as unresolved until the complete audio, both
 // transcripts and the current, oriented sheet have all been checked.
-const address = /^((?:请你?|帮我|给我|替我|麻烦你?|我想要|赶紧|快点?)?[把将])(\p{Script=Han}{2,18}?)(这[一1]行|镇[一1]行|镇银行)的(\p{Script=Han}{2,18}?)(改[为成到]|设[为成]|调到)([零一二三四五六七八九十两百千\d]{1,10})[。.!]?$/u
+const address = /^((?:请(?:你|帮忙|帮我)?|帮我|给我|替我|帮忙|麻烦(?:你|帮忙|帮我)?|我想要|赶紧|快点?)?[把将])(\p{Script=Han}{2,18}?)(这[一1]行|镇[一1]行|镇银行)的(\p{Script=Han}{2,18}?)(改[为成到]|设[为成]|调到)([零一二三四五六七八九十两百千\d]{1,10})[吧呀啊]?[。.!]?$/u
 
 function assignment(text: string) {
   if (!text || text.length > 96) return

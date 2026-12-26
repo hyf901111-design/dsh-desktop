@@ -4924,6 +4924,39 @@ it.each([false,true])('retains both the spoken courtesy and physical axis until 
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('keeps the edit preface and spoken record classifier through a live cell check, rotated %s',async rotated=>{
+  const table=[['网点','调拨量','销售额'],['金桥',56,73],['文苑',15,64]]
+  const sheet=spokenMatrix(table,rotated)
+  const axis=rotated?'列':'行'
+  const framed='我正在编辑表格，把文苑那'+axis+'的调拨量改成152。'
+  const marker='帮我把金桥这条记录的销售额直接设为86。'
+  const called='嘿，马上把文苑这个销售额调到98啊。'
+  await sheet.say(framed,framed.replace('，','').replace('152','一百五十二'))
+  expect(await sheet.say('文苑的调拨量是多少')).toContain('152')
+  await sheet.say(marker,marker.replace('86','八十六'))
+  expect(await sheet.say('金桥的销售额是多少')).toContain('86')
+  await sheet.say(called,called.replace('，','').replace('98','九十八'))
+  expect(await sheet.say('文苑的销售额是多少')).toContain('98')
+  expect(sheet.model).not.toHaveBeenCalled()
+  const before=sheet.snapshot()
+  for(const peer of [framed.replace('文苑','金桥'),framed.replace('那','这'),framed.replace('调拨量','销售额'),
+    framed.replace('152','153'),framed.replace('编辑','查看'),framed.replace('。','吗？'),framed+'算了别动']){
+    await expect(sheet.say(framed,peer),peer).rejects.toThrow()
+  }
+  for(const phrase of [framed.replace(axis,rotated?'行':'列'),framed.replace('编辑','检查'),
+    '对方说'+called,marker.replace('。','行不行？'),'先别改，'+marker.replace('86','88')]){
+    await sheet.say(phrase).catch(()=>{})
+    expect(sheet.snapshot()).toEqual(before)
+  }
+  for(const [label,text]of [['金桥这条记录',marker],['马上把文苑',called],['编辑表格把文苑',framed]] as const){
+    const other=spokenMatrix([...table,[label,32,78]],rotated),old=other.snapshot()
+    await expect(other.say(text),text).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const double=spokenMatrix(table.map((row,i)=>[...row,i?34:'销售额直接']),rotated)
+  await expect(double.say(marker)).rejects.toThrow()
+})
+
 it.each([false,true])('checks conversational record markers against complete live names before writing, rotated %s',async rotated=>{
   const table=[['门店','销量','预订量'],['新街',16,9],['东城',22,18]]
   const f=spokenMatrix(table,rotated)

@@ -94,7 +94,7 @@ export function deniedWork(text:string) {
   if(/(?:(?<![分特类识区鉴辨性])别|勿|不必|不准|请勿|先不)(?:再|去|帮我|给我|替我|在.{0,8})?(?:添|新增|加|建|补|写|填|放|画|做|算|插入|创建|生成|替换|修改|移动|调整|撤销)/u.test(action.replace(/[，,。]/gu,'')))return true
   // 我正在 normally introduces narration. Allow only a complete
   // located assignment here, keeping all vetoes inside the command.
-  if (/^我正在看表格?呢/u.test(action)) {
+  if (/^我正在(?:看表格?呢|(?:改|修改|填|编辑)表格?呢?)/u.test(action)) {
     const plan = tableRequest(text)
     if (plan?.kind === 'numbers' && plan.locationCue) return incidental.test(action.slice(3))
   }

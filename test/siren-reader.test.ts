@@ -550,6 +550,23 @@ describe('Siren numeric veto', () => {
     }
   })
 
+  it('requires the same complete polite request on a disputed row and stops on a different field or digit',async()=>{
+    const device='麻烦帮忙把金桥镇银行的发货量改成124吧'
+    const hosted='麻烦帮忙把金桥这一行的发货量改成124吧。'
+    const spoken=hosted.replace('124吧','一百二十四')
+    for(const witness of [spoken,spoken.replace('麻烦帮忙',''),spoken.replace('金桥','银桥'),spoken.replace('发货','到货'),
+      spoken.replace('四','八'),spoken+'别动',spoken.replace('。','吗？')]){
+      const turn=new ChoiceAudio()
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>witness)}
+      turn.push(Buffer.alloc(6400),6400)
+      turn.observe('local',device)
+      await turn.amountConflict(reader,device,live)
+      expect(turn.rowConfirmed(device,hosted),witness).toBe(witness===spoken)
+      expect(turn.rowConfirmed(device,hosted.replace('124','142'))).toBe(false)
+      expect(reader.decode).toHaveBeenCalledOnce()
+    }
+  })
+
   it('keeps an earlier disputed row, operand or stop as a veto even during late recognition', async () => {
     const device = '把溪口镇一行的访问量改成436'
     const cloud = '把溪口这一行的访问量改成436。'
