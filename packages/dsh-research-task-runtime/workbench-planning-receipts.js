@@ -15,6 +15,25 @@ export const quoteGuide=args=>guide(args,quoteGuides)
 export const publicDataGuide=args=>guide(args,publicGuide)
 export const componentGuide=args=>guide(args,components)
 
+// Repeated reads have separate call IDs even when the source store
+// retains only the newest response. Match each original turn/step first.
+export function planningReceipt(call,events){
+ const {callId,step,turn}=call.data
+ if(!callId||!Array.isArray(events)||!events.includes(call))return
+ const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
+ if(hits.length!==1||hits[0].data.step!==step||hits[0].data.turn!==turn||hits[0].data.error||
+    events.indexOf(hits[0])<=events.indexOf(call))return
+ const original=hits[0].data.message
+ if(original.role!=='user'||original.source?.kind!=='tool'||!original.id||original.content?.length!==1)return
+ const result=original.content[0]
+ if(result?.type!=='tool-result'||result.toolCallId!==callId||result.isError!==false||result.error||
+    result.content?.length!==1||result.content[0]?.type!=='text')return
+ try{
+  const source=expandBusinessEvidence(JSON.parse(result.content[0].text))
+  return {original,source}
+ }catch{return}
+}
+
 // Projection is confined to the outbound planning request. Preserve
 // durable evidence, tool identities and the actual user's original words.
 // Any missing, ambiguous or changed receipt restores the entire request.
@@ -26,24 +45,20 @@ export function projectPlanningResults(request,calls,events,messageId,project){
  if(start<0||messages[start].id!==messageId)return request
  const next=messages.slice(),seen=new Set()
  for(const call of calls){
-  const {callId,step,turn}=call.data
-  if(!callId||seen.has(callId)||!events.includes(call))return request
+  const {callId}=call.data
+  if(seen.has(callId))return request
   seen.add(callId)
-  const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
-  if(hits.length!==1||hits[0].data.step!==step||hits[0].data.turn!==turn||hits[0].data.error||
-     events.indexOf(hits[0])<=events.indexOf(call))return request
-  const original=hits[0].data.message
+  const receipt=planningReceipt(call,events)
+  if(!receipt)return request
+  const {original,source}=receipt
   const indexes=messages.flatMap((m,i)=>m.source?.callId===callId?[i]:[])
   if(indexes.length!==1||indexes[0]<=start)return request
   const i=indexes[0],m=messages[i]
   if(m.role!=='user'||m.source?.kind!=='tool'||!m.id||m.id!==original.id||
      m.content?.length!==1||!isDeepStrictEqual(m.content,original.content))return request
   const result=m.content[0]
-  if(result.type!=='tool-result'||result.toolCallId!==callId||result.isError!==false||
-     result.content?.length!==1||result.content[0].type!=='text')return request
   try{
    const args=typeof call.data.arguments==='string'?JSON.parse(call.data.arguments):call.data.arguments
-   const source=expandBusinessEvidence(JSON.parse(result.content[0].text))
    const summary=project(args,source,call)
    if(!summary)return request
    next[i]={...m,content:[{...result,content:[{type:'text',text:JSON.stringify(summary)}]}]}

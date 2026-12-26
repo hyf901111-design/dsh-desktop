@@ -275,6 +275,40 @@ it.runIf(staleEvidence)('rechecks every grant on a saved failed binding without 
  await engine.dispose()
 })
 
+const repeatedEvidence=process.env.EWORK_VERIFY_FUND_REPEATED
+it.runIf(repeatedEvidence&&creationTrace)('accepts repeated authorized calendar results only when both original receipts agree',async()=>{
+ const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence(repeatedEvidence)
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const plan=prior=>fundPlanningContext({messages},schemas,request,{reader,catalog,now,reads,observed,events:prior,messageId})
+ const repeated=reads.filter(r=>r.data.name===name&&JSON.parse(r.data.arguments).api_name==='trade_cal')
+ expect(repeated).toHaveLength(2)
+ expect(observed.filter(x=>x.args.api_name==='trade_cal')).toHaveLength(1)
+ const original=JSON.stringify(events)
+ const ready=plan(events)
+ expect(ready?.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ expect(ready.system).toContain('fund-close')
+ expect(JSON.stringify(ready.messages).length).toBeLessThan(JSON.stringify(messages).length)
+ expect(JSON.stringify(events)).toBe(original)
+ for(const read of repeated){
+  const result=events.find(t=>t.type==='tool/result'&&t.data.message.source.callId===read.data.callId)
+  expect(result).toBeDefined()
+  expect(plan(events.filter(t=>t!==result))).toBeUndefined()
+  expect(plan([...events,result])).toBeUndefined()
+  const interrupted=structuredClone(result)
+  interrupted.data.message.content[0].isError=true
+  expect(plan(events.map(t=>t===result?interrupted:t))).toBeUndefined()
+  const missing=structuredClone(result)
+  const data=missing.data.message.content[0].content[0]
+  const calendar=JSON.parse(data.text)
+  calendar.records.pop()
+  data.text=JSON.stringify(calendar)
+  expect(plan(events.map(t=>t===result?missing:t))).toBeUndefined()
+ }
+})
+
 const marketPage=process.env.EWORK_VERIFY_FUND_MARKET_PAGE
 it.runIf(marketPage&&creationTrace)('keeps unrelated market pagination out of named ETF rows, planning context and scheduled reads',async()=>{
  const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence(marketPage)
