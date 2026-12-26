@@ -77,7 +77,12 @@ function amendment(turn: Turn, post?: Amendment, say?: ReturnType<typeof timelin
       return '<div class="change"><b>' + esc(a?.name) + esc(by) + '</b>' + esc(e.brief) + '</div>'
     })
     .join('')
-  if (say) return say({ at: post.at, text: post.text, changes: edited })
+  if (say) return say({
+    at: post.at,
+    text: post.text,
+    changes: edited,
+    caption: '第 ' + (post.revision + 1) + ' 轮 · ' + (edited ? '调整分工' : '补充要求'),
+  })
   return (
     '<div class="amendment"><div class="caption"><strong>我</strong><span>第 ' +
     (post.revision + 1) +
@@ -92,6 +97,10 @@ function amendment(turn: Turn, post?: Amendment, say?: ReturnType<typeof timelin
     '</div></div>'
   )
 }
+function meetingMemo(minutes: string) {
+  const body = minutes.replace(/^\s*会议要点\s*[:：]\s*(?=\S)/u, '')
+  return '<div class="memo"><strong>会议要点</strong><div>' + esc(body) + '</div></div>'
+}
 function history(job: Task, say?: ReturnType<typeof timeline>) {
   if (!job.past?.length) return ''
   const older = job.past
@@ -100,30 +109,24 @@ function history(job: Task, say?: ReturnType<typeof timeline>) {
       const talk = discussion(turn)
         .filter((p) => p.answer)
         .sort(byTime)
-      const result =
-        turn.discussion && turn.parts.some((p) => p.answer)
-          ? '<details data-item="past-' +
-            i +
-            '"><summary>当轮交付</summary>' +
-            turn.parts.map((p) => entry(p, true)).join('') +
-            '</details>'
-          : ''
+      const handoffs = turn.discussion && turn.parts.some((p) => p.answer)
+        ? '<strong>成员交付</strong>' + turn.parts.map((p) => entry(p, true)).join('')
+        : ''
+      const record =
+        (turn.minutes ? meetingMemo(turn.minutes) : '') +
+        handoffs +
+        (turn.summary
+          ? '<div class="memo"><strong>协作成果</strong><div>' + esc(turn.summary) + '</div></div>'
+          : '')
       return (
         '<div class="older" data-turn="' +
         i +
         '">' +
         who +
         talk.map((p) => (say ? groupSpeech(say, p, job.created) : entry(p, false))).join('') +
-        (turn.minutes
-          ? '<div class="memo"><strong>当轮要点</strong><div>' + esc(turn.minutes) + '</div></div>'
-          : '') +
-        result +
-        (turn.summary
-          ? '<details data-item="report-' +
-            i +
-            '"><summary>当轮汇总</summary><div class="words">' +
-            esc(turn.summary) +
-            '</div></details>'
+        (record
+          ? '<details data-item="past-' + esc(job.id) + '-' + i + '"><summary>第 ' +
+            (i + 1) + ' 轮记录</summary>' + record + '</details>'
           : '') +
         '</div>'
       )
@@ -289,7 +292,7 @@ export function transcript(
   const contributions = job.parts.filter((p) => p.answer).length
   const error = (text?: string) => (text ? `<p class="caution">${esc(text)}</p>` : '')
   const memo = job.minutes
-    ? `<div class="memo"><strong>会议要点</strong><div>${esc(job.minutes)}</div></div>`
+    ? meetingMemo(job.minutes)
     : error(job.minutesError)
   if (tab === 'discussion') {
     const quiet = talk.filter(

@@ -522,8 +522,9 @@ export function mountChat(
       const delegated = draft.intent === 'delegate'
       const notice = draft.intent === 'notice'
       const broadcast = !!draft.audience
+      const action = draft.mode === 'meeting' ? '参会' : draft.mode === 'split' ? '分工' : '回应'
       if (desktop) title = delegated ? '委派给我的分身' : broadcast
-        ? '和大家说 · ' + draft.audience!.length + ' 位'
+        ? '和大家说 · ' + (notice ? '仅通知' : draft.parts.length + ' 位' + action)
         : '指定回应 · ' + draft.parts.length + ' 位'
       if (!desktop && !single && count > 2) tools = button('pick', '选择成员')
       const shared = draft.parts.some((p) => !p.agent.mine)
@@ -567,7 +568,7 @@ export function mountChat(
         ? '<label class="delegate-help"><input type="checkbox" id="help" '+(draft.help ? 'checked' : '')+'>' +
           '<span>'+(draft.consult ? '请 ' : '需要时可请 ')+esc(displayName(helper))+' 协助<small>只发一个改写后的问题，所属用户可见。</small></span></label>' : ''
       const scope = meeting
-        ? '先讨论，再向已回复的成员发送要点和分工。每人最多收到两条消息，所属用户可见。'
+        ? '本轮先讨论，再给已回复的成员分工。每人最多收到两条消息，所属用户可见。'
         : shared
           ? (draft.intent === 'mention' && draft.mode === 'same' ? '由你的分身发言，只请指定成员回应。' :
             draft.mode === 'same' && group ? '把同一问题分别发给每位成员。' : group ? '按分工直接发送任务。' : '') + '所属用户可见对应会话。'
@@ -575,7 +576,7 @@ export function mountChat(
       const disclosure = delegated
         ? '指令仅交给自己的分身，不朗读。分身会用自己的话回应。'
         : notice ? '仅记入本次会话，不请求回复，不消耗模型额度。'
-        : (broadcast ? (group ? '只请下列成员执行。' : '只请这位同事回应。') : '') +
+        : (broadcast && !group ? '只请这位同事回应。' : '') +
             scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
       const label = delegated ? '交给分身' : notice ? '发布通知' : meeting ? '开会并共享要点' :
         broadcast ? '发送' : (single || draft.parts.length === 1) ? '确认发送' : '发送给 ' + draft.parts.length + ' 位'
