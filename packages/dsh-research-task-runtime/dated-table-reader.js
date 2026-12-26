@@ -1,3 +1,4 @@
+import {literatureTable} from './literature-table-reader.js'
 import {fundNavTable} from './fund-nav-reader.js'
 import { dailyQuotes } from './daily-quote-reader.js'
 import { datedView } from './dated-measurements.js'
@@ -15,6 +16,8 @@ export function enhanceDatedTable(html){
  let model
  try{model=JSON.parse(encoded)}catch{return html}
  if(model?.version==='21m-20260923-v1'&&model.data){
+  const papers=literatureTable(html,encoded,model)
+  if(papers!==html)return papers
   const calendar=tradingCalendar(html,encoded,model)
   if(calendar!==html)return calendar
   const nav=fundNavTable(html,encoded,model)
