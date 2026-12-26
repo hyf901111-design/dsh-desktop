@@ -202,12 +202,13 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
   return align => {
     if(!active)return false
     if(align===true)position(currentRow(),column,true)
-    // In an integrated workbench the tab bar, price readout and table
+    // In a workbench the tab bar, price readout and table
     // disclosure vary with the selected date and available width. Measure
     // their actual space, including the two map borders, instead of
     // reserving a fixed footer or counting the current scroll displacement.
     let space=window.innerHeight-map.getBoundingClientRect().top-89,edges=0
-    if(document.body.hasAttribute('data-reading-integrated')&&map.clientHeight){
+    if(map.clientHeight&&(document.body.hasAttribute('data-reading-integrated')||
+        getComputedStyle(figure).getPropertyValue('--workbench-fit-chart').trim()==='1')){
       const rect=map.getBoundingClientRect()
       space=window.innerHeight-document.body.getBoundingClientRect().height+map.clientHeight
       if(getComputedStyle(map).boxSizing==='border-box')edges=rect.height-map.clientHeight

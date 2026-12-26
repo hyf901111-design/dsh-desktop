@@ -14,7 +14,8 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const horizontal = ['horizontal','lollipop','dumbbell'].includes(kind);
   const stacked = ['stackedArea','stackedBar','percentBar'].includes(kind);
   const percent = kind === 'percentBar';
-  const w = Math.max(280, width), h = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50, Math.min(240, availableHeight)) : Math.max(160, Math.min(240, availableHeight));
+  const minimumHeight = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50) : 160;
+  const w = Math.max(280, width), h = Math.max(minimumHeight, Math.min(240, availableHeight));
   const glyphWidth=c=>/[MW@%]/u.test(c)?11:/[\x00-\x7f]/u.test(c)?6.8:11;
   const textWidth=text=>Array.from(text).reduce((width,c)=>width+glyphWidth(c),0);
   const right=16,top=16,bottom=30;
@@ -46,7 +47,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   if (high===low) high=low+1;
   // Five stable grid nodes keep saved interaction routes intact. Round the
   // display domain outwards to readable steps; never round the observations.
-  const datedTrend=['line','step'].includes(kind)&&spec.labels.every(label=>
+  const datedTrend=['line','step','dumbbell'].includes(kind)&&spec.labels.every(label=>
     /^(?:19|20|21)\d{2}(?:年(?:第?[一二三四1-4]季度|\d{1,2}月)?|[-/]\d{1,2}(?:[-/]\d{1,2})?|[- ]?Q[1-4])?$/iu.test(label));
   const scaledBars=['bar','groupedBar','stackedBar'].includes(kind)&&
     (low<0&&high>0||spec.asOf||spec.unit||spec.detailRows);
@@ -188,7 +189,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
     }
   }
   const elements=[...axes,...groups,cursor,...hits,...observations];
-  return {markup:elements.map(serialize).join(''),elements,width:w,height:h,horizontal,categoryStart:horizontal?top:left,categorySize:(horizontal?ph:pw)/n};
+  return {markup:elements.map(serialize).join(''),elements,width:w,height:h,minimumHeight,horizontal,categoryStart:horizontal?top:left,categorySize:(horizontal?ph:pw)/n};
 }
 
 export function cartesianChartRuntime(spec, geometry) {
@@ -398,16 +399,14 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       if(value.textContent!==literal){value.title=literal;value.setAttribute('aria-label',literal)}
       const percent=spec.variant==='percentBar'?' ('+(total?raw/total*100:0).toFixed(1)+'%)':'';
       const suffix=(unit&&raw!==null?' '+unit:'')+percent;
-      if(dated){
-        const marker=document.createElement('span'),label=document.createElement('span'),amount=document.createElement('span');
-        marker.className='chart-break';
-        marker.textContent=' · ';
-        label.className='chart-name';
-        label.textContent=seriesNames[i]+' ';
-        amount.className='chart-amount';
-        amount.append(value,suffix);
-        field.append(marker,label,amount);
-      }else field.append(' · '+seriesNames[i]+' ',value,suffix);
+      const marker=document.createElement('span'),label=document.createElement('span'),amount=document.createElement('span');
+      marker.className='chart-break';
+      marker.textContent=' · ';
+      label.className='chart-name';
+      label.textContent=seriesNames[i]+' ';
+      amount.className='chart-amount';
+      amount.append(value,suffix);
+      field.append(marker,label,amount);
       fields.push(field);
     }
     readoutContent.replaceChildren(...fields);
@@ -473,7 +472,9 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     // here instead of feeding the newly enlarged iframe back into the plot.
     // This also keeps the tabs in place when switching between detail panels.
     const expanded=document.body.dataset.componentReadingTabs==='expanded'||!tabBar&&document.querySelector('body>details[open]');
-    size=geometry(spec,lastWidth,visible,expanded?240:lastHeight-chrome);svg.setAttribute('viewBox',`0 0 ${size.width} ${size.height}`);svg.style.height=size.height+'px';svg.replaceChildren(...size.elements.map(mount));labelComparison();describe();
+    size=geometry(spec,lastWidth,visible,expanded?240:lastHeight-chrome);svg.setAttribute('viewBox',`0 0 ${size.width} ${size.height}`);svg.style.height=size.height+'px';svg.replaceChildren(...size.elements.map(mount));
+    if(size.horizontal)svg.setAttribute('data-minimum-plot-height',String(size.minimumHeight));
+    labelComparison();describe();
   };
   const select=i=>{
     const next=Math.max(0,Math.min(spec.labels.length-1,i));

@@ -152,6 +152,51 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+body[data-chart-template] figure:has(svg.template-chart){--workbench-fit-chart:1}
+/* Leave the tab strip clear when an undated comparison places its legend
+   on the same row. A narrow card can give the legend its own full row. */
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-context .comparison-switch):not(:has(>.chart-dates,.chart-exceptions)){
+ grid-template-columns:minmax(0,auto) minmax(0,1fr)!important;column-gap:10px!important
+}
+body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-context .comparison-switch):not(:has(>.chart-dates,.chart-exceptions))::before{
+ content:"";display:block;grid-area:2/1/3/-1;height:1px;background:var(--sherlock-border);margin-block:2px 5px
+}
+body[data-chart-template]:not([data-reading-mounted]) figure[data-comparison]:not(:has(>.chart-dates))>.chart-context{grid-column:1/-1!important}
+body[data-chart-template]:not([data-reading-mounted]) .chart-context:has(.comparison-switch){min-width:0;gap:4px 12px!important}
+
+/* Non-calendar series need a visible category. Keep each amount with its
+   unit, and let a long series label wrap inside its own column. */
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout:has(.chart-amount){
+ margin:6px 0 4px!important;border-radius:0!important;padding:6px 8px!important
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-amount){
+ display:flex;width:100%;flex-wrap:wrap;align-items:stretch;gap:5px 0
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content .chart-break{display:none}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category{
+ align-self:center;overflow-wrap:anywhere;padding-right:10px;max-width:36%
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-series:has(.chart-amount){
+ display:flex;flex:1 1 86px;align-items:baseline;flex-wrap:wrap;gap:1px 6px;min-width:0;
+ justify-content:space-between;padding-inline:10px;border-left:1px solid var(--sherlock-border);overflow-wrap:anywhere
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-series:last-child{padding-right:0}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-name{font-size:11px;color:var(--sherlock-muted)}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-amount{font-variant-numeric:tabular-nums;text-wrap:balance}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-amount strong{font-size:13px}
+@media(max-width:548px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
+  flex-direction:column;align-items:center;text-align:center;justify-content:flex-start;padding-inline:4px
+ }
+}
+@media(max-width:335px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-category{
+  flex-basis:100%;max-width:none
+ }
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
+  flex-basis:78px
+ }
+}
 /* Let a dated, standalone chart put modes and the actual observation
    selector on one baseline. Composed charts own their own date control. */
 body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates){

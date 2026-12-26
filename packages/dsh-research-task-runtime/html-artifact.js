@@ -720,10 +720,12 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       // The original plot and matrix share the analysis tab bar. They
       // must report their own height too, even after a taller/shorter
       // reading. The intrinsic target uses width, never the previous tab.
-      const originalChart = workbench && document.body.matches('[data-chart-template][data-reading-integrated][data-reading-mounted]:not([data-reading-active])') &&
+      // Both the original chart beside reading tabs and an independent
+      // non-calendar chart can be much shorter than the planner's estimate.
+      const originalChart = workbench && document.body.matches('[data-chart-template][data-reading-mounted]:not([data-reading-active])') &&
         document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot;
       if (workbench && (originalChart || document.body.matches('[data-chart-template]:not([data-reading-mounted])'))) {
-        const figure=document.querySelector(originalChart ? 'body>figure' : 'body>figure:has(>.chart-dates)');
+        const figure=document.querySelector('body>figure:has(svg.template-chart)');
         const plot=figure?.querySelector('svg.template-chart');
         const grid=figure?.querySelector('.comparison-map');
         if (figure && plot) {
@@ -733,7 +735,8 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             // space to keep every category readable.
             const measured=plot.getBoundingClientRect().height;
             const expanded=document.body.dataset.componentReadingTabs==='expanded';
-            const plotHeight=measured>240?measured:expanded?240:Math.max(176,Math.min(240,Math.round(figure.clientWidth*.4)));
+            const minimum=Math.min(measured,Number(plot.getAttribute('data-minimum-plot-height'))||0);
+            const plotHeight=measured>240?measured:expanded?240:Math.max(176,minimum,Math.min(240,Math.round(figure.clientWidth*.4)));
             bottom=document.body.getBoundingClientRect().height+plotHeight-measured;
             intrinsicMetrics=true;
           }else if(grid&&visible(grid)){
