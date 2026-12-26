@@ -115,6 +115,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  }
  if(!authored&&!found.includes('where')&&!found.includes('map')){
   if(clock&&found.includes('trace')&&found.length>2)base=['trace']
+  // The common trace already gives a dated conversion for every
+  // currency. Keep a suggested single-line chart as a separate tab.
+  if(layout.fixing&&!layout.tabs&&found.length===2&&found.includes('trace')&&found.includes('focus'))
+   base=['trace']
   if(!temporal&&['age','order','ratio'].includes(found[0]))base=[cols[0]]
   else if(!temporal&&d.record&&!geo&&found.includes('matrix')&&found.includes('scatter'))
    base=[cols.find(t=>['matrix','scatter'].includes(kind(t)))+common]

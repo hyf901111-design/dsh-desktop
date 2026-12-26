@@ -609,7 +609,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
   proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
  const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
-  original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
+  fixing:!!joined,original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
  })
  const defaults=plan[0].rows
  const namedViews=Number.isInteger(plan[0].place)?model.reading.tabs:undefined
@@ -2061,6 +2061,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
+    fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames}:undefined,
     mini,fullTrace,traceFocus:!sliced()&&!rangeOpen?(all,index)=>{
      fullTrace=all
      if(index!==undefined)choose(person,index)
@@ -2356,16 +2357,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     panel.parentElement.before(footer)
    const table=panel?.querySelector('table')
    const toggle=footer?.querySelector('.component-reading-toggle')
-   const rows=table?.tBodies[0]?.rows.length,columns=table?.tHead?.rows[0]?.cells.length
-   if(toggle&&rows&&columns){
-    toggle.dataset.sourceRows=String(rows)
-    toggle.dataset.sourceColumns=String(columns)
-   }
    if(sharedDate&&connectRows){
     const day=sharedNames&&joined&&conversion?
      (pane,reveal)=>conversion(pane,reveal,stamps,initial.series,joined,visitRow):undefined
     markSource=connectRows(stamps,sharedNames?initial.series:undefined,visitRow,day)
     markSource?.(from+current,person)
+   }
+   const rows=table?.tBodies[0]?.rows.length,columns=table?.tHead?.rows[0]?.querySelectorAll('th:not([hidden])').length
+   if(toggle&&rows&&columns){
+    toggle.dataset.sourceRows=String(rows)
+    toggle.dataset.sourceColumns=String(columns)
    }
    if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}
    sendDate()

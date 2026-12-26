@@ -3991,8 +3991,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const [panel]=plan.panels
     expect(panel.prompt).toBe('variant: line；'+title)
     expect(panel.publicData.observations).toBe(30)
-    const reading=panelComposition(panel,text)
-    expect(reading.rows).toEqual(['trace'])
+    expect(panelComposition(panel,text).rows).toEqual(['trace'])
+    // The live planner also returned this nested suggestion. Reopen it
+    // without losing its observation count or plotting USD twice.
+    const proposed={...panel,compose:['trace | focus']}
+    const reading=panelComposition(proposed,text)
+    expect(panelComposition(proposed,text+'并排放置对比图和单项走势。').together).toBe(true)
     const receipts={}
     const result=await preparePublicDataPanel({...panel,reading},{
       ...client,query:async(args,signal)=>{
@@ -4022,10 +4026,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     await verify(result,async(f,model)=>{
       const host=f.locator('[data-reading-composition]')
       expect(await host.locator('[data-key=trace-0]').isVisible()).toBe(true)
+      expect(await host.locator('.trace-slot').count()).toBe(1)
+      expect(await host.locator('.focus-slot').count()).toBe(0)
+      expect(await host.locator('[data-key=angle-focus]').count()).toBe(1)
+      expect(await f.locator('.component-reading-toggle').getAttribute('data-source-columns')).toBe(String(model.detailColumns.length))
+      const trace=host.locator('.trace-fixings')
+      expect(await trace.locator('button').count()).toBe(3)
+      const cursor=host.locator('.trace-reader')
+      for(const [key,j] of [['Home',0],['ArrowRight',1],['End',29]]){
+        await cursor.press(key)
+        expect(await cursor.getAttribute('aria-valuenow')).toBe(String(j+1))
+        for(const [i,{amount,currency}] of amounts.entries()){
+          const entry=trace.locator('button').nth(i)
+          await entry.click()
+          expect(await entry.getAttribute('aria-pressed')).toBe('true')
+          expect(await entry.innerText()).toContain(amount+' '+currency)
+          expect(await entry.locator('.converted').textContent()).toBe((amount*cross(currency,j)).toFixed(4))
+          expect(await entry.locator('.relative').textContent()).toBe((model.series[i].values[j]>0?'+':'')+model.series[i].values[j].toFixed(4)+'%')
+          const leg=await host.locator('.trace-basis').textContent()
+          expect(leg).toContain('EUR/CNY '+quoted('CNY',j))
+          expect(leg).toContain('EUR/'+currency+' '+quoted(currency,j))
+          expect(leg).toContain(labels[0])
+        }
+        expect(await trace.evaluate(node=>{
+          const rows=[...node.children]
+          const stops=row=>[...row.children].filter(c=>c.offsetWidth).map(c=>Math.round(c.getBoundingClientRect().right))
+          return rows.every(n=>n.scrollWidth<=n.clientWidth+1&&stops(n).join()===stops(rows[0]).join())
+        })).toBe(true)
+      }
       await host.locator('[data-key=angle-heat]').click()
       await host.locator('[data-key=heat-2-14]').click()
       expect(await host.locator('.dated-body').count()).toBe(3)
       await f.locator('button.component-reading-toggle').click()
+      const source=f.locator('table[data-dated-rows]')
+      expect(await source.locator('thead th:visible').count()).toBe(model.detailColumns.length)
+      const order=source.locator('thead th:visible').nth(4).locator('button')
+      await order.click()
+      const cells=source.locator('tbody tr').first().locator('td:visible')
+      const firstIndex=labels.indexOf(await cells.nth(0).textContent())
+      expect(firstIndex).toBeGreaterThanOrEqual(0)
+      expect(Number(await cells.nth(4).textContent())).toBe(model.detailRows[firstIndex][4])
       await f.locator('button[data-source-day]').click()
       const calendar=f.locator('.source-calendar'),fixing=f.locator('.source-fixing')
       expect(await calendar.locator('select').inputValue()).toBe(labels[14])

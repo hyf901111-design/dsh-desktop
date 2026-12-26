@@ -132,6 +132,45 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-grid.context-lines{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
  .trace-delta{display:none}
 }
+.trace-grid.trace-fixings{
+ grid-template-columns:minmax(104px,1fr) minmax(96px,1.02fr) minmax(110px,1.1fr) minmax(98px,.97fr);
+ border-top:1px solid var(--rule)
+}
+.trace-fixings .reading-label{border-radius:0;gap:8px;border-bottom:1px solid var(--rule);padding:7px 6px}
+.trace-fixings div.reading-label{color:var(--muted);font-size:12px}
+.trace-fixings button[aria-pressed=true]{box-shadow:inset 2px 0 var(--plot-color)}
+.trace-fixings .converted{font-weight:600}
+.trace-fixings .leg{color:var(--muted)}
+.trace-fixings .relative{font-variant-numeric:tabular-nums}
+.trace-fixings .series-label{font-weight:530}
+.trace-fixings .series-label .name-local{color:var(--muted);font-size:12px}
+.trace-fixing-note,.trace-basis{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+ gap:3px 10px;text-wrap:pretty}
+.trace-fixing-note{font-size:12px;margin-bottom:2px}
+.trace-fixing-note b{font-weight:600;font-size:14px}
+.trace-fixing-note .asof,.trace-basis{color:var(--muted)}
+.trace-basis{padding:7px 6px 0;font-size:12px}
+.trace-basis .legs{display:flex;flex-wrap:wrap;gap:1px 12px}
+.trace-basis .legs span+span{border-inline-start:1px solid var(--rule);padding-inline-start:12px}
+@container (width<542px){
+ .trace-fixings .name-local{display:none}
+}
+@container (width<448px){
+ .trace-grid.trace-fixings{grid-template-columns:minmax(0,1.06fr) minmax(0,1.12fr) minmax(0,1fr)}
+ .trace-fixings .leg{display:none}
+ .trace-fixings .reading-label{font-size:12px;gap:5px;padding-inline:4px}
+ .trace-fixings .series-label{gap:4px}
+ .trace-fixings .series-label svg{width:14px}
+ .trace-basis{font-size:11px;padding-inline:4px}
+}
+@container (width<310px){
+ .trace-fixings div.reading-label{font-size:11px}
+ .trace-fixings .reading-label{font-size:11px;gap:3px}
+ .trace-fixings .series-label svg{width:11px}
+ .trace-fixing-note b{font-size:13px}
+ .trace-basis .legs{gap:2px 8px}
+ .trace-basis .legs span+span{padding-inline-start:0;border:none}
+}
 .series-label{display:flex;align-items:center;gap:7px}
 .series-label svg{flex:none}
 .row .context{grid-column:1/-1;flex:1 0 100%;text-align:left;order:5;font-size:12px;margin-top:3px;color:var(--muted)}
@@ -514,11 +553,42 @@ export function drawObservation(p,part,ctx){
  reader.addEventListener('pointerleave',()=>{hover.hidden=true;hide()})
  reader.addEventListener('click',e=>{if(e.detail)set(person,locate(e))})
  reader.addEventListener('keydown',navigate)
+ // The rates passed by the chart have been reconciled against all
+ // source dates. A brushed window retains the original reference day.
+ const fx=ctx.fixing
+ if(fx){
+  const leader=s.ranked[0]
+  const tied=s.ranked.filter(r=>r.level===leader.level)
+  const best=leader.level===0?'持平':withUnit(leader.level,d.unit)
+  const winner=fx.items[leader.i].currency
+  const money=fx.names?.[winner]||winner
+  const allEqual=tied.length===s.people.length
+  const note=el(group,'div','trace-fixing-note')
+  const caption=allEqual?(leader.level?'相同涨跌':'与期初持平'):tied.length>1?'并列最高':money+(leader.level>0?'领涨':leader.level<0?'跌幅最小':'持平')
+  el(note,'b','',caption+(leader.level?' '+best:''))
+  el(note,'span','asof',d.ticks[current]+' · 折合人民币')
+  group.prepend(note)
+ }
  const readout=el(group,'div','trace-labels')
  const table=el(readout,'div','trace-grid')
  const columns=d.clock?measures:[d]
  const commonUnit=!d.clock&&columns.length===1&&d.unit?.length>=3
- if(columns.length===1&&!d.clock)table.classList.add('one-value')
+ if(fx){
+  table.classList.add('trace-fixings')
+  const top=el(table,'div','reading-label')
+  el(top,'span','','外币金额')
+  el(top,'span','leg','每单位（元）')
+  el(top,'span','','折合（元）')
+  el(top,'span','','较期初')
+  const {currency,prices}=fx.items[person]
+  const {numerator,denominator}=prices[fx.index]
+  const basis=el(readout,'div','trace-basis')
+  const legs=el(basis,'div','legs')
+  el(legs,'span','','EUR/CNY '+numerator)
+  if(currency!=='EUR')el(legs,'span','','EUR/'+currency+' '+denominator)
+  el(basis,'span','','期初 '+fx.basis)
+ }
+ if(!fx&&columns.length===1&&!d.clock)table.classList.add('one-value')
  // A high-volume series can flatten the rest on the shared axis.
  // In that case add independent profiles to the actual value readout.
  const details=commonUnit&&span>=4&&s.people.length>=2&&s.people.length<=8&&
@@ -551,6 +621,22 @@ export function drawObservation(p,part,ctx){
   const swatch=vec(item,'svg',{width:18,height:12,viewBox:'0 0 18 12','aria-hidden':true})
   if(totals)vec(swatch,'rect',{x:3,y:1,width:12,height:10,rx:1,fill:paint(r.i)})
   else vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
+  if(fx){
+   const {currency,amount,prices}=fx.items[r.i]
+   const {display,numerator,denominator}=prices[fx.index]
+   const perUnit=numerator/denominator
+   const amountText=display.toFixed(display<.1?6:4)
+   const unitText=perUnit.toFixed(perUnit<.1?8:6)
+   const percent=(r.level>0?'+':'')+r.level.toFixed(4)+'%'
+   row.style.setProperty('--plot-color',paint(r.i))
+   el(item,'span','',amount+' '+currency)
+   if(fx.names?.[currency])el(item,'span','name-local',fx.names[currency])
+   el(row,'span','leg',unitText)
+   el(row,'b','converted',amountText)
+   el(row,'span','relative',percent)
+   named(row,d.ticks[current]+'，'+amount+' '+currency+' 折合 '+display+' 元，'+r.name+' '+unitText+'，较 '+fx.basis+' '+percent)
+   continue
+  }
   el(item,'span','',r.name)
   let detail=''
   if(details){

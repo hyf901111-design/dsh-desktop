@@ -14,6 +14,17 @@ export function connectDatedRows(stamps,series,visit,mountDay){
  // if every original literal in that column agrees with the source.
  const linked=series?.map((item,i)=>rows.every((row,j)=>
   row.cells[i+1]?.textContent===String(item.values[j]??'—')))
+ // Keep the sortable column indexes on saved charts. The ECB detail
+ // payload repeats each plotted percentage under its basis-qualified
+ // name. Suppress only an exact, fully reconciled duplicate in this view.
+ if(mountDay&&linked?.every(Boolean)){
+  const labels=[...head.rows[0].cells].map(c=>c.dataset.columnLabel??c.textContent.trim())
+  for(const [i,item] of series.entries()){
+   const col=labels.indexOf(item.name+' 较期初（%）')
+   if(col<=series.length||!rows.every(row=>row.cells[col]?.textContent===row.cells[i+1].textContent))continue
+   for(const row of [head.rows[0],...rows])row.cells[col].hidden=true
+  }
+ }
  const jump=rows.map((row,i)=>{
   const button=document.createElement('button')
   button.type='button'
@@ -27,6 +38,7 @@ export function connectDatedRows(stamps,series,visit,mountDay){
  })
  const sheet=document.createElement('style')
  sheet.textContent=`@layer ework-workbench.ework-workbench{
+  body table[data-dated-rows] :is(th,td)[hidden]{display:none!important}
   body table[data-dated-rows] button.source-date{
    display:block!important;min-height:20px!important;width:100%!important;margin:0!important;
    padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;
