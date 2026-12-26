@@ -1014,7 +1014,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await change.click()
         await control('ledger-b').selectOption('1')
       }
-      for(const size of [230,285,312,385,width]){
+      for(const size of [230,285,312,385,521,381,width]){
         await page.setViewportSize({width:size,height:416})
         // Preserve complete names when they fit. On narrow cards keep a
         // single left-aligned strip, with a separate right-aligned time group.
@@ -1024,11 +1024,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           if(!timing||!buttons.length)return false
           const bounds=bar.getBoundingClientRect(),a=buttons[0].getBoundingClientRect()
           const dates=timing.getBoundingClientRect()
+          // Once abbreviated, the controls must fit on the same line,
+          // stay distinguishable and retain the full accessible names.
+          const labels=buttons.map(b=>{
+            const shortened=parseFloat(getComputedStyle(b).fontSize)===0
+            if(!shortened)return b.textContent||b.title
+            if(!b.title||b.getAttribute('aria-label')!==b.title)return ''
+            return getComputedStyle(b,'::before').content
+          })
+          if(labels.some(s=>!s||s==='none')||new Set(labels).size!==buttons.length)return false
+          if(size===521&&timing.children.length<=6&&buttons.length<=6&&Math.abs(dates.top-a.top)>2)return false
           return Math.abs(a.left-bounds.left)<1&&Math.abs(dates.right-bounds.right)<1&&
             buttons.every(b=>{
               const v=b.getBoundingClientRect()
               return Math.abs(v.top-a.top)<2&&v.height>=28&&v.width>=28&&
-               (size<312||!b.dataset.brief||parseFloat(getComputedStyle(b).fontSize)>0)
+               (size<312||!b.dataset.brief||parseFloat(getComputedStyle(b).fontSize)>0||Math.abs(dates.top-a.top)<2)
             })&&bounds.bottom>=dates.bottom+3&&bar.scrollWidth<=bar.clientWidth+1
         },size)).toBe(true)
         const years=host.locator('.ledger-years:visible button')
@@ -3385,6 +3395,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const cursor=matched.find(q=>q.i!==far.i)
       const slot=scrub.locator('i').nth(cursor.i)
       const initial=await state()
+      for(const w of [417,495,521,538,552]){
+        await page.setViewportSize({width:w,height:660})
+        await expect.poll(()=>host.locator('.matched-cloud').evaluate(el=>{
+          const box=s=>el.querySelector(s).getBoundingClientRect()
+          const plot=box('.matched-plot svg'),axes=box('.matched-fields')
+          return axes.left-plot.right>=8&&axes.top<plot.bottom&&axes.bottom>plot.top&&
+            plot.width>=205&&el.scrollWidth<=el.clientWidth+1&&el.clientHeight<430&&
+            box('.matched-facts').bottom<box('.matched-strip').top
+        })).toBe(true)
+      }
+      expect(await state()).toEqual(initial)
+      await page.setViewportSize({width,height:416})
       if(width<400){
         await page.setViewportSize({width:312,height:321})
         const plot=control('matched-plot')

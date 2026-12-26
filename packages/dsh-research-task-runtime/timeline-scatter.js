@@ -1,12 +1,11 @@
 export const samePeriodStyle=`
 .matched-cloud{
- display:grid;grid-template-columns:minmax(236px,1.05fr) minmax(226px,1fr);
+ display:grid;grid-template-columns:minmax(212px,1.05fr) minmax(202px,1fr);
  gap:10px clamp(14px,3.5cqi,48px);align-items:center;overflow-wrap:anywhere
 }
 .matched-plot{margin:auto;width:min(100%,clamp(206px,100vh - 82px,318px))}
-@container reading (min-width:521px) and (max-width:690px){
+@container reading (min-width:461px) and (max-width:690px){
  .matched-plot{width:min(100%,clamp(190px,100vh - 115px,318px))}
- .matched-details{gap:7px}
 }
 .matched-plot svg{display:block;width:100%;overflow:visible;font:12px/1 var(--sherlock-font-sans)}
 .matched-plot .matched-dot{cursor:pointer}
@@ -21,8 +20,10 @@ export const samePeriodStyle=`
 .matched-legend,.matched-facts,.matched-periods,.matched-raw{color:var(--muted);font-size:12px}
 .matched-legend{justify-content:center;margin-top:2px}
 .matched-legend::before{content:'';width:19px;border-top:1px dashed currentColor}
-.matched-details{display:grid;align-content:center;gap:11px;margin-right:clamp(0px,2.5cqi,44px)}
-@container reading (min-width:521px){
+.matched-details{display:grid;align-content:center;gap:11px}
+@container reading (min-width:461px){
+ .matched-details{padding-inline-start:clamp(10px,2.3cqi,26px);border-inline-start:1px solid var(--rule)}
+ .matched-facts{border-top:1px solid var(--rule);padding-top:7px}
  .time-range:not(:empty)+.analysis .matched-plot{width:min(100%,clamp(188px,100vh - 142px,318px))}
  .time-range:not(:empty)+.analysis .matched-details{gap:7px}
  .time-range:not(:empty)+.analysis .matched-details .matched-metric{padding-block:2px}
@@ -40,18 +41,19 @@ export const samePeriodStyle=`
 .matched-title>span::before{content:'';display:inline-block;border-radius:50%;width:8px;height:8px;vertical-align:1px;margin-right:4px;background:var(--ink)}
 .matched-metric select{width:100%;min-width:0}
 .matched-metric strong{font-size:clamp(16px,2.6cqi,22px);font-weight:570}
-.matched-fields .square{grid-area:1/2;place-self:center;width:30px;height:30px;color:var(--muted);border:1px solid var(--rule)}
+.matched-fields .square{grid-area:1/2;place-self:center;width:30px;height:30px;color:var(--action)}
 .matched-fields .square svg{width:16px;height:16px}
-.matched-peak{display:inline-block;min-height:26px;background:var(--wash);color:var(--sherlock-text);padding:4px 7px;font-size:12px}
+.matched-peak{display:inline-block;min-height:27px;background:transparent;color:var(--sherlock-text);padding:4px 7px;font-size:12px}
 .matched-peak:not([aria-current]){color:var(--action)}
-.matched-peak[aria-current]{box-shadow:inset 0 -2px var(--primary)}
+.matched-peak[aria-current]{color:var(--action);background:var(--wash)}
 .matched-insight:has([data-preview]) .matched-jumps{display:none}
 .matched-insight strong{display:inline-block;max-width:100%}
 .matched-facts strong{color:var(--sherlock-text);font-size:14px;font-weight:600;margin-left:5px}
-.matched-raw summary{cursor:pointer;width:fit-content}
+.matched-raw{order:1}
+.matched-raw summary{cursor:pointer;width:fit-content;min-height:25px;padding:3px 0}
 .matched-raw[open] :is(div,p){margin:4px 0 0;user-select:text}
 .matched-raw p{color:var(--sherlock-text)}
-.matched-scrub{padding-top:9px;border-top:1px solid var(--rule)}
+.matched-scrub{padding-top:6px;border-top:1px solid var(--rule)}
 .matched-periods{line-height:1.45}
 .matched-strip{display:flex;position:relative;cursor:crosshair;isolation:isolate;touch-action:pan-y;align-items:stretch;height:44px;margin:4px 0}
 .matched-strip::before{content:'';position:absolute;inset:50% 0 auto;height:1px;background:var(--rule);z-index:-1}
@@ -60,7 +62,7 @@ export const samePeriodStyle=`
 .matched-strip i[data-preview]{outline-color:var(--sherlock-text)}
 .matched-strip i::before{content:'';position:absolute;inset:var(--y) 8% auto;min-height:1px;height:var(--h);background:var(--paint);border-radius:1.5px}
 .matched-strip i[data-gap]::before{inset:calc(50% - 2px) 24% auto;height:5px;background:var(--rule);transform:rotate(-40deg)}
-@container(max-width:520px){
+@container reading (width<461px){
  .matched-cloud{grid-template-columns:minmax(0,1fr);gap:6px}
  .matched-details{display:contents}
  .matched-plot{width:min(100%,clamp(214px,56vh,262px))}
@@ -82,23 +84,36 @@ export const samePeriodStyle=`
  .matched-peak{padding-inline:4px}
  .matched-insight strong{font-size:14px}
 }
-/* Give the plot its own square beside the readings in a short pane.
-   Keep the finding and the key at full width, not inside either rail. */
-@media(max-height:468px){
- @container(min-width:250px) and (max-width:520px){
-  .matched-cloud{grid-template-columns:minmax(0,1fr) clamp(93px,35cqi,144px);gap:3px 10px}
+/* In a short pane or when both axes fit beside the square, place
+   the findings above them and keep the date strip at full width. */
+@media(max-height:468px),(min-width:342px){
+ @container reading (min-width:250px) and (width<461px){
+  .matched-cloud:has(.matched-dot){grid-template-columns:minmax(0,1fr) clamp(93px,35cqi,156px);gap:5px 10px}
   .matched-cloud:has(.matched-dot) .matched-plot{display:contents}
-  .matched-plot svg{grid-area:2/1;max-width:clamp(146px,100vh - 151px,234px);place-self:center}
-  .matched-fields{grid-area:2/2;grid-template-columns:minmax(0,1fr);justify-items:start;gap:6px}
+  .matched-plot svg{grid-area:2/1;max-width:clamp(146px,100vh - 151px,284px);place-self:center}
+  .matched-cloud:has(.matched-dot) .matched-fields{grid-area:2/2;grid-template-columns:minmax(0,1fr);justify-items:start;gap:6px;border-inline-start:1px solid var(--rule);padding-inline-start:clamp(6px,3cqi,16px)}
   .matched-fields .matched-metric{max-width:100%;gap:0}
   .matched-title{gap:0 5px}
-  .matched-fields .square{grid-area:2/1;place-self:start;display:flex;align-items:center;width:auto;height:28px;gap:5px;padding:2px 8px;color:inherit}
-  .matched-fields .square::after{content:'互换';font-size:12px}
-  .matched-cloud :is(.matched-insight,.matched-facts,.matched-legend,.matched-scrub,.matched-raw){grid-column:1/-1}
-  .matched-legend{grid-row:3}
-  .matched-facts{grid-row:4;border-bottom:none;padding:3px 0}
-  .matched-raw summary{padding:3px 0}
+  .matched-cloud:has(.matched-dot) .matched-fields .square{grid-area:2/1;place-self:start;display:flex;align-items:center;width:auto;height:28px;gap:5px;padding:2px 0}
+  .matched-cloud:has(.matched-dot) .matched-fields .square::after{content:'互换';font-size:12px}
+  .matched-cloud:has(.matched-dot) :is(.matched-insight,.matched-facts,.matched-legend,.matched-scrub,.matched-raw){grid-column:1/-1}
+  .matched-cloud:has(.matched-dot) .matched-legend{grid-row:3}
+  .matched-cloud:has(.matched-dot) .matched-facts{grid-row:4;border-bottom:none;padding:3px 0}
  }
+}
+/* Let the axes and the correlation share the same second column.
+   Keep each year large enough to target across the entire lower strip. */
+@container reading (min-width:342px) and (width<461px){
+ .matched-cloud:has(.matched-dot){grid-template-columns:minmax(0,54fr) minmax(0,46fr);gap:4px 10px}
+ .matched-cloud:has(.matched-dot) .matched-plot svg{grid-area:2/1/4/2;max-width:234px}
+ .matched-cloud:has(.matched-dot) .matched-fields{align-self:end;gap:5px;padding-block:6px}
+ .matched-cloud:has(.matched-dot) .matched-fields :is(.matched-metric,.matched-title){display:flex;gap:3px;align-items:baseline;flex-wrap:wrap}
+ .matched-cloud:has(.matched-dot) .matched-fields .matched-metric{width:100%;justify-content:space-between}
+ .matched-cloud:has(.matched-dot) .matched-fields select{width:auto;max-width:100%}
+ .matched-cloud:has(.matched-dot) .matched-fields strong{font-size:15px}
+ .matched-cloud:has(.matched-dot) .matched-fields .square{place-self:center}
+ .matched-cloud:has(.matched-dot) .matched-facts{grid-area:3/2;align-self:start;border:0;border-inline-start:1px solid var(--rule);padding:2px 0 6px 3cqi;gap:2px 8px}
+ .matched-cloud:has(.matched-dot) .matched-legend{grid-area:4/1/5/-1;margin:0 0 2px}
 }
 `
 

@@ -182,6 +182,10 @@ header[data-stacked] .switches .link{margin-inline-start:auto!important}
 header[data-stacked] .switches .link::before{display:none}
 header[data-fit] .switches .mode:not(:has(.scope-name)){padding-inline:3px}
 header[data-fit] .ledger-years button{padding-inline:4px}
+@container reading (min-width:346px){
+ header[data-fit="brief"] .switches .mode:not(:has(.scope-name)){padding-inline:5px}
+ header[data-fit="brief"] .switches .link{margin-inline-start:auto}
+}
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
 header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
@@ -1739,16 +1743,21 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(!first||!last)return
   const wraps=()=>last.offsetTop>=first.offsetTop+first.offsetHeight
   const stacked=()=>!controls.hidden&&controls.offsetTop>=toggles.offsetTop+toggles.offsetHeight
+  // Keep the whole date group together. Abbreviations only pay for
+  // themselves when they remove a line and still identify each view.
+  const names=Array.from(toggles.querySelectorAll('.mode'),b=>b.dataset.short||b.dataset.brief||b.textContent)
+  const distinct=new Set(names).size===names.length
   const fit=()=>{
    if(!top.clientWidth)return
    delete top.dataset.fit
    delete top.dataset.stacked
    if(wraps()){
     top.dataset.fit='compact'
-    if(wraps())top.dataset.fit='brief'
-   }else if(top.clientWidth>=380&&stacked()){
+    if(distinct&&wraps())top.dataset.fit='brief'
+   }else if(top.clientWidth>=346&&stacked()){
     top.dataset.fit='compact'
-    if(stacked())delete top.dataset.fit
+    if(distinct&&stacked())top.dataset.fit='brief'
+    if(stacked()||wraps())delete top.dataset.fit
    }
    top.toggleAttribute('data-stacked',stacked())
   }
@@ -1795,7 +1804,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    // abbreviate the visible label in a crowded group of adjacent views.
    if(!suffix&&(list.length>=4||requested||list.some(v=>v.label.length>4))){
     const short={
-     '年度对比':'年度','下载排序':'排序','累计份额':'份额','年度对照':'年度','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
+     '年度对比':'对比','下载排序':'排序','累计份额':'份额','年度对照':'对照','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
