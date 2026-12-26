@@ -45,6 +45,62 @@ body :is(.controls,.fund-filters,.fund-industry-filters,.market-candle-controls,
 body :is(.controls,.fund-filters,.fund-industry-filters,.market-candle-controls,.price-volume-controls,.order-book-controls,.fund-flow-controls,.valuation-controls,.equity-controls,.risk-controls,.event-filters,.terminal-table-toolbar) button{background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-text)!important;border:1px solid var(--sherlock-control-border)!important;min-height:26px!important;padding:2px 7px!important}
 body button[aria-pressed="true"]{background-color:var(--sherlock-control-primary)!important;color:var(--sherlock-control-on-primary)!important;border-color:var(--sherlock-control-primary)!important}
 body .series-controls button[aria-pressed="true"]{background:var(--sherlock-row-selected)!important;color:var(--sherlock-control-text)!important}
+body[data-research-kind="view"] .dv-section h3:has([data-toggle-record-key]){display:flex!important;justify-content:space-between!important;align-items:center!important;gap:10px!important}
+body[data-research-kind="view"] .dv-section [data-toggle-record-key]{flex:none!important;font-size:11px!important;font-weight:400!important;min-height:24px!important;line-height:18px!important;padding:2px 3px!important;border:0!important;background:none!important;color:var(--sherlock-control-primary)!important}
+body[data-research-kind="view"] .dv-section [data-toggle-record-key]:hover{background:var(--sherlock-control-bg)!important}
+body[data-research-kind="view"] .dv-section:has(.dv-records>colgroup) [data-toggle-record-key],
+body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) .dv-identity{display:none!important}
+body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tr>*:nth-child(2){position:sticky!important;left:0!important;z-index:1!important;box-shadow:1px 0 var(--sherlock-border)!important}
+body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tbody td:nth-child(2){background:inherit!important}
+@container dv (min-width:640px){
+ body[data-research-kind="view"] .dv-main[data-layout=stack] .dv-detail dl{grid-template-columns:repeat(2,minmax(100px,18%) minmax(0,1fr))!important}
+ body[data-research-kind="view"] .dv-main[data-layout=stack] .dv-detail dd{padding-right:16px!important}
+}
+@container dv (min-width:1000px){
+ body[data-research-kind="view"] .dv-main[data-layout=stack] .dv-detail dl{grid-template-columns:repeat(3,minmax(100px,12%) minmax(0,1fr))!important}
+}
+body[data-research-kind="view"] .dv-records tr[data-record-break]>td{border-top:1px solid color-mix(in srgb,var(--sherlock-text) 16%,var(--sherlock-border))!important}
+body[data-research-kind="view"] .dv-records tr[data-record-break]>td,
+body[data-research-kind="view"] .dv-records tr:has(+tr[data-record-break])>td{padding-block:6px!important}
+body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tr:focus-visible td:nth-child(2){box-shadow:inset 2px 0 var(--sherlock-control-primary),inset 0 2px var(--sherlock-control-primary),inset 0 -2px var(--sherlock-control-primary)!important}
+
+/* Dataset views share the title gutter. Keep the record-first search below
+   a short table, and group filters above all other sections. */
+body[data-research-kind="view"] .dv-shell{padding:0!important;gap:8px!important;font-size:12px!important;line-height:18px!important}
+body[data-research-kind="view"] .dv-heading{font-size:13px!important;line-height:20px!important;margin:0!important}
+body[data-research-kind="view"] .dv-heading+.dv-meta{margin-top:-5px!important}
+body[data-research-kind="view"] :is(.dv-toolbar,.dv-compare-controls,.dv-pagination){gap:6px 12px!important;flex-wrap:wrap!important}
+body[data-research-kind="view"] .dv-shell:not([data-records-first])>.dv-toolbar{border-bottom:1px solid var(--sherlock-border)!important;padding-bottom:8px!important}
+body[data-research-kind="view"] .dv-toolbar :is(.dv-search,select),
+body[data-research-kind="view"] :is(.dv-compare-controls,.dv-pagination) select{border:0!important;max-width:min(100%,224px)!important}
+body[data-research-kind="view"] .dv-search{flex:1 1 136px!important;min-width:min(112px,100%)!important}
+body[data-research-kind="view"] :is(.dv-toolbar,.dv-compare-controls) label{gap:6px!important;max-width:100%!important;overflow-wrap:anywhere!important}
+body[data-research-kind="view"] :is(.dv-count,.dv-pagination output){color:var(--sherlock-muted)!important;font-size:11px!important}
+/* Calendar filters follow the status count at the trailing edge. */
+body[data-research-kind="view"] .dv-toolbar label:has(select:is([data-view-filter="year" i],[data-view-filter="period" i],[data-view-filter="date" i],[aria-label*="日期"],[aria-label*="时间"],[aria-label*="报告期"],[aria-label*="年份"],[aria-label*="年度"],[aria-label*="月份"],[aria-label*="季度"])){
+ order:1;flex:0 1 auto!important
+}
+body[data-research-kind="view"] .dv-toolbar{justify-content:flex-end!important}
+body[data-research-kind="view"] .dv-tabs{justify-content:flex-start!important;gap:0 14px!important;padding:0!important}
+body[data-research-kind="view"] .dv-tabs [role=tab]{padding:2px 0 6px!important;min-height:28px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--sherlock-muted)!important;overflow-wrap:anywhere!important;white-space:normal!important}
+body[data-research-kind="view"] .dv-tabs [aria-selected=true]{color:var(--sherlock-text)!important;font-weight:600!important;box-shadow:inset 0 -2px var(--sherlock-control-primary)!important}
+body[data-research-kind="view"] .dv-tabs button:enabled:hover{color:var(--sherlock-control-primary)!important}
+body[data-research-kind="view"] :is(.dv-main,.dv-sections){gap:10px!important}
+body[data-research-kind="view"] .dv-section h3{font-size:12px!important;line-height:18px!important;margin:0 0 5px!important;overflow-wrap:anywhere!important}
+body[data-research-kind="view"] :is(.dv-table-wrap,.dv-compare-wrap,.dv-schedule-wrap){border-inline:0!important}
+body[data-research-kind="view"] .dv-records :is(.dv-number,.dv-number button){text-align:right!important}
+body[data-research-kind="view"] .dv-records .dv-record-select:disabled{color:inherit!important;opacity:1!important;cursor:default!important}
+body[data-research-kind="view"] .dv-detail{border:0!important;padding:0!important}
+body[data-research-kind="view"] .dv-detail h3{font-size:12px!important;line-height:18px!important;margin:0!important;overflow-wrap:anywhere!important}
+body[data-research-kind="view"] .dv-detail:not(:has(dl)) h3{color:var(--sherlock-muted)!important;font-size:11px!important;font-weight:400!important}
+body[data-research-kind="view"] .dv-detail:not(:has(dl)) p{display:none!important}
+body[data-research-kind="view"] .dv-detail dl{display:grid!important;grid-template-columns:minmax(84px,36%) minmax(0,1fr)!important;margin:4px 0 0!important;gap:0!important}
+body[data-research-kind="view"] .dv-detail :is(dt,dd){border-top:1px solid var(--sherlock-border)!important;margin:0!important;padding:5px 0!important;line-height:18px!important;overflow-wrap:anywhere!important}
+body[data-research-kind="view"] .dv-detail dt{padding-right:10px!important}
+@container dv (min-width:960px){
+ body[data-research-kind="view"] .dv-main[data-layout=split]:has(.dv-detail:not([hidden]) p){grid-template-columns:1fr!important}
+ body[data-research-kind="view"] .dv-main[data-layout=split]>.dv-detail:has(dl){border-left:1px solid var(--sherlock-border)!important;padding-left:12px!important}
+}
 /* Schedule rows are record selectors, not fixed-height toolbar controls. */
 body[data-research-kind="gantt"] .gantt-task{height:auto!important;min-height:0!important;max-height:none!important;white-space:normal!important;overflow:visible!important;padding:3px 0!important;border:0!important;border-radius:0!important;background-color:transparent!important;color:var(--sherlock-text)!important;text-align:left!important}
 body[data-research-kind="view"] :is(.dv-record-select,.dv-schedule-select){height:auto!important;min-height:0!important;max-height:none!important;padding:3px 0!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--sherlock-text)!important;text-align:left!important}

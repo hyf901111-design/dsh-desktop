@@ -2,6 +2,7 @@ import {NOTE_ENGLISH} from './notes-locale.js'
 import nativeFinancialCopy from './financial-widget-ui-copy.json' with {type:'json'}
 export const WORKBENCH_ENGLISH={
  ...nativeFinancialCopy,
+ '显示编号':'Show IDs','收起编号':'Hide IDs',
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
  '查看左侧列':'Show previous columns','查看右侧列':'Show next columns',
  '展开数据表':'Expand data table','收起数据表':'Collapse data table',

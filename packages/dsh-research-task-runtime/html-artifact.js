@@ -742,7 +742,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           }
         }
       }
-      if (workbench && document.body.dataset.researchKind === 'view' && document.querySelector('[data-view-page-size]')) intrinsicTable = true;
+      // All generated dataset views flow in one shell. A pager is optional.
+      // Include row padding, the last divider, and changes to filters or
+      // selection without retaining the frame reserved by the planner.
+      if (workbench && document.body.dataset.researchKind === 'view') {
+        const shell = document.body.querySelector(':scope > main.dv-shell');
+        if (shell && visible(shell) && document.getElementById('dataset-view-source')) {
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = shell.getBoundingClientRect().bottom + window.scrollY + padding;
+          intrinsicTable = true;
+        } else if (document.querySelector('[data-view-page-size]')) intrinsicTable = true;
+      }
       // Let short bibliographies size to the last visible paper. Lengthy
       // results scroll inside the reader, keeping adjacent panels nearby.
       if (workbench && document.body.hasAttribute('data-publications') &&

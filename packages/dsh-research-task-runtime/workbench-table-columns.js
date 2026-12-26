@@ -58,6 +58,17 @@ export function installWorkbenchTableColumns(root, options = {}) {
         // Detail rows span the record; their text must not resize column zero.
         const rows = [...table.rows].filter(row=>row.cells.length===headers.length&&[...row.cells].every(cell=>cell.colSpan===1&&cell.rowSpan===1))
         const bodyRows = rows.filter(row => row.parentElement !== table.tHead)
+        // A new entity starts a section only in grouped data. Recompute the
+        // boundaries from the rows actually mounted after sorting or filtering.
+        if (table.classList.contains('dv-records')) {
+          const index = headers.findIndex(header => !header.matches('.dv-identity,.dv-rank,.dv-actions'))
+          const keys = bodyRows.map(row => row.cells[index]?.textContent?.trim() || '')
+          const starts = keys.map((value, i) => i === 0 || keys[i-1] !== value)
+          const runs = keys.filter((_, i) => starts[i])
+          const grouped = runs.length > 1 && runs.length <= Math.ceil(keys.length/2) && runs.every(Boolean) &&
+            new Set(runs).size === runs.length && !headers[index]?.classList.contains('dv-number')
+          bodyRows.forEach((row,i) => row.toggleAttribute('data-record-break', grouped && i > 0 && starts[i]))
+        }
         const columns = headers.map((header, i) => {
           const cells = bodyRows.map(row => row.cells[i])
           const align = alignment(header, labels[i], cells.slice(0, 100))
@@ -153,6 +164,51 @@ export function installWorkbenchTableColumns(root, options = {}) {
     }
     control.apply(pending)
   }
+  // Only fold an implicit record key when the same visible field(s)
+  // reproduce it for every row, including records outside the current page.
+  // The original controls, sorting, exported values and row IDs stay intact.
+  const compactRecordKey = () => {
+    if (root !== doc.documentElement || doc.body?.dataset?.researchKind !== 'view') return
+    const source = doc.getElementById('dataset-view-source')?.textContent
+    if (!source || source.length > 512000) return
+    let spec
+    try { spec = JSON.parse(source) } catch { return }
+    const {view, dataset} = spec || {}, section = view?.sections?.[0]
+    if (view?.sections?.length !== 1 || section?.kind !== 'records' || view.reorder ||
+        !Array.isArray(section.fields) || section.fields.includes('id') || !Array.isArray(dataset?.fields) ||
+        !Array.isArray(dataset.records) || !dataset.records.length || dataset.records.length > 2000 ||
+        dataset.fields.find(item => item?.key === 'id')?.label !== '记录编号') return
+    const table = root.querySelector('main.dv-shell .dv-records'), title = table?.closest('.dv-section')?.querySelector('h3')
+    if (!title || !table.querySelector('th.dv-identity [data-view-sort="id"]') || title.querySelector('[data-toggle-record-key]')) return
+    const visibleKeys = new Set([...table.querySelectorAll('thead [data-view-sort]')].map(button => button.dataset.viewSort))
+    const candidates = dataset.fields.filter(field => field && visibleKeys.has(field.key) && section.fields.includes(field.key) &&
+      /代码|年份|年度|报告期|日期|^(?:年|期间|时间|year|date|time|period|[a-z]*code)$/iu.test(field.label + '')).map(field => field.key)
+    if (!candidates.length || candidates.length > 12) return
+    const plain = value => (typeof value === 'string' || Number.isSafeInteger(value)) ? String(value).replace(/[-_./]/g, '') : ''
+    const projects = (a,b) => dataset.records.every(row => {
+      if (!row || typeof row.id !== 'string') return false
+      const left = plain(row[a]), right = b ? plain(row[b]) : '', id = plain(row.id)
+      return left && (!b || right) && (left + right === id ||
+        b && /^\d{6}\.(SH|SZ|BJ)$/.test(row[a]) && left.slice(0,6) + right === id)
+    })
+    if (!candidates.some(a => projects(a) || candidates.some(b => a !== b && projects(a,b)))) return
+    const button = doc.createElement('button')
+    button.type = 'button'
+    button.setAttribute('data-toggle-record-key', '')
+    const show = expanded => {
+      button.setAttribute('aria-expanded', String(expanded))
+      button.textContent = expanded ? '收起编号' : '显示编号'
+      table.toggleAttribute('data-fold-record-key', !expanded)
+    }
+    button.addEventListener('click', () => {
+      show(button.getAttribute('aria-expanded') !== 'true')
+      win.dispatchEvent(new win.Event('sherlock-presentation-change'))
+    })
+    show(false)
+    title.append(button)
+    return () => { button.remove(); table.removeAttribute('data-fold-record-key') }
+  }
+  const releaseRecordKey = compactRecordKey()
   const scan = () => {
     queued = false
     if (disposed) return
@@ -172,7 +228,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   }) : null
   resizeObserver?.observe(root)
   observer.observe(root, { childList: true, characterData: true, attributes:true, attributeFilter:['aria-label'], subtree: true }); scan()
-  return () => { disposed = true; observer.disconnect(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
+  return () => { disposed = true; observer.disconnect(); releaseRecordKey?.(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
 }
 
 export function createWorkbenchTableColumnState(storage, sessionId) {
