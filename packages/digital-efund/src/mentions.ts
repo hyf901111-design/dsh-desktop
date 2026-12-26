@@ -3,6 +3,7 @@ import { esc } from './collaboration'
 import { memberName, type Identity } from './identity'
 import { memberCaption } from './member-picker'
 import { portrait } from './portraits'
+import { deskLabel } from '../tools/seating.mjs'
 
 function officeMention(field: HTMLTextAreaElement) {
   return officeMentionAt(field.value, field.selectionStart)
@@ -104,6 +105,7 @@ export class Mentions {
       { capture: true, signal },
     )
   }
+  get visible() { return !this.pop.hidden }
   bind(people: Identity[]) {
     if (people.length !== this.people.length || people.some((p, i) => p.id !== this.people[i]?.id)) this.hide()
     this.people = people
@@ -137,7 +139,8 @@ export class Mentions {
             '</span><span class="clip">' +
             memberCaption(memberName(p, this.people)) +
             '</span><small class="clip">' +
-            (p.mine ? '自主发言或工作' : '') +
+            (p.mine ? '自主发言或工作' : this.pop.id === 'quick-mentions' && p.deskId
+              ? esc((p.floor ? p.floor + 'F · ' : '') + deskLabel(p.deskId)) : '') +
             '</small></button>',
         )
         .join('')

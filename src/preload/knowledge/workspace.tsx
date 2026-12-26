@@ -108,7 +108,7 @@ export function mountKnowledgeWorkspace(document: Document, host: WorkspaceSurfa
   app.render(<KnowledgeWorkspace bridge={bridge} host={host} document={document} />)
   const open = (event: Event) => {
     const section = (event as CustomEvent).detail?.section
-    if (section === 'memory' || section === 'files') {
+    if (section === 'memory' || section === 'files' || section === 'shared') {
       document.dispatchEvent(new CustomEvent('sherlock:knowledge-show-section', { detail: section }))
     }
     host.open('knowledge')
@@ -423,14 +423,14 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     const off = bridge.subscribe(() => { if (host.current()?.surface === 'knowledge') void load() })
     const showSection = (event: Event) => {
       const section = (event as CustomEvent).detail
-      if (section === 'home') {
+      if (section === 'home' || section === 'shared') {
         previewRequest.current++
         setPreview(undefined)
         setDraftFilter(undefined)
         setTab('files')
         previousFilter.current = undefined
         setUndoAvailable(false)
-        applyFilter(defaultFilter)
+        applyFilter(section === 'shared' ? { ...defaultFilter, category: 'shared' } : defaultFilter)
       } else if (section === 'memory' || section === 'files') {
         setTab(section)
         if (section === 'files') setCloudActive(false)

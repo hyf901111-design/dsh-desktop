@@ -36,8 +36,8 @@ function volumes(k: Kit, width: number, height: number, seed: number, accent: nu
   }
 }
 
-function arch(k: Kit, category: number, width: number, height: number) {
-  const s = k.surfaces, accent = shelfTones[category]!
+function arch(k: Kit, slot: number, width: number, height: number) {
+  const s = k.surfaces, accent = shelfTones[slot]!
   const radius = 2.083, spring = 3.078
   const archway = new T.Shape()
   const outer = width / 2
@@ -72,7 +72,7 @@ function arch(k: Kit, category: number, width: number, height: number) {
       const w = span / bays
       const column = shelf.at((b - (bays - 1) / 2) * w, 0.038, 0.108)
       if (b) column.box(-w / 2, 0.21, 0, 0.041, 0.411, 0.422, walnut, s.wood)
-      volumes(column, w - 0.043, 0.411, category * 127 + j * 53 + b * 264, accent)
+      volumes(column, w - 0.043, 0.411, slot * 127 + j * 53 + b * 264, accent)
     }
   }
   for (const sign of sides) {
@@ -91,7 +91,7 @@ function arch(k: Kit, category: number, width: number, height: number) {
 
 export function bookWall(k: Kit) {
   const s = k.surfaces
-  for (const b of stacks.slice(4)) arch(k.at(b.x, 0, b.z), b.category, b.width, b.height)
+  for (const b of stacks.slice(4)) arch(k.at(b.x, 0, b.z), b.slot, b.width, b.height)
   const ladder = k.at(6.27, 0, -6.969, 0, 1, -0.142)
   k.rod([-3.663, 3.92, -7.434], [10.381, 3.92, -7.434], 0.032, bronze, s.metal)
   for (const side of sides) {
@@ -104,9 +104,9 @@ export function bookWall(k: Kit) {
 
 export function shelves(k: Kit) {
   const s = k.surfaces
-  for (const {x, z, width, depth, category, height} of stacks.slice(0, 4)) {
+  for (const {x, z, width, depth, slot, height} of stacks.slice(0, 4)) {
     const bank = k.at(x, 0, z)
-    const tone = shelfTones[category]!
+    const tone = shelfTones[slot]!
     bank.shadow(0, 0, 0, width + 0.84, depth + 0.99)
     bank.box(0, 0.087, 0, width - 0.11, 0.174, depth - 0.043, walnut, s.wood)
     bank.box(0, 0.926, 0, width, height - 0.134, 0.046, 0x4c3426, s.wood)
@@ -115,7 +115,7 @@ export function shelves(k: Kit) {
       for (let j = 0; j < 4; j++) {
         const y = 0.175 + j * 0.423
         for (let b = 0; b < 4; b++)
-          volumes(row.at((b - 1.5) * 1.292, y + 0.025, 0.217), 1.25, 0.396, 1681 + j * 223 + b * 113 + side * 192 + category, tone)
+          volumes(row.at((b - 1.5) * 1.292, y + 0.025, 0.217), 1.25, 0.396, 1681 + j * 223 + b * 113 + side * 192 + slot, tone)
         row.box(0, y, 0.217, width, 0.051, depth / 2, oak, s.wood)
       }
       const cover = bank.at(side * (width / 2 - 0.054), 0, 0, side * PI / 2)
@@ -128,7 +128,7 @@ export function shelves(k: Kit) {
     }
     for (const b of [-1,0,1]) bank.box(b * 1.292, 0.964, 0, 0.057, 1.716, depth, oak, s.wood)
     bank.slab(0, height - 0.02, 0, width + 0.071, 0.085, depth + 0.059, 0.057, maple, s.wood)
-    plant(bank.at(-1.973, height + 0.022, 0, 0, 0.4), 83 + category)
-    stack(bank.at(1.898, height + 0.022, 0.016, category * 0.46, 1.19), 3)
+    plant(bank.at(-1.973, height + 0.022, 0, 0, 0.4), 83 + slot)
+    stack(bank.at(1.898, height + 0.022, 0.016, slot * 0.46, 1.19), 3)
   }
 }

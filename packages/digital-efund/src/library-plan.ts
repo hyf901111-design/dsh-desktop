@@ -1,3 +1,4 @@
+import { displayStand, information, stacks } from './library-targets'
 import { venuePlans } from '../tools/seating.mjs'
 import {
   boardroom, conference, meetingPlaces, obstacleDistance, windowBench,
@@ -11,16 +12,7 @@ export const studyTables = [
   { x: 2.41, z: 3.06, width: 5.86, depth: 1.57 },
 ]
 export const windowRail = { x: 10.086, z: 0.12, width: 1.066, depth: 12.07 }
-export const information = { x: 3.7, z: 9.31, width: 4.32, depth: 1.93, height: 1.56 }
-export const displayStand = { x: -1.669, z: 9.54, radius: 1.425 }
-export const stacks = [
-  ...[-1.435, 1.296, 4.027, 6.758].map((z, category) => ({
-    x: -6.506, z, width: 5.35, depth: 0.868, height: 1.882, category,
-  })),
-  ...[-1.394, 3.356, 8.106].map((x, i) => ({
-    x, z: -8.01, width: 4.75, depth: 0.983, height: 5.429, category: i + 4,
-  })),
-]
+export { displayStand, information, stacks }
 export const shelfTones = [0x346d64, 0xaa532f, 0x3e607f, 0xa6783d, 0x445475, 0x436d55, 0x92533b]
 const blocks: Block[] = [
   ...[...studyTables, windowRail, information, ...stacks].map(({ x, z, width, depth }): Block =>

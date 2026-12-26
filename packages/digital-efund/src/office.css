@@ -24,20 +24,6 @@ body {
   cursor: grab;
   touch-action: none;
 }
-#library-shelf {
-  position: fixed;
-  pointer-events: none;
-  z-index: 8;
-  transform: translateX(-50%);
-  padding: 4px 11px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  background: var(--reply-bg);
-  color: var(--glass-text);
-  box-shadow: 0 3px 14px #0002;
-  backdrop-filter: blur(20px);
-}
 #owner-mark {
   position: fixed;
   top: 0;
@@ -143,7 +129,6 @@ noscript {
     0 0 0 1px color-mix(in srgb, var(--compose-fg) 23%, transparent),
     0 6px 20px rgb(11 22 42 / 12%);
 }
-#quick-picker,
 #quick-reply,
 #quick-notice {
   color: var(--glass-text);
@@ -156,94 +141,33 @@ noscript {
   padding: 9px 13px;
   overflow-wrap: anywhere;
 }
-#quick-picker {
-  display: flex;
-  flex-direction: column;
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  width: min(298px, 100%);
-  max-height: min(368px, calc(100dvh - 86px - var(--pad)));
-  padding: 6px;
-  border: 1px solid var(--glass-rim);
-  backdrop-filter: blur(18px);
-}
-#quick-area {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px 9px;
-  font-size: 12px;
-  color: var(--compose-muted);
-}
-#quick-area select {
-  background: var(--compose-hover);
-  color: var(--glass-text);
-  border: none;
-  border-radius: 6px;
-  font: inherit;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-#quick-picker label {
+#scene-floors {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 2;
   display: flex;
   align-items: center;
-  flex: none;
-  gap: 8px;
-  margin: 2px 2px 5px;
-  border-radius: 8px;
-  padding: 6px 9px;
-  color: var(--compose-muted);
-  background: var(--compose-hover);
-}
-#quick-picker input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
   color: var(--glass-text);
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(130%);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--glass-rim), 0 2px 8px #0001;
+  font: 550 13px/1 var(--ui-font);
+  padding: 3px;
 }
-#quick-picker input::placeholder {
-  color: var(--compose-placeholder);
+:root[data-odyssey-venue='library'] #scene-floors { left: auto; right: 16px; }
+:root[data-venue-home] #scene-floors, body:has(#dock[hidden], #cinema[data-eye]) #scene-floors { display: none }
+#scene-floors button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
 }
-#quick-picker label svg,
-#quick-options button > svg {
-  height: 16px;
-  width: 16px;
-  flex: none;
-}
-#quick-options {
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-#quick-options button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 29px 1fr auto 16px;
-  text-align: left;
-  gap: 9px;
-  padding: 7px 10px;
-  border-radius: 9px;
-}
-#quick-options .portrait svg {
-  width: 29px;
-  height: 29px;
-}
-#quick-options button[aria-selected='false'] > svg {
-  visibility: hidden;
-}
-#quick-options button:hover,
-#quick-options:not(:has(button:hover)) button[data-active] {
-  background: var(--compose-hover);
-}
-#quick-options small,
-#quick-picker p {
-  color: var(--compose-muted);
-  font-size: 12px;
-  text-align: center;
-}
+#scene-floors button:disabled { cursor: default; opacity:.36; }
+#scene-floors button:enabled:hover { background: var(--compose-hover); }
+#scene-floors svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+#scene-floors span { min-width: 24px; text-align: center; font-variant-numeric:tabular-nums; }
+#quick-notice button { margin-left: 6px; font-weight: 600; text-decoration: underline; }
 #quick-notice {
   width: fit-content;
   max-width: min(100%, 420px);
@@ -354,66 +278,25 @@ noscript {
   scrollbar-width: none;
   overscroll-behavior: contain;
 }
-#recipient {
-  justify-self: start;
-  align-self: center;
-  padding: 0 8px;
-  font-size: 14px;
-  gap: 6px;
-  max-width: min(35vw, 238px);
-  min-width: 0;
-  height: 28px;
-  border-radius: 7px;
-}
-#recipient:hover,
-#recipient[aria-expanded='true'] {
-  background: var(--compose-hover);
-}
 #composer button:focus-visible {
   outline-color: var(--compose-fg);
 }
-#portraits {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
+#speaker-avatar {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  margin-inline-start: 3px;
+  user-select: none;
+  pointer-events: none;
 }
-.portrait svg {
+#speaker-avatar:empty { display: none; }
+#composer:has(#speaker-avatar:empty) #message { grid-column: 1 / 3; }
+.portrait svg,
+#speaker-avatar svg {
   width: 30px;
   height: 30px;
   display: block;
-}
-#portraits svg {
-  width: 26px;
-  height: 26px;
-}
-#portraits svg + svg {
-  margin-left: 3px;
-}
-#recipient[data-working] #portraits {
-  position: relative;
-}
-#recipient[data-working] #portraits:after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 100%;
-  background: #92dfc3;
-  box-shadow: 0 0 0 2px var(--compose-bg);
-}
-#recipient > svg {
-  width: 15px;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex-shrink: 0;
-}
-#recipient[aria-expanded='true'] > svg {
-  transform: rotate(180deg);
 }
 .action:hover {
   color: white;
@@ -772,9 +655,6 @@ noscript {
   #composer {
     column-gap: 6px;
   }
-  #recipient {
-    font-size: 13px;
-  }
   #panel {
     max-height: calc(100dvh - 68px - var(--pad));
     padding: 0 13px 12px;
@@ -795,13 +675,7 @@ noscript {
   }
 }
 @media (max-width: 480px) {
-  #portraits {
-    display: none;
-  }
-  #recipient {
-    padding: 0 4px;
-    gap: 3px;
-  }
+  #speaker-avatar, #speaker-avatar svg { width: 26px; height: 26px; }
   #message {
     font-size: 14px;
   }
@@ -1727,9 +1601,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 #seat-preview { font-size:12px; color:var(--compose-muted); }
 
 
-/* Keep the only visible composer next to the scene it acts on. Reviews
-   and meeting comments use the client's muted surfaces in both themes. */
-#panel[data-confirm],
+/* Keep meeting comments next to the scene in both themes. */
 #meeting-actions {
   font: 400 13px/1.5 var(--ui-font);
   color: var(--glass-text);
@@ -1740,39 +1612,8 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   box-shadow: inset 0 0 0 1px var(--glass-rim), 0 0 0 1px var(--glass-border), 0 6px 24px #0b162a18;
   --gold: var(--compose-fg);
 }
-#panel[data-confirm] {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  gap: 3px 12px;
-  max-height: min(410px, calc(100dvh - 88px));
-  scrollbar-color: var(--glass-border) transparent;
-}
-#panel[data-confirm] :is(header,footer) {
-  position: static;
-  border: none;
-  padding: 0;
-  margin: 0;
-  min-height: 0;
-  background: transparent;
-}
-#panel[data-confirm] header { grid-area: 1/1; }
-#panel[data-confirm] header strong { font: 550 14px/21px var(--ui-font); }
-#panel[data-confirm] footer { grid-area: 1/2/3/3; gap: 6px; }
-#panel[data-confirm] :is(.plan, .delegate-help, .error) { grid-column: 1 / -1; margin: 5px 0 0; }
-#panel[data-confirm] .plan { border: 0; padding: 0; }
-#panel[data-confirm] .plan summary {
-  cursor: pointer;
-  color: var(--glass-text);
-  font-size: 13px;
-  padding: 7px 0 2px;
-}
-#panel[data-confirm] .plan summary span + span { margin-left: 10px; }
-#panel[data-confirm] .plan-faces svg { width: 23px; height: 23px; margin-inline: 3px; vertical-align: middle; }
-#panel[data-confirm] .delegate-help, #panel[data-confirm] .options label { display:flex; align-items:center; gap:6px; }
-#panel[data-confirm] .delegate-help small { margin-left: 8px; font-size: 12px; color: var(--glass-muted); }
-#panel[data-confirm] .scope { grid-area: 2/1; font-size: 12px; margin: 0; }
-#panel[data-confirm] :is(.scope,.muted), #meeting-actions #audience { color: var(--glass-muted); }
-#panel[data-confirm] button, #meeting-actions button:not([role="option"]) {
+#meeting-actions #audience { color: var(--glass-muted); }
+#meeting-actions button:not([role="option"]) {
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -1782,20 +1623,19 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   font: 500 13px/19px var(--ui-font);
   white-space: nowrap;
 }
-#panel[data-confirm] button:enabled:hover, #meeting-actions button:enabled:hover { background: var(--compose-hover); text-decoration: none; }
-#panel[data-confirm] button.primary, #meeting-actions #speak {
+#meeting-actions button:enabled:hover { background: var(--compose-hover); text-decoration: none; }
+#meeting-actions #speak {
   color: var(--compose-icon);
   background: var(--compose-fg);
   padding-inline: 14px;
 }
-#panel[data-confirm] button.primary:enabled:hover, #meeting-actions #speak:enabled:hover { opacity: .86; }
-#panel[data-confirm] :is(.error, .caution), #meeting-actions :is(.error, #feedback-error) {
+#meeting-actions #speak:enabled:hover { opacity: .86; }
+#meeting-actions :is(.error, #feedback-error) {
   font-size: 12px;
   color: light-dark(#b4382a, #ffad98);
 }
 #meeting-actions { position: relative; }
-#dock:has(#panel[data-confirm]:not([hidden])) #meeting-actions:has(#feedback[hidden]) { display: none; }
-#dock:has(#meeting-actions:not([hidden]) #feedback:not([hidden])) :is(#composer, #quick-notice, #quick-picker) { display: none; }
+#dock:has(#meeting-actions:not([hidden]) #feedback:not([hidden])) :is(#composer, #quick-notice) { display: none; }
 #meeting-actions:has(#feedback[hidden]) { margin-bottom: 8px; }
 #meeting-actions .meeting-bar, #meeting-actions .feedback-tools {
   display: flex;
@@ -1827,18 +1667,15 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   border-top: 1px solid var(--glass-border);
   color: var(--glass-text);
 }
-#panel[data-confirm] .brief, #meeting-actions .allocation textarea {
+#meeting-actions .allocation textarea {
   color: var(--glass-text);
   background: var(--compose-hover);
   border: 1px solid transparent;
 }
-#panel[data-confirm] .brief:focus, #meeting-actions .allocation textarea:focus {
+#meeting-actions .allocation textarea:focus {
   background: transparent;
   border-color: var(--glass-muted);
 }
 @media (max-width: 550px) {
-  #panel[data-confirm] { display: flex; flex-direction: column; gap: 6px; }
-  #panel[data-confirm] footer { order: 5; margin-top: 6px; }
-  #panel[data-confirm] .delegate-help small { display:block; margin-left:0; }
   #meeting-actions .meeting-bar strong { font-size:12px; }
 }

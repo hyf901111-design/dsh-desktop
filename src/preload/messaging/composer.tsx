@@ -13,7 +13,6 @@ type ComposerProps = {
   maxLength?: number
   placeholder?: string
   sendDisabled?: boolean
-  confirmSend?: () => void
   mentionToken?: typeof mentionAt
   mentionAliases?: (person: MessagingPerson) => string
   draft: MessagingDraft
@@ -192,7 +191,7 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
           }
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()
-            if (valid && !props.confirmSend) { setPop(undefined); send() }
+            if (valid && (!textOnly || event.isTrusted)) { setPop(undefined); send() }
           }
         }} />
       <div className="im-composer-tools" role="group" aria-label="消息工具">
@@ -204,11 +203,11 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
           <MessagingIcon name="down" />
         </IconButton>
         <IconButton icon="clip" label={full ? '最多添加 4 个附件' : '添加图片或文件'} disabled={busy || full} onClick={media.choose} /></>}
-        {props.confirmSend
-          ? <button type="button" className="im-confirm-send" disabled={!valid} onClick={event => {
-              if (event.isTrusted) { setPop(undefined); props.confirmSend?.() }
-            }}>确认发送</button>
-          : <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={() => { setPop(undefined); send() }} />}
+        <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={event => {
+          if (textOnly && !event.isTrusted) return
+          setPop(undefined)
+          send()
+        }} />
       </div>
     </div>
     {pop === 'emoji' && (!media || textOnly ? <div className="im-popover im-emojis" aria-label="表情">

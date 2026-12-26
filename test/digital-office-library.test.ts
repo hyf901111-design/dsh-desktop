@@ -5,10 +5,9 @@ import { conference, meetingPlaces } from '../packages/digital-efund/src/layout'
 import { findPath } from '../packages/digital-efund/src/routes'
 import { OfficeLife } from '../packages/digital-efund/src/life'
 import { deskLabel, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
-import { knowledgeSharedCategories } from '../src/shared/knowledge-library'
 import { libraryPlaces } from '../services/admin-console/ui/library-map'
 
-it('matches every reservable reading seat to its admin id and a distinct category to each bookcase', () => {
+it('matches every reservable reading seat to its admin id and a stable physical slot to each bookcase', () => {
   expect(libraryPlan.homeDesks).toHaveLength(capacity)
   expect(readingSeats.map(p => p.id)).toEqual(venuePlans.library.deskIds)
   expect(libraryPlaces.map(p => p.id)).toEqual(venuePlans.library.deskIds)
@@ -27,7 +26,7 @@ it('matches every reservable reading seat to its admin id and a distinct categor
   }
   expect(new Set(readingSeats.map(p => deskLabel(p.id))).size).toBe(18)
   expect(libraryPlan.initial).toEqual(venuePlans.library.automaticDesks)
-  expect(stacks.map(s => knowledgeSharedCategories[s.category])).toEqual(knowledgeSharedCategories)
+  expect(stacks.map(s => s.slot)).toEqual([0, 1, 2, 3, 4, 5, 6])
   expect(new Set(libraryPlan.initial).size).toBe(capacity)
   const assigned = readingSeats.slice(1).map(s => s.id).reverse()
   const floor = new OfficeLife(assigned.map((_, i) => i * 137), libraryPlan, assigned)

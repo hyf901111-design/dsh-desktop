@@ -1,8 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { CollaborationClient } from '../collaboration-client'
-import { knowledgeSharedCategories, type KnowledgeDocument } from '../../shared/knowledge-library'
-
-const maxBytes = 25 * 1024 * 1024
+import { knowledgeSharedCategories, knowledgeShareLimit as maxBytes, type KnowledgeDocument } from '../../shared/knowledge-library'
 
 interface SharedCard {
   id: string

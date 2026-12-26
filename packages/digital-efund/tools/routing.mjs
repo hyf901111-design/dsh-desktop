@@ -2,8 +2,7 @@ import { mentions } from './address.mjs'
 import { ensure } from './ework.mjs'
 
 const notice = /(?:无[需须]|不必|不需要|不用|不要)(?:大家|任何人)?(?:回复|回应|回[复答]我|作答|回话|回消息)|仅(?:做)?(?:通知|同步|告知|广播)|只通知|只做通知|请勿回复|no reply (?:needed|required)/i
-// A question about a meeting does not itself convene one. Escalation is
-// always visible in the preview and can be selected explicitly there.
+// A question about a meeting does not itself convene one.
 const meeting = /(?:^(?:请|麻烦|现在|大家|我们|一起|来|马上|先)*开(?:个|一场|一次)?会议?(?!时间|日期|地点|内容|材料|纪要|时长|通知|安排|几点|吗|了|前|后|怎么)|开(?:个|一场|一次)?会议?(?:来|并|一起)?(?:讨论|研究|核对|商量|协调|确定|制定|评审|解决)|召开(?:一场|一次|会议|讨论会)|一起碰头|碰头讨论|一起讨论|讨论一下|开个?讨论会|会商|脑暴|头脑风暴)/
 const split = /协作|合作|任务分工|分头|分工|分别负责|各自负责|共同完成|一起(?:做|整理|写|拟|完成|制定)|互相核对/
 const follow = /^(?:请|你|那|再|请你|麻烦)?(?:继续|刚才|上面|上一条|刚刚|接着|基于|按(?:照)?[上刚]|然后|补充|改为|改成|把它|展开|详细|为什么|还有呢|换[个一])/

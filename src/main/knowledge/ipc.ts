@@ -149,9 +149,9 @@ export function installKnowledgeIpc({
       }
       case 'received': return sharing.received(args.refresh === true)
       case 'public-catalog': {
-        const [received, local] = await Promise.all([sharing.received(args.refresh === true), store.snapshot()])
+        const received = await sharing.received(args.refresh === true)
         check()
-        return publicLibraryFiles(received, local.documents)
+        return publicLibraryFiles(received)
       }
       case 'markdown': return store.markdown(id(args.id))
       case 'save-markdown': {
