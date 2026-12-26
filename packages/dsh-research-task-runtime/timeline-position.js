@@ -54,7 +54,13 @@ export const positionStyle=`
 .fx-extrema button .hint{display:block;width:100%;color:var(--action)}
 .fx-extrema button:hover .hint{text-decoration:underline;text-underline-offset:3px}
 .fx-formula{grid-area:audit;border-top:1px solid var(--rule);padding:5px 0 0;font-size:12px;line-height:1.6}
-.fx-formula summary{cursor:pointer;color:var(--muted);line-height:26px}
+.fx-formula summary{cursor:pointer;color:var(--muted);line-height:26px;display:flex;align-items:center;gap:6px}
+.fx-formula summary::before{
+ content:'';width:5px;height:5px;border:solid currentColor;border-width:1px 1px 0 0;
+ transform:rotate(45deg);margin:0 4px 0 3px
+}
+.fx-formula[open] summary::before{transform:rotate(135deg)}
+.fx-formula summary:hover{color:var(--action)}
 .fx-formula p{margin:5px 0}
 @container position (max-width:619px){
  .fx-window{grid-template-columns:minmax(0,1fr);gap:7px;grid-template-areas:"values" "detail" "bounds" "audit"}

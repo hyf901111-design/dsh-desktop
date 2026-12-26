@@ -1755,6 +1755,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
       const toggle=f.locator('button.component-reading-toggle')
       const pane=f.locator('body>details .data-scroll')
+      expect(await toggle.getAttribute('data-source-rows')).toBe(String(data.labels.length))
+      expect(await toggle.getAttribute('data-source-columns')).toBe(String(data.series.length+1))
+      expect(await toggle.evaluate(el=>{
+        const style=getComputedStyle(el)
+        return style.borderTopWidth==='0px'&&el.clientHeight>=28&&
+          Math.abs(el.clientWidth-el.parentElement.clientWidth)<=1
+      })).toBe(true)
       const date=pane.locator('button[aria-current=date]')
       const source=await f.locator('#sherlock-template-data').textContent()
       const visible=()=>date.evaluate(b=>{

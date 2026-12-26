@@ -174,7 +174,11 @@ header .switches>.mode:first-child[aria-pressed=true]::after{inset-inline-start:
 header[data-fit] .switches .link{margin-inline-start:auto;padding-inline:4px}
 header[data-fit] .switches .link span,
 header[data-fit] .switches .link::before{display:none}
+header[data-fit]{column-gap:10px}
 header[data-fit] .switches{column-gap:2px}
+header[data-fit="compact"] .switches .mode{font-size:12px}
+header[data-stacked] .switches .link{margin-inline-start:auto!important}
+header[data-stacked] .switches .link::before{display:none}
 header[data-fit] .switches .mode:not(:has(.scope-name)){padding-inline:3px}
 header[data-fit] .ledger-years button{padding-inline:4px}
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
@@ -1731,6 +1735,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const fit=()=>{
    if(!top.clientWidth)return
    delete top.dataset.fit
+   delete top.dataset.stacked
    if(wraps()){
     top.dataset.fit='compact'
     if(wraps())top.dataset.fit='brief'
@@ -1738,6 +1743,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     top.dataset.fit='compact'
     if(stacked())delete top.dataset.fit
    }
+   top.toggleAttribute('data-stacked',stacked())
   }
   fit()
   onResize(toggles,fit)
@@ -2309,6 +2315,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(panel&&footer&&footer.querySelector('.component-reading-toggle').getAttribute('aria-controls')===panel.id&&
      panel.id&&(panel.compareDocumentPosition(footer)&Node.DOCUMENT_POSITION_FOLLOWING))
     panel.parentElement.before(footer)
+   const table=panel?.querySelector('table')
+   const toggle=footer?.querySelector('.component-reading-toggle')
+   const rows=table?.tBodies[0]?.rows.length,columns=table?.tHead?.rows[0]?.cells.length
+   if(toggle&&rows&&columns){
+    toggle.dataset.sourceRows=String(rows)
+    toggle.dataset.sourceColumns=String(columns)
+   }
    if(sharedDate&&connectRows){
     const day=sharedNames&&joined&&conversion?
      (pane,reveal)=>conversion(pane,reveal,stamps,initial.series,joined,visitRow):undefined

@@ -60,6 +60,33 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+/* This disclosure opens the sortable source table even when the chart
+   already has a comparison matrix. Keep the full row clickable. */
+body[data-component-reading-tabs] .component-reading-tabs{
+  margin-top:8px!important;box-sizing:border-box;border-top:1px solid var(--sherlock-border);
+  flex:none;min-height:34px;font-size:12px
+}
+body[data-component-reading-tabs] .component-reading-tabs .component-reading-toggle{
+  padding:0 5px 0 0!important;border:0!important;border-radius:3px!important;
+  color:var(--sherlock-muted)!important;font-size:12px!important
+}
+body[data-component-reading-tabs=collapsed] .component-reading-tabs .component-reading-toggle{
+  width:100%!important;justify-content:flex-start
+}
+body[data-component-reading-tabs] .component-reading-tabs .component-reading-toggle:is(:hover,[aria-expanded=true]){
+  color:var(--sherlock-control-primary)!important
+}
+body[data-component-reading-tabs=collapsed] button.component-reading-toggle[data-source-rows]::after{
+  content:attr(data-source-rows) ' 行 · ' attr(data-source-columns) ' 列';
+  margin-inline-start:auto;font-size:11px;font-variant-numeric:tabular-nums;
+  font-weight:400;color:var(--sherlock-muted);padding-inline-end:1px
+}
+:root:is(:lang(en),[data-odyssey-locale=en]) body[data-component-reading-tabs=collapsed] button.component-reading-toggle[data-source-rows]::after{
+  content:attr(data-source-rows) ' × ' attr(data-source-columns)
+}
+@media(max-width:219px){
+  body[data-component-reading-tabs=collapsed] button.component-reading-toggle[data-source-rows]::after{display:none}
+}
 body[data-sherlock-market] :is([data-market-views],[data-price-views],.action-switches)[role=group]>button:first-child{
   padding-inline-start:0!important;min-width:28px!important
 }
