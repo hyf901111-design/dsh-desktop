@@ -33,3 +33,47 @@ body[data-sherlock-template="timeline"] .activity-footer{font-size:11px;color:va
 body[data-sherlock-template="timeline"] .activity-footer:empty,body[data-sherlock-template="timeline"] .activity-status:empty{display:none;}
 }
 `;
+
+// Loaded after the template rules, in the same nested layer as saved overrides.
+export const WORKBENCH_TIMELINE_CSS=`
+@layer ework-workbench {
+/* Separate the dated record rail, expanded fields and provenance, including
+   saved timeline documents whose own presentation predates this layout. */
+html body[data-sherlock-template="timeline"]{
+ min-height:0!important;padding:8px 10px 10px!important;gap:10px!important;
+ --activity-date-width:59px!important;font-variant-numeric:tabular-nums!important
+}
+html body[data-sherlock-template="timeline"]:is([data-wide-date],:has(.activity-date),:has(.activity-offset)){--activity-date-width:76px!important}
+html body[data-sherlock-template="timeline"] .activity-heading[data-default-heading]:not(:has(.activity-range)),
+html body[data-sherlock-template="timeline"] .activity-heading[data-default-heading] strong,
+html body[data-sherlock-template="timeline"] #activity-latest:disabled{display:none!important}
+html body[data-sherlock-template="timeline"] .activity-heading{padding-bottom:7px!important;border-bottom:1px solid var(--sherlock-border)!important}
+html body[data-sherlock-template="timeline"] .activity-heading strong{font-size:13px!important;line-height:20px!important;font-weight:600!important}
+html body[data-sherlock-template="timeline"] .activity-list{flex:none!important;gap:0!important}
+html body[data-sherlock-template="timeline"] .activity-section{gap:0!important}
+html body[data-sherlock-template="timeline"] .activity-section:not(:first-child){margin-top:12px!important}
+html body[data-sherlock-template="timeline"] .activity-section h3{margin-bottom:8px!important}
+html body[data-sherlock-template="timeline"] .activity-row:not(:last-child){margin-bottom:18px!important}
+html body[data-sherlock-template="timeline"] .activity-row:not(:last-child)::before{bottom:-23px!important}
+html body[data-sherlock-template="timeline"] .activity-row:not(:last-child) .activity-details{position:relative!important}
+html body[data-sherlock-template="timeline"] .activity-row:not(:last-child) .activity-details::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:-9px!important;height:1px!important;background:var(--sherlock-border)!important}
+html body[data-sherlock-template="timeline"] .activity-time{color:var(--sherlock-text)!important;font-weight:500!important;white-space:normal!important}
+html body[data-sherlock-template="timeline"] .activity-date{font-size:11px!important;color:var(--sherlock-muted)!important;white-space:nowrap!important}
+html body[data-sherlock-template="timeline"] .activity-offset{display:inline!important;margin-left:3px!important;color:var(--sherlock-muted)!important}
+html body[data-sherlock-template="timeline"] .activity-time:has(.activity-offset){display:flex!important;justify-content:flex-end!important;flex-wrap:wrap!important;align-items:baseline!important}
+html body[data-sherlock-template="timeline"] .activity-time .activity-date{order:1!important;flex-basis:100%!important}
+html body[data-sherlock-template="timeline"] details.activity-details>summary.activity-summary{padding:0 17px 0 0!important}
+html body[data-sherlock-template="timeline"] details.activity-details>summary.activity-summary::before{inset-inline-start:auto!important;right:0!important;top:3px!important;color:var(--sherlock-muted)!important}
+html body[data-sherlock-template="timeline"] .activity-summary:hover .activity-title{color:var(--sherlock-control-primary)!important}
+html body[data-sherlock-template="timeline"] .activity-title{font-weight:600!important}
+html body[data-sherlock-template="timeline"] .activity-title-line>*{min-width:0!important;max-width:100%!important}
+html body[data-sherlock-template="timeline"] .activity-event-status{font-size:11px!important;line-height:17px!important;white-space:normal!important}
+html body[data-sherlock-template="timeline"] .activity-event-status[data-status-tone=recorded]{flex-basis:100%!important;background:none!important;padding:0!important;color:var(--sherlock-muted)!important}
+html body[data-sherlock-template="timeline"] .activity-fields{background:var(--sherlock-surface-muted)!important;padding:6px 8px!important;border:0!important;margin-top:6px!important}
+html body[data-sherlock-template="timeline"] .activity-footer{border-top:1px solid var(--sherlock-border)!important;padding-top:7px!important}
+html body[data-sherlock-template="timeline"] :is(.activity-footer,.activity-fields)>p{margin:0!important}
+html body[data-sherlock-template="timeline"] .activity-footer:not(:has(p:not(:empty))){display:none!important}
+html body[data-sherlock-template="timeline"] #activity-latest{align-self:flex-end!important;padding:3px 5px!important;height:24px!important;min-height:24px!important;font-size:11px!important;color:var(--sherlock-control-primary)!important;background:transparent!important}
+html body[data-sherlock-template="timeline"] #activity-latest:hover{background:var(--sherlock-control-bg)!important}
+}
+`;

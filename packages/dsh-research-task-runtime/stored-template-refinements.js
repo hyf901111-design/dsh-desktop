@@ -1,3 +1,5 @@
+import {timelineWallTime as readWallTime} from './timeline-template-contract.js';
+const timelineWallTime=readWallTime;
 import {refineStoredConversion} from './kpi-artifact.js';
 import {displayKpiValue as formatKpiValue} from './kpi-value-format.js';
 const displayKpiValue=formatKpiValue;
@@ -54,6 +56,25 @@ export function refineStoredTemplateHtml(html){
  if(!encoded||encoded.length>512000)return html;
  let model;try{model=JSON.parse(encoded);}catch{return html;}
  if(!model.data||typeof model.data!=='object')return html;
+ if(model.templateId==='timeline'&&model.version==='21z-timeline-20261001'&&model.data.type==='timeline'&&model.data.version===1&&
+    Array.isArray(model.data.items)&&model.data.items.length<=60&&html.includes('<body data-sherlock-template="timeline"')){
+  // Saved rows can be sorted, so match escaped stable ids, never indices.
+  // Reuse existing nodes and leave the source, handlers and journal intact.
+  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const byId=new Map(model.data.items.filter(item=>typeof item?.id==='string').map(item=>[escape(item.id),item]));
+  if(byId.size!==model.data.items.length)return html;
+  if(!model.data.subject)html=html.replace('<header class="activity-heading"><strong>工作台动态</strong>','<header class="activity-heading" data-default-heading><strong>工作台动态</strong>');
+  let wall=false;
+  html=html.replace(/(<article class="activity-row" data-event-id="([^"]*)"><time class="activity-time">)([^<]*)(<\/time>)/gu,
+   (all,open,id,text,close)=>{
+    const t=timelineWallTime(byId.get(id)?.time);
+    if(!t||text!=='时间待定')return all;
+    wall=true;
+    return open+t.clock+'<span class="activity-date">'+t.date+'</span>'+close;
+   });
+  if(wall)html=html.replace('展示时区：未提供，时间列保留原偏移','时间按原文显示，未换算时区');
+  return html;
+ }
  if(model.templateId==='view')return refineStoredIdentityFilter(refineStoredViewFlowSigns(html,model),model,datasetViewBody,datasetViewBodyTools);
  if(['news','reports'].includes(model.templateId)&&model.data.type===model.templateId&&model.version==='21m-20260923-v1'&&model.data.version===1&&html.includes('data-research-kind="'+model.data.type+'"')&&(html.includes('class="feed-copy"')||html.includes('class="ot-news-copy"'))){
   // Saved host feeds already contain a vetted source anchor inside details.

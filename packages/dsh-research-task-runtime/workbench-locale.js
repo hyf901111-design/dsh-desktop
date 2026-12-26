@@ -2,6 +2,10 @@ import {NOTE_ENGLISH} from './notes-locale.js'
 import nativeFinancialCopy from './financial-widget-ui-copy.json' with {type:'json'}
 export const WORKBENCH_ENGLISH={
  ...nativeFinancialCopy,
+ '时间按原文显示，未换算时区':'Source times shown without time zone conversion',
+ '时间口径未齐全或无法比较，保留原记录顺序。':'Times are incomplete or not comparable. Source order is preserved.',
+ '展示时区：未提供，时间列保留原偏移':'Display time zone unspecified. Source offsets are preserved.',
+ '时间待定':'Time pending','显示最新动态':'Show latest event','定位最近的后续节点':'Show next event',
  '显示编号':'Show IDs','收起编号':'Hide IDs',
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
  '查看左侧列':'Show previous columns','查看右侧列':'Show next columns',

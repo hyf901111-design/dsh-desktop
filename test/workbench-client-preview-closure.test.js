@@ -63,6 +63,14 @@ it('constructs a workbench preview inside the shipped client closure rather than
   }
   // Optional, local provider receipts from the real workbench run. Exercise
   // the serialized table-reader dependencies that plain HTML cannot reach.
+  if(process.env.EWORK_VERIFY_REPOSITORY_ACTIVITY){
+   const {plan,cards}=JSON.parse(await readFile(process.env.EWORK_VERIFY_REPOSITORY_ACTIVITY,'utf8'));
+   const spec=cards.find(c=>c.status==='completed'&&c.output?.html?.includes('data-sherlock-template="timeline"'))?.output;
+   if(plan.dataMode==='simulated'||!spec?.html.includes('时间待定</time>'))throw Error('Missing saved activity timeline');
+   const preview=exports.__preview(spec.html,spec.title,'light',{workbench:true,notoFont:'runtime'});
+   if(preview.includes('>时间待定')||!preview.includes(' data-default-heading>')||!preview.includes('activity-date'))
+    throw Error('Saved activity timestamps missing from client preview');
+  }
   const receipts=process.env.EWORK_VERIFY_WORKBENCH_RECEIPTS;
   if(receipts){
    for(const {file,index,reader} of JSON.parse(receipts)){

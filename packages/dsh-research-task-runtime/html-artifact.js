@@ -753,6 +753,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           intrinsicTable = true;
         } else if (document.querySelector('[data-view-page-size]')) intrinsicTable = true;
       }
+      // The event rail itself scrolls above 480px. Include header, notes and
+      // expanded details up to that limit, independent of the prior card.
+      if (workbench && document.body.matches('body[data-sherlock-template="timeline"]') &&
+          document.body.querySelector(':scope > .activity-list')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
+      }
       // Let short bibliographies size to the last visible paper. Lengthy
       // results scroll inside the reader, keeping adjacent panels nearby.
       if (workbench && document.body.hasAttribute('data-publications') &&
