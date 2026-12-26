@@ -86,7 +86,15 @@ export function createComponentDataStatusStore(){
  const validSurface=surface=>['research','notes','conversation'].includes(surface)
  const key=(sessionId,nodeId,surface='research')=>JSON.stringify([sessionId,nodeId,surface])
  const notify=(sessionId,nodeId,surface='research')=>listeners.get(key(sessionId,nodeId,surface))?.forEach(fn=>fn())
- const lastFailed=(row,old)=>['success','unchanged'].includes(row.status)?false:Boolean(row.status==='error'||row.failures>0||old?.lastRefreshFailed)
+ const lastFailed=(row,old)=>{
+  if(['success','unchanged'].includes(row.status))return false
+  if(row.status==='error'||row.failures>0)return true
+  // A new binding on the same node resets the failure counter, but is
+  // still waiting for its first refresh. Keep old clients and in-flight
+  // retries conservative when there is no such receipt.
+  if(row.failures===0&&!row.error&&['idle','paused'].includes(row.status))return false
+  return Boolean(old?.lastRefreshFailed)
+ }
  return {
   snapshotSession:sessionId=>summaries.get(sessionId)??empty,
   subscribeSession(sessionId,fn){if(!sessionListeners.has(sessionId))sessionListeners.set(sessionId,new Set());sessionListeners.get(sessionId).add(fn);return()=>{const set=sessionListeners.get(sessionId);set?.delete(fn);if(!set?.size)sessionListeners.delete(sessionId)}},

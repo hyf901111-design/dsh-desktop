@@ -43,6 +43,31 @@ it('maps only an actual refresh route and enabled schedule to the header icon',(
  expect(state(node('financial-widget',{widget:'news',linkedSourceId:'upstream',symbols:[]}),null)).toBeNull()
 })
 
+it.runIf(process.env.EWORK_VERIFY_SOURCE_REBIND)('clears only the retired failure before the first update of a restored public card',async()=>{
+ const steps=JSON.parse(await readFile(process.env.EWORK_VERIFY_SOURCE_REBIND,'utf8'))
+ const failed=steps.findIndex(s=>s.status==='error'&&s.failures>0)
+ const reset=steps.findIndex((s,i)=>i>failed&&s.status==='idle'&&s.revision>steps[failed].revision)
+ const ok=steps.findIndex((s,i)=>i>reset&&['success','unchanged'].includes(s.status)&&s.lastSuccess)
+ expect(failed).toBeGreaterThanOrEqual(0)
+ expect(reset).toBeGreaterThan(failed)
+ expect(ok).toBeGreaterThan(reset)
+ expect(new Set(steps.map(r=>r.nodeId)).size).toBe(1)
+ const store=createComponentDataStatusStore()
+ for(const [i,row] of steps.entries()){
+  store.publish('observed',[row])
+  const live=store.read('observed',row.nodeId)
+  const [summary]=store.snapshotSession('observed').rows
+  const stale=i>=failed&&i<reset
+  expect(live.lastRefreshFailed).toBe(stale)
+  expect(summary.lastRefreshFailed).toBe(stale)
+  if(i===reset){
+   expect(row.failures).toBe(0)
+   expect(summary.lastSuccess).toBeNull()
+   expect(live.completionSequence).toBe(0)
+  }else if(i===ok)expect(summary.lastSuccess).toBe(row.lastSuccess)
+ }
+})
+
 it('preserves the last failed result during a pending refresh and keeps native status independent from bound-source polls',()=>{
  const store=createComponentDataStatusStore()
  store.publish('s',[binding({status:'error'})]);store.publish('s',[binding({status:'refreshing'})])
