@@ -11,6 +11,7 @@ export class PendingBrake {
     stage: HoldStage
     started: number
     duration: number
+    hesitation?: boolean
   }
   get pending() { return this.hold?.promise }
 
@@ -84,7 +85,17 @@ export class PendingBrake {
     // A hesitation can replace a filler in the next local update. Only
     // bridge an existing pause and release on any unrelated continuation.
     const waiting = /^先?等一?会儿?/u
-    if (this.hold && waiting.test(call) && !call.replace(waiting,'')) return this.wait('word',1020)
+    if (this.hold && waiting.test(call)) {
+      this.hold.hesitation = true
+      if (!call.replace(waiting,'')) return this.wait('clause',1440)
+    }
+    // A rolling revision can repeat the end of a hesitation, then
+    // temporarily drop the negation. Only tolerate a bare fragment
+    // after an observed wait. A subject or a new request releases it.
+    // The same clause timer still applies. This cannot veto anything.
+    if (this.hold?.hesitation &&
+        /^会儿?(?:我?(?:先|暂时|就|还是)?不?(?:去|过去?|切换?|跳|进|打开?|开|看|点|选|改|做|弄|用)?了?)?$/u.test(call.replace(waiting,'')))
+      return this.wait('clause',1440)
     const prefix = waiting.test(call) ? call.replace(waiting,'') :
       text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
     // Do not release the first result one syllable before “不去了”.

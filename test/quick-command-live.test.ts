@@ -515,6 +515,8 @@ it('keeps a pending control reversible while a cancellation object or overlappin
     [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
     [[[421,'爱'],[387,'等会儿'],[289,'等会儿不'],[179,'等会儿不切']],'等会儿不切了先停在这儿'],
     [[[402,'哎等'],[269,'哎等会'],[283,'等会我'],[237,'等会我先不点']],'等会我先不点了'],
+    [[[324,'爱'],[786,'等会儿'],[216,'等会儿会不'],[18,'爱会不'],[187,'爱会切了']],'等会儿不切了'],
+    [[[210,'嗯'],[701,'嗯，等一会'],[440,'会不'],[220,'会开了']],'等一会我先不开了'],
     [[[510,'哎'],[293,'哎先'],[8,'哎先不'],[291,'唉先不去']],'唉，先不去了，保持现在这样。'],
     [[[380,'先'],[419,'先不'],[340,'先不打'],[219,'先不打开']],'先不打开了'],
     [[[186,'我'],[335,'我暂时'],[317,'我暂时不'],[109,'我暂时不切']],'我暂时不切换了，维持原样'],
@@ -577,6 +579,24 @@ it('cannot prolong a cancellation indefinitely or use a cancellation prefix to s
       brake.partial(independent)
       expect(brake.pending,independent).toBeUndefined()
     }
+    for(const continuation of ['会不会下雨','等会儿我想切换到表格','请先打开研究看板','哎会改标题','哎会查看']){
+      brake.onset()
+      brake.partial('嗯，等会儿')
+      brake.partial('会不')
+      expect(brake.pending).toBeDefined()
+      brake.partial(continuation)
+      expect(brake.pending,continuation).toBeUndefined()
+    }
+    brake.partial('等会儿')
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    for(const t of ['等会儿','等会儿会不','会不','会','会开了','等会儿','会不']){
+      brake.partial(t)
+      vi.advanceTimersByTime(200)
+      expect(brake.pending,t).toBeDefined()
+    }
+    vi.advanceTimersByTime(60)
+    expect(brake.pending).toBeUndefined()
     brake.onset()
     const held=brake.pending
     for(const text of ['取','取消','取消','取消保','取消保持','取消保持原','取消保','取']){
