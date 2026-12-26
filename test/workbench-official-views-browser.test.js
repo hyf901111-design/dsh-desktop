@@ -1408,6 +1408,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Feed both original, published corporate-action receipts through the
   // renderer. In particular, the OS appearance and the canvas can differ.
+  it.runIf(process.env.EWORK_VERIFY_ACTION_RECEIPTS)('uses only the styles of the requested financial component',()=>{
+    for(const path of JSON.parse(process.env.EWORK_VERIFY_ACTION_RECEIPTS)){
+      const {html}=JSON.parse(acceptArtifactOutput(readFileSync(path,'utf8')))
+      expect(html).toContain('body .snapshot-table-wrap{')
+      expect(html).toContain('.action-legend')
+      for(const selector of ['body .financial-series{','body .records-table-wrap','body .financial-statements{','body .ownership-table-wrap'])
+        expect(html.includes(selector)).toBe(false)
+    }
+  })
+
   for(const saved of [false,true])it.runIf(saved?process.env.EWORK_VERIFY_SAVED_ACTIONS:process.env.EWORK_VERIFY_ACTION_RECEIPTS)(
     'aligns the calendar, event column and visible count across board and desktop themes'+(saved?' on saved cards':''),async()=>{
     const paths=JSON.parse(saved?process.env.EWORK_VERIFY_SAVED_ACTIONS:process.env.EWORK_VERIFY_ACTION_RECEIPTS)

@@ -115,6 +115,7 @@ function sparkline(r){
  const dots=values.map((v,i)=>v===null?'':`<circle cx="${(5+140*i/(values.length-1)).toFixed(2)}" cy="${(lo===hi?30:54-(v-lo)/(hi-lo)*48).toFixed(2)}" r="1.3"/>`).join('')
  return `<svg viewBox="0 0 150 60" data-index-spark data-unit="${esc(r.unit)}" data-observations="${esc(encode({labels,values}))}" tabindex="0" role="img" aria-label="${esc(r.name)}历史走势"><path d="${path}"/>${dots}<line x1="145" x2="145" y1="4" y2="56"/></svg><p data-index-readout role="status"></p>`
 }
+export const FINANCIAL_TABLE_SCROLL_CSS='body .snapshot-table-wrap{flex:1 0 120px;overflow:auto;min-height:120px;min-width:0;scrollbar-width:thin}'
 export const FINANCIAL_SNAPSHOT_CSS=`
 ${FINANCIAL_SNAPSHOT_VARIANTS.map(v=>`body[data-sherlock-market="${v}"]`).join(',')}{display:flex;flex-direction:column;height:100vh!important;overflow:hidden!important}
 body .snapshot-toolbar{--sherlock-control-secondary:var(--sherlock-control-bg);display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;flex:none}
@@ -129,7 +130,7 @@ body .snapshot-index svg{display:block;width:150px;height:60px;max-width:100%}bo
 body .snapshot-currency,body .snapshot-watchlist{display:flex;flex-direction:column;overflow:auto}
 /* Keep a header and a complete quote readable even in a short manual resize.
    The surrounding content scrolls when its controls cannot fit above the table. */
-body .snapshot-table-wrap{flex:1 0 120px;overflow:auto;min-height:120px;min-width:0;scrollbar-width:thin}
+${FINANCIAL_TABLE_SCROLL_CSS}
 body .snapshot-wide-table{width:100%;min-width:1008px}body .snapshot-currency .snapshot-wide-table{min-width:1103px}
 body .snapshot-wide-table :is(th,td){height:32px;vertical-align:middle;line-height:16px!important;padding:6px!important;text-align:right}
 body .snapshot-wide-table th{position:sticky;top:0;z-index:1;background:var(--sherlock-control-bg);color:var(--sherlock-text)}

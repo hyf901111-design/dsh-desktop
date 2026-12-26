@@ -3,7 +3,7 @@ import {openTerminalQuote} from './openterminal-layout.js'
 // the host owns the quote summary, key/value rows and disclosure table.
 import {FINANCIAL_CHARTING_FIELDS,financialChartingDataIssue,renderFinancialCharting,FINANCIAL_CHARTING_CSS} from './financial-charting.js'
 import {FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_FIELDS,financialRecordsDataIssue,renderFinancialRecords,FINANCIAL_RECORDS_CSS} from './financial-records.js'
-import {FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_FIELDS,financialSnapshotDataIssue,renderFinancialSnapshot,FINANCIAL_SNAPSHOT_CSS} from './financial-snapshot.js'
+import {FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_FIELDS,financialSnapshotDataIssue,renderFinancialSnapshot,FINANCIAL_SNAPSHOT_CSS,FINANCIAL_TABLE_SCROLL_CSS} from './financial-snapshot.js'
 import {FINANCIAL_SERIES_VARIANTS,FINANCIAL_SERIES_FIELDS,financialSeriesDataIssue,renderFinancialSeries,FINANCIAL_SERIES_CSS} from './financial-series.js'
 import {FINANCIAL_OWNERSHIP_VARIANTS,FINANCIAL_OWNERSHIP_FIELDS,financialOwnershipDataIssue,renderFinancialOwnership,FINANCIAL_OWNERSHIP_CSS} from './financial-ownership.js'
 import {FINANCIAL_ACTION_VARIANTS,FINANCIAL_ACTION_FIELDS,financialActionDataIssue,renderFinancialActions,FINANCIAL_ACTION_CSS} from './financial-actions.js'
@@ -94,7 +94,7 @@ function tickerRuntime(labels,values){
  svg.addEventListener('pointermove',event=>{const rect=svg.getBoundingClientRect();if(rect.width)show(Math.round(((event.clientX-rect.left)/rect.width*200-8)/184*(labels.length-1)))})
  svg.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();show(event.key==='Home'?0:event.key==='End'?labels.length-1:selected+(event.key==='ArrowLeft'?-1:1))}});show(selected)
 }
-export const FINANCIAL_PROFILE_CSS=`
+const profileBaseCss=`
 body[data-sherlock-market="ticker-information"],body[data-sherlock-market="key-metrics"],body[data-sherlock-market="management-team"]{display:flex;flex-direction:column;height:100vh!important;overflow:hidden!important}
 body .financial-profile{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin}
 body .financial-symbol{color:var(--sherlock-muted);font-size:11px;line-height:16px;margin:0 0 4px;overflow-wrap:anywhere}
@@ -134,7 +134,26 @@ body .ticker-info span{color:var(--sherlock-muted)}
 body .ticker-missing{font-size:11px;line-height:16px;color:var(--sherlock-muted);margin:4px 0 0}
 body .ticker-history table{min-width:0}
 @media(max-width:600px){body .ticker-summary{grid-template-columns:1fr;gap:6px}body .ticker-spark{max-width:260px;width:100%}body .ticker-spark svg{height:64px}body .ticker-quotes{gap:4px 12px}}
-`+FINANCIAL_SNAPSHOT_CSS+FINANCIAL_SERIES_CSS+FINANCIAL_FUNDAMENTAL_CSS+FINANCIAL_REVENUE_CSS+FINANCIAL_ACTION_CSS+FINANCIAL_OWNERSHIP_CSS+FINANCIAL_RECORDS_CSS+FINANCIAL_CHARTING_CSS
+`
+
+// Keep the common header and footer. Only the requested family's controls,
+// charts and scroll containers belong in a single saved market artifact.
+const profileStyles=[
+ [FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_CSS],
+ [FINANCIAL_SERIES_VARIANTS,FINANCIAL_SERIES_CSS],
+ [FINANCIAL_FUNDAMENTAL_VARIANTS,FINANCIAL_FUNDAMENTAL_CSS],
+ [FINANCIAL_REVENUE_VARIANTS,FINANCIAL_REVENUE_CSS],
+ [FINANCIAL_ACTION_VARIANTS,FINANCIAL_ACTION_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [FINANCIAL_OWNERSHIP_VARIANTS,FINANCIAL_OWNERSHIP_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [['charting'],FINANCIAL_CHARTING_CSS],
+]
+export const FINANCIAL_PROFILE_CSS=profileBaseCss+profileStyles.map(([,css])=>css).join('')
+export function financialProfileCss(variant){
+ if(!FINANCIAL_PROFILE_VARIANTS.includes(variant))return ''
+ const [,css='',shared='']=profileStyles.find(([variants])=>variants.includes(variant))??[]
+ return profileBaseCss+shared+css
+}
 export function renderFinancialProfile(s){
  if(s.variant==='charting')return renderFinancialCharting(s)
  if(financialProfileDataIssue(s))return null
