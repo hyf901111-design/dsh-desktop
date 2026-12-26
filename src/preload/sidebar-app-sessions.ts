@@ -1,4 +1,5 @@
 import { isNavigationApp, type NavigationApp } from '../shared/navigation-shortcuts'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import type { RecentSession } from './sidebar-recent-sessions'
 
 export function sidebarFilter(doc: Document) {
@@ -77,6 +78,19 @@ export function sidebarAppSessions(lookup: Lookup, changed: () => void) {
 // Only send cloneable data across them, never promise callbacks.
 const openEvent = 'sherlock:sidebar-app-session'
 const resultEvent = 'sherlock:sidebar-app-session-result'
+
+// Opening a generic chat first would tear down the running 3D scene. Let the
+// resident controller validate the project binding and select the native row.
+// Only a controller that accepts the request cancels regular navigation.
+export function switchActiveOfficeSession(doc: Document, app: NavigationApp, sessionId: string) {
+  const data = doc.body.dataset
+  if (app !== digitalEfundAppId || data.workspaceSurface !== 'app-factory' ||
+      data.appFactoryProject !== app || data.appFactoryConversationScope !== 'published' ||
+      doc.querySelector<HTMLElement>('[data-office-sessions]')?.dataset.officeSessions !== app) return false
+  return !doc.dispatchEvent(new doc.defaultView!.CustomEvent('sherlock:app-factory-open-chat', {
+    detail: { projectId:app, sessionId }, cancelable:true
+  }))
+}
 
 export function openSidebarAppSession(doc: Document, app: NavigationApp, sessionId: string) {
   const win = doc.defaultView!
