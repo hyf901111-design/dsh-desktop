@@ -37,11 +37,16 @@ export const returnWall = -0.825
 const windowColumns = [6.023, 7.359, 8.695, 10.031]
 export const deskColumns = [1.789, 3.595, ...windowColumns]
 export const deskDepth = 1.197
+function officeDeskId(row: number, column: number) {
+  const id = officeRows[row]?.[column]
+  if (!id) throw Error(`后台布局缺少第${row + 1}排第${column + 1}个工位`)
+  return id
+}
 for (const [row, z] of bays.entries())
   for (const side of [-1, 1]) {
-    const ids = officeRows[2 * row + (side > 0 ? 1 : 0)]
+    const line = 2 * row + (side > 0 ? 1 : 0)
     for (const [i, x] of deskColumns.entries()) {
-      const id = ids[i]
+      const id = officeDeskId(line, i)
       if (i === 0) {
         const facesWindow = row === 1 ? side < 0 : side > 0
         if (facesWindow) add('work', id, 1.357, z + side * 0.724, pi / 2, side, 0.502)
@@ -53,7 +58,7 @@ for (const [row, z] of bays.entries())
     }
   }
 export const wallRow = windowColumns.map((x, i) =>
-  add('work', officeRows[bays.length * 2][i], x, 6.833 + rearOffset, 0, i === windowColumns.length - 1 ? -1 : 1, 0.502),
+  add('work', officeDeskId(bays.length * 2, i), x, 6.833 + rearOffset, 0, i === windowColumns.length - 1 ? -1 : 1, 0.502),
 )
 export const director = add('work', 'director', 4.414, -6.986, 0, 1, 0.502)
 // Keep accessories and saved home positions keyed to the original desks.
