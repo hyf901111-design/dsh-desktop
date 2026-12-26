@@ -49,13 +49,28 @@ export const bandStyle=`
  .band-graph{position:relative;padding-inline-start:44px}
  .band-ordinates{position:absolute;inset:0 auto 0 0;width:39px;color:var(--muted);font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
  .band-ordinates span{position:absolute;inset-inline-end:0;transform:translateY(-50%);white-space:nowrap}
- .band-graph .band-pointer{background:var(--muted)}
+ .band-buckets .band-extent{display:none;text-align:right}
+@container query (min-width:575px){
+ .band-buckets.cross :is(.band-columns,button){grid-template-columns:minmax(164px,1.72fr) repeat(2,minmax(104px,1fr)) minmax(64px,.64fr);column-gap:12px}
+ .band-buckets.cross .band-extent{display:block}
+ .band-buckets.cross button .band-extent{white-space:nowrap;font-weight:500}
+ .band-buckets.cross .band-columns .band-extent::before{content:"";display:inline-block;width:10px;height:3px;margin:0 5px 3px 0;background:var(--city-color)}
+ .band-buckets.cross button+button{border-block-start:1px solid var(--rule)}
+}
+@container query (min-width:690px){
+ .band-inspect{display:grid;grid-template-columns:minmax(200px,.82fr) minmax(0,2fr);align-items:center;border-block-start:1px solid var(--rule);padding-block:9px;margin-top:8px}
+ .band-inspect .band-focus{margin:0;padding:0 8px 0 0;border:none;gap:5px 9px}
+ .band-inspect .band-readings{border-inline-start:1px solid var(--rule);padding:0 0 0 16px}
+ .band-inspect .band-place{grid-template-columns:minmax(0,1fr) auto minmax(51px,29%);gap:4px}
+ .band-graph .band-plot svg{height:110px}
+}
+.band-graph .band-pointer{background:var(--muted)}
  .band-graph .band-pointer i{background:var(--city-color);width:9px;height:9px}
  .band-graph .band-pointer i+i{width:7px;height:7px;border-radius:2px}
 .predicate-top.band-heading{gap:2px 14px;justify-content:flex-start;align-items:baseline}
 .band-result{font-size:13px;font-weight:580}
 .band-buckets{margin-top:5px;max-height:144px;overflow-y:auto}
-.band-buckets :is(.band-columns,button){display:grid;align-items:center;grid-template-columns:1fr minmax(58px,auto);gap:4px 10px;line-height:1.45;text-align:left;padding:5px 8px;font-variant-numeric:tabular-nums;font-size:13px;width:100%;border-radius:4px}
+.band-buckets :where(.band-columns,button){display:grid;align-items:center;grid-template-columns:1fr minmax(58px,auto);gap:4px 10px;line-height:1.45;text-align:left;padding:5px 8px;font-variant-numeric:tabular-nums;font-size:13px;width:100%;border-radius:4px}
 .band-buckets.dual :is(.band-columns,button){grid-template-columns:repeat(2,minmax(0,1fr)) minmax(58px,auto)}
 .band-buckets .band-columns{position:sticky;z-index:1;top:0;font-size:12px;background:var(--paper);color:var(--muted);padding-block:3px}
 .band-buckets button{min-height:31px;border-left:3px solid transparent;padding-left:5px}
@@ -196,6 +211,15 @@ export function drawTemperatureBand(p,head,options,clock){
  const brief=(series,i,full)=>pair&&full?series[i].slice(5,10)+' '+weekday(i)+' '+series[i].slice(11,16):
    series[i].slice(full?5:11,16)+(series===local&&fold?' '+series[i].slice(17):'')
  const range=(values,i,j)=>brief(values,i,true)+(i===j?'':' – '+brief(values,j,values[i].slice(0,10)!==values[j].slice(0,10)))
+ const other=pair&&all[4]
+ const forecasts=pair?[{t:low,r:dry,color:pigment(2)},{t:other,r:all[3],color:pigment(0)}]:
+  [{t:low,r:dry,color:pigment(2)}]
+ const extent=(items,unit)=>{
+  const nums=items.filter(Number.isFinite)
+  if(!nums.length)return '缺测'
+  const a=Math.min(...nums),b=Math.max(...nums)
+  return (a===b?'':a+' – ')+exact(b,unit)
+ }
  if(runs.length){
   el(p,'div','band-rule',pair?'两地气温同时在范围内，随后一小时降水均为 0 mm。':dry?'按出发整点的气温和随后一小时降水筛选，含首尾。':'按整点气温筛选，含首尾。')
   const groups=el(p,'div','band-buckets'+(city?' dual':''))
@@ -204,6 +228,11 @@ export function drawTemperatureBand(p,head,options,clock){
   const header=el(groups,'div','band-columns')
   if(city)el(header,'span','',city.name+'当地时间'+(fold?'':' · '+local[0].slice(17)))
   el(header,'span','',zone)
+  if(pair&&!city){
+   groups.classList.add('cross')
+   for(const {t,color}of forecasts)
+    el(header,'span','band-extent',t.a.key[2]+'气温').style.setProperty('--city-color',color)
+  }
   el(header,'span','points','符合整点')
   for(const run of runs){
    const i=run[0],j=run.at(-1)
@@ -215,22 +244,27 @@ export function drawTemperatureBand(p,head,options,clock){
    }
    if(city)add(city.name,local)
    add(prefix,labels)
+   const thermal=[]
+   if(pair&&!city)for(const {t}of forecasts){
+    const text=extent(run.map(hour=>t.a.values[hour]),'°C')
+    el(b,'span','band-extent',text)
+    thermal.push(t.a.key[2]+'气温 '+text)
+   }
+   if(thermal.length)b.title=thermal.join('，')
    el(b,'span','points',run.length+' 个整点')
    b.setAttribute('aria-current',String(run.includes(focused)))
-   named(b,(city?city.name+' '+range(local,i,j)+'，':'')+zone+' '+range(labels,i,j)+'，'+run.length+' 个整点，包含首尾')
+   named(b,(city?city.name+' '+range(local,i,j)+'，':'')+zone+' '+range(labels,i,j)+'，'+run.length+' 个整点，包含首尾'+(thermal.length?'，'+b.title:''))
    if(run.includes(focused)&&groups.scrollHeight>groups.clientHeight)
     groups.scrollTop=b.offsetTop-header.offsetHeight-groups.offsetTop
   }
  }
 
- const focus=el(p,'div','band-focus')
+ const inspection=pair?el(p,'div','band-inspect'):p
+ const focus=el(inspection,'div','band-focus')
  const times=el(focus,'div','clock-pair')
  const there=city&&el(times,'span'),here=el(times,'span')
  const measures=el(focus,'strong')
- const other=pair&&all[4]
- const forecasts=pair?[{t:low,r:dry,color:pigment(2)},{t:other,r:all[3],color:pigment(0)}]:
-  [{t:low,r:dry,color:pigment(2)}]
- const readings=pair&&el(p,'div','band-readings')
+ const readings=pair&&el(inspection,'div','band-readings')
  if(pair)for(const line of forecasts){
   const item=el(readings,'div','band-place')
   item.style.setProperty('--city-color',line.color)
@@ -241,12 +275,6 @@ export function drawTemperatureBand(p,head,options,clock){
  const legend=el(p,'div','band-key')
  const ink=pigment(2),wet=pigment(0)
  const key=(style,color,text)=>el(legend,'span',style,text).style.setProperty('--key',color)
- const extent=(items,unit)=>{
-  const nums=items.filter(Number.isFinite)
-  if(!nums.length)return '缺测'
-  const a=Math.min(...nums),b=Math.max(...nums)
-  return (a===b?'':a+' – ')+exact(b,unit)
- }
  if(!pair)key('line',ink,'气温 '+extent(values,'°C'))
  key('','color-mix(in srgb,'+ink+' 23%,var(--paper))','设定范围')
  if(pair){
@@ -277,10 +305,14 @@ export function drawTemperatureBand(p,head,options,clock){
  if(pair){
   const axis=el(graph,'div','band-ordinates')
   axis.setAttribute('aria-hidden','true')
-  const places=top-bottom>=9?0:1
-  const ticks=top===bottom?[top]:[top,(top+bottom)/2,bottom]
+  // Prefer the actual threshold over a rounded midpoint beside its
+  // dashed line. Keep enough vertical space for axes in short plots.
+  const ticks=top===bottom?[top]:[top,bottom]
+  for(const v of [low.b[0],high.b[0],(top+bottom)/2])
+   if(v>bottom&&v<top&&ticks.every(t=>Math.abs(y(t)-y(v))>=25))ticks.push(v)
+  ticks.sort((a,b)=>b-a)
   for(const v of ticks){
-   const label=el(axis,'span','',Number(v.toFixed(places))+'°')
+   const label=el(axis,'span','',Number(v.toFixed(1))+'°')
    label.style.top=y(v)+'%'
    line(0,y(v),width,y(v),'var(--rule)')
   }

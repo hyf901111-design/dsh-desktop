@@ -139,7 +139,13 @@ header+.settings{border-top:0}
 header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 .instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre}
 .instrument-time .published-at{white-space:nowrap;font-variant-numeric:tabular-nums}
-.instrument-time:has(>.published-at){column-gap:8px;justify-content:space-between}
+.instrument-time:has(.published-at){column-gap:10px;align-items:baseline}
+.instrument-time .publication{display:inline-flex;gap:0 6px;align-items:baseline;flex-wrap:wrap}
+.instrument-time .publication:not(:only-child){margin-inline-start:auto;justify-content:flex-end}
+.instrument-time .publication>.published-at{color:var(--sherlock-text)}
+@container reading (max-width:500px){
+ .instrument-time .publication:not(:only-child){margin-inline-start:0;justify-content:flex-start}
+}
 .analysis>.instrument-time{margin:0;line-height:1.4}
 .analysis:has(>.instrument-time,>.price-meta){row-gap:7px}
 @container reading (max-width:380px){
@@ -2286,11 +2292,23 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      const [git,registry]=data.asOf.split(' · npm ')
      el(stamp,'span','',git+' · ')
      el(stamp,'span','','npm '+registry)
-    }else if(clock&&/ · \d{4}-\d\d-\d\d \d\d:\d\d$/u.test(data.asOf)&&!data.asOf.includes('；')){
+    }else if(clock&&data.asOf.includes(' · ')&&/\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(data.asOf)){
      const mark=data.asOf.lastIndexOf(' · ')
-     el(stamp,'span','',data.asOf.slice(0,mark))
-     el(stamp,'span','stamp-sep',' · ')
-     el(stamp,'span','published-at',data.asOf.slice(mark+3))
+     const label=data.asOf.slice(0,mark)
+     const split=label.lastIndexOf(' · 发布')
+     if(split>0){
+      el(stamp,'span','',label.slice(0,split))
+      el(stamp,'span','stamp-sep',' · ')
+     }
+     const issue=el(stamp,'span','publication')
+     el(issue,'span','',split>0?label.slice(split+3):label)
+     el(issue,'span','stamp-sep',' · ')
+     for(const segment of data.asOf.slice(mark+3).split(/(?<=；)/u)){
+      const time=/\d{4}-\d\d-\d\d \d\d:\d\d；?$/u.exec(segment)
+      if(!time){el(issue,'span','',segment);continue}
+      const source=time.index?el(issue,'span','',segment.slice(0,time.index)):issue
+      el(source,'span','published-at',time[0])
+     }
     }else if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf

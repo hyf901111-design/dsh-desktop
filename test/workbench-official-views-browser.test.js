@@ -3006,18 +3006,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const marks=await host.locator('.band-plot [data-hit]').evaluateAll(els=>els.flatMap((e,i)=>e.dataset.hit==='true'?[i]:[]))
         expect(marks).toEqual(hits)
         expect(await host.locator('.band-place').count()).toBe(2)
+        const ranges=runs.flatMap(run=>[2,4].map(col=>{
+          const values=run.map(i=>data.rows[i][col]),lo=Math.min(...values),hi=Math.max(...values)
+          return (lo===hi?'':lo+' – ')+hi+' °C'
+        }))
+        expect(await host.locator('.band-buckets button .band-extent').allTextContents()).toEqual(ranges)
+        expect(await host.locator('.instrument-time').textContent()).toBe(data.asOf)
+        expect(await host.locator('.publication .published-at').count()).toBe(data.asOf.split('；').length)
         const layout=await host.locator('.analysis').evaluate(n=>{
           const box=sel=>n.querySelector(sel).getBoundingClientRect()
           const [min,max,save,filter,stamp]=['.band-inputs input','.band-inputs label:last-of-type input','[data-key=band-apply]','[data-key=band-weekend]','.published-at'].map(box)
           const frame=n.getBoundingClientRect()
           const values=[...n.querySelectorAll('.band-place b')].map(e=>e.getBoundingClientRect())
-          return {width:n.scrollWidth-n.clientWidth,allFit:[min,max,save,filter,stamp].every(b=>b.left>=frame.left-1&&b.right<=frame.right+1),
+          const caption=box('.publication>span:first-child')
+          const limits=[...n.querySelectorAll('.band-buckets button .band-extent')]
+          const cols=[...n.querySelectorAll('.band-columns .band-extent')]
+          const align=limits.every((item,i)=>!item.offsetWidth||
+            item.scrollWidth<=item.clientWidth+1&&Math.abs(item.getBoundingClientRect().right-cols[i%2].getBoundingClientRect().right)<=1)
+          return {align,gap:Math.abs(caption.top-stamp.top)>3?0:stamp.left-caption.right,
+            width:n.scrollWidth-n.clientWidth,allFit:[min,max,save,filter,stamp].every(b=>b.left>=frame.left-1&&b.right<=frame.right+1),
             stamp:stamp.height,range:Math.abs(min.top-max.top),actions:Math.abs(save.top-filter.top),
             degrees:Math.abs(values[1].top-values[0].top)<2||Math.abs(values[0].right-values[1].right)<2}
         })
         expect(layout.width).toBeLessThanOrEqual(1)
         expect(layout.allFit).toBe(true)
         expect(layout.stamp).toBeLessThan(22)
+        expect(layout.align).toBe(true)
+        expect(layout.gap).toBeLessThan(92)
         expect(layout.range).toBeLessThan(2)
         expect(layout.actions).toBeLessThan(2)
         expect(layout.degrees).toBe(true)
