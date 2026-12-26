@@ -612,6 +612,54 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  // A real close-of-day ranking with a companion price table. Keep the
+  // private execution receipt outside the repository.
+  it.runIf(process.env.EWORK_VERIFY_FUND_RANKING)('keeps the same rank scale, closing precision and selected record at narrow widths',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_RANKING,'utf8'))
+    expect(saved.plan.dataMode).not.toBe('simulated')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {panels}=saved.plan
+    expect(saved.cards.length).toBe(2)
+    for(const [i,card] of saved.cards.entries()){
+      const {data}=readTemplateModel(typeof card.output==='string'?JSON.parse(card.output):card.output)
+      expect(data.sources.some(source=>new URL(source.url).hostname==='tushare.pro')).toBe(true)
+      const reading=panelComposition(panels[i],saved.prompt,panels)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      await verify({data,output},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const list=host.locator('.rank-board button.row')
+        await list.first().waitFor()
+        const table=Array.isArray(model.rows)
+        if(table){
+          const idx=compositionData(model).findIndex(m=>/最新价|收盘价/u.test(m.name))
+          expect(idx).toBeGreaterThanOrEqual(0)
+          await host.locator('[data-key="measure"]').selectOption(String(idx))
+        }
+        const levels=table?model.rows.map(r=>r[model.columns.findIndex(s=>s.includes('最新价'))]):model.series[0].values
+        const sorted=[...levels].sort((a,b)=>b-a)
+        expect(sorted.length).toBeGreaterThan(1)
+        for(const w of [width,258,434,817,1130]){
+          await page.setViewportSize({width:w,height:535})
+          await host.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))))
+          const rows=await list.evaluateAll(nodes=>nodes.map(node=>{
+            const track=node.querySelector('.track').getBoundingClientRect()
+            const value=node.querySelector('.value b')
+            return {start:track.left,end:track.right,right:value.getBoundingClientRect().right,
+              fill:node.querySelector('.fill').getBoundingClientRect().width,
+              value:Number(value.textContent.replaceAll(',',''))}
+          }))
+          expect(rows.map(r=>r.value)).toEqual(sorted)
+          for(const row of rows){
+            for(const k of ['start','end','right'])expect(Math.abs(row[k]-rows[0][k])).toBeLessThan(1)
+            expect(Math.abs(row.fill-row.value*(row.end-row.start)/sorted[0])).toBeLessThan(.1)
+          }
+          await list.nth(1).click()
+          expect(await host.locator('.details strong').textContent()).toBe(await list.nth(1).locator('.name span').textContent())
+        }
+      })
+    }
+  },45000)
+
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
   async function observation(text,title,inspect){
