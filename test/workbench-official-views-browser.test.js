@@ -2019,7 +2019,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         return label.bottom<=facts.top+1&&(innerWidth>540?split:math.top>=facts.bottom)&&
           el.scrollWidth<=el.clientWidth+1
       })).toBe(true)
-      let zero
+      let zero,pixelsPerPoint
       for(const col of [3,4,5,6]){
         await control('move-base-'+col).click()
         const facts=await host.locator('.move-facts>span').evaluateAll(els=>els.map(e=>
@@ -2038,9 +2038,27 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const label=await item.locator('.move-pct').textContent()
           if(v===null)expect(label).toBe('—')
           else expect(Number(label.replace('−','-').replace('%',''))).toBeCloseTo(v,2)
-          const box=await item.locator('.move-track').boundingBox()
-          zero??=box.x+box.width/2
-          expect(box.x+box.width/2).toBeCloseTo(zero,1)
+          const bar=await item.locator('.move-track').evaluate(el=>{
+            const {x,width}=el.getBoundingClientRect()
+            const start=parseFloat(getComputedStyle(el,'::before').left)
+            const mark=el.querySelector('i')?.getBoundingClientRect()
+            const tick=el.closest('.move-grid').querySelector('.move-ruler span:nth-child(2)').getBoundingClientRect()
+            return {zero:x+start,fraction:start/width,tick:tick.x+tick.width/2,
+              mark:mark&&{width:mark.width,start:mark.left,end:mark.right}}
+          })
+          zero??=bar.zero
+          expect(bar.zero).toBeCloseTo(zero,1)
+          expect(Math.abs(bar.tick-zero)).toBeLessThan(1)
+          expect(bar.fraction).toBeGreaterThan(.249)
+          expect(bar.fraction).toBeLessThan(.751)
+          if(v===null)expect(bar.mark).toBeUndefined()
+          else if(v!==0){
+            expect(Math.abs((v>0?bar.mark.start:bar.mark.end)-zero)).toBeLessThan(1)
+            if(bar.mark.width>1){
+              pixelsPerPoint??=bar.mark.width/Math.abs(v)
+              expect(Math.abs(bar.mark.width-pixelsPerPoint*Math.abs(v))).toBeLessThan(1)
+            }
+          }
           expect(await item.getAttribute('aria-label')).toContain(rows[i][7])
         }
       }

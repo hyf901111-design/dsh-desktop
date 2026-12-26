@@ -28,9 +28,13 @@ export const priceMoveStyle=`
 .move-item[aria-pressed=true] .stock strong{font-weight:640}
 .move-item[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
 .move-ruler{display:flex;justify-content:space-between;align-items:center;white-space:nowrap;position:relative;font-size:11px}
-.move-ruler span:nth-child(2){position:absolute;left:50%;transform:translateX(-50%)}
+.move-ruler{container:price-axis / inline-size}
+.move-ruler span:nth-child(2){position:absolute;left:var(--move-zero);transform:translateX(-50%)}
+@container price-axis (max-width:218px){
+ .move-ruler span:not(:nth-child(2)){visibility:hidden;font-size:0}
+}
 .move-track{position:relative;display:block;align-self:stretch;min-height:22px;margin-block:-6px}
-.move-track::before{content:'';position:absolute;height:100%;width:1px;left:50%;top:0;background:color-mix(in srgb,var(--muted) 75%,transparent)}
+.move-track::before{content:'';position:absolute;height:100%;width:1px;left:var(--move-zero);top:0;background:color-mix(in srgb,var(--muted) 75%,transparent)}
 .move-track::after{content:'';position:absolute;inset:50% 0 auto;border-top:1px solid var(--rule);z-index:-1}
 .move-track i{position:absolute;height:10px;top:calc(50% - 5px);background:var(--sign,var(--muted));border-radius:2px}
 .move-track i.even{min-width:7px;height:7px;top:calc(50% - 3px);transform:translateX(-50%);border-radius:50%}
@@ -108,7 +112,7 @@ export const priceMoveStyle=`
 `
 
 // Returns compare one price with another on the same security. All
-// rows share a symmetric scale; sorting never changes the zero point.
+// rows and bases share one scale; sorting never changes the zero point.
 export function drawPriceMove(slot,ui,view,set){
  const {el,btn,named,person,choose,data}=ui
  const {a,b,items,ranked,other}=view
@@ -143,27 +147,34 @@ export function drawPriceMove(slot,ui,view,set){
  // pullback from the daily high must not grow when it is selected.
  const levels=other.flatMap(ref=>items.map(({i,y})=>{
   const x=ref.series[i].values[0]
-  const v=x>0&&y>0?Math.abs((y/x-1)*100):0
+  const v=x>0&&y>0?(y/x-1)*100:0
   return Number.isFinite(v)?v:0
  }))
- const max=Math.max(0,...levels)
+ // Reserve space in proportion to the largest positive and negative
+ // returns across all bases. Keep enough of the smaller side for a
+ // legible signed axis, even if the current ranking is all one colour.
+ const high=Math.max(0,...levels),low=-Math.min(0,...levels)
+ const max=Math.max(low,high)
  const step=max?10**(Math.floor(Math.log10(max))-1)||max:1
- const extent=max?Math.ceil(max/step)*step:0
+ const units=n=>Math.max(Math.ceil(n/step),Math.ceil(max/step/3))
+ const minus=units(low),plus=units(high),extent=(minus+plus)*step
+ const zero=extent?100*minus/(minus+plus):50
  const digits=n=>Math.min(10,Math.max(2,n?1-Math.floor(Math.log10(Math.abs(n))):2))
  const pct=n=>n===null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(digits(n))+'%'
  const price=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—'
  const grid=el(host,'div','move-grid')
  grid.dataset.fitRows='6'
  const head=el(grid,'div','move-line move-heading')
- if(extent)grid.title='同一批报价共用刻度 '+pct(-extent)+' 至 '+pct(extent)
+ grid.style.setProperty('--move-zero',zero+'%')
+ if(extent)grid.title='同一批报价共用刻度 '+pct(-minus*step)+' 至 '+pct(plus*step)
  el(head,'span','stock','名称')
  el(head,'span','quote-pair',b.name+' → 现价（'+unit+'）')
  el(head,'span','quote-basis',b.name+'（'+unit+'）')
  el(head,'span','quote-now',a.name+'（'+unit+'）')
  const axis=el(head,'span','move-ruler')
- el(axis,'span','',extent?pct(-extent):'')
+ el(axis,'span','',extent?pct(-minus*step):'')
  el(axis,'span','','0')
- el(axis,'span','',extent?pct(extent):'')
+ el(axis,'span','',extent?pct(plus*step):'')
  const order=view.ascending?'由低到高':'由高到低'
  const reverse=view.ascending?'由高到低':'由低到高'
  const sort=btn(head,'move-pct','变化率 '+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
@@ -182,8 +193,8 @@ export function drawPriceMove(slot,ui,view,set){
   const track=el(row,'span','move-track')
   if(value!==null){
    const mark=el(track,'i',value===0?'even':'')
-   const width=extent?50*Math.abs(value)/extent:0
-   mark.style.left=(value>=0?50:50-width)+'%'
+   const width=extent?100*Math.abs(value)/extent:0
+   mark.style.left=(value>=0?zero:Math.max(0,zero-width))+'%'
    mark.style.width=width+'%'
   }
   el(row,'b','move-pct',pct(value))
