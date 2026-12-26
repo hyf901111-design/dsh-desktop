@@ -118,6 +118,8 @@ import { installPresentation } from './presentation/service'
 import { PresentationStore } from './presentation/store'
 import { assistantPresentation } from './presentation/assistant-presentation'
 import { renderPresentationArchive } from './presentation/archive-renderer'
+import { theaterSessions } from './theater-sessions'
+import { historySessionId } from '../shared/history-search'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
 import { SpreadsheetStore } from './spreadsheet/store'
@@ -2567,6 +2569,36 @@ async function bootstrap(): Promise<void> {
     } catch { /* Unavailable or corrupt sessions stay out of the directory. */ }
     return { id, hasContent }
   }
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:theater-sessions', () => mainWindow,
+    async (_event, profile: string, active: string, source) => {
+      const { owner, generation } = knowledgeIdentity()
+      const check = () => {
+        if (!profile || profile !== factoryProfile() || owner !== knowledgeIdentity().owner || generation !== knowledgeIdentity().generation)
+          throw Error('当前账号已切换，请重新进入方达剧院。')
+      }
+      check()
+      if (typeof active !== 'string' || !historySessionId.test(active) || source !== undefined &&
+          (!source || typeof source.id !== 'string' || !historySessionId.test(source.id) || typeof source.kind !== 'string'))
+        throw Error('会话标识无效。')
+      const sessions = theaterSessions({
+        rpc: taskRpc,
+        allowed: id => !isScheduledSession(id),
+        access: officeSessions, office: athenaFactory?.officeStore(),
+        project: (profile, id) => athenaFactory?.conversationLocation(profile, id)?.projectId,
+        view: id => researchCanvasStorage.peekItem('ework.session.view.v1:' + id),
+        notes: calendarNotes, sheets: knowledgeWorkbooks, decks: presentationStore, images: factoryCanvases,
+        shared: id => !!researchBoardsService?.isSharedSession(id),
+        hasResearch: id => researchBoardsService?.isSharedSession(id)
+          ? knowledgeSessionEvidence(owner, id, 'research').hasContent
+          : ['artifacts', 'files'].some(kind => (researchCanvasStorage.peekItem('sherlock.research.canvas.' + kind + '.v1:' + id)?.length ?? 0) > 2),
+        research: id => researchBoardsService?.isSharedSession(id) ? researchBoardsService.readSharedCanvas(id)
+          : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id),
+        pdf: deck => renderPresentationArchive(deck, 'pdf')
+      }, { profile, owner, active, check })
+      const result = source === undefined ? await sessions.catalog() : await sessions.read(source)
+      check()
+      return result
+    })
   // Project membership includes explicitly created blank documents. Keep
   // the content-only check below separate for export and content indicators.
   registerTrustedMainWindowHandler(ipcMain, 'workspace-views:sidebar', () => mainWindow, async (_event, app, ids) => {

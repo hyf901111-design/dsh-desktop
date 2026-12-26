@@ -13,6 +13,8 @@ import { attachmentName, limitedResponse, readAttachment } from '../messaging/at
 import type { MessagingCloudRoute } from '../messaging/cloud'
 import type { KnowledgeFilePreview } from './file-preview'
 import type { KnowledgeContent } from './content'
+import { theaterFile } from './theater-file'
+import { renderPowerPointPdf } from '../presentation/archive-renderer'
 
 export const validCloudKnowledgeId = (id: unknown): id is string => typeof id === 'string' &&
   /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)
@@ -161,6 +163,7 @@ export function installCloudKnowledgeIpc({ account, window, content, filePreview
       }
       switch (command.action) {
         case 'preview': return await preview(id)
+        case 'theater-file':
         case 'file-preview-status':
         case 'file-preview': {
           const session = command.sessionId
@@ -175,6 +178,11 @@ export function installCloudKnowledgeIpc({ account, window, content, filePreview
             const document = {
               id: 'cloud:' + id, name: row.name, updatedAt: row.updatedAt, size: row.size,
               source: 'upload' as const, saved: false, starred: false
+            }
+            if (command.action === 'theater-file') {
+              const result = await theaterFile(document, await original(row.size), content, renderPowerPointPdf, check)
+              check()
+              return result
             }
             if (command.action === 'file-preview-status' || typeof session !== 'string') return document
             const data = await original(row.size)

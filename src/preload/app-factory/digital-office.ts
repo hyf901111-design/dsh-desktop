@@ -1,5 +1,6 @@
 import { mountVenueSwitch, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { OfficeVoice } from './digital-office-voice'
+import { mountTheaterHost, type TheaterService } from './theater-host'
 import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
 import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
@@ -16,7 +17,7 @@ export type OfficeSettings = (
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -75,6 +76,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new Event('odyssey:venuechange'))
         return
       }
+      if (canProject && data?.projectDrop && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
+        return
+      }
       if (!conversation && data?.officeVoice && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:office-voice', { detail: data.line }))
         return
@@ -119,9 +124,17 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       send({ id, data, revision })
     })
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
+  const projection = canProject ? {
+    async project(command: object) {
+      const { status, body } = await request({ action: 'theater', command })
+      if (status !== 200) throw Error(String(body.error || '放映内容暂不可用。'))
+      return body.projection
+    },
+    screen(points: number[]) { send({ screen: points, revision }) }
+  } : undefined
   Object.defineProperty(window, conversation ? 'officeConversation' : 'digitalOffice', {
     value: Object.freeze(
-      conversation ? { onOffice: register } : { request, remember, onPane: register, showPane: () => send('show') },
+      conversation ? { onOffice: register } : { request, remember, projection, onPane: register, showPane: () => send('show') },
     ),
   })
 }
@@ -132,7 +145,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -145,7 +158,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}")`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -317,6 +330,7 @@ export function mountDigitalOffice(
   request: OfficeRequest,
   sessions = new OfficeSessions(),
   settings?: { topbar: HTMLElement; mount: OfficeSettings },
+  theater?: TheaterService,
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -334,6 +348,14 @@ export function mountDigitalOffice(
   let lastVisible: boolean | undefined
   const style = doc.createElement('style')
   style.textContent = `
+    [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
+    [data-theater-drop][data-over] { background:#64d6e674; }
+    body:has([data-theater-drop][data-over]) > .knowledge-pointer-drag-preview { opacity:0; }
+    [data-theater-drop] span {
+      pointer-events:none; white-space:nowrap; position:absolute; transform:translate(-50%,-50%);
+      padding:8px 14px; color:#fff; font-size:13px; font-weight:550; border-radius:9px;
+      background:#172632dc; box-shadow:0 2px 10px #10252f22;
+    }
     .od-app-factory .af-header .im-office-voice {
       order:4; display:grid; place-items:center; width:30px; height:30px; padding:0; flex:0 0 30px;
       background:transparent; color:var(--af-muted); border:0; cursor:pointer; border-radius:7px;
@@ -363,10 +385,13 @@ export function mountDigitalOffice(
       leftLink.postMessage({ visible: value })
     }
   }
-  const scene = sandbox(doc, pages.html, false, connect)
+  const scene = sandbox(doc, pages.html, false, connect, !!theater)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
+  const projection = theater && mountTheaterHost(scene.frame, theater,
+    () => active() && entered === 'theater', () => sessionId,
+    projectDrop => scene.port.postMessage({projectDrop, revision}))
   const venueSwitch = settings
     ? mountVenueSwitch(
         doc,
@@ -418,6 +443,7 @@ export function mountDigitalOffice(
     if (data === 'show') return show()
     if (data?.venueHome === true) {
       if (active()) {
+        projection?.reset()
         entered = undefined
         venueSwitch?.hide()
         scene.frame.title = '数字易方达 · 选择场景'
@@ -428,6 +454,7 @@ export function mountDigitalOffice(
     if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater') {
       if (active()) {
         const venue: Venue = data.venueReady
+        if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
         venueSwitch?.reflect(venue)
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
@@ -439,11 +466,29 @@ export function mountDigitalOffice(
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
       return
     }
+    if (data?.screen && entered === 'theater' && active()) {
+      projection?.screen(data.screen)
+      return
+    }
     if (data?.localDraft) {
       if (active()) currentDrafts().write(data.localDraft.target, data.localDraft.text, data.localDraft.members)
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
+    if (data.data.action === 'theater') {
+      const rev = revision
+      let result: OfficeReply = closed
+      if (projection && entered === 'theater' && active()) {
+        try {
+          result = { status: 200, body: { projection: await projection.request(data.data.command) } }
+        } catch (err) {
+          const message = (err instanceof Error ? err.message : '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, '')
+          result = { status: 400, body: { error: /^[\u3400-\u9fffA-Z][^/\\\n]{1,110}$/u.test(message) ? message : '内容暂时无法放映，请重试或选择其他文件。' } }
+        }
+      }
+      if (!disposed) scene.port.postMessage({id: data.id, result: active() && rev === revision && entered === 'theater' ? result : closed})
+      return
+    }
     // The office engine validates a whisper against a single named
     // recipient and the exact text. Bulk and meeting actions stay here.
     const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop', 'resume'].includes(data.data.action)
@@ -550,6 +595,7 @@ export function mountDigitalOffice(
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
     voice.clear()
+    projection?.reset()
     sessionId = id
     if (!mounted) return mountScene()
     // Invalidate both old message ports before publishing new text. A late
@@ -625,6 +671,7 @@ export function mountDigitalOffice(
       bindSettings()
       venueSwitch?.dispose()
       voice.dispose()
+      projection?.dispose()
       scene.dispose()
       style.remove()
     },

@@ -1,10 +1,11 @@
 import * as T from 'three'
 import type { Cinema } from './theater'
 
-// Only a file a viewer selected in this document can be projected. At most
-// one decoder, one object URL and one media texture are alive at a time.
+// The local queue is separate from the active client projection. Keep at
+// most one media decoder and one live screen texture.
 const still = /\.(png|jpg|jpeg|webp|avif)$/i
 const film = /\.(mp4|m4v|mov|ogv|webm)$/i
+const audio = /\.(mp3|m4a|aac|ogg|wav|flac|opus|aiff|caf)$/i
 export const mediaTypes = '.mp4,.m4v,.mov,.webm,.ogv,.png,.jpg,.jpeg,.avif,.webp'
 export const timeCode = (seconds: number) => {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
@@ -65,9 +66,28 @@ export class Projector {
     else if (index < this.selected) this.selected--
     this.update()
   }
+  end() {
+    this.stop()
+    this.update()
+  }
+  page(image: HTMLImageElement) {
+    this.stop()
+    const map = new T.Texture(image)
+    map.colorSpace = T.SRGBColorSpace
+    map.needsUpdate = true
+    this.screen.project(map, image.naturalWidth / image.naturalHeight)
+    this.loaded = true
+    this.release = () => {
+      this.screen.project()
+      map.dispose()
+    }
+    this.update()
+  }
   select(index: number) {
     const file = this.files[index]
-    if (!file) return
+    if (file) this.open(file, index)
+  }
+  open(file: File, index = -1) {
     this.stop()
     this.selected = index
     const url = URL.createObjectURL(file)
@@ -128,6 +148,11 @@ export class Projector {
       video.addEventListener(
         'loadeddata',
         () => {
+          if (!video.videoWidth && audio.test(file.name)) {
+            this.loaded = true
+            this.update()
+            return
+          }
           if (!video.videoWidth || !video.videoHeight) return fail('没有可显示的视频画面，请选择其他影片。')
           if (!map) frame(new T.VideoTexture(video), video.videoWidth, video.videoHeight)
         },

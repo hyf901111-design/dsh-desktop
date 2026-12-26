@@ -42,13 +42,18 @@ export class DigitalOfficeStore {
     const row = this.db.prepare('SELECT voice,readAloud FROM digital_twin_audio WHERE owner=?').get(owner)
     return { voice: voicePreference(row?.voice), readAloud: row?.readAloud !== 0 }
   }
-  list(owner: string, org?: string): DigitalOfficeRow[] {
+  projectionScope(owner: string, sessionId: string) {
+    const row = this.db.prepare('SELECT org FROM digital_office_sessions WHERE owner=? AND sessionId=?').get(owner, sessionId)
+    if (typeof row?.org === 'string') return row.org
+  }
+  list(owner: string, org?: string, groupOnly = false): DigitalOfficeRow[] {
     const rows = this.db.prepare(`SELECT s.sessionId AS id, COALESCE(s.title,'新会话') AS title, s.updatedAt,
       CASE WHEN EXISTS(SELECT 1 FROM digital_office_jobs WHERE sessionId=s.sessionId AND active=1)
         THEN '可继续' WHEN s.draft IS NOT NULL THEN '草稿' END AS status
       FROM digital_office_sessions s JOIN project_conversations c USING(owner,sessionId)
       WHERE s.owner=? AND (? IS NULL OR s.org=?) AND c.id=? AND c.publishedActiveAt IS NOT NULL
-      ORDER BY s.updatedAt DESC`).all(owner,org ?? null,org ?? null,digitalEfundAppId)
+        AND (?=0 OR s.team=1)
+      ORDER BY s.updatedAt DESC`).all(owner,org ?? null,org ?? null,digitalEfundAppId,Number(groupOnly))
     return rows.map(row => ({id:String(row.id), title:String(row.title), updatedAt:Number(row.updatedAt),
       ...(row.status && {status:String(row.status)})}))
   }

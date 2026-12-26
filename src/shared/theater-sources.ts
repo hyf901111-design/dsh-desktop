@@ -1,0 +1,27 @@
+import type { CanvasRead } from './image-factory-canvas'
+
+// Native handles stay in the preload. The installed scene receives temporary keys,
+// display names and the raster of the requested page only.
+export type TheaterSource = 'sessions' | 'knowledge' | 'received' | 'cloud'
+export type TheaterKind =
+  | 'conversation'
+  | 'presentation'
+  | 'notes'
+  | 'spreadsheet'
+  | 'research'
+  | 'image-factory'
+  | 'digital-office'
+  | 'knowledge'
+  | 'cloud'
+export type TheaterRef = { kind: TheaterKind; id: string }
+export type TheaterItem = TheaterRef & { title: string; group: string; detail?: string; updatedAt: number }
+export type TheaterBlock = { label?: string } & ({ text: string } | { rows: string[][] })
+export type TheaterMaterial =
+  | { kind: 'document'; blocks: TheaterBlock[] }
+  | { kind: 'image-factory'; content: CanvasRead }
+  | { kind: 'media' | 'pdf'; name: string; bytes: Uint8Array }
+
+export interface TheaterCollection {
+  list(source: TheaterSource, query?: string, offset?: number): Promise<{ items: TheaterItem[]; next?: number }>
+  read(ref: TheaterRef): Promise<TheaterMaterial>
+}

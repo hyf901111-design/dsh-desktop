@@ -1,4 +1,6 @@
 import type { KnowledgeContent } from './content'
+import { theaterFile } from './theater-file'
+import { renderPowerPointPdf } from '../presentation/archive-renderer'
 import type { KnowledgeFilePreview } from './file-preview'
 import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../messaging/native-preview'
 import { knowledgeReferenceOptions, resolveKnowledgeReference } from './references'
@@ -289,6 +291,14 @@ export function installKnowledgeIpc({
           return await copySession(owner.owner, { mode: 'image-factory', title, image, width, height, epoch: owner.generation },
             document.sessionId, check)
         } finally { activeCopies.delete(key) }
+      }
+      case 'theater-file': {
+        const fileId = previewId(args.id)
+        const file = fileId.length === 32 ? await sharing.read(fileId, AbortSignal.timeout(30_000)) : await store.file(fileId)
+        check()
+        const result = await theaterFile(file.document, 'data' in file ? file.data : file.path, content, renderPowerPointPdf, check)
+        check()
+        return result
       }
       case 'document-compare-file': {
         const fileId = previewId(args.id)

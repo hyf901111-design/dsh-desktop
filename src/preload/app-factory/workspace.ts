@@ -1,4 +1,6 @@
 import { mountDigitalOffice, OfficeSessions, type OfficeSettings } from './digital-office'
+import { clientTheaterCollection } from './theater-client'
+import { openTheaterBook } from './theater-render'
 import type { OfficePages } from '../../shared/digital-office'
 import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
 import type { TroyService } from '../../shared/troy-night'
@@ -392,7 +394,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
         if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
-          officeSessions, officeSettings ? { topbar: header, mount: officeSettings } : undefined)
+          officeSessions, officeSettings ? { topbar: header, mount: officeSettings } : undefined, {
+            collection: session => clientTheaterCollection(doc, p.owner, session),
+            open: openTheaterBook
+          })
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)

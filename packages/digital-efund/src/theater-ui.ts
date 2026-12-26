@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { makeStaff } from './actors'
 import type { Tour } from './camera'
 import type { Cinema } from './theater'
+import { desktop } from './desktop'
+import { mountProjectionDesk } from './projection-desk'
 import { mediaTypes, Projector, timeCode } from './projector'
 import {
   auditorium,
@@ -57,11 +59,13 @@ function rootElement() {
     </section>
     <section id="film-list" aria-label="放映室" class="cinema-panel" hidden>
       <header><strong>放映室</strong><button class="dismiss" aria-label="关闭放映室">${icon('close')}</button></header>
+      <div id="film-local">
       <input id="film-input" type="file" hidden multiple accept="${mediaTypes}" />
       <button id="add-film">${icon('upload')}选择本地影片或图片</button>
       <p>也可以拖到这里。文件只在本机播放。</p>
       <div id="cinema-queue" aria-label="放映列表"></div>
       <button id="clear-films" hidden>清空放映列表</button>
+      </div>
       <div id="film-error" role="alert" hidden></div>
     </section>
     <div id="my-ticket" hidden>我</div>
@@ -74,6 +78,7 @@ function rootElement() {
       <time id="film-length">00:00</time>
       <button id="film-sound"></button>
       <input id="film-volume" aria-label="音量" type="range" min="0" max="1" step="0.01" value="0.72">
+      <button id="film-end" aria-label="结束放映" title="结束放映">${icon('close')}</button>
     </div>`
   document.body.append(root)
   return root
@@ -152,12 +157,16 @@ export function mountTheater(
     timeout = 0,
     fade = 0
   const player = new Projector(cinema, sync)
+  const desk = desktop?.projection && mountProjectionDesk(
+    root, desktop.projection, player, canvas, signal, dismiss, message, redraw,
+  )
   const occupied = (place: CinemaSeat) =>
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
   const tag = find('my-ticket'),
     anchor = new T.Vector3()
   function follow() {
+    desk?.track(tour.camera, !!cinema.film)
     const viewer = me()
     const show =
       !!viewer &&
@@ -191,6 +200,7 @@ export function mountTheater(
       fade = window.setTimeout(() => root.toggleAttribute('data-quiet', true), 2350)
   }
   function dismiss(focus = true) {
+    desk?.picker.hide()
     seatPane.hidden = filmPane.hidden = true
     boothBtn.setAttribute('aria-expanded', 'false')
     chairBtn.setAttribute('aria-expanded', 'false')
@@ -204,7 +214,8 @@ export function mountTheater(
     next.hidden = false
     if (next === filmPane) {
       boothBtn.setAttribute('aria-expanded', 'true')
-      select.focus({ preventScroll: true })
+      if (desk) desk.picker.show()
+      else select.focus({ preventScroll: true })
     } else {
       chairBtn.setAttribute('aria-expanded', 'true')
       renderSeats()
@@ -363,6 +374,7 @@ export function mountTheater(
         item.append(name)
         item.onclick = () => {
           dismiss()
+          desk?.end()
           if (i === selected && video && player.video) player.toggle()
           else player.select(i)
         }
@@ -402,6 +414,11 @@ export function mountTheater(
     root.toggleAttribute('data-playing', playing)
     redraw()
   }
+  find('film-end').onclick = () => {
+    desk?.end()
+    player.end()
+    canvas.focus({ preventScroll: true })
+  }
   play.onclick = () => {
     player.toggle()
     canvas.focus({ preventScroll: true })
@@ -418,13 +435,17 @@ export function mountTheater(
   function add(files: FileList | null) {
     if (!files?.length) return
     dismiss()
+    desk?.end()
     player.add(files)
   }
   input.onchange = () => {
     add(input.files)
     input.value = ''
   }
-  find('clear-films').onclick = () => player.clear()
+  find('clear-films').onclick = () => {
+    desk?.end()
+    player.clear()
+  }
   filmPane.ondragover = (e) => {
     e.preventDefault()
     filmPane.setAttribute('data-drag', '')
@@ -470,6 +491,10 @@ export function mountTheater(
         document.querySelector('dialog[open]')
       )
         return
+      if (desk?.key(e)) {
+        e.preventDefault()
+        return
+      }
       const key = e.key.toLowerCase()
       if (key === 'escape' && (!seatPane.hidden || !filmPane.hidden)) dismiss()
       else if (key === 'escape' && tour.visit.active) overview()
@@ -534,6 +559,7 @@ export function mountTheater(
     step,
     follow,
     suspend() {
+      desk?.reset()
       player.pause()
       dismiss(false)
       highlight()
@@ -544,6 +570,7 @@ export function mountTheater(
       root.hidden = !visible
       life = staff.life
       if (!visible) {
+        desk?.reset()
         player.pause()
         pending = undefined
         highlight()
@@ -568,12 +595,14 @@ export function mountTheater(
         if (spot === 'booth') panel(filmPane)
         else if (spot === 'screen') {
           if (player.video) player.toggle()
-          else if (tour.visit.active) panel(filmPane)
+          else if (tour.visit.active) {
+            if (!desk?.read()) panel(filmPane)
+          }
           else move()
         } else move(spot)
       } else if (!tour.visit.active && spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat ? seatName(seat) + ' · 入座' : '放映室 · 选择影片'
+        hint.textContent = seat ? seatName(seat) + ' · 入座' : '放映室 · 选择内容'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

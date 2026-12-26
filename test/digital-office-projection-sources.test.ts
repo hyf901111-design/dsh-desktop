@@ -1,0 +1,183 @@
+import { expect, it, vi } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { Document, Packer, Paragraph } from 'docx'
+import ExcelJS from 'exceljs'
+import { KnowledgeContent } from '../src/main/knowledge/content'
+import { theaterFile } from '../src/main/knowledge/theater-file'
+import { theaterSessions } from '../src/main/theater-sessions'
+import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
+
+const content = new KnowledgeContent(() => {
+  throw Error('PDF must stay paginated')
+})
+function fromLibrary(name: string, data: Buffer, size = data.length, check = () => {}) {
+  return theaterFile({ name, size, source: 'upload' }, data, content, async (bytes) => bytes, check)
+}
+
+it('keeps original PDF and media bytes and extracts only visible document content', async () => {
+  const data = Buffer.from('演示原件')
+  for (const [name, kind] of [
+    ['abc.PDF', 'pdf'],
+    ['abc.jpg', 'media'],
+    ['电影.mp4', 'media'],
+    ['音频.mp3', 'media'],
+  ] as const) {
+    expect(await fromLibrary(name, data)).toEqual({ kind, name, bytes: data })
+  }
+  const word = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('放映室操作说明')] }] }))
+  expect(await fromLibrary('说明.docx', word)).toMatchObject({
+    kind: 'document',
+    blocks: [{ text: expect.stringContaining('操作说明') }],
+  })
+  const html = Buffer.from(
+    '<section>第一页</section><script>hiddenJS</script><div hidden>hiddenText</div><p>下一页</p>',
+  )
+  const page = await fromLibrary('说明.html', html)
+  expect(page).toMatchObject({ kind: 'document', blocks: [{ text: expect.stringContaining('第一页\n下一页') }] })
+  expect(JSON.stringify(page)).not.toContain('hidden')
+  await expect(fromLibrary('会话.txt', data, 2)).rejects.toThrow('不完整')
+  await expect(fromLibrary('资料.pdf', data, 66 * 1024 * 1024)).rejects.toThrow('上限')
+  await expect(fromLibrary('资料.pptx', data)).rejects.toThrow()
+  await expect(
+    fromLibrary('资料.pdf', data, data.length, () => {
+      throw Error('切换账号')
+    }),
+  ).rejects.toThrow('切换账号')
+  if (process.env.OFFICE_PPTX) {
+    const slides = await readFile(process.env.OFFICE_PPTX)
+    const print = vi.fn(async () => Buffer.from('pages'))
+    expect(
+      await theaterFile(
+        { name: '演示.pptx', source: 'upload', size: slides.length },
+        process.env.OFFICE_PPTX,
+        content,
+        print,
+        () => {},
+      ),
+    ).toMatchObject({ kind: 'pdf', bytes: Buffer.from('pages') })
+    expect(print).toHaveBeenCalledWith(slides)
+  }
+})
+
+it('uses real workbook data, preserves zero and does not project hidden sheets', async () => {
+  const wb = new ExcelJS.Workbook()
+  const work = wb.addWorksheet('排片')
+  work.addRows([
+    ['场次', '空座', '待定', '上座率', '日期'],
+    ['周三', 0, '不展示', 0.875, new Date('2026-12-23T00:00:00Z')],
+    ['不展示', 12],
+  ])
+  work.getColumn(3).hidden = true
+  work.getRow(3).hidden = true
+  work.getCell('D2').numFmt = '0.0%'
+  work.getCell('E2').numFmt = 'yyyy-mm-dd'
+  wb.addWorksheet('后台', { state: 'veryHidden' }).addRow(['尚未公布'])
+  const hidden = wb.addWorksheet('未公开', { state: 'hidden' })
+  hidden.addRow(['尚未公布'])
+  const table = await fromLibrary('剧院.xlsx', Buffer.from(await wb.xlsx.writeBuffer()))
+  expect(table).toMatchObject({
+    kind: 'document',
+    blocks: [
+      {
+        label: '排片',
+        rows: [
+          ['场次', '空座', '上座率', '日期'],
+          ['周三', '0', '87.5%', '2026-12-23'],
+        ],
+      },
+    ],
+  })
+  expect(JSON.stringify(table)).not.toContain('尚未公布')
+  for (const [name, s] of [
+    ['表格.csv', ','],
+    ['表格.tsv', '\t'],
+  ] as const) {
+    const material = await fromLibrary(name, Buffer.from('场次' + s + '空座\n周三' + s + '0'))
+    expect(material).toMatchObject({
+      kind: 'document',
+      blocks: [
+        {
+          rows: [
+            ['场次', '空座'],
+            ['周三', '0'],
+          ],
+        },
+      ],
+    })
+  }
+})
+
+it('revalidates root sessions on open, keeps unrelated private content out, and never reads bodies while browsing', async () => {
+  const id = (n: number) => 'session-448d440a-9916-4510-aa41-17c7397ff9' + String(n).padStart(2, '0')
+  const sessions = Array.from({ length: 11 }, (_, i) => ({
+    sessionId: id(i),
+    updatedAt: i + 1,
+    blank: i >= 4 && i !== 8,
+    projections: { values: { title: '条目' + i } },
+    ...(i === 1 ? { parentSessionId: id(0) } : {}),
+  }))
+  const archived = [id(2)]
+  const rpc = vi.fn(async (method: string) => {
+    if (method === 'session.list') return { items: sessions }
+    if (method === 'workspace.list') return { archivedSessionIds: archived }
+    if (method === 'session.history')
+      return {
+        hasMore: false,
+        events: [
+          { event: { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: '分享片单' } } },
+        ],
+      }
+    throw Error(method)
+  })
+  const notes = vi.fn(() => ({ saved: { blocks: [{ type: 'paragraph', content: '周三加场' }] } }))
+  const history = vi.fn(() => [])
+  const access = {
+    rpc,
+    allowed: (s: string) => s !== id(3),
+    access: { reason: (s: string) => (s === id(4) ? 'account' : '') },
+    project: (_: string, s: string) => (s === id(8) ? digitalEfundAppId : undefined),
+    view: () => null,
+    office: {
+      projectionScope: () => 'org',
+      list: () => [{ id: id(8), title: '观影群聊', updatedAt: 10 }],
+      history,
+    },
+    hasResearch: (s: string) => s === id(5),
+    shared: (s: string) => s === id(5),
+    notes: { hasRecord: (_: string, s: string) => [4, 5, 6].some((n) => id(n) === s), load: notes },
+    images: { hasSavedCanvas: (s: string) => s === id(7) },
+    sheets: { hasRecord: ({ sessionId: s }: any) => s === id(9) },
+    decks: { hasRecord: ({ sessionId: s }: any) => s === id(10), activeTitle: () => '演示稿' },
+  } as unknown as Parameters<typeof theaterSessions>[0]
+  const check = vi.fn()
+  const store = theaterSessions(access, { profile: 'profile', owner: 'tenant', active: id(8), check })
+  const rows = await store.catalog()
+  expect(rows.map((r) => r.kind)).toEqual([
+    'presentation',
+    'digital-office',
+    'spreadsheet',
+    'image-factory',
+    'notes',
+    'research',
+    'conversation',
+  ])
+  expect(rows.find((r) => r.kind === 'digital-office')?.title).toBe('观影群聊')
+  expect(notes).not.toHaveBeenCalled()
+  expect(history).not.toHaveBeenCalled()
+  expect(rpc.mock.calls.map((call) => call[0])).toEqual(['session.list', 'workspace.list'])
+  expect(await store.read({ kind: 'notes', id: id(6) })).toMatchObject({
+    kind: 'document',
+    blocks: [{ text: '周三加场' }],
+  })
+  expect(notes).toHaveBeenCalledWith('tenant', id(6))
+  expect(await store.read({ kind: 'conversation', id: id(0) })).toMatchObject({
+    kind: 'document',
+    blocks: [{ text: '分享片单' }],
+  })
+  archived.push(id(0))
+  await expect(store.read({ kind: 'conversation', id: id(0) })).rejects.toThrow('不可用')
+  await expect(store.read({ kind: 'conversation', id: id(8) })).rejects.toThrow('不可用')
+  await expect(store.read({ kind: 'notes', id: id(4) })).rejects.toThrow('不可用')
+  expect(notes).toHaveBeenCalledTimes(1)
+  expect(check).toHaveBeenCalled()
+})

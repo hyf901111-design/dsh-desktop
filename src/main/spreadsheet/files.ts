@@ -136,7 +136,7 @@ export async function readWorkbookPath(path: string, name: string, id: string): 
  }finally{await handle.close()}
 }
 
-export async function readWorkbookFile(data:Buffer,name:string,id:string):Promise<Workbook>{
+export async function readWorkbookFile(data:Buffer,name:string,id:string,options?:{visibleOnly?:boolean}):Promise<Workbook>{
  if(data.length>MAX_SPREADSHEET_FILE)throw Error('导入文件不能超过 12 MB。')
  const book=blankWorkbook(id,bookTitle(name))
  if(/\.csv$/i.test(name)){
@@ -150,6 +150,7 @@ export async function readWorkbookFile(data:Buffer,name:string,id:string):Promis
   book.sheetOrder=[];book.sheets={}
   let count=0
   for(const source of xls.worksheets){
+   if(options?.visibleOnly && (source.state==='hidden'||source.state==='veryHidden'))continue
    if(source.rowCount>MAX_ROWS||source.columnCount>MAX_COLUMNS)throw Error('Excel 工作表尺寸超出容量。')
    const id='sheet-'+(book.sheetOrder.length+1),sheet=blankSheet(id,sheetName(source.name))
    book.sheetOrder.push(id);book.sheets[id]=sheet

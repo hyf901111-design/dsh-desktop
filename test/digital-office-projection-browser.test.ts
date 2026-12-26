@@ -1,0 +1,247 @@
+import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
+import { officeFixture } from './digital-office-fixture'
+
+const shell = `<!doctype html><html data-odyssey-theme="dark"><head>
+<style>body{margin:0;background:#222;color:#eee;font:15px system-ui}
+header{display:flex;height:50px;align-items:center;color-scheme:dark;--af-muted:#d0d0d0}
+main{width:calc(100vw - 350px);height:762px;display:flex}
+aside{width:330px;position:fixed;right:0;top:50px;height:762px}
+.knowledge-panel-name{display:flex;align-items:center;padding:14px;border:0;border-radius:10px;background:#333;color:#ddd;font:inherit;width:100%}
+.knowledge-pointer-drag-preview{position:fixed;left:0;top:0;pointer-events:none;z-index:2692;opacity:.65}
+</style></head>
+<body data-app-factory-chat-session="projection-scope"><header></header><main></main><aside id="odyssey-right-workspace-panel">
+<section data-research-conversation-panel data-research-active="false" hidden></section>
+<section data-knowledge-panel-host data-knowledge-panel-session="projection-scope"><h3>知识库</h3>
+<div id="material" data-knowledge-file-id="e002215c-c038-4d08-9089-a319e1dd9074" draggable="true">
+<button class="knowledge-panel-name"><span title="放映测试.pdf">放映测试.pdf</span></button></div></section></aside></body></html>`
+
+const boot = `
+import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
+import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
+import { openTheaterBook } from './src/preload/app-factory/theater-render'
+const row = document.getElementById('material')
+const file={ id:row.dataset.knowledgeFileId, label:row.querySelector('span').title }
+row.ondragstart=e=>e.dataTransfer.setData('application/x-ework-knowledge-file',JSON.stringify(file))
+mountKnowledgePointerDrag(document)
+const item=(id,title,group,kind)=>({id,title,group,kind,updatedAt:Date.now()})
+const sessions=[
+  item('first','周一例会','笔记','notes'),item('second','展映安排','表格','spreadsheet'),
+  item('third','映后交流','对话','conversation'),item('pending','准备中的会话','演示','presentation'),
+  item('project','剧院使用说明','工作台','research'),item('digital','放映讨论','数字易方达','digital-office')
+]
+const files=[item(file.id,file.label,'PDF','knowledge'),item('invalid','损坏图片.png','图片','knowledge')]
+window.reads=[]
+window.attach=({pages,pdf})=>{
+const collection={
+ async list(source){return {items:source==='sessions'?sessions:source==='knowledge'?files:[]}},
+ async read({id}){
+   window.reads.push(id)
+   if(id==='pending')await new Promise(resolve=>window.resume=resolve)
+   if(id===file.id)return {kind:'pdf',name:file.label,bytes:new Uint8Array(pdf)}
+   if(id==='invalid')return {kind:'media',name:'broken.png',bytes:new Uint8Array([1,2,3])}
+   if(id==='second')return {kind:'document',blocks:[{label:'排片表',rows:Array.from({length:18},(_,r)=>
+     Array.from({length:14},(_,c)=>r===0?'第 '+(c+1)+' 场':(c?'下午 '+(c+1)+' 点':'第 '+r+' 天')))}]}
+   return {kind:'document',blocks:Array.from({length:32},(_,i)=>({label:'议题 '+(i+1),
+    text:'观影前可以先选好座位。打开右侧的知识库，将文件拖至银幕，松开即可开始放映。'}))}
+ }
+}
+window.app=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
+ topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
+},{collection:()=>collection,open:openTheaterBook})
+}
+`
+
+it('selects sessions, turns pages, and targets the projected screen from the knowledge panel in both views', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: boot, resolveDir: process.cwd() },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    minify: true,
+    target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const f = officeFixture([], undefined, undefined, true)
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader'],
+  })
+  const tab = await browser.newPage({ viewport: { width: 1320, height: 922 }, reducedMotion: 'reduce' })
+  const scene = tab.frameLocator('[data-digital-office="scene"]')
+  const shots = async (s: string) => {
+    if (process.env.OFFICE_SHOTS)
+      await tab.screenshot({
+        clip: { x: 0, y: 0, width: 1320, height: 812 },
+        path: resolve(process.env.OFFICE_SHOTS, 'projection-' + s + '.png'),
+      })
+  }
+  const errors: string[] = []
+  tab.on('pageerror', (err: Error) => errors.push(err.message))
+  tab.on('console', (m: any) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 180))
+  })
+  tab.setDefaultTimeout(9000)
+  const booth = scene.locator('#booth')
+  const page = (n: number) => scene.locator('#cinema[data-page="' + n + '"]').waitFor()
+  const pick = (name: string) => scene.locator('.projection-item').filter({ hasText: name }).click()
+  const reads = () => tab.evaluate(() => (window as any).reads)
+  const drag = async (mode: 'miss' | 'inside' | 'overview') => {
+    const box = await tab.locator('#material').boundingBox()
+    await tab.mouse.move(box.x + 60, box.y + 18)
+    await tab.mouse.down()
+    await tab.mouse.move(box.x + 20, box.y + 30, { steps: 6 })
+    const label = tab.locator('[data-theater-drop] span')
+    await label.waitFor()
+    const target = await label.boundingBox()
+    if (mode === 'miss') await tab.mouse.move(202, 668, { steps: 15 })
+    else {
+      await tab.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 18 })
+      await tab.locator('[data-theater-drop][data-over]').waitFor()
+      await shots('drag-' + mode)
+    }
+    await tab.mouse.up()
+    await label.waitFor({ state: 'detached' })
+    if (mode !== 'miss') {
+      await scene.locator('#book-title').filter({ hasText: '放映测试.pdf' }).waitFor()
+      await page(1)
+      expect(await scene.locator('#page-total').textContent()).toBe('/ 3')
+    }
+  }
+  try {
+    let pdf: Buffer
+    if (process.env.OFFICE_PDF) pdf = await readFile(process.env.OFFICE_PDF)
+    else {
+      const draft = await browser.newPage()
+      await draft.setContent(
+        '<style>body{margin:0}div{height:9in;break-after:page}</style>' +
+          ['navy', 'green', 'maroon']
+            .map((c, i) => '<div style="background:' + c + '">' + (i + 1) + '</div>')
+            .join(''),
+      )
+      pdf = await draft.pdf({ width: '16in', height: '9in', printBackground: true })
+      await draft.close()
+    }
+    await tab.route('**/*', (r: any) => {
+      const url = new URL(r.request().url())
+      if (url.href === 'http://localhost/')
+        return r.fulfill({ contentType: 'text/html; charset=utf-8', body: shell })
+      if (url.origin === 'http://localhost' && url.pathname.startsWith('/sherlock-pdfjs/'))
+        return r.fulfill({
+          path: resolve('node_modules/@deepseek-ai/dsh-web-frontend/dist', url.pathname.slice(1)),
+        })
+      errors.push('unexpected request ' + url.pathname.slice(0, 90))
+      return r.abort()
+    })
+    await tab.exposeFunction('officeRequest', (data: object) => f.request(data))
+    await tab.goto('http://localhost/')
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((data: unknown) => (window as any).attach(data), { pages, pdf: Array.from(pdf) })
+    await scene.locator('#view[data-ready]').waitFor({ timeout: 27000 })
+    await scene.locator('#venue-options [data-venue=theater]').click()
+    await scene.getByRole('button', { name: '进入场景' }).click()
+    await booth.click()
+    const search = scene.locator('.projection-sources input')
+    await scene.locator('.projection-item').first().waitFor()
+    await shots('sessions')
+    expect(await reads()).toEqual([])
+    await search.fill('周一')
+    expect(await scene.locator('.projection-item').count()).toBe(1)
+    await search.press('Enter')
+    await page(1)
+    expect(await reads()).toEqual(['first'])
+    expect(await scene.locator('#page-prev').isDisabled()).toBe(true)
+    await scene.locator('#page-next').click()
+    await page(2)
+    await shots('notes')
+    const jump = scene.locator('#page-jump')
+    await jump.fill('3')
+    await jump.press('Enter')
+    await page(3)
+    await tab.keyboard.press('ArrowLeft')
+    await page(2)
+    await scene.locator('#page-expand').click()
+    await scene.locator('#screen-reader img').waitFor()
+    await shots('reading')
+    await tab.keyboard.press('Escape')
+    await scene.locator('#screen-reader').waitFor({ state: 'hidden' })
+    await booth.click()
+    await search.fill('')
+    await pick('准备中')
+    await scene.locator('#project-opening button').click()
+    await tab.evaluate(() => (window as any).resume())
+    await booth.click()
+    await pick('展映')
+    await scene.locator('#book-title').filter({ hasText: '展映安排' }).waitFor()
+    await page(1)
+    await scene.locator('#page-expand').click()
+    await shots('sheet')
+    await tab.keyboard.press('Escape')
+    await drag('miss')
+    expect(await reads()).toEqual(['first', 'pending', 'second'])
+    await drag('overview')
+    await shots('pdf')
+    await scene.locator('#page-next').click()
+    await page(2)
+    await scene.locator('#page-expand').click()
+    await shots('pdf-read')
+    await tab.keyboard.press('End')
+    await page(3)
+    expect(await scene.locator('#page-next').isDisabled()).toBe(true)
+    await tab.keyboard.press('Escape')
+    await scene.locator('#watch').click()
+    await scene.locator('#view[data-projection=inside]').waitFor({ timeout: 55000 })
+    await shots('seat')
+    await drag('inside')
+    await booth.click()
+    await scene.locator('[data-source=knowledge]').click()
+    await scene.locator('.projection-item').first().waitFor()
+    await shots('knowledge')
+    // A failed replacement should not strand a still-visible page.
+    await pick('损坏图片')
+    await scene.locator('#cinema-status').filter({ hasText: '图片格式' }).waitFor()
+    await scene.locator('#page-next').click()
+    await page(2)
+    await jump.fill('3')
+    await jump.press('Escape')
+    expect(await jump.inputValue()).toBe('2')
+    await scene.locator('#view[data-projection=inside]').waitFor()
+    await booth.click()
+    await pick('放映测试')
+    await page(1)
+    await scene.locator('#page-next').click()
+    await page(2)
+    await scene.locator('#page-end').click()
+    await scene.locator('#cinema:not([data-page])').waitFor()
+    await booth.click()
+    await scene.locator('[data-source=sessions]').click()
+    await pick('映后交流')
+    await page(1)
+    await tab.evaluate(() => (window as any).app.switchSession('different-session'))
+    await scene.locator('#page-deck').waitFor({ state: 'hidden' })
+    expect(await scene.locator('#screen-reader img').count()).toBe(0)
+    expect(errors).toEqual([])
+  } catch (err) {
+    await shots('failure')
+    console.error(
+      'Projection state',
+      errors,
+      await reads().catch(() => []),
+      await scene
+        .locator('#cinema')
+        .innerText({ timeout: 1200 })
+        .catch(() => ''),
+    )
+    throw err
+  } finally {
+    f.service.dispose()
+    await browser.close()
+  }
+}, 135000)
