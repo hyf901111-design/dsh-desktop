@@ -5,7 +5,7 @@ import { chatTurn, control, discussion, done, noDiscussion, type MeetingControl,
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
-import { placeName, toVenue, venueNames } from './venue-switch'
+import { placeName, toVenue, venueNames, type VacantVenue } from './venue-switch'
 
 const groupName = () => {
   const root = document.documentElement
@@ -15,6 +15,7 @@ const backLabel = () => '回到' + placeName()
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
   job?: Task
+  vacant?: VacantVenue
   draft?: string
   note?: MeetingDraft
   total: number
@@ -327,7 +328,7 @@ export class MeetingPane {
       this.panel.querySelector('header h2')!.textContent =
         chatTurn(job) ? groupName() : job?.mode === 'same' ? '分别询问' : job?.mode === 'split' ? '直接分工' :
           job?.subset || (!job && state.groupSize) ? '小组群聊' : groupName()
-    const composing = this.side && connected && (!job || chatTurn(job))
+    const composing = this.side && connected && (!job ? !state.vacant : chatTurn(job))
     this.mentions?.bind(composing || canPost ? (state.audience ?? []) : [])
     this.panel.toggleAttribute('data-readonly', !!job && !canPost && !composing)
     this.composer.bind(composing ? undefined : job, sample, canPost, composing, state.audience, state.note)
@@ -355,7 +356,7 @@ export class MeetingPane {
         ? '本地演练'
         : job
           ? (chatTurn(job) ? this.state.total : job.parts.length) + ' 位'
-          : connected
+          : connected && !this.state.vacant
             ? (this.state.groupSize ?? this.state.total) + ' 位'
             : ''
       : sample
@@ -375,7 +376,8 @@ export class MeetingPane {
     }
     if (this.side) {
       const toggle = this.panel.querySelector<HTMLButtonElement>('.close')!
-      toggle.hidden = !!this.state.starting || (!!job && job.mode !== 'meeting' && !focused)
+      const noScene = job ? job.mode !== 'meeting' : !!this.state.vacant
+      toggle.hidden = !!this.state.starting || (noScene && !focused)
       toggle.dataset.room = focused ? 'close' : 'focus'
       toggle.textContent = focused ? '回到全景' : '看现场'
       toggle.setAttribute('aria-label', focused ? backLabel() : '查看会议现场')
@@ -429,11 +431,20 @@ export class MeetingPane {
     this.position()
   }
   private welcome() {
-    const { connected, problem, faces, total } = this.state!
+    const { connected, problem, faces, total, vacant } = this.state!
     if (!connected)
       return problem
         ? '<div class="room-empty"><strong>暂时无法连接</strong><div class="problem"></div><button type="button" data-room="retry">重新连接</button></div>'
         : '<div class="room-empty">正在连接主智能体…</div>'
+    if (vacant) {
+      const { venue, access } = vacant
+      const theater = venue === 'theater'
+      const title = theater ? '无需入座也能放映' : venueNames[venue] + '暂时没有分身'
+      const detail = access === 'closed' ? '此场景暂未开放给你的分身。'
+        : access === 'elsewhere' ? '点顶栏的定位图标，选择「' + venueNames[venue] + '」' + (theater ? '后即可入座。' : '让分身来这里。')
+        : theater ? '点击银幕左侧的演讲台选择内容。' : '有分身加入后就可以聊天了。'
+      return '<div class="room-empty"><strong>' + title + '</strong><div>' + detail + '</div></div>'
+    }
     if (!total)
       return '<div class="room-empty"><strong>暂无可联系的主智能体</strong><button type="button" data-room="retry">重新连接</button></div>'
     return (

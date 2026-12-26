@@ -181,7 +181,7 @@ export class QuickChat {
       this.recipient.title = '选择主智能体'
       this.recipient.setAttribute('aria-label', this.recipient.title)
       this.field.removeAttribute('title')
-      this.field.placeholder = !office ? '连接主智能体后可以聊天' : office.agents.length ? '点一个角色聊聊…' : '当前办公区暂无可用智能体'
+      this.field.placeholder = !office ? '连接主智能体后可以聊天' : office.agents.length ? '点一个角色聊聊…' : '这里暂时没有可联系的分身'
       this.field.setAttribute('aria-label', this.field.placeholder)
       this.send.setAttribute('aria-label', '发送消息')
       return

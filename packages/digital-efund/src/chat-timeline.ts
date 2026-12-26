@@ -48,9 +48,9 @@ export function timeline(self?: Identity) {
         : group
           ? '<button type="button" class="im-message-avatar portrait" data-room="locate" data-id="' +
             esc(sender.id) +
-            '" aria-label="在办公区找到' +
+            '" aria-label="在场景中找到' +
             esc(name) +
-            '" title="在办公区找到' +
+            '" title="在场景中找到' +
             esc(name) +
             '">' +
             portrait(sender) +

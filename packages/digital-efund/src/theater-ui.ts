@@ -71,6 +71,7 @@ function rootElement() {
     <div id="my-ticket" hidden>我</div>
     <div id="cinema-status" role="status" hidden></div>
     <div id="cinema-hint" hidden></div>
+    <div id="cinema-guide">点左侧演讲台选内容，或将知识库文件拖到银幕上</div>
     <div id="transport" role="group" aria-label="播放控制" hidden>
       <button id="film-play"></button>
       <time id="film-time">00:00</time>

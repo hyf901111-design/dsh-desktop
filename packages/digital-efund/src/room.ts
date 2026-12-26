@@ -459,6 +459,7 @@ export class Room {
       prior: chatTurn(job) ? this.state.topics.slice(0,this.state.topics.indexOf(job!)).filter(chatTurn).slice(-40) : undefined,
       audience: job && !chatTurn(job) ? job.parts.map((p) => p.agent) : this.state.people,
       total: this.state.total,
+      vacant: this.state.vacant,
       draft: (!job || chatTurn(job)) && this.state.connected ? this.chat()?.teamDraft() : undefined,
       groupSize: this.state.group?.length,
       faces: !job && this.state.connected ? (this.state.group ?? this.state.people ?? this.state.visible).slice(0, 3) : undefined,

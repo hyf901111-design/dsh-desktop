@@ -1,6 +1,8 @@
 export const venues = ['mcdonalds', 'office', 'theater'] as const
 export type Venue = (typeof venues)[number]
 export type Presence = { venue: Venue; revision: number; allowed: Venue[] }
+// Only a connected, managed scene with a confirmed empty roster is vacant.
+export type VacantVenue = { venue: Venue; access: 'elsewhere' | 'closed' | 'unknown' }
 export const venueKey = 'ework.digital-efund.venue'
 export const toVenue = (value: unknown): Venue =>
   value === 'mcdonalds' || value === 'theater' ? value : 'office'

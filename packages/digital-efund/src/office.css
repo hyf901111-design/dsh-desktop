@@ -1611,6 +1611,20 @@ body:has(#panel:not([hidden])) #speech-balloon {
   display:flex; align-items:center; gap:2px; transition:opacity .19s;
 }
 #cinema-bar { top:11px; right:13px; padding:3px; }
+#cinema-guide {
+  display: none;
+  position: absolute;
+  bottom: calc(var(--pad) + 12px);
+  inset-inline: 16px;
+  color: var(--compose-muted);
+  font-weight: 400;
+  text-align: center;
+  text-wrap: balance;
+}
+/* Replace the unavailable chat field only in an empty, idle theater. */
+body:has(#composer[hidden]) #cinema[data-client-projection]:not([data-eye], [data-loaded], [data-reading],
+  :has(:is(.cinema-panel, #project-opening, #page-deck, #transport):not([hidden]))) #cinema-guide { display: block; }
+body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--pad); }
 #cinema[data-eye] :is(#cinema-bar,#transport) {
   --compose-hover: #ffffff1f;
   background:#171720be; border:1px solid #ffffff2b; color:#f7f7fa;

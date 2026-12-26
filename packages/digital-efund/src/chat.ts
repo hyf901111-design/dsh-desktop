@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { placeName, meetingZone, venueNames, type Presence, type Venue } from './venue-switch'
+import { placeName, meetingZone, venueNames, type Presence, type VacantVenue, type Venue } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -53,6 +53,7 @@ type ClientResult = State & {
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
   total: number
+  vacant?: VacantVenue
   people?: Identity[]
   group?: Identity[]
   visible: Identity[]
@@ -231,8 +232,17 @@ export function mountChat(
     unread.delete(to)
     updateComposer()
   }
+  function vacantVenue(): VacantVenue | undefined {
+    const current = state?.area?.venue
+    if (!quick || !state || !current || state.agents.length) return
+    const placement = state.presence
+    if (placement && !placement.allowed.includes(current)) return { venue: current, access: 'closed' }
+    if (placement && placement.venue !== current) return { venue: current, access: 'elsewhere' }
+    return { venue: current, access: 'unknown' }
+  }
   function updateComposer() {
     if (quick) {
+      node('composer').hidden = !!vacantVenue()
       recipient.disabled = !state && busy
       input.placeholder = '发起新话题…'
       quick.render()
@@ -300,6 +310,7 @@ export function mountChat(
     const meetings = state?.jobs.filter((j) => j.mode === 'meeting') ?? []
     stage({
       total: roster().length,
+      vacant: vacantVenue(),
       people: state?.agents,
       group: audience,
       visible,
@@ -519,7 +530,7 @@ export function mountChat(
         .join('')
       const floors = occupiedFloors(state.agents)
       const team = desktop ? '' : `<button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>`
-      html = `${reviewing ? '<small class="review-help">在办公区起草复核消息，确认后再发送。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
+      html = `${reviewing ? '<small class="review-help">在场景中起草复核消息，确认后再发送。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
       ${team}
       ${!desktop && floors.length > 1 ? `<div class="row"><span class="muted">第 ${floor} 层</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
       <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}${reviewing ? '<p class="muted" data-empty hidden>没有匹配的成员</p>' : ''}</div>
@@ -614,10 +625,10 @@ export function mountChat(
           (selected
             ? selected.mine
               ? desktop
-                ? '在办公区和自己的角色聊聊。'
+                ? '在场景中和自己的分身聊聊。'
                 : '已连接你同步的主智能体设定，使用 EWork 托管模型。'
               : desktop
-                ? '在办公区发消息，' + esc(selected.owner) + '也能查看这段会话。'
+                ? '在场景中发消息，' + esc(selected.owner) + '也能查看这段会话。'
                 : '在下方输入消息。所属用户也能查看这段会话。'
             : '向 ' + count + ' 位主智能体分配任务或征询意见，发送前可以核对分工。') +
           '</p>'
@@ -631,7 +642,7 @@ export function mountChat(
     if (desktop && view === 'chat') {
       // Keep the recipient and return action in place as the conversation grows.
       html = '<div class="messages" role="log" aria-label="对话记录">' + html + '</div>'
-      if (singleChat) html += button('reply', '在办公区回复', 'scene-reply')
+      if (singleChat) html += button('reply', '在场景中回复', 'scene-reply')
     }
     const showClose = !desktop || (view !== 'preview' && !(view === 'chat' && selected))
     const avatar =
@@ -1439,7 +1450,7 @@ export function mountChat(
         if (!placement) return
         if (!placement.allowed.includes(venue))
           return `「${venueNames[venue]}」暂未开放给你的分身，请核对主智能体设置或联系管理员。`
-        if (placement.venue !== venue) return `请先在顶部「分身」中选择「${venueNames[venue]}」，再入座。`
+        if (placement.venue !== venue) return `请点顶部「分身」定位图标，选择「${venueNames[venue]}」后再入座。`
         return '当前未找到你的分身，请重新进入场景。'
       }
       floor = floorOf(state.agents, index)

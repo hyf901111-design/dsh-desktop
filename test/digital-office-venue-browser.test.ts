@@ -17,9 +17,14 @@ aside section {display:flex;height:812px}</style></head>
 </body></html>`
 const boot = `
 import {mountDigitalOffice} from './src/preload/app-factory/digital-office'
+import {openTheaterBook} from './src/preload/app-factory/theater-render'
+const collection = {
+  async list(){return {items:[{id:'note',title:'演讲提纲',group:'笔记',kind:'notes',updatedAt:Date.now()}]}},
+  async read(){return {kind:'document',blocks:[{label:'开场',text:'欢迎来到方达剧院。'}]}}
+}
 window.attach=(pages)=>mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
  topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
-})
+},{collection:()=>collection,open:openTheaterBook})
 `
 
 it('changes the managed roster and home positions with the live venue, leaving the WebGL canvas in place', async () => {
@@ -184,13 +189,48 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(await hint.innerText()).toContain('方达剧院')
     await scene.locator('#chairs').click()
     expect(await hint.innerText()).toContain('顶部「分身」')
+    // A visitor can present in an empty theater. No one has disconnected,
+    // and merely looking at a movie or a seating plan must not move anyone.
     await go('办公室','office')
+    layouts.theater.seats = layouts.theater.seats.filter(s => s.userId === 'reader')
+    const teamDraft = side.locator('#opinion')
+    await teamDraft.fill('测试保留的草稿')
+    await go('方达剧院','theater')
+    const guide = scene.locator('#cinema-guide')
+    const empty = side.locator('#room-feed .room-empty')
+    expect(await scene.locator('#composer').isVisible()).toBe(false)
+    expect(await guide.isVisible()).toBe(true)
+    expect(await guide.innerText()).toContain('演讲台')
+    await expect.poll(()=>empty.innerText()).toContain('定位图标')
+    expect(await empty.innerText()).toContain('方达剧院')
+    expect(await side.locator('[data-room="retry"]').count()).toBe(0)
+    expect(await side.locator('#feedback').isVisible()).toBe(false)
+    if (process.env.OFFICE_PRESENCE_CAPTURE)
+      await tab.screenshot({path:resolve(process.env.OFFICE_PRESENCE_CAPTURE,'empty-theater.png')})
+    await scene.locator('#present-media').click()
+    await scene.locator('#film-list').waitFor()
+    expect(await guide.isVisible()).toBe(false)
+    await scene.locator('#film-list .projection-item').filter({hasText:'演讲提纲'}).click()
+    const deck = scene.locator('#page-deck')
+    await deck.waitFor()
+    expect(await guide.isVisible()).toBe(false)
+    expect(await deck.evaluate((el: HTMLElement) => innerHeight - el.getBoundingClientRect().bottom)).toBeLessThan(22)
+    await deck.getByRole('button',{name:'结束放映'}).click()
+    await guide.waitFor()
+    await go('办公室','office')
+    await scene.locator('#composer').waitFor()
+    await teamDraft.waitFor()
+    expect(await teamDraft.inputValue()).toBe('测试保留的草稿')
+    expect(await guide.isVisible()).toBe(false)
     presence.allowed = ['office']
     await go('方达剧院','theater')
     await scene.locator('#chairs').click()
     await hint.waitFor()
     expect(await hint.innerText()).toContain('未开放')
     expect(await hint.innerText()).not.toContain('登录')
+    await expect.poll(()=>empty.innerText()).toContain('未开放')
+    expect(await empty.innerText()).not.toContain('定位图标')
+    expect(await side.locator('[data-room="retry"]').count()).toBe(0)
     expect(await location.innerText()).toContain('数字富凯')
     expect(moves).toEqual(['theater'])
     expect(f.delivered).toEqual([])

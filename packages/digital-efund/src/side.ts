@@ -9,7 +9,7 @@ let channel: MessagePort | undefined,
   next = 0
 const request = (data: PaneRequest) =>
   new Promise<void>((resolve, reject) => {
-    if (!channel) return reject(Error('办公室正在连接。'))
+    if (!channel) return reject(Error('正在连接场景。'))
     const serial = ++next
     const timer = setTimeout(() => {
       waiting.delete(serial)
@@ -38,7 +38,7 @@ function disconnect() {
   events?.abort()
   channel?.close()
   channel = undefined
-  for (const job of waiting.values()) job.reject(Error('当前办公室已切换。'))
+  for (const job of waiting.values()) job.reject(Error('当前场景已切换。'))
   waiting.clear()
   view.disconnect()
 }
