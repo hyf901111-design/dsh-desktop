@@ -65,11 +65,15 @@ const tablePoint = '(?:刚才|刚刚|方才)(?:在|对)?(?:这张)?表格(?:里|
 const singleTablePoint = new RegExp('^[嗯哦啊诶]?(?:快点?|赶紧|马上)?'+politeness+'(?:' +
   revertWrite+tablePoint+'|[把将]?'+tablePoint+'(?:给我|帮我|替我)?'+revertWrite+
   ')(?:吧|啊|就好|就行|谢谢你?)?$','u')
+// In a sheet the immediately preceding step can also be a filter or
+// selection. Only a fresh, single-cell write receipt may satisfy this
+// elliptical command. Retain the whole phrase for two-reader agreement.
+const lastTableStep = /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:把|将)?在?(?:这张|当前)?表格?[里中上](?:刚才|刚刚)的?[那这][一1]步(?:修改|编辑|改动)?(?:请你?|麻烦你?|帮忙|帮我|给我)?(?:撤一下|撤回去?|撤掉|撤销掉?)(?:就好|就行|吧|啊)?$/u
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
-  if (tableStep.test(text) || oneTableStep.test(text))return text.replace('1','一')
+  if (tableStep.test(text) || oneTableStep.test(text) || lastTableStep.test(text))return text.replace('1','一')
   const spoken=text.replace(/^[哦嗯啊诶哎]/u,'')
   if(spokenChange.test(spoken))return spoken.replace('1','一').replace(/([这那])一[下项]/u,'$1一下')
   if (contentChange.test(text)||recentValue.test(text)) return text
@@ -139,10 +143,21 @@ const deicticCardEdit = new RegExp('^[嗯诶哎嘿哦]?' + politeness + '(?:' +
 const returnStep = new RegExp('^(?:[嗯诶哎嘿哦啊](?:对[了啦]?)?)?' + politeness +
   '[把将](?:刚才|刚刚|刚)(?:改|调整|修改)(?:过)?的[这那][一1]?步' +
   listener+'?(?:撤回[去来]?|撤销掉?|撤掉|撤了(?=吧|就好|就行)|退回来)(?:一下)?(?:吧|就好|就行)?(?:我再看看)?$', 'u')
+// Reconsidering the last edit still needs a singular reference and an
+// explicit undo. Never strip a negative or an open-ended request such as
+// “刚才那个好”. These forms share the one-field receipt guard.
+const spokenUndo = '(?:撤销掉?|撤回[来去]?|撤掉|撤一下)'
+const politeUndo = '(?:请你?|麻烦你?|给我|帮忙|帮我|替我|先){0,2}' + spokenUndo
+const oneChange = new RegExp('^[嗯哦哎诶嘿]?(?:' +
+  '(?:不太?好看|不合适|还是原来好)[把将]?' + moments + '[那这][一1]?步' + politeUndo +
+  '|还是(?:原来|刚才|刚刚)(?:那个|的)好[把将][这那][一1]?次' + edit + politeUndo +
+  '|(?:你|请你?|麻烦你?)?[把将](?:上一[次步]|刚才[那这][一1]?次)的?' + edit + politeUndo +
+  '|[把将]?' + moments + '我(?:请|让|叫)你(?:做|改)的' + edit + politeUndo +
+  ')(?:就行|就好)?[啊吧呗]?$', 'u')
 export function singleBoardUndo(raw: string) {
   if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
-  if (singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
+  if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 
 export function protectedBoardUndo(text: string) {
