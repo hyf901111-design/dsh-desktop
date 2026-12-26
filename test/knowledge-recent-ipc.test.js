@@ -32,6 +32,12 @@ it('records explicit opens in the active account and matches collected deliverie
     const request = (method, args) => handler({ sender: window.webContents, senderFrame: mainFrame }, method, args)
     const first = async () => (await request('recent-files'))[0].id
     expect(await first()).toBe(b.id)
+    await expect(request('theater-file', { id: a.id })).resolves.toEqual({
+      kind: 'document', blocks: [{ text: '# 研究' }]
+    })
+    await expect(request('theater-file', { id: outside })).rejects.toThrow()
+    // Projecting a copy must not reorder the user's recent files.
+    expect(await first()).toBe(b.id)
     await request('file-preview-status', { id: a.id })
     await request('reveal', { id: a.id })
     shell.openPath.mockResolvedValueOnce('failure')
