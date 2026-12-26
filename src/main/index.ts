@@ -974,7 +974,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
-  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, primaryAppearance)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, primaryAppearance, factoryProjects.officeStore)
   app.once('will-quit', () => digitalOffice?.dispose())
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
     const [html, conversation] = await Promise.all([

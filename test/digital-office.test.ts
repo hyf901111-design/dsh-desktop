@@ -195,13 +195,13 @@ it('separates native office sessions, drafts, private inference context and plan
     const version = body.version
     sessions.project(body, first, true)
     expect(sessions.label(second)).toBeUndefined()
-    expect(sessions.label(first)?.title).toBe('数字易方达 1')
+    expect(sessions.label(first)?.title).toBe('新会话')
     sessions.forSession(first).write('reader', '第一条草稿')
     sessions.forSession(first).write('*', '小组计划', ['reader', 'u1'])
     expect(sessions.project(body, second, true).unsent).toEqual([])
     sessions.forSession(second).write('reader', '第二条草稿')
-    expect(sessions.label(second)).toMatchObject({title:'数字易方达 2', status:'草稿'})
-    expect(sessions.label(first)).toMatchObject({title:'数字易方达 1', status:'草稿'})
+    expect(sessions.label(second)).toMatchObject({title:'新会话', status:'草稿'})
+    expect(sessions.label(first)).toMatchObject({title:'新会话', status:'草稿'})
     expect(sessions.sidebarSnapshot).not.toMatch(/小组计划|第一条草稿|第二条草稿/)
     async function ask(officeSession: string, text: string, count: number) {
       const request = {target:'reader', text, version, officeSession}

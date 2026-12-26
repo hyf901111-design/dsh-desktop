@@ -132,7 +132,7 @@ function history(job: Task, say?: ReturnType<typeof timeline>) {
 // The resident conversation reads continuously. Keep the individual handoffs
 // available without repeating every participant underneath their spoken reply.
 function advance(job: Task) {
-  if (job.mayAdvance === undefined || job.stopped || job.writing || job.round === 'minutes') return ''
+  if (job.mayAdvance === undefined || job.paused || job.stopped || job.writing || job.round === 'minutes') return ''
   const pending = job.parts.filter(active)
   if (!pending.length) return ''
   const waitingOnPrior = (p: Reply) =>

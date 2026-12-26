@@ -363,6 +363,7 @@ export class Room {
   private describe(job: Task, short = false) {
     const current = this.progress?.id === job.id ? this.progress : undefined
     if (job.stopped) return '已停止'
+    if (job.paused) return '协作已暂停'
     if (noDiscussion(job)) return '讨论未完成'
     const count = received(job)
     if (job.writing) return '正在汇总'
@@ -442,7 +443,7 @@ export class Room {
       faces: !job && this.state.connected ? (this.state.group ?? this.state.people ?? this.state.visible).slice(0, 3) : undefined,
       sample: !!this.sample,
       connected: this.state.connected,
-      canPost: !!job && job === this.current && !job.stopped,
+      canPost: !!job && job === this.current && !job.stopped && !job.paused,
       focused: this.isOpen,
       label: this.label(),
       speaker: this.job === this.current ? this.activeSpeaker() : undefined,

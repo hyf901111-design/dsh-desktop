@@ -7,7 +7,7 @@ export function projectDigitalOfficeSessions(list, rows) {
     const native = list.byId[id]
     if (!native || native.id !== id || native.removed || native.origin === 'subagent') continue
     const custom = native.title?.trim()
-    const named = custom && custom !== '新应用' && custom !== 'New App'
+    const named = custom && !['新应用', 'New App', '新会话', 'New session'].includes(custom)
     if (!native.blank && named) continue
     const label = named ? custom : status ? title + ' · ' + status : title
     byId ??= { ...list.byId }

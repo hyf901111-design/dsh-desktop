@@ -16,6 +16,7 @@ import { factoryPreviewMarkStorage } from './app-factory-preview-marks'
 import { factoryAssetId,factoryModelId,glbMimeType,type FactoryAssetMetadata,type FactoryAssetInput,type FactoryAssetReceipt,type FactoryModel,type FactoryModelReceipt } from '../shared/app-factory-models'
 import { downloadFactoryAsset,downloadFactoryModel } from './app-factory-models'
 import { FactoryConversations } from './app-factory-conversations'
+import { DigitalOfficeStore } from './digital-office-store'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
 type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails; chatSource?:ChatAppOrigin; previewId?:string}
@@ -28,6 +29,8 @@ const validDetails = (details: ReleaseDetails) => typeof details.name === 'strin
 /** The Harness port changes on restart. Store app documents under Electron's stable
  * userData directory; both the draft and its immutable checkpoint commit together. */
 export class FactoryProjectStore {
+  private officeStore?: DigitalOfficeStore
+  get office() { return this.officeStore ??= new DigitalOfficeStore(this.database) }
   private database: DatabaseSync
   private conversations: FactoryConversations
   constructor(private root:string, checkOwner: (owner: string) => void = () => {}) {
@@ -370,6 +373,7 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
     }
   })
   return {
+    officeStore: () => projects().office,
     athenaDrafts() {
       const owner = getProfile()
       if (!owner) throw Error('应用工厂账号不可用。')

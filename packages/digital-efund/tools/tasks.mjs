@@ -66,6 +66,7 @@ function readyToSkip(job, part) {
   return !!since && prior?.status === 'waiting' && Date.now() - Math.max(prior.since, since) >= 15000
 }
 function mayAdvance(job) {
+  if (job.paused) return false
   if (job.stopped || job.target !== '*' || job.writing || job.summary || job.round === 'minutes') return false
   const waiting = job.parts.filter(active)
   return waiting.length > 0 && waiting.every((p) => readyToSkip(job, p)) && job.parts.some(answered)
@@ -113,6 +114,7 @@ function view(job) {
     writing,
     resumeAt,
     mayAdvance: mayAdvance(job),
+    paused: job.paused,
     subset: job.subset,
     summaryCount: job.summaryCount,
     warnings: job.summary ? job.warnings : undefined,
@@ -166,6 +168,63 @@ export class Office {
     this.updates = 0
     this.arrival = 0
   }
+  changed(job, submitted) {
+    this.updates++
+    if (this.closed || !this.checkpoint || !job.officeSession) return
+    try {
+      this.checkpoint({ job, cursor: this.cursor, submitted }, !!job.paused || inDiscussion(job) || !!job.writing || running(job))
+      this.saveError = undefined
+    } catch {
+      // A local write failure must never turn into another network delivery.
+      this.saveError = '本地会话保存失败，请检查磁盘空间。'
+      if (submitted) throw new Notice('无法保存本地会话，尚未发送。请检查磁盘空间。', 503)
+    }
+  }
+  // Restore committed history only. Pending plans never leave memory.
+  // Acknowledged writes can be observed again but are never posted again.
+  restore(id, entries) {
+    for (const { job, cursor } of entries) {
+      if (job.officeSession !== id || this.jobs.some(item => item.id === job.id)) continue
+      const current = job.parts.every(part => this.directory.agents.some(a => fingerprint(a) === fingerprint(part.agent)))
+      if (current) job.version = this.version
+      const unfinished = inDiscussion(job) || job.writing
+      if (job.round === 'minutes') job.round = 'discussion'
+      if (job.writing) job.auto = true
+      job.writing = false
+      job.resumeAt = 0
+      for (const turn of rounds(job)) for (const part of [...turn.parts, ...(turn.discussion ?? [])]) {
+        this.arrival = Math.max(this.arrival, part.arrival ?? 0)
+        if (part.status === 'sending') {
+          if (part.committed && part.to && !part.agent.mine) {
+            part.status = 'waiting'
+            part.since ??= Date.now()
+          } else if (!part.committed && turn === job && !job.stopped && job.target === '*') {
+            part.status = 'queued'
+          } else {
+            part.status = 'failed'
+            part.error = '上次请求已中断，未自动重发。'
+          }
+        }
+        if (part.status === 'queued' && (job.target !== '*' || !current)) {
+          part.status = 'failed'
+          part.error = '上次请求未发送，请核对成员后重试。'
+        }
+        if (watching(part) && part.to && Number.isSafeInteger(cursor))
+          this.cursor = Math.min(this.cursor ?? cursor, cursor)
+      }
+      const pending = job.parts.some(p => p.status === 'queued')
+      job.paused = !!(current && !job.stopped && job.target === '*' &&
+        (job.paused || unfinished || pending || (job.auto && !job.summary && job.parts.some(p => active(p) || answered(p)))))
+      if (!current && unfinished) {
+        job.stopped = true
+        job.round = 'cancelled'
+      }
+      if (!current) job.auto = false
+      this.jobs.push(job)
+      this.updates++
+    }
+    this.watch()
+  }
   async close() {
     this.closed = true
     clearTimeout(this.timer)
@@ -207,6 +266,7 @@ export class Office {
       jobs: this.jobs.map((job) => this.present(job)),
       syncing: this.syncing,
       expired: this.expired,
+      saveError: this.saveError,
       changed: this.updates,
     }
   }
@@ -431,14 +491,14 @@ export class Office {
         )
         if (plan.mode === 'meeting')
           ensure(
-            !this.jobs.some((j) => !j.stopped && inDiscussion(j)),
+            !this.jobs.some((j) => !j.paused && !j.stopped && inDiscussion(j)),
             this.jobs.some((j) => !j.stopped && inDiscussion(j) && j.officeSession !== plan.officeSession)
               ? '另一个会话正在开会，可从左侧栏切回该会话，或等会议结束后再发起。'
               : '会议室正在协作中，请在当前会议补充或等结束后再发起。',
             409,
           )
         ensure(
-          !this.jobs.some((j) =>
+          !this.jobs.some((j) => !j.paused &&
             rounds(j).some((r) =>
               r.parts.some(
                 (p) => (inDiscussion(j) || active(p)) && plan.parts.some((i) => i.agent.id === p.agent.id),
@@ -448,20 +508,39 @@ export class Office {
           '这些主智能体仍在处理上一条消息，请稍候。',
           409,
         )
-        if (this.jobs.length >= 60) {
+        if (this.checkpoint) {
+          ensure(this.jobs.filter(j => !j.paused && (running(j) || inDiscussion(j) || j.writing)).length < 60,
+            '当前任务较多，请等待部分完成。', 429)
+        } else if (this.jobs.length >= 60) {
           const i = this.jobs.findIndex((j) => !inDiscussion(j) && !j.writing && !running(j))
           ensure(i >= 0, '当前任务较多，请等待部分完成。', 429)
           this.jobs.splice(i, 1)
         }
-        this.pending.delete(plan.id)
         if (edits) plan.parts.forEach((p, i) => (p.brief = edits[i].text.trim()))
         if (typeof data.auto === 'boolean')
           plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
         plan.autoReport = plan.auto
         plan.created = Date.now()
+        this.changed(plan,'message')
+        this.pending.delete(plan.id)
         this.jobs.push(plan)
-        this.updates++
         this.dispatch()
+        break
+      }
+      case 'resume': {
+        const job = this.jobs.find(j => j.id === data.id)
+        ensure(job?.paused && data.version === this.version && matchesRound(job,data), '进度已更新，请重新核对。',409)
+        await this.refresh()
+        ensure(!this.closed && job.paused && !job.stopped && job.version === this.version && matchesRound(job,data),
+          '成员或进度已变化，请重新核对。',409)
+        ensure(!this.jobs.some(j => j !== job && !j.paused && !j.stopped &&
+          ((inDiscussion(j) && inDiscussion(job)) || ((running(j) || inDiscussion(j)) &&
+            j.parts.some(p => job.parts.some(q => q.agent.id === p.agent.id))))),
+          '成员正在处理其他任务，请稍后再继续。',409)
+        job.paused = false
+        this.changed(job)
+        this.dispatch()
+        this.finish(job)
         break
       }
       case 'feedback': {
@@ -476,7 +555,7 @@ export class Office {
           !this.closed &&
             !this.expired &&
             this.jobs.filter((j) => j.mode === 'meeting' && j.officeSession === job.officeSession).at(-1) === job &&
-            !job.stopped,
+          !job.stopped && !job.paused,
           '会议已关闭，请重新发起。',
           409,
         )
@@ -488,15 +567,25 @@ export class Office {
         ensure(
           !this.jobs.some(
             (j) =>
-              j !== job &&
+              j !== job && !j.paused &&
               (inDiscussion(j) || running(j)) &&
               j.parts.some((p) => job.parts.some((q) => q.agent.id === p.agent.id)),
           ),
           '有参会者仍在处理其他任务，请稍后再试。',
           409,
         )
+        // Keep the current delivery objects alive for late replies, and
+        // roll back the new turn if it could not be committed locally.
+        const previous = { ...job, past:job.past?.slice() }
+        const progress = job.parts.map(p => ({status:p.status, superseded:p.superseded}))
         revise(job, data)
-        this.updates++
+        try { this.changed(job,'amendment') }
+        catch (error) {
+          for (const key of Object.keys(job)) if (!(key in previous)) delete job[key]
+          Object.assign(job,previous)
+          job.parts.forEach((part,i) => Object.assign(part,progress[i]))
+          throw error
+        }
         this.dispatch()
         break
       }
@@ -531,7 +620,7 @@ export class Office {
           p.deferred = true
           p.status = discussing ? 'skipped' : 'overdue'
         }
-        this.updates++
+        this.changed(job)
         if (discussing) void this.conclude(job)
         else void this.summarize(job)
         break
@@ -547,12 +636,13 @@ export class Office {
         )
         // Already accepted messages are never retracted or re-sent.
         if (
-          inDiscussion(job) ||
+          job.paused || inDiscussion(job) ||
           (job.mode === 'meeting' && (job.writing || job.parts.some(active))) ||
           job.parts.some((p) => p.status === 'queued' || (p.status === 'sending' && !p.committed))
         ) {
           if (inDiscussion(job)) job.round = 'cancelled'
           job.stopped = true
+          job.paused = false
           job.writing = false
           // A stopped meeting no longer occupies a seat in a new task. Keep
           // the original reply IDs under observation without resending.
@@ -567,7 +657,7 @@ export class Office {
           }
           job.auto = false
           job.resumeAt = 0
-          this.updates++
+          this.changed(job)
           this.dispatch()
         }
         break
@@ -576,7 +666,7 @@ export class Office {
         const job = this.jobs.find((j) => j.id === data.id)
         const item = job?.parts.find((p) => p.id === data.part)
         ensure(
-          item && canReport(job) && ['failed', 'overdue'].includes(item.status) && !job.writing,
+          item && !job.paused && canReport(job) && ['failed', 'overdue'].includes(item.status) && !job.writing,
           '当前无需重试。',
         )
         await this.refresh()
@@ -590,7 +680,7 @@ export class Office {
           409,
         )
         ensure(
-          !this.jobs.some((j) =>
+          !this.jobs.some((j) => !j.paused &&
             rounds(j).some((r) =>
               r.parts.some((p) => (inDiscussion(j) || active(p)) && p.agent.id === item.agent.id),
             ),
@@ -620,7 +710,7 @@ export class Office {
         job.summaryError = ''
         job.reportedAt = undefined
         job.auto = job.autoReport
-        this.updates++
+        this.changed(job)
         break
       }
       case 'summarize': {
@@ -630,6 +720,7 @@ export class Office {
             !job.stopped &&
             (data.revision === undefined || data.revision === (job.interventions?.length ?? 0)) &&
             canReport(job) &&
+            !job.paused &&
             job.target === '*' &&
             !job.writing &&
             !job.parts.some(active) &&
@@ -661,6 +752,7 @@ export class Office {
     clearTimeout(this.resume)
     this.resume = undefined
     for (const job of this.jobs) {
+      if (job.paused) continue
       let next = 0
       for (const part of job.parts) {
         if (part.status !== 'queued') continue
@@ -678,18 +770,18 @@ export class Office {
         const release = part.agent.mine ? null : this.budget.reserve()
         this.activeCount++
         part.status = 'sending'
-        this.updates++
+        this.changed(job)
         void this.run(job, part).finally(() => {
           release?.()
           this.activeCount--
-          this.updates++
+          this.changed(job)
           this.finish(job)
           this.dispatch()
         })
       }
       if (job.resumeAt !== next) {
         job.resumeAt = next
-        this.updates++
+        this.changed(job)
       }
       if (next && !this.resume) {
         this.resume = setTimeout(() => this.dispatch(), Math.max(10, next - this.budget.now() + 5))
@@ -722,6 +814,7 @@ export class Office {
                   { role: 'assistant', content: j.parts[0].answer.slice(0, 5000) },
                 ])
         part.committed = true
+        this.changed(job)
         part.answer = await this.link.complete(text, history, 'answer', part.id)
         part.status = 'answered'
         part.answeredAt = Date.now()
@@ -743,6 +836,7 @@ export class Office {
       // a recall while the room was opening can have removed the digest.
       const text = (part.message ??= messageFor(job, part))
       part.committed = true
+      this.changed(job)
       await this.link.deliver(to, part.id, text)
       part.since = Date.now()
       if (!part.answer && part.status !== 'recalled')
@@ -822,7 +916,7 @@ export class Office {
             job.summary = ''
             job.summaryCount = undefined
             job.reportedAt = undefined
-            this.updates++
+            this.changed(meeting)
           }
           if (
             !msg ||
@@ -834,7 +928,7 @@ export class Office {
             continue
           if (msg.senderId === part.agent.id) {
             part.ownerReply = String(msg.text ?? '').slice(0, 8000)
-            this.updates++
+            this.changed(meeting)
           } else if (msg.senderId === part.to.sender) {
             if (entry.id === part.reply && part.status === 'answered') continue
             // A replacement invalidates a report that quoted the old reply.
@@ -849,7 +943,7 @@ export class Office {
               part.answer = ''
               part.status = 'unavailable'
               part.error = '主智能体未能完成任务。可在原会话查看原因。'
-              this.updates++
+              this.changed(meeting)
               continue
             }
             part.error = ''
@@ -858,12 +952,12 @@ export class Office {
             if (!part.answer) {
               part.status = 'unavailable'
               part.error = '未收到可用文字。'
-              this.updates++
+              this.changed(meeting)
             } else {
               part.status = 'answered'
               part.answeredAt = Date.now()
               part.arrival = ++this.arrival
-              this.updates++
+              this.changed(meeting)
             }
           }
         }
@@ -901,7 +995,7 @@ export class Office {
           for (const p of turn.parts)
             if (p.status === 'waiting' && Date.now() - p.since > 180000) {
               p.status = 'overdue'
-              this.updates++
+              this.changed(job)
             }
         this.finish(job)
       }
@@ -911,7 +1005,7 @@ export class Office {
     this.timer.unref?.()
   }
   finish(job) {
-    if (this.closed || this.expired || job.stopped || job.writing || job.parts.some(active) || job.summary)
+    if (this.closed || this.expired || job.paused || job.stopped || job.writing || job.parts.some(active) || job.summary)
       return
     if (job.round === 'discussion') return void this.conclude(job)
     if (!canReport(job) || !job.auto) return
@@ -922,7 +1016,7 @@ export class Office {
     // poll may both observe the last answer in the same event-loop turn.
     job.round = 'minutes'
     job.resumeAt = 0
-    this.updates++
+    this.changed(job)
     const generation = job.parts
     const entries = delivered(job)
     const proposed = entries.map((p) => p.answer)
@@ -949,7 +1043,7 @@ export class Office {
     // A digest has a new audience check even after a short discussion.
     // The first work deliveries will share one fresh roster request.
     this.checkedAt = 0
-    this.updates++
+    this.changed(job)
     this.dispatch()
     this.finish(job)
   }
@@ -958,7 +1052,7 @@ export class Office {
     job.writing = true
     job.auto = false
     job.summaryError = ''
-    this.updates++
+    this.changed(job)
     try {
       const answers = delivered(job).map((p) => [p, p.answer])
       const editing = job.summary && job.warnings?.length && job.summaryCount === answers.length
@@ -985,7 +1079,7 @@ export class Office {
     } finally {
       if (job.parts === generation) {
         job.writing = false
-        this.updates++
+        this.changed(job)
       }
     }
   }

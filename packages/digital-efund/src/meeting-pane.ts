@@ -142,6 +142,7 @@ export class MeetingPane {
             this.render(true)
             break
           case 'stop':
+          case 'resume':
           case 'advance':
           case 'summarize':
           case 'retryPart':
@@ -361,9 +362,14 @@ export class MeetingPane {
       this.lastFooter = foot
     }
     this.footer.hidden = !foot
-    const content = this.side && !job
+    let content = this.side && !job
       ? this.welcome()
       : transcript(job, this.reading, connected, this.side, this.state.canPost && !sample)
+    if (job?.paused && this.side) {
+      content += '<div class="delivery-issues"><p>上次协作已暂停。继续时只处理未完成的步骤。</p>' +
+        '<button class="action" data-room="resume">继续协作</button>' +
+        '<button class="action" data-room="stop">结束任务</button></div>'
+    }
     if (this.lastContent !== content || reset) {
       const expanded = new Set(
         [...this.feed.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-item')),

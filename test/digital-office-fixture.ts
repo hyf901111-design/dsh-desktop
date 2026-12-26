@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { createDigitalOffice } from '../src/main/digital-office'
+import type { DigitalOfficeStore } from '../src/main/digital-office-store'
 import type { MessagingCloudRoute } from '../src/main/messaging/cloud'
 
 // Synthetic directory, message history and streaming inference. None of
 // these calls can resolve real identities, open a real room or spend quota.
-export function officeFixture(peers: { name: string; owner: string }[] = [], localLook?: (id: string) => unknown) {
+export function officeFixture(peers: { name: string; owner: string }[] = [], localLook?: (id: string) => unknown,
+  storage?: () => DigitalOfficeStore) {
   const delivered: string[] = [],
     routes: string[] = [],
     hosted: string[] = []
@@ -102,7 +104,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
       return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
     },
   }
-  const service = createDigitalOffice(account, () => (account.authenticated ? 'fixture' : null), localLook)
+  const service = createDigitalOffice(account, () => (account.authenticated ? 'fixture' : null), localLook, storage)
   return {
     account,
     people,
@@ -110,6 +112,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
     hosted,
     inference,
     routes,
+    history,
     service,
     holdReplies() {
       delay = true

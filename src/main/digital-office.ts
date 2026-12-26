@@ -3,6 +3,7 @@ import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
 import type { OfficeReply } from '../shared/digital-office'
 import type { AccountService } from './account-service'
 import type { MessagingCloudRoute } from './messaging/cloud'
+import type { DigitalOfficeStore } from './digital-office-store'
 
 type Account = Pick<
   AccountService,
@@ -15,6 +16,9 @@ type Account = Pick<
 >
 const actions = new Set([
   'attach',
+  'sidebar',
+  'save-draft',
+  'resume',
   'status',
   'refresh',
   'plan',
@@ -70,6 +74,7 @@ type Session = {
   link: EWork
   ready: Promise<Office>
   office?: Office
+  loaded: Set<string>
 }
 
 // One coordination session per signed-in account generation. Detaching a
@@ -78,6 +83,7 @@ export function createDigitalOffice(
   account: Account,
   profile: () => string | null,
   primaryAppearance?: (accountId: string) => unknown,
+  storage?: () => DigitalOfficeStore,
 ) {
   let session: Session | undefined
   let disposed = false
@@ -101,10 +107,15 @@ export function createDigitalOffice(
       owner,
       generation,
       link,
+      loaded: new Set(),
       ready: Promise.resolve().then(async () => {
         const directory = await link.attach(id)
         if (!current()) throw loggedOut()
-        return (value.office = new Office(link, directory))
+        const office = new Office(link, directory)
+        if (storage) office.checkpoint = (entry, active) => {
+          if (current()) storage().checkpoint(owner,office.directory.orgId,entry,active)
+        }
+        return (value.office = office)
       }),
     }
     session = value
@@ -132,6 +143,8 @@ export function createDigitalOffice(
           JSON.stringify(data).length > 1048576
         )
           return failure(400, '请求不完整。')
+        if (action === 'sidebar')
+          return { status:200, body:{ rows:storage?.().list(owner) ?? [] } }
         if (
           session &&
           (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
@@ -140,13 +153,31 @@ export function createDigitalOffice(
         if (!session && action !== 'attach') throw loggedOut()
         // Reopening a resident office must not remount a former member
         // from the cached session. Concurrent first loads share one request.
-        const reopening = action === 'attach' && !!session?.office
+        const input = data as { officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean }
+        const reopening = action === 'attach' && !!session?.office && !input.switching
         used = session ?? open(owner, id)
         const office = await used.ready
+        const db = storage?.()
+        const org = office.directory.orgId
+        const scope = db?.bind(owner,org,input.officeSession)
         if (reopening) await office.refresh()
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        if (db && scope && !used.loaded.has(scope)) {
+          if (action !== 'attach') return failure(409,'请先打开对应的办公室会话。')
+          office.restore(scope,db.history(owner,org,scope))
+          used.loaded.add(scope)
+        }
+        if (action === 'save-draft') {
+          if (office.version !== input.version) return failure(409,'成员已变化，请刷新后重新选择。')
+          if (db && scope)
+            db.write(owner,org,scope,input.draft,{version:office.version,agents:office.directory.agents})
+          return {status:200,body:{}}
+        }
         if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
-        const body = action === 'attach' ? { ...office.snapshot(), session: 'client' } : await office.command(data)
+        const body = action === 'attach' ? {
+          ...office.snapshot(), session:'client',
+          ...(db && scope && { rows:db.list(owner,org), savedDraft:db.draft(owner,org,scope) })
+        } : await office.command(data)
         if (
           used !== session ||
           !account.authenticated ||

@@ -84,7 +84,7 @@ function replyHtml(part: Reply, task: Task) {
 }
 function meetingRow(task: Task) {
   const count = task.parts.filter(part => part.answer).length
-  const progress = task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
+  const progress = task.paused ? '已暂停' : task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
     : task.summary ? '已有成果' : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中'
     : done(task) ? count ? '已结束' : '暂无答复' : task.mode === 'same' ? '等待回复' : '分工中'
   const mode = task.mode === 'meeting' ? '会议' : task.mode === 'split' ? '分工' : '询问'
@@ -1193,11 +1193,11 @@ export function mountChat(
     // An edit from the native dialog only needs a local status read. Keep
     // the active task, unsent notes and current camera in this document.
     window.addEventListener('odyssey:office-profile', () => void sync(), { signal })
-    window.addEventListener('odyssey:office-session', (event) => {
+    window.addEventListener('odyssey:office-session', () => {
       // Keep the WebGL canvas and camera. Invalidate old async continuations
       // before the new conversation and its local drafts become interactive.
-      reset((event as CustomEvent<ClientResult>).detail)
-      void sync()
+      reset()
+      void attach()
     }, { signal })
     void attach()
   } else if (session) void sync(true)
@@ -1225,7 +1225,7 @@ export function mountChat(
         !state ||
         !task ||
         task.stopped ||
-        !['advance', 'summarize', 'retry', 'stop'].includes(change.action) ||
+        !['advance', 'summarize', 'retry', 'stop', 'resume'].includes(change.action) ||
         change.revision !== (task.interventions?.length ?? 0) ||
         task.round !== change.round
       )

@@ -566,7 +566,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     const sessionRows = page.locator('[data-dsh-sidebar-root] nav button')
     const firstRow = page.locator('[data-session="' + oldSession + '"]')
     const secondRow = page.locator('[data-session="' + secondSession + '"]')
-    await secondRow.filter({hasText:'数字易方达 2 · 草稿'}).waitFor()
+    await secondRow.filter({hasText:'新会话 · 草稿'}).waitFor()
     expect(await sessionRows.count()).toBe(2)
     expect(await sessionRows.evaluateAll((items: HTMLButtonElement[]) =>
       items.every(item => Number(item.dataset.updated) >= Date.now()))).toBe(true)

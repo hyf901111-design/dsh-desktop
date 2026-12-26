@@ -106,7 +106,23 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
   const officeSessions = new OfficeSessions(() => {
     doc.dispatchEvent(new win.Event('sherlock:digital-office-sessions'))
+  }, (officeSession, version, draft) => {
+    const owner = profile
+    if (!owner || owner !== getFactoryProfile()) return
+    void projects.office(owner,{action:'save-draft',officeSession,version,draft}).then(reply => {
+      if (owner === profile && reply.status >= 500) report('草稿保存失败，请检查磁盘空间。')
+    }).catch(() => { if (owner === profile) report('草稿保存失败，请检查磁盘空间。') })
   })
+  let listRequest = 0
+  const loadOfficeRows = () => {
+    const owner = profile, ticket = ++listRequest
+    if (!owner) return
+    void projects.office(owner, {action:'sidebar'}).then(({body}) => {
+      if (ticket === listRequest && owner === profile && owner === getFactoryProfile() && Array.isArray(body.rows))
+        officeSessions.list(body.rows)
+    }).catch(() => { /* A verified attach also supplies this account's row metadata. */ })
+  }
+  loadOfficeRows()
   let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
@@ -1293,6 +1309,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     officeSessions.clear()
     host.close('app-factory')
     profile=getFactoryProfile()
+    loadOfficeRows()
   }
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
@@ -1344,6 +1361,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     cancel:agent.cancel,
     dispose(){
       cancelIconRequests()
+      listRequest++
       officeSessions.clear()
       stopDocumentCompareDemo()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)

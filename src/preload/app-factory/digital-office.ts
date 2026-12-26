@@ -1,3 +1,5 @@
+import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
+import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
 import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
@@ -152,112 +154,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   }
 }
 
-// Only a verified snapshot from the main process can restore local text. Office
-// creates a new random version on every sign-in and on any roster change. No
-// draft is written to disk, sent over IPC, or exposed to the regular chat tab.
-type MeetingNote = {
-  id: string
-  revision: number
-  text: string
-  edits: { agent: string; brief: string }[]
-}
-export class OfficeDrafts {
-  constructor(private readonly changed: () => void = () => {}) {}
-  private version = ''
-  private modified = 0
-  private recipients = new Set<string>()
-  private texts = new Map<string, string>()
-  private group?: string[]
-  private note?: MeetingNote
-  clear() {
-    this.version = ''
-    this.modified = 0
-    this.recipients.clear()
-    this.texts.clear()
-    this.group = undefined
-    this.note = undefined
-  }
-  bind(body: Record<string, unknown>, attach: boolean) {
-    if (typeof body.version !== 'string' || !body.version || !Array.isArray(body.agents)) return
-    if (body.version !== this.version) {
-      this.clear()
-      this.version = body.version
-      this.modified = Date.now()
-      this.recipients.add('*')
-      for (const agent of body.agents) this.recipients.add(agent.id)
-    }
-    if (attach) {
-      body.unsent = Array.from(this.texts)
-      body.unsentMembers = this.group?.slice()
-    }
-  }
-  get updatedAt() {
-    return this.modified
-  }
-  get hasDraft() {
-    return !!(this.texts.size || this.note || this.group)
-  }
-  write(target: string, text: string, members?: string[]) {
-    if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
-    if (members !== undefined && (
-      target !== '*' || !Array.isArray(members) || members.length < 2 || members.length >= this.recipients.size ||
-      new Set(members).size !== members.length || !members.every(id => id !== '*' && this.recipients.has(id))
-    )) return
-    // A confirmed subset is a recipient choice even before typing. Never
-    // broaden it to the entire office on an empty-draft session switch.
-    if ((this.texts.get(target) ?? '') === text &&
-        (target !== '*' || JSON.stringify(this.group) === JSON.stringify(members))) return
-    this.modified = Date.now()
-    if (target === '*') this.group = members?.slice()
-    if (text) this.texts.set(target, text)
-    else this.texts.delete(target)
-    this.changed()
-  }
-  // The scene may have closed while waiting for the confirmed send to
-  // finish. Remove only the submitted draft, never a newer edit or account.
-  sent(body: Record<string, unknown>, id: string) {
-    if (body.version !== this.version || !Array.isArray(body.jobs)) return
-    const job = body.jobs.find((item) => item.id === id)
-    if (!job || this.texts.get(job.target)?.trim() !== job.text) return
-    if (job.target === '*') {
-      // A matching message with a different audience is a different draft.
-      const ids = job.subset && Array.isArray(job.parts) ? job.parts.map((p: { agent: { id: string } }) => p.agent.id) : undefined
-      if (JSON.stringify(ids) !== JSON.stringify(this.group)) return
-      this.group = undefined
-    }
-    this.texts.delete(job.target)
-    this.changed()
-  }
-  rememberNote(note: MeetingNote) {
-    if (
-      !this.version ||
-      typeof note.id !== 'string' ||
-      !Number.isSafeInteger(note.revision) ||
-      typeof note.text !== 'string' ||
-      note.text.length > 1200 ||
-      !Array.isArray(note.edits) ||
-      note.edits.length > this.recipients.size ||
-      !note.edits.every(
-        (e) => e && this.recipients.has(e.agent) && typeof e.brief === 'string' && e.brief.length <= 240,
-      )
-    )
-      return
-    const next = note.text || note.edits.length ? note : undefined
-    const previous = this.note
-    if (!previous && !next) return
-    if (previous && next && previous.id === next.id && previous.revision === next.revision &&
-        previous.text === next.text && previous.edits.length === next.edits.length &&
-        previous.edits.every((edit, i) => edit.agent === next.edits[i]?.agent && edit.brief === next.edits[i]?.brief)) return
-    this.modified = Date.now()
-    this.note = next
-    this.changed()
-  }
-  noteFor(job: { id: string; interventions?: unknown[] }) {
-    if (this.note?.id !== job.id) return
-    if (this.note.revision !== (job.interventions?.length ?? 0)) this.note = undefined
-    return this.note
-  }
-}
+export { OfficeDrafts }
 
 type OfficeJob = {
   officeSession?: string
@@ -270,25 +167,34 @@ type OfficeJob = {
   text: string
   round?: string
   writing?: boolean
+  paused?: boolean
   parts: { status: string; agent: { id: string; name: string }; answeredAt?: number }[]
 }
 
 const pending = (job: OfficeJob, status: string) =>
-  job.round === 'discussion' || job.round === 'minutes' || ['queued', 'sending', 'waiting'].includes(status)
+  !job.paused && (job.round === 'discussion' || job.round === 'minutes' || ['queued', 'sending', 'waiting'].includes(status))
 
-// Native conversations share one account, roster and delivery queue. Keep
-// unsent text and titles in this window only. A sign-in creates a new version.
+// The sidebar gets metadata before the 3D office is opened. Text, recipients
+// and meeting notes are restored only after a fresh, account-bound attach.
 export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
+  private saved = new Map<string, DigitalOfficeRow>()
   private version = ''
   private jobs: OfficeJob[] = []
   private sidebar = '[]'
-  constructor(private readonly changed: () => void = () => {}) {}
+  constructor(
+    private readonly changed: () => void = () => {},
+    private readonly save?: (id: string, version: string, draft: OfficeDraftRecord) => void,
+  ) {}
+  list(rows: DigitalOfficeRow[]) {
+    this.saved = new Map(rows.map(row => [row.id, row]))
+    this.publish()
+  }
   // Stable scalar for React's external store across Electron's context bridge.
   // Never project unsent text, private messages, recipients or meeting notes.
   get sidebarSnapshot() { return this.sidebar }
   private publish = () => {
-    const ids = new Set([...this.drafts.keys(), ...this.jobs.map(job => job.officeSession)])
+    const ids = new Set([...this.saved.keys(), ...this.drafts.keys(), ...this.jobs.map(job => job.officeSession)])
     const rows = []
     for (const id of ids) {
       if (!id) continue
@@ -301,6 +207,7 @@ export class OfficeSessions {
     this.changed()
   }
   clear() {
+    this.saved.clear()
     for (const drafts of this.drafts.values()) drafts.clear()
     this.drafts.clear()
     this.jobs = []
@@ -309,22 +216,26 @@ export class OfficeSessions {
   }
   forSession(id: string) {
     let drafts = this.drafts.get(id)
-    if (!drafts) this.drafts.set(id, drafts = new OfficeDrafts(this.publish))
+    if (!drafts) {
+      const slot = new OfficeDrafts(() => {
+        if (slot !== this.drafts.get(id)) return
+        if (id && this.version) this.save?.(id, this.version, slot.record())
+        this.publish()
+      })
+      this.drafts.set(id, drafts = slot)
+    }
     return drafts
   }
   label(id: string) {
     const tasks = this.jobs.filter(job => job.officeSession === id)
     const drafts = this.drafts.get(id)
-    // The native catalogue may outlive the current account version. Do
-    // not offer empty shells from a previous sign-in as recoverable chats.
-    if (!drafts && !tasks.length) return
-    const index = [...this.drafts.keys()].filter(Boolean).indexOf(id) + 1
+    if (!drafts && !tasks.length) return this.saved.get(id)
     const team = tasks.find(job => job.target === '*')
     const peer = tasks[0]?.parts[0]?.agent
     const title = team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
-      (peer ? '与' + peer.name + '的对话' : index ? '数字易方达 ' + index : '数字易方达')
+      (peer ? '与' + peer.name + '的对话' : '新会话')
     const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
-    const status = active ? '进行中' : drafts?.hasDraft ? '草稿' : undefined
+    const status = active ? '进行中' : tasks.some(job=>job.paused) ? '可继续' : drafts?.hasDraft ? '草稿' : undefined
     // A native session can predate this sign-in and does not record office
     // traffic. Count only local edits and events belonging to this session.
     let updatedAt = drafts?.updatedAt ?? 0
@@ -339,9 +250,11 @@ export class OfficeSessions {
   project(body: Record<string, unknown>, id: string, restore: boolean): Record<string, unknown> {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
     if (this.version !== body.version) {
-      this.clear()
+      if (this.version) this.clear()
       this.version = body.version
     }
+    if (restore && Array.isArray(body.rows))
+      this.saved = new Map((body.rows as DigitalOfficeRow[]).map(row => [row.id, row]))
     this.jobs = body.jobs
     const elsewhere = new Set<string>()
     const jobs = []
@@ -352,8 +265,11 @@ export class OfficeSessions {
       }
     }
     // Never give either document the other sessions' messages or IDs.
-    const result = { ...body, jobs, elsewhere: Array.from(elsewhere) }
+    const { rows: _rows, savedDraft, ...state } = body
+    const result: Record<string, unknown> = { ...state, jobs, elsewhere: Array.from(elsewhere) }
+    if (restore && savedDraft) result.savedDraft = savedDraft
     this.forSession(id).bind(result, restore)
+    delete result.savedDraft
     this.publish()
     return result
   }
@@ -453,15 +369,15 @@ export function mountDigitalOffice(
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
     // The office engine validates a whisper against a single named
     // recipient and the exact text. Bulk and meeting actions stay here.
-    const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop'].includes(data.data.action)
+    const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop', 'resume'].includes(data.data.action)
     const scope = sessionId
     const attempt = revision
     const drafts = currentDrafts()
-    let result: OfficeReply = !active()
+    let result: OfficeReply = !active() || ['sidebar', 'save-draft'].includes(data.data.action)
       ? closed
       : needsConfirmation && !visible()
         ? { status: 409, body: { error: '请打开右侧对话，核对此操作。' } }
-        : await request({ ...data.data, officeSession: scope || undefined }).catch(() => unavailable)
+        : await request({ ...data.data, officeSession: scope, switching: attempt > 0 && !lastSnapshot }).catch(() => unavailable)
     if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
       drafts.sent(result.body, data.data.id)
     if (attempt !== revision) {
@@ -475,7 +391,8 @@ export function mountDigitalOffice(
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
-          if (!lastSnapshot || Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = result.body
+          if (!lastSnapshot || lastSnapshot.version !== result.body.version ||
+              Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = result.body
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
           const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
           bindSettings(typeof self?.id === 'string' ? self.id : undefined)
@@ -548,12 +465,12 @@ export function mountDigitalOffice(
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
     sessionId = id
-    if (!lastSnapshot) return // Initial native binding can arrive before attach.
+    if (!mounted) return mountScene()
     // Invalidate both old message ports before publishing new text. A late
     // receipt may still settle the draft in its own slot, never in the new one.
     unlink()
-    const body = sessions.project(lastSnapshot, sessionId, true)
-    scene.port.postMessage({ officeSwitch: { ...body, session: 'client' }, revision: ++revision })
+    lastSnapshot = undefined
+    scene.port.postMessage({ officeSwitch: true, revision: ++revision })
     focusSession = true
     connect()
     show()
@@ -600,7 +517,7 @@ export function mountDigitalOffice(
   let mounted = false
   const initial = new win.ResizeObserver(mountScene)
   function mountScene() {
-    if (mounted || !active() || !container.clientWidth || !container.clientHeight) return
+    if (mounted || !sessionId || !active() || !container.clientWidth || !container.clientHeight) return
     mounted = true
     initial.disconnect()
     container.replaceChildren(scene.frame)

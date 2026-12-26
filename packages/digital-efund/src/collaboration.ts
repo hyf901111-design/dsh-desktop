@@ -45,9 +45,10 @@ export type Task = Turn & {
   reviewId?: string
   mayAdvance?: boolean
   stopped?: boolean
+  paused?: boolean
 }
 export type MeetingControl = ReturnType<typeof control>
-export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'retry', part?: string) {
+export function control(job: Task, action: 'advance' | 'summarize' | 'stop' | 'retry' | 'resume', part?: string) {
   return {
     action,
     id: job.id,
@@ -114,6 +115,6 @@ export function meetingCue(task: Task | undefined, people: Identity[]): Directiv
       .sort(byTime)
       .map(here)
       .filter((i) => i >= 0),
-    stage: task.stopped ? 'stopped' : inDebate(task) ? 'discussion' : done(task) ? 'done' : 'work',
+    stage: task.stopped || task.paused ? 'stopped' : inDebate(task) ? 'discussion' : done(task) ? 'done' : 'work',
   }
 }

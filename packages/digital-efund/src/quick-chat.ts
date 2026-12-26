@@ -149,7 +149,7 @@ export class QuickChat {
     const waiting = this.posting.has(target) || !!(part && active(part))
     const elsewhere = office.elsewhere?.includes(target)
     this.blocked = !!elsewhere || office.jobs.some(
-      (j) => j.target === '*' && j.parts.some((p) => p.agent.id === target && (inDebate(j) || active(p))),
+      (j) => !j.paused && j.target === '*' && j.parts.some((p) => p.agent.id === target && (inDebate(j) || active(p))),
     )
     this.recipient.title = owner + ' · 切换角色'
     this.recipient.toggleAttribute('data-working', waiting)
