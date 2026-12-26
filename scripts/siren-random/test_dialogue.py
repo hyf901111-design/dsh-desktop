@@ -16,6 +16,23 @@ import stories
 
 
 class Conversations(unittest.TestCase):
+    def test_free_speech_draw_assigns_the_voice_before_writing(self):
+        for n in (0, 1, 39, 40, 90):
+            deck = stories.create("free", 90, boards=17, sheets=32, room=True, neural_count=n)
+            chosen = [case for case in deck["cases"] if "tts" in case]
+            self.assertEqual(len(chosen), n)
+            ids = {case["tts"]["sid"] for case in chosen}
+            self.assertEqual(len(ids), n)
+            self.assertLessEqual(abs(len(ids.intersection(neural_voice.WOMEN)) * 2 - n), 1)
+            for case in chosen:
+                self.assertNotIn("phrases", case)
+                expected = neural_voice.describe(case["tts"]["sid"], case["rate"])
+                self.assertEqual(case["tts"], expected["tts"])
+                self.assertEqual(case["speaker"], expected["speaker"])
+        for n in (-1, 91, 49):
+            with self.assertRaises(ValueError):
+                stories.create("free", 48, neural_count=n)
+
     def test_spell_initials_for_synthesis_and_preserve_numbers(self):
         self.assertEqual(neural_voice.pronunciation("到MCP页查看123项"), "到 m c p 页查看123项")
 
