@@ -31,7 +31,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
 import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
-import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
+import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,selectableYearChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
 import {generalNewsScope,newsScopeInstruction,newsRecordTableGuidance,retrospectiveNewsRecords,NEWS_CAPACITY_MARKER} from './news-source-scope.js';
 import {TABLE_INPUT_GUIDANCE} from './template-data-contract.js';
 import {authoredPrototypeEvidence} from './workbench-prototype-evidence.js';
@@ -812,6 +812,14 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         }
         if (p.type === 'chart' && p.view !== undefined) {
             if (p.publicData !== undefined || p.profile !== undefined || p.requests !== undefined) throw Error('共同数据图表不能混用取数配置。');
+            if (!isSimulated && p.artifact === undefined && p.compose === undefined) {
+                const annual = selectableYearChart(p.view,datasets,value.originalRequest,p.prompt);
+                // Show absolute sizes on a common bar scale. Ratios keep
+                // their year-to-year path next to the selected value.
+                if (annual) p = {...p,view:annual,compose:[
+                    annual.unit === '%' ? 'series: name spark value' : 'series: name bar value',
+                ]};
+            }
             let variant = p.view.variant ?? p.artifact?.variant;
             const singleChart = value.panels.filter(item=>item?.type==='chart'||item?.view?.variant).length===1;
             const originalVariant = singleChart ? requestedChartVariant(value.originalRequest) : undefined;

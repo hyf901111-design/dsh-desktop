@@ -342,6 +342,42 @@ function chartYear(field,records){
  })
 }
 
+// A planner may express an initial choice as both a filter and a
+// singleton where clause. It is safe to show the other years only if
+// the request itself names that complete range and asks to switch years.
+// Keep real subsets, other predicates and non-final defaults untouched.
+export function selectableYearChart(config,datasets,request,prompt){
+ if(!object(config)||config.variant!=='bar'||!Array.isArray(config.filters)||config.filters.length!==1||
+    !Array.isArray(config.where)||config.where.length!==1||!Array.isArray(config.sections)||config.sections.length!==1||
+    typeof request!=='string'||typeof prompt!=='string'||
+    !/(?:选(?:择)?|切换|按)(?:不同)?(?:年份|年度)(?:对照|对比|比较|切换|查看|看|筛选)/u.test(request)||
+    /(?:不(?:允许|可|用|许|要|需要|必)?|无需|避免|不能|禁止|别|不想)[^，。,;；\n]{0,6}(?:选|换|按年|筛选)|仅限|排除|剔除|除了|只保留最近|仅保留最近/u.test(request+'\n'+prompt)||
+    /(?:只|仅)(?:查|用|显示|展示|保留|包含|看|限)\s*(?:19|20)\d{2}\s*年(?!\s*(?:至|到|[-–—~]))/u.test(request+'\n'+prompt))return
+ const [key]=config.filters,[rule]=config.where,[section]=config.sections
+ if(!id(key)||!object(rule)||rule.field!==key||rule.op!=='in'||!Array.isArray(rule.values)||rule.values.length!==1||
+    !object(section)||section.kind!=='records'||!Array.isArray(section.fields))return
+ const dataset=datasets?.find(d=>d.id===config.dataset)
+ if(!dataset||dataset.groupBy?.length)return
+ validateViewScope(config.where,dataset)
+ const field=dataset.fields.find(f=>f.key===key)
+ const label=section.label??config.label
+ if(!field||!chartYear(field,dataset.records)||!label||label===key||section.fields.includes(key)||
+    section.fields.filter(k=>k!==label).length!==1||new Set(section.fields).size!==section.fields.length)return
+ const years=[...new Set(dataset.records.map(r=>Number(r[key])))].sort((a,b)=>a-b)
+ const last=years.at(-1)
+ if(years.length<2||last-years[0]+1!==years.length||Number(rule.values[0])!==last||
+    !dataset.records.some(r=>r[key]===rule.values[0])||
+    !new RegExp('默认(?:展示|显示|选中|查看|看)?\\s*'+last+'\\s*年','u').test(prompt))return
+ const ranges=[...request.matchAll(/(?<!\d)((?:19|20)\d{2})\s*年?\s*(?:至|到|[-–—~])\s*((?:19|20)\d{2})\s*年/gu)]
+ if(ranges.length!==1||Number(ranges[0][1])!==years[0]||Number(ranges[0][2])!==last)return
+ // A second dated instruction can impose its own narrower scope.
+ if(/(?:19|20)\d{2}\s*年/u.test(request.replace(ranges[0][0],'')))return
+ // compileDatasetChart still checks unit, real numeric values and
+ // unique full coverage of every subject in every year of the pivot.
+ const {filters,where,...rest}=config
+ return {...rest,variant:'groupedBar',sections:[{...section,fields:[...section.fields,key]}]}
+}
+
 export function compileDatasetChart(config,datasets,title,variant,intent='',{legacyOrder=false}={}){
  if(object(config)&&Object.hasOwn(config,'label')&&config.sections?.length===1){
   const {label,...view}=config, [section]=view.sections;

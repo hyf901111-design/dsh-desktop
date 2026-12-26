@@ -237,6 +237,56 @@ it.runIf(commonList)('keeps a leading company list across two ordered pages and 
   expect(offer(q),q).toBeUndefined()
 })
 
+it.runIf(commonList)('recovers a selectable year from the first submitted shared charts without opening a fixed subset',async()=>{
+ const {request,records,submitted}=receipt(commonList)
+ const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const attempt=structuredClone(submitted)
+ const compile=()=>validateWorkbench({...attempt,originalRequest:request})
+ const plan=compile()
+ expect(attempt).toEqual(submitted)
+ expect(plan.panels.map(p=>p.type)).toEqual(['market','chart','chart','view'])
+ const receipts=records.slice(1).flatMap(s=>s.response.records)
+ for(const [index,panel] of plan.panels.slice(1,3).entries()){
+  const {artifact,view}=panel
+  expect(artifact.labels).toEqual(['2020','2021','2022','2023','2024'])
+  expect(artifact.series).toHaveLength(3)
+  expect(artifact.unit).toBe(index?'%':'亿元')
+  expect(view.where).toBeUndefined()
+  expect(view.filters).toBeUndefined()
+  const layout=panelComposition(panel,request,plan.panels)
+  expect(layout.first).toBe('composed')
+  expect(layout.rows.join(' ')).toMatch(/series: name .*value/u)
+  for(const item of artifact.series){
+   const code=records[0].response.records.find(r=>r.name===item.name).code
+   for(const [i,year] of artifact.labels.entries()){
+    const original=receipts.find(r=>r.ts_code.startsWith(code)&&r.end_date===year+'1231'&&r.report_type==='1')
+    const value=index?original.n_income_attr_p/original.revenue*100:original.revenue/1e8
+    expect(item.values[i]).toBeCloseTo(value,2)
+   }
+  }
+ }
+ const raw=attempt.panels[1]
+ const original=structuredClone(raw)
+ const year=String(plan.panels[1].artifact.labels.at(-1))
+ for(const change of [
+  p=>{p.view.where[0].values[0]='2023'},
+  p=>{p.view.filters.push('company')},
+  p=>{p.prompt=p.prompt.replace('默认展示','只看')},
+  p=>{p.view.sections[0].fields.push('net_income')},
+  p=>{p.view.where.push({field:'company',op:'in',values:[attempt.sharedDatasets[0].records[0].company]})},
+ ]){
+  attempt.panels[1]=structuredClone(original)
+  change(attempt.panels[1])
+  expect(()=>compile()).toThrow()
+ }
+ attempt.panels[1]=original
+ for(const instruction of [request.replace('选年份','只查'+year+'年'),request.replace('选年份','不要选年份'),
+    request+'营收只保留2023年。',request+'排除2021年的披露。'])
+   expect(()=>validateWorkbench({...attempt,originalRequest:instruction})).toThrow()
+ attempt.sharedDatasets[0].records.shift()
+ expect(()=>compile()).toThrow()
+})
+
 const stacked=process.env.EWORK_VERIFY_STACKED_FILINGS
 it.runIf(stacked)('rebinds the two real source receipts when the planner copied the latest table next to fixed annual filings',()=>{
  const {request,events}=JSON.parse(readFileSync(stacked,'utf8'))
