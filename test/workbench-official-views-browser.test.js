@@ -966,6 +966,57 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           return contains&&(!group||Math.abs(bar.x-group.getBoundingClientRect().x)<1)&&
             Math.abs(bar.right-rect('[data-market-time] button:last-child').right)<1&&rect('[role=status]').y>=bar.bottom+6
         })).toBe(true)
+        if(!equity){
+          const title=f.locator('.valuation-rank-title')
+          expect(await title.innerText()).toContain(data.labels[0]+' – '+data.labels.at(-1))
+          const active=f.locator('details summary .study-range-label')
+          expect(await active.innerText()).toBe(data.labels[point]+' – '+data.labels.at(-1))
+          const rows=f.locator('.market-study tbody tr:visible')
+          for(const w of [270,570,790]){
+            await page.setViewportSize({width:w,height:530})
+            const diff=rows.last().locator('.valuation-vs')
+            expect(await diff.isVisible()).toBe(w>300)
+            expect(await rows.last().locator('.valuation-grade').isVisible()).toBe(w>470)
+            if(w>300)expect(await diff.innerText()).toContain(((data.values.at(-1)/data.bands.p50-1)*100).toFixed(1)+'%')
+          }
+          const distribution=f.locator('[data-valuation-view="distribution"]')
+          await distribution.click()
+          const bars=f.locator('.valuation-bin')
+          const expected=Array.from({length:6},()=>[])
+          const cutoffs=['p10','p25','p50','p75','p90'].map(k=>data.bands[k])
+          data.values.forEach((value,i)=>{
+            if(i>=point)expected[cutoffs.filter(limit=>limit<=value).length].push(i)
+          })
+          expect(await bars.count()).toBe(6)
+          const high=Math.max(...expected.map(group=>group.length))
+          expect(await f.locator('.bin-head .bin-track span:last-child').innerText()).toBe(high*5+'%')
+          for(const [i,list] of expected.entries()){
+            const bar=bars.nth(i)
+            expect(await bar.isEnabled()).toBe(list.length>0)
+            expect(await bar.locator('.bin-count').innerText()).toBe(list.length+' 期')
+            const fraction=await bar.locator('.bin-track').evaluate(el=>el.firstChild.offsetWidth/el.offsetWidth)
+            expect(fraction).toBeCloseTo(list.length/high,2)
+            if(!list.length)continue
+            await bar.click()
+            expect(await bar.getAttribute('aria-pressed')).toBe('true')
+            expect(await output.textContent()).toContain(data.labels[list.at(-1)])
+            expect(await selectedVisible()).toBe(true)
+          }
+          await f.locator('[data-valuation-range="5"]').click()
+          expect(await distribution.getAttribute('aria-pressed')).toBe('true')
+          expect((await bars.locator('.bin-count').allTextContents()).reduce((n,s)=>n+parseInt(s),0)).toBe(5)
+          expect(await active.innerText()).toBe(data.labels.at(-5)+' – '+data.labels.at(-1))
+          expect(await title.innerText()).toContain(data.labels[0]+' – '+data.labels.at(-1))
+          await f.locator('[data-valuation-view="line"]').click()
+          expect(await svg.locator('polyline').evaluate(el=>el.points.length)).toBe(5)
+          await page.setViewportSize({width:205,height:545})
+          expect(await f.locator('.valuation-scale b').evaluateAll(nodes=>nodes.every(n=>{
+            const r=document.createRange()
+            r.selectNodeContents(n)
+            return r.getClientRects().length===1
+          }))).toBe(true)
+          expect(await selectedVisible()).toBe(true)
+        }
       })
     }
   },45000)

@@ -6,7 +6,7 @@ const json=value=>JSON.stringify(value).replace(/</g,'\\u003c')
 export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,study,options) {
  const root=document.querySelector('.market-valuation-band'),svg=root?.querySelector('svg')
  if(!svg||!root.querySelector('[data-valuation-range]'))return
- const {buttons,readout,legend,label,make,markRow,showRange,wire}=study(root,labels,'valuation',options)
+ const {buttons,readout,legend,make,markRow,showRange,wire,reveal}=study(root,labels,'valuation',options)
  readout.replaceChildren()
  const stamp=make(readout,'span','','study-caption')
  const valuation=make(readout,'span','')
@@ -18,7 +18,7 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
  legend.replaceChildren()
  const title=make(legend,'div','','valuation-rank-title')
  make(title,'span','全样本分位 · '+unit)
- title.appendChild(label)
+ make(title,'span',labels[0]+' – '+labels.at(-1))
  const scale=make(legend,'div','','valuation-scale')
  for(const key of ['p10','p25','p50','p75','p90']){
   const cell=make(scale,'div','')
@@ -29,6 +29,90 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
  let count=labels.length,selected=labels.length-1,locked=null,layout
  const range=()=>{if(locked){const start=labels.indexOf(locked.start),end=labels.indexOf(locked.end);return {start,length:end-start+1}}return {start:Math.max(0,labels.length-count),length:Math.min(count,labels.length)}}
  const grade=value=>value<bands.p10?'低于 P10':value<bands.p25?'P10–P25':value<bands.p50?'P25–P50':value<bands.p75?'P50–P75':value<bands.p90?'P75–P90':value===bands.p90?'P90':'高于 P90'
+ // Keep the time buttons together for both old and new cards. The
+ // chosen window controls the counts, never the supplied cut points.
+ const time=buttons[0].parentElement
+ const bar=make(root,'div','','valuation-toolbar')
+ root.insertBefore(bar,time)
+ bar.setAttribute('data-market-toolbar','')
+ const views=make(bar,'div','')
+ views.setAttribute('data-market-views','')
+ views.setAttribute('role','group');views.setAttribute('aria-label','估值视图')
+ time.removeAttribute('data-market-toolbar')
+ bar.appendChild(time)
+ const bins=make(root,'div','','valuation-distribution')
+ bins.hidden=true
+ svg.after(bins)
+ const switches=[['line','估值走势'],['distribution','区间分布']].map(([key,name])=>{
+  const b=make(views,'button',name)
+  b.type='button';b.dataset.valuationView=key;b.setAttribute('aria-pressed',String(key==='line'))
+  b.addEventListener('click',()=>{
+   for(const other of switches)other.setAttribute('aria-pressed',String(other===b))
+   bins.hidden=key==='line'
+   svg.style.display=bins.hidden?'':'none'
+   draw();reveal()
+  })
+  return b
+ })
+ const vs=value=>{
+  const pct=(value/bands.p50-1)*100
+  return Number.isFinite(pct)?(pct>0?'+':'')+pct.toFixed(1)+'%':'—'
+ }
+ const table=root.querySelector('details table')
+ if(table?.tHead&&table.tBodies[0]?.rows.length===values.length){
+  const addCell=(row,key,content)=>{
+   const field=make(row,row.parentElement===table.tHead?'th':'td',content,key)
+   row.insertBefore(field,row.cells[1])
+  }
+  addCell(table.tHead.rows[0],'valuation-vs','较中位数')
+  addCell(table.tHead.rows[0],'valuation-grade','所处分位')
+  Array.from(table.tBodies[0].rows).forEach((row,i)=>{
+   addCell(row,'valuation-vs',vs(values[i]))
+   addCell(row,'valuation-grade',grade(values[i]))
+  })
+ }
+ const cutoffs=[bands.p10,bands.p25,bands.p50,bands.p75,bands.p90]
+ const bucket=values.map(value=>cutoffs.filter(limit=>limit<=value).length)
+ const headings=['低于 P10','P10–P25','P25–P50','P50–P75','P75–P90','P90 及以上']
+ const row=(el,items)=>items.map(([key,name])=>make(el,'span',name,'bin-'+key))
+ const head=make(bins,'div','','bin-head')
+ const [,axis]=row(head,[['label','所处分位'],['track',''],['last','最近一次'],['count','期数'],['percent','占比']])
+ make(axis,'span','0%')
+ const ceiling=make(axis,'span','')
+ const groups=headings.map((name,i)=>{
+  const b=make(bins,'button','','valuation-bin')
+  b.type='button'
+  const [,track,last,count,share]=row(b,[['label',name],['track',''],['last',''],['count',''],['percent','']])
+  const mark=make(track,'i','')
+  let target=-1
+  b.addEventListener('click',()=>{if(target>=0)move(target)})
+  return {select:index=>b.setAttribute('aria-pressed',String(bucket[index]===i)),fill:(indices,length,maximum)=>{
+   target=indices.at(-1)??-1
+   const fraction=indices.length/length*100
+   mark.style.width=fraction/maximum*100+'%'
+   count.textContent=indices.length+' 期'
+   share.textContent=Number(fraction.toFixed(1))+'%'
+   b.disabled=target<0
+   last.textContent=target<0?'—':labels[target]
+   b.title=name+'，'+count.textContent+'，占 '+share.textContent+(target<0?'':'，定位到最近一次 '+last.textContent)
+   b.setAttribute('aria-label',b.title)
+  }}
+ })
+ let previous=''
+ const distribution=(start,length)=>{
+  const key=start+':'+length
+  if(previous!==key){
+   const indices=groups.map(()=>[])
+   for(let i=start;i<start+length;i++)indices[bucket[i]].push(i)
+   // Use one labelled scale for all six groups. The numeric column
+   // always reports the fraction of the entire chosen window.
+   const maximum=Math.ceil(Math.max(...indices.map(group=>group.length))/length*20)*5
+   ceiling.textContent=maximum+'%'
+   groups.forEach((g,i)=>g.fill(indices[i],length,maximum))
+   previous=key
+  }
+  for(const group of groups)group.select(selected)
+ }
  const draw=()=>{
   const {start,length}=range(),subset=values.slice(start,start+length),low=Math.min(...subset,bands.p10),high=Math.max(...subset,bands.p90),span=high-low||1,min=locked?.min??low-span*.08,max=locked?.max??high+span*.08
   layout=viewport(svg,['P10','P50','P90']);const {left,right,top,bottom}=layout
@@ -50,11 +134,12 @@ export function valuationBandRuntime(labels,values,bands,unit,viewport,observe,s
   layout.dates(labels,start,length)
   selected=Math.max(start,Math.min(start+length-1,selected));const xx=x(selected-start)
   add('line',{class:'valuation-crosshair',x1:xx,y1:top,x2:xx,y2:bottom});add('circle',{'data-refresh-key':'valuation:'+labels[selected],'data-refresh-value':values[selected],class:'valuation-dot',cx:xx,cy:y(values[selected]),r:3})
-  const value=values[selected],pct=(value/bands.p50-1)*100
+  const value=values[selected]
+  if(!bins.hidden)distribution(start,length)
   markRow(selected)
   stamp.textContent=labels[selected];number.textContent=value+' '+unit
   interval.textContent=' · '+grade(value)
-  delta.textContent='较中位数 '+(pct>0?'+':'')+pct.toFixed(1)+'%'
+  delta.textContent='较中位数 '+vs(value)
   showRange(start,length,Boolean(locked&&start+length<labels.length))
   svg.dataset.selectedIndex=String(selected);svg.setAttribute('aria-label',readout.textContent+'；方向键切换时点')
  }
@@ -101,6 +186,63 @@ body[data-sherlock-market] .market-study .valuation-legend{white-space:normal;ov
 .valuation-scale>div:nth-child(3){background:color-mix(in srgb,var(--sherlock-chart-2) 25%,transparent)}
 .valuation-scale b{display:block;color:var(--sherlock-text);font-size:12px;font-weight:500}
 @media(max-width:335px){.valuation-scale b{font-size:11px}}
+@media(max-width:256px){
+ .valuation-scale{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column}
+ .valuation-scale>div:nth-child(3){grid-area:1/2/3/3;display:flex;flex-direction:column;justify-content:center}
+}
+@layer ework-workbench{
+body .market-valuation-band .valuation-rank-title{justify-content:space-between;overflow-wrap:anywhere}
+body .market-valuation-band details summary{display:flex!important;align-items:center;flex-wrap:wrap;gap:1px 9px}
+body .market-valuation-band .valuation-distribution[hidden]{display:none!important}
+body .market-valuation-band .valuation-distribution{
+ display:grid;grid-template-rows:22px repeat(6,minmax(26px,1fr));height:clamp(184px,40vh,290px);min-height:184px;
+ font:12px/18px var(--sherlock-font-sans);font-variant-numeric:tabular-nums
+}
+body .market-valuation-band :is(.valuation-bin,.bin-head){
+ box-sizing:border-box;display:grid!important;align-items:center;grid-template-columns:91px minmax(0,1fr) minmax(85px,16%) 53px 58px;
+ column-gap:10px;text-align:right;width:100%;padding:0 7px!important
+}
+body .market-valuation-band .bin-head{font-size:11px;color:var(--sherlock-muted)}
+body .market-valuation-band button.valuation-bin{
+ min-width:0;min-height:26px!important;height:100%!important;
+ color:var(--sherlock-text)!important;font:inherit!important;
+ background:transparent!important;border:0!important;border-top:1px solid var(--sherlock-border)!important;
+ border-radius:0!important;box-shadow:none!important
+}
+body .market-valuation-band button.valuation-bin:disabled{color:var(--sherlock-muted)!important;opacity:1!important}
+body .market-valuation-band .valuation-bin:enabled:hover{background:var(--sherlock-control-bg)!important}
+body .market-valuation-band button.valuation-bin[aria-pressed=true]{
+ background:var(--sherlock-row-selected)!important;box-shadow:inset 2px 0 var(--sherlock-chart-1)!important
+}
+body .market-valuation-band button.valuation-bin:focus-visible{outline:2px solid var(--sherlock-control-primary)!important;outline-offset:-2px}
+body .market-valuation-band :is(.bin-label,.bin-track){text-align:left}
+body .market-valuation-band .bin-last{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sherlock-muted)}
+body .market-valuation-band button .bin-track{height:7px;background:var(--sherlock-surface-muted)}
+body .market-valuation-band .bin-track i{display:block;background:var(--sherlock-chart-1);height:100%}
+body .market-valuation-band .bin-percent{font-weight:550}
+body .market-valuation-band .bin-head .bin-track{display:flex;align-items:baseline;justify-content:space-between}
+body .market-valuation-band button .bin-track{position:relative}
+body .market-valuation-band button .bin-track::after{
+ content:'';position:absolute;inset:0 auto 0 50%;width:1px;background:var(--sherlock-border)
+}
+@media(max-width:500px){
+ body .market-valuation-band .bin-last{display:none}
+ body .market-valuation-band :is(.valuation-bin,.bin-head){grid-template-columns:80px minmax(0,1fr) 47px 51px;column-gap:6px}
+}
+@media(max-width:470px){
+ body .market-valuation-band .valuation-grade{display:none!important}
+}
+@media(max-width:330px){
+ body .market-valuation-band :is(.valuation-bin,.bin-head){
+  grid-template-columns:minmax(0,1fr) 44px 48px;column-gap:5px;padding-inline:4px!important;font-size:11px!important
+ }
+ body .market-valuation-band .bin-track,body .market-valuation-band .bin-head .bin-track{display:none}
+}
+@media(max-width:300px){
+ body .market-valuation-band .valuation-vs{display:none!important}
+}
+}
+
 `
 
 export function renderValuationBand(spec) {

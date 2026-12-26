@@ -101,22 +101,24 @@ export function installMarketStudy(root,labels,type,options){
  // Budget space using the rendered toolbar, legend, table header and row.
  // Reserving a fixed height can put the active day outside a short card,
  // even with the disclosure scrolled all the way to the end.
+ const display=()=>root.querySelector('.valuation-distribution:not([hidden])')||chart
  const fit=row=>{
+  const plot=display()
   const item=row.getBoundingClientRect().height
-  if(!item||!chart?.clientHeight||!table.tHead)return
+  if(!item||!plot?.clientHeight||!table.tHead)return
   const bar=summary.offsetHeight
   const head=bar+table.tHead.getBoundingClientRect().height+details.clientTop
   const top=details.getBoundingClientRect().top+win.scrollY
-  const budget=Math.floor(win.innerHeight-top+chart.getBoundingClientRect().height-8)
+  const budget=Math.floor(win.innerHeight-top+plot.getBoundingClientRect().height-8)
   // Keep the axis labels separate when the entire component is short.
   // In still smaller frames the document can scroll beneath the chart.
-  const minimum=chart.clientWidth>=320?110:126
+  const minimum=plot!==chart?184:plot.clientWidth>=320?110:126
   const reserve=Math.max(minimum,Math.min(278,Math.round(win.innerHeight*.38)))
   const count=Math.max(1,Math.min(6,Math.floor((budget-reserve-head)/item)))
   const height=Math.ceil(head+Math.min(count*item,table.offsetHeight-table.tHead.offsetHeight))
   details.style.setProperty('--study-summary',bar+'px')
   details.style.maxHeight=height+'px'
-  chart.style.height=Math.max(minimum,Math.min(290,budget-height))+'px'
+  plot.style.height=Math.max(minimum,Math.min(290,budget-height))+'px'
  }
  // Scroll just the local disclosure. Never move the board or steal focus.
  const reveal=()=>{
@@ -124,7 +126,7 @@ export function installMarketStudy(root,labels,type,options){
   frame=win.requestAnimationFrame(()=>{
    frame=0
    const row=rows[current]
-   if(!details?.open){chart?.style.removeProperty('height');return}
+   if(!details?.open){display()?.style.removeProperty('height');return}
    if(!row||row.hidden)return
    fit(row)
    const a=row.getBoundingClientRect(),box=details.getBoundingClientRect()
@@ -163,6 +165,7 @@ export function installMarketStudy(root,labels,type,options){
   if(summary)summary.textContent=(type==='drawdown'?'净值与回撤':'估值')+'明细 · '+length+' 期'
   reveal()
   label.textContent=labels[start]+' – '+labels[end]
+  if(type==='valuation')summary?.appendChild(label)
   for(const b of buttons){
    const key=b.getAttribute('data-'+type+'-range')
    const active=!locked&&end===labels.length-1&&(start===0?key==='all':Number(key)===length)
@@ -195,7 +198,7 @@ export function installMarketStudy(root,labels,type,options){
    event.preventDefault();draw(event.key)
   })
  }
- return {buttons,make,markRow,legend,readout,label,showRange,wire}
+ return {buttons,make,markRow,legend,readout,label,showRange,wire,reveal}
 }
 
 export const MARKET_STUDY_CSS=`
