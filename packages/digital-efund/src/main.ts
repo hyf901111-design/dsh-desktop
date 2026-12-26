@@ -4,6 +4,7 @@ import { buildOffice } from './floor'
 import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
 import { buildLibrary } from './library'
+import { libraryPicker } from './library-picker'
 import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
@@ -57,6 +58,7 @@ async function start() {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
     cinema?: Cinema
+    bookWall?: T.Group
     update?(t: number): void
   }
   const cache = new Map<Venue, World>()
@@ -144,6 +146,7 @@ async function start() {
     )
     theater.activate(true)
   }
+  const shelf = desktop?.library && libraryPicker(desktop.library, canvas, signal)
   bind(
     canvas,
     tour,
@@ -154,6 +157,11 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
+        if (select && room.isOpen) room.close()
+        chat.hover(undefined, -1, -1)
+        return true
+      }
       if (world.cinema && theater?.hit(x, y, select, !!person)) {
         chat.hover(undefined, -1, -1)
         return true

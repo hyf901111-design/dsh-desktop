@@ -135,6 +135,6 @@ export function buildLibrary(surfaces: Surfaces) {
     front.visible = !!eye || Math.cos(yaw) < -0.152
     return [north, rear, east, front].map(g => Number(g.visible)).join('')
   }
-  return { scene, north, surfaces, steam: [] as T.Vector3[], cutaway, layout: {plan: libraryPlan},
+  return { scene, north, surfaces, steam: [] as T.Vector3[], cutaway, layout: {plan: libraryPlan}, bookWall: rear,
     light: lighting(scene, surfaces, false, fixtures) }
 }
