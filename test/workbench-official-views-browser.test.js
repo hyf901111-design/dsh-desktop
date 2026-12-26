@@ -80,6 +80,112 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },60000)
 
+
+  async function datedReader({result},inspect){
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-dated-reader]')
+      await host.waitFor()
+      const tab=i=>host.getByRole('tab').nth(i)
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const check=async()=>{
+        const {offset,end,used,scroll}=await host.evaluate(el=>{
+          const box=selector=>el.shadowRoot.querySelector(selector).getBoundingClientRect()
+          const bar=box('.bar'),controls=box('.views'),date=box('.time')
+          const s=getComputedStyle(el.ownerDocument.body)
+          return {offset:Math.abs(controls.left-bar.left),end:bar.right-date.right,
+            used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom),
+            scroll:el.scrollWidth-el.clientWidth}
+        })
+        expect(offset).toBeLessThanOrEqual(6)
+        expect(end).toBeCloseTo(0,0)
+        expect(scroll).toBeLessThanOrEqual(1)
+        await expect.poll(async()=>Math.abs((await page.evaluate(()=>window.latestReadingSize?.height??0))-used)).toBeLessThanOrEqual(2)
+        expect(await page.evaluate(()=>window.latestReadingSize.intrinsicTable)).toBe(true)
+        expect(await f.locator('.market-table-wrap').isVisible()).toBe(false)
+      }
+      await check()
+      await inspect({f,data,width,page,host,tab,state,check})
+      const saved=await state()
+      await tab(2).click()
+      expect(await f.locator('.market-table-wrap').isVisible()).toBe(true)
+      expect(await f.locator('[data-market-search]').isVisible()).toBe(true)
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      expect(await state()).toEqual(saved)
+      await check()
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+    })
+  }
+
+  it('follows an actual Treasury tenor from level to daily change, inspection, restore and source',async()=>{
+    const current=await datedPublication(publishedCurve,'美债利差')
+    await datedReader(current,async({data,host,tab,check,state})=>{
+      const r=data.rows
+      const leg=name=>r.find(row=>row[0]===name)
+      const spread=i=>Math.round(leg('10年')[i]*100)-Math.round(leg('2年')[i]*100)
+      const change=spread(2)-spread(1)
+      expect(await host.locator('.metric .value').first().textContent()).toBe(spread(2)+' 基点')
+      expect(await host.locator('.metric .delta').first().textContent()).toBe(
+        !change?'持平':(change>0?'走阔 ':'收窄 ')+Math.abs(change)+' 基点')
+      const slider=host.getByRole('slider')
+      expect(await slider.locator('polyline').count()).toBe(2)
+      await slider.press('Home')
+      await slider.press('ArrowRight')
+      expect((await state()).tenor).toBe(r[1][0])
+      await tab(0).press('ArrowRight')
+      expect(await state()).toMatchObject({view:1,tenor:r[1][0]})
+      expect(await slider.locator('rect.up, rect.down, .level').count()).toBe(14)
+      for(const [i,[name,before,after,diff]] of r.entries()){
+        await host.locator('select').selectOption(String(i))
+        expect((await state()).tenor).toBe(name)
+        expect(await host.locator('.pair').textContent()).toContain(before.toFixed(2)+'%')
+        expect(await host.locator('.pair b').textContent()).toBe(after.toFixed(2)+'%')
+        expect(await host.locator('.movement').textContent()).toBe((diff>0?'+':'')+diff+' 基点')
+      }
+      await check()
+    })
+  },60000)
+
+  it('keeps a dated version filter strict and each direct release link trusted in the preview',async()=>{
+    const current=await datedPublication(releaseWatch,'稳定版发布')
+    await datedReader(current,async({host,data,width,page,check,tab,state})=>{
+      await page.evaluate(()=>addEventListener('message',e=>{
+        if(e.source===document.querySelector('#preview').contentWindow&&e.data?.type==='sherlock-source-request')window.lastRelease=e.data.url
+      }))
+      for(const [i,url] of data.rowLinks.entries()){
+        await host.getByRole('link').nth(i).click()
+        await expect.poll(()=>page.evaluate(()=>window.lastRelease)).toBe(url)
+      }
+      const ages=data.rows.map(r=>r[3])
+      if(Math.max(...ages)>Math.min(...ages)){
+        const lengths=await host.locator('.progress').evaluateAll(nodes=>nodes.map(n=>[
+          n.getBoundingClientRect().width,parseFloat(n.style.getPropertyValue('--mark'))]))
+        expect(lengths).toHaveLength(ages.length)
+        lengths.forEach(([w,percentage],i)=>{
+          expect(w>0).toBe(width>=700)
+          expect(w).toBe(lengths[0][0])
+          expect(percentage).toBeCloseTo(100*ages[i]/Math.max(...ages),4)
+        })
+      }
+      const input=host.getByRole('spinbutton')
+      const items=host.locator('.release:not(.heading):visible')
+      const limit=data.rows.map(r=>r[3]).sort((a,b)=>a-b).find(n=>n>0&&n<=3650)??1
+      await input.fill(String(limit))
+      await input.press('Enter')
+      await tab(1).click()
+      expect(await state()).toEqual({view:1,days:limit})
+      expect(await items.count()).toBe(data.rows.filter(r=>r[3]>limit).length)
+      await check()
+      await tab(0).click()
+      expect(await items.count()).toBe(data.rows.length)
+      if(limit!==30)await host.getByRole('button',{name:'还原'}).click()
+      expect(await input.inputValue()).toBe('30')
+      await tab(1).click()
+      expect(await items.count()).toBe(data.rows.filter(r=>r[3]>30).length)
+      await check()
+    })
+  },60000)
+
   it('places the term selector before the two Treasury dates and keeps the exact curve readable at card widths',async()=>{
     const text=readFileSync(new URL('./fixtures/workbench-yield-comparison.tsv.txt',import.meta.url),'utf8').trimEnd()
     const data=observationComparison(text)

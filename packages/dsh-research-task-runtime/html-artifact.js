@@ -12,6 +12,7 @@ import { refineStoredTemplateHtml } from './stored-template-refinements.js'
 import { refineComponentReadingFooter } from './component-reading-footer.js'
 import { enhanceComposition } from './composition-view.js'
 import { enhancePeriodTable } from './period-table-reader.js'
+import { enhanceDatedTable } from './dated-table-reader.js'
 import { enhancePublications } from './publication-view.js'
 import { refineCandlestickHtml } from './market-candlestick.js'
 import { createWorkbenchRefreshSurface, installWorkbenchRefresh, isWorkbenchViewState, workbenchContentRevision, workbenchRefreshCss } from './workbench-refresh.js'
@@ -59,7 +60,7 @@ export function researchHtmlText(html, { maxCharacters = 120_000 } = {}) {
 export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
   html = enhanceComposition(refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html)))))
-  html = enhancePeriodTable(enhancePublications(html))
+  html = enhancePeriodTable(enhanceDatedTable(enhancePublications(html)))
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
   if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V4'))
@@ -612,10 +613,11 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             return pixels(s.marginTop)+(element.hasAttribute('data-row-reader')?0:pixels(s.marginBottom));
           };
           const rows=Array.from(table.querySelectorAll('tbody tr')).filter(visible);
-          let height=insets(document.body)+(table.querySelector('thead')?.getBoundingClientRect().height||0)
+          // Hidden source tables contribute no border, scrollbar or margins.
+          let height=insets(document.body)+(!visible(wrap)?0:(table.querySelector('thead')?.getBoundingClientRect().height||0)
             +rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)+insets(wrap)+margins(wrap)
             // Reserve a real horizontal scrollbar even on overlay-scrollbar Macs.
-            +(table.scrollWidth>wrap.clientWidth+1?16:0);
+            +(table.scrollWidth>wrap.clientWidth+1?16:0));
           for(const element of Array.from(document.body.children).filter(visible)) {
             if(element===wrap)continue;
             if(element.matches('script,style'))continue;
@@ -741,7 +743,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       observer.observe(document.body)
       // A profile has a viewport-height body. Its visible rows and the
       // selected subject can change size without resizing the frame.
-      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *')) {
+      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, body > [data-period-reader]')) {
         observer.observe(child)
       }
     }
@@ -797,7 +799,9 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
     parent.postMessage(message, '*')
   }, { capture: true, passive: false })
   document.addEventListener('click', event => {
-    const anchor = event.target?.closest?.('a[href]')
+    // Shadow DOM retargets the verified release link to its reader.
+    const anchor = event.target?.closest?.('a[href]') ||
+      (event.target?.matches?.('[data-dated-reader]') && event.composedPath().find(el=>el?.matches?.('a[href]')))
     if (!anchor) return
     event.preventDefault()
     if (!event.isTrusted) return

@@ -535,6 +535,8 @@ export function requestsWindow(request){
 // arrangement the model chose. Do not turn an ordinary request for a
 // fixed history, date picker or live refresh into a second overview.
 export function panelComposition(panel,request,neighbors){
+ // Paired releases and curves have date-specific navigation in the table reader.
+ if(panel.type==='market'&&['github-releases','treasury-curve'].includes(panel.publicData?.profile))return
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
