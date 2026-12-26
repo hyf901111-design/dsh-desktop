@@ -38,7 +38,9 @@ export function priceReference(raw){
  // Negated denominators and an inverted division must not silently
  // become a positive comparison to the excluded price.
  if(/(?:不(?:用|要|得|能|按|必|看|算)?|别|禁止|无需|排除|而非)(?:再|按|用|看|计算?|取|选|基于|相对|与|以|比较|对比|最新价|现价|股价|较|相比|于|的|从|自|各自)*(?:今[天日]?开|开盘|昨[天日]?收|前收|上[一个]*交易日收|(?:(?:今[天日]?|日内|当[天日]|盘中|本交易日)的?)?(?:最[高低]|[高低]点)|日[高低])|[÷/](?:最新价?|现价|当前价|报价|股价|价格)/u.test(text))return
- if(/(?:按|相对|比较|对比|较|距).{0,6}(?:今开|开盘价?|昨收|最高价?|最低价?)(?:和|与|及|、|或|以及)(?:当日|今[天日]?|日内|盘中)?(?:昨[天日]?收|开盘?|今开|最[高低]|日[高低])/u.test(text))return
+ // A separate detail clause can display both endpoints of the range
+ // without requesting two simultaneous denominators for the ranking.
+ if(/(?:按|相对|比较|对比|较|距)[^,。;?!]{0,6}(?:今开|开盘价?|昨收|最高价?|最低价?)(?:和|与|及|、|或|以及)(?:当日|今[天日]?|日内|盘中)?(?:昨[天日]?收|开盘?|今开|最[高低]|日[高低])/u.test(text))return
  // “从日内高点回落” and “从日内低点反弹” describe the latest
  // quote versus a single extreme. A path between two prices, a maximum
  // drawdown over a period or the reverse division uses a different basis.

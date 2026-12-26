@@ -41,6 +41,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     return {observed,reader,quote,companies}
   }
 
+  it.runIf(process.env.EWORK_VERIFY_REBOUND)('binds one current ranking when high and low are inspection fields',async()=>{
+    const {request,events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_REBOUND,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {pricePlanningOffer,workbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const reads=events.filter(e=>e.type==='tool/call')
+    const schemas=reads.map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    expect(observed.map(x=>x.response.sourceId)).toEqual(['tencent-quotes'])
+    const quote=observed[0].response
+    const offer=pricePlanningOffer(request,reads,observed)
+    expect(offer?.suggestion?.complete).toBe(true)
+    const panel={...offer.views[0],title:offer.suggestion.card}
+    expect(panel.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:2})
+    expect(workbenchBindings(request,observed).map(v=>v.id)).toContain(panel.id)
+    for(const tail of ['，同时比较相对昨收的涨幅','，再做一页走势','，再看另一家公司','，每秒刷新','，只看全行业前十名'])
+      expect(pricePlanningOffer(request+tail,reads,observed)?.suggestion?.complete,tail).not.toBe(true)
+    const {data}=measurementProjection(panel,panel.publicData,[quote])
+    const reading=panelComposition(panel,request)
+    expect(reading.rows).toEqual(['ratio: 2/6 change'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const ranked=[...quote.records].sort((x,y)=>y.price/y.low-x.price/x.low)
+      const rows=host.locator('.move-item')
+      expect(await rows.count()).toBe(ranked.length)
+      for(const [i,record] of ranked.entries()){
+        const row=rows.nth(i)
+        expect(await row.getAttribute('aria-label')).toContain(record.name)
+        const number=await row.locator('.move-pct').innerText()
+        expect(Number(number.replace('%',''))).toBeCloseTo((record.price/record.low-1)*100,2)
+        await row.click()
+        expect(await host.locator('.move-detail').innerText()).toContain(record.time.slice(-8))
+      }
+    })
+  },50000)
+
   it.runIf(process.env.EWORK_VERIFY_DAY_RANGE)('binds an actual daily range receipt without hand-copied prices',async()=>{
     const {request,events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DAY_RANGE,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

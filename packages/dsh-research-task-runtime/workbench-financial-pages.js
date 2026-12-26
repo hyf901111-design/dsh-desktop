@@ -97,8 +97,10 @@ export function coversCurrentPrices(raw,symbols){
  // unresolved company, a sector-wide screen or a schedule restriction
  // outside the direct creation path.
  text=text.replace(/(?:消费|白酒|医药|家电|汽车|科技|新能源|半导体|金融|银行)股(?=盯盘(?:看板|工作台))/gu,'')
+  .replace(/(?:动力电池|电池|汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能)产业链(?=(?:跟踪|盯盘)(?:看板|工作台)[,。:;])/gu,'')
   .replace(/休市(?:期间|时)?(?:就|仍|也)?(?:保留|显示)(?:最后一笔|最近一笔|最后一次)报价(?=[。.,;!]|$)/gu,'')
  text=text.replace(/^(跟踪)?打开(?:时|后)?就(?=看)/u,'$1').replace(/今[天日](?=相对|相比)/gu,'')
+  .replace(/(反弹|回升|回落|回吐|下跌|上涨)得(?=最[多少深])/gu,'$1')
   .replace(/([涨跌]得)多(?=$|[。.,;?!])/gu,'$1最多')
  // A usage habit leaves the polling policy unchanged. Restricting the
  // schedule (e.g. refresh only during trading hours) is a separate task.
@@ -111,9 +113,12 @@ export function coversCurrentPrices(raw,symbols){
   /^(?:盘中行情|盘中|行情|现价|最新价|当前价|今开|昨收盘价|昨收|报价|股价|价格|原价|原数|原表|开盘以来|开盘价|日高|日低|开盘|最低价|最高价)/u,
   /^(?:各自|本交易日|当天|当日|今天|日内|最高点|最低点|高点|低点|高低价|回落|回吐|回调|反弹|回升|下跌|上涨|跌下来|涨上来|最深|百分比|百分率|哪只|平时|排一下)/u,
   /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|幅度|绝对值|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
-  /^(?:我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
+  /^(?:我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
   /^(?:工作台|研究应用|看板|个股|沪深|A股|股票|腾讯|研究里?|生成|做|搭|建|一个|个)/u,
-  /^(?:以及|并且|和|跟|与|或|及|按|从|到|的|能|可以|给我|帮我|请|看看|看|想要|想|要|我|就好|是|在|让|每分钟)/u
+  // The binding validates the actual interval separately. Consume the
+  // complete phrase only so a reference to an intraday series cannot fit.
+  /^每隔?(?:\d+|[一二两三四五六七八九十]{1,3})分钟(?:自动)?(?:更新|刷新)/u,
+  /^(?:用(?=百分[比率])|以及|并且|和|跟|与|或|及|按|从|到|的|能|可以|给我|帮我|请|看看|看|想要|想|要|我|就好|是|在|让|每分钟)/u
  ]
  while(text){
   const token=vocabulary.find(re=>re.test(text))?.exec(text)

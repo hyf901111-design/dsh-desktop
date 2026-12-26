@@ -39,6 +39,12 @@ it('separates a named intraday extreme from a path, an amount or a restricted so
   expect(priceReference(request),phrase).toMatchObject({column:6,ascending:false})
   expect(priceDiscoveryHint(request),phrase).toContain('tencent-quotes')
  }
+ // Inspection may mention both extremes after a completed ranking clause.
+ for(const suffix of ['，点一下查看最高价、最低价和现价','。查看最高价与最低价']){
+  expect(priceReference('当前价相对日低反弹了多少？用百分比比较'+suffix)).toMatchObject({column:6,ascending:false})
+ }
+ for(const pair of ['最高价和最低价','今开与昨收','当日最低价、当日最高价'])
+  expect(priceReference('按最新价相对'+pair+'的百分比变化排名')).toBeUndefined()
  const fall=base+'哪只从当日高点回落最多'
  for(const tail of ['只从证券公司终端取数','只用我指定的行情源','只从北交所取数','另看上周的价格','加看成交额']){
   expect(priceDiscoveryHint(fall+'，'+tail),tail).toBeUndefined()
