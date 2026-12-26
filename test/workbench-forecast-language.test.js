@@ -26,6 +26,43 @@ it('keeps ambiguous places, source exclusions and incomplete view lists out of t
  ])expect(config(ask),ask).toBeUndefined()
 })
 
+it('keeps one common interval for two city centres and separates display dates from automatic updates',()=>{
+ const look='做个日常看的研究看板，用 MET Norway 查北京和天津市中心未来 24 小时的天气。根据北京时间，找出两地下一小时降水量均为 0 mm，气温均在零下 10 到零上 5 度之间的连续时段。'
+ const c=config(look)
+ expect(c).toMatchObject({locations:['北京','天津'],intervalMinutes:60,timeZone:'Asia/Shanghai'})
+ expect(conditionIntent(c,look)?.weatherPair).toEqual({other:'天津',weekendsOnly:false})
+ expect(conditionIntent(c,look)?.rows.map(r=>r.b)).toEqual([0,-10,5])
+ expect(config(look+'不要自动更新。')?.intervalMinutes).toBe(0)
+ expect(config(look+'每两小时自动更新。')?.intervalMinutes).toBe(120)
+ const reversed='广州和深圳市区未来一天的天气按北京时间，哪些连续时段两地气温均在 5 到 18 摄氏度，且下一小时降雨量均为 0 毫米？只要一个快照。'
+ const shot=config(reversed)
+ expect(shot).toMatchObject({locations:['广州','深圳'],intervalMinutes:0,hourlyFields:['air_temperature','precipitation_1h']})
+ expect(conditionIntent(shot,reversed)?.rows.map(r=>r.b)).toEqual([0,5,18])
+ expect(conditionIntent(shot,look)).toBeUndefined()
+ const weekend='帮我查重庆和成都市中心未来 24 小时预报，两地下一小时降水 都等于0mm，并且气温都在1至8°C之间的时段，按北京时间找出周末的整点。'
+ expect(conditionIntent(config(weekend),weekend)?.weatherPair).toEqual({other:'成都',weekendsOnly:true})
+ expect(config(weekend.replace('的整点。','的整点自动更新。'))).toBeUndefined()
+ const single='用 MET Norway 看上海市中心未来 48 小时哪些时段下一小时降水量为 0 mm 且气温在 3 至 12 度？按北京时间。'
+ expect(conditionIntent(config(single),single)?.rows.map(r=>r.b)).toEqual([0,3,12])
+})
+
+it('refuses to silently change the clock, cities, predicates or source for an hourly comparison',()=>{
+ const request='做个日常看的研究看板，用 MET Norway 查北京和天津市中心未来 24 小时的天气。根据北京时间，找出两地下一小时降水量均为 0 mm，气温均在零下 10 到零上 5 度之间的连续时段。'
+ for(const [from,to] of [
+  ['天津','天津和青岛'], ['天津','巴黎'], ['天津','天津以及嘉兴'],
+  ['市中心','机场'], ['市中心','市中心附近'], ['市中心','公园'],
+  ['下一小时','下一天'],['两地','任意一地'],['0 mm','0 mm 到 2 mm'],
+  ['0 mm，','0 mm，或者'], ['均在','分别在'], ['未来','过去'],
+  ['之间','之间，不含边界'], ['零上 5','零下 15'],
+  ['北京时间','当地时间'],['用 MET','别用 MET'],['用 MET','不用 MET'],
+  ['日常','只在周末刷新时'],['的连续时段','的连续时段，只看周五上午'],
+  ['的连续时段','的连续时段，还要风速'],['的连续时段','的连续时段，另外加上嘉兴']
+ ]){
+  const ask=request.replace(from,to)
+  expect(config(ask),ask).toBeUndefined()
+ }
+})
+
 it('uses one forecast point for an explicitly named clock pair and keeps both sides of a subzero band',()=>{
  const walk='建个日常看的研究看板。奥斯陆市中心未来两天，哪些连续时段是下一小时降水 0 毫米、气温在零下 5.5 度到零上 8 度？比较奥斯陆和北京的钟点。请接 MET Norway。'
  for(const ask of [walk,walk.replace('比较奥斯陆和北京的钟点','并排显示北京与奥斯陆时间').replace('零下 5.5 度到零上 8 度','−5.5 至 8 摄氏度之间')]){

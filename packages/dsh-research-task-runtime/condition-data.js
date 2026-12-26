@@ -14,6 +14,17 @@ export function cleanRules(value) {
   if (rows.some(x => JSON.stringify(x) === JSON.stringify(item))) return
   rows.push(item)
  }
+ if(value.weatherPair!==undefined){
+  const other=value.weatherPair?.other,weekendsOnly=value.weatherPair?.weekendsOnly
+  if(value.join!=='all'||rows.length!==3||typeof weekendsOnly!=='boolean'||
+     typeof other!=='string'||!other||!field(['','',other]))return
+  const [dry,low,high]=rows
+  const place=dry.a[2]
+  if(!place||place===other||dry.a[0]!=='下一小时降水量'||dry.a[1]!=='mm'||dry.op!=='eq'||dry.b!==0||
+     low.op!=='gte'||high.op!=='lte'||low.b>high.b||
+     ![low,high].every(r=>r.a[0]==='气温'&&r.a[1]==='°C'&&r.a[2]===place&&Number.isFinite(r.b)))return
+  return {join:'all',rows,weatherPair:{other,weekendsOnly}}
+ }
  return {join:value.join,rows}
 }
 
@@ -48,7 +59,10 @@ export function conditionSpace(measures) {
  const score=rules=>{
   if(!rules)return
   const rows=[]
-  for(const r of rules.rows){
+  const pair=rules.weatherPair
+  if(pair&&(!time||labels.some(t=>!/^\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(t))))return
+  const tests=pair?rules.rows.concat(rules.rows.map(r=>({...r,a:[r.a[0],r.a[1],pair.other]}))):rules.rows
+  for(const r of tests){
    const a=get(r.a),other=Number.isFinite(r.b)?undefined:get(r.b)
    if(!a||(!Number.isFinite(r.b)&&(!other||!peers(a).includes(other))))return
    const b=other?other.values:labels.map(()=>r.b)
@@ -59,6 +73,12 @@ export function conditionSpace(measures) {
   const any=rules.join==='any'
   const hits=[],unknown=[]
   const status=labels.map((_,i)=>{
+   if(pair?.weekendsOnly){
+    // These are already local wall-clock stamps. Interpret the date
+    // component independently of the machine's timezone.
+    const day=new Date(labels[i].slice(0,10)).getUTCDay()
+    if(day!==0&&day!==6)return false
+   }
    const tests=rows.map(r=>r.results[i])
    // A false conjunct / true disjunct is decisive even with a missing peer.
    const hit=tests.includes(any)?any:tests.includes(null)?null:!any
@@ -66,7 +86,7 @@ export function conditionSpace(measures) {
    if(hit===true)hits.push(i)
    return hit
   })
-  return {rows,hits,unknown,status}
+  return {rows,hits,unknown,status,...(pair?{weatherPair:pair}:{})}
  }
  return {fields,labels,time,peers,get,score}
 }

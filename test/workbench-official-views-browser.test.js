@@ -2822,6 +2822,81 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('checks both urban forecasts on the same clock and edits one common temperature band',async()=>{
+    const text='我在上海和杭州之间选周末跑步的时间，帮我搭个以后也能看的研究看板。接 MET Norway 对照两个市中心未来 48 小时的天气，哪几个连续时段两边下一小时降水都是 0 毫米，气温都在 3 至 12 度？能自己调整温度条件，时间统一按北京时间。'
+    const {views,note}=planningBindings(text)
+    expect(views).toHaveLength(1)
+    const [v]=views
+    expect(note).toContain('周末')
+    expect(v.publicData).toMatchObject({locations:['上海','杭州'],timeZone:'Asia/Shanghai',intervalMinutes:60,
+      hourlyFields:['precipitation_1h','air_temperature']})
+    expect(v.publicData.requests.map(q=>JSON.parse(q.parameters_json))).toEqual([
+      {lat:31.2184,lon:121.4346,limit:48},{lat:30.2519,lon:120.1681,limit:48}])
+    await observation(text,'两地出发时点',async({data,host,control,view,page})=>{
+      expect(data.sources.some(s=>s.label.includes('Natural Earth'))).toBe(true)
+      expect(data.rows).toHaveLength(48)
+      const low=control('band-low'),high=control('band-high'),weekend=control('band-weekend')
+      const check=async(a,b,only)=>{
+        expect(await low.inputValue()).toBe(String(a))
+        expect(await high.inputValue()).toBe(String(b))
+        expect(await weekend.getAttribute('aria-pressed')).toBe(String(only))
+        const hits=data.rows.flatMap(([t,p1,v1,p2,v2],i)=>{
+          const dow=new Date(t.replace(' ','T')+'Z').getUTCDay()
+          return (!only||dow===0||dow===6)&&p1===0&&p2===0&&[v1,v2].every(x=>Number.isFinite(x)&&a<=x&&x<=b)?[i]:[]
+        })
+        const runs=[]
+        for(const i of hits){
+          if(!runs.length||runs.at(-1).at(-1)+1!==i)runs.push([])
+          runs.at(-1).push(i)
+        }
+        expect(await host.locator('.band-buckets button .points').allTextContents()).toEqual(runs.map(r=>r.length+' 个整点'))
+        const marks=await host.locator('.band-plot [data-hit]').evaluateAll(els=>els.flatMap((e,i)=>e.dataset.hit==='true'?[i]:[]))
+        expect(marks).toEqual(hits)
+        expect(await host.locator('.band-place').count()).toBe(2)
+        const layout=await host.locator('.analysis').evaluate(n=>{
+          const box=sel=>n.querySelector(sel).getBoundingClientRect()
+          const [min,max,save,filter,stamp]=['.band-inputs input','.band-inputs label:last-of-type input','[data-key=band-apply]','[data-key=band-weekend]','.published-at'].map(box)
+          const frame=n.getBoundingClientRect()
+          const values=[...n.querySelectorAll('.band-place b')].map(e=>e.getBoundingClientRect())
+          return {width:n.scrollWidth-n.clientWidth,allFit:[min,max,save,filter,stamp].every(b=>b.left>=frame.left-1&&b.right<=frame.right+1),
+            stamp:stamp.height,range:Math.abs(min.top-max.top),actions:Math.abs(save.top-filter.top),
+            degrees:Math.abs(values[1].top-values[0].top)<2||Math.abs(values[0].right-values[1].right)<2}
+        })
+        expect(layout.width).toBeLessThanOrEqual(1)
+        expect(layout.allFit).toBe(true)
+        expect(layout.stamp).toBeLessThan(22)
+        expect(layout.range).toBeLessThan(2)
+        expect(layout.actions).toBeLessThan(2)
+        expect(layout.degrees).toBe(true)
+      }
+      await check(3,12,true)
+      await weekend.click()
+      await check(3,12,false)
+      await low.fill('-12')
+      await high.fill('20')
+      await high.press('Enter')
+      await check(-12,20,false)
+      await control('band-plot').press('Home')
+      const first=data.rows[0]
+      for(const [i,name]of ['上海','杭州'].entries()){
+        const item=host.locator('.band-place').nth(i)
+        const text=await item.textContent()
+        expect(text).toContain(name)
+        expect(text).toContain(String(first[i*2+1]))
+        expect(text).toContain(String(first[i*2+2]))
+      }
+      const original=await view()
+      await low.fill('23')
+      expect(await control('band-apply').isDisabled()).toBe(true)
+      await low.press('Escape')
+      expect(await view()).toEqual(original)
+      for(const width of [225,241,274,292,300,304,312,321,370,389,402,488,522,671,1008]){
+        await page.setViewportSize({width,height:624})
+        await check(-12,20,false).catch(error=>{error.message+=' (width '+width+')';throw error})
+      }
+    })
+  },60000)
+
   it('recomputes departure groups from real next-hour precipitation and instantaneous wind during direct edits',async()=>{
     const text='给我搭个下班前看的看板。我在上海市中心，接下来两天想骑车，哪几个连续的小时不会下雨、风速还小于 5 米每秒？把能出门的时段挑出来，我想随手改这个上限。'
     const {views,note}=planningBindings(text)

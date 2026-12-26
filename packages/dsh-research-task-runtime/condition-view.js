@@ -240,6 +240,12 @@ export function drawCondition(p,space,state,context) {
  if(context.hours)return context.hours(p,head,{
   result:evaluation,any:state.rules.join==='any',labels,focused,fields,zone:context.zone,btn,named,el,vec,fmt,
   label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules,
+  toggleWeekend:()=>{
+   const current=state.rules.weatherPair
+   if(!current)return
+   const rules=cleanRules({...state.rules,weatherPair:{...current,weekendsOnly:!current.weekendsOnly}})
+   if(rules)apply(rules,'band-weekend')
+  },
   setLimits:(limits,key)=>{
    const changes=new Map(limits)
    const rules=cleanRules({...state.rules,rows:state.rules.rows.map((row,i)=>changes.has(i)?{...row,b:changes.get(i)}:row)})

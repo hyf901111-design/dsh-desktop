@@ -859,6 +859,13 @@ export function planningBindings(raw,observed){
 // and totals for the *following* hour do not represent the same interval.
 function hourlyAdvice(raw,view,rules){
  if(view.id!=='met-hourly'||!rules?.rows.length)return
+ if(rules.weatherPair&&!separateReadings(raw)){
+  const {other,weekendsOnly}=rules.weatherPair
+  const names=rules.rows[0].a[2]+'和'+other
+  return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。宿主从 MET Norway 取数，按北京时间逐项核对'+names+
+   '两个市区代表点同一整点的气温和随后一小时的降水。卡片包含可共同调节的温度范围、'+(weekendsOnly?'默认只看周末、':'可选周末、')+
+   '连续符合的整点、双城走势与原表。不是连续适宜时长。无需查询目录、写脚本、生成独立网页或重抄数据。'
+ }
  const {rows,join}=rules
  const everyHour=rows.every(r=>r.a[0]==='下一小时降水量'&&r.a[1]==='mm')
  const dry=rows.find(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0)

@@ -2,7 +2,7 @@ import { cleanRules } from './condition-data.js'
 import { forecastFields, hourlyFieldsOf } from './workbench-measurements.js'
 import { economyLabel } from './workbench-economies.js'
 import { ecbLabels } from './workbench-ecb-currencies.js'
-import { forecastWords } from './workbench-city-forecast.js'
+import { forecastWords,pairedForecast,sharedBand } from './workbench-city-forecast.js'
 
 // A condition is a view over the original period, never a query parameter.
 // Extract only an explicit comparison from the user's request. Do not
@@ -108,6 +108,24 @@ function hourlyComparisons(words){
 export function conditionIntent(config,request){
  if(!config||typeof request!=='string'||request.length>2400)return
  const normalized=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
+ // Keep the two place names in the saved rule. A single shared range
+ // applies to each city separately, never to a mean or an envelope.
+ if(config.profile==='met-hourly'&&config.timeZone==='Asia/Shanghai'&&config.locations?.length===2){
+  const pair=sharedBand(normalized)
+  const keys=hourlyFieldsOf(config)
+  const points=pair&&pairedForecast(request)
+  if(points?.every(({name},i)=>name===config.locations[i])&&keys.includes('precipitation_1h')&&keys.includes('air_temperature')){
+   const [place,other]=config.locations
+   return cleanRules({join:'all',weatherPair:{other,weekendsOnly:pair.weekend},rows:[
+    {a:['下一小时降水量','mm',place],op:'eq',b:0},
+    {a:['气温','°C',place],op:'gte',b:pair.low},
+    {a:['气温','°C',place],op:'lte',b:pair.high}
+   ]})
+  }
+  // Do not drop a second, unresolved temperature constraint when the
+  // precipitation test happens to match a generic shared equality.
+  if(/(?:气温|温度)(?:都|均|全)(?:需|要|保持)?在/u.test(normalized))return
+ }
  const text=config.profile==='met-hourly'?hourlyComparisons(normalized).replace(
   /(?:无需|不要|不需要|不用|禁止)(?:自动|定时|定期)?(?:更新|刷新)(?=$|[,。;?!])/gu,''):normalized
  if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段|些)(?:连续)?(?:时间|时段|小时)/u.test(text)))return

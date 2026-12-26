@@ -4,7 +4,7 @@ import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
-import {urbanForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
+import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
 const namedSource=/(?:GitHub\b|\bnpm\b|USGS\b|MET\s+Norway\b|挪威气象局)/iu
@@ -363,11 +363,13 @@ function hourly(raw,city){
  }).filter(x=>x.index>=0).sort((a,b)=>a.index-b.index).map(x=>x.key):undefined
  const limit=Number(period[0][1])
  if(city){
-  const {name,lat,lon}=city
+  const towns=Array.isArray(city)?city:[city]
   const keys=fields??hourlyFieldsOf({})
-  return {profile:'met-hourly',timeZone:zone,locations:[name],
-   requests:[query('met-weather',{lat,lon,limit})],hourlyFields:keys,
-   description:name+'市区代表点 ('+lat+', '+lon+') · MET Norway 未来 '+limit+' 个逐小时预报（'+(city.clock?name+'当地时间与':'')+'北京时间），'+
+  const locations=towns.map(t=>t.name)
+  const points=towns.map(t=>t.name+'市区代表点 ('+t.lat+', '+t.lon+')')
+  return {profile:'met-hourly',timeZone:zone,locations,
+   requests:towns.map(({lat,lon})=>query('met-weather',{lat,lon,limit})),hourlyFields:keys,
+   description:points.join('、')+' · MET Norway 未来 '+limit+' 个逐小时预报（'+(city.clock?city.name+'当地时间与':'')+'北京时间），'+
     keys.map(k=>forecastFields[k].name).join('、')+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
  }
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
@@ -478,7 +480,7 @@ export function measurementOffer(raw,eligible,observed){
   if(dated)return offerPanel(dated.result,measurementInterval(dated.cadence))
   if(/美国财政部|U\.?S\.?\s+Treasury|GitHub\b/iu.test(raw))return
  }
- const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC')),observed):undefined
+ const city=!namedSource.test(raw)||sourceNames[3].test(raw)?urbanForecast(windUnits(raw.normalize('NFKC')),observed)??pairedForecast(raw):undefined
  if(!city&&!namedSource.test(raw))return
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
@@ -496,7 +498,8 @@ export function measurementOffer(raw,eligible,observed){
  if(!result)return
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.
- const timingText=result.profile==='met-hourly'?windUnits(text)
+ const timingText=result.profile==='met-hourly'?windUnits(Array.isArray(city)?
+  text.replace(/周末的?整点(?=\s*(?:$|[,。?!;]|符合|满足|适合))/u,'休息日时点').replace('周末','休息日'):text)
   .replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s')
   // Departure choices are forecast instants. A request to refresh at
   // the top of the hour must still reach the cadence guard below.
@@ -505,7 +508,7 @@ export function measurementOffer(raw,eligible,observed){
   .replace(/每个?小时\s*的?(?=降水量|降雨量|气温|温度|风速|雨量)/gu,'逐小时'):text
  // A rolling departure board needs current forecasts on later visits.
  // Explicit pauses, one-time checks and custom cadences take precedence.
- const repeated=city&&/(?:上班|下班|出发|出门|出行|通勤)(?:之)?前(?:会|要|要用|都会)?看|日常|每天(?:都)?看/u.test(text)
+ const repeated=city&&/(?:上班|下班|出发|出门|出行|通勤)(?:之)?前(?:会|要|要用|都会)?看|日常|每天(?:都)?看|以后(?:也|还)(?:会|能|想|要)?(?:查)?看/u.test(text)
  // A saved event map is a rolling window. A one-off look-up or
  // an explicit refresh preference still takes priority.
  const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&

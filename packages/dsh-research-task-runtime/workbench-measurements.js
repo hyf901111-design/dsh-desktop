@@ -275,10 +275,11 @@ function hourlyForecast(samples,locations,local,keys){
   })
  }
  sources.push({label:'CC BY 4.0',url:'https://creativecommons.org/licenses/by/4.0/'})
- const urban=samples.length===1&&cityPoint(names[0],samples[0].p.lat,samples[0].p.lon)
+ const urban=samples.every(({p},i)=>cityPoint(names[i],p.lat,p.lon))
+ const origin=urban?names.join('、')+'市区代表点':''
  if(urban)sources.push({label:'Natural Earth · 市区代表点',url:'https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/'})
  const {lat,lon}=samples[0].p
- const locationClock=urban&&cityClock(names[0],lat,lon)
+ const locationClock=urban&&samples.length===1&&cityClock(names[0],lat,lon)
  if(locationClock){
   columns.splice(1,0,'当地时间（'+names[0]+'）')
   const times=localForecastTimes(locationClock,samples[0].r.records.map(row=>row.time))
@@ -287,8 +288,8 @@ function hourlyForecast(samples,locations,local,keys){
  return {columns,rows:timeline,sources,
   // Compare the same minute precision shown to the reader. Preserve
   // every original timestamp, including seconds, in exploration.published.
-  asOf:(urban?names[0]+'市区代表点 · ':'')+'发布（'+zone+'） · '+(new Set(published.map(t=>dateTime(t,local))).size===1?dateTime(published[0],local):issue.join('；')),
-  note:(urban?names[0]+'市区代表点预报，具体地点可能不同。':'')+
+  asOf:(urban?origin+' · ':'')+'发布（'+zone+'） · '+(new Set(published.map(t=>dateTime(t,local))).size===1?dateTime(published[0],local):issue.join('；')),
+  note:(urban?origin+'预报，具体地点可能不同。':'')+
    (locationClock?'当地时间按 '+locationClock+' 换算。':'')+'数据来自 MET Norway（CC BY 4.0）。按'+zone+'转换时间并对齐连续 '+limit+' 个逐小时预报值，非实测。'+
    (keys.includes('precipitation_1h')?'降水量为从所列时刻起下一小时的累计预报值，缺测不计为零，不拆分更长时段。':''),
   exploration:axis(keys.map((key,j)=>({

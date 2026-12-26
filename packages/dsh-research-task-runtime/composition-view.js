@@ -136,6 +136,9 @@ header{
 header:has(+.settings:not([hidden])){margin-bottom:0}
 header+.settings{border-top:0}
 header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
+.instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre}
+.instrument-time .published-at{white-space:nowrap;font-variant-numeric:tabular-nums}
+.instrument-time:has(>.published-at){column-gap:8px;justify-content:space-between}
 .analysis>.instrument-time{margin:0;line-height:1.4}
 .analysis:has(>.instrument-time,>.price-meta){row-gap:7px}
 @container reading (max-width:380px){
@@ -2279,6 +2282,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      const [git,registry]=data.asOf.split(' · npm ')
      el(stamp,'span','',git+' · ')
      el(stamp,'span','','npm '+registry)
+    }else if(clock&&/ · \d{4}-\d\d-\d\d \d\d:\d\d$/u.test(data.asOf)&&!data.asOf.includes('；')){
+     const mark=data.asOf.lastIndexOf(' · ')
+     el(stamp,'span','',data.asOf.slice(0,mark))
+     el(stamp,'span','stamp-sep',' · ')
+     el(stamp,'span','published-at',data.asOf.slice(mark+3))
     }else if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf
