@@ -28,7 +28,7 @@ type Data = Record<string,any>
 type Plan = {protectSlide?:boolean;cellProof?:CellProof;args:{operations:Data[];createName?:string}}
 type Area = {sheetId:string; range:string}
 type Page = {id:string;elements:Data[];notes?:string;design?:Data}
-type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number}
+type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number;samples?:{range:string;cells:unknown[][]}[]}
 export type WorkDocument = {
   revision:string|number; read:string; apply:string; undo:string; blank:boolean; missing:boolean
   recentChartId?:string
@@ -278,6 +278,27 @@ export function savedTargets(doc:WorkDocument,plan:Plan){
   return [...targets].slice(0,16).join('、')
 }
 
+// Model-supplied ranges do not prove the user named a cell. A typed
+// rename has already checked the current axis and old label. For a
+// free-form write touching an existing label require a spoken cell or a
+// real selection, and do not accept a paraphrase of the dictated value.
+function checkAxisWrite(tab:Tab|undefined,r:number,c:number,item:unknown,speech:WorkScope['sheetSpeech']) {
+  if (!speech || !tab || (r && c) || r>=tab.lastUsedRow || c>=tab.lastUsedColumn) return
+  const destination=new RegExp('(?:^|[^A-Za-z0-9_])'+address(r,c)+'(?![A-Za-z0-9_])','iu')
+  for (const sample of tab.samples??[]) {
+    const {r0,c0,r1,c1}=parseRange(sample.range)
+    if (r<r0 || r>r1 || c<c0 || c>c1) continue
+    const cell=sample.cells[r-r0]?.[c-c0]
+    const before=validObject(cell)?cell.value:cell
+    if (typeof before!=='string' || !before.trim()) return
+    const after=validObject(item)?item.value:item
+    if (before===after && !(validObject(item)&&item.formula)) return
+    if (speech.readings.every(words=>(speech.selection || destination.test(words.normalize('NFKC'))) &&
+        (typeof after!=='string' || words.includes(after)))) return
+    throw Error('未修改表头或行列名。请说出原名和完整新名称，或指定单元格和内容')
+  }
+}
+
 function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
   const tabs=new Map<string,Tab>((doc.view.sheets??[]).map((tab:Tab)=>[tab.sheetId,tab]))
   const added=new Set<string>(doc.missing?[doc.view.activeSheetId]:[])
@@ -303,9 +324,10 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
     if(box.c0===box.c1)op.cells=op.cells.map((v:unknown)=>Array.isArray(v)?v:[v])
     else if(box.r0===box.r1&&op.cells.every((v:unknown)=>!Array.isArray(v)))op.cells=[op.cells]
     if(op.cells.length!==box.r1-box.r0+1)deny()
-    for(const row of op.cells){
+    for(const [offset,row] of op.cells.entries()){
       if(!Array.isArray(row)||row.length!==box.c1-box.c0+1)deny()
       for(const [i,item] of row.entries()) {
+        checkAxisWrite(tab,box.r0+offset,box.c0+i,item,scope.sheetSpeech)
         if(scope.formulas&&typeof item==='string'&&item.startsWith('='))row[i]={formula:safeFormula(item)}
         else if(validObject(item)&&Object.hasOwn(item,'formula')){
           if(!scope.formulas)deny()

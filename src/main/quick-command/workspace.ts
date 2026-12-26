@@ -65,6 +65,7 @@ export type WorkScope = {
   spokenSlide?:string
   tableRequest?:TableRequest
   tableWitness?:TableRequest
+  sheetSpeech?:{readings:string[];selection:boolean}
   readSet?: ReadSet
   headers?: HeaderRead
   valueCheck?: ValueCheck
@@ -360,9 +361,8 @@ export class WorkspaceRunner {
           [request.text,request.local].some(addressedAssignment))
         return
       if (
-        request.local &&
-        (attemptedHeader(request.text) || attemptedHeader(request.local)) &&
-        (!candidate || !isDeepStrictEqual(candidate, other)) &&
+        (attemptedHeader(request.text) || attemptedHeader(request.local ?? '')) &&
+        (!candidate || request.local && !isDeepStrictEqual(candidate, other)) &&
         !inquiryOnly(request)
       )
         throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
@@ -671,6 +671,10 @@ export class WorkspaceRunner {
     }),signal,8_500,()=>new UnresolvedWorkScope('操作判断超时，未执行。请说明要操作的对象'))
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
+    if(scope?.mode==='spreadsheet' && scope.intent==='edit' && scope.actions.includes('write')){
+      const readings=[request.text,...request.local?[request.local]:[]]
+      scope.sheetSpeech={readings,selection:scope.selected && readings.every(s=>editorSelection.test(s))}
+    }
     if (
       scope?.mode === 'presentation' &&
       scope.intent === 'edit' &&

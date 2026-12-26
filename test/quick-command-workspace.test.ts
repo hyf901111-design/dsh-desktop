@@ -2508,6 +2508,45 @@ it.each([false, true])(
   },
 )
 
+it('does not send a misheard axis name or a disputed urgency cue to a planner',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot()
+  const text='把列名计划量改成每周计划量现在做'
+  for (const [first,second=first] of [
+    ['把列明计划量改成每周计划量，现在做。'],
+    ['行铭华柳区换成白杨区'],
+    [text,text.replace('列名','列明')],[text,text.replace('每周','每舟')],
+    [text,text.replace('现在做','')],[text,text.replace('现在做','等下再做')],
+  ]){
+    await expect(f.say(first!,second),first).rejects.toThrow()
+    expect(f.snapshot()).toEqual(previous)
+  }
+  await f.say(text+'！',text.replace('现在做','，现在做。'))
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('requires a spoken destination and literal text before a general plan overwrites an existing axis',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot()
+  const plan=(range:string,value:string)=>f.answers.push(
+    {intent:'edit',actions:['write'],ranges:[range]},
+    {operations:[{op:'write',sheetId,range,cells:[[value]]}]})
+  for(const [phrase,destination,value] of [
+    ['把这张表里面那个项目改叫每周计画量','B1','每周计画量'],
+    ['把第一项改为白杨区','A2','白杨区'],
+    ['在 B10 写入每周计划量','B1','每周计划量'],
+    ['在 B1 写入每周计划量','B1','每周计画量'],
+  ]){
+    plan(destination!,value!)
+    await expect(f.say(phrase!),phrase).rejects.toThrow(/表头|行列名/)
+    expect(f.snapshot()).toEqual(previous)
+  }
+  plan('B1','每周计划量')
+  await f.say('在 B1 写入每周计划量')
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+})
+
 it('renames the exact spoken table header when the role precedes its unquoted name',async()=>{
   const f=shipmentTable()
   const previous=f.snapshot(), text='请把表头计划量改成季度计划量'
