@@ -93,6 +93,22 @@ export const observationStyle=`
 .preview{white-space:pre-line;overflow-wrap:anywhere;position:absolute;z-index:4;color:var(--sherlock-text);
  width:max-content;max-width:62%;padding:6px 8px;pointer-events:none;font-size:12px;line-height:1.5;
  border:1px solid var(--rule);background:var(--paper);box-shadow:0 2px 6px #0001;border-radius:6px}
+.dry-note{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin-block:2px 0}
+.dry-note strong{font-size:15px;line-height:1.4}
+.dry-trace .plot-area{display:block;margin:0}
+.dry-trace .plot-axis,.dry-trace .h-line{display:none}
+.dry-trace .plot-area .field{height:30px}
+.dry-slot{position:absolute;inset-block:3px;background:color-mix(in srgb,var(--primary) 12%,var(--paper));border-inline-end:1px solid var(--paper)}
+.dry-slot::after{content:'';position:absolute;inset:50% 20% auto;border-block-start:2px solid var(--primary);opacity:.6}
+.dry-trace .trace-cursor{box-sizing:border-box;border:1px solid var(--primary);border-radius:2px}
+.dry-trace .trace-reader{inset:-3px 0;cursor:pointer}
+.dry-trace .x-axis{margin-top:5px}
+.dry-trace .trace-labels{border-top:1px solid var(--rule);padding-top:4px}
+@container reading (max-width:310px){
+ .trace-grid.hour-only{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+ .trace-grid.hour-only .reading-label{padding-inline:4px;gap:4px}
+ .trace-grid.hour-only div.reading-label,.trace-grid.hour-only div.reading-label .hint{font-size:11px}
+}
 .trace-gap{position:absolute;inset-block:0;pointer-events:none;container-type:inline-size;
  background:repeating-linear-gradient(125deg,transparent 0 5px,color-mix(in srgb,var(--muted) 12%,transparent) 5px 6px)}
 .trace-gap>span{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
@@ -460,6 +476,10 @@ export function drawObservation(p,part,ctx){
  // baseline and draw one bar per place inside the exact clock cell.
  const observed=d.series.flatMap(r=>r.values).filter(finite)
  const totals=d.clock&&d.name==='下一小时降水量'&&d.unit==='mm'&&observed.every(v=>v>=0)
+ // An all-zero record is a measured forecast, not an empty chart.
+ // Missing or negative cells keep the original scale and coverage marks.
+ const dry=totals&&d.ticks.length>1&&d.series.length>0&&d.series.every(r=>
+  r.values.length===d.ticks.length&&d.ticks.every((_,i)=>r.values[i]===0))
  const cap=totals&&observed.length?[0,Math.max(...observed)||1]:domain(observed)
  if(!cap){
   el(group,'span','period-empty','所选时段没有可用观测，请扩大区间或查看原始数据。')
@@ -521,7 +541,13 @@ export function drawObservation(p,part,ctx){
  // Keep compact units on the numeric scale itself. Longer names still
  // appear in the aligned readout and tooltip, without squeezing the plot.
  const suffix=['%','‰','℃','°C'].includes(d.unit)?d.unit:''
- const {chart,axis:bottom,tip,hide}=box(valuesY.slice().reverse().map(tick),suffix)
+ if(dry){
+  group.classList.add('dry-trace')
+  const note=el(group,'div','dry-note')
+  el(note,'strong','','全时段预报无降水')
+  el(note,'span','hint',total+' 个时段 · 每小时 0 mm')
+ }
+ const {chart,axis:bottom,tip,hide}=box(dry?[]:valuesY.slice().reverse().map(tick),suffix)
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
  // A blank across every series is a gap in coverage, not a run of
  // zeroes. Keep its time slots selectable. A gap in just one series
@@ -549,9 +575,16 @@ export function drawObservation(p,part,ctx){
   axisTick(mid,'center-tick').style.left=horizontal(mid)*100+'%'
  }
  axisTick(last)
- const tracks=vec(chart,'svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':true})
+ if(dry){
+  d.ticks.forEach((_,j)=>{
+   const slot=el(chart,'span','dry-slot')
+   slot.style.cssText='left:'+j*100/total+'%;width:'+100/total+'%'
+   slot.setAttribute('aria-hidden','true')
+  })
+ }
+ const tracks=dry?null:vec(chart,'svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':true})
  const x=i=>1000*horizontal(i),y=v=>200*vertical(v)
- for(const row of [...s.people].sort((a,b)=>Number(a.i===person)-Number(b.i===person))){
+ if(tracks)for(const row of [...s.people].sort((a,b)=>Number(a.i===person)-Number(b.i===person))){
   const color=paint(row.i),selected=person===row.i
   let path=''
   for(const [j,v] of row.values.entries()){
@@ -577,7 +610,8 @@ export function drawObservation(p,part,ctx){
  const strip=el(chart,'div','trace-cursor')
  strip.style.left=horizontal(current)*100+'%'
  if(totals){
-  strip.style.cssText='left:'+current*100/total+'%;width:'+100/total+'%;background:var(--soft);border:1px solid var(--muted);border-radius:2px'
+  strip.style.cssText='left:'+current*100/total+'%;width:'+100/total+'%'+
+   (dry?'':';background:var(--soft);border:1px solid var(--muted);border-radius:2px')
  }else for(const r of s.people)if(finite(r.level)){
   const pin=el(strip,'span','trace-dot'+(r.i===person?' current':''))
   pin.style.setProperty('--plot-color',paint(r.i))
@@ -679,6 +713,7 @@ export function drawObservation(p,part,ctx){
  }
  table.style.setProperty('--measures',String(columns.length))
  if(d.clock){
+  if(columns.length===1)table.classList.add('hour-only')
   const top=el(table,'div','reading-label')
   el(top,'span','hint',s.at.slice(11)+' · '+d.zone)
   for(const m of columns){

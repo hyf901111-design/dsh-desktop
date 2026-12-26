@@ -516,6 +516,21 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 }
 .events .hint{margin-right:6px}
 .bridge{display:flex;gap:10px;align-items:stretch;height:clamp(105px,21cqi,160px);margin-block:10px 7px}
+.bridge.level{height:44px}
+.bridge.level .mark .even{background:var(--muted)}
+.bridge.level .mark[aria-pressed=true] .even{background:var(--primary)}
+.comparison:not(.multi-pair) .difference{margin-top:9px;padding-top:9px;border-top:1px solid var(--rule)}
+.comparison .extremes{column-gap:12px}
+.comparison .extremes,.comparison>.events:not(.extremes+.events){padding-block-start:6px;border-top:1px solid var(--rule)}
+@container reading (min-width:600px){
+ .comparison:has(>.fixed-peers){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.32fr);gap:0 18px}
+ .comparison:has(>.fixed-peers)>*{grid-column:1/-1}
+ .comparison>.fixed-peers{grid-column:1}
+ .fixed-peers>.peer{display:grid;gap:4px}
+ .fixed-peers>.peer:last-child{justify-items:end}
+ .comparison>.fixed-peers+.difference{display:grid;grid-column:2;grid-row:1;gap:4px;margin:0;padding:0 0 0 18px;border-top:none;border-inline-start:1px solid var(--rule);align-content:center}
+ .comparison>.fixed-peers+.difference .rate-basis{margin:0}
+}
 .delta-bars{display:flex;position:relative;flex:1}
 .delta-bars::before{content:'';position:absolute;inset:var(--zero,50%) 0 auto;border-top:1px solid var(--muted)}
 .mark{position:relative;flex:1;padding:0;border-radius:3px}
@@ -1475,7 +1490,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const domain=high-low
    const top=high?16:3,space=100-top-(low?16:3)
    const y=v=>!domain?50:top+space*((high-v)/domain)
-   const graph=el(group,'div','bridge')
+   // Do not stretch coincident readings into a full-height plot. Keep
+   // each mark and its accessible name, including any hatched gaps.
+   const graph=el(group,'div',domain?'bridge':'bridge level')
    graph.style.setProperty('--zero',y(0)+'%')
    const axis=el(graph,'div','range')
    const tick=(value,signed=false)=>{
@@ -1555,9 +1572,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   amount(right,b.level)
   const values=difference(a.values,b.values)
   const summary=el(group,'div','difference')
+  const aligned=d.ticks.length>1&&d.ticks.every((_,i)=>values.deltas[i]===0)
   if(finite(values.deltas[current])){
    const diff=values.deltas[current]
-   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+pairAmount(d,Math.abs(diff),common?'':s.differenceUnit))
+   el(summary,'strong','',diff===0?(aligned?(d.clock?'全时段持平':'全期持平'):'两者持平'):(diff>0?a:b).name+'高出 '+pairAmount(d,Math.abs(diff),common?'':s.differenceUnit))
   }
   const basis=el(summary,'span','hint',finite(values.deltas[current])?s.at+' · '+a.name+' − '+b.name:s.at+' 缺测，无法比较')
   if(common)el(basis,'span','unit',' · '+s.unit)
@@ -1595,6 +1613,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     named(select,'比较'+label+'，'+s.at+' 相差 '+pairAmount(d,delta,s.differenceUnit))
    }
   }
+  if(aligned)return
   const extrema=group.querySelector('.extremes')
   const jumps=el(!values.flips.length&&extrema?extrema:group,'div','events')
   const caption=values.flips.length?'高低互换 '+values.flips.length+' 次':'未见高低互换'

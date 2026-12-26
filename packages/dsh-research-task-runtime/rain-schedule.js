@@ -3,6 +3,12 @@
 export const rainWindowStyle=`
 .rain-title{column-gap:8px;row-gap:5px}
 .rain-title .mode{margin-left:auto}
+.rain-title.no-runs{align-items:center}
+.rain-title.no-runs>strong{font-size:15px;line-height:1.4}
+.rain-title.no-runs .rain-check{flex-basis:188px;line-height:1.5}
+@container reading (max-width:500px){
+ .rain-title.no-runs .rain-check{order:3;flex-basis:100%}
+}
 .rain-check{font-size:12px;color:var(--muted);flex:1 1 138px}
 .rain-title .rain-check b{font-weight:610;font-size:13px;color:var(--sherlock-text);letter-spacing:0}
 .rain-title .rain-times{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;padding:0 2px 2px 0}
@@ -104,6 +110,7 @@ export function drawRainSchedule(p,head,options,clock){
   el(only,'span','',dateRange(best))
   named(only,'定位到这段预报 · '+windowLabel(best))
  }else if(!runs.length){
+  head.classList.add('no-runs')
   el(head,'strong','',missing?'暂无确定符合的时段':'没有符合的时段')
  }else{
   const count=el(head,'div','rain-times')
@@ -112,7 +119,18 @@ export function drawRainSchedule(p,head,options,clock){
  }
  const criterion=el(head,'div','rain-check')
  if(hits.length!==n)el(criterion,'b','',hits.length+' / '+n+' 小时')
- el(criterion,'span','',(hits.length!==n?' · ':'')+qualify+(missing?' · '+missing+' 小时有缺测':''))
+ // An empty intersection is quite different from an incomplete source.
+ // Name a continuously wet site only with positive amounts at every tick.
+ let reason=qualify
+ if(!runs.length&&!missing){
+  const wet=sites.filter((_,k)=>labels.every((_,j)=>{
+   const v=rows[k].a.values[j]
+   return Number.isFinite(v)&&v>0
+  }))
+  if(wet.length)reason=wet.join('、')+'预报全程有降水'
+  else if(rows.every(r=>r.results.includes(true)))reason='各地无降水时段未重合'
+ }
+ el(criterion,'span','',(hits.length!==n?' · ':'')+reason+(missing?' · '+missing+' 小时有缺测':''))
  btn(head,'mode','调整条件',edit,'where-edit')
  if(runs.length>1){
   const choices=el(head,'div','predicate-matches window-list rain-windows')
