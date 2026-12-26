@@ -79,10 +79,38 @@ export const observationStyle=`
 .h-line:nth-child(2),.h-line:nth-child(3):not(:last-of-type){border-top-style:dashed}
 .h-line.zero{border-top:1px solid color-mix(in srgb,var(--muted) 64%,transparent)}
 .scatter .field{height:clamp(135px,26cqi,192px)}
+.scatter.few .field{height:clamp(132px,22cqi,160px)}
+.scatter .x-axis{position:relative}
+.scatter .x-axis span:nth-child(2){position:absolute;left:50%;transform:translateX(-50%)}
+.scatter .point-label{
+ position:absolute;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ max-width:min(176px,52%);font-size:12px;line-height:18px;padding:0 3px;
+ background:var(--paper);color:var(--sherlock-text);border-radius:2px;cursor:pointer;z-index:1
+}
+.scatter .point-label[aria-pressed=true]{color:var(--action);font-weight:620}
+.scatter .point-label:hover{background:var(--wash);text-decoration:underline}
+.scatter .point-leader{
+ pointer-events:none;position:absolute;height:1px;transform-origin:left center;
+ background:color-mix(in srgb,var(--muted) 62%,transparent)
+}
+.scatter .x-measure{gap:5px}
+.scatter .point-details{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:7px}
+.scatter .point-details>span{display:inline-flex;gap:5px;align-items:baseline;flex-wrap:wrap}
+.scatter .point-details>span+span{border-left:1px solid var(--rule);padding-left:10px}
+.scatter .point-details b{font-size:13px}
+@container (max-width:358px){
+ .scatter .point-details{display:grid;gap:4px}
+ .scatter .point-details>span+span{border:0;padding:0}
+ .scatter .point-details>span{display:flex;justify-content:space-between}
+ .scatter .point-label{font-size:11px}
+}
+
 .plot-dot{position:absolute;width:17px;height:17px;padding:0;transform:translate(-50%,-50%);border-radius:50%}
 .plot-dot:before{content:'';position:absolute;inset:4px;border-radius:inherit;background:var(--ink);opacity:.62}
 .plot-dot[aria-pressed=true]{background:var(--paper);border:1px solid var(--ink);z-index:1}
 .plot-dot[aria-pressed=true]:before,.plot-dot:hover:before{opacity:1;inset:3px}
+.scatter.few .plot-dot[aria-pressed=true]{background:transparent}
+.scatter.few .plot-dot[aria-pressed=true]:before{inset:4px;box-shadow:0 0 0 1px var(--paper)}
 .x-measure{justify-content:center;font-size:12px}
 .trace-cursor,.trace-hover{position:absolute;height:100%;top:0;width:1px;pointer-events:none;left:0;border-left:1px solid var(--muted)}
 .trace-dot{position:absolute;left:-.5px;width:9px;height:9px;border-radius:50%;background:var(--plot-color);border:1.5px solid var(--paper);transform:translate(-50%,-50%)}
@@ -437,14 +465,38 @@ export function drawObservation(p,part,ctx){
   el(head,'strong','',units(d))
   el(head,'span','hint',points.length+' / '+s.people.length+' 条可对照')
   if(!points.length){el(group,'span','hint','两个指标没有共同的有效记录');return}
-  const horizontal=domain(points.map(r=>value(r.i,x)))
-  const vertical=domain(points.map(r=>r.level))
+  // Use three evenly spaced major ticks. Keep a measured origin on
+  // both axes for narrow ranges, and never round the observations.
+  const limits=values=>{
+   const raw=domain(values)
+   if(!raw||raw.some(v=>!finite(v)))return raw
+   const [lo,hi]=raw,span=hi-lo
+   if(span<=0||!finite(span))return raw
+   const exp=10**Math.floor(Math.log10(span/2))
+   if(!finite(exp)||exp<=0)return raw
+   for(const factor of [1,1.25,1.5,2,2.5,3,4,5,6,7.5,8,10,12,15]){
+    const step=factor*exp
+    if(step*2<span||step*2>span*1.55)continue
+    for(const grid of [step,exp/2]){
+     const center=Math.round((lo+span/2)/grid)*grid
+     const a=center-step,b=center+step
+     if(a>lo||b<hi||a===b||![a,b].every(finite)||a<0&&lo>=0||b>0&&hi<=0)continue
+     if(values.every(Number.isInteger)&&![a,b,center].every(Number.isInteger))continue
+     return [a,b]
+    }
+   }
+   return raw
+  }
+  const horizontal=limits(points.map(r=>value(r.i,x)))
+  const vertical=limits(points.map(r=>r.level))
   if(!horizontal||!vertical)return
   const [xl,xh]=horizontal,[yl,yh]=vertical
   const {chart,axis:bottom,tip,hide}=box([tick(yh),tick(yl+(yh-yl)/2),tick(yl)])
   chart.setAttribute('role','group')
   chart.setAttribute('aria-label',units(d)+'与'+units(x)+'关系')
   for(const str of [tick(xl),tick(xl+(xh-xl)/2),tick(xh)])el(bottom,'span','',str)
+  const few=!event&&points.length<=6,tags=[]
+  group.classList.toggle('few',few)
   for(const r of points){
    const i=r.i,xx=scale(value(i,x),xl,xh),yy=1-scale(r.level,yl,yh)
    const caption=title(i)+' · '+d.name+' '+label(i,d)+' · '+x.name+' '+label(i,x)
@@ -453,11 +505,79 @@ export function drawObservation(p,part,ctx){
    point.setAttribute('aria-pressed',String(i===person))
    point.style.left=(xx*100)+'%'
    point.style.top=(yy*100)+'%'
+   if(few){
+    const line=el(chart,'i','point-leader')
+    const text=btn(chart,'point-label',name(i),()=>set(i),'point-label-'+i)
+    text.tabIndex=-1
+    text.setAttribute('aria-pressed',String(i===person))
+    text.title=caption
+    text.hidden=line.hidden=true
+    tags.push({xx,yy,text,line})
+   }
    point.addEventListener('pointerenter',()=>tip(caption,xx,yy))
    point.addEventListener('pointerleave',hide)
    point.addEventListener('focusin',()=>{if(point.matches(':focus-visible'))tip(caption,xx,yy)})
    point.addEventListener('blur',hide)
   }
+  // Small comparisons are much easier to read with direct labels.
+  // Place them in the chart's own coordinates, excluding every mark
+  // and earlier label. A coincident mark keeps its exact location;
+  // separate labels provide independent targets for both observations.
+  ctx.onResize(chart,()=>{
+   const w=chart.clientWidth,h=chart.clientHeight
+   if(!w||!h)return
+   const ticks=bottom.children,mid=ticks[1]
+   mid.hidden=false
+   mid.hidden=ticks[0].offsetWidth+mid.offsetWidth/2+6>w/2||
+    ticks[2].offsetWidth+mid.offsetWidth/2+6>w/2
+   const marks=tags.map(({xx,yy})=>[w*xx-11,h*yy-11,22,22])
+   const busy=[...marks]
+   const vacant=(x,y,a,b)=>x>=0&&y>=1&&x+a<=w+.1&&y+b<=h&&
+    !busy.some(([l,t,width,height])=>x<l+width&&x+a>l&&y<t+height&&y+b>t)
+   for(const {xx,yy,text,line} of tags){
+    text.hidden=line.hidden=true
+    text.style.visibility='hidden'
+    text.hidden=false
+    const x=w*xx,y=h*yy,a=text.offsetWidth,b=text.offsetHeight
+    const clampX=u=>Math.min(w-a,Math.max(0,u))
+    const clampY=v=>Math.min(h-b,Math.max(1,v))
+    const above=y-12-b,below=y+12,center=clampX(x-a/2)
+    const adjacent=[[x+11,clampY(y-b/2)],[x-11-a,clampY(y-b/2)]]
+    const slots=[...(xx>.5?adjacent.reverse():adjacent),[center,above],[center,below]]
+    for(const dist of [0,1,2]){
+     for(const u of [x+9,x-a-9,center])for(const v of [above-dist*(b+3),below+dist*(b+3)])
+      slots.push([clampX(u),v])
+    }
+    let slot=slots.find(([u,v])=>vacant(u,v,a,b))
+    if(!slot){
+     // Two close points can exhaust the same set of preferred slots.
+     // Try the nearest free edge, using actual text and mark bounds.
+     let best=Infinity
+     for(const [l,t,width,height] of busy){
+      for(const u of [clampX(l-a-1),clampX(l+width+1),center,0,w-a]){
+       for(const v of [clampY(t-b-1),clampY(t+height+1),clampY(y-b/2),1,h-b]){
+        const dx=Math.max(u,Math.min(u+a,x))-x,dy=Math.max(v,Math.min(v+b,y))-y
+        const cost=dx*dx+dy*dy
+        if(cost<best&&vacant(u,v,a,b)){best=cost;slot=[u,v]}
+       }
+      }
+     }
+    }
+    if(!slot){text.hidden=true;continue}
+    const [u,v]=slot
+    busy.push([u-2,v-2,a+4,b+4])
+    text.style.left=u+'px';text.style.top=v+'px'
+    text.style.visibility=''
+    const dx=Math.max(u,Math.min(u+a,x))-x,dy=Math.max(v,Math.min(v+b,y))-y
+    const length=Math.hypot(dx,dy)
+    if(length>15){
+     line.hidden=false
+     line.style.left=x+8*dx/length+'px';line.style.top=y+8*dy/length+'px'
+     line.style.width=length-8+'px'
+     line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)'
+    }
+   }
+  })
   const bottomBar=el(group,'div','x-measure')
   el(bottomBar,'span','hint','横轴')
   if(measures.length>2){
@@ -466,7 +586,12 @@ export function drawObservation(p,part,ctx){
   }else el(bottomBar,'span','',units(x))
   if(!hasInspect){
    chooseRecord(group,s.people.map(r=>r.i),person,i=>set(i),'point-record')
-   el(group,'strong','point-details',name(person)+' · '+label(person,d)+' / '+label(person,x))
+   const detail=el(group,'div','point-details')
+   for(const m of [x,d]){
+    const read=el(detail,'span')
+    el(read,'span','hint',m.name)
+    el(read,'b','',label(person,m))
+   }
   }else if(!finite(value(person,x))||!finite(who.level))el(group,'span','hint','选中项缺测，未绘制该点')
   return
  }

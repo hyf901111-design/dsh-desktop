@@ -877,6 +877,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside live GitHub observations and switches between near-coincident records',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_SPARSE_PLOTS)){
+      const {plan,prompt,cards}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      const original=cards[0].output
+      const model=JSON.parse(original.html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/u)[1])
+      const data=model.data
+      const output=composeOutput(JSON.stringify(original),panelComposition(plan.panels[0],prompt,plan.panels))
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        await host.locator('[data-key="angle-scatter"]').click()
+        const labels=host.locator('.point-label:visible')
+        const compare=()=>host.locator('.scatter .field').evaluate(plot=>{
+          const list=[...plot.querySelectorAll('.point-label:not([hidden])')]
+          const rect=x=>x.getBoundingClientRect()
+          const area=rect(plot),boxes=list.map(rect)
+          const dots=[...plot.querySelectorAll('.plot-dot')].map(rect)
+          const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1
+          return boxes.every((a,i)=>a.left>=area.left-1&&a.top>=area.top-1&&a.right<=area.right+1&&a.bottom<=area.bottom+1&&
+            !boxes.slice(i+1).some(b=>overlap(a,b))&&!dots.some(b=>overlap(a,b)))
+        })
+        for(const w of [width,301,832,416]){
+          await page.setViewportSize({width:w,height:620})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          await expect.poll(()=>labels.count()).toBe(data.rows.length)
+          await expect.poll(compare).toBe(true)
+          for(const item of await labels.allTextContents())expect(data.rows.some(r=>r[0]===item)).toBe(true)
+        }
+        for(const row of data.rows){
+          const name=row[0]
+          const chip=labels.filter({hasText:name})
+          await chip.click()
+          expect(await chip.getAttribute('aria-pressed')).toBe('true')
+          const readouts=await host.locator('.point-details b').allTextContents()
+          expect(readouts.map(s=>s.replaceAll(',',''))).toContain(String(row[1]))
+        }
+        await host.locator('[data-key="original"]').click()
+        expect(await f.locator('.market-table-wrap tbody tr').count()).toBe(data.rows.length)
+      })
+    }
+  },45000)
+
   async function verify({data,output},check){
     const html=JSON.parse(output).html
     for(const [width,theme] of [[740,'light'],[354,'dark']]){
