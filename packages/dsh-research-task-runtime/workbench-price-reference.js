@@ -5,8 +5,8 @@ import { priceRequestContent } from './workbench-tabs.js'
 const bases=[
  ['今开', /(?:今(?:日|天)?(?:的)?开(?:盘价?)?|开盘价?|早盘开盘价?)/u,3],
  ['昨收', /(?:昨(?:日|天)?收(?:盘价?)?|前收盘价?|上(?:一|个|一个)交易日收盘价?)/u,4],
- ['日高', /(?:(?:今[天日]?|日内|当日|盘中)最高价?|最高价|日高)/u,5],
- ['日低', /(?:(?:今[天日]?|日内|当日|盘中)最低价?|最低价|日低)/u,6]
+ ['日高', /(?:(?:今[天日]?|日内|当[天日]|盘中|本交易日)的?(?:最高[价点]?|高点)|最高价|日高)/u,5],
+ ['日低', /(?:(?:今[天日]?|日内|当[天日]|盘中|本交易日)的?(?:最低[价点]?|低点)|最低价|日低)/u,6]
 ]
 // A larger loss is a lower signed change. “涨跌幅” alone does
 // not ask for losses first. Keep both ends reachable through the header.
@@ -17,8 +17,8 @@ function lowFirst(text){
  // An explicit sort on the signed metric takes priority over commentary.
  if(/(?:变化率|变动率|涨跌幅|涨幅|相对变动)(?:按|用|排)?(?:降序|[从由](?:高到低|大到小))/u.test(ask))return false
  if(/(?:变化率|变动率|涨跌幅|涨幅|相对变动)(?:按|用|排)?(?:升序|[从由](?:低到高|小到大)|最低|最小)|(?:升序|[从由](?:低到高|小到大))排/u.test(ask))return true
- const losses=/(?<!涨)(?:跌幅|回撤)(?:幅度)?(?:最[大深多高]|更[大深]|居[前首]|榜|排[在到]?前|按?降序|[从由]大到小)|(?:跌|回落)得(?:最|更)?(?:多(?!少)|狠|厉害|深)|(?:最|更)(?:大|深)的?(?:回撤|跌幅)|最弱|表现最差/u
- const gains=/(?:涨幅|涨跌幅|反弹)(?:幅度)?(?:最[大多高]|更大|居[前首]|榜|排[在到]?前)|涨得(?:最|更)?多|最强|表现最好/u
+ const losses=/(?<!涨)(?:跌幅|回撤)(?:幅度)?(?:最[大深多高]|更[大深]|居[前首]|榜|排[在到]?前|按?降序|[从由]大到小)|(?<!涨)(?:跌(?:下来)?|下跌|回落|回吐|回调)(?:了|得|的幅度)?(?:最多|最大|最深|更多|更深)|(?:跌|回落)得(?:最|更)?(?:多(?!少)|狠|厉害|深)|(?:最|更)(?:大|深)的?(?:回撤|跌幅)|最弱|表现最差/u
+ const gains=/(?:涨幅|涨跌幅|反弹)(?:幅度)?(?:最[大多高]|更大|居[前首]|榜|排[在到]?前)|(?:涨(?:上来)?|上涨|回升|反弹)(?:了|得|的幅度)?(?:最多|最大|更多)|涨得(?:最|更)?多|最强|表现最好/u
  return losses.test(ask)&&!gains.test(ask)
 }
 // A rank since the open uses the opening quote. An intraday path,
@@ -37,11 +37,17 @@ export function priceReference(raw){
  if(!relative&&!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
  // Negated denominators and an inverted division must not silently
  // become a positive comparison to the excluded price.
- if(/(?:不(?:用|要|得|能|按|必|看|算)?|别|禁止|无需|排除|而非)(?:再|按|用|看|计算?|取|选|基于|相对|与|以|比较|对比|最新价|现价|股价|较|相比|于|的)*(?:今[天日]?开|开盘|昨[天日]?收|前收|上[一个]*交易日收|(?:今[天日]?|日内|当日|盘中)?最[高低]|日[高低])|[÷/](?:最新价?|现价|当前价|报价|股价|价格)/u.test(text))return
+ if(/(?:不(?:用|要|得|能|按|必|看|算)?|别|禁止|无需|排除|而非)(?:再|按|用|看|计算?|取|选|基于|相对|与|以|比较|对比|最新价|现价|股价|较|相比|于|的|从|自|各自)*(?:今[天日]?开|开盘|昨[天日]?收|前收|上[一个]*交易日收|(?:(?:今[天日]?|日内|当[天日]|盘中|本交易日)的?)?(?:最[高低]|[高低]点)|日[高低])|[÷/](?:最新价?|现价|当前价|报价|股价|价格)/u.test(text))return
  if(/(?:按|相对|比较|对比|较|距).{0,6}(?:今开|开盘价?|昨收|最高价?|最低价?)(?:和|与|及|、|或|以及)(?:当日|今[天日]?|日内|盘中)?(?:昨[天日]?收|开盘?|今开|最[高低]|日[高低])/u.test(text))return
- const selected=bases.filter(([,pattern])=>new RegExp(
+ // “从日内高点回落” and “从日内低点反弹” describe the latest
+ // quote versus a single extreme. A path between two prices, a maximum
+ // drawdown over a period or the reverse division uses a different basis.
+ if(/(?:从|自).{0,9}(?:最[高低]价?|[高低]点|日[高低])(?:到|至|跌到|涨到|回落至|反弹至)(?!现在|现价|最新价|今)|(?:区间|累计|最大)回撤|最大反弹/u.test(text))return
+ const selected=bases.filter(([,pattern,column])=>new RegExp(
   '(?:相对(?:于)?|相比于?|较之?|比起?|对照|对比|[÷/]|以|相较于?|对照着|距离?)(?:各自)?(?:的)?'+pattern.source+
-  '|'+pattern.source+'(?:为基[准数]|作(?:为)?参照|以来|到(?:现在|最新价|现价)|至(?:今|最新价|现价))','u').test(text))
+  '|'+pattern.source+'(?:为基[准数]|作(?:为)?参照|以来|到(?:现在|最新价|现价)|至(?:今|最新价|现价))'+
+  (column>=5?'|(?:从|自)(?:各自的?)?'+pattern.source+'(?:到现在|到现价|至今|的)?'+
+   (column===5?'(?:跌|下跌|回落|回吐|回调|回撤)':'(?:涨|上涨|回升|反弹)'):''),'u').test(text))
  if(selected.length!==1)return
  const [[label,,column]]=selected
  // “变化最大” asks which price moved furthest, including a decline.

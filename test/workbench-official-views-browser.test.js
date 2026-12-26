@@ -41,6 +41,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     return {observed,reader,quote,companies}
   }
 
+  it.runIf(process.env.EWORK_VERIFY_DAY_RANGE)('binds an actual daily range receipt without hand-copied prices',async()=>{
+    const {request,events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DAY_RANGE,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {pricePlanningOffer,priceDiscoveryHint}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const reads=events.filter(e=>e.type==='tool/call'),schemas=reads.map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    expect(observed.map(x=>x.response.sourceId)).toEqual(['tencent-quotes'])
+    const quote=observed[0].response
+    expect(priceDiscoveryHint(request)).toContain('tencent-quotes')
+    const offer=pricePlanningOffer(request,reads,observed)
+    expect(offer?.suggestion?.complete).toBe(true)
+    const panel={...offer.views[0],title:offer.suggestion.card}
+    expect(panel.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:1})
+    expect(pricePlanningOffer(request,reads,[])).toBeUndefined()
+    for(const tail of ['，再加上另一家公司','，再做一张公告日历','，只在交易时段更新','，只从指定来源取数']){
+      expect(pricePlanningOffer(request+tail,reads,observed)?.suggestion?.complete,tail).not.toBe(true)
+    }
+    const {data}=measurementProjection(panel,panel.publicData,[quote])
+    expect(data.rows).toHaveLength(quote.records.length)
+    const reading=panelComposition(panel,request)
+    expect(reading.rows).toEqual(['ratio: 2/5 change asc'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const ranked=[...quote.records].sort((x,y)=>x.price/x.high-y.price/y.high)
+      const rows=host.locator('.move-item')
+      for(const [i,entry] of ranked.entries()){
+        const item=rows.nth(i)
+        expect(await item.locator('.ticker').textContent()).toBe(entry.code)
+        const pct=Number((await item.locator('.move-pct').textContent()).replace('−','-').replace('%',''))
+        expect(pct).toBeCloseTo((entry.price/entry.high-1)*100,2)
+      }
+      expect(await host.locator('.move-detail').innerText()).toContain(ranked[0].time.slice(-8))
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('orders actual quote moves by distance from the named price without losing their sign',async()=>{
     const {observed,quote,companies}=await pairedEvidence()
     const request=companies.join('、')+'，最新价相对昨收变化最大的是谁，能点开核对报价时间和昨收。行情自动更新。'
