@@ -5,6 +5,7 @@ import { readFileSync, appendFileSync, existsSync } from 'node:fs'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { VoiceConnectionBackoff } from '../../../src/main/hosted-composer-voice'
 import { AccountService } from '../../../src/main/account-service'
 import { configureDesktopName, resolveDesktopIdentity } from '../../../src/main/app-identity'
 import { ResearchVoiceController } from '../../../src/main/state/research-voice'
@@ -91,6 +92,21 @@ proto.partial = function (...args) {
   event('device.prefix', args[0])
   return partial.apply(this, args)
 }
+// Observe the existing admission decision in the isolated benchmark.
+// A rejected spare can settle between trials. Keep only its status,
+// never response text, URLs, request headers or account identifiers.
+let handshake: { at: number; outcome: number | 'connected' | 'transport'; retry: boolean } | undefined
+const settle = VoiceConnectionBackoff.prototype.settled
+VoiceConnectionBackoff.prototype.settled = function (connected, refusal) {
+  const result = settle.call(this, connected, refusal)
+  handshake = {
+    at: timestamp(),
+    outcome: connected ? 'connected' : refusal?.status ?? 'transport',
+    retry: !!refusal?.retryAfter,
+  }
+  event('connection.settled', { outcome: handshake.outcome, retry: handshake.retry })
+  return result
+}
 const pauses = new WeakMap<CommandVoice, number>()
 proto.frame = function (...args) {
   const state = this as any
@@ -99,6 +115,14 @@ proto.frame = function (...args) {
   const onset = !state.bytes && args[0]?.length && !args[1]
   const spare = onset ? state.spare : undefined
   const age = typeof spare?.readyAt === 'number' ? Date.now() - spare.readyAt : undefined
+  const admission = onset && {
+    eligible: accounts.composerVoiceAvailable,
+    loggedIn: !!accounts.commandVoiceSession,
+    sockets: state.sockets?.size,
+    prior: handshake?.outcome,
+    retry: handshake?.retry,
+    priorAgeMs: handshake && Math.round(timestamp() - handshake.at),
+  }
   const prior = pauses.get(this)
   const sample = args[2]
   if (sample !== prior) {
@@ -109,6 +133,7 @@ proto.frame = function (...args) {
   const early = !!state.choice?.early
   const result = frame.apply(this, args)
   if (onset) event('connection.onset', {
+    ...admission,
     present: !!spare,
     readyAgeMs: age,
     discarded: !!spare && spare !== state.current && spare !== state.spare,
@@ -346,7 +371,10 @@ async function begin() {
           if (e.type === 'partial' || e.type === 'final') event('cloud.' + e.type, e.text)
           receive(e)
         })
-        if (!s) return
+        if (!s) {
+          event('connection.unavailable', { cancelled: signal.aborted, eligible: accounts.composerVoiceAvailable })
+          return
+        }
         const ready = timestamp()
         let sent = false
         return {
