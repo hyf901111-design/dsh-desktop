@@ -94,6 +94,16 @@ export function tableControl(raw: string) {
       .replace(/分别(?=改|设|调|加|增|减)/u, '依次')
 }
 
+// A request for help can end at a comma before a fully specified
+// rename. Accept 吧 in this boundary slot only with 把 in the other
+// reading. Never complete a missing word inside either literal name.
+export function courtesyTitle(heard: string, other?: TableRequest) {
+  if (other?.kind !== 'label' || !other.wording || heard.length>88 || /[\r\n]/u.test(heard)) return
+  const spoken=heard.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
+  const corrected=spoken.replace(/^((?:麻烦你?|请你?)?(?:帮我|帮忙))吧,(?=表格[里中])/u,'$1把')
+  if (corrected!==spoken && corrected===other.wording && namingAxis.test(corrected)) return other
+}
+
 // Only a full second reading of a spoken header rename can witness the
 // first. Preserve both literal names, the action, the axis marker and
 // every modifier for the live sheet's collision checks.
@@ -121,15 +131,19 @@ export function rankWitness(input: string) {
 // Keep the full introducer, both coordinates, any physical axis and
 // all qualifiers for independent comparison and live label checks.
 function framedDelta(raw:string) {
-  if (raw.length>92 || !/表|那就/u.test(raw) || !/[加减+−＋－-]/u.test(raw)) return
+  if (raw.length>92 || !/表|那就|快|赶紧/u.test(raw) || !/[加减+−＋－-]/u.test(raw)) return
   const words=raw.normalize('NFKC')
   if (/[\r\n]|\d\s+\d/u.test(words) || interrupt.test(words)) return
   const text=words.replace(/ /gu,'')
-  const lead=/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
+  // An interjection followed by an explicit imperative can carry the
+  // same full address as a table preface. Preserve every name boundary.
+  const urgent=/^[哎诶哦嘿喂啊嗯],?(?:快点?|赶紧)[把将]/u.exec(text)?.[0]
+  const lead=urgent??/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
   if (!lead) return
-  const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗]?[。!]?$/u.exec(text.slice(lead.length))
+  const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗嘛]?[。!]?$/u.exec(text.slice(lead.length))
   if (!match) return
   const [,row,qualifier='',metric,ending='',verb,digits,counter,finish]=match
+  if (urgent && !qualifier && !ending) return
   // Without 把/将 an unaffirmed observation or an arithmetic expression
   // is not an instruction. A marker like 行 names a physical axis.
   if (!/[把将]$/u.test(lead) && !(!lead.startsWith('我') && ending && finish && /减掉|减去|加上/u.test(verb!))) return

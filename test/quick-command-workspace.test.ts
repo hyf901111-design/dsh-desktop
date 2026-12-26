@@ -2728,6 +2728,25 @@ it('changes just the named label when a classifier is followed by an explicit na
   expect(rows.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(rows.model).not.toHaveBeenCalled()
 })
+it('requires both literal titles and an explicit 把 to pair a split request for help',async()=>{
+  const lead='麻烦帮忙',suffix='表格里计划量这一列改名叫每周计划量吧'
+  const clean=lead+'把'+suffix,split=lead+'吧，'+suffix+'。'
+  for(const pair of [[clean,split],[split,clean]] as const){
+    const f=shipmentTable(),values=f.cells('A2:D3')
+    await f.say(pair[0],pair[1])
+    expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+    expect(f.cells('A2:D3')).toEqual(values)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const f=shipmentTable(),before=f.snapshot()
+  for(const peer of [split.replace('计划','返工'),split.replace('周','月'),split.replace('吧，','，'),
+    split.replace('吧，','吧，不改'),split.replace('。','吗？'),split+'先别改',split.replace('列','行')]){
+    await f.say(clean,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await f.say(split,split).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+})
 it('holds an axis rename on a disputed label, possible data rewrite, ambiguous name or second action',async()=>{
   const f=shipmentTable(), before=f.snapshot()
   const phrase='麻烦把表格里计划量这一列的名字改成每月计划量吧'
@@ -5369,6 +5388,23 @@ it.each([false,true])('verifies a single spoken syllable against an explicit row
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('checks both labels and the physical axis after an urgent request, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const f=spokenMatrix([['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]],rotated)
+  const text='嘿，快把白云那'+axis+'的签收量直接加十三嘛！'
+  const peer='嘿快把白云那'+axis+'的签收量直接加13嘛'
+  const before=f.snapshot()
+  for(const alt of [peer.replace('13','3'),peer.replace('13','1 3'),peer.replace('嘛','吗？'),
+    peer.replace('签收量','补货量'),peer.replace('白云','荔湾'),peer.replace('加','减'),peer.replace(axis,other),
+    peer.replace('那'+axis,''),'如果'+peer,peer+'不对',peer+'，再把荔湾的也加十三']){
+    await f.say(text,alt).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(before)
+  }
+  await f.say(text,peer)
+  expect(await f.say('白云的签收量是多少')).toContain('150')
+  await f.say('哎，赶紧把荔湾的补货量直接减八嘛！','哎赶紧把荔湾的补货量直接减8嘛')
+  expect(await f.say('荔湾的补货量是多少')).toContain('31')
+})
 it.each([false,true])('pairs a table introduction with one scoped adjustment and the live coordinates, transposed %s',async rotated=>{
   const axis=rotated?'列':'行',other=rotated?'行':'列'
   const base=[['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]]
