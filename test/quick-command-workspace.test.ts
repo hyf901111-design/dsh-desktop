@@ -4822,6 +4822,48 @@ it.each([false,true])('binds spoken table context only at a literal unique inter
   expect(g.snapshot()).toEqual(original)
 })
 
+it.each([false,true])('grounds an aside or a record-first request with its complete live row and column, rotated %s',async rotated=>{
+  const data=[['站点','访问量','预约量'],['云山',11,32],['松园',19,54]]
+  const f=spokenMatrix(data,rotated)
+  const heard='我看一下。云山的访问量改成167。'
+  const peer='我看一下云山的访问量改成一百六十七'
+  const pointed='嗯，松园这一项的预约量就改成48吧。'
+  const other='嗯松园这一项的预约量就改成四十八吧'
+  await f.say(heard,peer)
+  await f.say(pointed,other)
+  expect(await f.say('云山的访问量是多少')).toContain('167')
+  expect(await f.say('松园的预约量是多少')).toContain('48')
+  expect(await f.say('松园的访问量是多少')).toContain('19')
+  expect(await f.say('云山的预约量是多少')).toContain('32')
+  await f.say('快把云山那一项的预约量改成29！','快把云山那一项的预约量改成二十九')
+  expect(await f.say('云山的预约量是多少')).toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [text,witness] of [[heard,peer],[pointed,other]] as const){
+    for(const bad of ['别'+witness,witness+'吗','如果'+witness,'刚才他说'+witness,witness+'等一下',
+      witness.replace(/预约量|访问量/u,'人数'),witness.replace(/云山|松园/u,'梅林'),
+      witness.replace(/一百六十七|四十八/u,'二十八'),witness.replace('改成','减掉')]){
+      const g=spokenMatrix(data,rotated),old=g.snapshot()
+      await g.say(text,bad).catch(()=>{})
+      expect(g.snapshot(),bad).toEqual(old)
+    }
+  }
+  for(const [text,witness] of [[peer,peer],[pointed,other.slice(1)],[pointed,other.slice(0,-1)],
+    [pointed,other.replace('这一项','那一项')],[heard,peer+'先查一下']] as const){
+    const g=spokenMatrix(data,rotated),old=g.snapshot()
+    await g.say(text,witness).catch(()=>{})
+    expect(g.snapshot(),witness).toEqual(old)
+  }
+  for(const [text,witness,alias] of [[heard,peer,'我看一下云山'],[heard,peer,'云杉'],[pointed,other,'松园这一项'],
+    [pointed,other,'嗯松园'],[pointed,other,'松原']] as const){
+    const g=spokenMatrix([...data,[alias,17,91]],rotated),old=g.snapshot()
+    await expect(g.say(text,witness),alias).rejects.toThrow()
+    expect(g.snapshot()).toEqual(old)
+  }
+  const g=spokenMatrix(data.map((r,i)=>[...r,i?42:'预约量就']),rotated),old=g.snapshot()
+  await expect(g.say(pointed,other)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(old)
+})
+
 it.each([false,true])('keeps a first-person observation separate from a complete scalar command, rotated %s',async rotated=>{
   const data=[['片区','库存','总量'],['桥北',23,101],['滨江',42,104]]
   const f=spokenMatrix(data,rotated)

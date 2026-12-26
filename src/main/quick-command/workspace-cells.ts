@@ -357,7 +357,7 @@ export async function resolveTableRequest(
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
       const scoped = request.groupAxis === 'measure' && (/^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
-      const recordCue = !request.groupAxis && request.locationCue && /条(?:记录)?$/u.test(request.locator)
+      const recordCue = !request.groupAxis && request.locationCue && /(?:条(?:记录)?|项)$/u.test(request.locator)
       const fieldColumn = column && request.groupAxis==='measure' && request.locator.endsWith('栏')
       if (!scoped && !recordCue && !fieldColumn && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.

@@ -406,6 +406,19 @@ function topicSet(raw: string) {
 
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
+  // The pause can follow the speaker's aside, not only the field name.
+  // Accept one clause boundary here and no punctuation inside a coordinate
+  // or a number. An observation still needs both complete recordings and
+  // two exact, unambiguous names on the active sheet in alignTableNames.
+  if (/^我看一下[，,。]/u.test(input)) {
+    const phrase=input.normalize('NFKC').trim()
+    if (/^我看一下[,。]\s*\p{Script=Han}{2,14}的\p{Script=Han}{2,14}?(?:改[成为到]|调到|设为)\s*[零一二三四五六七八九十两百千\d]{1,9}[!。]?$/u.test(phrase)&&
+        !/[\r\n]|已经|上次|刚才|原来|前面|好像|究竟|到底|真的|应该|是否|是不是|有没有|之前|预计|计划|说|帮忙|核对|查|检查|想|建议|看看|后面|然后/u.test(phrase)) {
+      const plan=parseTableRequest(phrase.replace(/^我看一下[,。]/u,'我看一下'))
+      if(plan?.kind==='numbers'&&plan.observed&&!plan.observed.pause)
+        return {...plan,observed:{...plan.observed,pause:true}}
+    }
+  }
   const direct = rowDelta(input)
   if (direct) return direct.sign ? undefined : direct.plan
   const topic = topicSet(input)
@@ -482,6 +495,22 @@ function layoutTarget(target: string) {
 // demonstrative through both readings and defer all name resolution to
 // the current sheet. Only a single explicit assignment can use this form.
 function locatedAssignment(words: string): TableRequest | undefined {
+  // In a record-first assignment the final 吧 addresses the listener.
+  // Preserve the interjection and 就/直接, which can belong to a longer
+  // record or heading. Physical 行/列 still has to fit the live grid.
+  const polite=/^([嗯啊哎哦唉],?)?(\p{Script=Han}{2,18}?)([这那](?:一|1)?[行列条项])的(\p{Script=Han}{2,18}?)(就|直接)(改成|改到|改为|设为|调到)([零一二三四五六七八九十两百千\d]{1,9})吧[!。]?$/u.exec(words)
+  if(polite){
+    const [,lead,row,locator,field,modifier,verb,digits]=polite
+    const target=row+'的'+field
+    const amount=officeQuantity(digits!)
+    if(amount===undefined||reject.test(target)||layoutTarget(target)||
+       /[不别没只未再先我你他她查这那把将让哪谁看加减改或与和就给第想要请]|(?<!访)问|应该|直接|以前|建议|所有|每个|其他|是不是|表格|一起|原来|数据|刚刚|之前|以后|另外|然后|假如|怎么|已|条件|日期|时间|格式|标题|行高|列宽/u.test(row!+field!)||
+       (row!+field!).includes('的'))return
+    return {kind:'numbers',recordFirst:true,locator,
+      locationCue:{lead:(lead??'').replace(',',''),link:'的',ending:'',verb:modifier!+verb!},
+      changes:[{target,op:'set',amount}]}
+  }
+
   // A description of the speaker's current view is different from an
   // instruction to inspect. Keep it through both readings and require
   // an explicit 把/将, a demonstrative and one named intersection.
@@ -557,7 +586,7 @@ function directedCell(words: string): TableRequest | undefined {
   const command = /^(\p{Script=Han}{4,44}?)(改成|改到|改为|换成|设成|设为|调到|调整为|设置为|增加|加上?|减少|减[去掉]?)([零一二三四五六七八九十两百千\d]{1,9})([吧呀啊哈哦呗嘛]?)[!。]?$/u.exec(body.slice(Number(imperative)))
   if (!command) return
   const [, address, verb, value, particle] = command
-  const mark = /[这那](?:一|1)?(?:行|列|条(?:记录)?)/u.exec(address!)
+  const mark = /[这那](?:一|1)?(?:行|列|项|条(?:记录)?)/u.exec(address!)
   const unsafe = /[看查说想我你他她让把将哪谁吗呢没别勿不改加减给和或与各第再算]|(?<!阅)读|调(?![入拨出])|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u
   const target = mark ? address!.replace(mark[0], '的').replace('的的', '的') : address!
   const parts = target.split('的')

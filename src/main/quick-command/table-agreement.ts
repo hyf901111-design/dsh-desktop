@@ -416,6 +416,11 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
         names.measures.filter(n=>n===measure).length!==1 ||
         names.records.some(n=>n.length>record.length && left.endsWith(n)) ||
         names.measures.some(n=>n.length>measure.length && right.startsWith(n))) return
+    const labels=[...names.records,...names.measures,names.category??''].filter(Boolean)
+    if(labels.length>512||[record,measure].some(word=>{
+      const sound=recordKey(word)
+      return labels.filter(n=>n===word||sound&&n.length===word.length&&recordKey(n)===sound).length!==1
+    })||labels.includes(edit.target)||labels.includes(record+'的'+measure))return
     return {kind:'numbers',changes:[{...edit,target:record+'的'+measure}]}
   }
   if ((first.kind === 'numbers' && first.joined) || (second.kind === 'numbers' && second.joined)) {
