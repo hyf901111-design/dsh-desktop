@@ -1453,7 +1453,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const text=n.toLocaleString('zh-CN',n!==0&&Math.abs(n)<.001?{maximumSignificantDigits:4}:{maximumFractionDigits:6})
   return (signed&&n>0?'+':'')+text+(unit==='%'?unit:unit?' '+unit:'')
  }
- function differencePlot(group,s,deltas,describe,signed=true){
+ function differencePlot(group,s,deltas,describe,signed=true,format){
   const d=selected()
   const samples=deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
   const wide=deltas.length>60
@@ -1468,7 +1468,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    graph.style.setProperty('--zero',y(0)+'%')
    const axis=el(graph,'div','range')
    const tick=(value,signed=false)=>{
-    const exact=d.pairedSource&&pairAmount(d,value,'',signed)
+    const exact=format?format(value):d.pairedSource&&pairAmount(d,value,'',signed)
     return exact&&exact.length<=8?exact:fmt(value,signed)
    }
    if(high)el(axis,'span','',tick(high,signed))
@@ -2629,7 +2629,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='endpoints')drawChange(slot,observation,recipe==='endpoints: down',(a,b)=>changeWindow(from+a,from+b))
      else if(part==='slope')slope(slot,s)
      else if(part==='pair'&&angle==='angle-spread'&&allYears&&layout===defaults){
-      drawSpans(slot,observation,spans(d),(parent,values,label)=>differencePlot(parent,s,values,label,false),(a,b)=>{
+      drawSpans(slot,observation,spans(d),(parent,values,label,format)=>differencePlot(parent,s,values,label,false,format),(a,b)=>{
        person=a
        peer=b
        switchReading('analysis')

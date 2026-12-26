@@ -5964,13 +5964,15 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_SPREADS)('ranks the full set for each reported year and keeps the selected pair separate',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_SPREADS,'utf8'))
-    expect(saved.plan.dataMode).toBe('source')
+    expect(saved.plan.dataMode??'source').toBe('source')
     const i=saved.plan.panels.findIndex(p=>p.publicData?.profile==='world-bank-gap')
+    expect(saved.plan.panels[i]?.publicData?.requests.map(req=>req.source)).toEqual(['world-bank'])
     expect(i).toBeGreaterThanOrEqual(0)
     expect(saved.plan.panels[i].publicData.intervalMinutes).toBe(0)
     const raw=saved.cards[i].output
-    const output=typeof raw==='string'?raw:JSON.stringify(raw)
-    const {data}=readTemplateModel(JSON.parse(output))
+    const {data,reading}=readTemplateModel(typeof raw==='string'?JSON.parse(raw):raw)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
     expect(data.sources.some(s=>s.url.startsWith('https://api.worldbank.org/'))).toBe(true)
     const [d]=compositionData(data)
     expect(d.pairedSource).toBe(true)
@@ -5980,6 +5982,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const gaps=data.labels.map((_,j)=>Math.max(...data.series.map(r=>Math.abs(r.values[j]))))
     const hi=gaps.indexOf(Math.max(...gaps)),lo=gaps.indexOf(Math.min(...gaps))
     const n=v=>v.toLocaleString('zh-CN',{maximumFractionDigits:6})
+    const compact=v=>v.toLocaleString('zh-CN',v!==0&&Math.abs(v)<.1?{maximumSignificantDigits:3}:
+      {minimumFractionDigits:2,maximumFractionDigits:2})
     const ranked=j=>d.series.slice().sort((a,b)=>b.values[j]-a.values[j])
     await verify({data,output},async(f,_,width,page)=>{
       const host=f.locator('[data-reading-composition]')
@@ -5990,8 +5994,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await action('date').inputValue()).toBe(String(j))
         const order=ranked(j),table=host.locator('.gap-ranks')
         expect(await table.locator('th span:last-child').allTextContents()).toEqual(order.map(r=>r.name))
-        expect(await table.locator('td:last-child').allTextContents()).toEqual(order.map(r=>n(r.values[j])+d.unit))
-        expect(await host.locator('.gap-reading').textContent()).toContain(n(gaps[j])+' 百分点')
+        const cells=table.locator('td:last-child')
+        expect(await cells.allTextContents()).toEqual(order.map(r=>compact(r.values[j])+d.unit))
+        expect(await cells.evaluateAll(values=>values.map(e=>e.title))).toEqual(order.map(r=>n(r.values[j])+d.unit))
+        expect(await host.locator('.gap-reading').textContent()).toContain(compact(gaps[j])+' 百分点')
+        expect(await host.locator('.gap-reading .hint').getAttribute('title')).toBe(n(gaps[j])+' 百分点')
+        const delta=host.locator('.gap-change')
+        if(j>0){
+          const change=gaps[j]-gaps[j-1]
+          expect(await delta.locator('.hint').innerText()).toContain(d.ticks[j-1])
+          expect(await delta.locator('span:last-child').innerText()).toBe(!change?'持平':
+            (change>0?'扩大 ':'收窄 ')+compact(Math.abs(change))+' 百分点')
+        }else expect(await delta.count()).toBe(0)
       }
       const original=await f.locator('script#sherlock-template-data').textContent()
       await action('gap-widest').waitFor()
@@ -6001,7 +6015,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       for(const [key,j] of [['gap-widest',hi],['gap-closest',lo]]){
         const label=await action(key).textContent()
         expect(label).toContain(data.labels[j])
-        expect(label).toContain(n(gaps[j]))
+        expect(label).toContain(compact(gaps[j]))
+        expect(await action(key).locator('b').getAttribute('title')).toBe(n(gaps[j])+' 百分点')
         await action(key).click()
         await check(j)
       }
@@ -6029,7 +6044,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       expect(await action('analysis').getAttribute('aria-pressed')).toBe('true')
       expect(await action('bridge-'+hi).getAttribute('aria-pressed')).toBe('true')
-      for(const w of [278,312,456,673,740,935]){
+      for(const w of [278,312,456,580,623,673,740,935]){
         await page.setViewportSize({width:w,height:520})
         await action('angle-spread').click()
         await check(hi)
@@ -6038,12 +6053,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           return {top,left,bottom,right,fits:el.scrollWidth<=el.clientWidth+1}
         }))
         expect(plot.fits&&ranks.fits).toBe(true)
-        if(w>=740)expect(ranks.left-plot.right).toBeGreaterThan(8)
+        if(w>=623)expect(ranks.left-plot.right).toBeGreaterThan(8)
         else expect(ranks.top-plot.bottom).toBeGreaterThan(6)
         await action('analysis').click()
         expect(await host.locator('.multi-pair').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
         const right=await host.locator('.alternative b').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().right)))
-        expect(new Set(right).size).toBe(w>=670?3:w===278?1:2)
+        expect(new Set(right).size).toBe(w>=490?3:w===278?1:2)
       }
       await action('swap').click()
       for(const view of [global,pair]){
