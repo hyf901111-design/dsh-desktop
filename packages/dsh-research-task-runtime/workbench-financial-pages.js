@@ -1,5 +1,5 @@
 import { priceRequestContent } from './workbench-tabs.js'
-import { incomeWindow } from './workbench-income.js'
+import { incomeWindow } from './workbench-income-scope.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { openingMoveText, priceReference } from './workbench-price-reference.js'
 

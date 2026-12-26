@@ -4,7 +4,16 @@ import { priceReference } from '../packages/dsh-research-task-runtime/workbench-
 import { annualMovement, incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { financialPageScope } from '../packages/dsh-research-task-runtime/workbench-financial-pages.js'
 
-// This suite tests request language only. End-to-end checks use the user's
+it('keeps the shared composition path usable by the sandboxed preload',async()=>{
+ const {build}=await import('esbuild')
+ const {outputFiles}=await build({
+  entryPoints:['packages/dsh-research-task-runtime/workbench-composition.js'],
+  bundle:true,platform:'browser',format:'esm',write:false,logLevel:'silent',
+ })
+ expect(outputFiles).toHaveLength(1)
+})
+
+// Remaining tests cover request language only. End-to-end checks use the user's
 // authorized sources and their original records, never generated quotes.
 it('scopes identity checks to current price comparisons and rolling close studies',()=>{
  const compare='做个银行股行情工作台，盯招商银行、兴业银行的最新价相对今开的涨跌幅。'
