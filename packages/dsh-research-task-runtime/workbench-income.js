@@ -184,8 +184,10 @@ function separateFilings(group,symbol,years){
  for(const year of years){
   const end=year+'1231'
   const entry=group.find(item=>item.args?.params?.period===end)
-  if(!entry||!['1',1].includes(entry.args.params.report_type)||
-     !Array.isArray(entry.response?.records)||!entry.response.records.every(row=>row?.end_date===end))return
+  // A period lookup may omit the optional report type. As for a
+  // range, seriesFor must still verify the consolidated type on every
+  // source row, as well as the complete page, identity and filing date.
+  if(!entry||!Array.isArray(entry.response?.records)||!entry.response.records.every(row=>row?.end_date===end))return
   const filing=seriesFor(entry,symbol,[year])
   if(!filing)return
   rows.push(filing.rows[0])

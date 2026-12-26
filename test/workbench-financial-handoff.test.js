@@ -77,6 +77,49 @@ it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page requ
 })
 
 const numbered=process.env.EWORK_VERIFY_NUMBERED_REPORTS
+const separateReports=process.env.EWORK_VERIFY_SEPARATE_REPORTS
+it.runIf(separateReports&&numbered)('continues a live price request through its fixed report page before offering any quote-only shortcut',async()=>{
+ const {pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {request,records,reader,events,schemas}=receipt(separateReports)
+ const previous=receipt(numbered)
+ expect(previous.request).toBe(request)
+ expect(records).toHaveLength(13)
+ const first=records.slice(0,1)
+ const batch=events.slice(0,3)
+ expect(pricePlanningOffer(request,[batch[1]],first)).toBeUndefined()
+ const {registerFundHandoff}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const hooks=new Map(),handoff=registerFundHandoff({on:(k,v)=>{hooks.set(k,v);return()=>hooks.delete(k)}})
+ try{
+  const messages=[batch[0].data,batch[2].data.message]
+  const ready=statementDiscoveryContext({messages},schemas,request,reader,{
+   observed:first,events:batch.slice(1),reads:[batch[1]],messageId:batch[0].data.id,handoff,current:()=>true,
+  })
+  const queried=[]
+  for await(const e of hooks.get('llm/stream')(ready,()=>null))if(e.type==='block-end'&&e.block.type==='tool-call'){
+   expect(e.block.name).toBe(reader.name)
+   queried.push(e.block)
+  }
+  const issued=queried.map(v=>JSON.parse(v.arguments))
+  expect(issued).toHaveLength(3)
+  const tickers=first[0].response.records.map(v=>v.code+'.'+v.symbol.slice(0,2).toUpperCase())
+  expect(issued.map(q=>q.params.ts_code)).toEqual(tickers)
+  for(const query of issued){
+   const {params}=validateTushareQuery(query)
+   expect(params).toMatchObject({start_date:'20210101',end_date:'20251231',report_type:'1'})
+   expect(params.period).toBeUndefined()
+  }
+ }finally{handoff.dispose()}
+ // The real individual lookups omitted the optional filter. Every
+ // returned row, including duplicates, must prove its scope.
+ const annual=list=>financialPagesOffer(request,list,reader.name)?.views.find(v=>v.id==='income-ledger')
+ expect(records.slice(1).every(r=>!r.args.params.report_type&&r.response.records.every(v=>v.report_type==='1'))).toBe(true)
+ const rows=annual(records).artifact.rows
+ expect(rows).toHaveLength(12)
+ expect(rows).toEqual(annual(previous.records).artifact.rows)
+ expect(annual(records.slice(0,-1))).toBeUndefined()
+ expect(annual([...records,...records.slice(1)])).toBeUndefined()
+})
+
 const annualViews=process.env.EWORK_VERIFY_ANNUAL_VIEWS
 it.runIf(annualViews&&numbered)('keeps numeric years out of amounts and reconciles both annual chart shapes to the filings',async()=>{
  const {request,records}=receipt(numbered)

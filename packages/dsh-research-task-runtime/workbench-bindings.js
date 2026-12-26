@@ -669,6 +669,10 @@ export function priceDiscoveryContext(request,tools,raw){
 
 export function pricePlanningOffer(raw,reads,observed){
  if(!Array.isArray(reads)||reads.length>8)return
+ // Once the identities are verified, a quote-only proposal would
+ // preempt the pending income reader for the same issuers. Leave both
+ // pages together, including if the authorized reader is unavailable.
+ if(financialPageScope(raw))return
  let requested
  for(const event of reads){
   if(event.type!=='tool/call')return
