@@ -1,4 +1,5 @@
 import { ChoiceAudio, NumberAtPause } from './choice-audio'
+import { topicAssignment } from '../quick-command/table-request'
 import { reportedCommand } from './command-quotation'
 import { choiceRevision, devicePreview, holdRevision, type RevisionHold, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
@@ -44,6 +45,20 @@ function possibleRevision(text:string) {
   return plain.length<=96&&!withdrawnRequest(plain)&&
     !/别|不要|不必|不用|不想|先不|没让|稍等|等下|暂停|打住|停一|算了|取消|撤回|说|转述|有人|如果|假如|切换|换成|改成|发给|提交|支付|密码|授权|点击|删除|写入|输入/u.test(plain)&&
     !/不对/u.test(plain.replace(/对不对/gu,''))
+}
+
+// Bare 看表呢 can be a question, or a location followed by 把 and a
+// batch of edits. Keep subsequent audio local until the complete topic,
+// axis, names and values are all present on the original sheet.
+const tableTopic = /^(看(?:这张)?表)格?呢[,，]?$/u
+function continuesTopic(lead: string, text: string) {
+  const parts = /^(看(?:这张)?表)格?呢[,，]?([把将].*)?$/u.exec(text.replace(/ /gu, ''))
+  return parts?.[1] === lead && !veto.test(parts[2] ?? '') && !withdrawnRequest(text)
+}
+function topicProof(lead: string, text: string) {
+  if (!continuesTopic(lead, text)) return
+  const topic = topicAssignment(text)
+  if (topic && 'framed' in topic && topic.framed) return JSON.stringify(topic.plan)
 }
 
 function extendedRole(words: string) {
@@ -169,7 +184,7 @@ function writeReady(stream: HostedCommandStream, frames: Uint8Array[]) {
   else for (const frame of frames) stream.write(frame)
 }
 
-export type CommandAdmission = (text: string, scope?: 'recent-board-edit') => boolean
+export type CommandAdmission = (text: string, scope?: 'recent-board-edit' | 'sheet-topic') => boolean
 
 export class CommandVoice {
   private readonly sockets = new Set<HostedCommandStream>()
@@ -190,6 +205,7 @@ export class CommandVoice {
   private questionHeld = false
   private listQuestion?: string
   private assignmentTail?: string
+  private tableLead?: string
   private changedPrefix = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
@@ -271,6 +287,11 @@ export class CommandVoice {
       return false
     }
     if (!text.startsWith(this.prefix)) this.changedPrefix = true
+    if (this.tableLead && !continuesTopic(this.tableLead, text)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
     const pending = pendingListAssignment(this.prefix,text)
     this.prefix = text
     this.choice?.observe('local', text)
@@ -346,7 +367,7 @@ export class CommandVoice {
   }
 
   review(witness: string, peer: string, tail?: Uint8Array) {
-    if (this.assignmentTail) return this.reset(true)
+    if (this.assignmentTail || this.tableLead) return this.reset(true)
     const named = namedListProof(witness,true)
     if (this.listQuestion || named) {
       if (!named || (this.listQuestion && !named.startsWith('named:' + this.listQuestion)) ||
@@ -453,7 +474,7 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if(this.questionHeld || this.listQuestion || this.assignmentTail){
+    if(this.questionHeld || this.listQuestion || this.assignmentTail || this.tableLead){
       this.held=true
       return
     }
@@ -477,6 +498,12 @@ export class CommandVoice {
           pendingGuideQualifier(this.prefix) ||
           !vetoTail(this.prefix, true)
         ) {
+          this.held = true
+          return
+        }
+        const lead = tableTopic.exec(this.prefix.replace(/ /gu,''))?.[1]
+        if (lead && !this.reading && !this.guard && !this.guideHold && !this.vetoed) {
+          this.tableLead = lead
           this.held = true
           return
         }
@@ -516,6 +543,15 @@ export class CommandVoice {
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
+    const lead = this.tableLead
+    const sheet = lead && topicProof(lead, finalText)
+    if (lead && (!sheet || sheet !== topicProof(lead, this.prefix) || !this.ended ||
+        !this.current || this.current.closed || this.reading || this.questionHeld || this.guideHold ||
+        this.guard || this.listQuestion || this.assignmentTail || this.revision || this.proof ||
+        !this.canStream(finalText, 'sheet-topic'))) {
+      this.reset(true)
+      return async () => ''
+    }
     if (this.assignmentTail && (listAssignmentKey(this.prefix,true) !== this.assignmentTail ||
         listAssignmentKey(finalText) !== this.assignmentTail ||
         !this.ended || !this.current || this.current.closed || !this.canStream(finalText))) {
@@ -592,12 +628,13 @@ export class CommandVoice {
       evidence = this.directions
     const assignment = this.assignmentTail
     const lateEight = this.numberAtPause.conflict(finalText)
-    if (held && (!finalText || (!assignment && vetoTail(finalText)) || !this.canStream(finalText))) stream?.cancel()
+    if (held && (!finalText || (!assignment && !sheet && vetoTail(finalText)) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     if (valid && choice && stream && !stream.closed) this.choice = undefined
     this.reset()
     if (!valid) return
     const verified = (text?: string) => {
+      if (lead && (!text || topicProof(lead, text) !== sheet)) return ''
       if (assignment && (!text || listAssignmentKey(text) !== assignment)) return ''
       if (attribution.reported || (text && reportedCommand(text))) return ''
       return proof && (!text || sceneProof(text) !== proof) ? '' : text
@@ -685,6 +722,7 @@ export class CommandVoice {
     this.questionHeld = false
     this.listQuestion = undefined
     this.assignmentTail = undefined
+    this.tableLead = undefined
     this.changedPrefix = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()

@@ -6095,3 +6095,47 @@ it('guards parallel slide assignments across the native caution boundary includi
     }
   }
 })
+
+it('keeps a tentative table topic local until both named rows and the original sheet are confirmed', async()=>{
+  for(const variant of ['same','changed value','lost opener','question','withdrawal','one row','switch']){
+    const binding={mode:'spreadsheet',sessionId:'talk',ownerAccountId:'qa',generation:'work'}
+    let current=binding
+    const run=vi.fn(async (_input:any)=>'Done')
+    const f=commandCapture({workspace:{current:()=>current,run}})
+    try{
+      const axis=Math.random()<.5?'行':'列'
+      const a=20+Math.floor(Math.random()*60),b=a+11
+      const body='把南区这'+axis+'的签收量改成'+a+'北区改成'+b
+      const full='看表格呢'+body
+      startPhrase(f,'看表')
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      for(const text of ['看表呢','看表格呢','看表格呢把',full]){
+        f.emit({type:'partial',text})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      }
+      if(variant==='withdrawal')f.emit({type:'partial',text:full+'等一下别改'})
+      if(variant==='question')f.emit({type:'partial',text:full+'吗？'})
+      if(variant==='switch')current={...binding,sessionId:'another'}
+      await new Promise(r=>setTimeout(r,20))
+      expect(stream.frames).toHaveLength(1)
+      pause(f,variant==='lost opener'?body:variant==='one row'?full.split('北区')[0]!:full)
+      if(variant==='same'||variant==='changed value'){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        expect(stream.frames.reduce((sum,frame)=>sum+frame.length,0)).toBe(5*3200+600)
+        const text=full.replace('呢','呢，').replace('北区','，北区')+'。'
+        stream.receive({type:'final',text:variant==='same'?text:text.replace(String(b),String(b+2))})
+      }
+      if(variant==='same'){
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:full})
+        expect(run.mock.calls[0]![0].readOnly).not.toBe(true)
+      }else{
+        await new Promise(r=>setTimeout(r,60))
+        expect(run,variant).not.toHaveBeenCalled()
+        if(variant!=='changed value')expect(stream.frames,variant).toHaveLength(1)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})

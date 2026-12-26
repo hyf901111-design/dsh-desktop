@@ -253,8 +253,9 @@ export class CommandController {
       (event, transcribe) => this.receive(request, event, transcribe),
       (text, scope) =>
         this.utterance !== 'cancelled' &&
-        (!scope || (scope === 'recent-board-edit' && !!this.clientUI && !!this.workspace && !!this.execution.clientFocused?.() &&
-          !this.editorAtSpeech?.office && this.editorAtSpeech?.binding?.mode === 'research' &&
+        (!scope || (!!this.workspace && !!this.execution.clientFocused?.() && !this.editorAtSpeech?.office &&
+          ((scope === 'recent-board-edit' && !!this.clientUI && this.editorAtSpeech?.binding?.mode === 'research') ||
+           (scope === 'sheet-topic' && this.editorAtSpeech?.binding?.mode === 'spreadsheet')) &&
           sameBinding(this.editorAtSpeech.binding, this.workspace.current()) &&
           !this.activeWork && !this.pending.length && !this.task && !this.recognition?.count)) &&
         !this.game.active &&
