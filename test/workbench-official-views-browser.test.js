@@ -85,6 +85,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },30000)
 
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('keeps a live price ranking and a fixed annual margin on one page with the same real subjects',async()=>{
+    const {observed,reader,companies}=await pairedEvidence()
+    const {financialPagesOffer,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const rows=companies.join('、')
+    const request='做个能每天打开看的汽车行业工作台，'+rows+'放在同一页。上面一眼看出最新价相对昨收变化最大的是谁，能点开核对报价时间和昨收。下面比较三家 2020 至 2024 年的年报归母净利率，想切换年份看差距和原始金额。行情自动更新，年报就用当时披露的数字，不用重复拉取。'
+    const get=(s,list=observed)=>financialPagesOffer(s,list,reader)?.suggestion?.pagesPlan
+    const plan=get(request)
+    expect(plan?.panels.map(p=>p.binding)).toEqual(['equity-prices','income-ledger'])
+    expect(plan.tabs).toBeUndefined()
+    expect(plan.panels.every(p=>p.layout==='wide')).toBe(true)
+    const {panels}=validateWorkbench({...expandWorkbenchBindings(plan,request,observed,reader),originalRequest:request,requestId:'stock-filing'})
+    const [prices,filings]=panels
+    expect(prices.publicData.intervalMinutes).toBe(1)
+    expect(filings.publicData).toBeUndefined()
+    expect(filings.artifact.rows).toHaveLength(companies.length*5)
+    expect(panelTimeScope(request,prices.prompt)).toBe('tracking')
+    expect(panelTimeScope(request,filings.prompt)).toBe('fixed')
+    expect(panelComposition(prices,request,panels).rows).toEqual(['ratio: 2/4 change abs'])
+    const study=panelComposition(filings,request,panels)
+    expect(study.rows).toEqual(['ledger'])
+    expect(compositionData(filings.artifact)[study.metric].name).toBe('归母净利率')
+    expect(get(request,observed.slice(1))).toBeUndefined()
+    expect(get(request,observed.slice(0,-1))).toBeUndefined()
+    for(const other of [
+      request.replace('三家','两家'),request.replace('行情自动更新','行情也只看一次'),
+      request.replace('年报归母','半年报归母'),request.replace('最新价','股价差额和最新价'),
+      request.replace('一眼看出','只看港股，'),request.replace(rows,rows+'、宁德时代'),
+      request+'整个看板不要更新。',request+'第三行还要成交量。',request+'另外看现金流。',request+'再加走势。',
+    ])expect(get(other),other).toBeUndefined()
+    const reversed='研究看板。上方对比'+rows+'2020年至2024年年报的营业收入和归母净利率，切换年份核对披露日，年报不更新。下方跟踪'+rows+'的最新价相对今开的涨跌幅。'
+    expect(get(reversed)?.panels.map(p=>p.binding)).toEqual(['income-ledger','equity-prices'])
+    const split=reversed.replace('上方','第一页').replace('下方','第二页')
+    expect(get(split)?.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+  })
+
   it.runIf(process.env.EWORK_VERIFY_RELEASE_ACTIVITY)('pairs repository activity with release dates only for the same verified GitHub project',async()=>{
     const batch=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RELEASE_ACTIVITY,'utf8'))
     const repos=batch.filter(v=>v.args.source==='github-repo').map(v=>JSON.parse(v.args.parameters_json).repo)

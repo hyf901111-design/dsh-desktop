@@ -6,6 +6,7 @@ import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
+import {financialPageScope} from './workbench-financial-pages.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
@@ -390,8 +391,10 @@ function compositionPlan(panel,request,neighbors){
    // A question about a gap has a specific subject, which need not
    // be the first numeric column in the filing.
    const margin=/(归母|合并)?净利(?:润)?率(?:各自|分别|之间|的)?(?:相差|差距|差多少|差值|高出|高于|高低|低于|比较)|(?:比较|对比|关注|先看|重点看)(?:两家|两者|各自)?的?(归母|合并)?净利(?:润)?率/u.exec(request)
-   const field=(margin?.[1]||margin?.[2])==='归母'?'归母净利率':'净利率'
-   const metric=margin&&!/(?:无需|不需要|不要|不用|别)(?:再|单独)?(?:比较|对比|看|关注)?(?:归母|合并)?净利(?:润)?率/u.test(request)?
+   const parentGap=!margin&&/归母净利(?:润)?率/u.test(request)&&/(?:[差落][距值]|差多少|相差)/u.test(request)&&
+     !/净利润?(?:额|差额)|合并净利(?:润)?率|(?:营业收入|营收)(?:的)?(?:相差|差值|差距)/u.test(request)
+   const field=(margin?.[1]||margin?.[2])==='归母'||parentGap?'归母净利率':'净利率'
+   const metric=(margin||parentGap)&&!/(?:无需|不需要|不要|不用|别)(?:再|单独)?(?:比较|对比|看|关注)?(?:归母|合并)?净利(?:润)?率/u.test(request)?
     metrics.findIndex(m=>m.name===field&&m.unit==='%'):-1
    return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed',...(metric>0?{metric}:{})}
   }
@@ -552,6 +555,12 @@ export function requestsWindow(request){
 export function panelComposition(panel,request,neighbors){
  // Paired releases and curves have date-specific navigation in the table reader.
  if(panel.type==='market'&&['github-releases','github-release-activity','treasury-curve'].includes(panel.publicData?.profile))return
+ // Resolve the basis and the first filing metric in their own section.
+ // “原始金额” belongs to the filing and cannot cancel a price movement.
+ if(neighbors?.length===2&&neighbors.some(p=>p.publicData?.profile==='equity-prices')){
+  const pair=financialPageScope(request)
+  if(pair)request=panel.publicData?.profile==='equity-prices'?pair.prices:pair.statements
+ }
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){

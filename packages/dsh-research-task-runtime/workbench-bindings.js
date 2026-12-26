@@ -681,8 +681,8 @@ export function financialPagesOffer(raw,observed,tool){
  if(!pages||!eligibleText(pages.statements))return
  const {prices,statements,priceIndex}=pages
  const window=incomeWindow(statements)
- const hint='按用户指定的两页分别取数。行情页只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
-  '年报页明确说这几家公司时，只复用价格页已核实且数量相符的完整名单。若年报页有行情页未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
+ const hint=(pages.stacked?'两张宽卡放在同一页，上下排列。':'按用户指定的两页分别取数。')+'行情只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
+  '年报部分明确说这几家公司时，只复用行情中已核实且数量相符的完整名单。若年报有行情中未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
  if(!observed?.length)return {views:[],hint}
  if(observed.some(e=>e.tool!==tool&&e.tool!=='public_data_query'||e.tool===tool&&e.args?.api_name!=='income'||
   e.tool==='public_data_query'&&e.args?.source!=='tencent-quotes'))return
@@ -702,9 +702,9 @@ export function financialPagesOffer(raw,observed,tool){
  const pagesPlan={
   title:labels.join('与'),
   panels:views.map((v,i)=>({type:v.type,binding:v.id,title:titles[i],layout:'wide'})),
-  tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))
+  ...(!pages.stacked&&{tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))})
  }
- return {views,hint:'两页均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
+ return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
 }
 
 // A planner may describe the two source tables without using a binding.
@@ -719,7 +719,7 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
  const offer=financialPagesOffer(raw,observed,reader)
  const plan=offer?.suggestion?.pagesPlan
  const quote=offer?.views.findIndex(v=>v.id==='equity-prices')
- if(!plan||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
+ if(!plan?.tabs||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
  for(const [i,p] of args.panels.entries()){
   const tab=args.tabs[i]
   if(!isDeepStrictEqual(tab?.panelIndexes,[i])||Object.keys(tab).some(k=>!['name','panelIndexes'].includes(k))||
@@ -1669,10 +1669,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan
- const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages)
- if(pages&&!choice)note+='\n若已覆盖全部要求，按下列顺序各页一个面板，省略 compose。'+JSON.stringify(pages)
+ const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages?.tabs)
+ const placement=pages?.tabs?'按需求顺序各页只放对应组件':'在同一页按顺序上下放置两张宽卡，不传 tabs'
+ if(pages&&!choice)note+='\n若已覆盖全部要求，'+placement+'，省略 compose。'+JSON.stringify(pages)
  if(pages&&choice)return {...request,tools:choice.slice(0,1),system:[request.system,note,offer,
-  '现在调用一次 research_workbench_create，按需求顺序各页只放对应组件，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
+  '现在调用一次 research_workbench_create，'+placement+'，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
   JSON.stringify(pages)
  ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for
