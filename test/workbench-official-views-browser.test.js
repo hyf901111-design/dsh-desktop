@@ -1708,6 +1708,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  // Reopen the real comparison with and without a leading ordinal. Neither
+  // the field order nor the number format is inferred from screen position.
+  it.runIf(process.env.EWORK_VERIFY_RANK_FIELDS)('groups identifiers apart from aligned original amounts in a saved ranking',async()=>{
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_RANK_FIELDS)){
+      const board=JSON.parse(readFileSync(file,'utf8'))
+      expect(board.plan.dataMode).not.toBe('simulated')
+      const raw=board.cards[0].output
+      const artifact=typeof raw==='string'?JSON.parse(raw):raw
+      const {data}=readTemplateModel(artifact)
+      expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
+      const measures=compositionData(data)
+      const subject=measures[0].ranking?.subject??0
+      await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        await host.locator('[data-key="angle-rank"]').click()
+        const row=host.locator('button.row').nth(1)
+        await row.click()
+        const who=await host.locator('.details strong').textContent()
+        const selected=data.rows.find(r=>r[subject]===who)
+        const context=data.columns.flatMap((label,i)=>/代码|交易日/u.test(label)?[i]:[])
+        const facts=data.columns.flatMap((label,i)=>i&&i!==subject&&!context.includes(i)?[i]:[])
+        const meta=host.locator('.scalar-context'),detail=host.locator('.scalar-facts')
+        expect(await meta.locator('dd').allTextContents()).toEqual(context.map(i=>String(selected[i])))
+        expect(await detail.locator('dt').allTextContents()).toEqual(facts.map(i=>data.columns[i]))
+        expect(await detail.locator('dd').allTextContents()).toEqual(facts.map(i=>String(selected[i])))
+        const active=Number(await host.locator('[data-key="measure"]').inputValue())
+        expect(await detail.locator('.measured dt').textContent()).toBe(data.columns[measures[active].column])
+        for(const w of [width,258,354,411,538,736,832,1097]){
+          await page.setViewportSize({width:w,height:631})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          const layout=await detail.evaluate(el=>{
+            const cells=[...el.children].map(col=>{
+              const name=col.querySelector('dt').getBoundingClientRect()
+              const n=col.querySelector('dd').getBoundingClientRect()
+              return {row:col.offsetTop,y:n.top,gap:n.top-name.bottom,align:Math.abs(n.left-name.left),
+                clip:col.scrollWidth-col.clientWidth,rule:getComputedStyle(col,'::before').borderInlineStartWidth}
+            })
+            return {rule:getComputedStyle(el).borderTopWidth,overflow:document.documentElement.scrollWidth-innerWidth,cells}
+          })
+          expect(layout.rule).toBe('1px')
+          expect(layout.overflow).toBeLessThanOrEqual(1)
+          for(const cell of layout.cells){
+            expect(cell.align).toBeLessThan(1)
+            expect(cell.gap).toBeGreaterThanOrEqual(2.9)
+            expect(cell.clip).toBeLessThanOrEqual(1)
+            expect(cell.rule).toBe('1px')
+            expect(layout.cells.filter(c=>c.row===cell.row).every(c=>Math.abs(c.y-cell.y)<1)).toBe(true)
+          }
+        }
+        const other=measures.findIndex(m=>m.column!==measures[active].column)
+        await host.locator('[data-key="measure"]').selectOption(String(other))
+        expect(await detail.locator('.measured dt').textContent()).toBe(data.columns[measures[other].column])
+      })
+    }
+  },45000)
+
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
   async function observation(text,title,inspect){

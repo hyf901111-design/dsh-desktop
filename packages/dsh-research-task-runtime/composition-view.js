@@ -353,13 +353,6 @@ ${editorStyle}
  .rank-totals .answer{grid-template-columns:fit-content(58%) minmax(0,1fr);column-gap:11px}
 }
 .rank-board .details{padding-left:9px}
-.rank-board .details .record{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:7px 16px;margin:4px 0 0;padding-top:7px;border-top:1px solid var(--rule)}
-@container reading (min-width:200px) and (max-width:515px){
- .rank-board .details .record:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:11px}
-}
-.rank-board .record>div{display:grid;grid-template-rows:subgrid;grid-row:span 2;row-gap:2px}
-.rank-board .record dt{padding-right:5px;text-wrap:balance}
-.rank-board .record dd{margin-top:0;font-weight:550}
 @container reading (min-width:796px){
  .rank-board{grid-template-columns:clamp(184px,23cqi,264px) minmax(0,1fr);column-gap:16px}
  .rank-board>*{grid-column:1/-1}
@@ -471,6 +464,31 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .source-values dt{color:var(--muted);font-size:12px}
 .source-values dd{margin-top:2px;font-weight:520}
 .source-values .measured dd{font-weight:650;color:var(--action)}
+.details:has(>.scalar-facts){row-gap:5px}
+.record.scalar-context{margin:0;gap:3px 16px;font-size:12px}
+.scalar-context>div{display:flex;flex-wrap:wrap;gap:0 6px}
+.scalar-context dd{font-variant-numeric:tabular-nums}
+.record.scalar-facts{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));
+ column-gap:18px;row-gap:9px;margin:3px 0 1px;padding-top:8px;border-top:1px solid var(--rule);
+ overflow:clip;font-variant-numeric:tabular-nums
+}
+.scalar-facts>div{
+ position:relative;display:grid;grid-template-rows:subgrid;grid-row:span 2;row-gap:3px;min-width:0;
+ overflow-wrap:anywhere;line-height:1.38
+}
+.scalar-facts>div::before{
+ content:'';position:absolute;inset-block:1px;inset-inline-start:-10px;border-inline-start:1px solid var(--rule)
+}
+.scalar-facts dt{text-wrap:balance;align-self:end}
+.scalar-facts dd{font-weight:550}
+.scalar-facts .measured dd{font-weight:650;color:var(--action)}
+@container reading (min-width:360px) and (max-width:763px){
+ .record.scalar-facts:has(>div:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container reading (min-width:245px) and (max-width:515px){
+ .record.scalar-facts:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @container (max-width:305px){
  .switches{margin-inline-start:0}
  .pair{grid-template-columns:1fr auto;gap:8px}
@@ -1858,12 +1876,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(!chart){
    const record=sourceRow(person)
    if(!record){el(box,'span','hint','缺少该期记录');return}
-   const meta=d.ledger&&el(box,'dl','record source-meta')
-   const dl=el(box,'dl',d.ledger?'record source-values':'record')
+   // A pre-ranked row starts with a rank. Its subject is already
+   // the selected title. Keep identifiers and timestamps above the
+   // comparable fields, preserving source values and column order.
+   const context=d.ledger?[d.ledger.when,d.ledger.code,...d.ledger.metadata]:data.columns.flatMap((name,i)=>i&&i!==d.column&&
+    /^(?:(?:基金|股票|证券|产品)?代码|交易日(?:期)?|数据日期|报告期|公告日期|日期|date|ticker|symbol)$/iu.test(name)?[i]:[])
+   const meta=context.length&&el(box,'dl',d.ledger?'record source-meta':'record scalar-context')
+   const dl=el(box,'dl',d.ledger?'record source-values':'record scalar-facts')
    record.forEach((v,i)=>{
-    if(!i)return
-    const label=meta&&(i===d.ledger.when||i===d.ledger.code||d.ledger.metadata.includes(i))
-    const term=el(label?meta:dl,'div',d.ledger&&i===d.column?'measured':'')
+    if(!i||d.ranking&&i===d.ranking.subject&&v===r.name)return
+    const label=context.includes(i)
+    const term=el(label?meta:dl,'div',i===d.column?'measured':'')
     el(term,'dt','hint',data.columns[i])
     el(term,'dd','',d.ledger?exact(v):v??'—')
    })
