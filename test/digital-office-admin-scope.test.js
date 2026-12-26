@@ -46,6 +46,7 @@ it('41 个工位的椅子与 3D 人物朝向一致，侧向桌牌保持正读并
 it.each([
   ['餐厅', ['m2']],
   ['方达剧院', []],
+  ['图书馆', ['m2']],
 ])('从跟随数字富凯改为指定成员时，%s沿用当前名单，只有点击全选才加入全部可用成员', (venue, selected) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const data = {
