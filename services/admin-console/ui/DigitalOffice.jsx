@@ -243,7 +243,9 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
   const total = arrange(area, data.members, parent).length
   const close = () => setDialog('')
   return <div className="office-page">
-    <Header title="数字易方达" description={data.organization.name + ' · 按名单预留座位，分身只在成员本人选择的场景出现。'}>
+    <Header title="数字易方达" description={data.organization.name + ' · ' + (office
+      ? '数字富凯仅显示易方达成员。分身前往其他场景时保留原工位。'
+      : '按名单预留座位，分身只在成员本人选择的场景出现。')}>
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}
       {office && !active && !draft && <Button onClick={() => setDialog('activate')} disabled={resource.loading}>设为当前办公区</Button>}
       <Button className="primary" disabled={!draft || stale || resource.loading} onClick={() => setDialog('save')}>保存配置</Button>

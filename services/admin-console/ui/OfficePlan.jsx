@@ -1,13 +1,20 @@
 import React, {useLayoutEffect, useRef} from 'react'
+import { desks } from '../../../packages/digital-efund/src/layout'
 import { deskLabel, officeRows } from '../../../packages/digital-efund/tools/seating.mjs'
 
 // The plan and 3D scene share the physical row order. The last four desks
 // line up with the window bank, leaving room for the copier and orchids.
 const columns = [292, 362, 477, 547, 617, 687]
 const rowY = [165, 206, 283, 324, 401, 442, 506]
-const offices = officeRows.flatMap((row, r) => row.map((id, col) => ({
-  id, x:columns[columns.length - row.length + col], y:rowY[r], reverse:r % 2, shape:'desk',
-})))
+const headings = new Map(desks.map(desk => [desk.id, desk.yaw]))
+const offices = officeRows.flatMap((row, r) => row.map((id, col) => {
+  const yaw = headings.get(id)
+  const x = columns[columns.length - row.length + col]
+  // Keep the aisle-end desk against the divider, with its chair to the
+  // left. Shift the extra depth away from the opposite row.
+  if (yaw === Math.PI / 2) return {id, x:x+6, y:rowY[r]+(r%2 ? 8 : -8), shape:'side'}
+  return {id, x, y:rowY[r], reverse:yaw === Math.PI, shape:'desk'}
+}))
 offices.push({id:'director', x:467, y:72})
 
 export function Plant({ x, y }) {
@@ -85,12 +92,14 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
         const owner = members.get(seat?.memberId)
         const code = deskLabel(id)
         const cinema = shape === 'cinema'
-        const size = cinema ? 60 : shape === 'desk' ? 64 : 74
+        const side = shape === 'side'
+        const size = side ? 44 : cinema ? 60 : shape === 'desk' ? 64 : 74
+        const height = side ? 52 : 36
         const name = owner ? owner.displayName || owner.username : ''
-        const limit = size < 74 ? 4 : 5
+        const limit = side ? 3 : size < 74 ? 4 : 5
         const short = [...name].length > limit ? [...name].slice(0,limit-1).join('') + '…' : name
         const status = seat ? seat.fixed ? '固定' : '自动' : '空位'
-        const title = [code, owner?.name, owner?.username, status].filter(Boolean).join(' · ')
+        const title = [code, owner?.name, owner?.username, status, side && '朝右侧窗户'].filter(Boolean).join(' · ')
         return <g key={id} transform={'translate(' + x + ' ' + y + ')'} tabIndex="0" role="button"
           className="office-desk" data-kind={seat ? seat.fixed ? 'fixed' : 'auto' : 'empty'}
           aria-label={title} aria-pressed={selected === id} onClick={() => onPick(id)}
@@ -99,11 +108,11 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
           }}>
           <title>{title}</title>
           {cinema ? <path className="office-chair" d="M-32-8Q-35-8-33 5L-31 19Q-30 25-19 25H19Q30 25 31 19L33 5Q35-8 32-8Z"/>
-            : shape === 'rail' ? <rect className="office-chair" x="-45" y="-12" width="10" height="24" rx="5"/>
+            : side || shape === 'rail' ? <rect className="office-chair" x={side ? -size/2-10 : -45} y="-12" width="10" height="24" rx="5"/>
             : <rect className="office-chair" x="-12" y={reverse ? 18 : -28} width="24" height="10" rx="5"/>}
-          <rect className="office-top" x={-size/2} y="-18" width={size} height="36" rx={cinema ? 9 : 6}/>
+          <rect className="office-top" x={-size/2} y={-height/2} width={size} height={height} rx={cinema ? 9 : 6}/>
           <text x="0" y={name ? -4 : 5} textAnchor="middle" fontSize={name ? 11 : 13}>{code}</text>
-          {seat?.fixed && <circle cx={size/2-7} cy="-10" r={cinema ? 2 : 3} fill="currentColor"/>}
+          {seat?.fixed && <circle cx={size/2-7} cy={8-height/2} r={cinema ? 2 : 3} fill="currentColor"/>}
           {name && <text x="0" y="11" fontSize="13" fontWeight="500" textAnchor="middle">{short}</text>}
         </g>
       })}

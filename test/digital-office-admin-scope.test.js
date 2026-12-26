@@ -4,7 +4,44 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { DigitalOffice } from '../services/admin-console/ui/DigitalOffice.jsx'
 import * as api from '../services/admin-console/ui/api.js'
-import { emptyArea } from '../packages/digital-efund/tools/seating.mjs'
+import { deskLabel, emptyArea } from '../packages/digital-efund/tools/seating.mjs'
+import { desks } from '../packages/digital-efund/src/layout.ts'
+import { OfficePlan } from '../services/admin-console/ui/OfficePlan.jsx'
+
+it('41 个工位的椅子与 3D 人物朝向一致，侧向桌牌保持正读并且可点选', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const rootEl = document.createElement('div')
+  const root = createRoot(rootEl)
+  const onPick = vi.fn()
+  const sideways = desks.filter(d => d.yaw === Math.PI / 2)
+  const seats = sideways.map(({id}) => ({deskId:id,memberId:id,fixed:true}))
+  const members = new Map(sideways.map(({id}) => [id,{name:'测试成员的数字分身',displayName:'测试成员'}]))
+  try {
+    React.act(() => root.render(React.createElement(OfficePlan,{members,seats,onPick,selected:'d5'})))
+    const places = [...rootEl.querySelectorAll('.office-desk')]
+    expect(places).toHaveLength(41)
+    expect(sideways.map(d=>deskLabel(d.id))).toEqual(['A06','B01','C06'])
+    const midpoint = (rect,axis) => Number(rect.getAttribute(axis)) +
+      Number(rect.getAttribute(axis === 'x' ? 'width' : 'height'))/2
+    for (const {id,yaw} of desks) {
+      const g = places.find(el => el.querySelector('text').textContent === deskLabel(id))
+      const chair = g.querySelector('.office-chair'), top = g.querySelector('.office-top')
+      const dx = midpoint(top,'x')-midpoint(chair,'x'), dz = midpoint(top,'y')-midpoint(chair,'y')
+      expect(Math.sin(yaw),id).toBeCloseTo(dx/Math.hypot(dx,dz))
+      expect(Math.cos(yaw),id).toBeCloseTo(dz/Math.hypot(dx,dz))
+      if (yaw === Math.PI / 2) {
+        expect(Number(top.getAttribute('height'))).toBeGreaterThan(Number(top.getAttribute('width')))
+        expect(g.getAttribute('transform')).not.toContain('rotate')
+        expect(g.getAttribute('aria-label')).toContain('测试成员的数字分身')
+        React.act(()=>chair.dispatchEvent(new MouseEvent('click',{bubbles:true})))
+        expect(onPick).toHaveBeenLastCalledWith(id)
+      }
+    }
+  } finally {
+    React.act(()=>root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
 
 it.each([
   ['餐厅', ['m2']],
@@ -67,6 +104,7 @@ it('切换组织先确认放弃未保存的修改，独立读取同名办公区�
   try {
     React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef})))
     expect(container.textContent).toContain('已选数字富凯')
+    expect(container.textContent).toContain('数字富凯仅显示易方达成员')
     React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='显示范围 · 1').click())
     React.act(()=> container.querySelector('[aria-label="显示 成员甲"]').click())
     expect(dirtyRef.current).toBe(true)
