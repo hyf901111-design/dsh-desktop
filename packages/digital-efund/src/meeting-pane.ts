@@ -5,10 +5,10 @@ import { chatTurn, control, discussion, done, noDiscussion, type MeetingControl,
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
-import { inRestaurant } from './venue-switch'
+import { placeName } from './venue-switch'
 
-const groupName = () => inRestaurant() ? '门店群聊' : '办公室群聊'
-const backLabel = () => inRestaurant() ? '回到门店' : '回到办公室'
+const groupName = () => placeName() + '群聊'
+const backLabel = () => '回到' + placeName()
 const get = (id: string) => document.getElementById(id)!
 export type PaneState = {
   job?: Task

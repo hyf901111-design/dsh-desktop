@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { inRestaurant } from './venue-switch'
+import { placeName } from './venue-switch'
 import type { OfficeCamera } from './visit'
 import type { makeStaff } from './actors'
 import type { Speech } from './quick-chat'
@@ -69,7 +69,7 @@ export class SpeechBubble {
     el.querySelector('span')!.textContent = excerpt
     el.dataset.kind = speech.kind
     const pause = /[。！？…!?.,，；：]$/.test(excerpt) ? '' : '。'
-    const conversation = inRestaurant() ? '查看门店对话' : '查看办公室对话'
+    const conversation = '查看' + placeName() + '对话'
     const action = speech.live ? (speech.peer ? '查看单聊记录' : conversation) : '查看与' + speech.name + '的单聊'
     el.setAttribute('aria-label', speech.name + '，' + excerpt + pause + action)
     el.title = action

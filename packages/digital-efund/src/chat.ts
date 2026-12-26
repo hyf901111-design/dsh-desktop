@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { inRestaurant, meetingZone } from './venue-switch'
+import { placeName, meetingZone } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { capacity, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -484,14 +484,14 @@ export function mountChat(
       html = '',
       tools = ''
     if (!state) {
-      title = inRestaurant() ? '门店预览' : '办公室预览'
+      title = placeName() + '预览'
       html = desktop
         ? '<p>使用当前 EWork 账号连接主智能体。</p>' + button('login', '重新连接', 'primary')
         : hosted
           ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
           : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
     } else if (view === 'list') {
-      title = handoff ? '选择复核人' : desktop ? (inRestaurant() ? '门店成员' : '办公室成员') : esc(state.organization) + ' · ' + count + ' 位主智能体'
+      title = handoff ? '选择复核人' : desktop ? placeName() + '成员' : esc(state.organization) + ' · ' + count + ' 位主智能体'
       tools = desktop ? '' : button('refresh', '刷新')
       const members = state.agents
         .map(
@@ -1373,6 +1373,13 @@ export function mountChat(
       } else messages.set(all, value)
     },
     locate,
+    showOwner() {
+      if (!state) return
+      const index=state.agents.findIndex(p=>p.mine)
+      if(index<0)return
+      page = Math.floor(index / capacity)
+      updateStage()
+    },
     showTeam() {
       select(all, true)
     },

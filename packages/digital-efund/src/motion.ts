@@ -60,13 +60,15 @@ export function animate(
   const meal = p.place.activity === 'dine' ? effort : 0
   const counter = p.place.activity === 'pickup'
   const kiosk = p.place.activity === 'order' ? effort : 0
-  const work = kind === 'work' && !meal ? effort : 0
+  const watching = p.place.activity === 'watch' ? effort : 0
+  const work = kind === 'work' && !meal && !watching ? effort : 0
   const talk =
     kind === 'meeting' ||
     (!counter && actor.conversing && (kind === 'visit' || kind === 'welcome')) ||
     kind === 'present'
   const speaking =
     voicing ||
+    (watching > 0 && speaker === actor) ||
     (talk &&
       (kind === 'meeting' || kind === 'present'
         ? speaker === actor
@@ -164,6 +166,7 @@ export function animate(
     0.012 * breathe +
     (0.042 + 0.021 * actor.energy + 0.016 * sin(2 * PI * gait - 1.24)) * walk +
     0.325 * shift +
+    -0.082 * watching * seated +
     work * (0.127 + 0.044 * sin(0.68 * t) + 0.016 * sin(0.93 * t)) -
     check * 0.192 +
     chat * (0.047 + 0.034 * weight + 0.067 * speech + 0.045 * agree) +
@@ -224,6 +227,7 @@ export function animate(
   const pitch =
     -0.066 +
     nod +
+    -0.127 * watching * seated +
     0.114 * work -
     0.14 * check +
     0.263 * book -
@@ -344,7 +348,14 @@ export function animate(
       shoulder.y - 0.585 * h + (0.018 + 0.039 * swing * swing + 0.019 * swing) * walk + 0.308 * shift,
       shoulder.z + 0.058 + (swing * 0.201 + 0.02) * walk + 0.192 * shift + 0.017 * sin(0.917 * t + i) * effort,
     )
-    if (meal) {
+    if (watching && seated) {
+      // Hands rest on the legs, clear of both cup holders.
+      const rest = v(i * (0.114 + 0.029 * actor.energy), 0.748 + 0.014 * breathe, 0.328 + 0.017 * weight)
+      palm.lerp(rest, watching * (1 - 0.86 * speech))
+      flex = mix(flex, 0.18, watching)
+      wrist = mix(wrist, -i * 0.28, watching)
+      yaw = mix(yaw, -i * 0.42, watching)
+    } else if (meal) {
       const rest = v(i * 0.239, 0.858 + 0.013 * breathe, 0.439 + 0.017 * sin(t * 1.29 + i))
       rest.lerp(foodCentre.clone().add(v(i * 0.122, 0, -0.016)), reach)
       palm.lerp(rest, meal * (1 - speech))

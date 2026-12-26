@@ -1,4 +1,5 @@
 import { distance, inRoom, officePlan, windowSeats, type Place, type Point } from './layout'
+import { landing, theaterPlan } from './theater-plan'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -176,14 +177,45 @@ export class OfficeLife {
       this.meeting = new Meeting(this.workers, directive, this.time)
     }
   }
-  // Both venues share the exact discussion seats. Keep those who have
-  // arrived, but never carry a path through a different set of obstacles.
+  viewer?: Worker
+  // The local owner enters on the landing. Only that worker can request a
+  // seat. A refresh of the same roster must not reset a trip in progress.
+  enterTheater(index: number) {
+    if (this.plan !== theaterPlan || this.viewer || index < 0) return
+    const owner = this.workers[index]
+    if (!owner) return
+    this.viewer = owner
+    owner.place = landing
+    owner.pose = settle(landing, 1, landing.yaw)
+  }
+  takeSeat(seat: Place) {
+    const owner = this.viewer
+    if (!owner || owner.journey || this.plan.byId.get(seat.id) !== seat || !seat.seat) return false
+    return owner.place === seat || this.tryTo(owner, seat)
+  }
+  // Only the office and restaurant share discussion seats. Each theater
+  // spectator joins from their chosen seat, never a conference coordinate.
   continueMeeting(previous: OfficeLife) {
     const prior = previous.meeting
     if (!prior || previous === this || previous.workers.length !== this.workers.length) return
     if (prior.phase === 'complete' && !this.meeting) return
     const active = this.meeting?.directive
     if (active && (active.id !== prior.directive.id || active.revision !== prior.directive.revision)) return
+    const next = prior.inVenue(this.workers, this.time - previous.time)
+    this.meeting = next
+    if (this.plan === theaterPlan) return
+    if (previous.plan === theaterPlan) {
+      // Rejoin the old table, including anyone who was still on their way.
+      if (
+        next.phase === 'meeting' &&
+        this.workers.some((w) => next.directive.attending.includes(w.index) && (w.journey || !inRoom(w.place)))
+      ) next.phase = 'gathering'
+      if (
+        (next.phase === 'working' || next.phase === 'complete') &&
+        this.workers.some((w) => w.journey || w.place !== w.desk)
+      ) next.phase = 'returning'
+      return
+    }
     this.workers.forEach((worker, i) => {
       const before = previous.workers[i]!
       const seated = !before.journey && inRoom(before.place) && prior.directive.attending.includes(i)
@@ -200,7 +232,6 @@ export class OfficeLife {
       worker.lastFrame = before.lastFrame
       worker.conversing = false
     })
-    this.meeting = prior.inVenue(this.workers, this.time - previous.time)
   }
   private chance() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
@@ -217,7 +248,8 @@ export class OfficeLife {
       .filter((place) => distance(actor.place.door, place) > 0.7 && distance(p.door, place) > 0.7)
     const route = findPath(actor.place, p, idle, this.plan)
     if (!route) return false
-    const trip = new Journey(actor.place, p, route, actor.speed * (called ? 1.114 : 1), actor)
+    const speed = this.plan === theaterPlan ? 1.355 : actor.speed * (called ? 1.114 : 1)
+    const trip = new Journey(actor.place, p, route, speed, actor)
     let end = trip.duration - trip.time
     for (const other of others) if (other.journey) end = Math.max(end, other.journey.duration - other.journey.time)
     for (let t = 0; t < end + 0.105; t += 0.102) {
@@ -297,7 +329,7 @@ export class OfficeLife {
         }
         continue
       }
-      if (this.meeting && this.meeting.phase !== 'complete') continue
+      if (this.plan === theaterPlan || (this.meeting && this.meeting.phase !== 'complete')) continue
       if (worker.busy && worker.place === worker.desk) continue
       worker.countdown -= dt
       if (worker.busy) worker.countdown = Math.min(worker.countdown, 1.25)

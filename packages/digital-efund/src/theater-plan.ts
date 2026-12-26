@@ -1,0 +1,78 @@
+import { obstacleDistance, type Block, type FloorPlan, type Place } from './layout'
+
+// The auditorium faces -Z. Each row has a level cross aisle in front of
+// its seats. Only the two longitudinal aisles climb between those landings.
+export const stageX = -2.34
+export const screen = { x: stageX, z: -7.25, width: 12.32, height: 6.93, y: 5.54 }
+export const booth = { x: 8.27, y: 2.16, z: 8.57, width: 4.72, depth: 5.64 }
+export const firstZ = -0.46,
+  rowPitch = 2.07,
+  rise = 0.432
+export const rows = 6,
+  columns = 9,
+  aisleX = 3.73
+export const levelAt = (row: number) => row * rise
+export const rowZ = (row: number) => firstZ + row * rowPitch
+export const rowEdge = (row: number) => rowZ(row) - 1.376
+export const aisleStart = (row: number) => rowZ(row) - 0.814
+export function floorHeight(z: number) {
+  const row = Math.min(rows - 1, Math.max(0, Math.floor((z - firstZ + 0.814) / rowPitch)))
+  const t = Math.min(1, Math.max(0, (z - rowZ(row) - 0.402) / (rowPitch - 1.216)))
+  return levelAt(Math.min(rows - 1, row + t))
+}
+export type CinemaSeat = Place & { row: number; column: number }
+export const seatName = (seat: CinemaSeat) => `${seat.row + 1} 排 ${seat.column + 1} 座`
+const chairX = [-6.25, -5.04, -2.42, -1.21, 0, 1.21, 2.42, 5.04, 6.25]
+export const auditorium: CinemaSeat[] = []
+const blocks: Block[] = []
+for (let row = 0; row < rows; row++) {
+  const z = rowZ(row)
+  const offset = row % 2 ? 0.19 : 0
+  chairX.forEach((dx, column) => {
+    const x = stageX + dx + offset
+    const yaw = Math.PI + Math.atan2(x - screen.x, z - screen.z) * 0.39
+    auditorium.push({
+      id: 'cinema-' + row + '-' + column,
+      row,
+      column,
+      kind: 'work',
+      activity: 'watch',
+      x,
+      z,
+      yaw,
+      door: { x, z: aisleStart(row) },
+      turn: Math.PI - yaw,
+      seat: 0.503,
+    })
+  })
+  // Do not allow diagonal shortcuts through the backs of the recliners.
+  for (const [x, width] of [
+    [-5.645, 1.164],
+    [0, 2.96],
+    [5.645, 1.164],
+  ] as const)
+    blocks.push([stageX + x + offset, z, width, 0.466])
+}
+export const centralSeat = auditorium[2 * columns + 4]!
+export const landing: Place = {
+  id: 'cinema-entry',
+  kind: 'work',
+  activity: 'watch',
+  x: stageX + aisleX,
+  z: aisleStart(2),
+  door: { x: stageX + aisleX, z: aisleStart(2) },
+  yaw: -1.94,
+  turn: 0,
+  seat: 0,
+}
+// The middle seat stays free for the local viewer, irrespective of roster order.
+const homeDesks = [24, 12, 32, 38, 5, 16, 28, 34, 20, 48, 42, 9, 3, 26, 46, 52, 36].map((i) => auditorium[i]!)
+export const theaterPlan: FloorPlan = {
+  homeDesks,
+  places: auditorium,
+  initial: homeDesks.map((p) => p.id),
+  byId: new Map<string, Place>(auditorium.map((p) => [p.id, p])),
+  clearance(x, z) {
+    return Math.min(obstacleDistance(x, z, blocks, []), z + 2.32, 10.862 - z, 7.285 - Math.abs(x - stageX))
+  },
+}

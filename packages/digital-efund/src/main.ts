@@ -2,10 +2,12 @@ import { desktop } from './desktop'
 import * as T from 'three'
 import { buildOffice } from './floor'
 import { buildRestaurant } from './restaurant'
+import { mountTheater } from './theater-ui'
+import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
 import { mountVenueSwitch, preferredVenue, toVenue, type Venue } from './venue-switch'
-import type { Dining } from './actors'
+import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
 import { lighting } from './lighting'
@@ -41,13 +43,19 @@ async function start() {
   await surfaces.load()
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
-    dining?: Dining
+    layout?: StageLayout
+    cinema?: Cinema
     update?(t: number): void
   }
   const cache = new Map<Venue, World>()
   async function load(venue: Venue): Promise<World> {
     const cached = cache.get(venue)
     if (cached) return cached
+    if (venue === 'theater') {
+      const hall = buildTheater(surfaces)
+      cache.set(venue, hall)
+      return hall
+    }
     const level = venue === 'mcdonalds' ? buildRestaurant(surfaces) : await buildOffice(surfaces)
     const world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
     cache.set(venue, world)
@@ -60,7 +68,7 @@ async function start() {
     venue = toVenue(root.dataset.odysseyVenue)
     world = await load(venue)
   }
-  const renderer = createRenderer(canvas, world.steam, !!world.dining)
+  const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
   const display = new T.Group()
   world.north.add(display)
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
@@ -83,7 +91,7 @@ async function start() {
     loop()
   }
   const tour = new Tour(request, reduce)
-  const staff = makeStaff(world.scene, surfaces, !!desktop, world.dining)
+  const staff = makeStaff(world.scene, surfaces, !!desktop, world.layout)
   let chat: ReturnType<typeof mountChat>
   const room = new Room(
     tour,
@@ -106,6 +114,28 @@ async function start() {
     (id) => room.open(id),
     (text) => room.shareDraft(text),
   )
+  let theater: ReturnType<typeof mountTheater> | undefined
+  const setupTheater = () => {
+    if (!world.cinema) return
+    theater ??= mountTheater(
+      world.cinema,
+      staff,
+      tour,
+      canvas,
+      signal,
+      request,
+      () => {
+        if (room.isOpen) room.close()
+        if (paused) {
+          paused = false
+          last = 0
+        }
+        request()
+      },
+      chat.showOwner,
+    )
+    theater.activate(true)
+  }
   bind(
     canvas,
     tour,
@@ -116,7 +146,15 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
-      const meeting = x >= 0 && !person && pointsAtRoom(tour.camera, x, y, canvas, room.isOpen, !!world.dining)
+      if (world.cinema && theater?.hit(x, y, select, !!person)) {
+        chat.hover(undefined, -1, -1)
+        return true
+      }
+      const meeting =
+        x >= 0 &&
+        !world.cinema &&
+        !person &&
+        pointsAtRoom(tour.camera, x, y, canvas, room.isOpen, venue === 'mcdonalds')
       if (select) {
         if (person) {
           if (room.preview) room.open()
@@ -211,6 +249,7 @@ async function start() {
     elapsed += steps
     last = now
     redraw = false
+    if (world.cinema) theater?.step()
     const view = tour.update(now)
     const projection = view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
@@ -228,11 +267,12 @@ async function start() {
     const walls = projection + '|' + world.cutaway(view)
     const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
+    if (world.cinema) theater?.follow()
     const shadows = walls !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
     key = walls
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
-    renderer.present(tour.camera, elapsed * 1000)
+    renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
     status.hidden = true
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true'
     if (view.moving) request()
@@ -242,18 +282,24 @@ async function start() {
   function labelVenue() {
     canvas.dataset.venue = venue
     if (!desktop) root.dataset.odysseyVenue = venue
-    const dining = !!world.dining
+    const dining = venue === 'mcdonalds'
     canvas.setAttribute(
       'aria-label',
-      dining ? officeLabel.replace('办公室', '麦当劳门店').replace('会议室', '讨论区') : officeLabel,
+      world.cinema
+        ? '方达剧院。点击放映室选择影片，点击空座让我的数字分身入座。按 F 入座或返回全景，空格键播放或暂停。'
+        : dining
+          ? officeLabel.replace('办公室', '麦当劳门店').replace('会议室', '讨论区')
+          : officeLabel,
     )
     // The installed client renders the discussion in its own document.
     const panel = document.getElementById('meeting')
     if (panel) {
-      const name = dining ? '长桌讨论区' : '会议室'
+      const name = world.cinema ? '观众席' : dining ? '长桌讨论区' : '会议室'
       panel.setAttribute('aria-label', name)
       panel.querySelector('h2')!.textContent = name
-      panel.querySelector('[data-room="close"]')!.setAttribute('aria-label', dining ? '回到门店' : '回到办公室')
+      panel
+        .querySelector('[data-room="close"]')!
+        .setAttribute('aria-label', world.cinema ? '回到剧院' : dining ? '回到门店' : '回到办公室')
     }
     window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
   }
@@ -264,15 +310,18 @@ async function start() {
     try {
       const level = await load(next)
       if (signal.aborted || target !== next) return
-      renderer.changeFloor(level.steam, !!level.dining)
+      if (world.cinema) theater?.activate(false)
+      if ((level.cinema || world.cinema) && room.isOpen) room.close()
+      renderer.changeFloor(level.steam, next === 'mcdonalds', !!level.cinema)
       level.north.add(display)
-      staff.relocate(level.scene, level.dining)
+      staff.relocate(level.scene, level.layout)
       world = level
       venue = next
       key = ''
       clock = -1
       last = 0
-      tour.useFloor(level.dining?.plan ?? officePlan)
+      tour.useFloor(level.layout?.plan ?? officePlan)
+      setupTheater()
       chat.hover(undefined, -1, -1)
       menu?.reflect(venue)
       if (menu) canvas.focus({ preventScroll: true })
@@ -290,7 +339,8 @@ async function start() {
     signal,
   })
   resize()
-  if (world.dining) tour.useFloor(world.dining.plan)
+  if (world.layout) tour.useFloor(world.layout.plan)
+  setupTheater()
   labelVenue()
   if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) void change(toVenue(root.dataset.odysseyVenue))
   function locate() {
@@ -314,6 +364,7 @@ async function start() {
       const materials = new Set<T.Material>()
       const geometries = new Set<T.BufferGeometry>()
       menu?.dispose()
+      for (const level of cache.values()) level.cinema?.release()
       for (const { scene } of cache.values())
         scene.traverse((item) => {
           if (item instanceof T.DirectionalLight) item.shadow.dispose()

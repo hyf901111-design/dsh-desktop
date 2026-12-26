@@ -226,7 +226,7 @@ export function buildRestaurant(surfaces: Surfaces) {
     surfaces,
     steam,
     cutaway,
-    dining: { plan: restaurantPlan, meals },
+    layout: { plan: restaurantPlan, meals },
     update: (time: number) => art.update(time),
   }
 }

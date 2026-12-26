@@ -1,0 +1,107 @@
+import { expect, it } from 'vitest'
+import { OfficeLife } from '../packages/digital-efund/src/life'
+import { officePlan } from '../packages/digital-efund/src/layout'
+import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
+import {
+  auditorium,
+  centralSeat,
+  floorHeight,
+  landing,
+  levelAt,
+  theaterPlan,
+} from '../packages/digital-efund/src/theater-plan'
+import { findPath } from '../packages/digital-efund/src/routes'
+
+const seeds = Array.from({ length: 17 }, (_, i) => i * 3467)
+function advance(life: OfficeLife, done: () => boolean) {
+  for (let i = 0; i < 1550 && !done(); i++) life.advance(0.1)
+  expect(done()).toBe(true)
+}
+it('assigns the requested owner, routes them to vacant seats and keeps everyone else seated', () => {
+  const life = new OfficeLife(seeds, theaterPlan)
+  expect(life.takeSeat(centralSeat)).toBe(false)
+  life.enterTheater(-1)
+  expect(life.viewer).toBeUndefined()
+  life.enterTheater(7)
+  const me = life.viewer!
+  expect(me).toBe(life.workers[7])
+  expect(me.place).toBe(landing)
+  expect(life.takeSeat(life.workers[0]!.place)).toBe(false)
+  expect(life.takeSeat(officePlan.homeDesks[0]!)).toBe(false)
+  const others = life.workers.filter((w) => w !== me)
+  const neighbours = others.map((w) => w.place)
+  expect(new Set(neighbours).size).toBe(16)
+  const vacant = auditorium.filter((p) => !neighbours.includes(p))
+  expect(vacant).toHaveLength(38)
+  let narrow = Infinity
+  for (const p of [centralSeat, ...vacant]) {
+    expect(life.takeSeat(p), p.id).toBe(true)
+    expect(me.journey).toBeDefined()
+    expect(life.takeSeat(centralSeat)).toBe(false)
+    life.enterTheater(7)
+    advance(life, () => {
+      for (const other of others)
+        narrow = Math.min(narrow, Math.hypot(other.pose.x - me.pose.x, other.pose.z - me.pose.z))
+      return !me.journey
+    })
+    expect(me.place).toBe(p)
+    expect(me.pose.seat).toBe(1)
+    expect(floorHeight(me.pose.z)).toBeCloseTo(levelAt(p.row))
+  }
+  expect(narrow).toBeGreaterThan(0.65)
+  for (let i = 0; i < 880; i++) life.advance(0.1)
+  expect(me.place).toBe(vacant.at(-1))
+  expect(others.map((w) => w.place)).toEqual(neighbours)
+}, 15000)
+it('gives every cinema seat a level dismount and a clear path from the aisle', () => {
+  expect(auditorium).toHaveLength(54)
+  expect(theaterPlan.byId.size).toBe(54)
+  for (const p of auditorium) {
+    expect(floorHeight(p.z)).toBeCloseTo(floorHeight(p.door.z))
+    const path = findPath(landing, p, [], theaterPlan)
+    expect(path, p.id).toBeDefined()
+    for (let t = 0; t < path!.length; t += 0.071) {
+      const { x, z } = path!.at(t)
+      if (theaterPlan.clearance(x, z) < 0.23) throw Error(p.id + ' crosses a seat')
+    }
+  }
+})
+it('continues a discussion in the audience without forcing the viewer back to an assigned desk', () => {
+  const group = seeds.slice(0, 6)
+  const store = new OfficeLife(group, restaurantPlan)
+  const cinema = new OfficeLife(group, theaterPlan)
+  cinema.enterTheater(5)
+  const cue = {
+    id: 'review',
+    attending: [0, 1, 2, 3, 4, 5],
+    voices: [] as number[],
+    stage: 'discussion' as const,
+  }
+  store.direct(cue)
+  advance(store, () => store.meeting?.phase === 'meeting')
+  const debate = { ...cue, voices: [3, 4] }
+  store.direct(debate)
+  store.advance(0.1)
+  cinema.direct(debate)
+  cinema.continueMeeting(store)
+  expect(cinema.speaker()?.index).toBe(3)
+  expect(cinema.takeSeat(centralSeat)).toBe(true)
+  advance(cinema, () => cinema.speaker()?.index === 4)
+  expect(cinema.workers.every((w) => w.place.activity === 'watch')).toBe(true)
+  advance(cinema, () => !cinema.viewer?.journey)
+  expect(cinema.viewer?.place).toBe(centralSeat)
+  const office = new OfficeLife(group)
+  office.direct(debate)
+  office.continueMeeting(cinema)
+  advance(office, () => office.meeting?.phase === 'meeting')
+  expect(office.speaker()).toBeUndefined()
+  cinema.continueMeeting(office)
+  cinema.direct({ ...cue, stage: 'done' })
+  advance(cinema, () => cinema.meeting?.phase === 'complete')
+  expect(cinema.viewer?.place).toBe(centralSeat)
+  expect(cinema.workers.every((w) => !w.journey)).toBe(true)
+  office.direct({ ...cue, stage: 'done' })
+  office.continueMeeting(cinema)
+  advance(office, () => office.meeting?.phase === 'complete')
+  expect(office.workers.every((w) => !w.journey && w.place === w.desk)).toBe(true)
+})
