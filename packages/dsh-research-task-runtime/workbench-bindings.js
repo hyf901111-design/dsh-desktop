@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes } from './workbench-income.js'
-import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
+import { validIssn, journalDateKind, journalLimit, journalScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
@@ -205,9 +205,9 @@ function journalViews(text,observed){
  // Avoid mistaking a four-digit ISSN segment for a publication year.
  const rest=text.replace(issues[0][0],'')
  const years=[...rest.matchAll(/(?<!\d)((?:1[6-9]|20)\d{2})(?!\d)/gu)]
- const size=[...rest.matchAll(/(\d+)\s*篇/gu)]
- if(years.length>1||size.length!==1||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
- const limit=Number(size[0][1]),year=years.length?Number(years[0][1]):null
+ const limit=journalLimit(rest)
+ if(years.length>1||!limit||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
+ const year=years.length?Number(years[0][1]):null
  const kind=journalDateKind(rest)
  if(!kind||kind==='online'&&year)return []
  const online=kind==='online'
@@ -972,7 +972,7 @@ function verifiedPanel(text,views,observed){
   if(first.quality!=='source-response'||typeof journal!=='string'||journal.length>65||
      journal!==first.records[0].journal||
      actual.count!==first.records.length||/[<>\r\n]/u.test(journal)||
-     !journalHint(text)||/其他期刊|跨期刊|单列|另查|外部|补查|补齐|找齐|必须.{0,6}篇|至少|完整的?清单|另做|导出|附件/u.test(text))return
+     !journalHint(text)||/其他期刊|跨期刊|单列|另查|外部|补查|补齐|找齐|必须.{0,6}篇|至少|完整的?清单|另做|导出|附件/u.test(journalScope(text)))return
   const gap=actual.count<limit?'仅有 '+actual.count+' 篇符合上线口径，不足 '+limit+' 篇。向用户说明本批缺口。':'本批已够本次请求的篇数。'
   return {board:journal+' · 论文追踪',card:journal+' · 本批上线论文',
    handoff:gap+'先交付这个按上线日取数的来源。作者及合作文章的浏览范围是本刊这批已核实的论文。一般出版日期、同名作者的跨刊检索都不能补充这批上线记录。'}
@@ -1542,7 +1542,8 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
  // batch and a guide. Extra instructions must survive the scope check.
  const ledger=views[0].id==='income-ledger'&&suggestion.complete===true&&coversAnnualComparison(raw,views[0])
  const limit=ledger?Math.max(10,views[0].artifact.rows.length+2):10
- if(reads.length>limit||(!ledger&&extraDelivery.test(raw))||
+ const scopeText=views[0].id==='journal-latest'?journalScope(raw):raw
+ if(reads.length>limit||(!ledger&&extraDelivery.test(scopeText))||
     explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
       !(views[0].id==='github-repositories'&&e.data?.name==='web_fetch')&&
       !e.data?.name?.startsWith('ework__')))return false

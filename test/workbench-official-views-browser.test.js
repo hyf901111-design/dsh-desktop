@@ -3515,6 +3515,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
   },55000)
 
+  it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('distinguishes a shortfall disclosure and a print exclusion from extra journal windows',async()=>{
+    const {request,sources}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
+    const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {journalDateKind,journalLimit}=await import('../packages/dsh-research-task-runtime/workbench-journals.js')
+    const [online,empty,printed]=sources
+    const {issn,limit,total}=online.response.coverage
+    expect(online.response.quality).toBe('source-response')
+    expect(total).toBeGreaterThan(0)
+    expect(total).toBeLessThan(limit)
+    expect(empty.response.quality).toBe('empty-result')
+    expect(printed.response.coverage.limit).toBeLessThan(limit)
+    const plan=(text,list=[online])=>{
+      const calls=list.map(r=>({type:'tool/call',data:{name:r.tool,arguments:r.args}}))
+      const offer=continuePublicBindings(text,calls,list)
+      if(!offer?.suggestion||!verifiedBindingChoice(text,calls,offer.views,offer.suggestion))return
+      return offer
+    }
+    expect(planningBindings(request)?.note).toContain('核对刊名')
+    for(const t of [request,request.replace('别拿纸刊日期补','不要用印刷日期代替'),
+      request.replace('不够','不足').replace('别拿纸刊日期补','不用纸刊出版日补齐')]){
+      expect(journalDateKind(t)).toBe('online')
+      expect(journalLimit(t)).toBe(limit)
+      for(const list of [[online],[printed,online],[online,empty,printed]]){
+        const offer=plan(t,list)
+        expect(offer?.views).toHaveLength(1)
+        expect(offer.views[0].publicData.requests).toEqual([{source:'sciencedirect-online',parameters_json:JSON.stringify({issn,limit})}])
+        expect(offer.suggestion.handoff).toContain('仅有 '+total+' 篇')
+        expect(offer.suggestion.handoff).toContain('不足 '+limit+' 篇')
+      }
+    }
+    for(const text of [request.replace('不够 20','不够 10'),request.replace('不够','另找'),request.replace('不够','至少'),
+      request.replace('别拿','也拿'),request.replace('别拿纸刊日期补','需要纸刊和上线两个日期'),
+      request.replace('别拿纸刊日期补','还要补齐缺少的论文'),request+'另查作者在其他期刊上的文章。',
+      request+'不要按上线日期。',request+'只看 2024 年的。'])expect(plan(text),text).toBeUndefined()
+    expect(plan(request,[printed])).toBeUndefined()
+  })
+
   it('keeps a parallel publication query out of the real available-online window',async()=>{
     const text='追踪学术期刊 Computer Speech & Language 最新上线的 20 篇论文，想顺着一位作者找他合作的其他文章，保留论文链接，定期有新文章时更新。'
     const params={issn:'0885-2308',limit:20}

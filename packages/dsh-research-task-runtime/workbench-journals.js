@@ -8,11 +8,33 @@ export function validIssn(value){
  return [...value.replace('-','')].reduce((sum,c,i)=>sum+(c==='X'?10:Number(c))*(8-i),0)%11===0
 }
 
+// A prohibition on filling an online window with print dates adds
+// no second clock. Leave positive requests and mixed clauses intact.
+export function journalScope(text){
+ return text.replace(/(?:^|[，,。；;！!\s])(?:请|也)?(?:别|不要|不必|不用|不能|不得|禁止)(?:再)?(?:用|拿|按|采用|使用|以)?(?:纸刊|纸质版?|纸版|印刷)(?:的)?(?:出[版刊]|发行|发表)?(?:日期|日|时间)(?:来)?(?:补[齐足数]?|填[充数]?|凑[齐数]?|代替|替代)(?:篇数|缺口|数量|上线日[期]?)?(?=[，,。；;！!\s]|$)/gu,' ')
+}
+
+// A maximum can be repeated in a request to disclose a shortfall.
+// No second cap, threshold or supplemental query is implied by it.
+export function journalLimit(text){
+ const counts=[...text.matchAll(/(\d+)\s*篇/gu)]
+ if(!counts.length||counts.length>2)return
+ const limit=Number(counts[0][1])
+ if(limit<1||limit>40)return
+ if(counts.length===2){
+  const [,again]=counts
+  if(Number(again[1])!==limit||!/(?:不足|不够|少于|不到|未满|不满)\s*$/u.test(text.slice(0,again.index))||
+     !/^\s*(?:时|的话)?[，,\s]*(?:就|请|要|务必|则|也)?(?:如实|明确|清楚|直接)?(?:标明|注明|说明|写明|写清|提示|告知|展示|显示|标注)/u.test(text.slice(again.index+again[0].length)))return
+ }
+ return limit
+}
+
 // A publication date can be months ahead of first online availability.
 // Do not assign a publication-only list to an online-first question.
 export function journalDateKind(text){
+ text=journalScope(text)
  if(!/上线(?:日|日期|时间|的|文章|论[文著]|[，,。；;\s]|$)|(?:在线|线上)(?:发表|出版|刊发|发布)|\bpublished[- ]online\b|\bonline first\b/iu.test(text))return 'published'
- if(/纸[刊版质]|印刷|收录日期|电子版以外|(?:不|不要|不按|无须|忽略|不看|不算|排除|不用)(?:再|按|看|使用|比较)?(?:上线|在线|线上)/u.test(text))return
+ if(/纸[刊版质]|印刷|收录日期|电子版以外|(?:不|别|不要|不按|无须|忽略|不看|不算|排除|不用)(?:再|按|看|拿|用|使用|比较)?(?:上线|在线|线上)/u.test(text))return
  return 'online'
 }
 
@@ -52,7 +74,7 @@ export function publicationProbe(record,edition){
     r.coverage?.issn!==edition.issn||r.coverage?.order!=='published-desc')return false
  try{
   const parameters=JSON.parse(args.parameters_json)
-  if(Object.keys(parameters).length!==2||parameters.issn!==edition.issn||parameters.limit!==edition.limit)return false
+  if(Object.keys(parameters).length!==2||parameters.issn!==edition.issn||!Number.isInteger(parameters.limit)||parameters.limit>edition.limit)return false
   journalArticles({type:'reports',observedWorkbench:{source:args.source,parameters}},r)
   return r.records.every(article=>article.journal===edition.journal)
  }catch{return false}
@@ -138,10 +160,8 @@ export function journalHint(text){
  if(!text||text.length>750||!/期刊|论文|学术|杂志/u.test(text)||!/[a-z]{3}/iu.test(text)||
     /ISSN|DOI[:/]|关键词|主题|只收录|只看|作者为|全文|摘要|引用|预印本|筛选出|单独|分别|只用|必须|仅用|出版年|知网|PubMed|OpenAlex|Scopus|arxiv|[12]\d{3}\s*年/iu.test(text)||
     !/最新|最近|跟踪|追踪|定期/u.test(text))return
- const counts=[...text.matchAll(/(\d+)\s*篇/gu)]
- if(counts.length!==1)return
- const limit=Number(counts[0][1]),kind=journalDateKind(text)
- if(limit<1||limit>40||!kind)return
+ const limit=journalLimit(text),kind=journalDateKind(text)
+ if(!limit||!kind)return
  const subscription=kind==='online'&&!/Crossref|\bDOI\b/iu.test(text)
  if(!subscription&&/ScienceDirect|RSS/iu.test(text))return
  return '本轮若是追踪一本明确点名的期刊，直接用一次 public_data_query 核对刊名和 ISSN。operation="query"，parameters_json 为 JSON 字符串，填可核实的 issn 和 limit='+limit+'。'+
