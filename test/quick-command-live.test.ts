@@ -1086,7 +1086,11 @@ it('requires the requested list option itself in the current panel before a shor
   for(const [mode,name,text] of [
     ['scheduled','status.paused','然后筛选已暂停的任务'],['scheduled','status.enabled','帮我只看已开启的任务'],
     ['integrations','category.skills','现在切到技能标签'],['knowledge','library.files','现在切到文件资料'],
-    ['knowledge','library.memory','再切到经验记忆']
+    ['knowledge','library.memory','再切到经验记忆'],
+    ['knowledge','library.memory','然后切一下经验记忆那个标签'],
+    ['knowledge','library.files','切换一下文件资料这个页签'],
+    ['integrations','category.apps','接着切一下应用选项卡'],
+    ['scheduled','status.completed','请切一下已完成标签']
   ] as const){
     const item={area:'center',name} as const
     binding.mode=mode

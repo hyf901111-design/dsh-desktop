@@ -164,7 +164,10 @@ const tabRole = /^([\p{Script=Han}a-z]{2,4}?)的?(?:[这那](?:一?个|一)?)?(�
 function conversationalTab(words:string) {
   const lead = choiceLeadIn.exec(words)
   const body = words.slice(lead?.[0].length ?? 0).replace(choiceIntro,'')
-  const literal = (lead && /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+?)(?:吧|呗)?$/u.exec(body)?.[1]) ||
+  // A short switch is unambiguous only with an explicit tab role.
+  // Leave bare labels and verbs with a second object to other routes.
+  const literal = /^切换?(?:一下|下),?(.+?(?:标签页?|选项卡|页签))(?:吧|呗)?$/u.exec(body)?.[1] ||
+    (lead && /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+?)(?:吧|呗)?$/u.exec(body)?.[1]) ||
     /^(?:把|将)(.+?),?(?:给我|替我|帮我)?(?:点开|点一下|选中|点击|选择)(?:吧|呗)?$/u.exec(body)?.[1]
   const tab = literal && tabRole.exec(literal)
   if (!tab) return
