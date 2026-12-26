@@ -693,6 +693,34 @@ static bool ClosedSelectorTail(NSString *words) {
   return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
 }
 
+// A speaker can pause between a filter and a query, a dimension and its
+// counterpart, or a named cell and the next row. Only hold an initial,
+// unqualified stem. The recognizers still have to confirm all targets and
+// values. Never extend the deadline again for the next assignment.
+static double FirstFieldPause(NSString *s, double span) {
+  if (s.length < 4 || s.length > 32 || span < .14 * s.length) return 0;
+  const double pace = span / s.length;
+  static NSRegularExpression *const field = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|直接){0,2}(?:"
+       "(?:(?:[把将]?(?:插件中心的?)?(?:分类|类别)(?:里|中)?(?:改[为成到]|选中?|点选?|设[为成]|换成|切换?到)|"
+       "(?:分类|类别)我想看)(?:技能?|应用?|插件?|[Mm][Cc][Pp]?))|"
+       "(?:我要看(?:到|的是)?(?:定时任务里)?|去定时任务里?[把将]?状态(?:选|调到|改成|里)?)"
+       "已(?:暂停|完成|开启)(?:状态)?(?:的(?:条目?|项目?|任务))?|"
+       "[把将](?:左[上下]|右[上下]|当前|选中)的?(?:[这那]一?[个张块])?(?:卡片|组件)的?"
+       "[宽高]度?[\\p{Han}]{0,2}[到为成][0-9]{2,4}|"
+       "(?:改|换)一?下表头)$" options:0 error:nil];
+  if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.70, 3.8 * pace);
+  if (pace < .175 || ![s containsString:@"的"]) return 0;
+  static NSRegularExpression *const measure = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:请你?|帮我|麻烦你?|替我|给我)[把将]"
+       "(?!.*(?:说|如果|输入|搜索|再把|再将|然后|接着|[改调设换][到为成].+[改调设换]))"
+       "[\\p{Han}]{2,8}的[\\p{Han}]{2,8}(?:改[成为到]|调到|设[为成]|换成)[0-9]{1,8}$"
+      options:0 error:nil];
+  return [measure firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ?
+      std::min(.70, 3.35 * pace) : 0;
+}
+
 // A slow request can pause after its source and destination, before
 // a question ending or a qualification. A sheet reference can precede
 // the actual cell or another amount. Count only the recorded speech
@@ -700,7 +728,9 @@ static bool ClosedSelectorTail(NSString *words) {
 static double AddressedPause(NSString *words, double span) {
   if (span < .45 || words.length < 2 || words.length > 44) return 0;
   NSString *s = ClauseWords(words);
-  if (s.length < 2 || span < .21 * s.length) return 0;
+  if (s.length < 2) return 0;
+  const double fieldPause = FirstFieldPause(s, span);
+  if (span < .21 * s.length) return fieldPause;
   const double pace = span / s.length;
   // A topic can precede its predicate by a full pause. Apple may still
   // be finalizing the role noun (状态那… / 关键词…) at the first quiet
@@ -761,8 +791,9 @@ static double AddressedPause(NSString *words, double span) {
          "[\\p{Han}]{2,22})(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)"
          "(?:[1-9][0-9]{0,7}0|[一二三四五六七八九零两百十千]{0,8}[十百千])$" options:0 error:nil];
     if ([roundValue firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
-      return std::min(.76, 3 * pace);
+      return std::max(fieldPause, std::min(.76, 3 * pace));
   }
+  if (fieldPause > 0) return fieldPause;
 
   // Only the first explicitly addressed assignment can reserve a
   // beat for a second one. A bare option or a rapid edit ends normally.
