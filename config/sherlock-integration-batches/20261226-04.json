@@ -3,7 +3,7 @@
   "batchId": "20261226-04",
   "branch": "codex/integration/20261226-04",
   "baseMainCommit": "843411b3d72f7b8d6c9478a56cc03243da894387",
-  "expectedMainCommit": "f28acdd57d59ef50bc67888838a4e4b76dffd44e",
+  "expectedMainCommit": "602a639388c5a0038d1653dc202b235f8deeaf82",
   "createdAt": "2026-12-26T15:00:48.614Z",
   "features": [
     {
@@ -350,6 +350,45 @@
         }
       ],
       "recordedAt": "2026-12-26T15:09:06.562Z"
+    },
+    {
+      "previousMainCommit": "f28acdd57d59ef50bc67888838a4e4b76dffd44e",
+      "mainCommit": "602a639388c5a0038d1653dc202b235f8deeaf82",
+      "mergeCommit": "e6c6d505adbb0e36dee0ab48b9a9ebc0cca427fb",
+      "verificationCommit": "e6c6d505adbb0e36dee0ab48b9a9ebc0cca427fb",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-chat-history.test.ts",
+            "test/digital-office-presence.test.js",
+            "test/digital-office.test.ts",
+            "test/digital-office-storage.test.ts",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-voice.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-voice.test.js",
+          "verifiedCommit": "e6c6d505adbb0e36dee0ab48b9a9ebc0cca427fb",
+          "completedAt": "2026-12-26T15:13:55.417Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "e6c6d505adbb0e36dee0ab48b9a9ebc0cca427fb",
+          "completedAt": "2026-12-26T15:13:55.417Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-26T15:13:55.417Z"
     }
   ]
 }
