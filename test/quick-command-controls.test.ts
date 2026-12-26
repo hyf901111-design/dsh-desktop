@@ -3,7 +3,8 @@ import { groundQuery } from '../src/main/quick-command/scene-query'
 import { interfaceFields, type InterfaceChange, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { assertTaskEdits, listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
 import { controlIntent } from '../src/main/quick-command/interface-activation'
-import { literalFilter, pairedFilterRequest, viewForm } from '../src/main/quick-command/interface-form'
+import { pairedPanel, requestedCollapse } from '../src/main/quick-command/interface-series'
+import { searchResetTarget, literalFilter, pairedFilterRequest, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { checkedSearch } from '../src/main/quick-command/interface-search'
@@ -538,6 +539,39 @@ it('resolves polite task selectors only when both readings assign every field li
     }
     expect(()=>listBatch(text,peer,{...tasks,busy:true})).toThrow()
     expect(()=>listBatch(text,peer,{...tasks,fields:{...tasks.fields,status:['all']}})).toThrow()
+  }
+})
+
+it('keeps the requested list facet when a colloquial reset refers to the text of a query',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for(const word of ['擦掉','抹掉','清空']){
+    const request='分类我想看技能，顺手给我把搜索框里的字'+word+'吧。'
+    expect(listBatch(request,request.replace('，',''),apps)?.steps).toEqual([{field:'category',value:'skills'},{field:'search',value:''}])
+    for(const other of [request.replace('技能','应用'),request.replace(word,'输入'),request.replace('搜索框','编辑框'),request+'然后关闭应用'])
+      expect(()=>listBatch(request,other,apps),other).toThrow()
+  }
+  for(const words of ['刚才搜的那几个字清了，别的选项给我留着。','把之前我搜索的那个词抹掉','麻烦把上次搜的关键词清除，其他条件保持不变']){
+    expect(searchResetTarget(words)).toBe('current')
+    expect(interfacePlan(words,tasks).steps).toEqual([{field:'search',value:''}])
+  }
+  for(const words of ['刚才搜的那几个字清了','刚才搜的那些字清了吗','她说把刚才搜的关键词清掉','把刚才搜的关键词清掉再点第一个','把刚才搜的那个词换成雨水','刚才搜的字还在吗'])
+    expect(searchResetTarget(words)).toBeUndefined()
+})
+
+it('requires an imperative and a fully resolved direction before treating a past ending as a collapse',()=>{
+  for(const [key,label] of [['left','左边栏'],['right','右侧边栏'],['bottom','底部面板']] as const){
+    const s='赶紧把'+label+'收了'
+    const expected={kind:'panel',panel:key,open:false}
+    expect(requestedCollapse(s+'，现在就做。')).toEqual(expected)
+    expect(interfacePlan(s,tasks).steps).toEqual([{go:expected}])
+    for(const other of [label+'收了','刚才'+s,s+'吗',s+'以后再打开',s+'，算了吧','别'+s,'他说'+s,'要是'+s+'会怎么样'])
+      expect(requestedCollapse(other),other).toBeUndefined()
+    if(key==='bottom')continue
+    const misheard=s.replace('栏','来')
+    expect(requestedCollapse(misheard)).toBeUndefined()
+    expect(pairedPanel(s,misheard)).toBe(s)
+    expect(pairedPanel(s,misheard.replace('收了','展开'))).toBeUndefined()
+    expect(pairedPanel(s,misheard.replace(/[左右]/u,key==='right'?'左':'右'))).toBeUndefined()
   }
 })
 

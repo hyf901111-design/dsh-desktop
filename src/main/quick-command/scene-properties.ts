@@ -3,7 +3,7 @@ import type { InterfaceSnapshot } from '../../shared/command-interface'
 import type { ClientControl } from '../../shared/command-navigation'
 import {splitConstraint,politeStart,type Property} from './scene-constraints'
 import { isolatedOrder } from './interface-shell'
-import { pagePanels } from './interface-series'
+import { pagePanels, requestedCollapse } from './interface-series'
 import {sameLabel} from './interface-sounds'
 
 type Scheme = NonNullable<InterfaceSnapshot['appearance']>
@@ -210,6 +210,8 @@ function guardedLayout(raw: string): Program | undefined {
 // words, unnamed negations or repeated subjects are dropped. A resident
 // tab also owns the right edge, so it cannot satisfy "keep right".
 export function layoutProgram(raw: string): Program | undefined {
+  const close=requestedCollapse(raw)
+  if(close)return {actions:[close],keep:[]}
   const scoped=pagePanels(raw)
   if(scoped)return scoped
   const transition=layoutTransition(raw)

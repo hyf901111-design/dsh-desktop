@@ -337,6 +337,22 @@ export function observed(view: InterfaceSnapshot, target: Control): boolean | un
   return actual.tab === undefined ? undefined : actual.tab === target.tab
 }
 
+// A final 了 can also report a past event. Require a 把/将 instruction,
+// a named panel, a closing verb and no unparsed remainder.
+export function requestedCollapse(raw: string) {
+  if (raw.length > 64 || /[\r\n]/u.test(raw) || !raw.includes('了')) return
+  const text=raw.normalize('NFKC').replace(/[\s,。!]/gu,'')
+  const prefix=/^(?:请你?|帮我|给我|替我|麻烦你?|现在|先|赶紧|快点?|马上|立刻){0,4}(?:把|将)/u.exec(text)
+  if(!prefix)return
+  const panel=/^([左右](?:(?:手边|侧|边)的?面板|手边的?侧栏|侧边?栏|边栏|侧屏)|(?:底部|底下|下方)的?(?:控制栏|面板|抽屉))/u.exec(text.slice(prefix[0].length))
+  if(!panel)return
+  const action=/^(?:先|给我|帮我|直接|赶紧){0,3}(?:收|关|合上|藏|折叠|收起)了/u.exec(text.slice(prefix[0].length+panel[0].length))
+  if(!action)return
+  const tail=text.slice(prefix[0].length+panel[0].length+action[0].length)
+  if(!/^(?:吧|呗|哈|就行|就好|谢谢|辛苦了|(?:现在|马上|立即|立刻)就?(?:做|执行|操作)|我(?:马上|现在|这就)要?(?:工作|干活|开会)了?){0,2}$/u.test(tail))return
+  return {kind:'panel',panel:panel[0].startsWith('左')?'left':panel[0].startsWith('右')?'right':'bottom',open:false} as const
+}
+
 // Align only the panel noun. Every action and direction must match in
 // both readings and the normal grammar must account for every clause.
 function panelSubject(plain: string, noisy: string) {
@@ -348,10 +364,10 @@ function panelSubject(plain: string, noisy: string) {
     const target = steps?.length === 1 && steps[0]?.target
     if (target && typeof target === 'object' && target.kind === 'panel') return plain
   }
-  // In a left/right pair the second noun may lose the final nasal.
-  // One complete reading must bind both edges and verbs. The witness
+  // A pair, or an explicit 把/将 request, may lose the final nasal.
+  // One complete reading must bind every edge and verb. The witness
   // may differ at exactly one 栏, never in direction, action or scope.
-  if (plain.length === noisy.length && /[左右](?:侧边?|边)[蓝兰拦来]/u.test(noisy) && fixedSidebars(plain)) {
+  if (plain.length === noisy.length && /[左右](?:侧边?|边)[蓝兰拦来]/u.test(noisy) && (fixedSidebars(plain) || requestedCollapse(plain))) {
     for (const edge of plain.matchAll(/[左右](?:侧边?|边)栏/gu)) {
       const i = edge.index + edge[0].length - 1
       if (/[蓝兰拦来]/u.test(noisy[i]!) && plain === noisy.slice(0,i) + '栏' + noisy.slice(i+1)) return plain

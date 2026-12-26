@@ -11,8 +11,12 @@ const searchBox = '(?:' + searchScope + '(?:关键[字词]|检索词)|(?:' + sea
 const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|先|再|现在){0,3}(?:清[空除掉]' + searchBox +
   '|(?:把|将)?' + searchBox + '都?(?:给我|帮我)?清(?:[空除掉了]|干净))(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
 export function searchResetTarget(raw: string) {
-  if (raw.length > 48 || !/搜索|关键[字词]|检索词/u.test(raw)) return
+  if (raw.length > 48 || !/搜|关键[字词]|检索词/u.test(raw)) return
   const text = raw.replace(/ /gu, '')
+  // A deictic reference to the previous search has no new keyword.
+  // Require a directive or a separate instruction to retain the filters.
+  const prior=/^((?:请你?|帮我|给我|替我|麻烦你?|把|将){0,3})(?:刚才|刚刚|先前|之前|上次)我?搜(?:索)?(?:过|了)?的(?:那|这)?(?:个词|个关键[字词]|几个字|些字|关键[字词]|搜索词)(?:都|给我|帮我)?(?:清[了掉除空]|擦掉|抹掉)(?:吧|就行|呗)?([，,]?(?:其他|其它|别的|剩下的)(?:的)?(?:选项|条件|筛选|筛选条件)(?:都|给我|帮我|先)?(?:留着|保留|照旧|不动|保持不变))?[。.!！]?$/u.exec(text)
+  if(prior&&(prior[1]||prior[2]))return 'current'
   if (!emptySearch.test(text)) return
   return text.includes('插件中心') ? 'integrations' : /定时任务|任务列表/u.test(text) ? 'scheduled' : 'current'
 }

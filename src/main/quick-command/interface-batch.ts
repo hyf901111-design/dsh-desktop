@@ -9,7 +9,7 @@ import { splitConstraint,politeStart } from './scene-constraints'
 import { lookupObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { echoedTaskField, formFilter, literalFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -93,7 +93,7 @@ function option(text: string, surface: string): Atom | undefined {
 
 const box = '(?:搜索|检索|查询|查找)(?:的?(?:框|栏|条件|内容|范围|词|关键[词字]))?|关键[词字]'
 const queryContent = '(?:' + box + '|(?:搜索|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)?(?:输入)?的(?:内容|文字|字|关键词))'
-const clearPhrase = '(?:(?:清空|清除|清掉|清理)' + queryContent + '|' + queryContent + '(?:也|都|全|全都|全部)?(?:清空|清除|清掉|清理))'
+const clearPhrase = '(?:(?:清空|清除|清掉|清理|擦掉|抹掉)' + queryContent + '|' + queryContent + '(?:也|都|全|全都|全部)?(?:清空|清除|清掉|清理|擦掉|抹掉))'
 const clear = new RegExp('^' + clearPhrase + '$', 'u')
 const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|改为|换成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
 // During speech recognition the pause between two clauses can disappear.
@@ -473,7 +473,7 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
 
 // ASR often drops 再 and the comma before a search reset. Bind the
 // reset to the entire search noun phrase, never to every field mentioned.
-const resetLink = '(?:然后|接着|再|并且|顺便|同时|帮我|替我|给我|把|将|也|先){0,4}'
+const resetLink = '(?:然后|接着|再|并且|顺便|顺手|同时|帮我|替我|给我|把|将|也|先){0,4}'
 // 顺便 can follow the *object*. In this position it is not a clause
 // boundary. Limit the shorthand to text inside a named search control.
 const aside = /(?:搜(?:索)?|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)的(?:内容|文字|字|关键词)(?:也)?顺便清(?:空|除|掉|理|了(?=吧|呗|就好|就行))/u
@@ -481,13 +481,15 @@ const resetLast = new RegExp('^(.+?)' + resetLink + clearPhrase + '$', 'u')
 const resetFirst = new RegExp('^' + clearPhrase + resetLink + '(.+)$', 'u')
 function scopedReset(text:string, surface:string): Atom[] | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
-  if (!/清[空除掉理了]/u.test(text)) return
+  if (!/清[空除掉理了]|擦掉|抹掉/u.test(text)) return
   const body = text.replace(aside, '清空搜索框').replace(/^[嘿诶嗨啊](?=(?:帮我|请你?|替我|给我)?[把将](?:任务)?(?:状态|类型|分类|类别))/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
   const last = resetLast.exec(body)
   const part = last?.[1] ?? resetFirst.exec(body)?.[1]
   if (!part) return
   const field = part.replace(/^((?:任务)?(?:状态|类型)|分类|类别)(?:筛选?[成为]|选(?![项择中到回]))/u, '$1设为')
-  const facet = option(field, surface)
+  const pick=literalListSwitch(field,surface)
+  const facet:Atom|undefined=pick?.field==='category'||pick?.field==='status' ?
+    {cell:{field:pick.field,id:pick.value},exact:true} : option(field,surface)
   if (!facet || facet.cell.keep || !['status','type','category'].includes(facet.cell.field)) return
   const empty: Atom = {cell: {field:'search', id:''}, exact:true}
   return last ? [facet, empty] : [empty, facet]
