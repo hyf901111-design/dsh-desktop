@@ -187,6 +187,10 @@ header[data-fit] .ledger-years button{padding-inline:4px}
  header[data-fit="brief"] .switches .mode:not(:has(.scope-name)){padding-inline:5px}
  header[data-fit="brief"] .switches .link{margin-inline-start:auto}
 }
+@container reading (width<240px){
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)){column-gap:1px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:2px;min-width:27px}
+}
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
 header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
@@ -1818,7 +1822,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
-     '首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
+     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
      '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
     }
     if(short[item.label]&&short[item.label]!==item.label){
