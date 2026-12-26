@@ -138,6 +138,26 @@ export function refineComponentReadingFooter(html){
    parent.append(element)
    return element
   }
+  // A long source note can be taller than every data row combined.
+  // Keep qualifiers visible. For strictly plain, matching host text only,
+  // group the methodology with its existing expandable analysis. Move
+  // the actual text so the copy, disclosure and refresh paths stay intact.
+  const groupNote=document.currentScript?.dataset.readingNote
+  if(groupNote){
+   const narrative=document.querySelector('body > [data-component-body] > details[data-component-narrative]')
+   const content=narrative?.querySelector(':scope > div')
+   const title=narrative?.querySelector(':scope > summary')
+   const footer=document.querySelector('body > footer.market-footer')
+   const note=footer?.firstElementChild
+   if(content&&title?.textContent==='分析说明'&&note?.matches('span')&&!note.childElementCount&&
+      note.textContent.trim()===groupNote&&footer.textContent.trim()===groupNote&&
+      [...footer.children].slice(1).every(el=>el.tagName==='SPAN'&&!el.childNodes.length)){
+    title.textContent='分析与口径'
+    note.setAttribute('data-reading-method','')
+    content.append(note)
+    footer.setAttribute('data-method-grouped','')
+   }
+  }
   // Round only genuine numeric cells in the retained typed table. Text in
   // the original cell stays exact for sorting, search and row inspection.
   // Leave different values distinguishable or keep the whole column exact.
@@ -564,6 +584,14 @@ export function refineComponentReadingFooter(html){
  if(composedTable||market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
   const tableStyles=`<style data-table-reader>
    @layer ework-workbench{
+    body[data-sherlock-market="table"]>.market-footer[data-method-grouped]{display:none!important}
+    body details[data-component-narrative] [data-reading-method]{
+      display:block;white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere;
+      color:var(--sherlock-muted);margin-top:7px;padding-top:7px;border-top:1px solid var(--sherlock-border)
+    }
+    body details[data-component-narrative] [data-reading-method]::before{
+      content:"取数口径";font-weight:550;color:var(--sherlock-text);margin-right:7px
+    }
     /* The original template places the filter after a short audit table.
        Keep saved interaction routes and use a single visual order, with
        pagination below the data and notes beside the selected record. */
@@ -729,7 +757,12 @@ export function refineComponentReadingFooter(html){
     @media(max-width:253px){body .table-reading-row:has(.filing-triad)>div{padding-block:4px}}
    }
   </style>`
-  html=html.replace('</body>',()=>tableStyles+'<script>('+installTableReader.toString()+')();</script></body>')
+  const note=composedTable&&text(data.note)
+  const group=note&&data.body&&note.length>=54&&
+    !/(?:缺失|缺少|缺测|失败|不完整|警告|风险|待核|待补|估算|预估|示例|未能|未核|未获取|未覆盖|暂无|停牌|延迟|已过期|不可用|不可比|仅供|不代表|部分数据|不足|注意|异常|模拟|⚠|warning|missing|unavailable)/iu.test(note)&&
+    /(?:口径|数据来源|取自|核对|折算|换算|原始单位|交易日历|休市日|统计期|采集时间|单位为|不做复权|未复权)/u.test(note)
+  const attr=group?' data-reading-note="'+esc(note)+'"':''
+  html=html.replace('</body>',()=>tableStyles+'<script'+attr+'>('+installTableReader.toString()+')();</script></body>')
  }
  // A KPI with no global notes still loses its redundant internal refresh
  // button. The host owns the actual binding and its working refresh entry.
