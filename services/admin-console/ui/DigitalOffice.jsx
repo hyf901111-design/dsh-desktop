@@ -8,6 +8,7 @@ import {DiningPlan, TheaterPlan} from './VenuePlan'
 import './office.css'
 
 const path = '/api/digital-office'
+const officeName = venuePlans.office.name
 const drawings = {
   office: {Plan:OfficePlan,seat:'工位',title:'工位顶视图'},
   mcdonalds: {Plan:DiningPlan,seat:'餐位',title:'餐位顶视图'},
@@ -125,11 +126,11 @@ function Editor({data, area, edit, onToast, venue, parent}) {
       </div>
       {scope ? <>
         <div className="office-scope">
-          {!office && <label><input type="radio" name="scope" checked={inherited} onChange={inherit}/>跟随办公室</label>}
+          {!office && <label><input type="radio" name="scope" checked={inherited} onChange={inherit}/>跟随{officeName}</label>}
           <label><input type="radio" name="scope" checked={all} onChange={() => edit({...area,mode:'all',members:[]})}/>{office ? '全部可用成员' : '全部可用'}</label>
           <label><input type="radio" name="scope" checked={!all && !inherited} onChange={() => selectMembers([...byMember.keys()])}/>指定成员</label>
         </div>
-        <p className="office-help">{inherited ? '名单随办公室更新，固定座位仅在本场景生效。勾选或取消勾选会切换为指定名单。' :
+        <p className="office-help">{inherited ? officeName + '的名单会同步到这里，固定座位仅在本场景生效。勾选或取消勾选会切换为指定名单。' :
           all ? '新开放的主智能体也会自动加入。取消勾选任一成员即改为指定名单。' :
           '只显示勾选的主智能体。移出名单会一并取消固定' + unit + '。'}</p>
       </> : <div className="office-detail">
@@ -252,7 +253,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
         </select>
         {office && <Button className="text-button" onClick={() => setDialog('rename')}>编辑名称</Button>}
         {office && <Button icon="plus" onClick={() => {if (!draft || discard()) setDialog('new')}}>新建办公区</Button>}
-        {!office && <span className="secondary">{area.mode === 'inherit' ? '名单跟随办公室' : area.mode === 'all' ? '全部可用成员' : '单独指定成员'}</span>}
+        {!office && <span className="secondary">{area.mode === 'inherit' ? '名单跟随' + officeName : area.mode === 'all' ? '全部可用成员' : '单独指定成员'}</span>}
       </div>
       <small className="secondary">{stale ? '配置已更新，请撤销修改后重新核对' : draft ? '有未保存的修改' :
         !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '当前使用自动排座'}</small>
@@ -265,7 +266,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
       icon:'office',target:[area.name,venuePlans[venue].name,total+' 位智能体',area.seats.length+' 个固定'+drawings[venue].seat].join(' · '),
       description:(dialog === 'activate' ? '此办公区及其全部场景的配置将一起启用。' :
         !active ? '配置将保存到备用办公区，当前办公区不变。' :
-        office ? '办公室和跟随其名单的场景会在客户端刷新后更新。' : '只更新当前场景的名单和座位，其他场景保持不变。') +
+        office ? officeName + '和跟随其名单的场景会在客户端刷新后更新。' : '只更新当前场景的名单和座位，其他场景保持不变。') +
         (total ? '' : '此场景将不显示任何智能体。'),
       placeholder:'例如 调整团队' + drawings[venue].seat + '和显示范围'
     }} onClose={close} onConfirm={save}/>}

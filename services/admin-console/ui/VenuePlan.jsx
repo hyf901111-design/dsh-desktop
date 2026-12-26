@@ -19,7 +19,7 @@ const dining = venuePlans.mcdonalds.deskIds.map(id => {
 })
 
 export function DiningPlan(props) {
-  return <SeatMap {...props} label="麦当劳餐位顶视图" places={dining}>
+  return <SeatMap {...props} label={venuePlans.mcdonalds.name + '餐位顶视图'} places={dining}>
     <g aria-hidden="true" className="office-shell scene-shell">
       <rect x="15" y="15" width="718" height="492" rx="7" className="scene-walls"/>
       <rect x="17" y="17" width="167" height="105" fill="var(--plan-room)"/>
@@ -61,7 +61,7 @@ export function DiningPlan(props) {
 const {places:cinema, reserved, aisles} = projectTheater(auditorium)
 
 export function TheaterPlan(props) {
-  return <SeatMap {...props} label="方达剧院观众席顶视图" places={cinema}>
+  return <SeatMap {...props} label={venuePlans.theater.name + '观众席顶视图'} places={cinema}>
     <g aria-hidden="true" className="office-shell scene-shell">
       <rect x="15" y="15" width="718" height="519" rx="10" className="scene-walls"/>
       <path d="M68 81Q374 -11 680 81Q374 25 68 81" fill="var(--plan-room)"/>

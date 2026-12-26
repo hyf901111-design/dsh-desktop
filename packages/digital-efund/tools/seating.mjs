@@ -11,9 +11,9 @@ export const maxFloor = 100
 const pairs = (prefix, n) => Array.from({ length:n }, (_, i) => [prefix+i+'a',prefix+i+'b']).flat()
 const cinema = i => 'cinema-' + Math.floor(i / 9) + '-' + (i % 9)
 export const venuePlans = {
-  office: { name:'办公室', layout:layoutId, deskIds, automaticDesks },
+  office: { name:'数字富凯', layout:layoutId, deskIds, automaticDesks },
   mcdonalds: {
-    name:'麦当劳', layout:'mcdonalds-v1',
+    name:'餐厅', layout:'mcdonalds-v1',
     deskIds:[...pairs('booth',3), ...pairs('table',8), ...Array.from({length:6}, (_, i) => 'rail'+i)],
     automaticDesks:['table3a','booth0b','rail0','table5b','table0a','table7a','booth2a','table1b',
       'rail4','table4a','table2b','booth1b','table6b','table3b','rail2','booth2b','table2a']

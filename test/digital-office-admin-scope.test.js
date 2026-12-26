@@ -7,9 +7,9 @@ import * as api from '../services/admin-console/ui/api.js'
 import { emptyArea } from '../packages/digital-efund/tools/seating.mjs'
 
 it.each([
-  ['麦当劳', ['m2']],
+  ['餐厅', ['m2']],
   ['方达剧院', []],
-])('从跟随办公室改为指定成员时，%s沿用当前名单，只有点击全选才加入全部可用成员', (venue, selected) => {
+])('从跟随数字富凯改为指定成员时，%s沿用当前名单，只有点击全选才加入全部可用成员', (venue, selected) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const data = {
     organization: { id:'efund', name:'易方达' }, revision:1, currentId:'main',
@@ -35,7 +35,7 @@ it.each([
     expect(checked()).toEqual(before)
     click('全选')
     expect(checked()).toEqual(['显示 成员1', '显示 成员2'])
-    click('跟随办公室')
+    click('跟随数字富凯')
     expect(checked()).toEqual(before)
   } finally {
     React.act(() => root.unmount())

@@ -44,7 +44,7 @@ function validateArea(input, settings, venue) {
   const plan = venuePlans[venue]
   requireValue(layout === plan.layout, '不支持此场景布局。')
   const parent = settings.areas.find(a => a.id === id)
-  if (venue !== 'office') requireValue(parent && parent.name === name, '请先在办公室中保存办公区名称。')
+  if (venue !== 'office') requireValue(parent && parent.name === name, '请先在「' + venuePlans.office.name + '」中保存办公区名称。')
   const creating = id === null
   requireValue(creating ? settings.areas.length < 24 : settings.areas.some(a => a.id === id),
     creating ? '最多可配置 24 个办公区。' : '办公区不存在。')
@@ -81,7 +81,7 @@ export async function saveOffice(repo, input) {
   requireValue(Array.isArray(input.area?.seats) && input.area.seats.every(s => s && typeof s === 'object'), '工位数据无效。')
   const venue = input.venue ?? 'office'
   requireValue(isVenue(venue), '场景无效。')
-  requireValue(venue === 'office' || !input.activate, '请在办公室中切换当前办公区。')
+  requireValue(venue === 'office' || !input.activate, '请在「' + venuePlans.office.name + '」中切换当前办公区。')
   const area = validateArea(input.area, settings, venue)
   const creating = input.area.id === null
   requireValue(typeof input.activate === 'boolean' && !(creating && input.activate), '请先保存新办公区，再设为当前办公区。')
@@ -118,7 +118,7 @@ export async function saveOffice(repo, input) {
       areas=excluded.areas,updated_at=excluded.updated_at WHERE digital_office_settings.revision=?2`,
     org.id, settings.revision, currentId, plans, org.name, JSON.stringify(keys))
   const action = creating ? 'create-office' : input.activate && settings.currentId !== currentId ? 'activate-office' : 'update-office'
-  const scope = area.mode === 'inherit' ? '跟随办公室' : area.mode === 'all' ? '全部' : '指定 ' + area.members.length + ' 人'
+  const scope = area.mode === 'inherit' ? '跟随' + venuePlans.office.name : area.mode === 'all' ? '全部' : '指定 ' + area.members.length + ' 人'
   const label = [org.name, area.name, venuePlans[venue].name, scope, '固定 ' + area.seats.length + ' 席'].join(' · ')
   await repo.mutateOrganization(input, action, area.id, label, statement, conflict)
   return { id: area.id, currentId, revision: settings.revision + 1 }
