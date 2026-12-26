@@ -49,6 +49,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
             { id: 'second', name: '第二组织' },
           ],
           assistantSync: true,
+          officeThreads: true,
           historySync: true,
           contacts: people,
           contactAssistants: agents,
@@ -70,7 +71,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
           },
         })
       }
-      if (path === '/messages') {
+      if (path === '/digital-office/messages') {
         delivered.push(data.text)
         const id = randomUUID(),
           createdAt = Date.now()

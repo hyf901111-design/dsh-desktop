@@ -172,7 +172,9 @@ export class Office {
     this.link = link
     this.directory = directory
     this.version = randomUUID()
-    this.jobs = []
+    // A single history cursor observes deliveries for every venue. The queue,
+    // previews and snapshots used by the current document are venue-local.
+    this.threads = new Map()
     this.pending = new Map()
     this.closed = false
     this.cursor = undefined
@@ -180,6 +182,16 @@ export class Office {
     this.checkedAt = Date.now()
     this.updates = 0
     this.arrival = 0
+  }
+  get venue() {
+    return this.directory.area?.venue ?? this.directory.venue ?? 'office'
+  }
+  get jobs() {
+    if (!this.threads.has(this.venue)) this.threads.set(this.venue, [])
+    return this.threads.get(this.venue)
+  }
+  get allJobs() {
+    return [...this.threads.values()].flat()
   }
   changed(job, submitted) {
     this.updates++
@@ -193,13 +205,22 @@ export class Office {
       if (submitted) throw new Notice('无法保存本地会话，尚未发送。请检查磁盘空间。', 503)
     }
   }
+  matchesRoster(job, waitingForSelf = false) {
+    return job.parts.every(({agent}) =>
+      (waitingForSelf && agent.mine && agent.id === this.directory.accountId) ||
+      this.directory.agents.some(a => fingerprint(a) === fingerprint(agent)))
+  }
   // Restore committed history only. Pending plans never leave memory.
   // Acknowledged writes can be observed again but are never posted again.
   restore(id, entries) {
     for (const { job, cursor } of entries) {
-      if (job.officeSession !== id || this.jobs.some(item => item.id === job.id)) continue
-      const current = job.parts.every(part => this.directory.agents.some(a => fingerprint(a) === fingerprint(part.agent)))
-      if (current) job.version = this.version
+      if (job.venue !== this.venue || job.officeSession !== id || this.jobs.some(item => item.id === job.id)) continue
+      // The lobby may preload a room while our twin is elsewhere. Preserve
+      // the pause without authorizing a resume until the final roster matches.
+      const placement = this.directory.presence
+      const arriving = placement && placement.venue !== this.venue && placement.allowed.includes(this.venue)
+      const current = this.matchesRoster(job, arriving)
+      if (current && !arriving) job.version = this.version
       const unfinished = inDiscussion(job) || job.writing
       if (job.round === 'minutes') job.round = 'discussion'
       if (job.writing) job.auto = true
@@ -243,7 +264,7 @@ export class Office {
     clearTimeout(this.timer)
     clearTimeout(this.resume)
     this.pending.clear()
-    this.jobs.length = 0
+    this.threads.clear()
     await this.link.close()
   }
   // A saved look is available immediately, even while account sync is
@@ -274,6 +295,7 @@ export class Office {
     const agents = this.directory.agents.map((a) => this.styled(a))
     return {
       organization,
+      venue: this.venue,
       ...(area && { area }),
       ...(this.directory.presence && { presence: this.directory.presence, selfId: this.directory.accountId }),
       me,
@@ -291,34 +313,47 @@ export class Office {
     // Revalidation of an existing task always uses the active venue.
     if (this.reloading) {
       await this.reloading
-      if (force || (venue !== undefined && this.directory.area?.venue !== venue)) return this.refresh(venue, force)
+      if (force || (venue !== undefined && this.venue !== venue)) return this.refresh(venue, force)
       return
     }
     this.reloading = this.link
-      .roster(venue === undefined ? this.directory.area?.venue : venue)
+      .roster(venue ?? this.venue)
       .then((directory) => {
         ensure(
           !this.closed && directory.orgId === this.directory.orgId,
           '所属组织已切换，请重新连接。',
           401,
         )
-        const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id ||
+        const moved = this.venue !== (directory.area?.venue ?? directory.venue ?? 'office')
+        const renamed = this.directory.officeThreads !== directory.officeThreads ||
+          this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id ||
           JSON.stringify(this.directory.organizationIds) !== JSON.stringify(directory.organizationIds)
-        if (renamed || this.directory.area?.venue !== directory.area?.venue || this.directory.area?.name !== directory.area?.name ||
+        if (moved || renamed || this.directory.area?.name !== directory.area?.name ||
           this.directory.organization !== directory.organization ||
           JSON.stringify(directory.presence) !== JSON.stringify(this.directory.presence) ||
           JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
           // A wardrobe change must not invalidate recipients, private
           // drafts or an approved send. Identity changes still do.
-          if (renamed || directory.agents.length !== this.directory.agents.length ||
+          if (moved || renamed || directory.agents.length !== this.directory.agents.length ||
               directory.agents.some((agent, index) => fingerprint(agent) !== fingerprint(this.directory.agents[index]))) {
             this.version = randomUUID()
             this.pending.clear()
           }
           this.updates++
         }
+        // Entry can take two roster reads. The first selects the room, the
+        // second confirms that the viewer's twin has actually arrived there.
+        const seated = !directory.presence || directory.agents.some(a => a.mine)
+        const arrived = directory.presence && !this.directory.agents.some(a => a.mine) && seated
         this.directory = directory
         this.checkedAt = Date.now()
+        if ((moved || arrived) && seated) {
+          // Only committed jobs with unchanged participants can be resumed.
+          // Unconfirmed previews are invalid even on an A → B → A round trip.
+          for (const job of this.jobs)
+            if (this.matchesRoster(job)) job.version = this.version
+          this.dispatch()
+        }
       })
       .catch((error) => {
         // Losing the organization must clear the mounted roster just
@@ -344,7 +379,7 @@ export class Office {
     const team = target === '*'
     let selected, routing
     if (team && source !== undefined) {
-      routing = route({roster, jobs:this.jobs, text, mode, source, officeSession, members})
+      routing = route({roster, jobs:this.jobs, text, mode, source, officeSession, members, venue:this.venue})
       mode = routing.mode
     } else if (source !== undefined) {
       ensure(source === 'direct' && !team && members === undefined && roster.some(a => a.id === target && !a.mine),
@@ -364,6 +399,8 @@ export class Office {
       )
     }
     const agents = routing?.agents ?? roster.filter((a) => (target === '*' ? !selected || selected.has(a.id) : a.id === target))
+    ensure(this.directory.officeThreads !== false || agents.every(a => a.mine),
+      '消息服务尚未支持场景隔离，暂时无法联系同事分身。', 409)
     ensure(!selected || agents.length === selected.size, '成员已变化，请重新选择。', 409)
     ensure(agents.length || routing?.intent === 'notice', '没有可以接收消息的主智能体。')
     const split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
@@ -374,6 +411,7 @@ export class Office {
       id: randomUUID(),
       created: Date.now(),
       officeSession,
+      venue: this.venue,
       text: text.trim(),
       target,
       source,
@@ -455,8 +493,13 @@ export class Office {
     // Sessions share the authenticated queue and its delivery limits. An
     // approval, retry, or intervention is only valid in its original session.
     if (typeof data.id === 'string') {
-      const task = this.pending.get(data.id) ?? this.jobs.find((item) => item.id === data.id)
-      ensure(!task || task.officeSession === data.officeSession, '会话已切换，请返回原会话继续。', 409)
+      const task = this.pending.get(data.id) ?? this.allJobs.find((item) => item.id === data.id)
+      ensure(!task || (task.venue === this.venue && task.officeSession === data.officeSession), '会话已切换，请返回原会话继续。', 409)
+    }
+    const origin = this.venue
+    const recheck = async () => {
+      await this.refresh()
+      ensure(this.venue === origin, '场景已切换，请重新确认。', 409)
     }
     let posted
     switch (data.action) {
@@ -565,7 +608,7 @@ export class Office {
             '请核对每个分工，单项长度为 1 至 240 字。',
           )
         }
-        await this.refresh()
+        await recheck()
         if (this.jobs.some((job) => job.id === data.id)) break
         ensure(
           !this.closed && plan.version === this.version && this.pending.has(plan.id),
@@ -605,6 +648,8 @@ export class Office {
         if (plan.intent === 'delegate') {
           // A suggestion only becomes permission on the specific confirmed
           // preview. No generated text can add a recipient or enable sharing.
+          ensure(!plan.helper || !data.allowHelp || this.directory.officeThreads !== false,
+            '消息服务尚未支持场景隔离，请取消同事协助。', 409)
           plan.help = !!plan.helper && data.allowHelp === true
           if (!plan.help) { plan.helper = undefined; plan.consult = false }
         }
@@ -620,7 +665,7 @@ export class Office {
       case 'resume': {
         const job = this.jobs.find(j => j.id === data.id)
         ensure(job?.paused && data.version === this.version && matchesRound(job,data), '进度已更新，请重新核对。',409)
-        await this.refresh()
+        await recheck()
         ensure(!this.closed && job.paused && !job.stopped && job.version === this.version && matchesRound(job,data),
           '成员或进度已变化，请重新核对。',409)
         ensure(!this.jobs.some(j => j !== job && !j.paused && !j.stopped &&
@@ -639,7 +684,7 @@ export class Office {
         ensure(typeof data.request === 'string' && /^[\w-]{16,96}$/.test(data.request), '发言编号无效。')
         const repeated = () => job.interventions?.some((v) => v.id === data.request)
         if (repeated()) break
-        await this.refresh()
+        await recheck()
         if (repeated()) break
         ensure(
           !this.closed &&
@@ -693,7 +738,7 @@ export class Office {
           matchesRound(job, data)
         const changed = '本轮进度已变化，请核对最新答复。'
         ensure(valid(), changed, 409)
-        await this.refresh()
+        await recheck()
         ensure(valid(), changed, 409)
         const discussing = job.round === 'discussion'
         for (const p of job.parts) {
@@ -761,7 +806,7 @@ export class Office {
           item && !job.paused && canReport(job) && ['failed', 'overdue'].includes(item.status) && !job.writing,
           '当前无需重试。',
         )
-        await this.refresh()
+        await recheck()
         ensure(
           !job.stopped &&
             !job.writing &&
@@ -821,7 +866,7 @@ export class Office {
           '暂时没有可汇总的答复。',
         )
         const parts = job.parts
-        await this.refresh()
+        await recheck()
         if (
           parts === job.parts &&
           !job.stopped &&
@@ -843,7 +888,7 @@ export class Office {
     return posted ? {...this.snapshot(),posted} : this.snapshot()
   }
   dispatch() {
-    if (this.closed || this.expired) return
+    if (this.closed || this.expired || (this.directory.presence && !this.directory.agents.some(a => a.mine))) return
     clearTimeout(this.resume)
     this.resume = undefined
     for (const job of this.jobs) {
@@ -891,7 +936,7 @@ export class Office {
       if (part.status !== 'sending' || this.closed || this.expired) return
       const checkRecipient = () =>
         ensure(
-          !this.expired && this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
+          !this.expired && job.venue === this.venue && this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
           '主智能体已变化，未发送。',
           409,
         )
@@ -921,7 +966,7 @@ export class Office {
           job.held = decision.held
           if (decision.question) {
             const helper = job.helper
-            if (job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
+            if (job.venue !== this.venue || job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
                 || this.jobs.some(j => busyWith(j,helper.id))) {
               part.answer = '协作者忙碌或名单已变化，未发出问题。'
             } else {
@@ -936,6 +981,7 @@ export class Office {
         part.arrival = ++this.arrival
         return
       }
+      ensure(this.directory.officeThreads !== false, '消息服务尚未支持场景隔离，消息未发送。', 409)
       await this.prepareCursor()
       if (this.closed || part.status !== 'sending') return
       const to = await this.link.open(a)
@@ -952,7 +998,7 @@ export class Office {
       const text = (part.message ??= messageFor(job, part))
       part.committed = true
       this.changed(job)
-      await this.link.deliver(to, part.id, text)
+      await this.link.deliver(to, part.id, text, job)
       part.since = Date.now()
       if (!part.answer && part.status !== 'recalled')
         part.status = job.stopped && job.mode === 'meeting' ? 'closed' : 'waiting'
@@ -1007,7 +1053,7 @@ export class Office {
     return this.preparing
   }
   accept(entry) {
-    for (const meeting of this.jobs)
+    for (const meeting of this.allJobs)
       for (const job of rounds(meeting)) {
         for (const part of job.discussion ? [...job.discussion, ...job.parts] : job.parts) {
           if (!part.to || (!part.committed && !part.reply)) continue
@@ -1081,7 +1127,7 @@ export class Office {
   }
   watch() {
     if (this.timer || this.closed || this.expired) return
-    const waiting = this.jobs.filter((j) =>
+    const waiting = this.allJobs.filter((j) =>
       rounds(j).some((r) => r.parts.some(watching) || r.discussion?.some(watching)),
     )
     if (!waiting.length) return

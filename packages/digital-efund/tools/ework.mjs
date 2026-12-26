@@ -1,5 +1,5 @@
 import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readAppearance, primaryName, readVoice } from './appearance.mjs'
 import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 
@@ -137,6 +137,7 @@ export class EWork {
   #abort = new AbortController()
   #account = ''
   #aliases = new Map()
+  #standalone = randomUUID()
   #profile
   #models
   constructor(transport = fetch) {
@@ -250,6 +251,8 @@ export class EWork {
     }
     // Kept in the transport only. A pending approval must be revalidated
     // if the underlying account profile changes on an older server.
+    roster.officeThreads = directory.officeThreads === true
+    roster.venue = venue // Also scope clients connected to a pre-seating directory.
     roster.aliases = JSON.stringify(roster.agents.map(a => this.#aliases.get(a.id)))
     return roster
   }
@@ -284,13 +287,20 @@ export class EWork {
     )
     return { room: room.id, sender: peer.id }
   }
-  async deliver(destination, id, text) {
+  async deliver(destination, id, text, job) {
+    ensure(isVenue(job?.venue), '场景已切换，请重新确认。', 409)
+    // The IM room belongs to the same two people across scenes. Do not
+    // expose a native session id, or let a private question prime a group.
+    const officeThread = createHash('sha256').update(JSON.stringify([
+      job.officeSession || this.#standalone, job.venue, job.target === '*' ? 'team' : 'direct',
+    ])).digest('hex')
     ensure(text.trim() && text.length <= 8000, '消息过长。')
     const roomId = destination.room
-    const { message } = await this.#request(im + '/messages', {
+    const { message } = await this.#request(im + '/digital-office/messages', {
       id,
       roomId,
       text,
+      officeThread,
       mentions: [],
       attachments: [],
     })

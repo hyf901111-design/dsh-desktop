@@ -169,7 +169,7 @@ function supportsGroupKnowledgeRelay(request) {
 }
 
 async function postMessage(request, db, user, actor, path, env, ctx) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments, groupRunFailed } = await readJson(request)
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments, groupRunFailed, officeThread } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -177,7 +177,8 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const files = attachments.map(readAttachment)
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
-  const merged = path !== '/messages'
+  const office = path === '/digital-office/messages'
+  const merged = !office && path !== '/messages'
   requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo &&
     mentionIds.every(isAssistantId) && (!files.length || !mentionIds.length)))
   requireRequest(groupAssignments === undefined || (assistantId && Array.isArray(groupAssignments) &&
@@ -193,6 +194,11 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const enabled = !!env.HOSTED_GROUP_AI
   const contact = roomId && await readContactAssistantRoom(db, actor, roomId)
   const ownerReply = !!contact?.requesterId && contact.ownerId === user.id
+  // This only narrows model context inside an authorized shared contact room.
+  // It is never a credential or a substitute for room membership checks.
+  requireRequest(office
+    ? contact?.requesterId === user.id && !replyTo && typeof officeThread === 'string' && /^[a-f0-9]{64}$/.test(officeThread)
+    : officeThread === undefined)
   if (contact) {
     if (!enabled || contact.unavailable || (contact.requesterId && !supportsContactParticipation(request))) return authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
     if (assistantId) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
@@ -202,7 +208,7 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
     mentions: contact && !ownerReply ? [contact.id] : mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
     ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
-    ...(groupRunFailed && { groupRunFailed }), ...record
+    ...(groupRunFailed && { groupRunFailed }), ...(officeThread && { officeThread }), ...record
   }
   const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
   if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
@@ -540,7 +546,7 @@ export async function handleMessaging(request, env, ctx) {
   const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
-    '/digital-office/presence': 'POST',
+    '/digital-office/presence': 'POST', '/digital-office/messages': 'POST',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -563,7 +569,7 @@ export async function handleMessaging(request, env, ctx) {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
-    const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
+    const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/digital-office/messages', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (cloudKnowledge) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
@@ -594,6 +600,7 @@ export async function handleMessaging(request, env, ctx) {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
         await applyOfficeDirectory(db, directory, venue, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+        directory.officeThreads = true
       }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
@@ -661,6 +668,7 @@ export async function handleMessaging(request, env, ctx) {
         return await setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, Date.now())
           ? json({ ok: true }) : authError('MESSAGE_TARGET_UNAVAILABLE', 403)
       }
+      case '/digital-office/messages':
       case '/messages':
       case '/messages/merged':
       case '/messages/merged/nested':
