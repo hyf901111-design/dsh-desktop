@@ -179,6 +179,56 @@
           "线上消息服务已单独更新到 65e3ab01 并核对原有绑定，客户端只在本机验证，不对外发布。"
         ],
         "generatedAt": "2026-12-26T15:26:07.645Z"
+      },
+      "merged": {
+        "mergeCommit": "a8daf253803188bfa5e4a3dcc69bc28070d01778",
+        "verificationCommit": "a8daf253803188bfa5e4a3dcc69bc28070d01778",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-projection-sources.test.ts",
+              "--no-file-parallelism"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test test/digital-office-venue-history.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office-projection-sources.test.ts --no-file-parallelism",
+            "verifiedCommit": "a8daf253803188bfa5e4a3dcc69bc28070d01778",
+            "completedAt": "2026-12-26T15:26:55.466Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-group-knowledge-matrix.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-group-knowledge-matrix.mjs",
+            "verifiedCommit": "a8daf253803188bfa5e4a3dcc69bc28070d01778",
+            "completedAt": "2026-12-26T15:26:55.466Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+            "verifiedCommit": "a8daf253803188bfa5e4a3dcc69bc28070d01778",
+            "completedAt": "2026-12-26T15:26:55.466Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T15:26:55.466Z"
       }
     }
   ],
