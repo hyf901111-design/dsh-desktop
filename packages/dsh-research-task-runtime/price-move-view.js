@@ -29,6 +29,12 @@ export const priceMoveStyle=`
 .move-item[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
 .move-ruler{display:flex;justify-content:space-between;align-items:center;white-space:nowrap;position:relative;font-size:11px}
 .move-ruler{container:price-axis / inline-size}
+/* Align a midpoint cue with the bar track on wide, single-sided plots. */
+.move-tick{display:none}
+@container prices (min-width:740px){
+ .move-tick{display:block;position:absolute;left:50%;height:100%;border-inline-start:1px dashed var(--rule)}
+ .move-ruler[data-middle]::after{content:attr(data-middle);position:absolute;left:50%;transform:translateX(-50%)}
+}
 .move-ruler span:nth-child(2){position:absolute;left:var(--move-zero);transform:translateX(-50%)}
 @container price-axis (max-width:218px){
  .move-ruler span:not(:nth-child(2)){visibility:hidden;font-size:0}
@@ -259,12 +265,12 @@ export function drawPriceMove(slot,ui,view,set){
   const v=x>0&&y>0?(y/x-1)*100:0
   return Number.isFinite(v)?v:0
  }))
- // Rounding is shared by every row. Keep room for axis labels on both
- // sides of a signed scale, including when all companies moved together.
+ // Keep zero and the scale stable across both comparison bases. Reserve
+ // space for two end labels only when prices actually straddle zero.
  const high=Math.max(0,...levels),low=-Math.min(0,...levels)
  const max=Math.max(low,high)
  const step=max?10**(Math.floor(Math.log10(max))-1)||max:1
- const units=n=>Math.max(Math.ceil(n/step),Math.ceil(max/step/3))
+ const units=n=>n?Math.max(Math.ceil(n/step),Math.ceil(max/step/3)):0
  const minus=fromHigh?units(max):fromLow?0:units(low)
  const plus=fromLow?units(max):fromHigh?0:units(high)
  const extent=(minus+plus)*step
@@ -276,13 +282,15 @@ export function drawPriceMove(slot,ui,view,set){
  grid.dataset.fitRows='6'
  const head=el(grid,'div','move-line move-heading')
  grid.style.setProperty('--move-zero',zero+'%')
- if(extreme)grid.classList.add('move-distance')
+ if(zero===0||zero===100)grid.classList.add('move-distance')
  if(extent)grid.title=(extreme?'距日高和日低共用幅度刻度':'今开与昨收共用刻度')+' '+pct(-minus*step)+' 至 '+pct(plus*step)
  const company=el(head,'span','stock','名称')
  el(head,'span','quote-pair',b.name+' → 现价 ('+unit+')')
  el(head,'span','quote-basis',b.name+'（'+unit+'）')
  el(head,'span','quote-now',a.name+'（'+unit+'）')
  const axis=el(head,'span','move-ruler')
+ const oneSide=extent>0&&(!minus||!plus)
+ if(oneSide)axis.dataset.middle=pct((plus-minus)*step/2)
  el(axis,'span','',minus?pct(-minus*step):'')
  el(axis,'span','','0')
  el(axis,'span','',plus?pct(plus*step):'')
@@ -304,6 +312,7 @@ export function drawPriceMove(slot,ui,view,set){
   el(row,'span','quote-basis',price(x))
   el(row,'span','quote-now',price(y))
   const track=el(row,'span','move-track')
+  if(oneSide)el(track,'span','move-tick')
   if(value!==null){
    const mark=el(track,'i',value===0?'even':'')
    const width=extent?100*Math.abs(value)/extent:0

@@ -4135,6 +4135,52 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },90000)
 
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_AXES)('uses the full shared axis for a one-sided batch without moving zero between open and prior close',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const directions=new Set()
+    for(const path of JSON.parse(process.env.EWORK_VERIFY_QUOTE_AXES)){
+      const {cards}=JSON.parse(readFileSync(path,'utf8'))
+      const raw=cards.find(c=>c.type==='market').output
+      const {data,reading}=readTemplateModel(typeof raw==='string'?JSON.parse(raw):raw)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      const rates=data.rows.flatMap(row=>[3,4].map(b=>row[2]>0&&row[b]>0?row[2]/row[b]-1:0))
+      const edge=Math.min(...rates)>=0?0:Math.max(...rates)<=0?1:null
+      directions.add(edge)
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const range=async()=>host.locator('.move-grid').evaluate(grid=>{
+          const track=grid.querySelector('.move-track')
+          const bar=track.getBoundingClientRect()
+          const origin=parseFloat(getComputedStyle(track,'::before').left)
+          const ticks=[...grid.querySelectorAll('.move-ruler span')].map(e=>e.getBoundingClientRect())
+          const bars=[...grid.querySelectorAll('.move-track i')].map(e=>e.getBoundingClientRect())
+          return {fraction:origin/bar.width,origin:origin+bar.left,label:ticks[1].x+ticks[1].width/2,
+            left:bar.left,right:bar.right,bars:bars.map(b=>[b.left,b.right]),peak:Math.max(...bars.map(b=>b.width))/bar.width}
+        })
+        for (const w of (width>700?[width,611,488]:[width,313])){
+          await page.setViewportSize({width:w,height:416})
+          let first
+          for (const base of [3,4]){
+            await host.locator('[data-key="move-base-'+base+'"]').click()
+            const s=await range()
+            expect(Math.abs(s.origin-s.label)).toBeLessThan(1)
+            expect(s.fraction).toBeCloseTo(first?.fraction??s.fraction,3)
+            if(edge!==null)expect(s.fraction).toBeCloseTo(edge,3)
+            else expect(s.fraction).toBeGreaterThan(0)
+            expect(s.bars.length).toBe(data.rows.length)
+            for(const [left,right] of s.bars){
+              expect(left).toBeGreaterThanOrEqual(s.left-1)
+              expect(right).toBeLessThanOrEqual(s.right+1)
+            }
+            if(first&&edge!==null)expect(Math.max(s.peak,first.peak)).toBeGreaterThan(.9)
+            first=s
+          }
+        }
+      })
+    }
+    expect(directions).toEqual(new Set([0,1,null]))
+  },60000)
+
   it('changes the basis on real Tencent quotes without substituting the published daily percentage',async()=>{
     const text='做一张腾讯行情工作台，美的集团、格力电器、海尔智家，最新价相对今开的涨幅共用零点；列出两边原价，每分钟更新。'
     const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sz000333','sz000651','sh600690']})}
@@ -4298,6 +4344,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)
+        const changes=rows.flatMap(r=>[3,4].map(j=>r[2]>0&&r[j]>0?r[2]/r[j]-1:0))
         const edge=col===5&&list.every(r=>!(r.v>0))?1:col===6&&list.every(r=>!(r.v<0))?0:null
         for(const [rank,{i,v}] of list.entries()){
           const item=host.locator('.move-item').nth(rank)
@@ -4318,8 +4365,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(Math.abs(bar.tick-zero)).toBeLessThan(1)
           if(edge!==null)expect(bar.fraction).toBeCloseTo(edge,3)
           else{
-            expect(bar.fraction).toBeGreaterThan(.249)
-            expect(bar.fraction).toBeLessThan(.751)
+            if(changes.some(n=>n>0)&&changes.every(n=>n>=0))expect(bar.fraction).toBeCloseTo(0,3)
+            else if(changes.some(n=>n<0)&&changes.every(n=>n<=0))expect(bar.fraction).toBeCloseTo(1,3)
+            else{
+              expect(bar.fraction).toBeGreaterThan(.249)
+              expect(bar.fraction).toBeLessThan(.751)
+            }
             pairedZero??=bar.zero
             expect(bar.zero).toBeCloseTo(pairedZero,1)
           }
