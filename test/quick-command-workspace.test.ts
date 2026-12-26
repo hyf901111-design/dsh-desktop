@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readMeasure } from '../src/main/quick-command/table-question'
 import { CommandSelection } from '../src/preload/command-selection'
@@ -1114,6 +1115,26 @@ it('requires a single recent write and both readings to roll back one changed re
     finally { clock?.mockRestore() }
     expect(f.snapshot()).toEqual(before)
     expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it('keeps a single value undo bound to the table, change and two readings',async()=>{
+  const initial=randomInt(11,71)
+  const f=spokenMatrix([['区域','登记量'],['中山',initial],['临海',84]])
+  const full='麻烦你帮我去撤销一下刚对表格的那处修改吧。'
+  const peer='麻烦你帮我撤销一下刚对表格的修改吧'
+  const original=f.snapshot()
+  await f.say('把中山的登记量改成91')
+  const changed=f.snapshot()
+  expect(changed.workbook).not.toEqual(original.workbook)
+  await f.say(full,peer)
+  expect(f.snapshot()).toMatchObject({workbook:original.workbook,canRedoAI:true})
+  for(const invalid of [peer.replace('表格','表头'),peer.replace('刚对','之前对'),peer.replace('修改','两处修改'),peer+'吗']){
+    const x=spokenMatrix([['区域','登记量'],['中山',initial],['临海',84]])
+    await x.say('把中山的登记量改成91')
+    const before=x.snapshot()
+    await x.say(full,invalid).catch(()=>{})
+    expect(x.snapshot(),invalid).toEqual(before)
   }
 })
 

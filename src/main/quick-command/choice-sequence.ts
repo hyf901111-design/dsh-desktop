@@ -95,7 +95,7 @@ const tabRequest = new RegExp('^(?:把|将)?' + tabPage + tabRole + '(?:调出�
 const showTab = new RegExp('^(?:打开|切换?到|去|进入|转到|调出)' + tabPage +
   '(?:[，,]?(?:然后|再)?(?:帮我|给我)?(?:瞧瞧|看看|看一下))?' + tabRole + '$', 'u')
 const pairStart =
-  '^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先|现在|赶紧|快点?)[，,]?){0,4}' +
+  '^(?:(?:请你?|麻烦你?|你?帮我|给我|替我|劳驾|先|现在|赶紧|快点?)[，,]?){0,4}' +
   '(?:打开|点开|进入|切换?到|回到|转到|前往|去)'
 const pairHead = pairStart + '(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
   '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?'
@@ -115,7 +115,7 @@ const switchTab = '(?:把|将)(标签页?|页签|选项卡|分类|类别)(?:换�
 const assignedPair = new RegExp(pairHead + switchTab, 'u')
 const unknownPair = new RegExp(pairStart + '.{2,36}?(?:' + selectRole + '|' + switchTab + ')', 'u')
 function pageOption(words:string) {
-  const m = explicitPair.exec(words) ?? subpagePair.exec(words)
+  const m = explicitPair.exec(words.replace(/[呗吧呀哈]$/u,'')) ?? subpagePair.exec(words)
   if (m) return tabSelection(m[1]!,m[2]!,m[3])
   const named = roleFirst.exec(words) ?? assignedPair.exec(words)
   if (named) return tabSelection(named[1]!,named[3]!,named[2])
@@ -240,7 +240,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // Reserve the whole request when a later clause has this shape.
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
-  const action = prefix.replace(/^(?:(?:你|您|我想(?!要?看到)要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|直接)[，,]?){0,5}/u,'')
+  const action = prefix.replace(/^(?:(?:你|您|我想(?!要?看到)要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|立刻|马上|直接)[，,]?){0,5}/u,'')
   const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!

@@ -159,6 +159,12 @@ function opposingPanels(raw: string): Control[] | undefined {
   let words = raw.normalize('NFKC').replace(/[\s,。!]/gu,'')
     .replace(/^(?:你好|那个|哎呀|[嘿喂嗨哎诶欸好嗯啊唉])?(?:搭档|小?助手)?/u,'')
     .replace(/^(?:(?:你?(?:赶紧|赶快|快点?|马上|立即|立刻|现在就|尽快|直接|帮我|替我|给我)|请你?|麻烦(?:你|帮忙)?|劳驾|现在|先)){0,4}/u,'')
+    // Bind “把它展开” to the immediately preceding, explicitly named
+    // sidebar. “收了” on its own would be an observation, not a request.
+    .replace(/^我(?:想|得|要)看([左右](?:边|侧|侧边)栏)把它(?:展开|打开)(?:吧|呗)?(?=[左右])/u,'$1展开')
+    .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我)?)(?:拉出来|拉开)/gu,'$1展开')
+    .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我)?)收一下/gu,'$1收起')
+    .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我))收了/gu,'$1收起')
     .replace(/(?:一下|吧|呗|哈|啊|呀|就好|就行|就现在|谢谢|麻烦了){0,2}$/u,'')
   const targets: Control[] = []
   for (let index=0; index<2; index++) {
@@ -199,7 +205,7 @@ export function lostSidebarScope(a: string, b: string) {
   if (a === b || !/[左右两]/u.test(a+b)) return false
   const sides = (raw: string) => {
     const s = raw.replace(/[\s，,。!！]/gu,'')
-    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回/u.test(s)) return 0
+    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回|拉出来|拉开|收一下|收了/u.test(s)) return 0
     if (/(?:左右|两)(?:侧|边|手边)(?:的|都|各|栏|面板|收起|展开|折叠)/u.test(s)) return 3
     return (/左(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 1 : 0) |
       (/右(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 2 : 0)

@@ -1,6 +1,7 @@
 import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
-import { withdrawnRequest } from '../src/shared/spoken-navigation'
+import { randomInt } from 'node:crypto'
+import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
 import { workAdmission } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
@@ -8,6 +9,17 @@ import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
+
+it('accepts an immediate return only to a complete built-in page and keeps a trailing courtesy outside the label',()=>{
+  const name=['工作首页','笔记','表格','图像工厂','研究看板','插件中心'][randomInt(6)]!
+  const command='快点儿，我得回'+name+'那页。'
+  for(const text of [command,'我现在想回'+name+'那儿看看，赶紧的。','先切到'+name+'那边去，麻烦啦。']){
+    expect(fixedNavigationPhrase(text)).toEqual({kind:'page',phrase:'打开'+name})
+    for(const other of ['他觉得'+text,'别'+text,text+'吗',text.replace(name,name+'的设置'),text+'等下',
+        text.replace(name,name+'第三页'),text.replace(name,name+'或主页'),text+'然后帮我搜文件'])
+      expect(fixedNavigationPhrase(other),other).toBeUndefined()
+  }
+})
 
 it('preserves the rejected label and requires a whole replacement after an echoed or clipped tap', async () => {
   const revise = async (parts: readonly string[], final: string, peer = final, cloud = '') => {

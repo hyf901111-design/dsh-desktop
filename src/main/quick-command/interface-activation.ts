@@ -100,7 +100,7 @@ function namedOption(text: string): ControlLookup | undefined {
   const first=/^(?:我,?)?(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内)?的?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(subject)
   const field=/^我?[把将在从]?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|之中|中|内|这儿|这里)?的?,?(?:给我|帮我)?/u.exec(subject)
   const rest=field&&subject.slice(field[0].length)
-  const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那]个)?,?(?:给我|帮我)?(?:选上|选中|点一下|点开)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
+  const tail=rest&&(/^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那]个)?,?(?:给我|帮我)?(?:选上|选中|给选了|点一下|点开)$/u.exec(rest)?.[1]??/^(?:点(?:击|按)?|选[择中]?)(?:一下|下)?,?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1])
   // A role added after a pause still qualifies this one exact option.
   // Require an explicit selection and a complete location, never a row.
   const after = /^(?:我要|我)?(?:选[择中]?|挑选?|点选)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}),?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内|[这那][里儿])的(?:[这那]个)?$/u.exec(subject)
@@ -136,7 +136,7 @@ function spokenChoice(text: string): ControlLookup | undefined {
   if (/^切换?[到回]全部$/u.test(body)) return { names: ['status.all'], area: 'center' }
   // A request to show a tab must end at its contents. Facts about
   // the items in it (count, availability, permissions) remain reads.
-  const browse = /^(?:我想要?|我要|让我)?(?:看一?下|看看|瞧瞧|瞧一?下|看)(插件|应用|技能|mcp|文件资料|经验记忆)([这那]?(?:一?个|一)?(?:分类|类别|页签|标签页?|选项卡|栏))(?:里(?:面)?|下(?:面)?|中)?(?:的?(内容|列表|东西|项目|条目|工具|插件))?$/u.exec(body)
+  const browse = /^(?:我想要?|我要|让我)?(?:看一?下|看看|瞧瞧|瞧一?下|看)(插件|应用|技能|mcp|文件资料|经验记忆)([这那]?(?:一?个|一)?(?:分类|类别|页签|标签页?|选项卡|栏))(?:里(?:面)?|下(?:面)?|中)?(?:的?(内容|列表|东西|项目|条目|工具|插件))?$/u.exec(body.replace(choiceLeadIn,''))
   if (browse) {
     const name = [...choiceLabels].find(([,label]) => label.toLowerCase()===browse[1])?.[0]
     if (!name || (!name.startsWith('category.') &&
@@ -167,7 +167,8 @@ function conversationalTab(words:string) {
   const body = words.slice(lead?.[0].length ?? 0).replace(choiceIntro,'')
   // A short switch is unambiguous only with an explicit tab role.
   // Leave bare labels and verbs with a second object to other routes.
-  const literal = /^切换?(?:一下|下),?(.+?(?:标签页?|选项卡|页签))(?:吧|呗)?$/u.exec(body)?.[1] ||
+  const literal = /^(.+?(?:标签页?|选项卡|页签))在吧,?(?:你|请你?)?(?:帮我|给我)?把它(?:选上|选中|点开)(?:吧|呗)?$/u.exec(body)?.[1] ||
+    /^切换?(?:一下|下),?(.+?(?:标签页?|选项卡|页签))(?:吧|呗)?$/u.exec(body)?.[1] ||
     (lead && /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+?)(?:吧|呗)?$/u.exec(body)?.[1]) ||
     /^(?:把|将)(.+?),?(?:给我|替我|帮我)?(?:点开|点一下|选中|点击|选择)(?:吧|呗)?$/u.exec(body)?.[1]
   const tab = literal && tabRole.exec(literal)

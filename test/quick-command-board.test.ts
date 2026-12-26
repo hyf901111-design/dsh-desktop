@@ -136,6 +136,22 @@ it('accepts either leading axis only with two complete measurements and one lite
     expect(model).not.toHaveBeenCalled()
   }
 })
+it('checks a selected title after a demonstrative and can reverse just that verified change',async()=>{
+  const {board,run}=setup()
+  const title=['华南出货','费用趋势','暑期客流','库存盘点'][randomInt(4)]!
+  const text='现在选中那个，标题就改成'+title
+  const before=structuredClone(board.state.artifacts)
+  for(const other of [text+'吗','如果'+text,text.replace(title,'新品名单'),text+'再删除',text.replace('选中','没选中')]){
+    await run(text,other).catch(()=>{})
+    expect(board.state.artifacts,other).toEqual(before)
+  }
+  await run(text,text.replace('，',''))
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,title}:n))
+  const undo='我想回到改之前那样，撤销上一步吧'
+  await run(undo,undo.replace('，',''))
+  expect(board.state.artifacts).toEqual(before)
+})
+
 it('resolves an omitted selection verb ending before a property without erasing live title ambiguity',async()=>{
   const {board,run}=setup()
   const name=['东部销售','财务复核','本月安排'][randomInt(3)]!

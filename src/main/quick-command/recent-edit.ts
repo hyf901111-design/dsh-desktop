@@ -72,6 +72,11 @@ const lastTableStep = /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:把|将)?
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  // A short “刚对表格的修改” may elide only the singular
+  // demonstrative. No entity or action can be elided, and the caller
+  // still requires two matching requests and one verified value change.
+  const recent = /^((?:请你?|麻烦你?|帮我|给我|替我){1,3})去?((?:撤销|撤回|撤掉)(?:一下)?刚(?:才|刚)?对(?:这张)?表格的)(?:[那这]一?处)?(修改|更改|改动)(吧|啊|就好|就行)?$/u.exec(text)
+  if(recent)return recent[1]!+recent[2]!+recent[3]!+(recent[4]??'')
   if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
   if (tableStep.test(text) || oneTableStep.test(text) || lastTableStep.test(text))return text.replace('1','一')
   const spoken=text.replace(/^[哦嗯啊诶哎]/u,'')
@@ -157,6 +162,9 @@ const oneChange = new RegExp('^[嗯哦哎诶嘿]?(?:' +
 export function singleBoardUndo(raw: string) {
   if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+  // Both the earlier state and a literal single undo must be present.
+  // Do not infer undo from “取消”, silence or a change of mind alone.
+  if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 

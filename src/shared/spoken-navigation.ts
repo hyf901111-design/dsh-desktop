@@ -537,6 +537,11 @@ const pageRequest = new RegExp(
   pageOpening + '(' + publicPageName + ')' +
   pagePlace + '(?:去?(?:看看|看一下)|[，,]?(?:现在就|马上|立刻|赶紧)(?:进去?|切过去))?$', 'u',
 )
+// “回” alone can be part of a description. Require an explicit first
+// person request and a page locator, never a file name or a search term.
+const returnToPage = new RegExp('^(?:快点儿?|赶紧|马上|立刻|先|请)?[，,]?' +
+  '我(?:现在)?(?:想要?|要|得)[，,]?回(?:到|去)?(' + publicPageName +
+  ')(?:[这那](?:一?页|个页面|边|里|儿)|页面)(?:去?(?:看看|看一下|看一眼))?$','u')
 const pageFirst = new RegExp('^去?(?:把|将)(' + publicPageName + ')(?:[这那]一?页|页面)?(?:给我)?(?:打开|调出来)(?:一下)?$', 'u')
 // An emphatic restatement must point back to the named public page.
 // Never strip an arbitrary second verb (search, edit, send, etc.).
@@ -643,7 +648,10 @@ export function fixedNavigationPhrase(text: string) {
   // A first-person purpose may point back to that same built-in page.
   // Never discard another destination, a page number or document content.
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
-  const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
+  // Courtesy and urgency can follow a complete page request; never
+  // drop an aside from a panel action, search, or authored content.
+  const tail = /[，,]?(?:麻烦(?:你了?|啦|了)|快点儿?[啊吧呀]?|赶紧的?)$/u
+  const page = pageRequest.exec(instruction.replace(tail,'')) ?? returnToPage.exec(words.replace(tail,'')) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
     showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body)

@@ -946,7 +946,12 @@ function filterKeyword(raw: string, surface: string) {
   const text = raw.trim().replace(/[。！!]$/u, '')
   const m = /[，,、]?(?:然后再?|接着|再)?[，,、]?(?:把|将)?(?:搜索词|检索词|关键[词字])(?:改[成为]|换成|设(?:置)?[成为])([\p{Script=Han}a-zA-Z0-9_-]{1,35})$/u.exec(text)
   if (!m) return
-  const prefix = text.slice(0,m.index).replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start,'')
+  // A vocative may precede the first selector. Keep it outside the
+  // literal; neither the address nor an adverb can complete a search.
+  const prefix = text.slice(0,m.index)
+    .replace(/^(?:[嗨嘿哎][，,、]?)?(?:小?助手|搭档|搭子)[，,、]?/u,'')
+    .replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start,'')
+    .replace(/^(?:快点?|赶紧|立刻|马上)(?:把|将)?(?=(?:任务)?(?:类型|状态)|分类|类别)/u,'')
   if (!/^(?:任务状态|状态|任务类型|类型|分类|类别)/u.test(prefix)) return
   const word = m[1]!
   if (/要不|要是|是否|可能|比如|如果|假如|假设|(?:同事|别人|[他她你我])说|下次|稍后|新建|授权|算啦|等会|等下|不[许要想用]|没让|先停/u.test(word)) throw Error(noScope)
@@ -964,7 +969,30 @@ function filterKeyword(raw: string, surface: string) {
     throw Error(noScope)
   return { words:text.replace(/[，,、]/gu,''), facets, value }
 }
+// One exact greeting, two complete identical assignments. Allow a
+// changed initial only in the middle syllable of a three-syllable
+// vocative. Neither a free-form search term nor a selector is repaired.
+function addressedFilter(primary:string,peer:string,surface:string) {
+  if(primary.length>120||peer.length>120||/[\r\n?？]/u.test(primary+peer))return
+  const intro=/^(?:嘿|嗨|喂|诶)[，,、 ]?(?:搭档|搭子|助手)[，,、 ]?(?=(?:快点?|赶紧|立刻|马上)?[把将](?:分类|类别|(?:任务)?(?:状态|类型)))/u.exec(primary)
+  if(!intro)return
+  const prefix=peer.match(/^(?:\p{Script=Han}[，,、 ]?){3}/u)?.[0]
+  if(!prefix||/不|别|无|未|没|莫|说|先|停|禁|缓|错|等|他|她|否|想|问|要|拒|慢/u.test(prefix))return
+  const clean=(s:string)=>s.replace(/[，,、 ]/gu,'')
+  const a=syllables(clean(intro[0])).split('.'),b=syllables(clean(prefix)).split('.')
+  const ending=(s:string)=>s.replace(/^(?:[zcs]h?|[bpmfdtnlgkhjqxryw])/u,'')
+  if(a.length!==3||b.length!==3||a[0]!==b[0]||a[2]!==b[2]||ending(a[1]!)!==ending(b[1]!))return
+  const first=filterKeyword(primary.slice(intro[0].length),surface)
+  const second=filterKeyword(peer.slice(prefix.length),surface)
+  if(!first||first.facets.length!==1||!second||JSON.stringify(first)!==JSON.stringify(second))return
+  return [...first.facets,{field:'search' as const,id:first.value}]
+}
+
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  if(local){
+    const fields=addressedFilter(raw,local,surface)??addressedFilter(local,raw,surface)
+    if(fields)return fields
+  }
   // Once both readings identify the same two edits, use their exact
   // boundaries before parsing the generic single-keyword form.
   if (surface === 'scheduled' && local) {
@@ -1075,6 +1103,14 @@ function disputedFilterLookup(raw: string) {
 export function needsTaskLookup(raw:string) {
   const text=raw.replace(/[\s，,。.!！]/gu,'')
   return /(?:状态|类型)(?:筛选[栏框]?|[这那](?:边|里|儿|一?[栏项]))?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|挑|选[中为成择]?|筛选?[成为到])(?:[已以](?:开启|暂停|完成)|全部(?:类型)?|全局任务|组[件建]任务)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围|关键[字词]))|(?:查找|检索)(?![框栏词]|条件|内容|范围)|(?:把|将)?(?:关键[字词]|检索词|搜索词)(?:改[成为]|设[为成]|换成))/u.test(text)
+}
+
+// Describes a required pair, never permission to execute either half.
+// Keep an incomplete second clause from being silently discarded.
+export function needsCategoryLookup(raw:string) {
+  if (raw.length>240) return false
+  const text=raw.normalize('NFKC').replace(/[\s,。.!]/gu,'')
+  return /(?:分类|类别)(?:先|直接|就)?(?:改[成为]|调到|换[成到]|切换?[成到]|选[中择]?|设(?:置)?[成为])(?:MCP|技能|插件|应用)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围))|(?:查询|查找|检索)(?![框栏词]|条件|内容|范围)|[把将]?(?:列表的?)?(?:关键[字词]|检索词|搜索词|搜索框)(?:改[成为]|设(?:置)?[为成]|换成|输入|填入))/iu.test(text)
 }
 
 // A stated preference (“我想…”) may describe a future action. Require a

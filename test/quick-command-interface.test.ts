@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
@@ -53,6 +54,46 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('requires an identical selector and keyword after a conversational address',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    await run('分类改成应用')
+    const old=await get({})
+    const word=['日历','翻译','空运','目录'][randomInt(4)]!
+    const action='快把分类改成技能，再把检索词改成'+word+'呗'
+    const full='嘿，搭子，'+action+'！',heard='黑鸭子'+action.replace('，','')
+    const first='嘿，搭子，快把分类改成技能'
+    for(const pair of [[full,heard.replace('技能','插件')],[full,heard.replace(word,'会议')],
+      [full,first],[first,full],[full,heard+'先不用'],[full,'嘿别子'+action],
+      [full,'你刚才说'+action],[full,heard.replace('改成'+word+'呗','改成')],[full,heard+'再打开']]){
+      await run(pair[0]!,pair[1]!).catch(()=>{})
+      expect((await get({})).selected,pair.join('/')).toEqual(old.selected)
+      expect((await get({})).facts).toEqual(old.facts)
+    }
+    await run(full,heard)
+    const {selected,token}=await get({})
+    expect(selected?.category).toBe('skills')
+    expect((await get({token,matchSearch:word})).searchMatches).toBe(true)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('keeps colloquial sidebar actions bound to two fully specified sides',()=>{
+  const left=randomInt(2)?'左':'右',right=left==='左'?'右':'左'
+  const a='快，把'+left+'边栏拉出来，'+right+'侧栏收一下呗。'
+  const b='我得看'+left+'边栏，把它展开吧，'+right+'侧栏帮我收了。'
+  for(const text of [a,b]){
+    expect(fixedSidebars(text)).toBe(true)
+    expect(interfacePlan(text,snapshot()).steps).toEqual([left,right].map((name,i)=>
+      ({go:{kind:'panel',panel:name==='左'?'left':'right',open:i===0}})))
+    expect(lostSidebarScope(text,'把'+left+'边栏拉出来')).toBe(true)
+    for(const invalid of [text+'吗',text+'再发出去',text.replace(right,left),'先别'+text,'有人说'+text,
+      text.replace(right+'侧栏',right+'侧栏的文件'),text.replace('帮我收了','收了')]){
+      if(invalid!==text)expect(fixedSidebars(invalid),invalid).toBe(false)
+    }
+  }
+})
+
 it('applies a spoken filter and its following lookup together even without a comma',async()=>{
   const {page,run,get}=await fixture()
   try{

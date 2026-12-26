@@ -2,7 +2,7 @@ import { choiceSequence, disputedTabSearch, publicTabPair, retryChoiceHint } fro
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
+import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
@@ -733,9 +733,10 @@ export class ClientInterface {
       }
       // Check the assembled plan after both exact-batch and corroborated
       // search paths. Neither can silently leave half the request behind.
-      if (view.surface==='scheduled' && steps.some(step=>'field' in step) &&
-          (needsTaskLookup(text) || local && needsTaskLookup(local)) &&
-          (!steps.some(step=>'field' in step && (step.field==='status' || step.field==='type')) ||
+      const tasks=view.surface==='scheduled'
+      const required=tasks?needsTaskLookup:needsCategoryLookup
+      if (steps.some(step=>'field' in step) && (required(text) || local && required(local)) &&
+          (!steps.some(step=>'field' in step && (tasks?step.field==='status'||step.field==='type':step.field==='category')) ||
            !steps.some(step=>'field' in step && step.field==='search' && step.value)))
         throw Error('没有确认完整的筛选和搜索条件，未修改列表')
       for (const step of steps) if ('field' in step && step.field === 'search') assertSearchLiteral(step.value)

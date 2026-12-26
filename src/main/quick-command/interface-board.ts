@@ -624,6 +624,9 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
     .replace(/^((?:请你?|帮我|再|先|给我|就|把|将){0,5}[左右][上下])位置(?=的?(?:标题|名称|名字|宽度?|高度?))/u,'$1角卡片')
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
+    // 就 modifies the operation on the current selection. Do not
+    // strip it from a title, another target or a conditional sentence.
+    .replace(/^((?:当前|现在)(?:选中|圈选)的?[这那][个张][,，]?(?:主?标题|名字|名称))就(?=(?:改|换)[成为])/u,'$1')
   const compact=text.replace(/[\s，,]/gu,'')
   if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
   if(namedMeasurement(compact)||!action.test(compact))return
