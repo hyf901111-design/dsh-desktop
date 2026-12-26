@@ -1,11 +1,12 @@
 import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
+import type { mountOfficeComposer } from '../messaging/office-composer'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -17,6 +18,7 @@ export type OfficeSettings = (
   saved: () => void,
   voice: HTMLElement,
 ) => { theme: (dark: boolean) => void; dispose: () => void }
+export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer }
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
@@ -98,6 +100,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         if (data?.history) window.dispatchEvent(new CustomEvent('odyssey:office-history', { detail: data }))
         return
       }
+      if (data?.groupEdit && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
+        return
+      }
       if (canProject && data?.projectDrop && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
         return
@@ -140,6 +146,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       send({ id, data, revision, reviewing })
     })
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
+  const groupStatus = (status: GroupStatus) => send({ groupStatus: status, revision })
   const rememberNote = (note: MeetingNote) => send({ meetingNote: note, revision })
   const projection = canProject ? {
     async project(command: object) {
@@ -150,7 +157,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     screen(points: number[]) { send({ screen: points, revision }) }
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, projection, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, showPane: () => send('show') }),
   })
 }
 
@@ -360,7 +367,7 @@ export function mountDigitalOffice(
   current: () => boolean,
   request: OfficeRequest,
   sessions = new OfficeSessions(),
-  settings?: { topbar: HTMLElement; mount: OfficeSettings },
+  settings?: OfficeControls & { topbar: HTMLElement },
   theater?: TheaterService,
 ) {
   const doc = container.ownerDocument,
@@ -375,6 +382,8 @@ export function mountDigitalOffice(
   const currentDrafts = () => sessions.forSession(sessionId)
   let panel: HTMLElement | undefined
   let right: ReturnType<typeof sandbox> | undefined
+  let composer: ReturnType<typeof mountOfficeComposer> | undefined
+  let status: GroupStatus | undefined
   const style = doc.createElement('style')
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
@@ -388,11 +397,32 @@ export function mountDigitalOffice(
     [data-research-conversation-panel][data-office-conversation] > [data-conversation-scroll],
     [data-research-conversation-panel][data-office-conversation] > .sRp_selectionAction,
     [data-research-conversation-panel][data-office-conversation] > .sRp_sourceMessageStatus { display:none!important }
-    [data-research-conversation-panel][data-office-conversation] > iframe[data-digital-office] { grid-area:1/1/-1/-1; }
-    [data-research-conversation-panel][data-research-active=false] > iframe[data-digital-office] {display:none!important}
+    [data-research-conversation-panel][data-office-conversation][data-research-active=true] {
+      flex-direction:column; grid-template-rows:minmax(0,1fr) auto!important;
+    }
+    [data-research-conversation-panel][data-office-conversation] > iframe[data-digital-office] { grid-area:1/1; }
+    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer) {display:none!important}
   `
   function publishHistory() {
     if (active() && right?.ready) right.port.postMessage({ history, revision })
+    renderComposer()
+  }
+  function renderComposer() {
+    if (!composer || !active()) return
+    const agents = (lastSnapshot?.agents ?? []) as Identity[]
+    composer.render({
+      session: sessionId, text: currentDrafts().groupText(), dark: workspaceColorScheme(doc) === 'dark',
+      inVenue: !!entered, agents, status: status?.version === lastSnapshot?.version ? status : undefined,
+    })
+  }
+  function editGroup(scope: string, version: string, text: string, submit: boolean) {
+    if (!active() || !entered || scope !== sessionId || version !== lastSnapshot?.version ||
+        status?.phase === 'busy' || text.length > 7600 || panel?.dataset.researchActive !== 'true') return
+    const drafts = currentDrafts()
+    if (submit && (drafts.groupText() !== text || status?.phase !== 'ready')) return
+    if (!submit) drafts.write('@broadcast', text)
+    scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
+    renderComposer()
   }
   const scene = sandbox(doc, pages.html, false, mountTab, !!theater)
   // Keep both existing documents, their drafts and the active task connected.
@@ -431,6 +461,7 @@ export function mountDigitalOffice(
     const next = workspaceColorScheme(doc)
     scene.setTheme(next)
     right?.setTheme(next)
+    renderComposer()
     twin?.theme(next === 'dark')
   })
   themes.observe(doc.documentElement, {
@@ -450,6 +481,7 @@ export function mountDigitalOffice(
         projection?.reset()
         entered = undefined
         home?.hide()
+        renderComposer()
         scene.frame.title = '数字易方达 · 选择场景'
       }
       return
@@ -460,6 +492,7 @@ export function mountDigitalOffice(
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
         home?.reflect(venue)
+        renderComposer()
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
       }
       return
@@ -479,12 +512,20 @@ export function mountDigitalOffice(
       projection?.screenRelease(data.screenRelease)
       return
     }
+    if (data?.groupStatus) {
+      if (active() && data.groupStatus.version === lastSnapshot?.version) {
+        status = data.groupStatus
+        renderComposer()
+      }
+      return
+    }
     if (data?.meetingNote) {
       if (active()) currentDrafts().rememberNote(data.meetingNote)
       return
     }
     if (data?.localDraft) {
       if (active()) currentDrafts().write(data.localDraft.target, data.localDraft.text, data.localDraft.members)
+      if (data.localDraft.target === '@broadcast') renderComposer()
       return
     }
     if (!Number.isSafeInteger(data?.id) || typeof data.data?.action !== 'string') return
@@ -523,9 +564,10 @@ export function mountDigitalOffice(
     if (active()) {
       if (result.status === 401 || result.body.expired) {
         lastSnapshot = undefined
+        status = undefined
         history = { lines: [] }
-        publishHistory()
         sessions.clear()
+        publishHistory()
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
@@ -562,12 +604,15 @@ export function mountDigitalOffice(
     // Clear immediately. Late replies carry their original revision and
     // cannot populate the newly selected conversation.
     lastSnapshot = undefined
+    status = undefined
     history = { lines: [] }
     scene.port.postMessage({ officeSwitch: true, revision: ++revision })
     publishHistory()
     show()
   }
   function detach() {
+    composer?.dispose()
+    composer = undefined
     right?.dispose()
     right = undefined
     panel?.removeAttribute('data-office-conversation')
@@ -586,7 +631,11 @@ export function mountDigitalOffice(
       panel = tab
       right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
+      // A tab replacement may clone stale DOM without its React bindings.
+      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office]').forEach(el => el.remove())
       panel.append(right.frame)
+      composer = settings?.composer?.(panel, editGroup)
+      renderComposer()
     }
   }
   function schedule() {

@@ -1155,6 +1155,16 @@ export function mountChat(
     sceneInput.addEventListener('input', () => {
       if (view === 'preview' && !busy) close()
     }, { signal })
+    window.addEventListener('odyssey:office-edit', event => {
+      const edit = (event as CustomEvent<import('../../../src/shared/digital-office').GroupEdit>).detail
+      if (!state || busy || !edit || edit.version !== state.version || typeof edit.text !== 'string' ||
+          !state.agents.some(person => person.mine) || document.documentElement.hasAttribute('data-venue-home')) return
+      if (view === 'preview') {
+        if (edit.submit || draft?.source !== 'broadcast') return
+        close()
+      }
+      quick.editGroup(edit.text, edit.submit)
+    }, { signal })
   } else node('send').addEventListener(
       'click',
       (e) => {

@@ -512,6 +512,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-contact-audience { margin: 4px 0 8px; font-size: 12px; line-height: 18px; text-align: center; color: var(--im-muted); }
 .im-contact-audience button { color: var(--im-accent); }
 .im-composer-wrap { flex: 0 0 auto; padding-bottom: 27px; }
+.im-workspace.im-office-composer {
+  position: relative; grid-area: 2/1; flex: 0 0 auto; width: 100%; min-width: 0;
+  padding: 7px 13px 14px; box-sizing: border-box; background: transparent;
+  border-radius: 0; overflow: visible; z-index: 1;
+}
+.im-office-composer .im-office-hint {
+  padding: 0 4px 7px; color: var(--im-muted); font-size: 12px; line-height: 1.5;
+}
+.im-office-composer .im-mentions { max-width: calc(100% - 10px); }
 .im-read-only { color: var(--im-muted); text-align: center; font-size: 12px; }
 .im-composer {
   position: relative; min-height: 46px; border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-control);

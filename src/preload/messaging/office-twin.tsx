@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
-import type { OfficeSettings } from '../app-factory/digital-office'
+import type { OfficeControls, OfficeSettings } from '../app-factory/digital-office'
+import { mountOfficeComposer } from './office-composer'
 import type { TwinSource } from '../explore-twin'
 import { AssistantSettings } from './assistant-settings'
 import { MessagingIcon } from './icons'
@@ -44,8 +45,8 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved, voice }: {
   </>
 }
 
-export function officeTwin(source: TwinSource): OfficeSettings {
-  return (topbar, accountId, current, dark, saved, voice) => {
+export function officeTwin(source: TwinSource): OfficeControls {
+  const mountSettings: OfficeSettings = (topbar, accountId, current, dark, saved, voice) => {
     const mount = topbar.ownerDocument.createElement('div')
     mount.style.display = 'contents'
     topbar.append(mount)
@@ -61,4 +62,5 @@ export function officeTwin(source: TwinSource): OfficeSettings {
       },
     }
   }
+  return { mount: mountSettings, composer: mountOfficeComposer }
 }

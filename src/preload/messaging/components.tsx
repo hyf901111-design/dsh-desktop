@@ -225,7 +225,7 @@ export function PersonRow({ person, detail, selected, disabled, onClick, assista
   assistant?: { identity: AthenaIdentity & { ownerId?: string }; open: () => void }
 }) {
   const row = <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
-    <Avatar name={person.name} personId={person.id} athena={isMessagingAssistant(person.id) || isMessagingGroupAssistant(person.id)}
+    <Avatar name={person.name} personId={person.id} athena={!!person.assistantOwnerId || isMessagingAssistant(person.id) || isMessagingGroupAssistant(person.id)}
       character={person.assistantCharacter} assistantOwnerId={person.assistantOwnerId} appearance={person.appearance} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
