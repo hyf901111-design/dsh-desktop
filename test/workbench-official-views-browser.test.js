@@ -6044,10 +6044,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       expect(await action('analysis').getAttribute('aria-pressed')).toBe('true')
       expect(await action('bridge-'+hi).getAttribute('aria-pressed')).toBe('true')
-      for(const w of [278,312,456,580,623,673,740,935]){
+      for(const w of [230,278,312,456,580,623,673,740,935]){
         await page.setViewportSize({width:w,height:520})
         await action('angle-spread').click()
         await check(hi)
+        const tops=await host.locator('.switches .mode,.switches .link').evaluateAll(els=>
+          els.filter(el=>el.getClientRects().length).map(el=>Math.round(el.getBoundingClientRect().top)))
+        expect(new Set(tops).size).toBe(1)
         const [plot,ranks]=await host.locator('.gap-plot,.gap-inspect').evaluateAll(els=>els.map(el=>{
           const {top,left,bottom,right}=el.getBoundingClientRect()
           return {top,left,bottom,right,fits:el.scrollWidth<=el.clientWidth+1}
@@ -6058,7 +6061,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await action('analysis').click()
         expect(await host.locator('.multi-pair').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
         const right=await host.locator('.alternative b').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().right)))
-        expect(new Set(right).size).toBe(w>=490?3:w===278?1:2)
+        expect(new Set(right).size).toBe(w>=490?3:w<=278?1:2)
       }
       await action('swap').click()
       for(const view of [global,pair]){
