@@ -503,11 +503,11 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       {primary && <FigurePreview person={{ id: accountId, character: profile.character, appearance: profile.appearance }}
         disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }}>
         {!memory.page && <fieldset className="im-twin-voice" disabled={busy} aria-label="分身音色">
-          {readAloud}
           <AssistantSelect label="音色" choices={twinVoiceOptions} value={voice}
             onChange={value => setVoiceDraft({ owner: accountId, value: voicePreference(value) })} />
           <TwinVoiceButton value={voice} disabled={busy}
             person={{ id: accountId, name: profile.name, character: profile.character, appearance: profile.appearance }} />
+          {readAloud}
         </fieldset>}
       </FigurePreview>}
       <div ref={fields} className="im-assistant-settings-fields" hidden={!!memory.page}>

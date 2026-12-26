@@ -142,7 +142,7 @@ export function renderThumbnail(person: Person, view: View) {
   }
 }
 
-export function createPreview(canvas: HTMLCanvasElement, person: Person, closeUp: boolean) {
+export function createPreview(canvas: HTMLCanvasElement, person: Person, closeUp: boolean, bottomInset = 0) {
   const { scene, renderer, camera } = studio(canvas)
   const media = matchMedia('(prefers-reduced-motion: reduce)')
   let figure = model(person)
@@ -178,12 +178,16 @@ export function createPreview(canvas: HTMLCanvasElement, person: Person, closeUp
     rig.mesh.rotation.y = turn
     focus = media.matches ? target : T.MathUtils.damp(focus, target, 14, Math.max(0, now - last) * 0.001)
     const ratio = width / height
-    const full = Math.max(2.34, 1.18 / ratio)
+    // Frame the feet above the temporary controls. Reduce that inset as
+    // we zoom in so the cropped figure reaches the edge of the viewport.
+    const usable = height - Math.min(bottomInset, height * .2)
+    const full = Math.max(2.34, 1.18 * usable / width)
+    const extra = full * (height / usable - 1)
     const face = Math.max(1.1, (style.haircut === 18 ? 1.07 : 0.93) / ratio)
     aim(
       camera,
-      T.MathUtils.lerp(full * 0.45, rig.face.position.y + 0.012, focus),
-      T.MathUtils.lerp(full, face, focus),
+      T.MathUtils.lerp(full * 0.45 - extra / 2, rig.face.position.y + 0.012, focus),
+      T.MathUtils.lerp(full + extra, face, focus),
       ratio,
     )
     renderer.render(scene, camera)

@@ -36,7 +36,7 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved, voice }: {
     </button>
     {editing && createPortal(<div className="im-workspace im-office-editor" data-dark={dark}>
       <AssistantSettings accountId={accountId} assistantId={MESSAGING_ATHENA} request={source.request}
-        readAloud={<span ref={slot => { if (slot) slot.append(voice) }} />}
+        readAloud={<span className="im-twin-read-aloud" ref={slot => { if (slot) slot.append(voice) }} />}
         accountSync={snapshot.assistantAccountSync} primaryAssistantName={person.name}
         cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
         skillCatalog={snapshot.directory?.assistantSkillCatalog} dismiss={dismiss} saved={() => { dismiss(); saved() }} />

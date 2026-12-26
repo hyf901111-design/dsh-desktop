@@ -103,6 +103,7 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
         {playing ? <rect x="5" y="5" width="14" height="14" rx="3" />
           : <path d="M6 5.4c0-1.45 1.56-2.36 2.83-1.66L20 10.35a1.9 1.9 0 0 1 0 3.3L8.83 20.26A1.9 1.9 0 0 1 6 18.6Z" />}
       </svg>
+      {!badge && <span>{playing ? '停止' : '试听'}</span>}
     </button>
     {state === 'error' && <span role="status" className="im-twin-voice-error">{failure}</span>}
   </>
