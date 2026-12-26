@@ -52,6 +52,40 @@ const css=`
   body[data-publications] .controls :is(.journal-index,#expand){min-width:42px!important;padding-inline:6px!important}
  }
 }
+/* Keep search and display actions as two groups. The sticky period is
+   stronger than an article divider, even when every result has one date. */
+@layer ework-workbench.ework-workbench{
+ body[data-publications] .controls #search{max-width:clamp(310px,50%,480px)!important}
+ body[data-publications] .controls #expand{margin-inline-start:auto!important}
+ body[data-publications] .journal-matches.one-period,
+ body[data-publications] .research-feed>.journal-period{
+  background:color-mix(in srgb,var(--sherlock-text) 5%,var(--sherlock-bg))!important;
+  border-block:0!important;padding-inline:6px!important;margin-inline:-6px!important;min-height:30px!important;width:auto!important
+ }
+ body[data-publications] .journal-window{margin-bottom:4px!important;border-bottom:0!important}
+ body[data-publications] .research-feed>.journal-period::after{display:none!important}
+ body[data-publications] .research-feed>.journal-period+article,
+ body[data-publications] .research-feed>article:first-child{border-top:0!important}
+ body[data-publications] .journal-names[data-fit] :is(button:not(.more),span){white-space:nowrap!important}
+ body[data-publications] .journal-names[data-fit]{width:max-content!important;white-space:nowrap!important;max-width:none!important}
+ body[data-publications] .journal-names[data-fit] .more{position:absolute!important}
+ @media(min-width:530px) and (max-width:1019px){
+  body[data-publications] .feed-copy h2{text-wrap:balance!important}
+ }
+ @media(min-width:800px){
+  body[data-publications][data-compact-feed]{--journal-credits:37%}
+  body[data-publications] .feed-copy{
+   display:grid!important;grid-template-columns:minmax(0,1fr) clamp(194px,var(--journal-credits,27%),340px)!important;
+   column-gap:30px!important;align-items:start!important
+  }
+  body[data-publications] .journal-doi{grid-column:1/-1!important}
+  body[data-publications] .journal-names{margin:0!important;position:relative!important;align-self:stretch!important}
+  body[data-publications] .journal-names:not([data-fit])::before{
+   content:'';width:1px;position:absolute;inset-block:2px;inset-inline-start:-15px;
+   background:var(--journal-rule)!important
+  }
+ }
+}
 body[data-publications] .journal-index{flex:none}
 body[data-publications] .journal-scope{
  flex:1 1 100%;display:flex;align-items:center;gap:6px;min-height:24px;margin-top:-3px;
@@ -688,10 +722,11 @@ export function mountPublications(css,indexView=publicationIndex){
   // An author search opens hidden co-authors. An explicit collapse
   // remains possible without first clearing the search.
   const reveal=terms.length>0&&terms.some(q=>fold(a.extra.textContent).includes(q))
-  a.extra.hidden=!expanded&&!a.more&&(!reveal||a.folded===search.value)
+  const unfold=a.fits&&!a.more&&a.folded!==search.value
+  a.extra.hidden=!expanded&&!unfold&&!a.more&&(!reveal||a.folded===search.value)
   if(a.toggle){
    a.saveMore(!!a.more)
-   a.toggle.hidden=expanded
+   a.toggle.hidden=expanded||!!unfold
    a.toggle.textContent=a.extra.hidden?a.hint:'收起'
    a.toggle.title=(a.extra.hidden?'展开':'收起')+'署名 · '+a.item.title
    a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
@@ -870,6 +905,46 @@ export function mountPublications(css,indexView=publicationIndex){
    })
   }
   a.id=el(a.copy,'div','journal-doi',a.doi)
+ }
+ // A few papers can expose their complete, clickable bylines at no
+ // extra height. Measure each byline once per font, not on every resize.
+ // Auto-fitting is local to the viewport, never a persisted user action.
+ if(total<=6&&typeof ResizeObserver==='function'){
+  body.toggleAttribute('data-compact-feed',true)
+  const lines=new Map(articles.filter(a=>a.toggle&&!a.partial).map(a=>[a.toggle.parentElement,a]))
+  const fit=entries=>{
+   const pending=entries.filter(([,a])=>a.naturalWidth===undefined)
+   const focus=document.activeElement
+   for(const [names,a] of pending){
+    names.setAttribute('data-fit','')
+    a.extra.hidden=false
+   }
+   for(const [names,a] of pending)a.naturalWidth=names.offsetWidth
+   for(const [names] of pending)names.removeAttribute('data-fit')
+   const terms=fold(search.value).split(' ').filter(Boolean)
+   for(const [,a,width] of entries){
+    a.fits=a.naturalWidth<=width
+    showAuthors(a,terms)
+    if(focus===a.toggle&&a.toggle.hidden)a.authorsList[0].focus({preventScroll:true})
+    if(a.extra.hidden&&a.extra.contains(focus))a.toggle.focus({preventScroll:true})
+   }
+  }
+  const observer=new ResizeObserver(entries=>{
+   const changed=[]
+   for(const {target,contentRect:{width}} of entries){
+    const a=lines.get(target)
+    if(width>0&&(a.lineWidth!==width||a.naturalWidth===undefined)){
+     a.lineWidth=width
+     changed.push([target,a,width])
+    }
+   }
+   if(changed.length)fit(changed)
+  })
+  for(const names of lines.keys())observer.observe(names)
+  if(lines.size)document.fonts?.addEventListener('loadingdone',()=>{
+   for(const a of lines.values())delete a.naturalWidth
+   fit([...lines].filter(([names])=>names.clientWidth).map(([names,a])=>[names,a,names.clientWidth]))
+  })
  }
  select.onchange=apply
  search.oninput=()=>{
