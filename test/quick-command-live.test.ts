@@ -1518,6 +1518,27 @@ it('requires the same unique library tab before and after evaluating the remote 
   } finally {controller.dispose()}
 })
 
+it('keeps a closing request for speed outside a collective sidebar command',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const shell={left:true,right:true}
+  const snapshot=async()=>({token:'current',surface:'scheduled',shell:{...shell},fields:{},
+    facts:{left:shell.left?'左侧展开':'左侧收起',right:shell.right?'右侧展开':'右侧收起'}})
+  const change=vi.fn(async(target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+  const client=new ClientInterface(snapshot,change,()=>true)
+  for(const suffix of ['赶快','快点','快点儿']){
+    const phrase='请帮我把左边和右边的边栏都收起来吧，'+suffix
+    shell.left=shell.right=true
+    const local=phrase.replace('，','')
+    const run=(text:string,other=text)=>client.run({text,local:other,binding},new AbortController().signal,vi.fn())
+    for(const extra of ['怎么操作','，别收左边了','取消','再打开插件']){
+      await run(phrase+extra).catch(()=>{})
+      expect(shell,extra).toEqual({left:true,right:true})
+    }
+    expect(await run(phrase,local)).toContain('左侧收起')
+    expect(shell).toEqual({left:false,right:false})
+  }
+})
+
 it('confirms both sidebars only with two visible toggles in the same scene', async () => {
   const live = new ClientLive()
   live.setActive(true)

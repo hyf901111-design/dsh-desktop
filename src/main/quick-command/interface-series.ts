@@ -109,7 +109,7 @@ function panelList(raw: string): Control[] | undefined {
     .replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
     // This grammar closes over an exhaustive panel list and a single
     // shared verb. No other text can be treated as a timing request.
-    .replace(/(?:[，,。])?(?:现在就|立刻|马上|立即|赶紧)(?:做|办|执行|操作|处理)[吧呗]?[。!！]?$/u, '')
+    .replace(/(?:[，,。])?(?:(?:现在就|立刻|马上|立即|赶紧)(?:做|办|执行|操作|处理)|快点儿?|赶快)[吧呗]?[。!！]?$/u, '')
   const tail =
     /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|折起来|收了|展开来?|打开)(?:一下|吧|呗|哈|[，,。!！])*$/u.exec(
       text,

@@ -406,10 +406,17 @@ const orderedSize = new RegExp('^(.{1,72}?(?:卡片|组件)的?)([宽高])度?(?
 // A pause at an axis is harmless. A pause inside a number is not.
 const trailingAxes = new RegExp('^(.{1,72}?(?:卡片|组件)的?),?(?:直接)?(?:设置?|改|调整?)(?:为|成|到|至)' +
   sizeValue + ',?([宽高])(?:,|、|和|与)?' + sizeValue + ',?([宽高])(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+const leadingAxes = new RegExp('^(.{1,72}?(?:卡片|组件)的?),?(?:直接)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  '([宽高])度?' + sizeValue + '(?:,|、|和|与)?([宽高])度?' + sizeValue + '(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
 export function orderedDimensions(raw: string) {
   if (raw.length > 128 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) ||
       /[\r\n]|不是|保留|或者|还是|保持|标题|名称|名字|命名|改名|撤销/u.test(raw)) return
   const compact=raw.normalize('NFKC').replace(/\s+/gu,'')
+  const lead=leadingAxes.exec(compact)
+  if(lead){
+    if(lead[2]===lead[4]||/别|,|。/u.test(lead[1]!))return
+    return lead[1]!+lead[2]+'改为'+lead[3]+lead[4]+'改为'+lead[5]
+  }
   const post=trailingAxes.exec(compact)
   if(post){
     if(post[3]===post[5]||/别|,|。/u.test(post[1]!))return
