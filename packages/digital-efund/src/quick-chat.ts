@@ -1,9 +1,7 @@
-import { broadcastId, mentions } from '../tools/address.mjs'
+import { broadcastId, memberName, mentions } from '../tools/address.mjs'
 import { Mentions } from './mentions'
-import { active, inDebate, labels, type Task } from './collaboration'
 import { desktop, focusControl } from './desktop'
 import type { Identity } from './identity'
-import { portrait } from './portraits'
 
 export type Speech = {
   id: string
@@ -15,148 +13,115 @@ export type Speech = {
   peer?: string
   words: string
 }
-const broadcast: Identity = {id:broadcastId,name:'',owner:'',mine:false,character:''}
-type Office = { agents: Identity[]; jobs: Task[]; version: string; elsewhere?: string[] }
+type Office = { agents: Identity[]; version: string }
 
-// One scene composer keeps separate, local drafts for each recipient.
+// Both composers share one draft. Only addresses visible in that draft can
+// direct a reply or delegate a task. The speaker always remains the owner.
 export class QuickChat {
   private field = document.getElementById('message') as HTMLTextAreaElement
   private send = document.getElementById('send') as HTMLButtonElement
-  private recipient = document.getElementById('recipient') as HTMLButtonElement
   private notice = document.getElementById('quick-notice')!
-  private chosen?: string
   private mentions: Mentions
-  private faceKey = ''
   private bound = ''
-  private engaged = false
-  private turn = 0
-  private blocked = false
-  private posting = new Map<string, symbol>()
-  private problems = new Map<string, string>()
-  private spoken?: Speech
+  private posting?: symbol
+  private failure = ''
   private lastStatus = ''
+  private engaged = false
+  private selected?: string
   constructor(
     private office: () => Office | undefined,
     private drafts: Map<string, string>,
-    private name: (person: Identity) => string,
     private publish: () => void,
     private composerState: () => 'ready' | 'busy' | 'review',
-    private post: (id: string, text: string, version: string, valid: () => boolean) => Promise<void>,
-    private preview: (source:'broadcast'|'self') => Promise<void>,
-    private history: (id: string) => void,
+    private preview: () => Promise<void>,
     signal: AbortSignal,
   ) {
     this.mentions = new Mentions(signal,true)
-    this.field.addEventListener(
-      'input',
-      () => {
-        const agent = this.peer
-        if (!agent) return
-        this.save(agent.id, this.field.value)
-        this.problems.delete(agent.id)
-        this.render()
-      },
-      { signal },
-    )
-    this.field.addEventListener(
-      'focus',
-      () => {
-        if (!this.peer || this.engaged) return
-        this.engaged = true
-        this.turn++
-        this.publish()
-      },
-      { signal },
-    )
-    this.field.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey) return
-        e.preventDefault()
-        void this.submit()
-      },
-      { signal },
-    )
-    this.send.addEventListener('click', () => void this.submit(), { signal })
-    document.getElementById('quick-reply')!.addEventListener(
-      'click',
-      () => {
-        if (this.speech) this.history(this.speech.id)
-      },
-      { signal },
-    )
+    this.field.addEventListener('input', () => {
+      if (!this.key) return
+      this.save(broadcastId, this.field.value)
+      this.failure = ''
+      const previous = this.selection
+      this.render()
+      if (previous !== this.selection) this.publish()
+    }, {signal})
+    this.field.addEventListener('focus', () => {
+      if (!this.key || this.engaged) return
+      this.engaged = true
+      this.publish()
+    }, {signal})
+    this.field.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey) return
+      e.preventDefault()
+      void this.submit()
+    }, {signal})
+    this.send.addEventListener('click', () => void this.submit(), {signal})
   }
 
-  get peer() {
-    const agents = this.office()?.agents
-    if (agents?.some(p=>p.mine) && (!this.chosen || this.chosen === broadcastId)) return broadcast
-    return agents?.find(p=>p.id === this.chosen)
+  get key() {
+    return this.office()?.agents.some(p => p.mine) ? broadcastId : undefined
   }
   get selection() {
-    return this.engaged && this.peer !== broadcast ? this.peer?.id : undefined
-  }
-  get speech() {
-    return this.engaged ? this.spoken : undefined
+    return this.engaged ? this.selected : undefined
   }
   reset() {
     this.lastStatus = ''
-    this.chosen = undefined
     this.bound = ''
     this.engaged = false
-    this.spoken = undefined
+    this.selected = undefined
     this.field.value = ''
-    this.posting.clear()
-    this.problems.clear()
+    this.mentions.hide()
+    this.notice.replaceChildren()
+    this.notice.hidden = true
+    this.posting = undefined
+    this.failure = ''
   }
   private save(id: string, text: string) {
     if (text) this.drafts.set(id, text)
     else this.drafts.delete(id)
     desktop?.remember?.(id, text)
   }
-  choose(id: string, draft?: string) {
-    const agent = this.office()?.agents.find((a) => a.id === id)
-    if (id !== broadcastId && !agent) return
+  // A character click is a shortcut for an explicit @. Keep existing prose,
+  // names and the selection intact. Repeated clicks must not add duplicates.
+  address(id: string, draft?: string) {
+    if (!this.key || this.composerState() === 'busy') return
     this.mentions.hide()
-    if (agent?.mine && draft !== undefined) draft = '@自己 ' + draft
-    if (draft !== undefined) this.save(id, draft)
-    this.chosen = agent?.mine && !this.drafts.get(id) ? broadcastId : id
-    this.engaged = true
-    this.turn++
-    this.bound = ''
+    if (id === broadcastId) return
+    const people = this.office()!.agents
+    const person = people.find(a => a.id === id)
+    if (!person) return
+    const current = this.field.value
+    if (draft !== undefined && current.trim()) return this.problem('请先处理输入框中的草稿。')
+    if (mentions(current, people).ids.includes(id)) return
+    const token = '@' + memberName(person, people) + ' '
+    const text = /[@＠]$/u.test(current) ? current.slice(0,-1) + token : token + (draft ?? current)
+    if (text.length > this.field.maxLength) return this.problem('消息过长，请缩短后再提及分身。')
+    this.field.value = text
+    this.field.dispatchEvent(new Event('input', {bubbles:true}))
   }
   problem(message: string) {
-    if (this.peer) this.problems.set(this.peer.id, message)
-    else {
-      this.notice.textContent = message
-      this.notice.hidden = false
-    }
+    this.failure = message
+    this.render()
   }
   submitted(id: string, original: string) {
-    if (this.drafts.get(id) !== original) return
+    if (id !== broadcastId || this.drafts.get(id) !== original) return
     this.save(id, '')
-    if (this.bound === id) {
-      this.field.value = this.peer?.mine ? '@自己 ' : ''
-      this.mentions.hide()
-    }
-    this.problems.delete(id)
+    this.field.value = ''
+    this.mentions.hide()
+    this.failure = ''
     this.render()
   }
   focus() {
-    focusControl(this.field)
+    if (this.key) focusControl(this.field)
   }
-  // The group editor shares only the public draft. Clicking a figure keeps
-  // its own draft isolated, even while the group text changes on the right.
   editGroup(text: string, submit: boolean) {
-    if (text.length > this.field.maxLength || this.composerState() === 'busy') return
+    if (!this.key || text.length > this.field.maxLength || this.composerState() === 'busy') return
     if (submit && (this.drafts.get(broadcastId) ?? '') !== text) return
     if (text) this.drafts.set(broadcastId, text)
     else this.drafts.delete(broadcastId)
-    this.problems.delete(broadcastId)
-    if (submit && this.peer !== broadcast) this.choose(broadcastId)
-    if (this.peer === broadcast) {
-      this.mentions.hide()
-      this.field.value = text
-    }
+    this.failure = ''
+    this.mentions.hide()
+    if (this.field.value !== text) this.field.value = text
     this.render()
     if (submit) void this.submit(false)
   }
@@ -167,132 +132,75 @@ export class QuickChat {
   }
 
   render() {
-    this.renderRecipient()
+    const office = this.office()
+    const author = office?.agents.find(p => p.mine)
     const state = this.composerState()
-    const version = this.office()?.version ?? ''
-    const error = this.problems.get(broadcastId)
-    const status = JSON.stringify([version, state, error])
+    const version = office?.version ?? ''
+    const status = JSON.stringify([version, state, this.failure])
     if (status !== this.lastStatus) {
       this.lastStatus = status
-      desktop?.groupStatus?.({ version, phase: state, error })
+      desktop?.groupStatus?.({version, phase:state, error:this.failure || undefined})
     }
-    this.send.toggleAttribute('data-review', state === 'review')
-    if (state === 'ready' || !this.peer) return
-    // There is only one plan per conversation. Keep the draft editable
-    // and give the user a way back when the confirmation pane is hidden.
-    this.send.disabled = state === 'busy'
-    this.send.setAttribute('aria-busy', String(state === 'busy'))
-    this.send.title = state === 'review' ? '核对后发送' : '正在处理，请稍候'
-    this.send.setAttribute('aria-label', this.send.title)
-  }
-
-  private renderRecipient() {
-    const office = this.office()
-    const agent = this.peer
-    const target = agent?.id ?? ''
-    if (this.bound !== target) {
-      this.bound = target
-      const saved = this.drafts.get(target) ?? ''
-      this.field.value = agent?.mine && !mentions(saved, office?.agents ?? []).ids.includes(target)
-        ? '@自己 ' + saved : saved
-      if (agent?.mine && saved && saved !== this.field.value) this.save(target,this.field.value)
-      if (!agent) this.engaged = false
+    if (this.bound !== (author?.id ?? '')) {
+      this.bound = author?.id ?? ''
+      this.field.value = author ? this.drafts.get(broadcastId) ?? '' : ''
+      this.engaged = false
     }
-    this.mentions.bind(office && (agent === broadcast || agent?.mine) ? office.agents : [])
-    this.spoken = undefined
-    this.field.readOnly = !agent
+    this.mentions.bind(office && author ? office.agents : [])
+    this.field.readOnly = !author
+    this.selected = undefined
     this.notice.hidden = true
-    if (!agent || !office) {
-      this.recipient.removeAttribute('data-working')
+    this.send.toggleAttribute('data-review', state === 'review')
+    if (!author || !office) {
       this.send.removeAttribute('aria-busy')
-      this.send.title = '选择主智能体后可以发送'
+      this.send.title = ''
       this.send.disabled = true
-      document.getElementById('who')!.textContent = '选角色'
-      document.getElementById('portraits')!.replaceChildren()
-      this.faceKey = ''
-      this.recipient.title = '选择主智能体'
-      this.recipient.setAttribute('aria-label', this.recipient.title)
       this.field.removeAttribute('title')
-      this.field.placeholder = !office ? '连接主智能体后可以聊天' : office.agents.length ? '点一个角色聊聊…' : '这里暂时没有可联系的分身'
-      this.field.setAttribute('aria-label', this.field.placeholder)
-      this.send.setAttribute('aria-label', '发送消息')
+      this.field.placeholder = !office ? '连接主智能体后可以聊天' : '你的分身不在当前场景'
+      this.field.setAttribute('aria-label',this.field.placeholder)
+      this.send.setAttribute('aria-label','发送消息')
+      if (this.failure) this.showProblem(this.failure)
       return
     }
-    const identity = agent === broadcast ? office.agents.find(p=>p.mine)! : agent
-    const name = agent.mine ? '委派' : this.name(identity)
-    const owner = agent.mine ? '我的主智能体' : agent.owner + '的主智能体'
-    const scope = agent.mine ? '使用你的模型额度' : agent.owner + '也能查看消息，使用你的模型额度'
-    const part = office.jobs.filter((j) => j.target === target).at(-1)?.parts[0]
-    const waiting = this.posting.has(target) || !!(part && active(part))
-    const elsewhere = office.elsewhere?.includes(target)
-    this.blocked = !!elsewhere || office.jobs.some(
-      (j) => !j.paused && j.target === '*' && j.parts.some((p) => p.agent.id === target && (inDebate(j) || active(p))),
-    )
-    this.recipient.title = owner + ' · 切换对话对象'
-    this.recipient.setAttribute('aria-label',name + ' · 切换对话对象')
-    this.recipient.toggleAttribute('data-working', waiting)
-    document.getElementById('who')!.textContent = name
-    const face = document.getElementById('portraits')!
-    const faceKey = JSON.stringify(identity)
-    if (this.faceKey !== faceKey) {
-      this.faceKey = faceKey
-      face.innerHTML = portrait(identity)
+    const {ids,body,error} = mentions(this.field.value,office.agents)
+    this.selected = ids.length === 1 ? ids[0] : undefined
+    const privateTask = ids.includes(author.id)
+    this.field.placeholder = '和大家说点什么…'
+    this.field.setAttribute('aria-label','以我的数字分身发言')
+    this.field.title = privateTask ? '只交给你的分身，原指令不朗读' : '输入 @ 指定回应的分身'
+    const busy = state === 'busy' || !!this.posting
+    this.send.disabled = state === 'review' ? false : busy || !!error || !body.trim()
+    this.send.setAttribute('aria-busy',String(state === 'busy'))
+    this.send.title = state === 'review' ? '核对后发送' : busy ? '正在处理，请稍候' :
+      this.failure || error || (privateTask ? '核对私下委派' : ids.length ? '请指定成员回应' : '发送消息')
+    this.send.setAttribute('aria-label',this.send.title)
+    if (this.failure) this.showProblem(this.failure)
+    else if (error && !/[@＠]\s*$/u.test(this.field.value) && !this.mentions.visible) this.showProblem(error)
+    else if (this.selected && !body && state === 'ready') this.offerDraft(this.selected)
+  }
+  private showProblem(message: string) {
+    this.notice.textContent = message
+    this.notice.hidden = false
+  }
+  // Existing private drafts stay private until the owner explicitly imports
+  // one into an otherwise empty addressed message. Never send on import.
+  private offerDraft(id: string) {
+    const old = this.drafts.get(id)
+    if (!old?.trim()) return
+    const before = this.field.value
+    if (before.length + old.length + 1 > this.field.maxLength) return
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = '带入草稿'
+    button.onclick = () => {
+      if (this.field.value !== before || this.drafts.get(id) !== old || this.composerState() !== 'ready') return
+      this.field.value = before.trimEnd() + ' ' + old
+      this.field.dispatchEvent(new Event('input', {bubbles:true}))
+      this.save(id, '')
+      this.focus()
     }
-    if (agent === broadcast || agent.mine) {
-      const {ids, body, error} = mentions(this.field.value,office.agents)
-      const mine = office.agents.find(p=>p.mine)
-      const privateTask = !!mine && ids.includes(mine.id)
-      this.recipient.title = agent.mine ? '委派给自己的分身 · 切换对话对象' : '以' + name + '的身份和大家说话 · 切换对话对象'
-      this.field.placeholder = agent.mine ? '给自己的分身安排任务…' : '和大家说点什么…'
-      this.field.setAttribute('aria-label',agent.mine ? '委派给自己的分身' : '以我的数字分身发言')
-      // The client owns the mute switch. Keep this hint true after a toggle,
-      // on a reopened muted session and when no local voice is available.
-      this.field.title = privateTask || agent.mine
-        ? '只交给你的分身，原指令不朗读'
-        : '开启朗读后，分身会依次读出你的发言和收到的回复'
-      const choosing = !!error && /[@＠]\s*$/.test(this.field.value)
-      this.send.disabled = this.posting.has(target) || choosing || !body.trim() || !!(agent.mine && !privateTask)
-      this.send.setAttribute('aria-busy',String(this.posting.has(target)))
-      this.send.title = this.problems.get(target) || (choosing ? '请选择要提及的分身' : error) || (agent.mine && !privateTask ? '请 @自己 安排任务'
-        : privateTask ? '核对私下委派' : ids.length ? '请指定成员回应' : '以' + name + '的身份发言')
-      this.send.setAttribute('aria-label',this.send.title)
-      const problem = this.problems.get(target) || (agent.mine && !privateTask && this.field.value.trim() ? '请 @自己 委派任务，或选择「和大家说」。' : '')
-      if (problem) {
-        this.notice.textContent = problem
-        this.notice.hidden = false
-      }
-      return
-    }
-    // A focused textarea can retain an old placeholder in the desktop
-    // accessibility tree. Keep the recipient and privacy hint stable and
-    // expose the transient wait on the send action and the speech bubble.
-    this.field.placeholder = this.blocked
-      ? elsewhere ? '其他会话协作中，可以先写下消息…' : '协作中，可以先写下消息…'
-      : agent.mine
-        ? '和我的主智能体聊聊…'
-        : '发消息，' + agent.owner + '也可见'
-    this.field.setAttribute('aria-label', '给' + name + '发消息')
-    this.field.title = owner + ' · ' + scope
-    this.send.disabled = waiting || this.blocked || !this.field.value.trim()
-    this.send.setAttribute('aria-busy', String(waiting))
-    this.send.setAttribute('aria-label', '发送给' + name)
-    this.send.title = waiting
-      ? '等待回复，可以先写下一条'
-      : this.blocked
-        ? '正在协作，稍后可发'
-        : '发送给' + name + ' · ' + scope
-    const error = this.problems.get(target)
-    if (error) {
-      this.notice.textContent = error
-      this.notice.hidden = false
-    }
-    const turn = this.turn + '/' + (part?.id ?? '')
-    const kind = waiting ? 'waiting' : part?.answer ? 'reply' : part ? 'notice' : 'hello'
-    const words = waiting
-      ? '等待回复'
-      : part?.answer ||
-        (part ? part.error || labels[part.status] : agent.mine ? '我的主智能体' : agent.owner + '可见')
-    this.spoken = { id: target, name, turn, kind, words }
+    this.notice.replaceChildren('有一条私聊草稿，可带入当前对话后再确认发送。', button)
+    this.notice.hidden = false
   }
 
   private async submit(focus = true) {
@@ -303,43 +211,21 @@ export class QuickChat {
       else desktop?.showPane()
       return
     }
-    if (state === 'busy') return
-    const office = this.office()
-    const id = this.peer?.id
-    const original = this.field.value
-    if (!office || !id || this.send.disabled || this.posting.has(id) || !original.trim()) return
+    if (state === 'busy' || !this.key || this.send.disabled || this.posting || !this.field.value.trim()) return
     const ticket = Symbol()
-    this.posting.set(id, ticket)
-    this.problems.delete(id)
+    this.posting = ticket
+    this.failure = ''
     this.engaged = true
-    this.turn++
     this.publish()
     if (focus) this.focus()
+    this.mentions.hide()
     try {
-      if (id === broadcastId || this.peer?.mine) {
-        this.mentions.hide()
-        await this.preview(id === broadcastId ? 'broadcast' : 'self')
-        return
-      }
-      await this.post(
-        id,
-        original.trim(),
-        office.version,
-        () =>
-          this.posting.get(id) === ticket &&
-          this.office()?.version === office.version &&
-          this.drafts.get(id) === original,
-      )
-      if (this.posting.get(id) === ticket && this.drafts.get(id) === original) {
-        this.save(id, '')
-        if (this.bound === id) this.field.value = ''
-      }
+      await this.preview()
     } catch (err) {
-      if (this.posting.get(id) === ticket)
-        this.problems.set(id, err instanceof Error ? err.message : '发送失败，请重试。')
+      if (this.posting === ticket) this.failure = err instanceof Error ? err.message : '发送失败，请重试。'
     } finally {
-      if (this.posting.get(id) === ticket) {
-        this.posting.delete(id)
+      if (this.posting === ticket) {
+        this.posting = undefined
         this.publish()
       }
     }
