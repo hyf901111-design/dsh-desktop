@@ -59,6 +59,23 @@ it.runIf(input)('restores precisely one verified filing choice when every call i
  }
 })
 
+it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page request with the first quote instead of asking again about the trend',async()=>{
+ const {clientModeTurn}=await import('../packages/dsh-research-task-runtime/client-mode-profile.js')
+ const {wantsTaskOpening}=await import('../packages/dsh-research-task-runtime/model-task-replies.js')
+ const {events,request}=receipt(process.env.EWORK_VERIFY_SHARED_ISSUERS)
+ const turn=clientModeTurn({events:[events[0]]})
+ expect(turn.text).toBe(request)
+ expect(turn.mode).toBe('research')
+ expect(turn.readOnly).toBe(true)
+ expect(turn.simple).toBe(false)
+ expect(wantsTaskOpening(turn)).toBe(false)
+ for(const suffix of ['先让我确认再取数。','请解释一下如何调整图表。','先别动手。']){
+  expect(wantsTaskOpening({...turn,text:request+suffix}),suffix).toBe(true)
+ }
+ expect(wantsTaskOpening({...turn,hasFile:true})).toBe(true)
+ expect(wantsTaskOpening({...turn,offline:true})).toBe(true)
+})
+
 const stacked=process.env.EWORK_VERIFY_STACKED_FILINGS
 it.runIf(stacked)('rebinds the two real source receipts when the planner copied the latest table next to fixed annual filings',()=>{
  const {request,events}=JSON.parse(readFileSync(stacked,'utf8'))
