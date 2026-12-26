@@ -1,5 +1,19 @@
+import { createHash } from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {expandBusinessEvidence} from './component-source-projection.js'
+
+// The native registry advertises these bundled skills under their wire
+// names. Reading a guide contributes no observations, even on a retry.
+function bundledNames(slug){
+ return new Set([slug,'ework-skill-'+createHash('sha256').update('builtin:'+slug).digest('hex').slice(0,16)])
+}
+const publicGuide=bundledNames('ework-free-data-sources')
+const quoteGuides=new Set([...publicGuide,...bundledNames('ework-finance-analysis')])
+const guide=(args,names)=>names.has(args?.name)&&isDeepStrictEqual(args,{name:args.name})
+const components=bundledNames('ework-workbench-components')
+export const quoteGuide=args=>guide(args,quoteGuides)
+export const publicDataGuide=args=>guide(args,publicGuide)
+export const componentGuide=args=>guide(args,components)
 
 // Projection is confined to the outbound planning request. Preserve
 // durable evidence, tool identities and the actual user's original words.
@@ -63,9 +77,11 @@ export function projectPriceResults(request,offer,reads,events,messageId){
  // every catalogue entry on the wire and reject unrelated operations.
  const calls=[]
  for(const read of reads){
-  if(read.type!=='tool/call'||read.data?.name!=='public_data_query')return request
+  if(read.type!=='tool/call')return request
   try{
    const input=read.data.arguments,args=typeof input==='string'?JSON.parse(input):input
+   if(!calls.length&&read.data.name==='skill'&&quoteGuide(args))continue
+   if(read.data.name!=='public_data_query')return request
    if(args.operation==='catalog'&&!calls.length)continue
    if(args.operation!=='query'||args.source!=='tencent-quotes')return request
    calls.push(read)

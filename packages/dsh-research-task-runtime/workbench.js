@@ -396,15 +396,16 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
         const pagePair = args?.panels?.length===2 && args?.tabs?.length===2;
-        const priceFile = args?.panels?.length===1 && args.panels[0]?.htmlFile;
-        const observedPlan = (pagePair || priceFile) && !useBindings && !documentPaths && observedSources?.length && canBind();
+        const priceComparison = Array.isArray(args?.panels) && !args.tabs && (args.panels.length===1 ?
+            args.panels[0]?.htmlFile : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
+        const observedPlan = (pagePair || priceComparison) && !useBindings && !documentPaths && observedSources?.length && canBind();
         const twoPages = observedPlan && pagePair;
         const incomeReader = (useBindings || twoPages) && observedSources?.length &&
             sourceSchemas.find(s=>s.name.startsWith('ework__')&&
                 ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
         const livePlan = (twoPages || pairedSource && !documentPaths) && incomeReader ?
             liveFinancialPages(args,originalRequest,observedSources,incomeReader.name,observedWorkbenchSourceEntries(observedSources)) :
-            observedPlan && priceFile && livePricePlan(args,originalRequest,observedSources);
+            observedPlan && priceComparison && livePricePlan(args,originalRequest,observedSources);
         if(pairedSource&&!livePlan)validatePlacement();
         if(useBindings || livePlan){
             args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name);

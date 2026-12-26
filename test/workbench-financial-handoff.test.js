@@ -221,6 +221,64 @@ it.runIf(standalone)('retains the creation tool after discovery and projects exa
  expect(JSON.stringify(events)).toBe(before)
 })
 
+// Compare actual submissions with their corresponding live quote receipts.
+// No prices or guessed identities from the proposal enter the rebuilt card.
+const priceSplit=process.env.EWORK_VERIFY_PRICE_SPLIT
+it.runIf(priceSplit)('keeps the verified comparison after a denied guide and joins a split live table and snapshot',async()=>{
+ const {bindingOfferReads,pricePlanningOffer,priceDiscoveryContext,livePricePlan}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {projectPriceResults}=await import('../packages/dsh-research-task-runtime/workbench-planning-receipts.js')
+ const {request,events,schemas}=JSON.parse(readFileSync(priceSplit,'utf8'))
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const original=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ const proposed=JSON.parse(events.at(-1).data.arguments)
+ expect(original).toHaveLength(1)
+ const before=JSON.stringify(events)
+ const discovery=priceDiscoveryContext({messages:[]},schemas,request)
+ expect(discovery.tools.map(t=>t.name)).toContain('research_workbench_source_catalog')
+ expect(discovery.tools.map(t=>t.name)).toContain('research_workbench_create')
+ const reads=events.filter(e=>e.type==='tool/call')
+ const query=reads.findIndex(e=>e.data.arguments.includes('tencent-quotes')&&e.data.name==='public_data_query')
+ const calls=reads.slice(0,query+1)
+ const offer=pricePlanningOffer(request,calls,original)
+ expect(offer.suggestion.complete).toBe(true)
+ const messages=events.slice(0,events.indexOf(reads[query+1])).filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const wire=bindingPlanningContext({messages},schemas,offer.views,'',offer.suggestion,true)
+ const shorter=projectPriceResults(wire,offer,calls,events,messageId)
+ expect(shorter).not.toBe(wire)
+ expect(shorter.messages.slice(0,-1)).toEqual(messages.slice(0,-1))
+ if(reads[query+1]?.data.name==='skill'){
+  const trial=reads.slice(0,query+2)
+  expect(bindingOfferReads(request,trial,events,original)).toEqual(calls)
+  expect(bindingOfferReads(request,trial,events.filter(e=>e.type!=='tool/result'),original)).toEqual(trial)
+  const more=reads.slice(0,query+3)
+  expect(bindingOfferReads(request,more,events,original)).toEqual(more)
+ }
+ const plan=(raw=request,observed=original,proposal=proposed)=>livePricePlan({...proposal,originalRequest:raw},raw,observed)
+ const market=proposed.panels.find(p=>p.type==='market')
+ const without=p=>proposed.panels.filter(v=>v!==p)
+ const quote={...proposed,panels:[market]}
+ expect(plan(request,original,quote)).toBeUndefined()
+ expect(plan(request,original,{...proposed,panels:[...proposed.panels,market]})).toBeUndefined()
+ if(proposed.sharedDatasets){
+  const [batch]=proposed.sharedDatasets
+  expect(plan(request,original,{...proposed,panels:without(market)})).toBeUndefined()
+  expect(plan(request,original,{...proposed,sharedDatasets:[{...batch,records:batch.records.slice(1)}]})).toBeUndefined()
+ }
+ expect(plan(request,original,{...proposed,panels:[...without(market),{...market,publicData:{...market.publicData,intervalMinutes:0}}]})).toBeUndefined()
+ for(const clause of ['美股','ETF','还要对比行业均值','不要用腾讯行情']){
+  expect(priceDiscoveryContext({messages:[]},schemas,request+clause),clause).toBeUndefined()
+ }
+ const joined=plan()
+ expect(joined.panels).toHaveLength(1)
+ expect(joined.sharedDatasets).toBeUndefined()
+ const resolved=expandWorkbenchBindings(joined,request,original).panels[0]
+ expect(resolved.publicData).toEqual(offer.views[0].publicData)
+ expect(plan(request,[])).toBeUndefined()
+ for(const suffix of ['，额外做一张静态对照','，分成两页','，分开做两张卡','，改成每秒刷新','，还需要行业均值'])
+  expect(plan(request+suffix),suffix).toBeUndefined()
+ expect(JSON.stringify(events)).toBe(before)
+})
+
 // Use a recorded first handoff (including original call IDs and any
 // subsequent rejected creates). No rows or source responses are invented.
 const planning=process.env.EWORK_VERIFY_FILING_PROJECTION

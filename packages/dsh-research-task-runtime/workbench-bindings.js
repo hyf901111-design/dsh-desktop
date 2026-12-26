@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
@@ -245,7 +245,7 @@ function eligibleText(raw,measurement=false){
 
 // The model may propose symbols. Offer a comparison only after the
 // public adapter has returned all requested names in this same turn.
-export function priceComparison(raw,observed){
+export function priceComparison(raw,observed,allowUnscoped=false){
  const range=closeWindow(eligibleText(raw))
  if(range&&panelTimeScope(raw,'最新行情')!=='fixed'){
   const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
@@ -263,7 +263,7 @@ export function priceComparison(raw,observed){
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
- if(!text||(!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘))/iu.test(text))||
+ if(!text||(!allowUnscoped&&!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘))/iu.test(text))||
     /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
     /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
  if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return
@@ -306,34 +306,51 @@ export function priceComparison(raw,observed){
  return {hint,suggestion,views:[view]}
 }
 
-// A file has no host-managed polling lifecycle. Where the original
-// request unambiguously asks for a *single* ongoing comparison and this
-// turn proves every field, discard the proposed file before any write.
+const onlyPanelKeys=(p,extra)=>Object.keys(p).every(k=>['title','prompt','size','layout','type',extra].includes(k))
+const comparisonFile=p=>['html','files'].includes(p?.type)&&typeof p.htmlFile?.html==='string'&&
+ p.htmlFile.html.trim()&&onlyPanelKeys(p,'htmlFile')
+
+// Some proposals put a static ranking beside a polling table. Never
+// import values or code from the snapshot. Only coalesce a duplicate
+// presentation of the same batch, at the same requested cadence.
+function duplicateRanking(args,view,observed){
+ const {panels,sharedDatasets}=args
+ const market=panels.filter(p=>p?.type==='market')
+ if(market.length!==1||!onlyPanelKeys(market[0],'publicData')||
+    !isDeepStrictEqual(market[0].publicData,{...view.publicData,profile:'quotes-table'}))return false
+ const rows=panels.filter(p=>p!==market[0])
+ const comparison=p=>/相对|反弹|回落|回升|回吐|涨跌|涨幅|跌幅/u.test(p?.title)
+ if(rows.length===1)return !sharedDatasets&&comparisonFile(rows[0])&&comparison(rows[0])
+ const chart=rows.find(p=>p?.type==='chart')
+ if(!Array.isArray(sharedDatasets)||sharedDatasets.length!==1||rows.length!==2||
+    !chart||!comparison(chart)||!rows.some(p=>p?.type==='view'))return false
+ const [dataset]=sharedDatasets
+ if(!dataset?.id||rows.some(p=>!onlyPanelKeys(p,'view')||p.view?.dataset!==dataset.id||p.view.type!==p.type)||
+    !Array.isArray(dataset.records)||!Array.isArray(dataset.fields)||
+    dataset.fields.some(f=>!['name','code','price','low','high','changePercent','open','previousClose','reboundPct','time','drawdownPct','changePct'].includes(f?.key)))return false
+ const verified=observed[0].response?.records
+ if(!verified?.length||dataset.records.length!==verified.length)return false
+ return verified.every(q=>dataset.records.some(r=>r?.name===q.name&&r.code===q.symbol.slice(2)))
+}
+
+// Where the original request unambiguously asks for a single ongoing
+// comparison and this turn proves every field, use one polling source.
 // Re-enter normal binding expansion, including its source validation.
 export function livePricePlan(args,raw,observed){
- if(typeof raw!=='string'||!Array.isArray(args?.panels)||args.panels.length!==1||
+ if(typeof raw!=='string'||!Array.isArray(args?.panels)||!args.panels.length||args.panels.length>3||
     !Array.isArray(observed)||observed.length!==1||
     (args.dataMode!==undefined&&args.dataMode!=='source')||
-    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k))||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels','sharedDatasets'].includes(k))||
     args.originalRequest!==raw||panelTimeScope(raw,'最新行情')!=='tracking')return
- const [p]=args.panels
- if(!['html','files'].includes(p?.type)||typeof p.htmlFile?.html!=='string'||!p.htmlFile.html.trim()||
-    Object.keys(p).some(k=>!['title','prompt','size','layout','type','htmlFile'].includes(k)))return
  const offer=priceComparison(raw,observed)
  const view=offer?.views[0]
  if(!offer?.suggestion?.complete||view?.id!=='equity-prices'||!(view.publicData?.intervalMinutes>0))return
+ if(args.panels.length===1?args.sharedDatasets!==undefined||!comparisonFile(args.panels[0]):
+   !duplicateRanking(args,view,observed))return
  const {board,card}=offer.suggestion
- return {...args,title:board,panels:[{type:view.type,binding:view.id,title:card,layout:'wide'}]}
+ const {sharedDatasets,...base}=args
+ return {...base,title:board,panels:[{type:view.type,binding:view.id,title:card,layout:'wide'}]}
 }
-
-// The native registry advertises these bundled skills under their wire
-// names. Reading a guide contributes no observations, even on a retry.
-function bundledNames(slug){
- return new Set([slug,'ework-skill-'+createHash('sha256').update('builtin:'+slug).digest('hex').slice(0,16)])
-}
-const publicGuide=bundledNames('ework-free-data-sources')
-const quoteGuides=new Set([...publicGuide,...bundledNames('ework-finance-analysis')])
-const guide=(args,names)=>names.has(args?.name)&&isDeepStrictEqual(args,{name:args.name})
 
 // A failed read is never evidence. A narrowly identified extra probe may
 // be omitted from the offer check, once, without changing the event log,
@@ -415,7 +432,11 @@ export function bindingOfferReads(raw,reads,events,observed){
  // previously complete quote comparison, show its verified choice
  // once more. A second diversion or any successful action restores
  // the general planner. Keep the denial in the message history.
- if(['write','bash','research_workbench_source_catalog'].includes(last.data?.name)&&events.includes(last)&&
+ let deniedGuide=false
+ if(last.data?.name==='skill'){
+  try{deniedGuide=componentGuide(argsOf(last))}catch{return reads}
+ }
+ if((deniedGuide||['write','bash','research_workbench_source_catalog'].includes(last.data?.name))&&events.includes(last)&&
     failedRead(events,last,'该工具不在本轮已授权的范围内。')){
   const before=reads.slice(0,-1)
   if(before.at(-1).data.name==='public_data_query'&&before.every(e=>events.includes(e)&&
@@ -469,8 +490,8 @@ export function bindingOfferReads(raw,reads,events,observed){
 // At this point neither exchange nor symbol has been verified. Offer
 // the identity check, with the normal directory available for other markets,
 // unknown identifiers, extra outputs and custom data requirements.
-export function priceDiscoveryHint(raw){
- const offer=priceComparison(raw)
+export function priceDiscoveryHint(raw,allowUnscoped=false){
+ const offer=priceComparison(raw,undefined,allowUnscoped)
  if(!offer||offer.views.length||!offer.hint||raw.length>370||
     /(?:以及|另外|此外|还要|还需要|同时生成|分[开页栏]|单独|网页|公告|财报|年报|调研|下载|导出|报告|新闻|资讯|模拟|沙盘|推送|提醒|买入|卖出|沪港|美股|港股|(?<!哪)只从|自选股|所有|全部股票|全市场|板块|行业排名|成[份分]股|境外|货币|币种|换算|美元|欧元|港元|港币|外汇|外币|汇率|ADR|USD|JPY|HKD|EUR)/iu.test(raw))return
  return offer.hint
@@ -603,12 +624,19 @@ export function statementOfferReads(reads,events,tool){
 }
 
 export function priceDiscoveryContext(request,tools,raw){
- const hint=priceDiscoveryHint(raw)
+ const named=priceDiscoveryHint(raw)
+ // A list of companies and an intraday comparison can have no explicit
+ // exchange. Keep the general source directory available. Do not infer
+ // their exchange, or allow any binding until the quote batch matches.
+ const unscoped=!named&&typeof raw==='string'&&/产业链(?:跟踪|盯盘)(?:看板|工作台)/u.test(raw)&&
+  /[\p{Script=Han}]{2,}、[\p{Script=Han}]{2,}/u.test(raw)&&/(?:当[天日]|日内)(?:最[高低]|[高低]点)/u.test(raw)&&
+  /(?:回落|反弹|回升|回吐|涨跌|跌下来)/u.test(raw)&&/百分[比率]/u.test(raw)&&priceDiscoveryHint(raw,true)
+ const hint=named||unscoped
  if(!hint)return
  const quote=tools.find(t=>t.name==='public_data_query')
  const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!quote||!directory)return
- const query=quoteIdentityTool(quote)
+ const query=unscoped?quote:quoteIdentityTool(quote)
  const full={...directory,description:'无法确定全部沪深证券、需要其他市场或额外分析时，使用完整来源和规划工具。'}
  // Keep the creation schema visible across both steps. A planner may
  // otherwise keep reasoning from the original read-only tool list.
@@ -617,8 +645,8 @@ export function priceDiscoveryContext(request,tools,raw){
  const next=comparison&&directBindingTools(tools,[{id:'equity-prices',type:'market'}])?.[0]
  const create=next&&{...next,description:'仅在本轮收到全部证券的核验结果后，第二步用 equity-prices 创建交互排名。未经核验不能创建。'}
  return {...request,tools:[query,...(create?[create]:[]),full],system:[request.system,
-  '先做证券身份核验。'+hint,
-  '先单独调用一次 public_data_query，保留用户点名的次序。名称或市场不确定、还有其他任务就调用 research_workbench_source_catalog。',
+  (unscoped?'用户未指定市场，先判断各名称能否唯一指向沪深 A 股。市场不明确或不一致，先查完整目录，不要猜测。':'先做证券身份核验。')+hint,
+  '确认是沪深 A 股时，先单独调用一次 public_data_query，保留用户点名的次序。名称或市场不确定、还有其他任务就调用 research_workbench_source_catalog。',
   create?'收到全部报价后的下一步，调用 research_workbench_create 完成交付。两次调用分两步，不并发，不能以文字排名代替创建。':'只有来源核验通过后才会提供组件。'
  ].filter(Boolean).join('\n')}
 }
@@ -635,7 +663,7 @@ export function pricePlanningOffer(raw,reads,observed){
   }
   let args
   try{args=typeof input==='string'?JSON.parse(input):input}catch{return}
-  if(name==='skill'&&guide(args,quoteGuides))continue
+  if(name==='skill'&&quoteGuide(args))continue
   if(name!=='public_data_query')return
   if(args?.operation==='catalog')continue
   if(requested||args?.operation!=='query'||args.source!=='tencent-quotes')return
@@ -1082,7 +1110,7 @@ export function continuePublicBindings(raw,reads,observed){
     continue
    }
    if(e.data.name==='skill'){
-    if(!guide(args,publicGuide))return
+    if(!publicDataGuide(args))return
     continue
    }
    if(args?.operation==='catalog')continue
@@ -1755,7 +1783,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪，点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
   '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}
