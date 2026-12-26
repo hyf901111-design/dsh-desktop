@@ -38,6 +38,16 @@ it('recognises recurring use without a timer, preserves ambiguity without one', 
   expect(panelTimeScope('复盘去年年报，讲讲如何盯行业','价格变化')).toBe('fixed')
 })
 
+it('assigns a page-local stop only to a dated report after an explicit intraday watch',()=>{
+ const pages='分成两页，前一页看盘中，随时能查现价。后一页对比 2020 到 2024 年的年报，这页别自动更新。'
+ expect(panelTimeScope(pages,'盘中报价')).toBe('tracking')
+ expect(panelTimeScope(pages,'年报')).toBe('fixed')
+ for(const r of ['只查一次盘中，随时能查现价。','年报和盘中行情留档，随时能查现价。',
+  '复盘2023年，随时能查盘中行情。',pages.replace('年报','公告'),pages.replace('这页','整个看板'),
+  pages.replace('后一页','第三页'),pages+'这次不要联网。',pages+'所有页都别自动更新。'])
+  expect(panelTimeScope(r,'盘中报价'),r).not.toBe('tracking')
+})
+
 it('refreshes an explicitly reusable rolling window without turning a saved reading into a subscription',()=>{
   for(const prompt of [
     '搭一个长期能看的工作台，比较这几款工具近 7 天的下载量。',

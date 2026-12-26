@@ -198,6 +198,45 @@ it.runIf(numbered)('limits live tracking after a page ordinal to the verified in
  for(const r of records)expect(plan(request,records.filter(x=>x!==r))).toBeUndefined()
 })
 
+const commonList=process.env.EWORK_VERIFY_SHARED_WATCHLIST
+it.runIf(commonList)('keeps a leading company list across two ordered pages and scopes the stop to the dated statement',async()=>{
+ const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+ const {request,records,reader,schemas}=receipt(commonList)
+ const offer=(q,rows=records)=>financialPagesOffer(q,rows,reader.name)
+ expect(records).toHaveLength(4)
+ expect(panelTimeScope(request,'当日行情')).toBe('tracking')
+ expect(panelTimeScope(request,'年报原表')).toBe('fixed')
+ const first=statementDiscoveryContext({tools:schemas},schemas,request,reader)
+ expect(first.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+ const result=offer(request)
+ expect(result.views.map(v=>v.id)).toEqual(['equity-prices','income-ledger'])
+ const {pagesPlan}=result.suggestion
+ expect(pagesPlan.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+ const plan=expandWorkbenchBindings({...pagesPlan,dataMode:'source'},request,records,reader.name)
+ const [live,annual]=validateWorkbench({...plan,requestId:'named-pages',originalRequest:request}).panels
+ expect(live.publicData.intervalMinutes).toBe(1)
+ expect(live.title).toContain('今开')
+ expect(annual.publicData).toBeUndefined()
+ expect(annual.artifact.rows).toHaveLength(15)
+ for(const row of annual.artifact.rows){
+  const source=records.slice(1).flatMap(r=>r.response.records).find(r=>r.ts_code===row[8]&&r.end_date===row[1]+'1231'&&r.report_type==='1')
+  expect([source.revenue,source.n_income_attr_p,source.n_income]).toEqual(row.slice(2,5))
+ }
+ for(const r of records)expect(offer(request,records.filter(x=>x!==r))).toBeUndefined()
+ const other=request.replace('前一页','第一页').replace('后一页','第二页')
+ expect(offer(other)?.views).toHaveLength(2)
+ for(const phrase of ['整个看板','两个页面','每页','前一页','所有数据','']){
+  const q=request.replace('这页别自动更新',phrase+'别自动更新')
+  expect(panelTimeScope(q,'当日行情'),q).toBe('fixed')
+  expect(offer(q),q).toBeUndefined()
+ }
+ for(const q of [request.replace('随时能','只'),request.replace('看盘中','只查一次盘中'),request.replace('家电行业','家电全行业'),
+  request.replace('海尔智家。','海尔智家、海信家电。'),request.replace('格力电器、',''),request.replace('美的集团','海尔智家'),
+  request.replace('日内高低','日内成交量'),request.replace('这页别','这页也要'),request.replace('按现价','不用腾讯，按现价'),
+  request.replace('后一页','第三页'),request+'再加一页分红明细。',request+'不要联网。',request+'也想看现金流。'])
+  expect(offer(q),q).toBeUndefined()
+})
+
 const stacked=process.env.EWORK_VERIFY_STACKED_FILINGS
 it.runIf(stacked)('rebinds the two real source receipts when the planner copied the latest table next to fixed annual filings',()=>{
  const {request,events}=JSON.parse(readFileSync(stacked,'utf8'))

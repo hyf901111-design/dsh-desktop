@@ -559,14 +559,15 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  const report=section?.statements??raw
  const scope=incomeWindow(report)
  if(!scope?.compare||extraStatements.test(scope.growth?.remaining??report)||explicitCards.test(report)||
-    /附件|上传|指定来源|导出|链接|样式|配色|布局|各做|分别做|分成|图表|柱状|折线|饼图|散点|地图|脚本|Excel|CSV|HTML/iu.test(raw)||
+    /附件|上传|指定来源|导出|链接|样式|配色|布局|各做|分别做|图表|柱状|折线|饼图|散点|地图|脚本|Excel|CSV|HTML/iu.test(raw)||
+    /分成/u.test(section?.sharedCount?raw.replace(/分成[两二2](?:个)?(?:页签|页面?)/u,''):raw)||
     !/、|和|以及|与|两家|三家|四家|[234]家/u.test(raw))return
  const offer=pages||annualStatementOffer(raw,[],reader.name)
  if(!offer?.hint)return
  const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
  const shared=section?.priceIndex===0&&
   !/等我|先让我|确认后|同意后|先列|先给|只查|先不要|不许|禁止|不要(?:用|接入|查)|别用|不用(?:腾讯|Tushare)|仅用|指定|另[一加]|其他市场/iu.test(raw)&&
-  reportGroupSize(report)
+  (section.sharedCount??reportGroupSize(report))
  if(follow){
   const {observed}=follow
   let prices,selected=report,view

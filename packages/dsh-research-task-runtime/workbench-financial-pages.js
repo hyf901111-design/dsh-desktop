@@ -1,6 +1,6 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
-import { panelTimeScope } from './workbench-refresh-scope.js'
+import { panelTimeScope, orderedPricePages } from './workbench-refresh-scope.js'
 import { openingMoveText, priceReference } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
@@ -76,9 +76,29 @@ function scopedSections(text,prices,statements,priceIndex,stacked=false){
  return {prices,statements,priceIndex,...(stacked&&{stacked:true})}
 }
 
+// A single enumerated watchlist before both page instructions applies
+// to both. Keep every name for the ordinary quote and filing checks;
+// never substitute an observed company for an unresolved name.
+function commonWatchlist(text){
+ const pages=orderedPricePages(text)
+ if(!pages)return
+ const head=pages.prefix.replace(/\s/gu,'')
+ const match=/^(?:我想|想|请|给我|帮我)?(?:搭建|创建|新建|建|做|搭)?一?个?(?:(?:汽车|家电|医药|消费|制造|新能源|半导体)行业)?(?:研究)?(?:看板|工作台)[,。:;](?:关注|跟踪|看|观察)?([\p{Script=Han}\d]{2,10}(?:、[\p{Script=Han}\d]{2,10}){1,3})[,。;](?:分成|分为|分|做)?[两二2](?:个)?(?:页签|页面?)$/u.exec(head)
+ if(!match)return
+ const names=match[1].split('、')
+ if(new Set(names).size!==names.length||names.some(s=>/等|其他|还有|包括|全部|只看|别|不|排除/u.test(s)))return
+ const prices=match[1]+'。'+pages.prices
+ const statements=match[1]+'。'+pages.statements
+ if(!incomeWindow(statements)?.compare)return
+ const scoped=scopedSections(text,prices,statements,0)
+ if(scoped)return {...scoped,sharedCount:names.length}
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
  const text=raw.normalize('NFKC')
+ const common=commonWatchlist(text)
+ if(common)return common
  const labels=boardPages(text)
  if(!labels)return stackedSections(text)
  let prefix=text.slice(0,labels[0].index).replace(/\s/gu,'')
@@ -125,6 +145,10 @@ export function coversCurrentPrices(raw,symbols){
  // consume it when every named instrument was verified and the count fits.
  text=text.replace(/([两二三四234])家(?:汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能|家电|制造业|消费|白酒)(?:上市)?(?:公司|企业)(?=的?(?:盘中|股价|行情|现价|报价))/gu,
   (phrase,n)=>symbols.length===(({两:2,二:2,三:3,四:4})[n]??Number(n))?'':phrase)
+  .replace(/比(?=今[天日]?开盘|今开|昨收)/gu,'相对')
+  .replace(/随时(?=(?:能|可以)?(?:查看|核对|查|看))/gu,'')
+  .replace(/(?:排好|排个序)(?=$|[,。;])/gu,'排序')
+  .replace(/日内高低(?=和|与|及|[,。;:]|$)/gu,'高低价')
   .replace(/盘中表现(?=[,。;:]|$)/gu,'盘中行情')
   .replace(/(?:当[天日]|日内)?最高(?:价)?(?:和|与|、)?最低(?:价)?(?=和|与|及|[,。;:]|$)/gu,'高低价')
   .replace(/最新(?:的)?(?:行情|报价)(?=时间|时刻)/gu,'报价')

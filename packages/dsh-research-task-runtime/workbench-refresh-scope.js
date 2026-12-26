@@ -32,20 +32,44 @@ function recurring(request,clauses){
   eligible.some(s=>revisit.test(s)||repeatUse.test(s))
 }
 
+// In a two-page request, “这页” can close the fixed report page
+// without disabling the preceding watch page. Resolve that reference
+// only inside a bounded reporting period. A bare or board-wide ban stays.
+export function orderedPricePages(raw){
+ if(typeof raw!=='string'||raw.length>500)return
+ const text=raw.normalize('NFKC')
+ const marks=[...text.matchAll(/(?:^|[,。;:\n])\s*(第一|第二|前一?|后一?)\s*(?:页签|页面?)\s*[:、]?\s*/gu)]
+ if(marks.length!==2||!/^(?:第一|前)/u.test(marks[0][1])||!/^(?:第二|后)/u.test(marks[1][1]))return
+ const [a,b]=marks
+ const prefix=text.slice(0,a.index).trim()
+ if(!/(?:分成|分为|分|做)?[两二2](?:个)?(?:页签|页面?)$/u.test(prefix))return
+ const prices=text.slice(a.index+a[0].length,b.index)
+ const report=text.slice(b.index+b[0].length)
+ if(!/盘中/u.test(prices)||closed(prices)||!/(?:年报|年度报告)/u.test(report)||
+    !/(?:19|20)\d{2}\s*年?\s*(?:到|至|[-~—–])\s*(?:19|20)\d{2}/u.test(report)||
+    /(?:另一|还有一|再加一|第[三四五\d])页|页签内|下页|上一页|前一页|行情|盘中|报价/u.test(report))return
+ const statements=report.replace(/(^|[,。;\n])\s*(?:这个页面|本页|这页)(?=(?:别|不要|不用|无需|不必|不)(?:自动|定时)?(?:更新|刷新)(?:$|[,。;!\n]))/gu,'$1年报')
+ return {prefix,prices,statements}
+}
+
+const intradayWatch=text=>/盘中/u.test(text)&&!closed(text)&&!archived.test(text)&&!declined.test(text)&&parts(text).some(s=>
+ /^\s*(?:我|能|可以|要|希望)?随时(?:能|可以)?(?:查看|核对|查|看)(?:到)?(?:开盘价|现价|报价|最新价|股价|盘中行情)/u.test(s))
+
 // Scope time per card, before verifying the actual tool, identity and query.
 // An authored live clause on another panel cannot reopen a dated query, and
 // neither a generated card title nor a product default can override a ban.
 export function panelTimeScope(original,local) {
  const request=scopeText(original), panel=scopeText(local)
  if(!request || offline.test(request) || staticOnly.test(panel)||closed(panel)||stopped.test(panel))return 'fixed'
- const clauses=parts(request)
+ const directions=request.replace(/[“「][^”」]*[”」]/gu,'')
+ const pages=directions===request?orderedPricePages(request):undefined
+ const clauses=parts(pages?[pages.prefix,pages.prices,pages.statements].join('。'):request)
  const denies=s=>staticOnly.test(s)||stopped.test(s)||
    /(?:只|仅)(?:需|需要|要)?(?:看|查看|取|读|查|获取|查询)?一次(?![性]|[以之]后)|仅此一次/u.test(s)
  // Scope a negative to a historical clause only if the user explicitly gave
  // both periods. A bare ban or board-wide prohibition remains authoritative.
  if(clauses.some(s=>denies(s)&&(boardWide.test(s)||!fixedPeriod.test(s)&&!/历史|复盘|回顾|回看/u.test(s))))return 'fixed'
- const directions=request.replace(/[“「][^”」]*[”」]/gu,'')
- const tracks=recurring(directions,parts(directions))||clauses.some(s=>!closed(s)&&!denies(s)&&(ongoing.test(s)||watch.test(s)))
+ const tracks=intradayWatch(pages?.prices??directions)||recurring(directions,parts(directions))||clauses.some(s=>!closed(s)&&!denies(s)&&(ongoing.test(s)||watch.test(s)))
  if(closed(request)){
   if(!tracks||!(current.test(panel)||ongoing.test(panel)))return 'fixed'
   return 'tracking'
