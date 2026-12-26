@@ -53,7 +53,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
         return new Response(null, { status: 504 })
       }
       if (revokeDuringAnswer) await revokeDuringAnswer()
-      const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
+      const content = text.endsWith('用一句话介绍自己，最后说一会儿见。') ? '我是李栋的主智能体 Athena，负责核对资料。一会儿见。' :
+        context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
         input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
         title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
       }) : correction ? JSON.stringify({ status: 'resolved', handoffs: [],
@@ -253,6 +254,9 @@ try {
   assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
   const responses = await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
   assert.deepEqual(responses.map(row => row.senderName), ['owner的数字分身', 'owner的Athena'])
+  const roles = sentToModel.slice(-2).map(entry => entry.system)
+  assert.ok(roles.some(role => role.includes('我是owner的数字分身')))
+  assert.ok(roles.some(role => role.includes('角色名称：Athena') && !role.includes('你的唯一公开身份')))
   await configure({ cloudKnowledge: true })
   const tasks = await db.prepare('SELECT assistant_id AS seat, question FROM ework_group_knowledge_tasks WHERE message_id=?').bind(separate.id).all()
   const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
@@ -546,7 +550,8 @@ try {
   const beforeIdentity = sentToModel.length
   const beforeIdentityBill = (await bill()).length
   assert.equal((await askContact(privateRoom, '我是你的主人吗？')).text, '不是。我是李栋的数字分身。')
-  assert.equal((await askContact(privateRoom, 'Who is your owner?')).text, "I'm 李栋的数字分身, the primary assistant for 李栋.")
+  assert.equal((await askContact(privateRoom, 'Who is your owner?')).text, "I'm 李栋的数字分身.")
+  assert.equal((await askContact(privateRoom, '请用一句话介绍自己。')).text, '我是李栋的数字分身。')
   for (const target of [privateRoom, sharedRoom]) {
     const introduction = await askContact(target, '你是谁的智能体？')
     assert.equal(introduction.text, '我是李栋的数字分身。')
@@ -566,8 +571,14 @@ try {
   assert.ok(context.recent.some(item => item.speaker === 'assistant' && item.sender === '李栋的数字分身'))
   assert.ok(context.recent.every(item => !('senderId' in item)))
   assert.match(context.system, /owner 是你的主人/)
+  assert.match(context.system, /我是李栋的数字分身/)
   assert.equal(context.memory, '')
   assert.equal((await askContact(sharedRoom,'请问你的主人是谁？')).text, '我是李栋的数字分身。')
+  assert.equal((await askContact(sharedRoom, '请用一句话介绍自己。')).text, '我是李栋的数字分身。')
+  assert.equal(sentToModel.length, beforeIdentity + 1)
+  const spoken = await askContact(sharedRoom, '语音测试，无需本人回复。请分身用一句话介绍自己，最后说一会儿见。')
+  assert.equal(spoken.text, '我是李栋的数字分身，负责核对资料。一会儿见。')
+  assert.equal(spoken.senderName, '李栋的数字分身')
   await display('owner', null)
   await display('asker', null)
   const drain = () => json(request('/fixture-drain', 'asker'))

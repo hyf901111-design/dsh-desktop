@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 import { busyWith, interpretDecision, route } from './routing.mjs'
 import { mentions } from './address.mjs'
 import { readAppearance } from './appearance.mjs'
@@ -872,7 +873,7 @@ export class Office {
           const result = await this.link.complete(input, [], job.consult ? 'consult' : 'delegate', part.id)
           if (this.closed || this.expired || job.stopped || part.status !== 'sending') return
           const decision = interpretDecision(result,job)
-          part.answer = decision.answer
+          part.answer = primaryReply(a.name, job.body, decision.answer)
           job.held = decision.held
           if (decision.question) {
             const helper = job.helper

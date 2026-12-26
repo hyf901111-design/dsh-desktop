@@ -938,6 +938,7 @@ describe('desktop messaging', () => {
     await send(child.id, 'shared keyword from child')
     await vi.waitFor(async () => expect((await thread(child.id)).messages.at(-1)).toMatchObject({ senderId: child.id, senderName: profile.name }))
     const [mainTurn, siblingTurn, childTurn] = run.mock.calls.map(([turn]) => personalTurn(turn))
+    expect([mainTurn!.primary, siblingTurn!.primary, childTurn!.primary]).toEqual([true, false, false])
     expect(new Set([mainTurn!.sessionId, siblingTurn!.sessionId, childTurn!.sessionId]).size).toBe(3)
     expect(childTurn).toMatchObject({ model, profile: { name: profile.name, persona: profile.persona } })
     expect((await childTurn!.searchHistory('shared keyword', 0)).map(item => item.text)).toEqual(['shared keyword from child'])

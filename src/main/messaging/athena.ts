@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
+import { primaryIntroduction, primaryReply } from '../../../packages/dsh-research-task-runtime/primary-identity.js'
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import { cloudKnowledgeTextLimit } from '../../shared/cloud-knowledge'
 import type { KnowledgeSearch } from '../knowledge/search'
@@ -83,6 +84,7 @@ type Turn = {
   text: string
   skillIds?: string[]
   profile?: { name: string; persona: string }
+  primary?: boolean
   model?: AthenaModel
   knowledgeFolderId?: string
   cloudKnowledge?: true
@@ -702,6 +704,11 @@ export class AthenaService {
 
   async run(turn: Turn): Promise<AthenaRunResult> {
     if (turn.groupTools?.includes('athena_work')) return this.runWork(turn)
+    if (turn.primary && turn.profile && !turn.files.length && !turn.groupTools?.length &&
+        !(turn.group && (turn.roundPhase || turn.collaborationRequested || turn.groupWork))) {
+      const introduction = primaryIntroduction(turn.profile.name, turn.text)
+      if (introduction && !turn.signal.aborted && turn.isCurrent()) return { text: introduction, files: [] }
+    }
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
@@ -727,6 +734,7 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
+          primary: turn.primary || undefined,
           skills: !turn.group && !turn.groupTools?.length ? this.skillList(turn) : undefined,
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
           groupHistory: turn.group && !!turn.readGroupHistory || undefined,
@@ -785,6 +793,8 @@ export class AthenaService {
       }
       const receipts = [...active.delegationReceipts.values()]
       let text = typeof result.text === 'string' ? result.text : ''
+      if (turn.primary && turn.profile && !turn.group && !turn.groupTools?.length)
+        text = primaryReply(turn.profile.name, turn.text, text)
       if (receipts.length) {
         const mixed = files.length || active.inserted.size || active.receipts.size ||
           [...active.messagingReceipts.values()].some(item => !item.fingerprint.startsWith('["delegate",'))

@@ -1,12 +1,16 @@
+import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
+import { primaryIntroduction } from '../../packages/dsh-research-task-runtime/primary-identity.js'
+
 export const primaryAssistant = 'athena:personal'
 
 // The private room's delivery seat belongs to the requester. Its actual
 // owner and the name shown on the contact card come from the live profile.
 export function contactIdentity(task) {
-  if (!task.contactChat) return
+  if (!task.contactChat || task.profileId !== primaryAssistant) return
+  const owner = task.ownerName?.trim() || task.ownerUsername
   return {
-    assistant: task.assistantName,
-    owner: task.ownerName?.trim() || task.ownerUsername,
+    assistant: primaryName(owner),
+    owner,
     requester: task.requesterName?.trim() || task.requesterUsername
   }
 }
@@ -17,15 +21,10 @@ export function contactIntroduction(identity, question) {
   if (!identity) return
   const text = question.trim().replace(/[?？。！!]+$/u, '')
     .replace(/^(?:你好[，, ]*)?(?:请问(?:一下)?[，, ]*)?/u, '').trim()
-  const { assistant, owner, requester } = identity
-  const intro = `我是${assistant}。`
-  const asksName = /^你(?:是谁|叫什么(?:名字?)?|的?(?:名字|名称)是什么)[呀呢啊]?$/u
-  const asksOwner = /^(?:你是(?:谁|哪位|哪个用户)的(?:主?智能体|助手|助理|机器人|agent)?|你属于谁|谁是你的主人|你的?(?:主人|所有者)(?:是谁|叫什么(?:名字?)?))[呀呢啊]?$/iu
-  if (asksName.test(text) || asksOwner.test(text)) return intro
-  if (/^(?:你是我的(?:主?智能体|助手|助理|agent)|我是你的主人)吗$/iu.test(text)) return `不是。${intro}`
+  const { assistant, requester } = identity
+  if (/^(?:你是我的(?:数字分身|分身|主?智能体|助手|助理|agent)|我是你的主人)吗$/iu.test(text)) return `不是。我是${assistant}。`
   if (/^我是谁[呀呢啊]?$/u.test(text)) return `你是${requester}，正在和${assistant}聊天。`
-  if (/^(?:who are you|who(?:'s| is) your owner|whose (?:assistant|agent) are you|what(?:'s| is) your name)$/iu.test(text))
-    return `I'm ${assistant}, the primary assistant for ${owner}.`
+  return primaryIntroduction(assistant, question)
 }
 
 // Office meetings reuse a contact room for delivery. The current message

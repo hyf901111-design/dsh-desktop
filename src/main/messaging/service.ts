@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { allowsAthenaDelegate, allowsAthenaSendMessage, athenaDelegationDraft } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { primaryReply } from '../../../packages/dsh-research-task-runtime/primary-identity.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { voicePreference, type TwinVoice } from '../../shared/twin-voice'
@@ -1290,6 +1291,7 @@ export class MessagingService {
             () => this.assistantMemoryAvailable(session, assistant.profileId), true)
           return athena.run({
             group: true, groupMemory: groupMemory || undefined, groupContext, sessionId, id: replyId, owner: accountId,
+            primary: assistant.profileId === MESSAGING_ATHENA,
             text: groupAction?.task ?? (addressed.size > 1 ? direct ?? instruction : instruction),
             source: canReadHistory ? source : undefined, files: [],
             groupTools: groupAction?.tools ?? (continuation && groupWork ? ['athena_work'] : undefined),
@@ -1381,6 +1383,8 @@ export class MessagingService {
               }
               const canDelegate = !groupAction && !result.groupWorkResult && !result.files.length && !groupResultIsPrivateOnly(messageBody)
               response = groupAssistantReply(result.text, participants, canDelegate ? eligibleIds() : new Set(), planning ? requested : undefined)
+              if (assistant.profileId === MESSAGING_ATHENA && !groupAction && !result.groupWorkResult && !response.mentions.length)
+                response.text = primaryReply(profile.name, direct ?? instruction, response.text)
               if (result.groupWorkResult) {
                 workExecuted = true
                 const { completed, needsPreview, privateText } = result.groupWorkResult
@@ -1828,6 +1832,7 @@ export class MessagingService {
             () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction,
+            primary: assistantId === MESSAGING_ATHENA,
             source: privateWork ? workSource || undefined : needsOwnerScope ? undefined : quoted?.text,
             files: privateWork ? workFiles : files,
             history: needsOwnerScope || delegationDraft === 'fresh' ? undefined : history,
