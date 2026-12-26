@@ -1,4 +1,5 @@
 import { isKnowledgeDragSource, readKnowledgeDrag, type KnowledgeDragFile } from '../../shared/knowledge-drag'
+import { knowledgePointerRow } from '../knowledge/pointer-drag'
 
 // The knowledge panel routes pointer drags in the host document. An iframe
 // cannot see that DataTransfer. Clip a temporary drop zone to the four live
@@ -12,7 +13,12 @@ export function mountScreenDrop(
     win = doc.defaultView!
   let corners: number[] = []
   let surface: HTMLElement | undefined, zone: HTMLElement | undefined
+  let priorPointerEvents: string | undefined
   function clear() {
+    if (priorPointerEvents !== undefined) {
+      frame.style.pointerEvents = priorPointerEvents
+      priorPointerEvents = undefined
+    }
     surface?.remove()
     surface = zone = undefined
   }
@@ -61,9 +67,19 @@ export function mountScreenDrop(
     label.style.left = Math.max(65, Math.min(width - 65, centerX)) + 'px'
     label.style.top = Math.max(24, Math.min(height - 24, centerY)) + 'px'
   }
+  // A single coalesced move can already be over the sandbox before dragstart.
+  // Keep the entire gesture in the host starting with the file press. A plain
+  // click never creates the overlay, and no file is read before a valid drop.
+  function prepare(event: PointerEvent) {
+    if (!event.isTrusted || !event.isPrimary || event.button !== 0 || !corners.length) return
+    const target = event.target
+    if (!(target instanceof win.Element) || !knowledgePointerRow(target) || !visible()) return
+    priorPointerEvents ??= frame.style.pointerEvents
+    frame.style.pointerEvents = 'none'
+  }
   function start(event: DragEvent) {
-    clear()
-    if (!visible()) return
+    if (surface) clear()
+    if (!visible()) return clear()
     const file = readKnowledgeDrag(event.dataTransfer)
     const row = event.target instanceof win.Element ? event.target.closest('[data-knowledge-file-id]') : null
     if (!file || !row || !isKnowledgeDragSource(row, file)) return
@@ -97,7 +113,11 @@ export function mountScreenDrop(
       if (!valid) return
       e.preventDefault()
       e.stopPropagation()
-      frame.focus({ preventScroll: true })
+      // Finish the host gesture before focus moves into the sandbox. An
+      // immediate window blur here would end the same file drag twice.
+      win.queueMicrotask(() => {
+        if (visible()) frame.focus({ preventScroll: true })
+      })
       deliver(file)
     }
     doc.body.append(shield)
@@ -105,6 +125,10 @@ export function mountScreenDrop(
   }
   const signal = new win.AbortController()
   const opts = { signal: signal.signal }
+  doc.addEventListener('pointerdown', prepare, { ...opts, capture: true })
+  doc.addEventListener('pointerup', clear, opts)
+  doc.addEventListener('pointercancel', clear, opts)
+  doc.addEventListener('keydown', (event) => { if (event.key === 'Escape') clear() }, opts)
   doc.addEventListener('dragstart', start, opts)
   doc.addEventListener('dragend', clear, { ...opts, capture: true })
   doc.addEventListener('drop', clear, opts)

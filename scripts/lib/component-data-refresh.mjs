@@ -43,7 +43,7 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
  const close=()=>{current.current=null;setTarget(null)};
  const update=async(action,extra={})=>{if(current.current!==target||!owns(target))return false;setBusy(true);setError('');try{const next=await window.dshDesktop.componentData.request(target.sessionId,{action,nodeId:target.nodeId,...extra});if(current.current!==target||!owns(target))return false;setBinding(next);return true}catch(e){if(current.current===target)setError(e.message);return false}finally{if(current.current===target)setBusy(false);window.dispatchEvent(new Event('sherlock:component-data-changed'))}};
  const change=async settings=>{if(await update('configure',{settings})&&settings.sourceId!==undefined)await update('refresh')};
- return react_jsx_runtime.jsx(ComponentDataSettingsPanel,{title:target.title,binding,error,busy,loading,onChange:change,onRefresh:()=>update('refresh'),onClose:close,trigger:target.trigger,theme:target.theme},target.nodeId);
+ return react_jsx_runtime.jsx(ComponentDataSettingsPanel,{title:target.title,binding,error,busy,loading,onChange:change,onRefresh:()=>update('refresh'),onRecheck:binding?.canRecheck?()=>update('recheck',{revision:binding.revision}):undefined,onClose:close,trigger:target.trigger,theme:target.theme},target.nodeId);
 }
 export function patchComponentDataRefresh(source){
  source=patchComponentSourceHost(patchComponentDataStatus(source));

@@ -81,7 +81,12 @@ export class PendingBrake {
     // A decoder may drop the verb while revising a stop. This can
     // neither renew the deadline nor delay an unrelated object.
     if (this.hold?.stage === 'clause' && call === '我' && call !== text) return
-    const prefix = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
+    // A hesitation can replace a filler in the next local update. Only
+    // bridge an existing pause and release on any unrelated continuation.
+    const waiting = /^先?等一?会儿?/u
+    if (this.hold && waiting.test(call) && !call.replace(waiting,'')) return this.wait('word',1020)
+    const prefix = waiting.test(call) ? call.replace(waiting,'') :
+      text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
     // Do not release the first result one syllable before “不去了”.
     // This is a bounded hold, not a veto. A named object (“先不改标题”)
     // or a distinct next action releases immediately.

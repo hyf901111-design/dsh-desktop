@@ -95,10 +95,19 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
   const page = (n: number) => scene.locator('#cinema[data-page="' + n + '"]').waitFor()
   const pick = (name: string) => scene.locator('.projection-item').filter({ hasText: name }).click()
   const reads = () => tab.evaluate(() => (window as any).reads)
-  const drag = async (mode: 'miss' | 'inside' | 'overview') => {
+  // In Electron a coalesced first move may already be on the other side
+  // of the iframe. No intermediate pointermove near the source is guaranteed.
+  const sceneFrame = tab.locator('[data-digital-office="scene"]')
+  const frameReceivesPointer = (x: number, y: number) =>
+    sceneFrame.evaluate((el: Element, point: number[]) => document.elementFromPoint(point[0]!, point[1]!) === el, [x, y])
+  const pressFile = async () => {
     const box = await tab.locator('#material').boundingBox()
     await tab.mouse.move(box.x + 60, box.y + 18)
     await tab.mouse.down()
+    return box
+  }
+  const drag = async (mode: 'miss' | 'inside' | 'overview') => {
+    const box = await pressFile()
     await tab.mouse.move(box.x + 20, box.y + 30, { steps: 6 })
     const label = tab.locator('[data-theater-drop] span')
     await label.waitFor()
@@ -116,6 +125,9 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
       await page(1)
       expect(await scene.locator('#page-total').textContent()).toBe('/ 3')
     }
+    const center = { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+    expect(await frameReceivesPointer(center.x, center.y)).toBe(true)
+    return center
   }
   try {
     let pdf: Buffer
@@ -200,8 +212,30 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await scene.locator('#page-expand').click()
     await shots('sheet')
     await tab.keyboard.press('Escape')
-    await drag('miss')
+    const target = await drag('miss')
+    await pressFile()
+    expect(await frameReceivesPointer(target.x, target.y)).toBe(false)
+    expect(await tab.locator('[data-theater-drop]').count()).toBe(0)
+    await tab.keyboard.press('Escape')
+    expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
+    await tab.mouse.up()
     expect(await reads()).toEqual(['first', 'pending', 'second'])
+    await pressFile()
+    // The remote iframe and the host have separate hit-test surfaces. Start the
+    // single jump once Chromium presents the pressed frame (no dragover yet).
+    await tab.evaluate(() => new Promise<void>((ready) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => ready())),
+    ))
+    expect(await frameReceivesPointer(target.x, target.y)).toBe(false)
+    await tab.mouse.move(target.x, target.y)
+    await tab.mouse.up()
+    await scene.locator('#book-title').filter({ hasText: '放映测试.pdf' }).waitFor()
+    await page(1)
+    expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
+    const fileId = await tab.locator('#material').getAttribute('data-knowledge-file-id')
+    expect(await reads()).toEqual(['first', 'pending', 'second', fileId])
+    await scene.locator('#page-next').click()
+    await page(2)
     await drag('overview')
     await shots('pdf')
     await scene.locator('#page-next').click()

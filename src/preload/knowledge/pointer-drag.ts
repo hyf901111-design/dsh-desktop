@@ -3,6 +3,10 @@ import { isKnowledgeDragSource, readKnowledgeDrag } from '../../shared/knowledge
 const rowSelector = '#odyssey-right-workspace-panel [data-knowledge-panel-host] [draggable=true][data-knowledge-file-id]'
 const dragDistance = 6
 
+export function knowledgePointerRow(target: Element) {
+  if (!target.closest('.knowledge-panel-action button')) return target.closest<HTMLElement>(rowSelector)
+}
+
 type Gesture = {
   row: HTMLElement
   pointerId: number
@@ -49,8 +53,7 @@ export function mountKnowledgePointerDrag(doc: Document) {
   const prepare = (event: PointerEvent) => {
     if (!event.isTrusted || !event.isPrimary || event.button !== 0 || gesture) return
     suppressClick = false
-    if (!(event.target instanceof win.Element) || event.target.closest('.knowledge-panel-action button')) return
-    const row = event.target.closest<HTMLElement>(rowSelector)
+    const row = event.target instanceof win.Element && knowledgePointerRow(event.target)
     if (!row) return
     const session = row.closest<HTMLElement>('[data-knowledge-panel-host]')?.dataset.knowledgePanelSession
     gesture = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, session }

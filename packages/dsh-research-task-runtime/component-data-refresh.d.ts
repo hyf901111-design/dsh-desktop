@@ -9,6 +9,7 @@ export class ComponentDataRefresh {
  setVisible(sessionId:string,active:boolean):void
  isVisible(sessionId:string):boolean
  bind(input:ComponentDataInput,initialSpec?:unknown,options?:{preserveSettings?:boolean}):Promise<ComponentDataBinding>
+ recheck(id:string,expectedRevision:number):Promise<ComponentDataBinding>
  configure(id:string,patch:ComponentDataSettings,control?:{expectedRevision?:number;signal?:AbortSignal}):Promise<ComponentDataBinding>
  refresh(id:string,automatic?:boolean,control?:{expectedRevision?:number;signal?:AbortSignal;guardId?:string}):Promise<ComponentDataBinding|undefined>
  tick():Promise<void>
