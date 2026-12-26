@@ -177,6 +177,59 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-projection=inside]').waitFor()
     await tab.keyboard.press('Escape')
     await scene.locator('#view[data-projection=overview]').waitFor()
+    // The film is projected at display resolution over a lower resolution
+    // depth buffer. Every interior column of a solid frame must be continuous
+    // at the steep overview angle. Exceed the render target pixel budget.
+    await tab.setViewportSize({ width: 2280, height: 922 })
+    const swatch = await tab.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 160
+      canvas.height = 90
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#00ff00'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL().split(',')[1]
+    })
+    await scene.locator('#film-input').setInputFiles({
+      name: '试映.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(swatch, 'base64'),
+    })
+    await scene.locator('#cinema[data-loaded] #transport[hidden]').waitFor({ state: 'attached' })
+    const coverage = await tab.evaluate(
+      async (url: string) => {
+        const frame = new Image()
+        frame.src = url
+        await frame.decode()
+        const canvas = document.createElement('canvas')
+        const w = (canvas.width = frame.width)
+        const h = (canvas.height = frame.height)
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(frame, 0, 0)
+        const data = ctx.getImageData(0, 0, w, h).data
+        let solid = 0,
+          total = 0
+        for (let x = 0; x < w; x += 8) {
+          let first = h,
+            last = -1,
+            count = 0
+          for (let y = 0; y < h; y++) {
+            const i = 4 * (y * w + x)
+            if (data[i]! > 12 || data[i + 1]! < 240 || data[i + 2]! > 12) continue
+            if (!count) first = y
+            last = y
+            count++
+          }
+          if (last - first < h * 0.08) continue
+          total += last - first + 1
+          solid += count
+        }
+        return total ? solid / total : 0
+      },
+      'data:image/png;base64,' + (await view.screenshot()).toString('base64'),
+    )
+    await shots('overview-frame')
+    expect(coverage).toBeGreaterThan(0.995)
     await go('办公室', 'office')
     expect(await draft.inputValue()).toBe('离线验片草稿')
     expect(await group.inputValue()).toBe('讨论草稿')
