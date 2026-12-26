@@ -1,19 +1,11 @@
-import { mentionAt, moveMention } from './chat-behavior'
+import { officeMentionAt, moveMention } from './chat-behavior'
 import { esc } from './collaboration'
 import { memberName, type Identity } from './identity'
 import { memberCaption } from './member-picker'
 import { portrait } from './portraits'
 
-// Chinese sentences often run straight into @. Keep the shared token rules
-// for normal boundaries and email addresses, and preserve the caret offsets.
 function officeMention(field: HTMLTextAreaElement) {
-  const caret = field.selectionStart
-  const prefix = field.value.slice(0, caret).replaceAll('＠', '@')
-  const at = prefix.lastIndexOf('@')
-  if (at < 0) return
-  const start = /\p{Script=Han}$/u.test(prefix.slice(0, at)) ? at : 0
-  const token = mentionAt(prefix.slice(start), caret - start)
-  return token && { ...token, from: start + token.from, to: caret }
+  return officeMentionAt(field.value, field.selectionStart)
 }
 
 // The picker inserts a visible address. The main process resolves it again

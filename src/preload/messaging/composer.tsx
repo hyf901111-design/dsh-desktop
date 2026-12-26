@@ -13,6 +13,9 @@ type ComposerProps = {
   maxLength?: number
   placeholder?: string
   sendDisabled?: boolean
+  confirmSend?: () => void
+  mentionToken?: typeof mentionAt
+  mentionAliases?: (person: MessagingPerson) => string
   draft: MessagingDraft
   people: MessagingPerson[]
   group: boolean
@@ -37,13 +40,15 @@ type ComposerMedia = {
 
 export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: true })) {
   const { draft, people, group, textOnly, busy, reply, change, send, report, maxLength = MESSAGING_TEXT_LIMIT } = props
-  const media = 'load' in props ? props : undefined
+  const media = 'stickers' in props ? props : undefined
   const text = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const cursor = useRef<number | undefined>(undefined)
   const [pop, setPop] = useState<Popover>()
   const [mention, setMention] = useState({ from: 0, to: 0, query: '', index: 0 })
-  const peopleMatched = people.filter(person => person.name.toLowerCase().includes(mention.query.toLowerCase()))
+  const query = mention.query.toLowerCase()
+  const peopleMatched = people.filter(person => person.name.toLowerCase().includes(query) ||
+    props.mentionAliases?.(person).toLowerCase().includes(query))
   const mentionable = peopleMatched.filter(person => person.groupMentionEnabled !== false)
   const highlighted = mentionable[mention.index] ?? mentionable[0]
   useLayoutEffect(() => {
@@ -83,9 +88,16 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
     const dismiss = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setPop(undefined)
     }
+    // Pointer events inside the office scene and transcript iframes do
+    // not bubble to the parent document.
+    const blur = () => setPop(undefined)
     doc.addEventListener('pointerdown', dismiss, true)
-    return () => doc.removeEventListener('pointerdown', dismiss, true)
-  }, [pop])
+    if (textOnly) doc.defaultView?.addEventListener('blur', blur)
+    return () => {
+      doc.removeEventListener('pointerdown', dismiss, true)
+      doc.defaultView?.removeEventListener('blur', blur)
+    }
+  }, [pop, textOnly])
 
   const lastRoster = useRef({ id: draft.conversationId, people })
   useLayoutEffect(() => {
@@ -102,7 +114,7 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
       return person && person.groupMentionEnabled !== false && value.includes(`@${person.name}`)
     })
     change({ text: value, mentions })
-    const token = group ? mentionAt(value, index) : undefined
+    const token = group ? (props.mentionToken ?? mentionAt)(value, index) : undefined
     if (token) {
       setMention(token)
       setPop('mention')
@@ -180,7 +192,7 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
           }
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()
-            if (valid) { setPop(undefined); send() }
+            if (valid && !props.confirmSend) { setPop(undefined); send() }
           }
         }} />
       <div className="im-composer-tools" role="group" aria-label="消息工具">
@@ -192,7 +204,11 @@ export function Composer(props: ComposerProps & (ComposerMedia | { textOnly: tru
           <MessagingIcon name="down" />
         </IconButton>
         <IconButton icon="clip" label={full ? '最多添加 4 个附件' : '添加图片或文件'} disabled={busy || full} onClick={media.choose} /></>}
-        <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={() => { setPop(undefined); send() }} />
+        {props.confirmSend
+          ? <button type="button" className="im-confirm-send" disabled={!valid} onClick={event => {
+              if (event.isTrusted) { setPop(undefined); props.confirmSend?.() }
+            }}>确认发送</button>
+          : <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={() => { setPop(undefined); send() }} />}
       </div>
     </div>
     {pop === 'emoji' && (!media || textOnly ? <div className="im-popover im-emojis" aria-label="表情">

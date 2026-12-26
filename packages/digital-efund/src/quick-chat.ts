@@ -298,7 +298,9 @@ export class QuickChat {
   private async submit(focus = true) {
     const state = this.composerState()
     if (state === 'review') {
-      focusControl(document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]'))
+      const button = document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]')
+      if (button) focusControl(button)
+      else desktop?.showPane()
       return
     }
     if (state === 'busy') return

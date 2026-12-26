@@ -1,12 +1,14 @@
 import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
+import type { Task } from '../../../packages/digital-efund/src/collaboration'
+import { memberName } from '../../../packages/digital-efund/tools/address.mjs'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupReview, GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -62,9 +64,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       revision,
     })
   }, true)
-  // A review action is authorised by the user's click inside the scene,
-  // never by the mere visibility of a second window.
+  // Scene actions need a trusted gesture. The host can also authorize a
+  // single, exact reply plan when its own group composer was clicked.
   let approval: string | undefined
+  let single: Pick<GroupReview,'id'|'recipient'> | undefined
   function approve(action: string) {
     approval = action
     setTimeout(() => { approval = undefined }, 0)
@@ -102,6 +105,17 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (data?.groupEdit && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
+        return
+      }
+      if (data?.groupConfirm && data.revision === revision) {
+        single = data.groupConfirm
+        try {
+          window.dispatchEvent(new CustomEvent('odyssey:office-confirm', { detail: data.groupConfirm.id }))
+        } finally { single = undefined }
+        return
+      }
+      if (data?.groupReveal && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:office-reveal', { detail: data.groupReveal }))
         return
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
@@ -145,8 +159,12 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         clearTimeout(timeout)
         resolve(result)
       })
-      const reviewing = !!approval && approval === (data as { action?: string }).action
-      if (reviewing) approval = undefined
+      const command = data as Record<string, unknown>
+      const reviewing = (!!approval && approval === command.action) || (!!single &&
+        command.action === 'send' && command.id === single.id && Array.isArray(command.members) &&
+        command.members.length === 1 && command.members[0] === single.recipient &&
+        !command.allowHelp && !command.approveMeeting && !command.auto && !command.briefs)
+      if (reviewing) { approval = undefined; single = undefined }
       send({ id, data, revision, reviewing })
     })
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
@@ -412,6 +430,8 @@ export function mountDigitalOffice(
   let right: ReturnType<typeof sandbox> | undefined
   let composer: ReturnType<typeof mountOfficeComposer> | undefined
   let status: GroupStatus | undefined
+  let proposed: string | undefined
+  let review: GroupReview | undefined
   const style = doc.createElement('style')
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
@@ -446,6 +466,7 @@ export function mountDigitalOffice(
       session: sessionId, text: snapshot ? currentDrafts().groupText() : '', dark: workspaceColorScheme(doc) === 'dark',
       inVenue: !!entered, agents: snapshot ? snapshot.agents as Identity[] : [],
       status: snapshot && status?.version === snapshot.version ? status : undefined,
+      review: snapshot && review?.version === snapshot.version ? review : undefined,
     })
   }
   function editGroup(scope: string, version: string, text: string, submit: boolean) {
@@ -453,9 +474,36 @@ export function mountDigitalOffice(
         status?.phase === 'busy' || text.length > 7600 || panel?.dataset.researchActive !== 'true') return
     const drafts = currentDrafts()
     if (submit && (drafts.groupText() !== text || status?.phase !== 'ready')) return
+    proposed = submit ? text.trim() : undefined
+    review = undefined
     if (!submit) drafts.write('@broadcast', text)
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
+  }
+  function canReviewHere() {
+    return active() && !!entered && entered === lastSnapshot?.venue &&
+      panel?.dataset.researchActive === 'true' && composer?.visible()
+  }
+  function confirmGroup(item: GroupReview) {
+    if (!canReviewHere() || review !== item || status?.phase !== 'review' || item.version !== status.version ||
+        item.version !== lastSnapshot?.version || item.text !== currentDrafts().groupText().trim()) return
+    review = undefined
+    scene.port.postMessage({ groupConfirm: { id:item.id, recipient:item.recipient }, revision })
+  }
+  function revealGroup() {
+    // Collapsing the pane must never strand a pending message.
+    if (review && active()) scene.port.postMessage({ groupReveal:review.id, revision })
+    proposed = undefined
+    review = undefined
+  }
+  function reviewFor(plan: Task): GroupReview | undefined {
+    if (!canReviewHere() || !proposed || plan.text !== proposed || proposed !== currentDrafts().groupText().trim() ||
+        plan.source !== 'broadcast' || plan.target !== '*' || plan.mode !== 'same' || plan.parts.length !== 1 ||
+        (plan.intent !== 'broadcast' && plan.intent !== 'mention') || plan.auto || plan.helper || plan.help) return
+    const roster = lastSnapshot!.agents as Identity[]
+    const person = roster.find(agent => !agent.mine && agent.id === plan.parts[0]?.agent.id)
+    if (!person || !status || status.version !== lastSnapshot?.version) return
+    return { id: plan.id, recipient: person.id, name: memberName(person, roster), text:proposed, version: status.version }
   }
   const scene = sandbox(doc, pages.html, false, mountTab, !!theater)
   // Keep both existing documents, their drafts and the active task connected.
@@ -512,6 +560,7 @@ export function mountDigitalOffice(
     if (data?.venueHome === true) {
       if (active()) {
         projection?.reset()
+        revealGroup()
         entered = undefined
         voice.clear()
         publishHistory()
@@ -549,6 +598,7 @@ export function mountDigitalOffice(
     if (data?.groupStatus) {
       if (active() && data.groupStatus.version === lastSnapshot?.version) {
         status = data.groupStatus
+        if (status?.phase === 'ready') review = undefined
         renderComposer()
       }
       return
@@ -597,6 +647,7 @@ export function mountDigitalOffice(
     }
     if (active()) {
       if (result.status === 401 || result.body.expired) {
+        proposed = review = undefined
         lastSnapshot = undefined
         status = undefined
         history = { lines: [] }
@@ -612,6 +663,7 @@ export function mountDigitalOffice(
             // Invalidate pending IPC, approvals and speech from the old scene
             // before returning the first snapshot for the new one.
             voice.clear()
+            proposed = review = undefined
             status = undefined
             lastSnapshot = undefined
             history = { lines:[] }
@@ -633,9 +685,11 @@ export function mountDigitalOffice(
           if (entered === result.body.venue) voice.update(result.body,posted,{attached,continued})
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
-          result = { ...result, body: { ...result.body, plan } }
+          review = reviewFor(plan as Task)
+          result = { ...result, body: { ...result.body, plan, inlineReview: !!review } }
         }
       }
+      if (data.data.action === 'plan') proposed = undefined
     }
     if (!disposed) scene.port.postMessage({ id: data.id, result: active() ? result : closed })
   }
@@ -644,6 +698,7 @@ export function mountDigitalOffice(
     if (!active() || !id || sessionId === id) return
     voice.clear()
     projection?.reset()
+    proposed = review = undefined
     sessionId = id
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
@@ -656,6 +711,7 @@ export function mountDigitalOffice(
     show()
   }
   function detach() {
+    revealGroup()
     composer?.dispose()
     composer = undefined
     right?.dispose()
@@ -679,7 +735,7 @@ export function mountDigitalOffice(
       // A tab replacement may clone stale DOM without its React bindings.
       panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office]').forEach(el => el.remove())
       panel.append(right.frame)
-      composer = settings?.composer?.(panel, editGroup)
+      composer = settings?.composer?.(panel, editGroup, confirmGroup, revealGroup)
       renderComposer()
     }
   }
