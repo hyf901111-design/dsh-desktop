@@ -12,7 +12,7 @@ if(local){
   mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:'export default {fetch(){return new Response("local")}}',compatibilityDate:'2026-08-27',d1Databases:{ACCOUNTS_DB:'admin-local'}}]}))
   const localDb=await mf.getD1Database('ACCOUNTS_DB')
   db={prepare:sql=>localDb.prepare(sql),batch:statements=>localDb.batch(statements),exec:sql=>localDb.exec(sql),environment:'local',label:'本地验证数据'}
-  const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql','0011_user_display_name.sql','0016_yigoutong_multiple_organizations.sql','0018_invite_display_names.sql']
+  const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql','0011_user_display_name.sql','0016_yigoutong_multiple_organizations.sql','0018_invite_display_names.sql','0026_yigoutong_assistant_sync.sql','0041_digital_office.sql']
   for(const name of migrations){
     const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
     await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))
@@ -20,9 +20,15 @@ if(local){
   const {passwordHash,hash}=await import('../services/accounts/auth.js')
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,100)').bind(hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)+86400*7).run()
   const pw=passwordHash('local-fixture-password')
-  for(let i=0;i<8;i++){
+  await db.prepare("INSERT INTO yigoutong_organizations VALUES('office-test','易方达',unixepoch(),unixepoch())").run()
+  const names=['沈知夏','陈宇','林玮','王欣','周岚','张云','测试账号','郑青','许远','黄沐','赵桐','吴言','何悦','叶帆','辛羽','谢南','乐清','曾临','程雨','陈宇','韩欣','顾遥']
+  for(let i=0;i<names.length;i++){
     const id=crypto.randomUUID()
-    await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)').bind(id,['researcher01','chen_yu','lin_wei','wang_xin','analyst02','zhang_yun','test_user','odyssey_team'][i],pw,hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)-i*86400).run()
+    await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)').bind(id,['researcher01','chen_yu','lin_wei','wang_xin','analyst02','zhang_yun','test_user','odyssey_team'][i] ?? 'demo_'+i,pw,hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)-i*86400).run()
+    await db.prepare('UPDATE users SET display_name=? WHERE id=?').bind(names[i],id).run()
+    await db.prepare("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('office-test',?,unixepoch())").bind(id).run()
+    if(i!==7)await db.prepare("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)")
+      .bind(id,JSON.stringify({character:['athena','apollo','helen'][i%3], name:names[i], groupMentionEnabled:i!==8})).run()
     if(i<4)await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)').bind(hash('synthetic-session-'+i),id,Math.floor(Date.now()/1000)+2592000-i*3600).run()
     if(i===6)await db.prepare('UPDATE users SET disabled=1 WHERE id=?').bind(id).run()
     for(let j=0;j<4+i;j++)await db.prepare('INSERT INTO usage_events(id,user_id,capability,started_at,status) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),id,['fund-research','tushare','datayes-mcp'][j%3],Math.floor(Date.now()/1000)-j*86400,j%5===0?503:200).run()

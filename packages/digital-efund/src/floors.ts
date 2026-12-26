@@ -15,10 +15,12 @@ export class Floors {
   visible = new OfficeLife([])
   constructor(private plan = officePlan) {}
   assign(people: Identity[], selected: string, busy: Set<string>, job?: Task) {
-    const key = JSON.stringify(people.map((p) => p.id))
+    const key = JSON.stringify(people.map((p) => [p.id, p.floor, p.deskId]))
     let floor = this.floors.get(key)
     if (!floor) {
-      floor = { people, life: new OfficeLife(people.map((p) => seedOf(p.id)), this.plan), at: this.now }
+      const assignments = this.plan === officePlan ? people.map(p => p.deskId) : undefined
+      const life = new OfficeLife(people.map(p => seedOf(p.id)), this.plan, assignments)
+      floor = { people, life, at: this.now }
     }
     this.floors.delete(key)
     // Meetings are the only reason to animate unmounted floors.
@@ -31,8 +33,9 @@ export class Floors {
       const { life, people: members } = entry
       life.direct(meetingCue(job, members))
       life.workers.forEach((w, i) => {
-        w.focus = members[i].id === selected
-        w.busy = busy.has(members[i].id)
+        const member = members[i]!
+        w.focus = member.id === selected
+        w.busy = busy.has(member.id)
       })
       if (entry !== floor && life.meeting && life.meeting.phase !== 'complete') {
         entry.at = this.now
@@ -44,7 +47,7 @@ export class Floors {
     this.now += dt
     this.visible.advance(dt)
     if (!this.behind.length || !dt) return
-    const floor = this.behind[this.index++ % this.behind.length]
+    const floor = this.behind[this.index++ % this.behind.length]!
     if (floor.life.meeting?.phase === 'complete') {
       this.behind = this.behind.filter((f) => f !== floor)
       return

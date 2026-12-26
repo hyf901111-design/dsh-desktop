@@ -1,7 +1,8 @@
+import { deskLabel } from '../tools/seating.mjs'
 import { broadcastId } from '../tools/address.mjs'
 import { esc } from './collaboration'
 import { focusControl } from './desktop'
-import type { Identity } from './identity'
+import { occupiedFloors, type Identity } from './identity'
 import { memberCaption } from './member-picker'
 import { portrait } from './portraits'
 
@@ -12,13 +13,14 @@ export function quickPicker(
   name: (person: Identity) => string,
   choose: (id: string) => void,
   signal: AbortSignal,
+  visit: (floor: number) => void,
 ) {
   const popup = document.createElement('section')
   popup.id = 'quick-picker'
   popup.hidden = true
   popup.setAttribute('role', 'dialog')
   popup.setAttribute('aria-label', '切换对话对象')
-  popup.innerHTML = `<label>
+  popup.innerHTML = `<div id="quick-area" hidden><span class="clip"></span><select aria-label="切换办公楼层"></select></div><label>
     <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
     <input type="search" role="combobox" aria-label="搜索主智能体" placeholder="搜索姓名或分身" autocomplete="off"
       aria-expanded="true" aria-controls="quick-options" aria-autocomplete="list">
@@ -64,8 +66,21 @@ export function quickPicker(
     close()
     choose(id)
   }
-  function toggle(people: Identity[], current: string | undefined, drafts: Map<string, string>) {
+  const heading = popup.querySelector<HTMLElement>('#quick-area')!
+  const levels = heading.querySelector('select')!
+  levels.addEventListener('change', () => {
+    const floor = Number(levels.value)
+    close()
+    visit(floor)
+    focusControl(trigger)
+  }, { signal })
+  function toggle(people: Identity[], current: string | undefined, drafts: Map<string, string>, floor: number, area?: string) {
     if (!popup.hidden) return close()
+    const floors = occupiedFloors(people)
+    heading.hidden = !area && floors.length < 2
+    heading.querySelector('span')!.textContent = area ?? '办公区'
+    levels.hidden = floors.length < 2
+    levels.replaceChildren(...floors.map(n => new Option('第 ' + n + ' 层', String(n), false, n === floor)))
     search.value = ''
     const self = people.find(p=>p.mine)
     list.innerHTML = (self ? `<button type="button" role="option" tabindex="-1" aria-selected="${current === broadcastId}"
@@ -74,8 +89,9 @@ export function quickPicker(
       <small>${drafts.get(broadcastId)?.trim() ? '草稿' : people.length + ' 位'}</small>
       <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m2 8 4 4 8-8"/></svg></button>` : '') + people.filter(person=>!person.mine).map((person, i) => {
       const label = name(person)
-      const terms = [label, person.owner, person.mine ? '我的' : ''].join(' ').normalize('NFKC').toLowerCase()
-      const note = drafts.get(person.id)?.trim() ? '草稿' : '单聊'
+      const seat = person.deskId ? person.floor + 'F · ' + deskLabel(person.deskId) : ''
+      const terms = [label, person.owner, seat].join(' ').normalize('NFKC').toLowerCase()
+      const note = drafts.get(person.id)?.trim() ? '草稿' : seat || '单聊'
       return `<button type="button" role="option" tabindex="-1" aria-selected="${current === person.id}"
         id="quick-person-${i}" data-peer="${esc(person.id)}" data-search="${esc(terms)}">
         <span class="portrait" aria-hidden="true">${portrait(person)}</span>
@@ -94,6 +110,7 @@ export function quickPicker(
   popup.addEventListener('keydown', (event) => {
     event.stopPropagation()
     if (event.isComposing || event.keyCode === 229) return
+    if (event.target === levels && event.key !== 'Escape') return
     if (event.key === 'Escape' || event.key === 'Tab') {
       if (event.key === 'Escape') event.preventDefault()
       close()

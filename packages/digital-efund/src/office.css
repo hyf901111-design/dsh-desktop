@@ -143,6 +143,25 @@ noscript {
   border: 1px solid var(--glass-rim);
   backdrop-filter: blur(18px);
 }
+#quick-area {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 9px;
+  font-size: 12px;
+  color: var(--compose-muted);
+}
+#quick-area select {
+  background: var(--compose-hover);
+  color: var(--glass-text);
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  padding: 4px 8px;
+  cursor: pointer;
+}
 #quick-picker label {
   display: flex;
   align-items: center;

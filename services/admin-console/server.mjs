@@ -3,7 +3,7 @@ import { readFile, stat, writeFile, mkdir } from 'node:fs/promises'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { extname, resolve, sep } from 'node:path'
 import { AdminRepository } from './repository.mjs'
-import { handleAdminApi, apiJson } from './api.mjs'
+import { adminBodyLimit, handleAdminApi, apiJson } from './api.mjs'
 
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
 const securityHeaders={
@@ -26,7 +26,7 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
       if(req.method==='POST'){
         if(!req.headers['content-type']?.startsWith('application/json'))return send(apiJson({error:'请求格式无效'},400))
         const chunks=[];let size=0
-        for await(const chunk of req){size+=chunk.length;if(size>8192)return send(apiJson({error:'请求过大'},413));chunks.push(chunk)}
+        for await(const chunk of req){size+=chunk.length;if(size>adminBodyLimit(url.pathname))return send(apiJson({error:'请求过大'},413));chunks.push(chunk)}
         body=Buffer.concat(chunks)
       }
       if(url.pathname==='/api/bootstrap'&&req.method==='POST'){

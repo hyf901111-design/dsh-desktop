@@ -164,7 +164,7 @@ export class QuickChat {
       document.getElementById('portraits')!.replaceChildren()
       this.faceKey = ''
       this.recipient.title = '选择主智能体'
-      this.field.placeholder = office ? '点一个角色聊聊…' : '连接主智能体后可以聊天'
+      this.field.placeholder = !office ? '连接主智能体后可以聊天' : office.agents.length ? '点一个角色聊聊…' : '当前办公区暂无可用智能体'
       this.field.setAttribute('aria-label', this.field.placeholder)
       this.send.setAttribute('aria-label', '发送消息')
       return

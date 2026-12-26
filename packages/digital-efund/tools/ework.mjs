@@ -1,3 +1,4 @@
+import { deskIds, efundOrganization, floorCapacity, layoutId } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
 import { readAppearance, primaryName } from './appearance.mjs'
 
@@ -24,26 +25,28 @@ function clean(value, max = 160) {
         .slice(0, max)
     : ''
 }
-const names = new Set([
-  '易方达',
-  '易方达基金',
-  '易方达基金管理有限公司',
-  '易方达基金管理股份有限公司',
-  '易方达组织',
-  'efund',
-  'efundmanagement',
-])
+function officeSeats(office, orgId) {
+  if (office === undefined) return // Older directory service, before managed offices.
+  const invalid = '办公区配置无效，请联系管理员。'
+  ensure(office?.organizationId === orgId && office.layout === layoutId && Array.isArray(office.seats) &&
+    typeof office.id === 'string' && idPattern.test(office.id) && clean(office.name), invalid, 403)
+  const seats = new Map(), taken = new Set(), counts = new Map()
+  for (const seat of office.seats) {
+    const { userId, floor, deskId } = seat ?? {}
+    ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId) &&
+      Number.isSafeInteger(floor) && floor > 0 && deskIds.includes(deskId) &&
+      !taken.has(floor + '/' + deskId) && (counts.get(floor) ?? 0) < floorCapacity, invalid, 403)
+    seats.set(userId, { floor, deskId })
+    counts.set(floor, (counts.get(floor) ?? 0) + 1)
+    taken.add(floor + '/' + deskId)
+  }
+  return seats
+}
 export function scope(directory, profile, expected) {
   const self = directory?.self
   ensure(self?.id === expected && idPattern.test(expected), '登录账号已改变，请重新连接。', 401)
   const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
-  const matches = orgs.filter(
-    (org) =>
-      idPattern.test(org.id) &&
-      names.has(clean(org.name).normalize('NFKC').toLowerCase().replace(/\s+/g, '')),
-  )
-  const exact = matches.filter((x) => x.name === '易方达')
-  const org = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null
+  const org = efundOrganization(orgs)
   ensure(org, '当前账号未找到唯一的易方达组织。', 403)
   ensure(
     self.organizationIds === undefined ||
@@ -51,6 +54,8 @@ export function scope(directory, profile, expected) {
     '当前账号不在易方达组织中。',
     403,
   )
+  const office = directory.digitalOffice
+  const seats = officeSeats(office, org.id)
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
@@ -61,11 +66,12 @@ export function scope(directory, profile, expected) {
   }
   const agents = new Map()
   function add(id, owner, identity, mine) {
+    if (seats && !seats.has(id)) return
     const name = clean(identity?.name, 48)
     const character = clean(identity?.character, 24)
     const appearance = readAppearance(identity?.appearance)
     if (owner && name && /^[a-z-]+$/.test(character))
-      agents.set(id, { id, owner, name: primaryName(owner), character, mine, ...(appearance && { appearance }) })
+      agents.set(id, { id, owner, name: primaryName(owner), character, mine, ...seats?.get(id), ...(appearance && { appearance }) })
   }
   if (profile) add(self.id, clean(self.name), profile, true)
   for (const assistant of directory.contactAssistants ?? []) {
@@ -77,6 +83,7 @@ export function scope(directory, profile, expected) {
     organization: clean(org.name),
     me: clean(self.name),
     orgId: org.id,
+    ...(office && { area: { id: office.id, name: clean(office.name) } }),
     agents: [...agents.values()],
   }
 }
@@ -126,6 +133,7 @@ export class EWork {
     }
     if (this.#token) headers.authorization = 'Bearer ' + this.#token
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
+    if (path === im + '/directory') headers['x-ework-digital-office'] = '1'
     if (requestId) headers['x-ework-request-id'] = requestId
     let response
     try {
@@ -199,7 +207,7 @@ export class EWork {
     const directory = await this.#request(im + '/directory')
     scope(directory, null, this.#account)
     let profile
-    if (directory.assistantSync) {
+    if (directory.assistantSync && (!directory.digitalOffice || directory.digitalOffice.seats.some(s => s.userId === this.#account))) {
       try {
         const result = await this.#request(im + '/assistant-sync/profile/' + encodeURIComponent(primary))
         profile = result.value
