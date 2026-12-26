@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
+import { venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { officeFixture } from './digital-office-fixture'
 
 const pageShell = `<!doctype html><html data-odyssey-theme="dark"><head>
@@ -82,12 +83,32 @@ it('changes the managed roster and home positions with the live venue, leaving t
     }, pages)
     const view = scene.locator('#view')
     await scene.locator('#view[data-ready]').waitFor()
+    const home = scene.locator('#venue-home[open]')
+    const hasHome = await home.count() > 0
+    if (hasHome) {
+      for (const [id, plan] of Object.entries(venuePlans)) {
+        expect(await home.locator('#venue-options [data-venue="' + id + '"]').innerText()).toBe(plan.name)
+      }
+      await home.getByRole('button', { name:venuePlans.office.name, exact:true }).click()
+      await home.locator('#enter-venue').click()
+      await home.waitFor({state:'hidden'})
+    }
     await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
     const original = await view.elementHandle()
     const venue = tab.locator('.od-venue-button')
-    const go = async (name: string, id: string) => {
-      await venue.click()
-      await tab.getByRole('menuitemradio', { name, exact: true }).click()
+    const go = async (legacyName: string, id: keyof typeof layouts) => {
+      const name = hasHome ? venuePlans[id].name : legacyName
+      if (hasHome && id === 'mcdonalds') {
+        await tab.getByRole('button', { name:'返回场景首页' }).click()
+        await home.getByRole('button', { name, exact:true }).click()
+        // Highlighting a card is a preview. Only entry changes the active roster.
+        expect(visits.at(-1)).toBe('office')
+        await home.locator('#enter-venue').click()
+        await home.waitFor({state:'hidden'})
+      } else {
+        await venue.click()
+        await tab.getByRole('menuitemradio', { name, exact: true }).press('Enter')
+      }
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       await side.locator('html[data-odyssey-venue="' + id + '"]').waitFor()
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)

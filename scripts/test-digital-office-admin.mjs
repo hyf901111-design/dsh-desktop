@@ -188,6 +188,10 @@ try {
   await expect(saveVenue('theater',movie))
   await expect(saveVenue('mcdonalds',meal),409)
   await expect(saveVenue('mcdonalds',meal,6))
+  const labels = (await expect(call('/api/audit'))).records.map(r => r.targetLabel)
+  assert.ok(labels.some(label => label.includes(' · 餐厅 · 跟随数字富凯 · ')))
+  assert.ok(labels.some(label => label.includes(' · 方达剧院 · 指定 2 人 · ')))
+  assert.ok(labels.some(label => label.includes(' · 数字富凯 · 指定 3 人 · ')))
   const cinema = await sceneRead('theater')
   assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),['u3','u4'])
   assert.ok(cinema.seats.some(s=>s.userId==='u3' && s.deskId==='cinema-5-8'))
@@ -223,5 +227,5 @@ try {
   await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   assert.equal((await sceneRead('theater')).name,'改名后')
-  console.log('麦当劳与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
+  console.log('餐厅与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
 } finally {await mf.dispose()}
