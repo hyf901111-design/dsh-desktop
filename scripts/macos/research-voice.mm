@@ -711,6 +711,21 @@ static double FirstFieldPause(NSString *s, double span) {
        "(?:改|换)一?下表头)$" options:0 error:nil];
   if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.70, 3.8 * pace);
+  // An explicit row/column scope can govern multiple named targets.
+  // A pause at the first value is not a safe place to commit a prefix.
+  // 列里 may still be 列表 on the rolling decoder. This only reserves
+  // audio time. Never correct the transcript or infer an edit from it.
+  if ([s containsString:@"列"] || [s containsString:@"栏"] ||
+      [s containsString:@"项"] || [s containsString:@"条"] || [s containsString:@"行"]) {
+    static NSRegularExpression *const scoped = [NSRegularExpression regularExpressionWithPattern:
+        @"^[嗯诶哎啊嘿]?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|直接){0,2}[把将]"
+         "(?!.*(?:说|如果|输入|搜索|再把|再将|然后|接着|[改调设换][到为成].+[改调设换]))"
+         "[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内)|列表)|[这那]一?(?:行|项|条(?:记录)?)的)"
+         "[\\p{Han}]{2,10}(?:改[成为到]|调到|设[为成]|换成)[0-9一二三四五六七八九十百千零两]{1,8}$"
+        options:0 error:nil];
+    if ([scoped firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.82, 4.8 * pace);
+  }
   if (pace < .175 || ![s containsString:@"的"]) return 0;
   static NSRegularExpression *const measure = [NSRegularExpression regularExpressionWithPattern:
       @"^[嗯诶哎啊嘿]?(?:请你?|帮我|麻烦你?|替我|给我)[把将]"
