@@ -403,6 +403,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
             open: openTheaterBook
           }, (host, active) => mountLibraryCatalog(host, active, {
             received: refresh => ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh }),
+            receipts: () => ipcRenderer.invoke('knowledge:request', 'library-receipts'),
+            withdraw: async (id, shareId) => {
+              await ipcRenderer.invoke('knowledge:request', 'unshare', { id, shareId })
+            },
             add: file => ipcRenderer.invoke('knowledge:request', 'import-file', {
               transferId: crypto.randomUUID(), path: filePath(file),
             }),

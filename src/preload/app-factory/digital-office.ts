@@ -115,6 +115,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
         return
       }
+      if (typeof data?.readingDesk === 'boolean' && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:reading-desk', { detail: data.readingDesk }))
+        return
+      }
       if (!conversation && data?.officeVoice && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:office-voice', { detail: data.line }))
         return
@@ -591,7 +595,10 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
-        if (venue === 'library') catalog ??= library?.(container, reading)
+        if (venue === 'library') {
+          catalog ??= library?.(container, reading)
+          catalog?.onDesk(readingDesk => scene.port.postMessage({readingDesk, revision}))
+        }
         else leaveLibrary()
         publishHistory()
         home?.reflect(venue)

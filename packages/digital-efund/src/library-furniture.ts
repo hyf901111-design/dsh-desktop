@@ -2,6 +2,7 @@ import { Kit, PI, sides, TAU } from './kit'
 import { boardroom, conference, windowBench } from './layout'
 import { barrelChair, cup, plant, stack, tree } from './props'
 import { displayStand, information, readingSeats, studyTables, windowRail } from './library-plan'
+import { ledger, uploadTray } from './library-targets'
 import { bronze, cream, ink, maple, oak, spruce, walnut } from './library-stacks'
 
 function deskLight(k: Kit) {
@@ -115,17 +116,25 @@ export function entrance(k: Kit) {
     leaf.box(0, 0.038, 0, 0.255, 0.328, 0.027, 0xffdf91, s.light, 1.13)
     leaf.box(0, -0.185, 0, 0.293, 0.031, 0.047, bronze, s.metal)
   }
-  for (const i of sides) {
-    const terminal = desk.at(i * 0.738, 1.289, 0.476, 0.135 * i)
-    terminal.box(0, -0.101, -0.096, 0.227, 0.208, 0.167, ink, s.metal)
-    const screen = terminal.at(0, 0.077, 0, 0, 1, -0.553)
-    screen.round(0, 0, 0, 0.733, 0.494, 0.069, 0.031, ink)
-    screen.box(0, 0, 0.037, 0.649, 0.415, 0.009, 0x3d776c, s.light)
-    screen.box(0, 0.044, 0.043, 0.47, 0.067, 0.008, 0xd8d6b5, s.light)
-    for (const j of [-1,0,1]) screen.box(j * 0.156, -0.082, 0.044, 0.123, 0.116, 0.009, [0xdaa15d,0xeee3cf,0xb4d1c9][j+1]!, s.light)
+  // The leather writing pad, a two-level in-tray and the upload emblem
+  // replace the pair of decorative, inoperable monitors.
+  desk.slab(0, 1.105, 0.051, 2.695, 0.031, 1.682, 0.153, 0x24453d, s.fabric)
+  desk.box(0, 1.196, -0.37, 1.768, 0.19, 0.207, walnut, s.wood)
+  const pen = desk.at(1.224, 1.148, 0.217, -0.146)
+  pen.rod([0,0,-0.32], [0,0,0.36], 0.027, ink, s.metal)
+  pen.rod([0,0,0.34], [0,0,0.398], 0.02, bronze, s.metal)
+  pen.rod([0,0,-0.223], [0,0,-0.186], 0.033, bronze, s.metal)
+  const tray = desk.at(uploadTray.x, uploadTray.y, uploadTray.z, 0.16, 1.23)
+  for (const y of [0.036, 0.195]) {
+    tray.slab(0, y, 0, 0.519, 0.046, 0.534, 0.027, 0x825032, s.wood)
+    tray.box(0, y + 0.045, -0.015, 0.435, 0.052, 0.458, 0xffebb9)
+    for (const i of sides) tray.box(i * 0.25, y + 0.075, 0, 0.02, 0.149, 0.517, bronze, s.metal)
   }
+  const arrow = tray.at(0,0.295,0,0,1,-PI / 2)
+  arrow.box(0,0,0,0.053,0.258,0.021,spruce)
+  for (const i of sides) arrow.rod([0,0.129,0],[i*0.113,0.008,0],0.032,spruce)
   plant(desk.at(1.585, 1.086, 0, 0, 0.394), 11)
-  stack(desk.at(-1.523, 1.086, -0.056, -0.406, 1.295), 4)
+  stack(desk.at(-1.518, 1.091, -0.351, -0.226, 1.125), 4)
   const stand = k.at(displayStand.x, 0, displayStand.z)
   stand.shadow(0, 0, 0, 3.849, 3.849)
   for (let l = 0; l < 3; l++) {
@@ -140,7 +149,37 @@ export function entrance(k: Kit) {
       book.box(0, 0.034, 0.035, 0.166, 0.024, 0.005, 0xcda871)
     }
   }
-  plant(stand.at(0, 1.3, 0, 0, 0.573), 95)
+  // A solid brass magnifying glass over an open atlas marks the index.
+  const atlas = stand.at(0, 1.34, 0, 0.41)
+  for (const i of sides) {
+    const leaf = atlas.at(0.254*i,0,0,0,1,0,i*0.103)
+    leaf.slab(0,0,0,0.535,0.066,0.773,0.032,spruce)
+    leaf.slab(0,0.044,0,0.481,0.056,0.706,0.027,0xffe6b5)
+    for(let j=-2;j<=2;j++) leaf.box(0,0.075,0.108*j,0.348,0.008,0.02,0xba9060)
+  }
+  const glass = atlas.at(-0.053,0.147,-0.029,-0.74)
+  glass.ring(0,0,0,0.238,0.047,bronze,s.metal,1.28)
+  glass.rod([0,0,0.208],[0,0,0.526],0.061,ink,s.metal)
+  glass.rod([0,0,0.465],[0,0,0.533],0.065,bronze,s.metal)
+}
+
+export function catalogBook(k: Kit) {
+  const { height: h, ratio } = ledger
+  const w = h * ratio
+  const s = k.surfaces
+  const book = k.at(0,0,0,0,1,-ledger.pitch)
+  book.round(0,0,-0.093,w + 0.142,h + 0.151,0.082,0.04,spruce,s.fabric)
+  book.round(0,0,-0.051,w + 0.088,h + 0.087,0.035,0.015,bronze,s.metal)
+  for(let j=3;j>=0;j--)
+    book.round(0,-0.003*j,-0.006-j*0.012,w + 0.035+j*0.01,h + 0.025+j*0.012,0.014,0.006,
+      [0xffedc7,0xd8b88d,0xf4dba6,0xc69e64][j]!)
+  book.box(0,0,0.003,0.011,h,0.007,0xb3a078)
+  for (const i of sides) {
+    const leaf = book.at(i*w*0.245,0,0.007)
+    for(let j=0;j<8;j++) leaf.box(0,0.24-0.082*j,0,0.623-j%3*0.068,0.013,0.005,0xb89766)
+    leaf.box(-0.08,0.437,0,0.41,0.048,0.008,spruce)
+  }
+  book.box(w*0.33,-h*0.397,0.014,0.098,h*0.463,0.006,0xa34228,s.fabric)
 }
 
 export function lounge(k: Kit) {

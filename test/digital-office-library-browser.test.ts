@@ -33,6 +33,8 @@ window.attach=pages=>{window.office=mountDigitalOffice(document.querySelector('m
  topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
 },undefined,(node,active)=>mountLibraryCatalog(node, active, {
     received: window.loadCatalog,
+    receipts: window.loadReceipts,
+    withdraw: window.withdrawShare,
     add: file => window.addShare(file.name, file.size),
     publish: window.publishShare,
   }))}
@@ -79,6 +81,8 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     {id:'e'.repeat(32),name:'指标字典.xlsx',owner:'小岚',category:'数据分析'},
   ]
   const additions: string[] = [], publications: string[] = []
+  const receipts = [{id:'own',shareId:'entry',name:'本机说明.txt',category:'业务流程'}]
+  const withdrawals:string[] = []
   let loads = 0, pause = false, resume: (()=>void)|undefined
   let delayImport = false, finishImport: (() => void)|undefined
   try {
@@ -90,6 +94,11 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
       loads++
       if(pause) await new Promise<void>(resolve=>{resume=resolve})
       return files
+    })
+    await tab.exposeFunction('loadReceipts',async()=>receipts)
+    await tab.exposeFunction('withdrawShare',async(id:string,key:string)=>{
+      withdrawals.push(id+' '+key)
+      receipts.pop()
     })
     await tab.exposeFunction('addShare',async(name:string,size:number)=>{
       additions.push(name)
@@ -151,8 +160,24 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(new Set(await folders.allTextContents())).toEqual(new Set(['全部',...files.map(row=>row.category)]))
     await dialog.getByRole('button',{name:'全部',exact:true}).click()
     expect(await choices.count()).toBe(4)
+    await scene.locator('html[data-reading-desk]').waitFor({state:'attached'})
+    expect(await dialog.evaluate((n:HTMLElement)=>Array.from(n.querySelectorAll('*')).every(node=>
+      !/Songti|SimSun|宋体|Georgia|(^|[ ,])serif/i.test(getComputedStyle(node).fontFamily)))).toBe(true)
     await capture('results')
     const input=dialog.getByRole('textbox')
+    const original=files
+    files=[...files,...Array.from({length:8},(_,i)=>({id:'sheet'+i,name:'翻页测试 '+i+'.pdf',category:'数据分析',owner:'小岚'}))]
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-catalog')))
+    await dialog.getByRole('button',{name:'下一页'}).click()
+    expect(await choices.count()).toBe(5)
+    await input.press('PageDown')
+    expect(await choices.count()).toBe(2)
+    await capture('folio')
+    await dialog.getByRole('button',{name:'上一页'}).click()
+    expect(await choices.count()).toBe(5)
+    files=original
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-catalog')))
+    await dialog.getByText('季度研究简报.pdf').waitFor()
     await input.fill('小岚 季度')
     await input.press('ArrowDown')
     await tab.keyboard.press('Enter')
@@ -161,6 +186,8 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
       tab:{type:'editor',path:'knowledge/'+id+'/季度研究简报.pdf', meta:{fileId:id,sherlockPanel:'right'}}},active:'knowledge-file:'+id,right:true})
     expect(await tab.locator('[data-digital-office=conversation]').count()).toBe(1)
     expect(await view.evaluate(()=>document.body.textContent!.includes('季度研究简报'))).toBe(false)
+    await tab.locator('#odyssey-right-workspace-panel').click()
+    expect(await dialog.isVisible()).toBe(true)
     await tab.evaluate(()=>document.documentElement.dataset.odysseyTheme='light')
     await tab.setViewportSize({width:720,height:880})
     await input.fill('')
@@ -182,11 +209,12 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(await dialog.innerText()).not.toContain('行业研究')
     await input.fill('信息')
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-account-changed')))
-    await trigger.click()
+    await trigger.press('Enter')
     await dialog.getByText('信息设计与可视化.docx').waitFor()
     expect(await input.inputValue()).toBe('')
     await input.press('Escape')
     await trigger.waitFor()
+    await scene.locator('html:not([data-reading-desk])').waitFor({state:'attached'})
     await tab.setViewportSize({width:1320,height:900})
     await expect.poll(async()=>(await view.boundingBox()).width).toBe(980)
     await view.hover({position:spots['-2']})
@@ -215,9 +243,19 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(publications).toEqual(['1 业务流程','1 业务流程'])
     expect(await view.evaluate(()=>document.body.textContent!.includes('本机说明.txt'))).toBe(false)
     await upload.getByRole('button',{name:'我的共享',exact:true}).click()
+    const register=tab.getByRole('dialog',{name:'我的共享'})
+    await register.getByRole('button',{name:/本机说明/}).click()
+    const retract=register.getByRole('button',{name:'撤回共享'})
+    await retract.evaluate((button:HTMLButtonElement)=>button.click())
+    expect(withdrawals).toEqual([])
+    await capture('register')
+    await retract.click()
+    await register.getByText(/已撤回共享/).waitFor()
+    expect(withdrawals).toEqual(['own entry'])
+    await register.getByRole('button',{name:'在知识库中查看'}).click()
     expect(await tab.evaluate(()=>(window as any).management)).toBe('shared')
     files=[]
-    await trigger.click()
+    await trigger.press('Enter')
     await dialog.getByText('暂时没有他人共享的文件').waitFor()
     expect(await folders.count()).toBe(0)
     expect(await choices.count()).toBe(0)
@@ -234,7 +272,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await expect.poll(()=>!!finishImport).toBe(true)
     await tab.locator('#odyssey-right-workspace-panel').click()
     expect(await upload.isVisible()).toBe(true)
-    await view.click({position:spots['-2']})
+    await view.click({position:{x:5,y:5}})
     expect(await upload.getAttribute('aria-busy')).toBe('true')
     delayImport=false
     finishImport!()
@@ -243,7 +281,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     expect(publications.slice(-2)).toEqual(['2 行业研究','3 行业研究'])
     await upload.getByRole('button',{name:'完成'}).click()
     await trigger.waitFor()
-    await tab.getByRole('button',{name:'上传共享',exact:true}).click()
+    await tab.getByRole('button',{name:'上传共享',exact:true}).press('Enter')
     await picker.setInputFiles(file)
     await upload.getByRole('button',{name:'行业研究'}).click()
     delayImport=true
@@ -253,7 +291,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await trigger.waitFor()
     finishImport!()
     pause=true
-    await trigger.click()
+    await trigger.press('Enter')
     await dialog.getByText('正在加载他人共享…').waitFor()
     await expect.poll(()=>!!resume).toBe(true)
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-identity-changed')))

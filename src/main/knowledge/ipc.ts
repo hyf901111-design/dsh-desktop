@@ -1,6 +1,6 @@
 import type { KnowledgeContent } from './content'
 import { theaterFile } from './theater-file'
-import { publicLibraryFiles } from '../../shared/public-library'
+import { libraryReceipts, publicLibraryFiles } from '../../shared/public-library'
 import { renderPowerPointPdf } from '../presentation/archive-renderer'
 import type { KnowledgeFilePreview } from './file-preview'
 import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../messaging/native-preview'
@@ -148,6 +148,11 @@ export function installKnowledgeIpc({
         return store.rememberSearch(args.query)
       }
       case 'received': return sharing.received(args.refresh === true)
+      case 'library-receipts': {
+        const { documents } = await store.snapshot()
+        check()
+        return libraryReceipts(documents)
+      }
       case 'public-catalog': {
         const received = await sharing.received(args.refresh === true)
         check()
@@ -191,6 +196,9 @@ export function installKnowledgeIpc({
       }
       case 'unshare': {
         await store.setSharing(id(args.id), async document => {
+          check()
+          if (args.shareId !== undefined && document.share?.id !== args.shareId)
+            throw Error('这份共享已变更，请重新选择文件。')
           if (document.share) await sharing.revoke(document.share.id)
           return undefined
         })

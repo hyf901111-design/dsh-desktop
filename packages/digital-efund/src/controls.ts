@@ -79,7 +79,7 @@ export function bind(
   canvas.addEventListener(
     'dblclick',
     (e) => {
-      if (!pick(e.clientX, e.clientY, false)) tour.go('all')
+      if (!tour.visit.anchored && !pick(e.clientX, e.clientY, false)) tour.go('all')
     },
     { signal },
   )
@@ -99,7 +99,7 @@ export function bind(
     'keydown',
     (e) => {
       if (
-        e.defaultPrevented ||
+        e.defaultPrevented || tour.visit.anchored ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||

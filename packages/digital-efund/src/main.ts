@@ -5,6 +5,7 @@ import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
 import { buildLibrary } from './library'
 import { libraryPicker } from './library-picker'
+import { ledger, ledgerSize } from './library-targets'
 import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
@@ -59,6 +60,7 @@ async function start() {
     layout?: StageLayout
     cinema?: Cinema
     bookWall?: T.Group
+    catalog?: T.Group
     update?(t: number): void
   }
   const cache = new Map<Venue, World>()
@@ -147,6 +149,31 @@ async function start() {
     theater.activate(true)
   }
   const shelf = desktop?.library && libraryPicker(desktop.library, canvas, signal)
+  const readAtDesk = (open: boolean) => {
+    const book = world.catalog
+    if (!book || open === root.hasAttribute('data-reading-desk')) return
+    root.toggleAttribute('data-reading-desk', open)
+    if (open) {
+      if (room.isOpen) room.close()
+      chat.hover(undefined,-1,-1)
+      const { x, y, z, pitch, distance, ratio, height } = ledger
+      tour.visit.atDesk({ x, y: y + distance * Math.sin(pitch), z: z + distance * Math.cos(pitch),
+        yaw: 0, pitch }, () => {
+        const layout = ledgerSize(canvas.clientWidth, canvas.clientHeight)
+        book.scale.x = layout.ratio / ratio
+        return T.MathUtils.radToDeg(2 * Math.atan(height * canvas.clientHeight / (2 * layout.height * distance)))
+      })
+    } else {
+      tour.visit.leave()
+      book.scale.x = 1
+    }
+    key = ''
+    request()
+  }
+  window.addEventListener('odyssey:reading-desk', event => {
+    if (!home.visible) readAtDesk((event as CustomEvent).detail === true)
+  }, {signal})
+  window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
   bind(
     canvas,
     tour,
@@ -157,6 +184,7 @@ async function start() {
     },
     (x, y, select) => {
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      if (world.catalog && tour.visit.anchored) return false
       if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
         if (select && room.isOpen) room.close()
         chat.hover(undefined, -1, -1)
@@ -349,6 +377,7 @@ async function start() {
       await chat.enterVenue(next)
       if (signal.aborted) return false
       if (next === venue) return true
+      readAtDesk(false)
       if (world.cinema) theater?.activate(false)
       if ((level.cinema || world.cinema) && room.isOpen) room.close()
       renderer.changeFloor(level.steam, next === 'mcdonalds', !!level.cinema)
@@ -373,6 +402,7 @@ async function start() {
   }
   function openHome() {
     if (home.visible || switching) return
+    readAtDesk(false)
     if (world.cinema) theater?.suspend()
     if (room.isOpen) room.close()
     chat.close()

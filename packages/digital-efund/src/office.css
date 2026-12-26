@@ -1588,6 +1588,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 #film-volume { width:62px; }
 #cinema[data-eye] #transport { bottom:var(--pad); }
 [data-auditorium-eye] #dock:not(:has(#panel:not([hidden]))) { display:none; }
+[data-reading-desk] :is(#dock,#quick-reply,#owner-mark,#quick-notice) {display:none!important}
 @media(max-width:565px) {
   #cinema-bar { right:8px; }
   #cinema-bar button { padding:0 6px; font-size:12px; }
