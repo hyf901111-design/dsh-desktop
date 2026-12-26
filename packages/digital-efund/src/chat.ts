@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { placeName, meetingZone, type Presence, type Venue } from './venue-switch'
+import { placeName, meetingZone, venueNames, type Presence, type Venue } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -1431,10 +1431,17 @@ export function mountChat(
       } else messages.set(all, value)
     },
     locate,
-    showOwner() {
+    showOwner(): string | undefined {
       if (!state) return
       const index = state.agents.findIndex((p) => p.mine)
-      if (index < 0) return
+      if (index < 0) {
+        const placement = state.presence
+        if (!placement) return
+        if (!placement.allowed.includes(venue))
+          return `「${venueNames[venue]}」暂未开放给你的分身，请核对主智能体设置或联系管理员。`
+        if (placement.venue !== venue) return `请先在顶部「分身」中选择「${venueNames[venue]}」，再入座。`
+        return '当前未找到你的分身，请重新进入场景。'
+      }
       floor = floorOf(state.agents, index)
       updateStage()
     },

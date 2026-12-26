@@ -133,7 +133,7 @@ export function mountTheater(
   signal: AbortSignal,
   redraw: () => void,
   prepare: () => void,
-  ensureOwner: () => void,
+  ensureOwner: () => string | undefined,
 ) {
   const root = rootElement()
   const find = <T extends HTMLElement = HTMLButtonElement>(id: string) => root.querySelector<T>('#' + id)!
@@ -307,12 +307,16 @@ export function mountTheater(
     renderMode()
     redraw()
   }
-  function move(next?: CinemaSeat) {
-    if (!me()) ensureOwner()
-    life = staff.life
+  function seatViewer() {
+    const reason = me() ? undefined : ensureOwner()
     const viewer = me()
-    if (!viewer) return message('请先登录并启用自己的主智能体。')
-    if (viewer.journey) return
+    if (!viewer) message(reason ?? '请先登录并启用自己的主智能体。')
+    return viewer
+  }
+  function move(next?: CinemaSeat) {
+    const viewer = seatViewer()
+    life = staff.life
+    if (!viewer || viewer.journey) return
     const seat = next ?? getSeat() ?? centralSeat
     if (occupied(seat)) return message('这个座位已有观众，请选空座。')
     prepare()
@@ -461,9 +465,7 @@ export function mountTheater(
   }
   root.querySelectorAll<HTMLButtonElement>('.dismiss').forEach((b) => (b.onclick = () => dismiss()))
   chairBtn.onclick = () => {
-    if (!me()) ensureOwner()
-    if (!me()) return message('请先登录并启用自己的主智能体。')
-    panel(seatPane)
+    if (seatViewer()) panel(seatPane)
   }
   mediaBtn.onclick = () => panel(filmPane)
   watch.onclick = toggleView
