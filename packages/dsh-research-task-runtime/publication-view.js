@@ -62,14 +62,14 @@ const css=`
   background:color-mix(in srgb,var(--sherlock-text) 5%,var(--sherlock-bg))!important;
   border-block:0!important;padding-inline:6px!important;margin-inline:-6px!important;min-height:30px!important;width:auto!important
  }
- body[data-publications] .journal-window{margin-bottom:4px!important;border-bottom:0!important}
+ body[data-publications] .journal-window{margin:0!important;border-bottom:0!important}
  body[data-publications] .research-feed>.journal-period::after{display:none!important}
  body[data-publications] .research-feed>.journal-period+article,
  body[data-publications] .research-feed>article:first-child{border-top:0!important}
  body[data-publications] .journal-names[data-fit] :is(button:not(.more),span){white-space:nowrap!important}
  body[data-publications] .journal-names[data-fit]{width:max-content!important;white-space:nowrap!important;max-width:none!important}
  body[data-publications] .journal-names[data-fit] .more{position:absolute!important}
- @media(min-width:530px) and (max-width:1019px){
+ @media(min-width:530px) and (max-width:799px){
   body[data-publications] .feed-copy h2{text-wrap:balance!important}
  }
  @media(min-width:800px){
@@ -78,7 +78,17 @@ const css=`
    display:grid!important;grid-template-columns:minmax(0,1fr) clamp(194px,var(--journal-credits,27%),340px)!important;
    column-gap:30px!important;align-items:start!important
   }
-  body[data-publications] .journal-doi{grid-column:1/-1!important}
+  body[data-publications] .feed-copy h2{text-wrap:pretty!important}
+  /* Keep the identifier next to its title. A long byline must not
+     push it to the baseline of an unrelated column. */
+  body[data-publications] .feed-copy:has(>.journal-doi:not([hidden])){
+   grid-template-columns:minmax(0,1fr) clamp(245px,39%,520px)!important;
+   grid-template-rows:max-content max-content 1fr!important
+  }
+  body[data-publications] .feed-copy:has(>.journal-doi:not([hidden])) .journal-names{
+   grid-column:2!important;grid-row:1/-1!important
+  }
+  body[data-publications] .journal-doi{grid-column:1!important;grid-row:2!important}
   body[data-publications] .journal-names{margin:0!important;position:relative!important;align-self:stretch!important}
   body[data-publications] .journal-names:not([data-fit])::before{
    content:'';width:1px;position:absolute;inset-block:2px;inset-inline-start:-15px;
@@ -186,6 +196,10 @@ body[data-publications]:has(dialog.journal-directory[open]){overflow:hidden}
  body[data-publications] :is(.research-feed-item,.journal-period)[hidden]{display:none!important}
  body[data-publications] article.research-feed-item:focus-within{background:var(--journal-tint)!important}
  body[data-publications] .journal-names button{min-height:22px!important}
+ body[data-publications] .journal-person{display:inline-block;max-width:100%;white-space:nowrap}
+ body[data-publications] .journal-person:has(.journal-comma) button{max-width:calc(100% - 1em)!important}
+ body[data-publications] .journal-person:has(+span[hidden]) .journal-comma{display:none!important}
+ body[data-publications] .journal-person:has(+span[hidden]) button{max-width:100%!important}
  body[data-publications] .feed-copy h2 a:focus-visible{outline:0!important}
  body[data-publications] .journal-names .more{padding-inline:4px!important}
 }
@@ -207,20 +221,35 @@ body[data-publications] .controls #search{flex:1 1 0;width:0}
 body[data-publications] .controls select{min-width:0;max-width:100%;flex:1 1 auto}
 body[data-publications] .controls #expand{flex:none}
 body[data-publications] .controls [hidden],body[data-publications] .research-feed-item[hidden]{display:none!important}
+body[data-publications] .journal-tools{margin-bottom:4px}
 body[data-publications] .journal-window{
- display:flex;align-items:center;justify-content:space-between;gap:6px 14px;
- margin:1px 0 5px;padding-bottom:6px;border-bottom:1px solid var(--journal-rule)
+ display:flex;align-items:center;justify-content:space-between;gap:6px 14px;padding:3px 0 6px
 }
 @media(min-height:300px){
+ body[data-publications] .journal-tools{
+  position:sticky;top:0;z-index:2;background:var(--sherlock-bg)
+ }
+ body[data-publications] .journal-tools .controls{position:static}
+}
+@media(max-height:299px) and (max-width:799px){
+ body[data-publications] .journal-tools{display:contents}
+}
+@media(min-width:800px){
+ /* Cap the time group independently of the selected count, leaving a
+    usable query field when long period labels switch to the picker. */
+ body[data-publications] .journal-tools{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start
+ }
+ body[data-publications] .journal-tools .controls{min-width:0;padding-bottom:6px}
  body[data-publications] .journal-window{
-  position:sticky;top:var(--journal-toolbar,36px);z-index:2;background:var(--sherlock-bg);
-  padding-top:3px;margin-block:0 6px
+  max-width:min(52vw,calc(100vw - 390px));min-width:0;position:relative;padding-inline-start:16px
  }
- body[data-publications] .journal-window~.research-feed>.journal-period{
-  top:calc(var(--journal-toolbar,36px) + var(--journal-period-controls,0px))
+ body[data-publications] .journal-window::before{
+  content:'';position:absolute;left:0;top:9px;height:16px;width:1px;background:var(--journal-rule)
  }
- body[data-publications] .journal-window~.research-feed :is(article.research-feed-item,.journal-names button,.feed-copy h2 a){
-  scroll-margin-top:calc(var(--journal-toolbar,36px) + var(--journal-period-controls,0px) + 36px)
+ body[data-publications] .journal-tools .journal-window .journal-matches{max-width:none;flex-wrap:nowrap}
+ @layer ework-workbench.ework-workbench{
+  body[data-publications] .journal-tools .controls #search{max-width:480px!important}
  }
 }
 body[data-publications] .journal-window :is(.months,select){margin-inline-start:auto;min-width:0;max-width:100%}
@@ -609,7 +638,10 @@ export function mountPublications(css,indexView=publicationIndex){
  if(tabs.size||!compact){
   const filters=document.createElement('div')
   filters.className='journal-window'
-  group.after(filters)
+  const tools=document.createElement('div')
+  tools.className='journal-tools'
+  group.before(tools)
+  tools.append(group,filters)
   filters.append(matches,tabs.size?monthBar:select)
   if(tabs.size){
    const buttons=[...tabs.values()]
@@ -690,18 +722,18 @@ export function mountPublications(css,indexView=publicationIndex){
   }
  }
  count.setAttribute('role','status')
- const periodTools=body.querySelector('.journal-window')
+ const toolbar=body.querySelector('.journal-tools')
  const reserve=()=>{
-  body.style.setProperty('--journal-toolbar',group.offsetHeight+'px')
+  const pinned=toolbar&&getComputedStyle(toolbar).position==='sticky'?toolbar:group
+  body.style.setProperty('--journal-toolbar',pinned.offsetHeight+'px')
   search.placeholder=search.clientWidth<142?'标题或作者':
    search.clientWidth<175?(publisher?'标题、作者、编号':'标题、作者、DOI'):search.getAttribute('aria-label')
   fitMonths?.()
-  if(periodTools)body.style.setProperty('--journal-period-controls',periodTools.offsetHeight+'px')
  }
  if(typeof ResizeObserver==='function'){
   const observer=new ResizeObserver(reserve)
   observer.observe(group)
-  if(periodTools)observer.observe(periodTools)
+  if(toolbar)observer.observe(toolbar)
  }
  // The normal form snapshot retains search and month. Author lists use
  // their publication's DOI, since a new arrival can move every row. Avoid
@@ -883,9 +915,12 @@ export function mountPublications(css,indexView=publicationIndex){
   authors.forEach((name,i)=>{
    if(name==='来源未列作者'){names.append(name);return}
    const parent=i===0?names:line
-   if(i)parent.append('、')
+   const person=el(parent,'span','journal-person')
    const filter=()=>choose('author',name)
-   const author=button(parent,i===0?'journal-first':'',name,filter)
+   const author=button(person,i===0?'journal-first':'',name,filter)
+   // An inline button is a line-break opportunity. Keep its delimiter
+   // in the same run so a new line never begins with punctuation.
+   if(i<authors.length-1)el(person,'span','journal-comma','、')
    author.title=(i===0?'首位署名 · ':'')+'筛选作者 '+name
    a.authorsList.push(author)
   })

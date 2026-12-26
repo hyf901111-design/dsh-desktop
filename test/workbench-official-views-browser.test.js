@@ -4808,6 +4808,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   })
 
+  it.runIf(process.env.EWORK_VERIFY_ISSUE_FEED)('aligns the journal query and issue controls without detaching identifiers from titles',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ISSUE_FEED,'utf8'))
+    const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
+    const {data}=readTemplateModel(card.output)
+    expect(data.sources[0].label).toMatch(/^Crossref · /)
+    const counts=new Map()
+    for(const item of data.items){
+      const month=item.date.slice(0,7)
+      counts.set(month,1+(counts.get(month)||0))
+    }
+    const [month,n]=[...counts].sort((a,b)=>b[1]-a[1])[0]
+    expect(counts.size).toBeGreaterThan(1)
+    await verify({data,output:JSON.stringify(card.output)},async(f,_,width,page)=>{
+      const host=f.locator('body[data-publications]')
+      const visor=async w=>{
+        await page.setViewportSize({width:w,height:416})
+        await expect.poll(()=>host.evaluate(b=>{
+          const box=(s,p=b)=>p.querySelector(s).getBoundingClientRect()
+          const input=box('#search'),issue=box('.journal-window'),tools=box('.journal-tools')
+          const dates=[...b.querySelectorAll('.months > button,#category')].filter(el=>el.offsetWidth)
+          const last=dates.at(-1)?.getBoundingClientRect()
+          if(!last||Math.abs(last.right-tools.right)>1||Math.abs(input.left-tools.left)>1||
+             document.documentElement.scrollWidth>innerWidth+1||tools.height>82)return false
+          if(innerWidth<800)return issue.top>=input.bottom&&last.height>=28
+          if(input.width<180||Math.abs(input.top-last.top)>2||tools.height>40||
+             issue.left<box('.journal-index').right+8)return false
+          return [...b.querySelectorAll('article:not([hidden]) .feed-copy')].every(row=>{
+            const title=box('h2',row),names=box('.journal-names',row),doi=box('.journal-doi',row)
+            return names.left>=title.right+20&&Math.abs(names.top-title.top)<1&&
+              (!doi.width||Math.abs(doi.left-title.left)<1&&doi.top>=title.bottom&&doi.top-title.bottom<6)
+          })
+        })).toBe(true)
+      }
+      await visor(945)
+      await host.locator('.months > button').nth([...counts.keys()].sort().reverse().indexOf(month)+1).click()
+      await host.locator('#expand').click()
+      for(const w of [800,225,799,945]){
+        await visor(w)
+        expect(await host.locator('#category').inputValue()).toBe(month)
+        expect(await host.locator('.journal-doi:visible').count()).toBe(n)
+        await host.evaluate(()=>window.scrollTo(0,160))
+        await expect.poll(()=>host.evaluate(b=>{
+          const top=s=>b.querySelector(s).getBoundingClientRect()
+          return scrollY>0&&Math.abs(top('.journal-tools').top)<1&&
+            Math.abs(top('.journal-period:not([hidden])').top-top('.journal-tools').bottom)<1
+        })).toBe(true)
+        await host.evaluate(()=>window.scrollTo(0,0))
+      }
+      const shown=host.locator('article:visible')
+      const scope=data.items.filter(x=>x.date.startsWith(month))
+      expect(await shown.locator('h2 a').evaluateAll(nodes=>nodes.map(node=>node.href))).toEqual(scope.map(x=>x.url))
+      expect(await shown.locator('.journal-doi').allTextContents()).toEqual(scope.map(x=>'DOI '+x.summary.split(' · DOI ')[1]))
+      await visor(width)
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_PUBLICATION_FEED)('fits the real short online bylines without losing focus, links or the reader choice on resize',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PUBLICATION_FEED,'utf8'))
     const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
