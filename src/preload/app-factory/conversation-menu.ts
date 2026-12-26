@@ -22,7 +22,7 @@ function visibleConversations(doc: Document): Conversation[] {
 
 export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonElement, options: {
   projectId: string
-  office?: { label(id: string): {title: string; status?: string}; show(): void }
+  office?: { label(id: string): {title: string; status?: string} | undefined; show(): void }
   current(): boolean
   editorMenu(anchor: HTMLButtonElement, options: FactoryEditorMenuOptions): Menu | undefined
   close(): void
@@ -34,11 +34,11 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
   const office = options.office
   const action = doc.createElement('button')
   action.type = 'button'
-  action.textContent = office ? '打开右侧对话' : '关联已有对话'
-  factoryMenuItem(action, office ? 'conversation' : 'add')
+  action.textContent = '关联已有对话'
+  factoryMenuItem(action, 'add')
   const menu = options.editorMenu(anchor, {
     title:office ? '会话历史' : '项目对话',
-    section:office ? '数字易方达' : '对话历史', align:office ? 'end' : 'start', actions:[action]
+    section:office ? '本次登录的会话' : '对话历史', align:office ? 'end' : 'start', actions:office ? [] : [action]
   })
   if (!menu) return
   const { list } = menu
@@ -63,14 +63,21 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
       ? available.filter(item=>!linked.includes(item.id) && item.title.toLocaleLowerCase().includes(term))
         .sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,60)
       : linked.map(id=>byId.get(id)).filter((item): item is Conversation=>!!item)
-    if (!rows.length) return message(office ? '暂无会话记录。' : linking ? '没有匹配的对话。' : '这个项目还没有已关联的对话。')
-    list.replaceChildren(...rows.map(entry=>{
+    const visible = rows.map(entry => ({ entry, session: office?.label(entry.id) })).filter(row => !office || row.session)
+    if (!visible.length) return message(office ? '暂无会话记录。' : linking ? '没有匹配的对话。' : '这个项目还没有已关联的对话。')
+    list.replaceChildren(...visible.map(({entry, session})=>{
       const row = doc.createElement('button')
       row.type = 'button'
-      const session = office?.label(entry.id)
       row.textContent = session?.title ?? entry.title
       factoryMenuItem(row,'conversation',{timestamp:entry.updatedAt || undefined, status:session?.status,
         checked:entry.id === doc.body.dataset.appFactoryChatSession})
+      if (session) {
+        row.classList.add('af-office-session')
+        const info = doc.createElement('span')
+        info.className = 'af-office-session-info'
+        info.append(...row.querySelectorAll('time, .af-menu-state'))
+        row.querySelector('.af-menu-label')!.after(info)
+      }
       row.onclick = async () => {
         if (selecting || !active()) return
         selecting = true
@@ -86,13 +93,17 @@ export async function factoryConversationMenu(doc: Document, anchor: HTMLButtonE
       return row
     }))
   }
-  action.disabled = !office
-  if (office) action.onclick = () => { options.close(); office.show() }
+  action.disabled = true
   message(office ? '正在读取会话…' : '正在读取项目对话…')
   try { linked = await options.conversations([...byId.keys()]) }
   catch (error) { if (active()) message(error instanceof Error ? error.message : String(error)); return }
   if (!active()) return
-  if (office) return render()
+  if (office) {
+    render()
+    const selected = list.querySelector<HTMLButtonElement>('[aria-checked=true]') ?? list.querySelector('button')
+    selected?.focus()
+    return
+  }
   action.disabled = false
   action.onclick = () => {
     linking = !linking

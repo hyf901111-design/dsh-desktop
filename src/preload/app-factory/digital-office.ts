@@ -191,7 +191,7 @@ export class OfficeDrafts {
     return this.texts.get('*')?.trim()
   }
   get hasDraft() {
-    return !!(this.texts.size || this.note)
+    return !!(this.texts.size || this.note || this.group)
   }
   write(target: string, text: string, members?: string[]) {
     if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
@@ -199,7 +199,9 @@ export class OfficeDrafts {
       target !== '*' || !Array.isArray(members) || members.length < 2 || members.length >= this.recipients.size ||
       new Set(members).size !== members.length || !members.every(id => id !== '*' && this.recipients.has(id))
     )) return
-    if (target === '*') this.group = text ? members?.slice() : undefined
+    // A confirmed subset is a recipient choice even before typing. Never
+    // broaden it to the entire office on an empty-draft session switch.
+    if (target === '*') this.group = members?.slice()
     if (text) this.texts.set(target, text)
     else this.texts.delete(target)
   }
@@ -271,12 +273,17 @@ export class OfficeSessions {
   }
   label(id: string) {
     const tasks = this.jobs.filter(job => job.officeSession === id)
+    const drafts = this.drafts.get(id)
+    // The native catalogue may outlive the current account version. Do
+    // not offer empty shells from a previous sign-in as recoverable chats.
+    if (!drafts && !tasks.length) return
+    const index = [...this.drafts.keys()].filter(Boolean).indexOf(id) + 1
     const team = tasks.find(job => job.target === '*')
     const peer = tasks[0]?.parts[0]?.agent
-    const title = (team?.text ?? this.drafts.get(id)?.topic)?.replace(/\s+/g, ' ').trim().slice(0, 48) ||
-      (peer ? '与' + peer.name + '的对话' : '新会话')
+    const title = (team?.text ?? drafts?.topic)?.replace(/\s+/g, ' ').trim().slice(0, 48) ||
+      (peer ? '与' + peer.name + '的对话' : index ? '新会话 ' + index : '新会话')
     const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
-    const status = active ? '进行中' : this.drafts.get(id)?.hasDraft ? '草稿' : undefined
+    const status = active ? '进行中' : drafts?.hasDraft ? '草稿' : undefined
     return { title, status }
   }
   project(body: Record<string, unknown>, id: string, restore: boolean): Record<string, unknown> {

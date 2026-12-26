@@ -94,4 +94,22 @@
 }
 .af-editor-menu .af-menu-item [aria-hidden]:last-child:not(:first-child) { width: 14px; }
 .af-editor-menu .af-menu-item[aria-checked=false]::after { content: ''; width: 14px; flex: none; }
+.od-app-factory .af-editor-menu .af-office-session {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  grid-template-rows: 20px 16px;
+  row-gap: 0;
+  padding-block: 7px;
+}
+.af-office-session .af-menu-icon,
+.af-office-session[aria-checked=false]::after { grid-row: 1 / 3; }
+.af-office-session .af-menu-label { grid-area: 1 / 2; }
+.af-office-session-info {
+  grid-area: 2 / 2;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 16px;
+}
 .od-app-factory .af-editor-menu .af-menu-danger { color: light-dark(#b73535, #fa827a); }

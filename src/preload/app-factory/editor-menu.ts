@@ -76,7 +76,7 @@ export type FactoryEditorMenuOptions = {
   title: string
   section: string
   align: 'start' | 'end'
-  actions: [HTMLButtonElement, ...HTMLButtonElement[]]
+  actions: HTMLButtonElement[]
   footer?: HTMLButtonElement
 }
 
@@ -100,7 +100,8 @@ export function showFactoryEditorMenu(root: HTMLElement, anchor: HTMLButtonEleme
     rule.role = 'separator'
     return rule
   }
-  menu.append(...options.actions, separator(), heading, list)
+  if (options.actions.length) menu.append(...options.actions, separator())
+  menu.append(heading, list)
   if (options.footer) menu.append(separator(), options.footer)
   root.append(menu)
   anchor.setAttribute('aria-controls', menu.id)
@@ -154,7 +155,7 @@ export function showFactoryEditorMenu(root: HTMLElement, anchor: HTMLButtonEleme
   doc.addEventListener('focusin', outside, true)
   doc.addEventListener('sherlock:workspace-pointerdown', dismissOutside)
   doc.addEventListener('keydown', key, true)
-  options.actions[0].focus({preventScroll: true})
+  options.actions[0]?.focus({preventScroll: true})
   return {
     list,
     dispose() {

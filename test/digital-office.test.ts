@@ -12,6 +12,9 @@ it('keeps the selected group with the draft and never expands it on remount or a
   }
   read()
   const members = ['a', 'c']
+  drafts.write('*', '', members)
+  expect(read().unsent).toEqual([])
+  expect(read().unsentMembers).toEqual(['a','c'])
   drafts.write('*', '一起核对', members)
   members.push('b')
   drafts.write('*', '不应覆盖', ['a', 'outside'])
@@ -154,10 +157,14 @@ it('separates native office sessions, drafts, private inference context and plan
     const {body} = await f.request({action:'attach'})
     const version = body.version
     sessions.project(body, first, true)
+    expect(sessions.label(second)).toBeUndefined()
+    expect(sessions.label(first)?.title).toBe('新会话 1')
     sessions.forSession(first).write('reader', '第一条草稿')
     sessions.forSession(first).write('*', '小组计划', ['reader', 'u1'])
     expect(sessions.project(body, second, true).unsent).toEqual([])
     sessions.forSession(second).write('reader', '第二条草稿')
+    expect(sessions.label(second)).toEqual({title:'新会话 2', status:'草稿'})
+    expect(sessions.label(first)).toEqual({title:'小组计划', status:'草稿'})
     async function ask(officeSession: string, text: string, count: number) {
       const request = {target:'reader', text, version, officeSession}
       const plan = (await f.request({...request, action:'plan',mode:'same'})).body.plan as {id:string}
@@ -184,6 +191,7 @@ it('separates native office sessions, drafts, private inference context and plan
     f.switch()
     const next = (await f.request({action:'attach'})).body
     expect(sessions.project(next,first,true).unsent).toEqual([])
+    expect(sessions.label(second)).toBeUndefined()
     expect(sessions.project(next,second,true).unsent).toEqual([])
   } finally { f.service.dispose() }
 })
