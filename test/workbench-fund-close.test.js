@@ -229,6 +229,52 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
  expect(user).toContain('仅手动刷新')
 })
 
+const staleEvidence=process.env.EWORK_VERIFY_STALE_BINDING
+it.runIf(staleEvidence)('rechecks every grant on a saved failed binding without copying requests or changing user settings',async()=>{
+ const {row,stamps}=JSON.parse(readFileSync(staleEvidence,'utf8'))
+ const {ComponentDataRefresh}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+ expect(row.status).toBe('error')
+ expect(row.requests).toHaveLength(stamps.length)
+ const saved=[],checked=[]
+ let owner=row.ownerAccountId
+ const engine=new ComponentDataRefresh({
+  now:()=>row.lastAttempt,owner:()=>owner,load:async()=>[structuredClone(row)],save:async list=>{saved.push(list)},
+  validateRequest:async req=>{
+   const stamp=stamps.find(s=>s.key===req.key)
+   checked.push(req.key)
+   expect(stamp.toolId).toBe(req.toolId)
+   return {...req,...stamp}
+  },
+  execute:async()=>{throw Error('核对绑定时禁止执行数据调用')}
+ })
+ await engine.load()
+ const renew=()=>engine.recheck(row.id,row.revision)
+ await expect(engine.recheck(row.id)).rejects.toThrow()
+ await expect(engine.recheck(row.id,row.revision+1)).rejects.toThrow()
+ expect(checked).toEqual([])
+ const last=stamps.at(-1)
+ const digest=last.schemaDigest
+ delete last.schemaDigest
+ await expect(renew()).rejects.toThrow(/定义/)
+ last.schemaDigest=digest
+ expect(saved).toEqual([])
+ expect(engine.list()[0]).toMatchObject(row)
+ checked.length=0
+ const revoked=renew()
+ owner=undefined
+ await expect(revoked).rejects.toThrow()
+ expect(saved).toEqual([])
+ owner=row.ownerAccountId
+ checked.length=0
+ const next=await renew()
+ expect(checked.sort()).toEqual(stamps.map(s=>s.key).sort())
+ expect(saved).toHaveLength(1)
+ expect(saved[0][0]).toEqual({...row,revision:row.revision+1,requests:row.requests.map((r,i)=>({...r,connectionRevision:stamps[i].connectionRevision}))})
+ expect(next.revision).toBe(row.revision+1)
+ await expect(renew()).rejects.toThrow()
+ await engine.dispose()
+})
+
 const marketPage=process.env.EWORK_VERIFY_FUND_MARKET_PAGE
 it.runIf(marketPage&&creationTrace)('keeps unrelated market pagination out of named ETF rows, planning context and scheduled reads',async()=>{
  const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence(marketPage)

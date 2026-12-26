@@ -3013,6 +3013,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('component-data:request',async(event,sessionId:string,args:any)=>{
     assertTrustedMainWindowEvent(event,mainWindow)
     if(!componentDataService)throw Error('数据刷新服务不可用')
+    if(args?.action==='recheck')return componentDataService.recheck(sessionId,args.nodeId,args.revision)
     return componentDataService.request(sessionId,args)
   })
   ipcMain.handle('component-data:visibility',(event,sessionId:string,active:boolean)=>{

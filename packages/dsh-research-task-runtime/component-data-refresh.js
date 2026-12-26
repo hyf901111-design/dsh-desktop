@@ -599,6 +599,35 @@ export class ComponentDataRefresh {
   this.active.get(binding.id)?.controller.abort()
   this.records=this.records.filter(b=>b.id!==binding.id);this.records.push(binding);await this.persist();return structuredClone(binding)
  }
+ // Re-authorize only the saved read-only calls. Keep the failed receipt
+ // and the last data until a separate refresh actually succeeds.
+ async recheck(id,expectedRevision){
+  const b=this.records.find(row=>row.id===id&&row.ownerAccountId===this.options.owner())
+  const check=()=>{
+   if(!Number.isInteger(expectedRevision)||!b||!b.ownerAccountId||b.ownerAccountId!==this.options.owner()||
+      !this.records.includes(b)||this.stopped||this.active.has(id)||b.revision!==expectedRevision||
+      !b.mapping?.observedWorkbench||b.status!=='error'||b.sources)throw Error('组件数据绑定已变化，请重新读取。')
+  }
+  check()
+  const versions=new Map()
+  const requests=await Promise.all(b.requests.map(async r=>{
+   const validated=await this.options.validateRequest({key:r.key,toolId:r.toolId,args:r.args},b)
+   check()
+   const v=validated.connectionRevision
+   if(!validated.schemaDigest||validated.schemaDigest!==r.schemaDigest||validated.toolId!==r.toolId||
+      validated.connectionId!==r.connectionId||!Number.isSafeInteger(v)||v<1||
+      versions.has(r.connectionId)&&versions.get(r.connectionId)!==v)
+    throw Error('接口定义已变化，请重新绑定数据源。')
+   versions.set(r.connectionId,v)
+   return {...r,connectionRevision:v}
+  }))
+  check()
+  b.requests=requests
+  b.revision++
+  const updated=structuredClone(b)
+  await this.persist()
+  return updated
+ }
  async configure(id,patch,control={}){
   const b=this.records.find(b=>b.id===id&&b.ownerAccountId===this.options.owner());if(!b)throw Error('组件数据绑定不存在')
   const check=()=>{control.signal?.throwIfAborted();if(!this.records.includes(b)||b.ownerAccountId!==this.options.owner()||control.expectedRevision!==undefined&&b.revision!==control.expectedRevision)throw Error('组件数据绑定版本已变化，请重新读取。')}

@@ -1,12 +1,17 @@
 // Serialized into the trusted React bundle and shared by saved bindings and
 // native library widgets. Provider requests remain in their owning host path.
-export function ComponentDataSettingsPanel({title,binding,error='',busy=false,loading=false,onChange,onRefresh,onClose,trigger,theme,readOnly=false,surface='research'}){
+export function ComponentDataSettingsPanel({title,binding,error='',busy=false,loading=false,onChange,onRefresh,onRecheck,onClose,trigger,theme,readOnly=false,surface='research'}){
  const {jsx,jsxs}=react_jsx_runtime,close=react.useRef(null),[dark,setDark]=react.useState(()=>document.body.hasAttribute('data-ds-dark-theme'))
  react.useEffect(()=>{
   const previous=trigger||document.activeElement,observer=new MutationObserver(()=>setDark(document.body.hasAttribute('data-ds-dark-theme')))
   observer.observe(document.body,{attributes:true,attributeFilter:['data-ds-dark-theme']});close.current?.focus({preventScroll:true})
   return()=>{observer.disconnect();if(previous?.isConnected)previous.focus?.({preventScroll:true})}
  },[])
+ // A disabled or removed action can drop keyboard focus onto the canvas.
+ // Keep Escape and Tab working while the request is pending.
+ react.useEffect(()=>{
+  if(document.activeElement===document.body)close.current?.focus({preventScroll:true})
+ },[busy,readOnly,binding?.status,binding?.canRecheck])
  const format=t=>t&&Number.isFinite(new Date(t).getTime())?new Date(t).toLocaleString('zh-CN',{hour12:false}):'尚未刷新'
  const label={idle:'已就绪',paused:'已暂停',refreshing:'正在取数',success:'已更新',unchanged:'数据无变化',error:'更新失败，保留上次数据'}
  const key=e=>{
@@ -20,6 +25,8 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
  const marketClose=binding?.marketClose===true||binding?.mapping?.observedWorkbench?.kind==='fund-close'
  const variants=binding?.sources||[],minutes=binding?.intervalMinutes??0,options=marketClose?[0,1440]:[...new Set([0,1,5,15,30,60,240,1440,minutes])].sort((a,b)=>a-b)
  const canConfigure=!readOnly&&typeof onChange==='function',canRefresh=!readOnly&&typeof onRefresh==='function',showConfigure=surface==='research'||canConfigure,showRefresh=surface==='research'||canRefresh,place=surface==='notes'?'笔记':surface==='conversation'?'对话':'看板'
+ const recheck=surface==='research'&&canRefresh&&binding?.canRecheck===true&&typeof onRecheck==='function'
+ if(recheck&&!error)error='连接版本已变化。核对原接口和只读权限后，可继续使用当前设置。'
  const configure=value=>canConfigure?onChange(value):false,refresh=()=>canRefresh?onRefresh():false
  return react_dom.createPortal(jsx('div',{className:'odyssey-data-backdrop',onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),onClick:e=>{e.stopPropagation();if(e.target===e.currentTarget)onClose()},children:jsxs('section',{className:'odyssey-data-settings','data-component-data-surface':surface,'data-financial-theme':theme==='openterminal'?'dark':theme|| (dark?'dark':'light'),role:'dialog','aria-modal':true,'aria-label':'组件数据与自动更新',onKeyDown:key,children:[
   jsxs('header',{children:[jsxs('div',{children:[jsx('h3',{children:'数据与自动更新'}),jsx('p',{'data-ui-preserve':true,children:title})]}),jsx('button',{ref:close,type:'button',className:'odyssey-data-close','aria-label':'关闭数据设置',onClick:onClose,children:'×'})]}),
@@ -28,7 +35,7 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
    showConfigure&&jsxs('label',{children:['更新频率',jsx('select',{'aria-label':'更新频率',value:minutes,disabled:busy||!canConfigure,onChange:e=>void configure({intervalMinutes:Number(e.target.value),enabled:Number(e.target.value)>0}),children:options.map(n=>jsx('option',{value:n,children:n===0?'仅手动':marketClose?'交易日盘后 · 17:05':n===1440?'每天':n===60?'每小时':n===1?'每分钟':n>=60&&n%60===0?'每 '+n/60+' 小时':'每 '+n+' 分钟'},n))})]}),
    jsxs('dl',{children:[jsx('dt',{children:'数据时点'}),jsx('dd',{children:binding.dataAsOf||'见组件内来源说明'}),jsx('dt',{children:'上次成功'}),jsx('dd',{children:format(binding.lastSuccess)}),jsx('dt',{children:marketClose?'下次检查':'下次更新'}),jsx('dd',{children:binding.enabled&&minutes>0?binding.nextRun?format(binding.nextRun):'等待下一次更新':'未启用'})]}),
    jsx('p',{className:'odyssey-data-help',children:marketClose?(minutes===0?'手动获取最近已收盘交易日的数据。':'查看该'+place+'时，工作日 17:05（北京时间）核对交易日历。休市跳过，日线未齐时保留上次数据。'):'查看该'+place+'时按设置取数，离开后自动暂停。更新保留组件样式、布局和交互状态；取数失败时继续显示上次数据。'}),
-   (showConfigure||showRefresh)&&jsxs('footer',{children:[showConfigure&&jsx('button',{type:'button',disabled:busy||!canConfigure||!minutes,onClick:()=>void configure({enabled:!binding.enabled}),children:binding.enabled?'暂停更新':'恢复更新'}),showRefresh&&jsx('button',{type:'button',disabled:busy||!canRefresh||binding.status==='refreshing',onClick:()=>void refresh(),children:busy||binding.status==='refreshing'?'取数中…':'立即更新'})]})
+   (showConfigure||showRefresh)&&jsxs('footer',{children:[showConfigure&&jsx('button',{type:'button',disabled:busy||!canConfigure||!minutes,onClick:()=>void configure({enabled:!binding.enabled}),children:binding.enabled?'暂停更新':'恢复更新'}),showRefresh&&jsx('button',{type:'button',disabled:busy||!canRefresh||binding.status==='refreshing',onClick:()=>void (recheck?onRecheck():refresh()),children:busy||binding.status==='refreshing'?'取数中…':recheck?'核对接口并更新':'立即更新'})]})
   ]}):jsx('p',{role:'status',children:loading?'正在读取数据设置…':error?'数据设置暂未载入。':'尚未绑定数据源。请在对话中说明需要持续更新的数据，助手会保存成功取数的接口和更新规则。'}),
   (error||binding?.error)&&jsx('p',{className:'odyssey-data-error',role:'alert',children:error||binding.error})
  ]})}),document.body)
