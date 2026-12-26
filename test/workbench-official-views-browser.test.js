@@ -5807,6 +5807,99 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_SPREADS)('ranks the full set for each reported year and keeps the selected pair separate',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_SPREADS,'utf8'))
+    expect(saved.plan.dataMode).toBe('source')
+    const i=saved.plan.panels.findIndex(p=>p.publicData?.profile==='world-bank-gap')
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(saved.plan.panels[i].publicData.intervalMinutes).toBe(0)
+    const raw=saved.cards[i].output
+    const output=typeof raw==='string'?raw:JSON.stringify(raw)
+    const {data}=readTemplateModel(JSON.parse(output))
+    expect(data.sources.some(s=>s.url.startsWith('https://api.worldbank.org/'))).toBe(true)
+    const [d]=compositionData(data)
+    expect(d.pairedSource).toBe(true)
+    expect(d.series.length).toBeGreaterThan(2)
+    // Cross-check the extrema via the provider's signed pair columns,
+    // independently of the rendering path based on the raw levels.
+    const gaps=data.labels.map((_,j)=>Math.max(...data.series.map(r=>Math.abs(r.values[j]))))
+    const hi=gaps.indexOf(Math.max(...gaps)),lo=gaps.indexOf(Math.min(...gaps))
+    const n=v=>v.toLocaleString('zh-CN',{maximumFractionDigits:6})
+    const ranked=j=>d.series.slice().sort((a,b)=>b.values[j]-a.values[j])
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const check=async j=>{
+        expect(await action('bridge-'+j).getAttribute('aria-pressed')).toBe('true')
+        expect(await action('date').inputValue()).toBe(String(j))
+        const order=ranked(j),table=host.locator('.gap-ranks')
+        expect(await table.locator('th span:last-child').allTextContents()).toEqual(order.map(r=>r.name))
+        expect(await table.locator('td:last-child').allTextContents()).toEqual(order.map(r=>n(r.values[j])+d.unit))
+        expect(await host.locator('.gap-reading').textContent()).toContain(n(gaps[j])+' 百分点')
+      }
+      const original=await f.locator('script#sherlock-template-data').textContent()
+      await action('gap-widest').waitFor()
+      await check(hi)
+      expect(panelComposition(saved.plan.panels[i],saved.prompt,saved.plan.panels)).toMatchObject({rows:['gap'],first:'composed'})
+      expect(await action('angle-spread').getAttribute('aria-pressed')).toBe('true')
+      for(const [key,j] of [['gap-widest',hi],['gap-closest',lo]]){
+        const label=await action(key).textContent()
+        expect(label).toContain(data.labels[j])
+        expect(label).toContain(n(gaps[j]))
+        await action(key).click()
+        await check(j)
+      }
+      for(let j=0;j<data.labels.length;j++){
+        await action('bridge-'+j).click()
+        await check(j)
+      }
+      await action('bridge-'+(data.labels.length-1)).press('Home')
+      await check(0)
+      await action('bridge-0').press('ArrowRight')
+      await check(1)
+      await action('gap-widest').click()
+      const endpoints=[ranked(hi)[0],ranked(hi).at(-1)]
+      const global=await state()
+      await action('gap-endpoints').click()
+      const pair=await state()
+      expect(pair).toMatchObject({s:endpoints[0].name,p:endpoints[1].name,t:global.t})
+      expect(await host.locator('.difference strong').innerText()).toContain(n(gaps[hi]))
+      if(width>720){
+        const [left,right]=await host.locator('.multi-pair .peers,.multi-pair .difference').evaluateAll(els=>els.map(el=>{
+          const r=el.getBoundingClientRect()
+          return r.top+r.height/2
+        }))
+        expect(Math.abs(left-right)).toBeLessThan(1)
+      }
+      expect(await action('analysis').getAttribute('aria-pressed')).toBe('true')
+      expect(await action('bridge-'+hi).getAttribute('aria-pressed')).toBe('true')
+      for(const w of [278,312,456,673,740,935]){
+        await page.setViewportSize({width:w,height:520})
+        await action('angle-spread').click()
+        await check(hi)
+        const [plot,ranks]=await host.locator('.gap-plot,.gap-inspect').evaluateAll(els=>els.map(el=>{
+          const {top,left,bottom,right}=el.getBoundingClientRect()
+          return {top,left,bottom,right,fits:el.scrollWidth<=el.clientWidth+1}
+        }))
+        expect(plot.fits&&ranks.fits).toBe(true)
+        if(w>=740)expect(ranks.left-plot.right).toBeGreaterThan(8)
+        else expect(ranks.top-plot.bottom).toBeGreaterThan(6)
+        await action('analysis').click()
+        expect(await host.locator('.multi-pair').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+        const right=await host.locator('.alternative b').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().right)))
+        expect(new Set(right).size).toBe(w>=670?3:w===278?1:2)
+      }
+      await action('swap').click()
+      for(const view of [global,pair]){
+        await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),view)
+        if(view===global)await check(hi)
+        else expect(await action('subject-a').inputValue()).toBe(String(d.series.indexOf(endpoints[0])))
+      }
+      expect(await f.locator('script#sherlock-template-data').textContent()).toBe(original)
+    })
+  },60000)
+
   it('reconciles annual gaps against every operand before switching references',async()=>{
     const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const result=await preparePublicDataPanel({type:'chart',title:'增速差距',reading:{rows:['lead | low','gap','pair']},

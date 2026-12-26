@@ -462,6 +462,19 @@ function compositionPlan(panel,request,neighbors){
     !/热[力度]|色阶|散点|换位|反超|切换参照|默认.{0,5}(?:排名|原表|原图)/u.test(request)&&
     !panel.compose?.length)return {rows:['trace'],first:'composed'}
 
+ if(temporal&&profile==='world-bank-gap'){
+  // A request for the widest gap across all countries must not be
+  // answered with whichever two happen to be first in the source.
+  let ids
+  try{ids=JSON.parse(panel.publicData.requests[0].parameters_json).country.split(';')}catch{}
+  if(ids?.length>2){
+   const pair=/两两|每(?:一)?对|任[选意]两|逐对|两[者国]之间|互换|反超|切换(?:国家|参照)|交换对象/u.test(request)
+   if(pair)return {rows:['pair'],first:'composed'}
+   if(/差(?:异|距|值).{0,4}最[大宽]|最[大宽].{0,3}差(?:异|距|值)/u.test(request)&&
+      !/(?:先看|默认|优先|只要|只看|不要|不看).{0,8}(?:原图|原表|曲线|柱状图|差距)/u.test(request))
+    return {rows:['gap'],first:'composed'}
+  }
+ }
  const endpoints=temporal&&annualEndpoints(panel,request)
  if(endpoints&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[endpoints],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)
