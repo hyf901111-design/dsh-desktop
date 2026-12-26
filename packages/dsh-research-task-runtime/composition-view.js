@@ -2171,7 +2171,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      stamp.classList.add('quote-time')
      const head=data.asOf.match(/^.*?\d{4}-\d\d-\d\d /u)[0]
      el(stamp,'span','',head)
-     el(stamp,'span','',data.asOf.slice(head.length))
+     const tail=data.asOf.slice(head.length)
+     const span=el(stamp,'span')
+     const clocks=tail.match(/^([0-9:]{8}(?:–[0-9:]{8})?)(（北京时间）)$/u)
+     if(clocks){
+      stamp.title=data.asOf
+      el(span,'span','quote-clocks',clocks[1])
+      span.append(clocks[2])
+     }else span.textContent=tail
     }else if(d.record?.registry&&data.asOf.includes(' · npm ')){
      const [git,registry]=data.asOf.split(' · npm ')
      el(stamp,'span','',git+' · ')

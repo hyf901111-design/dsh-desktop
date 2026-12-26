@@ -66,7 +66,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const reading=panelComposition(panel,request)
     expect(reading.rows).toEqual(['ratio: 2/5 change asc'])
     const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
-    await verify({data,output},async f=>{
+    await verify({data,output},async(f,_data,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const ranked=[...quote.records].sort((x,y)=>x.price/x.high-y.price/y.high)
       const rows=host.locator('.move-item')
@@ -77,6 +77,25 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(pct).toBeCloseTo((entry.price/entry.high-1)*100,2)
       }
       expect(await host.locator('.move-detail').innerText()).toContain(ranked[0].time.slice(-8))
+      if(ranked.length!==6)return
+      for(const w of width>500?[586,748]:[267,312]){
+        await page.setViewportSize({width:w,height:254})
+        await host.locator('.move-pager').waitFor({state:'visible'})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        const suggested=await page.evaluate(()=>window.latestReadingSize.height)
+        expect(suggested).toBeGreaterThan(254)
+        await page.setViewportSize({width:w,height:suggested})
+        await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>grid.scrollHeight-grid.clientHeight)).toBeLessThanOrEqual(1)
+        expect(await host.locator('.move-pager').isVisible()).toBe(false)
+        // No second growth after pagination disappears. A long price must
+        // keep its formula and selected quote inside the detail area.
+        await rows.last().click()
+        expect(await host.locator('.move-detail').innerText()).toContain(ranked.at(-1).time.slice(-8))
+        expect(await host.locator('.move-detail').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+        expect(await host.locator('.move-formula .equation').evaluate(el=>el.getBoundingClientRect().height<
+          1.5*parseFloat(getComputedStyle(el).lineHeight))).toBe(true)
+        await rows.first().click()
+      }
     })
   },60000)
 
