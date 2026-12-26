@@ -227,15 +227,19 @@ try {
   assert.equal(theater.layout,'theater-v1')
   assert.deepEqual(theater.seats,[])
   assert.equal(theater.presence.venue,'office')
-  await move('u4','theater',0,403)
+  // Use separate actors for the theater and desk-plan tests. An owner
+  // choosing the theater cannot occupy an office seat at the same time.
+  const guests = [18,19]
+  const viewers = guests.map(i=>'u'+i)
+  await move(viewers[1],'theater',0,403)
   const base = (await expect(call())).areas[0]
-  const movie = {...base,layout:'theater-v1',mode:'selected',members:[member(3),member(4)],seats:[pin(3,'cinema-5-8')]}
+  const movie = {...base,layout:'theater-v1',mode:'selected',members:guests.map(member),seats:[pin(guests[0],'cinema-5-8')]}
   const meal = {...base,layout:'mcdonalds-v1',mode:'inherit',members:[],seats:[pin(0,'booth1a')]}
   const saveVenue = (venue,area,revision=5,extra={}) => save(area,revision,{venue,...extra})
   for(const override of [
-    {layout:main.layout},{seats:[pin(3,'cinema-2-4')]},{seats:[pin(3,'cinema-entry')]},
-    {seats:[pin(3,'table1a')]},{seats:[pin(3,'cinema-6-0')]},{seats:[pin(3,'cinema-2-2'),pin(4,'cinema-2-2')]},
-    {id:null},{name:'其他办公区'},{mode:'inherit',members:[],seats:[pin(3,'cinema-2-2')]}
+    {layout:main.layout},{seats:[pin(guests[0],'cinema-2-4')]},{seats:[pin(guests[0],'cinema-entry')]},
+    {seats:[pin(guests[0],'table1a')]},{seats:[pin(guests[0],'cinema-6-0')]},{seats:[pin(guests[0],'cinema-2-2'),pin(guests[1],'cinema-2-2')]},
+    {id:null},{name:'其他办公区'},{mode:'inherit',members:[],seats:[pin(guests[0],'cinema-2-2')]}
   ]) await expect(saveVenue('theater',{...movie,...override}),400)
   await expect(saveVenue('theater',movie,5,{activate:true}),400)
   await expect(saveVenue('invalid',movie),400)
@@ -249,14 +253,14 @@ try {
   assert.ok(labels.some(label => label.includes(' · 方达剧院 · 指定 2 人 · ')))
   assert.ok(labels.some(label => label.includes(' · 数字富凯 · 指定 3 人 · ')))
   await move('u0','theater',0,403)
-  await move('u3','theater')
-  await move('u4','theater')
-  await move('u4','theater',0,409)
-  assert.deepEqual((await sceneRead('theater','u4')).presence,{venue:'theater',revision:1,allowed:['theater']})
-  assert.deepEqual((await sceneRead('office','u4')).presence.allowed,['theater'])
+  await move(viewers[0],'theater')
+  await move(viewers[1],'theater')
+  await move(viewers[1],'theater',0,409)
+  assert.deepEqual((await sceneRead('theater',viewers[1])).presence,{venue:'theater',revision:1,allowed:['theater']})
+  assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed,['theater'])
   const cinema = await sceneRead('theater')
-  assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),['u3','u4'])
-  assert.ok(cinema.seats.some(s=>s.userId==='u3' && s.deskId==='cinema-5-8'))
+  assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),viewers)
+  assert.ok(cinema.seats.some(s=>s.userId===viewers[0] && s.deskId==='cinema-5-8'))
   assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
   assert.equal((await read('u0')).digitalOffice.seats[0].deskId,'director')
   assert.equal((await read('u0',false)).digitalOffice,undefined)
@@ -265,11 +269,15 @@ try {
   await visitor.command({action:'set-presence',venue:'mcdonalds',revision:0})
   assert.equal(visitor.snapshot().area.venue,'theater')
   assert.equal(visitor.snapshot().presence.venue,'mcdonalds')
-  assert.deepEqual((await sceneRead('mcdonalds','u3')).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
-  assert.deepEqual((await read('u3')).digitalOffice.seats,[])
+  const reserved=await expect(call())
+  assert.equal(reserved.members.find(m=>m.id==='u0').presenceVenue,'mcdonalds')
+  assert.deepEqual(reserved.areas[0].seats.find(s=>s.memberId===member(0)),pin(0,'director'))
+  assert.ok(!(await sceneRead('office')).seats.some(s=>s.userId==='u0'))
+  assert.deepEqual((await sceneRead('mcdonalds',viewers[0])).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
+  assert.deepEqual((await read(viewers[0])).digitalOffice.seats,[])
   await assert.rejects(visitor.command({action:'set-presence',venue:'office',revision:0}),e=>e.status===409)
   const audience = visitor.snapshot()
-  assert.deepEqual(audience.agents.map(p=>p.id),['u3','u4'])
+  assert.deepEqual(audience.agents.map(p=>p.id),viewers)
   assert.equal(audience.agents[0].deskId,'cinema-5-8')
   const approval = visitor.draft({target:'*',text:'不会发送',mode:'same',version:audience.version}).plan
   await visitor.command({action:'refresh',venue:'mcdonalds'})
@@ -302,11 +310,14 @@ try {
   // organization's plan. A permission granted by one group stays inside it.
   const otherSave = (area,revision,organizationId='other') => call(otherPath,{area,revision,organizationId,
     reason:'另一组织',operationId:crypto.randomUUID(),activate:false})
+  const beforeOther = await expect(call())
   const otherMain = (await expect(call(otherPath))).areas[0]
   await expect(otherSave(otherMain,0,'ef'),409)
   await expect(otherSave({...otherMain,seats:[pin(3,'d0')]},0),400)
   await expect(otherSave({...otherMain,name:'二号厅'},0))
-  assert.equal((await expect(call())).areas[0].name,'改名后')
+  const afterOther = await expect(call())
+  assert.equal(afterOther.revision,beforeOther.revision)
+  assert.deepEqual(afterOther.areas,beforeOther.areas)
   assert.equal((await expect(call(otherPath))).revision,1)
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',4)")
   assert.deepEqual((await sceneRead('office','u0')).presence.allowed.sort(),['mcdonalds','office','theater'])
@@ -325,7 +336,7 @@ try {
       const neighbors=occupantIds(await sceneRead(viewed,'u23'))
       assert.equal(neighbors.includes('u0'),scene===viewed)
       assert.ok(neighbors.every(id=>id==='u0'||id==='u23'))
-      const efOnly=occupantIds(await sceneRead(viewed,'u3'))
+      const efOnly=occupantIds(await sceneRead(viewed,viewers[0]))
       assert.ok(!efOnly.includes('u0') && !efOnly.includes('u23'))
     }
   }
@@ -337,7 +348,7 @@ try {
   const won = outcomes[0].status===200?'theater':'mcdonalds'
   assert.equal((await sceneRead('office','u23')).presence.venue,won)
   const union=occupantIds(await sceneRead('theater','u0'))
-  assert.deepEqual(union,won==='theater'?['u23','u3','u4']:['u3','u4'])
+  assert.deepEqual(union,won==='theater'?[...viewers,'u23']:viewers)
   await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u23'")
   const alone=await new EWork(transport('u23')).attach('u23',won)
   assert.deepEqual(alone.organizationIds,[])
