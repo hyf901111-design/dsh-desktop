@@ -21,7 +21,7 @@ export type TableRequest =
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
       locationCue?: {lead:string; link:string; ending:string; verb:string; alternate?:string}
-      addressedDelta?: {intro: string; qualifier: string; counter?: string}
+      addressedDelta?: {intro: string; qualifier: string; counter?: string; ending?:string}
       observed?: {record:string; measure:string; verb:string; pause:boolean}
       joined?: {intro: string; verb: string} }
 
@@ -116,6 +116,36 @@ export function rankWitness(input: string) {
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
 }
 
+// A table preface can be followed by an instruction or a question.
+// Keep the full introducer, both coordinates, any physical axis and
+// all qualifiers for independent comparison and live label checks.
+function framedDelta(raw:string) {
+  if (raw.length>92 || !/表|那就/u.test(raw) || !/[加减+−＋－-]/u.test(raw)) return
+  const words=raw.normalize('NFKC')
+  if (/[\r\n]|\d\s+\d/u.test(words) || interrupt.test(words)) return
+  const text=words.replace(/ /gu,'')
+  const lead=/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
+  if (!lead) return
+  const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗]?[。!]?$/u.exec(text.slice(lead.length))
+  if (!match) return
+  const [,row,qualifier='',metric,ending='',verb,digits,counter,finish]=match
+  // Without 把/将 an unaffirmed observation or an arithmetic expression
+  // is not an instruction. A marker like 行 names a physical axis.
+  if (!/[把将]$/u.test(lead) && !(!lead.startsWith('我') && ending && finish && /减掉|减去|加上/u.test(verb!))) return
+  const target=row+'的'+metric, labels=row!+metric!
+  if (reject.test(labels)||layoutTarget(target)||
+      /[的这那我你他她给替帮请把将想先再就仅只要看查说算加减增行列不未没别已或和吗呢好条项块]|(?<!访)问|之前|刚才|如果|假如|应该|所有|每个|全部|确认|建议|可以|直接|已经|需要|条件|公式|比较|结果|格式|百分|时间|单元格|像素|标题/u.test(labels)) return
+  const sign=/^[+−-]$/u.test(verb!)?verb:undefined
+  const amount=officeQuantity(digits!)
+  if (amount===undefined || amount<=0 || (sign && !/^\d+$/u.test(digits!))) return
+  const op=verb==='+'||verb!.startsWith('加')?'add':'subtract'
+  const intro=lead.replace(',','')
+  const request:TableRequest={kind:'numbers',changes:[{target,amount,op}],
+    ...(/[行列]$/u.test(qualifier)&&{locator:qualifier}),
+    addressedDelta:{intro,qualifier,ending,...(counter && {counter})}}
+  return {request,sign}
+}
+
 // 给 names the recipient of a change. A courtesy phrase before 把
 // or an explicit record qualifier can also make the instruction complete.
 // Preserve both boundaries for comparison with the actual sheet. Do
@@ -162,7 +192,7 @@ function recipientDelta(input: string, confirm = false) {
 // The table resolver compares the two instructions and the live labels.
 export function signedAdjustment(text: string, local?: string): readonly [TableRequest, TableRequest] | undefined {
   if (!local || Math.max(text.length, local.length) > 96 || !/[+−＋－-]/u.test(text + local)) return
-  const read = (s: string) => recipientDelta(spokenAmount(s) ?? s, true)
+  const read = (s: string) => framedDelta(s) ?? recipientDelta(spokenAmount(s) ?? s, true)
   const first = read(text), second = read(local)
   if (!first?.request || !second?.request || !!first.sign === !!second.sign ||
       !('addressedDelta' in first.request) || !('addressedDelta' in second.request)) return
@@ -232,7 +262,7 @@ function rowDelta(raw: string) {
 // Keep all operand boundaries intact, including spaces inside digits.
 export function directSign(input: string) {
   if (!input || input.length > 110 || !/[+\-−＋－]/u.test(input)) return
-  const given = rowDelta(input)?.sign ?? recipientDelta(spokenAmount(input) ?? input,true)?.sign
+  const given = framedDelta(input)?.sign ?? rowDelta(input)?.sign ?? recipientDelta(spokenAmount(input) ?? input,true)?.sign
   if (given) return given
   return /^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *([+−-]) *\d{1,9}[吧呀啊]?[。!]?$/u.exec(input.normalize('NFKC').trim())?.[1]
 }
@@ -431,6 +461,8 @@ export function tableRequest(input: string): TableRequest | undefined {
         return {...plan,observed:{...plan.observed,pause:true}}
     }
   }
+  const framed=framedDelta(input)
+  if(framed)return framed.sign ? undefined : framed.request
   const direct = rowDelta(input)
   if (direct) return direct.sign ? undefined : direct.plan
   const topic = topicSet(input)

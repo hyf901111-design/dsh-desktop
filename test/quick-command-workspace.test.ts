@@ -5262,6 +5262,44 @@ it.each([false,true])('verifies a single spoken syllable against an explicit row
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('pairs a table introduction with one scoped adjustment and the live coordinates, transposed %s',async rotated=>{
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const base=[['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]]
+  const f=spokenMatrix(base,rotated)
+  const text='看这张表，把白云那'+axis+'的签收量直接加十二。'
+  const peer='看这张表把白云那'+axis+'的签收量直接+12'
+  await f.say(text,peer)
+  expect(await f.say('白云的签收量是多少')).toContain('149')
+  await f.say('看表格将荔湾的补货量减四','看表格，将荔湾的补货量减4。')
+  expect(await f.say('荔湾的补货量是多少')).toContain('35')
+  await f.say('这张表里白云的签收量再减掉十一就行','这张表里白云的签收量再减掉11就行。')
+  expect(await f.say('白云的签收量是多少')).toContain('138')
+  await f.say('那就把荔湾那块的签收量直接减18吧','那就把荔湾那块的签收量直接-18吧。')
+  expect(await f.say('荔湾的签收量是多少')).toContain('34')
+  const saved=f.snapshot()
+  for (const alt of [peer,peer.replace('+','−'),peer.replace('+','减'),peer.replace('12','21'),peer.replace('12','1 2'),
+    peer.replace('白云','荔湾'),peer.replace('签收量','补货量'),peer.replace('直接',''),peer.replace('把',''),
+    peer.replace(axis,other),peer.replace('那'+axis,''),peer.replace('这张',''),text+'是多少',text+'先别动',
+    '先看一下'+text,'他说'+text,'如果'+text,text.replace('。','了没有？'),text+'，还有补货量也加十二']){
+    await f.say(peer,alt).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  for (const phrase of [text.replace(axis,other),text.replace('。','吗？'),text.replace('把',''),
+    '看表，把白云那'+axis+'的签收量改成7','看看白云的签收量加12是多少','我正看表呢，白云的签收量减掉10',
+    '这张表里白云的签收量再减掉十一就行吗？','看表里白云的签收量加12','看表，把白云的签收量+12']){
+    await f.say(phrase).catch(()=>undefined)
+    expect(f.snapshot(),phrase).toEqual(saved)
+  }
+  await f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for (const rows of [[...base,['白云那'+axis,70,80]],[...base,['把白云',56,80]],
+    [['站点','签收量','签收量直接'],...base.slice(1)],[['站点','签收量','的签收量'],...base.slice(1)]]){
+    const g=spokenMatrix(rows,rotated),before=g.snapshot()
+    await g.say(text,peer).catch(()=>undefined)
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('pairs a table preface with one explicit delta without promoting signs or narration, transposed %s',async rotated=>{
   const base=[['站点','到货量','发货量'],['湖东',56,32],['新南',51,13]]
   const f=spokenMatrix(base,rotated)

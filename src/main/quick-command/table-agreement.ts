@@ -435,6 +435,13 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     if (!row || !metric || names.records.filter(n=>n===row).length !== 1 ||
         names.measures.filter(n=>n===metric).length !== 1) return
     const spoken = intro + row + qualifier
+    const {ending} = first.addressedDelta
+    if (ending !== undefined) {
+      const full = spoken+'的'+metric+ending+(first.changes[0]!.op==='add'?'加':'减')
+      if ([...names.records,...names.measures,names.category??''].some(n=>n && full.includes(n) && (
+          (n!==row && n.includes(row)) || (n!==metric && n.includes(metric)))) ||
+          names.records.includes(metric) || names.measures.includes(row)) return
+    }
     if (names.records.some(n=>n!==row && n.includes(row) && spoken.includes(n)) ||
         names.measures.some(n=>n!==metric && n.endsWith(metric) && (spoken+'的'+metric).endsWith(n))) return
     return first
