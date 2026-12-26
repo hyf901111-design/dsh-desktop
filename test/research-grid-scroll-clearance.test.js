@@ -22,7 +22,7 @@ function scrollFixture({height=700,bottom=0,toolbar=true,planning=false,viewport
  const context={...gridState,createResearchGrid,CSS:win.CSS,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,react:{useLayoutEffect:effect=>effects.push(effect),useEffect:()=>{}}}
  context.workbenchGridPattern=runInNewContext('('+workbenchGridPattern.toString()+')',context)
  const hook=runInNewContext('('+useWorkbenchGrid.toString()+')',context)
- const layout=()=>{effects.length=0;hook({rootRef:{current:root},workspace,sessionId:'scroll-clearance',snapshot:current});effects[1]()}
+ const layout=()=>{effects.length=0;hook({rootRef:{current:root},workspace,sessionId:'scroll-clearance',snapshot:current});effects[1]();effects[2]()}
  layout()
  return {root,layer,nodes,getSnapshot:()=>current,layout,wheel:deltaY=>handleWorkbenchWheel(root,workspace,{target:root,deltaY,deltaX:0,deltaMode:0,preventDefault(){},stopPropagation(){}})}
 }

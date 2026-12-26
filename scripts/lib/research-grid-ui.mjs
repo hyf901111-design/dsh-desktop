@@ -664,16 +664,28 @@ export function WorkbenchAutoResizeNotice({rootRef,bounds,sessionId}) {
 export function WorkbenchToolbar({rootRef,sessionId,workspace,availableWidth,bottomOffset=20,children,...props}) {
   const previewMode=react.useSyncExternalStore(workspace?.subscribePreviewMode||(()=>()=>{}),workspace?.getPreviewMode||(()=>false),workspace?.getPreviewMode||(()=>false))
   const [bounds,setBounds]=react.useState(null)
+  const toolbar=react.useRef(null)
   react.useEffect(()=>{
     const root=rootRef.current;if(!root)return
     if(bottomOffset===20)root.setAttribute('data-workbench-toolbar-space','')
-    const measure=()=>{const r=root.getBoundingClientRect(),width=Math.min(r.width,availableWidth?availableWidth*workbenchCanvasZoom(root):r.width),panelHeight=parseFloat(root.ownerDocument.defaultView?.getComputedStyle(root.ownerDocument.documentElement).getPropertyValue('--dsh-sidebar-height')||'0')||0,next={left:r.left+width/2,bottom:Math.max(bottomOffset+panelHeight,window.innerHeight-r.bottom+bottomOffset),width:Math.max(120,width-24)};setBounds(previous=>previous&&previous.left===next.left&&previous.bottom===next.bottom&&previous.width===next.width?previous:next)}
+    const measure=()=>{const r=root.getBoundingClientRect(),width=Math.min(r.width,availableWidth?availableWidth*workbenchCanvasZoom(root):r.width),panelHeight=parseFloat(root.ownerDocument.defaultView?.getComputedStyle(root.ownerDocument.documentElement).getPropertyValue('--dsh-sidebar-height')||'0')||0,next={left:r.left+width/2,bottom:Math.max(bottomOffset+panelHeight,window.innerHeight-r.bottom+bottomOffset),width:Math.max(120,width-24)};
+      if(bottomOffset===20&&toolbar.current){
+        const height=toolbar.current.getBoundingClientRect().height
+        // The toolbar is portaled outside the zoomed canvas. Keep a 12px
+        // visual gap including the selection outline, in canvas coordinates.
+        const room=window.innerHeight-next.bottom-height-r.top-12
+        workspace?.setWorkbenchToolbarLimit?.(height>0?Math.max(0,Math.floor(room/workbenchCanvasZoom(root))):0)
+      }
+      setBounds(previous=>previous&&previous.left===next.left&&previous.bottom===next.bottom&&previous.width===next.width?previous:next)
+    }
     measure();const observer=new ResizeObserver(measure);observer.observe(root);if(root.parentElement)observer.observe(root.parentElement)
+    if(toolbar.current)observer.observe(toolbar.current)
     const panelObserver=new MutationObserver(measure);panelObserver.observe(root.ownerDocument.documentElement,{attributes:true,attributeFilter:['style']})
     window.addEventListener('resize',measure)
-    return()=>{observer.disconnect();panelObserver.disconnect();window.removeEventListener('resize',measure);if(bottomOffset===20)root.removeAttribute('data-workbench-toolbar-space')}
-  },[rootRef,availableWidth,bottomOffset])
-  return react_dom.createPortal(react_jsx_runtime.jsx('div',{...props,'data-ework-toolbar':bottomOffset===20?'':undefined,'data-ework-toolbar-owner':sessionId,'data-toolbar-overflow':bottomOffset===20&&bounds?.width<375||undefined,style:{...props.style,'--ework-toolbar-available-width':bounds?.width+'px',position:'fixed',left:bounds?.left||0,bottom:bounds?.bottom||bottomOffset,top:'auto',visibility:bounds?'visible':'hidden'},children:bottomOffset===20&&workspace?(function(){const tools=react.Children.toArray(workbenchPreviewToolbarChildren(children,previewMode)),index=tools.findIndex(c=>c.type===WorkbenchArrangeTool);tools.splice(index>=0?index+1:2,0,react_jsx_runtime.jsx(FinancialLibrary,{rootRef,workspace,sessionId},'financial-library'));return [...tools,react_jsx_runtime.jsx(WorkbenchStylePicker,{workspace},'workbench-style'),react_jsx_runtime.jsx(WorkbenchAutoResizeNotice,{rootRef,bounds,sessionId},'auto-resize-notice:'+sessionId)]})():children}),document.body)
+    root.addEventListener('ework:board-display-zoom',measure)
+    return()=>{observer.disconnect();panelObserver.disconnect();window.removeEventListener('resize',measure);root.removeEventListener('ework:board-display-zoom',measure);if(bottomOffset===20)root.removeAttribute('data-workbench-toolbar-space')}
+  },[rootRef,availableWidth,bottomOffset,workspace])
+  return react_dom.createPortal(react_jsx_runtime.jsx('div',{...props,ref:toolbar,'data-ework-toolbar':bottomOffset===20?'':undefined,'data-ework-toolbar-owner':sessionId,'data-toolbar-overflow':bottomOffset===20&&bounds?.width<375||undefined,style:{...props.style,'--ework-toolbar-available-width':bounds?.width+'px',position:'fixed',left:bounds?.left||0,bottom:bounds?.bottom||bottomOffset,top:'auto',visibility:bounds?'visible':'hidden'},children:bottomOffset===20&&workspace?(function(){const tools=react.Children.toArray(workbenchPreviewToolbarChildren(children,previewMode)),index=tools.findIndex(c=>c.type===WorkbenchArrangeTool);tools.splice(index>=0?index+1:2,0,react_jsx_runtime.jsx(FinancialLibrary,{rootRef,workspace,sessionId},'financial-library'));return [...tools,react_jsx_runtime.jsx(WorkbenchStylePicker,{workspace},'workbench-style'),react_jsx_runtime.jsx(WorkbenchAutoResizeNotice,{rootRef,bounds,sessionId},'auto-resize-notice:'+sessionId)]})():children}),document.body)
 }
 export function workbenchAvailableWidth(root,bounds,panelBounds) {
   const zoom=workbenchCanvasZoom(root)
@@ -1137,7 +1149,8 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
       }
       if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='sherlock-workbench-content-size'||!Number.isInteger(data.width)||!Number.isInteger(data.height)||data.width<1||data.width>12000||data.height<1||data.height>12000)return
       const intrinsic=data.intrinsicMetrics===true||data.intrinsicTable===true,disclosureOpen=data.disclosureOpen===true
-      if(Object.keys(data).length!==3+Number(intrinsic)+Number(disclosureOpen))return
+      const scrollableRows=data.scrollableRows===true&&data.intrinsicTable===true&&!disclosureOpen
+      if(Object.keys(data).length!==3+Number(intrinsic)+Number(disclosureOpen)+Number(scrollableRows))return
       const frame=[...root.querySelectorAll('iframe[data-research-html-artifact],iframe[data-research-workbench-webpage]')].find(f=>f.contentWindow===event.source)
       if(!frame)return
       const card=frame.closest('[data-research-node-id]'),id=card?.getAttribute('data-research-node-id'),snapshot=workspace.getSnapshot()
@@ -1153,7 +1166,7 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
         contentMeasurements.set(id,value)
         root.__eworkScrollbars?.()
         const source=pageKey?(node.containerSpec?{native:true,contentKey:JSON.stringify(node.containerSpec)}:{fileAuthorizationId:node.authorizationId}):identity
-        workspace.setWorkbenchContentHeight(id,{...source,width:node.width,height:workbenchMeasuredDimensions(node,value).height,disclosureOpen,...((pageKey||intrinsic)&&!node.preserveGenerationSize?{layoutFit:true}:{})})
+        workspace.setWorkbenchContentHeight(id,{...source,width:node.width,height:workbenchMeasuredDimensions(node,value).height,disclosureOpen,...(scrollableRows?{scrollableRows:true}:{}),...((pageKey||intrinsic)&&!node.preserveGenerationSize?{layoutFit:true}:{})})
         if(root.__eworkContentFit)root.__eworkContentFit.refit()
         else if(workspace.getWorkbenchResponsiveArrange()&&((!prior&&pageKey)||prior&&(prior.pageKey??prior.html)===(value.pageKey??value.html)&&prior.width===value.width&&Math.abs(prior.height-value.height)>1)&&Math.abs(frame.clientWidth-value.width)<=2)root.__eworkRequestResponsiveArrange?.()
       }
@@ -1223,9 +1236,11 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
     const fitNativeContents=()=>{
       if(!active||root.hasAttribute('data-grid-operation'))return
       const candidates=nodes.filter(node=>node.kind==='generated-container'&&node.containerSpec&&node.containerSpec.presentation!=='webpage'&&node.containerSpec.type!=='html'&&!['financial-widget','iframe','youtube','calendar-tool'].includes(node.containerSpec.type)&&!node.preserveGenerationSize)
+      if(!candidates.length)return
       const height=workspace.getWorkbenchResponsiveArrange()?(snapshot.canvasSize.visibleHeight||snapshot.canvasSize.height):0
       const fitKey=node=>JSON.stringify([node.width,node.containerSpec,node.containerSpec.type==='chart'?height:0])
       const unfitted=candidates.filter(node=>nativeFitted.get(node.id)!==fitKey(node))
+      if(!unfitted.length)return
       const sizes=measureWorkbenchContents(root,unfitted,height)
       for(const node of unfitted){const card=root.querySelector('[data-research-node-id="'+CSS.escape(node.id)+'"]');if(!card||Math.abs(card.getBoundingClientRect().width/workbenchCanvasZoom(root)-node.width)>2)continue;const key=fitKey(node);const size=['code','form'].includes(node.containerSpec.type)?researchOptimalDimensions({...node,width:0,height:0}):sizes.get(node.id);if(size){nativeFitted.set(node.id,key);workspace.setWorkbenchContentHeight(node.id,{native:true,contentKey:JSON.stringify(node.containerSpec),width:node.width,height:size.height,layoutFit:true})}}
     }

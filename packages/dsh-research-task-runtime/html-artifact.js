@@ -570,7 +570,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       // Metrics are a bounded scrolling grid. Its visible clipping edge is not
       // the natural height of its rows. Max-content tracks keep these tile
       // boxes intrinsic even when the user has made the card too short.
-      let intrinsicMetrics = false, intrinsicTable = false;
+      let intrinsicMetrics = false, intrinsicTable = false, scrollableRows = false;
       if (workbench && document.body.dataset.sherlockMarket === 'metrics') {
         const grid = document.body.querySelector('.market-metrics');
         const tiles = Array.from(grid?.children ?? []).filter(visible).map(el => el.getBoundingClientRect());
@@ -615,6 +615,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             return pixels(s.marginTop)+(element.hasAttribute('data-row-reader')?0:pixels(s.marginBottom));
           };
           const rows=Array.from(table.querySelectorAll('tbody tr')).filter(visible);
+          // Only an actual, visible row viewport can trade a few rows for
+          // clearance above the canvas toolbar. Never clip a linked chart,
+          // a long custom page, an expanded inspector or a bare HTML table.
+          const pageSize=Number(document.querySelector('.terminal-table-pagination select')?.value);
+          scrollableRows=visible(wrap)&&rows.length>=8&&rows.length<=25&&(!pageSize||pageSize<=25)&&
+            !table.querySelector('colgroup')&&
+            ['auto','scroll'].includes(getComputedStyle(wrap).overflowY);
           // Ignore row padding distributed to fill a manually resized
           // viewport. Arrange must not turn that padding into extra rows.
           const natural=Number(wrap.dataset.readerNatural);
@@ -804,10 +811,11 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         const hasOpenDetails = scope => Array.from(scope.querySelectorAll('details[open]')).some(element => visible(element) && element.getClientRects().length > 0)
         const analysis = document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot
         const disclosureOpen = hasOpenDetails(document) || !!analysis && hasOpenDetails(analysis)
-        const naturalHeight = Math.min(12000, Math.ceil(bottom)), intrinsicKey = viewportWidth + ':' + naturalHeight + ':' + intrinsicMetrics + ':' + intrinsicTable + ':' + disclosureOpen
+        scrollableRows=scrollableRows&&intrinsicTable&&!intrinsicMetrics&&!disclosureOpen
+        const naturalHeight = Math.min(12000, Math.ceil(bottom)), intrinsicKey = viewportWidth + ':' + naturalHeight + ':' + intrinsicMetrics + ':' + intrinsicTable + ':' + disclosureOpen + ':' + scrollableRows
         if (intrinsicKey !== previousIntrinsic) {
           previousIntrinsic = intrinsicKey
-          parent.postMessage({ type: 'sherlock-workbench-content-size', width: Math.min(2400, viewportWidth), height: naturalHeight, ...(intrinsicMetrics ? { intrinsicMetrics: true } : intrinsicTable ? { intrinsicTable: true } : {}), ...(disclosureOpen ? { disclosureOpen: true } : {}) }, '*')
+          parent.postMessage({ type: 'sherlock-workbench-content-size', width: Math.min(2400, viewportWidth), height: naturalHeight, ...(intrinsicMetrics ? { intrinsicMetrics: true } : intrinsicTable ? { intrinsicTable: true } : {}), ...(disclosureOpen ? { disclosureOpen: true } : {}), ...(scrollableRows ? { scrollableRows: true } : {}) }, '*')
         }
       }
       if (reports < 6 && key !== previous) {
@@ -1170,14 +1178,15 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
       if (data.type === 'sherlock-source-request' && Object.keys(data).length === 2 && typeof data.url === 'string' && data.url.length <= 8192) { parent.postMessage({ type: data.type, url: data.url }, '*'); return }
     }
     if (!standalone && event.source === frame.contentWindow && data && typeof data === 'object' && !Array.isArray(data) &&
-        Object.keys(data).length === 3 + (data.type === 'sherlock-workbench-content-size' ? Number(data.intrinsicMetrics === true || data.intrinsicTable === true) + Number(data.disclosureOpen === true) : 0) && Object.hasOwn(data, 'type') && Object.hasOwn(data, 'width') && Object.hasOwn(data, 'height') &&
+        Object.keys(data).length === 3 + (data.type === 'sherlock-workbench-content-size' ? Number(data.intrinsicMetrics === true || data.intrinsicTable === true) + Number(data.disclosureOpen === true) +
+          Number(data.scrollableRows === true && data.intrinsicTable === true && !data.disclosureOpen) : 0) && Object.hasOwn(data, 'type') && Object.hasOwn(data, 'width') && Object.hasOwn(data, 'height') &&
         ['sherlock-content-size', 'sherlock-workbench-content-size'].includes(data.type) && Number.isInteger(data.width) && Number.isInteger(data.height) &&
         data.width >= 1 && data.width <= 2400 && data.height >= 1 && data.height <= 12000) {
-      const key = data.width + ':' + data.height + ':' + (data.intrinsicMetrics === true) + ':' + (data.intrinsicTable === true) + ':' + (data.disclosureOpen === true)
+      const key = data.width + ':' + data.height + ':' + (data.intrinsicMetrics === true) + ':' + (data.intrinsicTable === true) + ':' + (data.disclosureOpen === true) + ':' + (data.scrollableRows === true)
       if (data.type === 'sherlock-workbench-content-size') {
         if (key !== previousIntrinsicSize) {
           previousIntrinsicSize = key
-          parent.postMessage({ type: data.type, width: data.width, height: data.height, ...(data.intrinsicMetrics === true ? { intrinsicMetrics: true } : data.intrinsicTable === true ? { intrinsicTable: true } : {}), ...(data.disclosureOpen === true ? { disclosureOpen: true } : {}) }, '*')
+          parent.postMessage({ type: data.type, width: data.width, height: data.height, ...(data.intrinsicMetrics === true ? { intrinsicMetrics: true } : data.intrinsicTable === true ? { intrinsicTable: true } : {}), ...(data.disclosureOpen === true ? { disclosureOpen: true } : {}), ...(data.scrollableRows === true ? { scrollableRows: true } : {}) }, '*')
         }
         return
       }

@@ -155,6 +155,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
     setWorkbenchStyle,
     getWorkbenchCells:()=>workbenchGrid.get(),
     getWorkbenchVisibleCells:()=>workbenchGrid.visible(),
+    setWorkbenchToolbarLimit(height){if(workbenchGrid.toolbarLimit(height))update({},false)},
     setWorkbenchContentHeight(id,value){if(workbenchGrid.contentHeight(id,value)){update({},false);return true}return false},
     getWorkbenchDocument:()=>workbenchGrid.document(snapshot),
     initializeWorkbenchDocument(canvas){
