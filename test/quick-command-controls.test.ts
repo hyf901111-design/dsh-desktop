@@ -272,6 +272,59 @@ it('compares the full filter and keyword ending before assigning the selected ta
   }
 })
 
+it('keeps a spliced search attached to the entire destination, field and spoken term',()=>{
+  const choices=[
+    ['帮我在插件中心的分类里选应用，然后把检索词改成排期','plugin','category','apps','排期'],
+    ['直接去定时任务，状态设为已暂停，搜月末','scheduled','status','paused','月末'],
+    ['麻烦筛下已完成的，然后搜质检',undefined,'status','completed','质检'],
+    ['你在状态那儿筛已开启，再搜一下外出呗',undefined,'status','enabled','外出'],
+    ['把分类改成插件，再把列表搜成月历吧',undefined,'category','plugins','月历'],
+    ['把分类改成技能，再把列表搜成咖啡吧',undefined,'category','skills','咖啡吧'],
+  ] as const
+  for(const [text,go,field,value,query] of choices){
+    const peer=text.replace('，','').replace('搜成','收成')
+    for(const [raw,local] of [[text,peer],[peer,text]] as const){
+      const found=choiceSequence(raw,local)
+      expect(found?.go,text).toBe(go)
+      expect(found,text).toMatchObject({change:{field,value},query})
+    }
+    for(const other of [undefined,text+'稍后',text+'然后点第一项',text+'，先不要动',text.replace(query,'北区'),
+      text.replace((interfaceFields[field] as Record<string,string>)[value]!,'全部'),text.replace('列表搜','消息搜').replace('检索词','标题').replace(/搜(?!成)/u,'发送')]){
+      if(other===text)continue
+      let result
+      try{result=choiceSequence(text,other)}catch{}
+      expect(result,other).toBeFalsy()
+    }
+  }
+  const a='你把分类改成技能，再把列表搜成复盘吧'
+  expect(choiceSequence(a,a.replace('，',' ，'))?.query).toBe('复盘')
+  expect(()=>choiceSequence(a,a.slice(0,-1))).toThrow()
+})
+
+it('associates an urgent list keyword with a single attached input, without consuming more actions',()=>{
+  const literal='月度明细'
+  const now='立刻把检索词改成'+literal
+  const first='我要看到搜索结果，'+now
+  for(const raw of [first,now,'马上把关键词设成'+literal]){
+    expect(listBatch(raw,raw.replace('，',''),tasks)?.steps).toEqual([{field:'search',value:literal}])
+    for(const bad of [raw+'，然后发送',raw+'先等一等',raw.replace(literal,'季度'),raw+'吗',raw+'之后再说'])
+      expect(()=>listBatch(raw,bad,tasks),bad).toThrow()
+  }
+  expect(()=>listBatch(first,first,{...tasks,busy:true})).toThrow()
+})
+
+it('pairs the reset with the named filter and clears only a spoken search input',()=>{
+  const change='帮我把任务状态筛选改成全部，顺便清掉搜索框里的字'
+  expect(listBatch(change,change.replace('，',''),tasks)?.steps).toEqual([{field:'status',value:'all'},{field:'search',value:''}])
+  expect(()=>listBatch(change,change.replace('全部','已暂停'),tasks)).toThrow()
+  const empty='搜索框里那几个字都给我清一下吧'
+  const read=(text:string,peer?:string,view=tasks)=>checkedSearch(text,peer,view,()=>undefined)
+  expect(read(empty,empty+'？')).toEqual([{field:'search',value:''}])
+  for(const bad of [undefined,empty+'等下',empty+'再删掉',empty.replace('搜索框','输入框'),empty.replace('清一下','留着')])
+    expect(()=>read(empty,bad)).toThrow()
+  expect(()=>read(empty,empty,{...tasks,busy:true})).toThrow()
+})
+
 it('keeps list search closings outside the keyword only after a complete agreeing filter',()=>{
   const a='你把状态改成已暂停，再在列表里搜一下东区就行'
   const b=a.replace('，','')

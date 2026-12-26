@@ -240,7 +240,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // Reserve the whole request when a later clause has this shape.
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
-  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?)[，,]?){0,5}/u,'')
+  const action = prefix.replace(/^(?:(?:你|您|我想要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|直接)[，,]?){0,5}/u,'')
   const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
@@ -252,7 +252,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
     if(lookup)return checkedPageQuery({go:'plugin', change:lookup.change},lookup.query,true)
   }
   const body = owner[3]!.replace(/^(?:[啊呀嘛]|[，,。]|的|里(?:面)?|在|那(?=状态|分类|类型)){0,4}/u,'')
-  const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|[这那]?一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
+  const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:里面?|中|内)?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|[这那]?一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
   if (!match) return
   const [, role, label, place] = match
   if (!label || place === undefined) return
@@ -499,20 +499,22 @@ function pickedTabSearch(phrase: string) {
   const operation = scope ?? /^(.{3,42}?)[，,]?(然后|接着)?([再在])(把(?:这个|当前)?列表)(搜成|收成)(.+)$/u.exec(phrase)
   if (!operation) return
   const [,lead,link,at,list,verb,term] = operation
-  const prefix = lead!.replace(/^(快点?)[！!]/u,'$1')
+  const prefix = lead!.trimEnd().replace(/^(快点?)[！!]/u,'$1')
   const assignment = assignedTab(prefix)
   if (assignment === undefined) return
-  if (!assignment || !validTabTerm(term!) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
+  const query=spokenSearchEnd(term!)
+  if (!assignment || !validTabTerm(query,true) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
     return {blocked:true} as const
   const key = ['pick',prefix.replace(/[，,]/gu,''),link,list,verb!.replace(/^收/u,'搜'),term].join('|')
   const alias = (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
-  return {blocked:false,key,alias,change:assignment.change,query:term!,report:undefined,go:undefined} as const
+  return {blocked:false,key,alias,change:assignment.change,query,report:undefined,go:undefined} as const
 }
 
 const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
 const deferredQuery = /撤|先(?:停|不|等|缓|放)|等(?:一?等|我|一?会)|停一?停|缓一?缓|且慢|待会|之前|以前|如果|的话|照旧|保持|不变|这句话|问问|只是|没说完|有没|了没|可以不|[算停]了|不对|说错|改天|暂时|过[两几些]天|打住|稍后|不用|不改|好不好|行不行/u
-function validTabTerm(term: string) {
-  return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(term) && !commentary.test(term) &&
+function validTabTerm(term: string,spoken=false) {
+  const commandWords = spoken && searchWordEnding.test(term) ? term.slice(0,-1) : term
+  return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(commandWords) && !commentary.test(term) &&
     !/^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
 }
 

@@ -286,7 +286,7 @@ function splitRequirements(text: string, surface: string) {
 function replacement(raw: string) {
   if (raw.length > 110) return
   const words = raw.trim().replace(/[。！!]$/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '')
-  const match = /^(?:(?:请你?|麻烦你?|帮我|替我|给我|再|就|先|接着|然后)[，,]?){0,4}(?:把|将)?(?:(?:当前|现在|这个|这里)的?)?(?:搜索词|关键[词字]|检索词|(?:搜索|检索)(?:框|栏)(?:里?的(?:内容|文字|字))?)(?:改[成为]|换成|设(?:置)?[成为]|填入|填上)[：:]?(.+)$/u.exec(words)
+  const match = /^(?:我(?:想|要)(?:看到|看下)搜索结果[，,]?)?(?:(?:请你?|麻烦你?|帮我|替我|给我|再|就|先|接着|然后|立刻|赶紧|马上)[，,]?){0,4}(?:把|将)?(?:(?:当前|现在|这个|这里)的?)?(?:搜索词|关键[词字]|检索词|(?:搜索|检索)(?:框|栏)(?:里?的(?:内容|文字|字))?)(?:改[成为]|换成|设(?:置)?[成为]|填入|填上)[：:]?(.+)$/u.exec(words)
   if (!match) return
   return replacementTerm(match[1]!)
 }
@@ -487,7 +487,8 @@ function scopedReset(text:string, surface:string): Atom[] | undefined {
   const last = resetLast.exec(body)
   const part = last?.[1] ?? resetFirst.exec(body)?.[1]
   if (!part) return
-  const field = part.replace(/^((?:任务)?(?:状态|类型)|分类|类别)(?:筛选?[成为]|选(?![项择中到回]))/u, '$1设为')
+  const field = part.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选(?=改[成为]|换成|设(?:置)?[成为])/u,'$1')
+    .replace(/^((?:任务)?(?:状态|类型)|分类|类别)(?:筛选?[成为]|选(?![项择中到回]))/u, '$1设为')
   const pick=literalListSwitch(field,surface)
   const facet:Atom|undefined=pick?.field==='category'||pick?.field==='status' ?
     {cell:{field:pick.field,id:pick.value},exact:true} : option(field,surface)
@@ -602,7 +603,7 @@ export function taskLookup(raw: string) {
        /不|几|数[目量]|总共|有没|剩[余下]|还剩|哪些|结果|还是|或者|等下|个数|状态|能否|是否|什么|怎么|现在|先|以前|最后|再查|刚才|我想|原来|已经|取消|别动|开关|说说|关掉|重来/u.test(query))return false
     return {status,query}
   }
-  const listing = filteredTasks.exec(words)
+  const listing = filteredTasks.exec(words) ?? /^(?:[你您]?在(?:任务)?状态(?:那儿|那里|里面?|中)|(?:任务)?状态|(?=筛))(?:筛选?|选中)(?:一下|下)?(已开启|已完成|已暂停|全部)的?(?=[，,]?(?:然后|接着|再))/u.exec(words)
   const head = listing ?? wantedTasks.exec(words)
   if (!head) return
   const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|帮我|给我|替我){0,5}/u,'')
