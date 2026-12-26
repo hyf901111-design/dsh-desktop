@@ -17,7 +17,7 @@ import { fundCloseScope } from './workbench-fund-close.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialDownloadContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialObservationContext, initialDownloadContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -708,6 +708,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         if(tabs)return tabs
         const downloads=initialDownloadContext(request,tools,human.text,views)
         if(downloads)return downloads
+        const observation=initialObservationContext(request,tools,human.text,views)
+        if(observation)return observation
         if(!views.length&&note){
           const journal=journalDiscoveryContext(request,tools,human.text)
           if(journal)return journal

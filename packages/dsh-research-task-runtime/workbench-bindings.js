@@ -1704,6 +1704,60 @@ function directBindingTools(tools,views,paged=false){
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
+// A known observation query still needs a coverage decision and good
+// titles. Offer a small creation schema alongside the ordinary escape to
+// the catalogue. Never issue a query or infer results from this offer.
+export function initialObservationContext(request,tools,raw,views){
+ if(views.length!==1||views[0].separate||!eligibleText(raw,true)||raw.length>360||
+    extraDelivery.test(raw)||explicitCards.test(raw)||separateReadings(raw)||
+    /页签|标签页|独立|多[屏页图栏]|叠加|两[页栏]|上下[方排]|分组|分区|通知|地图|提醒|分布|报告|方案|摘要|建议|文字|公式|二次计算|推送给|对比图|雷达|占比|数量|批量|警报|预警|图片|视频|链接到|保存到|先查|先看|确认后|核对后|暂缓|等我|仅供/u.test(raw))return
+ const [view]=views
+ const source=view.publicData
+ if(!source||view.type!=='market'||source.profile!==view.id||!source.requests?.length||
+    !['met-hourly','github-repositories'].includes(view.id))return
+ const reading=panelComposition(view,raw)
+ if(reading?.first!=='composed'||reading.tabs)return
+ const rows=reading.rows
+ let scope
+ if(view.id==='met-hourly'){
+  if(rows.length!==1||rows[0]!=='where'||!source.locations?.length||
+     source.locations.length!==source.requests.length||source.requests.some(r=>r.source!=='met-weather')||
+     !reading.rules||reading.rules.join!=='all'||requestsWindow(raw)||/[（(]/u.test(raw)||
+     /最多|最少|平均|汇总|季节|温差|预测值|必须|极值|分段统计|按月|分位|[\d一二三四五六七八九十]+\s*(?:月|日|点钟)/u.test(raw))return
+  const {weatherPair,rows:tests}=reading.rules
+  if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
+     !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
+  const fields=new Set(tests.map(r=>r.a[0]))
+  if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
+     !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
+  if(fields.has('气温')){
+   const limits=tests.filter(r=>r.a[0]==='气温')
+   if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
+  }else if(fields.has('风速')){
+   if(tests.length!==2||!tests.some(r=>r.a[0]==='风速'&&['lt','lte'].includes(r.op)&&r.b>=0))return
+  }else if(tests.length!==1)return
+  scope=hourlyAdvice(raw,view,reading.rules)
+ }else{
+  if(source.requests.length<2||!['age','age: recent'].includes(rows[0])||
+     extendedProject.test(raw.replace(/提交推送/gu,'推送'))||/最新提交|频率|活跃度评分|通知|分支|作者|拉取请求|评论|更新次数|提交量|活跃天数|差异|风险|关注者|\b(?:prs?|spdx|watchers?)\b/iu.test(raw)||
+     /stars?|星标|关注度/iu.test(raw)&&!rows.some(r=>r.startsWith('rank:')))return
+  try{
+   const ids=source.requests.map(r=>r.source==='github-repo'&&JSON.parse(r.parameters_json).repo)
+   if(new Set(ids).size!==ids.length||!ids.every(id=>id&&raw.includes(id))||
+      (raw.match(/\//gu)?.length??0)!==ids.length)return
+  }catch{return}
+  scope='按 GitHub 的 pushed_at 比较最近推送和相隔天数，核对仓库全名、Stars 和官方链接。不能据此推断提交次数、发布时间或活动频率。'
+ }
+ const choice=scope&&directBindingTools(tools,views)
+ if(!choice)return
+ const [create,catalog]=choice
+ return {...request,tools:[{...create,description:'创建这一个联动组件，按用户的判断目标命名，宿主并发取数并核验完整性。'},catalog],
+  system:[request.system,view.description,scope,
+   '逐项核对范围。若全覆盖，一句话说清首屏能判断什么，直接调用 research_workbench_create。按需求写短标题，只交一个 type="market"、binding="'+view.id+'"、layout="wide" 的面板。无需预查、写代码或复制数据。',
+   '数据和刷新状态以实际回执为准。若还有任何指标、要求、来源或样式没有覆盖，先调用 research_workbench_source_catalog 恢复完整规划。'
+  ].filter(Boolean).join('\n')}
+}
+
 // The host owns one grouped comparison and the period boundaries. An
 // explicit coverage target must fit the resolved set. Keep a path back
 // to the full catalog for any additional metric or presentation.
