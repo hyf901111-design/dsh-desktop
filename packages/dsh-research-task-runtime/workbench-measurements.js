@@ -336,9 +336,22 @@ export function assertObservationProgress(prior,next){
  checkDatedProgress(prior,next)
  const a=prior.exploration,b=next.exploration
  if(!a||!b)return
- if(b.published&&a.published)
-  check(b.published.length===a.published.length&&b.published.every((t,i)=>seconds(t)>=seconds(a.published[i]))&&next.rows[0][0]>=prior.rows[0][0],
-   '本次发布或有效时刻较早，已保留较新的预报。')
+ if(b.published&&a.published){
+  check(Array.isArray(a.published)&&Array.isArray(b.published)&&b.published.length===a.published.length&&
+    a.published.every(isoTime)&&b.published.every(isoTime),'无法核对各地的预报发布时间，已保留上次数据。')
+  const behind=b.published.findIndex((t,i)=>seconds(t)<seconds(a.published[i]))
+  if(behind>=0){
+   const city=b.labels?.[behind],zone=b.zone==='北京时间'?'北京时间':'UTC'
+   const name=typeof city==='string'&&/^[\p{L}\d ·.()-]{1,24}$/u.test(city)?city:'第 '+(behind+1)+' 个地点'
+   const stamp=value=>new Date(seconds(value)+(zone==='北京时间'?28800000:0)).toISOString().slice(0,19).replace('T',' ')
+   // Two issuances within the same displayed minute are distinct. Never
+   // replace one location or splice periods from a different edition.
+   const detail=name+'的预报发布较早（'+zone+'）。本次 '+stamp(b.published[behind])+'，已保存 '+stamp(a.published[behind])+'。已保留整组预报。'
+   throw Object.assign(Error(detail),{refreshIssue:'older-forecast'})
+  }
+  if(!(next.rows[0][0]>=prior.rows[0][0]))
+   throw Object.assign(Error('本次预报的有效时段较早，已保留整组预报。'),{refreshIssue:'older-forecast'})
+ }
  if(b.windowEnd&&a.windowEnd)
   check(seconds(b.windowEnd)>=seconds(a.windowEnd),'本次查询窗口较早，已保留较新的记录。')
  if(b.through&&a.through)check(b.through>=a.through,'统计截止日早于上次，已保留较新的统计。')

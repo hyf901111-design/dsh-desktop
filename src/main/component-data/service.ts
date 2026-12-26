@@ -93,7 +93,7 @@ export async function createComponentDataService(options:{file:string;integratio
    const rows=records.filter(row=>row.ownerAccountId===options.owner()),sessions=new Set(rows.map(row=>row.sessionId))
    for(const sessionId of sessions)options.onStatusChange?.(sessionId,rows.filter(row=>row.sessionId===sessionId).map(row=>{
     const names=[...new Set(row.requests.map(request=>request.sourceName?.trim()).filter((name):name is string=>Boolean(name)))],selected=row.sources?.find(source=>source.id===row.sourceId)?.name?.trim()
-    return {nodeId:row.nodeId,status:row.status,failures:row.failures,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,...closeSchedule(row.mapping),sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
+    return {nodeId:row.nodeId,status:row.status,...(row.refreshIssue==='older-forecast'?{refreshIssue:row.refreshIssue}:{}),failures:row.failures,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,...closeSchedule(row.mapping),sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
    }))
   },
   load:async()=>{try{return JSON.parse(await readFile(options.file,'utf8'))}catch(error:any){if(error.code==='ENOENT')return [];throw error}},

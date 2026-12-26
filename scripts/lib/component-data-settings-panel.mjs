@@ -21,7 +21,8 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
    ...(!scheduled&&{second:'2-digit'}),...(marketClose&&{timeZone:'Asia/Shanghai'}),hourCycle:'h23'
   })
  }
- const label={idle:'已就绪',paused:'已暂停',refreshing:'正在取数',success:'已更新',unchanged:'数据无变化',error:'更新失败，保留上次数据'}
+ const priorForecast=binding?.refreshIssue==='older-forecast'||binding?.error==='本次发布或有效时刻较早，已保留较新的预报。'
+ const label={idle:'已就绪',paused:'已暂停',refreshing:'正在取数',success:'已更新',unchanged:'数据无变化',error:priorForecast?'来源返回较早的预报':'更新失败，保留上次数据'}
  const key=e=>{
   e.stopPropagation()
   if(e.key==='Escape'){e.preventDefault();onClose();return}
