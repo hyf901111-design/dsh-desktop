@@ -184,7 +184,7 @@ export function AssistantMemorySettings({ back, backLabel = '返回设置', ...p
   </Modal>
 }
 
-const groupExamples = [
+const groupExamples: [string, string][] = [
   ['会议纪要', '整理会议纪要时，先列结论，再按负责人和截止日期列出待办。'],
   ['项目进展', '汇报项目进展时，按已完成、待解决和下一步来写。'],
   ['数据引用', '引用数据时，请注明统计日期、单位和来源。'],
