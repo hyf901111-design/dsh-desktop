@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261226-02",
+  "branch": "codex/integration/20261226-02",
+  "baseMainCommit": "0e389948ca66484a86174caf156b141b934b1fe6",
+  "expectedMainCommit": "0e389948ca66484a86174caf156b141b934b1fe6",
+  "createdAt": "2026-12-26T05:32:17.823Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达餐厅与剧院顶视图配置和按场景显示",
+        "branch": "codex/feat/venue-admin-20261226",
+        "baseCommit": "c699fd6f49adb5f7c0c3016e6a2f015a4d96dcfd",
+        "tipCommit": "d5a10355c2763a69f0b45c0332ecb36e2122ae34",
+        "commits": [
+          {
+            "commit": "7420a0ffe3feee298e5c9e1754340aad79a145e5",
+            "parents": [
+              "c699fd6f49adb5f7c0c3016e6a2f015a4d96dcfd"
+            ],
+            "subject": "按办公区为麦当劳与方达剧院增加顶视图排座和独立名单，切换场景时重验成员"
+          },
+          {
+            "commit": "d5a10355c2763a69f0b45c0332ecb36e2122ae34",
+            "parents": [
+              "7420a0ffe3feee298e5c9e1754340aad79a145e5"
+            ],
+            "subject": "为三场景切换验收补充渲染超时诊断，兼容后台名单复检"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/floors.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/seating.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/seating.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-digital-office-admin.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/digital-office.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/DigitalOffice.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/OfficePlan.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/VenuePlan.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/office.css"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/digital-office.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-venue-seating.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "管理台生产打包通过，初始办公区与三场景共用编辑器",
+            "verifiedCommit": "d5a10355c2763a69f0b45c0332ecb36e2122ae34",
+            "completedAt": "2026-12-26T05:32:15.641Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "临时 D1 验证权限、跨场景排座、旧版保存、切区、失效成员和并发冲突",
+            "verifiedCommit": "d5a10355c2763a69f0b45c0332ecb36e2122ae34",
+            "completedAt": "2026-12-26T05:32:15.641Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "三场景 115 个可排座位置分别与三维模型、默认座序和分配结果一致",
+            "verifiedCommit": "d5a10355c2763a69f0b45c0332ecb36e2122ae34",
+            "completedAt": "2026-12-26T05:32:15.641Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本地模拟组织在 Chrome 完成麦当劳和方达剧院排座、名单切换、保存、回读、深色、390 像素全图与放大测试。沙箱客户端验证三场景切换及受限名单。"
+        },
+        "acceptanceCriteria": [
+          "三个场景共用办公区与编辑器，分别管理工位、餐位或观众席",
+          "默认名单跟随办公室，可单独选择全部可用或指定成员",
+          "切场景时更新名单，普通通讯录与旧办公室保持兼容"
+        ],
+        "risks": [
+          "已发布的旧客户端不会读取新增场景名单。剧院留出第三排第五座用于现场观影。"
+        ],
+        "generatedAt": "2026-12-26T05:32:15.641Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "admin:build"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-digital-office-admin.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-seating.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
