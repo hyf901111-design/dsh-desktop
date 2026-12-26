@@ -41,6 +41,64 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     return {observed,reader,quote,companies}
   }
 
+  it.runIf(process.env.EWORK_VERIFY_FUND_CLOSE)('keeps a real closing comparison aligned and its disclosure inside the card',async()=>{
+    const {request,rows:events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_CLOSE,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {observedFundClose}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const reads=events.filter(e=>e.type==='tool/call')
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas:reads.map(e=>e.data)})
+    const bar=observed.find(o=>o.args.api_name==='fund_daily')
+    const {view}=observedFundClose(request,observed,bar.tool,new Date(bar.response.receivedAt))
+    const data=view.artifact,reading=panelComposition(view,request)
+    expect(reading.rows).toEqual(['matrix: 1=bar 2=value 3=value'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const rows=host.locator('.field-row')
+      const date=host.locator('.source-period')
+      const named=key=>host.locator('[data-key="'+key+'"]')
+      expect(await date.textContent()).toBe(data.asOf)
+      expect(await rows.count()).toBe(data.rows.length)
+      const names=()=>rows.locator('.field-object .hint').allTextContents()
+      const order=()=>data.rows.map(r=>r[4])
+      expect(await names()).toEqual(order())
+      await named('sort-1').click()
+      expect(await names()).toEqual(order().reverse())
+      await named('sort-2').click()
+      expect(await names()).toEqual([...data.rows].sort((a,b)=>b[2]-a[2]).map(r=>r[4]))
+      await named('sort-1').click()
+      for(const w of width>500?[486,730,1100]:[228,410]){
+        await page.setViewportSize({width:w,height:570})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        const height=await page.evaluate(()=>window.latestReadingSize.height)
+        await page.setViewportSize({width:w,height})
+        const grid=host.locator('.quote-columns .column-scroll')
+        await expect.poll(()=>grid.evaluate(scroll=>Math.abs(scroll.getBoundingClientRect().bottom-innerHeight))).toBeLessThan(14)
+        expect(await grid.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+        expect(await grid.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1)
+        const rightEdges=await rows.evaluateAll(rs=>rs.map(row=>[...row.querySelectorAll('.field-raw')].map(v=>v.getBoundingClientRect().right)))
+        for(const xs of rightEdges)for(const [i,x]of xs.entries())expect(Math.abs(x-rightEdges[0][i])).toBeLessThan(1)
+        await rows.last().click()
+        const detail=host.locator('.field-receipt')
+        expect(await detail.textContent()).toContain(data.rows.at(-1).at(-1))
+        await expect.poll(()=>grid.evaluate(scroll=>{
+          const rect=s=>scroll.querySelector(s).getBoundingClientRect()
+          return scroll.scrollWidth<=scroll.clientWidth+1&&scroll.getBoundingClientRect().top>=0&&
+            rect('.field-row[aria-expanded=true]').top>=rect('.field-head').bottom-1&&
+            rect('.field-receipt').bottom<=innerHeight+1&&window.scrollY===0
+        })).toBe(true)
+        expect((await date.boundingBox()).y).toBeGreaterThanOrEqual(0)
+        await rows.last().click()
+        await expect.poll(()=>grid.evaluate(scroll=>scroll.scrollTop)).toBe(0)
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize.height)).toBe(height)
+      }
+      await named('angle-rank').click()
+      expect(await host.locator('button.row').count()).toBe(data.rows.length)
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_REBOUND)('binds one current ranking when high and low are inspection fields',async()=>{
     const {request,events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_REBOUND,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

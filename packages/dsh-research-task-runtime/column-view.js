@@ -70,6 +70,57 @@ export const columnStyle=`
  .field-head button,.field-object,.field-value,.field-head>span{padding-inline:3px;font-size:12px}
  .column-view:not(.two) .field-row{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.column-view.quote-columns .field-object>.hint{display:block;padding-inline-start:13px;font-size:11px;font-weight:400}
+.column-view.quote-columns .field-row,.column-view.quote-columns .field-head{
+ grid-template-columns:minmax(167px,1.45fr) minmax(92px,1.85fr) repeat(2,minmax(66px,1fr))
+}
+.column-view.quote-columns .field-head{align-items:center;min-height:33px}
+.column-view.quote-columns .field-head button{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:5px}
+.column-view.quote-columns .field-value{justify-content:center}
+.column-view.quote-columns .change-up{color:color-mix(in srgb,var(--sherlock-price-up,var(--sherlock-market-positive,#d32f34)) 64%,var(--sherlock-text))}
+.column-view.quote-columns .change-down{color:color-mix(in srgb,var(--sherlock-price-down,var(--sherlock-market-negative,#00825c)) 64%,var(--sherlock-text))}
+.column-view.quote-columns .field-meter{height:6px;background:var(--soft)}
+.column-view.quote-columns .field-meter .axis-mark{top:-1px;height:8px}
+.column-view.quote-columns .field-object{line-height:1.5}
+.column-view.quote-columns .field-receipt{background:var(--soft);align-content:center;padding:10px 9px}
+@container (min-width:552px){
+ .column-view.quote-columns .field-row,.column-view.quote-columns .field-head{grid-template-columns:minmax(167px,1.4fr) minmax(130px,2fr) repeat(2,minmax(78px,1fr))}
+ .column-view.quote-columns .field-value.bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) var(--number-width);gap:9px;padding-block:7px}
+ .column-view.quote-columns .bar .field-meter{align-self:center;grid-column:1;grid-row:1;margin-block:0}
+ .column-view.quote-columns .bar b{grid-column:2;align-self:center}
+}
+@container (max-width:465px){
+ .column-view.quote-columns .field-head,.column-view.quote-columns .field-row,.column-view.quote-columns:not(.two) .field-row{
+  display:grid;grid-template-columns:minmax(0,1.15fr) repeat(2,minmax(0,1fr));padding:0;gap:0
+ }
+ .column-view.quote-columns .field-head>span,.column-view.quote-columns .field-short{display:none}
+ .column-view.quote-columns .field-head button{flex-wrap:wrap;gap:0 3px;padding:4px;text-align:right;line-height:1.35;align-items:baseline}
+ .column-view.quote-columns .field-head small{display:inline}
+ .column-view.quote-columns .field-row .field-object{grid-column:1/-1;display:flex;flex-direction:row;align-items:baseline;justify-content:flex-start;padding:8px 4px 2px}
+ .column-view.quote-columns .field-object>.hint{margin-left:auto;padding-left:5px;text-align:right;white-space:nowrap}
+ .column-view.quote-columns .field-value{padding:4px 4px 8px;justify-content:flex-start;text-align:right;gap:3px}
+ .column-view.quote-columns .field-value b{align-self:flex-end}
+ .column-view.quote-columns .field-meter{margin:2px 0 0}
+}
+@container (max-width:264px){
+ .column-view.quote-columns .field-head button{flex-direction:column;align-items:flex-end;justify-content:flex-start;min-height:39px}
+ .column-view.quote-columns .field-head button span{font-size:11px}
+ .column-view.quote-columns .field-value b{font-size:12px}
+}
+/* Keep six related raw fields in complete rows, including in narrow cards. */
+.column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+@container (min-width:924px){
+ .column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@container (max-width:464px){
+ .column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 9px}
+}
+@container (max-width:465px){
+ .column-view.quote-columns .field-receipt{padding:6px 5px;font-size:12px;line-height:1.35}
+ .column-view.quote-columns .field-receipt>div{grid-row:span 2;display:grid;grid-template-rows:subgrid;row-gap:1px}
+ .column-view.quote-columns .field-receipt dt{align-self:end;font-size:11px}
+}
+
 `
 
 // Keep original column ordinals across a change of sort order. A text
@@ -130,7 +181,7 @@ export function editColumns(p,all,visible,replace,{el,btn,pick,named}){
  }
 }
 
-export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,sort,ascending,data,inspect,expanded}){
+export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,person,active,sort,ascending,data,inspect,expanded}){
  const group=el(slot,'div','column-view'+(shown.length===2?' two':shown.length>3?' many':''))
  group.style.setProperty('--count',String(shown.length))
  group.style.setProperty('--mobile',shown.length===4?'2':'3')
@@ -142,12 +193,29 @@ export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,
   const digits=Number.isInteger(n)?n.toLocaleString('zh-CN'):String(n)
   return digits+(m.unit==='%'?m.unit:m.unit?' '+m.unit:'')
  }
+ // Identify price/turnover lists by their fields, independent of
+ // source and title. Custom column arrangements retain their own marks.
+ const symbol=data.columns.findIndex(s=>/^(?:证券|产品|股票|基金)代码$/u.test(s))
+ const prices=symbol>0&&shown.length===3&&shown[0].kind==='bar'&&
+  /成交[额金]/u.test(shown[0].m.name)&&shown[0].m.unit==='亿元'&&
+  shown[1].m.unit==='%'&&/涨跌幅/u.test(shown[1].m.name)&&/收盘价|最新价/u.test(shown[2].m.name)&&
+  shown.slice(1).every(c=>c.kind==='value')&&data.rows.every(r=>/^\d{6}\.(?:SH|SZ)$/u.test(r[symbol]))
  const format=(m,i)=>{
   const raw=data.rows[i][m.column],n=value(m,i)
   if(!Number.isFinite(n))return '—'
+  if(prices){
+   if(m.unit==='%')return (n>0?'+':'')+(n&&Math.abs(n)<.005?String(n):n.toFixed(2))+'%'
+   if(m.unit==='亿元')return n&&Math.abs(n)<.005?String(n):n.toFixed(2)
+   if(m.unit==='元'&&Number(n.toFixed(3))===n)return n.toFixed(3)
+  }
   const shown=typeof raw==='string'&&raw.length<=26?raw:Number.isInteger(n)?n.toLocaleString('zh-CN'):
    n.toLocaleString('zh-CN',{maximumSignificantDigits:8})
   return m.unit==='%'&&!shown.endsWith('%')?shown+'%':shown
+ }
+ if(prices){
+  group.classList.add('quote-columns')
+  const digits=Math.max(...data.rows.map((_,i)=>format(shown[0].m,i).length))
+  group.style.setProperty('--number-width',(digits+1)+'ch')
  }
  const scroll=el(group,'div','column-scroll')
  const head=el(scroll,'div','field-head')
@@ -180,17 +248,21 @@ export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,
    const name=el(row,'span','field-object repository')
    el(name,'span','hint',r.name.slice(0,owner+1))
    el(name,'span','',r.name.slice(owner+1))
-  }else el(row,'span','field-object',r.name)
+  }else{
+   const name=el(row,'span','field-object',r.name)
+   if(prices)el(name,'span','hint',data.rows[i][symbol])
+  }
   row.setAttribute('aria-pressed',String(i===person))
   const open=expanded&&i===person
   if(!inspect)row.setAttribute('aria-expanded',String(open))
-  const readings=[r.name]
+  const readings=prices?[r.name,data.rows[i][symbol]]:[r.name]
   for(const {m,kind,low,high} of shown){
    const n=value(m,i)
    const label=m.name+' '+plain(n,m)
    readings.push(label)
    const cell=el(row,'span','field-value '+kind)
    cell.title=label
+   if(prices&&m.unit==='%'&&finite(n)&&n)cell.classList.add(n>0?'change-up':'change-down')
    el(cell,'span','hint field-short',title(m))
    el(cell,'b','field-raw',format(m,i))
    if(!finite(n)||kind==='value'||low===high||!finite(high-low))continue
@@ -229,7 +301,37 @@ export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,
    })
   }
  }
- if(axes.length){
+ if(prices){
+  // Keep the tabs and sort controls on screen. Scroll only the body and
+  // leave both the selected name and its raw values together when possible.
+  const fit=()=>{
+   if(!scroll.isConnected||!scroll.clientWidth)return
+   const top=scroll.getBoundingClientRect().top
+   const inset=parseFloat(getComputedStyle(document.body).paddingBottom)||0
+   const available=window.innerHeight-top-window.scrollY-inset
+   scroll.style.maxHeight=Math.max(126,Math.floor(available))+'px'
+   const receipt=scroll.querySelector('.field-receipt')
+   if(!receipt)return
+   const row=receipt.previousElementSibling
+   // At a fixed height a strip of the previous or next row would sit
+   // above or below the disclosure. Share that fraction between its margins.
+   receipt.style.minHeight=''
+   const natural=receipt.getBoundingClientRect().height
+   receipt.dataset.natural=String(natural)
+   const pitch=row.getBoundingClientRect().height
+   const roomForRows=scroll.clientHeight-head.getBoundingClientRect().height-natural
+   if(pitch>0&&roomForRows>=pitch&&scroll.scrollHeight>scroll.clientHeight+1){
+    const spare=(roomForRows+.1)%pitch
+    if(spare>1)receipt.style.minHeight=(natural+spare-.1)+'px'
+   }
+   const room=row.getBoundingClientRect().top-top-head.offsetHeight
+   const overflow=receipt.getBoundingClientRect().bottom-top-scroll.clientHeight
+   if(room<0||overflow>0)scroll.scrollTop+=room<0?Math.floor(room):Math.min(Math.ceil(overflow),Math.round(room))
+  }
+  onResize(group,fit)
+  requestAnimationFrame(fit)
+ }
+ if(axes.length&&(!prices||axes.length>1)){
   const guide=el(group,'details','column-guide')
   el(guide,'summary','','各列独立刻度')
   for(const line of axes)el(guide,'p','',line)

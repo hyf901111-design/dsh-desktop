@@ -475,6 +475,20 @@ function compositionPlan(panel,request,neighbors){
    /折线|趋势线|[曲柱条]形?图|散点|面积图|折线图|走势图|直方图|条形|柱状|瀑布|热[力度]图|K线|蜡烛图|原图/iu.test(title)||
    /(?:只要|只看|保留|给我|画|展示|显示|用|放|[一二两三四五六\d]条).{0,7}(?:折线|趋势线|K线|曲线|条形图|柱状图|面积图|走势图|原图)/iu.test(request??'')
  const authored=cleanComposition(panel.compose)
+ // A ranking by turnover with the change and closing price alongside
+ // is one sortable record per instrument, not three independent rankings.
+ if(table&&!authored&&Array.isArray(panel.artifact?.columns)&&
+    /成交(?:金额|额)/u.test(request)&&/涨跌幅/u.test(request)&&/收盘价|现价|最新价/u.test(request)&&
+    !/(?:按|根据|依照)(?:收盘价|涨跌幅|现价|最新价)|散点|分布|折线|走势/u.test(request)){
+  const metrics=compositionData(panel.artifact)
+  const amount=metrics.findIndex(m=>m.name==='成交额'&&m.unit==='亿元')
+  const change=metrics.find(m=>m.name==='涨跌幅'&&m.unit==='%')
+  const price=metrics.find(m=>/^(?:收盘价|最新价)$/u.test(m.name)&&m.unit==='元')
+  if(amount>=0&&change&&price&&metrics.length===3){
+   const row='matrix: '+metrics[amount].column+'=bar '+change.column+'=value '+price.column+'=value'
+   if(cleanComposition([row]))return {rows:[row],tabs:['matrix','rank','raw'],metric:amount,first:explicit?'original':'composed'}
+  }
+ }
  const own=neighbors?.findIndex(other=>other===panel||other.title===panel.title)??-1
  const same=authored&&own>0&&neighbors.slice(0,own).some(other=>other.type===type&&other.compose&&
     JSON.stringify(cleanComposition(other.compose))===JSON.stringify(authored))

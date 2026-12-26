@@ -1909,7 +1909,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(wraps()){
     top.dataset.fit='compact'
     if(distinct&&wraps())top.dataset.fit='brief'
-   }else if(top.clientWidth>=346&&stacked()){
+   }else if((top.clientWidth>=346||controls.querySelector(':scope > .source-period:only-child'))&&stacked()){
     top.dataset.fit='compact'
     if(distinct&&stacked())top.dataset.fit='brief'
     if(stacked()||wraps())delete top.dataset.fit
@@ -2025,7 +2025,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     },'measure')
    }
   }else if(tableView()){
-   el(controls,'span','hint','点列名排序')
+   const date=data.columns.findIndex(s=>/^交易日(?:期)?$/u.test(s)),day=data.rows[0]?.[date]
+   if(date>=0&&/^\d{4}-\d\d-\d\d$/u.test(day)&&data.rows.every(r=>r[date]===day)){
+    if(!period)el(controls,'span','source-period',day)
+   }else el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='growth'){
    dateTools(d,true)
    return
@@ -2278,9 +2281,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       const select=i=>{
        expanded=!inspect&&(i!==person||!expanded)
        choose(i)
-       if(expanded)root.querySelector('.field-receipt')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
+       if(expanded)root.querySelector('.field-receipt')?.scrollIntoView?.({block:'nearest',inline:'nearest',container:'nearest'})
+       if(root.querySelector('.quote-columns'))window.dispatchEvent(new Event('sherlock-presentation-change'))
       }
-      drawMatrix(slot,visibleColumns(),{el,btn,named,scale,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
+      drawMatrix(slot,visibleColumns(),{el,btn,named,scale,onResize,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
        sortBy(m,up)
        if(follow)person=stats(m,current).ranked[0]?.i??0
        paint()

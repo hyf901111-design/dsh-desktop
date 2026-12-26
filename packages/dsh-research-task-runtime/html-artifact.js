@@ -639,6 +639,16 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
               }
               // A short, manually resized ranking may show a pager. Arrange
               // to the actual header and rows, independent of its clipping.
+              const list=element.shadowRoot?.querySelector('.quote-columns .column-scroll');
+              if (list) {
+                // Preserve a compact viewport for longer lists and grow to the
+                // last actual row for short ones. Closing a disclosure removes
+                // its footprint even if the previous height was much larger.
+                const sample=[...list.querySelectorAll('.field-head,.field-row')].slice(0,7);
+                const receipt=list.querySelector('.field-receipt');
+                if (receipt) height+=Number(receipt.dataset.natural)||receipt.getBoundingClientRect().height;
+                height+=sample.reduce((h,row)=>h+row.getBoundingClientRect().height,0)-list.getBoundingClientRect().height;
+              }
               const grid=element.shadowRoot?.querySelector('.move-grid[data-fit-rows]');
               if(grid){
                 const shown=Array.from(grid.children).slice(0,1 + Number(grid.dataset.fitRows));
