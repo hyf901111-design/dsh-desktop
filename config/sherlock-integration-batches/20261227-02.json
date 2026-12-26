@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-02",
+  "branch": "codex/integration/20261227-02",
+  "baseMainCommit": "9721e61f6c488010d6651b28eb6cc731a9d1c6dc",
+  "expectedMainCommit": "9721e61f6c488010d6651b28eb6cc731a9d1c6dc",
+  "createdAt": "2026-12-26T17:04:11.906Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达增加多人图书馆、右侧公共文件预览、优化剧院走廊并增设金色标志",
+        "branch": "codex/feat/public-library-20261227",
+        "baseCommit": "50239f6a6addb3054908a4994d11c581cc5f8105",
+        "tipCommit": "c14aa5d08dc68b5e339687e8d7fd38e79b2e5125",
+        "commits": [
+          {
+            "commit": "06fca68b4463e7032f5ecaf7e1f0debdba6a86aa",
+            "parents": [
+              "50239f6a6addb3054908a4994d11c581cc5f8105"
+            ],
+            "subject": "腾出方达剧院中央通廊，沿玻璃护栏布置低花槽并在前台悬挂金色易方达标志"
+          },
+          {
+            "commit": "4fae6bdadaccde0d232cb88fc16fd12d4cd09307",
+            "parents": [
+              "06fca68b4463e7032f5ecaf7e1f0debdba6a86aa"
+            ],
+            "subject": "为数字易方达增加图书馆、阅览座位、分区书架和四场景大厅切换"
+          },
+          {
+            "commit": "60666607cabd25a6d14232bbe14698a4e4d4691f",
+            "parents": [
+              "4fae6bdadaccde0d232cb88fc16fd12d4cd09307"
+            ],
+            "subject": "仅保留与三维渲染依赖兼容的剧院动线测试入口"
+          },
+          {
+            "commit": "4c7ca4dd22c7c1790d1a0d72e106aa876826a4a1",
+            "parents": [
+              "60666607cabd25a6d14232bbe14698a4e4d4691f"
+            ],
+            "subject": "点选图书馆书架查找公共文件并在当前会话右侧安全阅读"
+          },
+          {
+            "commit": "d8feb1eec5a9c483dbe126eedf01a7c3a575b34f",
+            "parents": [
+              "4c7ca4dd22c7c1790d1a0d72e106aa876826a4a1"
+            ],
+            "subject": "扩展在场记录与消息服务以支持图书馆多人同场并兼容三场景客户端"
+          },
+          {
+            "commit": "9cd3d653ff1f1dc66576715739dd9d8f4c1111a4",
+            "parents": [
+              "d8feb1eec5a9c483dbe126eedf01a7c3a575b34f"
+            ],
+            "subject": "在管理台同步图书馆分区和十八个阅览席的编号与朝向"
+          },
+          {
+            "commit": "257f60f561774def567176da43d9ef38eacf905e",
+            "parents": [
+              "9cd3d653ff1f1dc66576715739dd9d8f4c1111a4"
+            ],
+            "subject": "验证图书馆切换独立名单时沿用富凯成员范围"
+          },
+          {
+            "commit": "c14aa5d08dc68b5e339687e8d7fd38e79b2e5125",
+            "parents": [
+              "257f60f561774def567176da43d9ef38eacf905e"
+            ],
+            "subject": "账号会话更新时清空公共文件目录，复核四场景分身回复互不串线"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/framing.json"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/desktop.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/entrance.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/layout.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-furniture.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-picker.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-plan.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-stacks.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/lighting.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/motion.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/props.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-foyer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-switch.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/seating.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/seating.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-digital-office-admin.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0043_digital_office_library.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/DigitalOffice.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/LibraryPlan.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/library-map.ts"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-catalog.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-catalog.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/public-library.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-admin-scope.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-foyer.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-library-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-library-ipc.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-library.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-history.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-seating.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端 TypeScript 类型检查通过",
+            "verifiedCommit": "c14aa5d08dc68b5e339687e8d7fd38e79b2e5125",
+            "completedAt": "2026-12-26T17:04:06.876Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-foyer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "聚焦验证走廊通行和墙标、阅览席朝向、书架选取、用户隔离及文件共享权限",
+            "verifiedCommit": "c14aa5d08dc68b5e339687e8d7fd38e79b2e5125",
+            "completedAt": "2026-12-26T17:04:06.876Z",
+            "timeoutMs": 170000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在真实三维场景验证四个场景切换、检索台和书架、共享文件打开当前会话右侧、账号切换、群聊、会议与放映。隔离管理台 18 个阅览席逐座点击，并验证明暗主题、窄屏与楼层切换。两份候选服务用临时 D1 验证迁移、并发、离场失效及兼容。"
+        },
+        "acceptanceCriteria": [
+          "剧院连通走廊留出连续净宽，金色易方达标志位于走廊接待墙，银幕保持原 EWork 标志和放映功能。",
+          "大厅新增图书馆，书架和检索台查找授权共享文件，点击后客户端右侧阅读，不向场景传递文件内容。",
+          "图书馆与其他场景的在场成员、对话和草稿隔离，列表更新、切换会话和账号时无遗留资料。",
+          "管理台图书馆可单独排座，18 个阅览席与三维位置和朝向一致，兼容旧客户端并保留原排座。"
+        ],
+        "risks": [
+          "多人交互和写入验证使用隔离账号，不向实际群聊发送测试内容。仅发布获授权的消息服务、管理台与选场数据迁移，客户端仅本地构建。"
+        ],
+        "generatedAt": "2026-12-26T17:04:06.876Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-library.test.ts",
+        "test/digital-office-foyer.test.js"
+      ],
+      "timeoutMs": 170000
+    }
+  ],
+  "mainSynchronizations": []
+}
