@@ -47,6 +47,7 @@ export function animate(
   speaker?: Worker,
   voicing = false,
   food?: T.Group,
+  presenter?: Worker,
 ) {
   const p = actor.pose,
     kind = p.place.kind,
@@ -80,14 +81,17 @@ export function animate(
   if (speaking && !actor.talking) actor.speechStart = time
   actor.talking = speaking
   const phrase = time - actor.speechStart
-  const listen = speaker && speaker !== actor && talk ? speaker.index : -1
+  // In the theater a silent presenter receives attention without being
+  // marked as speaking. Real discussion takes priority over the podium.
+  const focus = speaker ?? (watching ? presenter : undefined)
+  const listen = focus && focus !== actor && (talk || watching) ? focus.index : -1
   if (actor.attention !== listen) {
     actor.attention = listen
     actor.listenerStart = time
   }
   const elapsed = time - actor.listenerStart
   const lag = 0.11 + 0.29 * actor.energy
-  const dir = listen >= 0 && speaker ? Math.atan2(speaker.pose.x - p.x, speaker.pose.z - p.z) - p.yaw : 0
+  const dir = listen >= 0 && focus ? Math.atan2(focus.pose.x - p.x, focus.pose.z - p.z) - p.yaw : 0
   const target = T.MathUtils.clamp(Math.atan2(sin(dir), cos(dir)), -0.88, 0.88)
   // Eyes lead the head. The listener then settles the shoulders toward
   // the speaker. Only a few people acknowledge a given point with a nod.

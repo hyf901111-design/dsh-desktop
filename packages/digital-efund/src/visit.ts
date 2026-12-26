@@ -72,6 +72,17 @@ export class Visit {
   get active() {
     return !!this.pose
   }
+  // A reader or presenter has a fixed physical viewpoint. Keep the glass or
+  // page in frame as the client split resizes without altering the seat lens.
+  private fixedLens?: (aspect: number) => number
+  get anchored() {
+    return !!this.fixedLens
+  }
+  atDesk(pose: Omit<Stop, 'fov'>, lens: (aspect: number) => number) {
+    this.leave()
+    this.pose = { ...pose, fov: 60 }
+    this.fixedLens = lens
+  }
   // A cinema lens has exactly one position, supplied by the seated owner's rig.
   watch(x: number, y: number, z: number) {
     if (this.plan !== theaterPlan) return
@@ -117,25 +128,26 @@ export class Visit {
     return true
   }
   leave() {
+    this.fixedLens = undefined
     this.aperture = undefined
     this.pose = undefined
     this.motion.clear()
     this.last = this.elapsed = this.walk = 0
   }
   turn(yaw: number, pitch: number) {
-    if (!this.pose) return
+    if (!this.pose || this.fixedLens) return
 
     this.pose.yaw += yaw
     this.pose.pitch = clamp(this.pose.pitch + pitch, -1.13, 1.23)
   }
   lens(factor: number) {
-    if (!this.pose) return
+    if (!this.pose || this.fixedLens) return
 
     this.pose.fov = clamp(this.pose.fov / factor, 34, 88)
   }
   key(name: string, down: boolean) {
     if (!down) this.motion.delete(name)
-    else if (this.pose && !this.aperture) {
+    else if (this.pose && !this.aperture && !this.fixedLens) {
       this.motion.add(name)
     }
   }
@@ -174,6 +186,7 @@ export class Visit {
       2 * Math.atan(Math.tan(T.MathUtils.degToRad(p.fov) * 0.5) * clamp(1.371 / aspect, 0.856, 1.426)),
     )
     cam.aspect = aspect
+    if (this.fixedLens) cam.fov = this.fixedLens(aspect)
     cam.position.set(p.x, p.y + Math.sin(this.elapsed * 10.6) * this.walk * 0.013, p.z)
     cam.rotation.set(-p.pitch, p.yaw, 0, 'YXZ')
     if (this.aperture) {

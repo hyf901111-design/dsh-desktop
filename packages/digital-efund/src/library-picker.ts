@@ -1,10 +1,16 @@
 import * as T from 'three'
-import { stacks, information, displayStand } from './library-targets'
+import { stacks, information, displayStand, uploadTray } from './library-targets'
 
 const ray = new T.Raycaster()
 const point = new T.Vector3()
 const cursor = new T.Vector2()
-const cases = [...stacks, information].map(bank => ({
+// The book and the drop tray have distinct hit areas, including from the
+// reverse view. Keep the small tray easy to target in the room overview.
+const cases = [...stacks, { ...information, slot: displayStand.slot, height: 1.09 },
+  { ...information, slot: displayStand.slot, width: 2.24, depth: 1.26, height: 1.772 },
+  { slot: information.slot, x: information.x + uploadTray.x, z: information.z + uploadTray.z,
+    width: 1.04, depth: 1.095, height: uploadTray.y + 0.55 },
+].map(bank => ({
   slot: bank.slot,
   box: new T.Box3().setFromCenterAndSize(
     new T.Vector3(bank.x, bank.height / 2, bank.z),

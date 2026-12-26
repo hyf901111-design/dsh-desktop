@@ -18,6 +18,16 @@ export function publicLibraryFiles(received: KnowledgeDocument[]) {
   return [...catalog.values()].sort((a,b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name, 'zh'))
 }
 
+// A separate circulation record. These entries never enter the search index
+// and contain only the fields needed to withdraw the exact published copy.
+export function libraryReceipts(documents: KnowledgeDocument[]) {
+  return documents
+    .filter(row => row.share && !row.received && !sharedKnowledgeSessionFile(row.name, row.source))
+    .sort((a,b) => b.updatedAt - a.updatedAt)
+    .map(({id, name, share}) => ({ id, name, shareId:share!.id, category:share!.category }))
+}
+export type LibraryReceipt = ReturnType<typeof libraryReceipts>[number]
+
 // Publishing options describe what may be uploaded, not the folders others
 // have actually shared. Preserve new categories even across client versions.
 export function libraryCategories(files: LibraryFile[]) {

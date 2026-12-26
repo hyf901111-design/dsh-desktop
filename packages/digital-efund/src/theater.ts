@@ -47,13 +47,16 @@ function houseLights(scene: T.Scene, surfaces: Surfaces) {
     surfaces.light.color.setScalar(0.876 + k.night * 0.186)
     return k.night >= 0.5
   }
-  function update(showing: boolean, dt: number) {
+  function update(showing: boolean, dt: number, speaking:boolean) {
     darkness = T.MathUtils.damp(darkness, showing ? 1 : 0, 3.8, dt)
-    const amount = ambientPower * (1 - 0.715 * darkness)
+    // Keep the audience readable from behind the lectern. Use the existing
+    // stage fill so watching from a seat retains the darker projection look.
+    const dim = darkness * (speaking ? 0.52 : 1)
+    const amount = ambientPower * (1 - 0.715 * dim)
     ambient.intensity = (inside ? 1.129 : 1.514) * amount
     key.intensity = (inside ? 0.48 : 1.804) * amount
-    reflection.intensity = 0.548 + darkness * 0.129 + Number(inside) * 0.196
-    for (const light of wallLights) light.intensity = (inside ? 11.39 : 9.7) * (1 - darkness * 0.873)
+    reflection.intensity = speaking ? 1.13 : 0.548 + darkness * 0.129 + Number(inside) * 0.196
+    for (const light of wallLights) light.intensity = (inside ? 11.39 : 9.7) * (1 - dim * 0.873)
   }
   return { light, update }
 }
@@ -81,7 +84,7 @@ export function buildTheater(surfaces: Surfaces) {
   const roof = layer('弧形吸音吊顶与轨道灯', (k) => ceiling(k.at(stageX, 0, 0)))
   roof.traverse((o) => (o.castShadow = false))
   const lobby = layer('通廊、花槽座椅与接待处', (k) => foyer(k, art))
-  layer('演讲台', (k) => presentationStand(k, art))
+  layer('演讲台', (k) => presentationStand(k))
   // Keep the office minutes display attached to an invisible anchor; in the
   // cinema the discussion remains in chat and never replaces the feature.
   const north = new T.Group()
@@ -138,6 +141,7 @@ export function buildTheater(surfaces: Surfaces) {
   const lights = houseLights(scene, surfaces)
   let showing = false
   const cinema = {
+    standby: standby.image as HTMLCanvasElement,
     project(texture?: T.Texture, ratio = 16 / 9) {
       showing = !!texture
       feed.uniforms.media.value = texture ?? standby
@@ -181,8 +185,8 @@ export function buildTheater(surfaces: Surfaces) {
     light: lights.light,
     steam: [] as T.Vector3[],
     cinema,
-    update(time: number) {
-      lights.update(showing, Math.min(0.13, time - previous))
+    update(time: number, speaking = false) {
+      lights.update(showing, Math.min(0.13, time - previous), speaking)
       previous = time
     },
   }

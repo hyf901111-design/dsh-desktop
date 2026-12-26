@@ -227,7 +227,7 @@ export class Tour {
   // A deliberate click on a group avatar can point to someone outside
   // the current crop. Keep the user's framing if the head is already visible.
   reveal(head: T.Vector3) {
-    if (this.panel || (this.visit.plan === theaterPlan && this.visit.active)) return
+    if (this.panel || this.visit.anchored || (this.visit.plan === theaterPlan && this.visit.active)) return
     const point = head.clone().project(this.camera)
     if (!this.duration && Math.abs(point.x) < 0.88 && point.y > -0.71 && point.y < 0.7 && Math.abs(point.z) <= 1)
       return
@@ -397,6 +397,7 @@ export class Tour {
   }
 
   zoom(factor: number, x = this.width / 2, y = this.height * this.center, ms = 123) {
+    if (this.visit.anchored) return
     if (this.visit.active) {
       if (this.visit.plan !== theaterPlan && factor < 1 && this.visit.camera.fov > 78) this.go('all', true)
       else {

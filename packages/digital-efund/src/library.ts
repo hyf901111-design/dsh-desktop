@@ -6,7 +6,8 @@ import type { Surfaces } from './surfaces'
 import { lighting } from './lighting'
 import { libraryPlan, stacks } from './library-plan'
 import { bookWall, bronze, cream, ink, maple, oak, shelves, spruce, walnut } from './library-stacks'
-import { entrance, lounge, seminar, study } from './library-furniture'
+import { catalogBook, entrance, lounge, seminar, study } from './library-furniture'
+import { ledger } from './library-targets'
 
 const depth = halfZ + workEnd
 const center = depth / 2 - halfZ
@@ -113,6 +114,8 @@ export function buildLibrary(surfaces: Surfaces) {
   layer('长桌与窗边阅览区', study)
   layer('共读区', seminar)
   layer('公共检索台与新书展架', entrance)
+  const catalog = layer('服务台 · 共享目录册', catalogBook)
+  catalog.position.set(ledger.x, ledger.y, ledger.z)
   layer('休息区', lounge)
   layer('入口花池', lowGarden)
   const rear = layer('拱形藏书墙', k => {
@@ -135,6 +138,6 @@ export function buildLibrary(surfaces: Surfaces) {
     front.visible = !!eye || Math.cos(yaw) < -0.152
     return [north, rear, east, front].map(g => Number(g.visible)).join('')
   }
-  return { scene, north, surfaces, steam: [] as T.Vector3[], cutaway, layout: {plan: libraryPlan}, bookWall: rear,
+  return { scene, north, surfaces, steam: [] as T.Vector3[], cutaway, layout: {plan: libraryPlan}, bookWall: rear, catalog,
     light: lighting(scene, surfaces, false, fixtures) }
 }

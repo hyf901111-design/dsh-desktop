@@ -331,6 +331,10 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       process.env.OFFICE_FILM || { name: '验片.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) },
     )
     await scene.locator('#cinema[data-loaded]').waitFor()
+    const booth = scene.locator('#lectern-panel')
+    await scene.locator('#view[data-presenter][data-projection=inside]').waitFor()
+    expect(await booth.locator('#transport').isVisible()).toBe(true)
+    await shots('film-desk')
     if (!process.env.OFFICE_FILM) {
       // Pause as soon as the first frame is ready. Both colours in this
       // clip are saturated. An uninitialised video texture is solid black.
@@ -344,7 +348,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
         ctx.drawImage(image, Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1, 0, 0, 1, 1)
         const [r, , b] = ctx.getImageData(0, 0, 1, 1).data
         return Math.abs(r! - b!) > 120
-      }, 'data:image/png;base64,' + (await view.screenshot()).toString('base64'))
+      }, 'data:image/png;base64,' + (await scene.locator('#confidence').screenshot()).toString('base64'))
       expect(saturated).toBe(true)
       await view.press('Space')
     }
@@ -368,6 +372,9 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view:focus').waitFor()
     await seek.click({ position: { x: 5, y: 5 } })
     await scene.locator('#view:focus').waitFor()
+    await scene.locator('#speaker-seat').click()
+    await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor()
+    expect(await booth.isVisible()).toBe(false)
     await back.click()
     await current('数字易方达')
     expect(await chosen()).toBe('theater')
@@ -443,9 +450,11 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(coverage).toBeGreaterThan(0.995)
     await tab.setViewportSize({ width: 1320, height: 922 })
     await scene.getByRole('button', {name:'选择放映内容'}).click()
+    await scene.locator('#view[data-presenter]').waitFor()
+    if (!(await scene.locator('#film-list').isVisible())) await scene.locator('#present-media').click()
     await scene.locator('#clear-films').click()
     await scene.locator('#film-list .dismiss').click()
-    await scene.locator('#watch').click()
+    await scene.locator('#speaker-seat').click()
     await scene.locator('#view[data-projection=inside]').waitFor()
     await expectStandby()
     await go('数字富凯', 'office')

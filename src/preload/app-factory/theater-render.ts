@@ -22,7 +22,7 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
     canvasMaxAreaInBytes: 96_000_000,
   })
   let closed = false
-  const cache = new Map<number, Blob>()
+  const cache = new Map<number, {blob: Blob; cue?: string}>()
   function close() {
     if (closed) return
     closed = true
@@ -33,10 +33,11 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
     const pdf = await loading.promise
     return {
       count: pdf.numPages,
+      cue: index => cache.get(index)?.cue,
       close,
       async render(index) {
         const cached = cache.get(index)
-        if (cached) return cached
+        if (cached) return cached.blob
         const page = await pdf.getPage(index + 1)
         const natural = page.getViewport({ scale: 1 })
         const viewport = page.getViewport({ scale: 2304 / Math.max(natural.width, natural.height) })
@@ -45,9 +46,20 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
         canvas.height = Math.ceil(viewport.height)
         try {
           await page.render({ canvasContext: canvas.getContext('2d')!, viewport, background: 'white' }).promise
-          const blob = await encode(canvas)
+          // A scan or missing text layer must never prevent playback.
+          const [blob, cue] = await Promise.all([
+            encode(canvas),
+            page.getTextContent().then(content => {
+              let text = ''
+              for (const item of content.items) {
+                if ('str' in item) text += item.str + (item.hasEOL ? '\n' : '')
+                if (text.length >= 12000) break
+              }
+              return text.slice(0,12000).trim() || undefined
+            }).catch(() => undefined),
+          ])
           if (!closed) {
-            cache.set(index, blob)
+            cache.set(index, {blob, cue})
             if (cache.size > 3) cache.delete(cache.keys().next().value!)
           }
           return blob

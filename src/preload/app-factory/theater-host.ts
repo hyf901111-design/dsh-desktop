@@ -89,7 +89,7 @@ export function mountTheaterHost(
           if (!current()) throw changed()
           const id = crypto.randomUUID()
           books.set(id, result)
-          return { kind: 'book', id, count: result.count, title: item.title, page }
+          return { kind: 'book', id, count: result.count, title: item.title, page, cue: result.cue?.(0) }
         } catch (err) {
           result.close()
           throw err
@@ -101,7 +101,7 @@ export function mountTheaterHost(
           throw changed()
         const page = await view.render(command.index)
         if (view !== books.get(command.book) || !live()) throw changed()
-        return { kind: 'page', page }
+        return { kind: 'page', page, cue: view.cue?.(command.index) }
       }
       case 'close':
         if (!command.book) ++opening

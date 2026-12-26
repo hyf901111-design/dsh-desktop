@@ -3,6 +3,8 @@ import type { makeStaff } from './actors'
 import type { Tour } from './camera'
 import type { Cinema } from './theater'
 import { desktop } from './desktop'
+import { mountConsole } from './presenter-console'
+import { speakerEye, speakerLens } from './presenter-view'
 import { mountProjectionDesk } from './projection-desk'
 import { mediaTypes, Projector, timeCode } from './projector'
 import {
@@ -11,6 +13,7 @@ import {
   columns,
   lectern,
   levelAt,
+  presenter,
   rows,
   screen,
   seatName,
@@ -18,6 +21,7 @@ import {
 } from './theater-plan'
 
 const paths = {
+  rack:'M2 5a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v1H5L2 18zm4 5h17l-3 9a2 2 0 0 1-2 1H2z',
   enter:
     'M3 3h18a2 2 0 0 1 2 2v11H1V5a2 2 0 0 1 2-2zm6 3v7l6.4-3.5zM3 18a2 2 0 0 1 2 0l2 2v2H1v-2zm8 0a2 2 0 0 1 2 0l2 2v2H9v-2zm8 0a2 2 0 0 1 2 0l2 2v2h-6v-2z',
   wide: 'M3 3h7v2H5v5H3zm11 0h7v7h-2V5h-5zM3 14h2v5h5v2H3zm16 0h2v7h-7v-2h5z',
@@ -48,8 +52,8 @@ function rootElement() {
   root.innerHTML = `
     <nav id="cinema-bar" aria-label="观影操作">
       <button id="watch" title="入座观影 (F)"></button>
-      <button id="chairs" aria-expanded="false" aria-controls="seat-map">${icon('chair')}<span>选座</span></button>
-      <button id="present-media" aria-label="选择放映内容" title="选择放映内容" aria-expanded="false" aria-controls="film-list">${icon('film')}<span>放映</span></button>
+      <button id="chairs" aria-expanded="false" aria-controls="seat-map">${icon('chair')}</button>
+      <button id="present-media" aria-label="选择放映内容" title="上台放映 (P)" aria-expanded="false" aria-controls="film-list">${icon('rack')}</button>
     </nav>
     <section id="seat-map" aria-label="选座" class="cinema-panel" hidden>
       <header><strong>选择座位</strong><span id="seat-preview"></span><button class="dismiss" aria-label="关闭选座">${icon('close')}</button></header>
@@ -57,20 +61,18 @@ function rootElement() {
       <div id="cinema-rows"></div>
       <div class="cinema-key"><span>${icon('chair')}可选</span><span>${icon('chair')}已占</span><span>${icon('chair')}我的座位</span></div>
     </section>
-    <section id="film-list" aria-label="放映内容" class="cinema-panel" hidden>
-      <header><strong>放映内容</strong><button class="dismiss" aria-label="关闭放映面板">${icon('close')}</button></header>
+    <section id="film-list" aria-label="放映内容" hidden>
+      <button class="dismiss" title="收起片源" aria-label="关闭放映面板">${icon('close')}</button>
       <div id="film-local">
       <input id="film-input" type="file" hidden multiple accept="${mediaTypes}" />
-      <button id="add-film">${icon('upload')}选择本地影片或图片</button>
-      <p>也可以拖到这里。文件只在本机播放。</p>
+      <button id="add-film" aria-label="选择本地影片或图片" title="选择本地影片或图片">${icon('upload')}选择文件</button>
       <div id="cinema-queue" aria-label="放映列表"></div>
-      <button id="clear-films" hidden>清空放映列表</button>
+      <button id="clear-films" aria-label="清空放映列表" hidden>清空</button>
       </div>
       <div id="film-error" role="alert" hidden></div>
     </section>
     <div id="cinema-status" role="status" hidden></div>
     <div id="cinema-hint" hidden></div>
-    <div id="cinema-guide">点左侧演讲台选内容，或将知识库文件拖到银幕上</div>
     <div id="transport" role="group" aria-label="播放控制" hidden>
       <button id="film-play"></button>
       <time id="film-time">00:00</time>
@@ -162,12 +164,20 @@ export function mountTheater(
   const player = new Projector(cinema, sync)
   const desk = desktop?.projection && mountProjectionDesk(
     root, desktop.projection, player, canvas, signal, dismiss, message, redraw,
+    () => active && (consolePad.active || stage(false)),
   )
+  let approaching = false, openSources = false
+  let returnSeat: CinemaSeat | undefined
+  const consolePad = mountConsole(root, {
+    player, desk, icon, standby: cinema.standby, leave: overview,
+    seat: () => move(),
+  })
   const occupied = (place: CinemaSeat) =>
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
   function follow() {
-    desk?.track(tour.camera, !!cinema.film)
+    const pad = consolePad.update(tour.camera)
+    desk?.track(tour.camera, !!cinema.film, approaching ? [] : pad)
   }
   function message(text: string) {
     clearTimeout(timeout)
@@ -180,7 +190,7 @@ export function mountTheater(
   function wake() {
     root.removeAttribute('data-quiet')
     clearTimeout(fade)
-    if (tour.visit.active && player.video && !player.video.paused && filmPane.hidden && seatPane.hidden)
+    if (tour.visit.active && !consolePad.active && !approaching && player.video && !player.video.paused && filmPane.hidden && seatPane.hidden)
       fade = window.setTimeout(() => root.toggleAttribute('data-quiet', true), 2350)
   }
   function dismiss(focus = true) {
@@ -192,11 +202,16 @@ export function mountTheater(
     wake()
   }
   function panel(next: HTMLElement) {
-    const show = next.hidden
+    if (next === filmPane && !consolePad.active) {
+      stage(true)
+      return
+    }
+    const show = next.hidden || (next === filmPane && consolePad.onlyNotes)
     dismiss(!show)
     if (!show) return
     next.hidden = false
     if (next === filmPane) {
+      consolePad.pick()
       mediaBtn.setAttribute('aria-expanded', 'true')
       if (desk) desk.picker.show()
       else select.focus({ preventScroll: true })
@@ -269,7 +284,14 @@ export function mountTheater(
       button.toggleAttribute('data-preferred', !mine && seat === centralSeat)
     })
   }
+  function lowerDesk() {
+    approaching = openSources = false
+    if (consolePad.active) consolePad.show(false)
+    canvas.removeAttribute('data-presenter')
+    mediaBtn.title = '上台放映 (P)'
+  }
   function overview() {
+    lowerDesk()
     pending = undefined
     tour.go('all', true)
     highlight()
@@ -294,14 +316,72 @@ export function mountTheater(
     if (!viewer) message(reason ?? '请先登录并启用自己的主智能体。')
     return viewer
   }
+  // Cut to the last approach after the complete collision-checked route has
+  // been found. The actor takes the final steps and settles in real time.
+  function lastSteps() {
+    const owner = me()
+    const trip = owner?.journey
+    if (!owner || !trip) return
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+    trip.time = Math.max(0, trip.duration - (reduce ? 0 : trip.arrival + 0.48))
+    owner.pose = trip.sample()
+  }
+  function stage(choose: boolean) {
+    if (!active || approaching) return false
+    // A personal screening is still available with no assigned avatar.
+    // It must never borrow a colleague, claim a seat or change presence.
+    if (!me()) ensureOwner()
+    const owner = me()
+    life = staff.life
+    if (owner?.journey) return false
+    if (owner && !life.takeStage()) { message('暂时无法到达讲台。'); return false }
+    if (owner?.place !== presenter) returnSeat = getSeat()
+    find('speaker-seat').hidden = !owner
+    prepare()
+    pending = undefined
+    highlight()
+    dismiss()
+    hint.hidden = status.hidden = true
+    approaching = true
+    openSources = choose && !player.loaded
+    lastSteps()
+    tour.visit.atDesk(speakerEye, speakerLens)
+    renderMode()
+    redraw()
+    return true
+  }
+  function arrive() {
+    const owner = me()
+    if (owner?.journey) {
+      const {x,z} = owner.pose
+      tour.visit.atDesk({ ...speakerEye, x, z }, speakerLens)
+      return
+    }
+    if (owner && owner.place !== presenter) { overview(); return }
+    approaching = false
+    tour.visit.atDesk(speakerEye, speakerLens)
+    canvas.setAttribute('data-presenter','')
+    consolePad.show(true)
+    mediaBtn.title = '切换片源 (P)'
+    renderMode()
+    if (openSources || player.error) panel(filmPane)
+    openSources = false
+    redraw()
+  }
   function move(next?: CinemaSeat) {
     const viewer = seatViewer()
     life = staff.life
     if (!viewer || viewer.journey) return
-    const seat = next ?? getSeat() ?? centralSeat
+    const preferred = viewer.place === presenter && returnSeat ? returnSeat : centralSeat
+    const distance = (s: CinemaSeat) => Math.abs(s.column - preferred.column) + Math.abs(s.row - preferred.row)
+    const seat = next ?? getSeat() ?? (!occupied(preferred) ? preferred :
+      auditorium.filter(s => !occupied(s)).sort((a,b) => distance(a) - distance(b))[0])
+    if (!seat) return message('暂无空座。')
     if (occupied(seat)) return message('这个座位已有观众，请选空座。')
     prepare()
     if (!staff.life.takeSeat(seat)) return message('暂时无法到达这个座位，请换一个。')
+    if (viewer.place === presenter) lastSteps()
+    lowerDesk()
     dismiss()
     if (viewer.place === seat) return enter(seat)
     tour.go('all', true)
@@ -323,14 +403,15 @@ export function mountTheater(
     root.toggleAttribute('data-eye', eye)
     document.documentElement.toggleAttribute('data-auditorium-eye', eye)
     const label = eye ? '返回全景' : walking ? '正在入座' : seat ? '观影' : '入座观影'
-    watch.innerHTML = icon(eye ? 'wide' : 'enter') + '<span>' + label + '</span>'
+    watch.innerHTML = icon(eye ? 'wide' : 'enter')
     watch.disabled = !!walking
     watch.setAttribute('aria-label', label)
     watch.title = label + ' (F)'
     chairBtn.disabled = !!walking
     const name = walking && pending ? seatName(pending) : seat && !walking ? seatName(seat) + ' · 换座' : '选座'
     chairBtn.title = name
-    chairBtn.querySelector('span')!.textContent = name
+    mediaBtn.disabled = !!walking
+    root.toggleAttribute('data-approaching', approaching)
     chairBtn.setAttribute('aria-label', walking ? '正在入座' : seat ? '换座，当前为' + seatName(seat) : '选座')
     wake()
   }
@@ -345,6 +426,7 @@ export function mountTheater(
     selection = -2,
     count = -1
   function sync() {
+    consolePad.sync()
     const { video, files, selected, muted, loaded } = player
     const playing = !!video && !video.paused && !video.ended
     if (count !== files.length || selection !== selected) {
@@ -382,7 +464,10 @@ export function mountTheater(
     const error = find('film-error')
     error.textContent = player.error
     error.hidden = !player.error
-    if (player.error && filmPane.hidden && active) panel(filmPane)
+    if (player.error && filmPane.hidden && active && !approaching) {
+      if (consolePad.active) panel(filmPane)
+      else message(player.error)
+    }
     transport.hidden = !video
     if (video) {
       updateButton(play, playing ? '暂停' : '播放', playing ? 'pause' : 'play')
@@ -451,7 +536,7 @@ export function mountTheater(
   mediaBtn.onclick = () => panel(filmPane)
   watch.onclick = toggleView
   function outside(e: Event) {
-    if (active && !(e.target instanceof Node && root.contains(e.target))) {
+    if (active && !consolePad.active && !(e.target instanceof Node && root.contains(e.target))) {
       if (!seatPane.hidden || !filmPane.hidden) dismiss(false)
     }
   }
@@ -482,7 +567,10 @@ export function mountTheater(
         return
       }
       const key = e.key.toLowerCase()
-      if (key === 'escape' && (!seatPane.hidden || !filmPane.hidden)) dismiss()
+      if (key === 'escape' && (e.target as HTMLElement)?.id === 'cue-text') {
+        canvas.focus({preventScroll:true})
+      }
+      else if (key === 'escape' && (!seatPane.hidden || !filmPane.hidden)) dismiss()
       else if (key === 'escape' && tour.visit.active) overview()
       else if (e.target === seek || e.target === volume) {
         // Keep native arrow, Home and End adjustments on the focused slider.
@@ -493,7 +581,9 @@ export function mountTheater(
           else toggleView()
         }
       } else if ((e.target as HTMLElement)?.closest('input,textarea,[contenteditable],button')) return
-      else if (key === 'f') {
+      else if (key === 'p') {
+        if (!e.repeat) panel(filmPane)
+      } else if (key === 'f') {
         if (!e.repeat) toggleView()
       } else if (key === ' ') {
         if (!e.repeat) player.video ? player.toggle() : panel(filmPane)
@@ -506,15 +596,22 @@ export function mountTheater(
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.hidden) player.pause()
+      if (document.hidden) { player.pause(); consolePad.pause() }
     },
     { signal },
   )
+  window.addEventListener('odyssey:office-session', () => {
+    returnSeat = undefined
+    if (active && (approaching || consolePad.active)) overview()
+    consolePad.clear()
+    player.clear()
+  }, {signal})
   window.addEventListener('pagehide', () => player.pause(), { signal })
   signal.addEventListener(
     'abort',
     () => {
       active = false
+      consolePad.clear()
       player.clear()
       clearTimeout(timeout)
       clearTimeout(fade)
@@ -526,10 +623,12 @@ export function mountTheater(
     if (!active) return
     if (staff.life !== life) {
       life = staff.life
+      returnSeat = undefined
       if (tour.visit.active || pending) overview()
       renderMode()
       if (!seatPane.hidden) renderSeats()
     }
+    if (approaching) arrive()
     if (pending && !me()?.journey) {
       if (getSeat() === pending) enter(pending)
       else overview()
@@ -545,6 +644,8 @@ export function mountTheater(
     step,
     follow,
     suspend() {
+      if (approaching || consolePad.active) overview()
+      consolePad.clear()
       desk?.reset()
       player.pause()
       dismiss(false)
@@ -556,6 +657,8 @@ export function mountTheater(
       root.hidden = !visible
       life = staff.life
       if (!visible) {
+        lowerDesk()
+        consolePad.clear()
         desk?.reset()
         player.pause()
         pending = undefined
@@ -571,6 +674,7 @@ export function mountTheater(
       }
     },
     hit(x: number, y: number, click: boolean, persona: boolean) {
+      if (approaching || consolePad.active) return false
       const spot = x < 0 || (persona && !tour.visit.active) ? undefined : target(tour, x, y)
       hint.hidden = true
       highlight(pending)
@@ -578,7 +682,7 @@ export function mountTheater(
       const seat = typeof spot === 'object' ? spot : undefined
       if (seat && (occupied(seat) || !!me()?.journey)) return false
       if (click) {
-        if (spot === 'lectern') panel(filmPane)
+        if (spot === 'lectern') stage(true)
         else if (spot === 'screen') {
           if (player.video) player.toggle()
           else if (tour.visit.active) {
@@ -588,7 +692,7 @@ export function mountTheater(
         } else move(spot)
       } else if (spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat ? seatName(seat) + ' · 入座' : '演讲台 · 选择放映内容'
+        hint.textContent = seat ? seatName(seat) + ' · 入座' : '演讲台'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

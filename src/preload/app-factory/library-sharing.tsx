@@ -2,9 +2,10 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
   knowledgeFormat, knowledgeRequestError, knowledgeSharedCategories, knowledgeShareLimit, type KnowledgeDocument,
 } from '../../shared/knowledge-library'
+import { LibraryRegister, type Circulation } from './library-register'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 
-export type LibrarySharing = {
+export type LibrarySharing = Circulation & {
   add: (file: File) => Promise<Pick<KnowledgeDocument, 'id' | 'name' | 'size'>>
   publish: (id: string, category: string) => Promise<void>
 }
@@ -30,11 +31,14 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
   const [category, select] = useState('')
   const [notice, report] = useState('')
   const [shared, finish] = useState(0)
+  const [register, openRegister] = useState(false)
   const [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
-    choose.current?.focus({preventScroll: true})
+    if (!register) choose.current?.focus({preventScroll: true})
+  }, [register])
+  useLayoutEffect(() => {
     return () => { running.current = false }
   }, [running])
 
@@ -94,6 +98,8 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
     }
   }
 
+  if (register) return <LibraryRegister service={service} active={active} running={running}
+    back={() => openRegister(false)} close={close} manage={manage}/>
   return <section role="dialog" aria-label="上传共享" aria-busy={busy} onKeyDown={event => {
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
@@ -101,48 +107,56 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
       if (!busy) close()
     }
   }}>
-    <div className="library-header">
-      <button type="button" onClick={back} aria-label="返回他人共享" disabled={busy}><KnowledgeIcon name="back"/></button>
-      <strong>上传共享</strong>
-      <button type="button" onClick={close} aria-label="关闭上传共享" disabled={busy}><KnowledgeIcon name="close"/></button>
+    <div className="library-leaf library-index">
+      <div className="library-heading">
+        <strong>上传共享</strong>
+        <button type="button" className="library-ribbon" onClick={back} aria-label="返回他人共享" title="返回他人共享" disabled={busy}>
+          <KnowledgeIcon name="back"/>
+        </button>
+      </div>
+      <input type="file" multiple hidden ref={picker} aria-label="选择本地文件" disabled={busy}
+        onChange={event => {
+          include(Array.from(event.currentTarget.files ?? []))
+          event.currentTarget.value = ''
+        }}/>
+      <button type="button" className="library-choose" ref={choose} disabled={busy} aria-label={items.length ? '继续添加文件' : '从电脑选择文件'} onClick={() => picker.current?.click()}>
+        <KnowledgeIcon name="add"/>{items.length ? '继续添加' : '选择文件'}{!items.length && <small>每份 ≤ 25 MB</small>}
+      </button>
+      {!!items.length && <div className="library-results library-upload-list">
+        {items.map(({file,phase,error}) => <div className="library-file" key={JSON.stringify([file.name,file.size,file.lastModified])}>
+          <KnowledgeItemIcon format={knowledgeFormat(file.name)} tile/>
+          <span title={file.name}><strong>{file.name}</strong>
+            {phase && <small role="status">{phase === 'adding' ? '正在添加到知识库…' : '正在共享…'}</small>}
+            {error && <small role="alert">{error}</small>}
+          </span>
+          <button type="button" aria-label={'移除 ' + file.name} disabled={busy}
+            onClick={() => setItems(rows => rows.filter(row => row.file !== file))}><KnowledgeIcon name="close"/></button>
+        </div>)}
+      </div>}
+      {notice && <p role="alert">{notice}</p>}
+      {shared > 0 && <p role="status">{shared} 份文件已同步到「我的共享」。</p>}
+      <button type="button" className="library-mine" disabled={busy} onClick={() => { finish(0); openRegister(true) }}>
+        <KnowledgeIcon name="shared"/>我的共享
+      </button>
     </div>
-    <input type="file" multiple hidden ref={picker} aria-label="选择本地文件" disabled={busy}
-      onChange={event => {
-        include(Array.from(event.currentTarget.files ?? []))
-        event.currentTarget.value = ''
-      }}/>
-    {!!items.length && <div className="library-results library-upload-list">
-      {items.map(({file,phase,error}) => <div className="library-file" key={JSON.stringify([file.name,file.size,file.lastModified])}>
-        <KnowledgeItemIcon format={knowledgeFormat(file.name)} tile/>
-        <span title={file.name}><strong>{file.name}</strong>
-          {phase && <small role="status">{phase === 'adding' ? '正在添加到知识库…' : '正在共享…'}</small>}
-          {error && <small role="alert">{error}</small>}
-        </span>
-        <button type="button" aria-label={'移除 ' + file.name} disabled={busy}
-          onClick={() => setItems(rows => rows.filter(row => row.file !== file))}><KnowledgeIcon name="close"/></button>
-      </div>)}
-    </div>}
-    <button type="button" className="library-choose" ref={choose} disabled={busy} onClick={() => picker.current?.click()}>
-      <KnowledgeIcon name="add"/>{items.length ? '继续添加文件' : '从电脑选择文件'}<small>单个文件最大 25 MB</small>
-    </button>
-    {notice && <p className="library-message" role="alert">{notice}</p>}
-    {shared > 0 && <p className="library-message" role="status">{shared} 份文件已同步到「我的共享」。</p>}
-    {!!items.length && <>
-      <strong className="library-label">共享分类</strong>
-      <div className="library-shelves" role="group" aria-label="共享分类">
+    <div className="library-leaf library-entries">
+      <div className="library-heading">
+        <b>共享分类</b>
+        <button type="button" className="library-shut" onClick={close} aria-label="关闭上传共享" title="合上" disabled={busy}><KnowledgeIcon name="close"/></button>
+      </div>
+      <div className="library-marks" role="group" aria-label="共享分类">
         {knowledgeSharedCategories.map(value => <button key={value} type="button" disabled={busy}
           aria-pressed={value === category} onClick={() => select(value)}>{value}</button>)}
       </div>
-    </>}
-    <p className="library-message">已登录用户及其智能体可查找和引用共享文件。</p>
-    <div className="library-footer">
-      <button type="button" disabled={busy} onClick={manage}><KnowledgeIcon name="shared"/>我的共享</button>
-      {!busy && shared > 0 && !items.length
-        ? <button type="button" className="library-publish" onClick={close}>完成</button>
-        : <button type="button" className="library-publish" disabled={!category || !items.length || busy}
-        onClick={event => { if (event.isTrusted) void upload() }}>
-        {busy ? '共享中…' : items.length > 1 ? '共享 ' + items.length + ' 份文件' : '共享文件'}
-      </button>}
+      <div className="library-footer">
+        <p>所有登录用户及其智能体可查找和引用。</p>
+        {!busy && shared > 0 && !items.length
+          ? <button type="button" className="library-publish" onClick={close}>完成</button>
+          : <button type="button" className="library-publish" disabled={!category || !items.length || busy}
+          onClick={event => { if (event.isTrusted) void upload() }}>
+          {busy ? '共享中…' : items.length > 1 ? '共享 ' + items.length + ' 份文件' : '共享文件'}
+        </button>}
+      </div>
     </div>
   </section>
 }

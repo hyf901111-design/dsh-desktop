@@ -4,6 +4,7 @@ import { installKnowledgeIpc } from '../src/main/knowledge/ipc'
 import { findLibraryFiles, libraryCategories, publicLibraryFiles } from '../src/shared/public-library'
 import * as T from 'three'
 import { stacks, displayStand, information } from '../packages/digital-efund/src/library-plan'
+import { ledger, uploadTray } from '../packages/digital-efund/src/library-targets'
 import { shelfAt } from '../packages/digital-efund/src/library-picker'
 
 vi.mock('electron', () => ({ dialog:{}, ipcMain:{handle:vi.fn()}, nativeImage:{}, shell:{} }))
@@ -19,7 +20,8 @@ it('maps physical shelves, the all-files stand and the sharing counter and leave
     expect(point(item, false)).toBe(item.slot >= 4 ? undefined : item.slot)
   }
   expect(point(displayStand)).toBe(-1)
-  expect(point(information)).toBe(-2)
+  expect(point(ledger)).toBe(-1)
+  expect(point({x:information.x+uploadTray.x,z:information.z+uploadTray.z})).toBe(-2)
   expect(point({x:0,z:0})).toBeUndefined()
 })
 
@@ -67,4 +69,33 @@ it('uses actual non-empty folder names and keeps unclassified documents searchab
   expect(findLibraryFiles(files,'自定义目录','')).toHaveLength(2)
   expect(findLibraryFiles(files,undefined,'文档2')[0].category).toBe('')
   expect(libraryCategories([])).toEqual([])
+})
+
+it('keeps a private register of current published files and never revokes a newer share with a stale slip',async()=>{
+  const frame={processId:1,routingId:2}
+  const main={isDestroyed:()=>false,webContents:{mainFrame:frame}}
+  let generation=1
+  const identity=()=>({owner:'owner',generation})
+  const id=crypto.randomUUID()
+  const shareId='e'.repeat(32)
+  const published={id,name:'样本.pdf',updatedAt:15,source:'upload',path:'/secret',share:{id:shareId,category:'技术文档'}}
+  const snapshot=vi.fn(async()=>({documents:[published,{id:'hidden',name:'未共享.pdf'},
+    {...published,id:'session',source:'generated',name:'讨论.ework-session-notes'},
+    {...published,id:'stray',received:{owner:'other'}}]}))
+  const setSharing=vi.fn(async(docId,update)=>{
+    expect(docId).toBe(id)
+    published.share=await update(published)
+  })
+  const revoke=vi.fn(async()=>{})
+  installKnowledgeIpc({window:()=>main,identity,store:{snapshot,setSharing},sharing:{revoke}})
+  const handler=ipcMain.handle.mock.calls.findLast(([name])=>name==='knowledge:request')[1]
+  const request=(method,args)=>handler({sender:main.webContents,senderFrame:frame},method,args)
+  expect(await request('library-receipts')).toEqual([{id,name:published.name,category:'技术文档',shareId}])
+  await expect(request('unshare',{id,shareId:'outdated'})).rejects.toThrow('这份共享已变更')
+  expect(revoke).not.toHaveBeenCalled()
+  await request('unshare',{id,shareId})
+  expect(revoke).toHaveBeenCalledWith(shareId)
+  expect(await request('library-receipts')).toEqual([])
+  snapshot.mockImplementationOnce(async()=>{generation++;return {documents:[]}})
+  await expect(request('library-receipts')).rejects.toThrow('账号已变化')
 })

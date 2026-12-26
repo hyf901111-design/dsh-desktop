@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { displayStand, information, stacks } from '../../../packages/digital-efund/src/library-targets'
+import { displayStand, information, ledgerSize, stacks } from '../../../packages/digital-efund/src/library-targets'
 import { findLibraryFiles, libraryCategories, type LibraryFile } from '../../shared/public-library'
 import { knowledgeFormat, knowledgeSharedCatalogError } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
@@ -17,7 +17,7 @@ type Props = {
   close: () => void
   upload: () => void
 }
-const pageSize = 50
+const pageSize = 5
 const catalogEvents = ['sherlock:knowledge-changed', 'sherlock:knowledge-shared-access-changed', 'sherlock:knowledge-shared-catalog']
 const validSlot = (slot: number) => Number.isInteger(slot) && slot >= information.slot && slot < stacks.length
 
@@ -27,18 +27,19 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
   const [category, select] = useState<string>()
   const [query, type] = useState('')
   const [selected, mark] = useState('')
-  const [limit, show] = useState(pageSize)
+  const [pageIndex, turn] = useState(0)
   const [revision, refresh] = useState(0)
   const search = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const first = useRef(true)
   const options = useMemo(() => libraryCategories(files ?? []), [files])
   const matches = useMemo(() => findLibraryFiles(files ?? [], category, query), [files, category, query])
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize))
+  const page = Math.min(pages - 1, pageIndex)
+  const sheet = matches.slice(page * pageSize, (page + 1) * pageSize)
   useLayoutEffect(() => { search.current?.focus({ preventScroll: true }) }, [])
-  useLayoutEffect(() => {
-    show(pageSize)
-    results.current?.scrollTo(0,0)
-  }, [query, category])
+  useLayoutEffect(() => { turn(0) }, [query, category])
+  useLayoutEffect(() => { results.current?.scrollTo(0,0) }, [query, category, page])
   useLayoutEffect(() => {
     const win = doc.defaultView!
     let sequence = 0
@@ -100,9 +101,13 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
       e.preventDefault()
       e.stopPropagation()
       close()
-    } else if (e.key === 'Enter' && e.target === search.current && matches[0]) {
+    } else if (e.key === 'PageUp' || e.key === 'PageDown') {
       e.preventDefault()
-      preview(matches[0])
+      turn(Math.max(0, Math.min(pages - 1, page + (e.key === 'PageDown' ? 1 : -1))))
+      search.current?.focus({preventScroll: true})
+    } else if (e.key === 'Enter' && e.target === search.current && sheet[0]) {
+      e.preventDefault()
+      preview(sheet[0])
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const buttons = [...results.current?.querySelectorAll<HTMLButtonElement>('button') ?? []]
       const i = buttons.indexOf(e.target as HTMLButtonElement)
@@ -114,39 +119,53 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
     }
   }
   return <section role="dialog" aria-label="他人共享" onKeyDown={keys}>
-    <div className="library-header">
-      <strong>他人共享</strong>
-      <button type="button" onClick={upload}><KnowledgeIcon name="upload"/>上传共享</button>
-      <button type="button" aria-label="刷新他人共享" title="刷新" disabled={!files && !error}
-        onClick={() => refresh(n => n+1)}><KnowledgeIcon name="refresh"/></button>
-      <button type="button" aria-label="关闭他人共享" onClick={close}><KnowledgeIcon name="close"/></button>
+    <div className="library-leaf library-index">
+      <div className="library-heading">
+        <strong>他人共享</strong>
+        <button type="button" className="library-ribbon" aria-label="上传共享" title="上传共享" onClick={upload}><KnowledgeIcon name="upload"/></button>
+      </div>
+      <label className="library-query">
+        <KnowledgeIcon name="search"/>
+        <input ref={search} aria-label="搜索共享文件" placeholder="文件名或共享者" title="搜索文件名、共享者、分类或格式" value={query}
+          onChange={e => type(e.currentTarget.value)} autoComplete="off" spellCheck={false}/>
+      </label>
+      {!!options.length && <div className="library-shelves" role="group" aria-label="书架">
+        <button type="button" aria-pressed={!category} onClick={() => select(undefined)}>全部</button>
+        {options.map(value => <button key={value} type="button" title={value} aria-pressed={value === category}
+          onClick={() => select(value)}><span>{value}</span></button>)}
+      </div>}
+      <div className="library-imprint" aria-hidden="true"><KnowledgeIcon name="shared"/></div>
     </div>
-    <div className="library-query">
-      <KnowledgeIcon name="search"/>
-      <input ref={search} aria-label="搜索共享文件" placeholder="搜索文件名、共享者或格式" value={query}
-        onChange={e => type(e.currentTarget.value)} autoComplete="off" spellCheck={false}/>
+    <div className="library-leaf library-entries">
+      <div className="library-heading">
+        <b>{category || (files?.length ? matches.length + ' 份文件' : '')}</b>
+        <button type="button" aria-label="刷新他人共享" title="刷新" disabled={!files && !error}
+          onClick={() => refresh(n => n+1)}><KnowledgeIcon name="refresh"/></button>
+        <button type="button" className="library-shut" aria-label="关闭他人共享" title="合上" onClick={close}><KnowledgeIcon name="close"/></button>
+      </div>
+      {error && <p role="alert">{error} <button type="button" onClick={() => refresh(n=>n+1)}>重试</button></p>}
+      {!files && !error && <p role="status">正在加载他人共享…</p>}
+      {files && !matches.length && <p role="status">
+        {!files.length ? '暂时没有他人共享的文件' : '没有找到匹配的文件'}
+        {!!files.length && <button type="button" onClick={() => { select(undefined); type('') }}>查看全部</button>}
+      </p>}
+      {!!matches.length && <div className="library-results" key={page} ref={results}>
+        {sheet.map(row => <button type="button" key={row.id} title={row.name}
+          onClick={() => preview(row)} aria-current={row.id === selected}>
+          <KnowledgeItemIcon format={knowledgeFormat(row.name)} tile/>
+          <span><strong>{row.name}</strong><small>{[row.owner, row.category].filter(Boolean).join(' · ')}</small></span>
+        </button>)}
+      </div>}
+      {pages > 1 && <div className="library-folio">
+        <button type="button" title="上一页" aria-label="上一页" disabled={!page} onClick={() => turn(page-1)}>
+          <KnowledgeIcon name="chevron"/>
+        </button>
+        <span aria-live="polite">{page+1} / {pages}</span>
+        <button type="button" title="下一页" aria-label="下一页" disabled={page+1 === pages} onClick={() => turn(page+1)}>
+          <KnowledgeIcon name="chevron"/>
+        </button>
+      </div>}
     </div>
-    {!!options.length && <div className="library-shelves" role="group" aria-label="书架">
-      <button type="button" aria-pressed={!category} onClick={() => select(undefined)}>全部</button>
-      {options.map(value => <button key={value} type="button" title={value} aria-pressed={value === category}
-        onClick={() => select(value)}><span>{value}</span></button>)}
-    </div>}
-    {error && <p role="alert">{error} <button type="button" onClick={() => refresh(n=>n+1)}>重试</button></p>}
-    {!files && !error && <p role="status">正在加载他人共享…</p>}
-    {files && !matches.length && <p role="status">
-      {!files.length ? '暂时没有他人共享的文件' : '没有找到匹配的文件'}
-      {!!files.length && <button type="button" onClick={() => { select(undefined); type('') }}>查看全部</button>}
-    </p>}
-    {!!matches.length && <div className="library-results" ref={results} onScroll={e => {
-      const area = e.currentTarget
-      if (area.scrollTop + area.clientHeight > area.scrollHeight - 130 && limit < matches.length) show(limit + pageSize)
-    }}>
-      {matches.slice(0, limit).map(row => <button type="button" key={row.id} title={row.name}
-        onClick={() => preview(row)} aria-current={row.id === selected}>
-        <KnowledgeItemIcon format={knowledgeFormat(row.name)} tile />
-        <span><strong>{row.name}</strong><small>{[row.owner, row.category].filter(Boolean).join(' · ')}</small></span>
-      </button>)}
-    </div>}
   </section>
 }
 
@@ -165,6 +184,16 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   host.append(style, portal)
   container.append(host, tip)
   const root = createRoot(portal)
+  let setDesk: (open: boolean) => void = () => {}
+  const layout = () => {
+    const { width, height, single } = ledgerSize(container.clientWidth, container.clientHeight)
+    host.toggleAttribute('data-single', single)
+    portal.style.width = width + 'px'
+    portal.style.height = height + 'px'
+  }
+  const observer = new win.ResizeObserver(layout)
+  observer.observe(container)
+  layout()
   let disposed = false
   let generation = 0
   let visible = false
@@ -205,15 +234,18 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     if (uploadRun?.current) return
     uploadRun = slot === information.slot ? {current: false} : undefined
     unhover()
-    visible = slot !== undefined
-    host.toggleAttribute('data-expanded', visible)
+    if (visible !== (slot !== undefined)) {
+      visible = slot !== undefined
+      host.toggleAttribute('data-expanded', visible)
+      setDesk(visible)
+    }
     const stamp = ++generation
     const current = () => !disposed && stamp === generation && active()
     const browse = () => open(displayStand.slot)
     const upload = () => open(information.slot)
     const close = () => {
       open()
-      win.requestAnimationFrame(() => portal.querySelector<HTMLButtonElement>('.library-trigger')?.focus({preventScroll:true}))
+      container.querySelector<HTMLIFrameElement>('iframe[data-digital-office="scene"]')?.focus({preventScroll:true})
     }
     const manage = () => {
       if (!current()) return
@@ -242,7 +274,8 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     hide()
   }
   function away(event: Event) {
-    if (!host.contains(event.target as Node)) hide()
+    const target = event.target as Element
+    if (!host.contains(target) && !target.closest?.('#odyssey-right-workspace-panel')) hide()
   }
   doc.addEventListener('sherlock:knowledge-identity-changed', reset)
   doc.addEventListener('sherlock:knowledge-account-changed', reset)
@@ -251,7 +284,10 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   open()
   return {
     lookup: open, hover, hide, reset,
+    onDesk(listener: typeof setDesk) { setDesk = listener },
     dispose() {
+      observer.disconnect()
+      if (visible) setDesk(false)
       disposed = true
       unhover()
       doc.removeEventListener('sherlock:knowledge-identity-changed', reset)
