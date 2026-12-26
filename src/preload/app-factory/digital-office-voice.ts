@@ -1,6 +1,8 @@
 import { appearanceFor } from '../../../packages/digital-efund/tools/figure.mjs'
 import { spokenMentions } from '../../../packages/digital-efund/tools/address.mjs'
-import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud, voicePreference, type TwinVoice } from '../twin-voice'
+import { playTwinSpeech, resolvedTwinVoice, speechMessage } from '../twin-speech'
+import type { TwinSpeechError } from '../../shared/twin-voice'
+import { officeSpeechStart, sampleStart, savedVoice, saveReadAloud, savedReadAloud, voicePreference, type TwinVoice } from '../twin-voice'
 
 type Actor = { id:string; name:string; owner:string; mine:boolean; character?:string; appearance?:{ gender:number }; voice?:TwinVoice }
 type Receipt = {id:string; event:string; text:string}
@@ -23,18 +25,14 @@ const icon = (muted:boolean) =>
   (muted ? '<path d="M15 9.4 16.4 8l2.6 2.6L21.6 8 23 9.4 20.4 12l2.6 2.6-1.4 1.4-2.6-2.6-2.6 2.6-1.4-1.4 2.6-2.6z"/>'
     : '<path d="M15 8.5a1 1 0 0 1 1.5-1.3 7 7 0 0 1 0 9.6 1 1 0 0 1-1.5-1.3 5 5 0 0 0 0-7Zm3.4-3a1 1 0 1 1 1.5-1.3 11.6 11.6 0 0 1 0 15.6 1 1 0 1 1-1.5-1.3 9.6 9.6 0 0 0 0-13Z"/>') + '</svg>'
 
-export function chineseVoice(list: SpeechSynthesisVoice[], female:boolean) {
-  return localSpeech(list,'auto',female)?.voice
-}
-
-// Short chunks avoid platform utterance limits. Keep the complete text
-// (including punctuation and emoji) without splitting surrogate pairs.
+// Split longer answers at sentence boundaries within the gateway's 600 UTF-16
+// unit limit. A short chat message should only require one paid request.
 export function speechChunks(input:string) {
   const chunks:string[] = []
   let part = ''
   for (const c of input) {
     part += c
-    if (part.length >= 168 || (part.length >= 55 && /[\n。？！；.!?]/.test(c))) {
+    if (part.length >= 599 || (input.length > 600 && part.length >= 340 && /[\n。？！；.!?]/.test(c))) {
       chunks.push(part)
       part = ''
     }
@@ -51,24 +49,23 @@ export class OfficeVoice {
   private receipts = new Set<string>()
   private owner = ''
   private enabled = true
-  private warned = false
+  private warning?: TwinSpeechError
   private playing?:Playback
-  private utterance?:SpeechSynthesisUtterance
+  private narration?: AbortController
   private preview?:AbortSignal
   private visibleSince = 0
   private timer?:number
   private button?: HTMLButtonElement
-  private synth?: SpeechSynthesis
   private readonly win:Window & typeof globalThis
 
   constructor(private readonly doc:Document, private readonly header:HTMLElement|undefined,
     private readonly current:()=>boolean, private readonly bubble:(line:Line|null)=>void) {
     this.win = doc.defaultView!
-    this.synth = this.win.speechSynthesis
-    this.synth?.getVoices()
+    doc.addEventListener('sherlock:knowledge-account-changed', this.logout)
     doc.addEventListener('visibilitychange',this.visibility)
     doc.addEventListener(sampleStart,this.interrupt)
   }
+  private logout = () => this.bind()
   private interrupt = (event:Event) => {
     this.stopPlaying()
     const signal = (event as CustomEvent<AbortSignal>).detail
@@ -90,16 +87,16 @@ export class OfficeVoice {
   private reflect() {
     const button=this.button
     if (!button) return
-    const muted=!this.enabled || this.warned
+    const muted=!this.enabled || !!this.warning
     button.innerHTML=icon(muted)
     button.setAttribute('aria-pressed',String(!muted))
-    button.title = this.warned ? '本机中文朗读暂不可用，点击重试' :
+    button.title = this.warning ? speechMessage(this.warning) + '，点击重试' :
       this.enabled ? '关闭分身朗读' : '开启分身朗读'
     button.setAttribute('aria-label',button.title)
   }
   private toggle = () => {
-    this.enabled = !this.enabled || this.warned
-    this.warned = false
+    this.enabled = !this.enabled || !!this.warning
+    this.warning = undefined
     const persisted = saveReadAloud(this.owner,this.enabled,this.win)
     // Discard the current sound and muted bubbles, but keep the cursor.
     // Replies already received in silence must not become a backlog.
@@ -112,7 +109,7 @@ export class OfficeVoice {
     if (id === this.owner) return
     this.clear()
     this.owner = id
-    this.warned = false
+    this.warning = undefined
     this.enabled = true
     this.button?.remove()
     this.button = undefined
@@ -215,48 +212,33 @@ export class OfficeVoice {
       if (this.playing!==item) return
       this.win.clearTimeout(this.timer)
       this.playing = undefined
-      this.utterance = undefined
+      this.narration = undefined
       this.bubble(null)
       this.next()
     }
     const silent=()=>delay(finish,Math.min(5200,1500+line.words.length*100))
-    if (!item.read || !this.enabled) return silent()
-    const fail = () => {
-      if (this.playing!==item) return
-      const speaking=!!this.utterance
-      this.utterance=undefined
-      if (speaking) this.synth?.cancel()
-      this.warned=true
-      this.reflect()
-      silent()
-    }
+    if (!item.read || !this.enabled || (this.warning && this.warning !== 'unavailable')) return silent()
     this.doc.dispatchEvent(new Event(officeSpeechStart))
-    const preference=item.preference ?? savedVoice(this.owner,this.win)
-    const parts=speechChunks(item.speech)
-    const start=Date.now()
+    const voice = resolvedTwinVoice(item.preference ?? savedVoice(this.owner, this.win), item.female)
+    const parts = speechChunks(item.speech).filter(text => text.trim())
+    const start = Date.now()
     const speak = () => {
-      if (this.playing!==item) return
+      if (this.playing !== item) return
       if (!this.current() || this.doc.hidden) return this.clear()
-      try {
-        const voice=localSpeech(this.synth?.getVoices() ?? [],preference,item.female)
-        if (!this.synth || !voice) {
-          if (Date.now()-start<1600) return delay(speak,150)
-          return fail()
+      const text = parts.shift()
+      if (!text) return delay(finish, Math.max(160, 1550 - (Date.now() - start)))
+      const controller = this.narration = new AbortController()
+      playTwinSpeech({ owner: this.owner, text, voice, preview: false }, controller.signal, error => {
+        if (this.narration !== controller || this.playing !== item) return
+        this.narration = undefined
+        if (error) {
+          controller.abort()
+          if (error !== 'cancelled') { this.warning = error; this.reflect() }
+          return silent()
         }
-        if (this.warned) { this.warned=false; this.reflect() }
-        const piece = parts.shift()
-        if (!piece) return delay(finish,Math.max(160,1550-(Date.now()-start)))
-        const u = this.utterance = new this.win.SpeechSynthesisUtterance(piece)
-        configureSpeech(u,voice)
-        u.onend = () => {
-          if (this.utterance!==u) return
-          this.utterance=undefined
-          speak()
-        }
-        u.onerror=()=>{if(this.utterance===u) fail()}
-        delay(fail,Math.max(15000,piece.length*600))
-        this.synth.speak(u)
-      } catch { fail() }
+        if (this.warning) { this.warning = undefined; this.reflect() }
+        speak()
+      })
     }
     speak()
   }
@@ -264,10 +246,8 @@ export class OfficeVoice {
     this.win.clearTimeout(this.timer)
     if (this.playing) this.bubble(null)
     this.playing=undefined
-    if (this.utterance) {
-      this.utterance=undefined
-      this.synth?.cancel()
-    }
+    this.narration?.abort()
+    this.narration = undefined
   }
   clear() {
     this.watching.clear()
@@ -277,6 +257,7 @@ export class OfficeVoice {
   }
   dispose() {
     this.clear()
+    this.doc.removeEventListener('sherlock:knowledge-account-changed', this.logout)
     this.doc.removeEventListener('visibilitychange',this.visibility)
     this.doc.removeEventListener(sampleStart,this.interrupt)
     this.button?.remove()

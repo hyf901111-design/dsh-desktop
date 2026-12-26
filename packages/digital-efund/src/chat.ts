@@ -45,6 +45,7 @@ type Action = { action: string; [key: string]: unknown }
 type ClientResult = State & {
   session?: string
   plan?: Task
+  inlineReview?: boolean
   unchanged?: boolean
   suggestions?: string[]
   unsent?: [string, string][]
@@ -168,6 +169,7 @@ export function mountChat(
     floor = 1,
     view: View = 'closed',
     draft: Task | undefined
+  let inlineReview = false
   let busy = false,
     refreshing = false,
     error = '',
@@ -465,6 +467,7 @@ export function mountChat(
     updateComposer()
   }
   function close() {
+    inlineReview = false
     panel.hidden = true
     panel.replaceChildren()
     view = 'closed'
@@ -486,6 +489,11 @@ export function mountChat(
       // already contains every sent message in this session.
       if (error) quick?.problem(error)
       close()
+      return
+    }
+    if (inlineReview && !error && draft) {
+      panel.hidden = true
+      panel.replaceChildren()
       return
     }
     const scroll = panel.scrollTop
@@ -781,6 +789,7 @@ export function mountChat(
       if (result.plan && (original !== draftText(source) || target !== to || (key && quick?.peer?.id !== key))) return
       if (result.plan) {
         draft = result.plan
+        inlineReview = desktop !== undefined && !!result.inlineReview
         for (const { agent } of draft.parts) agent.name = state?.agents.find(a => a.id === agent.id)?.name ?? agent.name
         if (draft.target === all && !desktop) {
           const nextIds = draft.subset ? draft.parts.map((p) => p.agent.id) : undefined
@@ -833,6 +842,11 @@ export function mountChat(
     } catch (e) {
       if (life !== generation && state) return
       error = e instanceof Error ? e.message : '暂时无法连接 EWork。'
+      if (inlineReview) {
+        quick?.problem(error)
+        close()
+        return
+      }
       if (view === 'closed') view = 'chat'
       if (!picking && !draft && view === 'preview') view = 'chat'
       draw()
@@ -888,6 +902,34 @@ export function mountChat(
       },
       'preview',
     )
+  }
+  async function confirmPlan() {
+    if (draft && !picking) {
+      if (draft.text !== draftText(draft.source).trim() || (draftKey(draft.source) && draftKey(draft.source) !== quick?.peer?.id)) {
+        error = '草稿或对话对象已变化，请返回修改后再发送。'
+        draw()
+        return
+      }
+      const briefs = ['split','meeting'].includes(draft.mode) ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
+      if (briefs?.some((item) => !item.text.trim())) {
+        error = '分工不能为空，或改为同题征询。'
+        draw()
+        return
+      }
+      await act(
+        {
+          action: 'send',
+          id: draft.id,
+          allowHelp: draft.intent === 'delegate' && draft.help === true,
+          members: (draft.source || draft.subset) ? draft.parts.map((p) => p.agent.id) : undefined,
+          briefs,
+          auto: draft.auto,
+          approveMeeting: draft.mode === 'meeting',
+        },
+        'chat',
+        true,
+      )
+    }
   }
   panel.addEventListener(
     'input',
@@ -1084,32 +1126,7 @@ export function mountChat(
           if (draft) await act({ action: 'suggest', id: draft.id }, 'preview')
           break
         case 'confirm':
-          if (draft && !picking) {
-            if (draft.text !== draftText(draft.source).trim() || (draftKey(draft.source) && draftKey(draft.source) !== quick?.peer?.id)) {
-              error = '草稿或对话对象已变化，请返回修改后再发送。'
-              draw()
-              return
-            }
-            const briefs = ['split','meeting'].includes(draft.mode) ? draft.parts.map((p) => ({ id: p.id, text: p.brief })) : undefined
-            if (briefs?.some((item) => !item.text.trim())) {
-              error = '分工不能为空，或改为同题征询。'
-              draw()
-              return
-            }
-            await act(
-              {
-                action: 'send',
-                id: draft.id,
-                allowHelp: draft.intent === 'delegate' && draft.help === true,
-                members: (draft.source || draft.subset) ? draft.parts.map((p) => p.agent.id) : undefined,
-                briefs,
-                auto: draft.auto,
-                approveMeeting: draft.mode === 'meeting',
-              },
-              'chat',
-              true,
-            )
-          }
+          await confirmPlan()
           break
       }
     },
@@ -1155,6 +1172,27 @@ export function mountChat(
     // switching recipients or composing with an IME.
     sceneInput.addEventListener('input', () => {
       if (view === 'preview' && !busy) close()
+    }, { signal })
+    window.addEventListener('odyssey:office-confirm', event => {
+      if (!inlineReview || busy || view !== 'preview' || !draft || draft.id !== (event as CustomEvent).detail ||
+          draft.source !== 'broadcast' || draft.mode !== 'same' || draft.parts.length !== 1 ||
+          document.documentElement.hasAttribute('data-venue-home')) return
+      void confirmPlan()
+    }, { signal })
+    window.addEventListener('odyssey:office-reveal', event => {
+      if (!inlineReview || view !== 'preview' || draft?.id !== (event as CustomEvent).detail) return
+      inlineReview = false
+      draw()
+    }, { signal })
+    window.addEventListener('odyssey:office-edit', event => {
+      const edit = (event as CustomEvent<import('../../../src/shared/digital-office').GroupEdit>).detail
+      if (!state || busy || !edit || edit.version !== state.version || typeof edit.text !== 'string' ||
+          !state.agents.some(person => person.mine) || document.documentElement.hasAttribute('data-venue-home')) return
+      if (view === 'preview') {
+        if (edit.submit || draft?.source !== 'broadcast') return
+        close()
+      }
+      quick.editGroup(edit.text, edit.submit)
     }, { signal })
   } else node('send').addEventListener(
       'click',

@@ -14,6 +14,8 @@ beforeAll(async()=>{
  await mkdir(evidence,{recursive:true})
  const result=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  ${siren?"import './test/fixtures/siren-usage'":''}
+ import { setTwinSpeechPlayer } from './src/preload/twin-speech'
+ window.setTwinSpeechPlayer=setTwinSpeechPlayer
  import{mountUiLocalization}from'./src/preload/ui-localization';mountUiLocalization(document);
  import{mountDesktopMenuMaterial}from'./src/preload/desktop-menu-material';mountDesktopMenuMaterial(document);
  import{prepareWallpaperArtwork,createCustomWallpaperSurface}from'./src/preload/custom-wallpaper-renderer';

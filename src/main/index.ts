@@ -217,7 +217,7 @@ import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migrat
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
 import { createDigitalOffice } from './digital-office'
-import { audioUpdate } from '../shared/twin-voice'
+import { audioUpdate, type TwinSpeech, type TwinSpeechResult } from '../shared/twin-voice'
 import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -977,6 +977,21 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  // The two chat surfaces and both preview buttons share one playback channel.
+  // Only the trusted preload can use it. Never expose it to an app iframe.
+  let twinRequest: { id: string; controller: AbortController } | undefined
+  registerTrustedMainWindowHandler(ipcMain, 'digital-office:twin-speech', () => mainWindow,
+    async (_event, id: string, request: TwinSpeech): Promise<TwinSpeechResult> => {
+      if (!accountService?.accountId || request?.owner !== accountService.accountId) return { error: 'login' }
+      if (typeof id !== 'string' || !id || id.length > 64) return { error: 'unavailable' }
+      twinRequest?.controller.abort()
+      const controller = new AbortController()
+      twinRequest = { id, controller }
+      try { return await accountService.speakTwin(request, controller.signal) }
+      finally { if (twinRequest?.controller === controller) twinRequest = undefined }
+    })
+  registerTrustedMainWindowHandler(ipcMain, 'digital-office:cancel-twin-speech', () => mainWindow,
+    (_event, id: string) => { if (twinRequest && twinRequest.id === id) twinRequest.controller.abort() })
   ipcMain.removeAllListeners('digital-office:twin-audio')
   registerTrustedMainWindowListener(ipcMain, 'digital-office:twin-audio', () => mainWindow,
     (_event, id: unknown, change?: unknown) => {

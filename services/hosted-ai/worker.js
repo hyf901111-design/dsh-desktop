@@ -612,7 +612,8 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         const { audio, units } = decodeSpeech(body, input.amountUnits)
         if (units !== undefined) await settle(units)
         else diagnostic('HOSTED_AI_SPEECH_USAGE_MISSING')
-        return new Response(audio, { headers: { ...requestHeaders, 'content-type': 'audio/mpeg' } })
+        return new Response(audio, { headers: { ...requestHeaders, 'content-type': 'audio/mpeg',
+          ...(input.voice && { 'x-ework-twin-voice': input.voice }) } })
       }
       if (!image) {
         stage = 'stream'

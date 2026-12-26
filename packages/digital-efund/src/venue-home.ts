@@ -39,23 +39,25 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   dialog.id = 'venue-home'
   dialog.setAttribute('aria-label', '选择场景')
   dialog.innerHTML = `
-    <div id="venue-strip" aria-hidden="true"></div>
+    <div id="venue-strip"></div>
     <button class="venue-step prev" type="button" aria-label="上一个场景">${glyph('M15.5 4 7.5 12l8 8')}</button>
     <button class="venue-step next" type="button" aria-label="下一个场景">${glyph('M8.5 4l8 8-8 8')}</button>
     <div id="venue-options" role="group" aria-label="场景"></div>
-    <button id="enter-venue" type="button">进入场景${glyph('M3 12h18m-7-7 7 7-7 7', 2.2)}</button>
     <p id="venue-error" role="alert" hidden></p>`
   document.head.append(style)
   document.body.append(dialog)
   const strip = dialog.querySelector<HTMLElement>('#venue-strip')!
   const options = dialog.querySelector<HTMLElement>('#venue-options')!
-  const enter = dialog.querySelector<HTMLButtonElement>('#enter-venue')!
   const error = dialog.querySelector<HTMLElement>('#venue-error')!
   const cards = venues.map((key, i) => {
     const image = new Image()
     image.alt = ''
     image.draggable = false
     image.dataset.preview = key
+    image.setAttribute('role', 'button')
+    image.setAttribute('aria-label', '进入' + venueNames[key])
+    // Pointer activation is handled after the drag threshold check below.
+    image.onclick = event => { if (!event.detail) void accept(i) }
     strip.append(image)
     const tab = document.createElement('button')
     tab.type = 'button'
@@ -131,6 +133,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dialog.dataset.selected = venues[index]!
     for (const [i, { tab, image }] of cards.entries()) {
       image.toggleAttribute('data-selected', i === index)
+      image.tabIndex = i === index ? 0 : -1
       tab.setAttribute('aria-pressed', String(i === index))
       tab.tabIndex = i === index ? 0 : -1
     }
@@ -189,10 +192,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const rect = cards[index]!.image.getBoundingClientRect()
     return { crop: framing[entering.key], rect, progress: Math.max(0, (t - 0.11) / 0.89) }
   }
-  async function accept() {
+  async function accept(next = index) {
     if (busy || drag || !dialog.open) return
-    const key = venues[index]!
-    const alignment = select(index, false, true)
+    const key = venues[next]!
+    const alignment = select(next, false, next === index)
     busy = true
     if (alignment) await alignment
     if (signal.aborted || !dialog.open) return
@@ -225,7 +228,6 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       error.hidden = false
     }
   }
-  enter.onclick = () => void accept()
   dialog.querySelector<HTMLButtonElement>('.prev')!.onclick = () => select(index - 1)
   dialog.querySelector<HTMLButtonElement>('.next')!.onclick = () => select(index + 1)
   dialog.oncancel = (e) => e.preventDefault()
@@ -238,6 +240,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         e.preventDefault()
         select(e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : index + (e.key === 'ArrowRight' ? 1 : -1))
         focusControl(cards[index]!.tab)
+      } else if (e.target instanceof HTMLImageElement && (e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault()
+        const selected = cards.findIndex(card => card.image === e.target)
+        if (selected >= 0 && !e.repeat) void accept(selected)
       } else if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('.venue-step'))) {
         e.preventDefault()
         if (!e.repeat) void accept()
@@ -250,6 +256,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   strip.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0 || busy || drag) return
+    e.preventDefault()
+    focusControl(dialog)
     cancelAnimationFrame(frame)
     strip.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: position, time: e.timeStamp, moved: false }
@@ -273,8 +281,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       if (!moved && Math.hypot(dx, dy) < 6) {
         const image = document.elementFromPoint(x, y)
         const i = cards.findIndex((card) => card.image === image)
-        if (i === index) return void accept()
-        if (i >= 0) return select(i)
+        if (i >= 0) return void accept(i)
       }
       const flick = e.timeStamp - time < 240 && Math.abs(dx) > 22
       if (Math.abs(dx) > Math.abs(dy) && (flick || Math.abs(dx) > Math.min(90, pitch * 0.19)))

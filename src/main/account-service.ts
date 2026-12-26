@@ -1,5 +1,6 @@
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { speechProfile } from '../../services/hosted-ai/speech-profile.js'
+import { voicePreference, type TwinSpeech, type TwinSpeechResult } from '../shared/twin-voice'
 import { safeStorage } from 'electron'
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -60,6 +61,7 @@ export class AccountService {
   private suspended = false
   private readonly composerVoiceGate = new VoiceConnectionBackoff()
   private readonly speechRequests = new Map<string, Promise<Uint8Array>>()
+  private readonly twinPreviews = new Map<TwinSpeech['voice'], { text: string; audio: Uint8Array; until: number }>()
   private sessionAbort = new AbortController()
   private hostedCatalog?: {
     expires: number
@@ -226,6 +228,7 @@ export class AccountService {
   }
   private changed() {
     this.sessionGeneration++
+    this.twinPreviews.clear()
     this.hostedCatalog = undefined
     this.composerVoiceGate.reset()
     this.sessionAbort.abort()
@@ -444,6 +447,46 @@ export class AccountService {
     })
     if (!lifetime.aborted) this.composerVoiceGate.settled(!!voice, refusal)
     return voice
+  }
+  async speakTwin(request: TwinSpeech, signal: AbortSignal): Promise<TwinSpeechResult> {
+    if (!this.accountId || this.accountId !== request?.owner) return { error: 'login' }
+    const { voice, preview } = request
+    if (typeof request.text !== 'string' || !request.text.trim() || request.text.length > 600 ||
+        typeof preview !== 'boolean' || voicePreference(voice) === 'auto') return { error: 'unavailable' }
+    if (signal.aborted) return { error: 'cancelled' }
+    const text = request.text.trim()
+    // A repeated audition can reuse this account's last greeting per preset.
+    // Neither the transcript nor the rendered speech is written to disk.
+    const cached = preview && this.twinPreviews.get(voice)
+    if (cached && cached.text === text && cached.until > Date.now()) return { audio: cached.audio }
+    const generation = this.generation
+    const lifetime = AbortSignal.any([signal, this.sessionAbort.signal, AbortSignal.timeout(95000)])
+    try {
+      const response = await this.hostedRequest('speech', lifetime, Buffer.from(JSON.stringify({ text, voice })), randomUUID())
+      if (!response.ok) {
+        await response.body?.cancel()
+        if (response.status === 401) {
+          if (generation === this.generation) await this.revalidateSession(generation)
+          return { error: this.authenticated ? 'unavailable' : 'login' }
+        }
+        if (response.status === 403) return { error: 'denied' }
+        return { error: response.status === 429 ? 'limit' : 'unavailable' }
+      }
+      if (lifetime.aborted || response.headers.get('content-type') !== 'audio/mpeg' ||
+          response.headers.get('x-ework-twin-voice') !== voice || Number(response.headers.get('content-length')) > 8_000_000) {
+        await response.body?.cancel()
+        return { error: lifetime.aborted ? 'cancelled' : 'unavailable' }
+      }
+      const audio = new Uint8Array(await response.arrayBuffer())
+      if (generation !== this.generation || request.owner !== this.accountId || lifetime.aborted) return { error: 'cancelled' }
+      if (!audio.length || audio.length > 8_000_000) return { error: 'unavailable' }
+      if (preview && audio.length <= 512_000) this.twinPreviews.set(voice, { text, audio, until: Date.now() + 120_000 })
+      return { audio }
+    } catch {
+      return { error: signal.aborted || generation !== this.generation ? 'cancelled' : 'unavailable' }
+    } finally {
+      if (generation === this.generation && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
+    }
   }
   async narratePresentation(owner: string, text: string, signal: AbortSignal): Promise<Uint8Array> {
     if (!this.authenticated || !this.accountId || this.accountId !== owner) throw Error('请登录 EWork 后使用演讲者朗读。')

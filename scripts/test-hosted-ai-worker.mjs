@@ -18,11 +18,13 @@ const retryUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/retry.png
 const truncatedUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/truncated.png?signature=fixture'
 let calls = 0, memoryCalls = 0, embeddingCalls = 0, downloads = 0
 const chatWires = []
+const speechWires = []
 let retryDownloads = 0
 const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
   modules: true, script: built.text, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'],
   d1Databases: { ACCOUNTS_DB: 'hosted-test' },
-  ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
+  // This fixture exercises all endpoints and the six voice presets in a single minute.
+  ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 90, period: 60 } } },
   bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AUTHORIZED_ACCOUNT_IDS: 'alice',
     ARK_AGENT_PLAN_KEY: key, ARK_ENABLE_SEEDREAM: 'true', ARK_ENABLE_OPENVIKING: 'true', ARK_ENABLE_OPENVIKING_AUTO_CAPTURE: 'true',
     ARK_ENABLE_EMBEDDINGS: 'true',
@@ -33,7 +35,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
     if (request.url === 'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional') {
       assert.equal(request.headers.get('X-Api-Key'), key)
       assert.equal(request.headers.get('X-Api-Resource-Id'), 'seed-tts-2.0')
-      assert.equal((await request.json()).req_params.speaker, 'zh_male_yuanboxiaoshu_uranus_bigtts')
+      speechWires.push((await request.json()).req_params)
       return new Response('{"code":0,"data":"SUQz"}\n{"code":20000000,"usage":{"text_words":2}}')
     }
     if (request.url === imageUrl) {
@@ -373,6 +375,7 @@ try {
   assert.deepEqual(await (await send('catalog',other)).json(),{ models: [], image: false })
   for (const [path, body] of [
     ['chat/completions', chat()],
+    ['speech', { text: '你好', voice: 'male-clear' }],
     ['images', { model: 'doubao-seedream-5.0-flash', prompt: '测试', size: 'auto' }]
   ]) {
     const response = await send(path,other,body,'paused-' + path.replace('/', '-'))
@@ -406,8 +409,30 @@ try {
   const narration = await send('speech', token, { text: '你好' }, 'narration')
   assert.equal(narration.status, 200)
   assert.equal(narration.headers.get('content-type'), 'audio/mpeg')
+  assert.equal(narration.headers.get('x-ework-twin-voice'), null)
+  assert.equal(speechWires.length, 1)
+  assert.equal(speechWires[0].speaker, 'zh_male_yuanboxiaoshu_uranus_bigtts')
   assert.equal(await narration.text(), 'ID3')
   assert.equal((await send('speech', token, { text: '你好' }, 'narration')).status, 409)
+  assert.equal((await send('speech', undefined, { text: '你好', voice: 'male-clear' }, 'guest-voice')).status, 401)
+  for (const voice of ['auto', 'constructor', '__proto__', 'zh_male_taocheng_uranus_bigtts', ['male-clear'], null]) {
+    assert.equal((await send('speech', token, { text: '你好', voice })).status, 400)
+  }
+  assert.equal(speechWires.length, 1)
+  const beforeVoices = (await admin.user('alice')).fiveHour
+  for (const [voice, speaker] of Object.entries({
+    'male-clear': 'zh_male_taocheng', 'male-calm': 'zh_male_yuanboxiaoshu', 'male-bright': 'zh_male_liufei',
+    'female-gentle': 'zh_female_vv', 'female-light': 'zh_female_tianmeitaozi', 'female-steady': 'zh_female_gaolengyujie'
+  })) {
+    const audio = await send('speech', token, { text: '你好', voice, speaker: 'ignored' }, 'voice-' + voice)
+    assert.equal(audio.status, 200, voice)
+    assert.equal(audio.headers.get('x-ework-twin-voice'), voice)
+    assert.equal(await audio.text(), 'ID3')
+    assert.deepEqual(speechWires.at(-1), { text: '你好', speaker: speaker + '_uranus_bigtts', audio_params: { format: 'mp3', sample_rate: 24000 } })
+  }
+  const afterVoices = (await admin.user('alice')).fiveHour
+  assert.equal(Math.round((afterVoices.used - beforeVoices.used) * 1e6), 6 * 2 * 135000)
+  assert.equal(afterVoices.reserved, beforeVoices.reserved)
   const beforeDelivery = (await (await send('quota',token)).json()).quota.fiveHour
   const beforeDownloads = downloads
   for (const [requestId, prompt] of [

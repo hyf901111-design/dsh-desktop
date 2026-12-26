@@ -12,6 +12,20 @@
 <body>
 <main>
   <canvas id="view" tabindex="0" aria-label="数字易方达三维办公室。拖动旋转，滚轮缩放，右键拖动平移，双击恢复全景。空格键暂停或继续人物活动，按 M 进入会议室。"></canvas>
+  <div id="owner-mark" role="img" aria-label="我的数字分身" hidden>
+    <svg viewBox="0 0 20 26" aria-hidden="true">
+      <path fill="#15b969" d="M5 1h10l4.3 7.5L10 25 .7 8.5Z"/>
+      <path fill="#bdffb1" d="M5 1h10l-5 5Z"/>
+      <path fill="#65f694" d="M5 1 10 6 .7 8.5Z"/>
+      <path fill="#29db77" d="M10 6 15 1l4.3 7.5Z"/>
+      <path fill="#06a15e" d="M.7 8.5 6 10l4 15Z"/>
+      <path fill="#38e97e" d="M6 10 10 6v19Z"/>
+      <path fill="#088151" d="M19.3 8.5 14 10l-4 15Z"/>
+      <path fill="#9bffab" d="M.7 8.5 10 6l-4 4Z"/>
+      <path fill="#0fc268" d="m10 6 9.3 2.5L14 10Z"/>
+      <path fill="none" stroke="#e0ffce" stroke-width=".9" stroke-linejoin="round" d="M5 1h10l4.3 7.5L10 25 .7 8.5Z"/>
+    </svg>
+  </div>
   <div id="hint" role="tooltip" hidden></div>
   <button type="button" id="meeting-pin" hidden></button>
   <div id="speech-balloon" aria-hidden="true" hidden><b></b><span></span></div>

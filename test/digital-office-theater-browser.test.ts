@@ -83,7 +83,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-ready]').waitFor()
     const home = scene.locator('#venue-home[open]')
     const back = tab.getByRole('button', { name: '返回大厅' })
-    const enter = scene.getByRole('button', { name: '进入场景' })
+    const enter = scene.locator('#venue-strip img[data-selected]')
     const log = side.getByRole('log', { name:'聊天记录' })
     await log.waitFor()
     expect(await side.locator('input,textarea,select,button').count()).toBe(0)
@@ -119,6 +119,8 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await current('数字易方达')
     expect(await chosen()).toBe('office')
     await checkNames('餐厅', '数字富凯', '方达剧院')
+    expect(await home.locator('#enter-venue').count()).toBe(0)
+    expect(await home.locator('#venue-options').evaluate((el: Element) => getComputedStyle(el, '::after').content)).toBe('none')
     await scene
       .locator('#venue-strip img')
       .evaluateAll(async (images: HTMLImageElement[]) => Promise.all(images.map((img) => img.decode())))
@@ -215,19 +217,25 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(
       await side.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),
     ).not.toContain('media-src blob:')
+    const marker = scene.locator('#owner-mark')
+    await marker.waitFor()
+    expect(await marker.textContent().then((text:string) => text.trim())).toBe('')
+    expect(await marker.evaluate((el:HTMLElement) => getComputedStyle(el).pointerEvents)).toBe('none')
+    expect(await scene.locator('#my-ticket').count()).toBe(0)
     await shots('house')
     await scene.locator('#recipient').click()
     const level = scene.locator('#quick-area select')
     expect(await level.inputValue()).toBe('3')
     await level.selectOption('1')
-    await scene.locator('#my-ticket').waitFor({ state: 'hidden' })
+    await marker.waitFor({ state: 'hidden' })
     await scene.locator('#chairs').click()
-    await scene.locator('#my-ticket').waitFor()
+    await marker.waitFor()
     expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
     expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
+    expect(await marker.isVisible()).toBe(false)
     expect(await scene.locator('#dock').isVisible()).toBe(false)
     // Compare the projected mark against the client sidebar asset, including
     // the ODYSSEY line. Nothing else may be drawn in the screen's safe area.
@@ -369,6 +377,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-projection=inside]').waitFor()
     await tab.keyboard.press('Escape')
     await scene.locator('#view[data-projection=overview]').waitFor()
+    await marker.waitFor()
     // The film is projected at display resolution over a lower resolution
     // depth buffer. Every interior column of a solid frame must be continuous
     // at the steep overview angle. Exceed the render target pixel budget.
@@ -438,8 +447,9 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     // There is no second way to enter a room from the chat log.
     await log.focus()
     expect(await home.isVisible()).toBe(true)
-    await home.getByRole('button', {name:'数字富凯',exact:true}).click()
-    await enter.click()
+    // A visible side preview can be entered directly without a second click.
+    const strip = await home.locator('#venue-strip').boundingBox()
+    await tab.mouse.click(strip.x + 10, strip.y + strip.height / 2)
     await home.waitFor({state:'hidden'})
     await current('数字富凯')
     expect(await persisted()).toBe('office')

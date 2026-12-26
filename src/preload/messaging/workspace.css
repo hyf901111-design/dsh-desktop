@@ -512,6 +512,20 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-contact-audience { margin: 4px 0 8px; font-size: 12px; line-height: 18px; text-align: center; color: var(--im-muted); }
 .im-contact-audience button { color: var(--im-accent); }
 .im-composer-wrap { flex: 0 0 auto; padding-bottom: 27px; }
+.im-workspace.im-office-composer {
+  position: relative; grid-area: 2/1; flex: 0 0 auto; width: 100%; min-width: 0;
+  padding: 7px 13px 14px; box-sizing: border-box; background: transparent;
+  border-radius: 0; overflow: visible; z-index: 1;
+}
+.im-office-composer .im-office-hint {
+  padding: 0 4px 7px; color: var(--im-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.im-office-composer .im-mentions { max-width: calc(100% - 10px); }
+.im-office-composer .im-composer-tools .im-confirm-send {
+  flex: none; margin-inline-start: 3px; padding: 0 9px; height: 28px; border-radius: 8px;
+  font-size: 12px; white-space: nowrap; font-weight: 550; color: var(--im-panel); background: var(--im-ink);
+}
+.im-office-composer .im-composer-tools .im-confirm-send:hover:not(:disabled) { background: var(--im-accent); }
 .im-read-only { color: var(--im-muted); text-align: center; font-size: 12px; }
 .im-composer {
   position: relative; min-height: 46px; border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-control);

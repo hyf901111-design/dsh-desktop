@@ -1,4 +1,4 @@
-import { presets, voicePreference, type TwinAudio, type TwinAudioUpdate, type TwinVoice } from '../shared/twin-voice'
+import { voicePreference, type TwinAudio, type TwinAudioUpdate, type TwinVoice } from '../shared/twin-voice'
 export { voicePreference, twinVoiceOptions, type TwinVoice } from '../shared/twin-voice'
 
 // The desktop shell listens on a fresh loopback port after every launch.
@@ -39,30 +39,6 @@ export function saveReadAloud(id: string, readAloud: boolean, win: Window = wind
   try { win.localStorage.setItem(readKey(id), readAloud ? '1' : '0'); return true } catch { return false }
 }
 
-export function localSpeech(list:SpeechSynthesisVoice[], preference:TwinVoice, female:boolean) {
-  const preset = presets[preference==='auto' ? (female ? 'female-gentle' : 'male-clear') : preference]
-  const voices = list.filter(v=>v.localService && /^zh[-_](CN|Hans)(?:\b|_)/i.test(v.lang))
-  const direct = voices.find(v=>preset.prefer.test(v.name))
-  const same = direct ?? voices.find(v=>Object.values(presets).some(p=>p.female===preset.female && p.prefer.test(v.name)))
-  const voice = same ?? voices.find(v=>v.default) ?? voices[0]
-  if (!voice) return
-  // On systems with only one Mandarin voice, gently adjust the register
-  // and cadence so the presets still sound distinct.
-  const pitch = same ? preset.pitch : preset.pitch * (preset.female ? 1.12 : .84)
-  return {voice, pitch, rate:preset.rate}
-}
-export function configureSpeech(u:SpeechSynthesisUtterance, selected:NonNullable<ReturnType<typeof localSpeech>>) {
-  u.voice = selected.voice
-  u.lang = selected.voice.lang
-  u.rate = selected.rate
-  u.pitch = selected.pitch
-  // The local Mandarin voices have different output levels. Apply headroom
-  // to the engine actually used (including fallback), never the device mixer.
-  const name = selected.voice.name
-  const limit = /^(?:瀚（高音质）|Han \(Premium\))$/i.test(name) ? .72
-    : /^(?:婷婷|Tingting(?: \(中文（中国大陆）\))?)$/i.test(name) ? .83 : 1
-  u.volume = Math.min(u.volume ?? 1, limit)
-}
 export function twinGreeting(name:string) {
   return '你好，我是' + name.trim() + '，很高兴认识你。'
 }

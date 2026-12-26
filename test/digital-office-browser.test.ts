@@ -38,6 +38,20 @@ import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
 import { setFactoryProfile } from './src/preload/app-factory/catalog'
 import { mountAppFactory } from './src/preload/app-factory/workspace'
 import { officeTwin } from './src/preload/messaging/office-twin'
+import { setTwinSpeechPlayer } from './src/preload/twin-speech'
+let speaking
+setTwinSpeechPlayer(({owner,text,voice},signal,done)=>{
+  if (owner !== 'reader') throw Error('Unexpected speech owner')
+  if (speaking) window.overlap = true
+  speaking = signal
+  window.voices.push(voice)
+  window.lastVoice = voice
+  window.spoken.push(text)
+  signal.addEventListener('abort',()=>{if(speaking===signal)speaking=undefined},{once:true})
+  setTimeout(()=>{
+    if (speaking===signal) {speaking=undefined;done()}
+  },800)
+})
 import { mountSessionWorkspaceViewShortcuts } from './src/preload/workspace-view-shortcuts'
 import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
 import css from './src/preload/messaging/workspace.css?raw'
@@ -118,7 +132,7 @@ window.backHome=()=>host.close('app-factory')
 window.openOffice = () => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:'${digitalEfundAppId}'}}))
 window.openOffice()
 `
-it('uses the lobby to change scenes and shows one read-only conversation for the current session', async () => {
+it('shares one conversation and group draft between the trusted composer and the active scene', async () => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -221,35 +235,13 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await page.goto('http://localhost/')
     await page.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'dark'
-      const say = (window as any).spoken = [] as string[]
-      const voices = (window as any).voices = [] as string[]
-      let active: SpeechSynthesisUtterance | undefined
-      ;(window as any).overlap = false
-      Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {
-        text:string
-        constructor(text:string){ this.text=text }
-      }})
-      Object.defineProperty(window,'speechSynthesis',{value:{
-        getVoices:()=>['婷婷','Sandy','Reed','Shelley','Eddy'].map(name=>({lang:'zh-CN',name,localService:true})),
-        speak:(u:SpeechSynthesisUtterance)=>{
-          if (active) (window as any).overlap = true
-          active = u
-          voices.push(u.voice!.name)
-          ;(window as any).lastVoice = u.voice?.name
-          say.push(u.text)
-          setTimeout(()=>{
-            if (active === u) active = undefined
-            u.onend?.call(u,{} as SpeechSynthesisEvent)
-          },800)
-        },
-        cancel:()=>{ active = undefined },
-      }})
+      Object.assign(window, { spoken: [], voices: [], overlap: false })
     })
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
     const enterScene = async () => {
-      await scene.locator('#venue-home[open] #enter-venue').click()
+      await scene.locator('#venue-home[open] #venue-strip img[data-selected]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
     }
     await enterScene()
@@ -264,12 +256,17 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(await page.locator('#original').isVisible()).toBe(false)
     expect(await page.locator('iframe[data-digital-office=scene]').getAttribute('sandbox')).toBe('allow-scripts')
     await feed.waitFor()
-    const readOnly = async () => {
+    const group = page.locator('.im-office-composer')
+    const groupText = group.getByRole('textbox', { name: '输入消息' })
+    const groupSend = group.getByRole('button', { name: '发送消息' })
+    const groupConfirm = group.getByRole('button', { name:'确认发送', exact:true })
+    const checkTranscript = async () => {
+      expect(await group.count()).toBe(1)
       expect(await pane.locator('form,button,input,textarea,select,nav,header,[contenteditable],[role=button]').count()).toBe(0)
       expect(await pane.locator('body').innerText()).not.toMatch(/群聊|单聊|广播|通知方式|选择主智能体|任务列表|查看会议现场/)
       expect(await pane.locator('body').evaluate(() => typeof (window as any).digitalOffice)).toBe('undefined')
     }
-    await readOnly()
+    await checkTranscript()
     expect(await pane.locator('[data-room="play"]').count()).toBe(0)
     expect(await pane.locator('body').innerText()).not.toContain('阿树')
     const theme = async (value: string) => {
@@ -303,6 +300,9 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     }
     await theme('dark')
     await scene.locator('#view').press('Space')
+    const marker = scene.locator('#owner-mark')
+    await marker.waitFor()
+    expect(await marker.count()).toBe(1)
     await capture('dark')
     const night = await brightness()
     expect(night.background).toBeLessThan(56)
@@ -319,7 +319,44 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     const placeholder = (field: any) => field.evaluate((el: HTMLTextAreaElement) => getComputedStyle(el, '::placeholder').color)
     expect(await placeholder(text)).toBe('rgb(146, 150, 157)')
     await glass('rgba(37, 38, 41, 0.62)')
+    await expect.poll(() => groupText.isEditable()).toBe(true)
+    expect(await groupSend.isDisabled()).toBe(true)
+    await groupText.fill('右侧未发送')
+    await groupText.press('Shift+Enter')
+    await groupText.pressSequentially('draft')
+    await groupText.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await expect.poll(() => text.inputValue()).toBe('右侧未发送\ndraft')
+    expect(await review.isVisible()).toBe(false)
+    await group.getByRole('button', { name: '表情', exact: true }).click()
+    await group.locator('.im-emojis').evaluate((el: Element) => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    const firstEmoji = group.locator('.im-emojis .im-emoji-grid button').first()
+    const symbol = await firstEmoji.textContent()
+    await firstEmoji.click()
+    await expect.poll(() => groupText.inputValue()).toContain(symbol)
+    await expect.poll(() => text.inputValue()).toBe(await groupText.inputValue())
+    await groupText.fill('office@example')
+    expect(await group.locator('.im-mentions').count()).toBe(0)
+    await groupText.fill('@自己')
+    await group.locator('.im-mentions button').filter({hasText:'演练用户'}).waitFor()
+    await groupText.press('Escape')
+    await groupText.fill('请联系＠翎风')
+    await group.locator('.im-mentions button').filter({hasText:'翎风'}).waitFor()
+    await groupText.press('Enter')
+    expect(await groupText.inputValue()).toContain('请联系@翎风')
+    await groupText.fill('')
+    await group.getByRole('button', { name: '提及群成员' }).click()
+    await group.locator('.im-mentions .im-digital-avatar').first().waitFor()
+    await capture('group-mention')
+    await group.locator('.im-mentions button').filter({hasText:'翎风'}).click()
+    expect(await groupText.inputValue()).toContain('@翎风')
+    await expect.poll(() => text.inputValue()).toBe(await groupText.inputValue())
+    expect(await groupSend.isDisabled()).toBe(true)
+    await groupText.fill('@不存在的成员 帮忙')
+    await groupText.press('Enter')
+    await group.getByRole('status').filter({ hasText:'没有识别' }).waitFor()
+    expect(f.delivered).toEqual([])
     await text.fill('只验证主题切换时草稿保留')
+    await expect.poll(() => groupText.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(await send.isEnabled()).toBe(true)
     expect(await feed.innerText()).toBe('')
     const settings = page.getByRole('button', { name: '智能体设置', exact: true })
@@ -337,14 +374,18 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
       await venue.click()
       const home = scene.locator('#venue-home[open]')
       await home.waitFor()
+      expect(await marker.isVisible()).toBe(false)
+      await expect.poll(() => groupText.inputValue()).toBe('')
+      expect(await groupText.isEditable()).toBe(false)
       expect(await venue.count()).toBe(0)
       await expect.poll(()=>feed.textContent()).toBe('')
       await home.getByRole('button', { name: label, exact: true }).click()
       await enterScene()
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()
+      await marker.waitFor()
       expect(await officeView.evaluate((el: Element, prev: Element) => el === prev, before)).toBe(true)
       expect(await page.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))).toBe(next)
-      await readOnly()
+      await checkTranscript()
     }
     expect(await toolbar.locator('.od-venue-button,.od-presence-button,.od-venue-list,.im-office-voice').count()).toBe(0)
     expect(await addSession.getAttribute('aria-label')).toBe('新建会话')
@@ -355,11 +396,15 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(await settings.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true)
     await changeVenue('mcdonalds')
     await expect.poll(()=>text.inputValue()).toBe('')
-    await text.fill('只在餐厅保留的草稿')
+    await expect.poll(() => groupText.isEditable()).toBe(true)
+    expect(await groupText.inputValue()).toBe('')
+    await groupText.fill('只在餐厅保留的草稿')
+    await expect.poll(() => text.inputValue()).toBe('只在餐厅保留的草稿')
     expect((await brightness()).background).toBeLessThan(56)
     await capture('restaurant-night')
     await changeVenue('office')
     await expect.poll(()=>text.inputValue()).toBe('只验证主题切换时草稿保留')
+    await expect.poll(()=>groupText.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(f.delivered).toHaveLength(0)
     await settings.hover()
     await settings.locator('[data-render="model"] img').waitFor()
@@ -418,7 +463,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await panel.getByRole('option', { name: '女声 · 明快' }).click()
     await panel.getByRole('button', { name: '试听音色' }).click()
     await expect.poll(spoken).toEqual(['你好，我是演练用户的数字分身，很高兴认识你。'])
-    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('Sandy')
+    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('female-light')
     await panel.getByRole('button', { name: '保存', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
     expect(f.delivered).toEqual([])
@@ -513,6 +558,10 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await search.press('Escape')
     await selectAgent('u1')
     await text.fill('只写给翎风的草稿')
+    await expect.poll(() => groupText.inputValue()).toBe('会议开始前的草稿')
+    await groupText.fill('保留给大家的草稿')
+    expect(await text.inputValue()).toBe('只写给翎风的草稿')
+    await groupText.fill('会议开始前的草稿')
     await selectAgent('@broadcast')
     expect(await text.inputValue()).toBe('会议开始前的草稿')
     expect(await messages.count()).toBe(0)
@@ -528,9 +577,15 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await expect.poll(() => text.isEditable()).toBe(true)
     expect(await officeView.evaluate((el: Element, prior: Element) => el === prior, oldCanvas)).toBe(true)
     expect(await scene.locator('#venue-home[open]').count()).toBe(0)
-    await text.fill('另一会话的草稿')
+    await expect.poll(() => groupText.inputValue()).toBe('')
+    await groupText.fill('另一会话的草稿')
+    await expect.poll(() => text.inputValue()).toBe('另一会话的草稿')
     await secondRow.filter({hasText:'新会话 · 草稿'}).waitFor()
+    await groupSend.click()
+    await groupConfirm.waitFor()
     await firstRow.click()
+    await groupConfirm.waitFor({state:'hidden'})
+    expect(f.delivered).toEqual([])
     await expect.poll(() => text.inputValue()).toBe('会议开始前的草稿')
     await selectAgent('u1')
     expect(await text.inputValue()).toBe('只写给翎风的草稿')
@@ -552,13 +607,28 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
       await expect.poll(() => messages.allTextContents()).toContain(question)
     }
     // Opening a plan, editing it or navigating does not post or disclose a draft.
-    await prepare('临时方案')
-    expect(await confirm.evaluate(async (button: HTMLButtonElement) => {
-      const response = await (window as any).digitalOffice.request({ action:'send', id:button.id })
+    await groupText.fill('临时方案')
+    await groupText.press('Enter')
+    await groupConfirm.waitFor()
+    expect(await review.isVisible()).toBe(false)
+    expect(await text.evaluate(async () => {
+      const response = await (window as any).digitalOffice.request({ action:'send', id:'not-approved' })
       return response.status
     })).toBe(409)
-    await text.fill('修改后的方案')
+    await groupText.fill('修改后的方案')
+    await groupConfirm.waitFor({state:'hidden'})
+    await expect.poll(() => text.inputValue()).toBe('修改后的方案')
     expect(await review.isVisible()).toBe(false)
+    await groupText.fill('@翎风 单人草稿')
+    await groupText.press('Enter')
+    await groupConfirm.waitFor()
+    expect(await group.getByRole('status').innerText()).toContain('翎风')
+    await page.locator('#fold').click()
+    await confirm.waitFor()
+    expect(await review.innerText()).toContain('翎风')
+    await text.fill('已取消的草稿')
+    await page.evaluate(() => document.getElementById('tab')!.click())
+    await expect.poll(() => groupText.inputValue()).toBe('已取消的草稿')
     expect(f.delivered).toEqual([])
     await text.fill('@')
     await mentions.locator('[data-id="reader"]').click()
@@ -577,16 +647,30 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(await spoken()).toEqual([])
     expect(f.delivered).toEqual([])
     expect(f.hosted.filter(item => item.includes('个人任务'))).toHaveLength(1)
-    await readOnly()
+    await checkTranscript()
     const greeting = '大家早上好'
-    await prepare(greeting)
-    expect(await review.innerText()).toContain('小岚')
-    await capture('scene-review')
-    await commit(greeting)
+    await groupText.fill(greeting)
+    await groupSend.click()
+    await groupConfirm.waitFor()
+    await capture('group-send')
+    expect(await group.getByRole('status').innerText()).toContain('小岚')
+    expect(await review.isVisible()).toBe(false)
+    await groupConfirm.evaluate((el:HTMLButtonElement) => el.click())
+    await groupText.press('Enter')
+    expect(f.delivered).toEqual([])
+    await groupConfirm.click()
+    const selfBubble = scene.locator('#quick-reply').filter({hasText:greeting})
+    await selfBubble.waitFor()
+    const [tag, balloon] = await Promise.all([marker.boundingBox(), selfBubble.boundingBox()])
+    expect(balloon.y + balloon.height <= tag.y || balloon.y >= tag.y + tag.height).toBe(true)
+    await capture('self-speaking')
+    await expect.poll(() => text.inputValue()).toBe('')
+    await expect.poll(() => messages.allTextContents()).toContain(greeting)
+    await expect.poll(() => groupText.inputValue()).toBe('')
     await feed.getByText(/会议反馈 u0/).first().waitFor()
     expect(f.delivered).toHaveLength(1)
     await expect.poll(async () => (await spoken()).length,{timeout:15000}).toBe(2)
-    expect(await voices()).toEqual(['Sandy','Reed'])
+    expect(await voices()).toEqual(['female-light','male-calm'])
     const direct = '请帮我看下第一段'
     await selectAgent('u1')
     await text.fill(direct)
@@ -604,7 +688,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
       assignment, '已收到，请继续。', greeting, '会议反馈 u0 · 第1条',
       direct, '会议反馈 u1 · 第2条', silent,
     ])
-    await readOnly()
+    await checkTranscript()
     await capture('one-conversation')
     const portrait = feed.locator('.portrait svg').first()
     expect(await portrait.evaluate((el: SVGElement) => {
@@ -620,7 +704,12 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(f.delivered.slice(-2)).toEqual(['请各自说一句话。','请各自说一句话。'])
     expect(f.hosted).toHaveLength(reports)
     const meeting = '开会讨论演示议程，分工并列出交付时间。'
-    await prepare(meeting)
+    await groupText.fill(meeting)
+    await groupText.press('Enter')
+    await confirm.waitFor()
+    expect(await groupConfirm.count()).toBe(0)
+    expect(await messages.count()).toBe(10)
+    expect(await group.getByRole('status').innerText()).toContain('核对任务安排')
     await review.locator('details.plan summary').click()
     expect(await review.locator('textarea.brief').count()).toBe(3)
     const brief = review.locator('textarea.brief').nth(1)
@@ -636,12 +725,19 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(await feed.getByText(meeting,{exact:true}).count()).toBe(1)
     expect(await feed.getByText('协作成果',{exact:true}).count()).toBe(1)
     expect(await feed.getByText('会议纪要',{exact:true}).count()).toBe(1)
-    await readOnly()
+    await checkTranscript()
     await capture('meeting-log')
     await expect.poll(() => feed.evaluate((el:HTMLElement)=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(35)
     await resizePanel(290,630)
     expect(await feed.evaluate((el:HTMLElement)=>el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    await feed.evaluate((el:HTMLElement)=>{el.scrollTop=0})
+    // Returning from the native composer to the sandbox must immediately
+    // restore scrolling, even while the textarea retains keyboard focus.
+    await groupText.click()
+    const bounds = await feed.boundingBox()
+    await page.mouse.move(bounds.x + 40, bounds.y + 90, {steps:8})
+    await feed.hover()
+    await page.mouse.wheel(0, -10000)
+    await expect.poll(() => feed.evaluate((el:HTMLElement)=>el.scrollTop)).toBeLessThan(12)
     await capture('reading')
     await officeView.press('m')
     const actions = scene.locator('#meeting-actions')
@@ -711,9 +807,10 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await feed.getByText(direct,{exact:true}).waitFor()
     expect(await messages.allTextContents()).toEqual(final)
     await theme('dark')
-    await readOnly()
+    await checkTranscript()
     await page.evaluate(() => (window as any).backHome())
     await page.locator('#original').waitFor()
+    expect(await group.count()).toBe(0)
     expect(await page.locator('#original').inputValue()).toBe('原来的草稿')
     expect(f.delivered).toHaveLength(16)
     restart()
@@ -724,7 +821,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await officeView.press('m')
     await expect.poll(() => opinion.inputValue()).toBe(unsent)
     await actions.getByRole('button',{name:'回到全景'}).click()
-    await readOnly()
+    await checkTranscript()
     expect(f.delivered).toHaveLength(0)
     expect(f.hosted).toHaveLength(0)
     await capture('reopened')
@@ -755,7 +852,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     await feed.getByText(interrupted, {exact:true}).waitFor()
     const resume = actions.getByRole('button',{name:'继续协作'})
     await resume.waitFor()
-    await readOnly()
+    await checkTranscript()
     expect(await feed.innerText()).not.toContain('已暂停')
     expect(f.delivered).toHaveLength(0)
     await capture('continue')
@@ -764,7 +861,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     expect(f.delivered).toHaveLength(3)
     expect(f.delivered.every(line=>line.startsWith('【会后分工】'))).toBe(true)
     expect(await feed.getByText(interrupted, {exact:true}).count()).toBe(1)
-    await readOnly()
+    await checkTranscript()
     expect(errors).toEqual([])
   } catch (e) {
     await capture('error')

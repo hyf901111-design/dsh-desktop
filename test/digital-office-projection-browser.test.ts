@@ -172,7 +172,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     expect(await tab.locator('[data-theater-drop]').count()).toBe(0)
     await tab.mouse.up()
     expect(await reads()).toEqual([])
-    await scene.getByRole('button', { name: '进入场景' }).click()
+    await scene.locator('#venue-strip img[data-selected]').click()
     await media.waitFor()
     // The idle screen must accept files before any camera movement, picker
     // or reading mode has caused the renderer to send a second set of bounds.

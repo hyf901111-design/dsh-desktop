@@ -34,6 +34,7 @@ export class QuickChat {
   private posting = new Map<string, symbol>()
   private problems = new Map<string, string>()
   private spoken?: Speech
+  private lastStatus = ''
   constructor(
     private office: () => Office | undefined,
     private drafts: Map<string, string>,
@@ -98,6 +99,7 @@ export class QuickChat {
     return this.engaged ? this.spoken : undefined
   }
   reset() {
+    this.lastStatus = ''
     this.chosen = undefined
     this.bound = ''
     this.engaged = false
@@ -142,6 +144,22 @@ export class QuickChat {
   focus() {
     focusControl(this.field)
   }
+  // The group editor shares only the public draft. Clicking a figure keeps
+  // its own draft isolated, even while the group text changes on the right.
+  editGroup(text: string, submit: boolean) {
+    if (text.length > this.field.maxLength || this.composerState() === 'busy') return
+    if (submit && (this.drafts.get(broadcastId) ?? '') !== text) return
+    if (text) this.drafts.set(broadcastId, text)
+    else this.drafts.delete(broadcastId)
+    this.problems.delete(broadcastId)
+    if (submit && this.peer !== broadcast) this.choose(broadcastId)
+    if (this.peer === broadcast) {
+      this.mentions.hide()
+      this.field.value = text
+    }
+    this.render()
+    if (submit) void this.submit(false)
+  }
   dismiss() {
     this.engaged = false
     this.mentions.hide()
@@ -151,6 +169,13 @@ export class QuickChat {
   render() {
     this.renderRecipient()
     const state = this.composerState()
+    const version = this.office()?.version ?? ''
+    const error = this.problems.get(broadcastId)
+    const status = JSON.stringify([version, state, error])
+    if (status !== this.lastStatus) {
+      this.lastStatus = status
+      desktop?.groupStatus?.({ version, phase: state, error })
+    }
     this.send.toggleAttribute('data-review', state === 'review')
     if (state === 'ready' || !this.peer) return
     // There is only one plan per conversation. Keep the draft editable
@@ -270,10 +295,12 @@ export class QuickChat {
     this.spoken = { id: target, name, turn, kind, words }
   }
 
-  private async submit() {
+  private async submit(focus = true) {
     const state = this.composerState()
     if (state === 'review') {
-      focusControl(document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]'))
+      const button = document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]')
+      if (button) focusControl(button)
+      else desktop?.showPane()
       return
     }
     if (state === 'busy') return
@@ -287,7 +314,7 @@ export class QuickChat {
     this.engaged = true
     this.turn++
     this.publish()
-    this.focus()
+    if (focus) this.focus()
     try {
       if (id === broadcastId || this.peer?.mine) {
         this.mentions.hide()

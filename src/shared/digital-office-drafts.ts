@@ -67,6 +67,7 @@ export class OfficeDrafts {
   get hasDraft() {
     return !!(this.texts.size || this.note || this.group)
   }
+  groupText() { return this.texts.get('@broadcast') ?? '' }
   write(target: string, text: string, members?: string[]) {
     if (!this.recipients.has(target) || typeof text !== 'string' || text.length > 7600) return
     if (members !== undefined && (

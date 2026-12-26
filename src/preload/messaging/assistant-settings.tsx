@@ -502,7 +502,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     <form onSubmit={event => { event.preventDefault(); if (!memory.page) void submit() }}>
       {primary && <FigurePreview person={{ id: accountId, character: profile.character, appearance: profile.appearance }}
         disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }}>
-        {!memory.page && <fieldset className="im-twin-voice" disabled={busy} aria-label="分身音色">
+        {!memory.page && <fieldset className="im-twin-voice" disabled={busy} aria-label="分身音色"
+          title="火山引擎语音合成 · 试听和朗读使用已登录账号的云端额度">
           <AssistantSelect label="音色" choices={twinVoiceOptions} value={voice}
             onChange={value => setVoiceDraft({ owner: accountId, value: voicePreference(value) })} />
           <TwinVoiceButton value={voice} disabled={busy}

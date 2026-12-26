@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { appearanceFor, type Figure } from '../../packages/digital-efund/tools/figure.mjs'
 import {
-  configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice, twinGreeting,
+  officeSpeechStart, sampleStart, savedVoice, twinGreeting,
   twinVoiceChanged, type TwinVoice,
 } from './twin-voice'
 
-// A preview stays local to the current view. Closing a panel, turning over
-// the badge or switching accounts must also stop a pending voices retry.
+import { playTwinSpeech, resolvedTwinVoice, speechMessage } from './twin-speech'
+import type { TwinSpeechError } from '../shared/twin-voice'
+
+// A preview belongs to the current account, open panel and selected voice.
 export function TwinVoiceButton({ person, value, badge, en, disabled }: {
   person: Figure & { name: string }
   value?: TwinVoice
@@ -14,7 +16,7 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
   en?: boolean
   disabled?: boolean
 }) {
-  const [state, setState] = useState<'idle' | 'playing' | 'error'>('idle')
+  const [state, setState] = useState<'idle' | 'playing' | TwinSpeechError>('idle')
   const active = useRef<() => void>()
   const button = useRef<HTMLButtonElement>(null)
   const female = appearanceFor(person).gender === 1
@@ -22,20 +24,22 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
   const label = badge
     ? en ? playing ? 'Stop introduction' : 'Play introduction' : playing ? '停止播放' : '播放自我介绍'
     : playing ? '停止试听' : '试听音色'
-  const failure = en ? 'Check the Mandarin voices installed on this device.' : '请检查本机是否已安装普通话音色'
+  const failure = state === 'idle' || playing ? '' : speechMessage(state, en)
+  const provider = en ? 'Volcengine · Uses account quota' : '火山引擎 · 使用账号云端额度'
   useEffect(() => {
     const doc = button.current!.ownerDocument
     const win = doc.defaultView!
     const stop = () => { active.current?.() }
     const hide = () => { if (doc.hidden) stop() }
     setState('idle')
-    win.speechSynthesis?.getVoices()
+    doc.addEventListener('sherlock:knowledge-account-changed', stop)
     win.addEventListener(twinVoiceChanged, stop)
     doc.addEventListener(sampleStart, stop)
     doc.addEventListener(officeSpeechStart, stop)
     doc.addEventListener('visibilitychange', hide)
     return () => {
       stop()
+      doc.removeEventListener('sherlock:knowledge-account-changed', stop)
       win.removeEventListener(twinVoiceChanged, stop)
       doc.removeEventListener(sampleStart, stop)
       doc.removeEventListener(officeSpeechStart, stop)
@@ -54,57 +58,31 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
     // cancelled. Switching between two samples cannot release the new one.
     const preview = new AbortController()
     doc.dispatchEvent(new CustomEvent(sampleStart, { detail: preview.signal }))
-    const engine = win.speechSynthesis
     const preference = value ?? savedVoice(person.id, win)
-    let utterance: SpeechSynthesisUtterance | undefined
-    let timer: number | undefined
     const observer = new MutationObserver(() => { if (hidden()) stop() })
     for (let el: HTMLElement | null = trigger; el; el = el.parentElement)
       observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden'] })
-    const stop = (error = false) => {
+    const stop = (error?: TwinSpeechError) => {
       if (active.current !== stop) return
       active.current = undefined
-      win.clearTimeout(timer)
       observer.disconnect()
-      if (utterance) {
-        utterance.onend = utterance.onerror = null
-        engine.cancel()
-      }
       preview.abort()
-      setState(error ? 'error' : 'idle')
+      setState(error && error !== 'cancelled' ? error : 'idle')
     }
     active.current = stop
     setState('playing')
-    const start = Date.now()
-    const speak = () => {
-      if (active.current !== stop) return
-      if (hidden()) return stop()
-      try {
-        const voice = localSpeech(engine?.getVoices() ?? [], preference, female)
-        if (!voice) {
-          if (engine && Date.now() - start < 1600) timer = win.setTimeout(speak, 150)
-          else stop(true)
-          return
-        }
-        const sample = utterance = new win.SpeechSynthesisUtterance(twinGreeting(person.name))
-        configureSpeech(sample, voice)
-        sample.onend = () => { utterance = undefined; stop() }
-        sample.onerror = () => { utterance = undefined; stop(true) }
-        timer = win.setTimeout(() => stop(true), 25000)
-        engine.speak(sample)
-      } catch { stop(true) }
-    }
-    speak()
+    playTwinSpeech({ owner: person.id, voice: resolvedTwinVoice(preference, female),
+      text: twinGreeting(person.name), preview: true }, preview.signal, stop)
   }
   return <>
     <button type="button" ref={button} className="im-twin-play" disabled={disabled} aria-label={label}
-      aria-pressed={playing} onClick={toggle} title={state === 'error' ? failure : label}>
+      aria-pressed={playing} onClick={toggle} title={failure || (playing ? label : label + ' · ' + provider)}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
         {playing ? <rect x="5" y="5" width="14" height="14" rx="3" />
           : <path d="M6 5.4c0-1.45 1.56-2.36 2.83-1.66L20 10.35a1.9 1.9 0 0 1 0 3.3L8.83 20.26A1.9 1.9 0 0 1 6 18.6Z" />}
       </svg>
       {!badge && <span>{playing ? '停止' : '试听'}</span>}
     </button>
-    {state === 'error' && <span role="status" className="im-twin-voice-error">{failure}</span>}
+    {failure && <span role="status" className="im-twin-voice-error">{failure}</span>}
   </>
 }

@@ -1,5 +1,5 @@
 import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
-import { mountDigitalOffice, OfficeSessions, type OfficeSettings } from './digital-office'
+import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
 import { clientTheaterCollection } from './theater-client'
 import { openTheaterBook } from './theater-render'
 import type { OfficePages } from '../../shared/digital-office'
@@ -62,7 +62,7 @@ const previousDocumentCompareTemplates = new Set([
   '49e7d646259bbcefa8ffd22734f5375522962dcb51f8ced33610794433a6c86c'
 ])
 
-export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeSettings) {
+export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeControls) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
   const nextInspiration = createFactoryInspirationPicker()
@@ -396,7 +396,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
         if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
-          officeSessions, officeSettings ? { topbar: header, mount: officeSettings } : undefined, {
+          officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
             collection: session => clientTheaterCollection(doc, p.owner, session),
             open: openTheaterBook
           })
