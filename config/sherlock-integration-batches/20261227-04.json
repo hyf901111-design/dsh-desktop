@@ -3,7 +3,7 @@
   "batchId": "20261227-04",
   "branch": "codex/integration/20261227-04",
   "baseMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
-  "expectedMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+  "expectedMainCommit": "ced7ea8587d213627abb5a9708e8e190e01af95c",
   "createdAt": "2026-12-26T18:27:28.683Z",
   "features": [
     {
@@ -141,5 +141,43 @@
       "timeoutMs": 240000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+      "mainCommit": "ced7ea8587d213627abb5a9708e8e190e01af95c",
+      "mergeCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+      "verificationCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+          "completedAt": "2026-12-26T18:31:17.759Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-speaker.test.js",
+            "test/digital-office-library-ipc.test.js",
+            "test/digital-office-library.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-routing.test.js test/digital-office-speaker.test.js test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+          "verifiedCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+          "completedAt": "2026-12-26T18:31:17.759Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-26T18:31:17.759Z"
+    }
+  ]
 }
