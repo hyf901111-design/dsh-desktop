@@ -28,6 +28,14 @@ export function contactIntroduction(identity, question) {
     return `I'm ${assistant}, the primary assistant for ${owner}.`
 }
 
+// Office meetings reuse a contact room for delivery. The current message
+// already carries the approved brief and any allowed prior digest. Replaying
+// the room here would mix in unrelated chats or assignments from other sessions.
+export function isOfficeMeetingTurn(task) {
+  return !!task.contactChat && /^【(?:会议讨论|会后分工)】/.test(task.question) &&
+    task.question.includes('\n\n全组任务（背景）\n') && task.question.includes('\n\n你的唯一分工\n')
+}
+
 export function contactHistory(identity, task, { senderId, sender, text }) {
   if (!identity) return { sender, text }
   const speaker = senderId === task.assistant_id ? 'assistant' : senderId === task.ownerId ? 'owner'

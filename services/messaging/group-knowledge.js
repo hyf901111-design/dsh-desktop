@@ -1,6 +1,6 @@
 import { selectCloudSkill, selectInstructionSkill, skillAnswer } from './cloud-skills.js'
 import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
-import { primaryAssistant, canChatWithContactAssistant, contactAssistantEnabled, contactHistory, contactIdentity, contactIntroduction } from './contact-assistants.js'
+import { primaryAssistant, canChatWithContactAssistant, contactAssistantEnabled, contactHistory, contactIdentity, contactIntroduction, isOfficeMeetingTurn } from './contact-assistants.js'
 import { createHash } from 'node:crypto'
 import { chatDeliveryPolicy, groupReplyPolicy, prefersChatText } from '../../packages/dsh-research-task-runtime/chat-delivery.js'
 import { requestsGroupKnowledge } from '../../src/main/messaging/group-context.ts'
@@ -302,7 +302,7 @@ async function generateAnswer(db, inference, task) {
   const query = [task.question, groupContext.originalRequest].filter(Boolean).join('\n')
   const evidence = task.scope === 'cloud' ? await findCloudEvidence(db, task.ownerId, query) : JSON.parse(task.evidence ?? '[]')
   const offline = !['cloud', 'shared'].includes(task.scope) && task.evidence === null
-  const { results: history } = await db.prepare(`SELECT json_extract(history.payload, '$.senderName') AS sender,
+  const { results: history } = isOfficeMeetingTurn(task) ? { results: [] } : await db.prepare(`SELECT json_extract(history.payload, '$.senderName') AS sender,
     json_extract(history.payload, '$.senderId') AS senderId,
     substr(json_extract(history.payload, '$.text'),1,300) AS text
     FROM yigoutong_shared_room_history room JOIN yigoutong_history_messages history ON history.id=room.id
