@@ -185,6 +185,9 @@ body [data-research-canvas][data-ework-grid] [data-research-node-id]{--grid-scro
 body [data-research-canvas][data-ework-grid] [data-research-node-id]:is([data-selected=true],[open]){--grid-scroll-thumb:var(--ework-scroll-thumb,#0000001a)}
 body[data-ds-dark-theme] [data-research-canvas][data-ework-grid] [data-research-node-id]:is([data-selected=true],[open]){--grid-scroll-thumb:var(--ework-scroll-thumb,#333333)}
 @layer ework-workbench{
+/* HTML previews already supply the same content inset as the card title.
+   Keep it once. Native content still uses the wrapper's own padding. */
+body [data-ework-grid] [data-research-node-id] .rScV5Q_containerContent:has(iframe[data-research-html-artifact]){padding:0!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] :is([data-research-preview-body],.rScV5Q_previewBody,.rScV5Q_artifactBody,.odyssey-component-primary,.rScV5Q_containerTableScroll,.rScV5Q_containerMarkdown,.rScV5Q_mindMap,.odyssey-generation-records,.rScV5Q_textPreview,textarea){scrollbar-gutter:auto!important;scrollbar-width:none!important;scrollbar-color:var(--grid-scroll-thumb) transparent!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] ::-webkit-scrollbar{display:none!important;width:0px!important;height:0px!important;background:transparent!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] ::-webkit-scrollbar-thumb{background:var(--grid-scroll-thumb)!important;border-radius:4px!important}

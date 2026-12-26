@@ -60,6 +60,12 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+body[data-sherlock-market] :is([data-market-views],[data-price-views],.action-switches)[role=group]>button:first-child{
+  padding-inline-start:0!important;min-width:28px!important
+}
+body[data-sherlock-market] :is([data-market-views],[data-price-views],.action-switches)[role=group]>button:first-child[aria-pressed=true]::after{
+  inset-inline-start:0!important
+}
 body .financial-statements table thead th{
   box-shadow:inset 0 -1px var(--sherlock-border)!important;padding-block:6px!important;
   font-weight:620!important;font-variant-numeric:tabular-nums

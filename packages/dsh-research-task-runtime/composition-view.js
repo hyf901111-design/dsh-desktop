@@ -149,6 +149,10 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
  content:'';position:absolute;inset:auto 10% 0;height:2px;background:var(--primary);pointer-events:none
 }
 .switches .mode:hover{color:var(--action)}
+/* Align the first label and indicator with the title above and table below.
+   Keep the full hit area and spacing between adjacent tabs. */
+header .switches>.mode:first-child{padding-inline-start:0!important}
+header .switches>.mode:first-child[aria-pressed=true]::after{inset-inline-start:0}
 .switches .link{display:inline-flex;justify-content:center;min-height:28px;min-width:28px;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
 .switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
@@ -197,11 +201,6 @@ header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-b
  .time-tools .dates .square{width:24px}
  .time-tools .start-label{font-size:0}
  .time-tools .start-label::before{content:'起点';font-size:12px}
-}
-@media(max-height:390px){
- @container reading (min-width:549px){
-  header{margin-bottom:8px}
- }
 }
 .link,.inline{color:var(--action);font-size:12px;padding:4px}
 .settings,.analysis,.stack,.cells,.band,.details,.record-list,.guide{max-width:100%}

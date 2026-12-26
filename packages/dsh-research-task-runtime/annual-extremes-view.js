@@ -167,11 +167,11 @@ export function drawAnnualExtremes(slot,ui,low,change){
 
 export const annualStyle=`
 .annual-points{--top-mark:var(--sherlock-chart-2,#ce8330);--text:var(--sherlock-text);font-size:13px}
-@container reading (max-width:320px){
- .switches .mode[data-short]{font-size:0;line-height:0;padding:4px}
- .switches .mode[data-short] .scope-name{display:none}
- .switches .mode[data-short]::before{content:attr(data-short);font-size:12px;line-height:20px}
-}
+/* Only shorten an annual tab after measuring the whole group. Three
+   complete labels often still fit above the date row on narrow cards. */
+header[data-fit="brief"] .switches .mode[data-short]{font-size:0;line-height:0}
+header[data-fit="brief"] .switches .mode[data-short] .scope-name{display:none}
+header[data-fit="brief"] .switches .mode[data-short]::before{content:attr(data-short);font-size:12px;line-height:20px}
 .ex-title,.ex-result,.ex-reading,.ex-modes,.ex-ties{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
 .ex-title{justify-content:space-between;margin-bottom:7px}
 .ex-result{align-items:baseline;column-gap:8px}

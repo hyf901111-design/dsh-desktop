@@ -1439,6 +1439,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
       const initialToolbar=await toolbar()
       expect(initialToolbar).toMatchObject({left:true,right:true,apart:true})
+      expect(await host.locator('.switches .mode').first().evaluate(tab=>{
+        const bar=tab.closest('header').getBoundingClientRect()
+        const text=document.createRange()
+        text.selectNodeContents(tab)
+        return Math.abs(text.getBoundingClientRect().left-bar.left)<1&&
+          parseFloat(getComputedStyle(tab).fontSize)>=12
+      })).toBe(true)
       const a=common[0],b=common.at(-1),replacement=key('end-common')
       if(a!==0||b!==data.labels.length-1){
         expect(await host.locator('.end-result').innerText()).toContain('缺测')
