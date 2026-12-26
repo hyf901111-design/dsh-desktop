@@ -3,6 +3,7 @@ import { placeName } from './venue-switch'
 import type { OfficeCamera } from './visit'
 import type { makeStaff } from './actors'
 import type { Speech } from './quick-chat'
+import type { MarkBounds } from './owner-mark'
 
 type Staff = ReturnType<typeof makeStaff>
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
@@ -77,7 +78,7 @@ export class SpeechBubble {
     this.shown = true
     this.expire(speech.kind === 'hello' ? 4300 : 13500)
   }
-  frame(camera: OfficeCamera, suppressed: boolean) {
+  frame(camera: OfficeCamera, suppressed: boolean, marker?: MarkBounds) {
     const el = this.element
     if (!this.shown || suppressed || !this.staff.head(this.index, this.point, 0.55)) {
       if (!el.hidden) el.hidden = true
@@ -95,8 +96,9 @@ export class SpeechBubble {
     const width = el.offsetWidth
     const height = el.offsetHeight
     const left = Math.round(clamp(x - width / 2, 8, innerWidth - width - 8))
-    const below = y - height < 18
-    const top = below ? clamp(y + 44, 8, bottom - height) : y - height - 9
+    const tip = marker?.index === this.index ? Math.floor(marker.top) - 2 : y
+    const below = tip - height < 18
+    const top = below ? clamp(y + 44, 8, bottom - height) : tip - height - 9
     const transform = 'translate3d(' + left + 'px,' + top + 'px,0)'
     if (el.style.transform !== transform) el.style.transform = transform
     if (el.hasAttribute('data-below') !== below) el.toggleAttribute('data-below', below)

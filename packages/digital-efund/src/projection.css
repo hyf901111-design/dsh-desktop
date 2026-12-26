@@ -159,7 +159,7 @@
 #screen-reader[data-zoom] { cursor: zoom-out; }
 #screen-reader[data-zoom] img { flex-shrink: 0; width: max(100%, min(180vw, 2200px)); height: auto; align-self: flex-start; }
 #cinema[data-reading] { background: #111214; pointer-events: auto; }
-#cinema[data-reading] :is(#cinema-bar, #my-ticket, #cinema-hint), body:has(#cinema[data-reading]) #dock { visibility: hidden; }
+#cinema[data-reading] :is(#cinema-bar, #cinema-hint), body:has(#cinema[data-reading]) :is(#dock, #owner-mark) { visibility: hidden; }
 #cinema[data-reading] #cinema-status { z-index: 1; }
 @media(max-width: 449px) {
   #book-title { display: none; }

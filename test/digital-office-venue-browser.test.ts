@@ -172,13 +172,17 @@ it('changes the managed roster and home positions with the live venue, leaving t
       await picker.waitFor({state:'hidden'})
     }
     await check(['@broadcast','u0'],['2 位','D03'],['u1'])
+    const marker = scene.locator('#owner-mark')
+    await marker.waitFor()
     await go('mcdonalds')
     await check(['u1'],['2F · 窗6'],['u0','@broadcast'])
     expect(await scene.locator('#recipient').getAttribute('aria-label')).toBe('选择主智能体')
     // A managed venue that is not open to this twin remains viewable.
+    expect(await marker.isVisible()).toBe(false)
     expect(moves).toEqual(['office'])
     await go('theater')
     await check(['@broadcast','u3'],['2 位','6排9座'],['u1','u0'])
+    await marker.waitFor()
     expect(moves).toEqual(['office','theater'])
     await go('office')
     await check(['@broadcast','u0'],['2 位','D03'],['u1','u3'])

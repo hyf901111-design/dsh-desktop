@@ -217,19 +217,25 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(
       await side.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),
     ).not.toContain('media-src blob:')
+    const marker = scene.locator('#owner-mark')
+    await marker.waitFor()
+    expect(await marker.textContent().then((text:string) => text.trim())).toBe('')
+    expect(await marker.evaluate((el:HTMLElement) => getComputedStyle(el).pointerEvents)).toBe('none')
+    expect(await scene.locator('#my-ticket').count()).toBe(0)
     await shots('house')
     await scene.locator('#recipient').click()
     const level = scene.locator('#quick-area select')
     expect(await level.inputValue()).toBe('3')
     await level.selectOption('1')
-    await scene.locator('#my-ticket').waitFor({ state: 'hidden' })
+    await marker.waitFor({ state: 'hidden' })
     await scene.locator('#chairs').click()
-    await scene.locator('#my-ticket').waitFor()
+    await marker.waitFor()
     expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
     expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
+    expect(await marker.isVisible()).toBe(false)
     expect(await scene.locator('#dock').isVisible()).toBe(false)
     // Compare the projected mark against the client sidebar asset, including
     // the ODYSSEY line. Nothing else may be drawn in the screen's safe area.
@@ -371,6 +377,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-projection=inside]').waitFor()
     await tab.keyboard.press('Escape')
     await scene.locator('#view[data-projection=overview]').waitFor()
+    await marker.waitFor()
     // The film is projected at display resolution over a lower resolution
     // depth buffer. Every interior column of a solid frame must be continuous
     // at the steep overview angle. Exceed the render target pixel budget.

@@ -68,7 +68,6 @@ function rootElement() {
       </div>
       <div id="film-error" role="alert" hidden></div>
     </section>
-    <div id="my-ticket" hidden>我</div>
     <div id="cinema-status" role="status" hidden></div>
     <div id="cinema-hint" hidden></div>
     <div id="cinema-guide">点左侧演讲台选内容，或将知识库文件拖到银幕上</div>
@@ -167,27 +166,8 @@ export function mountTheater(
   const occupied = (place: CinemaSeat) =>
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
-  const tag = find('my-ticket'),
-    anchor = new T.Vector3()
   function follow() {
     desk?.track(tour.camera, !!cinema.film)
-    const viewer = me()
-    const show =
-      !!viewer &&
-      !tour.visit.active &&
-      (!viewer.place.seat || !!viewer.journey) &&
-      staff.head(viewer.index, anchor, 0.742)
-    tag.hidden = !show
-    if (!show) return
-    anchor.project(tour.camera)
-    tag.hidden = Math.abs(anchor.x) > 0.968 || Math.abs(anchor.y) > 0.93 || Math.abs(anchor.z) > 1
-    if (!tag.hidden)
-      tag.style.transform =
-        'translate3d(' +
-        Math.round(((anchor.x + 1) * innerWidth) / 2) +
-        'px,' +
-        Math.round(((1 - anchor.y) * innerHeight) / 2) +
-        'px,0) translate(-50%,-100%)'
   }
   function message(text: string) {
     clearTimeout(timeout)

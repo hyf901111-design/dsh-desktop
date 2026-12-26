@@ -14,6 +14,7 @@ import { Rehearsal, cast } from './rehearsal'
 import { makeDisplay } from './meeting-display'
 import { SpeechBubble } from './speech-bubble'
 import { placeSpeakerMark } from './speaker-mark'
+import { OwnerMark, type MarkBounds } from './owner-mark'
 
 const get = (id: string) => document.getElementById(id)!
 const anchor = new T.Vector3()
@@ -22,6 +23,7 @@ type ChatActions = ReturnType<typeof mountChat>
 export class Room {
   private panel = get('meeting')
   private reply: SpeechBubble
+  private ownerMark = new OwnerMark()
   private pin = get('meeting-pin')
   private pane?: MeetingPane
   private actions?: ReturnType<typeof meetingActions>
@@ -237,6 +239,7 @@ export class Room {
       ? new Set(this.sample.task.parts.filter((p) => !p.answer).map((p) => p.agent.id))
       : this.state.working
     this.staff.assign(actors, this.state.selected, busy, job)
+    this.ownerMark.index = this.sample ? -1 : actors.findIndex(person => person.mine)
     const speech = this.sample ? undefined : this.state.speech
     const index = actors.findIndex(person=>person.id===speech?.id)
     this.staff.voice(speech?.live ? index : -1)
@@ -446,7 +449,7 @@ export class Room {
     this.signature = key
     if (!this.panel.hidden) this.pane?.indicate(label, speaker)
   }
-  private balloon() {
+  private balloon(marker?: MarkBounds) {
     const job = this.current
     const live = this.state.speech
     const index = desktop
@@ -470,7 +473,7 @@ export class Room {
         y >= 0 &&
         y <= innerHeight &&
         placeSpeakerMark(
-          { x, y },
+          { x, y: marker?.index === index ? y - marker.height - 6 : y },
           innerHeight * camera.projectionMatrix.elements[5] * 0.5,
           this.staff.otherHeads(index, camera, innerWidth, innerHeight),
           innerWidth,
@@ -539,8 +542,9 @@ export class Room {
     this.wall(job, progress?.id === job?.id ? progress : undefined)
     if (this.isOpen) this.tour.frameRoom(this.panel, this.subject())
     if (this.isOpen && !desktop) this.status()
-    this.balloon()
-    this.reply.frame(this.tour.camera, (this.isOpen && !this.state.speech?.live) || !!this.sample)
+    const marker = this.ownerMark.frame(this.staff, this.tour.camera, dt)
+    this.balloon(marker)
+    this.reply.frame(this.tour.camera, (this.isOpen && !this.state.speech?.live) || !!this.sample, marker)
     const hide = !job || this.isOpen || (!!desktop && job.paused === true) ||
       (inTheater() && this.tour.visit.active) || (!sample && done(job) && this.viewed === job.id)
     if (this.pin.hidden !== hide) this.pin.hidden = hide
