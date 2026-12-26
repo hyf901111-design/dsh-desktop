@@ -22,7 +22,7 @@ import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { deltaWitness, directSign, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { deltaWitness, directSign, digitSequencePair, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { addressedAssignment } from './office-speech'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -330,9 +330,9 @@ export class WorkspaceRunner {
           return { ...scope, tableRequest: pair.hosted, tableWitness: pair.device }
         return
       }
-      const signed = signedAdjustment(request.text, request.local)
-      const cloud = signed?.[0] ?? tableRequest(request.text)
-      const witnessPlan = signed?.[1] ?? (request.local ? tableRequest(request.local) : undefined)
+      const pair = signedAdjustment(request.text, request.local) ?? digitSequencePair(request.text, request.local)
+      const cloud = pair?.[0] ?? tableRequest(request.text)
+      const witnessPlan = pair?.[1] ?? (request.local ? tableRequest(request.local) : undefined)
       const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan) ??
         deltaWitness(request.text, witnessPlan)
       if (rankWitness(request.text)) return

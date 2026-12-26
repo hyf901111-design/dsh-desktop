@@ -375,8 +375,9 @@ export async function resolveTableRequest(
           const combined = metric + request.locator + name
           // The final syllable of an edit verb may begin a longer field.
           const prefix = (request.measureLead ?? '') + metric
+          const spoken = (request.measureLead ?? '') + combined
           if ([...allHeaders,...rows.map(r=>r.key)].some(label =>
-            label.length > metric.length && (combined.startsWith(label) || prefix.endsWith(label)) ||
+            label.length > metric.length && (combined.startsWith(label) || prefix.endsWith(label) || spoken.startsWith(label)) ||
             label.length > name.length && combined.endsWith(label))) throw Error(missing)
         }
         if (!scoped && name && metric && /^(里|中)/u.test(name)) {

@@ -4327,6 +4327,44 @@ it.each([false,true])('accepts repeated and elided row locators only under the s
   }
 })
 
+it.each([false,true])('keeps the locative and verifies spoken digits on both sides of a batch, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['网点','收件量','工时'],['云桥',18,32],['南口',25,11],['新田',37,19]]
+  const f=spokenMatrix(rows,rotated)
+  const text='给收件量'+axis+'里南口改成228，云桥改成135。'
+  const other=text.replace('，','').replace('135','幺三五')
+  await f.say(text,other)
+  expect(await f.say('南口的收件量是多少')).toContain('228')
+  expect(await f.say('云桥的收件量是多少')).toContain('135')
+  expect(await f.say('新田的收件量是多少')).toContain('37')
+  expect(await f.say('南口的工时是多少')).toContain('11')
+  const next='麻烦给收件量'+axis+'中云桥设为81、南口调到201'
+  await f.say(next.replace('201','二零幺'),next)
+  expect(await f.say('南口的收件量是多少')).toContain('201')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  for (const peer of [other.replace('幺三五','幺三六'),other.replace('228','211'),other.replace('幺三五','幺 三五'),
+    other.replace('幺三五','零幺三五'),other.replace('幺三五','一三五'),other.replace('南口','新田'),
+    other.replace(axis,rotated?'列':'行'),other.replace('里',''),other.replace('里','中'),
+    other.replace('改成','减去'),other+'别改了',other.replace('。','吗？'),other.replace('幺三五','幺三五%')]){
+    await f.say(text,peer).catch(()=>{})
+    await f.say(peer,text).catch(()=>{})
+    expect(f.snapshot(),peer).toEqual(saved)
+  }
+  for (const raw of [other,text.replace(axis,rotated?'列':'行'),text.replace('云桥','南口'),
+    text.replace('云桥','未登记站点'),'先别'+text,'他说'+text,text+'等等，不用改',text+'再修改工时']){
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(saved)
+  }
+  await f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>{})
+  expect(f.snapshot()).toEqual(saved)
+  for (const key of ['里南口','给收件量','收件量'+axis+'里','给收件量'+axis,'给收件量'+axis+'里南口']){
+    const g=spokenMatrix([...rows,[key,55,23]],rotated),before=g.snapshot()
+    await expect(g.say(text,other),key).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('checks a short named axis before applying every record update, rotated %s',async rotated=>{
   const axis=rotated?'行':'列'
   const rows=[['站点','周转量','损耗'],['西滨',17,3],['东林',43,12],['云港',71,29]]

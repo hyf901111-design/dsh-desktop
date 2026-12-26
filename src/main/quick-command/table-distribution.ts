@@ -21,12 +21,15 @@ function announcedField(s:string){
 
 // Keep a spoken physical axis even without a demonstrative. This rule
 // is limited to an explicit instruction and two or more full assignments.
-const namedAxisLead = /^((?:请你?|麻烦你?|帮我|替我|给我|帮忙){0,2}(?:改一下|修改一下|调整一下|改下|把|将))(\p{Script=Han}{2,20}?)([行列])(?=,?\p{Script=Han})/u
+const namedAxisLead = /^((?:请你?|麻烦你?|帮我|替我|给我|帮忙){0,2}(?:改一下|修改一下|调整一下|改下|把|将|给))(\p{Script=Han}{2,20}?)([行列])(?=,?\p{Script=Han})/u
 function shortAxis(input:string) {
   if (input.length>132 || !/[行列]/u.test(input)) return
   const lead=namedAxisLead.exec(input)
   if (!lead || /[这那行列]|[把将我你他她看查读念说想别不勿只哪谁先再记算需请听要给让改调的]|核对|确认|假如/u.test(lead[2]!)) return
   if (!/(?:改[成为到]|设[为成]|调到).{1,50}(?:改[成为到]|设[为成]|调到)/u.test(input.slice(lead[0].length))) return
+  // 给 may also be part of a longer heading. Require a spoken
+  // locative, then keep 给 for the literal check on the live sheet.
+  if (lead[1]!.endsWith('给') && !/^,?(?:里面?|中)/u.test(input.slice(lead[0].length))) return
   const field = lead[2]!, axis = lead[3]!
   return {intro: lead[1]!, header: [field + axis, field, axis] as const}
 }

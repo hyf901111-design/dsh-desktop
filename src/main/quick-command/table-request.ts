@@ -153,6 +153,34 @@ export function signedAdjustment(text: string, local?: string): readonly [TableR
   return [first.request, second.request] as const
 }
 
+// A spoken digit sequence such as 幺三七 is ambiguous by itself. Only
+// accept one such operand in an explicitly scoped batch when the other
+// reading contains the same uninterrupted Arabic digits in the same place.
+// Parse both requests separately so punctuation cannot change the targets.
+export function digitSequencePair(text: string, local?: string): readonly [TableRequest, TableRequest] | undefined {
+  if (!local || Math.max(text.length, local.length) > 132 || !text.includes('幺') && !local.includes('幺')) return
+  const compact = (s: string) => s.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
+  const spell = (raw: string) => {
+    const words = compact(raw)
+    if (/\d\s+\d|[零幺一二三四五六七八九]\s+[零幺一二三四五六七八九]|[\r\n]/u.test(raw.normalize('NFKC'))) return
+    const tail = /(?<=改成|改为|设成|设为|改到|调到)([幺一二三四五六七八九][零幺一二三四五六七八九]{2,4})$/u.exec(words)
+    if (!tail || !tail[0].includes('幺')) return
+    const value = [...tail[0]].map(c => c === '幺' ? 1 : '零一二三四五六七八九'.indexOf(c)).join('')
+    return words.slice(0,tail.index) + value
+  }
+  const first = text.includes('幺')
+  if (first === local.includes('幺')) return
+  const expanded = spell(first ? text : local)
+  if (!expanded || expanded.includes('幺')) return
+  const other = first ? local : text
+  const joined = (s:string) => s.replace(/[,、](?=\p{Script=Han})/gu, '')
+  if (joined(expanded) !== joined(compact(other))) return
+  const a = tableRequest(expanded), b = tableRequest(other)
+  if (a?.kind !== 'numbers' || b?.kind !== 'numbers' ||
+      a.groupAxis !== 'measure' || b.groupAxis !== 'measure' || !a.locator || !b.locator) return
+  return first ? [a,b] : [b,a]
+}
+
 export function addressedAccountingMetric(input: string) {
   return /[预结]算/u.test(input) && !!recipientDelta(spokenAmount(input) ?? input)
 }
