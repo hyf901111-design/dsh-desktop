@@ -648,6 +648,11 @@ try {
     assert.ok(sentToModel.at(-1).system.includes('角色名称：' + seat.name))
     assert.equal(sentToModel.at(-1).identity, undefined)
   }
+  const beforeGroupIdentity = sentToModel.length
+  const groupIntro = await expectReply({ ...question(), text: '@owner的数字分身 你是谁？' },
+    /^我是owner的数字分身。$/u, 'group identity with a question mark')
+  assert.equal(groupIntro.senderName, 'owner的数字分身')
+  assert.equal(sentToModel.length, beforeGroupIdentity)
   const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research', 'builtin:ework-finance-analysis',
     'builtin:ework-free-data-sources', 'builtin:ework-workbench-components']
   await configure({ skillIds })

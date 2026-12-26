@@ -290,8 +290,9 @@ async function collaborationReferences(db, task) {
 async function generateAnswer(db, inference, task) {
   const primary = task.profileId === primaryAssistant
   const identity = contactIdentity(task)
+  // A question mark also routes simple "who are you?" turns through knowledge.
   const introduction = identity ? contactIntroduction(identity, task.question)
-    : primary && task.kind === 'request' && primaryIntroduction(task.assistantName, task.question)
+    : primary && ['request', 'knowledge'].includes(task.kind) && primaryIntroduction(task.assistantName, task.question)
   if (introduction) return { text: introduction }
   const profile = JSON.parse(task.profile ?? '{}')
   const { correctionIds, ...groupContext } = await collaborationReferences(db, task)
