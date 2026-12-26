@@ -363,6 +363,8 @@ it('keeps a possible stop brief and lets an unrelated continuation release it',(
 it('only withdraws on a direct change of mind, never on quoted speech, an address or a field name',()=>{
   for(const v of ['爱你别动我改主意了','哎你先不要点，我自己来','请您别动我反悔了','别改，我说错了'])
     expect(retractedAction(v),v).toBe(true)
+  for(const v of ['先不去','先不去了解一下吗','我暂时不开会','他说唉先不去了','搜索先不去了','“先不去了”','先不去了这个标题'])
+    expect(retractedAction(v,true),v).toBe(false)
   for(const v of ['哎你别动我','爱你','你别动我的原表','“你别动，我自己来”','他说你别改我反悔了','别点我自己来的那张卡','别动我改主意这个标题','哎，麻烦你帮我打开看板'])
     expect(retractedAction(v),v).toBe(false)
 })
@@ -509,6 +511,9 @@ it('keeps a pending control reversible while a cancellation object or overlappin
   for(const [parts,finish] of [
     [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
     [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
+    [[[510,'哎'],[293,'哎先'],[8,'哎先不'],[291,'唉先不去']],'唉，先不去了，保持现在这样。'],
+    [[[380,'先'],[419,'先不'],[340,'先不打'],[219,'先不打开']],'先不打开了'],
+    [[[186,'我'],[335,'我暂时'],[317,'我暂时不'],[109,'我暂时不切']],'我暂时不切换了，维持原样'],
     [[[416,'不'],[3,'不要'],[560,'不要动']],'不要动了'],
     [[[315,'我'],[604,'我说'],[13,'我说说错'],[183,'我说错'],[130,'我说错']],'我说错了'],
     [[[315,'我'],[598,'我说'],[207,'我说说错'],[112,'我说说错']],'我说错了，先别做'],
@@ -555,6 +560,7 @@ it('cannot prolong a cancellation indefinitely or use a cancellation prefix to s
   const brake=new PendingBrake()
   try {
     for(const [head,independent] of [
+      ['哎先不去','哎先不去点别的菜单'],['我暂时不开','我暂时不开会'],['先不改','先不改表头'],
       ['取消','取消筛选'],['取消保','取消保护模式'],['算了不','算了不少订单'],
       ['先等一下一','先等一下一个任务完成'],['取消刚','取消刚才选中的标签'],
       ['不要','不要动原表'],['不用改','不用改第一列'],['先不要','先不要查表'],

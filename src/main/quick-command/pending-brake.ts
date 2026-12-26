@@ -82,6 +82,13 @@ export class PendingBrake {
     // neither renew the deadline nor delay an unrelated object.
     if (this.hold?.stage === 'clause' && call === '我' && call !== text) return
     const prefix = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){1,2}/u, '')
+    // Do not release the first result one syllable before “不去了”.
+    // This is a bounded hold, not a veto. A named object (“先不改标题”)
+    // or a distinct next action releases immediately.
+    if (this.hold && /^我?(?:暂时?|还[是]?|先|就)$/u.test(prefix))
+      return this.wait('word', 880)
+    if (this.hold && /^我?(?:先|暂时|就|还是)?不(?:去|过去?|切换?|跳|进|打开?|开|看|点|选|改|做|弄|用)?$/u.test(prefix))
+      return this.wait('clause', 1020)
     // 取消 can introduce a retraction or an unrelated filter action.
     // Leave room for a pause and four more syllables (保持原样). An
     // overlapping 一 or 下 after a stop may also resolve on the next
