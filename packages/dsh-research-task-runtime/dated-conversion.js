@@ -26,39 +26,65 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
   body .component-reading-tabs .source-calendar{margin-inline-start:auto;font-variant-numeric:tabular-nums}
   body .component-reading-tabs :is(.source-switch,.source-calendar) :is(select,button){
    display:inline-flex!important;align-items:center;justify-content:center;cursor:pointer;font:inherit!important;
-   color:var(--sherlock-text)!important;background:var(--sherlock-surface)!important;
-   border:1px solid var(--sherlock-border)!important;border-radius:0!important;
-   height:28px!important;min-width:26px!important;width:auto!important;padding:0 6px!important;
+   color:var(--sherlock-text)!important;background:transparent!important;
+   border:0!important;border-radius:3px!important;
+   height:28px!important;min-width:28px!important;width:auto!important;padding:0 5px!important;
   }
-  body .component-reading-tabs .source-switch button{border-color:transparent!important}
+  body .component-reading-tabs .source-switch button{
+   color:var(--sherlock-muted)!important;border-radius:0!important;border-bottom:2px solid transparent!important
+  }
   body .component-reading-tabs .source-switch button[aria-pressed=true]{
-   color:var(--sherlock-control-primary)!important;border-bottom:2px solid currentColor!important;font-weight:600!important
+   color:var(--sherlock-text)!important;border-bottom-color:var(--sherlock-control-primary)!important;font-weight:600!important
   }
   body .component-reading-tabs .source-calendar button{font-size:17px!important}
   body .component-reading-tabs .source-calendar button:disabled{opacity:.4;cursor:default}
+  body .component-reading-tabs :is(.source-switch,.source-calendar) :is(select,button:enabled):hover{
+   background:var(--sherlock-surface-muted)!important
+  }
   body .component-reading-tabs :is(.source-switch,.source-calendar) :focus-visible{
-   outline:2px solid var(--sherlock-control-primary)!important;outline-offset:0
+   outline:2px solid var(--sherlock-control-primary)!important;outline-offset:-2px
+  }
+  body[data-component-reading-tabs]>details>.data-scroll[data-conversions]{
+   max-height:none!important;height:auto!important;overflow:visible!important
   }
   body .source-fixing{
    container-type:inline-size;min-width:0;display:block;color:var(--sherlock-text);
    font:12px/1.45 var(--sherlock-font-sans,system-ui);font-variant-numeric:tabular-nums
   }
   body .source-fixing :is(.source-caption,dl){
-   display:grid!important;align-items:baseline;grid-template-columns:minmax(56px,1fr) minmax(122px,2fr) minmax(95px,1fr);
-   margin:0!important;padding:6px 2px!important;gap:3px;border-bottom:1px solid var(--sherlock-border)
+   display:grid!important;align-items:baseline;
+   grid-template-columns:minmax(58px,1fr) minmax(131px,1.7fr) minmax(102px,1.35fr) minmax(93px,1.1fr);
+   margin:0!important;padding:7px 0!important;gap:2px 8px;border-bottom:1px solid var(--sherlock-border)
   }
   body .source-fixing .source-caption{padding-top:0!important;color:var(--sherlock-muted);font-size:11px}
   body .source-fixing :is(dt,dd){margin:0!important;overflow-wrap:anywhere}
   body .source-fixing dt{font-weight:600}
-  body .source-fixing small{color:var(--sherlock-muted);display:block;font-size:11px;line-height:15px;margin-top:1px}
-  body .source-fixing :is(dd,.source-caption>span):last-child{text-align:right}
-  @container(max-width:305px){
-   body .source-fixing :is(.source-caption,dl){grid-template-columns:minmax(min(89px,42%),1fr) minmax(0,2fr)}
+  body .source-fixing :is(dd,.source-caption>span:not(:first-child)){text-align:right}
+  body .source-fixing :is(small,.source-leg){
+   color:var(--sherlock-muted);display:block;font-size:11px;line-height:16px;margin-top:2px;text-wrap:balance
+  }
+  body .source-fixing .source-base{margin-top:7px;color:var(--sherlock-muted);font-size:11px;text-wrap:pretty}
+  @container(width<416px){
+   body .source-fixing :is(.source-caption,dl){
+    grid-template-columns:minmax(102px,1fr) minmax(122px,1.3fr) minmax(93px,1fr)
+   }
+   body .source-fixing .source-caption>span:nth-child(3),body .source-fixing dd:first-of-type small{display:none}
+   body .source-fixing .source-caption>span:nth-child(2){grid-column:2}
+   body .source-fixing dd:nth-of-type(2){display:contents}
+   body .source-fixing .source-unit{grid-column:2;grid-row:2;text-align:right}
+   body .source-fixing .source-unit::before{content:"1 单位 ";color:var(--sherlock-muted);font-size:11px}
+   body .source-fixing .source-leg{grid-column:1;grid-row:2;text-align:left;margin:0}
+   body .source-fixing dd:last-child{grid-column:3;grid-row:1}
+  }
+  @container(260px<=width<416px){
+   body .source-fixing .source-caption>span:nth-child(2)::after{content:" / 单位汇率"}
+  }
+  @container(width<336px){
+   body .source-fixing :is(.source-caption,dl){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
    body .source-fixing .source-caption>span:first-child{display:none}
    body .source-fixing .source-caption>span:last-child{grid-column:1;grid-row:1;text-align:left}
-   body .source-fixing .source-caption>span:nth-child(2){grid-column:2;text-align:right}
    body .source-fixing dd:last-child{grid-column:1;grid-row:2;text-align:left!important}
-   body .source-fixing dd:first-of-type{grid-column:2;grid-row:1/3;text-align:right}
+   body .source-fixing .source-leg{grid-column:1/-1;grid-row:3}
   }
  }`
  const controls=(name,label)=>{
@@ -89,6 +115,7 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
   b.addEventListener('click',()=>{
    const focused=document.activeElement===b
    visit(date.selectedIndex+delta)
+   revealPanel()
    if(focused&&b.disabled)date.focus({preventScroll:true})
   })
   return b
@@ -96,17 +123,23 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
  const prev=arrow('上一公布日',-1),date=make(tools,'select')
  date.setAttribute('aria-label','汇率公布日')
  for(const stamp of labels)make(date,'option',stamp)
- date.addEventListener('change',()=>visit(date.selectedIndex))
+ date.addEventListener('change',()=>{visit(date.selectedIndex);revealPanel()})
  const next=arrow('下一公布日',1)
  const heading=make(paper,'div')
  heading.className='source-caption'
- for(const title of ['币种','折合人民币','较 '+source.basis])make(heading,'span',title)
+ for(const title of ['外币金额','折合人民币','单位汇率（元）','较 '+source.basis])make(heading,'span',title)
  const receipt=source.items.map(({amount,currency})=>{
   const line=make(paper,'dl')
   make(line,'dt',amount+' '+currency)
   const number=make(line,'dd')
-  return {raw:make(number,'strong'),formula:make(number,'small'),percent:make(make(line,'dd'),'span')}
+  const quote=make(line,'dd')
+  const unit=make(quote,'div'),leg=make(quote,'div')
+  unit.className='source-unit'
+  leg.className='source-leg'
+  return {raw:make(number,'strong'),formula:make(number,'small'),unit,leg,percent:make(make(line,'dd'),'span')}
  })
+ const base=make(paper,'div')
+ base.className='source-base'
  let index=-1,open=false
  function draw(){
   if(!open||index<0)return
@@ -115,7 +148,11 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
   next.disabled=index===labels.length-1
   for(const [i,{prices,currency,amount}] of source.items.entries()){
    const {display,numerator,denominator}=prices[index]
-   const {raw,formula,percent}=receipt[i]
+   const {raw,formula,percent,unit,leg}=receipt[i]
+   if(!i)base.textContent='欧洲央行原始报价 · 1 EUR = '+numerator+' CNY'
+   unit.textContent=String(Number((numerator/denominator).toFixed(8)))
+   unit.title='1 '+currency+' = '+unit.textContent+' CNY'
+   leg.textContent=currency==='EUR'?'基准货币':'EUR/'+currency+' '+denominator
    raw.textContent=display+' 元'
    const change=series[i].values[index]
    percent.textContent=(change>0?'+':'')+change.toFixed(4)+'%'
@@ -125,7 +162,22 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
  }
  const details=pane.closest('details')
  const sync=()=>document.querySelector('[data-reading-composition]')?.toggleAttribute('data-day-open',open&&details.open)
- details.addEventListener('toggle',sync)
+ function revealPanel(){
+  const byDay=open
+  // Wait for the resized chart and table to settle. Constrain scrolling
+  // to this iframe and leave the time controls in view.
+  requestAnimationFrame(()=>{
+   if(byDay!==open||!details.open)return
+   const frame=document.scrollingElement
+   const top=bar.getBoundingClientRect().top
+   const dy=pane.getBoundingClientRect().bottom-innerHeight+8
+   if(frame&&dy>0&&top>0)frame.scrollTop+=Math.min(dy,top)
+  })
+ }
+ details.addEventListener('toggle',()=>{
+  sync()
+  if(open&&details.open)revealPanel()
+ })
  const display=byDay=>{
   if(open===byDay)return
   open=byDay
@@ -138,13 +190,8 @@ export function mountDatedConversion(pane,reveal,labels,series,source,visit){
    pane.scrollLeft=pane.scrollTop=0
    draw()
   }else reveal()
-  // Reveal the table in this frame only. Don't move the outer canvas or
-  // let the sticky date controls cover the first amount in a short card.
-  const frame=document.scrollingElement
-  const top=bar.getBoundingClientRect().top
-  const dy=pane.getBoundingClientRect().bottom-innerHeight+8
-  if(frame&&dy>0&&top>0)frame.scrollTop+=Math.min(dy,top)
   window.dispatchEvent(new Event('sherlock-presentation-change'))
+  revealPanel()
  }
  full.addEventListener('click',()=>display(false))
  mode.addEventListener('click',()=>display(true))

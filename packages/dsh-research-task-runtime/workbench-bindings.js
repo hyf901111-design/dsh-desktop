@@ -98,18 +98,21 @@ function ecbViews(text){
     /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周|上星期|现钞|手续费|现汇|银行卖出|点差|交叉盘|历史快照|基期|定基指数|基准日|(?:19|20)\d{2}\s*年/iu.test(text))return []
  const amounts=namedEcbAmounts(text)
  if(!amounts)return []
- const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(自然日|交易日|工作日|公布日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
+ const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(有(?:公布值|报价|参考价|数据)的(?:日子|日期|工作日|天)|公布日|(?:有效)?报价日|发布日|自然日|交易日|工作日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
  if(!span||/(?:近|过去|最近|last |past )\s*(?:\d+|[一二两三四五六七八九十])/iu.test(text.slice(span.index+span[0].length)))return []
  const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
  const key=/^(月|month)/iu.test(span[2])?n+'m':/^(?:周|星期|week)/iu.test(span[2])?(7*n)+'d':
   /^(自然日|天|日|day)/iu.test(span[2])?n+'d':''
- if(!['1m','2m','7d','14d','30d','60d'].includes(key))return []
+ const published=/^(?:有|公布|报价|发布)/u.test(span[2])
+ if(published?(!Number.isInteger(n)||n<2||n>100):!['1m','2m','7d','14d','30d','60d'].includes(key))return []
+ const period=published?{observations:n}:{window:key}
  const legacy=amounts.length===2&&amounts[0].currency==='EUR'&&amounts[1].currency==='USD'&&amounts.every(a=>a.amount===1)
  const note='欧洲央行 '+amounts.map(a=>a.amount+' '+ecbLabels[a.currency]).join('、')+'折合人民币，'+span[0]+'，按日公布 · '
- const config={window:key,...(legacy?{}:{amounts})}
+ const config={...period,...(legacy?{}:{amounts})}
  const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
+ if(published&&risk&&n<3)return []
  const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
-  sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{window:key,amounts})
+  sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{...period,amounts})
  return [hub,sourceView('ecb-cny-comparison',note+'相对期初涨跌幅和逐日换算明细，图中百分比以首个公布日为零',config)]
 }
 
@@ -1159,6 +1162,14 @@ function bindingRows(lines){
 function comparisonOnly(text,menu){
  const view=menu.find(v=>v.id==='ecb-cny-comparison')
  if(!view||!menu.some(v=>v.id==='ecb-cny-conversion')||separateReadings(text))return
+ // A dated audit is part of this chart. Keep a separate latest-value
+ // card when the user asks for it or a distinct reading or export.
+ if(view.publicData.amounts?.length>1&&
+    /(?:相对|较|比)(?:于)?(?:期初|起点|第一天|首日|首个公布日)/u.test(text)&&
+    /(?:点选|点[击按]?|选[中择]?|切换|任意|逐).{0,6}(?:日|天|日期)/u.test(text)&&
+    /核对|核实|查看|查[原明]|对照/u.test(text)&&
+    /放在一起|同[图屏]|同一[张幅个]|叠在一起|一张图/u.test(text)&&
+    !/最新|当下|现在|当前|今[日天]|即时|另[外做列放加]|[单独分并]列|单独|分开|独立|分别[做列显]|[分双两]屏|导出|下载|[分页]签|表格|明细表|卡片|指标卡|[左右]侧|[上下]方|KPI|成本|价差|汇差|手续费|风险|波动/iu.test(text))return view
  if(/最新|现在|当下|即时|刚刚|当前|今[天日]|现值|现价|折[算合]|换[算成]|等于|多少|金额|汇兑|汇差|各是|成本|报价|并[排列]|[分两双]屏|同时[看放显]|[一二三四五六七八九十1-9]\s*[个张块幅]\s*(?:指标卡|组件|卡片|图表|图|表|面板)|单[列做给]|单独|分开|[另再][做加放给有]|分别[呈显]|并且[列给]示|[左右]侧|[上下]方|独立|[分页]签|标签页|KPI|conversion|latest|\bnow\b/iu.test(text))return
  if(!/(?:相对|较|同一|归一|百分比|涨跌幅|基准日)/u.test(text)||
     !/(?:逐日|每日|每天|拖选|区间|按日|差距|排名|换位|同期|趋势|日期|走势|色阶|热力)/u.test(text))return
@@ -1189,8 +1200,10 @@ function coalesceDailyReadings(args,menu,raw){
   const data=p.publicData
   if(!['chart','table'].includes(p.type)||!/(?:原始|明细|原值|原数)/u.test(p.title)||
      Object.keys(p).some(k=>!['title','type','publicData','layout','size'].includes(k))||
-     !data||data.profile!==view.id||Object.keys(data).some(k=>!['profile','window','amounts','intervalMinutes'].includes(k))||
-     (data.window===undefined?'1m':data.window)!==bound.window||data.intervalMinutes!==undefined&&data.intervalMinutes!==1440)return panels
+     !data||data.profile!==view.id||Object.keys(data).some(k=>!['profile','window','observations','amounts','intervalMinutes'].includes(k))||
+     data.observations!==bound.observations||
+     (bound.observations!==undefined?data.window!==undefined:(data.window===undefined?'1m':data.window)!==bound.window)||
+     data.intervalMinutes!==undefined&&data.intervalMinutes!==1440)return panels
   // A bare table is shorthand for the bound chart's own raw rows.
   // A second chart must have the very same explicit amounts.
   if((p.type!=='table'||data.amounts!==undefined)&&!isDeepStrictEqual(bound.amounts,data.amounts))return panels

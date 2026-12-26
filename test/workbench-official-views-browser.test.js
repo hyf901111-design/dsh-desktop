@@ -3963,6 +3963,95 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('uses the last requested ECB fixings across the plot, selected conversion, source and refresh',async()=>{
+    const text="建一个跟踪汇率的研究工作台，欧洲央行最近 30 个有报价的日子，按人民币算 100 美元、100 英镑、100 日元分别值多少，哪种相对第一天升得最多？把三条相对涨跌放在一起，能点选任一天核对当日交叉汇率和原始欧元报价，每个工作日跟着新数据更新。"
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    const {validatePublicDataPanel}=await import('../packages/dsh-research-task-runtime/workbench-public-data.js')
+    const {namedEcbAmounts}=await import('../packages/dsh-research-task-runtime/workbench-ecb-currencies.js')
+    const pick=raw=>planningBindings(raw).views
+    const views=pick(text)
+    const amounts=['USD','GBP','JPY'].map(currency=>({currency,amount:100}))
+    expect(views.map(v=>v.id)).toEqual(['ecb-cny-comparison'])
+    expect(namedEcbAmounts(text.replace('100 美元','100 欧元、100 美元'))).toEqual([{currency:'EUR',amount:100},...amounts])
+    expect(namedEcbAmounts(text.replace('100 英镑','英镑'))).toBeUndefined()
+    expect(pick(text.replace('有报价的日子','工作日'))).toHaveLength(0)
+    expect(pick(text.replace('有报价的日子','交易日'))).toHaveLength(0)
+    expect(pick(text.replace('30 个有报价的日子','30 天'))[0].publicData.window).toBe('30d')
+    expect(pick(text.replace('30 个有报价的日子','一个月'))[0].publicData.window).toBe('1m')
+    expect(pick(text+'另外单独做一张最新换算卡。')).toHaveLength(2)
+    const publicData=views[0].publicData
+    expect(publicData).toMatchObject({observations:30,amounts})
+    expect(publicData.window).toBeUndefined()
+    const check=data=>validatePublicDataPanel(data,'chart')
+    for(const overrides of [{observations:'30'},{observations:0},{observations:1},{observations:30.5},{observations:101},{window:'1m'}])
+      expect(()=>check({...publicData,...overrides})).toThrow()
+    const title='三种外币的人民币价值与相对涨跌'
+    const plan=validateWorkbench({requestId:'audit-ecb',title,originalRequest:text,panels:[{type:'chart',title,publicData}]})
+    const [panel]=plan.panels
+    expect(panel.prompt).toBe('variant: line；'+title)
+    expect(panel.publicData.observations).toBe(30)
+    const reading=panelComposition(panel,text)
+    expect(reading.rows).toEqual(['trace'])
+    const receipts={}
+    const result=await preparePublicDataPanel({...panel,reading},{
+      ...client,query:async(args,signal)=>{
+        const response=await client.query(args,signal)
+        receipts[args.parameters_json]=response
+        return response
+      }
+    })
+    const {recipe,data}=result
+    expect(recipe.intervalMinutes).toBe(1440)
+    expect(recipe.requests).toHaveLength(4)
+    const responses=Object.fromEntries(recipe.requests.map(({key,args})=>[key,receipts[args.parameters_json]]))
+    expect(materializeComponentMapping(recipe.mapping,responses)).toEqual(data)
+    const labels=responses.cny.records.map(r=>r.time)
+    expect(labels).toHaveLength(30)
+    expect(data.labels).toEqual(labels)
+    for(const {records} of Object.values(responses))expect(records.map(r=>r.time)).toEqual(labels)
+    const quoted=(c,j)=>responses[c.toLowerCase()].records[j].value
+    const cross=(c,j)=>quoted('CNY',j)/quoted(c,j)
+    for(const [i,{amount,currency}] of amounts.entries()){
+      const first=cross(currency,0)
+      for(const [j,row] of data.detailRows.entries()){
+        expect(row[data.detailColumns.indexOf(amount+' '+currency+' 折合（元）')]).toBeCloseTo(amount*cross(currency,j),7)
+        expect(data.series[i].values[j]).toBeCloseTo((cross(currency,j)/first-1)*100,3)
+      }
+    }
+    await verify(result,async(f,model)=>{
+      const host=f.locator('[data-reading-composition]')
+      expect(await host.locator('[data-key=trace-0]').isVisible()).toBe(true)
+      await host.locator('[data-key=angle-heat]').click()
+      await host.locator('[data-key=heat-2-14]').click()
+      expect(await host.locator('.dated-body').count()).toBe(3)
+      await f.locator('button.component-reading-toggle').click()
+      await f.locator('button[data-source-day]').click()
+      const calendar=f.locator('.source-calendar'),fixing=f.locator('.source-fixing')
+      expect(await calendar.locator('select').inputValue()).toBe(labels[14])
+      for(const j of [0,17,29]){
+        await calendar.locator('select').selectOption(labels[j])
+        expect(await fixing.locator('.source-base').textContent()).toContain(quoted('CNY',j)+' CNY')
+        for(const [i,{amount,currency}] of amounts.entries()){
+          const row=fixing.locator('dl').nth(i)
+          expect(await row.locator('.source-leg').textContent()).toBe('EUR/'+currency+' '+quoted(currency,j))
+          expect(Number(await row.locator('.source-unit').textContent())).toBeCloseTo(cross(currency,j),7)
+          expect(Number.parseFloat(await row.locator('strong').textContent())).toBeCloseTo(amount*cross(currency,j),7)
+          expect(Number.parseFloat(await row.locator('dd:last-child').textContent())).toBe(model.series[i].values[j])
+        }
+      }
+      const layout=await fixing.evaluate(async el=>{
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+        const header=el.querySelector('.source-caption')
+        const rows=Array.from(el.querySelectorAll('dl'))
+        const box=el.getBoundingClientRect(),bar=document.querySelector('.component-reading-tabs').getBoundingClientRect()
+        return [el.scrollWidth<=el.clientWidth+1,bar.top>=-1,box.top>=bar.bottom+7,box.bottom<=innerHeight+1,
+          rows.every(r=>Math.abs(r.querySelector('dd').getBoundingClientRect().right-header.children[1].getBoundingClientRect().right)<1)]
+      })
+      expect(layout).toEqual([true,true,true,true,true])
+    })
+  },90000)
+
   it('ties daily ranks to the original denominations and the dated ECB observations through a brush',async()=>{
     const text='欧洲央行最近两周的美元、日元、英镑和欧元兑人民币，每天更新。逐日对比相对期初涨跌幅，颜色显示变动大小，点日期看当期排名与原始汇率。'
     const amounts=['USD','JPY','GBP','EUR'].map((currency,i)=>({currency,amount:i===1?100:1}))

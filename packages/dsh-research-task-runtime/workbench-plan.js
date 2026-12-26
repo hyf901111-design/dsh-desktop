@@ -712,7 +712,13 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             const {type,...view}=candidate.view;
             candidate={...candidate,view};
         }
-        if ((candidate?.view||candidate?.artifact) && candidate.prompt === undefined &&
+        // A declarative source recipe is executed by the host, with
+        // its own validation below. A missing redundant prompt must not
+        // force another model turn. Keep child-generation tasks explicit.
+        const profile=typeof candidate?.publicData?.profile==='string'&&PUBLIC_DATA_PROFILES[candidate.publicData.profile];
+        const directSource=!isSimulated&&profile&&candidate.type===profile.type&&
+            (profile.ecbView||profile.archive||profile.measurement||profile.journal||profile.tickerView);
+        if ((candidate?.view||candidate?.artifact||directSource) && candidate.prompt === undefined &&
             typeof (candidate.title??candidate.artifact?.title) === 'string') {
             const title=candidate.title??candidate.artifact.title;
             candidate = {...candidate, title, prompt:title};

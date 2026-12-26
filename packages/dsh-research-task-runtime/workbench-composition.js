@@ -445,6 +445,14 @@ function compositionPlan(panel,request,neighbors){
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}
 
+ // A request for a cross rate does not imply crossings between two series.
+ // Keep the requested currencies on the same plot, with daily ranks and
+ // source amounts accessible at the very same date.
+ if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
+    /(?:涨跌|变化|曲线|走势|趋势|折线).{0,9}(?:一起|同[图屏]|同一[张幅个]|一张图)|(?:同[图屏]|同一[张幅个]|一张图).{0,10}(?:涨跌|变化|走势|趋势|折线)/u.test(request)&&
+    !/热[力度]|色阶|散点|换位|反超|切换参照|默认.{0,5}(?:排名|原表|原图)/u.test(request)&&
+    !panel.compose?.length)return {rows:['trace'],first:'composed'}
+
  const endpoints=temporal&&annualEndpoints(panel,request)
  if(endpoints&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[endpoints],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)
@@ -498,7 +506,7 @@ function compositionPlan(panel,request,neighbors){
   }else if(!temporal) {
    if(!/排行|成交|最[大小高低多少]|活跃|差距|排序|比较|对比/u.test(text))return
    rows=['lead | gap','rank: name value bar']
-  }else if(/赶超|反超|谁超过|超越|换位|交叉|追上|差距变化|领先多久|轮动|分水岭/u.test(text)&&profile!=='world-bank-gap'){
+  }else if(/赶超|反超|谁超过|超越|换位|交叉(?!汇率)|追上|差距变化|领先多久|轮动|分水岭/u.test(text)&&profile!=='world-bank-gap'){
    rows=['pair']
   }else if(/差异|差[额度距值]|分化|价差|相差|差别|两两|[−减]/u.test(title)||profile==='world-bank-gap'){
    rows=['shift','heat']

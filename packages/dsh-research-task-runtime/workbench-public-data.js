@@ -35,25 +35,34 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     const hint=profile.ecbView==='comparison'?'图内已带逐日原始汇率，同一数据无需另外创建表格。':''
     throw Error(`publicData.profile="${value.profile}" 对应面板 type="${profile.type}"。${hint}请保留原币种或对象、时段及更新周期，重新提交完整规划。`)
   }
-  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts')))
+  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts'||k==='observations')))
   if (invalid.length) {
     const fields=invalid.filter(k=>/^[a-z][a-zA-Z0-9_]{0,35}$/u.test(k)).slice(0,4)
     throw Error(`publicData.profile="${value.profile}" 不支持${fields.length?' publicData.'+fields.join('、publicData.'):'额外字段'}。请按该来源的参数重填，保持用户指定的数据范围和更新周期。`)
   }
   if (value.layoutProfile !== undefined && (value.layoutProfile !== 'openterminal' || !['quotes-table', 'price-volume', 'news'].includes(value.profile))) throw Error(`publicData.layoutProfile 不支持 ${value.profile}；仅 quotes-table、price-volume、news 可设 openterminal。保留 profile、原请求和 panel.layout，只移除此不兼容的 layoutProfile，不改数据范围。`)
   const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
-  const window = profile.ecbView ? (value.window===undefined?'1m':value.window) : undefined
+  // Calendar spans and counts of published fixings are different
+  // instructions. Preserve this distinction in stored refresh recipes.
+  const observations=value.observations
+  if(observations!==undefined){
+    const min=profile.ecbView==='summary'?3:2
+    if(value.window!==undefined||!Number.isInteger(observations)||observations<min||observations>100)
+      throw Error('汇率按公布日计数时仅填 observations，不能同时指定日历窗口。公布日须为 '+min+' 至 100 的整数。')
+  }
+  const window = profile.ecbView && observations===undefined ? (value.window===undefined?'1m':value.window) : undefined
   const amounts=value.amounts===undefined?undefined:validatedEcbAmounts(value.amounts)
   if(profile.ecbView==='conversion'&&!amounts)throw Error('请保留原文中的换算币种和金额。')
   const currencies=amounts?ecbInputs(amounts):['USD','CNY']
-  if (profile.ecbView && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
+  if (profile.ecbView && observations===undefined && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
   const intervalMinutes = value.intervalMinutes ?? (profile.archive ? 0 : ecb || profile.journal ? 1440 : 1)
   if (profile.journal && intervalMinutes > 0 && intervalMinutes < 60) throw Error('期刊元数据缓存一小时，请使用每日更新或至少间隔 60 分钟。')
   if (profile.archive && intervalMinutes!==0) throw Error('固定历史区间不自动刷新。滚动跟踪请另选可更新的来源，不要覆盖复盘快照。')
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0 || intervalMinutes > 10080) throw Error('免费源组件刷新频率无效')
   // Eight is the existing data-bound request budget, not a larger metrics grid.
+  const limit=profile.ecbView ? observations??ECB_CNY_WINDOWS[window] : 30
   const inputs = ecb && value.requests === undefined ? currencies.map(currency => ({
-    source: 'ecb-fx', parameters_json: JSON.stringify({ currency, limit: profile.ecbView ? ECB_CNY_WINDOWS[window] : 30 })
+    source: 'ecb-fx', parameters_json: JSON.stringify({ currency, limit })
   })) : value.requests
   const maxRequests = value.profile === 'crypto-metrics' ? 8 : profile.indexHistory ? 4 : ecb ? currencies.length : 1
   if (!Array.isArray(inputs) || !inputs.length || inputs.length > maxRequests) throw Error('免费源组件请求数量无效')
@@ -112,13 +121,13 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     throw Error('同一张月度对比卡需要相同的历史年份。')
   if (ecb) {
     const windows = requests.map(request => JSON.parse(request.parameters_json))
-    if (profile.ecbView && windows.some(item=>item.limit!==ECB_CNY_WINDOWS[window])) throw Error('汇率日历窗口与公布日数量冲突，请仅提供 profile 和 window，由宿主取足所有币种的同日数据。')
+    if (profile.ecbView && windows.some(item=>item.limit!==limit)) throw Error('汇率窗口与公布日数量冲突。请省略 requests，由宿主按同一口径读取各币种的公布日数据。')
     if (windows.length!==currencies.length||currencies.some(code=>!windows.some(w=>w.currency===code))||
         windows.some(w=>w.limit!==windows[0].limit)) {
       throw Error('ECB 换算需要所有目标币种和 CNY 在相同窗口的公布值')
     }
   }
-  return { profile: value.profile, requests, intervalMinutes, ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
+  return { profile: value.profile, requests, intervalMinutes, ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(observations!==undefined?{observations}:{}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
 }
 
 // A valid quote request does not imply that the fixed renderer covers every
@@ -430,7 +439,8 @@ async function renderSourcePanel(panel, client, signal, now) {
     }))
     const mapping = ecbView ? {
       version:1, type:panel.type, title:panel.title, ...(panel.type==='chart'?{variant:'line'}:{}),
-      observedWorkbench:{kind:'ecb-cross-rate',view:ecbView,window:publicData.window,count:ECB_CNY_WINDOWS[publicData.window],
+      observedWorkbench:{kind:'ecb-cross-rate',view:ecbView,window:publicData.window??'observations',
+        count:publicData.observations??ECB_CNY_WINDOWS[publicData.window],
         ...(publicData.amounts?{amounts:publicData.amounts}:{})}
     } : { version: 1, type: 'chart', variant: 'line', title: panel.title, observedWorkbench: {
       kind: 'ecb-cross-rate', count: JSON.parse(requests[0].args.parameters_json).limit, digits: 4,

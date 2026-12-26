@@ -42,7 +42,10 @@ function referenceFloor(date,window) {
 
 function cnyComparison(mapping,responses) {
  const {window,view,count,amounts:plan} = mapping.observedWorkbench
- if (typeof window!=='string'||!Object.hasOwn(ECB_CNY_WINDOWS,window)||count!==ECB_CNY_WINDOWS[window]||
+ const published=window==='observations'
+ const valid=published?Number.isInteger(count)&&count>=(view==='summary'?3:2)&&count<=100:
+   typeof window==='string'&&Object.hasOwn(ECB_CNY_WINDOWS,window)&&count===ECB_CNY_WINDOWS[window]
+ if (!valid||
      !(view==='summary'&&mapping.type==='kpi'||view==='conversion'&&plan&&mapping.type==='kpi'||
        view==='comparison'&&mapping.type==='chart'&&mapping.variant==='line'))
   throw Error('人民币参考汇率视图或滚动窗口无效')
@@ -53,7 +56,7 @@ function cnyComparison(mapping,responses) {
  // A lagging leg must not move the whole panel to a different end date.
  if(dates.length!==count||[...values.values()].some(v=>v.size!==count||dates.some(d=>!v.has(d))))
   throw Error('需要所有币种同一公布日的完整参考汇率，已拒绝交叉使用不同日期。')
- const asOf=dates.at(-1),floor=referenceFloor(asOf,window)
+ const asOf=dates.at(-1),floor=published?dates[0]:referenceFloor(asOf,window)
  if(dates[0]>floor)throw Error('欧洲央行历史数据未覆盖所需区间')
  const days=dates.filter(d=>d>=floor)
  if(days.length<(view==='summary'?3:2))throw Error('共同公布日不足，无法计算完整区间。')

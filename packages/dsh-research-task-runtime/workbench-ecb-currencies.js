@@ -39,6 +39,10 @@ export function namedEcbAmounts(text){
   if(['ECB','CNY','RMB'].includes(currency))continue
   if(!Object.hasOwn(ecbLabels,currency))return
   const prefix=text.slice(0,term.index).trimEnd()
+  // The source table is always quoted against EUR. A request to
+  // audit that quote must not change the set of target amounts.
+  if(currency==='EUR'&&/(?:核对|核实|查[阅看]?|保留|附上|显示|看)[^，,；;。\n]{0,36}原始(?:的)?$/u.test(prefix)&&
+     /^\s*(?:报价|参考价|参考汇率)/u.test(text.slice(term.index+term[0].length)))continue
   const token=/\d+$/u.exec(prefix)?.[0]
   const before=prefix.slice(0,prefix.length-(token?.length??0)).trimEnd()
   if(/[\d一二三四五六七八九十百千万亿两几半](?:\s*个)?$/u.test(before)||
