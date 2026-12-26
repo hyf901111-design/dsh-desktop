@@ -56,6 +56,12 @@ export function configureSpeech(u:SpeechSynthesisUtterance, selected:NonNullable
   u.lang = selected.voice.lang
   u.rate = selected.rate
   u.pitch = selected.pitch
+  // The local Mandarin voices have different output levels. Apply headroom
+  // to the engine actually used (including fallback), never the device mixer.
+  const name = selected.voice.name
+  const limit = /^(?:瀚（高音质）|Han \(Premium\))$/i.test(name) ? .72
+    : /^(?:婷婷|Tingting(?: \(中文（中国大陆）\))?)$/i.test(name) ? .83 : 1
+  u.volume = Math.min(u.volume ?? 1, limit)
 }
 export function twinGreeting(name:string) {
   return '你好，我是' + name.trim() + '，很高兴认识你。'

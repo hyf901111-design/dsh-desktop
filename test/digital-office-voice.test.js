@@ -2,7 +2,7 @@ import { it, afterEach, expect, vi } from 'vitest'
 import { chineseVoice, speechChunks, OfficeVoice } from '../src/preload/app-factory/digital-office-voice'
 import { officeFixture } from './digital-office-fixture'
 import { readVoice } from '../packages/digital-efund/tools/appearance.mjs'
-import { localSpeech, savedVoice, saveVoice, sampleStart, twinGreeting, twinVoiceOptions } from '../src/preload/twin-voice'
+import { configureSpeech, localSpeech, savedVoice, saveVoice, sampleStart, twinGreeting, twinVoiceOptions } from '../src/preload/twin-voice'
 
 const remote={lang:'zh-CN',name:'Cloud',localService:false}
 const female={lang:'zh-CN',name:'婷婷',localService:true}
@@ -33,6 +33,24 @@ function setup(voices=[remote,female,male]){
   return {voice,spoken,lines,button,cancel,doc,events}
 }
 afterEach(()=>vi.useRealTimers())
+it('leaves headroom for louder local voices in both previews and conversations',()=>{
+  for (const [name,level] of [['瀚（高音质）',.72],['Han (Premium)',.72],['婷婷',.83],
+    ['Tingting',.83],['Tingting (中文（中国大陆）)',.83],['Reed',1],['Han',1],['Microsoft Xiaoxiao',1]]) {
+    const available={...male,name}
+    const preview={volume:1}
+    configureSpeech(preview,localSpeech([available],'auto',true))
+    expect(preview.voice).toBe(available)
+    expect(preview.volume).toBeCloseTo(level)
+    const muted={volume:0}
+    configureSpeech(muted,localSpeech([available],'auto',true))
+    expect(muted.volume).toBe(0)
+    const {voice,spoken}=setup([available])
+    voice.update(state,receipt)
+    expect(spoken[0].voice).toBe(available)
+    expect(spoken[0].volume ?? 1).toBeCloseTo(level)
+    voice.dispose()
+  }
+})
 it('uses available local Chinese voices and losslessly chunks long speech',()=>{
   expect(chineseVoice([remote,female,male],true)).toBe(female)
   expect(chineseVoice([remote,female,male],false)).toBe(male)
