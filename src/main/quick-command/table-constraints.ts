@@ -146,7 +146,7 @@ export const attemptedHeader = (text: string) => {
 // request in the agreement, including the bound on each side of the name.
 export function namedAxis(words: string) {
   if (!axisChange(words)) return
-  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:下|看|一下)表格|给个操作),?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
+  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:下|看|一下)(?:这张)?表格?|给个操作),?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
   const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的?(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead?.[0].length ?? 0))
   if (!match) return
   const [,old,marker,axis,role='',appeal='',verb,value,ending=''] = match
@@ -156,7 +156,7 @@ export function namedAxis(words: string) {
       !lead && !appeal && !/^的(?:表头|[行列](?:名|标签))$/u.test(role) ||
       !lead && /把|将|请|麻烦|帮忙|给我|应该|希望|建议|确认|是不是|改动|表里|表中/u.test(old!) ||
       axis === '行' && /^的?(?:表头|列)/u.test(role) || axis !== '行' && /^的?行/u.test(role)) return
-  return axisTitle(words,old!,value!,axis==='行',lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
+  return axisTitle(words,old!,value!,axis==='行',lead?.[0].includes('我看')?lead[0].replace(/,/gu,''):lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
 }
 function axisTitle(words:string,old:string,value:string,row:boolean,prefix:string,qualifier:string,ending:string) {
   const names = old + value

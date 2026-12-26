@@ -365,14 +365,17 @@ function topicSet(raw: string) {
   // An introduction can scope several assignments. "看表格" alone
   // is never a write. The first row must name the measure and every
   // later row must repeat the same physical axis and its own amount.
-  const batch=/^(看(?:这张)?表格?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
+  // 看表呢 + 把 can also introduce a scoped possessive. Keep the
+  // particle, qualifier and all later references in both readings.
+  const batch=/^(看(?:这张)?表格?呢?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
   if(batch){
     const text=s.slice(batch[1]!.length+batch[2]!.length)
-    const grouped=groupedValues(text,true)
+    const framed=batch[1]!.endsWith('呢')
+    const grouped=groupedValues(text,!framed)
     if(grouped?.groupAxis==='record'){
       const plan:TableRequest={kind:'numbers',...grouped,
-        locationCue:{lead:batch[1]!+batch[3]!,link:'',ending:'',verb:''}}
-      return {plan,pause:!!batch[2]}
+        locationCue:{lead:batch[1]!+batch[3]!,link:framed?'的':'',ending:'',verb:''}}
+      return {plan,pause:!!batch[2],framed}
     }
   }
   const end = /(改成|改为|设为|调到)([零一二三四五六七八九十两百千\d]{1,9})$/u.exec(s)

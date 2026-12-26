@@ -2771,6 +2771,45 @@ it('preserves questions, inspections, second commands and overlapping labels at 
     expect(amb.snapshot()).toEqual(before)
   }
 })
+it.each([false,true])('keeps a spoken sheet preface tied to a rename or to two confirmed row edits, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const field=rotated?'行':'列'
+  const records=[['门店','装箱量','库存'],['石岭',83,2],['江口',16,19],['山海',49,23]]
+  const f=spokenMatrix(records,rotated)
+  const edit='看表格呢，把江口那'+axis+'的装箱量改成六十二，石岭改成89。'
+  const words=edit.replace(/[，。]/gu,'').replace('六十二','62')
+  await f.say(edit,words)
+  expect(await f.say('江口的装箱量是多少')).toContain('62')
+  expect(await f.say('石岭的装箱量是多少')).toContain('89')
+  expect(await f.say('山海的装箱量是多少')).toContain('49')
+  const rename='我看看这张表，把装箱量那'+field+'的名字换成每日装箱量。'
+  const compact=rename.replace(/[，。]/gu,'')
+  await f.say(rename,compact)
+  expect(await f.say('石岭的每日装箱量是多少')).toContain('89')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(records,rotated),before=g.snapshot()
+  for(const peer of [words.replace('呢',''),words.replace('江口','山海'),words.replace(axis,field),
+    words.replace('装箱量','库存'),words.replace('89','88'),words.replace('的',''),
+    words+'吗',words+'不要改',words+'也改其他',words+'然后打开页面','他在'+words]){
+    await g.say(edit,peer).catch(()=>{})
+    expect(g.snapshot(),peer).toEqual(before)
+  }
+  for(const blocked of [edit.replace('看表格呢','检查表格'),edit.replace(axis,field),edit.replace('。','吗？'),
+    '我想知道'+rename,'听说'+rename,rename.replace('我','帮我'),rename.replace('。','行不行？'),rename.replace(field,axis)]){
+    await g.say(blocked).catch(()=>{})
+    expect(g.snapshot(),blocked).toEqual(before)
+  }
+  for(const extra of ['江口那'+axis,'把江口','石岭那'+axis]){
+    const h=spokenMatrix([...records,[extra,16,31]],rotated),saved=h.snapshot()
+    await h.say(edit,words).catch(()=>{})
+    expect(h.snapshot(),extra).toEqual(saved)
+  }
+  const h=spokenMatrix([['门店','装箱量','把装箱量那'+field],['石岭',3,45],['江口',12,54]],rotated)
+  const saved=h.snapshot()
+  await h.say(rename,compact).catch(()=>{})
+  expect(h.snapshot()).toEqual(saved)
+})
+
 it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
   const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
   const heard=phrase.replace(/[，。]/gu,'')

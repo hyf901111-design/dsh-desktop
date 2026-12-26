@@ -156,11 +156,13 @@ export function inquiryOnly(request:WorkRequest) {
   if(protectedTableRead(request.text)||request.local&&protectedTableRead(request.local))return true
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
   // A spoken topic has to be intact on both channels, with a clause
-  // break on at least one. The table resolver still requires exact
+  // break on at least one or the explicit 呢 + 把/将 frame for
+  // a group of named records. The table resolver still requires exact
   // live headers and one bound writable cell. Keep all doubts read-only.
   if (request.binding?.mode==='spreadsheet') {
     const a=topicAssignment(request.text), b=request.local && topicAssignment(request.local)
-    if (a || b) return !a || !b || (!a.pause && !b.pause) || !isDeepStrictEqual(a.plan,b.plan) ||
+    if (a || b) return !a || !b || (!a.pause && !b.pause && !('framed' in a && a.framed && 'framed' in b && b.framed)) ||
+      !isDeepStrictEqual(a.plan,b.plan) ||
       !!request.readOnly || !!request.opening || !!request.following
   }
   // Only the speaker's own first-person preface can precede a command.
