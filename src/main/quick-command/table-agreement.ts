@@ -310,12 +310,58 @@ function measuredCell(a: NumericRequest, b: NumericRequest, names?: Names): Nume
   return at(a, row + '的' + literal)
 }
 
+// Every clause in this form repeats the field and the value verb.
+// Accept one tone-identical character in a record only when one reader
+// supplied its exact spelling. An ambiguous clause vetoes the whole edit.
+const qualifiedRow = /^(\p{Script=Han}{2,16}?)(对应|[这那](?:一|1)?项)的(\p{Script=Han}{2,16})$/u
+function qualifiedWrites(a:NumericRequest,b:NumericRequest,names?:Names):NumericRequest|undefined {
+  if(a.changes.length!==b.changes.length || !a.changes.length || a.changes.length>6 ||
+     [a,b].some(q=>Object.keys(q).some(k=>k!=='kind'&&k!=='changes') ||
+       q.changes.some(c=>c.op!=='set'||c.limit||c.possibleSuffix)))return
+  const labels=names?[...names.records,...names.measures,names.category??''].filter(Boolean):[]
+  if(labels.length>512)return
+  let repaired=false
+  const changes:NumericRequest['changes']=[]
+  for(const [i,edit] of a.changes.entries()){
+    const other=b.changes[i]!
+    const left=qualifiedRow.exec(edit.target),right=qualifiedRow.exec(other.target)
+    if(!left||!right||left[2]!==right[2]||left[3]!==right[3]||edit.amount!==other.amount)return
+    const row=left[1]!,peer=right[1]!,measure=left[3]!
+    if(/[的哪这那谁或第我你他她看查听说想要不别改设给]|全部|合计|是否|还是|其他|各自|一起|对应/u.test(row+peer+measure))return
+    if(row!==peer){
+      if(repaired||row.length!==peer.length||Array.from(row).filter((c,k)=>c!==peer[k]).length!==1||
+         !gridSound(row)||gridSound(row)!==gridSound(peer)||recordKey(row)!==recordKey(peer))return
+      repaired=true
+    }
+    if(!names)continue
+    const unique=(word:string)=>{
+      const sound=recordKey(word)
+      const options=labels.filter(n=>n===word||sound&&n.length===word.length&&recordKey(n)===sound)
+      return options.length===1?options[0]:undefined
+    }
+    const literal=unique(row)
+    if(!literal||(literal!==row&&literal!==peer)||!names.records.includes(literal)||
+       unique(measure)!==measure||!names.measures.includes(measure))return
+    const heard=[edit.target,other.target,literal+'的'+measure]
+    if(labels.some(n=>n!==literal&&n!==measure&&heard.some(line=>
+      (n.length>row.length&&line.startsWith(n))||(n.length>measure.length&&line.endsWith(n)))))return
+    const target=literal+'的'+measure
+    if(changes.some(c=>c.target===target))return
+    changes.push({...edit,target})
+  }
+  return names?{kind:'numbers',changes}:a
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
   if (first.kind === 'numbers' && second.kind === 'numbers' && (first.joined || first.locationCue) &&
       first.changes[0]?.target !== second.changes[0]?.target) {
     const resolved = measuredCell(first,second,names)
     if (resolved) return names && resolved.joined ? joinedCell(resolved,names) : resolved
   }
+  if (first.kind==='numbers' && second.kind==='numbers' && [first,second].some(q=>
+      q.changes.length>0 && q.changes.every(c=>qualifiedRow.test(c.target)) &&
+      (q.changes.length>1 || q.changes[0]!.target.includes('对应的'))))
+    return qualifiedWrites(first,second,names)
   if(abbreviatedRecords(first)||abbreviatedRecords(second)){
     if(first.kind!=='numbers'||second.kind!=='numbers')return
     return sharedMeasure(first,second,names)

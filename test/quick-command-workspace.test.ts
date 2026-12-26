@@ -2810,6 +2810,32 @@ it.each([false,true])('keeps a spoken sheet preface tied to a rename or to two c
   expect(h.snapshot()).toEqual(saved)
 })
 
+it.each([false,true])('requires every fully qualified numeric address to agree before resolving a spoken suffix, rotated %s',async rotate=>{
+  const rows=[['站点','到货量','发货量'],['马场',17,22],['码头',23,25]]
+  const f=spokenMatrix(rows,rotate)
+  const first='把马场对应的到货量改成176，码头对应的到货量改成38。'
+  const other=first.replace('马场','马厂').replace('，','').replace('38','三十八')
+  await f.say(first,other)
+  expect(await f.say('马场的到货量是多少')).toContain('176')
+  expect(await f.say('码头的到货量是多少')).toContain('38')
+  await f.say('把马场这项的发货量改成32，码头那项的发货量改成293。','把马场这项的发货量改成32码头那项的发货量改成293')
+  expect(await f.say('马场的发货量是多少')).toContain('32')
+  expect(await f.say('码头的发货量是多少')).toContain('293')
+  expect(f.model).not.toHaveBeenCalled()
+  const base=spokenMatrix(rows,rotate),saved=base.snapshot()
+  for(const peer of [other.replace('马厂','马长'),other.replace('马厂','松林'),other.replace('176','167'),
+    other.replace('三十八','八十三'),other.replace('到货量','发货量'),other.replace('对应',''),
+    other.replace('对应','这项'),other.replace('码头','马场'),other+'不对',other+'先别动',other+'吗']){
+    await base.say(first,peer).catch(()=>{})
+    expect(base.snapshot(),peer).toEqual(saved)
+  }
+  for(const extra of ['马厂','马场对应','马场对','马场对应的到货量','码头对应','马厂对','码头的到货量']){
+    const bad=spokenMatrix([...rows,[extra,421,405]],rotate),before=bad.snapshot()
+    await bad.say(first,other).catch(()=>{})
+    expect(bad.snapshot(),extra).toEqual(before)
+  }
+})
+
 it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
   const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
   const heard=phrase.replace(/[，。]/gu,'')
