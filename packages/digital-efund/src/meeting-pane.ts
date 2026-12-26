@@ -242,6 +242,7 @@ export class MeetingPane {
   }
   disconnect() {
     this.state = undefined
+    this.mentions?.hide()
     this.composer.disconnect()
     this.feed.replaceChildren()
     get('room-topic').textContent = ''
@@ -316,8 +317,8 @@ export class MeetingPane {
       ? sample
         ? '<button type="button" data-room="end">结束演练</button>'
         : job
-          ? '<button type="button" data-room="team" aria-label="全部任务" title="全部任务"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v4h4M3 8a7 7 0 1 1 .3 5M10 6v4l3 2"/></svg></button>' +
-            '<button type="button" data-room="new" title="新话题" aria-label="新话题"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>'
+          ? '<button type="button" data-room="team" aria-label="全部任务" title="本次会话的任务"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9"/></svg></button>' +
+            '<button type="button" data-room="new" title="在当前会话发起新任务">新任务</button>'
           : this.state.starting
             ? '<button type="button" data-room="back">返回群聊</button>'
             : ''
@@ -357,11 +358,11 @@ export class MeetingPane {
         ? '<div class="room-empty"><strong>暂时无法连接</strong><div class="problem"></div><button type="button" data-room="retry">重新连接</button></div>'
         : '<div class="room-empty">正在连接主智能体…</div>'
     if (!total)
-      return '<div class="room-empty"><strong>暂无可联系的主智能体</strong><button type="button" data-room="members">查看成员</button></div>'
+      return '<div class="room-empty"><strong>暂无可联系的主智能体</strong><button type="button" data-room="retry">重新连接</button></div>'
     return (
       '<div class="room-empty"><span class="team-faces" aria-hidden="true">' +
       (faces ?? []).map(portrait).join('') +
-      '</span><strong>想让大家一起做什么？</strong><div>在群里说任务，点场景中的角色单聊。</div></div>'
+      '</span><strong>想让大家一起做什么？</strong><div>写下任务，发送前可以确认成员和分工。</div></div>'
     )
   }
   indicate(label: string, speaker?: string) {

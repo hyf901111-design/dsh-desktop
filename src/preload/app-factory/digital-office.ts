@@ -279,7 +279,7 @@ export class OfficeSessions {
     const status = active ? '进行中' : this.drafts.get(id)?.hasDraft ? '草稿' : undefined
     return { title, status }
   }
-  project(body: Record<string, unknown>, id: string, restore: boolean) {
+  project(body: Record<string, unknown>, id: string, restore: boolean): Record<string, unknown> {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
     if (this.version !== body.version) {
       this.clear()

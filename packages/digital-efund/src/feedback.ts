@@ -1,6 +1,7 @@
 import { arrow, resizeDraft } from './compose'
 import { esc, type Feedback, type Task } from './collaboration'
 import { portrait } from './portraits'
+import { memberCaption } from './member-picker'
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 export type MeetingDraft = Omit<Feedback, 'request'>
@@ -36,6 +37,9 @@ export class FeedbackBox {
       this.members.type = 'button'
       this.members.dataset.room = 'members'
       this.members.setAttribute('aria-label', '选择群聊成员')
+      this.members.setAttribute('aria-haspopup', 'dialog')
+      this.members.setAttribute('aria-expanded', 'false')
+      this.members.setAttribute('aria-controls', 'panel')
       this.edit.before(this.members)
       this.form.append(this.submit)
     }
@@ -72,6 +76,7 @@ export class FeedbackBox {
       'input',
       (e) => {
         const input = e.target as HTMLTextAreaElement
+        if (input.matches('[data-assignment-search]')) return this.filterAssignments(input.value)
         if (!input.matches('textarea')) return
         this.resize(input)
         this.dirty(true)
@@ -110,12 +115,30 @@ export class FeedbackBox {
       return different ? [{ agent: current.agent.id, brief }] : []
     })
   }
+  private filterAssignments(query: string) {
+    const term = query.trim().normalize('NFKC').toLowerCase()
+    let count = 0
+    for (const label of this.list.querySelectorAll<HTMLElement>('.allocation')) {
+      label.hidden = !label.querySelector('strong')!.textContent?.normalize('NFKC').toLowerCase().includes(term)
+      if (!label.hidden) {
+        count++
+        this.resize(label.querySelector('textarea')!)
+      }
+    }
+    const empty = this.list.querySelector<HTMLElement>('[data-no-match]')
+    if (empty) empty.hidden = count !== 0
+    this.list.scrollTop = 0
+  }
   private buildAssignments() {
     if (this.job && !this.list.childElementCount) {
-      this.list.innerHTML = this.job.parts
+      const tools = this.shareDraft ? `<div class="assignment-tools">
+        <div><strong>调整分工</strong><small>发送后生效</small></div>
+        ${this.job.parts.length > 5 ? '<input type="search" class="question" data-assignment-search aria-label="搜索分工成员" placeholder="搜索成员" autocomplete="off">' : ''}
+      </div><p data-no-match hidden class="muted">没有匹配的成员</p>` : ''
+      this.list.innerHTML = tools + this.job.parts
         .map(
           ({ agent, brief }) => `<label class="allocation">
-        <span class="caption"><i class="portrait">${portrait(agent)}</i><strong class="clip">${esc(agent.name)}</strong><span class="clip">${agent.mine ? '我的' : ''}</span></span>
+        <span class="caption"><i class="portrait">${portrait(agent)}</i><strong class="clip" title="${esc(agent.name)}">${memberCaption(agent.name)}</strong><span class="clip">${agent.mine ? '我的' : ''}</span></span>
         <textarea maxlength="240" rows="2" aria-label="${esc(agent.name)}的分工">${esc(brief)}</textarea></label>`,
         )
         .join('')
@@ -124,19 +147,23 @@ export class FeedbackBox {
   private expand(editing: boolean) {
     if (editing) this.buildAssignments()
     this.list.hidden = !editing
-    get('room-feed').hidden = editing
+    const feed = get('room-feed')
+    const pinned = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 34
+    feed.hidden = editing && !this.shareDraft
     get('room-tabs').hidden = !!this.shareDraft || editing || !this.job
     this.edit.setAttribute('aria-expanded', String(editing))
     get('meeting').toggleAttribute('data-editing', editing)
     if (editing) {
-      for (const input of this.assignments()) this.resize(input)
-      this.list.scrollTop = 0
+      const search = this.list.querySelector<HTMLInputElement>('[data-assignment-search]')
+      if (search) search.value = ''
+      this.filterAssignments('')
     }
+    if (this.shareDraft && pinned) feed.scrollTop = feed.scrollHeight
     this.buttons()
   }
   private buttons() {
     const n = this.changed
-    this.edit.textContent = (this.list.hidden ? '调整分工' : '返回讨论') + (n ? ' · ' + n : '')
+    this.edit.textContent = (this.list.hidden ? '调整分工' : this.shareDraft ? '收起分工' : '返回讨论') + (n ? ' · ' + n : '')
     const label = this.busy ? '处理中' : this.create ? '预览任务' : n ? '调整并发言' : '发言'
     if (this.shareDraft) {
       this.submit.title = label
@@ -219,11 +246,12 @@ export class FeedbackBox {
     }
     this.edit.hidden = create
     if (this.members) {
-      this.members.hidden = !create
-      this.members.textContent = groupSize ? '小组 ' + groupSize + ' 位' : '全体 ' + total
+      this.members.hidden = !create || total < 2
+      this.members.title = groupSize ? '调整 ' + groupSize + ' 位参与成员' : '选择参与成员，默认发给全部 ' + total + ' 位'
+      this.members.textContent = groupSize ? '小组 ' + groupSize + ' 位' : '全体 ' + total + ' 位'
     }
     this.input.placeholder = create
-      ? '在群里说任务，@ 提及成员…'
+      ? '写下协作任务，@ 提及成员…'
       : job?.summary
         ? '继续讨论或调整成果…'
         : '提意见或补充需求…'
@@ -249,6 +277,11 @@ export class FeedbackBox {
     if (!text && !edits.length) return
     if (edits.some((e) => !e.brief)) {
       if (this.list.hidden) this.expand(true)
+      const search = this.list.querySelector<HTMLInputElement>('[data-assignment-search]')
+      if (search) {
+        search.value = ''
+        this.filterAssignments('')
+      }
       this.problem('分工内容不能为空。')
       this.assignments()
         .find((input) => !input.value.trim())

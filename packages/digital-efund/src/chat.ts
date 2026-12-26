@@ -80,6 +80,17 @@ function replyHtml(part: Reply, task: Task) {
  ${part.error ? '<p class="error">' + esc(part.error) + '</p>' : ''}
  ${retry ? '<button class="action" data-retry="' + part.id + '" data-job="' + task.id + '">' + (part.status === 'overdue' ? '重新检查答复' : '重试此分工') + '</button>' : ''}</div>`
 }
+function meetingRow(task: Task) {
+  const count = task.parts.filter(part => part.answer).length
+  const progress = task.stopped ? '已停止' : task.writing ? '汇总中' : task.summary ? '已有成果'
+    : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中' : done(task) ? '已结束' : '分工中'
+  const time = new Date(task.created).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return `<button class="task-row" type="button" data-meeting="${esc(task.id)}">
+    <span class="task-name">${esc(task.text)}</span>
+    <small>${time} · ${progress} · ${count}/${task.parts.length} 已回复</small>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+  </button>`
+}
 function taskHtml(task: Task) {
   const team = task.target === all
   const count = task.parts.filter((p) => p.answer).length
@@ -433,6 +444,7 @@ export function mountChat(
     const selected = chosen()
     const jobs = state?.jobs.filter((j) => j.target === to) ?? []
     const count = roster().length
+    const history = !!desktop && view === 'chat' && !selected && jobs.length > 0 && jobs.every(j => j.mode === 'meeting')
     let title = '',
       html = '',
       tools = ''
@@ -444,12 +456,8 @@ export function mountChat(
           ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
           : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
     } else if (view === 'list') {
-      title = handoff
-        ? '选择复核人'
-        : desktop
-          ? '选择主智能体'
-          : esc(state.organization) + ' · ' + count + ' 位主智能体'
-      tools = button('refresh', '刷新')
+      title = handoff ? '选择复核人' : desktop ? '办公室成员' : esc(state.organization) + ' · ' + count + ' 位主智能体'
+      tools = desktop ? '' : button('refresh', '刷新')
       const members = state.agents
         .map(
           (a) =>
@@ -457,13 +465,14 @@ export function mountChat(
         )
         .join('')
       const floors = Math.ceil(count / capacity)
-      html = `${count > 7 ? '<input id="search" type="search" class="question" placeholder="搜索主智能体或所属用户" aria-label="搜索主智能体或所属用户">' : ''}
-      <button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>
-      ${floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
-      <div class="roster">${members || '<p class="muted">组织里暂时没有已开放对话的主智能体。</p>'}</div>
-      <footer><span class="muted clip">${esc(state.me)}${desktop ? ' · ' + esc(state.organization) : ''}</span><span class="spacer"></span>${desktop ? '' : button('logout', '退出登录')}</footer>`
+      const team = desktop ? '' : `<button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>`
+      html = `${count > 7 ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
+      ${team}
+      ${!desktop && floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
+      <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}</div>
+      ${desktop ? '' : '<footer><span class="muted clip">' + esc(state.me) + '</span><span class="spacer"></span>' + button('logout', '退出登录') + '</footer>'}`
     } else if (view === 'preview' && picking) {
-      title = '<span aria-live="polite" data-picked></span>'
+      title = (desktop ? '协作成员 ' : '') + '<span aria-live="polite" data-picked></span>'
       tools = button('toggle-pick', '全选')
       html = memberPicker(state.agents, picking)
     } else if (view === 'preview' && draft) {
@@ -479,7 +488,7 @@ export function mountChat(
       const modes = [
         ['meeting', '开会协作'],
         ['split', '直接分工'],
-        ['same', '同题征询'],
+        ['same', desktop ? '分别询问' : '同题征询'],
       ]
       const rail = group
         ? `<div class="select-mode">${modes.map(([key, label]) => `<button type="button" data-act="${key}" aria-pressed="${key === draft!.mode}">${label}</button>`).join('')}</div>`
@@ -493,24 +502,22 @@ export function mountChat(
       const options = group
         ? `<div class="row options">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>自动汇总成果</label></div>`
         : ''
-      const recipients =
-        draft.parts
-          .slice(0, draft.subset ? 6 : 3)
-          .map((p) =>
-            draft!.subset
-              ? '<span class="audience-name">' + esc(displayName(p.agent)) + '</span>'
-              : esc(displayName(p.agent)),
-          )
-          .join('、') + (draft.parts.length > (draft.subset ? 6 : 3) ? '等 ' + draft.parts.length + ' 位' : '')
+      const recipients = draft.subset
+        ? draft.parts.slice(0, 6).map(p => '<span class="audience-name">' +
+          esc(displayName(p.agent)) + '</span>').join('、') +
+          (draft.parts.length > 6 ? '等 ' + draft.parts.length + ' 位' : '')
+        : '<span class="plan-faces" aria-hidden="true">' +
+          draft.parts.slice(0, 3).map(p => portrait(p.agent)).join('') +
+          (draft.parts.length > 3 ? '<small>+' + (draft.parts.length - 3) + '</small>' : '') + '</span>'
       const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
       const plan =
         desktop && group
           ? `<details class="plan${draft.subset ? ' subgroup' : ''}" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
           : `${options}<ul>${rows}</ul>`
       const scope = meeting
-        ? '先讨论，再向已回应的主智能体共享要点和分工。每位最多收到两条消息，所属用户可见。'
+        ? '先讨论，再向已回复的成员发送要点和分工。每人最多收到两条消息，所属用户可见。'
         : shared
-          ? '分别发送，所属用户可见对应会话。'
+          ? (draft.mode === 'same' && group ? '把同一问题分别发给每位成员。' : group ? '按分工直接发送任务。' : '') + '所属用户可见对应会话。'
           : '使用你的主智能体设定。'
       html = `<div class="me selectable">${esc(draft.text)}</div>
       ${rail}
@@ -521,8 +528,9 @@ export function mountChat(
       title = selected
         ? esc(displayName(selected)) + (selected.mine ? ' · 我的' : '')
         : desktop ? '全部任务' : '全体协作'
-      tools = selected ? (desktop ? '' : button('all', '回到全体')) : button('list', '选择成员')
-      html = desktop && selected ? directHistory(jobs) : jobs.map(taskHtml).join('')
+      tools = selected ? (desktop ? '' : button('all', '回到全体')) : history ? '' : button('list', '选择成员')
+      html = history ? jobs.slice().reverse().map(meetingRow).join('') :
+        desktop && selected ? directHistory(jobs) : jobs.map(taskHtml).join('')
       if (!jobs.length)
         html =
           '<p class="muted">' +
@@ -541,7 +549,8 @@ export function mountChat(
     if (view === 'chat') markRead()
     else updateComposer()
     const singleChat = desktop && view === 'chat' && !!selected
-    panel.dataset.view = picking ? 'pick' : singleChat ? 'peer' : view
+    panel.dataset.view = picking ? 'pick' : history ? 'history' : singleChat ? 'peer' : view
+    panel.toggleAttribute('data-floating', !!picking && !draft && !!desktop)
     if (desktop && view === 'chat') {
       // Keep the recipient and return action in place as the conversation grows.
       html = '<div class="messages" role="log" aria-label="对话记录">' + html + '</div>'
@@ -564,7 +573,7 @@ export function mountChat(
       filterMembers(panel, el.value)
     }
     panel.scrollTop = bottom || (view === 'chat' && pinned) ? panel.scrollHeight : scroll
-    thread?.draw(bottom)
+    thread?.draw(bottom && !history)
   }
   function display(next: View, bottom = false, reveal = true) {
     view = next
@@ -910,7 +919,10 @@ export function mountChat(
           select(all)
           break
         case 'list':
-          display('list')
+          if (desktop && state) {
+            picking = new Set(groupIds ?? state.agents.map(a => a.id))
+            display('preview')
+          } else display('list')
           break
         case 'refresh':
           await act({ action: 'refresh' }, 'list')
@@ -946,9 +958,15 @@ export function mountChat(
           break
         case 'toggle-pick':
           if (picking) {
-            const ids = roster().map((a) => a.id)
-            picking = new Set(picking.size === ids.length ? [] : ids)
-            draw()
+            const visible = panel.querySelectorAll<HTMLInputElement>('.member:not([hidden]) [data-candidate]')
+            const pick = Array.from(visible).some(el => !el.checked)
+            for (const field of visible) {
+              field.checked = pick
+              if (pick) picking.add(field.dataset.candidate!)
+              else picking.delete(field.dataset.candidate!)
+            }
+            showSelection(panel)
+            thread?.draw()
           }
           break
         case 'cancel-pick':
@@ -1241,7 +1259,8 @@ export function mountChat(
     },
     participants() {
       if (!state || busy) return
-      if (!desktop || state.agents.length < 2) return display('list')
+      if (!desktop) return display('list')
+      if (state.agents.length < 2) return
       picking = new Set(groupIds ?? state.agents.map((p) => p.id))
       display('preview')
     },

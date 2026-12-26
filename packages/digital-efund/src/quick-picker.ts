@@ -1,6 +1,7 @@
 import { esc } from './collaboration'
 import { focusControl } from './desktop'
 import type { Identity } from './identity'
+import { memberCaption } from './member-picker'
 import { portrait } from './portraits'
 
 // The scene owns this picker. It never sends a navigation message to the
@@ -72,7 +73,7 @@ export function quickPicker(
       return `<button type="button" role="option" tabindex="-1" aria-selected="${current === person.id}"
         id="quick-person-${i}" data-peer="${esc(person.id)}" data-search="${esc(terms)}">
         <span class="portrait" aria-hidden="true">${portrait(person)}</span>
-        <span class="clip">${esc(label)}</span><small>${note}</small>
+        <span class="clip">${memberCaption(label)}</span><small>${note}</small>
         <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m2 8 4 4 8-8"/></svg>
         </button>`
     }).join('')

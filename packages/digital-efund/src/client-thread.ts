@@ -1,4 +1,5 @@
 import { desktop } from './desktop'
+import { threadFigures } from './portraits'
 
 // The installed client has one visible conversation, in the resident tab.
 // The scene owns the task and the roster. Its detached template has the same
@@ -8,6 +9,8 @@ export type ThreadView = {
   revision: number
   mode: string
   html: string
+  floating: boolean
+  figures: ReturnType<typeof threadFigures>
   bottom: boolean
   draft: string
   recipient: string
@@ -61,6 +64,8 @@ export class ClientThread {
       revision: ++this.revision,
       mode: this.mode,
       html: this.panel.innerHTML,
+      floating: !!this.mode && this.panel.hasAttribute('data-floating'),
+      figures: threadFigures(this.panel),
       bottom,
       recipient: this.panel.dataset.recipient ?? '',
       draft: this.mode === 'chat' ? this.input.value : '',

@@ -62,6 +62,14 @@ input,
   user-select: text;
   -webkit-user-select: text;
 }
+.member-caption {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.member-caption > :last-child {
+  flex: none;
+}
 .composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 30px;

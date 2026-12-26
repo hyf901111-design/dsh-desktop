@@ -185,7 +185,8 @@ export class Room {
         }
         break
       case 'members':
-        this.close()
+        // Picking recipients is local to the composer, even during a room close-up.
+        if (!desktop) this.close()
         this.chat().participants()
         break
       case 'locate':

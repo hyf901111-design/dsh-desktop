@@ -62,10 +62,8 @@ export function requestThumbnail(person: Person, view: View, done: (image: strin
 // identity also covers messages and menus inserted after the first render.
 // Neither the owner's name nor a network-supplied URL enters a stylesheet.
 let next = 0
-const rules = new Map<string, { number: number; style: HTMLStyleElement; cancel?: () => void }>()
-export function portrait(person: Identity) {
-  const fallback = profileSVG(person, true)
-  if (typeof document === 'undefined') return fallback
+const rules = new Map<string, { number: number; style: HTMLStyleElement; person: Person; cancel?: () => void }>()
+function figureNumber(person: Person) {
   const key = portraitKey(person, 'loop')
   let entry = rules.get(key)
   if (!entry) {
@@ -77,7 +75,8 @@ export function portrait(person: Identity) {
     }
     const number = ++next
     const style = document.createElement('style')
-    entry = { number, style }
+    const { id, character, appearance } = person
+    entry = { number, style, person: { id, character, appearance } }
     rules.set(key, entry)
     entry.cancel = requestThumbnail(person, 'loop', (image) => {
       if (!image) return
@@ -97,5 +96,25 @@ export function portrait(person: Identity) {
     rules.delete(key)
     rules.set(key, entry)
   }
-  return fallback.replace('<svg ', '<svg data-figure="' + entry.number + '" ')
+  return entry.number
+}
+export function portrait(person: Person) {
+  const fallback = profileSVG(person, true)
+  if (typeof document === 'undefined') return fallback
+  return fallback.replace('<svg ', '<svg data-figure="' + figureNumber(person) + '" ')
+}
+
+// The two sandbox documents allocate CSS sprite indices independently.
+// Transfer only the looks used in the current fragment and rebind locally.
+export function threadFigures(panel: HTMLElement) {
+  const used = new Set(Array.from(panel.querySelectorAll<SVGElement>('[data-figure]'), el => Number(el.dataset.figure)))
+  return Array.from(rules.values()).filter(r => used.has(r.number)).map(r => [r.number, r.person] as const)
+}
+export function bindFigures(panel: HTMLElement, figures: ReturnType<typeof threadFigures>) {
+  const local = new Map(figures.map(([index, person]) => [index, figureNumber(person)]))
+  for (const svg of panel.querySelectorAll<SVGElement>('svg[data-figure]')) {
+    const number = local.get(Number(svg.dataset.figure))
+    if (number === undefined) svg.removeAttribute('data-figure')
+    else svg.dataset.figure = String(number)
+  }
 }

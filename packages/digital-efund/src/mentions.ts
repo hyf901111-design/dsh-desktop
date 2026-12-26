@@ -1,7 +1,20 @@
 import { mentionAt, moveMention } from './chat-behavior'
 import { esc } from './collaboration'
 import { memberName, type Identity } from './identity'
+import { memberCaption } from './member-picker'
 import { portrait } from './portraits'
+
+// Chinese sentences often run straight into @. Keep the shared token rules
+// for normal boundaries and email addresses, and preserve the caret offsets.
+function officeMention(field: HTMLTextAreaElement) {
+  const caret = field.selectionStart
+  const prefix = field.value.slice(0, caret).replaceAll('＠', '@')
+  const at = prefix.lastIndexOf('@')
+  if (at < 0) return
+  const start = /\p{Script=Han}$/u.test(prefix.slice(0, at)) ? at : 0
+  const token = mentionAt(prefix.slice(start), caret - start)
+  return token && { ...token, from: start + token.from, to: caret }
+}
 
 // Mentions address people in the text. Only the member picker can change
 // the audience. Replacing or removing a mention never widens that audience.
@@ -35,7 +48,7 @@ export class Mentions {
       'click',
       () => {
         if (!pop.hidden) return this.hide()
-        if (mentionAt(field.value, field.selectionStart)) {
+        if (officeMention(field)) {
           field.focus()
           this.refresh()
         } else this.insert('@')
@@ -56,6 +69,7 @@ export class Mentions {
     }
     document.addEventListener('pointerdown', outside, { signal })
     document.addEventListener('focusin', outside, { signal })
+    window.addEventListener('blur', () => this.hide(), { signal })
     field.addEventListener(
       'compositionstart',
       () => {
@@ -100,7 +114,7 @@ export class Mentions {
     this.trigger.hidden = people.length < 1
     if (!people.length) this.hide()
   }
-  private hide() {
+  hide() {
     this.pop.hidden = true
     this.trigger.setAttribute('aria-expanded', 'false')
     this.field.removeAttribute('aria-activedescendant')
@@ -109,13 +123,13 @@ export class Mentions {
   }
   private refresh() {
     const f = this.field
-    const token = mentionAt(f.value, f.selectionStart)
+    const token = officeMention(f)
     if (!token || f.selectionEnd !== f.selectionStart || this.composing || f.readOnly) return this.hide()
     const match = token.query.toLocaleLowerCase()
     this.matches = this.people.filter((p) => (p.name + ' ' + p.owner).toLocaleLowerCase().includes(match))
     if (!this.matches.length) return this.hide()
     this.pop.innerHTML =
-      this.matches
+      '<small>提及成员 · 仍发给群内 ' + this.people.length + ' 位</small>' + this.matches
         .map(
           (p, i) =>
             '<button type="button" tabindex="-1" role="option" id="mention-' +
@@ -125,12 +139,12 @@ export class Mentions {
             '"><span class="portrait">' +
             portrait(p) +
             '</span><span class="clip">' +
-            esc(memberName(p, this.people)) +
+            memberCaption(memberName(p, this.people)) +
             '</span><small class="clip">' +
             (p.mine ? '我的' : '') +
             '</small></button>',
         )
-        .join('') + '<small>提及不改变群聊范围</small>'
+        .join('')
     this.cursor = 0
     this.pop.hidden = false
     this.trigger.setAttribute('aria-expanded', 'true')
@@ -154,7 +168,7 @@ export class Mentions {
   private insert(value: string) {
     const f = this.field
     if (f.readOnly || f.closest('[hidden]')) return
-    const token = mentionAt(f.value, f.selectionStart)
+    const token = officeMention(f)
     const from = token?.from ?? f.selectionStart
     const space = from > 0 && !/[\s，。！？；：、]/u.test(f.value[from - 1]) ? ' ' : ''
     const text = space + value
