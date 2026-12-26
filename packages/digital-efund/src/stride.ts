@@ -55,7 +55,7 @@ export class Steps {
   private step(side: number, progress: number) {
     const marks = this.bySide[side > 0 ? 1 : 0]
     const index = Math.floor((progress / this.stride + (side === this.lead ? 1 : 0)) / 2)
-    return marks[max(0, min(marks.length - 1, index))]
+    return marks[max(0, min(marks.length - 1, index))]!
   }
   foot(side: number, p: Point & { progress: number; yaw: number }): Foot {
     const { from, to, start, end } = this.step(side, p.progress)

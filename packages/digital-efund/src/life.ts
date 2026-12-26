@@ -129,8 +129,10 @@ export class Worker {
     seed: number,
     plan = officePlan,
   ) {
-    this.place = plan.byId.get(plan.initial[index])!
-    this.desk = plan.homeDesks[index]
+    const desk = plan.homeDesks[index]
+    if (!desk) throw Error('当前场景的座位不足')
+    this.desk = desk
+    this.place = plan.byId.get(plan.initial[index] ?? '') ?? desk
     this.pose = settle(this.place, 1, this.place.yaw)
     this.energy = (seed % 227) / 227
     this.gesture = (seed >>> 6) % 4

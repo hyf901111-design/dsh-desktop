@@ -57,7 +57,7 @@ for (const [i, z] of booths.entries()) {
     seat('booth' + i + (side < 0 ? 'a' : 'b'), -8.65, z + side * 0.956, side < 0 ? 0 : pi, -side, 1.305)
   }
 }
-export const bistro = [
+export const bistro: [number, number][] = [
   [-4.58, 0.31],
   [-1.28, 0.31],
   [-4.58, 5.06],
@@ -84,7 +84,7 @@ for (const [i, x] of kiosks.entries()) {
   blocks.push([x, 1.21, 0.334, 0.243])
   stop('order' + i, x, 1.923, pi, 'printer', 'order')
 }
-export const terrace = [
+export const terrace: [number, number][] = [
   [-7.64, 10.933],
   [-3.36, 10.933],
 ]

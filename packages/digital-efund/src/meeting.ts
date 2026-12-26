@@ -41,7 +41,7 @@ function facingSeats(group: Worker[], vacant: Place[]) {
   )
   if (!opposite.length) return vacant
   const first = reserved[0]
-  if (reserved.length === 1) opposite.sort((a, b) => Math.abs(a.x - first.x) - Math.abs(b.x - first.x))
+  if (first && reserved.length === 1) opposite.sort((a, b) => Math.abs(a.x - first.x) - Math.abs(b.x - first.x))
   return [...opposite, ...vacant.filter((p) => !opposite.includes(p))]
 }
 
@@ -94,10 +94,10 @@ export class Meeting {
     if (!options.length) return false
     available.sort((a, b) => distance(a.place, entrance) - distance(b.place, entrance))
     for (const worker of available) {
-      if (move(worker, options[0])) return true
+      if (move(worker, options[0]!)) return true
     }
     // A first-choice seat can be temporarily blocked by a passing colleague.
-    for (const p of options.slice(1, 3)) if (move(available[0], p)) return true
+    for (const p of options.slice(1, 3)) if (move(available[0]!, p)) return true
     return false
   }
   private disperse(move: Move) {
