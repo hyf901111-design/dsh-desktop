@@ -6175,7 +6175,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await verify(result,async(f,data,width,page)=>{
         const host=f.locator('[data-reading-composition]')
         const control=id=>host.locator('[data-key="'+id+'"]')
-        if(peaks)await control('analysis').click()
+        // Annual gaps open on all subjects. The saved 'analysis' tab
+        // keeps the two comparators, just as it opens extrema on tables.
+        if(!peaks)expect(await control('angle-spread').getAttribute('aria-pressed')).toBe('true')
+        await control('analysis').click()
         for(const size of [230,285,312,454,width]){
           await page.setViewportSize({width:size,height:480})
           await host.evaluate(async()=>{await document.fonts.ready;await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))})
@@ -6493,6 +6496,86 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await check()
     })
   },60000)
+
+  it.runIf(process.env.EWORK_VERIFY_CONVERSION_FEED)('keeps a saved ECB conversion, its dates and both quotations together in the workbench',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_CONVERSION_FEED,'utf8'))
+    const card=cards.find(c=>c.status==='completed'&&c.type==='kpi')
+    const chart=cards.find(c=>c.status==='completed'&&c.type==='chart')
+    const {data}=readTemplateModel(card.output),series=readTemplateModel(chart.output).data
+    const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+    const saved=card.output.html
+    expect(saved).toContain('indicator-grid compare-groups conversion')
+    const revised=refineStoredTemplateHtml(saved)
+    expect(revised).toContain('class="conversion-guide"')
+    expect(refineStoredTemplateHtml(revised)).toBe(revised)
+    expect(revised.match(/<script[^>]*>[^]*?<\/script>/gu)).toEqual(saved.match(/<script[^>]*>[^]*?<\/script>/gu))
+    // Preserve edited markup even if the retained template still describes the old grid.
+    const customized=saved.replace('class="indicator-tile"','class="indicator-tile" lang="zh"')
+    if(!saved.includes('class="conversion-guide"')){
+      expect(refineStoredTemplateHtml(customized)).not.toContain('class="conversion-guide"')
+      const styled=saved.replace('</style></head>','.indicator-grid{gap:10px}</style></head>')
+      expect(refineStoredTemplateHtml(styled)).not.toContain('class="conversion-guide"')
+    }
+    await verify({data,output:JSON.stringify(card.output)},async(f,data,width,page)=>{
+      const rows=f.locator('.conversion summary.indicator-summary')
+      expect(await rows.count()).toBe(data.items.length)
+      for(const w of width>500?[931,806,570]:[350,312,216]){
+        await page.setViewportSize({width:w,height:526})
+        const state=await rows.evaluateAll(items=>{
+          const width=innerWidth
+          const boxes=items.map(item=>['.indicator-value','.comparison-delta','.indicator-change','.comparison-track']
+            .map(s=>item.querySelector(s).getBoundingClientRect()))
+          return boxes.every(row=>row.every((box,i)=>box.right<=width+1&&box.left>=-1&&
+            box.height<31&&Math.abs(box.right-boxes[0][i].right)<=1))
+        })
+        expect(state,w+'px').toBe(true)
+        expect(await f.locator('.conversion-guide').isVisible()).toBe(w>570)
+        expect(await rows.first().locator('.conversion-range').isVisible()).toBe(w>=806)
+      }
+      await rows.first().press('Enter')
+      const details=f.locator('.conversion details[open] .indicator-fields')
+      for(const label of ['最低','最高']){
+        const date=details.locator('time[datetime="'+data.items[0][label+'日']+'"]').first()
+        expect(await date.locator('..').innerText()).toContain(label)
+      }
+      await rows.first().press('Enter')
+      expect(await details.isVisible()).toBe(false)
+    })
+    await verify({data:series,output:JSON.stringify(chart.output)},async(f,s,width,page)=>{
+      await page.setViewportSize({width:width<500?312:931,height:416})
+      const host=f.locator('[data-reading-composition]')
+      const field=k=>host.locator('[data-key="'+k+'"]')
+      const {labels,detailRows,detailColumns}=s
+      expect(s.sources[0].label).toContain('欧洲央行')
+      expect(labels.length).toBeGreaterThan(5)
+      for(const [i,item] of data.items.entries()){
+        const currency=item.币种
+        const key=item.外币金额+' '+currency+' 折合（元）'
+        await field('subject').selectOption(String(i))
+        const check=async j=>{
+          const cells=detailRows[j]
+          const rates=[cells[detailColumns.indexOf('EUR/CNY')]]
+          if(currency!=='EUR')rates.push(cells[detailColumns.indexOf('EUR/'+currency)])
+          const expected=item.外币金额*rates[0]/(rates[1]??1)
+          expect(cells[detailColumns.indexOf(key)]).toBeCloseTo(expected,7)
+          expect(await field('date').inputValue()).toBe(String(j))
+          const shown=await host.locator('.fx-fixing .converted').innerText()
+          expect(Number(shown.replace(/[, 元]/gu,''))).toBeCloseTo(expected,item.minimumFractionDigits)
+          expect(await host.locator('.fx-quote strong').allTextContents()).toEqual(rates.map(String))
+          expect(await field('inspect').getAttribute('aria-valuetext')).toBe(labels[j]+' '+shown)
+        }
+        const mid=Math.floor(labels.length/2)
+        await field('date').selectOption(String(mid))
+        await check(mid)
+        await field('inspect').press('ArrowLeft')
+        await check(mid-1)
+        await field('turn-high').click()
+        await check(labels.indexOf(item.最高日))
+        await field('turn-low').click()
+        await check(labels.indexOf(item.最低日))
+      }
+    })
+  },45000)
 
   it('keeps currency conversions on aligned rows with a shared zero and the original amounts',async()=>{
     const amounts=['JPY','USD','CHF'].map(currency=>({currency,amount:100}))

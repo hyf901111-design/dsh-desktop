@@ -1,3 +1,4 @@
+import {refineStoredConversion} from './kpi-artifact.js';
 import {displayKpiValue as formatKpiValue} from './kpi-value-format.js';
 const displayKpiValue=formatKpiValue;
 export {displayKpiValue};
@@ -129,6 +130,7 @@ export function refineStoredTemplateHtml(html){
   return html.replace(oldScript,()=>`<script>${script}</script>`).replace(/<svg\b([^>]*)>/,(match,attrs)=>'<svg'+attrs.replace(/\s*preserveAspectRatio="[^"]*"/,'').replace(/\s*data-series-viewport="[^"]*"/,'')+' preserveAspectRatio="xMidYMid meet" data-series-viewport="v2">');
  }
  if(model.templateId==='kpi'&&model.data.type==='kpi'&&html.includes('EWORK_KPI_SOURCE_V1')&&Array.isArray(model.data.items)&&!html.includes('data-kpi-value-fit="v5"')){
+  html=refineStoredConversion(html,model);
   const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   html=html.replace(/(<strong class="indicator-value(?: indicator-value-text)?" data-refresh-key="kpi-(\d+)"[^>]*>)[^<]*/g,(full,open,index)=>{
    const item=model.data.items[Number(index)];

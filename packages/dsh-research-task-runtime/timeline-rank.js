@@ -1,4 +1,36 @@
 export const timelineRankStyle=`
+.with-extremes .focal.fx-fixing{justify-content:flex-start;gap:5px 12px;font-variant-numeric:tabular-nums}
+.fx-fixing select{
+ background-color:transparent;border-color:transparent;field-sizing:content;max-width:100%;
+ min-height:26px;font-size:13px;padding-inline-start:0;font-weight:560
+}
+.fx-fixing select:is(:hover,:focus-visible){background-color:var(--wash)}
+.fx-quote,.fx-today{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline}
+.fx-quote,.fx-delta{font-size:12px;color:var(--muted)}
+.fx-quote{margin-left:auto}
+.fx-quote span,.fx-today>*{white-space:nowrap}
+.fx-quote strong{font-weight:530;color:var(--sherlock-text)}
+.fx-quote span+span{border-left:1px solid var(--rule);padding-left:12px}
+@container reading (max-width:704px){
+ .with-extremes .focal.fx-fixing{justify-content:space-between;gap:3px 8px}
+ .fx-quote{flex-basis:100%;margin:0;gap:4px 9px}
+ .fx-quote span+span{padding-left:9px}
+ .fx-today{column-gap:9px}
+ .with-extremes:has(.fx-fixing) .extreme-field{height:clamp(96px,100vh - 290px,134px)}
+}
+@container reading (max-width:442px){
+ .fx-quote,.fx-delta{font-size:11px}
+ .with-extremes .focal.fx-fixing b{font-size:15px}
+ .fx-fixing[data-long] .fx-today{flex-basis:100%;justify-content:space-between}
+ .with-extremes:has(.fx-fixing[data-long]) .range{display:none}
+ .with-extremes:has(.fx-fixing[data-long]) .extreme-field{height:clamp(84px,100vh - 316px,106px)}
+}
+@container reading (max-width:278px){
+ .fx-fixing .fx-today{flex-basis:100%;justify-content:space-between}
+ .with-extremes:has(.fx-fixing) .extreme-field{height:clamp(84px,100vh - 316px,103px)}
+ .fx-quote,.fx-today{column-gap:5px}
+ .fx-quote span+span{padding-left:5px}
+}
 .dated-grid{
  position:relative;
  --name:clamp(94px,18cqi,158px);--value:clamp(84px,15cqi,142px);

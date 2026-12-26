@@ -1,3 +1,38 @@
+// Use the validated cross rates for the selected date AND the curve.
+// Relative comparisons still use the original series in the other views.
+export function focusConversion({caption,el,pick,choose,joined,names,person,current,from,ticks,data}){
+ const item=joined.items[person]
+ if(!item||!ticks.length||!ticks.every((day,i)=>day===data.labels[from+i])||
+    !data.detailColumns.includes(item.amount+' '+item.currency+' 折合（元）'))return
+ const i=from+current
+ const quote=item.prices[i],level=item.prices[i].value,percent=data.series[person].values[i]
+ const values=item.prices.slice(from,from+ticks.length).map(p=>p.value)
+ const high=Math.max(...values),low=Math.min(...values)
+ const digits=low<.1?6:4
+ const rounded=high!==low&&low.toFixed(digits)===high.toFixed(digits)?8:digits
+ const money=(v,unit=true)=>v.toLocaleString('zh-CN',{minimumFractionDigits:rounded,maximumFractionDigits:rounded})+(unit?' 元':'')
+ const name=v=>v.amount.toLocaleString('zh-CN')+' '+(names?.[v.currency]??v.currency)
+ caption.classList.add('fx-fixing')
+ if(joined.items.length===1)el(caption,'strong','',name(item))
+ else pick(caption,joined.items.map(name),person,'查看币种和金额',j=>choose(j,current),'subject')
+ caption.toggleAttribute('data-long',joined.items.some(v=>v.amount>=10000||v.prices.some(p=>p.value>=10000)))
+ const close=el(caption,'div','fx-today')
+ const amount=el(close,'b','converted',money(level))
+ amount.title=ticks[current]+' · '+item.amount+' '+item.currency+' 折合 '+quote.display+' 元'
+ const delta=el(close,'span','fx-delta','较期初 '+(percent>0?'+':'')+percent.toFixed(percent&&Math.abs(percent)<.01?4:2)+'%')
+ delta.title='相对 '+joined.basis+' 变化 '+percent+'%'
+ const source=el(caption,'div','fx-quote')
+ const leg=(pair,n)=>{
+  const node=el(source,'span','',pair+' ')
+  el(node,'strong','',String(n))
+ }
+ leg('EUR/CNY',quote.numerator)
+ if(item.currency!=='EUR')leg('EUR/'+item.currency,quote.denominator)
+ source.title=ticks[current]+' · '+item.amount+' × '+quote.numerator+(item.currency==='EUR'?'':' ÷ '+quote.denominator)+' ≈ '+quote.display+' 元'
+ source.setAttribute('aria-label',source.title)
+ return {money,series:{level,high,low,values,highIndex:values.indexOf(high),lowIndex:values.indexOf(low)}}
+}
+
 // Offer a date-first reading of an independently reconciled set of
 // conversions. Reuse the existing source drawer and keep its complete,
 // sortable table in place. No amount or rate comes from rendered text.

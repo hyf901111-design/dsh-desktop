@@ -17,7 +17,7 @@ import { drawDatePosition, positionStyle } from './timeline-position.js'
 import {ecbLabels} from './workbench-ecb-currencies.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
 import { connectDatedRows } from './dated-source-table.js'
-import { mountDatedConversion } from './dated-conversion.js'
+import { mountDatedConversion,focusConversion } from './dated-conversion.js'
 import { filingTrends,drawFilingTrends,filingTrendStyle } from './filing-trends.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { annualGrowth, drawGrowth, growthStyle } from './annual-growth-view.js'
@@ -599,7 +599,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -980,7 +980,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(clock&&temperatureCss)el(root,'style','',temperatureCss)
  if(paired)el(root,'style','',samePeriodStyle)
  if(allYears)el(root,'style','',spanCss)
- if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
+ if(joined||plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  // Reading order follows the visual order at every card width.
  const top=el(root,'header'),toggles=el(top,'div','switches')
  const controls=el(top,'div','controls')
@@ -1621,7 +1621,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // The labels live in separate lanes above and below the plot. Fractions
  // are computed by mini() with the very same padding as the line, not
  // from the container width or an offset into the full historical table.
- function labelExtremes(p,r,d,s,geometry){
+ function labelExtremes(p,r,d,s,geometry,money){
+  const valueText=(n,unit=true)=>money?money(n,unit):unit?withUnit(n,s.unit):fmt(n)
   const {graph,at,ordinate,mark}=geometry
   const n=d.ticks.length,years=d.ticks.every(t=>/^\d{4}$/u.test(t))
   if(n>2){
@@ -1661,16 +1662,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    b.style.setProperty('--at',x+'%')
    b.style.setProperty('--tone',tone)
    b.setAttribute('aria-pressed',String(equal.includes(current)))
-   named(b,date+' · '+label+' '+withUnit(value,s.unit)+(equal.length>1?'，共 '+equal.length+' 期同值':'')+'，跳到 '+date)
+   named(b,date+' · '+label+' '+valueText(value)+(equal.length>1?'，共 '+equal.length+' 期同值':'')+'，跳到 '+date)
    el(b,'span','',date)
    el(b,'span','',label)
-   const amount=el(b,'b','',withUnit(value,s.unit))
+   const amount=el(b,'b','',valueText(value))
    const fit=()=>{
     // The current reading and accessible note always name the unit. Make
     // room for the date and value before allocating a second label line.
     b.classList.remove('compact')
-    amount.textContent=withUnit(value,s.unit)
-    if(b.scrollWidth>b.clientWidth+1&&s.unit!=='%')amount.textContent=fmt(value)
+    amount.textContent=valueText(value)
+    if(b.scrollWidth>b.clientWidth+1&&s.unit!=='%')amount.textContent=valueText(value,false)
     b.classList.toggle('compact',b.scrollWidth>b.clientWidth+1)
    }
    fits.push(fit)
@@ -1696,41 +1697,46 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(j===undefined)return
    guide.hidden=false
    guide.style.left=at(j)+'%'
-   label.textContent=d.ticks[j]+' · '+withUnit(r.values[j],s.unit)
+   label.textContent=d.ticks[j]+' · '+valueText(r.values[j])
    label.style.transform='translateX(-'+at(j)+'%)'
    label.classList.toggle('top',finite(r.values[j])&&ordinate(r.values[j])>50)
   })
   graph.addEventListener('pointerleave',()=>{guide.hidden=true})
  }
  function focus(p,s,peaks=false){
-  const d=selected(),r=s.people[person]
+  const d=selected(),activeItem=s.people[person]
   const panel=el(p,'div','focus'+(peaks?' with-extremes':''))
   panel.style.setProperty('--ink',pigment(person))
   const caption=el(panel,'div','focal')
-  if(peaks&&s.people.length===1){
-   const metric=/^世界银行 · (.{1,32})$/u.exec(data.sources?.[0]?.label)?.[1]
-   const generic=/^(?:values?|数值|值|series\s*1)$/iu.test(r.name)
-   const captionText=generic&&data.title?data.title:metric?r.name+' · '+metric:r.name
-   el(caption,'strong','',captionText)
-  }else subject(caption,s)
-  el(caption,'span','hint',s.at)
-  el(caption,'b','',withUnit(r.level,s.unit))
+  const fixing=peaks&&sharedNames&&joined&&convertFocus?.({caption,el,pick,choose,joined,names:fxNames,person,current,from,ticks:d.ticks,data})
+  const r=fixing?{...activeItem,...fixing.series}:activeItem
+  const reading=fixing?fixing.money(r.level):withUnit(r.level,s.unit)
+  if(!fixing){
+   if(peaks&&s.people.length===1){
+    const metric=/^世界银行 · (.{1,32})$/u.exec(data.sources?.[0]?.label)?.[1]
+    const generic=/^(?:values?|数值|值|series\s*1)$/iu.test(r.name)
+    const captionText=generic&&data.title?data.title:metric?r.name+' · '+metric:r.name
+    el(caption,'strong','',captionText)
+   }else subject(caption,s)
+   el(caption,'span','hint',s.at)
+   el(caption,'b','',reading)
+  }
   const plot=el(panel,'div','plot')
   const range=el(plot,'div','range')
   if(finite(r.low)){
-   el(range,'span','',fmt(r.high))
-   if(r.low!==r.high)el(range,'span','',fmt(r.low))
+   el(range,'span','',fixing?fixing.money(r.high,false):fmt(r.high))
+   if(r.low!==r.high)el(range,'span','',fixing?fixing.money(r.low,false):fmt(r.low))
    if(peaks){
     const field=el(plot,'div','extreme-field')
     const geometry=mini(field,r,d,true)
-    labelExtremes(field,r,d,s,geometry)
+    labelExtremes(field,r,d,s,geometry,fixing?.money)
     const slider=geometry.graph
     slider.removeAttribute('aria-hidden')
     slider.setAttribute('role','slider')
     slider.setAttribute('aria-valuemin','1')
     slider.setAttribute('aria-valuemax',String(d.ticks.length))
     slider.setAttribute('aria-valuenow',String(current+1))
-    slider.setAttribute('aria-valuetext',s.at+' '+withUnit(r.level,s.unit))
+    slider.setAttribute('aria-valuetext',s.at+' '+reading)
     slider.setAttribute('aria-label',r.name+'，左右方向键查看读数')
     slider.setAttribute('tabindex','0')
     slider.dataset.key='inspect'
@@ -2215,7 +2221,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','逐列比较':'多列','排名对照':list.some(v=>v.label==='排名')?'对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
-     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
+     '单项走势':'单项','走势与极值':'极值','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
      '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
     }
     if(short[item.label]&&short[item.label]!==item.label){
@@ -2860,7 +2866,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  growth:[',',annualGrowth.toString(),',',drawGrowth.toString(),',',JSON.stringify(growthStyle)].join(''),
  filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
- ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels)].join(''),
+ ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels),',',focusConversion.toString()].join(''),
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
  moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
@@ -2887,7 +2893,7 @@ export function enhanceComposition(html) {
     (tag.includes('"columns":["公司"')&&tag.includes('"growth"')?COMPOSITION_RUNTIME.growth:',undefined,undefined,undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"trends"')?COMPOSITION_RUNTIME.trends:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
-    (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined,undefined,undefined,undefined')+
+    (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined')+
     (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined,undefined,undefined,undefined')+
