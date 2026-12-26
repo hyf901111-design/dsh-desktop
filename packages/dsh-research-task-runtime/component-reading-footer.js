@@ -357,6 +357,15 @@ export function refineComponentReadingFooter(html){
     if(fields[i].dataset.columnAlign==='right'&&widths[i]>room)return
     widths[i]=room
    }
+   if(narratives){
+    // Preview prose shares space with adjacent fields. Do not size an
+    // entire horizontal page around a long, ellipsized cell.
+    for(let i=1;i<fields.length;i++){
+     if(!fields[i].hasAttribute('data-reading-prose'))continue
+     const preview=/标题|题名|论文|title/iu.test(headings[i])?190:144
+     widths[i]=Math.min(widths[i],Math.max(preview,Math.min(254,Math.ceil(room*.39))))
+    }
+   }
    // Arrange contiguous groups in source order. Minimize turns first,
    // then share spare width across pages so that a final value does
    // not expand to fill an otherwise empty card.
@@ -442,10 +451,59 @@ export function refineComponentReadingFooter(html){
   // A rank or trading date alone is ambiguous when multiple instruments
   // share a day. Keep the identifier visible while moving across columns.
   const headings=fields.map(field=>field.textContent.trim())
+  // Long narrative fields can make a row as tall as the panel even
+  // when the field itself is outside the visible column group. Bound
+  // the preview, never the text used by search, sorting or the inspector.
+  const records=table.tBodies[0]?.rows
+  let narratives=false
+  if(records?.length>=4&&records.length<=2000&&!table.querySelector('colgroup')&&
+     !table.hasAttribute('data-forecast-table')){
+   const all=Array.from(records)
+   const prose=/^(?:(?:文章|论文|研究|报道|新闻|文献|报告|公告|项目)?(?:标题|题名|摘要|描述)|(?:本批上线)?论文|发表载体|期刊名称|(?:同论文)?合作者|合作作者|abstract|(?:paper |article )?title|description|co.?authors?|journal|venue)$/iu
+   for(let i=1;i<headings.length;i++){
+    const cells=all.map(row=>row.cells[i])
+    if(cells.some(c=>!c))continue
+    if(/^(?:论文链接|原文链接|doi(?:链接)?|paper link)$/iu.test(headings[i])){
+     for(const cell of cells){
+      const anchor=cell.querySelector(':scope>a:only-child')
+      if(!anchor||anchor.textContent!==anchor.getAttribute('href'))continue
+      const doi=/^https:\/\/doi\.org\/10\.\d{4,9}\/[^\s]+$/iu.test(anchor.textContent)
+      const article=/^https:\/\/www\.sciencedirect\.com\/science\/article\/pii\/[A-Z0-9]+$/iu.test(anchor.textContent)
+      if(!doi&&!article)continue
+      anchor.title=anchor.textContent
+      anchor.dataset.readingLink=doi?'DOI':document.documentElement.lang.startsWith('en')?'Article':'原文'
+     }
+     continue
+    }
+    if(!prose.test(headings[i])||cells.some(c=>c.childElementCount||c.dataset.numeric==='true'))continue
+    if(cells.filter(c=>c.textContent.replace(/[^\x00-\x7f]/gu,'xx').length>38).length<Math.min(2,all.length))continue
+    narratives=true
+    fields[i].setAttribute('data-reading-prose','')
+    for(const cell of cells){
+     if(!cell.textContent.trim())continue
+     const clip=document.createElement('span')
+     clip.setAttribute('data-reading-clip','')
+     clip.title=cell.textContent
+     clip.append(...cell.childNodes)
+     cell.append(clip)
+    }
+   }
+   if(narratives){
+    const pager=pane.nextElementSibling
+    const [size,page]=pager?.matches('.terminal-table-pagination')?pager.querySelectorAll('select'):[]
+    if(size?.value==='20'&&page?.value==='0'&&!filter?.value&&!table.querySelector('th[aria-sort]')&&
+       size.querySelector('option[value="10"]')){
+     size.value='10'
+     size.dispatchEvent(new Event('change'))
+    }
+   }
+  }
   const identify=/^(?:排名|名次|序号|交易日|日期|报告期|rank|date|#)$/iu.test(headings[0])
   const name=identify?headings.findIndex(s=>/^(?:公司|证券|基金|企业|股票|产品|资产)?(?:名称|简称|全称|名字|name)$/iu.test(s)):-1
   const symbol=identify?headings.findIndex(s=>/^(?:(?:证券|基金|股票|产品)?代码|symbol|ticker)$/iu.test(s)):-1
-  const identity=name>0?name:symbol
+  const subjectColumn=narratives&&/^(?:年度?|年份|year)$/iu.test(headings[0])?
+   headings.findIndex(h=>/^(?:论文|标题|题名|(?:article |paper )?title)$/iu.test(h)):-1
+  const identity=name>0?name:symbol>0?symbol:subjectColumn
   // Use the visible rows after each filter/sort/page change. A group
   // must remain contiguous. Never imply a period when dates interleave.
   const datesFirst=/^(?:交易日|日期|报告期|date)$/iu.test(headings[0])
@@ -525,10 +583,11 @@ export function refineComponentReadingFooter(html){
     }
    }
   }
+  const articleKey=narratives?headings.findIndex(h=>/^(?:论文链接|原文链接|doi(?:链接)?|paper link)$/iu.test(h)):-1
   const periodColumn=()=>Number(table.dataset.readingPeriod??(datesFirst?0:-1))
   const bands=()=>{
    const period=periodColumn()
-   if(!Number.isInteger(period)||period<0||period>=fields.length)return
+   if(!Number.isInteger(period)||(period<0&&articleKey<0)||period>=fields.length)return
    const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
    if(period>0)for(const row of rows){
     const when=row.cells[period]?.textContent.trim()
@@ -551,7 +610,7 @@ export function refineComponentReadingFooter(html){
     }
     if(band>0&&rows.length>=1.5*seen.size)return ids
    }
-   const ids=groupedBy(period)??(period?groupedBy(0):undefined)
+   const ids=period<0?groupedBy(articleKey):groupedBy(period)??(period?groupedBy(0):undefined)
    rows.forEach((row,i)=>{
     if(ids)row.dataset.readingBand=String(ids[i]%2)
     else row.removeAttribute('data-reading-band')
@@ -644,6 +703,23 @@ export function refineComponentReadingFooter(html){
    pane.scrollTop=Math.round(start*rows[0].getBoundingClientRect().height)
   }
   let userSelected=false,scheduled=false
+  if(narratives){
+   const reveal=()=>{
+    userSelected=true
+    details.open=true
+    resize()
+   }
+   pane.addEventListener('click',event=>{
+    const clip=event.target.closest('[data-reading-clip]')
+    if(clip&&clip.scrollHeight>clip.clientHeight+1&&!window.getSelection()?.toString())reveal()
+   })
+   pane.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.target.tagName!=='TR'||!event.target.querySelector('[data-reading-clip]'))return
+    event.preventDefault()
+    reveal()
+    summary.focus({preventScroll:true})
+   })
+  }
   summary.addEventListener('click',()=>{userSelected=true})
   pane.addEventListener('scroll',updateControls,{passive:true})
   const layout=()=>{
@@ -724,6 +800,7 @@ export function refineComponentReadingFooter(html){
     const unit=/^(.+?)([（(][^()（）]{1,5}[）)])$/u.exec(heading)
     const title=child(pair,'dt',unit?unit[1]:heading)
     if(unit)child(title,'span',unit[2])
+    if(cells[i].querySelector('[data-reading-clip],[data-reading-link]'))pair.setAttribute('data-reading-wide','')
     const value=child(pair,'dd',cells[i].textContent)
     // Repeat only the visual thousands grouping, not markup or handlers
     // from the source cell. Selection still copies the exact number.
@@ -996,6 +1073,19 @@ export function refineComponentReadingFooter(html){
     @media(max-width:350px){body .table-reading-row{--reader-column:clamp(86px,40vw,128px);column-gap:10px}}
     @media(max-width:305px){body .table-reading-row dd{font-size:12px;line-height:18px}}
     @media(max-width:233px){body .table-reading-row{padding-inline:4px;column-gap:8px}}
+    body .market-table-wrap td>[data-reading-clip]{
+     display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+     max-inline-size:34ch;overflow:hidden!important;white-space:normal!important;
+     overflow-wrap:anywhere!important;line-height:17px!important;cursor:pointer
+    }
+    body .market-table-wrap[data-reader-sets] td>[data-reading-clip]{max-inline-size:none}
+    body .market-table-wrap td>a[data-reading-link]{
+     display:inline-flex!important;align-items:center;overflow:hidden!important;
+     font-size:0!important;max-width:none!important;white-space:nowrap!important
+    }
+    body .market-table-wrap td>a[data-reading-link]::before{content:attr(data-reading-link) " ↗";font-size:12px;line-height:20px}
+    body .table-reading-row>div[data-reading-wide]{grid-column:1/-1}
+    body .table-reading-row>div[data-reading-wide] dd{font-weight:450;overflow-wrap:anywhere;text-wrap:wrap}
     body .table-reading-row:has(.filing-triad){--reader-column:132px}
     @media(max-width:349px){
      body .table-reading-row:has(.filing-triad){grid-template-columns:minmax(0,1fr)}

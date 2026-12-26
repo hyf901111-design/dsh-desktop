@@ -167,7 +167,9 @@ export function installWorkbenchTableColumns(root, options = {}) {
         const lengths=headers.map((_,i)=>Math.max(0,...bodyRows.map(row=>(row.cells[i].textContent||'').trim().length)))
         const prose=lengths.map(length=>length>80)
         automatic=null
-        const available = prose.some(Boolean) ? table.parentElement?.clientWidth || root.clientWidth || 0 : 0
+        // A prose-aware reader already measures its clipped previews and
+        // groups whole columns. Avoid overriding them with raw title lengths.
+        const available = prose.some(Boolean) && !headers.some(h=>h.hasAttribute('data-reading-prose')) ? table.parentElement?.clientWidth || root.clientWidth || 0 : 0
         if(available>=headers.length*80){
           const base=headers.map((_,i)=>prose[i]?280:Math.max(80,Math.min(240,Math.max(labels[i].length,lengths[i])*8+24)))
           const minimum=base.map((width,i)=>prose[i]?160:80),total=base.reduce((a,b)=>a+b,0),floor=minimum.reduce((a,b)=>a+b,0)
