@@ -3561,6 +3561,29 @@ it('binds adjacent assignments to separate subjects, accepting only complete she
     expect(shellChanges(phrase), phrase).toBeUndefined()
 })
 
+it('checks the full pair of edges and verb before accepting a spoken join or polite viewing suffix',()=>{
+  for(const [full,other]of [
+    ['把左侧边栏、右侧边栏都展开。','把左侧边栏汉右侧边栏都展开'],
+    ['请把右边栏和左侧栏一起折叠吧','请把右边栏左侧栏一起折叠吧。'],
+  ] as const){
+    const result=pairedPanel(full,other)
+    expect(pairedPanel(other,full)).toBe(result)
+    expect(result).toBeTruthy()
+    expect(interfacePlan(result!,snapshot()).steps).toEqual(interfacePlan(full,snapshot()).steps)
+  }
+  const opening='把左侧边栏和右侧边栏都展开'
+  for(const disputed of ['左侧边栏展开','把左侧边栏和右侧边栏都收起','把左侧边栏或右侧边栏都展开',
+    '把右侧边栏和左侧边栏都展开','把左侧边栏别右侧边栏都展开','把左侧边栏和左侧边栏都展开',
+    opening+'吗',opening+'，先等一下',opening+'，再发出去','他说'+opening])
+    expect(pairedPanel(opening,disputed),disputed).toBeUndefined()
+  const pane='右手边那块侧边栏展开让我看看呗'
+  const show=pairedPanel('右手边那块侧边栏展开，让我看看呗？',pane)
+  expect(interfacePlan(show!,snapshot()).steps).toEqual([{go:{kind:'panel',panel:'right',open:true}}])
+  for(const disputed of ['左手边那块侧边栏展开让我看看呗','右手边那块侧边栏让我看看呗',
+    '右侧边栏展开了吗','右侧边栏可以展开给我看看吗','不要'+pane,'我刚才说'+pane,pane+'，算了'])
+    expect(pairedPanel(disputed,pane),disputed).toBeUndefined()
+})
+
 it('requires explicit left and right targets and both actions for a single noisy sidebar noun',()=>{
   for (const [words,heard] of [
     ['把左边栏展开右边栏收起来','把左边栏展开，右边来收起来。'],

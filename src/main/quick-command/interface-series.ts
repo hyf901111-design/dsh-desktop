@@ -442,7 +442,35 @@ export function sidebarCandidate(raw:string) {
   return literal
 }
 
+// A recognizer can turn a conjunction into a pause. Require an
+// unambiguous list on one side and both complete nouns, in the same
+// order, and the same collective verb on the other. No fuzzy verbs.
+function sharedVisibility(raw:string) {
+  const phrase=raw.replace(/[\s。!！]+$/u,'').replace(/ /gu,'')
+  const match=/^((?:请你?|麻烦你?|帮我|给我|把|将|先){0,4})([左右](?:侧边?|边)栏)(和|跟|与|以及|、|，|,|汉|韩)?([左右](?:侧边?|边)栏)((?:都|一并|一起|同时)(?:展开来?|打开|收起来?|折叠(?:起来)?)(?:一下|吧|呗){0,2})$/u.exec(phrase)
+  if(!match||match[2]![0]===match[4]![0])return
+  const canonical=match[1]!+match[2]!+'和'+match[4]!+match[5]!
+  return {canonical,explicit:!!match[3]&&!/^[汉韩]$/u.test(match[3])}
+}
+
+// Keep the request to show a single named pane distinct from asking
+// whether it is visible. Punctuation after a redundant polite ending
+// may differ; neither recognizer may omit the action or the edge.
+function showMeSidebar(raw:string) {
+  const match=/^(?:请你?|麻烦你?|帮我|给我|把|将|先){0,4}([左右])(?:手边|边|侧)的?(?:[这那]一?[个块])?(?:侧边栏|侧栏|边栏|栏)(?:帮我|给我)?(?:展开来?|打开|显示出来)(?:一下|下)?[，,]?(?:让我|给我)(?:看一?看|看一下|瞧一?瞧)(?:呗|吧|啊|呀)[。.!！?？]?$/u.exec(raw.trim())
+  if(match)return '展开'+match[1]+'侧边栏'
+}
+
 export function pairedPanel(cloud: string, local: string) {
+  if (cloud !== local && cloud.length <= 66 && local.length <= 66 && !/[\n\r]/u.test(local+cloud)) {
+    const list=sharedVisibility(cloud)
+    if(list){
+      const witness=sharedVisibility(local)
+      if(witness?.canonical===list.canonical&&(list.explicit||witness.explicit)&&fixedSidebars(list.canonical))return list.canonical
+    }
+    const show=showMeSidebar(cloud)
+    if(show&&showMeSidebar(local)===show&&sidebarTarget(show))return show
+  }
   if (
     cloud === local ||
     cloud.length > 66 ||
