@@ -1141,8 +1141,41 @@ function addressedClear(raw:string){
   return {key,question,literal:key===words}
 }
 
+// Resolve an introduction followed by a second search verb before the
+// generic verb-first parser can insert the whole introduction as a query.
+// A result complement can end at the pause before a named task filter.
+function spokenListObject(raw:string) {
+  if (raw.length>96||/[\r\n]/u.test(raw))return
+  const text=raw.trim().replace(/[。.!！]$/u,'')
+  const lead=/^(?:请你?|帮我|替我|给我|麻烦你?|先|再){0,3}(?:搜(?:索)?一?个词[，,。]?(?:在)?(?:当前|这个)?列表(?:里(?:面)?|中|内)[，,。]?|(?:把|在)(?:当前|这个)?列表(?:里(?:面)?|中|内)[，,。]?搜(?:索)?出(?!来))/u.exec(text)
+  if(!lead)return
+  const repeated=lead[0].includes('个词')
+  const tail=text.slice(lead[0].length)
+  const verb=repeated?/^(搜(?:索)?|收|检索|查找)(?:一下)?/u.exec(tail):null
+  if(repeated&&!verb)return false
+  const rest=tail.slice(verb?.[0].length??0)
+  const match=repeated?null:/^(.+?)的(?:[，,。]?(?:然后|再|接着)?([把将]?(?:任务)?(?:状态|类型)(?:筛选)?(?:切|换|改|设|选|筛|调|挑).+))?$/u.exec(rest)
+  const term=repeated?rest:match?.[1]
+  if(!term||term.length<2||!plainListTerm(term)||
+     /[我你哪谁别没不吗呢嘛]|^个词|搜|查找|检索|转述|假如|如果|比如|还是|或者|列表|关键[字词]|搜索框|口令|文件夹|网页|状态|类型|分类|然后|一起|以后|算了|先等|可不可以|就好|就行|说错|发给|删掉|删除|收起|取消|一下$|的$/u.test(term))return false
+  const cells:Cell[]=[{field:'search',id:term}]
+  if(match?.[2]){
+    const filter=taskAssignment(match[2].replace(/(?:就好|就行|吧|呀|啊|呗)$/u,''))
+    if(!filter?.literal||!taskSearchCells(filter.cell,term))return false
+    cells.push(filter.cell)
+  }
+  return {cells,exact:verb?.[1]!=='收',words:text.replace(/[，,。]/gu,'').replace(/(列表(?:里(?:面)?|中|内))收/u,'$1搜')}
+}
+
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const point=spokenListObject(raw),witness=local?spokenListObject(local):undefined
+  if(point!==undefined||witness!==undefined){
+    if(!point||!witness||point.words!==witness.words||(!point.exact&&!witness.exact)||
+       JSON.stringify(point.cells)!==JSON.stringify(witness.cells)||
+       (point.cells.length>1&&view.surface!=='scheduled'))throw Error(noScope)
+    return batchPlan(point.cells,view)
+  }
   if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
   // The noun before 搜出来 is the query. A generic verb-first fallback
   // would search for 出来 or even a following, unsupported action.

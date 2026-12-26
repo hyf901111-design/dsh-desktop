@@ -268,6 +268,40 @@ it('does not turn an unconfirmed second search into a filter followed by a repor
   } finally {await page.close()}
 })
 
+it('resolves the whole list instruction before publishing a query or applying the second condition',async()=>{
+  const term=['东区','订货目录','园区交通','前台轮值'][randomInt(4)]!
+  const [title,status]=randomInt(2)?['已开启','enabled']:['已暂停','paused']
+  const {page,run,get}=await fixture()
+  try{
+    const field=page.locator('.st-search input')
+    const phrase='帮我把列表里搜出'+term+'的，状态改成'+title+'吧。'
+    const plain=phrase.replace(/[，。]/gu,'')
+    const before=await get({})
+    for(const alt of [plain.replace(term,'其他'),plain.replace('状态','类型'),plain+'吗',
+      plain+'然后删除',plain+'别动',plain.replace('的状态','和状态'),plain.split('状态')[0]!]){
+      await run(phrase,alt).catch(()=>{})
+      expect((await get({})).selected,alt).toEqual(before.selected)
+      expect(await field.inputValue()).toBe('')
+    }
+    await run(phrase,plain)
+    expect(await field.inputValue()).toBe(term)
+    expect((await get({})).selected?.status).toBe(status)
+  }finally{await page.close()}
+  const f=await fixture('plugin')
+  try{
+    const phrase='麻烦你搜个词，列表里搜'+term+'。'
+    const plain=phrase.replace(/[，。]/gu,'')
+    const peer=plain.replace('里搜','里收')
+    for(const other of [peer,plain.replace(term,'其他'),plain+'然后打开',plain+'吗',plain+'再'+term]){
+      await f.run(other===peer?peer:phrase,other).catch(()=>{})
+      expect((await f.get({})).facts.search).not.toBe('已输入搜索词')
+    }
+    await f.run(phrase,peer)
+    const view=await f.get({})
+    expect((await f.get({token:view.token,matchSearch:term})).searchMatches).toBe(true)
+  }finally{await f.page.close()}
+})
+
 it('keeps the spoken ending out of list search without cutting words or quoted data',async()=>{
   const {page,run,get,state}=await fixture()
   try {
