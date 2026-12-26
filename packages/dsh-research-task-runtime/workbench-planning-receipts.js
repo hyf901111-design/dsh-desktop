@@ -43,13 +43,18 @@ export function projectPlanningResults(request,calls,events,messageId,project){
  return projectReceipts(request,calls,events,messageId,project)
 }
 
-// A confirmed instrument list and exchange calendar can precede the
-// creation step. Only the specifically scoped daily reader may follow.
-export function projectDailyReadResults(request,calls,events,messageId,reader,project){
- const tool=request.tools?.find(t=>t.name===reader)
- if(!tool||!isDeepStrictEqual(tool.parameters?.properties?.api_name?.enum,['fund_daily']))return request
- return projectReceipts(request,calls,events,messageId,project)
+// Only a verified identity (and the calendar for fund bars) can
+// precede these narrow read steps. Check the advertised API as well
+// as every current-turn message before reducing the outbound context.
+function scopedRead(api){
+ return (request,calls,events,messageId,reader,project)=>{
+  const tool=request.tools?.find(t=>t.name===reader)
+  if(!tool||!isDeepStrictEqual(tool.parameters?.properties?.api_name?.enum,[api]))return request
+  return projectReceipts(request,calls,events,messageId,project)
+ }
 }
+export const projectDailyReadResults=scopedRead('fund_daily')
+export const projectIncomeReadResults=scopedRead('income')
 
 function projectReceipts(request,calls,events,messageId,project){
  const {messages}=request

@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util'
-import {projectPlanningResults,quoteReceiptSummary} from './workbench-planning-receipts.js'
+import {projectPlanningResults,projectIncomeReadResults,quoteReceiptSummary} from './workbench-planning-receipts.js'
 import {annualMovement,annualRequestContent} from './workbench-tabs.js'
 import {incomeWindow,annualLevels} from './workbench-income-scope.js'
 import {observedEquities} from './workbench-equity-selection.js'
@@ -219,6 +219,10 @@ function agreesWith(entry,company){
  return matched.size===company.rows.length
 }
 
+const reportingPeriod=scope=>({
+ start_date:scope.start+'0101',end_date:(scope.end+1)+'1231',report_type:'1',
+})
+
 // Request one consolidated date range per ticker. These restrictions
 // shape planning only. Receipts still go through seriesFor and incomeViews.
 export function incomeRangeReader(tool,scope,codes){
@@ -228,7 +232,7 @@ export function incomeRangeReader(tool,scope,codes){
  const fixed=value=>({type:'string',enum:[value]})
  const properties={
   ts_code:codes?{type:'string',enum:codes}:{type:'string',description:'六位证券代码加 .SH 或 .SZ'},
-  start_date:fixed(scope.start+'0101'),end_date:fixed((scope.end+1)+'1231'),report_type:fixed('1'),
+  ...Object.fromEntries(Object.entries(reportingPeriod(scope)).map(([key,value])=>[key,fixed(value)])),
  }
  return {...tool,description:'合并利润表。每个证券一次查询全部年度，按披露日范围取数。不传 period。',parameters:{
   ...original,required:['api_name','params','fields','limit'],additionalProperties:false,properties:{
@@ -236,6 +240,30 @@ export function incomeRangeReader(tool,scope,codes){
    fields:fixed(fields),limit:{type:'integer',enum:[200]},
   },
  }}
+}
+
+// A paired board may refer to the same companies once. Read the filings
+// only after every issuer matches the original, current quote response.
+// Dispatch goes through the ordinary tool loop and its permission checks.
+export function continueSharedIncome(request,follow,reader,view,codes,scope){
+ const {observed,reads,events,messageId,handoff,current}=follow
+ if(!handoff||typeof current!=='function'||reads.length!==1||observed.length!==1||
+    reads[0].data.name!=='public_data_query'||!view||!codes?.length)return request
+ const quote=observed[0]
+ const compact=projectIncomeReadResults(request,reads,events,messageId,reader.name,(args,source)=>{
+  if(!isDeepStrictEqual(quote.args,args)||!isDeepStrictEqual(quote.response,source))return
+  const receipt=quoteReceiptSummary(args,source,view,true)
+  if(!receipt)return
+  const verified=receipt.workbench.symbols.map(s=>s.slice(2)+'.'+s.slice(0,2).toUpperCase())
+  if(!isDeepStrictEqual(verified,codes))return
+  return {source:args.source,verified,dataTime:receipt.workbench.dataTime}
+ })
+ if(compact===request)return request
+ const calls=codes.map(ts_code=>({name:reader.name,args:{
+  api_name:'income',params:{ts_code,...reportingPeriod(scope)},
+  fields:incomeFields.join(','),limit:200,
+ }}))
+ return handoff.prepare(compact,calls,current)
 }
 
 function incomeSelection(raw,observed,tool,quotePage){

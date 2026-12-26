@@ -659,6 +659,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
           const catalog=trusted(builtinTushareCatalog)
           const pending=statementDiscoveryContext(request,tools,human.text,reader,{
             observed:observedSources,reads,events:turnEvents,catalog,
+            handoff:fundHandoff,current,messageId:human.messageId,
           })
           if(pending)return pending
         }

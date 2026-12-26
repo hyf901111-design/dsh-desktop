@@ -279,6 +279,51 @@ it.runIf(priceSplit)('keeps the verified comparison after a denied guide and joi
  expect(JSON.stringify(events)).toBe(before)
 })
 
+// The original trade and income calls were authorized in one turn. Replay
+// the quote boundary alone, then compare every generated read to the calls
+// that actually returned those filings. Never construct a provider response.
+it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('continues a shared issuer comparison from one verified quote with no duplicate lookups',async()=>{
+ const {request,events,reader,schemas,reads}=receipt(process.env.EWORK_VERIFY_SHARED_ISSUERS)
+ const original=JSON.stringify(events)
+ const batch=events.slice(0,3)
+ const messageId=batch[0].data.id
+ const observed=captureWorkbenchObservedSources({session:{events:batch},messageId,schemas})
+ expect(observed).toHaveLength(1)
+ expect(observed[0].args.source).toBe('tencent-quotes')
+ const messages=[batch[0].data,batch[2].data.message]
+ const lookup=statementDiscoveryContext({messages:messages.slice(0,1)},schemas,request,reader)
+ expect(lookup.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+ expect(lookup.system).toContain('年报不自动更新')
+ const {registerFundHandoff}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const hooks=new Map(),handoff=registerFundHandoff({on:(k,v)=>{hooks.set(k,v);return()=>hooks.delete(k)}})
+ const plan=(extra={},history=messages,raw=request)=>statementDiscoveryContext({messages:history},schemas,raw,reader,{
+  observed,events:batch.slice(1),reads:[batch[1]],messageId,handoff,current:()=>true,...extra,
+ })
+ const stream=next=>next&&hooks.get('llm/stream')(next,()=>null)
+ try{
+  const ready=plan(),calls=[]
+  for await(const item of stream(ready))if(item.type==='block-end'&&item.block.type==='tool-call')calls.push(item.block)
+  expect(stream(ready)).toBeNull()
+  const expected=reads.filter(e=>e.data.name===reader.name).map(e=>JSON.parse(e.data.arguments))
+  const submitted=calls.map(c=>JSON.parse(c.arguments))
+  expect(calls.every(c=>c.name===reader.name)).toBe(true)
+  expect(submitted).toHaveLength(observed[0].response.records.length)
+  for(const query of submitted){
+   expect(expected).toContainEqual(query)
+   expect(validateTushareQuery(query).params).toEqual({...query.params,limit:query.limit,offset:0})
+  }
+  expect(new Set(submitted.map(q=>q.params.ts_code)).size).toBe(submitted.length)
+  // A retry, different request, missing receipt, cancellation or changed
+  // request history must all fall back to normal planning.
+  for(const denied of [
+   plan({reads:reads.slice(0,2)}),plan({events:batch.slice(1,2)}),plan({messageId:messages[1].id}),
+   plan({current:()=>false}),plan({},messages.slice(0,1)),plan({},messages,request+'另看毛利率'),
+   plan({},messages,request+'先让我确认名单'),plan({observed:[]}),
+  ])expect(stream(denied)).toBeFalsy()
+  expect(JSON.stringify(events)).toBe(original)
+ }finally{handoff.dispose()}
+})
+
 // Use a recorded first handoff (including original call IDs and any
 // subsequent rejected creates). No rows or source responses are invented.
 const pairedBatch=process.env.EWORK_VERIFY_PAIRED_BATCH

@@ -28,10 +28,15 @@ function boardPages(text){
 // Do not use the number of tool calls to resolve "the three companies".
 // Only a same-turn, validated quote list of exactly that size qualifies.
 const companyGroup=/(?:上述|前述|上面|这)\s*([两二三四234])\s*家(?:公司|企业)?/u
+const groupSize=token=>({两:2,二:2,三:3,四:4})[token]??Number(token)
+export function reportGroupSize(statements){
+ const group=companyGroup.exec(statements)
+ if(group)return groupSize(group[1])
+}
 export function expandReportGroup(statements,symbols,priceIndex){
  const group=companyGroup.exec(statements)
  if(!group)return statements
- const count=({两:2,二:2,三:3,四:4})[group[1]]??Number(group[1])
+ const count=groupSize(group[1])
  if(priceIndex!==0||symbols?.length!==count||new Set(symbols.map(s=>s.name)).size!==count||
     symbols.some(s=>statements.includes(s.name)||statements.includes(s.code))||
     companyGroup.test(statements.slice(group.index+group[0].length)))return

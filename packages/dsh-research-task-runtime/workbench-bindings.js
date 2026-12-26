@@ -11,12 +11,12 @@ import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
-import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes } from './workbench-income.js'
+import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
 import { validIssn, journalDateKind, journalLimit, journalScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
-import { financialPageScope, coversCurrentPrices, expandReportGroup } from './workbench-financial-pages.js'
+import { financialPageScope, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -564,13 +564,17 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  const offer=pages||annualStatementOffer(raw,[],reader.name)
  if(!offer?.hint)return
  const fallback={...directory,description:'公司、市场、口径或年份不明确，或需要其他指标、来源或定制视图时，转入完整规划。'}
+ const shared=section?.priceIndex===0&&
+  !/等我|先让我|确认后|同意后|先列|先给|只查|先不要|不许|禁止|不要(?:用|接入|查)|别用|不用(?:腾讯|Tushare)|仅用|指定|另[一加]|其他市场/iu.test(raw)&&
+  reportGroupSize(report)
  if(follow){
   const {observed}=follow
-  let prices,selected=report
+  let prices,selected=report,view
   if(pages){
    prices=section.prices
    const current=priceComparison(prices,observed)
    if(current?.suggestion?.complete!==true||!(current.views[0]?.publicData?.intervalMinutes>0))return
+   view=current.views[0].publicData
    const names=expandReportGroup(report,observedEquities(prices,observed),section.priceIndex)
    if(!names)return
    if(names!==report)selected='比较各年'+names
@@ -579,10 +583,11 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
   if(!codes||!followsStatementReads(follow,reader,codes,scope))return
   const income=incomeRangeReader(reader,scope,codes)
   if(!income)return
-  return {...request,tools:[income,fallback],system:[request.system,
+  const next={...request,tools:[income,fallback],system:[request.system,
    '已核对证券身份。只需本步并行读取下列合并利润表，每家公司调用一次 '+reader.name+'，取得全部年度。未取公司的 ts_code：'+codes.join('、')+'。不拆成单年，不传 period，不重复已成功的查询。',
    '按工具指定的披露日范围、字段及参数读取。宿主将核实报告期与披露日。若公司、科目、来源有疑问，调用 research_workbench_source_catalog 返回完整规划。'
   ].filter(Boolean).join('\n')}
+  return shared===codes.length?continueSharedIncome(next,follow,reader,view,codes,scope):next
  }
  const income=incomeRangeReader(reader,scope)
  if(!income)return
@@ -592,6 +597,10 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  const outline=section&&('这项需求包含两部分。'+parts[section.priceIndex]+'跟踪当前行情，'+
   parts[1-section.priceIndex]+'复盘 '+scope.start+'–'+scope.end+' 年合并年报，年报不自动更新。'+
   '按原文理解两部分的对象和指标，先核对身份和报表。行情卡的查看方式不改变年报的范围。')
+ if(shared)return {...request,tools:[quoteIdentityTool(quote),fallback],system:[request.system,outline,
+  '两个部分使用同一组 '+shared+' 家公司。本步只调用一次 public_data_query，把行情部分点名的全部证券代码放入同一个 symbols 数组核对身份和最新报价。核对后继续并行查询年报并创建工作台。',
+  '只核对用户点名的公司。代码、范围或来源不确定时，调用 research_workbench_source_catalog 返回完整规划。'
+ ].filter(Boolean).join('\n')}
  return {...request,tools:[quoteIdentityTool(quote),income,fallback],system:[request.system,outline,
   '工作台分两步交付。第一步用同一批请求核对身份和年报。'+offer.hint,
   '这一步只取数。取数后继续创建工作台，不要停下来写报告。宿主会核验范围、科目、来源和更新方式，无需读文件、重算或运行脚本。需要其他能力或不确定证券代码时调用 research_workbench_source_catalog。'
