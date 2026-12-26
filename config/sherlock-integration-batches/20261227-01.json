@@ -313,6 +313,45 @@
           "分身消息通道只支持文字，不展示附件和截图。多人测试使用隔离服务，未向真实群成员发消息。云端语音使用现有账号额度。"
         ],
         "generatedAt": "2026-12-26T16:16:37.702Z"
+      },
+      "merged": {
+        "mergeCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+        "verificationCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+            "completedAt": "2026-12-26T16:17:11.985Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-sources.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-voice.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-sources.test.ts",
+            "verifiedCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+            "completedAt": "2026-12-26T16:17:11.985Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-26T16:17:11.985Z"
       }
     }
   ],
