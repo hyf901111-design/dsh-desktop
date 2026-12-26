@@ -2,7 +2,7 @@ import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,hourlyFieldsOf,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers} from './depth-layers.js'
+import {depthLayers,mapDepthCeiling} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
 import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
@@ -22,7 +22,8 @@ function intervalAmount(a) {
 }
 
 export function measurementInterval(text){
- const normal=text.replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
+ const normal=text.replace(/每隔?\s*一刻钟/gu,'每15分钟')
+  .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
    (_,sep,n,unit)=>sep+'每'+intervalAmount(n)+unit)
@@ -323,7 +324,8 @@ function earthquakeScope(text){
  return text.replace(/(^|[。?!！？，,;；])\s*(?:请|能否|顺便|再|也|帮我|讲讲|说说|解释一下|解释下|说明一下){0,3}(?:在)?(?:海沟(?:附近|一带|周边)?|俯冲带(?:附近)?)(?:的|里|内|中)?\s*(?:深(?:源)?震(?:和|与|跟|、)浅(?:源)?震|浅(?:源)?震(?:和|与|跟|、)深(?:源)?震)(?:之间)?(?:有什么|有何|有啥|有多大|的)?(?:不同|区别|差异|差别)(?:吗|呢)?\s*(?=$|[。?!！？，,;；])/gu,'$1')
 }
 function earthquakes(raw){
- const text=earthquakeScope(raw)
+ const scope=earthquakeScope(raw)
+ const text=mapDepthCeiling(scope)?.rest??scope
  if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
    !/(?:全球|全世界|世界范围|世界各地|全地球)/u.test(text)||
    /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|一带|海沟|板块边界|俯冲带|限定经度|限定纬度|以内|以外|限于|限在|仅限|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天|震级(?:上限|不超过)|(?<!不)低于(?=\s*[\d.]+\s*级)/u.test(text))return

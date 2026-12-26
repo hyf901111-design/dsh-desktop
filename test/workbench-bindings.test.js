@@ -658,6 +658,31 @@ it('answers questions about individual annual extrema in one aligned view with t
  expect(cleanComposition(['peaks: low high'])).toBeUndefined()
 })
 
+const depthEvidence=process.env.EWORK_VERIFY_EVENT_DEPTH
+const creationMenu=process.env.EWORK_VERIFY_EVENT_MENU
+it.runIf(depthEvidence&&creationMenu)('offers one linked event map only for the verified global scope and restores its numeric depth setting',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {request,rows}=JSON.parse(readFileSync(depthEvidence,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {workbenchSourcePolicy,restoreWorkbenchHostContext}=await import('../packages/dsh-research-task-runtime/workbench-source-policy.js')
+ const {views}=planningBindings(request)
+ const actual=JSON.parse(rows.find(e=>e.type==='tool/call').data.arguments)
+ const [view]=views
+ expect(view.publicData.requests).toEqual([{source:actual.source,parameters_json:actual.parameters_json}])
+ const direct=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ const response=direct(request)
+ expect(response.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ expect(response.tools[0].parameters.properties.panels.items.properties.binding.enum).toEqual([actual.source])
+ const panel={...view,title:'震源深度与时间',prompt:request}
+ const saved={sourcePolicy:workbenchSourcePolicy(request,panel),sourceRequirement:request,
+  workbenchRequest:{originalRequest:request,dataMode:'source'},reading:panelComposition(panel,request)}
+ expect(restoreWorkbenchHostContext(JSON.parse(JSON.stringify(saved))).reading).toMatchObject({
+  depthFilter:true,depthCeiling:70,rows:['map'],first:'composed'})
+ for(const suffix of ['请统计国家排名。','再做独立明细表。','重点看日本。','超过 6 级时通知我。','再加一张图。'])
+  expect(direct(request+suffix),suffix).toBeUndefined()
+})
+
 it('treats an explanatory subduction question as context only on a global USGS map',()=>{
  const ask='研究工作台，想从地图上看全球过去一天震级 4.5 以上的地震。'
  const question='海沟附近的深震和浅震有什么区别？'

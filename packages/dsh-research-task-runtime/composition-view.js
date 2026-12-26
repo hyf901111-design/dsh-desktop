@@ -847,16 +847,27 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // index across the map, selector, timeline and the link to USGS.
  const depths=model.reading.depthFilter===true&&mapped&&stream&&
   measures.find(m=>m.name==='深度'&&m.unit==='km')
+ // An explicit inclusive cut is a viewing preference, independent
+ // of the USGS depth classes. Keep missing or negative values separate.
+ const ceiling=model.reading.depthCeiling
+ const bounded=depths&&Number.isFinite(ceiling)&&ceiling>0&&ceiling<1000
+ const custom=bounded?[
+  {id:'within',label:'≤ '+ceiling+' km',hint:'含上限',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
+  {id:'beyond',label:'> '+ceiling+' km',hint:'高于上限',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'}
+ ]:null
  const layers=depths&&[
   {id:'all',label:'全部',hint:'全部震源深度'},
-  {id:'shallow',label:'浅源',hint:'0 至不足 70 km',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
-  {id:'middle',label:'中源',hint:'70 至不足 300 km',color:'color-mix(in srgb,#d77c16 82%,var(--sherlock-text))'},
-  {id:'deep',label:'深源',hint:'300 km 及以上',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'},
+  ...(custom??[
+   {id:'shallow',label:'浅源',hint:'0 至不足 70 km',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
+   {id:'middle',label:'中源',hint:'70 至不足 300 km',color:'color-mix(in srgb,#d77c16 82%,var(--sherlock-text))'},
+   {id:'deep',label:'深源',hint:'300 km 及以上',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'},
+  ]),
   {id:'other',label:'其他',hint:'缺测或报告深度小于 0 km',color:'var(--muted)'}
  ].map(band=>({...band,indices:[]}))
  const groupAt=layers&&depths.series.map((row,i)=>{
   const z=row.values[0]
-  const part=layers[!finite(z)||z<0?4:z<70?1:z<300?2:3]
+  const part=!finite(z)||z<0?layers.at(-1):
+   bounded?(z<=ceiling?layers[1]:layers[2]):layers[z<70?1:z<300?2:3]
   part.indices.push(i)
   layers[0].indices.push(i)
   return part
@@ -2467,7 +2478,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
-    ...(depthMapAlone()?{band:depthBand,groupAt}:{}),
+    ...(depthMapAlone()?{band:depthBand,groupAt,...(bounded?{ceiling}:{})}:{}),
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
      {...observation,subset:depthBand.indices,groupAt}:observation)
    })
