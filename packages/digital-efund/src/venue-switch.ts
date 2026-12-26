@@ -27,7 +27,10 @@ export function mountVenueHome(doc: Document, bar: HTMLElement, openHome: () => 
   home.className = 'od-venue-home'
   home.title = '返回大厅'
   home.setAttribute('aria-label', home.title)
-  home.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm10 0a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM3 15a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm10 0a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2z"/></svg>'
+  home.innerHTML = `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path fill-rule="evenodd" d="M10.66 2.55a2.1 2.1 0 0 1 2.68 0l9.24 7.7a1.37 1.37 0 0 1-.88 2.42h-1.05v7a2.1 2.1 0 0 1-2.1 2.1H5.45a2.1 2.1 0 0 1-2.1-2.1v-7H2.3a1.37 1.37 0 0 1-.88-2.42Z
+      M11.94 10.04a.84.84 0 0 0-1.42-.61l-3.98 3.83a.95.95 0 0 0 0 1.38l3.98 3.82a.84.84 0 0 0 1.42-.6v-2.54h4.31a1.37 1.37 0 0 0 0-2.74h-4.31Z"/>
+  </svg>`
   home.onclick = openHome
   home.hidden = true
   if (floating) home.setAttribute('data-floating', '')
