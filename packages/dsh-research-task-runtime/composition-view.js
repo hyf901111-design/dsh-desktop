@@ -919,10 +919,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function choose(i,j,against=-1){
   other=against
   follow=false
-  followEndpoint=false
   moved=''
   const d=selected()
+  // A year-only inspection must not pin the default row when a
+  // comparable interval becomes available. An explicit row pick does.
   if(i>=0&&i<d.series.length){
+   followEndpoint=false
    if(i===peer)peer=person
    person=i
   }
@@ -941,7 +943,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const moves={ArrowLeft:-1,ArrowRight:1,Home:-current,End:selected().ticks.length-1-current}
   if(Object.hasOwn(moves,e.key)&&temporal){
    e.preventDefault()
-   choose(person,Math.min(selected().ticks.length-1,Math.max(0,current+moves[e.key])))
+   choose(endpointMode()?undefined:person,Math.min(selected().ticks.length-1,Math.max(0,current+moves[e.key])))
   }
  }
  function pick(p,items,index,label,fn,key){

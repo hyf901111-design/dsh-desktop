@@ -11,6 +11,14 @@ export function drawAnnualChange(parent,ui,decline,change){
  const known=series.filter(r=>finite(r.delta)).sort((a,b)=>(decline?1:-1)*(a.delta-b.delta))
  const rest=series.filter(r=>!finite(r.delta))
  const rows=[...known,...rest],all=!rest.length
+ // Without a comparable pair, show observation coverage instead of a
+ // column of empty deltas. Keep BOTH requested endpoints in place.
+ const coverage=!known.length
+ const firstOnly=coverage&&series.every(r=>!finite(r.a))&&series.some(r=>finite(r.b))
+ const reference=firstOnly?'最早观测':'最近观测'
+ const observations=coverage?rows.map(r=>r.values.flatMap((v,j)=>finite(v)?[j]:[])):[]
+ const refs=observations.map(indices=>indices.at(firstOnly?0:-1))
+ const shared=refs[0]!=null&&refs.every(j=>j===refs[0])
  const winner=known[0]?.delta,best=known.filter(r=>r.delta===winner)
  const unitText=s.differenceUnit
  // A single magnitude for every row and its difference. Keep the detail,
@@ -49,30 +57,37 @@ export function drawAnnualChange(parent,ui,decline,change){
   status.textContent=leader+(decline?'下降最多':'上升最多')
   el(headline,'b','end-total',difference(winner))
  }
- const grid=el(panel,'div','end-grid')
- if(!known.length)grid.classList.add('unranked')
+ const grid=el(panel,'div',coverage?'end-grid unranked':'end-grid')
  const labels=el(grid,'div','end-fields')
- const format=t=>t+(!common&&unit?' · '+unit:'')
+ const column=(title,suffix)=>{
+  const cell=el(labels,'span','',title)
+  if(!common&&suffix)el(cell,'small','end-unit',suffix)
+ }
  el(labels,'span','',common?(large?'万':'')+unit:/世界银行/u.test(ui.data.sources?.[0]?.label)?'经济体':'对象')
- el(labels,'span','',format(ticks[0]))
- el(labels,'span','',format(ticks[last]))
+ column(ticks[0],unit)
+ column(ticks[last],unit)
  const axis=el(labels,'span','end-axis')
  axis.setAttribute('aria-hidden','true')
- for(const sign of ['−','0','+'])el(axis,'span','',sign)
- el(labels,'span','','变化'+(!common&&unitText?' · '+unitText:''))
+ if(coverage)axis.textContent='年度覆盖'
+ else for(const sign of ['−','0','+'])el(axis,'span','',sign)
+ if(coverage)column(shared?'参考 '+ticks[refs[0]]:reference,unit)
+ else column('变化',unitText)
  const bound=Math.max(0,...known.map(r=>Math.abs(r.delta)))
  if(common)grid.setAttribute('aria-label','单位 '+(large?'万':'')+unit)
- for(const r of rows){
+ for(const [pos,r] of rows.entries()){
   const hit=btn(grid,'end-row','',()=>choose(r.i,current),'end-row-'+r.i)
-  const label=r.name+'，'+ticks[0]+' 年 '+withUnit(r.a,unit)+'，'+ticks[last]+' 年 '+withUnit(r.b,unit)+'，变化 '+(large?withUnit(r.delta,unit,true):difference(r.delta))
+  const valid=observations[pos],observed=refs[pos]
+  const extra=coverage?'有值 '+valid.length+' 年，共 '+ticks.length+' 年'+
+   (observed==null?'':'，'+reference+' '+ticks[observed]+' 年 '+withUnit(r.values[observed],unit)):
+   '变化 '+(large?withUnit(r.delta,unit,true):difference(r.delta))
+  const label=r.name+'，'+ticks[0]+' 年 '+withUnit(r.a,unit)+'，'+ticks[last]+' 年 '+withUnit(r.b,unit)+'，'+extra
   named(hit,label)
   hit.setAttribute('aria-pressed',String(person===r.i))
   hit.style.setProperty('--tone',pigment(r.i))
   hit.addEventListener('keydown',event=>{
    if(event.key==='ArrowUp'||event.key==='ArrowDown'){
     event.preventDefault()
-    const index=rows.indexOf(r)+(event.key==='ArrowUp'?-1:1)
-    const next=rows[index]
+    const next=rows[pos+(event.key==='ArrowUp'?-1:1)]
     if(next){
      const root=hit.getRootNode()
      choose(next.i,current)
@@ -84,6 +99,22 @@ export function drawAnnualChange(parent,ui,decline,change){
   for(const value of [r.a,r.b])el(hit,'span',finite(value)?'end-num':'end-absent',finite(value)?num(value):'缺测')
   const mark=el(hit,'span','end-bar')
   mark.setAttribute('aria-hidden','true')
+  if(coverage){
+   const rail=el(mark,'span','end-samples')
+   // A gap denotes a missing measurement, including gaps inside the
+   // selected period. Avoid painting hundreds of sub-pixel ticks.
+   if(ticks.length<=48){
+    for(const v of r.values)el(rail,'i',finite(v)?'reported':'')
+   }else rail.hidden=true
+   el(mark,'span','',valid.length+' / '+ticks.length)
+   const ref=el(hit,'span','end-reference')
+   if(observed==null)el(ref,'span','end-absent','全段缺测')
+   else{
+    if(!shared)el(ref,'span','end-absent',ticks[observed])
+    el(ref,'b','end-num',num(r.values[observed]))
+   }
+   continue
+  }
   if(finite(r.delta)){
    const width=bound?Math.abs(r.delta)/bound*50:0
    const bar=el(mark,'i')
@@ -106,13 +137,24 @@ export function drawAnnualChange(parent,ui,decline,change){
  const title=el(detail,'div','end-title')
  el(title,'strong','',row.name)
  const caption=el(title,'span','',level(row.values[current]))
- const picker=pick(title,ticks,current,'核对 '+row.name+' 的年份',j=>choose(person,j),'end-at')
- const line=btn(detail,'end-strip','',e=>{if(e.detail)choose(person,index(e));else picker.focus()},'end-point')
+ const nearby=finite(row.values[current])?-1:row.values.reduce((best,v,j)=>
+  finite(v)&&(best<0||Math.abs(j-current)<Math.abs(best-current))?j:best,-1)
+ if(nearby>=0){
+  const jump=btn(title,'link','查看 '+ticks[nearby],()=>{
+   const root=title.getRootNode()
+   choose(undefined,nearby)
+   root.querySelector('[data-key="end-at"]')?.focus({preventScroll:true})
+  },'end-nearby')
+  named(jump,'查看'+row.name+' '+ticks[nearby]+' 年观测值，保留首末年份')
+ }
+ const picker=pick(title,ticks,current,'核对 '+row.name+' 的年份',j=>choose(undefined,j),'end-at')
+ const line=btn(detail,'end-strip','',e=>{if(e.detail)choose(undefined,index(e));else picker.focus()},'end-point')
  named(line,row.name+' 年度走势，左右键逐年查看，'+ticks[current]+' 年 '+caption.textContent)
  line.style.setProperty('--tone',pigment(row.i))
  line.addEventListener('keydown',navigate)
- const graph=vec(line,'svg',{viewBox:'0 0 500 48',preserveAspectRatio:'none','aria-hidden':'true'})
- const x=j=>6+j/last*488,y=n=>row.high===row.low?24:42-(n-row.low)/(row.high-row.low)*36
+ const plot=el(line,'span','end-plot')
+ const graph=vec(plot,'svg',{viewBox:'0 0 500 48',preserveAspectRatio:'none','aria-hidden':'true'})
+ const x=j=>j/last*500,y=n=>row.high===row.low?24:42-(n-row.low)/(row.high-row.low)*36
  const marker=vec(graph,'line',{x1:x(current),x2:x(current),y1:0,y2:48,stroke:'var(--muted)','stroke-dasharray':'3 3','vector-effect':'non-scaling-stroke'})
  for(let j=0;j<=last;j++){
   const v=row.values[j]
@@ -120,7 +162,7 @@ export function drawAnnualChange(parent,ui,decline,change){
   if(finite(row.values[j-1]))vec(graph,'line',{x1:x(j-1),y1:y(row.values[j-1]),x2:x(j),y2:y(v),stroke:'var(--tone)','stroke-width':1.7,'vector-effect':'non-scaling-stroke'})
   vec(graph,'circle',{cx:x(j),cy:y(v),r:2.2,fill:'var(--tone)'})
  }
- const spot=el(line,'i','end-spot')
+ const spot=el(plot,'i','end-spot')
  const track=j=>{
   const value=row.values[j]
   caption.textContent=level(value)
@@ -131,7 +173,10 @@ export function drawAnnualChange(parent,ui,decline,change){
   if(!spot.hidden){spot.style.left=x(j)/5+'%';spot.style.top=y(value)/48*100+'%'}
  }
  track(current)
- const index=e=>Math.max(0,Math.min(last,Math.round(((e.clientX-line.getBoundingClientRect().left)/Math.max(1,line.clientWidth)*500-6)/488*last)))
+ const index=e=>{
+  const rect=plot.getBoundingClientRect()
+  return Math.max(0,Math.min(last,Math.round((e.clientX-rect.left)/Math.max(1,rect.width)*last)))
+ }
  line.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')track(index(e))})
  line.addEventListener('pointerleave',()=>track(current))
  const years=el(detail,'div','end-years')
@@ -145,7 +190,7 @@ export const annualChangeStyle=`
 .controls .end-tools{justify-content:flex-end;gap:3px;color:var(--muted);margin-inline-start:auto}
 .end-tools select,.end-title select{field-sizing:content;min-width:60px;min-height:28px;padding:2px 3px;border:0;border-radius:4px;background:transparent;color:var(--sherlock-text)}
 .end-tools select:hover,.end-title select:hover{background:var(--wash)}
-.end-tools .link,.end-result .link{color:var(--action);min-height:28px;font-weight:550;font-size:12px;padding:3px 5px}
+.end-tools .link,.end-result .link,.end-title .link{color:var(--action);min-height:28px;font-weight:550;font-size:12px;padding:3px 5px}
 .end-result,.end-years{justify-content:space-between}
 .end-tools .link:disabled{color:var(--muted);opacity:.76;font-weight:450}
 header:has(.end-tools) .switches .mode{padding-inline:5px}
@@ -171,15 +216,42 @@ header:has(.end-tools) .switches .link{margin-inline-start:6px}
 .end-fields,.end-row{width:100%;display:grid;grid-template-columns:var(--cols);align-items:center;gap:8px;text-align:right;padding:6px 8px;font-size:13px;overflow-wrap:anywhere}
 .end-fields{font-weight:400;color:var(--muted);font-size:12px;border-bottom:1px solid var(--rule)}
 .end-fields>span:first-child,.end-name{text-align:left}
+.end-unit{font:inherit;white-space:nowrap}
+.end-unit::before{content:" · "}
+@container reading (max-width:268px){
+ .end-fields{align-items:end}
+ .end-unit{display:block}
+ .end-unit::before{content:none}
+ .end-result .link{margin-left:auto}
+}
 .end-axis{display:grid;grid-template-columns:1fr auto 1fr;margin-inline:4px}
 .end-axis span:first-child{text-align:left}
 .end-row{border-radius:0;min-height:36px;border-bottom:1px solid color-mix(in srgb,var(--rule) 64%,transparent)}
 .end-row[aria-pressed=true]{box-shadow:inset 2px 0 var(--tone)}
 .end-row b,.end-name{font-weight:560}
 .end-num{white-space:nowrap}
+.end-reference,.unranked :is(.end-axis,.end-bar),.end-samples{display:flex;align-items:center;justify-content:flex-end}
+.end-reference{gap:0 7px;flex-wrap:wrap}
+.unranked .end-axis,.unranked .end-bar{margin:0;padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
+.unranked .end-bar{gap:8px;white-space:nowrap;color:var(--muted);font-size:12px;height:auto}
+.unranked .end-bar::before{display:none}
+.end-samples{gap:1px;flex:1}
+.end-samples[hidden]{display:none}
+.unranked .end-samples i{position:static;flex:1;height:10px;box-shadow:inset 0 0 0 1px var(--rule);background:transparent}
+.unranked .end-samples .reported{background:color-mix(in srgb,var(--tone) 72%,transparent);box-shadow:none}
 @container reading (min-width:461px){
- .end-grid.unranked{--cols:minmax(70px,1.25fr) repeat(2,minmax(75px,1fr)) minmax(102px,1fr)}
+ .end-grid.unranked{--cols:minmax(68px,1fr) repeat(2,minmax(65px,.88fr)) minmax(80px,1.62fr) minmax(117px,1.22fr)}
+}
+@container reading (max-width:579px){.end-samples{display:none}}
+.unranked.stacked :is(.end-fields span:last-child,.end-reference){border-inline-start:1px solid var(--rule)}
+@container reading (max-width:460px){
  .end-grid.unranked :is(.end-axis,.end-bar){display:none}
+ .unranked :is(.end-fields span:last-child,.end-reference){border-inline-start:1px solid var(--rule)}
+ .end-grid.unranked .end-fields>span:last-child{padding-inline-start:2px}
+ .end-grid.unranked :is(.end-row,.end-fields)>span:nth-child(3){padding-inline-end:4px}
+}
+@container reading (max-width:410px){
+ .end-reference{flex-direction:column;align-items:flex-end;line-height:1.35}
 }
 .end-grid.stacked :is(.end-fields,.end-row){grid-template-columns:1fr 1fr 1.15fr;row-gap:2px}
 .end-grid.stacked :is(.end-name,.end-fields>span:first-child){grid-column:1/-1}
@@ -188,13 +260,18 @@ header:has(.end-tools) .switches .link{margin-inline-start:6px}
 .end-bar{position:relative;height:16px;margin-inline:4px}
 .end-bar::before,.end-bar i{position:absolute;display:block;top:4px;height:8px;background:var(--tone)}
 .end-bar::before{content:"";left:50%;top:0;width:1px;height:100%;background:var(--muted)}
-.end-detail{margin-top:12px;padding-inline:2px}
+.end-grid{border-bottom:1px solid var(--rule)}
+.end-row:last-child{border-bottom:0}
+.end-detail{padding:9px 2px 0}
+.end-title .link{margin-inline-start:auto}
+.end-title .link+select{margin-inline-start:0}
 .end-title{justify-content:flex-start;margin-bottom:4px}
 .end-title strong{overflow-wrap:anywhere}
 .end-title select{margin-inline-start:auto;font-size:12px}
 button.end-strip{display:block;width:100%;height:clamp(40px,12cqi,82px);padding:0;position:relative;cursor:crosshair;border-radius:0}
 button.end-strip:enabled:hover{background:transparent}
-.end-strip svg{width:100%;height:100%;display:block}
+.end-plot{display:block;position:relative;margin-inline:7px;height:100%}
+.end-strip svg{width:100%;height:100%;display:block;overflow:visible}
 .end-spot{position:absolute;width:9px;height:9px;background:var(--tone);outline:2px solid var(--paper);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
 .end-years{font-size:12px;color:var(--muted);margin-top:4px}
 @container reading (max-width:460px){

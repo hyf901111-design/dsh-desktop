@@ -22,7 +22,7 @@ import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { deltaWitness, directSign, digitSequencePair, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { deltaWitness, headerWitness, directSign, digitSequencePair, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { addressedAssignment } from './office-speech'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -338,6 +338,7 @@ export class WorkspaceRunner {
       if (rankWitness(request.text)) return
       const other = request.local
         ? (witnessPlan ??
+          headerWitness(request.local, cloud) ??
           readWitness(request.local, cloud) ??
           possessiveWitness(request.local, cloud) ??
           deltaWitness(request.local, cloud) ??

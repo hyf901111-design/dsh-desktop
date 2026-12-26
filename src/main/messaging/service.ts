@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { allowsAthenaDelegate, allowsAthenaSendMessage, athenaDelegationDraft } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
+import { voicePreference, type TwinVoice } from '../../shared/twin-voice'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
@@ -92,6 +93,7 @@ type Options = {
   assistantMemories?: import('../memory/assistant-memories').AssistantMemories
   interpretBrief?: InterpretBrief
   twin?: TwinModel
+  legacyVoice?(accountId: string): TwinVoice | undefined
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -303,6 +305,21 @@ export class MessagingService {
     return session?.accountId === accountId ? session.store.athenaProfile().appearance : undefined
   }
 
+  primaryVoice(accountId: string, change?: TwinVoice): TwinVoice | undefined {
+    const session = this.ensureSession()
+    if (!session || session.accountId !== accountId || !this.options.athena) return
+    const profile = session.store.athenaProfile()
+    // A voice-only edit must not recreate an assistant, reset chat history
+    // or publish unrelated settings from an older dialog snapshot.
+    if (change !== undefined && change !== profile.voice) {
+      if (voicePreference(change) !== change) return
+      session.store.saveAthenaProfile({ ...profile, voice: change })
+      this.queueAssistantSync(session)
+      return change
+    }
+    return voicePreference(profile.voice)
+  }
+
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
     if (isMessagingAssistant(conversationId)) return undefined
     const session = this.ensureSession()
@@ -400,6 +417,13 @@ export class MessagingService {
       groupAssistantRuns: new Map(),
       localGroupTyping: new Map(),
       assistantTurns: new Map()
+    }
+    if (this.options.athena && this.options.legacyVoice) {
+      const primary = session.store.athenaProfile()
+      if (primary.voice === undefined) {
+        const previous = voicePreference(this.options.legacyVoice(session.accountId))
+        if (previous !== 'auto') session.store.saveAthenaProfile({ ...primary, voice: previous })
+      }
     }
     if (this.options.athena) session.store.openConversation({
       id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
@@ -762,7 +786,8 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, nativeSkills: directory.assistantSkillCatalog?.native,
+      memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, voice: directory.assistantVoice,
+      nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),
@@ -2211,11 +2236,12 @@ export class MessagingService {
         const primary = !creating && assistantId === MESSAGING_ATHENA
         let profile = normalizeAthenaProfile(primary ? { ...request.profile, name: existing!.name } : request.profile)
         if (profile.appearance && (creating || assistantId !== MESSAGING_ATHENA)) throw Error('只有主智能体可以设置数字形象。')
+        if (profile.voice && !primary) throw Error('只有主智能体可以设置分身音色。')
         if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
           const before = normalizeAthenaProfile(primary ? { ...request.initialProfile, name: existing!.name } : request.initialProfile)
           const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'appearance', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+            (['character', 'name', 'persona', 'appearance', 'voice', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
               .map(key => [key, athenaKnowledgeFields.some(field => field === key)
                 ? (keepKnowledge ? existing[key] : profile[key])
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
@@ -2225,6 +2251,7 @@ export class MessagingService {
         // remove the user's saved avatar or change a sub-assistant's style.
         if (assistantId === MESSAGING_ATHENA && !creating && existing?.appearance && !profile.appearance)
           profile.appearance = existing.appearance
+        if (primary && existing?.voice && !profile.voice) profile.voice = existing.voice
         // A selection has the same meaning in both editors. Only the main process can
         // read a newly selected package, and only approved text can leave this device.
         const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id)) ?? []

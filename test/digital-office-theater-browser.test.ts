@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -80,6 +81,61 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     }, pages)
     const view = scene.locator('#view')
     await scene.locator('#view[data-ready]').waitFor()
+    const home = scene.locator('#venue-home[open]')
+    const back = tab.getByRole('button', { name: '返回场景首页' })
+    const enter = scene.getByRole('button', { name: '进入场景' })
+    const header = side.locator('header h2')
+    const chosen = () => home.getAttribute('data-selected')
+    const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
+    const current = (title: string) =>
+      expect.poll(() => header.innerText(), { timeout: 6000 }).toBe(title + '群聊')
+    await home.waitFor()
+    expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
+    await current('数字易方达')
+    expect(await chosen()).toBe('office')
+    expect(await scene.locator('#venue-options button').allTextContents()).toEqual([
+      '餐厅',
+      '数字富凯',
+      '方达剧院',
+    ])
+    await scene
+      .locator('#venue-strip img')
+      .evaluateAll(async (images: HTMLImageElement[]) => Promise.all(images.map((img) => img.decode())))
+    expect(await back.isVisible()).toBe(false)
+    await shots('home')
+    await scene.getByRole('button', { name: '上一个场景' }).click()
+    expect(await chosen()).toBe('mcdonalds')
+    await scene.getByRole('button', { name: '上一个场景' }).click()
+    expect(await chosen()).toBe('theater')
+    await shots('home-theater')
+    // The selector uses the current client theme even before the first
+    // visit. Neither a theme change nor a preview persists a selection.
+    const image = scene.locator('img[data-preview=theater]')
+    const artSize = () =>
+      image.evaluate(async (el: HTMLImageElement) => {
+        await el.decode()
+        return el.src.length
+      })
+    const dark = await artSize()
+    const setTheme = async (theme: string) => {
+      await tab.evaluate((value: string) => {
+        document.documentElement.dataset.odysseyTheme = value
+      }, theme)
+      await scene.locator('html[data-odyssey-theme="' + theme + '"]').waitFor()
+      await side.locator('html[data-odyssey-theme="' + theme + '"]').waitFor()
+      expect(await chosen()).toBe('theater')
+    }
+    await setTheme('light')
+    expect(await artSize()).not.toBe(dark)
+    await shots('home-day')
+    await setTheme('dark')
+    expect(await artSize()).toBe(dark)
+    expect(await persisted()).toBeNull()
+    expect(await view.getAttribute('data-venue')).toBe('office')
+    await scene.locator('#venue-options [data-venue=office]').click()
+    await enter.click()
+    await current('数字富凯')
+    expect(await scene.locator('main').getAttribute('inert')).toBeNull()
     await scene.locator('#who').filter({ hasText: '演练用户' }).waitFor()
     const original = await view.elementHandle()
     const venue = tab.locator('.od-venue-button')
@@ -88,14 +144,44 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       await tab.getByRole('menuitemradio', { name, exact: true }).click()
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       await side.locator('html[data-odyssey-venue="' + id + '"]').waitFor()
+      await current(name)
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
     }
     const draft = scene.locator('#message'),
       group = side.locator('#opinion')
     await draft.fill('离线验片草稿')
     await group.fill('讨论草稿')
-    await go('方达剧院', 'theater')
-    await side.locator('header h2').filter({ hasText: '剧院群聊' }).waitFor()
+    await back.click()
+    await current('数字易方达')
+    const box = await scene.locator('#venue-strip').boundingBox()
+    // Scrolling over the scene picker must not take keyboard focus away
+    // from a reply being composed in the adjacent chat frame.
+    await group.click()
+    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await tab.mouse.wheel(180, 0)
+    await expect.poll(chosen).toBe('theater')
+    expect(await group.evaluate((el: Element) => el === document.activeElement)).toBe(true)
+    await scene.locator('#venue-options [data-venue=office]').click()
+    const drag = async (from: number, to: number) => {
+      const y = box.y + box.height / 2
+      await tab.mouse.move(box.x + from * box.width, y)
+      await tab.mouse.down()
+      await tab.mouse.move(box.x + to * box.width, y, { steps: 8 })
+      await tab.mouse.up()
+    }
+    await drag(0.7, 0.3)
+    expect(await chosen()).toBe('theater')
+    await drag(0.3, 0.7)
+    expect(await chosen()).toBe('office')
+    await tab.keyboard.press('ArrowRight')
+    expect(await chosen()).toBe('theater')
+    expect(await persisted()).toBe('office')
+    expect(await group.inputValue()).toBe('讨论草稿')
+    await tab.keyboard.press('Enter')
+    await current('方达剧院')
+    expect(await persisted()).toBe('theater')
+    expect(await draft.inputValue()).toBe('离线验片草稿')
+    expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
     expect(await tab.locator('[data-digital-office=scene]').getAttribute('sandbox')).toBe('allow-scripts')
     expect(await scene.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).toContain(
       'media-src blob:',
@@ -117,6 +203,58 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
     expect(await scene.locator('#dock').isVisible()).toBe(false)
+    // Compare the projected mark against the client sidebar asset, including
+    // the ODYSSEY line. Nothing else may be drawn in the screen's safe area.
+    const logo = 'data:image/svg+xml;base64,' + (await readFile('build/sherlock-logo.svg')).toString('base64')
+    const expectStandby = async () => {
+      await view.hover()
+      expect(await scene.locator('#cinema-hint').isVisible()).toBe(false)
+      const match = await tab.evaluate(
+        async ([url, logo]: [string, string]) => {
+          const frame = new Image(),
+            mark = new Image()
+          frame.src = url
+          mark.src = logo
+          await Promise.all([frame.decode(), mark.decode()])
+          const w = frame.width,
+            h = frame.height
+          const canvas = document.createElement('canvas')
+          canvas.width = w
+          canvas.height = h
+          const ctx = canvas.getContext('2d')!
+          ctx.drawImage(frame, 0, 0)
+          const pixels = ctx.getImageData(0, 0, w, h).data
+          // Preserve the source viewBox, including its transparent bottom
+          // margin. Threshold the linear-light antialiasing in sRGB.
+          const white = (i: number) => pixels[i]! > 183
+          let left = w
+          for (let y = Math.round(h * 0.29); y < h * 0.67; y++) {
+            for (let x = Math.round(w * 0.15); x < left; x++) if (white(4 * (y * w + x))) left = x
+          }
+          const width = w - 2 * left
+          if (width < 0.14 * w || width > 0.24 * w) return 0
+          const height = (width * mark.height) / mark.width
+          ctx.clearRect(0, 0, w, h)
+          ctx.drawImage(mark, (w - width) / 2, h * 0.481 - height / 2, width, height)
+          const mask = ctx.getImageData(0, 0, w, h).data
+          let union = 0,
+            overlap = 0
+          for (let y = Math.round(h * 0.29); y < h * 0.67; y++) {
+            for (let x = Math.round(w * 0.15); x < w * 0.85; x++) {
+              const i = 4 * (y * w + x)
+              const inside = mask[i + 3]! > 128,
+                lit = white(i)
+              if (inside || lit) union++
+              if (inside && lit) overlap++
+            }
+          }
+          return overlap / union
+        },
+        ['data:image/png;base64,' + (await view.screenshot()).toString('base64'), logo],
+      )
+      expect(match).toBeGreaterThan(0.9)
+    }
+    await expectStandby()
     await shots('watch')
     await scene.locator('#booth').click()
     const upload = tab.waitForEvent('filechooser')
@@ -127,12 +265,14 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       const canvas = document.createElement('canvas')
       canvas.width = 240
       canvas.height = 135
+      const pen = canvas.getContext('2d')!
+      pen.fillStyle = '#fc8e44'
+      pen.fillRect(0, 0, canvas.width, canvas.height)
       const stream = canvas.captureStream(15)
       const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
       const data: Blob[] = []
       recorder.ondataavailable = (e) => data.push(e.data)
       const stopped = new Promise<void>((res) => (recorder.onstop = () => res()))
-      const pen = canvas.getContext('2d')!
       recorder.start()
       for (let i = 0; i < 20; i++) {
         pen.fillStyle = i % 2 ? '#319cff' : '#fc8e44'
@@ -148,6 +288,23 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       process.env.OFFICE_FILM || { name: '验片.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) },
     )
     await scene.locator('#cinema[data-loaded]').waitFor()
+    if (!process.env.OFFICE_FILM) {
+      // Pause as soon as the first frame is ready. Both colours in this
+      // clip are saturated. An uninitialised video texture is solid black.
+      await view.press('Space')
+      await scene.locator('#cinema[data-loaded]:not([data-playing])').waitFor()
+      const saturated = await tab.evaluate(async (url: string) => {
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.drawImage(image, Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1, 0, 0, 1, 1)
+        const [r, , b] = ctx.getImageData(0, 0, 1, 1).data
+        return Math.abs(r! - b!) > 120
+      }, 'data:image/png;base64,' + (await view.screenshot()).toString('base64'))
+      expect(saturated).toBe(true)
+      await view.press('Space')
+    }
     await shots('project')
     await scene.locator('#film-sound').click()
     await expect
@@ -168,7 +325,16 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view:focus').waitFor()
     await seek.click({ position: { x: 5, y: 5 } })
     await scene.locator('#view:focus').waitFor()
-    await go('麦当劳', 'mcdonalds')
+    await back.click()
+    await current('数字易方达')
+    expect(await chosen()).toBe('theater')
+    expect(await scene.locator('#cinema[data-playing]').count()).toBe(0)
+    await scene.locator('#venue-options [data-venue=mcdonalds]').click()
+    await tab.keyboard.press('Escape')
+    await current('方达剧院')
+    expect(await scene.locator('#film-play').getAttribute('aria-label')).toBe('播放')
+    expect(await view.getAttribute('data-seat')).toBe('cinema-2-4')
+    await go('餐厅', 'mcdonalds')
     expect(await scene.locator('#cinema').isVisible()).toBe(false)
     await go('方达剧院', 'theater')
     expect(await scene.locator('#film-play').getAttribute('aria-label')).toBe('播放')
@@ -230,7 +396,25 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     )
     await shots('overview-frame')
     expect(coverage).toBeGreaterThan(0.995)
-    await go('办公室', 'office')
+    await tab.setViewportSize({ width: 1320, height: 922 })
+    await scene.locator('#booth').click()
+    await scene.locator('#clear-films').click()
+    await scene.locator('#film-list .dismiss').click()
+    await scene.locator('#watch').click()
+    await scene.locator('#view[data-projection=inside]').waitFor()
+    await expectStandby()
+    await go('数字富凯', 'office')
+    await back.click()
+    await current('数字易方达')
+    await tab.keyboard.press('ArrowRight')
+    expect(await chosen()).toBe('theater')
+    // Looking at an active meeting from the right side takes us back
+    // to its real location, ignoring the unconfirmed preview.
+    await side.getByRole('button', { name: '查看会议现场' }).click()
+    await current('数字富凯')
+    await home.waitFor({ state: 'hidden' })
+    await side.getByRole('button', { name: '回到办公室' }).click()
+    expect(await persisted()).toBe('office')
     expect(await draft.inputValue()).toBe('离线验片草稿')
     expect(await group.inputValue()).toBe('讨论草稿')
     expect(f.delivered).toHaveLength(0)

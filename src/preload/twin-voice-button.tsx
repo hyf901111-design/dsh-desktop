@@ -50,7 +50,10 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
     const win = doc.defaultView!
     const hidden = () => doc.hidden || !trigger.isConnected || trigger.closest('[hidden],[inert],[aria-hidden="true"]')
     if (hidden()) return
-    doc.dispatchEvent(new Event(sampleStart))
+    // Hold office replies until this particular sample finishes or is
+    // cancelled. Switching between two samples cannot release the new one.
+    const preview = new AbortController()
+    doc.dispatchEvent(new CustomEvent(sampleStart, { detail: preview.signal }))
     const engine = win.speechSynthesis
     const preference = value ?? savedVoice(person.id, win)
     let utterance: SpeechSynthesisUtterance | undefined
@@ -67,6 +70,7 @@ export function TwinVoiceButton({ person, value, badge, en, disabled }: {
         utterance.onend = utterance.onerror = null
         engine.cancel()
       }
+      preview.abort()
       setState(error ? 'error' : 'idle')
     }
     active.current = stop

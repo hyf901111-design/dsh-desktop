@@ -661,7 +661,7 @@ export function spokenNavigation(text: string) {
   words = words.replace(/(?:暂时)?不用了[，,]\s*(?=(?:帮我|给我)?(?:收|关|隐藏|折叠))/u,'')
   if (!lookup(words)) words = words.replace(/[，,](?=(?:打开|点开)(?:给我|我)?(?:看看|瞅瞅|瞧瞧)$|(?:就)?在右(?:边|侧|手边)(?:切换?|打开|显示)?$)/u,'').replace(/(打开|点开)我(?=看看|瞅瞅|瞧瞧)/u,'$1')
   if (lookup(words) && /然后|接着|接下来|并且|之后|随后/u.test(words)) return
-  const shared = sharedSides.exec(words)
+  const shared = sharedSides.exec(words.replace(/^(?:请你?|帮我)?搭把手[，,]?/u,''))
   if (shared) words = (shared[1]!.startsWith('右') ? '把右侧栏和左侧栏' : '把左侧栏和右侧栏') + shared[2]
   const pair = panelSequence(words)
   if (pair) return pair

@@ -566,6 +566,8 @@ export function statementDiscoveryContext(request,tools,raw,reader,follow){
  ].filter(Boolean).join('\n')}
 }
 
+const bindingPlacementError='本次规划未受理，尚未创建任何卡片。只保留 binding、type、title 及可选的 compose、layout、size。自定义内容或取数配置请移除 binding。'
+
 // Only an empty, denied or schema-rejected last step may return to the already
 // verified offer. Leave the denial in the session and never retry the
 // denied tools. Do not drop a successful read, a mixed batch or an exit
@@ -582,11 +584,12 @@ export function statementOfferReads(reads,events,tool){
  if(!denied.every(e=>events.includes(e)&&e.type==='tool/call'&&e.data.turn===last.turn&&
      e.data.step===last.step)||new Set(denied.map(e=>e.data.callId)).size!==denied.length)return reads
  if(denied.length===1&&last.name==='research_workbench_create'){
-  // A failure in the argument validator happens before the tool runs.
-  // Never retry a tool error, refusal, partial submission or ambiguous result.
+  // The schema and binding-placement validators run before any card is
+  // accepted. Keep runtime errors, refusals and ambiguous results intact.
   const hit=events.find(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===last.callId)
   const reason=hit?.data?.message?.content?.[0]?.content?.[0]?.text
-  if(!hit?.data?.error&&typeof reason==='string'&&/^Error: invalid arguments: "(?:panels|tabs)(?:\[|\.|")/u.test(reason)&&
+  if(!hit?.data?.error&&typeof reason==='string'&&
+     (reason==='Error: '+bindingPlacementError||/^Error: invalid arguments: "(?:panels|tabs)(?:\[|\.|")/u.test(reason))&&
      failedRead(events,denied[0],reason.slice(7)))return before
   return reads
  }
@@ -1422,7 +1425,7 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
   if(!separate&&ids.has(item.id))throw Error('本次规划未受理，尚未创建任何卡片。请合并重复的 '+item.id+'，同一编号只留一个 panel，各角度放进其 compose，原表已内置。重新提交完整规划。')
   ids.add(item.id)
   if(Object.keys(p).some(key=>!basicKeys.includes(key)))
-   throw Error('本次规划未受理，尚未创建任何卡片。只保留 binding、type、title 及可选的 compose、layout、size。自定义内容或取数配置请移除 binding。')
+   throw Error(bindingPlacementError)
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
   const label=plainTitle(title)
@@ -1724,7 +1727,8 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  const placement=pages?.tabs?'按需求顺序各页只放对应组件':'在同一页按顺序上下放置两张宽卡，不传 tabs'
  if(pages&&!choice)note+='\n若已覆盖全部要求，'+placement+'，省略 compose。'+JSON.stringify(pages)
  if(pages&&choice)return {...request,tools:choice.slice(0,1),system:[request.system,note,offer,
-  '现在调用一次 research_workbench_create，'+placement+'，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
+  '现在调用一次 research_workbench_create，'+placement+'。直接提交下方 JSON，只改短标题。每项仅保留 binding、type、title、layout，不要附加数据、取数参数或说明。宿主从原始回执计算。以创建回执和实际刷新状态为准。',
+  '进度只说明当前完成的取数和下一步要创建的视图。校正字段时直接提交，避免向用户解释内部参数。若最终未受理，明确告知原因。',
   JSON.stringify(pages)
  ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for

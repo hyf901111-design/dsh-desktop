@@ -580,7 +580,7 @@ export async function handleMessaging(request, env, ctx) {
         requireRequest(isVenue(venue))
         await applyOfficeDirectory(db, directory, venue)
       }
-      return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true,
+      return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
         ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     }

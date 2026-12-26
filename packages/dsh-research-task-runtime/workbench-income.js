@@ -93,6 +93,22 @@ function ledgerRow(name,code,r){
  return [name,r.year,r.revenue,r.n_income_attr_p,r.n_income,r.margin,r.parentMargin,r.release,code]
 }
 
+// Only project an already bound, complete live comparison. Keep the
+// quote records in the original tool result for every calculation and
+// refresh. Copying prices into the next model call invites transcription.
+function quoteReceiptSummary(args,source,view){
+ if(args?.operation!=='query'||args.source!=='tencent-quotes'||source?.sourceId!==args.source||
+    source.quality!=='source-response'||!source.dataTime||source.missingSymbols?.length||
+    !Array.isArray(source.records)||!source.records.length||view?.profile!=='equity-prices'||
+    !(view.intervalMinutes>0)||view.requests?.length!==1||view.requests[0]?.source!==args.source)return
+ const symbols=source.records.map(r=>r?.symbol)
+ if(new Set(symbols).size!==symbols.length||symbols.some(s=>!/^(?:sz|sh)\d{6}$/u.test(s))||
+    !isDeepStrictEqual(symbols,JSON.parse(args.parameters_json).symbols)||
+    !isDeepStrictEqual(symbols,JSON.parse(view.requests[0].parameters_json).symbols))return
+ return {workbench:{binding:'equity-prices',symbols,verified:symbols.length,dataTime:source.dataTime,
+  note:'报价与时点已核验。行情和年报均由宿主从原始回执生成，创建时只提交给定的两项绑定和标题。'}}
+}
+
 // Only the planning request gets this projection. Keep every durable
 // tool result byte-for-byte for the acceptance check, rendering, the
 // source catalogue and later questions. Require the same human, live
@@ -111,7 +127,9 @@ export function projectFilingResults(request,offer,reads,events,tool,messageId){
  const remaining=new Set(all.map(row=>row[8]))
  if(filings.length!==remaining.size||remaining.size<2||remaining.size>4)return request
  const next=messages.slice()
- for(const call of filings){
+ const quotes=pagesPlan?reads.filter(e=>e.type==='tool/call'&&e.data.name==='public_data_query'):[]
+ if(pagesPlan&&quotes.length!==1)return request
+ for(const call of [...filings,...quotes]){
   const {callId,step,turn}=call.data
   if(!callId||!events.includes(call))return request
   const hits=events.filter(e=>e.type==='tool/result'&&e.data?.message?.source?.callId===callId)
@@ -130,6 +148,13 @@ export function projectFilingResults(request,offer,reads,events,tool,messageId){
   try{
    args=typeof call.data.arguments==='string'?JSON.parse(call.data.arguments):call.data.arguments
    source=expandBusinessEvidence(JSON.parse(result.content[0].text))
+   if(call===quotes[0]){
+    const view=offer.views.find(v=>v.id==='equity-prices')?.publicData
+    const summary=quoteReceiptSummary(args,source,view)
+    if(!summary)return request
+    next[i]={...m,content:[{...result,content:[{type:'text',text:JSON.stringify(summary)}]}]}
+    continue
+   }
   }catch{return request}
   const code=args?.params?.ts_code
   if(typeof code!=='string'||!remaining.delete(code))return request

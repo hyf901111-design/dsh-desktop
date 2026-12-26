@@ -65,7 +65,8 @@ try {
     await run('INSERT INTO sessions VALUES(?,?,unixepoch()+3600)',hash(token),id)
     await run('INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES(?,?,1)',i===23?'other':'ef',id)
     if (i!==21) await run("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)",id,
-      JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20}))
+      JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20,
+        voice:i===1?'female-light':i===2?'bad-preset':'male-calm'}))
   }
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
   const transport = id => (url,init) => {
@@ -86,6 +87,10 @@ try {
   assert.equal(initial.members.filter(m=>m.available).length,20)
   assert.doesNotMatch(JSON.stringify(initial),/private-persona|secret-password|原始名字|account23/)
   const wire = await read('u0')
+  assert.equal(wire.assistantVoice,true)
+  assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u1').voice,'female-light')
+  assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u2').voice,undefined)
+  assert.ok(initial.members.every(m=>!('voice' in m)))
   assert.equal(wire.digitalOffice.seats.length,20)
   assert.equal(wire.digitalOffice.seats.filter(s=>s.floor===1).length,floorCapacity)
   assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
@@ -119,9 +124,14 @@ try {
   const link=new EWork(transport('u0'))
   const engine=new Office(link,await link.attach('u0'))
   const before=engine.snapshot()
+  assert.deepEqual(before.agents.map(a=>a.voice),['male-calm','female-light',undefined])
   assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d32',3]])
   const plan=engine.draft({target:'*',text:'仅供本地验证',mode:'same',version:before.version}).plan
   assert.deepEqual(plan.parts.map(p=>p.agent.id),['u0','u1','u2'])
+  await run("UPDATE yigoutong_assistant_sync SET payload=json_set(payload,'$.voice','male-bright'),revision=revision+1 WHERE user_id='u1'")
+  await engine.refresh()
+  assert.equal(engine.snapshot().version,before.version)
+  assert.equal(engine.present(engine.preview(plan.id)).parts[1].agent.voice,'male-bright')
   const excluded = await new EWork(transport('u4')).attach('u4')
   assert.equal(excluded.agents.some(a=>a.mine),false)
   const restricted=await read('u0')
@@ -129,6 +139,7 @@ try {
 
   assert.doesNotMatch(JSON.stringify(restricted.digitalOffice),/membership|account|private|members|character/)
   const ordinary=await read('u0',false)
+  assert.ok(ordinary.contactAssistants.every(a=>!('voice' in a)))
   assert.equal(ordinary.digitalOffice,undefined)
   assert.ok(ordinary.contactAssistants.some(a=>a.ownerId==='u4'))
   const bad={...restricted,digitalOffice:{...restricted.digitalOffice,seats:[{},{}]}}

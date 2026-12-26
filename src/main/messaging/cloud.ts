@@ -279,6 +279,7 @@ export class MessagingCloud {
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
         (value.assistantAppearance !== undefined && value.assistantAppearance !== true) ||
+        (value.assistantVoice !== undefined && value.assistantVoice !== true) ||
         (value.contactParticipation !== undefined && value.contactParticipation !== true) ||
         (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
         (value.assistantSkillCatalog !== undefined && (!value.assistantCloudSkills || value.assistantSkillCatalog?.instructions !== true ||

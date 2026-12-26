@@ -20,6 +20,50 @@ export function researchWorkbenchRecoveryMode(node) {
  if(/<body\b[^>]*\sdata-readable-content-recovery(?:[=\s>])/i.test(spec.html))return 'readable-content'
  return null
 }
+// Count only verified source gaps. Partial text, custom HTML and missing
+// functionality must remain retryable. Keep only numeric coverage in events.
+export function researchSourceCoverage(spec,receipt){
+ const issues=receipt?.unmetRequirements
+ if(receipt?.deliveryStatus!=='partial'||receipt.recoveryMode!=='incomplete-scope'||
+    !Array.isArray(issues)||issues.length!==1||spec?.type!=='html'||typeof spec.html!=='string')return
+ const issue=/^按(上线|出版)日期可核实 ([1-9]\d?) \/ ([1-9]\d?) 篇，尚缺 ([1-9]\d?) 篇。已保留对应题录和原文链接。$/u.exec(issues[0])
+ if(!issue)return worldBankObservedCoverage(spec,receipt)
+ const online=issue[1]==='上线',observed=Number(issue[2]),total=Number(issue[3])
+ if(total>40||total-observed!==Number(issue[4]))return
+ try{
+  const raw=spec.html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/u)?.[1]
+  if(!raw)return
+  const d=JSON.parse(raw)?.data
+  if(d?.type!=='reports'||!Array.isArray(d.items)||d.items.length!==observed||
+     !Array.isArray(d.sources)||d.sources.length!==1)return
+  const source=d.sources[0],rss=/^ScienceDirect RSS · (\d{4}-\d{3}[\dX])$/u.exec(source.label)
+  if(rss){
+   if(!online||source.url!=='https://rss.sciencedirect.com/publication/science/'+rss[1].replace('-','')||
+      d.asOf!=='线上发表 · 本批可核实 '+observed+' 篇，不足 '+total+' 篇')return
+  }else{
+   const issn=/^Crossref · (\d{4}-\d{3}[\dX])$/u.exec(source.label)?.[1]
+   const url=new URL(source.url),q=url.searchParams
+   if(!issn||url.origin!=='https://api.crossref.org'||url.pathname!=='/works'||!q.get('filter')?.split(',').includes('issn:'+issn)||
+      q.get('rows')!==String(total)||q.get('sort')!==(online?'published-online':'published')||q.get('order')!=='desc')return
+  }
+  const seen=new Set()
+  for(const item of d.items){
+   if(!item?.title?.trim()||!/^\d{4}(?:-\d\d(?:-\d\d)?)?$/u.test(item.date))return
+   const id=item.summary?.split(rss?' · PII ':' · DOI ').at(1)
+   if(!id||seen.has(id.toLowerCase()))return
+   if(rss){
+    if(!/^S[A-Z0-9]{16}$/u.test(id)||!id.startsWith('S'+rss[1].replace('-',''))||
+       item.url!=='https://www.sciencedirect.com/science/article/pii/'+id||
+       new Date(item.date).toISOString().slice(0,10)!==item.date)return
+   }else{
+    const url=new URL(item.url)
+    if(url.origin!=='https://doi.org'||decodeURIComponent(url.pathname.slice(1))!==id)return
+   }
+   seen.add(id.toLowerCase())
+  }
+  return {kind:'articles',observed,total}
+ }catch{return}
+}
 export function isPartialWorkbenchNode(node){return node?.generationStatus==='completed'&&researchWorkbenchRecoveryMode(node)!==null}
 export function publishResearchWorkbenchProgress(target,sessionId,artifacts,active=true,retryAvailable=true) {
  if(!target||typeof sessionId!=='string'||!sessionId)return null
@@ -33,7 +77,7 @@ export function publishResearchWorkbenchProgress(target,sessionId,artifacts,acti
   if(status==='completed'&&!(node.containerSpec&&typeof node.containerSpec==='object'&&typeof node.containerSpec.type==='string'))status='unknown'
   const recoveryMode=status==='completed'?researchWorkbenchRecoveryMode(node):null
   if(recoveryMode)status='partial'
-  const coverage=recoveryMode==='incomplete-scope'?worldBankObservedCoverage(node.containerSpec,node):undefined
+  const coverage=recoveryMode==='incomplete-scope'?researchSourceCoverage(node.containerSpec,node):undefined
   current.set(node.id,{id:node.id,planId:node.workbenchId,status,...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
  }
  const nodes=[...current.values()].sort((a,b)=>a.id.localeCompare(b.id)),prior=cache.get(sessionId)
@@ -77,9 +121,16 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
  const sourceGaps=partialNodes.filter(n=>n.coverage),gaps=sourceGaps.length
  const available=completed+gaps
  const onlyGaps=gaps>0&&available===total
- const gapLabel=sourceGaps.map(n=>n.coverage).reduce((a,c)=>({observed:a.observed+c.observed,total:a.total+c.total}),{observed:0,total:0})
- const gapText=gaps?say(`来源有值 ${gapLabel.observed}/${gapLabel.total} 项，缺 ${gapLabel.total-gapLabel.observed} 项`,`${gapLabel.observed}/${gapLabel.total} observations available, ${gapLabel.total-gapLabel.observed} missing`):''
- const title=onlyGaps?say(`已生成 ${available} 个组件 · 数据有缺项`,`${available} ${available===1?'component':'components'} ready · source data has gaps`):
+ const paperGaps=sourceGaps.filter(n=>n.coverage.kind==='articles').length
+ const gapText=[false,true].map(articles=>{
+  const {observed,total}=sourceGaps.reduce((sum,{coverage:c})=>
+   (c.kind==='articles')===articles?{observed:sum.observed+c.observed,total:sum.total+c.total}:sum,{observed:0,total:0})
+  if(!total)return ''
+  if(articles)return say(`本批可核实 ${observed}/${total} 篇，尚缺 ${total-observed} 篇`,`${observed}/${total} articles verified, ${total-observed} missing`)
+  return say(`来源有值 ${observed}/${total} 项，缺 ${total-observed} 项`,`${observed}/${total} observations available, ${total-observed} missing`)
+ }).filter(Boolean).join(' · ')
+ const title=onlyGaps&&paperGaps===gaps?say(`已生成 ${available} 个组件 · 论文覆盖不全`,`${available} ${available===1?'component':'components'} ready · partial article coverage`):
+  onlyGaps?say(`已生成 ${available} 个组件 · 数据有缺项`,`${available} ${available===1?'component':'components'} ready · source data has gaps`):
   phase==='waiting'?say('等待组件状态','Awaiting component status'):
   phase==='empty'?say('当前画布没有这批组件','These components are not on the current canvas'):
   phase==='unknown'?say('组件状态待确认','Component status needs verification'):
@@ -184,7 +235,7 @@ export function installResearchWorkbenchRetry({eventTarget,sessionId,getArtifact
   const detail=event.detail
   if(!active||detail?.sessionId!==sessionId||detail.handled||!canRetry())return
   if(!Array.isArray(detail.planIds)||!Array.isArray(detail.nodes))return
-  const matches=(node,wanted)=>node?.id===wanted.id&&node.generationTaskId===wanted.taskId&&detail.planIds.includes(node.workbenchId)&&(['failed','interrupted','cancelled'].includes(node.generationStatus)||isPartialWorkbenchNode(node)&&!worldBankObservedCoverage(node.containerSpec,node))
+  const matches=(node,wanted)=>node?.id===wanted.id&&node.generationTaskId===wanted.taskId&&detail.planIds.includes(node.workbenchId)&&(['failed','interrupted','cancelled'].includes(node.generationStatus)||isPartialWorkbenchNode(node)&&!researchSourceCoverage(node.containerSpec,node))
   const jobs=[]
   for(const wanted of detail.nodes){
    if(typeof wanted?.id!=='string'||inFlight.has(wanted.id)||!getArtifacts().some(node=>matches(node,wanted)))continue
@@ -245,7 +296,7 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
   ]}),
   retryError?react_jsx_runtime.jsx('div',{role:'alert',style:{gridColumn:'1 / -1'},children:say('未能启动重试，请在研究看板中再试。','Could not start retry. Try again in the research canvas.')}):null,
   footer&&react_jsx_runtime.jsx('div',{
-   'data-workbench-progress-track':'','data-workbench-progress-motion':motion||undefined,'data-workbench-progress-zero':state.completed===0?'':undefined,
+   'data-workbench-progress-track':'','data-workbench-progress-motion':motion||undefined,'data-workbench-progress-zero':state.available===0?'':undefined,
    role:'progressbar','aria-label':say('组件生成进度','Component generation progress'),'aria-valuemin':0,'aria-valuemax':progressTotal||1,
    'aria-valuenow':progressKnown?state.available:undefined,
    style:{'--workbench-progress-width':(progressTotal?state.available/progressTotal*100:0)+'%'},
@@ -254,15 +305,15 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
  ]})
 }
 
-export function researchWorkbenchRecoveryDefinitions(){return [groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
+export function researchWorkbenchRecoveryDefinitions(){return [groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchSourceCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
 export function researchWorkbenchFeedbackDefinitions(){return researchWorkbenchRecoveryDefinitions()+'\n'+[isPartialWorkbenchNode,publishResearchWorkbenchProgress,publishInactiveResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchProgressState,researchWorkbenchReceiptPlans,researchWorkbenchReceiptAnchors,requestResearchWorkbenchRetry,installResearchWorkbenchRetry,ResearchWorkbenchProgress].map(fn=>fn.toString()).join('\n')}
 export function patchResearchWorkbenchFeedback(source) {
- const marker='/* ework:workbench-feedback:v18 */',ending='/* ework:workbench-feedback:end */'
+ const marker='/* ework:workbench-feedback:v19 */',ending='/* ework:workbench-feedback:end */'
  source=source.replace('\nconst workbenchMeta=planningResponseMetadata(activityNodes);','')
  if(source.includes(marker))return source
  const exact=(before,after)=>{if(source.split(before).length!==2)throw Error('Workbench feedback anchor missing or ambiguous: '+before.slice(0,80));source=source.replace(before,after)}
  const helpers=marker+'\n'+researchWorkbenchFeedbackDefinitions()+'\n'+ending+'\n'
- const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-7]|[1-9]) \*\//)
+ const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-8]|[1-9]) \*\//)
  if(previous>=0){
   // Several later patches append their own helpers before ExecutionStatusGroup.
   // Replace this patch's functions only; never consume those adjacent owners.

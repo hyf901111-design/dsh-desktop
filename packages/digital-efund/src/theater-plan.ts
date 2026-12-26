@@ -15,7 +15,13 @@ export const levelAt = (row: number) => row * rise
 export const rowZ = (row: number) => firstZ + row * rowPitch
 export const rowEdge = (row: number) => rowZ(row) - 1.376
 export const aisleStart = (row: number) => rowZ(row) - 0.814
-export function floorHeight(z: number) {
+// Stations along a row are measured from the centre line of the screen.
+// Apply the same bend to the risers, seat anchors and walking surface.
+const curvature = 0.034
+export const bow = (dx: number) => -curvature * dx * dx
+export const tangent = (dx: number) => Math.atan(2 * curvature * dx)
+export function floorHeight(x: number, worldZ: number) {
+  const z = worldZ - bow(x - stageX)
   const row = Math.min(rows - 1, Math.max(0, Math.floor((z - firstZ + 0.814) / rowPitch)))
   const t = Math.min(1, Math.max(0, (z - rowZ(row) - 0.402) / (rowPitch - 1.216)))
   return levelAt(Math.min(rows - 1, row + t))
@@ -27,10 +33,11 @@ export const auditorium: CinemaSeat[] = []
 const blocks: Block[] = []
 for (let row = 0; row < rows; row++) {
   const z = rowZ(row)
-  const offset = row % 2 ? 0.19 : 0
+  const offset = row % 2 ? 0.105 : 0
   chairX.forEach((dx, column) => {
     const x = stageX + dx + offset
-    const yaw = Math.PI + Math.atan2(x - screen.x, z - screen.z) * 0.39
+    const shift = bow(x - stageX)
+    const yaw = Math.PI + tangent(x - stageX)
     auditorium.push({
       id: 'cinema-' + row + '-' + column,
       row,
@@ -38,9 +45,9 @@ for (let row = 0; row < rows; row++) {
       kind: 'work',
       activity: 'watch',
       x,
-      z,
+      z: z + shift,
       yaw,
-      door: { x, z: aisleStart(row) },
+      door: { x, z: aisleStart(row) + shift },
       turn: Math.PI - yaw,
       seat: 0.503,
     })
@@ -59,8 +66,8 @@ export const landing: Place = {
   kind: 'work',
   activity: 'watch',
   x: stageX + aisleX,
-  z: aisleStart(2),
-  door: { x: stageX + aisleX, z: aisleStart(2) },
+  z: aisleStart(2) + bow(aisleX),
+  door: { x: stageX + aisleX, z: aisleStart(2) + bow(aisleX) },
   yaw: -1.94,
   turn: 0,
   seat: 0,
@@ -73,6 +80,8 @@ export const theaterPlan: FloorPlan = {
   initial: homeDesks.map((p) => p.id),
   byId: new Map<string, Place>(auditorium.map((p) => [p.id, p])),
   clearance(x, z) {
-    return Math.min(obstacleDistance(x, z, blocks, []), z + 2.32, 10.862 - z, 7.285 - Math.abs(x - stageX))
+    const dx = x - stageX
+    const depth = z - bow(dx)
+    return Math.min(obstacleDistance(x, depth, blocks, []), depth + 2.32, 10.862 - depth, 7.285 - Math.abs(dx))
   },
 }

@@ -2300,7 +2300,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const a=common[0],b=common.at(-1),replacement=key('end-common')
       if(a!==0||b!==data.labels.length-1){
         expect(await host.locator('.end-result').innerText()).toContain('缺测')
+        // Check the actual publication gap, when present. A reference
+        // value is not a zero delta or a substitute for the end date.
+        if(data.series.every(s=>!Number.isFinite(s.values.at(-1)))){
+          const fields=host.locator('.end-fields')
+          expect(await fields.innerText()).toContain(data.labels.at(-1))
+          expect(await fields.innerText()).not.toContain('变化')
+          for(const [i,s] of data.series.entries()){
+            const row=key('end-row-'+i)
+            const valid=s.values.filter(Number.isFinite)
+            expect(await row.locator('.end-bar').innerText()).toContain(valid.length+' / '+data.labels.length)
+            expect(await row.locator('.end-samples .reported').count()).toBe(valid.length)
+            expect(Number(await row.locator('.end-reference b').textContent())).toBeCloseTo(valid.at(-1),1)
+            expect(await row.getAttribute('aria-label')).toContain(data.labels.at(-1)+' 年 缺测')
+          }
+          expect(await host.locator('.end-bar').first().isVisible()).toBe(width>500)
+          const nearby=key('end-nearby')
+          const ref=data.series[0].values.findLastIndex(Number.isFinite)
+          expect(await nearby.textContent()).toContain(data.labels[ref])
+          await nearby.click()
+          expect(await selected(key('end-at'))).toBe(data.labels[ref])
+          expect(await selected(end)).toBe(data.labels.at(-1))
+          expect(await selected(first)).toBe(data.labels[0])
+          expect(await key('end-at').evaluate(el=>el.getRootNode().activeElement===el)).toBe(true)
+          expect(await nearby.count()).toBe(0)
+          const plot=key('end-point')
+          await plot.press('Home')
+          expect(await selected(key('end-at'))).toBe(data.labels[0])
+          const box=await plot.boundingBox()
+          await plot.click({position:{x:box.width-3,y:box.height/2}})
+          expect(await selected(key('end-at'))).toBe(data.labels.at(-1))
+          expect(await nearby.count()).toBe(1)
+          await plot.press('ArrowLeft')
+          expect(await selected(key('end-at'))).toBe(data.labels.at(-2))
+          expect(await toolbar()).toEqual(initialToolbar)
+        }
         await replacement.click()
+        expect(await host.locator('.end-reference').count()).toBe(0)
       }
       const expected=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((a,b)=>b.delta-a.delta)
       const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
@@ -2858,6 +2894,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(row).toEqual([t.name,t.code,t.price??null,t.open??null,t.previousClose??null,t.high??null,t.low??null,t.time,t.changePercent??null])
       }
       await headerGroup(host,'.price-bases')
+      if(width>700){
+        for(const [w,h] of [[640,400],[589,275],[574,251],[868,270]]){
+          await page.setViewportSize({width:w,height:h})
+          await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
+            const viewport=grid.getBoundingClientRect(),top=grid.firstElementChild.getBoundingClientRect().bottom
+            const rows=[...grid.querySelectorAll('.move-item')]
+            const visible=rows.filter(row=>{
+              const b=row.getBoundingClientRect()
+              return b.bottom>top+1&&b.top<viewport.bottom-1
+            })
+            const whole=visible.filter(row=>{
+              const b=row.getBoundingClientRect()
+              return b.top>=top-1&&b.bottom<=viewport.bottom+1
+            })
+            const inset=rows.map(row=>row.querySelector('strong').getBoundingClientRect().top-row.getBoundingClientRect().top)
+            const detail=grid.nextElementSibling.getBoundingClientRect()
+            return whole.length>=2&&whole.length===visible.length&&
+              Math.max(...inset)-Math.min(...inset)<1&&detail.bottom<=innerHeight+1
+          })).toBe(true)
+        }
+        await page.setViewportSize({width,height:416})
+      }
       await control('move-base-3').press('End')
       expect(await control('move-base-6').evaluate(el=>el.matches(':focus'))).toBe(true)
       await control('move-base-6').press('Home')
@@ -2881,6 +2939,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }))
         expect(await host.locator('.move-detail').innerText()).toContain(rows[1][7].slice(-8))
         expect((await view()).s).toBe(rows[1][1])
+        const [, ,last,,,high,low]=rows[1]
+        const hasRange=[last,high,low].every(n=>Number.isFinite(n)&&n>0)&&low<high&&last>=low&&last<=high
+        const range=host.locator('.move-range')
+        expect(await range.count()).toBe(Number(hasRange))
+        expect(await range.isVisible()).toBe(hasRange&&width>570)
+        if(await range.isVisible()){
+          const scale=await range.locator('.day-scale').boundingBox()
+          const marker=await range.locator('i').boundingBox()
+          expect(Math.abs(marker.x+marker.width/2-scale.x-scale.width*(last-low)/(high-low))).toBeLessThan(1)
+          const label=await range.getAttribute('aria-label')
+          expect(label).toContain(rows[1][0])
+          expect(label).toContain('日内最低')
+          const day=await range.boundingBox()
+          const facts=await host.locator('.move-facts').boundingBox()
+          const equation=await host.locator('.move-formula').boundingBox()
+          expect(day.x).toBeGreaterThan(facts.x+facts.width)
+          expect(day.x+day.width).toBeLessThan(equation.x)
+        }
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)
         for(const [rank,{i,v}] of list.entries()){
@@ -3060,6 +3136,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }))
         await page.setViewportSize({width:288,height:269})
         await control('move-next').waitFor()
+        await expect.poll(async()=>{
+          const math=await control('move-math').boundingBox()
+          return math.y+math.height
+        }).toBeLessThanOrEqual(269)
         const items=host.locator('.move-item')
         await items.first().click()
         for(let i=1;i<rows.length;i++){
@@ -3541,6 +3621,32 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(begin(text)).toBeUndefined()
     }
     expect(begin(request,tools.slice(1))).toBeUndefined()
+  })
+
+  it.runIf(process.env.EWORK_VERIFY_JOURNAL_PROGRESS)('counts a real partially covered journal and its refresh separately from a failed component',async()=>{
+    const {node,row,plan,sessionId}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_JOURNAL_PROGRESS,'utf8'))
+    const feedback=await import('../scripts/lib/research-workbench-feedback.mjs')
+    const {data}=readTemplateModel(node.containerSpec)
+    expect(data.items.length).toBeGreaterThan(0)
+    expect(data.items.every(x=>x.date&&x.url)).toBe(true)
+    expect(row.lastSuccess).toBeGreaterThan(0)
+    const runtime=Function(feedback.researchWorkbenchFeedbackDefinitions()+'\nreturn {publishResearchWorkbenchProgress,workbenchProgressState}')()
+    for(const api of [feedback,runtime]){
+      const snapshot=api.publishResearchWorkbenchProgress({},sessionId,[node])
+      const available=api.workbenchProgressState([plan],snapshot,false,{rows:[row],ready:true})
+      expect(available).toMatchObject({phase:'partial',available:1,completed:0,partial:1,failed:0,gaps:1})
+      expect(available.title).toContain('已生成 1 个组件')
+      const total=Number(node.unmetRequirements[0].match(/\/ (\d+) 篇/u)[1])
+      expect(available.detail).toContain(data.items.length+'/'+total+' 篇')
+      expect(available.detail).not.toContain('已生成 0')
+      expect(available.refreshDetail).toContain('每天刷新，最近刷新成功')
+      expect(api.workbenchProgressState([plan],snapshot,true).detail).toContain('articles')
+      expect(JSON.stringify(snapshot)).not.toContain(data.items[0].title)
+      expect(JSON.stringify(snapshot)).not.toContain(data.items[0].url)
+      // Incomplete saved evidence must retain the ordinary warning, with no inferred coverage.
+      const {unmetRequirements,...noReceipt}=node
+      expect(api.publishResearchWorkbenchProgress({},sessionId,[noReceipt]).nodes[0].coverage).toBeUndefined()
+    }
   })
 
   it.runIf(process.env.EWORK_VERIFY_PUBLICATION_FEED)('fits the real short online bylines without losing focus, links or the reader choice on resize',async()=>{

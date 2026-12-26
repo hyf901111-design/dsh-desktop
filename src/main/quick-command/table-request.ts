@@ -93,6 +93,18 @@ export function tableControl(raw: string) {
       .replace(/分别(?=改|设|调|加|增|减)/u, '依次')
 }
 
+// Only a full second reading of a spoken header rename can witness the
+// first. Preserve both literal names, the action, the axis marker and
+// every modifier for the live sheet's collision checks.
+export function headerWitness(local: string, hosted?: TableRequest) {
+  if (hosted?.kind !== 'label' || hosted.axis !== 'column' || !hosted.wording ||
+      local.length > 88 || /[\r\n]/u.test(local) || interrupt.test(local)) return
+  const match = /^((?:请你?|麻烦你?|帮我|给我|替我){0,2})[把发](表格[里中]的?(\p{Script=Han}{2,26})[这那]一)[列例](的(?:名字|名称)(?:改为|改成|换成)(\p{Script=Han}{2,28}))$/u
+    .exec(local.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,''))
+  if (match && match[3] === hosted.target && match[5] === hosted.value &&
+      match[1] + '把' + match[2] + '列' + match[4] === hosted.wording) return hosted
+}
+
 // An interrogative can sound like a demonstrative or a verb. Use a
 // closed grammatical slot only to confirm a complete cloud question.
 export function rankWitness(input: string) {

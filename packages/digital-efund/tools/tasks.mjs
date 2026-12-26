@@ -255,9 +255,9 @@ export class Office {
   styled(agent) {
     const current = this.directory.agents.find((a) => a.id === agent.id)
     const appearance = agent.mine && this.localAppearance ? this.localAppearance : current?.appearance
-    if (!current || appearance === agent.appearance) return agent
-    const { appearance: previous, ...identity } = agent
-    return appearance ? { ...identity, appearance } : identity
+    if (!current || (appearance === agent.appearance && agent.voice === current.voice)) return agent
+    const { appearance: previous, voice: oldVoice, ...identity } = agent
+    return { ...identity, ...(appearance && { appearance }), ...(current.voice && { voice: current.voice }) }
   }
   present(job) {
     const item = view(job)

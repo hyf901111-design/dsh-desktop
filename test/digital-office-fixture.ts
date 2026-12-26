@@ -5,7 +5,7 @@ import type { MessagingCloudRoute } from '../src/main/messaging/cloud'
 
 // Synthetic directory, message history and streaming inference. None of
 // these calls can resolve real identities, open a real room or spend quota.
-export function officeFixture(peers: { name: string; owner: string }[] = [], localLook?: (id: string) => unknown,
+export function officeFixture(peers: { name?: string; owner?: string; voice?: string }[] = [], localLook?: (id: string) => unknown,
   storage?: () => DigitalOfficeStore, extraPeer = false) {
   const delivered: string[] = [],
     routes: string[] = [],
@@ -24,6 +24,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
     name: peers[i]?.name ?? ['远舟', '小北', '其他助手','山茶'][i],
     ownerId: id,
     character: ['helen', 'zeus', 'helen','apollo'][i],
+    ...(peers[i]?.voice && { voice:peers[i]?.voice }),
   }))
   const me = { id: 'reader', name: '演练用户' }
   const listeners = new Set<() => void>()

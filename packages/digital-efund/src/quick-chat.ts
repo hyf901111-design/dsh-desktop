@@ -11,6 +11,7 @@ export type Speech = {
   turn: string
   kind: 'hello' | 'waiting' | 'reply' | 'notice' | 'spoken'
   live?: boolean
+  meeting?: boolean
   peer?: string
   words: string
 }
@@ -216,7 +217,7 @@ export class QuickChat {
       // on a reopened muted session and when no local voice is available.
       this.field.title = privateTask || agent.mine
         ? '只交给你的分身，原指令不朗读'
-        : '开启朗读后，分身会读出你发送的消息'
+        : '开启朗读后，分身会依次读出你的发言和收到的回复'
       const choosing = !!error && /[@＠]\s*$/.test(this.field.value)
       this.send.disabled = this.posting.has(target) || choosing || !body.trim() || !!(agent.mine && !privateTask)
       this.send.setAttribute('aria-busy',String(this.posting.has(target)))

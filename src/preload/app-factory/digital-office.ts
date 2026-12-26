@@ -1,4 +1,4 @@
-import { mountVenueSwitch, preferredVenue, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import { mountVenueSwitch, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { OfficeVoice } from './digital-office-voice'
 import { OfficeDrafts, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
@@ -27,6 +27,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   applyTheme(initialTheme)
   document.documentElement.dataset.odysseyVenue = initialVenue
+  if (conversation) document.documentElement.setAttribute('data-venue-home', '')
+  else window.addEventListener('odyssey:venue-home-opened', () => send({ venueHome: true }))
   type Receive = (channel: MessagePort) => void
   let host: MessagePort | undefined
   let listener: Receive | undefined
@@ -54,11 +56,21 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data, ports }) => {
+      if (!conversation && (data === 'venueHome' || data === 'venueResume')) {
+        window.dispatchEvent(new Event(data === 'venueHome' ? 'odyssey:venue-home' : 'odyssey:venue-resume'))
+        return
+      }
+      if (conversation && data?.venueHome === true) {
+        document.documentElement.setAttribute('data-venue-home', '')
+        window.dispatchEvent(new Event('odyssey:venuechange'))
+        return
+      }
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
         return
       }
       if (data?.venue === 'office' || data?.venue === 'mcdonalds' || data?.venue === 'theater') {
+        if (conversation) document.documentElement.removeAttribute('data-venue-home')
         document.documentElement.dataset.odysseyVenue = data.venue
         window.dispatchEvent(new Event('odyssey:venuechange'))
         return
@@ -127,7 +139,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   const { port1, port2 } = new win.MessageChannel()
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
-  frame.title = conversation ? '数字易方达对话' : '数字易方达三维办公区'
+  frame.title = conversation ? '数字易方达对话' : '数字易方达 · 选择场景'
   frame.dataset.digitalOffice = conversation ? 'conversation' : 'scene'
   frame.style.cssText =
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
@@ -354,10 +366,19 @@ export function mountDigitalOffice(
   const scene = sandbox(doc, pages.html, false, connect)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
+  let entered: Venue | undefined
   const venueSwitch = settings
-    ? mountVenueSwitch(doc, settings.topbar, preferredVenue(win), (venue) => {
-        if (active()) scene.port.postMessage({ venue })
-      })
+    ? mountVenueSwitch(
+        doc,
+        settings.topbar,
+        preferredVenue(win),
+        (venue) => { if (active()) scene.port.postMessage({ venue }) },
+        () => {
+          if (!active()) return
+          scene.frame.focus({ preventScroll: true })
+          scene.port.postMessage('venueHome')
+        },
+      )
     : undefined
   const voice = new OfficeVoice(doc,settings?.topbar,active,line => {
     if (active()) scene.port.postMessage({ officeVoice:true, revision, line })
@@ -395,11 +416,22 @@ export function mountDigitalOffice(
   }
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
+    if (data?.venueHome === true) {
+      if (active()) {
+        entered = undefined
+        venueSwitch?.hide()
+        scene.frame.title = '数字易方达 · 选择场景'
+        right?.port.postMessage({ venueHome: true })
+      }
+      return
+    }
     if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater') {
       if (active()) {
-        venueSwitch?.reflect(data.venueReady)
-        scene.frame.title = data.venueReady === 'theater' ? '数字易方达 · 方达剧院' : data.venueReady === 'mcdonalds' ? '数字易方达麦当劳门店' : '数字易方达三维办公区'
-        right?.port.postMessage({ venue: data.venueReady })
+        const venue: Venue = data.venueReady
+        entered = venue
+        venueSwitch?.reflect(venue)
+        scene.frame.title = '数字易方达 · ' + venueNames[venue]
+        right?.port.postMessage({ venue })
       }
       return
     }
@@ -437,12 +469,15 @@ export function mountDigitalOffice(
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted,...snapshot} = result.body
+          const continued = (data.data.action === 'resume' || data.data.action === 'retry') &&
+            Array.isArray(lastSnapshot?.jobs) ? lastSnapshot.jobs.find(job =>
+              (job.officeSession ?? '') === sessionId && job.id === data.data.id) : undefined
           if (!lastSnapshot || lastSnapshot.version !== result.body.version ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
           const self = (result.body.agents as {id: string; mine: boolean}[]).find(agent => agent.mine === true)
           bindSettings(typeof self?.id === 'string' ? self.id : undefined)
-          voice.update(result.body,posted)
+          voice.update(result.body,posted,{attached:data.data.action === 'attach',continued})
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
           result = { ...result, body: { ...result.body, plan } }
@@ -490,15 +525,18 @@ export function mountDigitalOffice(
         if (visible() && data.note) currentDrafts().rememberNote(data.note)
         return
       }
-      if (right && (data?.data?.action === 'close' || data?.data?.action === 'locate' ||
-          (data?.thread?.type === 'click' && data.thread.focusScene)))
+      if (right && visible() && (data?.data?.action === 'close' || data?.data?.action === 'focus' ||
+          data?.data?.action === 'locate' || (data?.thread?.type === 'click' && data.thread.focusScene))) {
+        if (!entered) scene.port.postMessage('venueResume')
         focusFrame(right.frame, scene.frame)
+      }
       if (data?.ready || visible()) a.port1.postMessage(data)
       else if (Number.isSafeInteger(data?.serial))
         b.port1.postMessage({ kind: 'result', serial: data.serial, error: '请展开右侧对话。' })
     }
     announce()
     scene.port.postMessage('link', [a.port2])
+    right.port.postMessage(entered ? { venue: entered } : { venueHome: true })
     right.port.postMessage('link', [b.port2])
   }
   const size = new win.ResizeObserver(announce)
