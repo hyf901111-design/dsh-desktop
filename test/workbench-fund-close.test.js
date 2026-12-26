@@ -229,6 +229,35 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
  expect(user).toContain('仅手动刷新')
 })
 
+const marketPage=process.env.EWORK_VERIFY_FUND_MARKET_PAGE
+it.runIf(marketPage&&creationTrace)('keeps unrelated market pagination out of named ETF rows, planning context and scheduled reads',async()=>{
+ const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence(marketPage)
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {remainingFundReads}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const page=observed.find(o=>o.args.api_name==='fund_daily'&&o.args.params.trade_date)
+ expect(page.response.pagination.possiblyMore).toBe(true)
+ const exact=observed.filter(o=>o!==page)
+ const selected=observedFundClose(request,exact,name,now)
+ expect(selected).toBeDefined()
+ const codes=exact.filter(o=>o.args.api_name==='fund_daily').map(o=>o.args.params.ts_code)
+ expect(page.response.records.some(r=>codes.includes(r.ts_code))).toBe(false)
+ const prefix=observed.slice(0,observed.indexOf(page)+1)
+ expect(remainingFundReads(request,prefix,name,now)?.codes).toEqual(codes)
+ expect(observedFundClose(request,prefix,name,now)).toBeUndefined()
+ for(const row of exact)expect(observedFundClose(request,observed.filter(o=>o!==row),name,now)).toBeUndefined()
+ expect(observedFundClose(request,observed,name,now)).toEqual(selected)
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const original=JSON.stringify(events)
+ const plan=fundPlanningContext({messages},schemas,request,{reader,catalog,now,reads,observed,events,messageId})
+ expect(plan.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ const result=JSON.stringify(plan.messages)
+ expect(result).toContain('unrelated-page')
+ expect(result).not.toContain(page.response.records[0].ts_code)
+ expect(JSON.stringify(events)).toBe(original)
+})
+
 const secondReceipt=process.env.EWORK_VERIFY_ROLLING_CLOSE
 it.runIf(secondReceipt&&creationTrace)('keeps the actual fund denomination and trading date independent of model commentary',async()=>{
  const {observed,request,now,reader,events,reads,messageId}=await closingEvidence(secondReceipt)

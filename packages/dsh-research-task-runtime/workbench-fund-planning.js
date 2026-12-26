@@ -55,7 +55,7 @@ function planRead(request,tools,raw,reader,remaining,catalog){
   if(daily){
    params.ts_code=one(codes)
    apis.push('fund_daily')
-   guide.push('对 '+codes.join('、')+' 逐只并行读取 fund_daily，各一次，params 另填 ts_code，不填 exchange。')
+   guide.push('对 '+codes.join('、')+' 逐只并行读取 fund_daily，各一次。每次都带一个 ts_code 和起止日期，不用全市场的 trade_date，不填 exchange。')
   }
   const required=apis.length===1?Object.keys(params):['start_date','end_date']
   offers.push({...reader,description:'核实交易日及基金收盘记录。'+apis.map(api=>api+' 的 fields="'+fields[api]+'"').join('。'),
@@ -99,6 +99,8 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  return projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
   const receipt=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
   if(!receipt||!isDeepStrictEqual(receipt.response,response))return
+  if(args.api_name==='fund_daily'&&args.params?.trade_date)
+   return {source:args.api_name,excluded:'unrelated-page'}
   return {source:args.api_name??args.source,verified:args.params?.ts_code??response.records.length,
    session:view.artifact.asOf,binding:view.id}
  })
