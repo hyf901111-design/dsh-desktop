@@ -1,15 +1,13 @@
 import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
-import type { Task } from '../../../packages/digital-efund/src/collaboration'
-import { memberName } from '../../../packages/digital-efund/tools/address.mjs'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { GroupReview, GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -65,27 +63,29 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       revision,
     })
   }, true)
-  // Scene actions need a trusted gesture. The host can also authorize a
-  // single, exact reply plan when its own group composer was clicked.
-  let approval: string | undefined
-  let single: Pick<GroupReview,'id'|'recipient'> | undefined
-  function approve(action: string) {
-    approval = action
-    setTimeout(() => { approval = undefined }, 0)
+  // One physical click or Enter authorizes a single action. Bind a post to
+  // the exact draft on screen. Completing an @ or composing text never posts.
+  let gesture: { action: string; text?: string } | undefined
+  function authorize(action: string, text?: string) {
+    const token = { action, text }
+    gesture = token
+    setTimeout(() => { if (gesture === token) gesture = undefined }, 0)
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
-    const button = event.target.closest<HTMLButtonElement>('#panel[data-confirm] button, #meeting-actions button')
+    const button = event.target.closest<HTMLButtonElement>('#composer #send, #meeting-actions button')
     if (!button || button.disabled) return
-    if (button.id === 'speak') approve('feedback')
-    else if (button.dataset.act === 'confirm') approve('send')
-    else if (button.dataset.act === 'suggest') approve('suggest')
-    else if (button.dataset.command) approve(button.dataset.command)
+    if (button.id === 'send') authorize('post', document.querySelector<HTMLTextAreaElement>('#composer #message')?.value)
+    else if (button.id === 'speak') authorize('feedback')
+    else if (button.dataset.command) authorize(button.dataset.command)
   }, true)
   if (!conversation) document.addEventListener('keydown', event => {
-    if (!event.isTrusted || event.isComposing || event.shiftKey || event.repeat || event.key !== 'Enter' ||
-        !(event.target instanceof Element) || !event.target.matches('#meeting-actions #opinion')) return
-    approve('feedback')
+    if (!event.isTrusted || event.isComposing || event.keyCode === 229 || event.shiftKey || event.repeat ||
+        event.key !== 'Enter' || !(event.target instanceof HTMLTextAreaElement)) return
+    if (event.target.matches('#composer #message') && !document.querySelector('#quick-mentions:not([hidden])'))
+      authorize('post', event.target.value)
+    else if (event.target.matches('#meeting-actions #opinion') && !document.querySelector('#mentions:not([hidden])'))
+      authorize('feedback')
   }, true)
   function receive(event: MessageEvent) {
     if (!event.isTrusted || event.source !== parent || event.data !== nonce || event.ports.length !== 1) return
@@ -105,18 +105,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         return
       }
       if (data?.groupEdit && data.revision === revision) {
-        window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
-        return
-      }
-      if (data?.groupConfirm && data.revision === revision) {
-        single = data.groupConfirm
+        if (data.groupEdit.submit) authorize('post', data.groupEdit.text)
         try {
-          window.dispatchEvent(new CustomEvent('odyssey:office-confirm', { detail: data.groupConfirm.id }))
-        } finally { single = undefined }
-        return
-      }
-      if (data?.groupReveal && data.revision === revision) {
-        window.dispatchEvent(new CustomEvent('odyssey:office-reveal', { detail: data.groupReveal }))
+          window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
+        } finally { gesture = undefined }
         return
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
@@ -161,12 +153,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         resolve(result)
       })
       const command = data as Record<string, unknown>
-      const reviewing = (!!approval && approval === command.action) || (!!single &&
-        command.action === 'send' && command.id === single.id && Array.isArray(command.members) &&
-        command.members.length === 1 && command.members[0] === single.recipient &&
-        !command.allowHelp && !command.approveMeeting && !command.auto && !command.briefs)
-      if (reviewing) { approval = undefined; single = undefined }
-      send({ id, data, revision, reviewing })
+      const authorized = !!gesture && gesture.action === command.action &&
+        (command.action !== 'post' || (typeof gesture.text === 'string' && gesture.text === command.text))
+      if (authorized) gesture = undefined
+      send({ id, data, revision, authorized })
     })
   const remember = (target: string, text: string, members?: string[]) => send({ localDraft: { target, text, members }, revision })
   const groupStatus = (status: GroupStatus) => send({ groupStatus: status, revision })
@@ -453,8 +443,6 @@ export function mountDigitalOffice(
   let right: ReturnType<typeof sandbox> | undefined
   let composer: ReturnType<typeof mountOfficeComposer> | undefined
   let status: GroupStatus | undefined
-  let proposed: string | undefined
-  let review: GroupReview | undefined
   const style = doc.createElement('style')
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
@@ -495,44 +483,16 @@ export function mountDigitalOffice(
       session: sessionId, text: snapshot ? currentDrafts().groupText() : '', dark: workspaceColorScheme(doc) === 'dark',
       inVenue: !!entered, agents: snapshot ? snapshot.agents as Identity[] : [],
       status: snapshot && status?.version === snapshot.version ? status : undefined,
-      review: snapshot && review?.version === snapshot.version ? review : undefined,
     })
   }
   function editGroup(scope: string, version: string, text: string, submit: boolean) {
     if (!active() || !entered || scope !== sessionId || lastSnapshot?.venue !== entered || version !== lastSnapshot.version ||
         status?.phase === 'busy' || text.length > 7600 || panel?.dataset.researchActive !== 'true') return
     const drafts = currentDrafts()
-    if (submit && (drafts.groupText() !== text || status?.phase !== 'ready')) return
-    proposed = submit ? text.trim() : undefined
-    review = undefined
+    if (submit && (!composer?.visible() || drafts.groupText() !== text || status?.phase !== 'ready')) return
     if (!submit) drafts.write('@broadcast', text)
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
-  }
-  function canReviewHere() {
-    return active() && !!entered && entered === lastSnapshot?.venue &&
-      panel?.dataset.researchActive === 'true' && composer?.visible()
-  }
-  function confirmGroup(item: GroupReview) {
-    if (!canReviewHere() || review !== item || status?.phase !== 'review' || item.version !== status.version ||
-        item.version !== lastSnapshot?.version || item.text !== currentDrafts().groupText().trim()) return
-    review = undefined
-    scene.port.postMessage({ groupConfirm: { id:item.id, recipient:item.recipient }, revision })
-  }
-  function revealGroup() {
-    // Collapsing the pane must never strand a pending message.
-    if (review && active()) scene.port.postMessage({ groupReveal:review.id, revision })
-    proposed = undefined
-    review = undefined
-  }
-  function reviewFor(plan: Task): GroupReview | undefined {
-    if (!canReviewHere() || !proposed || plan.text !== proposed || proposed !== currentDrafts().groupText().trim() ||
-        plan.source !== 'broadcast' || plan.target !== '*' || plan.mode !== 'same' || plan.parts.length !== 1 ||
-        (plan.intent !== 'broadcast' && plan.intent !== 'mention') || plan.auto || plan.helper || plan.help) return
-    const roster = lastSnapshot!.agents as Identity[]
-    const person = roster.find(agent => !agent.mine && agent.id === plan.parts[0]?.agent.id)
-    if (!person || !status || status.version !== lastSnapshot?.version) return
-    return { id: plan.id, recipient: person.id, name: memberName(person, roster), text:proposed, version: status.version }
   }
   const scene = sandbox(doc, pages.html, false, mountTab, !!theater)
   // Keep both existing documents, their drafts and the active task connected.
@@ -596,7 +556,6 @@ export function mountDigitalOffice(
       if (active()) {
         leaveLibrary()
         projection?.reset()
-        revealGroup()
         entered = undefined
         voice.clear()
         publishHistory()
@@ -643,7 +602,6 @@ export function mountDigitalOffice(
     if (data?.groupStatus) {
       if (active() && data.groupStatus.version === lastSnapshot?.version) {
         status = data.groupStatus
-        if (status?.phase === 'ready') review = undefined
         renderComposer()
       }
       return
@@ -672,27 +630,33 @@ export function mountDigitalOffice(
       if (!disposed) scene.port.postMessage({id: data.id, result: active() && rev === revision && entered === 'theater' ? result : closed})
       return
     }
-    // The office engine validates a whisper against a single named
-    // recipient and the exact text. Bulk and meeting actions stay here.
-    const needsConfirmation = ['send', 'feedback', 'advance', 'retry', 'suggest', 'summarize', 'stop', 'resume'].includes(data.data.action)
+    const { action, text, version, fromVenue } = data.data
     const scope = sessionId
     const attempt = revision
     const drafts = currentDrafts()
-    let result: OfficeReply = !active() || (data.data.action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(data.data.action)
+    const needsGesture = ['post', 'feedback', 'advance', 'retry', 'summarize', 'stop', 'resume'].includes(action)
+    const legacy = ['plan', 'send', 'whisper', 'suggest'].includes(action)
+    const invalidPost = action === 'post' && (typeof text !== 'string' || !text.trim() ||
+      text !== drafts.groupText() || fromVenue !== entered || lastSnapshot?.venue !== entered || version !== lastSnapshot?.version)
+    // The scene can supply message text, never an audience, extra permissions
+    // or a task prepared elsewhere. Resolve routing in the authenticated host.
+    const command = action === 'post'
+      ? { action, text, version, fromVenue: entered, officeSession: scope }
+      : { ...data.data, officeSession: scope, switching: attempt > 0 && !lastSnapshot }
+    let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
+        ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(action)
       ? closed
-      : needsConfirmation && (!data.reviewing || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight)
-        ? { status: 409, body: { error: '请在场景中确认此操作。' } }
-        : await request({ ...data.data, officeSession: scope, switching: attempt > 0 && !lastSnapshot }).catch(() => unavailable)
-    if (result.status === 200 && (data.data.action === 'send' || data.data.action === 'whisper'))
-      drafts.sent(result.body, data.data.id)
+      : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
+        ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
+        : await request(command).catch(() => unavailable)
+    const receipt = result.body.posted as { id?: string } | undefined
+    if (action === 'post' && result.status === 200 && receipt?.id) drafts.sent(result.body, receipt.id)
     if (attempt !== revision) {
       if (!disposed) scene.port.postMessage({ id: data.id, result: closed })
       return
     }
     if (active()) {
       if (result.status === 401 || result.body.expired) {
-        proposed = review = undefined
         lastSnapshot = undefined
         status = undefined
         history = { lines: [] }
@@ -708,7 +672,6 @@ export function mountDigitalOffice(
             // Invalidate pending IPC, approvals and speech from the old scene
             // before returning the first snapshot for the new one.
             voice.clear()
-            proposed = review = undefined
             status = undefined
             lastSnapshot = undefined
             history = { lines:[] }
@@ -728,13 +691,8 @@ export function mountDigitalOffice(
           bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
             typeof self?.id === 'string' ? self.id : undefined)
           if (entered === result.body.venue) voice.update(result.body,posted,{attached,continued})
-        } else if (result.body.plan) {
-          const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
-          review = reviewFor(plan as Task)
-          result = { ...result, body: { ...result.body, plan, inlineReview: !!review } }
         }
       }
-      if (data.data.action === 'plan') proposed = undefined
     }
     if (!disposed) scene.port.postMessage({ id: data.id, result: active() ? result : closed })
   }
@@ -744,7 +702,6 @@ export function mountDigitalOffice(
     catalog?.reset()
     voice.clear()
     projection?.reset()
-    proposed = review = undefined
     sessionId = id
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
@@ -757,7 +714,6 @@ export function mountDigitalOffice(
     show()
   }
   function detach() {
-    revealGroup()
     composer?.dispose()
     composer = undefined
     right?.dispose()
@@ -781,7 +737,7 @@ export function mountDigitalOffice(
       // A tab replacement may clone stale DOM without its React bindings.
       panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office]').forEach(el => el.remove())
       panel.append(right.frame)
-      composer = settings?.composer?.(panel, editGroup, confirmGroup, revealGroup)
+      composer = settings?.composer?.(panel, editGroup)
       renderComposer()
     }
   }

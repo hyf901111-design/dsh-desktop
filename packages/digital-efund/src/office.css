@@ -1615,9 +1615,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 #seat-preview { font-size:12px; color:var(--compose-muted); }
 
 
-/* Keep the only visible composer next to the scene it acts on. Reviews
-   and meeting comments use the client's muted surfaces in both themes. */
-#panel[data-confirm],
+/* Keep meeting comments next to the scene in both themes. */
 #meeting-actions {
   font: 400 13px/1.5 var(--ui-font);
   color: var(--glass-text);
@@ -1628,39 +1626,8 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   box-shadow: inset 0 0 0 1px var(--glass-rim), 0 0 0 1px var(--glass-border), 0 6px 24px #0b162a18;
   --gold: var(--compose-fg);
 }
-#panel[data-confirm] {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  gap: 3px 12px;
-  max-height: min(410px, calc(100dvh - 88px));
-  scrollbar-color: var(--glass-border) transparent;
-}
-#panel[data-confirm] :is(header,footer) {
-  position: static;
-  border: none;
-  padding: 0;
-  margin: 0;
-  min-height: 0;
-  background: transparent;
-}
-#panel[data-confirm] header { grid-area: 1/1; }
-#panel[data-confirm] header strong { font: 550 14px/21px var(--ui-font); }
-#panel[data-confirm] footer { grid-area: 1/2/3/3; gap: 6px; }
-#panel[data-confirm] :is(.plan, .delegate-help, .error) { grid-column: 1 / -1; margin: 5px 0 0; }
-#panel[data-confirm] .plan { border: 0; padding: 0; }
-#panel[data-confirm] .plan summary {
-  cursor: pointer;
-  color: var(--glass-text);
-  font-size: 13px;
-  padding: 7px 0 2px;
-}
-#panel[data-confirm] .plan summary span + span { margin-left: 10px; }
-#panel[data-confirm] .plan-faces svg { width: 23px; height: 23px; margin-inline: 3px; vertical-align: middle; }
-#panel[data-confirm] .delegate-help, #panel[data-confirm] .options label { display:flex; align-items:center; gap:6px; }
-#panel[data-confirm] .delegate-help small { margin-left: 8px; font-size: 12px; color: var(--glass-muted); }
-#panel[data-confirm] .scope { grid-area: 2/1; font-size: 12px; margin: 0; }
-#panel[data-confirm] :is(.scope,.muted), #meeting-actions #audience { color: var(--glass-muted); }
-#panel[data-confirm] button, #meeting-actions button:not([role="option"]) {
+#meeting-actions #audience { color: var(--glass-muted); }
+#meeting-actions button:not([role="option"]) {
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -1670,19 +1637,18 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   font: 500 13px/19px var(--ui-font);
   white-space: nowrap;
 }
-#panel[data-confirm] button:enabled:hover, #meeting-actions button:enabled:hover { background: var(--compose-hover); text-decoration: none; }
-#panel[data-confirm] button.primary, #meeting-actions #speak {
+#meeting-actions button:enabled:hover { background: var(--compose-hover); text-decoration: none; }
+#meeting-actions #speak {
   color: var(--compose-icon);
   background: var(--compose-fg);
   padding-inline: 14px;
 }
-#panel[data-confirm] button.primary:enabled:hover, #meeting-actions #speak:enabled:hover { opacity: .86; }
-#panel[data-confirm] :is(.error, .caution), #meeting-actions :is(.error, #feedback-error) {
+#meeting-actions #speak:enabled:hover { opacity: .86; }
+#meeting-actions :is(.error, #feedback-error) {
   font-size: 12px;
   color: light-dark(#b4382a, #ffad98);
 }
 #meeting-actions { position: relative; }
-#dock:has(#panel[data-confirm]:not([hidden])) #meeting-actions:has(#feedback[hidden]) { display: none; }
 #dock:has(#meeting-actions:not([hidden]) #feedback:not([hidden])) :is(#composer, #quick-notice) { display: none; }
 #meeting-actions:has(#feedback[hidden]) { margin-bottom: 8px; }
 #meeting-actions .meeting-bar, #meeting-actions .feedback-tools {
@@ -1715,18 +1681,15 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   border-top: 1px solid var(--glass-border);
   color: var(--glass-text);
 }
-#panel[data-confirm] .brief, #meeting-actions .allocation textarea {
+#meeting-actions .allocation textarea {
   color: var(--glass-text);
   background: var(--compose-hover);
   border: 1px solid transparent;
 }
-#panel[data-confirm] .brief:focus, #meeting-actions .allocation textarea:focus {
+#meeting-actions .allocation textarea:focus {
   background: transparent;
   border-color: var(--glass-muted);
 }
 @media (max-width: 550px) {
-  #panel[data-confirm] { display: flex; flex-direction: column; gap: 6px; }
-  #panel[data-confirm] footer { order: 5; margin-top: 6px; }
-  #panel[data-confirm] .delegate-help small { display:block; margin-left:0; }
   #meeting-actions .meeting-bar strong { font-size:12px; }
 }

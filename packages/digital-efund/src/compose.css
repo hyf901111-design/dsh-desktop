@@ -116,9 +116,6 @@ input,
 .send:enabled:active {
   transform: translateY(1px);
 }
-.send[data-review] svg {
-  transform: rotate(90deg);
-}
 .send svg {
   stroke: currentColor;
   fill: none;

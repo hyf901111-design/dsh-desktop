@@ -32,8 +32,8 @@ export class QuickChat {
     private office: () => Office | undefined,
     private drafts: Map<string, string>,
     private publish: () => void,
-    private composerState: () => 'ready' | 'busy' | 'review',
-    private preview: () => Promise<void>,
+    private composerState: () => 'ready' | 'busy',
+    private post: () => Promise<void>,
     signal: AbortSignal,
   ) {
     this.mentions = new Mentions(signal,true)
@@ -51,11 +51,12 @@ export class QuickChat {
       this.publish()
     }, {signal})
     this.field.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey) return
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey) return
       e.preventDefault()
+      if (e.repeat || !e.isTrusted) return
       void this.submit()
     }, {signal})
-    this.send.addEventListener('click', () => void this.submit(), {signal})
+    this.send.addEventListener('click', event => { if (event.isTrusted) void this.submit() }, {signal})
   }
 
   get key() {
@@ -150,7 +151,6 @@ export class QuickChat {
     this.field.readOnly = !author
     this.selected = undefined
     this.notice.hidden = true
-    this.send.toggleAttribute('data-review', state === 'review')
     if (!author || !office) {
       this.send.removeAttribute('aria-busy')
       this.send.title = ''
@@ -169,10 +169,10 @@ export class QuickChat {
     this.field.setAttribute('aria-label','以我的数字分身发言')
     this.field.title = privateTask ? '只交给你的分身，原指令不朗读' : '输入 @ 指定回应的分身'
     const busy = state === 'busy' || !!this.posting
-    this.send.disabled = state === 'review' ? false : busy || !!error || !body.trim()
+    this.send.disabled = busy || !!error || !body.trim()
     this.send.setAttribute('aria-busy',String(state === 'busy'))
-    this.send.title = state === 'review' ? '核对后发送' : busy ? '正在处理，请稍候' :
-      this.failure || error || (privateTask ? '核对私下委派' : ids.length ? '请指定成员回应' : '发送消息')
+    this.send.title = busy ? '正在处理，请稍候' :
+      this.failure || error || (privateTask ? '交给自己的分身' : '发送消息')
     this.send.setAttribute('aria-label',this.send.title)
     if (this.failure) this.showProblem(this.failure)
     else if (error && !/[@＠]\s*$/u.test(this.field.value) && !this.mentions.visible) this.showProblem(error)
@@ -199,18 +199,12 @@ export class QuickChat {
       this.save(id, '')
       this.focus()
     }
-    this.notice.replaceChildren('有一条私聊草稿，可带入当前对话后再确认发送。', button)
+    this.notice.replaceChildren('有一条私聊草稿，带入输入框后可继续编辑。', button)
     this.notice.hidden = false
   }
 
   private async submit(focus = true) {
     const state = this.composerState()
-    if (state === 'review') {
-      const button = document.querySelector<HTMLButtonElement>('#panel [data-act="confirm"]')
-      if (button) focusControl(button)
-      else desktop?.showPane()
-      return
-    }
     if (state === 'busy' || !this.key || this.send.disabled || this.posting || !this.field.value.trim()) return
     const ticket = Symbol()
     this.posting = ticket
@@ -220,7 +214,7 @@ export class QuickChat {
     if (focus) this.focus()
     this.mentions.hide()
     try {
-      await this.preview()
+      await this.post()
     } catch (err) {
       if (this.posting === ticket) this.failure = err instanceof Error ? err.message : '发送失败，请重试。'
     } finally {

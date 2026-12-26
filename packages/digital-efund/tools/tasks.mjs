@@ -368,7 +368,7 @@ export class Office {
       })
     await this.reloading
   }
-  draft({ text, target, mode, version, auto, members, officeSession, source }) {
+  compose({ text, target, mode, version, auto, members, officeSession, source }) {
     ensure(officeSession === undefined || (typeof officeSession === 'string' &&
       /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(officeSession)), '应用会话标识无效。')
     ensure(!this.closed && version === this.version, '成员已变化，请刷新后重新选择。', 409)
@@ -407,7 +407,7 @@ export class Office {
       meeting = split && mode === 'meeting'
     ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')
     const briefs = split ? briefsFor(routing?.body ?? text, agents.length, undefined, agents) : []
-    const job = {
+    return {
       id: randomUUID(),
       created: Date.now(),
       officeSession,
@@ -426,7 +426,7 @@ export class Office {
       mode: routing?.intent === 'notice' ? 'notice' : meeting ? 'meeting' : split ? 'split' : 'same',
       round: meeting ? 'discussion' : undefined,
       // @A @B in ordinary chat asks for two replies, not a third model
-      // turn. A user may still opt into a summary on the confirmed send.
+      // turn. Only a collaboration needs an automatic summary.
       auto: team && agents.length > 1 && auto === true && (split || routing?.intent !== 'mention'),
       version,
       parts: agents.map((agent, i) => ({
@@ -436,7 +436,10 @@ export class Office {
         status: 'queued',
       })),
     }
-    // A pending preview has no side effects, and cannot be replayed indefinitely.
+  }
+  draft(data) {
+    const job = this.compose(data)
+    // Standalone planning only. The desktop composer never parks a preview.
     for (const [key, plan] of this.pending) if (job.created - plan.created > 300000) this.pending.delete(key)
     if (this.pending.size >= 10) this.pending.delete(this.pending.keys().next().value)
     this.pending.set(job.id, job)
@@ -499,7 +502,7 @@ export class Office {
     const origin = this.venue
     const recheck = async () => {
       await this.refresh()
-      ensure(this.venue === origin, '场景已切换，请重新确认。', 409)
+      ensure(this.venue === origin, '场景已切换，请回到原场景重试。', 409)
     }
     let posted
     switch (data.action) {
@@ -579,20 +582,29 @@ export class Office {
         )
         return this.command({ action: 'send', id: plan.id, officeSession: plan.officeSession })
       }
+      case 'post':
       case 'send': {
-        if (this.jobs.some((job) => job.id === data.id)) break
-        const plan = this.preview(data.id)
+        const direct = data.action === 'post'
+        if (!direct && this.jobs.some((job) => job.id === data.id)) break
+        // Direct messages are resolved from the visible text and authenticated
+        // roster. No renderer-provided options can widen the audience or add
+        // a generated brief. Both paths share the same delivery checks below.
+        const plan = direct ? this.compose({
+          text: data.text, version: data.version, officeSession: data.officeSession,
+          target: '*', source: 'broadcast', mode: 'auto', auto: true,
+        }) : this.preview(data.id)
+        const options = direct ? { allowHelp: plan.help === true } : data
         // Never let a second scope replace the one shown before approval.
         ensure(
-          data.members === undefined ||
-            (Array.isArray(data.members) &&
-              data.members.length === plan.parts.length &&
-              plan.parts.every((p, i) => data.members[i] === p.agent.id)),
+          options.members === undefined ||
+            (Array.isArray(options.members) &&
+              options.members.length === plan.parts.length &&
+              plan.parts.every((p, i) => options.members[i] === p.agent.id)),
           '协作范围已变化，请重新预览。',
           409,
         )
-        ensure(plan.mode !== 'meeting' || data.approveMeeting === true, '请先确认会议范围和要点共享。')
-        const edits = data.briefs
+        ensure(direct || plan.mode !== 'meeting' || options.approveMeeting === true, '请先确认会议范围和要点共享。')
+        const edits = options.briefs
         if (edits !== undefined) {
           ensure(
             ['split','meeting'].includes(plan.mode) &&
@@ -609,10 +621,10 @@ export class Office {
           )
         }
         await recheck()
-        if (this.jobs.some((job) => job.id === data.id)) break
+        if (this.jobs.some((job) => job.id === plan.id)) break
         ensure(
-          !this.closed && plan.version === this.version && this.pending.has(plan.id),
-          '组织名单已变化，请刷新后重新确认。',
+          !this.closed && plan.version === this.version && (direct || this.pending.has(plan.id)),
+          '组织名单已变化，请刷新后重试。',
           409,
         )
         if (plan.mode === 'meeting')
@@ -643,14 +655,14 @@ export class Office {
           this.jobs.splice(i, 1)
         }
         if (edits) plan.parts.forEach((p, i) => (p.brief = edits[i].text.trim()))
-        if (typeof data.auto === 'boolean')
-          plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
+        if (typeof options.auto === 'boolean')
+          plan.auto = plan.target === '*' && plan.parts.length > 1 && options.auto
         if (plan.intent === 'delegate') {
-          // A suggestion only becomes permission on the specific confirmed
-          // preview. No generated text can add a recipient or enable sharing.
-          ensure(!plan.helper || !data.allowHelp || this.directory.officeThreads !== false,
+          // Only the original instruction can opt into bounded assistance.
+          // Generated text cannot add a recipient or enable sharing.
+          ensure(!plan.helper || !options.allowHelp || this.directory.officeThreads !== false,
             '消息服务尚未支持场景隔离，请取消同事协助。', 409)
-          plan.help = !!plan.helper && data.allowHelp === true
+          plan.help = !!plan.helper && options.allowHelp === true
           if (!plan.help) { plan.helper = undefined; plan.consult = false }
         }
         plan.autoReport = plan.auto

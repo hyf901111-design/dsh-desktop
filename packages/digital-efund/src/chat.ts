@@ -44,7 +44,6 @@ type Action = { action: string; [key: string]: unknown }
 type ClientResult = State & {
   session?: string
   plan?: Task
-  inlineReview?: boolean
   unchanged?: boolean
   suggestions?: string[]
   unsent?: [string, string][]
@@ -168,7 +167,6 @@ export function mountChat(
     floor = 1,
     view: View = 'closed',
     draft: Task | undefined
-  let inlineReview = false
   let busy = false,
     refreshing = false,
     error = '',
@@ -181,11 +179,12 @@ export function mountChat(
         () => state,
         messages,
         updateStage,
-        () => busy ? 'busy' : view === 'preview' ? 'review' : 'ready',
+        () => busy ? 'busy' : 'ready',
         async () => {
+          if (!state || busy) return
           if (view !== 'closed') close()
           to = all
-          await prepare('auto',true,undefined,'broadcast')
+          await act({action: 'post', text: sceneInput.value, version: state.version}, 'chat', true)
         },
         signal,
       )
@@ -251,7 +250,7 @@ export function mountChat(
     send.disabled = busy || view === 'preview' || !input.value.trim()
     const action =
       view === 'preview'
-        ? '请在上方确认发送'
+        ? '正在编辑任务'
         : selected
           ? '预览消息'
           : '预览任务'
@@ -454,7 +453,6 @@ export function mountChat(
     updateComposer()
   }
   function close() {
-    inlineReview = false
     panel.hidden = true
     panel.replaceChildren()
     view = 'closed'
@@ -470,16 +468,11 @@ export function mountChat(
     `<button type="button" class="${cls}" data-act="${action}">${text}</button>`
   function draw(bottom = false) {
     if (view === 'closed') return
-    if (desktop && view !== 'preview') {
+    if (desktop) {
       // No history is rendered over the 3D scene. The resident transcript
       // already contains every sent message in this session.
       if (error) quick?.problem(error)
       close()
-      return
-    }
-    if (inlineReview && !error && draft) {
-      panel.hidden = true
-      panel.replaceChildren()
       return
     }
     const scroll = panel.scrollTop
@@ -515,7 +508,7 @@ export function mountChat(
         .join('')
       const floors = occupiedFloors(state.agents)
       const team = desktop ? '' : `<button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>`
-      html = `${reviewing ? '<small class="review-help">在场景中起草复核消息，确认后再发送。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
+      html = `${reviewing ? '<small class="review-help">选择复核人后可继续编辑消息。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
       ${team}
       ${!desktop && floors.length > 1 ? `<div class="row"><span class="muted">第 ${floor} 层</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
       <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}${reviewing ? '<p class="muted" data-empty hidden>没有匹配的成员</p>' : ''}</div>
@@ -528,16 +521,10 @@ export function mountChat(
       const single = draft.target !== all
       title = single
         ? '发送给 ' + esc(selected && displayName(selected))
-        : (draft.subset ? '小组协作 · ' : '确认协作 · ') + draft.parts.length + ' 位'
+        : (draft.subset ? '小组协作 · ' : '协作 · ') + draft.parts.length + ' 位'
       const delegated = draft.intent === 'delegate'
       const notice = draft.intent === 'notice'
       const broadcast = !!draft.audience
-      const action = draft.mode === 'meeting' ? '参会' : draft.mode === 'split' ? '分工' : '回应'
-      if (desktop) title = delegated ? '交给我的分身' : notice ? '发送消息' :
-        draft.mode === 'meeting' ? '与 ' + draft.parts.length + ' 位成员开会' :
-        draft.mode === 'split' ? '分配给 ' + draft.parts.length + ' 位成员' :
-        draft.parts.length === 1 ? '请' + esc(displayName(draft.parts[0]!.agent)) + '回应' :
-        '请 ' + draft.parts.length + ' 位成员回应'
       if (!desktop && !single && count > 2) tools = button('pick', '选择成员')
       const shared = draft.parts.some((p) => !p.agent.mine)
       const meeting = draft.mode === 'meeting'
@@ -561,18 +548,7 @@ export function mountChat(
       const options = group
         ? `<div class="row options">${draft.mode !== 'same' ? button('suggest', '用 EWork 拟分工') : ''}<label><input id="auto" type="checkbox" ${draft.auto ? 'checked' : ''}>${addressed ? '收到回复后自动汇总' : '自动汇总成果'}</label></div>`
         : ''
-      const recipients = draft.subset
-        ? draft.parts.slice(0, 6).map(p => '<span class="audience-name">' +
-          esc(displayName(p.agent)) + '</span>').join('、') +
-          (draft.parts.length > 6 ? '等 ' + draft.parts.length + ' 位' : '')
-        : '<span class="plan-faces" aria-hidden="true">' +
-          draft.parts.slice(0, 3).map(p => portrait(p.agent)).join('') +
-          (draft.parts.length > 3 ? '<small>+' + (draft.parts.length - 3) + '</small>' : '') + '</span>'
-      const missingBrief = draft.mode !== 'same' && draft.parts.some((p) => !p.brief.trim())
-      const plan =
-        desktop && group
-          ? `<details class="plan${draft.subset ? ' subgroup' : ''}" data-ref="plan-${esc(draft.mode)}" ${missingBrief ? 'open' : ''}><summary><span>${draft.mode === 'same' ? '查看收件人' : '查看或调整分工'}</span><span class="muted clip">${recipients}</span></summary>${options}<ul>${rows}</ul></details>`
-          : `${options}<ul>${rows}</ul>`
+      const plan = options + '<ul>' + rows + '</ul>'
       const helper = draft.helper
       const help = delegated && helper
         ? '<label class="delegate-help"><input type="checkbox" id="help" '+(draft.help ? 'checked' : '')+'>' +
@@ -588,10 +564,10 @@ export function mountChat(
         : notice ? '只记入本次会话，无需回复。'
         : scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
       const label = delegated ? '交给分身' : notice ? '发布通知' : meeting ? '开会并共享要点' :
-        broadcast ? '发送' : (single || draft.parts.length === 1) ? '确认发送' : '发送给 ' + draft.parts.length + ' 位'
-      html = `${desktop ? '' : '<div class="me selectable">' + esc(draft.text) + '</div>'}
+        broadcast ? '发送' : (single || draft.parts.length === 1) ? '发送' : '发送给 ' + draft.parts.length + ' 位'
+      html = `<div class="me selectable">${esc(draft.text)}</div>
       ${rail}
-      ${notice || (desktop && !group) ? '' : plan}
+      ${notice ? '' : plan}
       ${help}
       <p class="muted scope">${disclosure}</p>
       <footer>${button('edit', '返回修改')}${button('confirm', label, 'primary')}</footer>`
@@ -607,7 +583,6 @@ export function mountChat(
     if (view === 'chat') markRead()
     else updateComposer()
     panel.dataset.view = picking ? 'pick' : view
-    panel.toggleAttribute('data-confirm', !!desktop)
     const dismiss = desktop ? '' : '<button type="button" class="close" data-act="close" aria-label="返回协作">×</button>'
     panel.innerHTML = `<header><strong class="clip">${title}</strong>${tools}${dismiss}</header>${error ? '<p class="error" role="alert">' + esc(error) + '</p>' : ''}${html}`
     panel.dataset.recipient = selected ? displayName(selected) : groupLabel()
@@ -759,7 +734,7 @@ export function mountChat(
     busy = true
     const life = generation
     const target = to
-    const source = data.action === 'plan' ? data.source : draft?.source
+    const source = data.action === 'post' ? 'broadcast' : data.action === 'plan' ? data.source : draft?.source
     const key = draftKey(source)
     const original = draftText(source)
     if (quick) quick.render()
@@ -774,7 +749,6 @@ export function mountChat(
       if (result.plan && (original !== draftText(source) || target !== to || (key && quick?.key !== key))) return
       if (result.plan) {
         draft = result.plan
-        inlineReview = desktop !== undefined && !!result.inlineReview
         for (const { agent } of draft.parts) agent.name = state?.agents.find(a => a.id === agent.id)?.name ?? agent.name
         if (draft.target === all && !desktop) {
           const nextIds = draft.subset ? draft.parts.map((p) => p.agent.id) : undefined
@@ -804,7 +778,7 @@ export function mountChat(
           originalBriefs.set(plan.text + '\n' + p.agent.id, { text: p.brief, manual: false })
         })
       } else apply(result)
-      if (data.action === 'send') {
+      if (data.action === 'post' || data.action === 'send') {
         originalBriefs.clear()
         if (key) quick?.submitted(key,original)
         if (!key && target === to && input.value === original) {
@@ -818,7 +792,7 @@ export function mountChat(
         }
         if (!key && messages.get(target) === original) messages.delete(target)
       }
-      if (data.action === 'send' && (data.approveMeeting === true || (desktop && target === all)) && target === to) {
+      if (data.action === 'post' || (data.action === 'send' && data.approveMeeting === true && target === to)) {
         close()
         input.blur()
         return
@@ -827,7 +801,7 @@ export function mountChat(
     } catch (e) {
       if (life !== generation && state) return
       error = e instanceof Error ? e.message : '暂时无法连接 EWork。'
-      if (inlineReview) {
+      if (data.action === 'post') {
         quick?.problem(error)
         close()
         return
@@ -1153,30 +1127,10 @@ export function mountChat(
     { signal },
   )
   if (quick) {
-    // Editing a request invalidates a proposed delivery, including when
-    // editing mentions or composing with an IME.
-    sceneInput.addEventListener('input', () => {
-      if (view === 'preview' && !busy) close()
-    }, { signal })
-    window.addEventListener('odyssey:office-confirm', event => {
-      if (!inlineReview || busy || view !== 'preview' || !draft || draft.id !== (event as CustomEvent).detail ||
-          draft.source !== 'broadcast' || draft.mode !== 'same' || draft.parts.length !== 1 ||
-          document.documentElement.hasAttribute('data-venue-home')) return
-      void confirmPlan()
-    }, { signal })
-    window.addEventListener('odyssey:office-reveal', event => {
-      if (!inlineReview || view !== 'preview' || draft?.id !== (event as CustomEvent).detail) return
-      inlineReview = false
-      draw()
-    }, { signal })
     window.addEventListener('odyssey:office-edit', event => {
       const edit = (event as CustomEvent<import('../../../src/shared/digital-office').GroupEdit>).detail
       if (!state || busy || !edit || edit.version !== state.version || typeof edit.text !== 'string' ||
           !state.agents.some(person => person.mine) || document.documentElement.hasAttribute('data-venue-home')) return
-      if (view === 'preview') {
-        if (edit.submit || draft?.source !== 'broadcast') return
-        close()
-      }
       quick.editGroup(edit.text, edit.submit)
     }, { signal })
   } else node('send').addEventListener(

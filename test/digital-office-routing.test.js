@@ -71,8 +71,51 @@ async function start(){
     expect(r.status,JSON.stringify(r.body.error)).toBe(200)
   }
   const latest=async ()=>(await lab.request({action:'status'})).body.jobs.at(-1)
-  return {...lab,plan,send,latest}
+  const post=(text,options={})=>lab.request({action:'post',text,version,fromVenue:'office',...options})
+  return {...lab,plan,send,latest,post}
 }
+it('posts the visible text in one request and ignores renderer delivery overrides',async()=>{
+  const lab=await start()
+  const text='@翎风 请说明'
+  const result=await lab.post(text,{members:['u0','u1'],source:'self',target:'u0',mode:'meeting',
+    approveMeeting:true,auto:true,briefs:[{text:'不要发送此内容'}]})
+  expect(result.status).toBe(200)
+  expect(result.body.plan).toBeUndefined()
+  expect(result.body.posted).toMatchObject({text})
+  expect(await lab.latest()).toMatchObject({id:result.body.posted.id,intent:'mention',mode:'same',
+    auto:false,parts:[{agent:{id:'u1'}}]})
+  await expect.poll(()=>lab.delivered).toEqual(['请说明'])
+  expect(lab.hosted).toHaveLength(0)
+})
+it('leaves no task behind on invalid mentions or when a venue or participant changed before delivery',async()=>{
+  const lab=await start()
+  expect((await lab.post('@未知 你好')).status).toBeGreaterThanOrEqual(400)
+  expect((await lab.post('@小岚')).status).toBeGreaterThanOrEqual(400)
+  expect((await lab.post('早上好',{fromVenue:'library'})).status).toBe(409)
+  lab.people[0].organizationIds=['outside']
+  expect((await lab.post('@小岚 早上好')).status).toBe(409)
+  expect(await lab.latest()).toBeUndefined()
+  expect(lab.delivered).toEqual([])
+  expect(lab.hosted).toHaveLength(0)
+})
+it('keeps a private assignment unspoken and prevents a caller from adding another recipient',async()=>{
+  const lab=await start()
+  const result=await lab.post('@自己 帮我归纳今天的想法',{allowHelp:true,members:['reader','u0']})
+  expect(result.status).toBe(200)
+  expect(result.body.posted.text).toBe('')
+  expect(await lab.latest()).toMatchObject({intent:'delegate',help:false,parts:[{agent:{id:'reader'}}]})
+  await expect.poll(()=>lab.hosted.length).toBe(1)
+  expect(lab.delivered).toEqual([])
+})
+it('does not start an extra model turn for public notices or ordinary multi-mentions',async()=>{
+  const lab=await start()
+  expect((await lab.post('明天下午两点开会，无需回复')).status).toBe(200)
+  expect(await lab.latest()).toMatchObject({intent:'notice',parts:[]})
+  expect((await lab.post('@小岚 @翎风 每人一句话。',{auto:true})).status).toBe(200)
+  expect(await lab.latest()).toMatchObject({intent:'mention',auto:false})
+  await expect.poll(()=>lab.delivered).toEqual(['每人一句话。','每人一句话。'])
+  expect(lab.hosted).toHaveLength(0)
+})
 it('does not spend on a notice, draft, duplicate approval, or selector',async()=>{
   const lab=await start()
   const note=await lab.plan('仅通知，明天调休')
