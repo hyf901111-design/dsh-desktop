@@ -153,7 +153,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         if(e.source===document.querySelector('#preview').contentWindow&&e.data?.type==='sherlock-source-request')window.lastRelease=e.data.url
       }))
       for(const [i,url] of data.rowLinks.entries()){
-        await host.getByRole('link').nth(i).click()
+        const link=host.getByRole('link').nth(i)
+        expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(24)
+        await link.click()
         await expect.poll(()=>page.evaluate(()=>window.lastRelease)).toBe(url)
       }
       const ages=data.rows.map(r=>r[3])
@@ -1154,6 +1156,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await page.setViewportSize({width,height:416})
     })
   },45000)
+
+  // Feed both original, published corporate-action receipts through the
+  // renderer. In particular, the OS appearance and the canvas can differ.
+  it.runIf(process.env.EWORK_VERIFY_ACTION_RECEIPTS)('aligns the calendar, event column and visible count across board and desktop themes',async()=>{
+    const receipts=JSON.parse(process.env.EWORK_VERIFY_ACTION_RECEIPTS).map(p=>JSON.parse(readFileSync(p,'utf8')))
+    expect(receipts.map(a=>a.variant).sort()).toEqual(['dividends','stock-splits'])
+    for(const data of receipts){
+      expect(data.sources.every(s=>new URL(s.url).protocol==='https:')).toBe(true)
+      const dates=data.events.map(r=>r[data.variant==='dividends'?'exDate':'date']).sort()
+      expect(dates[0]).not.toBe(dates.at(-1))
+      const output=acceptArtifactOutput(JSON.stringify(data))
+      await verify({data,output},async(f,_,width,page)=>{
+        const appearance=width>540?'dark':'light'
+        await page.evaluate(colorScheme=>{
+          document.querySelector('#preview').contentWindow.postMessage({type:'sherlock-theme',colorScheme},'*')
+        },appearance)
+        await f.locator('html[data-sherlock-theme="'+appearance+'"]').waitFor({state:'attached'})
+        const from=f.locator('[data-action-from]'),period=f.locator('[data-action-period]')
+        expect(await from.evaluate(n=>getComputedStyle(n).colorScheme)).toBe(appearance==='dark'?'light':'dark')
+        const count=f.locator('[data-action-count]')
+        expect(await count.textContent()).toBe(dates.length+' 条')
+        const check=async()=>{
+          const layout=await f.locator('.corporate-actions').evaluate(el=>{
+            const get=s=>el.querySelector(s)
+            const edge=s=>get(s).getBoundingClientRect().right
+            const left=s=>{
+              const r=document.createRange()
+              r.selectNodeContents(get(s).firstChild)
+              return r.getBoundingClientRect().left
+            }
+            return [
+              left('[data-action-order]')-left('[data-action-item]:not([hidden]) .action-day'),
+              edge('.action-legend span:last-child')-edge('[data-action-item]:not([hidden]) .action-amount'),
+              edge('[data-action-count]')-edge('.action-scope'),
+              document.body.scrollWidth-innerWidth
+            ]
+          })
+          layout.forEach(n=>expect(Math.abs(n)).toBeLessThanOrEqual(1))
+        }
+        await check()
+        await page.setViewportSize({width:220,height:456})
+        await period.waitFor({state:'visible'})
+        await check()
+        await period.click()
+        await from.fill(dates.at(-1))
+        const n=dates.filter(d=>d===dates.at(-1)).length
+        expect(await count.textContent()).toBe(n+' / '+dates.length+' 条')
+        await period.click()
+        expect(await f.locator('[data-applied-dates]').isVisible()).toBe(true)
+        await check()
+        await f.locator('[data-action-reset]').click()
+        expect(await count.textContent()).toBe(dates.length+' 条')
+        await check()
+      })
+    }
+  },60000)
 
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('keeps the filing date and unabridged amounts usable at narrow statement widths',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))

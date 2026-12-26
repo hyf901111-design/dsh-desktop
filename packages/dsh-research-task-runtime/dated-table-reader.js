@@ -393,7 +393,7 @@ const style=`
  .release .sub{display:block;font-size:11px;margin-top:1px}
  .heading span:nth-child(n+3),.published,.age{text-align:right;white-space:nowrap}
  .over .age,.over .age .sub{color:var(--neg)}
- .tag{color:var(--ink);text-decoration:none;justify-self:start;padding-block:4px}
+ .tag{color:var(--ink);text-decoration:none;justify-self:start;padding-block:5px}
  .tag:hover{text-decoration:underline;text-underline-offset:3px}
  .tag .arrow{margin-left:3px}
  .progress,.scale{display:none}
@@ -429,7 +429,7 @@ const style=`
   .repo .sub,.published .sub{display:inline-block}
   .published{grid-row:2;grid-column:1;text-align:left;font-size:11px;color:var(--quiet)}
   .published .sub{margin-left:5px}
-  .tag{grid-row:1;grid-column:2;justify-self:end;padding-block:2px}
+  .tag{grid-row:1;grid-column:2;justify-self:end}
   .age{grid-row:2;grid-column:2;font-size:12px}
   .age .sub:not(:empty){display:inline-block;margin-left:6px}
  }

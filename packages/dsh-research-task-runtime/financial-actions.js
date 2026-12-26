@@ -136,7 +136,7 @@ function actionRuntime(){
   period.setAttribute('aria-label',period.textContent+'，'+period.title)
   start.setAttribute('aria-invalid',String(invalid));end.setAttribute('aria-invalid',String(invalid))
   reset.disabled=!(company.value||status.value||start.value||end.value||search.value||!descending)
-  count.textContent=visible.length+' / '+rows.length+' 条'
+  count.textContent=(visible.length===rows.length?'':visible.length+' / ')+rows.length+' 条'
   empty.hidden=visible.length>0
   empty.textContent=invalid?'开始日期不能晚于结束日期':rows.length?'没有符合条件的来源事件':root.dataset.emptyReason
   select(selected)
@@ -245,12 +245,18 @@ body .action-filters select{width:auto!important;max-width:min(165px,52cqw)!impo
 body .action-filters .action-search{display:flex;align-items:center;gap:6px;min-width:0;max-width:352px;flex:1 1 184px}
 body .action-filters input[type=search]{flex:1 1 115px!important;width:100%!important;max-width:unset!important}
 body .action-filters button{padding:3px 8px!important;flex:none}
-body .action-scope{display:flex;align-items:baseline;gap:10px;justify-content:space-between;font-size:12px;overflow-wrap:anywhere;font-weight:600}
-body .action-scope [data-action-count]{flex:none;color:var(--sherlock-muted);font-weight:400}
+/* Keep the count anchored even when a folded range needs its own line. */
+body .action-scope{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 8px;font-size:12px;overflow-wrap:anywhere;font-weight:600}
+body .action-scope>span:first-child{text-wrap:balance}
+body .action-scope [data-action-count]{grid-column:2;grid-row:1;white-space:nowrap;color:var(--sherlock-muted);font-weight:400}
+@container actions (max-width:240px){
+ body .action-scope{font-size:11.5px;column-gap:6px}
+ body .action-scope [data-action-count]{font-size:11px}
+}
 body .action-legend,body .corporate-actions button[data-action-item]{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.25fr);align-items:center;gap:6px}
 body .action-legend{border-bottom:1px solid var(--sherlock-border);padding:0 5px;color:var(--sherlock-muted);font-size:11px}
 body .action-legend span:last-child,body .action-amount{text-align:right}
-body .action-legend button{padding:0!important;width:max-content;max-width:100%;min-height:25px!important;background:none!important;color:inherit!important;border:0!important;font-size:11px!important}
+body .corporate-actions .action-legend [data-action-order]{padding:0!important;text-align:left!important;justify-content:flex-start!important;width:max-content;max-width:100%;min-height:25px!important;background:none!important;color:inherit!important;border:0!important;font-size:11px!important}
 body .action-legend button::after{content:attr(data-direction);margin-left:4px}
 body .corporate-actions button[data-action-item]{border-radius:0!important;text-align:left!important;box-sizing:border-box!important;padding:8px 5px!important;width:100%!important;min-height:42px!important;height:auto!important;line-height:18px!important;white-space:normal!important;color:var(--sherlock-text)!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--sherlock-border)!important;font-weight:400!important;font-variant-numeric:tabular-nums;font-size:12px!important}
 body .corporate-actions button[data-action-item]:hover{background:var(--sherlock-control-bg)!important}
@@ -288,7 +294,7 @@ body .corporate-actions [data-action-readout] dt{color:var(--sherlock-muted);fon
 body .corporate-actions [data-action-readout] dd{margin:0;font-size:12px}
 body .corporate-actions .corporate-action-table-wrap{height:auto!important;min-height:0!important}
 /* Repeat a range only while its date fields are folded away. */
-body .action-scope [data-applied-dates]{display:none;font-size:11px;color:var(--sherlock-muted);font-weight:400;margin-left:auto}
+body .action-scope [data-applied-dates]{display:none;grid-column:1/-1;grid-row:2;font-size:11px;color:var(--sherlock-muted);font-weight:400}
 @container actions (max-width:485px){
  body .corporate-actions:not([data-show-dates]) [data-applied-dates]:not([hidden]){display:inline}
 }
@@ -301,12 +307,10 @@ body #actionDates label:hover input::-webkit-calendar-picker-indicator{opacity:1
 body #actionDates input:focus+b{display:none}
 body #actionDates input:not(:focus){color:transparent!important;-webkit-text-fill-color:transparent!important}
 body #actionDates input:not(:focus)::-webkit-datetime-edit{opacity:0}
-body .action-scope:has([data-applied-dates]:not([hidden])){flex-wrap:wrap;row-gap:2px}
 @container actions (max-width:320px){
  body .corporate-actions [data-action-readout]{padding-inline:6px}
  body .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:9px}
  body .corporate-actions [data-action-readout] dd{font-size:11.5px}
- body .action-scope [data-applied-dates]{order:2;flex:1 0 100%}
 }
 @container actions (min-width:321px) and (max-width:455px){
  body .action-legend,body .corporate-actions button[data-action-item]{grid-template-columns:1fr 1.05fr 1.46fr}

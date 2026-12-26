@@ -109,6 +109,9 @@ body .financial-statements tr[data-statement-row][aria-selected=true] td:first-c
   box-shadow:inset 2px 0 var(--sherlock-control-primary)!important;color:var(--sherlock-control-primary)!important
 }
 body .financial-statements [data-statement-readout]:not(:empty){max-height:216px}
+/* Native calendar icons follow the board even if the desktop uses the
+   other appearance. Only override the host when a board theme is set. */
+:root[data-workbench-control-theme=light] body .financial-profile input[type=date]{color-scheme:light!important}
 :root[data-workbench-control-theme=dark] body .financial-profile input[type=date]{color-scheme:dark!important}
 @media(min-width:541px) and (max-width:780px){
   /* Prefer room for unabridged amounts. A long subject may still wrap
