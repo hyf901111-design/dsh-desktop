@@ -127,7 +127,7 @@ function Editor({data, area, edit, onToast, venue, parent}) {
         <div className="office-scope">
           {!office && <label><input type="radio" name="scope" checked={inherited} onChange={inherit}/>跟随办公室</label>}
           <label><input type="radio" name="scope" checked={all} onChange={() => edit({...area,mode:'all',members:[]})}/>{office ? '全部可用成员' : '全部可用'}</label>
-          <label><input type="radio" name="scope" checked={!all && !inherited} onChange={() => selectMembers(available)}/>指定成员</label>
+          <label><input type="radio" name="scope" checked={!all && !inherited} onChange={() => selectMembers([...byMember.keys()])}/>指定成员</label>
         </div>
         <p className="office-help">{inherited ? '名单随办公室更新，固定座位仅在本场景生效。勾选或取消勾选会切换为指定名单。' :
           all ? '新开放的主智能体也会自动加入。取消勾选任一成员即改为指定名单。' :
