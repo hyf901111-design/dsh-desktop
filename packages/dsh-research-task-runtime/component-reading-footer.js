@@ -321,6 +321,21 @@ export function refineComponentReadingFooter(html){
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
       table.querySelector('colgroup'))return
+   // The column handles mirror body padding into header variables. On
+   // a resize they can still carry the compact insets of the previous
+   // width. Measure the actual unpaged cells before reserving space
+   // for the sort arrows, otherwise a two-character year can wrap.
+   const first=table.tBodies[0]?.querySelector('tr:not([hidden])')
+   if(table.hasAttribute('data-workbench-table-columns')&&first?.cells.length===fields.length){
+    const insets=Array.from(first.cells,cell=>{
+     const style=getComputedStyle(cell)
+     return [style.paddingLeft,style.paddingRight]
+    })
+    fields.forEach((h,i)=>{
+     h.style.setProperty('--workbench-column-padding-left',insets[i][0])
+     h.style.setProperty('--workbench-column-padding-right',insets[i][1])
+    })
+   }
    if(table.scrollWidth<=width+2){fits=true;return}
    if(!forecast&&(hasSymbols||table.scrollWidth-width<=fields.length*6)){
     pane.setAttribute('data-reader-compact','')
@@ -483,6 +498,33 @@ export function refineComponentReadingFooter(html){
     }
    }
   }
+  // Separate a run of raw amounts from ratios and disclosure metadata.
+  // Associate separators with the field itself, so column paging, sorting
+  // and resizing do not move the rule onto an unrelated value.
+  const gridRows=table.tBodies[0]?.rows
+  const boundary=(i,kind)=>{
+   if(i<1||i>=fields.length||!gridRows||gridRows.length>2000)return
+   fields[i].dataset.readingGroup=kind
+   for(const row of gridRows){
+    if(row.cells.length===fields.length)row.cells[i].dataset.readingGroup=kind
+   }
+  }
+  if(hasSymbols){
+   boundary(symbol,'key')
+   boundary(name,'caption')
+  }else if(fields.length>=6&&/^(?:公司|企业|证券|名称|简称|股票|股票名称|证券简称|公司名称)$/u.test(headings[0])){
+   const normalized=headings.map(label=>label.normalize('NFKC').replace(/\s/gu,''))
+   const group=label=>/\((?:亿|万|千)?元\)$/u.test(label)?'amount':
+    /\((?:%|百分点)\)$/u.test(label)?'rate':'meta'
+   const categories=normalized.map(group)
+   if(categories.filter(g=>g==='amount').length>=2){
+    for(let i=1;i<fields.length;i++){
+     const kind=categories[i]
+     if(kind!==categories[i-1])boundary(i,'measure')
+     else if(kind==='amount'&&/利润|营业收入|现金流|资产|负债/u.test(normalized[i]))boundary(i,'dense')
+    }
+   }
+  }
   const periodColumn=()=>Number(table.dataset.readingPeriod??(datesFirst?0:-1))
   const bands=()=>{
    const period=periodColumn()
@@ -565,12 +607,13 @@ export function refineComponentReadingFooter(html){
   // The initial reveal may precede this reader. Preserve the row index
   // on resize without snapping trackpad scrolling or changing columns.
   let rowGeometry='',rowPitch=0
-  const fitRows=()=>{
-   const area=pane.clientHeight-(table.tHead?.offsetHeight||0)
+  const fitRows=available=>{
+   const heading=table.tHead?.offsetHeight||0
+   const area=pane.clientHeight-heading
    if(area<=0||!pane.clientWidth)return
    const rows=table.querySelectorAll('tbody tr:not([hidden])')
    const custom=!!table.querySelector('colgroup')
-   const geometry=[pane.clientWidth,area,rows.length,custom,pane.hasAttribute('data-reader-context')].join('/')
+   const geometry=[pane.clientWidth,area,available,rows.length,custom,pane.hasAttribute('data-reader-context')].join('/')
    if(geometry===rowGeometry)return
    rowGeometry=geometry
    const before=pane.scrollTop,previous=rowPitch
@@ -582,12 +625,16 @@ export function refineComponentReadingFooter(html){
    // A narrow forecast stacks day and local time. These are still
    // uniform rows, even though they need two lines plus padding.
    if(!natural||natural>(table.hasAttribute('data-forecast-table')||pane.hasAttribute('data-reader-context')?44:34))return
-   const count=Math.floor(area/natural)
-   if(count<4||count>=rows.length||area/count>natural+5)return
+   // Use surplus height for comfortable row spacing on a complete
+   // page. Keep manual widths and short ledgers at their natural size.
+   const room=available-heading
+   const complete=rows.length>=8&&room>=natural*rows.length
+   const count=complete?rows.length:Math.floor(area/natural)
+   if(count<4||!complete&&(count>=rows.length||area/count>natural+5))return
    for(const row of rows)if(row.offsetHeight!==natural)return
    const prior=previous||natural
    const index=Math.round(before/prior)
-   rowPitch=area/count
+   rowPitch=complete?Math.min(natural+6,Math.floor(room/count*32)/32):area/count
    if(rowPitch>natural){
     pane.dataset.readerNatural=String(natural)
     pane.style.setProperty('--reader-row-height',rowPitch+'px')
@@ -635,7 +682,12 @@ export function refineComponentReadingFooter(html){
    }
    const space=spare+pane.clientHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)-
     Math.max(0,body.scrollHeight-body.clientHeight)
-   const free=space-table.offsetHeight
+   // Use natural, unpadded rows to decide if the inspector fits.
+   // Otherwise its own expansion can change the next pass's decision.
+   const natural=Number(pane.dataset.readerNatural)
+   const reserved=natural&&rowPitch>natural?(table.tHead?.offsetHeight||0)+
+    table.querySelectorAll('tbody tr:not([hidden])').length*natural:table.offsetHeight
+   const free=space-reserved
    if(!userSelected){
     // Never shrink the visible row set just to fit an automatic disclosure.
     const open=!!grid.children.length&&free>=(overflow?80:92)
@@ -643,7 +695,7 @@ export function refineComponentReadingFooter(html){
     const room=Math.max(0,Math.floor(free-1))
     grid.style.maxHeight=open?Math.min(cap,room)+'px':''
    }else grid.style.maxHeight=Math.min(cap,Math.max(54,Math.floor(space-minimum-2)))+'px'
-   fitRows()
+   fitRows(Math.floor(space-(details.open?details.offsetHeight-summary.offsetHeight:0)))
    // On a resize or row change, reveal the record associated with the
    // readout below the sticky headers. Ordinary scrolling remains free
    // and the user's horizontal column group does not change.
@@ -876,7 +928,15 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"] .market-table-wrap table:not([data-forecast-table]) th[data-column-align="right"]>button[data-column]::after{
      order:-1;flex-shrink:0;margin:0 3px 0 0!important
     }
-    body[data-sherlock-market="table"] .market-table-wrap [data-reading-measure]{box-shadow:inset 1px 0 var(--sherlock-border)}
+    body[data-sherlock-market="table"] .market-table-wrap [data-reading-measure],
+    body[data-sherlock-market="table"] .market-table-wrap [data-reading-group=measure]{box-shadow:inset 1px 0 var(--sherlock-border)}
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-compact] td:is([data-reading-group=dense],[data-reading-group=key],[data-reading-group=caption]){
+     box-shadow:inset 1px 0 color-mix(in srgb,var(--sherlock-border) 58%,transparent)
+    }
+    /* Long names wrap inside their own column, never into a price. */
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) tbody td[data-reading-group=caption]:not(:first-child){
+      white-space:normal!important;text-wrap:balance;overflow-wrap:anywhere!important;line-height:16px!important
+    }
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-repeat]:not([aria-selected=true]):not(:hover)>td:first-child{color:color-mix(in srgb,var(--sherlock-muted) 80%,currentColor)}
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-break]{--session-rule:color-mix(in srgb,var(--sherlock-muted) 32%,var(--sherlock-border))}
     body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--session-rule),var(--session-rule))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
@@ -891,6 +951,11 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"]:has(>[data-row-reader]){overflow-y:auto!important}
     body[data-sherlock-market="table"]>.market-table-wrap:has(~ [data-row-reader]){flex-grow:0!important;min-height:var(--reader-minimum,0px)!important}
     body[data-sherlock-market="table"]>details[data-row-reader]{margin-block-end:auto!important;max-height:none!important}
+    body[data-sherlock-market="table"][data-period-view=source]>details[data-row-reader]{margin-block-end:0!important}
+    body[data-period-view=source]:has(>[data-dated-reader=daily-quotes])>[data-component-body]{
+     border-top:1px solid var(--sherlock-border);padding-top:7px;color:var(--sherlock-muted)!important;
+     font:11px/17px var(--sherlock-font-sans)!important
+    }
     body[data-sherlock-market="table"]>.market-table-wrap th:has(>button[data-column]){padding-block:0!important}
     body[data-sherlock-market="table"]>.market-table-wrap th>button[data-column]{min-height:28px!important;vertical-align:middle!important}
     /* In a very narrow card the range is also available from the

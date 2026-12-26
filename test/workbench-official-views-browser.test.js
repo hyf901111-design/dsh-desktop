@@ -324,6 +324,20 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await expect.poll(()=>summary.textContent()).toBe(key[0]+' · '+key[year])
       expect(await amount.textContent()).toBe(key[revenue])
       expect(await amount.locator('.filing-triad').first().evaluate(el=>getComputedStyle(el,'::before').content)).toBe('","')
+      // A narrow table can inherit insets measured on a previously
+      // compact table. Check the actual text line boxes after each return.
+      for(const w of [931,312,931,312]){
+        await page.setViewportSize({width:w,height:565})
+        await settle()
+        await expect.poll(()=>pane.evaluate((el,i)=>{
+          const th=el.querySelector('thead tr').cells[i]
+          const td=el.querySelector('tbody tr:not([hidden])').cells[i]
+          const range=document.createRange()
+          range.selectNodeContents(th.querySelector('button'))
+          return [getComputedStyle(th).paddingRight===getComputedStyle(td).paddingRight,
+            [...range.getClientRects()].filter(r=>r.width).length]
+        },year)).toEqual([true,1])
+      }
       for(const w of [312,230,600]){
         await page.setViewportSize({width:w,height:515})
         await settle()
@@ -1117,6 +1131,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const pages=f.locator('.terminal-table-pagination select').last()
         const perDay=rows.filter(row=>row[0]===days[0]).length
         expect(Number(await size.inputValue())%perDay).toBe(0)
+        // Return across the compact threshold without changing the user's view.
+        for(const x of [931,1180,948,935,931,1140]){
+          await page.setViewportSize({width:x,height:x===1140?568:790})
+          const result=await pane.evaluate(async p=>{
+            const frames=[]
+            for(let step=0;step<9;step++){
+              await new Promise(requestAnimationFrame)
+              const rows=p.querySelectorAll('tbody tr:not([hidden])')
+              const last=rows[rows.length-1]
+              frames.push([p.clientWidth,p.offsetHeight,last?.offsetHeight,
+                last?.getBoundingClientRect().bottom,document.body.scrollHeight])
+            }
+            const row=p.querySelector('tbody tr:not([hidden])')
+            return [new Set(frames.slice(-4).map(String)).size,p.clientWidth>0,
+              p.scrollWidth<=p.clientWidth+1,document.body.scrollHeight<=innerHeight+1,
+              row.offsetHeight-(Number(p.dataset.readerNatural)||row.offsetHeight)]
+          })
+          expect(result.slice(0,4),'at '+x).toEqual([1,true,true,true])
+          if(x===931&&Number(await size.inputValue())===18){
+            expect(result[4]).toBeGreaterThan(0)
+            expect(result[4]).toBeLessThanOrEqual(6)
+          }
+        }
         const price=columns.findIndex(h=>/^(?:开盘|收盘)价/u.test(h))
         const activity=columns.findIndex(h=>/^成交[量额]/u.test(h))
         const visible=pane.locator('tbody tr:not([hidden])')
@@ -1134,6 +1171,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const groups=await pane.locator('tbody tr:not([hidden])').first().evaluate(r=>[...r.cells].flatMap((cell,i)=>
           getComputedStyle(cell).boxShadow.includes('inset')?[i]:[]))
         expect(groups).toEqual([price,activity])
+        expect(await pane.locator('thead [data-reading-group]').evaluateAll(head=>head.map(c=>
+          [c.dataset.readingGroup,c.cellIndex]))).toEqual([['key',1],['caption',2]])
         const offsets=await pane.locator('thead th').evaluateAll(head=>head.flatMap(h=>{
           if(h.dataset.columnAlign!=='right')return []
           const b=h.querySelector('button')
@@ -1204,6 +1243,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await tabs.last().press('ArrowLeft')
         await check(original[0])
         expect(await host.locator('.quote[aria-pressed=true] .code').textContent()).toBe(original[1])
+        await tabs.last().click()
+        for(const x of [216,222,312]){
+          await page.setViewportSize({width:x,height:534})
+          await expect.poll(()=>pane.evaluate(p=>p.hasAttribute('data-reader-sets'))).toBe(true)
+          const names=pane.locator('tbody tr:not([hidden]) td[data-reading-group=caption]')
+          expect(await names.count()).toEqual(await visible.count())
+          await expect.poll(()=>names.evaluateAll(nodes=>Math.max(...nodes.map(n=>n.scrollWidth-n.clientWidth)))).toBeLessThanOrEqual(1)
+        }
       })
     }
   },60000)

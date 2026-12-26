@@ -221,13 +221,18 @@ function mount({day,code,name,amount,change,close,unit,rawFirst},style){
   let raw=false
   if(rawFirst&&width>=minimum-1){
    body.dataset.periodView='source'
-   // A paged table retains the width of *all* its old pages while
-   // hidden. Measure with the original intrinsic column sizing.
+   // Test the same compact width on both sides of the breakpoint.
+   // Depending on whether the previous size paged the table, the
+   // reader may have reduced insets or a multi-page width applied.
    const paged=pane.hasAttribute('data-reader-sets')
+   const compact=pane.hasAttribute('data-reader-compact')
    if(paged)pane.removeAttribute('data-reader-sets')
+   if(!compact&&!table.querySelector('colgroup')&&rows[0].length<=32)
+    pane.setAttribute('data-reader-compact','')
    const all=table.scrollWidth
    raw=all<=pane.clientWidth+1
    if(!raw)minimum=all
+   if(!compact)pane.removeAttribute('data-reader-compact')
    if(paged)pane.setAttribute('data-reader-sets','')
   }
   if(!host.dataset.workbenchChartView||raw!==source)show(current,security,raw,false)
@@ -241,6 +246,8 @@ function mount({day,code,name,amount,change,close,unit,rawFirst},style){
   node?.addEventListener('input',claim)
  }
  fit()
+ // A fallback font can leave an overestimated minimum on a narrow card.
+ document.fonts?.ready.then(()=>{minimum=measured=0;fit()})
  new ResizeObserver(fit).observe(host)
 }
 const style=`
