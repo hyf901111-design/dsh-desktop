@@ -53,6 +53,8 @@ try {
   await expect(call(undefined,{},'bad'),403)
   await expect(call(),503)
   await apply('0041_digital_office.sql')
+  await expect(call(),503)
+  await apply('0042_digital_office_presence.sql')
   await expect(call(),409)
   await run("INSERT INTO yigoutong_organizations VALUES('ef','易方达',1,1),('other','同业',1,1)")
   await run("INSERT INTO invites(hash,expires_at,max_uses) VALUES('fake',unixepoch()+3600,100)")
@@ -68,13 +70,12 @@ try {
       JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20,
         voice:i===1?'female-light':i===2?'bad-preset':'male-calm'}))
   }
-  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
   const transport = id => (url,init) => {
-    assert.equal(init.method,'GET')
+    assert.ok(init.method==='GET'||(init.method==='POST'&&url.endsWith('/digital-office/presence')))
     assert.ok(url.includes('/v1/messaging/'))
     const headers = new Headers(init.headers)
     headers.set('authorization','Bearer '+tokens.get(id))
-    return mf.dispatchFetch(url,{method:'GET',headers})
+    return mf.dispatchFetch(url,{...init,headers})
   }
   const read = async (id,office=true) => {
     const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
@@ -83,6 +84,12 @@ try {
   }
   const initial = await expect(call())
   assert.equal(initial.revision,0)
+  assert.equal(initial.organization.id,'ef')
+  assert.deepEqual(initial.organizations.map(o=>o.id).sort(),['ef','other'])
+  assert.ok(initial.members.every(m=>m.presenceVenue===(m.available?'office':null)))
+  const otherPath = '/api/digital-office?organizationId=other'
+  await expect(call('/api/digital-office?organizationId=removed'),409)
+  assert.deepEqual((await expect(call(otherPath))).members.map(m=>m.id),['u23'])
   assert.equal(initial.members.length,23)
   assert.equal(initial.members.filter(m=>m.available).length,20)
   assert.doesNotMatch(JSON.stringify(initial),/private-persona|secret-password|原始名字|account23/)
@@ -94,7 +101,45 @@ try {
   assert.equal(wire.digitalOffice.seats.length,20)
   assert.equal(wire.digitalOffice.seats.filter(s=>s.floor===1).length,floorCapacity)
   assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
-  assert.equal((await read('u23')).digitalOffice,undefined)
+  const occupantIds = office => office.seats.map(s=>s.userId).sort()
+  const presenceUrl = 'https://local.test/v1/messaging/digital-office/presence'
+  const move = async (id,venue,revision=0,status=200,extra={}) => {
+    const reply = await transport(id)(presenceUrl,{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({venue,revision,...extra})})
+    assert.equal(reply.status,status)
+    return reply.json()
+  }
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u23'])
+  assert.equal(wire.digitalOffice.presence.venue,'office')
+  assert.equal(wire.digitalOffice.presence.revision,0)
+  assert.deepEqual(wire.digitalOffice.presence.allowed.sort(),['mcdonalds','office','theater'])
+  assert.equal((await mf.dispatchFetch(presenceUrl,{method:'POST',body:'{}'})).status,401)
+  assert.equal((await mf.dispatchFetch(presenceUrl)).status,405)
+  await move('u0','unknown',0,400)
+  await move('u0','theater',0,400,{userId:'u1'})
+  await move('u0','theater',-1,400)
+  await move('u20','office',0,403)
+  await move('u21','theater',0,403)
+  assert.equal((await db.prepare('SELECT count(*) n FROM digital_office_presence').first()).n,0)
+  // A multi-organization viewer sees a union, never a transitive closure.
+  // Keep the original office-only cases below isolated from the second organization.
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
+  const both=await new EWork(transport('u0')).attach('u0')
+  assert.equal(both.agents.length,21)
+  assert.ok(both.agents.some(a=>a.id==='u23'))
+  assert.equal(new Set(both.agents.map(a=>a.id)).size,21)
+  assert.equal(new Set(both.agents.map(a=>a.floor+'/'+a.deskId)).size,21)
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u0','u23'])
+  assert.ok(!(await read('u1')).digitalOffice.seats.some(s=>s.userId==='u23'))
+  await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='other' AND user_id='u0'")
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u23'])
+  await run("INSERT INTO yigoutong_personal_contacts VALUES('u23','u1')")
+  assert.ok((await read('u23',false)).contactAssistants.some(a=>a.ownerId==='u1'))
+  const isolated=await read('u23')
+  assert.deepEqual(isolated.contactAssistants,[])
+  assert.deepEqual(isolated.contacts,[])
+  assert.deepEqual(isolated.rooms,[])
+  assert.equal(isolated.personalContacts,undefined)
   const member = i=>initial.members.find(m=>m.id==='u'+i).membershipId
   const pin = (i,deskId,floor=1) => ({memberId:member(i),deskId,floor})
   const main = initial.areas[0]
@@ -177,12 +222,12 @@ try {
     return (await response.json()).digitalOffice
   }
   for (const invalid of ['unknown','constructor','__proto__']) await sceneRead(invalid,'u0',400)
-  assert.equal(await sceneRead('theater','u23'),undefined)
+  assert.deepEqual(occupantIds(await sceneRead('theater','u23')),[])
   const theater = await sceneRead('theater')
   assert.equal(theater.layout,'theater-v1')
-  assert.equal(theater.seats.length,1)
-  assert.equal(theater.seats[0].userId,'u0')
-  assert.ok(theater.seats[0].deskId.startsWith('cinema-'))
+  assert.deepEqual(theater.seats,[])
+  assert.equal(theater.presence.venue,'office')
+  await move('u4','theater',0,403)
   const base = (await expect(call())).areas[0]
   const movie = {...base,layout:'theater-v1',mode:'selected',members:[member(3),member(4)],seats:[pin(3,'cinema-5-8')]}
   const meal = {...base,layout:'mcdonalds-v1',mode:'inherit',members:[],seats:[pin(0,'booth1a')]}
@@ -203,14 +248,26 @@ try {
   assert.ok(labels.some(label => label.includes(' · 餐厅 · 跟随数字富凯 · ')))
   assert.ok(labels.some(label => label.includes(' · 方达剧院 · 指定 2 人 · ')))
   assert.ok(labels.some(label => label.includes(' · 数字富凯 · 指定 3 人 · ')))
+  await move('u0','theater',0,403)
+  await move('u3','theater')
+  await move('u4','theater')
+  await move('u4','theater',0,409)
+  assert.deepEqual((await sceneRead('theater','u4')).presence,{venue:'theater',revision:1,allowed:['theater']})
+  assert.deepEqual((await sceneRead('office','u4')).presence.allowed,['theater'])
   const cinema = await sceneRead('theater')
   assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),['u3','u4'])
   assert.ok(cinema.seats.some(s=>s.userId==='u3' && s.deskId==='cinema-5-8'))
-  assert.deepEqual((await sceneRead('mcdonalds')).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
+  assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
   assert.equal((await read('u0')).digitalOffice.seats[0].deskId,'director')
   assert.equal((await read('u0',false)).digitalOffice,undefined)
   const visitorLink = new EWork(transport('u0'))
   const visitor = new Office(visitorLink, await visitorLink.attach('u0','theater'))
+  await visitor.command({action:'set-presence',venue:'mcdonalds',revision:0})
+  assert.equal(visitor.snapshot().area.venue,'theater')
+  assert.equal(visitor.snapshot().presence.venue,'mcdonalds')
+  assert.deepEqual((await sceneRead('mcdonalds','u3')).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
+  assert.deepEqual((await read('u3')).digitalOffice.seats,[])
+  await assert.rejects(visitor.command({action:'set-presence',venue:'office',revision:0}),e=>e.status===409)
   const audience = visitor.snapshot()
   assert.deepEqual(audience.agents.map(p=>p.id),['u3','u4'])
   assert.equal(audience.agents[0].deskId,'cinema-5-8')
@@ -223,12 +280,14 @@ try {
   await assert.rejects(visitor.command({action:'refresh',venue:'constructor'}),e=>e.status===400)
   await Promise.all([visitor.refresh(),visitor.refresh('theater')])
   assert.equal(visitor.snapshot().agents.length,2)
+  await visitor.command({action:'set-presence',venue:'office',revision:1})
   await visitor.refresh('office')
   assert.equal(visitor.snapshot().agents[0].deskId,'director')
   await visitor.close()
   await expect(save({...base,members:[],seats:[],scenes:{theater:{mode:'all'}}},7))
   assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
-  assert.deepEqual(await sceneRead('theater'),cinema)
+  assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
+  assert.deepEqual((await sceneRead('theater')).presence.allowed,[])
   const latest=await expect(call())
   assert.deepEqual(latest.areas[0].scenes.mcdonalds.seats,[])
   assert.deepEqual(latest.areas[0].scenes.theater.members,movie.members)
@@ -239,4 +298,53 @@ try {
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   assert.equal((await sceneRead('theater')).name,'改名后')
   console.log('餐厅与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
+  // The identical area id in another organization must never address the first
+  // organization's plan. A permission granted by one group stays inside it.
+  const otherSave = (area,revision,organizationId='other') => call(otherPath,{area,revision,organizationId,
+    reason:'另一组织',operationId:crypto.randomUUID(),activate:false})
+  const otherMain = (await expect(call(otherPath))).areas[0]
+  await expect(otherSave(otherMain,0,'ef'),409)
+  await expect(otherSave({...otherMain,seats:[pin(3,'d0')]},0),400)
+  await expect(otherSave({...otherMain,name:'二号厅'},0))
+  assert.equal((await expect(call())).areas[0].name,'改名后')
+  assert.equal((await expect(call(otherPath))).revision,1)
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',4)")
+  assert.deepEqual((await sceneRead('office','u0')).presence.allowed.sort(),['mcdonalds','office','theater'])
+  const shared = new EWork(transport('u23'))
+  const watch = new Office(shared,await shared.attach('u23'))
+  const watching = watch.snapshot()
+  assert.deepEqual(watching.agents.map(a=>a.id).sort(),['u0','u23'])
+  const pending = watch.draft({target:'u0',text:'仅验证收件人',mode:'same',version:watching.version}).plan
+  for(const [index,scene] of ['mcdonalds','theater','office'].entries()) {
+    await move('u0',scene,2+index)
+    if (!index) await assert.rejects(watch.command({action:'send',id:pending.id}),e=>e.status===409)
+    const admin=await expect(call(otherPath))
+    assert.equal(admin.members.find(m=>m.id==='u0').presenceVenue,scene)
+    assert.equal(admin.revision,1)
+    for(const viewed of ['office','mcdonalds','theater']) {
+      const neighbors=occupantIds(await sceneRead(viewed,'u23'))
+      assert.equal(neighbors.includes('u0'),scene===viewed)
+      assert.ok(neighbors.every(id=>id==='u0'||id==='u23'))
+      const efOnly=occupantIds(await sceneRead(viewed,'u3'))
+      assert.ok(!efOnly.includes('u0') && !efOnly.includes('u23'))
+    }
+  }
+  await watch.close()
+  const write = venue=>transport('u23')(presenceUrl,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({venue,revision:0})})
+  const outcomes = await Promise.all([write('theater'),write('mcdonalds')])
+  assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409])
+  const won = outcomes[0].status===200?'theater':'mcdonalds'
+  assert.equal((await sceneRead('office','u23')).presence.venue,won)
+  const union=occupantIds(await sceneRead('theater','u0'))
+  assert.deepEqual(union,won==='theater'?['u23','u3','u4']:['u3','u4'])
+  await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u23'")
+  const alone=await new EWork(transport('u23')).attach('u23',won)
+  assert.deepEqual(alone.organizationIds,[])
+  assert.deepEqual(alone.agents.map(a=>a.id),['u23'])
+  assert.ok(!occupantIds(await sceneRead(won,'u0')).includes('u23'))
+  await move('u23','office',1)
+  assert.deepEqual((await sceneRead(won,'u23')).seats,[])
+  assert.deepEqual(occupantIds(await sceneRead('office','u23')),['u23'])
+  console.log('共同组织、个人联系人隔离、跨组织配置、单一场景、移出组织、过期收件人和双设备并发验证通过。')
 } finally {await mf.dispose()}

@@ -46,7 +46,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
           self: me,
           organizations: [
             { id: 'same', name: '易方达' },
-            { id: 'outside', name: '外部' },
+            { id: 'second', name: '第二组织' },
           ],
           assistantSync: true,
           historySync: true,

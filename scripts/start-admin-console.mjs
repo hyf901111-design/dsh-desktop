@@ -12,7 +12,7 @@ if(local){
   mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:'export default {fetch(){return new Response("local")}}',compatibilityDate:'2026-08-27',d1Databases:{ACCOUNTS_DB:'admin-local'}}]}))
   const localDb=await mf.getD1Database('ACCOUNTS_DB')
   db={prepare:sql=>localDb.prepare(sql),batch:statements=>localDb.batch(statements),exec:sql=>localDb.exec(sql),environment:'local',label:'本地验证数据'}
-  const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql','0011_user_display_name.sql','0016_yigoutong_multiple_organizations.sql','0018_invite_display_names.sql','0026_yigoutong_assistant_sync.sql','0041_digital_office.sql']
+  const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql','0011_user_display_name.sql','0016_yigoutong_multiple_organizations.sql','0018_invite_display_names.sql','0026_yigoutong_assistant_sync.sql','0041_digital_office.sql','0042_digital_office_presence.sql']
   for(const name of migrations){
     const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
     await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))
@@ -42,8 +42,9 @@ if(migrate){
   console.log('管理数据表已核验。')
 }
 if(args.includes('--migrate-only')){await mf?.dispose();process.exit(0)}
-const runtimeDirectory=join(homedir(),'Library/Application Support/EWork Odyssey Admin',local?'local':'production')
-const app=await startAdminServer({db,actor:userInfo().username,port,runtimeDirectory})
+const instance=(local?'local':'production')+(port===(local?4319:4318)?'':'-'+port)
+const runtimeDirectory=join(homedir(),'Library/Application Support/EWork Odyssey Admin',instance)
+const app=await startAdminServer({db,actor:userInfo().username,port,runtimeDirectory,openOffice:args.includes('--office')})
 console.log(`EWork Odyssey 管理后台 · ${db.label}\n地址：${app.origin}\n本机启动入口：${app.launcher}\n仅监听本机；管理凭据不会打印到终端。`)
 if(args.includes('--open'))execFile(process.platform==='darwin'?'open':'xdg-open',[app.launcher],error=>{if(error)console.error('浏览器未能自动打开，请手动打开上方本机启动入口。')})
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await app.close();await mf?.dispose();process.exit(0)})

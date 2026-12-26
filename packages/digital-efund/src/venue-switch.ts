@@ -1,5 +1,6 @@
 export const venues = ['mcdonalds', 'office', 'theater'] as const
 export type Venue = (typeof venues)[number]
+export type Presence = { venue: Venue; revision: number; allowed: Venue[] }
 export const venueKey = 'ework.digital-efund.venue'
 export const toVenue = (value: unknown): Venue =>
   value === 'mcdonalds' || value === 'theater' ? value : 'office'
@@ -43,6 +44,7 @@ export function mountVenueSwitch(
   change: (next: Venue) => void,
   openHome: () => void,
   floating = false,
+  move?: (venue: Venue, revision: number) => Promise<void>,
 ) {
   const win = doc.defaultView!
   const css = doc.createElement('style')
@@ -52,16 +54,22 @@ export function mountVenueSwitch(
   .od-venue[data-floating] {position:fixed; top:13px; left:15px; z-index:3; border-radius:9px;
     background:rgba(255,255,255,.72); backdrop-filter:blur(14px); box-shadow:0 1px 3px #1015200d;}
   [data-night] .od-venue[data-floating] {color:#e5e5e7; background:rgba(47,48,52,.8); color-scheme:dark}
-  .od-venue button.od-venue-button,.od-venue button.od-venue-home,.od-venue .od-venue-list > button {
+  .od-venue button:is(.od-venue-button,.od-presence-button),.od-venue button.od-venue-home,.od-venue .od-venue-list > button {
     border:none; background:none; box-shadow:none; font:500 13px/1.3 system-ui,sans-serif; color:inherit;
     margin:0; padding:0 8px; height:30px; border-radius:7px; display:flex; align-items:center; gap:6px; cursor:pointer;
     white-space:nowrap; -webkit-app-region:no-drag; min-width:0;
   }
-  .od-venue .od-venue-button svg:last-child {width:13px;height:13px}
+  .od-venue :is(.od-venue-button,.od-presence-button) svg:last-child {width:13px;height:13px}
   .od-venue button.od-venue-home {width:30px; padding:0; justify-content:center}
-  .od-venue[data-small] .od-venue-button span {display:none}
-  .od-venue[data-small] button.od-venue-button {gap:2px;padding:0 3px}
-  .od-venue button:is(.od-venue-button,.od-venue-home):is(:hover,[aria-expanded=true]) {color:var(--af-text,inherit);background:var(--af-control,#8882)}
+  .od-venue .od-presence-button[hidden],.od-venue .od-venue-list [hidden] {display:none!important}
+  .od-venue button.od-presence-button {margin-left:4px}
+  .od-venue .od-presence-button::before {content:''; border-left:1px solid currentColor; opacity:.23; height:14px; margin-left:-8px; margin-right:3px}
+  .od-venue .od-presence-button[aria-busy=true] {opacity:.65;cursor:progress}
+  .od-venue[data-small] :is(.od-venue-button,.od-presence-button) span {display:none}
+  .od-venue[data-small] button:is(.od-venue-button,.od-presence-button) {gap:2px;padding:0 3px}
+  .od-venue[data-small] .od-presence-button::before {display:none}
+  .od-venue[data-compact] .od-presence-button span {display:none}
+  .od-venue button:is(.od-venue-button,.od-presence-button,.od-venue-home):is(:hover,[aria-expanded=true]) {color:var(--af-text,inherit);background:var(--af-control,#8882)}
   .od-venue .od-venue-list {
     position:fixed; inset:auto; margin:0; z-index:12; display:grid; gap:1px; width:151px; padding:5px; box-sizing:border-box;
     color:var(--af-text,light-dark(#2a2a2d,#eee)); background:var(--odyssey-menu,light-dark(#fff,#2c2c2e));
@@ -70,9 +78,18 @@ export function mountVenueSwitch(
   }
   .od-venue .od-venue-list[hidden] {display:none}
   .od-venue .od-venue-list > button {height:34px; gap:9px; width:100%}
-  .od-venue .od-venue-list > button:is(:hover,:focus-visible) {background:var(--odyssey-menu-row,#80808022)}
+  .od-venue .od-venue-list[data-placement] {width:222px; max-width:calc(100vw - 12px)}
+  .od-venue .od-venue-list > small {display:block; padding:7px 9px; font:12px/1.55 system-ui,sans-serif; color:var(--af-muted,inherit);opacity:.85}
+  .od-venue .od-venue-list > small:first-child {font-weight:600}
+  .od-venue .od-venue-list > small:last-child {margin-top:3px;border-top:1px solid var(--af-line,#8883)}
+  .od-venue .od-venue-list > button:disabled {cursor:default;opacity:.5}
+  .od-venue .od-venue-list > button:disabled::after {content:'未开放';font-size:11px}
+  .od-venue .od-venue-list > button:enabled:is(:hover,:focus-visible) {background:var(--odyssey-menu-row,#80808022)}
   .od-venue .od-venue-list > button svg:last-child {margin-left:auto; opacity:0}
   .od-venue .od-venue-list > button[aria-checked=true] svg:last-child {opacity:1}
+  .od-venue .od-presence-note {position:fixed;z-index:15;margin:0;border:1px solid var(--af-line,#8883);padding:8px 12px;border-radius:9px;
+    max-width:min(285px,calc(100vw - 36px));box-sizing:border-box;background:var(--odyssey-menu,light-dark(#fff,#292929));color:var(--af-text,inherit);
+    font:12px/1.5 system-ui,sans-serif;box-shadow:0 4px 20px #0002;pointer-events:none}
   .od-venue button:focus-visible {outline:2px solid var(--af-focus,#6695ea);outline-offset:-2px}
   `
   const box = doc.createElement('div')
@@ -96,27 +113,57 @@ export function mountVenueSwitch(
   button.className = 'od-venue-button'
   button.setAttribute('aria-haspopup', 'menu')
   button.setAttribute('aria-expanded', 'false')
+  const agent = button.cloneNode() as HTMLButtonElement
+  agent.className = 'od-presence-button'
+  agent.hidden = true
+  const pin = '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg>'
+  const note = doc.createElement('div')
+  note.className = 'od-presence-note'
+  note.setAttribute('role', 'status')
+  note.hidden = true
+  const title = doc.createElement('small'), help = doc.createElement('small')
+  title.textContent = '我的分身出现在哪个场景'
   const menu = doc.createElement('div')
   menu.className = 'od-venue-list'
   if ('showPopover' in menu) menu.setAttribute('popover', 'manual')
   menu.hidden = true
   menu.setAttribute('role', 'menu')
   menu.setAttribute('aria-label', '切换场景')
+  menu.append(title)
+  let trigger = button
+  let selected = initial
+  let presence: Presence | undefined
+  let saving = false, timer = 0
   const choices = venues.map((venue) => {
     const item = doc.createElement('button')
     item.type = 'button'
     item.setAttribute('role', 'menuitemradio')
+    item.setAttribute('aria-label', venueNames[venue])
     item.innerHTML = icon(paths[venue]) + venueNames[venue] + check
     item.onclick = () => {
       close(true)
-      if (selected !== venue) change(venue)
+      if (trigger === agent) void choose(venue)
+      else if (selected !== venue) change(venue)
     }
     menu.append(item)
     return { venue, item }
   })
-  box.append(css, home, button, menu)
+  menu.append(help)
+  box.append(css, home, button, agent, menu, note)
   bar.append(box)
-  let selected = initial
+  function renderOptions() {
+    const moving = trigger === agent
+    menu.toggleAttribute('data-placement', moving)
+    menu.setAttribute('aria-label', moving ? '选择分身所在场景' : '切换场景')
+    title.hidden = help.hidden = !moving
+    help.textContent = presence?.allowed.length
+      ? '分身只在所选场景出现。浏览其他场景不会移动分身。'
+      : '当前没有可选场景，请核对主智能体的开放设置和后台显示范围。'
+    for (const { venue, item } of choices) {
+      item.disabled = moving && !presence?.allowed.includes(venue)
+      item.setAttribute('aria-checked', String(!item.disabled && venue === (moving ? presence?.venue : selected)))
+    }
+  }
   function reflect(value: Venue, remember = true) {
     box.hidden = false
     selected = value
@@ -130,38 +177,89 @@ export function mountVenueSwitch(
     button.innerHTML = icon(paths[value]) + '<span>' + venueNames[value] + '</span>' + chevron
     button.title = '切换场景'
     button.setAttribute('aria-label', '切换场景，当前为' + venueNames[value])
-    for (const { venue, item } of choices) item.setAttribute('aria-checked', String(venue === value))
+    renderOptions()
+  }
+  function locate(value?: Presence) {
+    if (value && presence && value.revision < presence.revision) return
+    presence = value
+    agent.hidden = !value || !move
+    if (!value) {
+      if (trigger === agent) close()
+      note.hidden = true
+      return
+    }
+    const name = value.allowed.includes(value.venue) ? venueNames[value.venue] : '未入场'
+    agent.innerHTML = pin + '<span>分身 · ' + name + '</span>' + chevron
+    agent.title = '我的分身所在场景，' + name
+    agent.setAttribute('aria-label', agent.title)
+    renderOptions()
+  }
+  function align(element: HTMLElement, source: HTMLElement) {
+    const rect = source.getBoundingClientRect()
+    element.style.top = rect.bottom + 5 + 'px'
+    element.style.left = Math.max(6, Math.min(rect.left, win.innerWidth - element.offsetWidth - 6)) + 'px'
+  }
+  async function choose(next: Venue) {
+    if (!move || saving || !presence || !presence.allowed.includes(next) || next === presence.venue) return
+    saving = true
+    agent.setAttribute('aria-busy', 'true')
+    let text = '分身已移至' + venueNames[next]
+    try {
+      await move(next, presence.revision)
+    } catch (error) {
+      text = error instanceof Error ? error.message : '暂时无法确认分身位置。'
+    } finally {
+      saving = false
+      agent.removeAttribute('aria-busy')
+    }
+    if (!box.isConnected || box.hidden || agent.hidden) return
+    note.textContent = text
+    note.hidden = false
+    align(note, agent)
+    win.clearTimeout(timer)
+    timer = win.setTimeout(() => { note.hidden = true }, 3600)
   }
   function fit() {
-    box.toggleAttribute('data-small', !floating && bar.clientWidth < 459)
-    if (menu.hidden) return
-    const rect = button.getBoundingClientRect()
-    menu.style.top = rect.bottom + 5 + 'px'
-    menu.style.left = Math.max(6, Math.min(rect.left, win.innerWidth - 159)) + 'px'
+    const width = floating ? win.innerWidth : bar.clientWidth
+    box.toggleAttribute('data-small', width < (floating ? 460 : 520))
+    box.toggleAttribute('data-compact', width < (floating ? 620 : 670))
+    if (!menu.hidden) align(menu, trigger)
+    if (!note.hidden) align(note, agent)
   }
   const close = (focus = false) => {
     if (!menu.hidden) menu.hidePopover?.()
     menu.hidden = true
-    button.setAttribute('aria-expanded', 'false')
-    if (focus) button.focus({ preventScroll: true })
+    trigger.setAttribute('aria-expanded', 'false')
+    if (focus) trigger.focus({ preventScroll: true })
   }
-  const open = () => {
+  const open = (source: HTMLButtonElement) => {
+    if (source === agent && saving) return
+    if (!menu.hidden) close()
+    note.hidden = true
+    trigger = source
+    renderOptions()
     menu.hidden = false
     menu.showPopover?.()
     fit()
-    button.setAttribute('aria-expanded', 'true')
-    choices.find(({ venue }) => venue === selected)?.item.focus({ preventScroll: true })
+    source.setAttribute('aria-expanded', 'true')
+    const enabled = choices.filter(c => !c.item.disabled)
+    const picked = enabled.find(c => c.item.getAttribute('aria-checked') === 'true') ?? enabled[0]
+    picked?.item.focus({ preventScroll: true })
   }
-  button.onclick = () => (menu.hidden ? open() : close())
+  for (const source of [button,agent]) source.onclick = () => {
+    if (!menu.hidden && trigger === source) close()
+    else open(source)
+  }
   box.onkeydown = (e) => {
     if (e.key === 'Escape' && !menu.hidden) close(true)
     else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
-      if (menu.hidden) open()
+      if (menu.hidden) open(doc.activeElement === agent ? agent : button)
       else {
-        const j = choices.findIndex(({ item }) => item === doc.activeElement)
-        const n = choices.length
+        const enabled = choices.filter(c => !c.item.disabled)
+        const j = enabled.findIndex(({ item }) => item === doc.activeElement)
+        const n = enabled.length
         const next = (j + (e.key === 'ArrowUp' ? -1 : 1) + n) % n
-        choices[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : next]?.item.focus()
+        enabled[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : next]?.item.focus()
       }
     } else return
     e.preventDefault()
@@ -179,11 +277,14 @@ export function mountVenueSwitch(
   fit()
   return {
     reflect,
+    locate,
     hide() {
+      note.hidden = true
       close()
       box.hidden = true
     },
     dispose() {
+      win.clearTimeout(timer)
       resize.disconnect()
       doc.removeEventListener('pointerdown', outside, true)
       doc.removeEventListener('focusin', outside, true)

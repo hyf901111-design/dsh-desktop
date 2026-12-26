@@ -1,4 +1,6 @@
-import { arrange, areaForVenue, efundOrganization, emptyArea, isVenue } from '../../packages/digital-efund/tools/seating.mjs'
+import {
+  arrange, areaForVenue, efundOrganization, emptyArea, floorCapacity, isVenue, venuePlans, withOfficeMembers,
+} from '../../packages/digital-efund/tools/seating.mjs'
 import { primaryName, readAppearance, readVoice } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
@@ -7,48 +9,164 @@ export const officeCandidates = `
   SELECT u.id, m.membership_id AS membershipId, u.username, u.display_name AS displayName,
     CASE WHEN u.disabled THEN 'disabled' WHEN profile.payload IS NULL THEN 'missing'
       WHEN NOT (${contactAssistantEnabled}) THEN 'closed' ELSE 'available' END AS status,
+    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} THEN coalesce(p.venue,'office') END AS presenceVenue,
     json_extract(profile.payload,'$.character') AS character,
-    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} THEN json_extract(profile.payload,'$.voice') END AS voice,
     CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} AND json_type(profile.payload,'$.appearance')='object'
       THEN json_extract(profile.payload,'$.appearance') END AS appearanceJson
   FROM yigoutong_org_assignments m JOIN users u ON u.id=m.user_id
   LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id
     AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
+  LEFT JOIN digital_office_presence p ON p.user_id=u.id
   WHERE m.organization_id=?1`
 
-export async function officeSettings(db, orgId, includeVoices = false) {
+const plans = row => row?.areas ? JSON.parse(row.areas) : [{ ...emptyArea('main', '主办公区'), mode: 'all' }]
+
+export async function officeSettings(db, orgId) {
   const [settings, candidates] = await db.batch([
     db.prepare(`SELECT revision, current_area AS currentId, areas, updated_at AS updatedAt
       FROM digital_office_settings WHERE organization_id=?`).bind(orgId),
     db.prepare(officeCandidates + ' ORDER BY u.id').bind(orgId)
   ])
   const row = settings.results[0]
-  const members = candidates.results.map(({appearanceJson, voice, ...m}) => {
+  const members = candidates.results.map(({appearanceJson, ...m}) => {
     const appearance = appearanceJson && readAppearance(JSON.parse(appearanceJson))
     return {...m, available: m.status === 'available', name: primaryName(m.displayName || m.username),
-      ...(appearance && {appearance}), ...(includeVoices && readVoice(voice) && {voice})}
+      ...(appearance && {appearance})}
   })
-  const areas = row ? JSON.parse(row.areas) : [{ ...emptyArea('main', '主办公区'), mode: 'all' }]
+  const areas = plans(row)
   return { revision: row?.revision ?? 0, currentId: row?.currentId ?? 'main', updatedAt: row?.updatedAt, areas, members }
 }
 
-// Only the dedicated office request receives seating. Normal messaging and
-// private assistant-contact permissions are independent of office visibility.
 export { isVenue }
+
+// Fetch the signed-in account's assignments, never an organization supplied
+// by the scene. Keep membership ids and configuration revisions server-side.
+const activeAreas = `
+  SELECT mine.organization_id AS orgId, mine.membership_id AS membershipId,
+    coalesce(s.revision,0) AS revision, coalesce(s.current_area,'main') AS currentId, s.areas
+  FROM yigoutong_org_assignments mine
+  LEFT JOIN digital_office_settings s ON s.organization_id=mine.organization_id
+  WHERE mine.user_id=?1 ORDER BY mine.organization_id`
+const publicProfile = `profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'`
+const myPresence = `
+  SELECT coalesce(p.venue,'office') AS venue, coalesce(p.revision,0) AS revision,
+    (${contactAssistantEnabled}) AS available
+  FROM users u LEFT JOIN digital_office_presence p ON p.user_id=u.id
+  LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
+  WHERE u.id=?1 AND u.disabled=0`
+const peers = `
+  SELECT m.organization_id AS orgId, m.membership_id AS membershipId, u.id, 1 AS available,
+    coalesce(p.venue,'office') AS venue, json_extract(profile.payload,'$.voice') AS voice
+  FROM yigoutong_org_assignments mine
+  JOIN yigoutong_org_assignments m ON m.organization_id=mine.organization_id
+  JOIN users u ON u.id=m.user_id AND u.disabled=0
+  JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
+  LEFT JOIN digital_office_presence p ON p.user_id=u.id
+  WHERE mine.user_id=?1 AND ${contactAssistantEnabled} ORDER BY m.organization_id,u.id`
+
+function activeOffice(row) {
+  const office = plans(row).find(a => a.id === row.currentId)
+  if (!office) throw Error('Missing active office')
+  return { ...row, office, members: [], present: new Set() }
+}
+
+function admits(group, venue) {
+  const area = withOfficeMembers(areaForVenue(group.office, venue), group.office)
+  return area.mode === 'all' || area.members.includes(group.membershipId)
+}
+
+// A change is a preference, not a grant. Check both the profile and the
+// membership that allowed this venue in the same statement as the write.
+export async function setOfficePresence(db, userId, venue, revision) {
+  const { results } = await db.prepare(activeAreas).bind(userId).all()
+  const grants = results.map(activeOffice).filter(group => admits(group, venue))
+    .map(({ membershipId, revision }) => ({ membershipId, revision }))
+  if (results.length && !grants.length) return 'denied'
+  const changed = await db.prepare(`
+    INSERT INTO digital_office_presence(user_id,venue,revision,updated_at)
+    SELECT u.id,?2,?3+1,unixepoch() FROM users u
+    JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
+    WHERE u.id=?1 AND u.disabled=0 AND ${contactAssistantEnabled}
+      AND ((?4='[]' AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
+        OR EXISTS (SELECT 1 FROM json_each(?4) g JOIN yigoutong_org_assignments m
+          ON m.membership_id=json_extract(g.value,'$.membershipId') AND m.user_id=u.id
+          LEFT JOIN digital_office_settings s ON s.organization_id=m.organization_id
+          WHERE coalesce(s.revision,0)=json_extract(g.value,'$.revision')))
+      AND (?3=0 OR EXISTS (SELECT 1 FROM digital_office_presence WHERE user_id=u.id AND revision=?3))
+    ON CONFLICT(user_id) DO UPDATE SET venue=excluded.venue,revision=excluded.revision,updated_at=excluded.updated_at
+      WHERE digital_office_presence.revision=?3
+    RETURNING revision`).bind(userId, venue, revision, JSON.stringify(grants)).first()
+  if (changed) return 'saved'
+  const me = await db.prepare(myPresence).bind(userId).first()
+  return me?.available ? 'stale' : 'denied'
+}
+
+// Merge independent floor plans without moving an unconflicted fixed desk.
+// Preserve the primary plan on ties and never claim a reserved scene position.
+export function combineSeats(candidates, venue) {
+  const occupied = new Set(), counts = new Map(), placed = new Map()
+  const free = (floor, id) => !occupied.has(floor + '/' + id) && (counts.get(floor) ?? 0) < floorCapacity
+  function place(userId, floor, deskId) {
+    occupied.add(floor + '/' + deskId)
+    counts.set(floor, (counts.get(floor) ?? 0) + 1)
+    placed.set(userId, { userId, floor, deskId })
+  }
+  for (const fixed of [true, false]) {
+    for (const seat of candidates) {
+      const { userId, floor, deskId } = seat
+      if (seat.fixed === fixed && !placed.has(userId) && free(floor, deskId)) place(userId, floor, deskId)
+    }
+  }
+  let floor = 1
+  for (const { userId } of candidates) {
+    if (placed.has(userId)) continue
+    while (counts.get(floor) >= floorCapacity) floor++
+    place(userId, floor, venuePlans[venue].automaticDesks.find(id => free(floor, id)))
+  }
+  return [...placed.values()]
+}
+
+// Intersect the chat directory with current shared assignments, the current
+// area's allowlist and the owner's single account-wide scene. External contacts,
+// private chats and shared rooms are not organization memberships.
 export async function applyOfficeDirectory(db, directory, venue = 'office') {
-  const org = efundOrganization(directory.organizations ?? (directory.organization ? [directory.organization] : []))
-  if (!org) return
-  const { areas, currentId, members } = await officeSettings(db, org.id, true)
-  const office = areas.find(a => a.id === currentId)
-  const area = areaForVenue(office, venue)
-  const contacts = new Set((directory.contactAssistants ?? []).filter(a => !a.unavailable).map(a => a.ownerId))
-  const seats = arrange(area, members, office)
-    .filter(s => s.userId === directory.self.id || contacts.has(s.userId))
-    .map(({ userId, floor, deskId }) => ({ userId, floor, deskId }))
+  const self = directory.self.id
+  const [mine, areas, people] = await db.batch([myPresence, activeAreas, peers].map(sql => db.prepare(sql).bind(self)))
+  const me = mine.results[0]
+  if (!me) throw Error('Inactive account')
+  const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
+  const anchor = efundOrganization(orgs) ?? orgs[0]
+  const groups = new Map(areas.results.map(row => [row.orgId, activeOffice(row)]))
+  if (orgs.length !== groups.size || !orgs.every(org => groups.has(org.id))) throw Error('Organization changed')
+  const contacts = new Map(directory.contacts.map(c => [c.id, c.organizationIds ?? (orgs.length === 1 ? [anchor.id] : [])]))
+  const assistants = new Set(directory.contactAssistants?.filter(a => !a.unavailable).map(a => a.ownerId))
+  const voices = new Map()
+  for (const person of people.results) {
+    const group = groups.get(person.orgId)
+    group.members.push(person)
+    if (person.venue !== venue) continue
+    if (person.id !== self && (!assistants.has(person.id) || !contacts.get(person.id)?.includes(person.orgId))) continue
+    group.present.add(person.id)
+    if (readVoice(person.voice)) voices.set(person.id, person.voice)
+  }
+  const ordered = [...groups.values()].sort((a, b) => Number(b.orgId === anchor?.id) - Number(a.orgId === anchor?.id))
+  const office = ordered[0]?.office ?? { ...emptyArea('private', '个人空间'), mode: 'all' }
+  const allowed = me.available ? Object.keys(venuePlans).filter(id => !ordered.length || ordered.some(g => admits(g, id))) : []
+  const candidates = ordered.flatMap(group =>
+    arrange(areaForVenue(group.office, venue), group.members, group.office).filter(seat => group.present.has(seat.userId)))
+  if (!ordered.length && me.available && me.venue === venue)
+    candidates.push({ userId: self, floor: 1, deskId: venuePlans[venue].automaticDesks[0], fixed: false })
+  const seats = combineSeats(candidates, venue)
   const visible = new Set(seats.map(s => s.userId))
-  const voices = new Map(members.filter(m => m.voice).map(m => [m.id, m.voice]))
+  directory.contacts = directory.contacts.filter(c => visible.has(c.id))
+  directory.externalContacts = []
+  delete directory.personalContacts
+  directory.rooms = []
   if (directory.contactAssistants) directory.contactAssistants = directory.contactAssistants
-    .filter(a => visible.has(a.ownerId))
+    .filter(a => visible.has(a.ownerId) && !a.unavailable)
     .map(a => voices.has(a.ownerId) ? { ...a, voice: voices.get(a.ownerId) } : a)
-  directory.digitalOffice = { id: area.id, name: area.name, organizationId: org.id, layout: area.layout, seats }
+  directory.digitalOffice = {
+    id: office.id, name: office.name, organizationId: anchor?.id ?? null, layout: venuePlans[venue].layout, seats,
+    presence: { venue: me.venue, revision: me.revision, allowed },
+  }
 }

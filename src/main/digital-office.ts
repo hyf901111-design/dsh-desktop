@@ -22,6 +22,7 @@ const actions = new Set([
   'resume',
   'status',
   'refresh',
+  'set-presence',
   'plan',
   'suggest',
   'send',
@@ -56,7 +57,7 @@ function transport(account: Account, current: () => boolean): OfficeTransport {
           path === '/directory' ||
           path === '/assistant-sync/profile/athena%3Apersonal' ||
           /^\/history\?after=\d{1,16}$/.test(path)
-        const write = path === '/contacts/assistant-chat' || path === '/messages'
+        const write = path === '/contacts/assistant-chat' || path === '/messages' || path === '/digital-office/presence'
         if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
           return account.messagingRequest(path as MessagingCloudRoute, init, signal)
       }

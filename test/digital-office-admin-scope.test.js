@@ -44,3 +44,47 @@ it.each([
     vi.unstubAllGlobals()
   }
 })
+
+it('切换组织先确认放弃未保存的修改，独立读取同名办公区和本人选择的场景', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const organizations = [{id:'ef',name:'易方达'},{id:'other',name:'同业'}]
+  const resource = vi.spyOn(api,'useResource').mockImplementation(endpoint=>{
+    const second = endpoint.endsWith('?organizationId=other')
+    return {data:{ organizations, organization:organizations[Number(second)], revision:0, currentId:'main',
+      areas:[{...emptyArea('main','主办公区'),mode:'all'}],
+      members:[{id:'u',membershipId:second?'y':'x',username:second?'成员乙':'成员甲',name:'分身',
+        presenceVenue:second?'theater':'office',available:true}] }}
+  })
+  const confirm = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container), dirtyRef = {current:false}
+  const select = () => container.querySelector('select[aria-label="组织"]')
+  const change = () => React.act(() => {
+    select().value='other'
+    select().dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  try {
+    React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef})))
+    expect(container.textContent).toContain('已选数字富凯')
+    React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='显示范围 · 1').click())
+    React.act(()=> container.querySelector('[aria-label="显示 成员甲"]').click())
+    expect(dirtyRef.current).toBe(true)
+    change()
+    expect(select().value).toBe('ef')
+    expect(dirtyRef.current).toBe(true)
+    change()
+    expect(select().value).toBe('other')
+    expect(dirtyRef.current).toBe(false)
+    expect(container.textContent).toContain('成员乙')
+    expect(container.textContent).not.toContain('成员甲')
+    expect(container.textContent).toContain('已选方达剧院')
+    expect(confirm).toHaveBeenCalledTimes(2)
+  } finally {
+    React.act(()=>root.unmount())
+    container.remove()
+    resource.mockRestore()
+    confirm.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
