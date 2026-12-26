@@ -892,6 +892,35 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(await advance.count()).toBe(0)
     expect(await stop.count()).toBe(0)
     await capture('stopped')
+
+    // A meeting that had zero useful replies must expose the actual reason,
+    // not a wall of empty handoffs. Retry is a draft, never a blind resend.
+    const originalPost = f.account.messagingRequest
+    const originalModel = f.account.officeHostedRequest
+    const fail = () => Response.json({error:{code:'QUOTA'}}, {status:402})
+    f.account.messagingRequest = async (path, init) => path === '/messages' ? fail() : originalPost(path, init)
+    f.account.officeHostedRequest = async (...args) => args[0] === 'catalog' ? originalModel(...args) : fail()
+    await pane.locator('[data-room=new]').click()
+    await entry.fill('讨论下周例会安排')
+    await pane.locator('#speak').click()
+    await thread.locator('[data-act=confirm]').click()
+    const issues = pane.locator('.delivery-issues')
+    await issues.filter({hasText:'模型额度暂不可用'}).waitFor()
+    expect(await handoffs.count()).toBe(0)
+    expect(await report.count()).toBe(0)
+    await issues.locator('summary').click()
+    await issues.getByText(/翎风的数字分身/).waitFor()
+    await capture('discussion-issue')
+    const retryDraft = issues.locator('[data-room=retryDraft]')
+    const writes = f.routes.filter(path => path === '/messages').length
+    await retryDraft.click()
+    expect(await entry.inputValue()).toContain('按原任务')
+    expect(await entry.evaluate(focused)).toBe(true)
+    await entry.fill('下周一的例会暂缓，待确认时间。')
+    await retryDraft.click()
+    expect(await entry.inputValue()).toBe('下周一的例会暂缓，待确认时间。')
+    expect(f.routes.filter(path => path === '/messages')).toHaveLength(writes)
+    expect(f.delivered).toHaveLength(15)
     expect(errors).toEqual([])
   } catch (e) {
     await capture('error')

@@ -185,6 +185,16 @@ export class FeedbackBox {
     else if (this.job && !this.sample && !this.form.hidden)
       this.shareNote?.({ id: this.job.id, revision: this.revision, text: this.input.value, edits })
   }
+  retryDraft() {
+    if (this.form.hidden || this.busy || this.create || this.composing) return
+    // Never resubmit a message whose delivery may be uncertain. Let the
+    // user review the recipients and keep any existing edits intact.
+    this.input.focus()
+    if (this.input.value || this.changed) return
+    this.input.value = '请按原任务和分工继续讨论。'
+    this.dirty(true)
+    this.input.select()
+  }
   fillDraft(value: string) {
     if (!this.create || this.composing || this.input.value === value) return
     this.input.value = value

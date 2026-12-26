@@ -3,7 +3,7 @@ import type { Tour, Subject } from './camera'
 import type { OfficeState } from './chat'
 import type { makeStaff } from './actors'
 import { waitingForCompany, type FloorProgress } from './meeting'
-import { changedReport, discussion, done, received, reportTitle, type Task } from './collaboration'
+import { changedReport, discussion, done, noDiscussion, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
 import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
@@ -340,6 +340,7 @@ export class Room {
   private describe(job: Task, short = false) {
     const current = this.progress?.id === job.id ? this.progress : undefined
     if (job.stopped) return '已停止'
+    if (noDiscussion(job)) return '讨论未完成'
     const count = received(job)
     if (job.writing) return '正在汇总'
     if (job.summaryError) return '汇总待处理'
@@ -348,6 +349,7 @@ export class Room {
     if (job.summary) return reportTitle(job) + '已就绪'
     if (done(job)) return count ? '已交付 ' + count + ' / ' + job.parts.length : '暂无交付'
     if (job.round === 'minutes') return '整理会议要点'
+    if (desktop && !count && job.round === 'work') return '等待交付'
     if (!this.sample && !short && (count || job.round === 'work' || job.resumeAt)) {
       return (job.round === 'discussion' ? '已发言 ' : '已交付 ') + count + ' / ' + job.parts.length
     }
@@ -389,6 +391,7 @@ export class Room {
       !job.stopped &&
       !job.resumeAt &&
       progress?.id === job.id &&
+      (!desktop || job.round === 'discussion') &&
       progress.phase === 'gathering' &&
       !label.includes('集合中') &&
       waitingForCompany(progress.present.length, progress.total)

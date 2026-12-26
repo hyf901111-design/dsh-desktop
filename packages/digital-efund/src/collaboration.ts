@@ -70,6 +70,15 @@ export const active = (p: Reply) => ['queued', 'sending', 'waiting'].includes(p.
 export const inDebate = (j: Task) => j.round === 'discussion' || j.round === 'minutes'
 export const done = (j: Task) => !inDebate(j) && !j.writing && !j.parts.some(active)
 export const discussion = (j: Turn) => j.discussion ?? j.parts
+// Once the discussion closes the service replaces the work seats with
+// skipped placeholders. The original seats retain the delivery errors.
+export const noDiscussion = (job: Task) =>
+  job.mode === 'meeting' &&
+  job.round === 'work' &&
+  !job.stopped &&
+  !!job.discussion?.length &&
+  job.discussion.every((part) => !part.answer) &&
+  job.parts.every((part) => part.status === 'skipped')
 export const byTime = (a: Reply, b: Reply) =>
   (a.arrival ?? a.answeredAt ?? 0) - (b.arrival ?? b.answeredAt ?? 0)
 export const esc = (text: unknown) =>

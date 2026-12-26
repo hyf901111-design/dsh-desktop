@@ -1,7 +1,7 @@
 import { Mentions } from './mentions'
 import type { Identity } from './identity'
 import { portrait } from './portraits'
-import { control, discussion, done, type MeetingControl, type Feedback, type Task } from './collaboration'
+import { control, discussion, done, noDiscussion, type MeetingControl, type Feedback, type Task } from './collaboration'
 import { actions, tabs, tabFor, transcript, type Reading } from './minutes'
 import { FeedbackBox, type MeetingDraft } from './feedback'
 
@@ -145,6 +145,10 @@ export class MeetingPane {
           case 'summarize':
           case 'retryPart':
             void this.manage(button, action === 'retryPart' ? 'retry' : action)
+            break
+          case 'retryDraft':
+            if (this.state?.canPost && !this.state.sample && this.state.job && noDiscussion(this.state.job))
+              this.composer.retryDraft()
             break
           case 'copy':
             void this.copy(button)
@@ -331,7 +335,9 @@ export class MeetingPane {
       this.lastFooter = foot
     }
     this.footer.hidden = !foot
-    const content = this.side && !job ? this.welcome() : transcript(job, this.reading, connected, this.side)
+    const content = this.side && !job
+      ? this.welcome()
+      : transcript(job, this.reading, connected, this.side, this.state.canPost && !sample)
     if (this.lastContent !== content || reset) {
       const expanded = new Set(
         [...this.feed.querySelectorAll('details[open]')].map((el) => el.getAttribute('data-item')),

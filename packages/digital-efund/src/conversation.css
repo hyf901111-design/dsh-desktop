@@ -394,6 +394,20 @@ header > [data-act='close'] {
   margin-left: -6px;
   font-weight: 500;
 }
+.delivery-issues {
+  margin: 14px 0 4px;
+}
+.delivery-issues p {
+  margin: 4px 0 0;
+  color: var(--secondary);
+}
+.delivery-issues details {
+  margin-block: 3px;
+}
+.delivery-issues details > div {
+  margin-block: 4px 10px;
+  font-size: 13px;
+}
 #room-feed .awaiting {
   margin-block: 12px 2px;
 }

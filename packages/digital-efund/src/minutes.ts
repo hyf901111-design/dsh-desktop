@@ -13,6 +13,7 @@ import {
   esc,
   inDebate,
   labels,
+  noDiscussion,
   type Reply,
   type Task,
   type Turn,
@@ -186,7 +187,33 @@ function timelineEnd(job: Task, connected: boolean) {
   )
 }
 
-export function transcript(job: Task | undefined, tab: Reading, connected: boolean, stream = false): string {
+function deliveryIssues(job: Task, seats: Reply[], blocked: boolean, canPost: boolean) {
+  if (!seats.length) return ''
+  const reasons = new Map<string, string[]>()
+  for (const part of seats) {
+    const reason = part.error || labels[part.status] || '暂未回复'
+    if (!reasons.has(reason)) reasons.set(reason, [])
+    reasons.get(reason)!.push(part.agent.name)
+  }
+  const shared = blocked && reasons.size === 1
+  const hint = shared ? esc([...reasons.keys()][0]) : '没有收到可用的发言。'
+  const people = [...reasons].map(([reason, names]) =>
+    '<div>' + esc(names.join('、')) + (shared ? '' : '<p>' + esc(reason) + '</p>') + '</div>',
+  ).join('')
+  const label = blocked ? '查看 ' + seats.length + ' 位成员' + (shared ? '' : '的状态') : seats.length + ' 位暂未发言'
+  return (
+    '<div class="delivery-issues">' +
+    (blocked ? '<strong>本轮未分工</strong><p role="status">' + hint + '</p>' : '') +
+    '<details data-item="issues-' + esc(job.id) + '-' + (job.interventions?.length ?? 0) +
+    '"><summary>' + label + '</summary>' + people + '</details>' +
+    (blocked && canPost ? '<button type="button" class="action" data-room="retryDraft">编辑重试消息</button>' : '') +
+    '</div>'
+  )
+}
+
+export function transcript(
+  job: Task | undefined, tab: Reading, connected: boolean, stream = false, canPost = false,
+): string {
   if (!job)
     return `<div class="room-empty">${sound}<strong>还没有会议</strong>
   <div>${connected ? '在底部输入任务，选择「开会协作」。' : '可以先看看大家如何讨论和分工。<br>演练使用虚构角色，不会发送消息。'}</div></div>`
@@ -200,7 +227,7 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
   if (tab === 'discussion') {
     const quiet = talk.filter(
       (p) => !p.answer && ['recalled', 'overdue', 'failed', 'unavailable'].includes(p.status),
-    ).length
+    )
     const rest =
       job.round === 'minutes'
         ? '正在整理会议要点…'
@@ -210,14 +237,17 @@ export function transcript(job: Task | undefined, tab: Reading, connected: boole
             ? '正在等待第一位发言…'
             : ''
     const say = stream ? timeline() : undefined
+    const blocked = stream && noDiscussion(job)
     return (
       (say ? say({ at: job.created, text: job.text }) : '') +
       history(job, say) +
       speeches.map((p) => (say ? groupSpeech(say, p, job.created) : entry(p, false))).join('') +
-      (quiet ? `<p class="note">${quiet} 位暂无有效发言</p>` : '') +
-      memo +
+      (stream
+        ? deliveryIssues(job, blocked ? talk : quiet, blocked, canPost && connected)
+        : quiet.length ? `<p class="note">${quiet.length} 位暂无有效发言</p>` : '') +
+      (blocked ? '' : memo) +
       (job.round === 'discussion' ? advance(job) : '') +
-      (stream ? timelineEnd(job, connected) : '') +
+      (stream && !blocked ? timelineEnd(job, connected) : '') +
       (rest ? `<p class="note">${rest}</p>` : '')
     )
   }
