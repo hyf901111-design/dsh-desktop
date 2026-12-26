@@ -1,6 +1,7 @@
+import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {fundCalendar,fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
-import {bindingPlanningContext} from './workbench-bindings.js'
+import {bindingPlanningContext,singleBindingPlan} from './workbench-bindings.js'
 import {planningReceipt,projectDailyReadResults,projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
 
 const identity='public_data_query'
@@ -95,7 +96,52 @@ function planRead(request,tools,raw,reader,remaining,catalog){
  ].filter(Boolean).join('\n')}
 }
 
-export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],observed=[],events=[],messageId,now=new Date()}){
+// Register an opaque, single-use continuation only for an exact match on
+// the current tool receipts. The normal loop owns tool dispatch, approvals,
+// durable results, cancellation and any recovery after a rejected call.
+export function registerFundHandoff(ctx){
+ const key=Symbol('verifiedFundStep'),pending=new WeakMap()
+ const dispose=ctx.on('llm/stream',(request,next)=>{
+  const token=request[key],job=pending.get(token)
+  if(!job)return next()
+  pending.delete(token)
+  request.signal?.throwIfAborted()
+  if(request.purpose||Date.now()>job.until||!job.current()||
+     !isDeepStrictEqual(request.tools,job.tools)||!isDeepStrictEqual(request.messages,job.messages))return next()
+  return streamStep(job.blocks,request.signal)
+ },{global:true})
+ return {dispose,prepare:(request,calls,current,text)=>{
+  if(request.purpose||!calls.length||calls.some(c=>!request.tools?.some(t=>t.name===c.name)))return request
+  const token={},blocks=calls.map(c=>({type:'tool-call',id:randomUUID(),name:c.name,arguments:JSON.stringify(c.args)}))
+  if(text)blocks.unshift({type:'text',text})
+  pending.set(token,{blocks,current,until:Date.now()+10000,tools:request.tools,messages:request.messages})
+  return {...request,[key]:token}
+ }}
+}
+
+async function* streamStep(blocks,signal){
+ for(const [index,block] of blocks.entries()){
+  signal?.throwIfAborted()
+  yield {type:'block-start',index,blockType:block.type}
+  yield block.type==='text'?{type:'text-delta',index,text:block.text}:
+   {type:'tool-call-delta',index,id:block.id,name:block.name,argumentsDelta:block.arguments}
+  signal?.throwIfAborted()
+  yield {type:'block-end',index,block}
+ }
+ yield {type:'finish',reason:{kind:'tool-calls'}}
+}
+
+function closingSummary({asOf,rows}){
+ // Report observed facts only. Whether the board was created or an
+ // automatic update was registered is known only from its later receipt.
+ const [first,second]=rows
+ const name=/^[\p{L}\p{N}·（）() -]+$/u.test(first[0])?first[0]:first[4]
+ const amount=first[1]===0?'0 元':first[1]<0.01?first[6]:first[1].toFixed(2)+' 亿元'
+ const top=first[1]>second[1]?name+' 的成交额最高，达 '+amount:'最高成交额为 '+amount
+ return '按 '+asOf+' 的收盘数据，'+rows.length+' 只基金中'+top+'。日线来自 Tushare，简称来自腾讯财经。'
+}
+
+export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],observed=[],events=[],messageId,now=new Date(),handoff,current}){
  const scope=fundCloseScope(raw)
  if(!scope||!reader||!tools.includes(reader)||!reader.parameters?.properties?.api_name||
     !reader.parameters.properties.params||!reader.parameters.properties.fields||
@@ -121,10 +167,15 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
    if(entry.tool===identity)return {source:args.source,instruments:response.records.map(({code,name})=>({code,name}))}
   })
   if(compact===next)return next
-  return {...compact,system:[compact.system,
+  const guided={...compact,system:[compact.system,
    '本步可用接口已切换。代码与最近完整开市日 '+target+' 已核实，直接用 '+reader.name+
    ' 调用 fund_daily。trade_cal 是上一步的选项。先完成各只基金的区间查询，拿到日线回执再创建工作台。'
   ].join('\n')}
+  if(!handoff||repeated.size)return guided
+  const {start:start_date,end:end_date}=pending.window
+  const daily=pending.codes.map(ts_code=>({name:reader.name,args:{api_name:'fund_daily',
+   params:{start_date,end_date,ts_code},fields:fields.fund_daily}}))
+  return handoff.prepare(guided,daily,()=>current()&&stillClosed(calendar.response,target))
  }
  const closed=observedFundClose(raw,observed,reader.name,now)
  if(!closed)return
@@ -134,7 +185,7 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
   suggestion,true)
  // Only shorten the outbound model context. Keep every durable source
  // record for the actual table, date verification and refresh recipe.
- return projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
+ const result=projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
   const receipt=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
   if(!receipt)return
   const agrees=repeated.has(receipt)?sameRead:isDeepStrictEqual
@@ -144,4 +195,13 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
   return {source:args.api_name??args.source,verified:args.params?.ts_code??response.records.length,
    session:view.artifact.asOf,binding:view.id}
  })
+ if(!handoff||result===planned||repeated.size||observed.length!==scope.codes.length+2)return result
+ const calendar=observed.find(row=>row.args.api_name==='trade_cal')
+ const call={name:'research_workbench_create',args:singleBindingPlan(view,suggestion)}
+ return handoff.prepare(result,[call],()=>current()&&stillClosed(calendar.response,view.artifact.asOf.replaceAll('-','')),
+  closingSummary(view.artifact))
+}
+
+function stillClosed(calendar,target){
+ try{return fundCalendar(calendar,new Date()).target===target}catch{return false}
 }

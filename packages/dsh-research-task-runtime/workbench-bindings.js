@@ -1762,6 +1762,10 @@ export function initialTabContext(request,tools,raw,views){
   ].filter(Boolean).join('\n')}
 }
 
+export function singleBindingPlan(view,suggestion){
+ return {title:suggestion.board,panels:[{binding:view.id,type:view.type,title:suggestion.card,layout:'wide'}]}
+}
+
 export function bindingPlanningContext(request,tools,views,note='',suggestion,short=false){
  const separate=views.length===1&&views[0].separate===true
  const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'
@@ -1769,7 +1773,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   (v.library?.options?.refreshEnabled?' · 看板可见时每 '+(v.library.options.refreshMinutes??1)+' 分钟检查':'')).join('\n')
  const one=views.length===1&&!separate?views[0]:undefined
  const ready=one&&suggestion&&['income-ledger','fund-close','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
-  JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
+  JSON.stringify(singleBindingPlan(one,suggestion)):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan
  const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages?.tabs)

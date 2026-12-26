@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
 import {evaluateMapping} from '../packages/dsh-research-task-runtime/component-data-refresh.js'
 import {fundCloseScope,observedFundClose,materializeFundClose} from '../packages/dsh-research-task-runtime/workbench-fund-close.js'
 
@@ -71,6 +71,62 @@ it.runIf(closingReceipt)('requires exact ETF identities, a complete session and 
 })
 
 const creationTrace=process.env.EWORK_VERIFY_FUND_DISCOVERY
+const exactBatch=process.env.EWORK_VERIFY_EXACT_FUND_HANDOFF
+it.runIf(exactBatch&&creationTrace)('continues only verified fund steps once through ordinary tool calls',async()=>{
+ const {request,events,now,reader:name,messageId,observed:all}=await closingEvidence(exactBatch)
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const {fundPlanningContext,registerFundHandoff}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+ const hooks=new Map(),handoff=registerFundHandoff({on:(k,v)=>{hooks.set(k,v);return()=>hooks.delete(k)}})
+ const stream=options=>hooks.get('llm/stream')(options,()=>null)
+ const blocks=async plan=>{
+  const out=[]
+  for await(const chunk of stream(plan))if(chunk.type==='block-end')out.push(chunk.block)
+  expect(stream(plan)).toBeNull()
+  return out
+ }
+ const plan=(logs,current=()=>true)=>{
+  const reads=logs.filter(e=>e.type==='tool/call')
+  const observed=captureWorkbenchObservedSources({session:{events:logs},messageId,schemas:reads.map(e=>e.data)})
+  const messages=logs.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+  return fundPlanningContext({messages},schemas,request,{reader,catalog,now,reads,observed,events:logs,messageId,handoff,current})
+ }
+ // Use the recorded receipt clock, including for test runs on other days.
+ vi.useFakeTimers({toFake:['Date']})
+ try{
+  vi.setSystemTime(now)
+  const first=events.filter(e=>e.type==='user/message'||e.data.step===1)
+  const daily=await blocks(plan(first))
+  const bars=all.filter(e=>e.args.api_name==='fund_daily')
+  expect(new Set(daily.map(b=>b.id)).size).toBe(bars.length)
+  expect(daily.map(b=>[b.name,JSON.parse(b.arguments)])).toEqual(expect.arrayContaining(bars.map(b=>[b.tool,b.args])))
+  const [summary,create]=await blocks(plan(events))
+  const {view}=observedFundClose(request,all,name,now)
+  expect(summary.text).toContain(view.artifact.asOf)
+  expect(summary.text).toContain(view.artifact.rows[0][0])
+  expect(summary.text).not.toMatch(/已创建|接下来|已刷新/)
+  expect(create.name).toBe('research_workbench_create')
+  expect(JSON.parse(create.arguments).panels).toEqual([{binding:view.id,type:view.type,title:view.artifact.title,layout:'wide'}])
+  expect(stream({...plan(first),tools:[]})).toBeNull()
+  expect(stream({...plan(events),messages:[]})).toBeNull()
+  expect(stream(plan(first,()=>false))).toBeNull()
+  expect(stream({...plan(first),purpose:'title'})).toBeNull()
+  expect(stream({...plan(events.slice(0,-1))})).toBeNull()
+  const controller=new AbortController()
+  controller.abort()
+  expect(()=>stream({...plan(events),signal:controller.signal})).toThrow()
+  const late=plan(first)
+  vi.setSystemTime(+now+11000)
+  expect(stream(late)).toBeNull()
+  vi.setSystemTime(+now+86400000)
+  expect(stream(plan(events))).toBeNull()
+ }finally{
+  vi.useRealTimers()
+  handoff.dispose()
+ }
+})
+
 const orderedBatch=process.env.EWORK_VERIFY_FUND_HANDOFF
 it.runIf(orderedBatch&&creationTrace)('switches a verified calendar to daily reads without resending quote prices or calendar rows',async()=>{
  const {request,events,now,reader:name,messageId}=await closingEvidence(orderedBatch)

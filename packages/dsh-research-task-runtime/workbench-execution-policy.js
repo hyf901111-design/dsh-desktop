@@ -12,7 +12,7 @@ import {WORKBENCH_TABS_GUIDANCE} from './workbench-tabs.js'
 import {componentCreationRequest,planningHumanRequest} from './conversation-components-policy.js'
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { projectFilingResults } from './workbench-income.js'
-import { fundPlanningContext } from './workbench-fund-planning.js'
+import { fundPlanningContext,registerFundHandoff } from './workbench-fund-planning.js'
 import { fundCloseScope } from './workbench-fund-close.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
@@ -227,6 +227,7 @@ function prototypeCreationParameters(parameters, allowLibrary = true) {
 
 export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } = {}) {
   const planningScopes = new WeakMap(), activeScopes = new Set()
+  const fundHandoff = registerFundHandoff(ctx)
   function releasePlanning(agent) {
     const state = planningScopes.get(agent)
     if (!state) return
@@ -620,8 +621,12 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       if(fundCloseScope(human.text)&&(reads.length||!availableSources.length)){
         const trusted=symbol=>tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
           ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
+        const reader=trusted(builtinTushareRead),allowed=state.allowedTools
+        const current=()=>currentPlanning(agent)===state&&state.signal===signal&&
+          state.allowedTools===allowed&&state.projectSources&&state.directBoard&&
+          trusted(builtinTushareRead)===reader&&workbenchCreationRequest(agent.session)?.text===human.text
         const planned=fundPlanningContext(request,tools,human.text,{
-          reader:trusted(builtinTushareRead),catalog:trusted(builtinTushareCatalog),
+          reader,catalog:trusted(builtinTushareCatalog),handoff:fundHandoff,current,
           reads,observed:observedSources,events:turnEvents,messageId:human.messageId
         })
         if(planned)return planned
@@ -748,6 +753,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
   })
   return () => {
     for (const state of activeScopes) releasePlanning(state.agent)
+    fundHandoff.dispose()
     disposePrompt(); disposeRequest(); disposeContext(); disposeGuard?.(); disposeSourceProjection(); disposeEvents(); disposeError(); disposeAgent(); disposeLimit(); disposeStopping()
   }
 }
