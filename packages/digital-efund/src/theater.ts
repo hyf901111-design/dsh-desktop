@@ -133,12 +133,20 @@ export function buildTheater(surfaces: Surfaces) {
     vertexShader: `varying vec2 st;
       void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `uniform sampler2D media;
-      uniform sampler2D depth;
+      uniform highp sampler2D depth;
       uniform vec2 size;
       uniform bool movie;
       varying vec2 st;
       void main(){
-        if(gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r+.000012)discard;
+        // The scene depth is resolved at a lower resolution than the film.
+        // Compare over the corresponding depth texel, including subsamples:
+        // a fixed bias cuts horizontal gaps into the tilted overview screen.
+        vec2 pitch=size/vec2(textureSize(depth,0));
+        vec2 p=gl_FragCoord.xy/pitch;
+        vec2 slope=vec2(dFdx(gl_FragCoord.z),dFdy(gl_FragCoord.z))*pitch;
+        float center=gl_FragCoord.z+dot(slope,vec2(.5)-fract(p));
+        float nearest=center-.5*(abs(slope.x)+abs(slope.y));
+        if(nearest>texelFetch(depth,ivec2(p),0).r+.000002) discard;
         vec4 value=texture2D(media,st);
         // Video samples are stored as sRGB bytes. Images are decoded on upload.
         if(!movie)value=linearToOutputTexel(value);

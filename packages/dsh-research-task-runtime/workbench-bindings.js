@@ -1513,6 +1513,26 @@ const extraDelivery=/另外|此外|再做|补充|加上|追加|顺便|还要|还
 const externalPapers=/跨刊|海外|跨库|全网|域外|更多|追溯|引文|作者主页|作者信息|所有(?:其他|合作)|批次外|刊外|历史|往期|影响因子|高被引|合作网络|作者网络|作者关系图|关系网络|翻译|总结|摘要|分类|统计|按月|趋势|图谱|机构|单位|ORCID/iu
 const extraStatements=/现金流|成本|费用|毛利|营业利润|营业外|利润总额|利润表明细|销售额|分部|每股|股息|派息|分红|估值|负债|存货|研发|收益率|资产|周转|增速|增幅|同比|环比|趋势|增长|占比|中位数|平均|复合|经营性|股价|行业|汇率|英[镑文]|万[元亿]|亿元|EPS|PE\b|RO[AEIC]|贡献|拆解|原公告|原文|出处链接|来源链接|回到.*年报|会计准则/iu
 
+// For an ongoing journal reader, start with bibliographic identity and
+// the requested online window. Never infer an ISSN from similar spelling.
+// A search, catalog call or incomplete response restores the wider planner.
+export function journalDiscoveryContext(request,tools,raw){
+ const text=eligibleText(raw)
+ if(!text||text.length>500||!/(?:每天|每日|每周|每月|定期)(?:自动)?(?:更新|检查|刷新)/u.test(text)||
+    !/作者|署名/u.test(text)||!/链接|原文/u.test(text)||
+    extraDelivery.test(journalScope(text))||externalPapers.test(text)||explicitCards.test(text)||
+    /(?:各刊|两本|多本|跨刊|两种|分别|对照|比较|对比|快照|双源|补齐|找齐|至少|所有|全部|另外|其他期刊|刊外|关键词|Crossref|\bDOI\b)/iu.test(journalScope(text))||
+    journalDateKind(text)!=='online')return
+ const hint=journalHint(text)
+ if(!hint)return
+ const names=['public_data_query','web_search','research_workbench_source_catalog']
+ const offered=names.map(name=>tools.find(t=>t.name===name))
+ if(!offered.every(Boolean))return
+ return {...request,tools:offered,system:[request.system,hint,
+  '先核对一个刊名。刊号不确定时，先用一次 web_search，query 只写完整刊名和 ISSN。多刊、需要额外字段、来源不符或无法核实时调用 research_workbench_source_catalog，保留完整需求。'
+ ].filter(Boolean).join('\n')}
+}
+
 const extendedProject=/均值|平均|合计|比值|差距|对比表|额外|报告|总结|文章|前\s*\d|周报|提交|版本|许可|发布|分组|star.{0,4}变化/iu
 
 // Keep the initial lookup small for a bounded, explicit list. Leave the

@@ -3515,6 +3515,88 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
   },55000)
 
+  it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('recognizes an interactive scheduled reading request sent from Research without capturing searches or advice',async()=>{
+    const {request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
+    const {classifyResearchCreationRequest:classify}=await import('../packages/dsh-research-task-runtime/component-delivery-intent.js')
+    const {journalDiscoveryContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const names=['public_data_query','web_search','research_workbench_source_catalog']
+    const tools=[...names,'research_workbench_create','bash'].map(name=>({name}))
+    const begin=(text,set=tools)=>journalDiscoveryContext({},set,text)
+    expect(classify(request,'creation')).toBeNull()
+    for(const t of [request,request.replace('想在研究里跟踪','请在研究应用中帮我持续追踪'),
+      request.replace('每天检查一次','每周自动更新').replace('按作者看','按作者筛选')]){
+      expect(classify(t,'research')).toMatchObject({kind:'workbench',request:t})
+      expect(begin(t)?.tools.map(tool=>tool.name)).toEqual(names)
+      expect(begin(t)?.system).toContain('sciencedirect-online')
+    }
+    for(const text of [request.replace('在研究里跟踪','查询'),request.replace('每天检查一次','今天检查一次'),
+      request.replace('能按作者看本批共同署名的文章','给我论文标题'),request.replace('在研究里','在当前研究看板里'),
+      request+'应该怎么做？',request+'只想咨询。',request+'别建看板。',request+'请发提醒。',
+      '他们刚才说，'+request,'有人说，'+request,'假设'+request,
+      request+'今天先别做。',request+'请修改已有阅读台。']){
+      expect(classify(text,'research'),text).toBeNull()
+    }
+    for(const text of [request+'另做一张作者关系图。',request+'还要统计影响因子。',request+'另查跨刊作品。',
+      request+'只用 Crossref。',request+'对比两本期刊。',request+'不联网。']){
+      expect(begin(text)).toBeUndefined()
+    }
+    expect(begin(request,tools.slice(1))).toBeUndefined()
+  })
+
+  it.runIf(process.env.EWORK_VERIFY_PUBLICATION_FEED)('fits the real short online bylines without losing focus, links or the reader choice on resize',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PUBLICATION_FEED,'utf8'))
+    const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
+    const {data}=readTemplateModel(card.output)
+    expect(data.sources[0].label).toMatch(/^ScienceDirect RSS · /)
+    expect(data.items).toHaveLength(2)
+    const names=data.items[0].summary.split(' · PII ')[0].split('、')
+    expect(names.length).toBeGreaterThan(2)
+    await verify({data,output:JSON.stringify(card.output)},async(f,_,width,page)=>{
+      const host=f.locator('body[data-publications]')
+      const first=host.locator('article .journal-names').first()
+      const more=first.locator('.more')
+      const shown=first.locator('button:not(.more):visible')
+      const fit=async(w,n)=>{
+        await page.setViewportSize({width:w,height:413})
+        await expect.poll(()=>shown.count()).toBe(n)
+        expect(await host.evaluate(el=>{
+          const rect=k=>el.querySelector(k).getBoundingClientRect()
+          const input=rect('#search'),action=rect('.journal-index'),head=rect('.journal-period'),article=rect('article h2')
+          return document.documentElement.scrollWidth<=innerWidth+1&&input.width<481&&
+            Math.abs(input.left-article.left)<1&&Math.abs(head.left-article.left)<1&&
+            Math.abs(input.top-action.top)<2&&head.top>=input.bottom+5&&article.top>=head.bottom+8
+        })).toBe(true)
+      }
+      await fit(960,names.length)
+      expect(await first.evaluate(n=>{
+        const title=n.closest('article').querySelector('h2').getBoundingClientRect()
+        const credits=n.getBoundingClientRect()
+        return credits.left-title.right>=20&&Math.abs(credits.top-title.top)<2
+      })).toBe(true)
+      await fit(760,names.length)
+      expect(await first.evaluate(n=>n.getBoundingClientRect().top>=n.closest('article').querySelector('h2').getBoundingClientRect().bottom)).toBe(true)
+      expect(await shown.allTextContents()).toEqual(names)
+      expect(await first.getAttribute('data-workbench-chart-view')).toBe('false')
+      await shown.last().focus()
+      await fit(225,1)
+      await expect.poll(()=>more.evaluate(n=>n===document.activeElement)).toBe(true)
+      await fit(740,names.length)
+      expect(await shown.first().evaluate(n=>n===document.activeElement)).toBe(true)
+      await fit(238,1)
+      await more.press('Enter')
+      expect(await first.getAttribute('data-workbench-chart-view')).toBe('true')
+      await fit(820,names.length)
+      await fit(225,names.length)
+      await more.click()
+      expect(await shown.count()).toBe(1)
+      await host.locator('#search').fill(names.at(-1))
+      expect(await shown.allTextContents()).toEqual(names)
+      await host.locator('#search').fill('')
+      await page.setViewportSize({width,height:416})
+      expect(await host.locator('article h2 a').evaluateAll(links=>links.map(a=>a.href))).toEqual(data.items.map(d=>d.url))
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('distinguishes a shortfall disclosure and a print exclusion from extra journal windows',async()=>{
     const {request,sources}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
     const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

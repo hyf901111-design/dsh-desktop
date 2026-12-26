@@ -198,6 +198,17 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   // On a research surface, an expressly retained or periodically refreshed
   // reading collection with source and display requirements is a delivery.
   // Merely opening, reading or querying a board does not authorize creation.
+  // A scheduled reading feed also has an implicit destination when the
+  // user explicitly asks to track it inside Research. Require a cadence,
+  // links and a way to navigate within the collection. A paper search,
+  // subscription reminder or description of an existing view is not enough.
+  const scheduledReading=scope==='research'&&request.length<1200&&
+    /(?:期刊|杂志|论文|文献|研报|公告|新闻)/u.test(request)&&
+    /(?:每天|每日|每周|每月|定期)(?:自动)?(?:检查|更新|刷新|追踪|跟踪)/u.test(request)&&
+    /(?:链接|跳转|打开原文|点开原文|回到原文|原文入口)/u.test(request)&&
+    /(?:按|根据)(?:作者|署名|机构|来源|日期|时间|公司|行业|栏目)(?:查看|看|切换|筛选|分组|查找|浏览|过滤)|(?:点选|点击|点开|选中)(?:作者|署名|机构|来源|日期|时间|公司|行业|栏目)/u.test(request)&&
+    !/(?:为何|为什么|如何|怎样|怎么|能否|有没有|是否|能不能|可否|可不可以|[吗呢？?]|如果|假如|假设|设想|举例|例如|示例|解释|教程|咨询|问问|请问|转述|说过|(?:他|她|你|我|人|们)(?:也|曾)?说|原话|需求评审|举个例子|看看可行|在考虑|打算以后|不打算|刚才|之前|曾经|已有|现有|现在的|当前|原有|上次|[这那][个张块](?:组件|看板|工作台|卡片|页面|功能)|仅供|只(?:需|要|读|想|查|看)|暂不|先不|还没|不想|不用|不必|无需|不需要|禁止|取消|先别|不要做|暂缓|暂停|停止|修改|调整|修复|导出|文档|脚本|提醒|通知|定时任务|截图|独立网页|[“”「」『』"])/u.test(request)&&
+    !/(?:不|别|不要)(?:再|帮我|给我|自动)?(?:检查|更新|刷新|跟踪|追踪|监测|执行|操作|做|建|搭|放)/u.test(request)&&!authoredClauses.some(creationDenied)
   const collection=scope==='research'&&
     /(?:保留为|保存为|留作|存为)(?:历史|长期|研究|永久)?(?:资料|档案|快照|记录)|(?:每天|每日|每周|每月|定期|持续)(?:自动)?(?:更新|跟踪|追踪|刷新)/u.test(request)&&
     /(?:ISSN|Crossref|期刊|论文|新闻|公告|研报|文献)/iu.test(request)&&
@@ -283,7 +294,8 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
     const page=researchPage(action.trim())||(studyBrief||appStudy)&&request.trimStart().startsWith(clause.trimStart())
-    const namesBoardOutput = page || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
+    const feed=scheduledReading&&/^(?:(?:请|帮我|给我|替我|我想|想|希望|需要|我要|麻烦)\s*)+在研究(?:应用|模式|区|页|看板|工作台)?[里内中上]\s*(?:帮我|给我|替我)?(?:持续|长期|定期)?(?:跟踪|追踪|监测).{2,}/u.test(action.trim())
+    const namesBoardOutput = page || feed || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
     const placedCollection=collection&&/^(?:(?:请|帮我|我想|想|希望|需要)\s*)+在(?:研究)?(?:看板|工作台|画布)(?:上|里|内|中)(?:读|阅读|跟踪|追踪|关注|浏览|监测)/u.test(action.trim())
@@ -293,10 +305,10 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
         /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
         trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用)\s*)*研究(?:工作台|看板|仪表盘)(?:请)?(?:帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
-    const accepted=(create||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const accepted=(create||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
-      targets.push(readingDesk || setup || page ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
+      targets.push(readingDesk || feed || setup || page ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))
       // “在当前看板创建一张图” adds a component. The existing board is the
       // destination of the affirmative verb, rather than an object to replace.
       if (scope === 'research' && explicit?.target === 'component') {
