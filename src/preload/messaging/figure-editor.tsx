@@ -45,7 +45,7 @@ export function FigurePreview({ person, closeUp = false, edit, disabled, childre
   useEffect(() => {
     if (!canvas.current) return
     const element = canvas.current
-    try { preview.current = createPreview(element, person, closeUp) }
+    try { preview.current = createPreview(element, person, closeUp, edit ? 27 : 0) }
     catch { setFallback(true); return }
     const wheel = (event: WheelEvent) => {
       event.preventDefault()
@@ -75,13 +75,8 @@ export function FigurePreview({ person, closeUp = false, edit, disabled, childre
     angle.current = next
     preview.current?.rotate(next)
   }
-  return <div className="im-figure-stage" data-close={zoom > .05} data-zoom={Math.round(zoom * 100)}>
-    {children}
-    {edit && <button type="button" className="im-edit-figure" disabled={disabled} aria-haspopup="dialog" onClick={edit}>
-      <MessagingIcon name="pencil" />编辑形象
-    </button>}
-    {fallback ? <div className="im-figure-fallback"><DigitalAvatar person={person} /><span>当前设备仅显示头像预览</span></div> : <>
-      <div className="im-figure-sample" title="联系人头像"><DigitalAvatar person={person} /></div>
+  const view = fallback ? <div className="im-figure-fallback"><DigitalAvatar person={person} /><span>当前设备仅显示头像预览</span></div> : <>
+      {!edit && <div className="im-figure-sample" title="联系人头像"><DigitalAvatar person={person} /></div>}
       <canvas ref={canvas} tabIndex={0} role="img" aria-label="数字形象预览，拖动或用方向键旋转，滚轮或加减键缩放"
         onDoubleClick={reset}
         onPointerDown={event => {
@@ -105,7 +100,7 @@ export function FigurePreview({ person, closeUp = false, edit, disabled, childre
             rotate(angle.current + (event.key === 'ArrowLeft' ? -1 : 1) * Math.PI / 6)
           }
         }} />
-      <div className="im-figure-rotate">
+      <div className="im-figure-rotate" role="group" aria-label="预览视角">
         <button type="button" aria-label="向左旋转" title="向左旋转" onClick={() => rotate(angle.current - Math.PI / 6)}><MessagingIcon name="chevron" /></button>
         <button type="button" aria-label="缩小形象" title="缩小" disabled={zoom === 0} onClick={() => zoomBy(-.25)}><MessagingIcon name="minus" /></button>
         <button type="button" aria-label="重置预览" title="拖动旋转，滚轮缩放，双击复位" onClick={reset}>
@@ -114,7 +109,13 @@ export function FigurePreview({ person, closeUp = false, edit, disabled, childre
         <button type="button" aria-label="放大形象" title="放大" disabled={zoom === 1} onClick={() => zoomBy(.25)}><MessagingIcon name="add" /></button>
         <button type="button" aria-label="向右旋转" title="向右旋转" onClick={() => rotate(angle.current + Math.PI / 6)}><MessagingIcon name="chevron" /></button>
       </div>
-    </>}
+    </>
+  return <div className="im-figure-stage" data-close={zoom > .05} data-zoom={Math.round(zoom * 100)}>
+    {edit && <button type="button" className="im-edit-figure" disabled={disabled} aria-haspopup="dialog" onClick={edit}>
+      <MessagingIcon name="pencil" />编辑形象
+    </button>}
+    {edit ? <div className="im-figure-view">{view}</div> : view}
+    {children}
   </div>
 }
 

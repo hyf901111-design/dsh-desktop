@@ -22,6 +22,7 @@ const actions = new Set([
   'resume',
   'status',
   'refresh',
+  'enter-venue',
   'set-presence',
   'plan',
   'suggest',

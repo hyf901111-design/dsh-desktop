@@ -4,13 +4,12 @@ export type DesktopOffice = {
   projection?: import('./projection-link').ProjectionLink
   request(data: object): Promise<{ status: number; body: any }>
   remember?(target: string, text: string, members?: string[]): void
-  onPane(ready: (port: MessagePort) => void): void
+  rememberNote?(note: import('./feedback').MeetingDraft): void
   showPane(): void
 }
 declare global {
   interface Window {
     digitalOffice?: DesktopOffice
-    officeConversation?: { onOffice(ready: (port: MessagePort) => void): void }
   }
 }
 export const desktop = window.digitalOffice
@@ -20,7 +19,7 @@ export const desktop = window.digitalOffice
 export function focusControl(element: HTMLElement | null) {
   if (!element) return
   const apply = () => element.focus({ preventScroll: true })
-  if ((!desktop && !window.officeConversation) || document.hasFocus()) return apply()
+  if (!desktop || document.hasFocus()) return apply()
   const ready = () => {
     if (element.isConnected && document.hasFocus() && document.activeElement === document.body) apply()
   }

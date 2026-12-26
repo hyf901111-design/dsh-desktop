@@ -25,7 +25,7 @@ const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响�
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
 const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
 function publicPart(
-  { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred, consultation },
+  { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, ownerRepliedAt, deferred, consultation },
   plan,
 ) {
   const calculationNote = contributionIssue(plan, answer)
@@ -39,6 +39,7 @@ function publicPart(
     arrival,
     error,
     ownerReply,
+    ownerRepliedAt,
     consultation,
     deferred,
     calculationNote,
@@ -469,13 +470,34 @@ export class Office {
           }
         }
         return data.changed === this.updates ? { unchanged: true } : this.snapshot()
+      case 'enter-venue': {
+        // Only a committed lobby selection moves the signed-in twin. Resolve
+        // permissions and the revision on the selected floor, never from a
+        // cached card, an older session, or a caller-provided identity.
+        ensure(isVenue(data.venue), '场景无效。')
+        await this.refresh(data.venue)
+        const current = this.directory.presence
+        if (!current?.allowed.includes(data.venue) || current.venue === data.venue) break
+        try {
+          await this.link.setPresence(data.venue, current.revision)
+        } catch (error) {
+          if (error.status !== 409 && error.status !== 403) throw error
+          // Do not force a second move over a concurrent change on another
+          // device. A newly restricted venue can still be viewed.
+          await this.refresh(data.venue, true)
+          const latest = this.directory.presence
+          if (latest?.allowed.includes(data.venue) && latest.venue !== data.venue) throw error
+          break
+        }
+        await this.refresh(data.venue, true)
+        break
+      }
       case 'set-presence': {
         const current = this.directory.presence
         ensure(isVenue(data.venue) && Number.isSafeInteger(data.revision), '无效的场景选择。')
         ensure(current && current.revision === data.revision, '分身位置已变化，请重新选择。', 409)
         ensure(current.allowed.includes(data.venue), '分身暂时不能进入这个场景。', 403)
-        // A visit to another scene is read-only. Only this explicit command
-        // may update the signed-in account's position, never a peer's.
+        // Legacy clients provide their own optimistic revision.
         try {
           await this.link.setPresence(data.venue, data.revision)
         } catch (error) {
@@ -1021,6 +1043,7 @@ export class Office {
             continue
           if (msg.senderId === part.agent.id) {
             part.ownerReply = String(msg.text ?? '').slice(0, 8000)
+            part.ownerRepliedAt = Date.now()
             this.changed(meeting)
           } else if (msg.senderId === part.to.sender) {
             if (entry.id === part.reply && part.status === 'answered') continue

@@ -355,7 +355,8 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const target = creationTarget(active)
     if (!target) { add.remove(); return }
     const { app, container } = target
-    const label = newSessionLabels[app][english() ? 1 : 0]
+    const office = container.hasAttribute('data-office-sessions')
+    const label = (office ? ['新建会话', 'New conversation'] : newSessionLabels[app])[english() ? 1 : 0]!
     if (add.title !== label) {
       add.title = label
       add.setAttribute('aria-label', label)
@@ -363,6 +364,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     }
     if (add.parentElement !== container) {
       if (container.hasAttribute('data-srb-utilities')) container.prepend(add)
+      else if (office) container.insertBefore(add, container.querySelector(':scope > .od-venue-home'))
       else container.append(add)
     }
   }

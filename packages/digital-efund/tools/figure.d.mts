@@ -9,7 +9,7 @@ export const jacketColors: number[]
 export const trouserColors: number[]
 export function renderThumbnail(person: Figure, view: PortraitView): string
 export function fallbackFace(person: Figure, view?: PortraitView): string
-export function createPreview(canvas: HTMLCanvasElement, person: Figure, closeUp: boolean): {
+export function createPreview(canvas: HTMLCanvasElement, person: Figure, closeUp: boolean, bottomInset?: number): {
   update(value: Figure): void
   zoom(detail: number): void
   rotate(angle: number): void
