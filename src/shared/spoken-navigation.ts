@@ -25,6 +25,9 @@ const directReversal = /^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉|嗳|爱(?=[你�
 export function retractedAction(text: string, final = false) {
   if (text.length > 32) return false
   const words = text.replace(/[\s，,。.!！、]/gu,'')
+  // “不对，取消” may still turn into “不对，取消筛选”. Never
+  // strip the prefix and execute the rest as a new command.
+  if (final && /^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉){0,2}(?:(?:请|麻烦)?[你您])?(?:不对){1,3}(?:算了|先?取消(?:先?别(?:动|做|点|改|执行|操作)了?)?|先?别(?:动|做|点|改|执行|操作)了?)?[吧啊呀]?$/u.test(words)) return true
   // 不要动 may introduce a specific protected field. Only the final
   // may omit 了 when the speaker did not go on to name an object.
   const stop = stopDoing.exec(words)

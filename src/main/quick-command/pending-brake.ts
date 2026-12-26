@@ -1,4 +1,4 @@
-const priority = { cadence: 0, lead: 1, voice: 2, word: 3, clause: 4 } as const
+const priority = { cadence: 0, lead: 1, voice: 2, word: 3, clause: 4, revision: 5 } as const
 type HoldStage = keyof typeof priority
 
 // A new word can release a pending result or turn into a brake. No
@@ -79,6 +79,11 @@ export class PendingBrake {
       return this.wait('clause', 1440)
     if (this.hold && /^先?(?:[别憋鳖]|不[要用])(?:动|点|做|改|操作|执行)了?我(?:改主?|反悔?|自[己]?|说[错反]?|不想?)?$/u.test(call))
       return this.wait('clause', 1440)
+    // A spoken correction may repeat before its object arrives.
+    // Keep a single deadline from the first 不对. A named object such
+    // as 取消筛选 releases it, and only a final can withdraw the action.
+    if (this.hold && /^(?:不对){1,3}(?:不|算了?|先?(?:取(?:消(?:先?别(?:动|做|点|改|执行?|操作?)?了?)?)?|别(?:动|做|点|改|执行?|操作?)了?)?)?$/u.test(call))
+      return this.wait('revision', 1840)
     // A decoder may drop the verb while revising a stop. This can
     // neither renew the deadline nor delay an unrelated object.
     if (this.hold?.stage === 'clause' && call === '我' && call !== text) return
@@ -101,10 +106,16 @@ export class PendingBrake {
     // Do not release the first result one syllable before “不去了”.
     // This is a bounded hold, not a veto. A named object (“先不改标题”)
     // or a distinct next action releases immediately.
-    if (this.hold && /^我?(?:暂时?|还[是]?|先|就)$/u.test(prefix))
+    // A bare 不过 is also a conjunction. Keep the short word budget
+    // until it actually resolves to 不过去 or a separate instruction.
+    if (this.hold && (prefix === '不过' || /^我?(?:暂时?|还[是]?|先|就)$/u.test(prefix)))
       return this.wait('word', 880)
-    if (this.hold && /^我?(?:先|暂时|就|还是)?不(?:去|过去?|切换?|跳|进|打开?|开|看|点|选|改|做|弄|用)?$/u.test(prefix))
+    if (this.hold && /^我?(?:先|暂时|就|还是)?不(?:去|过去?|切换?|跳|进|打开?|开|看|点|选|改|做|弄|用)?$/u.test(prefix)) {
+      // 还是 also starts a contrastive clause. Like 但是 and 不过,
+      // it cannot buy another interval after its word hold is active.
+      if (this.hold.stage === 'word' && prefix.startsWith('还是')) return
       return this.wait('clause', 1020)
+    }
     // 取消 can introduce a retraction or an unrelated filter action.
     // Leave room for a pause and four more syllables (保持原样). An
     // overlapping 一 or 下 after a stop may also resolve on the next

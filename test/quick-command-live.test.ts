@@ -301,7 +301,7 @@ it('waits for a possible self-correction only once and frees an independent requ
       brake.partial(later)
       expect(brake.pending, later).toBe(original)
       vi.advanceTimersByTime(260)
-      expect(brake.pending).toBeUndefined()
+      expect(brake.pending,later).toBeUndefined()
     }
     for (const [start, full] of [['我','我想看看文件'], ['刚才','刚才那张表'], ['别','别的呢'],
       ['我说','我说的是报表'],['刚才那个说','刚才那个说明书'],['我说错','我说错了几个字'],
@@ -635,6 +635,48 @@ it('caps speech evidence once and frees the earlier result on a normal word',()=
     expect(brake.pending).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
   }finally{brake.release();vi.useRealTimers()}
+})
+
+it('preserves one bounded pause across a repeated correction until the stop has a final object',async()=>{
+  vi.useFakeTimers()
+  const t=control()
+  const brake=new PendingBrake()
+  try {
+    let finish!:(word:string)=>void
+    t.speak('打开工作首页',async()=>new Promise<string>(resolve=>{finish=resolve}))
+    await vi.advanceTimersByTimeAsync(1)
+    t.emit({type:'command-onset'})
+    t.emit({type:'command-sustained'})
+    finish('打开工作首页')
+    const parts=['不','不对','不对不对','不对不对取','不对不对取消','不对不对取消别','不对不对取消别动']
+    for(const text of parts){
+      await vi.advanceTimersByTimeAsync(262)
+      t.emit({type:'partial',text})
+      expect(t.run,text).not.toHaveBeenCalled()
+    }
+    t.speak('不对不对，取消，别动。')
+    await vi.advanceTimersByTimeAsync(2200)
+    expect(t.run).not.toHaveBeenCalled()
+    t.speak('展开左侧栏')
+    await vi.advanceTimersByTimeAsync(5)
+    expect(t.run).toHaveBeenCalledOnce()
+    for(const literal of ['不对，取消筛选','不对，我要看年报','不对，别动表格','他说不对取消','“不对，取消”']){
+      expect(retractedAction(literal,true)).toBe(false)
+      brake.onset()
+      brake.partial('不对')
+      brake.partial(literal)
+      expect(brake.pending).toBeUndefined()
+    }
+    expect(retractedAction('不对，取消')).toBe(false)
+    brake.partial('不对')
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    for(let i=0;i<20;i++){
+      brake.partial(i%2?'不对不对':'不对')
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    expect(brake.pending).toBeUndefined()
+  } finally {brake.release();t.c.dispose();vi.useRealTimers()}
 })
 
 it('bounds a new onset even with no transcript or many repeated partials',async()=>{
