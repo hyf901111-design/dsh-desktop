@@ -163,9 +163,10 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
   const workspaceToggle = useRef<HTMLButtonElement>(null)
   const hasWorkspaceSession = workspaceExpanded && (!!findWorkspaceSession(document) || canNavigateGlobalWorkspace(document))
   const [local, setSnapshot] = useState(empty)
-  const [received, setReceived] = useState<KnowledgeDocument[]>([])
+  // An unopened or unavailable catalog is different from an empty one.
+  const [received, setReceived] = useState<KnowledgeDocument[]>()
   const [receivedStatus, setReceivedStatus] = useState<{ loading: boolean; error?: string }>({ loading: false })
-  const snapshot = { ...local, documents: [...local.documents, ...received] }
+  const snapshot = { ...local, documents: [...local.documents, ...(received ?? [])] }
   const allFiles = listKnowledgeDocuments(snapshot, { category: 'all' })
   const imageCount = listKnowledgeDocuments(snapshot, { category: 'images' }).length
   const fileCount = allFiles.length - imageCount
@@ -393,7 +394,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       finishFileDrag()
       setSessionMode(undefined)
       setSnapshot(empty)
-      setReceived([])
+      setReceived(undefined)
       setReceivedStatus({ loading: false })
       setReady(false)
       setLoadError(undefined)
@@ -478,14 +479,16 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       }
     } catch (error) {
       if (sequence === receivedSequence.current && epoch === currentEpoch.current) {
-        setReceived([])
+        setReceived(undefined)
         setReceivedStatus({ loading: false, error: knowledgeSharedCatalogError(error) })
       }
     }
   }
 
   useEffect(() => {
-    if (selection !== 'received') return
+    // Entering My Shares from the library also exposes the received count.
+    // Reuse the account-scoped catalog without merging the two file lists.
+    if (selection !== 'received' && selection !== 'shared') return
     if (!appliedSharedCatalog.current) void refreshReceived(false)
     appliedSharedCatalog.current = false
     const show = () => { if (host.current()?.surface === 'knowledge') void refreshReceived(false) }
@@ -1024,7 +1027,8 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           <button type="button" aria-current={!cloudActive && !sessionMode && !filter.folderId && selection === category && !filter.filesOnly ? 'page' : undefined}
             onClick={() => selectCategory(category)}>
             {buttonIcon(categoryIcons[category], knowledgeCategories[category])}
-            <small><span>{category === 'all' ? totalFileCount : listKnowledgeDocuments(snapshot, { category }).length +
+            <small><span>{category === 'all' ? totalFileCount : category === 'received' ? received?.length :
+              listKnowledgeDocuments(snapshot, { category }).length +
               (category === 'shared' ? Object.keys(local.sessionShares ?? {}).length : 0)}</span></small>
           </button>
           {category === 'all' && <div className="knowledge-session-sections" role="group" aria-label="所有文件子分类">
