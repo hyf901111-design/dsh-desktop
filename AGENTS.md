@@ -21,6 +21,32 @@
 - 发布时用本地最终安装包验收功能。公开更新验证使用真实 blockmap 和单段 Range 合成新版并核对 SHA-512，跳过旧客户端全量覆盖升级及全量回退。签名、包完整性、更新源及缓存校验继续保留。
 - 每次发布都按 `docs/sherlock-differential-packaging.md` 检查 macOS 两条通道的压缩指纹、实际旧包和差分传输量。保留之前公开的 ZIP 和对应索引，遇到差分异常增大先定位原因。发布记录分别列出差分和含新索引的下载量。
 
+## EWork Odyssey 中英文 README 配图与在线验收
+
+更新 `awake-ai-lab/EWork-Odyssey-Desktop` 的 `README.zh.md` 或 `README.md` 时，所有会话均须执行以下流程。先核对目标仓库和最新 `main`，避免用旧工作区里的文档覆盖线上版本。不要修改用户的网络、代理或 DNS 设置。
+
+1. 保留仓库内原图。新增或替换的配图用已登录的 GitHub CLI 上传为**同一私有仓库的附件**。按 SHA-256 去重，内容相同的图片可复用已核验的链接。中英文界面截图分别匹配对应语言。
+2. 在 Markdown 中直接引用上传返回的 `https://github.com/user-attachments/assets/<UUID>`。不要用仓库相对路径、`raw` 链接或带临时签名的 CDN 地址作为图片源。推送前核对图片顺序、章节、图注，并比对 GitHub 渲染后取回的附件与原图的 SHA-256。
+3. 推送到 `main` 后，必须在已登录的 Chrome 中直接打开[中文 README](https://github.com/awake-ai-lab/EWork-Odyssey-Desktop/blob/main/README.zh.md)、[英文 README](https://github.com/awake-ai-lab/EWork-Odyssey-Desktop/blob/main/README.md)和[仓库首页](https://github.com/awake-ai-lab/EWork-Odyssey-Desktop)。已打开的页面要刷新，确认显示最新提交的内容。
+4. 逐页检查正文全部图片加载完成，原始及显示宽高均大于零、比例正确，逐图核对章节和图注。目视检查新增或更换的图片及深色背景下的四角。发现异常先修复再复验，按各页实际数量报告成功数和总数。仅有本地预览、API 成功响应或提交差异页不足以判定通过。无法在线核验时，明确说明未核实的页面和原因。
+
+上传 WebP 时，先将 `image_file` 设为本地图片路径，再执行以下命令。无需创建 Issue 或 PR。
+
+```sh
+(
+  set -eu
+  test "$(file -b --mime-type -- "$image_file")" = image/webp
+  repo_id=$(gh api --hostname github.com repos/awake-ai-lab/EWork-Odyssey-Desktop \
+    --jq 'select(.private and .permissions.push) | .id')
+  test -n "$repo_id"
+  name=$(printf '%s' "${image_file##*/}" | jq -sRr @uri)
+  gh api --method POST -H 'Accept: application/vnd.github+json' \
+    -H 'Content-Type: application/octet-stream' --input "$image_file" \
+    "https://uploads.github.com/user-attachments/assets?name=${name}&content_type=image%2Fwebp&repository_id=${repo_id}" \
+    --jq .url
+)
+```
+
 ## 1.1.1 优化基线与实验排除（2026-10-09）
 
 - 用户明确将 Harness 后台能力、Windows 客户端、金融工作台预览三块内容暂存，仅作为实验；准确分支、提交及保留状态见 `docs/superpowers/parked/2026-10-09-ework-1.1.1-experiments.md`。
