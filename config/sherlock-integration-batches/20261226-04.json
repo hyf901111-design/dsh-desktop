@@ -3,7 +3,7 @@
   "batchId": "20261226-04",
   "branch": "codex/integration/20261226-04",
   "baseMainCommit": "843411b3d72f7b8d6c9478a56cc03243da894387",
-  "expectedMainCommit": "843411b3d72f7b8d6c9478a56cc03243da894387",
+  "expectedMainCommit": "f28acdd57d59ef50bc67888838a4e4b76dffd44e",
   "createdAt": "2026-12-26T15:00:48.614Z",
   "features": [
     {
@@ -311,5 +311,45 @@
       "timeoutMs": 240000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "843411b3d72f7b8d6c9478a56cc03243da894387",
+      "mainCommit": "f28acdd57d59ef50bc67888838a4e4b76dffd44e",
+      "mergeCommit": "832acee9275cf95f315dc31f9d447a4274958f83",
+      "verificationCommit": "832acee9275cf95f315dc31f9d447a4274958f83",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-chat-history.test.ts",
+            "test/digital-office-presence.test.js",
+            "test/digital-office.test.ts",
+            "test/digital-office-storage.test.ts",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-voice.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-voice.test.js",
+          "verifiedCommit": "832acee9275cf95f315dc31f9d447a4274958f83",
+          "completedAt": "2026-12-26T15:09:06.562Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "832acee9275cf95f315dc31f9d447a4274958f83",
+          "completedAt": "2026-12-26T15:09:06.562Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-26T15:09:06.562Z"
+    }
+  ]
 }
