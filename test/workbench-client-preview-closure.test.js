@@ -10,8 +10,10 @@ it('constructs a workbench preview inside the shipped client closure rather than
   import {Window} from 'happy-dom';
   import {componentTypographyPatch,patchLegacyDashboardPreview} from './scripts/lib/patch-research-board-client.mjs';
   import {MAX_RESEARCH_HTML_BYTES,parseResearchHtmlArtifact} from './packages/dsh-research-task-runtime/html-artifact.js';
-  const raw=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8');
-  const source=patchLegacyDashboardPreview(componentTypographyPatch(raw));
+  const shipped=process.env.EWORK_VERIFY_PREVIEW_CLIENT;
+  const raw=await readFile(shipped||'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8');
+  const source=shipped?raw:patchLegacyDashboardPreview(componentTypographyPatch(raw));
+  if(!shipped&&patchLegacyDashboardPreview(source)!==source)throw Error('Preview patch changed a second time');
   let module;
   const window=new Window({url:'http://127.0.0.1/'});
   window.__ModuleLoader__={load:value=>{module=value}};
@@ -27,6 +29,23 @@ it('constructs a workbench preview inside the shipped client closure rather than
    const preview=exports.__preview('<p>完整业务内容</p>','依赖验收','dark',{workbench,notoFont:'runtime'});
    if(!preview.includes('完整业务内容'))throw Error('Original content missing');
    if(workbench&&(!preview.includes('function installWorkbenchStructureReading(')||!preview.includes('getScreenCTM')))throw Error('Reading guard missing');
+  }
+  // Optional, local provider receipts from the real workbench run. Exercise
+  // the serialized table-reader dependencies that plain HTML cannot reach.
+  const receipts=process.env.EWORK_VERIFY_WORKBENCH_RECEIPTS;
+  if(receipts){
+   for(const {file,index,reader} of JSON.parse(receipts)){
+    const run=JSON.parse(await readFile(file,'utf8'));
+    const card=run.cards[index];
+    if(run.plan.dataMode==='simulated'||card?.status!=='completed')throw Error('Missing provider receipt '+file);
+    const spec=typeof card.output==='string'?JSON.parse(card.output):card.output;
+    const preview=exports.__preview(spec.html,spec.title,'light',{workbench:true,notoFont:'runtime'});
+    if(!preview.includes('sherlock-template-data'))throw Error('Template data missing in '+file);
+    const table=preview.includes('data-period-reader-style');
+    if(table!==(reader!=='composition')||table&&preview.includes('dataset.datedReader')!==(reader==='dated'))
+      throw Error('Wrong table reader in '+file);
+    if(!table&&!preview.includes('data-reading-composition'))throw Error('Composition missing in '+file);
+   }
   }
   await window.happyDOM.abort();
   console.log('client closure preview passed');
