@@ -287,8 +287,8 @@ const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张
 const reverseWrite = '(?:撤销掉?|撤掉|撤回[来去]?|还原|退回)(?:一下)?'
 // A sheet mentioned only in the lead does not identify the edit.
 // Resolve the singular reference using a fresh numeric write receipt.
-const singleWrite = new RegExp('^(?:我(?:正在|正|在)?)?看着(?:这张)?表格?呢[，,？?]?(?:请你?|帮我|给我|替我)?' +
-  reverseWrite + '(?:刚才|刚刚|刚)(?:[那这][一1](?:[下笔处]改的|步)|改的[那这][一1][笔处])(?:吧|就好)?[。！!]?$','u')
+const singleWrite = new RegExp('^(?:我(?:正在|正|在)?)?看着(?:这张)?表格?呢[，,？?]?(?:快点?|赶紧|马上)?(?:请你?|帮我|给我|替我)?' +
+  reverseWrite + '(?:刚才|刚刚|刚)(?:[那这][一1](?:[下笔处](?:改的|改动|更改|修改)|步)|改的[那这][一1][笔处])(?:吧|就好)?[。！!]?$','u')
 const lastWrite = new RegExp('^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:' +
   reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '[，,]?(?:帮我|给我|替我)?' + reverseWrite +
   ')(?:[，,]?(?:吧|就好|就行|好吗|好不好))?[。.!！]?$', 'u')

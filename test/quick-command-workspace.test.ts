@@ -1177,6 +1177,41 @@ it('limits a single recent change named inside the grid to a single fresh cell r
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('binds singular spoken references in either word order to one live table write',async()=>{
+  const make=()=>spokenMatrix([['门店','登记量'],['海棠',78],['北城',16]])
+  const write='把海棠的登记量改成九十'
+  const same='刚才在这张表格里弄的那一下我想撤销'
+  const inputs=[
+    [same+'。',same],
+    ['这张表里刚动的那一处，帮我撤回吧','这张表里刚动的那1处帮我撤回吧'],
+    ['哦，把刚才表上改的那条撤销了吧！','嗯把刚才表上改的那条撤销了吧'],
+    ['刚刚在表中修改的那一笔，我想撤掉。','刚刚在表中修改的那一笔我想撤掉'],
+    ['请撤销刚刚在表里改的那一处。','请撤销刚刚在表里改的那一处'],
+    ['我在看着表格呢？赶紧撤销刚才那一下改动。','我在看着表格呢赶紧撤销刚才那一下改动'],
+    ['看着这张表呢，快帮我撤回刚刚这1笔修改','看着这张表呢快帮我撤回刚刚这一笔修改'],
+  ] as const
+  const f=make()
+  for(const [spoken,other] of inputs){
+    expect(workAdmission(spoken,'spreadsheet'),spoken).toBe(true)
+    await f.say(write)
+    await expect(f.say(spoken,other),spoken).resolves.toContain('已撤销')
+    expect(await f.say('海棠的登记量是多少')).toContain('78')
+    await expect(f.say(spoken,other)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [same+'吗',same+'再改三行',same.replace('想','不想'),same.replace('弄','填'),
+      same.replace('这张','上一张'),same.replace('那一下','那一行'),same.replace('刚才','昨天'),
+      same.replace('那一下','两下'),same.replace('那一下','那一列'),'expired','batch']){
+    const g=make()
+    await g.say(peer==='batch'?'把海棠和北城的登记量各加五':write)
+    const before=g.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await expect(g.say(same,clock||peer==='batch'?same:peer),peer).rejects.toThrow()}
+    finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it('resolves a spoken current-sheet lead only against a fresh single-cell edit',async()=>{
   const words='看着表呢？撤销刚才那一下改的。'
   const local='看着表呢撤销刚才那一下改的'

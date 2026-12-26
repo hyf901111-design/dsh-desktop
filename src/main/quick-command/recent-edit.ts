@@ -17,17 +17,6 @@ const rest = '(?:其他|其它|其余)(?:的|内容|数据|部分)?'
 const contentChange = new RegExp('^' + politeness + '(?:' +
   revert + content + '|(?:把|将)' + content + '(?:帮我|给我)?' + revert +
   ')(?:就行|就好|吧)?(?:谢谢你?|保持' + rest + '不变|' + rest + '(?:都)?(?:保持不变|照旧|不变))?$', 'u')
-// An action inside this table, as opposed to any edit to the workbook.
-// Both readings must retain the table, verb and temporal qualification.
-// "那一下" and "那一项" name a single operation, never a row or a batch.
-const locatedChange=new RegExp('^'+politeness+'(?:把|将)?(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)'+
-  '(?:改|修改|更改)(?:过)?的[那这][一1][下项](?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$','u')
-// A recently changed record can be identified as 那条 without
-// repeating the name. Require both sides to refer to one record and
-// retain every qualifier. A grid row delete or batch is not reversible
-// by this route. The runner requires its single-cell value receipt.
-const recentRecord = new RegExp('^' + politeness + '(?:把|将)(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)' +
-  '(?:改|修改|更改)(?:过)?的[那这][一1]?条(?:记录)?(?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
 // Bare 刚改的 is safe only when both readings locate it in this
 // sheet and the latest receipt proves one numeric cell. Do not reduce
 // its qualifiers to the generic 撤销上一步 command.
@@ -36,13 +25,23 @@ const just = '(?:刚才|刚刚|刚)'
 const justChanged = '(?:(?:在)?' + inTable + just + '|' + just + '在' + inTable + ')(?:改|修改|更改)(?:过)?的'
 const cellWording = '(?:[那这](?:[一1]?格|[一1]?个(?:数|数字)|[一1]?项数值))?'
 const reverseCell = '(?:撤销掉?|撤回[来去]?|撤掉)(?:一下)?'
+// Both readings must identify a single recent change inside this sheet.
+// The position of the time and location phrases varies in speech. Keep the
+// actual words and the action for comparison, dropping only a lead filler.
+const sheetPlace = '(?:在)?(?:这张)?表格?[里中上]'
+const timeInSheet = '(?:'+just+sheetPlace+'|'+sheetPlace+just+')'
+const singleChange = timeInSheet+'(?:改|修改|更改|改动|动|弄)(?:过)?的'+
+  '[那这](?:[一1](?:下|处|笔|项)|[一1]?条(?:记录)?)'
+const sayUndo = '(?:我想|我想请你|帮我|给我|替我)?(?:'+reverseCell+'|撤销了(?=吧|就行|就好))'
+const spokenChange = new RegExp('^'+politeness+'(?:[把将]?'+singleChange+sayUndo+
+  '|'+reverseCell+singleChange+')(?:就好|就行|吧)?$','u')
 const locatedValue = justChanged + cellWording
 const recentValue = new RegExp('^' + politeness + '(?:' + reverseCell + locatedValue +
   '|(?:把|将)?' + locatedValue + '(?:给我|帮我|替我)?' + reverseCell + ')(?:吧|就好|就行)?$', 'u')
 // A short or contradictory account of the last change should prompt a
 // clarification. It must not go to the open-ended planning fallback.
 export function attemptedValueUndo(text:string){
-  return /撤/u.test(text) && /表/u.test(text) && /刚/u.test(text) && /改|更正/u.test(text)
+  return /撤/u.test(text) && /表/u.test(text) && /刚/u.test(text) && /改|更正|动|弄/u.test(text)
 }
 // A specific change to the table, never the whole workbook. The
 // singleCell gate compares both full readings and a fresh write receipt.
@@ -71,8 +70,8 @@ export function sheetContentUndo(raw:string) {
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
   if (tableStep.test(text) || oneTableStep.test(text))return text.replace('1','一')
-  if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
-  if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
+  const spoken=text.replace(/^[哦嗯啊诶哎]/u,'')
+  if(spokenChange.test(spoken))return spoken.replace('1','一').replace(/([这那])一[下项]/u,'$1一下')
   if (contentChange.test(text)||recentValue.test(text)) return text
 }
 
