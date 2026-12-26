@@ -348,6 +348,9 @@ it('keeps contradicted seat counts and clock ranges visible but out of direct-sp
     expect(f.delivered).toHaveLength(2)
     expect(f.delivered[1]).toContain('培训时间段：13:40–14:15')
     expect(f.delivered[1]).toContain('答疑时间段：14:07–14:15')
+    await run('整理周一例会的议程与负责人。', '进展0-5分钟，风险5-12分钟，决策12-20分钟。每段时长6.67分钟。', '每段 6.67 分钟')
+    expect(f.delivered[2]).toContain('负责人')
+    expect(f.delivered[2]).not.toContain('只复算用户指定的总时长')
   } finally {
     f.service.dispose()
   }

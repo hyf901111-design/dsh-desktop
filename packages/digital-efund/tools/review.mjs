@@ -53,6 +53,8 @@ export function segmentNames(job) {
   if (names.length === n && names.every((s) => s && s.length <= 10) && new Set(names).size === n) return names
 }
 
+const minuteDelta = (end, start) => Math.round((end - start) * 1000) / 1000
+
 // Personal contributions may omit the rest of the agenda. Check only
 // explicit ranges and durations here. Completeness belongs to the final draft.
 function intervalFacts(answer, window, slot) {
@@ -65,16 +67,16 @@ function intervalFacts(answer, window, slot) {
   }
   const intervals = []
   const pattern =
-    /(?<![\d.])(?<!\d:)(\d{1,3})(?::([0-5]\d))?\s*(?:分钟|分)?\s*(?:–|—|‐|-|~|至|到)\s*(\d{1,3})(?::([0-5]\d)|\s*分钟)(?!\d)\s*(?:\(\s*(?:共|时长)?\s*(\d{1,3})\s*分钟\s*\))?/g
+    /(?<![\d.])(?<!\d:)(\d{1,3}(?:\.\d{1,3})?)(?::([0-5]\d))?\s*(?:分钟|分)?\s*(?:–|—|‐|-|~|至|到)\s*(\d{1,3}(?:\.\d{1,3})?)(?::([0-5]\d)|\s*分钟)(?!\d)\s*(?:\(\s*(?:共|时长)?\s*(\d{1,3}(?:\.\d{1,3})?)\s*分钟\s*\))?/g
   for (const match of answer.matchAll(pattern)) {
     const [raw, from, m1, to, m2, n] = match
-    if (!!m1 !== !!m2) continue
+    if (!!m1 !== !!m2 || (m1 && (from.includes('.') || to.includes('.')))) continue
     const start = m1 ? Number(from) * 60 + Number(m1) : Number(from)
     const end = m2 ? Number(to) * 60 + Number(m2) : Number(to)
     if (end <= start || (m2 && (Number(from) > 23 || Number(to) > 24))) continue
     const interval = raw.trim().split('(')[0].trim()
-    if (n && Number(n) !== end - start)
-      warnings.add(interval + ' 实际为 ' + (end - start) + ' 分钟，与标注的 ' + n + ' 分钟不符。')
+    if (n && Number(n) !== minuteDelta(end, start))
+      warnings.add(interval + ' 实际为 ' + minuteDelta(end, start) + ' 分钟，与标注的 ' + n + ' 分钟不符。')
     const prior = answer.slice(Math.max(0, match.index - 16), match.index)
     // The overall range and the individual segments belong to different levels.
     const overall =
@@ -106,6 +108,17 @@ function intervalFacts(answer, window, slot) {
     )
       warnings.add(window.name + '应安排在 ' + window.portion.display + '。')
     intervals.push({ start, end, kind: !!m1, interval })
+  }
+  // A per-segment claim must agree with each actual interval. Do not treat
+  // an average, limit, alternative, or rejected suggestion as a fixed length.
+  if (intervals.length >= 2 && !/并行|同时进行|备选|可选|方案[一二]/.test(answer)) {
+    const each = /(?:^|[。;,:!?\n])\s*(?:每|各)(?:个)?(?:段|环节|阶段)(?:的)?(?:时长|持续时间|用时)?(?:均|都|各)?(?:为|是|:)?\s*(\d{1,3}(?:\.\d{1,3})?)\s*分钟/g
+    for (const [, value] of answer.matchAll(each)) {
+      // Rounding the final boundary to hundredths can move it by 0.01 min.
+      const conflict = intervals.find(({ end, start }) => Math.abs(minuteDelta(end - start, Number(value))) > 0.01)
+      if (conflict) warnings.add('每段 ' + value + ' 分钟与 ' + conflict.interval + ' 的实际时长 ' +
+        minuteDelta(conflict.end, conflict.start) + ' 分钟不符。')
+    }
   }
   return { warnings, intervals }
 }
@@ -178,7 +191,7 @@ export function scheduleReview(job, answer) {
     ) {
       warnings.add('第 ' + before.end + '–' + current.start + ' 分钟有空档，请核对各段衔接。')
     }
-    const overlap = Math.min(before.end, current.end) - Math.max(before.start, current.start)
+    const overlap = minuteDelta(Math.min(before.end, current.end), Math.max(before.start, current.start))
     if (
       overlap > 0 &&
       current.start >= before.start &&
@@ -368,7 +381,8 @@ export function incidentReview(job, answer) {
 export function contributionIssue(context, raw) {
   if (!context || !raw) return
   const problem = noticeIssue(context.notice, raw) ?? capacityReview(context.capacity, raw)[0]
-  if (problem || !context.window || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
+  const claimsTimes = context.window || (raw.includes('分钟') && /(?:每|各)(?:个)?(?:段|阶段|环节)/.test(raw))
+  if (problem || !claimsTimes || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
     return problem
   return intervalFacts(scheduleText(raw), context.window).warnings.values().next().value
 }
