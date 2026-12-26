@@ -80,6 +80,38 @@
           "只在已挂载的内置数字易方达正式场景中通过现有会话控制器切换。未被控制器接管的请求交还原生导航。客户端只本地构建。"
         ],
         "generatedAt": "2026-12-26T17:49:01.132Z"
+      },
+      "merged": {
+        "mergeCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+        "verificationCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+            "completedAt": "2026-12-26T17:50:33.779Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-sidebar-switch.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-sidebar-switch.test.js",
+            "verifiedCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+            "completedAt": "2026-12-26T17:50:33.779Z",
+            "timeoutMs": 170000
+          }
+        ],
+        "recordedAt": "2026-12-26T17:50:33.779Z"
       }
     }
   ],
