@@ -188,6 +188,13 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
  const {verifiedFundRecipe}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
  const {createComponentDataStatusStore,componentDataStatusView}=await import('../scripts/lib/component-data-status.mjs')
  const {workbenchProgressState}=await import('../scripts/lib/research-workbench-feedback.mjs')
+ // Verify the serialized helper after reinstalling over a previously patched
+ // client. The source module alone can pass while this bundle still says daily.
+ const {patchResearchWorkbenchFeedback}=await import('../scripts/lib/research-workbench-feedback.mjs')
+ const {stripHomeWorkbenchProgress}=await import('../scripts/lib/home-workbench-progress.mjs')
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const client=patchResearchWorkbenchFeedback(stripHomeWorkbenchProgress(installed))
+ const readStatus=Function(client.slice(client.indexOf('function workbenchProgressState('),client.indexOf('function researchWorkbenchReceiptPlans('))+'\nreturn workbenchProgressState')()
  const batch=observedFundClose(request,observed,reader,now)
  const tools=new Set(observed.map(o=>o.tool))
  const panel={title:batch.view.artifact.title,artifact:batch.view.artifact}
@@ -204,13 +211,16 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
   const state=store.snapshotSession(messageId)
   expect(state.rows[0]).not.toHaveProperty('mapping')
   expect(state.rows[0]).not.toHaveProperty('requests')
-  return [componentDataStatusView(store.read(messageId,messageId)),workbenchProgressState(plan,snapshot,false,state).refreshDetail]
+  const detail=workbenchProgressState(plan,snapshot,false,state).refreshDetail
+  expect(readStatus(plan,snapshot,false,state).refreshDetail).toBe(detail)
+  return [componentDataStatusView(store.read(messageId,messageId)),detail]
  }
  const [footer,receipt]=publish(row)
  expect(footer.detail).toContain('交易日盘后')
  expect(footer.title).toContain('17:05')
  expect(receipt).toContain('交易日盘后')
  expect(receipt).not.toContain('每天')
+ expect(receipt).toContain('等待首次刷新')
  const [dto,pushed]=publish({nodeId:row.nodeId,enabled:row.enabled,intervalMinutes:recipe.intervalMinutes,marketClose:true})
  expect(dto.detail).toBe(footer.detail)
  expect(pushed).toBe(receipt)

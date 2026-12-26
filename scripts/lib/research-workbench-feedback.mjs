@@ -154,7 +154,9 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
    const minutes=row.intervalMinutes
    const frequency=minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
     minutes>0&&minutes%60===0?say(`每 ${minutes/60} 小时`,`every ${minutes/60} hours`):minutes>0?say(`每 ${minutes} 分钟`,`every ${minutes} minutes`):''
-   const outcome=row.lastRefreshFailed?say('最近刷新失败','Latest refresh failed'):row.lastSuccess?say('最近刷新成功','Latest refresh succeeded'):say('尚无成功记录','No successful refresh yet')
+   const scheduledClose=row.marketClose&&minutes===1440&&row.enabled===true&&!row.viewPaused
+   const outcome=row.lastRefreshFailed?say('最近刷新失败','Latest refresh failed'):row.lastSuccess?say('最近刷新成功','Latest refresh succeeded'):
+    scheduledClose?say('等待首次刷新','Awaiting first refresh'):say('尚无成功记录','No successful refresh yet')
    label=row.intervalMinutes===0?say('仅手动刷新','Manual refresh only'):row.viewPaused||row.enabled===false&&row.intervalMinutes>0?say('刷新已暂停','Refresh paused'):row.enabled===true&&frequency?say(`已配置${frequency}刷新`,`Refresh configured ${frequency}`):say('刷新配置待确认','Refresh configuration unverified')
    if(row.lastRefreshFailed||row.lastSuccess||row.enabled===true&&frequency)label+=say('，',', ')+outcome
   }
@@ -308,12 +310,12 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
 export function researchWorkbenchRecoveryDefinitions(){return [groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchSourceCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
 export function researchWorkbenchFeedbackDefinitions(){return researchWorkbenchRecoveryDefinitions()+'\n'+[isPartialWorkbenchNode,publishResearchWorkbenchProgress,publishInactiveResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchProgressState,researchWorkbenchReceiptPlans,researchWorkbenchReceiptAnchors,requestResearchWorkbenchRetry,installResearchWorkbenchRetry,ResearchWorkbenchProgress].map(fn=>fn.toString()).join('\n')}
 export function patchResearchWorkbenchFeedback(source) {
- const marker='/* ework:workbench-feedback:v19 */',ending='/* ework:workbench-feedback:end */'
+ const marker='/* ework:workbench-feedback:v20 */',ending='/* ework:workbench-feedback:end */'
  source=source.replace('\nconst workbenchMeta=planningResponseMetadata(activityNodes);','')
  if(source.includes(marker))return source
  const exact=(before,after)=>{if(source.split(before).length!==2)throw Error('Workbench feedback anchor missing or ambiguous: '+before.slice(0,80));source=source.replace(before,after)}
  const helpers=marker+'\n'+researchWorkbenchFeedbackDefinitions()+'\n'+ending+'\n'
- const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-8]|[1-9]) \*\//)
+ const previous=source.search(/\/\* ework:workbench-feedback:v(?:1[0-9]|[1-9]) \*\//)
  if(previous>=0){
   // Several later patches append their own helpers before ExecutionStatusGroup.
   // Replace this patch's functions only; never consume those adjacent owners.
