@@ -1,4 +1,4 @@
-// Older clients persisted the rebuilt table after discarding its view.
+// Older clients saved tables and narrated charts without their view.
 // Reattach only inert settings and only if the result matches the receipt
 // byte for byte. User edits, changed source data and newer views win.
 export function uncomposedWorkbenchTable(node){
@@ -10,7 +10,8 @@ export function uncomposedWorkbenchTable(node){
  if(!encoded||encoded.length>256000)return
  try{
   const model=JSON.parse(encoded)
-  if(model?.reading===undefined&&(model?.data?.type==='table'||model?.data?.type==='market'&&model.data.variant==='table'))return {model,encoded}
+  if(model?.reading===undefined&&(model?.data?.type==='table'||model?.data?.type==='market'&&model.data.variant==='table'||
+     model?.data?.type==='chart'&&typeof model.data.body==='string'&&model.data.body.trim()))return {model,encoded}
  }catch{}
 }
 

@@ -8,13 +8,14 @@ import {restoredWorkbenchTable,uncomposedWorkbenchTable} from '../scripts/lib/bo
 // The deployed renderer embeds function sources verbatim. Use the Node
 // module here so the test bundler cannot reformat the saved table HTML.
 const require=createRequire(import.meta.url)
+const {readTemplateModel}=require('../packages/dsh-research-task-runtime/component-template-registry.js')
 const {ResearchTaskRuntime}=require('../packages/dsh-research-task-runtime/index.js')
 
 // Opt in with an export of a single completed private workbench: its plan,
 // tasks and saved canvas artifacts before repair, and its original outputs.
 // Keep all session IDs and financial records outside the repository.
 const receipt=process.env.EWORK_VERIFY_TABLE_RECOVERY
-it.runIf(receipt)('reattaches the validated view only to its exact original table, across restarts',async()=>{
+it.runIf(receipt)('reattaches the validated view only to its exact original table or narrated chart, across restarts',async()=>{
  const {plan,tasks,artifacts,outputs}=JSON.parse(readFileSync(receipt,'utf8'))
  expect(plan.dataMode).not.toBe('simulated')
  expect(tasks.every(t=>t.publicData?.requests?.length||t.hostContext?.workbenchRequest?.dataMode==='source')).toBe(true)
@@ -29,7 +30,17 @@ it.runIf(receipt)('reattaches the validated view only to its exact original tabl
   expect(prior).toBe(plan)
   const info=archivedTableReadings(prior,runtime.tasks)
   expect(JSON.stringify(info)).not.toContain('sherlock-template-data')
+  // Include narrated charts. Their separate body causes the renderer
+  // to rebuild them just like tables, even when no refresh took place.
   const eligible=artifacts.filter(uncomposedWorkbenchTable)
+  for(const [i,panel] of plan.panels.entries()){
+   const original=readTemplateModel(outputs[i])
+   const node=artifacts.find(n=>n.id===panel.nodeId)
+   if(!original?.reading||original.data.type!=='chart'||!original.data.body||!node)continue
+   const task=runtime.tasks.get(panel.taskId)
+   expect(readTemplateModel(JSON.parse(task.finalOutput))).toEqual(original)
+   if(!readTemplateModel(node.containerSpec)?.reading)expect(eligible).toContain(node)
+  }
   expect(eligible.length).toBeGreaterThan(0)
   for(const node of eligible){
    const original=outputs[plan.panels.findIndex(p=>p.nodeId===node.id)]

@@ -110,6 +110,14 @@ export function retainedTableData(spec) {
  const data=spec?.type==='html'?readTemplateModel(spec)?.data:undefined;
  return data?.type==='table'||data?.type==='market'&&data.variant==='table'?data:undefined;
 }
+// Tables and narrated charts are rebuilt from validated data in
+// acceptArtifactOutput. This applies only to restoring view preferences.
+// Chart HTML must still pass the existing non-table validation path.
+export function rebuildsReading(spec) {
+ const data=spec?.type==='html'?readTemplateModel(spec)?.data:undefined;
+ return data?.type==='table'||data?.type==='market'&&data.variant==='table'||
+   data?.type==='chart'&&typeof data.body==='string'&&!!data.body.trim();
+}
 // An embedded model alone is untrusted. Only byte-identical output from the
 // current host renderer may re-enter the native-data path on a second pass.
 export function restoreHostTemplateArtifact(text) {

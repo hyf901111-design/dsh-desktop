@@ -19,7 +19,7 @@ import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
 import {delimitedTableIntegrityIssue,resolveDelimitedDatasetReferences} from './delimited-evidence.js';
-import {acceptArtifactOutput, retainedTableData} from './artifact-output.js';
+import {acceptArtifactOutput, rebuildsReading} from './artifact-output.js';
 import {readTemplateModel} from './component-template-registry.js';
 import {COMPONENT_CONTENT_GUIDANCE} from './component-content.js';
 import {workbenchSourceText} from './workbench-prototype-evidence.js';
@@ -109,7 +109,7 @@ export function recoverableWorkbench(plans, sessionId, tasks, now=Date.now()) {
     return plan;
 }
 
-// A previously opened table may already be saved without its reading.
+// A table or narrated chart may already be saved without its reading.
 // Only send inert view settings plus a digest of the expected result. Never
 // stream the original HTML again or replace newer quotes on a mounted board.
 export function archivedTableReadings(plan,tasks) {
@@ -119,11 +119,11 @@ export function archivedTableReadings(plan,tasks) {
         if(task?.parentSessionId!==plan.parentSessionId||task.canvasNodeId!==nodeId||task.state!=='completed')continue;
         try {
             const spec=JSON.parse(task.finalOutput);
-            if(spec?.type!=='html'||!retainedTableData(spec))continue;
+            if(spec?.type!=='html'||!rebuildsReading(spec))continue;
             const {reading}=readTemplateModel(spec);
             if(!reading)continue;
             readings.push({nodeId,taskId,title:spec.title,reading,sha256:createHash('sha256').update(spec.html).digest('hex')});
-        } catch { /* Older artifacts without a retained table are left alone. */ }
+        } catch { /* Artifacts without a retained model are left alone. */ }
     }
     return {id:plan.id,readings};
 }

@@ -118,7 +118,7 @@ import { applyBundledSkillPreferences, bundledSkillEnabled } from './bundled-ski
 import {SharedExecutionRuntime,fileExecutionStorage,registerBoardRuntime,assertPrivateResearchSession} from './board-runtime.js'
 import {createFrozenResearchFileLoader} from './context-runtime.js'
 import { registerWorkbench, captureSharedWorkbenchPlan } from './workbench.js'
-import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
+import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, rebuildsReading, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
 import { parseResearchContainerSpec } from './artifact-validator.js'
 import { INTERACTIVE_ARTIFACT_PROMPT } from './interactive-artifact.js'
 import { randomUUID } from 'node:crypto'
@@ -1241,11 +1241,11 @@ function restoredTask(raw, now) {
     try {
       // Restore existing content without retroactively rejecting legacy scripts.
       task.finalOutput = finalText([{ type: 'text', text: stored.finalOutput }], request.kind, false, false)
-      // Table HTML is rebuilt from its validated data on every restart.
+      // Tables and narrated charts are rebuilt from validated data on restart.
       // Apply the saved reading to that fresh output, never reuse old HTML.
       if (request.kind === 'container' && originalState === 'completed' &&
           (task.reading || task.hostContext?.workbenchRequest?.dataMode === 'source') &&
-          retainedTableData(JSON.parse(task.finalOutput))) {
+          rebuildsReading(JSON.parse(task.finalOutput))) {
         let reading = task.reading ?? task.hostContext?.reading
         if (!reading) {
           const previous = extractArtifactObjects(stored.finalOutput)
