@@ -36,6 +36,14 @@ class Conversations(unittest.TestCase):
     def test_spell_initials_for_synthesis_and_preserve_numbers(self):
         self.assertEqual(neural_voice.pronunciation("到MCP页查看123项"), "到 m c p 页查看123项")
 
+    def test_pixel_units_are_separate_voice_tokens_without_changing_values(self):
+        text = "宽123.5像素，高2048像素，旁边的像素图别动。"
+        spoken = neural_voice.pronunciation(text)
+        self.assertEqual(spoken, "宽123.5 像素，高2048 像素，旁边的像素图别动。")
+        self.assertEqual(neural_voice.pronunciation(spoken), spoken)
+        self.assertEqual(neural_voice.pronunciation("高度120像素"), "高度120 像素，")
+        self.assertEqual(neural_voice.pronunciation("高12个像素左右"), "高12个像素左右")
+
     def test_draw_balances_distinct_mandarin_speakers_before_wording(self):
         for count in range(12, 61):
             deck = dialogue.create("draw", count, inquiries=True, kokoro=True)

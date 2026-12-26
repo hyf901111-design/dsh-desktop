@@ -23,6 +23,13 @@ MEN = range(58, 103)
 def pronunciation(text):
     # The English lexicon omits acronyms such as MCP. The recognizers and
     # grader must still receive the unmodified recording and reference.
+    # Kokoro can split the UTF-8 token for the pixel unit after a
+    # numeral and silently lose 素. Separate the tokens for speech only.
+    # A simulated hesitation can also leave the unit at an unpunctuated
+    # clause boundary. Mark the pause before trimming its output silence.
+    text = re.sub(r"(?<=[0-9])(?=像素)", " ", text)
+    if text.endswith("像素"):
+        text += "，"
     return re.sub(r"[A-Za-z]+", lambda m: " " + " ".join(m[0].lower()) + " ", text)
 
 
