@@ -1994,6 +1994,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // can leave that slice. Silent re-renders must not discard it.
  const sharedDate=chart&&temporal&&Array.isArray(data.labels)&&stamps.length===data.labels.length&&
   new Set(stamps).size===stamps.length&&stamps.every((t,i)=>t===data.labels[i])
+ const dailySource=sharedDate&&stamps.length>1&&stamps.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t))
+ let syncSourceCalendar
  // A difference matrix contains derived columns, not the individual
  // subjects reconstructed from its detail. It can share dates only.
  const sharedNames=sharedDate&&!initial.pairedSource&&initial.series.length===data.series.length&&
@@ -2031,11 +2033,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(pos<0||pos===from+current)return
   if(pos<from||pos>to){
    if(!setWindow(0,last))return
+   syncSourceCalendar=undefined
    moved='在全期图中选中了区间外的日期，已显示全部时段。'
   }
   current=pos-from
   clipped=undefined
-  if(namedViews&&layout===defaults)paint()
+  // The pointer can cross many days in one gesture. Do not rebuild
+  // the toolbar, lose keyboard focus or reset the matrix on each point.
+  if(syncSourceCalendar)syncSourceCalendar()
+  else if(dailySource||namedViews&&layout===defaults)paint()
   save()
  }
  // Use the stable source key, never the current DOM offset. Sorting the
@@ -2221,6 +2227,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  function toolbar(d){
   const native=nativeChart()
+  syncSourceCalendar=undefined
+  document.body.toggleAttribute('data-reading-calendar',original&&dailySource)
   // Preserve the original comparison implementation and its keyboard
   // navigation. Give it a single, shared set of mode controls.
   document.body.toggleAttribute('data-reading-integrated',!!native)
@@ -2305,7 +2313,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const period=packageWindow||namedViews&&d.record&&data.exploration?.through&&data.asOf&&!data.asOf.includes(' · npm ')
   if(period)el(controls,'span','source-period',data.asOf)
   if(original){
-   if(sharedClock||requested&&native&&sharedDate)dateTools(d,true)
+   if(sharedClock||dailySource||requested&&native&&sharedDate)dateTools(d,true)
    return
   }
   // A condition already identifies all of its operands. A second selector
@@ -2381,9 +2389,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function dateTools(d,sourceOnly=false){
   const timing=el(controls,'div','time-tools')
   timing.setAttribute('role','group')
-  timing.setAttribute('aria-label',(clock?'选择预报时刻':'选择日期')+(adjustable?'和范围':''))
+  timing.setAttribute('aria-label',(clock?'选择预报时刻':'选择日期')+(adjustable&&!sourceOnly?'和范围':''))
   const dates=el(timing,'div','dates')
-  named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
+  const prev=named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期')
+  prev.disabled=!current
   const picker=pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
   if(!clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t))){
    picker.classList.add('iso-date')
@@ -2408,16 +2417,27 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    fit()
    onResize(top,fit)
   }
-  named(btn(dates,'square','›',()=>choose(person,current+1),'next'),clock?'下一小时':'下一期').disabled=current===d.ticks.length-1
+  const next=named(btn(dates,'square','›',()=>choose(person,current+1),'next'),clock?'下一小时':'下一期')
+  next.disabled=current===d.ticks.length-1
+  let reset
   // Keep the date picker fixed while stepping away from the default.
   if(!(rows.length===1&&kind(rows[0])==='peaks')&&d.ticks.length>1){
    const atDefault=current===tickDefault(d)
-   const reset=btn(timing,'link',clock?'首时刻':'末期',()=>{
-    if(!atDefault)choose(person,tickDefault(d))
+   reset=btn(timing,'link',clock?'首时刻':'末期',()=>{
+    if(current!==tickDefault(d))choose(person,tickDefault(d))
    },'latest')
    if(clock)reset.classList.add('start-label')
    named(reset,(clock?'首时刻':'末期')+' · '+d.ticks[tickDefault(d)])
    if(atDefault){reset.setAttribute('aria-disabled','true');reset.tabIndex=-1}
+  }
+  if(dailySource&&sourceOnly)syncSourceCalendar=()=>{
+   picker.selectedIndex=current
+   picker.title='选择日期 · '+d.ticks[current]
+   prev.disabled=!current
+   next.disabled=current===d.ticks.length-1
+   if(!reset)return
+   if(current===tickDefault(d)){reset.setAttribute('aria-disabled','true');reset.tabIndex=-1}
+   else{reset.removeAttribute('aria-disabled');reset.removeAttribute('tabindex')}
   }
   if(adjustable&&!sourceOnly){
    const range=btn(timing,'period-toggle','区间',()=>{rangeOpen=!rangeOpen;paint();record()},'date-range')

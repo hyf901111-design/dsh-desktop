@@ -3635,6 +3635,82 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_CONVERSION_FEED)('keeps a single synchronized date above daily ECB lines and groups visible amounts',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_CONVERSION_FEED,'utf8'))
+    const card=saved.cards.find(c=>c.type==='chart'&&c.status==='completed')
+    const {data}=readTemplateModel(card.output)
+    expect(data.sources.some(s=>new URL(s.url).hostname.endsWith('ecb.europa.eu'))).toBe(true)
+    await verify({data,output:JSON.stringify(card.output)},async(f,model,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=name=>host.locator('[data-key="'+name+'"]')
+      await control('original').click()
+      const date=control('date'),chart=f.locator('svg.template-chart')
+      const items=f.locator('.chart-readout-series'),legend=f.locator('.legend button[data-chart-series]')
+      expect(await date.count()).toBe(1)
+      expect(await f.locator('.chart-dates:visible').count()).toBe(0)
+      const at=async i=>{
+        expect(await date.inputValue()).toBe(String(i))
+        expect(await date.getAttribute('title')).toContain(data.labels[i])
+        expect(await f.locator('.chart-readout-category').textContent()).toBe(data.labels[i])
+        expect(await control('next').isDisabled()).toBe(i===data.labels.length-1)
+        expect(await control('prev').isDisabled()).toBe(i===0)
+      }
+      await date.selectOption('0')
+      await at(0)
+      await chart.focus()
+      await page.keyboard.press('ArrowRight')
+      await at(1)
+      await page.keyboard.press('End')
+      await at(data.labels.length-1)
+      await control('prev').click()
+      await at(data.labels.length-2)
+      await control('original-matrix').click()
+      expect(await date.inputValue()).toBe(String(data.labels.length-2))
+      await control('original').click()
+      await at(data.labels.length-2)
+      const ratios=await chart.evaluate(svg=>{
+        const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+        const lum=color=>{
+          ctx.fillStyle=color;ctx.fillRect(0,0,1,1)
+          const c=Array.from(ctx.getImageData(0,0,1,1).data.slice(0,3),v=>v/255)
+            .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+          return c[0]*.2126+c[1]*.7152+c[2]*.0722
+        }
+        const bg=lum(getComputedStyle(document.body).backgroundColor)
+        return [...svg.querySelectorAll('.plot-line')].map((line,i)=>{
+          const key=document.querySelectorAll('.legend button[data-chart-series] i')[i]
+          const stroke=getComputedStyle(line).stroke
+          const n=lum(stroke)
+          return [(Math.max(bg,n)+.05)/(Math.min(bg,n)+.05),n,lum(getComputedStyle(key).backgroundColor)]
+        })
+      })
+      expect(ratios.length).toBe(model.series.length)
+      for(const [ratio,n,key] of ratios){
+        expect(n).toBeCloseTo(key,4)
+        expect(ratio).toBeGreaterThanOrEqual(3)
+      }
+      for(const w of [width,228,295,351,416,688,851]){
+        await page.setViewportSize({width:w,height:580})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        expect(await items.count()).toBe(model.series.length)
+        const layout=await items.evaluateAll(els=>els.map(el=>{
+          const x=el.getBoundingClientRect(),a=el.querySelector('.chart-amount').getBoundingClientRect()
+          return {dx:document.documentElement.scrollWidth-innerWidth,over:Math.max(x.left-a.left,a.right-x.right),
+            height:x.height,top:x.top,y:a.top,rule:getComputedStyle(el,'::before').borderInlineStartWidth}
+        }))
+        for(const b of layout){
+          expect(Math.max(b.dx,b.over)).toBeLessThanOrEqual(1)
+          expect(b.rule).toBe('1px')
+          expect(layout.filter(c=>Math.abs(c.top-b.top)<1).every(c=>Math.abs(c.y-b.y)<1)).toBe(true)
+        }
+        await legend.nth(1).click()
+        expect(await items.count()).toBe(model.series.length-1)
+        await legend.nth(1).click()
+        await at(data.labels.length-2)
+      }
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_ORIGINAL_CHART)('refits original plot and matrix after changing an analysis tab without keeping the previous height',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ORIGINAL_CHART,'utf8'))
     const card=saved.cards[Number(process.env.EWORK_VERIFY_ORIGINAL_INDEX??0)]

@@ -215,6 +215,79 @@ body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-context
 body[data-chart-template]:not([data-reading-mounted]) figure[data-comparison]:not(:has(>.chart-dates))>.chart-context{grid-column:1/-1!important}
 body[data-chart-template]:not([data-reading-mounted]) .chart-context:has(.comparison-switch){min-width:0;gap:4px 12px!important}
 
+/* A thin stroke requires more contrast than a filled area. Only
+   scale the light series inks, equally in the trace and its legend. */
+:root[data-workbench-style="light"] body:is([data-chart-template="line"],[data-chart-template="step"]){
+  --line-1:color-mix(in srgb,var(--sherlock-chart-1) 90%,black);
+  --line-2:color-mix(in srgb,var(--sherlock-chart-2) 76%,black);
+  --line-3:color-mix(in srgb,var(--sherlock-chart-3) 94%,black);
+  --line-4:color-mix(in srgb,var(--sherlock-chart-4) 62%,black);
+  --line-5:color-mix(in srgb,var(--sherlock-chart-5) 78%,black)
+}
+:root[data-workbench-style="light"] body:is([data-chart-template="line"],[data-chart-template="step"])>figure{
+  --sherlock-chart-1:var(--line-1);--sherlock-chart-2:var(--line-2);--sherlock-chart-3:var(--line-3);
+  --sherlock-chart-4:var(--line-4);--sherlock-chart-5:var(--line-5)
+}
+/* A daily chart inside a multi-view component has one date selector
+   in the common toolbar. Keep each visible series and its unit together
+   as the legend changes, without a divider on the next line's left edge. */
+body[data-reading-calendar] figure:has(>.chart-dates):not([data-comparison]){
+  grid-template-columns:fit-content(38%) minmax(0,1fr)!important;column-gap:9px!important
+}
+body[data-reading-calendar] figure:has(>.chart-dates)>.chart-context:not(:empty)+.legend{
+  grid-column:2!important;justify-content:flex-end!important;gap:1px 8px!important
+}
+@media(max-width:518px){
+  body[data-reading-calendar] figure:has(>.chart-dates)>.legend button[data-chart-series]{
+    gap:4px!important;padding-inline:2px!important;min-height:24px!important
+  }
+  body[data-reading-calendar] figure:has(>.chart-dates)>.legend i{width:10px!important}
+}
+body[data-reading-calendar] figure:has(>.chart-dates) .chart-readout{
+  margin:6px 0 4px!important;border-radius:0!important;padding:7px 9px!important
+}
+body[data-reading-calendar] .chart-readout-content{
+  display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));
+  align-items:stretch;gap:8px 20px;overflow:clip;font-variant-numeric:tabular-nums
+}
+body[data-reading-calendar] :is(.chart-readout-category,.chart-break){display:none}
+body[data-reading-calendar] .chart-readout-series{
+  display:flex;gap:2px 7px;align-items:baseline;justify-content:center;flex-wrap:wrap;
+  position:relative;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.4
+}
+body[data-reading-calendar] .chart-readout-series::before{
+  content:'';position:absolute;inset-block:0;inset-inline-start:-11px;border-inline-start:1px solid var(--sherlock-border)
+}
+body[data-reading-calendar] .chart-name{color:var(--sherlock-muted);font-size:12px}
+body[data-reading-calendar] .chart-amount{max-width:100%;text-wrap:balance}
+body[data-reading-calendar] .chart-amount strong{font-size:13px;font-weight:610}
+@media(max-width:675px){
+  body[data-reading-calendar] .chart-readout-content{grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr));column-gap:12px}
+  body[data-reading-calendar] .chart-readout-series{
+    display:grid;grid-row:span 2;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);
+    text-align:center;align-items:start
+  }
+  body[data-reading-calendar] .chart-readout-series::before{inset-inline-start:-7px}
+  body[data-reading-calendar] .chart-name{align-self:end}
+  body[data-reading-calendar] .chart-readout-series::after{
+    content:'';position:absolute;inset-inline:-6px;bottom:-5px;border-bottom:1px solid var(--sherlock-border)
+  }
+}
+@media(min-width:284px) and (max-width:370px){
+  body[data-reading-calendar] .chart-readout-content:has(>.chart-readout-series:nth-child(4):last-child){
+    grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+}
+@media(min-width:398px) and (max-width:518px){
+  body[data-reading-calendar] .chart-readout-content:has(>.chart-readout-series:nth-child(5):last-child){
+    grid-template-columns:repeat(4,minmax(0,1fr))
+  }
+}
+@media(min-width:218px) and (max-width:397px){
+  body[data-reading-calendar] .chart-readout-content:has(>.chart-readout-series:nth-child(5):last-child){
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+}
 /* Non-calendar series need a visible category. Keep each amount with its
    unit, and let a long series label wrap inside its own column. */
 body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout:has(.chart-amount){
