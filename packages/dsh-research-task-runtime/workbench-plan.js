@@ -37,7 +37,7 @@ import {TABLE_INPUT_GUIDANCE} from './template-data-contract.js';
 import {authoredPrototypeEvidence} from './workbench-prototype-evidence.js';
 import {compileComponentContent} from './component-content.js';
 import {workbenchReadingScopeCount} from './workbench-panel-delivery.js';
-import {groupedQuantityData,workbenchGroupedQuantityIssue} from './workbench-grouped-quantity.js';
+import {annualReportScopeIssue,groupedQuantityData,workbenchGroupedQuantityIssue} from './workbench-grouped-quantity.js';
 import {normalizeKeyedTableProjection} from './table-projection.js';
 import {applyAuthoredFinanceLedger,authoredFinanceLedger, completeInlineFinancePlan,expandMappedWorkbenchChart,labelRequestedReportSeries,normalizeSharedChart,normalizeSharedKpi,normalizeSpecializedMarketData,preserveRequestedNativePresentation} from './workbench-native-presentation.js';
 import {marketPanelSchema} from './market-artifact.js';
@@ -219,7 +219,10 @@ export function workbenchScopeDeficits(plan) {
         });
         const groupedData=local.length?groupedQuantityData(panel.artifact):undefined;
         const localScopes=local.map(scope=>({...scope,groupedIssue:workbenchGroupedQuantityIssue(groupedData,panel.prompt,scope),visible:!scope.sourceOnly}));
-        const candidates=[...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),...inherited.map(scope=>({...scope,visible:scope.displayCount}))];
+        const candidates=[
+            ...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),
+            ...inherited.map(scope=>({...scope,groupedIssue:annualReportScopeIssue(data,plan.originalRequest,scope),visible:scope.displayCount}))
+        ];
         const browser=articleBrowser(panel,plan.panels);
         for(const scope of candidates){
             if(browser&&scope.unit==='篇')continue;
@@ -231,7 +234,8 @@ export function workbenchScopeDeficits(plan) {
                 /^交易日(?:的)?(?:不复权)?(?:日?[Kk]线?|日线|走势|量价|行情|成交量|价格|$)/u.test(scope.entity))continue;
             const groupedIssue=scope.groupedIssue;
             if(groupedIssue!==undefined){
-                if(groupedIssue)deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});
+                if(groupedIssue&&!deficits.some(d=>d.panel===panel.title&&d.message===groupedIssue))
+                    deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});
                 continue;
             }
             const outlineCount=recordScope(scope)?outline?.records:countedOutlineGroup(outline,scope,panel.prompt);
