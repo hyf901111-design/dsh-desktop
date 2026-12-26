@@ -667,3 +667,31 @@ it.runIf(planning)('shortens only the matched planning inputs and keeps all orig
   expect(statementOfferReads(reads,events,reader.name)).toBe(reads)
  }
 })
+
+// Pass an exported user turn and its authorized source events only.
+// Nothing is generated or substituted when a receipt is unavailable.
+const datedGroup=process.env.EWORK_VERIFY_DATED_GROUP
+it.runIf(datedGroup)('keeps a dated issuer reference bound to the verified prices and closed statements',()=>{
+ const {request,rows}=JSON.parse(readFileSync(datedGroup,'utf8'))
+ const calls=rows.filter(e=>e.type==='tool/call').map(e=>e.data)
+ const observed=captureWorkbenchObservedSources({session:{events:rows},messageId:rows[0].data.id,schemas:calls})
+ const reader=observed.find(e=>e.args.api_name==='income').tool
+ const plan=(q=request,records=observed)=>financialPagesOffer(q,records,reader)
+ const {views,suggestion:{pagesPlan}}=plan()
+ const quotes=observed.find(r=>r.args.source==='tencent-quotes').response.records
+ const years=new Set(views[1].artifact.rows.map(r=>r[1]))
+ expect(views.map(v=>v.id)).toEqual(['equity-prices','income-ledger'])
+ expect(views[0].publicData.intervalMinutes).toBeGreaterThan(0)
+ expect(views[1].publicData).toBeUndefined()
+ expect(pagesPlan.tabs.map(tab=>tab.panelIndexes)).toEqual([[0],[1]])
+ expect(pagesPlan.panels[0].title).toContain('今开')
+ expect(years.size).toBeGreaterThan(1)
+ expect(quotes.length).toBeGreaterThan(1)
+ expect(views[1].artifact.rows).toHaveLength(quotes.length*years.size)
+ for(const missing of observed){
+  expect(plan(request,observed.filter(v=>v!==missing))?.suggestion?.pagesPlan).toBeUndefined()
+ }
+ for(const extra of ['再加一页股息率。','还要比较经营现金流。','请附股东人数明细。']){
+  expect(plan(request+extra)?.suggestion?.pagesPlan).toBeUndefined()
+ }
+})

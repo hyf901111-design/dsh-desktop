@@ -19,6 +19,12 @@ export function annualLevels(raw){
 // inputs and a choice of two companies. Do not add unrelated CAGR cards.
 function annualComparison(raw){
  if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
+ // “这三家 2020 到 2024 年的年报” can refer to the preceding
+ // quote list. Only accept a plain pair of levels. All issuer, date
+ // and remaining field checks still run against the actual receipts.
+ const plainPair=/(?:营业收入|营收)(?:与|和|及|、)归母净利(?:润)?率|归母净利(?:润)?率(?:与|和|及|、)(?:营业收入|营收)/u
+ if(!/不要|不看|不比较|排除|变化|变动|增减|差额|幅度/u.test(raw)&&plainPair.test(raw.replace(/\s/gu,''))&&
+    /(?:上述|前述|上面|这)\s*[两二三四234]\s*家\s*(?:在\s*)?(?:19|20)\d\d/u.test(raw))return true
  return !!annualLevels(raw)||!!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|(?:[切更]换|选(?:择)?)(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 

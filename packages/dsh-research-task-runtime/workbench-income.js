@@ -45,6 +45,7 @@ function coversAnnualRequest(text,names,scope){
  let rest=annualRequestContent(scope.growth?.remaining??text).normalize('NFKC').replace(/\s+/gu,'')
   .replace(new RegExp('(?:就)?(?:只)?(?:保留|需要)这(?:'+count+'|'+('〇一二三四五六七八九十'[count])+')年','u'),'')
   .replace(/^(?:我在|我想要?)(?=复盘)/u,'')
+  .replace(/(?:^|[,。;])(?:保留|附上|带上)(?:能|可以?|可供)(?:核对|核查|查看)((?:归母净利润|营业收入|营收|合并净利润)(?:原数|原值|原始金额))的明细(?=$|[,。;])/gu,',$1')
   .replace(/(?:^|[,。;])我在(?=比较|对比|核对)/gu,',')
   .replace(/(?:^|[,。;])(?:我)?想知道(?=每年|各年|逐年)/gu,',')
   .replace(/(?:只做|只要|仅做|只需)一(?:张卡片|个组件)/u,'')
