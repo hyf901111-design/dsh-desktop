@@ -204,23 +204,37 @@ it.runIf(planning)('shortens only the matched planning inputs and keeps all orig
  expect(size(short.messages)).toBeLessThan(size(wire.messages)*.4)
  const original=offer.views.find(v=>v.id==='income-ledger').artifact.rows
  const published=[]
+ const paired=!!offer.suggestion.pagesPlan
  for(const [i,m] of messages.entries()){
-  const filing=calls.some(c=>c.data.name===reader.name&&c.data.callId===m.source.callId)
-  if(!filing){
+  const call=calls.find(c=>c.data.callId===m.source.callId)
+  const filing=call?.data.name===reader.name
+  const prices=paired&&call?.data.name==='public_data_query'
+  if(!filing&&!prices){
    expect(short.messages[i]).toBe(m)
    continue
   }
   const proof=JSON.parse(short.messages[i].content[0].content[0].text).workbench
-  expect(proof.binding).toBe('income-ledger')
-  expect(proof.verified).toBe(proof.years.length)
-  for(const year of proof.years)published.push([proof.company,year,proof.ts_code])
+  if(prices){
+   const original=JSON.parse(m.content[0].content[0].text)
+   expect(proof.binding).toBe('equity-prices')
+   expect(proof.verified).toBe(original.records.length)
+   expect(proof.symbols).toEqual(original.records.map(r=>r.symbol))
+   expect(proof.dataTime).toBe(original.dataTime)
+   expect(short.messages[i].content[0].content[0].text).not.toContain('"price"')
+   expect(short.messages[i].content[0].content[0].text.length).toBeLessThan(m.content[0].content[0].text.length/2)
+  }else{
+   expect(proof.binding).toBe('income-ledger')
+   expect(proof.verified).toBe(proof.years.length)
+   for(const year of proof.years)published.push([proof.company,year,proof.ts_code])
+  }
+  expect(project(wire,initial.filter(e=>e.data.message!==m))).toBe(wire)
   const missing={...wire,messages:messages.filter(x=>x!==m)}
   expect(project(missing)).toBe(missing)
   const repeated={...wire,messages:[...messages,m]}
   expect(project(repeated)).toBe(repeated)
  }
  expect(published.sort()).toEqual(original.map(r=>[r[0],r[1],r[8]]).sort())
- expect(project(wire,initial.slice(0,-1))).toBe(wire)
+ expect(project(wire,initial.filter(e=>e.type!=='tool/result'))).toBe(wire)
  expect(project(wire,initial,messages.at(-1).id)).toBe(wire)
  const broad={...wire,tools:schemas}
  expect(project(broad)).toBe(broad)
@@ -231,7 +245,8 @@ it.runIf(planning)('shortens only the matched planning inputs and keeps all orig
   const prior=events.slice(0,events.indexOf(creates[1]))
   const first=prior.filter(e=>e.type==='tool/call')
   expect(statementOfferReads(first,prior,reader.name)).toEqual(calls)
-  expect(statementOfferReads(first,prior.slice(0,-1),reader.name)).toBe(first)
+  const withoutResult=prior.filter(e=>e.data.message?.source?.callId!==creates[0].data.callId)
+  expect(statementOfferReads(first,withoutResult,reader.name)).toBe(first)
   expect(statementOfferReads(reads,events,reader.name)).toBe(reads)
  }
 })
