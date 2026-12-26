@@ -1,17 +1,26 @@
 import {isDeepStrictEqual} from 'node:util'
 import {fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
 import {bindingPlanningContext} from './workbench-bindings.js'
-import {projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
+import {planningReceipt,projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
 
 const identity='public_data_query'
 const fields={trade_cal:'exchange,cal_date,is_open,pretrade_date',fund_daily:'ts_code,trade_date,close,pct_chg,amount'}
 const one=values=>({type:'string',enum:values})
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false})
 
+// Exact repeats can have a different fetch timestamp. Never discard
+// differences in records, units, pagination or any other source metadata.
+function sameRead(expected,actual){
+ if(isDeepStrictEqual(expected,actual))return true
+ return expected?.source==='Tushare'&&Object.hasOwn(fields,expected.api)&&
+  Number.isFinite(Date.parse(actual?.receivedAt))&&Number.isFinite(Date.parse(expected.receivedAt))&&
+  isDeepStrictEqual(expected,{...actual,receivedAt:expected.receivedAt})
+}
+
 // Match only the current turn's authorized read results. A request for
 // the full directory, another API or a failed read restores normal planning.
-function matchCalls(reads,entries,reader,catalog){
- const remaining=entries.slice()
+function matchCalls(reads,entries,reader,catalog,events){
+ const matched=new Map(),repeated=new Set()
  const calls=[]
  for(const call of reads){
   if(call.type!=='tool/call')return
@@ -21,12 +30,21 @@ function matchCalls(reads,entries,reader,catalog){
   if(catalog&&name===catalog.name&&Object.hasOwn(fields,args.api_name)&&
      Object.keys(args).length===1)continue
   if(![reader.name,identity].includes(name))return
-  const index=remaining.findIndex(v=>v.tool===name&&isDeepStrictEqual(v.args,args))
-  if(index<0)return
-  remaining.splice(index,1)
+  const row=entries.find(v=>v.tool===name&&isDeepStrictEqual(v.args,args))
+  if(!row||!call.data.callId||calls.some(c=>c.data.callId===call.data.callId))return
+  const prior=matched.get(row)
+  if(prior){
+   if(name!==reader.name||!Object.hasOwn(fields,args.api_name))return
+   repeated.add(row)
+   for(const r of [prior,call]){
+    const receipt=planningReceipt(r,events)
+    if(!receipt||!sameRead(row.response,receipt.source))return
+   }
+  }
+  matched.set(row,call)
   calls.push(call)
  }
- if(!remaining.length&&calls.length<=10)return calls
+ if(matched.size===entries.length&&calls.length<=10)return {calls,repeated}
 }
 
 function planRead(request,tools,raw,reader,remaining,catalog){
@@ -82,9 +100,10 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  if(!scope||!reader||!tools.includes(reader)||!reader.parameters?.properties?.api_name||
     !reader.parameters.properties.params||!reader.parameters.properties.fields||
     !Array.isArray(observed)||reads.length>14||!tools.some(t=>t.name==='research_workbench_create'))return
- let calls
- try{calls=matchCalls(reads,observed,reader,catalog)}catch{return}
- if(!calls)return
+ let matched
+ try{matched=matchCalls(reads,observed,reader,catalog,events)}catch{return}
+ if(!matched)return
+ const {calls,repeated}=matched
  const pending=remainingFundReads(raw,observed,reader.name,now)
  if(!pending)return
  if(pending.symbols||pending.calendar||pending.codes.length)return planRead(request,tools,raw,reader,pending,catalog)
@@ -98,7 +117,9 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  // record for the actual table, date verification and refresh recipe.
  return projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
   const receipt=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
-  if(!receipt||!isDeepStrictEqual(receipt.response,response))return
+  if(!receipt)return
+  const agrees=repeated.has(receipt)?sameRead:isDeepStrictEqual
+  if(!agrees(receipt.response,response))return
   if(args.api_name==='fund_daily'&&args.params?.trade_date)
    return {source:args.api_name,excluded:'unrelated-page'}
   return {source:args.api_name??args.source,verified:args.params?.ts_code??response.records.length,
