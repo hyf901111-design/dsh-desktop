@@ -650,8 +650,18 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
                 const gap=pixels(getComputedStyle(days).rowGap);
                 const detail=days.nextElementSibling;
                 if(cell>0&&Number.isInteger(weeks)&&detail?.classList.contains('detail')){
-                  height-=Math.max(0,days.getBoundingClientRect().height-cell*weeks-gap*(weeks-1));
-                  height-=Math.max(0,element.getBoundingClientRect().bottom-detail.getBoundingClientRect().bottom);
+                  const grid=days.getBoundingClientRect(),side=detail.getBoundingClientRect();
+                  const minimum=cell*weeks+gap*(weeks-1);
+                  const bottom=element.getBoundingClientRect().bottom;
+                  if(side.left>=grid.right&&detail.lastElementChild){
+                    // In two columns the divider stretches with the calendar.
+                    // Only the contents of either column set the minimum.
+                    const content=Math.max(grid.top+minimum,detail.lastElementChild.getBoundingClientRect().bottom);
+                    height-=Math.max(0,bottom-content);
+                  }else{
+                    height-=Math.max(0,grid.height-minimum);
+                    height-=Math.max(0,bottom-side.bottom);
+                  }
                 }
               }
               // A short, manually resized ranking may show a pager. Arrange

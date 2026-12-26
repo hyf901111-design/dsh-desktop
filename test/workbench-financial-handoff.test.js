@@ -76,6 +76,37 @@ it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page requ
  expect(wantsTaskOpening({...turn,offline:true})).toBe(true)
 })
 
+const numbered=process.env.EWORK_VERIFY_NUMBERED_REPORTS
+it.runIf(numbered)('limits live tracking after a page ordinal to the verified intraday source',async()=>{
+ const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+ const {request,schemas,reader,records}=receipt(numbered)
+ const plan=(raw,data=records)=>financialPagesOffer(raw,data,reader.name)
+ const ask=statementDiscoveryContext({},schemas,request,reader)
+ expect(ask.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+ expect(panelTimeScope(request,'当前行情')).toBe('tracking')
+ expect(panelTimeScope(request,'固定年报')).toBe('fixed')
+ const paired=plan(request)
+ expect(paired.views.map(v=>v.id)).toEqual(['equity-prices','income-ledger'])
+ const {pagesPlan}=paired.suggestion
+ expect(pagesPlan.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+ const bound=expandWorkbenchBindings({...pagesPlan,dataMode:'source'},request,records,reader.name)
+ const [live,reports]=validateWorkbench({...bound,requestId:'reported-years',originalRequest:request}).panels
+ expect(live.publicData.intervalMinutes).toBe(1)
+ expect(live.publicData.requests).toEqual(paired.views[0].publicData.requests)
+ expect(live.title).toContain('昨收')
+ expect(reports.publicData).toBeUndefined()
+ expect(reports.artifact.rows.length).toBe(12)
+ expect([...new Set(reports.artifact.rows.map(r=>Number(r[1])))].sort()).toEqual([2021,2022,2023,2024])
+ for(const s of ['第一页盯一下','第一页只看一次','第一页别盯','第一页不跟踪']){
+  const raw=request.replace('第一页盯',s)
+  expect(panelTimeScope(raw,'当前行情'),s).not.toBe('tracking')
+  expect(plan(raw),s).toBeUndefined()
+ }
+ for(const extra of ['全局禁止更新。','不要联网。','还想看资产负债率。','补上分红。'])
+  expect(plan(request+extra),extra).toBeUndefined()
+ for(const r of records)expect(plan(request,records.filter(x=>x!==r))).toBeUndefined()
+})
+
 const stacked=process.env.EWORK_VERIFY_STACKED_FILINGS
 it.runIf(stacked)('rebinds the two real source receipts when the planner copied the latest table next to fixed annual filings',()=>{
  const {request,events}=JSON.parse(readFileSync(stacked,'utf8'))

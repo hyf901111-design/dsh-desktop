@@ -207,7 +207,8 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await tab.keyboard.press('Enter')
     await current('方达剧院')
     expect(await persisted()).toBe('theater')
-    expect(await draft.inputValue()).toBe('离线验片草稿')
+    await expect.poll(()=>draft.inputValue()).toBe('')
+    await draft.fill('只在剧院保留的草稿')
     expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
     expect(await tab.locator('[data-digital-office=scene]').getAttribute('sandbox')).toBe('allow-scripts')
     expect(await scene.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).toContain(
@@ -431,6 +432,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-projection=inside]').waitFor()
     await expectStandby()
     await go('数字富凯', 'office')
+    await expect.poll(()=>draft.inputValue()).toBe('离线验片草稿')
     await back.click()
     await current('数字易方达')
     await tab.keyboard.press('ArrowRight')

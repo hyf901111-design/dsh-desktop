@@ -1,3 +1,4 @@
+import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
 import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
 import { clientTheaterCollection } from './theater-client'
 import { openTheaterBook } from './theater-render'
@@ -119,9 +120,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const loadOfficeRows = () => {
     const owner = profile, ticket = ++listRequest
     if (!owner) return
-    void projects.office(owner, {action:'sidebar'}).then(({body}) => {
+    const venue = preferredVenue(win)
+    void projects.office(owner, {action:'sidebar',venue}).then(({body}) => {
       if (ticket === listRequest && owner === profile && owner === getFactoryProfile() && Array.isArray(body.rows))
-        officeSessions.list(body.rows)
+        officeSessions.list(body.rows,venue)
     }).catch(() => { /* A verified attach also supplies this account's row metadata. */ })
   }
   loadOfficeRows()

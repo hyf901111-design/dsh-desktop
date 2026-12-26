@@ -24,7 +24,9 @@ export function meetingActions(signal: AbortSignal, request: (action: PaneReques
   const mentions = new Mentions(signal)
   const editor = new FeedbackBox(signal, change => request({ action: 'post', change }),
     () => mentions.hide(), undefined, note => desktop?.rememberNote?.(note))
-  window.addEventListener('odyssey:office-session', () => editor.disconnect(), { signal })
+  const clearEditor = () => editor.disconnect()
+  window.addEventListener('odyssey:office-session', clearEditor, { signal })
+  window.addEventListener('odyssey:office-venue', clearEditor, { signal })
   const back = box.querySelector<HTMLButtonElement>('.leave')!
   back.onclick = () => void request({ action: 'close' })
   let working = false

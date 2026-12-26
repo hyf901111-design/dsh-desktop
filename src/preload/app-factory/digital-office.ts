@@ -2,11 +2,12 @@ import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../..
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
+import { mountOfficeArchive } from './digital-office-archive'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupStatus, OfficeArchive, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -110,6 +111,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (!conversation && data?.officeVoice && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:office-voice', { detail: data.line }))
+        return
+      }
+      if (data?.officeScope) {
+        revision = data.revision
         return
       }
       if (!conversation && data?.officeSwitch) {
@@ -247,6 +252,8 @@ const pending = (job: OfficeJob, status: string) =>
 // and meeting notes are restored only after a fresh, account-bound attach.
 export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
+  private parked = new Map<Venue, Map<string, OfficeDraftRecord>>()
+  private venue?: Venue
   private saved = new Map<string, DigitalOfficeRow>()
   private version = ''
   private managedOwner = ''
@@ -256,7 +263,9 @@ export class OfficeSessions {
     private readonly changed: () => void = () => {},
     private readonly save?: (id: string, version: string, draft: OfficeDraftRecord) => void,
   ) {}
-  list(rows: DigitalOfficeRow[]) {
+  list(rows: DigitalOfficeRow[], venue?: Venue) {
+    // A slow sidebar load from before attach cannot relabel the new scene.
+    if (this.venue && venue && venue !== this.venue) return
     this.saved = new Map(rows.map(row => [row.id, row]))
     this.publish()
   }
@@ -277,6 +286,11 @@ export class OfficeSessions {
     this.changed()
   }
   clear() {
+    this.parked.clear()
+    this.clearView()
+  }
+  private clearView() {
+    this.venue = undefined
     this.saved.clear()
     for (const drafts of this.drafts.values()) drafts.clear()
     this.drafts.clear()
@@ -322,14 +336,21 @@ export class OfficeSessions {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
     const owner = typeof body.selfId === 'string' ? body.selfId : ''
     let rebound: OfficeDraftRecord | undefined
-    if (this.version !== body.version) {
-      // In a managed office, entering a room or another twin moving changes
-      // the roster version. Revalidate drafts against the new recipients.
-      // A new attach or an account change must never use the previous copy.
-      if (!restore && owner && owner === this.managedOwner) {
+    const venue = body.venue as Venue | undefined
+    if (this.version !== body.version || venue !== this.venue) {
+      if (this.version && venue && this.venue && venue !== this.venue && this.managedOwner === owner) {
+        // Desktop storage supplies its own fresh rows and editors. Hosts
+        // without storage keep a separate in-memory draft per venue.
+        if (!Array.isArray(body.rows))
+          this.parked.set(this.venue, new Map([...this.drafts].map(([key, slot]) => [key, slot.record()])))
+        this.clearView()
+      } else if (!restore && owner && owner === this.managedOwner) {
+        // Only a change of participants inside the same room may rebind
+        // the active editor. Validate the recipients against the new roster.
         rebound = this.drafts.get(id)?.record()
       } else if (this.version) this.clear()
       this.version = body.version
+      this.venue = venue
     }
     this.managedOwner = owner
     if (restore && Array.isArray(body.rows))
@@ -346,8 +367,16 @@ export class OfficeSessions {
     // Never give either document the other sessions' messages or IDs.
     const { rows: _rows, savedDraft, ...state } = body
     const result: Record<string, unknown> = { ...state, jobs, elsewhere: Array.from(elsewhere) }
-    if (restore && savedDraft) result.savedDraft = savedDraft
-    else if (rebound) result.savedDraft = rebound
+    if (restore) {
+      result.savedDraft = savedDraft
+      if (venue && !Array.isArray(body.rows)) {
+        for (const [key, record] of this.parked.get(venue) ?? []) {
+          if (key === id) result.savedDraft = record
+          else this.forSession(key).bind({version:body.version, agents:body.agents, savedDraft:record}, true)
+        }
+        this.parked.delete(venue)
+      }
+    } else if (rebound) result.savedDraft = rebound
     const slot = this.forSession(id)
     slot.bind(result, restore || !!rebound)
     const meeting = jobs.filter(job => job.mode === 'meeting').at(-1)
@@ -404,19 +433,24 @@ export function mountDigitalOffice(
     [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer) {display:none!important}
   `
   function publishHistory() {
-    if (active() && right?.ready) right.port.postMessage({ history, revision })
+    if (active() && right?.ready) {
+      // Do not expose the preloaded or last visited room in the lobby.
+      const visible = entered && lastSnapshot?.venue === entered
+      right.port.postMessage({ history:visible ? history : { lines:[] }, revision })
+    }
     renderComposer()
   }
   function renderComposer() {
     if (!composer || !active()) return
-    const agents = (lastSnapshot?.agents ?? []) as Identity[]
+    const snapshot = entered && lastSnapshot?.venue === entered ? lastSnapshot : undefined
     composer.render({
-      session: sessionId, text: currentDrafts().groupText(), dark: workspaceColorScheme(doc) === 'dark',
-      inVenue: !!entered, agents, status: status?.version === lastSnapshot?.version ? status : undefined,
+      session: sessionId, text: snapshot ? currentDrafts().groupText() : '', dark: workspaceColorScheme(doc) === 'dark',
+      inVenue: !!entered, agents: snapshot ? snapshot.agents as Identity[] : [],
+      status: snapshot && status?.version === snapshot.version ? status : undefined,
     })
   }
   function editGroup(scope: string, version: string, text: string, submit: boolean) {
-    if (!active() || !entered || scope !== sessionId || version !== lastSnapshot?.version ||
+    if (!active() || !entered || scope !== sessionId || lastSnapshot?.venue !== entered || version !== lastSnapshot.version ||
         status?.phase === 'busy' || text.length > 7600 || panel?.dataset.researchActive !== 'true') return
     const drafts = currentDrafts()
     if (submit && (drafts.groupText() !== text || status?.phase !== 'ready')) return
@@ -428,6 +462,15 @@ export function mountDigitalOffice(
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
+  let hasLegacy = false
+  const archive = settings && mountOfficeArchive(settings.topbar, async () => {
+    if (!active() || entered || !hasLegacy) throw Error('请返回场景首页。')
+    const attempt = revision
+    const result = await request({ action:'archive', officeSession:sessionId })
+    if (!active() || entered || attempt !== revision || result.status !== 200 || !Array.isArray(result.body.archive))
+      throw Error('旧版记录不可用。')
+    return result.body.archive as OfficeArchive
+  })
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}))
@@ -480,8 +523,10 @@ export function mountDigitalOffice(
       if (active()) {
         projection?.reset()
         entered = undefined
+        voice.clear()
+        publishHistory()
+        archive?.show(hasLegacy)
         home?.hide()
-        renderComposer()
         scene.frame.title = '数字易方达 · 选择场景'
       }
       return
@@ -491,8 +536,9 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        archive?.show(false)
+        publishHistory()
         home?.reflect(venue)
-        renderComposer()
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
       }
       return
@@ -550,7 +596,7 @@ export function mountDigitalOffice(
     const attempt = revision
     const drafts = currentDrafts()
     let result: OfficeReply = !active() || (data.data.action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'save-draft', 'set-presence'].includes(data.data.action)
+        ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(data.data.action)
       ? closed
       : needsConfirmation && (!data.reviewing || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight)
         ? { status: 409, body: { error: '请在场景中确认此操作。' } }
@@ -568,24 +614,41 @@ export function mountDigitalOffice(
         history = { lines: [] }
         sessions.clear()
         publishHistory()
+        hasLegacy = false
+        archive?.show(false)
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
-          const {posted,...snapshot} = result.body
+          const {posted, hasLegacy:legacy, ...snapshot} = result.body
+          const moved = !!lastSnapshot && lastSnapshot.venue !== snapshot.venue
+          const attached = data.data.action === 'attach' || moved
+          if (moved) {
+            // Invalidate pending IPC, approvals and speech from the old scene
+            // before returning the first snapshot for the new one.
+            voice.clear()
+            status = undefined
+            lastSnapshot = undefined
+            history = { lines:[] }
+            scene.port.postMessage({officeScope:true, revision:++revision})
+          }
+          if (attached) {
+            hasLegacy = !!legacy
+            archive?.show(!entered && hasLegacy)
+          }
           const continued = (data.data.action === 'resume' || data.data.action === 'retry') &&
             Array.isArray(lastSnapshot?.jobs) ? lastSnapshot.jobs.find(job =>
               (job.officeSession ?? '') === sessionId && job.id === data.data.id) : undefined
           // A delayed poll must not undo a newer roster after a move.
           if (!lastSnapshot || data.data.action === 'attach' ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
-          result = { ...result, body: sessions.project(lastSnapshot, sessionId, data.data.action === 'attach') }
+          result = { ...result, body: sessions.project(lastSnapshot, sessionId, attached) }
           const self = (result.body.agents as Identity[]).find(agent => agent.mine === true)
           const cached = history.self?.id === result.body.selfId ? history.self : undefined
           history = chatHistory(Array.isArray(result.body.jobs) ? result.body.jobs : [], self ?? cached)
           publishHistory()
           bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
             typeof self?.id === 'string' ? self.id : undefined)
-          voice.update(result.body,posted,{attached:data.data.action === 'attach',continued})
+          if (entered === result.body.venue) voice.update(result.body,posted,{attached,continued})
         } else if (result.body.plan) {
           const { officeSession: _, ...plan } = result.body.plan as Record<string, unknown>
           result = { ...result, body: { ...result.body, plan } }
@@ -599,6 +662,7 @@ export function mountDigitalOffice(
     if (!active() || !id || sessionId === id) return
     voice.clear()
     projection?.reset()
+    archive?.show(false)
     sessionId = id
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
@@ -674,6 +738,7 @@ export function mountDigitalOffice(
       win.cancelAnimationFrame(frame)
       detach()
       bindSettings()
+      archive?.dispose()
       home?.dispose()
       voice.dispose()
       projection?.dispose()

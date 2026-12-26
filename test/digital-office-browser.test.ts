@@ -352,13 +352,16 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await history.count()).toBe(0)
     const venue = page.getByRole('button', { name: '返回大厅', exact: true })
     const toolbar = page.locator('[data-office-sessions]')
-    const changeVenue = async (next: 'office' | 'mcdonalds') => {
-      const label = next === 'office' ? '数字富凯' : '餐厅'
+    const changeVenue = async (next: 'office' | 'mcdonalds' | 'theater') => {
+      const label = next === 'office' ? '数字富凯' : next === 'theater' ? '方达剧院' : '餐厅'
       const before = await officeView.elementHandle()
       await venue.click()
       const home = scene.locator('#venue-home[open]')
       await home.waitFor()
+      await expect.poll(() => groupText.inputValue()).toBe('')
+      expect(await groupText.isEditable()).toBe(false)
       expect(await venue.count()).toBe(0)
+      await expect.poll(()=>feed.textContent()).toBe('')
       await home.getByRole('button', { name: label, exact: true }).click()
       await enterScene()
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()
@@ -374,10 +377,16 @@ it('shares one conversation and group draft between the trusted composer and the
     await page.keyboard.press('Tab')
     expect(await settings.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true)
     await changeVenue('mcdonalds')
-    expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
+    await expect.poll(()=>text.inputValue()).toBe('')
+    await expect.poll(() => groupText.isEditable()).toBe(true)
+    expect(await groupText.inputValue()).toBe('')
+    await groupText.fill('只在餐厅保留的草稿')
+    await expect.poll(() => text.inputValue()).toBe('只在餐厅保留的草稿')
     expect((await brightness()).background).toBeLessThan(56)
     await capture('restaurant-night')
     await changeVenue('office')
+    await expect.poll(()=>text.inputValue()).toBe('只验证主题切换时草稿保留')
+    await expect.poll(()=>groupText.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(f.delivered).toHaveLength(0)
     await settings.hover()
     await settings.locator('[data-render="model"] img').waitFor()
@@ -473,6 +482,7 @@ it('shares one conversation and group draft between the trusted composer and the
     await glass('rgba(255, 255, 255, 0.63)')
     await capture('light')
     await changeVenue('mcdonalds')
+    await expect.poll(()=>text.inputValue()).toBe('只在餐厅保留的草稿')
     await expect.poll(async () => (await brightness()).background).toBeGreaterThan(184)
     await capture('restaurant-day')
     await changeVenue('office')
@@ -715,6 +725,22 @@ it('shares one conversation and group draft between the trusted composer and the
     await feed.getByText('本轮协作成果',{exact:true}).nth(1).waitFor({timeout:40000})
     const final = await messages.allTextContents()
     expect(await page.evaluate(() => (window as any).overlap)).toBe(false)
+    // The same real SQLite account, native session, and people are used
+    // in each scene. Only a return to the original room restores its feed.
+    for (const [venue, notice] of [['mcdonalds','仅通知，餐厅菜单'],['theater','仅通知，剧院排片']] as const) {
+      await changeVenue(venue)
+      await expect.poll(()=>messages.count()).toBe(0)
+      expect(await secondRow.count()).toBe(0)
+      expect(await actions.isVisible()).toBe(false)
+      expect(await text.inputValue()).toBe(venue === 'mcdonalds' ? '只在餐厅保留的草稿' : '')
+      await prepare(notice)
+      await commit(notice)
+      expect(await messages.allTextContents()).toEqual([notice])
+      await capture('isolated-' + venue)
+    }
+    await changeVenue('office')
+    await expect.poll(()=>messages.allTextContents()).toEqual(final)
+    await secondRow.waitFor()
     // Replacing the host tab should repopulate history without creating a job.
     await page.evaluate(() => {
       const p = document.querySelector('[data-research-conversation-panel]')!
@@ -743,6 +769,16 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(f.delivered).toHaveLength(0)
     expect(f.hosted).toHaveLength(0)
     await capture('reopened')
+    for (const [venue, notice] of [['theater','仅通知，剧院排片'],['mcdonalds','仅通知，餐厅菜单']] as const) {
+      await changeVenue(venue)
+      await expect.poll(()=>messages.allTextContents()).toEqual([notice])
+      expect(await secondRow.count()).toBe(0)
+      expect(await text.inputValue()).toBe('')
+    }
+    await changeVenue('office')
+    await expect.poll(()=>messages.allTextContents()).toEqual(final)
+    expect(f.delivered).toHaveLength(0)
+    expect(f.hosted).toHaveLength(0)
     // Restart during a meeting. No question that was already delivered
     // should be replayed when resuming from the scene.
     await secondRow.click()

@@ -215,6 +215,8 @@ async function findCloudEvidence(db, owner, question) {
 
 async function currentTask(db, id) {
   const task = await db.prepare(`SELECT task.*, seat.profile_id AS profileId, employee.id AS ownerId, owner.user_id AS deliveryUserId, requester.user_id AS requesterId,
+    (SELECT coalesce(json_extract(original.payload, '$.officeThread'), '')
+      FROM yigoutong_history_messages original WHERE original.id=task.message_id) AS officeThread,
     private_chat.room_id IS NOT NULL AS contactChat, private_chat.shared AS sharedChat, employee.display_name AS ownerName, employee.username AS ownerUsername,
     caller.display_name AS requesterName, caller.username AS requesterUsername,
     coalesce(json_extract(profile.payload, '$.name'), seat.name) AS assistantName,
@@ -306,13 +308,22 @@ async function generateAnswer(db, inference, task) {
   const query = [task.question, groupContext.originalRequest].filter(Boolean).join('\n')
   const evidence = task.scope === 'cloud' ? await findCloudEvidence(db, task.ownerId, query) : JSON.parse(task.evidence ?? '[]')
   const offline = !['cloud', 'shared'].includes(task.scope) && task.evidence === null
-  const { results: history } = isOfficeMeetingTurn(task) ? { results: [] } : await db.prepare(`SELECT json_extract(history.payload, '$.senderName') AS sender,
+  // A contact room is shared by ordinary IM and every venue. Replies inherit
+  // the original question's thread; filter before LIMIT so a noisy neighbor
+  // neither contributes to nor displaces this conversation's history.
+  const scoped = task.contactChat
+  const { results: history } = isOfficeMeetingTurn(task) || (scoped && task.officeThread == null)
+    ? { results: [] } : await db.prepare(`SELECT json_extract(history.payload, '$.senderName') AS sender,
     json_extract(history.payload, '$.senderId') AS senderId,
     substr(json_extract(history.payload, '$.text'),1,300) AS text
     FROM yigoutong_shared_room_history room JOIN yigoutong_history_messages history ON history.id=room.id
     JOIN yigoutong_send_receipts receipt ON receipt.id=room.id AND receipt.recalled_at IS NULL
+    ${scoped ? `LEFT JOIN yigoutong_history_messages parent ON parent.id=json_extract(history.payload,'$.replyTo')
+      AND json_extract(parent.payload,'$.roomId')=room.room_id` : ''}
     WHERE room.room_id=? AND room.id<>? AND room.created_at<=? AND coalesce(json_extract(history.payload, '$.recalled'),0)=0
-    ORDER BY room.created_at DESC, room.id DESC LIMIT 8`).bind(task.room_id, task.message_id, task.created_at).all()
+      ${scoped ? `AND coalesce(json_extract(history.payload,'$.officeThread'),json_extract(parent.payload,'$.officeThread'),'')=?` : ''}
+    ORDER BY room.created_at DESC, room.id DESC LIMIT 8`)
+      .bind(task.room_id, task.message_id, task.created_at, ...(scoped ? [task.officeThread] : [])).all()
   const references = { identity, knowledge: evidence, memory: task.contactChat ? '' : profile.groupSharedMemory || '',
     recent: history.reverse().map(item => contactHistory(identity, task, item)), ...groupContext,
     knowledgeStatus: offline ? '主人客户端未提供本机知识库资料' : evidence.length ? '已查到资料' : '本次未查到匹配资料',

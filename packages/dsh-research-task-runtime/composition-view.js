@@ -1,3 +1,4 @@
+import { annualSpreads,drawAnnualSpreads,annualSpreadStyle } from './annual-spreads.js'
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
 import { rankAgreement, drawOrdering, orderingStyle } from './ordering-view.js'
@@ -498,6 +499,17 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .difference .hint .unit{white-space:nowrap}
 .events,.extremes{font-size:12px;gap:4px}
 .extremes+.events{margin-top:2px}
+.extremes>.events{margin-top:0;padding-inline:5px}
+@container (min-width:660px){
+ .extremes>.events{border-inline-start:1px solid var(--rule);padding-inline-start:12px;margin-inline-start:7px}
+ .comparison.multi-pair{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 14px}
+ .multi-pair>*{grid-column:1/-1}
+ .multi-pair .peers{grid-column:1;grid-row:1;display:flex;gap:8px;max-width:47cqi}
+ .multi-pair .peer{gap:2px 6px}
+ .multi-pair .peer select{field-sizing:content}
+ .multi-pair .difference{grid-column:2;grid-row:1;margin:0;padding-left:14px;align-self:center;border-inline-start:1px solid var(--rule)}
+ .multi-pair .difference .hint{font-size:12px}
+}
 .events .hint{margin-right:6px}
 .bridge{display:flex;gap:10px;align-items:stretch;height:clamp(105px,21cqi,160px);margin-block:10px 7px}
 .delta-bars{display:flex;position:relative;flex:1}
@@ -519,6 +531,27 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .comparison{display:flex;flex-direction:column}
 .alternative{font-size:12px;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 7px}
 .alternative b{font-size:13px}
+.multi-pair .spreads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;align-items:stretch}
+.multi-pair .spreads .hint{grid-column:1/-1;padding-block:2px;display:flex;flex-wrap:wrap;gap:2px 7px}
+.multi-pair .spreads .hint>span{overflow-wrap:anywhere}
+.multi-pair .spreads .hint>span+span:not(:empty){border-inline-start:1px solid var(--rule);padding-inline-start:7px}
+.multi-pair .alternative{justify-content:space-between;gap:0 4px;text-align:start;padding:4px;align-items:baseline;border-radius:3px}
+.multi-pair .alternative b{font-variant-numeric:tabular-nums;margin-inline-start:auto}
+@container (max-width:271px){
+ .multi-pair .spreads{grid-template-columns:minmax(0,1fr)}
+}
+@container (min-width:470px){
+ .multi-pair .spreads:not([data-count="5"]){grid-template-columns:repeat(3,minmax(0,1fr));column-gap:16px}
+}
+@container (min-width:710px){
+ .multi-pair .spreads:not([data-count="5"]){grid-template-columns:minmax(85px,14%) repeat(3,minmax(0,1fr))}
+ .multi-pair .spreads:not([data-count="5"]) .hint{grid-area:1/1/auto/2;align-self:stretch;flex-direction:column;justify-content:center;padding-right:8px;border-inline-end:1px solid var(--rule)}
+ .multi-pair .spreads:not([data-count="5"]) .hint>span+span{border:0;padding:0}
+ .multi-pair .spreads[data-count="4"] .hint{grid-row:1/3}
+}
+@container (min-width:840px){
+ .multi-pair .spreads[data-count="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
 .pair-slot{flex:3 1 min(340px,100%)}
 .comparison .range{padding-block:0;position:relative;justify-content:space-between;font-variant-numeric:tabular-nums}
 .range .middle{position:absolute;top:var(--zero);transform:translateY(-50%)}
@@ -562,7 +595,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -751,14 +784,29 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
   fixing:!!joined,original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
  })
+ // An exhaustive pair dataset can also answer the question across
+ // all subjects. Preserve the original 'analysis' key for saved pair
+ // selections and an explicit request for two comparators.
+ const allYears=spans&&initial.pairedSource&&initial.series.length>2&&
+  initial.ticks.every(t=>/^\d{4}$/u.test(t))&&!model.reading.tabs&&!model.reading.together
+ if(allYears){
+  const pairFirst=proposed.some(line=>line.split(' | ').includes('pair'))
+  plan[0].label='两两对照'
+  plan.splice(pairFirst?1:0,0,{id:'angle-spread',rows:['pair'],label:'全体差距'})
+ }
  const defaults=plan[0].rows
  const namedViews=Number.isInteger(plan[0].place)?model.reading.tabs:undefined
- let layout=defaults,angle='analysis',grid=!!(chart&&namedViews?.[0]==='raw')
+ let layout=defaults,angle=plan[0].id,grid=!!(chart&&namedViews?.[0]==='raw')
  // An alternate view is a temporary way to inspect the same reading;
  // switching to it does not overwrite a custom arrangement.
  let restoredView
  const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
+ if(angle==='angle-spread'&&model.reading.first!=='original'){
+  const aim=/差(?:值|距|异).{0,4}最[小窄]|最[小窄].{0,3}差(?:值|距|异)/u.test(data.title)?'low':
+    /差(?:值|距|异).{0,4}最[大宽]|最[大宽].{0,3}差(?:值|距|异)/u.test(data.title)||proposed[0]==='gap'?'high':null
+  if(aim)current=spans(initial)[aim][0]?.j??current
+ }
  let ascending=false,expanded=false,compareFilings=false
  const tableView=()=>rows.flatMap(line=>line.split(' | ')).find(word=>kind(word)==='matrix')
  const visibleColumns=()=>{
@@ -916,6 +964,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(clock&&rainCss)el(root,'style','',rainCss)
  if(clock&&temperatureCss)el(root,'style','',temperatureCss)
  if(paired)el(root,'style','',samePeriodStyle)
+ if(allYears)el(root,'style','',spanCss)
  if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  // Reading order follows the visual order at every card width.
  const top=el(root,'header'),toggles=el(top,'div','switches')
@@ -1139,6 +1188,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // source scale across the headline, rows and selected comparison;
  // a basis such as "收盘价" belongs in the field name, not each unit.
  function rankScale(d,s){
+  if(temporal&&s.unit==='%'&&s.people.every(p=>p.values.every(v=>!finite(v)||Number(v.toFixed(4))===v)))
+   s.formatValue=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4}).format
   if(temporal||!/(?:价|净值|开盘|收盘|现值|\b(?:price|close|nav)\b)/iu.test(d.name))return
   const currency=/^(元|人民币|港元|美元|港币|CNY|USD|HKD)(?:[，,、] *(?:收盘价?|昨收价?|最新价|开盘价?|现价|盘后))?$/u.exec(s.unit)
   if(!currency)return
@@ -1168,7 +1219,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   el(button,'span','hint',title+(missing?' · 有缺测':''))
   const number=el(button,'span','big',variable?fmt(val,!mixed):valueText(s,val))
   if(unit)el(number,'small','unit',unit)
-  if(compact&&interval&&val!==0){
+  if(compact&&!temporal&&interval&&val!==0){
    button.title=label
    el(button,'span','owner',valueText(s,s.ranked.at(-1).level)+' 至 '+valueText(s,s.ranked[0].level))
   }else el(button,'span','owner',label)
@@ -1375,9 +1426,73 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    else target.parentElement.classList.toggle('labeled',contentRect.width>=Number(target.dataset.ticks))
   }
  }):null
+ // Pair readouts must reconcile at the same precision as the full
+ // comparison, including years with fractional percentage points.
+ function pairAmount(d,n,unit='',signed=false){
+  if(!d.pairedSource||!finite(n))return withUnit(n,unit,signed,!!d.rate)
+  const text=n.toLocaleString('zh-CN',n!==0&&Math.abs(n)<.001?{maximumSignificantDigits:4}:{maximumFractionDigits:6})
+  return (signed&&n>0?'+':'')+text+(unit==='%'?unit:unit?' '+unit:'')
+ }
+ function differencePlot(group,s,deltas,describe,signed=true){
+  const d=selected()
+  const samples=deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
+  const wide=deltas.length>60
+  if(samples.length){
+   // Allocate the vertical range to the observed signs and reserve room
+   // for the labels. Positive-only periods no longer leave half a plot blank.
+   const high=Math.max(0,...samples.map(t=>t.v)),low=Math.min(0,...samples.map(t=>t.v))
+   const domain=high-low
+   const top=high?16:3,space=100-top-(low?16:3)
+   const y=v=>!domain?50:top+space*((high-v)/domain)
+   const graph=el(group,'div','bridge')
+   graph.style.setProperty('--zero',y(0)+'%')
+   const axis=el(graph,'div','range')
+   const tick=(value,signed=false)=>{
+    const exact=d.pairedSource&&pairAmount(d,value,'',signed)
+    return exact&&exact.length<=8?exact:fmt(value,signed)
+   }
+   if(high)el(axis,'span','',tick(high,signed))
+   else if(low)el(axis,'span','')
+   if(!domain||!high||!low||y(0)>25&&y(0)<75)el(axis,'span','middle','0')
+   if(low)el(axis,'span','',tick(low))
+   const bars=el(graph,'div','delta-bars')
+   const period=d.ticks
+   const years=period.every(t=>/^\d{4}年?$/u.test(t))
+   const month=period.every(t=>/^\d{4}[-/]\d{2}[-/]\d{2}$/u.test(t)&&t.slice(0,4)===period[0].slice(0,4))
+   const label=years?t=>t.slice(0,4):month?t=>t.slice(5):t=>t
+   const labelWidth=years?34:month?40:70
+   bars.dataset.ticks=String(period.length*labelWidth)
+   resize?.observe(bars)
+   const legend=el(group,'div','axis bar-legend')
+   el(legend,'span','',d.ticks[0])
+   el(legend,'span','hint',s.differenceUnit||'差值')
+   el(legend,'span','',d.ticks.at(-1))
+   if(wide)bars.classList.add('dense')
+   deltas.forEach((v,j)=>{
+    const mark=btn(bars,'mark', '',()=>choose(person,j),'bridge-'+j)
+    mark.tabIndex=j===current?0:-1
+    mark.setAttribute('aria-pressed',String(j===current))
+    named(mark,describe(j,v))
+    mark.addEventListener('keydown',navigate)
+    el(mark,'span','tick',label(period[j]))
+    const col=el(mark,'i',!finite(v)?'missing':v>0?'above':v===0?'even':'below')
+    if(finite(v)&&v)col.style.height=Math.abs(y(v)-y(0))+'%'
+    if(finite(v)&&deltas.length<=10){
+     const repr=tick(v,signed)
+     if(repr.length>7)return
+     if(deltas.length<=5&&repr.length<=6)mark.classList.add('few')
+     const tag=el(mark,'span','stamp',repr)
+     const above=v>0||!v&&y(0)>50
+     if(above)tag.style.bottom='calc('+(100-y(v))+'% + 1px)'
+     else tag.style.top='calc('+y(v)+'% + 1px)'
+    }
+   })
+  }
+  return samples
+ }
  function compare(p,s){
   const d=selected(),a=s.people[person],b=s.people[peer]
-  const group=el(p,'div','comparison')
+  const group=el(p,'div',d.pairedSource&&s.people.length>2?'comparison multi-pair':'comparison')
   const heads=el(group,'div','peers')
   const items=s.people.map(r=>r.name)
   // Two names have exactly one alternative ordering. Show the amounts
@@ -1392,7 +1507,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // not beside every number. Percent changes still use percentage points.
   const common=s.unit?.length>=3&&s.unit===s.differenceUnit
   const amount=(p,value)=>{
-   const text=withUnit(value,s.unit,false,!!d.rate)
+   const text=pairAmount(d,value,s.unit)
    const label=el(p,'b','',common&&finite(value)?fmt(value):text)
    if(common)label.title=text
   }
@@ -1411,65 +1526,20 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const summary=el(group,'div','difference')
   if(finite(values.deltas[current])){
    const diff=values.deltas[current]
-   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+withUnit(Math.abs(diff),common?'':s.differenceUnit,false,!!d.rate))
+   el(summary,'strong','',diff===0?'两者持平':(diff>0?a:b).name+'高出 '+pairAmount(d,Math.abs(diff),common?'':s.differenceUnit))
   }
   const basis=el(summary,'span','hint',finite(values.deltas[current])?s.at+' · '+a.name+' − '+b.name:s.at+' 缺测，无法比较')
   if(common)el(basis,'span','unit',' · '+s.unit)
   if(d.rate)el(summary,'span','rate-basis',d.rate.profit+' ÷ '+d.rate.label)
-  const samples=values.deltas.flatMap((v,j)=>finite(v)?[{v,j}]:[])
-  const wide=values.deltas.length>60
+  const samples=differencePlot(group,s,values.deltas,(j,v)=>
+   d.ticks[j]+'，'+a.name+' − '+b.name+'，'+pairAmount(d,v,s.differenceUnit,true))
   if(samples.length){
-   // Allocate the vertical range to the observed signs and reserve room
-   // for the labels. Positive-only periods no longer leave half a plot blank.
-   const high=Math.max(0,...samples.map(t=>t.v)),low=Math.min(0,...samples.map(t=>t.v))
-   const domain=high-low
-   const top=high?16:3,space=100-top-(low?16:3)
-   const y=v=>!domain?50:top+space*((high-v)/domain)
-   const graph=el(group,'div','bridge')
-   graph.style.setProperty('--zero',y(0)+'%')
-   const axis=el(graph,'div','range')
-   if(high)el(axis,'span','',fmt(high,true))
-   else if(low)el(axis,'span','')
-   if(!domain||!high||!low||y(0)>25&&y(0)<75)el(axis,'span','middle','0')
-   if(low)el(axis,'span','',fmt(low))
-   const bars=el(graph,'div','delta-bars')
-   const period=d.ticks
-   const years=period.every(t=>/^\d{4}年?$/u.test(t))
-   const month=period.every(t=>/^\d{4}[-/]\d{2}[-/]\d{2}$/u.test(t)&&t.slice(0,4)===period[0].slice(0,4))
-   const label=years?t=>t.slice(0,4):month?t=>t.slice(5):t=>t
-   const labelWidth=years?34:month?40:70
-   bars.dataset.ticks=String(period.length*labelWidth)
-   resize?.observe(bars)
-   const legend=el(group,'div','axis bar-legend')
-   el(legend,'span','',d.ticks[0])
-   el(legend,'span','hint',s.differenceUnit||'差值')
-   el(legend,'span','',d.ticks.at(-1))
-   if(wide)bars.classList.add('dense')
-   values.deltas.forEach((v,j)=>{
-    const mark=btn(bars,'mark', '',()=>choose(person,j),'bridge-'+j)
-    mark.tabIndex=j===current?0:-1
-    mark.setAttribute('aria-pressed',String(j===current))
-    named(mark,d.ticks[j]+'，'+a.name+' − '+b.name+'，'+withUnit(v,s.differenceUnit,true,!!d.rate))
-    mark.addEventListener('keydown',navigate)
-    el(mark,'span','tick',label(period[j]))
-    const col=el(mark,'i',!finite(v)?'missing':v>0?'above':v===0?'even':'below')
-    if(finite(v)&&v)col.style.height=Math.abs(y(v)-y(0))+'%'
-    if(finite(v)&&values.deltas.length<=10){
-     const repr=fmt(v,true)
-     if(repr.length>7)return
-     if(values.deltas.length<=5&&repr.length<=6)mark.classList.add('few')
-     const tag=el(mark,'span','stamp',repr)
-     const above=v>0||!v&&y(0)>50
-     if(above)tag.style.bottom='calc('+(100-y(v))+'% + 1px)'
-     else tag.style.top='calc('+y(v)+'% + 1px)'
-    }
-   })
    const nearest=samples.reduce((a,b)=>Math.abs(a.v)<Math.abs(b.v)?a:b)
    const furthest=samples.reduce((a,b)=>Math.abs(a.v)>Math.abs(b.v)?a:b)
    if(Math.abs(furthest.v)>Math.abs(nearest.v)){
     const row=el(group,'div','extremes')
     for(const [hit,title] of [[furthest,'最大差距'],[nearest,'最接近']]){
-     const jump=btn(row,'inline',title+' '+d.ticks[hit.j]+' · '+withUnit(Math.abs(hit.v),s.differenceUnit,false,!!d.rate),
+     const jump=btn(row,'inline',title+' '+d.ticks[hit.j]+' · '+pairAmount(d,Math.abs(hit.v),s.differenceUnit),
       ()=>choose(person,hit.j),hit===nearest?'nearest':'furthest')
      jump.setAttribute('aria-pressed',String(current===hit.j))
     }
@@ -1477,7 +1547,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   if(d.pairedSource&&s.people.length>2&&s.people.length<=5){
    const choices=el(group,'div','spreads')
-   el(choices,'span','hint',s.at+' 各组差距 · '+s.differenceUnit)
+   choices.dataset.count=String(s.people.length)
+   const groupLabel=el(choices,'span','hint')
+   el(groupLabel,'span','',s.at+' 各组差距')
+   el(groupLabel,'span','',s.differenceUnit)
    for(const left of s.people)for(const right of s.people.slice(left.i+1)){
     const delta=finite(left.level)&&finite(right.level)?Math.abs(left.level-right.level):null
     const label=left.name+' / '+right.name
@@ -1486,12 +1559,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      choose(left.i,current)
     },'spread-'+left.i+'-'+right.i)
     el(select,'span','',label)
-    el(select,'b','',fmt(delta))
+    el(select,'b','',finite(delta)?pairAmount(d,delta):'—')
     select.setAttribute('aria-pressed',String([person,peer].includes(left.i)&&[person,peer].includes(right.i)))
-    named(select,'比较'+label+'，'+s.at+' 相差 '+withUnit(delta,s.differenceUnit))
+    named(select,'比较'+label+'，'+s.at+' 相差 '+pairAmount(d,delta,s.differenceUnit))
    }
   }
-  const jumps=el(group,'div','events')
+  const extrema=group.querySelector('.extremes')
+  const jumps=el(!values.flips.length&&extrema?extrema:group,'div','events')
   const caption=values.flips.length?'高低互换 '+values.flips.length+' 次':'未见高低互换'
   el(jumps,'span','hint',values.comparable?caption+(values.incomplete?' · 缺测处分段统计':''):'缺少可比区间')
   if(!values.flips.length)return
@@ -1744,7 +1818,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const valid=clean(next)
   if(!valid)return
   layout=next===defaults?defaults:fit(valid)
-  angle='analysis'
+  angle=layout===defaults?plan[0].id:'analysis'
   rows=layout
   if(!rows.some(line=>line.split(' | ').includes('where')))filter.draft=undefined
   expanded=false
@@ -2427,9 +2501,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    // Keep the headline and its ranking together. On wide cards they
    // can share a row. Do not restructure the reader's custom layout.
-   const compactRank=!temporal&&!editing&&model.reading.together!==true&&layout===defaults&&
-    visible.length===2&&/^(?:lead|low)(?: \| gap)?$/u.test(visible[0])&&
-    /^rank: (?:name bar value|name value bar)$/u.test(visible[1])&&s.ranked.length>=2
+   const rankLayout=temporal?visible[0]?.endsWith(' | gap')&&visible[1]==='rank: name spark value'&&s.people.length>=3:
+    /^rank: (?:name bar value|name value bar)$/u.test(visible[1])
+   const compactRank=rankLayout&&!editing&&model.reading.together!==true&&layout===defaults&&
+    visible.length===2&&/^(?:lead|low)(?: \| gap)?$/u.test(visible[0])&&s.ranked.length>=2
    if(compactRank){
     body.classList.add('rank-board')
     rankScale(d,s)
@@ -2523,6 +2598,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      }
      else if(part==='endpoints')drawChange(slot,observation,recipe==='endpoints: down',(a,b)=>changeWindow(from+a,from+b))
      else if(part==='slope')slope(slot,s)
+     else if(part==='pair'&&angle==='angle-spread'&&allYears&&layout===defaults){
+      drawSpans(slot,observation,spans(d),(parent,values,label)=>differencePlot(parent,s,values,label,false),(a,b)=>{
+       person=a
+       peer=b
+       switchReading('analysis')
+      })
+     }
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')rankedDates?drawRank(slot,observation,joined):heat(slot,s)
      else if(part==='position')pricePosition(slot,observation,joined,fxNames)
@@ -2742,6 +2824,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
  moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
  annual:[',',drawAnnualExtremes.toString(),',',JSON.stringify(annualStyle),',',firstObservation.toString(),',',drawFirstObservation.toString(),',',JSON.stringify(thresholdStyle)].join(''),
+ spread:[',',annualSpreads.toString(),',',drawAnnualSpreads.toString(),',',JSON.stringify(annualSpreadStyle)].join(''),
  annualChange:[',',drawAnnualChange.toString(),',',JSON.stringify(annualChangeStyle)].join(''),
  depth:[',',drawDepthLayers.toString(),',',JSON.stringify(depthStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
@@ -2768,6 +2851,7 @@ export function enhanceComposition(html) {
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined,undefined,undefined,undefined')+
     (tag.includes('"endpoints')?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+
+    (tag.includes('"detailRows":[')&&tag.includes('"series":[')&&tag.includes(' − ')?COMPOSITION_RUNTIME.spread:',undefined,undefined,undefined')+
     (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }

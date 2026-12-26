@@ -46,7 +46,7 @@ const groups: Record<string, string> = {
 // never loads session.history or starts a task, switches a tab or reads a draft.
 export function theaterSessions(access: Access, { owner, profile, active, check }: Scope) {
   const org = access.office?.projectionScope(profile, active)
-  const digital = new Map((org ? (access.office?.list(profile, org, true) ?? []) : []).map((row) => [row.id, row]))
+  const digital = new Map((org ? (access.office?.list(profile, org, 'theater', true) ?? []) : []).map((row) => [row.id, row]))
   async function catalog(only?: string) {
     const signal = AbortSignal.timeout(20_000)
     const [sessions, workspaces] = await Promise.all([
@@ -126,7 +126,7 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
       case 'digital-office':
         if (!org || !access.office || access.office.projectionScope(profile, active) !== org)
           throw Error('请重新进入方达剧院。')
-        return { kind: 'document', blocks: officeBlocks(access.office.history(profile, org, id)) }
+        return { kind: 'document', blocks: officeBlocks(access.office.history(profile, org, id, 'theater')) }
       case 'conversation':
         return { kind: 'document', blocks: await conversationBlocks(access.rpc, id, check) }
       default:
