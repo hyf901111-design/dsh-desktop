@@ -3,7 +3,7 @@
   "batchId": "20261226-02",
   "branch": "codex/integration/20261226-02",
   "baseMainCommit": "0e389948ca66484a86174caf156b141b934b1fe6",
-  "expectedMainCommit": "2b8520cb2a04576e30130b5edba0e1c8214267f4",
+  "expectedMainCommit": "9d5289ebbf8bdc8bb4454a93f0c2a96e78b92b54",
   "createdAt": "2026-12-26T05:32:17.823Z",
   "features": [
     {
@@ -228,6 +228,52 @@
         }
       ],
       "recordedAt": "2026-12-26T05:52:53.203Z"
+    },
+    {
+      "previousMainCommit": "2b8520cb2a04576e30130b5edba0e1c8214267f4",
+      "mainCommit": "9d5289ebbf8bdc8bb4454a93f0c2a96e78b92b54",
+      "mergeCommit": "098c0f58a1aadc207270911b9b9b4eac549b5c0a",
+      "verificationCommit": "098c0f58a1aadc207270911b9b9b4eac549b5c0a",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "admin:build"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run admin:build",
+          "verifiedCommit": "098c0f58a1aadc207270911b9b9b4eac549b5c0a",
+          "completedAt": "2026-12-26T06:00:11.274Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-digital-office-admin.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+          "verifiedCommit": "098c0f58a1aadc207270911b9b9b4eac549b5c0a",
+          "completedAt": "2026-12-26T06:00:11.274Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-venue-seating.test.ts",
+            "test/digital-office-seating.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-venue-seating.test.ts test/digital-office-seating.test.ts",
+          "verifiedCommit": "098c0f58a1aadc207270911b9b9b4eac549b5c0a",
+          "completedAt": "2026-12-26T06:00:11.274Z",
+          "timeoutMs": 180000
+        }
+      ],
+      "recordedAt": "2026-12-26T06:00:11.274Z"
     }
   ]
 }
