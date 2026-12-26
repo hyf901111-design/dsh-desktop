@@ -77,6 +77,54 @@ it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page requ
 })
 
 const numbered=process.env.EWORK_VERIFY_NUMBERED_REPORTS
+const annualViews=process.env.EWORK_VERIFY_ANNUAL_VIEWS
+it.runIf(annualViews&&numbered)('keeps numeric years out of amounts and reconciles both annual chart shapes to the filings',async()=>{
+ const {request,records}=receipt(numbered)
+ const {attempts,request:original}=JSON.parse(readFileSync(annualViews,'utf8'))
+ expect(original).toBe(request)
+ const income=records.filter(v=>v.args.api_name==='income').flatMap(v=>v.response.records)
+ const {compileDatasetChart}=await import('../packages/dsh-research-task-runtime/dataset-view-contract.js')
+ expect(attempts).toHaveLength(2)
+ const variants=[]
+ for(const attempt of attempts){
+  expect(attempt.dataMode).not.toBe('simulated')
+  const snapshot=structuredClone(attempt)
+  const plan=validateWorkbench({...attempt,originalRequest:request})
+  const dataset=plan.sharedDatasets.find(d=>d.id==='annual')
+  expect(dataset.fields.find(f=>f.key==='reportYear').unit).toBeUndefined()
+  const charts=plan.panels.filter(p=>p.type==='chart')
+  expect(charts.map(p=>p.artifact.variant)).toEqual(['line','groupedBar'])
+  variants.push(charts.map(p=>p.artifact.detailRows))
+  for(const {artifact} of charts){
+   expect(artifact.labels).toEqual(['2021','2022','2023','2024'])
+   expect(artifact.series).toHaveLength(3)
+   expect(artifact.detailColumns[0]).toBe('报告年度')
+   const rate=artifact.unit==='%'
+   for(const [i,line] of artifact.series.entries()){
+    for(const [j,year] of artifact.labels.entries()){
+     const record=dataset.records.find(r=>line.name.startsWith(r.company)&&String(r.reportYear)===year)
+     const result=income.find(v=>v.end_date===year+'1231'&&v.ts_code===record.code&&v.report_type==='1'&&
+      (v.f_ann_date||v.ann_date)===record.annDate.replaceAll('-',''))
+     expect(line.values[j]).toBeCloseTo(rate?result.n_income_attr_p/result.revenue*100:result.revenue/1e8,2)
+     expect(artifact.detailRows[j][i+1]).toBe(line.values[j])
+    }
+   }
+  }
+  expect(attempt).toEqual(snapshot)
+  if(charts[0].view.dataset!=='annual')continue
+  const rows=dataset.records
+  for(const {view,artifact,title} of charts){
+   const compile=records=>compileDatasetChart(view,[{...dataset,records}],title,artifact.variant)
+   expect(compile(rows.toReversed()).labels).toEqual(artifact.labels)
+   // A subset with a missing subject-year and an overlapping batch
+   // are not complete rectangular projections. Never invent a cell.
+   expect(()=>compile(rows.slice(1))).toThrow(/缺少组合/u)
+   expect(()=>compile([...rows,...rows])).toThrow(/唯一且完整/u)
+  }
+ }
+ expect(variants[1]).toEqual(variants[0])
+})
+
 it.runIf(numbered)('limits live tracking after a page ordinal to the verified intraday source',async()=>{
  const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
  const {request,schemas,reader,records}=receipt(numbered)
