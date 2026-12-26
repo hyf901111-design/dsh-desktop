@@ -111,7 +111,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
       const before = [...moves]
       await home.getByRole('button', { name:venuePlans[id].name, exact:true }).click()
       expect(moves).toEqual(before)
-      await home.locator('#enter-venue').click()
+      const preview = home.locator('#venue-strip img[data-selected]')
+      if (id === 'mcdonalds') await preview.press('Space')
+      else await preview.click()
       await home.waitFor({state:'hidden'})
       await back.waitFor()
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()

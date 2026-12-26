@@ -2,19 +2,16 @@
    intentionally clipped, while the selected model always fits in full. */
 #venue-home {
   --model: min(70vw, 80vh);
-  --axis: 38.3vh;
+  --axis: 43vh;
   --dim: #656873;
   --ink: #1f2126;
-  --cta: #25272c;
-  --cta-ink: white;
   --glass: rgb(255 255 255 / 64%);
   --rim: rgb(13 20 27 / 10%);
   --stage: radial-gradient(ellipse at 50% 38%, #fff 0%, #f1f2f4 58%, #e7e9ec 100%);
   --nav: clamp(42px, min(5.1vw, 5.85vh), 72px);
   --type: clamp(17px, min(2.32vw, 2.68vh), 32px);
   --tab-width: clamp(96px, min(19.4vw, 22.2vh), 264px);
-  --row: 78vh;
-  --action: 90vh;
+  --row: min(84vh, 43vh + 32vw + 58px);
   --shadow: rgb(19 24 33 / 20%);
   border: none;
   margin: 0;
@@ -27,7 +24,8 @@
   max-width: none;
   max-height: none;
   outline: 0;
-  overflow: hidden;
+  /* Moving a focused preview off stage must never scroll the entire lobby. */
+  overflow: clip;
   color: var(--ink);
   background: var(--stage);
   font-family: var(--ui-font);
@@ -47,7 +45,7 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-#venue-home[aria-busy='true'] :is(#venue-options, .venue-step, #enter-venue, #venue-strip img:not([data-selected])) {
+#venue-home[aria-busy='true'] :is(#venue-options, .venue-step, #venue-strip img:not([data-selected])) {
   animation: venue-appear 135ms ease-out reverse both;
 }
 #venue-home[data-entering] {
@@ -69,8 +67,6 @@
   --ink: #fff;
   --glass: rgb(255 255 255 / 12%);
   --rim: rgb(255 255 255 / 16%);
-  --cta: #fcfaf7;
-  --cta-ink: #131416;
   --shadow: rgb(0 0 0 / 56%);
 }
 #venue-home button {
@@ -89,6 +85,7 @@
     transform 0.18s,
     background-color 0.18s;
 }
+#venue-strip img:focus-visible,
 #venue-home button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 4px;
@@ -96,7 +93,7 @@
 #venue-strip {
   position: absolute;
   inset: 0 0 auto;
-  height: calc(2 * var(--axis) - 3vh);
+  height: var(--row);
   touch-action: pan-y pinch-zoom;
   cursor: grab;
 }
@@ -181,53 +178,7 @@
 #venue-options button:hover {
   color: var(--ink);
 }
-#venue-options::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: calc(50% + 1.28 * var(--type));
-  width: calc(2.25 * var(--type));
-  height: clamp(3px, 0.45vw, 6px);
-  border-radius: 12px;
-  transform: translateX(-50%);
-  background: currentColor;
-  pointer-events: none;
-}
-#venue-home #enter-venue {
-  position: absolute;
-  left: 50%;
-  top: var(--action);
-  translate: -50% -50%;
-  min-width: clamp(144px, min(23vw, 26.4vh), 310px);
-  height: clamp(45px, min(6.45vw, 7.4vh), 86px);
-  padding-inline: 1.55em;
-  border-radius: 99px;
-  background-color: var(--cta);
-  color: var(--cta-ink);
-  gap: 0.56em;
-  font-size: var(--type);
-  font-weight: 610;
-  letter-spacing: 0.035em;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 4px 16px #08090b14;
-}
-#enter-venue svg {
-  width: 1.2em;
-  height: 1.2em;
-  transition: transform 0.18s;
-}
-#enter-venue:hover svg {
-  transform: translateX(3px);
-}
-#venue-home #enter-venue:active {
-  transform: scale(0.975);
-}
 #venue-home[aria-busy='true'] {
-  cursor: progress;
-}
-#venue-home[aria-busy='true'] #enter-venue {
-  opacity: 0.72;
   cursor: progress;
 }
 #venue-error {
@@ -241,29 +192,26 @@
 @media (max-aspect-ratio: 4/5) {
   #venue-home {
     --model: min(75vw, 64vh);
-    --axis: 39vh;
-    --row: min(74vh, 39vh + 43vw + 54px);
-    --action: min(89vh, var(--row) + 84px);
+    --axis: 44vh;
+    --row: min(82vh, 44vh + 34vw + 48px);
     --tab-width: 30vw;
     --type: clamp(15px, 4.3vw, 21px);
   }
 }
 @media (max-height: 640px) {
   #venue-home {
-    --axis: calc(50vh - 71px);
-    --model: min(69vw, calc(114vh - 195px));
-    --row: calc(100vh - 119px);
-    --action: calc(100vh - 47px);
+    --axis: calc(50vh - 37px);
+    --model: min(69vw, calc(110vh - 106px));
+    --row: min(100vh - 56px, var(--axis) + 32vw + 46px);
     --tab-width: min(30vw, 154px);
     --type: clamp(15px, 3.1vh, 18px);
   }
 }
 @media (max-height: 380px) {
   #venue-home {
-    --axis: calc(50vh - 55px);
-    --model: min(69vw, calc(114vh - 151px));
-    --row: calc(100vh - 95px);
-    --action: calc(100vh - 34px);
+    --axis: calc(50vh - 30px);
+    --model: min(69vw, calc(110vh - 98px));
+    --row: calc(100vh - 36px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

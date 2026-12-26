@@ -241,7 +241,7 @@ it('uses the lobby to change scenes and shows one read-only conversation for the
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
     const enterScene = async () => {
-      await scene.locator('#venue-home[open] #enter-venue').click()
+      await scene.locator('#venue-home[open] #venue-strip img[data-selected]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
     }
     await enterScene()
