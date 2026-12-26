@@ -5,7 +5,7 @@ import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelC
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
-import { namedEconomies } from './workbench-economies.js'
+import { namedEconomies, economyLabel } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
@@ -1751,6 +1751,44 @@ function directBindingTools(tools,views,paged=false){
   type:'object',additionalProperties:false,required:['title','panels',...Object.keys(tabs)],properties:{
    title,panels:{type:'array',minItems:count,maxItems:count,items:card},...tabs}}},
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
+}
+
+// A fixed series can be addressed before the model has seen any values.
+// Each view still goes through the usual source, coverage and window checks.
+// The model can reopen planning if a requested detail is missing.
+export function initialAnnualContext(request,tools,raw,views){
+ if(typeof raw!=='string'||raw.length>360||!Array.isArray(views)||
+   views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
+   !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次/u.test(raw)||
+   !/原表|原数|原始(?:数据|明细|比率)|核对.{0,8}(?:数值|比率)/u.test(raw)||
+   !/差(?:异|距|值).{0,4}最[大宽]|最[大宽].{0,3}差(?:异|距|值)/u.test(raw)||
+   !/固定|定格|不(?:用|要|需(?:要)?)自动(?:更新|刷新)|历史快照/u.test(raw)||
+   pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const scope=raw.replace(/(?:不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
+ if(extraDelivery.test(scope)||/最新|实时|刷新|更新|另列|额外|两两|每一?对|参照|基准|页签|分组|分国|分地区|对照组|加权|平均|合计|相对|增长量|同比增量|峰值|低点|交叉|换位|超过|相关|回归|性别|女性|男性|男女|年龄|青年|少年|农村|城镇|城市|登记|调查|非农|行业|贫富|城乡|细分|分类|只列|附录|补全|插值|估算|填充|地图|导入|换算|一并|总结|报告|摘要|原因|成因|快讯/u.test(scope))return
+ const binding=views[0].publicData
+ if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
+   !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
+ const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
+ const ids=country.split(';')
+ const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
+ if(ids.length<3||ids.length>5||!metric||end<=start||end>=new Date().getUTCFullYear()||
+   !isDeepStrictEqual(ids,namedEconomies(raw)))return
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ const period=start+'–'+end
+ const topic=ids.map(economyLabel).join('、')
+ const names=[metric+'走势与逐年排名',metric+'年度差距与极值',metric+'原始年度明细']
+ const title=period+' 年 · '+metric+'对照'
+ const panels=views.map(({id,type},i)=>({binding:id,type,title:names[i],layout:'wide'}))
+ const [create,catalog]=choice
+ return {...request,tools:[{...create,description:'提交同一组年度序列的交互视图。宿主按明确范围取数并逐项核验。'},catalog],
+  system:[request.system,'世界银行 '+indicator+' · '+topic+'（'+country+'）· '+period+' 年，历史定格。',
+   '逐年走势可点年份看排名。年度差距按当年全部对象中最高与最低原值计算，能跳到最大差距年份，缺测年份不参与极值。原始年度明细可核对所有比率或数值。',
+   '逐一核对国家、区间、指标及要求。范围完全一致就立即调用一次 research_workbench_create，按下方参数提交，可改短标题。不要手抄数据、另加结论卡或先查目录。取数完成前不推断数值或宣称成功。',
+   '如仍有未覆盖的国家、指标口径、额外问题或自定义要求，调用 research_workbench_source_catalog 继续规划。',
+   JSON.stringify({title,panels})
+  ].filter(Boolean).join('\n')}
 }
 
 // A known observation query still needs a coverage decision and good

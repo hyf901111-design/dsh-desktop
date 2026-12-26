@@ -3,9 +3,12 @@ import {expect,it} from 'vitest'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
 import {preserveWorkbenchRefreshPreference} from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
+import {worldBankHistory} from '../packages/dsh-research-task-runtime/workbench-world-bank.js'
+import {annualSpreads} from '../packages/dsh-research-task-runtime/annual-spreads.js'
+import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {journalWindow} from '../packages/dsh-research-task-runtime/workbench-journals.js'
 import {
- expandWorkbenchBindings,journalDiscoveryContext,continuePublicBindings,planningBindings,verifiedBindingChoice,bindingPlanningContext
+ expandWorkbenchBindings,initialAnnualContext,journalDiscoveryContext,continuePublicBindings,planningBindings,verifiedBindingChoice,bindingPlanningContext
 } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 
 // Unedited submissions and source receipts stay on the machine that ran
@@ -41,6 +44,37 @@ it.runIf(annual)('keeps the complete reported annual commentary with three bound
   expect(()=>compile({text,[other]:text})).toThrow()
  }
  expect(()=>compile({text:'  '})).toThrow()
+})
+
+it.runIf(annual)('offers a bounded annual comparison without requiring a catalogue or copied numbers',()=>{
+ const {request,schemas,observed,reader,submitted}=readReceipt(annual)
+ const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)
+ const context=initial(request)
+ expect(context?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(context.system.split('\n').at(-1))
+ const accepted=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},request,[],reader)
+ const {panels}=validateWorkbench({...accepted,originalRequest:request})
+ expect(panels.map(p=>p.publicData.profile)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+ const parameters=JSON.parse(observed[0].args.parameters_json)
+ const result=panels.map(p=>{
+  const {requests,profile,intervalMinutes}=p.publicData
+  expect(intervalMinutes).toBe(0)
+  expect(requests).toHaveLength(1)
+  expect(JSON.parse(requests[0].parameters_json)).toEqual(parameters)
+  const view=profile.replace('world-bank-','')
+  return worldBankHistory(p.title,view,parameters,observed[0].response).data
+ })
+ const [trend,,table]=result
+ expect(table.rows.length).toBe(parameters.end-parameters.start+1)
+ expect(trend.series.map(s=>s.values)).toEqual(table.columns.slice(1).map((_,i)=>table.rows.map(r=>r[i+1])))
+ const spread=annualSpreads({ticks:trend.labels,series:trend.series})
+ expect(spread.high[0].year).toBe('2013')
+ expect(spread.high[0].v).toBeCloseTo(20.778,6)
+ expect(panelComposition(panels[1],request,panels)).toMatchObject({first:'composed',rows:['gap']})
+ expect(panelComposition(panels[0],request,panels).rows.join(' ')).toContain('rank:')
+ for(const clause of ['要求每周更新','只要青年失业率','另列出两两差值','要一个散点图','顺便做预测','单独分析原因','请导出原始文件','还要一个国家分组','请分两个页签']){
+  expect(initial(request+clause),clause).toBeUndefined()
+ }
 })
 
 const journal=process.env.EWORK_VERIFY_JOURNAL_HANDOFF
