@@ -167,6 +167,50 @@
           "已发布的旧客户端不会读取新增场景名单。剧院留出第三排第五座用于现场观影。"
         ],
         "generatedAt": "2026-12-26T05:32:15.641Z"
+      },
+      "merged": {
+        "mergeCommit": "a5d46b1c75c68f7b2b71ca7962f6e354837fca22",
+        "verificationCommit": "a5d46b1c75c68f7b2b71ca7962f6e354837fca22",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "a5d46b1c75c68f7b2b71ca7962f6e354837fca22",
+            "completedAt": "2026-12-26T05:33:16.311Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+            "verifiedCommit": "a5d46b1c75c68f7b2b71ca7962f6e354837fca22",
+            "completedAt": "2026-12-26T05:33:16.311Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-venue-seating.test.ts test/digital-office-seating.test.ts",
+            "verifiedCommit": "a5d46b1c75c68f7b2b71ca7962f6e354837fca22",
+            "completedAt": "2026-12-26T05:33:16.311Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T05:33:16.311Z"
       }
     }
   ],
