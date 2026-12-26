@@ -1,7 +1,7 @@
 import { ChoiceAudio, NumberAtPause } from './choice-audio'
 import { topicAssignment } from '../quick-command/table-request'
 import { reportedCommand } from './command-quotation'
-import { choiceRevision, devicePreview, holdRevision, type RevisionHold, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, echoedStatus, holdRevision, type RevisionHold, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -388,8 +388,9 @@ export class CommandVoice {
       other.words === extendedRole(complete.words) && other.page === complete.page &&
       other.request === complete.request
     const status = !complete && !peer ? pendingStatusRevision(preview) : undefined
+    const echo = !complete && other && echoedStatus(witness, other.words) ? other.words : undefined
     const hold = !peer && (this.guard || !complete) ? holdRevision(witness, this.guard) : undefined
-    const changed = hold?.expected ?? (longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview))
+    const changed = hold?.expected ?? echo ?? (longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview))
     if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
         !this.vetoed && !this.questionHeld && (!this.guard || hold?.kind==='objection') && !this.reading && !this.guideHold &&
         (!peer || other?.words === changed)) {
@@ -400,7 +401,7 @@ export class CommandVoice {
       const clippedRole = !complete && !peer && /(?:标签|选项)$/u.test(changed) &&
         revisionWords(witness) === changed.slice(0,-1)
       this.revision = {words: changed, hold, awaitingPreview: !complete || !!longer, clippedRole,
-        exactPreviews: hold ? [hold.expected] : longer ? [changed] : status?.allowed}
+        exactPreviews: hold ? [hold.expected] : longer || echo ? [changed] : status?.allowed}
       this.held = true
       this.frame(tail, true)
       return

@@ -220,7 +220,7 @@ export function holdRevision(witness:string, guard?:string): RevisionHold | unde
   return role ? {kind:'role',at:raw,expected} : {kind:'objection',at:guard!,expected}
 }
 
-const initialTap = /^(?:请|麻|劳|帮|替|给|先|再|现|点|选|切|换)/u
+const initialTap = /^(?:请|麻|劳|帮|替|给|先|再|现|点|选|切|换|不|别)/u
 const repeatableRole = ['这一栏','那一栏','一下','标签页','选项卡','这个','那个','我说','刚才','刚刚']
 
 function overlappingWords(prefix: string, final: string, parts: string[]) {
@@ -256,7 +256,7 @@ export class RevisionTrace {
     if (part === seen.at(-1)) return
     const address=side==='local' && part.startsWith('秦选') && seen.some(v=>v.startsWith('请选'))
     if (!part || seen.length>=56 || (!initialTap.test(part) && !address) || !/^[\p{Script=Han}a-z1]{1,64}$/u.test(part) ||
-        /别|不要|不用|暂停一下|停下|算了|取消|等[一等]|撤回|撤销|先停|算啦|改回|等等|稍后|刚才说|听说|不是/u.test(part)) {
+        /别|不要|不用|暂停一下|停下|算了|取消|等[一等]|撤回|撤销|先停|算啦|改回|等等|稍后|刚才说|听说|不是/u.test(part.replace(/^先?(?:别|不要)/u,''))) {
       this.readings = undefined
       return
     }
@@ -266,6 +266,7 @@ export class RevisionTrace {
   agrees(final:string, hold?:RevisionHold) {
     if (!this.readings) return false
     const {local,remote} = this.readings
+    if(!hold&&/^先?(?:别|不要)/u.test(final))return declinedEvidence(final,local,remote)
     const m = twoActions.exec(final)
     if (!m || !m[1] || !m[2] || !sameSelector('页签',m[1],m[2]) ||
         local.at(-1)!==final || !remote.length || !/(?:标签页?|选项卡?|按钮|页签|[这那]一?栏)$/u.test(final)) return false
@@ -334,8 +335,9 @@ const namedRejection = new RegExp('^' + noun + '(?:标签页?|页签)?(?:先)?(?
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
   '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
   noun + finish + '$','u')
-const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成|调到)' +
-  noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)(?:应该)?' + change + noun + finish + '$','u')
+const reviseField = new RegExp('^(?:把|将)?' + role + '(?:先)?(?:我刚(?:才|刚)?说(?:的是)?|选了?|选择|选中|改成|换成|调到|切换?到)' +
+  noun + '(?:哎|啊|嗯|诶|等等|等会儿?)?(?:我?说[错反]了|不对|口误)(?:(?:应该)?' +
+  change + '|我要的是)' + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
 const correctedField = new RegExp('^' + noun + '(?:这个|那个)?(?:说错了|口误)' +
   '(?:现在)?(?:立刻|马上|就)?(?:把|将)?' + role + change + noun + finish + '$','u')
@@ -378,6 +380,60 @@ const correctedName = new RegExp('^' + noun + tabSuffix +
   '(?:我(?:是)?(?:想|要)让你|我让你|请你?|麻烦你?|帮我|请帮我|现在|还是|直接)' +
   selectVerb + noun + '((?:[这那]个)?(?:分类|类别|标签页?|页签|选项卡))?' + finish + '$','u')
 
+// A choice can be withdrawn before the user names a replacement.
+// Keep both labels, the field and the full objection for the second read.
+// A vague dismissal/no longer wanting a file is not a library switch.
+const changeLibrary = new RegExp('^(?:先)?(?:别|不要)管(?:[这那](?:些|个))?' + noun +
+  '了?(?:现在|直接|还是)?(?:立刻|马上|就)?(?:调出|切换?到|切换?回|换到)' + noun + finish + '$','u')
+const negativeField = new RegExp('^' + role + '(?:先)?(?:别|不要)' + action + noun +
+  '(?:了)?(?:我)?(?:要|想)' + action + '的是' + noun + finish + '$','u')
+const actionLast = new RegExp('^(?:先)?(?:别|不要)' + action + noun + '了' +
+  noun + '(?:[这那]个)?' + role + '(?:请你?|帮我|给我|替我)?(?:切换?过去|选上|点开|选中)' + finish + '$','u')
+
+function declinedPair(body:string){
+  const status=statusSwap.exec(body),library=changeLibrary.exec(body)
+  const m=status??library??actionLast.exec(body)
+  if(!m)return
+  const after=sameSelector(status?'状态':m[3]??'页签',m[1]!,m[2]!)
+  if(!after||library&&after.page!=='knowledge')return
+  return {before:m[1]!,next:m[2]!,after}
+}
+
+// A duplicate edge can only retain a fully spoken label. All changes
+// outside these two literal names or the linked change verb are vetoes.
+// Independent remote prefixes, if any, must remain exact. No text here
+// is used as a command or submitted in place of a final transcript.
+function declinedEvidence(final:string,local:string[],remote:string[]){
+  const choice=declinedPair(final)
+  if(!choice||local.at(-1)!==final||!remote.every((part,i)=>
+      final.startsWith(part)&&(!i||part.startsWith(remote[i-1]!))))return false
+  const names=[choice.before,choice.next]
+  let progress=0,restored=false
+  for(const raw of local){
+    const part=overlappingWords(raw,final,[...names,'改成','改选','换成'])
+    if(!part)return false
+    if(part.length<progress){
+      // Within a single unique four-syllable public label, allow
+      // restarted windows only before leaving that exact name.
+      if(!names.some(name=>name.length===4&&progress===final.indexOf(name)+4&&part.length>progress-4))return false
+      restored=true
+    }
+    if(part!==raw)restored=true
+    progress=Math.max(progress,part.length)
+  }
+  return restored
+}
+
+// Accept a repeated public status fragment at the native pause only
+// with an intact second recognizer and a later clean local preview.
+export function echoedStatus(witness:string,peer:string){
+  const words=revisionWords(witness)
+  if(!statusSwap.test(peer)||!words.startsWith(peer)||!choiceRevision(peer))return false
+  const name=statusSwap.exec(peer)![2]!
+  const edge=words.slice(peer.length)
+  return peer.endsWith(name)&&!!edge&&edge.length<name.length&&name.startsWith(edge)
+}
+
 export function replacementSelection(raw:string){
   if(raw.length>64||/[\r\n?？]/u.test(raw))return
   const text=raw.toLowerCase().replace(/ /gu,'').replace(/[。!！]$/u,'')
@@ -398,13 +454,13 @@ function fieldRevision(input: string) {
   const again = reaffirmed.exec(body)
   if (again && again[2] === again[3])
     return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
-  const changedStatus = statusSwap.exec(body)
-  if (changedStatus) return sameSelector('状态',changedStatus[1]!,changedStatus[2]!)
+  const pair=declinedPair(body)
+  if(pair)return pair.after
   const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
   if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)
-  const redo = reviseField.exec(body)
+  const redo = reviseField.exec(body) ?? negativeField.exec(body)
   if (redo) return sameSelector(redo[1]!,redo[2]!,redo[3]!)
   const swap = replaceField.exec(body) ?? correctedField.exec(body)
   if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
@@ -456,6 +512,13 @@ const alternatives = [
 
 export function revisionWords(text: string) {
   return text.toLowerCase().replace(/[ ，,]/gu, '').replace(/[。.!！]$/u, '')
+}
+
+// Resolve visible controls only after the entire request was parsed.
+// A visibility check may veto a revision, never supply a missing name.
+export function priorRevisionTarget(words: string, request: string) {
+  const targets = [...labels].filter(([name])=>words.includes(name)).map(([,v])=>'点击'+v.value+'标签')
+  return targets.length===2 && targets.includes(request) ? targets.find(v=>v!==request) : undefined
 }
 
 export function choiceRevision(text: string) {

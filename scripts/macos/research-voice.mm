@@ -256,6 +256,11 @@ static bool CommandCaution(NSString *words) {
   if (intent.length <= 64 && [intent rangeOfString:
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要?)弄"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Withhold a dismissed library tab even when the user follows
+  // it with a complete replacement. Only the local readers can agree.
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要)管(?:[这那](?:些|个))?(?:文件资料|经验记忆)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A correction may lack a standalone cancellation verb. Keep it
   // under the same local veto as “别点 A”, even before the second noun.
   // This only withholds audio; the native layer cannot select a label.
@@ -266,7 +271,7 @@ static bool CommandCaution(NSString *words) {
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|先?(?:点|选|切换?[到至成]|换[到成]).{1,20}?(?:说[错反]|口误))"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if (intent.length <= 64 && [intent rangeOfString:
-      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}[把将]?(?:任务状态|状态|分类|类别|标签页?|页签|选项卡)(?:我刚(?:才|刚)?说|选|改成|换成).{1,14}?(?:说错|口误)"
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}[把将]?(?:任务状态|状态|分类|类别|标签页?|页签|选项卡)(?:先)?(?:我刚(?:才|刚)?说|选|改成|换成|调到|切换?到).{1,16}?(?:说[错反]|口误)"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([intent rangeOfString:@"(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;

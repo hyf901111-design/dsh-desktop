@@ -1839,6 +1839,77 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('requires both visible options and an unchanged selector when a field is explicitly corrected',async()=>{
+    for(const [page,from,to,words] of [
+      ['scheduled','已暂停','已开启','把任务状态切到已暂停等会儿说反了应该选已开启'],
+      ['scheduled','已开启','已完成','任务状态先选已开启说错了我要的是已完成'],
+      ['integrations','MCP','应用','分类选MCP等等我说错了应该选应用'],
+      ['knowledge','文件资料','经验记忆','别管这些文件资料现在就调出经验记忆'],
+      ['knowledge','经验记忆','文件资料','标签别点经验记忆我要选的是文件资料'],
+    ] as const){
+      for(const fault of ['ok','other selector','lost first','lost last','pulse','different final','withdrawn','other action']){
+        let scene=8
+        const final=fault==='withdrawn'?words+'等下还是不选了':fault==='other action'?words+'再打开设置':words
+        const {f,run,binding,control,editor}=pairedCapture(async()=>{
+          if(fault==='pulse')scene++
+          return (fault==='different final'?words.replace(to,from):final)+'。'
+        },text=>{
+          if(text==='点击'+from+'标签'&&fault!=='lost first')return scene
+          if(text==='点击'+to+'标签'&&fault!=='lost last')return scene
+        })
+        binding.mode=fault==='other selector'?'tasks':page
+        startPhrase(f,final)
+        f.emit({type:'command-reset',witness:final,peer:final,reviewTail:Buffer.alloc(4200)})
+        f.emit({type:'state',state:'transcribing'})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:final})
+        if(fault==='ok'){
+          await vi.waitFor(()=>expect(run,words).toHaveBeenCalledOnce(),{timeout:700})
+          expect(run.mock.calls[0]![0]).toMatchObject({text:'点击'+to+'标签',readOnly:false})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,15))
+          expect(run,words+' '+fault).not.toHaveBeenCalled()
+        }
+        for(const fn of [control,editor,f.run])expect(fn).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        f.panel.dispose()
+      }
+    }
+  })
+
+  it('requires a clean public replacement after a restarted name and an intact status peer after a repeated edge',async()=>{
+    for(const [mode,from,to,parts] of [
+      ['scheduled','已开启','已完成',['不要选已开启启','不要选已开启改成已已完','不要选已开启改成改成已完','不要选已开启改成已完成已完']],
+      ['knowledge','文件资料','经验记忆',['先别选文件资料','先别选文','先别选文件资料了经验记忆忆','先别选文件资料了经验记忆那个页签给我切过去']],
+      ['knowledge','经验记忆','文件资料',['别管这些经验记忆现在就调出文件资料','别管这些经验记忆现在就调出文件','别管这些经验记忆现在就调出文件资料料']],
+    ] as const){
+      const witness=parts[parts.length-1]!,final=witness.replace(/已完成已完$/u,'已完成').replace(/资料料$/u,'资料')
+      for(const fault of ['ok','interruption','other peer','other option','repetition in final','different reader']){
+        const {f,run,binding,control,editor}=pairedCapture(async()=>fault==='different reader'?final.replace(from,to):final,
+          text=>[from,to].some(x=>text==='点击'+x+'标签')?4:undefined)
+        binding.mode=mode
+        startPhrase(f,parts[0])
+        if(fault==='interruption')f.emit({type:'partial',text:final+'停下'})
+        if(fault==='other option')f.emit({type:'partial',text:final.replace(to,from)})
+        for(const text of parts.slice(1))f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness,peer:fault==='other peer'?final.replace(to,from):final,reviewTail:Buffer.alloc(4200)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'partial',text:final})
+        f.emit({type:'utterance',text:fault==='repetition in final'?final+to.slice(0,2):final})
+        if(fault==='ok'){
+          await vi.waitFor(()=>expect(run,final).toHaveBeenCalledOnce(),{timeout:700})
+          expect(run.mock.calls[0]![0].text).toBe('点击'+to+'标签')
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,15))
+          expect(run,final+' '+fault).not.toHaveBeenCalled()
+        }
+        for(const fn of [control,editor,f.run])expect(fn).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        f.panel.dispose()
+      }
+    }
+  })
+
   it('holds a one-character-short correction for two independent complete readings without sending the objection', async () => {
     const words = '先别点已开启我要点的是全部', prefix = words.slice(0,-1)
     for (const [witness, final, second, variant, accept] of [

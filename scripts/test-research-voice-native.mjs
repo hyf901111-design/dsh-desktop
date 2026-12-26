@@ -569,6 +569,8 @@ test('holds both labels of a spoken change of mind as a native veto until local 
     '不是技能，我想要的是应用那个分类', '不是已暂停我要的是已完成标签', '不是插件我要的是技能分类算了',
     '别弄应用了，现在马上换去技能这个分类', '先不要点经验记忆了还是切回文件资料页签',
     '不弄文件资料，现在立刻选经验记忆那个标签', '先不弄技能，选应用分类', '不弄文件资料',
+    '把任务状态切到已暂停，等等我说反了，应该选已开启', '分类先选 MCP，说错了，我要的是应用',
+    '先别管这些经验记忆，现在调出文件资料', '别管那些文件资料',
   ].entries()) {
     const id = 'command-cloud-revision-'+i
     native.start(id,'zh-CN')

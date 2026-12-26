@@ -24,7 +24,7 @@ import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, listedSpelling, pairedFilterRequest, visibleListSwitch } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
-import { choiceRevision, replacementSelection } from './choice-revision'
+import { choiceRevision, priorRevisionTarget, replacementSelection } from './choice-revision'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
@@ -475,7 +475,7 @@ export class CommandController {
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
-          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed,event.continuationMs)
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed,event.continuationMs,revision?.words)
         } else if(preferClient&&officeAttempt(text)){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','请登录后用语音确认所指内容',1800)
@@ -523,7 +523,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:LiveHearing,continuationMs?:number) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:LiveHearing,continuationMs?:number,revisionWords?:string) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     // Some ports update their current state in place. Keep an immutable
@@ -569,6 +569,13 @@ export class CommandController {
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))
     const replacement=preferClient&&rejectedSelection(local)&&!inspection&&!observed?.office&&
       !initial?.following&&binding&&observed&&sameBinding(binding,observed.binding)&&replacementSelection(local)
+    // The local correction has two complete readings but no hosted
+    // fallback. Bind both options to one unchanged native selector.
+    const checkRevision=!!revisionWords && !!this.clientUI?.visibleChoice
+    const priorChoice=checkRevision ? priorRevisionTarget(revisionWords!, local) : undefined
+    const priorScene=priorChoice ? this.clientUI?.visibleChoice?.(priorChoice) : undefined
+    const stableRevision=()=>!checkRevision || (priorScene!==undefined && !!priorChoice &&
+      this.clientUI?.visibleChoice?.(priorChoice)===priorScene && this.clientUI?.visibleChoice?.(local)===priorScene)
     const priorTab=replacement&&replacement.page===binding?.mode ? this.clientUI?.visibleChoice?.(replacement.before):undefined
     const targetTab=replacement&&priorTab!==undefined ? this.clientUI?.visibleChoice?.(replacement.after):undefined
     const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
@@ -623,7 +630,7 @@ export class CommandController {
       reading.addEventListener('abort',cancel,{once:true})
       try {
         if (transcribe.localRevision) {
-          if (!mayConfirm) { transcribe.discard?.(); return '' }
+          if (!mayConfirm || !stableRevision()) { transcribe.discard?.(); return '' }
           return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
         }
         if (mayConfirm) {
@@ -727,7 +734,7 @@ export class CommandController {
         // previous clarification, or a newly focused session.
         if (!this.clientUI || !this.execution.clientFocused?.() || following || this.game.active ||
             this.task || this.pending.length || this.view.turn !== turn || this.failureRevision !== failureRevision ||
-            (scene !== undefined && scene !== this.clientUI.visibleChoice?.(local)) ||
+            !stableRevision() || (scene !== undefined && scene !== this.clientUI.visibleChoice?.(local)) ||
             !sameBinding(binding,workspace?.current()) || (!route && !this.admitsUI(local,mode,true))) {
           this.failureRevision++
           if (revision===this.previewRevision) this.displaySpeech('', '页面或任务已变化，请重新说一遍', 1800)
