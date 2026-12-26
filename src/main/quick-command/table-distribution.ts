@@ -11,11 +11,12 @@ const unsafe =
 // The speaker can announce ONE measure before an explicit 把/将 clause.
 // Keep the intervening words. Both transcripts and the live sheet must
 // exclude a longer literal field or record spanning that boundary.
+const unsafeTopic = /[把将我你他她看查读念说想别不勿只哪谁先再记算需请听要给让改调的这那令]|^问|赶紧|等等|马上|麻烦|订正|检查|核对|确认|取消/u
 const fieldTopic = /^(\p{Script=Han}{2,16}?),?((?:请你?|麻烦你?|帮我|给我|赶紧|马上|快点?|先){0,2}[把将])(?=\p{Script=Han})/u
 function announcedField(s:string){
   if(!/[把将]/u.test(s))return
   const m=fieldTopic.exec(s)
-  if(!m||/[把将我你他她看查读念说想别不勿只哪谁先再记算需请听问要给让改调的这那令]|赶紧|等等|马上|麻烦|订正|检查|核对|确认|取消/u.test(m[1]!))return
+  if (!m || unsafeTopic.test(m[1]!) || m[1]!.includes('问')) return
   return m
 }
 
@@ -35,7 +36,7 @@ function shortAxis(input:string) {
 }
 
 export function distributiveEdit(input: string) {
-  if(shortAxis(input))return true
+  if (shortAxis(input) || measureFrame(input)) return true
   if(input.length<=132&&announcedField(input)&&/(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input))return true
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
     /(?:[这那](?:一|1)?[行列栏]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
@@ -56,18 +57,37 @@ const anotherValue = new RegExp('^' + label + '([这那](?:一|1)?[行列])?(的
 const unsafeName = (name: string) => unsafe.test(name) ||
   /的|别|不|勿|还是|或者|取消|再把|接着|然后|再将|同时|其余|改|替换|设置|调到|加上|还有|[这那]一?[行列]|[和与跟]|只[读看查]|核对|读出|看一下|先看|告诉|检查|验证|确认|查询|算了/u.test(name)
 
+// Some speakers announce a field, then give a complete assignment for
+// each record. Keep the full wording around the label and each locator:
+// contractions and a repeated “那行” can also be part of a literal name.
+const topicWithAxis = /^((?:[啊哎嗯]?(?:对了)?|请你?|麻烦你?|帮我)),?(\p{Script=Han}{2,18}?)([这那](?:1|一)?[行列栏块])?([啊呀呢]?),?((?:请你?|麻烦你?|帮我|给我|赶紧|马上|快点?|先){0,2}[把将])(?=\p{Script=Han})/u
+const directTopic = /^((?:请你?|麻烦你?|帮我)?(?:改一下|修改一下|调整一下|修改下|改下))((?:\p{Script=Han}{1,17}?(?:量|数|额|率|价|值|费|款|时长)|库存))(?=,?\p{Script=Han})/u
+function measureFrame(input: string) {
+  if (input.length > 132 || !/(?:改[成为到]|设[为成]|调到).{1,48}(?:改[成为到]|设[为成]|调到)/u.test(input)) return
+  const direct = directTopic.exec(input)
+  const m = direct ?? topicWithAxis.exec(input)
+  if (!m || (!direct && !m[3] && !m[4]) || unsafeName(m[2]!) || unsafeTopic.test(m[2]!)) return
+  const intro = m[1]!
+  const axis = (m[3] ?? '').replace('1','一')
+  const link = (m[4] ?? '') + (m[5] ?? '')
+  return { head: [m[0],m[2]!,axis || link || intro] as const, frame: { intro, axis, link } }
+}
+
+const locatedValue = new RegExp('^' + label + '([这那](?:一|1)?[行列项格])?(的(?:数?值)?)?' + setWord + operand, 'u')
+
 export function groupedValues(words: string, repeatedAxis=false) {
   if (!distributiveEdit(words)) return
-  const compact = repeatedAxis ? undefined : shortAxis(words)
-  const trimmed = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
+  const framed = repeatedAxis ? undefined : measureFrame(words)
+  const compact = repeatedAxis || framed ? undefined : shortAxis(words)
+  const trimmed = words.replace(framed ? /[!。啊吧呀哈哦嘛]{1,3}$/u : /[!。啊吧呀哈哦]{1,3}$/u,'')
   const sentence = compact ? trimmed.replace(/(?:就好|就行|即可)$/u,'') : trimmed
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
   // A table introducer remains part of the address until the sheet has
   // excluded a longer literal record. A homophone cannot authorize it.
   const lead = !compact && !repeatedAxis && /^(?:请你?|帮我|麻烦你?)?[给把将](?:这张|当前)?表格[里李]/u.exec(sentence)?.[0]
-  const body = compact ? sentence.slice(compact.intro.length) : lead ? sentence.slice(lead.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:,?对了?)?|对了)[,。!]?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
-  const announced = repeatedAxis || body !== sentence ? undefined : announcedField(sentence)
+  const body = framed ? sentence : compact ? sentence.slice(compact.intro.length) : lead ? sentence.slice(lead.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:,?对了?)?|对了)[,。!]?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
+  const announced = framed?.head ?? (repeatedAxis || body !== sentence ? undefined : announcedField(sentence))
   if (!announced && body === sentence) return
   const axis = announced ? null : compact?.header ?? setAddress.exec(body)
   const header = announced ?? axis ?? namedScope.exec(body)
@@ -87,6 +107,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
   if (unsafeName(field)) return
   const changes: {target:string;op:'set';amount:number}[] = []
   const references: string[] = []
+  const connectors: string[] = []
   function add(record:string, value:string) {
     const amount = officeQuantity(value)
     const target = record + '的' + field
@@ -99,19 +120,22 @@ export function groupedValues(words: string, repeatedAxis=false) {
     rest = rest.slice(first[0].length)
   }
   while (rest && changes.length < 6) {
-    rest = rest.replace(/^[,、]?(?:然后|接着|再)?(?:把|将)?/u,'')
-    const item = anotherValue.exec(rest)
+    const separator = /^[,、]?((?:然后|接着|再)?[把将]?)/u.exec(rest)!
+    if (framed) connectors.push(separator[1]!)
+    rest = rest.slice(separator[0].length)
+    const item = (framed ? locatedValue : anotherValue).exec(rest)
     if (!item) return
     // A later record may repeat the same axis, keep only 的 or
     // omit both. Keep the actual form for two-reader agreement.
     const suffix = item[2]?.replace('1','一') ?? ''
-    if ((repeatedAxis && !suffix) || (suffix && (!first || suffix.at(-1) !== locator.at(-1)))) return
-    if (first) references.push(suffix + item[3]!)
+    if (!framed && ((repeatedAxis && !suffix) || (suffix && (!first || suffix.at(-1) !== locator.at(-1))))) return
+    if (first || framed) references.push(suffix + (item[3] ?? ''))
     if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)
   }
   if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro}),
-    ...(first && {references}), ...(lead && {locationCue:{lead,link:'的',ending:'',verb:''}})}
+    ...((first || framed) && {references}), ...(framed && { measureFrame: { ...framed.frame, connectors } }),
+    ...(lead && {locationCue:{lead,link:'的',ending:'',verb:''}})}
 }
 
 export function operation(word: string) {

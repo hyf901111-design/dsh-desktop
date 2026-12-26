@@ -4624,6 +4624,76 @@ it.each([false,true])('resolves the first record after a spoken measure scope on
   expect(both.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('keeps a fronted measure and every record marker through dual recognition, rotated %s',async rotated=>{
+  const rows=[['网点','访问量','回访数'],['滨海',12,20],['新湾',14,16],['东港',9,2]]
+  const sheet=spokenMatrix(rows,rotated)
+  const heading=rotated?'行':'列',record=rotated?'列':'行'
+  const axis='访问量这一'+heading+'啊，赶紧把新湾那'+record+'改成271，滨海那'+record+'改成215啊！'
+  const other=axis.replaceAll('，','').replace('这一','这1')
+  await sheet.say(axis,other)
+  expect(await sheet.say('新湾的访问量是多少')).toContain('271')
+  expect(await sheet.say('滨海的访问量是多少')).toContain('215')
+  const item='访问量啊，把东港这一项的值改成76，滨海那项改成260。'
+  await sheet.say(item,item.replaceAll('，',''))
+  expect(await sheet.say('东港的访问量是多少')).toContain('76')
+  expect(await sheet.say('滨海的访问量是多少')).toContain('260')
+  expect(await sheet.say('东港的回访数是多少')).toContain('2')
+  expect(sheet.model).not.toHaveBeenCalled()
+  const before=sheet.snapshot()
+  for(const alt of [other.replace('新湾','东港'),other.replace('新湾','滨海'),other.replace('271','72'),
+    other.replace('这一'+heading,'这一'+record).replace('这1'+heading,'这1'+record),
+    other.replace('那'+record,'那'+heading),other.replace('赶紧','别'),other.replace('访问量','回访数')]){
+    await sheet.say(axis,alt).catch(()=>{})
+    expect(sheet.snapshot(),alt).toEqual(before)
+  }
+  for(const phrase of [axis.replace('那'+record,'那'+heading),axis.replace('这一'+heading,'这一'+record),
+    item.replace('东港','滨海'),item.replace('260',''),item.replace('啊','啊别'),item+'先不改']){
+    await sheet.say(phrase).catch(()=>{})
+    expect(sheet.snapshot(),phrase).toEqual(before)
+  }
+  for(const extra of ['东港这一项','滨海那项','访问量啊','啊把东港','东港这一项的值']){
+    const alt=spokenMatrix([...rows,[extra,29,42]],rotated)
+    const saved=alt.snapshot()
+    await alt.say(item).catch(()=>{})
+    expect(alt.snapshot(),extra).toEqual(saved)
+  }
+})
+
+it.each([false,true])('checks an initial digit sequence against a second explicit amount and literal field names, rotated %s',async rotated=>{
+  const rows=[['地点','发货量','订货量'],['北站',34,5],['新城',2,4],['云港',25,1]]
+  const f=spokenMatrix(rows,rotated)
+  const command='改一下发货量，北站改成118，新城改成176。'
+  const peer=command.replaceAll('，','').replace('118','幺幺八')
+  await f.say(command,peer)
+  expect(await f.say('北站的发货量是多少')).toContain('118')
+  expect(await f.say('新城的发货量是多少')).toContain('176')
+  await f.say(peer.replace('幺幺八','壹壹九'),command.replace('118','119'))
+  expect(await f.say('北站的发货量是多少')).toContain('119')
+  expect(await f.say('新城的订货量是多少')).toContain('4')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  for(const alt of [peer.replace('幺幺八','幺 幺八'),peer.replace('幺幺八','壹壹二'),peer.replace('176','77'),
+    peer.replace('北站','云港'),peer.replace('改一下','看一下'),peer.replace('发货量','订货量'),peer.replace('新城','北站')]){
+    await f.say(command,alt).catch(()=>{})
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  await f.say(peer,peer).catch(()=>{})
+  expect(f.snapshot()).toEqual(saved)
+  for (const [connector, name] of [['把','北站'], ['然后把','新城'], ['再将','新城']] as const) {
+    const alt = spokenMatrix([...rows,[connector + name,44,3]], rotated)
+    const old = alt.snapshot()
+    const longer = command.replace(name,connector + name)
+    await alt.say(longer,longer.replaceAll('，','')).catch(()=>{})
+    expect(alt.snapshot(),longer).toEqual(old)
+  }
+  for(const extra of ['发货量北','一下发货量','量北站','北站']){
+    const alt=spokenMatrix([...rows,[extra,44,3]],rotated)
+    const old=alt.snapshot()
+    await alt.say(command,peer).catch(()=>{})
+    expect(alt.snapshot(),extra).toEqual(old)
+  }
+})
+
 it.each([false,true])('uses a spoken field before the imperatives and repeated row markers only with complete live grounding, rotated %s',async rotated=>{
   const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
   const f=spokenMatrix(rows,rotated)

@@ -356,7 +356,10 @@ export async function resolveTableRequest(
       if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
-      const scoped = request.groupAxis === 'measure' && (/^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
+      const frame = request.measureFrame
+      if (frame?.axis && !frame.axis.endsWith('块') &&
+          !(column ? /[列栏]$/u : /行$/u).test(frame.axis)) throw Error(missing)
+      const scoped = request.groupAxis === 'measure' && (!!frame || /^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
       const recordCue = !request.groupAxis && request.locationCue && /(?:条(?:记录)?|项)$/u.test(request.locator)
       const fieldColumn = column && request.groupAxis==='measure' && request.locator.endsWith('栏')
       if (!scoped && !recordCue && !fieldColumn && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
@@ -372,10 +375,12 @@ export async function resolveTableRequest(
           // “库存里面大桥” can also denote a literal label such as
           // 面大桥 or 库存里. Do not let punctuation choose the split.
           if (!name || !metric || changes.length < 2) throw Error(missing)
-          const combined = metric + request.locator + name
+          const bridge = frame ? frame.axis + frame.link + frame.connectors[0] : request.locator
+          const combined = metric + bridge + name
           // The final syllable of an edit verb may begin a longer field.
-          const prefix = (request.measureLead ?? '') + metric
-          const spoken = (request.measureLead ?? '') + combined
+          const intro = frame?.intro ?? request.measureLead ?? ''
+          const prefix = intro + metric
+          const spoken = intro + combined
           if ([...allHeaders,...rows.map(r=>r.key)].some(label =>
             label.length > metric.length && (combined.startsWith(label) || prefix.endsWith(label) || spoken.startsWith(label)) ||
             label.length > name.length && combined.endsWith(label))) throw Error(missing)
@@ -393,10 +398,23 @@ export async function resolveTableRequest(
       for (const [i,change] of changes.entries()) {
         const [record,measure] = change.target.split('的')
         if (!record || !measure) throw Error(missing)
-        const suffix=i&&request.groupAxis==='record'?request.references?.[i-1]:undefined
-        if(suffix){
-          const longer=record+suffix
-          if(rows.some(r=>r.key.length>record.length&&longer.startsWith(r.key))||allHeaders.includes(longer))throw Error(missing)
+        const suffix = frame ? request.references?.[i] :
+          i && request.groupAxis === 'record' ? request.references?.[i-1] : undefined
+        if (frame) {
+          if (suffix && (recordsInColumns ? /行/u : /列/u).test(suffix)) throw Error(missing)
+          // “然后把新城” may end in a literal label such as “把新城”.
+          // Punctuation alone cannot choose which record was addressed.
+          const connector = frame.connectors[i]
+          if (connector) {
+            const spoken = connector + record
+            if ([...allHeaders,...rows.map(r => r.key)].some(label =>
+              label.length > record.length && spoken.endsWith(label))) throw Error(missing)
+          }
+        }
+        if (suffix) {
+          const longer = record + suffix
+          if (rows.some(r => r.key.length > record.length && longer.startsWith(r.key)) ||
+              allHeaders.some(h => h === longer || (frame && h.length > record.length && longer.startsWith(h)))) throw Error(missing)
         }
         if (request.locationCue) {
           const {lead,link,ending} = request.locationCue

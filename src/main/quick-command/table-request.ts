@@ -20,6 +20,7 @@ export type TableRequest =
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
+      measureFrame?: { intro: string; axis: string; link: string; connectors: string[] }
       locationCue?: {lead:string; link:string; ending:string; verb:string; alternate?:string}
       addressedDelta?: {intro: string; qualifier: string; counter?: string; ending?:string}
       observed?: {record:string; measure:string; verb:string; pause:boolean}
@@ -199,32 +200,43 @@ export function signedAdjustment(text: string, local?: string): readonly [TableR
   return [first.request, second.request] as const
 }
 
-// A spoken digit sequence such as 幺三七 is ambiguous by itself. Only
-// accept one such operand in an explicitly scoped batch when the other
-// reading contains the same uninterrupted Arabic digits in the same place.
-// Parse both requests separately so punctuation cannot change the targets.
+const compactDigits = (s: string) => s.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
+const digitMarker = /[幺壹]/u
+
+// Reconstruct one operand for comparison only. A spoken digit sequence
+// never supplies an amount on its own, even when both readers spell it.
+function spelledBatch(raw: string) {
+  if (raw.length > 132 || !digitMarker.test(raw)) return
+  if (/\d\s+\d|[零幺壹一二三四五六七八九]\s+[零幺壹一二三四五六七八九]|[\r\n]/u.test(raw.normalize('NFKC'))) return
+  const words = compactDigits(raw)
+  const sequence = /(?<=改成|改为|设成|设为|改到|调到)[幺壹一二三四五六七八九][零幺壹一二三四五六七八九]{2,4}(?=$|[,、]?\p{Script=Han})/gu
+  const matches = [...words.matchAll(sequence)].filter(m => digitMarker.test(m[0]))
+  if (matches.length !== 1) return
+  const run = matches[0]!
+  const value = [...run[0]].map(c => digitMarker.test(c) ? 1 : '零一二三四五六七八九'.indexOf(c)).join('')
+  const expanded = words.slice(0,run.index) + value + words.slice(run.index + run[0].length)
+  if (digitMarker.test(expanded)) return
+  const plan = tableRequest(expanded)
+  if (plan?.kind === 'numbers' && plan.groupAxis === 'measure' && plan.locator && plan.changes.length >= 2)
+    return { expanded, plan }
+}
+
+export function reviewBatchDigits(text: string) {
+  return !!spelledBatch(text)
+}
+
 export function digitSequencePair(text: string, local?: string): readonly [TableRequest, TableRequest] | undefined {
-  if (!local || Math.max(text.length, local.length) > 132 || !text.includes('幺') && !local.includes('幺')) return
-  const compact = (s: string) => s.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
-  const spell = (raw: string) => {
-    const words = compact(raw)
-    if (/\d\s+\d|[零幺一二三四五六七八九]\s+[零幺一二三四五六七八九]|[\r\n]/u.test(raw.normalize('NFKC'))) return
-    const tail = /(?<=改成|改为|设成|设为|改到|调到)([幺一二三四五六七八九][零幺一二三四五六七八九]{2,4})$/u.exec(words)
-    if (!tail || !tail[0].includes('幺')) return
-    const value = [...tail[0]].map(c => c === '幺' ? 1 : '零一二三四五六七八九'.indexOf(c)).join('')
-    return words.slice(0,tail.index) + value
-  }
-  const first = text.includes('幺')
-  if (first === local.includes('幺')) return
-  const expanded = spell(first ? text : local)
-  if (!expanded || expanded.includes('幺')) return
+  if (!local || Math.max(text.length,local.length) > 132) return
+  const first = digitMarker.test(text)
+  if (first === digitMarker.test(local)) return
+  const spelled = spelledBatch(first ? text : local)
+  if (!spelled) return
   const other = first ? local : text
-  const joined = (s:string) => s.replace(/[,、](?=\p{Script=Han})/gu, '')
-  if (joined(expanded) !== joined(compact(other))) return
-  const a = tableRequest(expanded), b = tableRequest(other)
-  if (a?.kind !== 'numbers' || b?.kind !== 'numbers' ||
-      a.groupAxis !== 'measure' || b.groupAxis !== 'measure' || !a.locator || !b.locator) return
-  return first ? [a,b] : [b,a]
+  const joined = (s: string) => s.replace(/[,、](?=\p{Script=Han})/gu,'')
+  if (joined(spelled.expanded) !== joined(compactDigits(other))) return
+  const ordinary = tableRequest(other)
+  if (ordinary?.kind !== 'numbers' || ordinary.groupAxis !== 'measure' || !ordinary.locator) return
+  return first ? [spelled.plan,ordinary] : [ordinary,spelled.plan]
 }
 
 export function addressedAccountingMetric(input: string) {
