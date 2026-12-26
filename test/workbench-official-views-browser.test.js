@@ -1445,7 +1445,67 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           layout.forEach(n=>expect(Math.abs(n)).toBeLessThanOrEqual(1))
         }
         await check()
+        const visual=f.locator('.action-legend .action-scale')
+        expect(await visual.count()).toBe(1)
+        expect(await visual.isVisible()).toBe(width>540)
+        await page.setViewportSize({width:750,height:505})
+        const div=data.variant==='dividends'
+        const magnitude=r=>div?r.amount:r.to/r.from
+        const max=Math.max(...data.events.map(magnitude))
+        const rows=f.locator('[data-action-item]')
+        const checkScale=async()=>{
+          const bars=await rows.evaluateAll(items=>items.map(item=>{
+            const rect=node=>node.getBoundingClientRect()
+            const get=sel=>item.querySelector(sel)
+            const track=rect(get('.action-scale')),mark=rect(get('.action-mark'))
+            return {id:item.dataset.actionItem,width:track.width,left:track.left,
+              status:rect(get('[data-payment]')).left,
+              point:(mark.right-track.left)/track.width}
+          }))
+          const head=await visual.boundingBox()
+          for(const bar of bars){
+            const event=data.events.find(r=>r.id===bar.id)
+            expect(Math.abs(bar.left-head.x)).toBeLessThanOrEqual(1)
+            expect(Math.abs(bar.width-head.width)).toBeLessThanOrEqual(1)
+            expect(bar.status).toBeCloseTo(bars[0].status,1)
+            expect(bar.point).toBeCloseTo(magnitude(event)/max,3)
+          }
+        }
+        await checkScale()
+        await f.locator('[data-action-order]').click()
+        await checkScale()
+        await rows.first().click()
+        const readout=f.locator('[data-action-readout]')
+        expect(await readout.isVisible()).toBe(true)
+        const selectedId=await rows.first().getAttribute('data-action-item')
+        const selected=data.events.find(e=>e.id===selectedId)
+        expect(await readout.locator('a').getAttribute('href')).toBe(selected.link)
+        for(const w of [750,556]){
+          await page.setViewportSize({width:w,height:505})
+          const details=await readout.evaluate(el=>{
+            const rect=node=>node.getBoundingClientRect()
+            const grid=el.querySelector('dl')
+            const values=[...el.querySelectorAll('dd')].filter(v=>/^\d{4}-\d{2}-\d{2}$/.test(v.textContent))
+            return {width:rect(grid).width,note:rect(grid.lastChild).width,
+              headline:rect(el.querySelector('strong')).top-rect(el.querySelector('a')).top,
+              dates:values.map(v=>{
+                const r=document.createRange()
+                r.selectNodeContents(v)
+                return new Set([...r.getClientRects()].map(box=>box.top)).size
+              })}
+          })
+          if(!div)expect(Math.abs(details.width-details.note)).toBeLessThan(1)
+          expect(Math.abs(details.headline)).toBeLessThanOrEqual(2)
+          expect(details.dates.length).toBeGreaterThan(0)
+          expect(details.dates.every(n=>n===1)).toBe(true)
+        }
+        await f.locator('[data-action-page="table"]').click()
+        expect(await f.locator('[data-action-id][aria-selected=true]').getAttribute('data-action-date')).toBe(dates[0])
+        await f.locator('[data-action-page="overview"]').click()
+        expect(await rows.first().getAttribute('aria-pressed')).toBe('true')
+        await rows.first().click()
         await page.setViewportSize({width:220,height:456})
+        expect(await visual.isVisible()).toBe(false)
         await period.waitFor({state:'visible'})
         await check()
         await period.click()

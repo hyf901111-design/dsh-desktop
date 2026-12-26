@@ -287,12 +287,74 @@ body .corporate-actions [data-action-empty]{padding-block:12px;border-bottom:1px
  body .action-day{font-weight:550}
  body .corporate-actions button[data-action-item]{row-gap:1px}
 }
+/* On a narrow card keep each status with its date or event. On a
+   wider one align the same labels in their own column and put the
+   quantitative comparison between the two groups. */
+body .action-scale,body .action-state-heading{display:none}
+body .action-combined{font-style:normal}
+body .action-day{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px}
+body [data-action-item] .action-day small{margin:0}
+@container actions (min-width:321px) and (max-width:485px){
+ body .action-day small{flex-basis:100%}
+}
+@container actions (max-width:215px){
+ body [data-action-item] .action-amount,body [data-action-item] .action-day{font-size:11px}
+}
+@container actions (min-width:540px){
+ body [data-action-overview][data-columns] :is(.action-legend,button[data-action-item]){
+  grid-template-columns:minmax(126px,1.27fr) minmax(87px,1fr) minmax(65px,.84fr) minmax(115px,1.1fr);
+  column-gap:clamp(8px,1.7cqi,20px)
+ }
+ body [data-action-overview][data-columns=compare] :is(.action-legend,button[data-action-item]){
+  grid-template-columns:minmax(126px,1.25fr) minmax(87px,1fr) minmax(62px,.83fr) minmax(0,2.4fr) minmax(115px,1.15fr)
+ }
+ body [data-columns] .action-state-heading{display:block}
+ body [data-columns] .action-combined,body [data-columns] .action-amount i{display:none}
+ body [data-columns] .action-meta{display:contents}
+ body [data-columns] [data-payment]{font-size:12px;margin-left:0}
+ body [data-columns] [data-payment=planned]{color:var(--sherlock-text)}
+ body [data-columns] .action-scale{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+ body [data-columns] .action-scale em{font:inherit;white-space:nowrap}
+ body[data-sherlock-market=dividends] [data-columns] .action-legend .action-scale{justify-content:start}
+ body [data-columns] .action-baseline{display:block;position:relative;height:5px;background:var(--sherlock-surface-muted)}
+ body [data-columns] .action-mark{display:block;height:100%;background:var(--sherlock-chart-1)}
+ body [data-columns] .action-baseline.planned .action-mark{background:repeating-linear-gradient(120deg,var(--sherlock-chart-1) 0 3px,transparent 3px 5px)}
+ body [data-columns] .action-baseline b{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--sherlock-muted)}
+}
 body .corporate-actions .action-legend[hidden]{display:none!important}
 body .corporate-actions [data-action-readout]{background:var(--sherlock-control-bg);color:var(--sherlock-text)}
 body .corporate-actions [data-action-readout] dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr));gap:6px 14px;margin:8px 0}
 body .corporate-actions [data-action-readout] dt{color:var(--sherlock-muted);font-size:11px}
 body .corporate-actions [data-action-readout] dd{margin:0;font-size:12px}
 body .corporate-actions .corporate-action-table-wrap{height:auto!important;min-height:0!important}
+/* Place the source next to its subject. Keep the basis and any
+   qualification in reading order, below the numerical fields. */
+body .corporate-actions [data-action-readout]:has(>strong){
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px;padding-block:8px
+}
+body .corporate-actions [data-action-readout]:has(>strong)>a{
+ grid-area:1/2;margin:0;line-height:24px;white-space:nowrap
+}
+body .corporate-actions [data-action-readout] :is(dl,p){grid-column:1/-1}
+body .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:5px 3px}
+body[data-sherlock-market=stock-splits] .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(5,minmax(0,1fr))}
+body[data-sherlock-market=stock-splits] [data-action-readout] dl>div:last-child{
+ grid-column:1/-1;display:flex;align-items:baseline;gap:9px;border-top:1px solid var(--sherlock-border);padding-top:6px
+}
+body [data-action-readout] dl>div:last-child dt{flex:none}
+@container actions (max-width:530px){
+ body[data-sherlock-market=stock-splits] .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(3,minmax(0,1fr))}
+ body[data-sherlock-market=stock-splits] [data-action-readout] dl>div:nth-child(3){grid-column:1}
+}
+@container actions (max-width:460px){
+ body[data-sherlock-market=dividends] .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container actions (max-width:305px){
+ body .corporate-actions [data-action-readout]:has(>strong){display:block}
+ body[data-sherlock-market=stock-splits] .corporate-actions [data-action-readout] dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body[data-sherlock-market=stock-splits] [data-action-readout] dl>div:nth-child(5){display:flex;gap:8px;grid-column:1/-1}
+ body[data-sherlock-market=stock-splits] [data-action-readout] dl>div:last-child{display:block}
+}
 /* Repeat a range only while its date fields are folded away. */
 body .action-scope [data-applied-dates]{display:none;grid-column:1/-1;grid-row:2;font-size:11px;color:var(--sherlock-muted);font-weight:400}
 @container actions (max-width:485px){
@@ -340,16 +402,29 @@ export function renderFinancialActions(s){
  // stocks or currencies, or draw an unknown amount as zero.
  const comparable=div && companies.length===1 && new Set(s.events.map(e=>e.currency)).size===1
  const top=comparable?Math.max(0,...s.events.filter(e=>e.status!=='cancelled').map(e=>e.amount??0)):0
+ // A split ratio is dimensionless. Scale against all disclosed events,
+ // independent of sort and filters. Never plot a missing or cancelled event.
+ const magnitude=e=>e.status==='cancelled'?null:div?comparable?e.amount:null:
+   e.to!==null&&e.from!==null&&finite(e.to/e.from)?e.to/e.from:null
+ const scale=div?top:Math.max(1,...s.events.map(e=>magnitude(e)??0))
+ const compare=scale>0&&s.events.filter(e=>magnitude(e)!==null).length>1
+ const ceiling=num(scale).length<=6?num(scale):'≈'+scale.toExponential(1)
+ const key=div?'金额对比':`<em>0</em>股数倍数<em>${ceiling}×</em>`
+ const axis=compare?`<span class="action-scale">${key}</span>`:''
  const badges=s.events.map(e=>{
   const day=div?e.exDate:e.date
   const state=statuses[e.status]
   const main=div?amount(e.amount,e.currency):e.from===null||e.to===null?'比例未提供':num(e.from)+' → '+num(e.to)
   const meta=div?e.paymentDate??'支付日未提供':e.from===null||e.to===null?'比例未提供':e.from<e.to?'拆股':e.from>e.to?'合股':'股数不变'
   const bar=top&&e.amount>0&&e.status!=='cancelled'?`<i aria-hidden="true" style="width:${e.amount/top*100}%"></i>`:''
+  const n=magnitude(e)
+  const mark=!compare||n===null?'':`<i class="action-mark" style="width:${n/scale*100}%"></i>`
+  const line=div?'':`<b style="left:${100/scale}%" title="1 倍"></b>`
+  const plot=compare?`<span class="action-scale${mark?' action-baseline '+e.status:''}" aria-hidden="true">${mark?mark+line:''}</span>`:''
   return `<button type="button" data-action-item="${esc(e.id)}" aria-pressed="false" aria-label="${esc([e.symbol,day,meta,state,main,'查看详情'].join('，'))}">
     <span class="action-day">${day}${companies.length>1?`<small>${esc(e.symbol)}</small>`:''}</span>
     <span class="action-meta">${esc(meta)}<small data-payment="${e.status}">${state}</small></span>
-    <span class="action-amount">${esc(main)}${bar}</span>
+    ${plot}<span class="action-amount">${esc(main)}${bar}</span>
   </button>`
  }).join('')
  const switches=`<div class="action-switches" role="group" aria-label="事件视图">
@@ -371,9 +446,10 @@ export function renderFinancialActions(s){
    </div>
  </div>`
  const heading=`<div class="action-scope"><span>${companies.length===1?esc(companies[0][0])+' · ':''}${esc(s.period)}</span><small data-applied-dates hidden></small><span data-action-count role="status"></span></div>`
- const overview=`<div data-action-overview><div class="action-legend">
+ const overview=`<div data-action-overview data-columns="${compare?'compare':'status'}"><div class="action-legend">
    <button type="button" data-action-order aria-label="按${div?'除息':'事件'}日排序">${div?'除息日':'事件日期'}</button>
-   <span>${div?'支付日 · 状态':'类型 · 状态'}</span>
+   <span>${div?'支付日':'类型'}<em class="action-combined"> · 状态</em></span>
+   <span class="action-state-heading">状态</span>${axis}
    <span>${div?'每股金额':'旧股 → 新股'}</span>
  </div><div data-action-events>${badges}</div></div>`
  const guide=div?'每股金额按来源币种列示。选择记录可核对登记日和复权口径。':'比例按拆分前后股数展示。关联行情的复权口径可逐笔查看。'
