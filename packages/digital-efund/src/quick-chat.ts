@@ -39,6 +39,7 @@ export class QuickChat {
     private drafts: Map<string, string>,
     private name: (person: Identity) => string,
     private publish: () => void,
+    private composerState: () => 'ready' | 'busy' | 'review',
     private post: (id: string, text: string, version: string, valid: () => boolean) => Promise<void>,
     private preview: (source:'broadcast'|'self') => Promise<void>,
     private history: (id: string) => void,
@@ -140,6 +141,19 @@ export class QuickChat {
   }
 
   render() {
+    this.renderRecipient()
+    const state = this.composerState()
+    this.send.toggleAttribute('data-review', state === 'review')
+    if (state === 'ready' || !this.peer) return
+    // There is only one plan per conversation. Keep the draft editable
+    // and give the user a way back when the confirmation pane is hidden.
+    this.send.disabled = state === 'busy'
+    this.send.setAttribute('aria-busy', String(state === 'busy'))
+    this.send.title = state === 'review' ? '回到右侧确认或修改' : '正在处理，请稍候'
+    this.send.setAttribute('aria-label', this.send.title)
+  }
+
+  private renderRecipient() {
     const office = this.office()
     const agent = this.peer
     const target = agent?.id ?? ''
@@ -248,6 +262,12 @@ export class QuickChat {
   }
 
   private async submit() {
+    const state = this.composerState()
+    if (state === 'review') {
+      desktop?.showPane()
+      return
+    }
+    if (state === 'busy') return
     const office = this.office()
     const id = this.peer?.id
     const original = this.field.value

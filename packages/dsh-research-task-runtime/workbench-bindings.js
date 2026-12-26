@@ -707,19 +707,49 @@ export function financialPagesOffer(raw,observed,tool){
  return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
 }
 
+// Some planners copy the quote tool result next to an income binding.
+// Recover only that exact combination. Require the same source, clock,
+// identifiers and numbers, then discard the copied payload and prose.
+// The verified quote subscription and locked annual series own their data.
+function stackedQuotePair(args,plan,quote,observed){
+ const q=args.panels[quote],h=args.panels[1-quote]
+ if(plan.tabs||args.tabs!==undefined||q?.variant!=='table'||h?.binding!=='income-ledger'||
+    !(q.intervalMinutes>0)||![q,h].every(p=>p?.type==='market'&&p.layout==='wide'&&
+     (p.dataMode===undefined||p.dataMode==='source')&&typeof p.title==='string'&&p.title.trim()))return
+ const common=['type','layout','title','prompt','dataMode']
+ if(Object.keys(q).some(k=>![...common,'variant','artifact','intervalMinutes'].includes(k))||
+    Object.keys(h).some(k=>![...common,'binding'].includes(k)))return
+ const quotes=observed.filter(r=>r.tool==='public_data_query'&&r.args?.source==='tencent-quotes')
+ const item=q.artifact,original=quotes[0]?.response
+ if(quotes.length!==1||!item||!original||original.quality!=='source-response'||
+    !['source','sourceId','sourceUrl','dataTime'].every(k=>original[k]&&original[k]===item[k])||
+    !Array.isArray(item.records)||item.records.length!==original.records?.length||
+    item.missingSymbols?.length||original.missingSymbols?.length||
+    Object.keys(item).some(k=>!['source','sourceId','sourceUrl','dataTime','records','units','missingSymbols','limitations','timezone'].includes(k)))return
+ const fields=['symbol','name','price','previousClose','open','time']
+ if(!item.records.every((r,i)=>{
+  const received=original.records[i]
+  return r&&fields.every(k=>Object.hasOwn(r,k))&&Object.keys(r).every(k=>
+   Object.hasOwn(received,k)&&isDeepStrictEqual(received[k],r[k]))
+ }))return
+ return {...args,...plan,dataMode:'source'}
+}
+
 // A planner may describe the two source tables without using a binding.
 // Only replace this exact source-only shape. Rebuild both pages from
 // the original request and the matching receipts, never from model-written
 // columns, prices or calculations. A custom view stays with the planner.
 export function liveFinancialPages(args,raw,observed,reader,entries){
- if(!reader||!raw||raw!==args?.originalRequest||args.dataMode!=='source'||
-    !Array.isArray(args.panels)||args.panels.length!==2||!Array.isArray(args.tabs)||args.tabs.length!==2||
+ if(!reader||!raw||raw!==args?.originalRequest||args.dataMode!==undefined&&args.dataMode!=='source'||
+    !Array.isArray(args.panels)||args.panels.length!==2||
     !Array.isArray(entries)||!Array.isArray(observed)||entries.length!==observed.length||
     Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','tabs','panels'].includes(k)))return
  const offer=financialPagesOffer(raw,observed,reader)
  const plan=offer?.suggestion?.pagesPlan
  const quote=offer?.views.findIndex(v=>v.id==='equity-prices')
- if(!plan?.tabs||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
+ if(!plan||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
+ if(!plan.tabs)return stackedQuotePair(args,plan,quote,observed)
+ if(args.dataMode!=='source'||!Array.isArray(args.tabs)||args.tabs.length!==2)return
  for(const [i,p] of args.panels.entries()){
   const tab=args.tabs[i]
   if(!isDeepStrictEqual(tab?.panelIndexes,[i])||Object.keys(tab).some(k=>!['name','panelIndexes'].includes(k))||
@@ -1716,7 +1746,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
    if(tool.name!=='research_workbench_create')return tool
    const parameters=compactSchema(tool.parameters)
    const panel=parameters?.properties?.panels?.items?.properties
-   if(panel)delete panel.variant // Accepted for legacy requests, never offered as a way to design a new card.
+   if(panel){
+    // Compatibility fields never belong in a newly planned card.
+    delete panel.variant
+    delete panel.dataMode
+   }
    if(panel&&views.length){
     panel.binding={type:'string',enum:views.map(v=>v.id),description:'本轮宿主取数视图编号。'+identity+'与 content、view、prompt 及其他取数配置互斥。'}
     if(panel.title&&typeof panel.title==='object')panel.title.description='面板短标题，最长 80 字。绑定卡必填。'

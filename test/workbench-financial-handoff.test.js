@@ -59,6 +59,45 @@ it.runIf(input)('restores precisely one verified filing choice when every call i
  }
 })
 
+const stacked=process.env.EWORK_VERIFY_STACKED_FILINGS
+it.runIf(stacked)('rebinds the two real source receipts when the planner copied the latest table next to fixed annual filings',()=>{
+ const {request,events}=JSON.parse(readFileSync(stacked,'utf8'))
+ const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ const reader=observed.find(r=>r.args.api_name==='income').tool
+ const entries=observedWorkbenchSourceEntries(observed)
+ const attempts=schemas.filter(s=>s.name==='research_workbench_create').map(s=>JSON.parse(s.arguments))
+ const offered=financialPagesOffer(request,observed,reader)
+ const suggested=offered.suggestion.pagesPlan
+ expect(suggested.tabs).toBeUndefined()
+ expect(attempts).toHaveLength(2)
+ const bind=(args,raw=request,list=observed)=>liveFinancialPages({...args,originalRequest:raw},raw,list,reader,entries)
+ const expected=observed.find(r=>r.args.source==='tencent-quotes').response
+ for(const draft of attempts){
+  const p=bind(draft)
+  expect(p?.panels).toEqual(suggested.panels)
+  expect(p.dataMode).toBe('source')
+  const planned=expandWorkbenchBindings(p,request,observed,reader)
+  const [quotes,history]=validateWorkbench({...planned,requestId:'verified-pair',originalRequest:request}).panels
+  expect(quotes.publicData.intervalMinutes).toBe(1)
+  expect(history.publicData).toBeUndefined()
+  expect(history.artifact.rows).toHaveLength(expected.records.length*5)
+  expect(bind(draft,request+'另外加一张股息表。')).toBeUndefined()
+  expect(bind(draft,request,observed.slice(0,-1))).toBeUndefined()
+  const [q,h]=draft.panels
+  for(const other of [
+   {...draft,panels:[h,q]},{...draft,panels:[q]},{...draft,panels:[q,h,h]},
+   {...draft,panels:[{...q,intervalMinutes:0},h]},
+   {...draft,panels:[{...q,artifact:{...q.artifact,records:q.artifact.records.slice(1)}},h]},
+   {...draft,panels:[{...q,artifact:{...q.artifact,sourceUrl:undefined}},h]},
+   {...draft,panels:[{...q,variant:undefined},h]},
+   {...draft,panels:[q,{...h,binding:undefined}]},
+   {...draft,panels:[q,{...h,compose:['ledger']}]},
+  ])expect(bind(other)).toBeUndefined()
+ }
+})
+
 it.runIf(input)('uses the actual quote refresh and all verified filings if a two-page plan sent source-only tables',()=>{
  const {request,reader,attempts,records}=receipt()
  const offered=financialPagesOffer(request,records,reader.name)
