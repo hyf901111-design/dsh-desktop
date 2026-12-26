@@ -202,8 +202,17 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
   return align => {
     if(!active)return false
     if(align===true)position(currentRow(),column,true)
-    const top=map.getBoundingClientRect().top
-    const size=Math.max(158,Math.min(320,window.innerHeight-top-89))+'px'
+    // In an integrated workbench the tab bar, price readout and table
+    // disclosure vary with the selected date and available width. Measure
+    // their actual space, including the two map borders, instead of
+    // reserving a fixed footer or counting the current scroll displacement.
+    let space=window.innerHeight-map.getBoundingClientRect().top-89,edges=0
+    if(document.body.hasAttribute('data-reading-integrated')&&map.clientHeight){
+      const rect=map.getBoundingClientRect()
+      space=window.innerHeight-document.body.getBoundingClientRect().height+map.clientHeight
+      if(getComputedStyle(map).boxSizing==='border-box')edges=rect.height-map.clientHeight
+    }
+    const size=Math.max(158,Math.min(320,space))+edges+'px'
     if(map.style.maxHeight!==size){
       map.style.maxHeight=size
       position(currentRow(),column,true)

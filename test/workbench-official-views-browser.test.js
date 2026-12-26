@@ -3536,6 +3536,69 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_ORIGINAL_CHART)('refits original plot and matrix after changing an analysis tab without keeping the previous height',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ORIGINAL_CHART,'utf8'))
+    const card=saved.cards[Number(process.env.EWORK_VERIFY_ORIGINAL_INDEX??0)]
+    expect(card.status).toBe('completed')
+    const {data,reading}=readTemplateModel(card.output)
+    expect(data.type).toBe('chart')
+    expect(reading.rows.length).toBeGreaterThan(0)
+    const output=JSON.stringify(card.output)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('.switches [data-key="'+name+'"]')
+      const ready=()=>host.evaluate(async()=>{
+        await document.fonts.ready
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+        // Include a complete 180 ms measurement cycle after the final
+        // ResizeObserver notification, including an unchanged size.
+        await new Promise(r=>setTimeout(r,220))
+      })
+      const reports=()=>page.evaluate(()=>window.latestReadingSize)
+      const geometry=()=>host.evaluate(()=>({content:Math.ceil(document.body.getBoundingClientRect().height),height:innerHeight,width:innerWidth}))
+      const select=async name=>{
+        await key(name).click()
+        await ready()
+        expect(await key(name).getAttribute('aria-pressed')).toBe('true')
+        const size=await reports()
+        expect(size?.intrinsicMetrics).toBe(true)
+        expect(size.width).toBe(width)
+        expect(size.height).toBeGreaterThan(120)
+        return size.height
+      }
+      for(const tab of ['original','original-matrix']){
+        const heights=[]
+        for(const previous of [602,252]){
+          await page.setViewportSize({width,height:previous})
+          await host.locator('.switches .mode:not([data-key^=original])').first().click()
+          await ready()
+          const target=await select(tab)
+          heights.push(target)
+          await page.setViewportSize({width,height:target})
+          await ready()
+          const {content,height}=await geometry()
+          expect(Math.abs(content-height),tab+' visual gap').toBeLessThanOrEqual(6)
+          expect(Math.abs((await reports()).height-target),tab+' height drift').toBeLessThanOrEqual(1)
+          expect(await f.locator(tab==='original'?'svg.template-chart':'.comparison-map').isVisible()).toBe(true)
+        }
+        expect(Math.abs(heights[0]-heights[1]),tab+' height depends on previous tab').toBeLessThanOrEqual(1)
+        const toggle=f.locator('button.component-reading-toggle')
+        await toggle.click()
+        await ready()
+        expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+        const open=await reports()
+        expect(open.height).toBeGreaterThan(heights[0])
+        await page.setViewportSize({width,height:open.height})
+        await ready()
+        expect(Math.abs((await geometry()).content-open.height),tab+' expanded gap').toBeLessThanOrEqual(6)
+        expect(Math.abs((await reports()).height-open.height),tab+' expanded drift').toBeLessThanOrEqual(1)
+        await toggle.click()
+        await ready()
+        expect(Math.abs((await reports()).height-heights[0]),tab+' collapse').toBeLessThanOrEqual(1)
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_DRY_HOURS)('keeps every dry forecast hour selectable without an empty scale or oversized zero-difference plot',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DRY_HOURS,'utf8'))
     const archived=board.cards.find(c=>c.status==='completed'&&c.output?.html?.includes('下一小时降水量'))

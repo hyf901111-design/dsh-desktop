@@ -717,14 +717,24 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       }
       // Use the actual controls, legend, readout and source disclosure.
       // Give a daily plot its own height independent of the old viewport.
-      if (workbench && document.body.matches('[data-chart-template]:not([data-reading-mounted])')) {
-        const figure=document.querySelector('body>figure:has(>.chart-dates)');
+      // The original plot and matrix share the analysis tab bar. They
+      // must report their own height too, even after a taller/shorter
+      // reading. The intrinsic target uses width, never the previous tab.
+      const originalChart = workbench && document.body.matches('[data-chart-template][data-reading-integrated][data-reading-mounted]:not([data-reading-active])') &&
+        document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot;
+      if (workbench && (originalChart || document.body.matches('[data-chart-template]:not([data-reading-mounted])'))) {
+        const figure=document.querySelector(originalChart ? 'body>figure' : 'body>figure:has(>.chart-dates)');
         const plot=figure?.querySelector('svg.template-chart');
         const grid=figure?.querySelector('.comparison-map');
         if (figure && plot) {
-          const plotHeight=Math.max(176,Math.min(240,Math.round(figure.clientWidth*.4)));
           if(visible(plot)){
-            bottom=document.body.getBoundingClientRect().height+plotHeight-plot.getBoundingClientRect().height;
+            // The Cartesian renderer restores a 240px plot over the
+            // opened data table. Horizontal bars can need still more
+            // space to keep every category readable.
+            const measured=plot.getBoundingClientRect().height;
+            const expanded=document.body.dataset.componentReadingTabs==='expanded';
+            const plotHeight=measured>240?measured:expanded?240:Math.max(176,Math.min(240,Math.round(figure.clientWidth*.4)));
+            bottom=document.body.getBoundingClientRect().height+plotHeight-measured;
             intrinsicMetrics=true;
           }else if(grid&&visible(grid)){
             bottom=document.body.getBoundingClientRect().height+Math.min(320,grid.scrollHeight)-grid.clientHeight;
