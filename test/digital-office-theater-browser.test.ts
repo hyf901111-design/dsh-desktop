@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -117,6 +118,58 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
     expect(await scene.locator('#dock').isVisible()).toBe(false)
+    // Compare the projected mark against the client sidebar asset, including
+    // the ODYSSEY line. Nothing else may be drawn in the screen's safe area.
+    const logo = 'data:image/svg+xml;base64,' + (await readFile('build/sherlock-logo.svg')).toString('base64')
+    const expectStandby = async () => {
+      await view.hover()
+      expect(await scene.locator('#cinema-hint').isVisible()).toBe(false)
+      const match = await tab.evaluate(
+        async ([url, logo]: [string, string]) => {
+          const frame = new Image(),
+            mark = new Image()
+          frame.src = url
+          mark.src = logo
+          await Promise.all([frame.decode(), mark.decode()])
+          const w = frame.width,
+            h = frame.height
+          const canvas = document.createElement('canvas')
+          canvas.width = w
+          canvas.height = h
+          const ctx = canvas.getContext('2d')!
+          ctx.drawImage(frame, 0, 0)
+          const pixels = ctx.getImageData(0, 0, w, h).data
+          // Preserve the source viewBox, including its transparent bottom
+          // margin. Threshold the linear-light antialiasing in sRGB.
+          const white = (i: number) => pixels[i]! > 183
+          let left = w
+          for (let y = Math.round(h * 0.29); y < h * 0.67; y++) {
+            for (let x = Math.round(w * 0.15); x < left; x++) if (white(4 * (y * w + x))) left = x
+          }
+          const width = w - 2 * left
+          if (width < 0.14 * w || width > 0.24 * w) return 0
+          const height = (width * mark.height) / mark.width
+          ctx.clearRect(0, 0, w, h)
+          ctx.drawImage(mark, (w - width) / 2, h * 0.481 - height / 2, width, height)
+          const mask = ctx.getImageData(0, 0, w, h).data
+          let union = 0,
+            overlap = 0
+          for (let y = Math.round(h * 0.29); y < h * 0.67; y++) {
+            for (let x = Math.round(w * 0.15); x < w * 0.85; x++) {
+              const i = 4 * (y * w + x)
+              const inside = mask[i + 3]! > 128,
+                lit = white(i)
+              if (inside || lit) union++
+              if (inside && lit) overlap++
+            }
+          }
+          return overlap / union
+        },
+        ['data:image/png;base64,' + (await view.screenshot()).toString('base64'), logo],
+      )
+      expect(match).toBeGreaterThan(0.9)
+    }
+    await expectStandby()
     await shots('watch')
     await scene.locator('#booth').click()
     const upload = tab.waitForEvent('filechooser')
@@ -230,6 +283,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     )
     await shots('overview-frame')
     expect(coverage).toBeGreaterThan(0.995)
+    await tab.setViewportSize({ width: 1320, height: 922 })
+    await scene.locator('#booth').click()
+    await scene.locator('#clear-films').click()
+    await scene.locator('#film-list .dismiss').click()
+    await scene.locator('#watch').click()
+    await scene.locator('#view[data-projection=inside]').waitFor()
+    await expectStandby()
     await go('办公室', 'office')
     expect(await draft.inputValue()).toBe('离线验片草稿')
     expect(await group.inputValue()).toBe('讨论草稿')

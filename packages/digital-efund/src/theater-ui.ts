@@ -90,21 +90,22 @@ const picture = new T.Box3().setFromCenterAndSize(
   new T.Vector3(screen.x, screen.y, screen.z),
   new T.Vector3(screen.width, screen.height, 0.1),
 )
+// Use the same local frame as each chair, including the turn at the
+// ends of the arc. Rigid transforms preserve distances between ray hits.
+const localRay = new T.Ray()
+const chairBox = new T.Box3(new T.Vector3(-0.572, 0.156, -0.468), new T.Vector3(0.572, 1.326, 0.402))
 const seats = auditorium.map((seat) => ({
   seat,
-  box: new T.Box3().setFromCenterAndSize(
-    new T.Vector3(seat.x, levelAt(seat.row) + 0.848, seat.z + 0.043),
-    new T.Vector3(1.073, 1.189, 0.76),
-  ),
+  worldToSeat: new T.Matrix4().makeRotationY(seat.yaw).setPosition(seat.x, levelAt(seat.row), seat.z).invert(),
 }))
 function target(tour: Tour, x: number, y: number) {
   ray.setFromCamera(ndc.set((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), tour.camera)
   if (tour.visit.active) return ray.ray.intersectsBox(picture) ? 'screen' : undefined
   let best: 'screen' | 'booth' | CinemaSeat | undefined,
     distance = Infinity
-  const test = (box: T.Box3, value: typeof best) => {
-    if (!ray.ray.intersectBox(box, hit)) return
-    const d = ray.ray.origin.distanceToSquared(hit)
+  const test = (box: T.Box3, value: typeof best, probe = ray.ray) => {
+    if (!probe.intersectBox(box, hit)) return
+    const d = probe.origin.distanceToSquared(hit)
     if (d < distance) {
       best = value
       distance = d
@@ -112,7 +113,8 @@ function target(tour: Tour, x: number, y: number) {
   }
   test(boothBox, 'booth')
   if (ray.ray.direction.z < 0) test(picture, 'screen')
-  for (const { seat, box } of seats) test(box, seat)
+  for (const { seat, worldToSeat } of seats)
+    test(chairBox, seat, localRay.copy(ray.ray).applyMatrix4(worldToSeat))
   return best
 }
 export function mountTheater(
@@ -563,17 +565,9 @@ export function mountTheater(
           else if (tour.visit.active) panel(filmPane)
           else move()
         } else move(spot)
-      } else if (!tour.visit.active) {
+      } else if (!tour.visit.active && spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat
-          ? seatName(seat) + ' · 入座'
-          : spot === 'booth'
-            ? '放映室 · 选择影片'
-            : player.video
-              ? player.video.paused
-                ? '播放'
-                : '暂停'
-              : '入座观影'
+        hint.textContent = seat ? seatName(seat) + ' · 入座' : '放映室 · 选择影片'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

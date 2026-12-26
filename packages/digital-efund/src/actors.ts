@@ -170,7 +170,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       rig.mesh.visible = shadow.visible = !eye || Math.hypot(eye.x - p.x, eye.z - p.z) > 0.83
       const seat = seats.find((s) => s.place === p.place)
       if (seat) seat.mesh.rotation.y = p.chair
-      const height = stage?.plan === theaterPlan ? floorHeight(p.z) : 0
+      const height = stage?.plan === theaterPlan ? floorHeight(p.x, p.z) : 0
       const ground = height + 0.011
       if (!rig.mesh.visible) return
       shadow.position.set(p.x, ground, p.z)

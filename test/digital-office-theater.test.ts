@@ -4,6 +4,8 @@ import { officePlan } from '../packages/digital-efund/src/layout'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
 import {
   auditorium,
+  columns,
+  rows,
   centralSeat,
   floorHeight,
   landing,
@@ -46,18 +48,31 @@ it('assigns the requested owner, routes them to vacant seats and keeps everyone 
     })
     expect(me.place).toBe(p)
     expect(me.pose.seat).toBe(1)
-    expect(floorHeight(me.pose.z)).toBeCloseTo(levelAt(p.row))
+    expect(floorHeight(me.pose.x, me.pose.z)).toBeCloseTo(levelAt(p.row))
   }
   expect(narrow).toBeGreaterThan(0.65)
   for (let i = 0; i < 880; i++) life.advance(0.1)
   expect(me.place).toBe(vacant.at(-1))
   expect(others.map((w) => w.place)).toEqual(neighbours)
 }, 15000)
+it('curves all six rows toward the screen while retaining the existing seat ids', () => {
+  for (let row = 0; row < rows; row++) {
+    const seats = auditorium.slice(row * columns, (row + 1) * columns)
+    const middle = seats[4]!
+    expect(middle.id).toBe('cinema-' + row + '-4')
+    for (const seat of [seats[0]!, seats[8]!]) {
+      expect(seat.z).toBeLessThan(middle.z - 0.8)
+      expect((seat.x - middle.x) * Math.sin(seat.yaw)).toBeLessThan(0)
+    }
+  }
+  expect(centralSeat.id).toBe('cinema-2-4')
+})
 it('gives every cinema seat a level dismount and a clear path from the aisle', () => {
   expect(auditorium).toHaveLength(54)
   expect(theaterPlan.byId.size).toBe(54)
   for (const p of auditorium) {
-    expect(floorHeight(p.z)).toBeCloseTo(floorHeight(p.door.z))
+    expect(floorHeight(p.x, p.z)).toBeCloseTo(levelAt(p.row))
+    expect(floorHeight(p.door.x, p.door.z)).toBeCloseTo(levelAt(p.row))
     const path = findPath(landing, p, [], theaterPlan)
     expect(path, p.id).toBeDefined()
     for (let t = 0; t < path!.length; t += 0.071) {
