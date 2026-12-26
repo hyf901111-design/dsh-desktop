@@ -29,6 +29,87 @@ export function installWorkbenchTableColumns(root, options = {}) {
     pending.handles.forEach(({handle}, i) => setAttr(handle, 'aria-valuenow', widths[i]))
     for (let i = 0; i < pending.notifications; i++) win.dispatchEvent(new win.Event('sherlock-presentation-change'))
   }
+  // Keep wide source tables reachable without a horizontal wheel. Measure the
+  // pinned key and action columns separately so focus never lands under them.
+  const recordNavigation = (table, headers) => {
+    if (root !== doc.documentElement || !table.matches('body[data-research-kind="view"] .dv-table-wrap > table.dv-records')) return
+    const pane = table.parentElement, title = pane.closest('.dv-section')?.querySelector('h3')
+    if (!title || !win.ResizeObserver || title.querySelector('[data-record-columns]')) return
+    const controls = doc.createElement('span')
+    controls.setAttribute('data-record-columns', '')
+    controls.hidden = true
+    const create = (direction, label) => {
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.title = label
+      button.setAttribute('aria-label', label)
+      button.addEventListener('click', () => move(direction))
+      controls.append(button)
+      return button
+    }
+    const previous = create(-1, '查看左侧列'), next = create(1, '查看右侧列')
+    title.append(controls)
+    const edges = () => {
+      const action = headers.find(el => el.matches('.dv-actions'))
+      const key = table.matches('[data-fold-record-key]:not(:has(>colgroup))') ? headers[1] : headers.find(el => el.matches('.dv-identity'))
+      const width = pane.clientWidth
+      const right = action && action.offsetWidth + 128 <= width ? action.offsetWidth : 0
+      const left = key && key.offsetWidth + right + 128 <= width ? key.offsetWidth : 0
+      return { key, action, width, left, right, limit: Math.max(0, pane.scrollWidth - width) }
+    }
+    const priorPadding = pane.style.scrollPaddingInline
+    const buttons = () => {
+      const {scrollLeft, scrollWidth, clientWidth} = pane
+      previous.disabled = scrollLeft <= 1
+      next.disabled = scrollLeft >= scrollWidth - clientWidth - 1
+    }
+    const refresh = () => {
+      const {width,left,right,limit} = edges()
+      controls.hidden = !width || limit < 2
+      buttons()
+      table.toggleAttribute('data-release-actions', !right)
+      table.toggleAttribute('data-release-key', !left)
+      pane.style.scrollPaddingInline = left + 'px ' + right + 'px'
+    }
+    const move = direction => {
+      const {key, action, width, left, right, limit} = edges()
+      const page = Math.max(48, width - left - right - 4)
+      const current = pane.scrollLeft, target = current + page * direction
+      const x = pane.getBoundingClientRect().left
+      // Snap to a column boundary where possible. A field wider than the
+      // available space can still be traversed, one visible width at a time.
+      const starts = headers.filter(el => el.offsetWidth && !(el === key && left || el === action && right))
+        .map(el => el.getBoundingClientRect().left - x + current - left)
+      const aligned = direction > 0 ? starts.filter(n => n > current + 4 && n <= target).at(-1)
+        : starts.find(n => n < current - 4 && n >= target)
+      pane.scrollLeft = Math.max(0, Math.min(limit, target >= limit || target <= 0 ? target : aligned ?? target))
+    }
+    const reveal = event => {
+      const cell = event.target.closest('td,th')
+      if (!cell || cell.closest('table') !== table) return
+      const {key, action, left, right} = edges()
+      const header = headers[cell.cellIndex]
+      if (header === key && left || header === action && right) return
+      const area = pane.getBoundingClientRect(), box = cell.getBoundingClientRect()
+      if (box.left < area.left + left || box.width > area.width - left - right) pane.scrollLeft += box.left - area.left - left
+      else if (box.right > area.right - right) pane.scrollLeft += box.right - area.right + right
+    }
+    const resize = new win.ResizeObserver(refresh)
+    resize.observe(pane)
+    resize.observe(table)
+    for (const header of headers) resize.observe(header)
+    pane.addEventListener('scroll', buttons, {passive:true})
+    table.addEventListener('focusin', reveal)
+    return () => {
+      resize.disconnect()
+      table.removeEventListener('focusin', reveal)
+      pane.removeEventListener('scroll', buttons)
+      pane.style.scrollPaddingInline = priorPadding
+      table.removeAttribute('data-release-key')
+      table.removeAttribute('data-release-actions')
+      controls.remove()
+    }
+  }
   const configure = (table, pending) => {
     // The keyboard-driven value grid sizes each column against its complete
     // series. Column handles belong only on the separate original data table.
@@ -159,7 +240,8 @@ export function installWorkbenchTableColumns(root, options = {}) {
       const restore = event => { if (event.detail === null || valid(event.detail, headers.length)) { state = event.detail; apply() } }
       try { const saved = previousState || options.load?.(owner, index, labels); if (valid(saved, headers.length)) state = saved } catch {}
       table.addEventListener('pointerdown', down, true); table.addEventListener('click', click, true); table.addEventListener('dblclick', reset, true); table.addEventListener('keydown', keyboard, true); table.addEventListener('sherlock-chart-restore', restore)
-      control = { labels, headers, groups:originalGroups, snapshot:()=>state, apply, dispose() { table.removeEventListener('pointerdown', down, true); table.removeEventListener('click', click, true); table.removeEventListener('dblclick', reset, true); table.removeEventListener('keydown', keyboard, true); table.removeEventListener('sherlock-chart-restore', restore); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', finish); doc.removeEventListener('pointercancel', finish) } }
+      const releaseNavigation = recordNavigation(table, headers)
+      control = { labels, headers, groups:originalGroups, snapshot:()=>state, apply, dispose() { releaseNavigation?.(); table.removeEventListener('pointerdown', down, true); table.removeEventListener('click', click, true); table.removeEventListener('dblclick', reset, true); table.removeEventListener('keydown', keyboard, true); table.removeEventListener('sherlock-chart-restore', restore); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', finish); doc.removeEventListener('pointercancel', finish) } }
       tables.set(table, control)
     }
     control.apply(pending)

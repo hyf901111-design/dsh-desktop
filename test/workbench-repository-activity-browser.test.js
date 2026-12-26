@@ -104,3 +104,55 @@ run('restores source times and measures the separated event rail, details and no
     }
   })
 },30000)
+
+run('pans a wide record view around the pinned id and move controls without losing a source link',async()=>{
+  await withBrowser(async({page,open})=>{
+    const output=read(local).find(o=>o.html.includes('class="dv-actions"'))
+    const f=await open(output,'dark')
+    const pane=f.locator('.dv-table-wrap'),control=f.locator('[data-record-columns]')
+    const buttons=control.locator('button'),previous=buttons.first(),next=buttons.last()
+    const action=f.locator('tbody td.dv-actions').first()
+    const link=f.locator('tbody td a[href^="https://github.com/"]').first()
+    await link.waitFor()
+    const source=await link.getAttribute('href')
+    const left=()=>pane.evaluate(el=>el.scrollLeft)
+    for(const width of [348,720]){
+      await page.setViewportSize({width,height:760})
+      await control.waitFor()
+      expect(await buttons.count()).toBe(2)
+      const styles=await action.evaluate(el=>{
+        const style=getComputedStyle(el)
+        return [style.position,style.backgroundColor,style.boxShadow]
+      })
+      expect(styles[0]).toBe('sticky')
+      expect(styles[1]).toMatch(/^rgb\(/)
+      expect(styles[2]).toContain('inset')
+      for(const [button,direction] of [[next,1],[previous,-1]]){
+        let steps=0
+        while(await button.isEnabled()&&steps++<24){
+          const before=await left()
+          await button.click()
+          await expect.poll(async()=>direction*((await left())-before)).toBeGreaterThan(0)
+        }
+        expect(steps).toBeGreaterThan(0)
+        expect(steps).toBeLessThan(24)
+        if(direction>0){
+          expect(await pane.evaluate(el=>el.scrollWidth-el.clientWidth-el.scrollLeft)).toBeLessThan(2)
+        }else expect(await left()).toBeLessThan(2)
+      }
+      // Native tab focus should scroll the target out from behind fixed cells.
+      await link.focus()
+      const area=await link.boundingBox(),key=await f.locator('tbody td.dv-identity').first().boundingBox()
+      const actions=await action.boundingBox()
+      expect(area.x).toBeGreaterThanOrEqual(key.x+key.width-1)
+      if(width>=720)expect(area.x+area.width).toBeLessThanOrEqual(actions.x+1)
+      expect(await link.getAttribute('href')).toBe(source)
+      await f.locator('[data-view-sort="id"]').focus()
+      await pane.evaluate(el=>{el.scrollLeft=0})
+      await expect.poll(()=>previous.isDisabled()).toBe(true)
+    }
+    await page.setViewportSize({width:1900,height:760})
+    await control.waitFor({state:'hidden',timeout:2000})
+    expect(await pane.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  })
+},30000)

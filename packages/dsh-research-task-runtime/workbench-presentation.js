@@ -59,6 +59,42 @@ body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colg
 @container dv (min-width:1000px){
  body[data-research-kind="view"] .dv-main[data-layout=stack] .dv-detail dl{grid-template-columns:repeat(3,minmax(100px,12%) minmax(0,1fr))!important}
 }
+/* A pinned action column must occlude the moving links beneath it, even
+   when the selected and hover states use a translucent row tint. */
+html body[data-research-kind="view"] .dv-records tr>.dv-actions{
+ position:sticky!important;right:0!important;z-index:3;
+ background:var(--sherlock-bg)!important;box-shadow:inset 1px 0 var(--sherlock-border)!important;
+ text-align:center!important;padding-inline:6px!important
+}
+html body[data-research-kind="view"] .dv-records tr>th.dv-actions{z-index:6;background:var(--sherlock-surface-muted)!important}
+html body[data-research-kind="view"] .dv-records tr:nth-child(even)>td.dv-actions{background:var(--sherlock-row-alternate)!important}
+html body[data-research-kind="view"] .dv-records tr:is(:hover,[aria-selected=true])>td.dv-actions{
+ background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+}
+html body[data-research-kind="view"] .dv-records[data-release-actions] tr>.dv-actions{right:auto!important}
+html body[data-research-kind="view"] .dv-records[data-release-key] tr>.dv-identity,
+html body[data-research-kind="view"] .dv-records[data-fold-record-key][data-release-key]:not(:has(>colgroup)) tr>*:nth-child(2){left:auto!important;box-shadow:none!important}
+html body[data-research-kind="view"] .dv-section h3:has([data-record-columns]:not([hidden])){
+ display:flex!important;align-items:center!important;justify-content:flex-start!important;
+ gap:4px 8px!important;flex-wrap:wrap!important
+}
+html body[data-research-kind="view"] .dv-section [data-toggle-record-key]{margin-left:auto!important}
+html body[data-research-kind="view"] [data-record-columns]:not([hidden]){
+ display:inline-flex!important;align-items:center!important;gap:2px!important;flex:none!important;margin-left:auto!important
+}
+html body[data-research-kind="view"] h3:has([data-toggle-record-key]):not(:has(+.dv-table-wrap colgroup)) [data-record-columns]:not([hidden]){
+ margin-left:0!important;border-left:1px solid var(--sherlock-border);padding-left:6px
+}
+html body[data-research-kind="view"] [data-record-columns] button{
+ display:grid!important;place-items:center!important;min-width:24px!important;width:24px!important;height:24px!important;min-height:24px!important;
+ padding:0!important;background:none!important;border:0!important;color:var(--sherlock-text)!important
+}
+html body[data-research-kind="view"] [data-record-columns] button::before{
+ content:"";width:6px;height:6px;box-sizing:border-box;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)
+}
+html body[data-research-kind="view"] [data-record-columns] button:first-child::before{transform:rotate(135deg)}
+html body[data-research-kind="view"] [data-record-columns] button:hover:enabled{background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-primary)!important}
+html body[data-research-kind="view"] [data-record-columns] button:disabled{opacity:.32!important}
 body[data-research-kind="view"] .dv-records tr[data-record-break]>td{border-top:1px solid color-mix(in srgb,var(--sherlock-text) 16%,var(--sherlock-border))!important}
 body[data-research-kind="view"] .dv-records tr[data-record-break]>td,
 body[data-research-kind="view"] .dv-records tr:has(+tr[data-record-break])>td{padding-block:6px!important}
