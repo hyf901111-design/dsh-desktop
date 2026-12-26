@@ -1576,7 +1576,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(out.data.detailRows[j][i+1]).toBe(r.value)
       expect(out.data.series[i].values[j]).toBe(r.value)
     }
-    await verify(out,async(f,data)=>{
+    await verify(out,async(f,data,width,page)=>{
       const host=f.locator('[data-reading-composition]')
       const reader=host.locator('[data-key="trace-reader"]')
       const gaps=[]
@@ -1588,6 +1588,38 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       const shaded=()=>host.locator('.trace-gap').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
       expect(await shaded()).toEqual(gaps)
+      const first=data.series.reduce((j,s)=>{
+        const n=s.values.findIndex(Number.isFinite)
+        return n<0?j:Math.min(n,j)
+      },data.labels.length)
+      const axis=()=>host.locator('.trace .x-axis span').allTextContents()
+      const toggle=host.locator('[data-key="trace-focus"]')
+      if(first>=3&&first>=data.labels.length/5&&data.labels.length-first>=4){
+        expect((await axis())[0]).toBe(data.labels[first])
+        expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+        await toggle.click()
+        expect((await axis())[0]).toBe(data.labels[0])
+        await toggle.click()
+        await reader.click({position:{x:1,y:16}})
+        expect(await reader.getAttribute('aria-valuetext')).toContain(data.labels[first])
+        await reader.press('ArrowLeft')
+        expect(await reader.getAttribute('aria-valuetext')).toContain(data.labels[first-1])
+        expect((await axis())[0]).toBe(data.labels[0])
+        await toggle.click()
+        expect((await axis())[0]).toBe(data.labels[first])
+        expect(await reader.getAttribute('aria-valuetext')).toContain(data.labels[first])
+      }
+      const grid=host.locator('.trace-grid.context-lines')
+      expect(await grid.count()).toBe(1)
+      expect(await grid.locator('.trace-local').first().textContent()).toContain('独立纵轴')
+      expect(await grid.locator('button .trace-local .mini').count()).toBe(data.series.length)
+      const reported=[]
+      for(const height of [310,548]){
+        await page.setViewportSize({width,height})
+        await reader.evaluate(async()=>{await document.fonts.ready;await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))})
+        reported.push(await reader.evaluate(el=>el.getBoundingClientRect().height))
+      }
+      expect(reported[1]).toBe(reported[0])
       for(const j of [0,10,23]){
         await host.locator('[data-key="date"]').selectOption(String(j))
         const read=await reader.getAttribute('aria-valuetext')
@@ -1599,6 +1631,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const label=n===null?value:value+' TEU'
           expect(read).toContain(s.name+' '+label)
           const row=host.locator('[data-key="trace-'+i+'"]')
+          const prev=s.values[j-1]
+          const change=Number.isFinite(n)&&Number.isFinite(prev)?(n>prev?'+':'')+(n-prev).toLocaleString('zh-CN',{maximumFractionDigits:2}):'—'
+          expect(await row.locator('.trace-delta').textContent()).toBe(change)
           expect(await row.locator('b').innerText()).toBe(value)
           expect(await row.getAttribute('aria-label')).toContain(label)
         }

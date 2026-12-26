@@ -791,6 +791,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   (/相对首个|相对期初|共同基期/u.test(data.note||'')||
    (Array.isArray(data.detailColumns)&&data.detailColumns.some(c=>typeof c==='string'&&c.includes('较期初'))))
  let rangeOpen=preset,from=0,to=last
+ // A display preference only. The underlying dates, computations and
+ // selected point are unchanged when an empty leading margin is folded.
+ let fullTrace=false
  // A point clipped by a temporary window remains the preferred date
  // until the reader explicitly picks another one. Never serialize an
  // array offset that could refer to another date after a refresh.
@@ -822,6 +825,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  function restoreWindow(state){
   clipped=undefined
+  fullTrace=false
   rangeOpen=adjustable&&(typeof state.zoom==='boolean'?state.zoom:preset)
   if(!adjustable)return
   setWindow(0,last)
@@ -906,9 +910,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   select.addEventListener('change',()=>{if(select.selectedIndex>=0)fn(select.selectedIndex)})
   return select
  }
- function mini(parent,r,d,large=false){
+ function mini(parent,r,d,large=false,start=0){
   const n=r.values.length,w=large?500:118,h=large?118:31,pad=large?7:3
-  const x=j=>pad+(w-2*pad)*j/Math.max(n-1,1)
+  const x=j=>pad+(w-2*pad)*(j-start)/Math.max(n-1-start,1)
   const y=v=>h-pad-(h-2*pad)*scale(v,r.low,r.high)
   const graph=vec(parent,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none','aria-hidden':'true',class:large?'trace':'mini'})
   const stroke=(attrs)=>({'vector-effect':'non-scaling-stroke','stroke-width':1.5,fill:'none',stroke:'var(--ink)',...attrs})
@@ -2032,6 +2036,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
+    mini,fullTrace,traceFocus:!sliced()&&!rangeOpen?(all,index)=>{
+     fullTrace=all
+     if(index!==undefined)choose(person,index)
+     else paint()
+    }:undefined,
     d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,sourceRow,exact,hasInspect:kinds.includes('inspect'),
     // Keep local controls with their data in a split view. Only promote
     // controls affecting the entire active reading to the top right.

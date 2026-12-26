@@ -64,6 +64,13 @@ export const observationStyle=`
 .plot-axis,.x-axis{display:flex;font-size:11px;color:var(--muted);justify-content:space-between;gap:5px}
 .plot-axis{text-align:right;flex-direction:column;line-height:16px;margin:-8px 0}
 .x-axis{margin-top:10px}
+.trace .x-axis{position:relative}
+.trace .x-axis .center-tick{position:absolute;transform:translateX(-50%)}
+.trace-coverage{display:flex;align-items:center;justify-content:space-between;gap:2px 8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.trace-coverage .trace-gap{position:static;container-type:normal;background:none;display:flex;align-items:center;gap:5px}
+.trace-coverage .trace-gap:before{content:'';width:11px;height:11px;border:1px solid var(--rule);
+ background:repeating-linear-gradient(125deg,transparent 0 3px,color-mix(in srgb,var(--muted) 44%,transparent) 3px 4px)}
+.trace-coverage button{font-size:inherit;color:var(--ink);min-height:26px;padding:1px 5px;margin-left:auto}
 .x-axis span{white-space:nowrap}
 @container (max-width:406px){.x-axis .center-tick{display:none}}
 .field{height:clamp(116px,22cqi,173px);position:relative;isolation:isolate}
@@ -93,8 +100,10 @@ export const observationStyle=`
 .trace-gap small{font-size:inherit;font-variant-numeric:tabular-nums}
 @container (max-width:74px){.trace-gap small{display:none}}
 @container (max-width:32px){.trace-gap>span{display:none}}
-@media(max-height:370px){
- .trace-slot .field{height:clamp(96px,calc(100vh - 224px),128px)}
+/* The board fits this frame to its content. Reading the frame height
+   here would shorten the plot again after each automatic resize. */
+@container reading (max-width:410px){
+ .trace-slot .field{height:108px}
  .trace-slot .reading-label{padding-block:4px;min-height:27px}
  .trace-slot .x-axis{margin-top:7px}
 }
@@ -107,6 +116,22 @@ export const observationStyle=`
 .reading-label{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:6px 7px;gap:6px}
 div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px solid var(--rule);padding-block:2px 6px}
 .reading-label>:not(:first-child){text-align:right}
+.trace-grid.context-lines{grid-template-columns:minmax(0,1fr) minmax(78px,1.12fr) minmax(0,1fr) minmax(0,1.05fr)}
+.context-lines .reading-label{gap:12px}
+.context-lines .reading-label+.reading-label+button{border-top:1px solid var(--rule);border-radius:0}
+.context-lines .reading-label:has(+[aria-pressed=true]),.context-lines button[aria-pressed=true]{border-color:transparent}
+.context-lines .reading-label .trace-local{text-align:center;line-height:1.3;font-size:12px}
+.trace-local .mini{height:24px}
+.context-lines .reading-label .trace-delta{color:var(--muted);font-weight:400}
+@container reading (max-width:500px){
+ .trace-grid.context-lines{grid-template-columns:minmax(0,1fr) minmax(0,1.07fr) minmax(0,1.22fr)}
+ .trace-local{display:none}
+ .context-lines .reading-label{gap:6px}
+}
+@container reading (max-width:324px){
+ .trace-grid.context-lines{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+ .trace-delta{display:none}
+}
 .series-label{display:flex;align-items:center;gap:7px}
 .series-label svg{flex:none}
 .row .context{grid-column:1/-1;flex:1 0 100%;text-align:left;order:5;font-size:12px;margin-top:3px;color:var(--muted)}
@@ -368,7 +393,33 @@ export function drawObservation(p,part,ctx){
  }
  const valuesY=steps(cap)
  const lo=valuesY[0],hi=valuesY.at(-1)
- const total=d.ticks.length,last=total-1,horizontal=i=>totals?(i+.5)/total:i/last,vertical=v=>1-scale(v,lo,hi)
+ const total=d.ticks.length,last=total-1
+ // Only fold a long prefix where ALL annual series are absent. Never
+ // compress time between observations or hide a missing latest reading.
+ // The date control and keyboard still address every original tick.
+ const regularYears=!d.clock&&d.ticks.every((t,i)=>/^\d{4}$/u.test(t)&&Number(t)===Number(d.ticks[0])+i)
+ const first=d.series.reduce((start,row)=>{
+  const i=row.values.findIndex(finite)
+  return i<0?start:Math.min(i,start)
+ },total)
+ const canFocus=ctx.traceFocus&&regularYears&&first>=3&&first*5>=total&&total-first>=4
+ const begin=canFocus&&!ctx.fullTrace&&current>=first?first:0
+ const span=Math.max(1,last-begin)
+ const horizontal=i=>totals?(i+.5)/total:(i-begin)/span,vertical=v=>1-scale(v,lo,hi)
+ if(canFocus){
+  const head=el(group,'div','trace-coverage')
+  if(begin){
+   const dates=d.ticks[0]+'–'+d.ticks[first-1]
+   const line=el(head,'span','trace-gap',dates+' 缺测')
+   line.setAttribute('role','img')
+   line.setAttribute('aria-label',dates+'，全部序列缺测')
+  }else el(head,'span','','全期 '+d.ticks[0]+'–'+d.ticks[last])
+  const jump=current<first
+  const toggle=btn(head,'',begin?'展开全期':(jump?'跳到 ':'从 ')+d.ticks[first]+' 年'+(jump?'':'看'),
+   ()=>ctx.traceFocus(!!begin,jump?first:undefined),'trace-focus')
+  toggle.setAttribute('aria-expanded',String(!begin))
+  named(toggle,begin?'展开全期走势，包含缺测年份':jump?'选中首个有数据的年份 '+d.ticks[first]:'从 '+d.ticks[first]+' 年开始绘图')
+ }
  const paint=i=>pigment(i)
  const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
  // Keep compact units on the numeric scale itself. Longer names still
@@ -379,12 +430,12 @@ export function drawObservation(p,part,ctx){
  // A blank across every series is a gap in coverage, not a run of
  // zeroes. Keep its time slots selectable. A gap in just one series
  // breaks only that line. Recompute boundaries in the current window.
- for(let start=0;start<total;){
+ for(let start=begin;start<total;){
   if(d.series.some(r=>finite(r.values[start]))){start++;continue}
   let end=start
   while(end<last&&!d.series.some(r=>finite(r.values[end+1])))end++
-  const left=totals?start/total:Math.max(0,(start-.5)/last)
-  const right=totals?(end+1)/total:Math.min(1,(end+.5)/last)
+  const left=totals?start/total:Math.max(0,horizontal(start-.5))
+  const right=totals?(end+1)/total:Math.min(1,horizontal(end+.5))
   const gap=el(chart,'div','trace-gap')
   gap.style.left=left*100+'%'
   gap.style.width=(right-left)*100+'%'
@@ -396,8 +447,11 @@ export function drawObservation(p,part,ctx){
   start=end+1
  }
  const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
- axisTick(0)
- if(last>1)axisTick(Math.floor(last/2),'center-tick')
+ axisTick(begin)
+ if(span>1){
+  const mid=begin+Math.floor(span/2)
+  axisTick(mid,'center-tick').style.left=horizontal(mid)*100+'%'
+ }
  axisTick(last)
  const tracks=vec(chart,'svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':true})
  const x=i=>1000*horizontal(i),y=v=>200*vertical(v)
@@ -445,7 +499,7 @@ export function drawObservation(p,part,ctx){
  const locate=e=>{
   const {left,width}=reader.getBoundingClientRect()
   const ratio=width?(e.clientX-left)/width:0
-  return Math.max(0,Math.min(last,totals?Math.floor(ratio*total):Math.round(ratio*last)))
+  return Math.max(begin,Math.min(last,totals?Math.floor(ratio*total):begin+Math.round(ratio*span)))
  }
  const hover=el(chart,'i','trace-hover')
  hover.hidden=true
@@ -465,9 +519,19 @@ export function drawObservation(p,part,ctx){
  const columns=d.clock?measures:[d]
  const commonUnit=!d.clock&&columns.length===1&&d.unit?.length>=3
  if(columns.length===1&&!d.clock)table.classList.add('one-value')
+ // A high-volume series can flatten the rest on the shared axis.
+ // In that case add independent profiles to the actual value readout.
+ const details=commonUnit&&span>=4&&s.people.length>=2&&s.people.length<=8&&
+  regularYears&&!/[%‰]/u.test(d.unit)&&
+  s.people.some(r=>finite(r.high)&&r.high>r.low&&r.high-r.low<(hi-lo)/5)
+ if(details)table.classList.add('context-lines')
  if(commonUnit){
   const top=el(table,'div','reading-label')
   el(top,'span','hint',s.at)
+  if(details){
+   el(top,'div','trace-local','各自走势 · 独立纵轴')
+   el(top,'div','trace-delta','较上年增减')
+  }
   el(top,'span','hint',d.unit)
  }
  table.style.setProperty('--measures',String(columns.length))
@@ -488,11 +552,21 @@ export function drawObservation(p,part,ctx){
   if(totals)vec(swatch,'rect',{x:3,y:1,width:12,height:10,rx:1,fill:paint(r.i)})
   else vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
   el(item,'span','',r.name)
+  let detail=''
+  if(details){
+   const cell=el(row,'span','trace-local')
+   cell.style.setProperty('--ink',paint(r.i))
+   ctx.mini(cell,r,d,false,begin)
+   const prev=r.values[current-1],diff=finite(r.level)&&finite(prev)?r.level-prev:null
+   const delta=finite(diff)?fmt(diff,true):'—'
+   detail=delta==='—'?'无可比较的上年差值':'较上年增减 '+delta+' '+d.unit
+   el(row,'span','trace-delta',delta).title=detail
+  }
   for(const m of columns){
    const n=value(r.i,m)
    const missing=commonUnit&&!finite(n)
    el(row,m===d?'b':'span',missing?'hint':'',missing?'缺测':d.clock||commonUnit?fmt(n):label(r.i,m))
   }
-  if(commonUnit)named(row,r.name+'，'+s.at+' '+label(r.i,d))
+  if(commonUnit)named(row,r.name+'，'+s.at+' '+label(r.i,d)+(detail?'，'+detail:''))
  }
 }
