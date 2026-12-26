@@ -290,6 +290,41 @@ it('uses the saved preference for directed speech, interrupts for previews, and 
   expect(spoken).toHaveLength(1)
   voice.dispose()
 })
+it('lets a badge greeting finish before the next speakers, even when one preview replaces another',async()=>{
+  const {voice,doc,spoken,cancel}=setup(presets)
+  voice.update({agents,jobs:[job]},receipt)
+  const sample=new AbortController(), next=new AbortController()
+  doc.dispatchEvent(new CustomEvent(sampleStart,{detail:sample.signal}))
+  expect(cancel).toHaveBeenCalledOnce()
+  const delivered={...job,parts:[answer(colleague,'first','第一位',1),answer(other,'second','第二位',2)]}
+  voice.update({agents,jobs:[delivered]})
+  spoken[0].onend()
+  doc.dispatchEvent(new CustomEvent(sampleStart,{detail:next.signal}))
+  sample.abort()
+  await Promise.resolve()
+  expect(spoken).toHaveLength(1)
+  next.abort()
+  await Promise.resolve()
+  expect(spoken[1]).toMatchObject({text:'第一位',voice:{name:'Reed'}})
+  finish(spoken[1])
+  expect(spoken[2]).toMatchObject({text:'第二位',voice:{name:'Sandy'}})
+  voice.dispose()
+})
+it('returns from a hidden window without reading the backlog or losing future contributions',()=>{
+  const {voice,doc,events,spoken,cancel}=setup(presets)
+  voice.update({agents,jobs:[job]},receipt)
+  doc.hidden=true
+  events.get('visibilitychange')()
+  const old={...answer(colleague,'old','切到后台后收到',1),answeredAt:Date.now()}
+  vi.advanceTimersByTime(10000)
+  doc.hidden=false
+  events.get('visibilitychange')()
+  const current={...answer(other,'new','回来后收到',2),answeredAt:Date.now()}
+  voice.update({agents,jobs:[{...job,parts:[old,current]}]})
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(spoken.map(u=>u.text)).toEqual(['大家好','回来后收到'])
+  voice.dispose()
+})
 it('leaves a draft selected on storage failure and ignores corrupt values',()=>{
   const win={localStorage:{getItem:()=> 'constructor',setItem:()=>{throw Error('denied')}}}
   expect(savedVoice('owner',win)).toBe('auto')

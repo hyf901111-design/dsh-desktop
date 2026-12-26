@@ -53,6 +53,8 @@ export class OfficeVoice {
   private warned = false
   private playing?:Playback
   private utterance?:SpeechSynthesisUtterance
+  private preview?:AbortSignal
+  private visibleSince = 0
   private timer?:number
   private button?: HTMLButtonElement
   private synth?: SpeechSynthesis
@@ -66,8 +68,24 @@ export class OfficeVoice {
     doc.addEventListener('visibilitychange',this.visibility)
     doc.addEventListener(sampleStart,this.interrupt)
   }
-  private interrupt = () => this.clear()
-  private visibility = () => { if (this.doc.hidden) this.clear() }
+  private interrupt = (event:Event) => {
+    this.stopPlaying()
+    const signal = (event as CustomEvent<AbortSignal>).detail
+    if (!(signal instanceof AbortSignal) || signal.aborted) return
+    this.preview = signal
+    signal.addEventListener('abort', () => {
+      if (this.preview !== signal) return
+      this.preview = undefined
+      // Another sample may start in this same click.
+      queueMicrotask(() => this.next())
+    }, { once:true })
+  }
+  private visibility = () => {
+    if (this.doc.hidden) {
+      this.queue.length=0
+      this.stopPlaying()
+    } else this.visibleSince=Date.now()
+  }
   private reflect() {
     const button=this.button
     if (!button) return
@@ -149,6 +167,9 @@ export class OfficeVoice {
         live.set(part.id,part)
         if (seen.has(part.id)) continue
         seen.add(part.id)
+        // The office stamps arrival on this computer. A throttled poll can
+        // bring both hidden and newly arrived responses in one snapshot.
+        if (part.answeredAt && part.answeredAt < this.visibleSince) continue
         fresh.push({job,part,actor})
       }
     }
@@ -177,7 +198,7 @@ export class OfficeVoice {
     this.queue.push({line,jobId:job.id,reply,read,female:gender===1,preference})
   }
   private next() {
-    if (this.playing || !this.queue.length) return
+    if (this.preview || this.playing || !this.queue.length) return
     if (!this.current() || this.doc.hidden) return this.clear()
     const item = this.playing = this.queue.shift()!
     const {line}=item
