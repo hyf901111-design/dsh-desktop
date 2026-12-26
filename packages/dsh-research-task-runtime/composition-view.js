@@ -122,6 +122,13 @@ header{
 .time-tools>button[aria-disabled=true]{cursor:default;background:none;color:var(--muted)}
 .time-tools .period-toggle[data-sliced]{background:var(--wash)}
 .time-tools .period-toggle{min-width:42px;text-align:center}
+@container reading (width<226px){
+ /* The complete day matters more than the native select arrow.
+    Preserve the select itself, including keyboard and pointer access. */
+ .time-tools:has(.period-toggle) .dates select.iso-date{
+  appearance:none;text-align:center;background:var(--wash);padding-inline:1px;min-height:26px
+ }
+}
 .period-reset{justify-content:flex-end;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .period-reset .link{white-space:nowrap}
 .period-reset,.period-editor{margin:0 0 10px}
@@ -188,8 +195,14 @@ header[data-fit] .ledger-years button{padding-inline:4px}
  header[data-fit="brief"] .switches .link{margin-inline-start:auto}
 }
 @container reading (width<240px){
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)){column-gap:1px}
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:2px;min-width:27px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(5)){column-gap:1px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(5)) .mode{padding-inline:2px;min-width:28px}
+}
+@container reading (width<202px){
+ /* Keep the settings action with its tabs. Six short labels and the
+    action fit the narrowest card without shrinking the text or targets. */
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:1px;min-width:24px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .link{min-width:24px;padding-inline:2px}
 }
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
 header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
@@ -1830,7 +1843,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
-     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
+     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
      '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
     }
     if(short[item.label]&&short[item.label]!==item.label){
@@ -1949,6 +1962,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const dates=el(timing,'div','dates')
   named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
   const picker=pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
+  if(!clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t))){
+   picker.classList.add('iso-date')
+   picker.title='选择日期 · '+d.ticks[current]
+  }
   if(clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d \d\d:00$/u.test(t))){
    // Hourly ranges can span New Year's Eve. Keep the date and hour
    // together, with the year and zone still explicit in the accessible text.

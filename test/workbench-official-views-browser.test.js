@@ -4402,8 +4402,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(data.series[i].values[j]).toBeCloseTo((cross(currency,j)/first-1)*100,3)
       }
     }
-    await verify(result,async(f,model)=>{
+    await verify(result,async(f,model,width,page)=>{
       const host=f.locator('[data-reading-composition]')
+      if(width<400){
+        for(const w of [205,213,250]){
+          await page.setViewportSize({width:w,height:505})
+          await expect.poll(()=>host.locator('header').evaluate(el=>{
+            const switches=el.querySelector('.switches')
+            const first=switches.firstElementChild.getBoundingClientRect()
+            const edit=switches.lastElementChild.getBoundingClientRect()
+            const controls=el.querySelector('.time-tools').getBoundingClientRect()
+            const day=el.querySelector('select[data-key="date"]')
+            const style=getComputedStyle(day)
+            const ctx=document.createElement('canvas').getContext('2d')
+            ctx.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily
+            const textWidth=ctx.measureText(day.selectedOptions[0].label).width
+            const needed=textWidth+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+(style.appearance==='none'?0:17)
+            return first.left===el.getBoundingClientRect().left&&Math.abs(first.top-edit.top)<2&&
+              [...switches.children].every(n=>n.offsetHeight>=24&&n.offsetWidth>=24)&&
+              Math.abs(controls.right-el.getBoundingClientRect().right)<1&&day.offsetWidth>=needed-1
+          })).toBe(true)
+        }
+        await page.setViewportSize({width,height:416})
+      }
       expect(await host.locator('[data-key=trace-0]').isVisible()).toBe(true)
       expect(await host.locator('.trace-slot').count()).toBe(1)
       expect(await host.locator('.focus-slot').count()).toBe(0)

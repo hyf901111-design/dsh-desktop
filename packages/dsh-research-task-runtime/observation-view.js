@@ -171,6 +171,9 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-basis .legs{gap:2px 8px}
  .trace-basis .legs span+span{padding-inline-start:0;border:none}
 }
+@container (width<230px){
+ .trace-fixings .series-label span:not(.name-local){max-inline-size:5ch}
+}
 .trace-labels:has(>.trace-reports){container:report / inline-size}
 .trace-grid.trace-reports{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) minmax(94px,1.08fr);border-top:1px solid var(--rule)}
 .trace-grid.trace-reports.first-period{grid-template-columns:minmax(0,1.4fr) 1fr 1fr}
