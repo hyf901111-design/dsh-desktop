@@ -57,7 +57,7 @@ it('mounts the injected feedback with the native workspace, host bridge and buil
   expect(bridge.request).toHaveBeenCalledTimes(1)
   const rows=[{nodeId:'manual',status:'idle',enabled:false,intervalMinutes:0},{nodeId:'paused',status:'idle',enabled:false,intervalMinutes:1},{nodeId:'configured',status:'idle',enabled:true,intervalMinutes:1},{nodeId:'failure',status:'error',enabled:true,intervalMinutes:1,lastSuccess:1000,error:'PRIVATE ERROR'},{nodeId:'success',status:'success',enabled:true,intervalMinutes:5,lastSuccess:2000}]
   await react.act(async()=>{resolveList(rows);await Promise.resolve()})
-  for(const label of ['静态内容 1','仅手动刷新 1','刷新已暂停 1','尚无成功记录 1','最近刷新失败 1','每 5 分钟刷新，最近刷新成功 1','刷新状态待确认 1'])expect(document.body.textContent).toContain(label)
+  for(const label of ['静态内容 1','仅手动刷新 1','刷新已暂停 1','等待首次刷新 1','最近刷新失败 1','每 5 分钟刷新，最近刷新成功 1','刷新状态待确认 1'])expect(document.body.textContent).toContain(label)
   await react.act(async()=>store.publishNative('s','native',{status:'success',enabled:true,intervalMinutes:1,lastSuccess:3000,error:'PRIVATE ERROR',requests:[{args:'PRIVATE ARGS'}]}))
   expect(document.body.textContent).toContain('已配置每分钟刷新，最近刷新成功 1')
   await react.act(async()=>{store.clearNative('s','native');push({sessionId:'s',rows:[]})})

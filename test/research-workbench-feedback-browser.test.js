@@ -273,7 +273,7 @@ it('renders real refresh states without crowding actions in light/dark narrow/wi
   await page.evaluate(({rows})=>window.startRefresh('refresh',rows),{rows})
   await page.getByText(/静态内容 1/).waitFor()
   const card=page.locator('[data-research-workbench-progress]')
-  for(const text of ['仅手动刷新 1','刷新已暂停 1','尚无成功记录 1','最近刷新失败 1','每 5 分钟刷新，最近刷新成功 1','刷新状态待确认 1'])expect(await card.textContent()).toContain(text)
+  for(const text of ['仅手动刷新 1','刷新已暂停 1','等待首次刷新 1','最近刷新失败 1','每 5 分钟刷新，最近刷新成功 1','刷新状态待确认 1'])expect(await card.textContent()).toContain(text)
   const assertLayout=async()=>{
    const bounds=await card.boundingBox(),button=await card.getByRole('button').boundingBox(),title=await card.getByRole('status').boundingBox()
    expect(button.x).toBeGreaterThanOrEqual(title.x+title.width)
