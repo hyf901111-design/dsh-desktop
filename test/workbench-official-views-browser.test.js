@@ -750,7 +750,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         const name=model.columns.indexOf('证券简称')
         if(name<0)return
-        await pane.locator('tbody tr').nth(1).locator('td').first().click()
+        if(model.columns[0]==='交易日'){
+          const rows=pane.locator('tbody tr:not([hidden])')
+          const dates=()=>rows.evaluateAll(rs=>rs.map(r=>r.cells[0].textContent))
+          const dividers=()=>pane.locator('tbody tr[data-reading-break]:not([hidden])').count()
+          const count=new Set(await dates()).size
+          expect(count).toBeGreaterThan(1)
+          expect(await dividers()).toBe(count-1)
+          const sort=pane.locator('th button[data-column]')
+          await sort.nth(model.columns.indexOf('代码')).click()
+          expect(await dividers()).toBe(0)
+          await sort.first().click()
+          expect(await dividers()).toBe(new Set(await dates()).size-1)
+          await sort.first().click()
+          // Sorting is stable within the day. Select by identity, not row index.
+        }
+        const row=pane.locator('tbody tr:not([hidden])').filter({hasText:model.rows[1][name]}).first()
+        await row.locator('td').first().click()
         const key=f.locator('.table-reading-key')
         const label=await key.textContent()
         expect(label).toContain(model.rows[1][name])

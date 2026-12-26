@@ -313,6 +313,41 @@ export function refineComponentReadingFooter(html){
   const name=identify?headings.findIndex(s=>/^(?:公司|证券|基金|企业|股票|产品|资产)?(?:名称|简称|全称|名字|name)$/iu.test(s)):-1
   const symbol=identify?headings.findIndex(s=>/^(?:(?:证券|基金|股票|产品)?代码|symbol|ticker)$/iu.test(s)):-1
   const identity=name>0?name:symbol
+  // Use the visible rows after each filter/sort/page change. A group
+  // must remain contiguous. Never imply a period when dates interleave.
+  const datesFirst=/^(?:交易日|日期|报告期|date)$/iu.test(headings[0])
+  const bands=()=>{
+   const period=table.hasAttribute('data-reading-period')?Number(table.dataset.readingPeriod):datesFirst?0:-1
+   if(!Number.isInteger(period)||period<0||period>=fields.length)return
+   const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
+   const groupedBy=i=>{
+    const seen=new Set()
+    let last,band=-1
+    const ids=[]
+    for(const row of rows){
+     const key=row.cells[i]?.textContent.trim()
+     if(!key)return
+     if(last!==key){
+      if(seen.has(key))return
+      seen.add(key)
+      last=key
+      band++
+     }
+     ids.push(band)
+    }
+    if(band>0&&rows.length>=1.5*seen.size)return ids
+   }
+   const ids=groupedBy(period)??(period?groupedBy(0):undefined)
+   rows.forEach((row,i)=>{
+    if(ids)row.dataset.readingBand=String(ids[i]%2)
+    else row.removeAttribute('data-reading-band')
+    row.toggleAttribute('data-reading-break',!!ids&&i>0&&ids[i-1]!==ids[i])
+   })
+  }
+  bands()
+  const regroup=new MutationObserver(bands)
+  regroup.observe(table,{attributes:true,attributeFilter:['data-reading-period']})
+  if(table.tBodies[0])regroup.observe(table.tBodies[0],{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})
   const grid=child(details,'dl')
   grid.className='table-reading-row'
   // A short table and all its fields should fit together. A percentage
@@ -469,9 +504,9 @@ export function refineComponentReadingFooter(html){
       outline:1px solid var(--sherlock-control-primary)!important;outline-offset:-1px!important
     }
     body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.terminal-table-toolbar [data-market-count]{
-      margin-inline-start:auto;color:var(--sherlock-muted);font-size:11px
+      margin-inline-start:2px;color:var(--sherlock-muted);font-size:11px
     }
-    body[data-sherlock-market="table"]>.terminal-table-toolbar .table-move{gap:1px!important}
+    body[data-sherlock-market="table"]>.terminal-table-toolbar .table-move{gap:1px!important;margin-inline-start:auto}
     body[data-sherlock-market="table"]:not([data-layout-profile]) :is(.terminal-table-toolbar .table-move,.terminal-table-pagination) :is(button,select){
       padding:1px 3px!important;border-color:transparent!important;background:transparent!important;
       min-height:24px!important;height:25px!important;cursor:pointer
@@ -546,13 +581,13 @@ export function refineComponentReadingFooter(html){
     body .table-move button:focus-visible{outline:1px solid var(--sherlock-control-primary)}
     body .market-table-wrap[data-reader-frozen] :is(th,td):first-child{left:0!important;position:sticky!important;box-shadow:1px 0 var(--sherlock-border);background-color:var(--sherlock-bg)!important;z-index:1}
     body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
-    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
     body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
     body .market-table-wrap table:not(:has(colgroup)) tbody tr{height:var(--reader-row-height,revert-layer)}
-    body[data-reading-mounted] .market-table-wrap tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover),
-    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover) td:first-child{background-color:var(--sherlock-bg)!important}
-    body[data-reading-mounted] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
-    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:first-child{background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
+    body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover),
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover) td:first-child{background-color:var(--sherlock-bg)!important}
+    body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:first-child{background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
     body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--sherlock-border),var(--sherlock-border))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
     @media(min-width:254px){
      body .market-table-wrap td .filing-triad::before{content:","}

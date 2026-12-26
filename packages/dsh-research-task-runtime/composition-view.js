@@ -1797,37 +1797,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(pad)cell.dataset.filingPad=(part?'':'.')+'0'.repeat(pad)
    }
   }
-  // Identify groups in the current page, not in the input array. A sort
-  // by an amount can interleave years and companies. In that case keep
-  // ordinary stripes and don't imply a grouping that no longer exists.
-  const bands=()=>{
-   const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
-   const groupedBy=i=>{
-    const seen=new Set()
-    let last,band=-1
-    const ids=[]
-    for(const row of rows){
-     const key=row.cells[i]?.textContent.trim()
-     if(!key)return
-     if(last!==key){
-      if(seen.has(key))return
-      seen.add(key)
-      last=key
-      band++
-     }
-     ids.push(band)
-    }
-    if(band>0&&rows.length>=1.5*seen.size)return ids
-   }
-   const ids=groupedBy(sharedLedger.when)??groupedBy(0)
-   rows.forEach((row,i)=>{
-    if(ids)row.dataset.readingBand=String(ids[i]%2)
-    else row.removeAttribute('data-reading-band')
-    row.toggleAttribute('data-reading-break',!!ids&&i>0&&ids[i-1]!==ids[i])
-   })
-  }
-  bands()
-  new MutationObserver(bands).observe(table.tBodies[0],{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})
+  // Only the source ledger knows which field is the reporting period.
+  // The table reader also handles plain tables with a leading date.
+  table.dataset.readingPeriod=String(sharedLedger.when)
  }
  const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
