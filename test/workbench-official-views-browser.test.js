@@ -1802,6 +1802,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },75000)
 
+  it.runIf(process.env.EWORK_VERIFY_PUSH_RECEIPT)('preserves the inspected repository and source across sorting, time units and reopening',async()=>{
+    const receipt=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PUSH_RECEIPT,'utf8'))
+    expect(receipt.plan.dataMode).not.toBe('simulated')
+    const card=receipt.cards.find(c=>c.status==='completed')
+    const output=typeof card.output==='string'?card.output:JSON.stringify(card.output)
+    const {data}=readTemplateModel(JSON.parse(output))
+    const chronological=data.rows.map((_,i)=>i).sort((a,b)=>Date.parse(data.rows[a][3])-Date.parse(data.rows[b][3]))
+    expect(chronological.length).toBeGreaterThan(2)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const view=()=>host.evaluate(n=>JSON.parse(n.dataset.workbenchChartView))
+      const selected=async i=>{
+        expect(await control('push-'+i).getAttribute('aria-pressed')).toBe('true')
+        expect(await host.locator('.chosen-observation b').textContent()).toBe(data.rows[i][0])
+        expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[i])
+      }
+      const sort=async newest=>{
+        const key=newest?'age-recent':'age-old'
+        await control(key).press('Enter')
+        expect(await control(key).evaluate(n=>n.matches(':focus'))).toBe(true)
+        const order=await host.locator('.activity-line').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.key.slice(5))))
+        expect(order).toEqual(newest?chronological.slice().reverse():chronological)
+      }
+      // Before a row pick the leading observation follows the requested order.
+      await sort(false)
+      await selected(chronological[0])
+      await sort(true)
+      await selected(chronological.at(-1))
+      const mid=chronological[1]
+      await control('push-'+mid).click()
+      await selected(mid)
+      await sort(false)
+      await selected(mid)
+      await control('age-clock').selectOption('2')
+      await sort(true)
+      await selected(mid)
+      // An explicit pick of the first row must be remembered as well.
+      await control('push-'+chronological.at(-1)).click()
+      const state=await view()
+      await control('push-'+mid).click()
+      await host.evaluate((n,detail)=>n.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+      await sort(false)
+      await selected(chronological.at(-1))
+    })
+  },30000)
+
   it('orders actual repository pushes and visits the disagreements between stars and forks',async()=>{
     const text='用 GitHub 比较 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama。找出最近一次 push 离现在最久的仓库，看看 Star 多的是不是 Fork 也多。每天更新。'
     await observation(text,'项目活跃情况',async({data,host,control,view,width,page})=>{

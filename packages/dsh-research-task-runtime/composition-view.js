@@ -845,6 +845,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const pushClocks=['elapsed','utc','beijing']
  const defaultPush=pushClocks.includes(model.reading?.pushClock)?model.reading.pushClock:'elapsed'
  let recent=defaultRecent,pushClock=defaultPush,other=-1
+ // Lead with the first repository only until the reader picks a row.
+ // Selecting even the current first row pins its stable source identity.
+ let followPush=primary==='age'
  const defaultLow=defaults.some(r=>r.split(' | ').includes('peaks: low'))
  let useLow=defaultLow
  const firstPush=()=>{
@@ -1008,7 +1011,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(available.includes('scatter'))state.x=measures[axis]?.name
   if((available.includes('pair')||d.ledger)&&d.series[peer])state.p=identity(d.series[peer])
   if(compareFilings&&d.ledger&&d.series.length>2)state.compareFilings=true
-  if(follow||followEndpoint)state.follow=true
+  if(follow||followEndpoint||followPush)state.follow=true
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
   if(ascending&&available.includes('matrix'))state.asc=true
@@ -1041,6 +1044,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // comparable interval becomes available. An explicit row pick does.
   if(i>=0&&i<d.series.length){
    followEndpoint=false
+   followPush=false
    if(i===peer)peer=person
    person=i
   }
@@ -2484,9 +2488,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      }})
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
       recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')),
-      sort:r=>{recent=r;choose(firstPush())},
+      sort:r=>{
+       recent=r
+       if(followPush)person=firstPush()
+       choose(undefined,undefined,other)
+      },
       clockIndex:pushClocks.indexOf(pushClock),
-      setClock:i=>{if(pushClocks[i]){pushClock=pushClocks[i];choose(person,current)}},
+      setClock:i=>{if(pushClocks[i]){pushClock=pushClocks[i];choose(undefined,undefined,other)}},
       setPrimary:i=>{
        if(i===axis)axis=active
        active=i
@@ -2619,7 +2627,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    !state.depth.includes('|')&&clean([state.depth])?.[0]===state.depth?state.depth:byDepth
   shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
   formula=typeof state.ratio==='string'&&state.ratio.length<=28&&fractions?.evaluate(state.ratio)?state.ratio:''
-  if(person<0&&primary==='age')person=firstPush()
+  followPush=primary==='age'&&(state.follow===true||person<0)
+  if(followPush)person=firstPush()
   other=canOrder&&typeof state.against==='string'?d.series.findIndex(r=>identity(r)===state.against):-1
   expanded=state.open===true&&person>=0
   const leftWindow=stream&&person<0
