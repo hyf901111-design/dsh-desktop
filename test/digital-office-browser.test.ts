@@ -379,6 +379,8 @@ it('shares one conversation and group draft between the trusted composer and the
       expect(await groupText.isEditable()).toBe(false)
       expect(await venue.count()).toBe(0)
       await expect.poll(()=>feed.textContent()).toBe('')
+      if (!(await home.getByRole('button', {name: label, exact: true}).count()))
+        await home.getByRole('button', {name:'下一个场景'}).click()
       await home.getByRole('button', { name: label, exact: true }).click()
       await enterScene()
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()

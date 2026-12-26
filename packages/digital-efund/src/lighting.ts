@@ -100,7 +100,7 @@ export function daylight(date: Date, scheme?: Scheme) {
   }
 }
 
-export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false) {
+export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false, fixtures?: number[][]) {
   const sun = new T.DirectionalLight()
   sun.castShadow = true
   sun.shadow.mapSize.setScalar(2048)
@@ -113,7 +113,7 @@ export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false)
   fill.position.set(11, 16, 12)
   sun.target.position.z = rearOffset / 2
   scene.add(sun, sun.target, hemi, fill)
-  const lamps = (
+  const lamps = (fixtures ?? (
     restaurant
       ? [
           [-7.45, 3.18, -5.77, 15.55, 6.84, 0xffe0ba],
@@ -141,7 +141,7 @@ export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false)
           [5.808, 3.154, 10.087, 15.259, 7.859, 0xfff5e1],
           [6.931, 3.156, -2.141, 15.149, 7.806, 0xfff7e6],
         ]
-  ).map(([x, y, z, strength, dist, color]) => {
+  )).map(([x, y, z, strength, dist, color]) => {
     const light = new T.PointLight(color, 1, dist)
     light.position.set(x, y, z)
     scene.add(light)

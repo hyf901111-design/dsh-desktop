@@ -9,9 +9,9 @@ import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 import { officeFixture } from './digital-office-fixture'
 
-const venues: VenueId[] = ['office','mcdonalds','theater']
+const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
-const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片'}
+const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
 function setup(follow = false) {
   const presence = {venue:'office' as VenueId, revision:0, allowed:venues}
@@ -86,11 +86,11 @@ it('keeps group messages, titles, unsent drafts and confirmed recipients in thei
       versions.add(state.version)
       expect(state.jobs).toEqual([])
       expect(state.savedDraft).toMatchObject({texts:[]})
-      expect(JSON.stringify(state.rows)).not.toMatch(/富凯白板|餐厅菜单|剧院排片/)
+      expect(JSON.stringify(state.rows)).not.toMatch(/富凯白板|餐厅菜单|剧院排片|馆藏索引/)
       await l.say(state.version,'仅通知，'+names[venue])
       await l.ok({action:'save-draft',version:state.version,draft:{texts:[['*',names[venue]+'草稿'],['@broadcast',names[venue]+'广播草稿']]}})
     }
-    expect(versions.size).toBe(3)
+    expect(versions.size).toBe(venues.length)
     expect((await l.call({action:'send',id:stale.id})).status).toBe(409)
     for(const restart of [false,true]){
       if(restart)l.restart()

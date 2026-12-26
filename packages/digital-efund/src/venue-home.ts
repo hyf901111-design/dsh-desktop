@@ -7,6 +7,8 @@ import dinerDay from '../assets/venues/mcdonalds-light.webp'
 import dinerNight from '../assets/venues/mcdonalds-dark.webp'
 import hallDay from '../assets/venues/theater-light.webp'
 import hallNight from '../assets/venues/theater-dark.webp'
+import libraryDay from '../assets/venues/library-light.webp'
+import libraryNight from '../assets/venues/library-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
 export type VenueArrival = { crop: (typeof framing)[Venue]; rect: DOMRect; progress: number }
@@ -14,6 +16,7 @@ const art = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
   theater: [hallDay, hallNight],
+  library: [libraryDay, libraryNight],
 }
 function glyph(path: string, stroke = 1.8) {
   return (
@@ -96,7 +99,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     attributeFilter: ['data-night', 'data-odyssey-theme'],
   })
 
-  // Keep one virtual strip with three physical slides. A card wraps around
+  // Keep one virtual strip with three slides visible. A card wraps around
   // only while fully outside the viewport, including when swiping backwards.
   function draw(at: number) {
     position = at
@@ -112,6 +115,13 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       // One label width per scene, using the model's position even mid-drag.
       tab.style.translate = d * 100 + '%'
       tab.style.setProperty('--emphasis', String(1 - weight))
+      // The opposite card is off-stage in the four-scene carousel.
+      // Exclude its invisible targets from hit-testing and navigation.
+      image.style.pointerEvents = fade ? '' : 'none'
+      for (const item of [image, tab]) {
+        if (fade) item.removeAttribute('aria-hidden')
+        else item.setAttribute('aria-hidden', 'true')
+      }
       tab.style.opacity = String(fade)
       tab.style.pointerEvents = fade ? '' : 'none'
     }

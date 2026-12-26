@@ -46,7 +46,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
-    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater') send({ venueReady: venue })
+    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
   })
   // A coalesced move and release may both reach the cross-process frame
   // before Chromium applies pointer capture in the host. Report only the
@@ -575,7 +575,7 @@ export function mountDigitalOffice(
       }
       return
     }
-    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater') {
+    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater' || data?.venueReady === 'library') {
       if (active()) {
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()

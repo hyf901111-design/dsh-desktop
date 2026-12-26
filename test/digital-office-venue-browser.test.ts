@@ -119,6 +119,8 @@ it('changes the managed roster and home positions with the live venue, leaving t
       expect(await back.isVisible()).toBe(false)
       expect(await legacy.count()).toBe(0)
       const before = [...moves]
+      if (!(await home.getByRole('button', {name:venuePlans[id].name, exact:true}).count()))
+        await home.getByRole('button', {name:'下一个场景'}).click()
       await home.getByRole('button', { name:venuePlans[id].name, exact:true }).click()
       expect(moves).toEqual(before)
       const preview = home.locator('#venue-strip img[data-selected]')
