@@ -627,6 +627,14 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
               height+=Math.min(240,natural)+margins(element);
             } else {
               height+=element.getBoundingClientRect().height+margins(element);
+              // Include the selected record's natural field rows, even
+              // when a short viewport currently allows only a few of them.
+              // The disclosure itself limits the height of very long rows.
+              if(element.matches('details[data-row-reader][open]')){
+                const fields=element.querySelector('.table-reading-row');
+                const cap=fields&&pixels(getComputedStyle(fields).getPropertyValue('--reader-cap'));
+                if(cap&&visible(fields))height+=Math.max(0,Math.min(cap,fields.scrollHeight)-fields.clientHeight);
+              }
               // A short, manually resized ranking may show a pager. Arrange
               // to the actual header and rows, independent of its clipping.
               const grid=element.shadowRoot?.querySelector('.move-grid[data-fit-rows]');

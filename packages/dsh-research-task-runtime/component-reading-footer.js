@@ -299,6 +299,10 @@ export function refineComponentReadingFooter(html){
   label.className='table-reading-key'
   const grid=child(details,'dl')
   grid.className='table-reading-row'
+  // A short table and all its fields should fit together. A percentage
+  // of the current viewport would shrink the details on every arrange.
+  const cap=254
+  grid.style.setProperty('--reader-cap',cap+'px')
   details.dataset.rowReader=''
   const updateControls=()=>{
    const selected=slices.find(s=>s.end>pane.scrollLeft+(s.end-s.start)/2)??slices.at(-1)
@@ -341,11 +345,11 @@ export function refineComponentReadingFooter(html){
    const free=space-table.offsetHeight
    if(!userSelected){
     // Never shrink the visible row set just to fit an automatic disclosure.
-    const open=!!grid.children.length&&free>=(overflow?80:116)
+    const open=!!grid.children.length&&free>=(overflow?80:92)
     if(details.open!==open)details.open=open
-    const room=Math.max(0,Math.floor(free-12))
-    grid.style.maxHeight=open?'min(40vh,'+room+'px)':''
-   }else grid.style.maxHeight='min(40vh,'+Math.max(54,Math.floor(space-minimum-2))+'px)'
+    const room=Math.max(0,Math.floor(free-1))
+    grid.style.maxHeight=open?Math.min(cap,room)+'px':''
+   }else grid.style.maxHeight=Math.min(cap,Math.max(54,Math.floor(space-minimum-2)))+'px'
    // On a resize or row change, reveal the record associated with the
    // readout below the sticky headers. Ordinary scrolling remains free
    // and the user's horizontal column group does not change.
@@ -365,7 +369,10 @@ export function refineComponentReadingFooter(html){
    label.textContent=cells[0]?.textContent??status.textContent
    for(let i=1;i<cells.length;i++){
     const pair=child(grid,'div')
-    child(pair,'dt',fields[i]?.querySelector('button')?.textContent??fields[i]?.textContent)
+    const heading=fields[i]?.querySelector('button')?.textContent??fields[i]?.textContent??''
+    const unit=/^(.+?)([（(][^()（）]{1,5}[）)])$/u.exec(heading)
+    const title=child(pair,'dt',unit?unit[1]:heading)
+    if(unit)child(title,'span',unit[2])
     child(pair,'dd',cells[i].textContent)
    }
    grid.scrollTop=0
@@ -444,10 +451,24 @@ export function refineComponentReadingFooter(html){
     body [data-row-reader]>summary:before{flex:none}
     body .table-reading-key{min-width:0;color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
     body [data-row-reader]>.terminal-table-readout{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden!important;margin:0!important;padding:0!important}
-    body .table-reading-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:6px 14px;padding:4px 6px;max-height:40vh;overflow:auto;margin:0!important}
-    body .table-reading-row>div{min-width:0}
-    body .table-reading-row :is(dt,dd){display:block;overflow-wrap:anywhere;margin:0;font-size:11px;line-height:16px;color:var(--sherlock-muted)}
-    body .table-reading-row dd{font-size:13px;line-height:19px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--sherlock-text)}
+    body .table-reading-row{
+     display:grid!important;--reader-column:132px;
+     grid-template-columns:repeat(auto-fit,minmax(min(max(var(--reader-column),calc(25% - 10px)),100%),1fr));
+     gap:0 12px;padding:0 6px;max-height:var(--reader-cap);overflow:auto;margin:0!important;
+     font-variant-numeric:tabular-nums;scroll-snap-type:y proximity
+    }
+    body .table-reading-row>div{
+     min-width:0;display:grid;grid-row:span 2;grid-template-rows:subgrid;
+     align-items:end;padding:6px 0;scroll-snap-align:start;box-shadow:0 1px var(--sherlock-border)
+    }
+    body .table-reading-row :is(dt,dd){display:block;overflow-wrap:anywhere;margin:0;font-size:11px;line-height:16px;color:var(--sherlock-muted);text-wrap:pretty}
+    body .table-reading-row dt{text-wrap:pretty}
+    body .table-reading-row dt span{display:inline-block}
+    body .table-reading-row dd{font-size:13px;line-height:19px;font-weight:550;align-self:start;color:var(--sherlock-text)}
+    @media(max-width:590px){body .table-reading-row{--reader-column:104px}}
+    @media(max-width:350px){body .table-reading-row{--reader-column:clamp(86px,40vw,128px);column-gap:10px}}
+    @media(max-width:305px){body .table-reading-row dd{font-size:12px;line-height:18px}}
+    @media(max-width:233px){body .table-reading-row{padding-inline:4px;column-gap:8px}}
    }
   </style>`
   html=html.replace('</body>',()=>tableStyles+'<script>('+installTableReader.toString()+')();</script></body>')

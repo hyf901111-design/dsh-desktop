@@ -2381,6 +2381,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           expect(report.height).toBeGreaterThanOrEqual(Math.floor(edge))
           expect(report.height).toBeLessThanOrEqual(Math.ceil(edge)+28)
         }
+        // Measure from a tall frame, apply the reported height once, and
+        // check the actual fields. The surrounding details box can fit
+        // while a viewport-relative inner scroller hides the last quote.
+        for(const w of [220,306,388,815]){
+          await page.setViewportSize({width:w,height:700})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          const height=await page.evaluate(()=>window.latestReadingSize.height)
+          await page.setViewportSize({width:w,height})
+          const details=async()=>rowReader.evaluate(el=>{
+            const list=el.querySelector('dl'),items=[...list.children]
+            const x=n=>Math.round(n.getBoundingClientRect().left)
+            return el.open&&items.length>1&&new Set(items.map(x)).size>=2&&
+              list.scrollHeight<=list.clientHeight+1&&list.scrollWidth<=list.clientWidth+1&&
+              items.at(-1).getBoundingClientRect().bottom<=innerHeight+1&&
+              items.every(pair=>pair.querySelector('dd').textContent.trim().length>0)
+          })
+          await expect.poll(details).toBe(true)
+        }
         await page.setViewportSize({width:230,height:237})
         const summary=rowReader.locator('summary')
         await expect.poll(()=>rowReader.evaluate(el=>el.open)).toBe(false)
