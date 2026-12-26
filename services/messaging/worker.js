@@ -583,7 +583,7 @@ export async function handleMessaging(request, env, ctx) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      const status = await setOfficePresence(db, user.id, venue, revision)
+      const status = await setOfficePresence(db, user.id, venue, revision, env.DIGITAL_FUKAI_ORGANIZATION_ID)
       if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
       if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
       return json({ venue, revision: revision + 1 })
@@ -593,7 +593,7 @@ export async function handleMessaging(request, env, ctx) {
       if (request.headers.get('x-ework-digital-office') === '1') {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
-        await applyOfficeDirectory(db, directory, venue)
+        await applyOfficeDirectory(db, directory, venue, env.DIGITAL_FUKAI_ORGANIZATION_ID)
       }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),

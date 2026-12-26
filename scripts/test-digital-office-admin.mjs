@@ -20,7 +20,7 @@ const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
 `},bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
   modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],
-  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},
+  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64),DIGITAL_FUKAI_ORGANIZATION_ID:'ef'},
   d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS'],
   outboundService(){throw Error('Unexpected external request')}
 }]}))
@@ -109,10 +109,13 @@ try {
     assert.equal(reply.status,status)
     return reply.json()
   }
-  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u23'])
+  const outside = (await read('u23')).digitalOffice
+  assert.deepEqual(outside.seats,[])
+  assert.deepEqual(outside.presence.allowed,['mcdonalds','theater'])
+  await move('u23','office',0,403)
   assert.equal(wire.digitalOffice.presence.venue,'office')
   assert.equal(wire.digitalOffice.presence.revision,0)
-  assert.deepEqual(wire.digitalOffice.presence.allowed.sort(),['mcdonalds','office','theater'])
+  assert.deepEqual(wire.digitalOffice.presence.allowed.toSorted(),['mcdonalds','office','theater'])
   assert.equal((await mf.dispatchFetch(presenceUrl,{method:'POST',body:'{}'})).status,401)
   assert.equal((await mf.dispatchFetch(presenceUrl)).status,405)
   await move('u0','unknown',0,400)
@@ -121,18 +124,39 @@ try {
   await move('u20','office',0,403)
   await move('u21','theater',0,403)
   assert.equal((await db.prepare('SELECT count(*) n FROM digital_office_presence').first()).n,0)
-  // A multi-organization viewer sees a union, never a transitive closure.
-  // Keep the original office-only cases below isolated from the second organization.
+  // Only E Fund assignments populate Fukai. An automatic desk from a second
+  // organization must not occupy an empty desk or displace an existing user.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
-  const both=await new EWork(transport('u0')).attach('u0')
-  assert.equal(both.agents.length,21)
-  assert.ok(both.agents.some(a=>a.id==='u23'))
-  assert.equal(new Set(both.agents.map(a=>a.id)).size,21)
-  assert.equal(new Set(both.agents.map(a=>a.floor+'/'+a.deskId)).size,21)
-  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u0','u23'])
+  const both=await read('u0')
+  assert.deepEqual(both.digitalOffice,wire.digitalOffice)
+  assert.ok(!both.contactAssistants.some(a=>a.ownerId==='u23'))
+  assert.ok(!both.contacts.some(c=>c.id==='u23'))
+  const roster=await new EWork(transport('u0')).attach('u0')
+  assert.deepEqual(roster.organizationIds,['ef'])
+  assert.deepEqual(roster.agents.map(a=>a.id).sort(),occupantIds(wire.digitalOffice))
+  assert.ok((await read('u0',false)).contactAssistants.some(a=>a.ownerId==='u23'))
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),[])
   assert.ok(!(await read('u1')).digitalOffice.seats.some(s=>s.userId==='u23'))
+  // A second organization's fixed A02 cannot enter Fukai, and its A08
+  // cannot move the dual member even when that organization uses an alias.
+  const foreign = await expect(call(otherPath))
+  const foreignSeats = foreign.members.map(m=>({memberId:m.membershipId,deskId:m.id==='u23'?'d1':'d7',floor:1}))
+  assert.equal(foreignSeats.length,2)
+  await run('INSERT INTO digital_office_settings VALUES(?,1,?,?,unixepoch())','other',foreign.currentId,
+    JSON.stringify([{...foreign.areas[0],seats:foreignSeats}]))
+  await run("UPDATE yigoutong_organizations SET name='易方达基金' WHERE id='other'")
+  const pinned = await read('u0')
+  assert.deepEqual(pinned.digitalOffice,wire.digitalOffice)
+  assert.deepEqual(pinned.organization,wire.organization)
+  assert.equal(pinned.organizations,undefined)
+  assert.ok(!pinned.contactAssistants.some(a=>a.ownerId==='u23'))
+  assert.ok(!pinned.contacts.some(c=>c.id==='u23'))
+  assert.deepEqual((await read('u23')).digitalOffice.seats,[])
+  await move('u23','office',0,403)
+  await run("UPDATE yigoutong_organizations SET name='同业' WHERE id='other'")
+  await run("DELETE FROM digital_office_settings WHERE organization_id='other'")
   await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='other' AND user_id='u0'")
-  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u23'])
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),[])
   await run("INSERT INTO yigoutong_personal_contacts VALUES('u23','u1')")
   assert.ok((await read('u23',false)).contactAssistants.some(a=>a.ownerId==='u1'))
   const isolated=await read('u23')
@@ -328,14 +352,22 @@ try {
   assert.deepEqual(afterOther.areas,beforeOther.areas)
   assert.equal((await expect(call(otherPath))).revision,1)
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',4)")
-  assert.deepEqual((await sceneRead('office','u0')).presence.allowed.sort(),['mcdonalds','office','theater'])
+  const denied=await sceneRead('office','u0')
+  assert.deepEqual(denied.presence.allowed,['mcdonalds','theater'])
+  assert.deepEqual(denied.seats,restored)
+  await move('u0','office',2,403)
+  assert.deepEqual((await sceneRead('theater','u0')).presence.allowed,['mcdonalds','theater'])
+  // Other venues still use direct shared membership. Leaving the restaurant
+  // invalidates a pending task even when both accounts belong to another group.
+  await move('u0','mcdonalds',2)
+  await move('u23','mcdonalds')
   const shared = new EWork(transport('u23'))
-  const watch = new Office(shared,await shared.attach('u23'))
+  const watch = new Office(shared,await shared.attach('u23','mcdonalds'))
   const watching = watch.snapshot()
   assert.deepEqual(watching.agents.map(a=>a.id).sort(),['u0','u23'])
   const pending = watch.draft({target:'u0',text:'仅验证收件人',mode:'same',version:watching.version}).plan
-  for(const [index,scene] of ['mcdonalds','theater','office'].entries()) {
-    await move('u0',scene,2+index)
+  for(const [index,scene] of ['theater','mcdonalds'].entries()) {
+    await move('u0',scene,3+index)
     if (!index) await assert.rejects(watch.command({action:'send',id:pending.id}),e=>e.status===409)
     const admin=await expect(call(otherPath))
     assert.equal(admin.members.find(m=>m.id==='u0').presenceVenue,scene)
@@ -350,7 +382,7 @@ try {
   }
   await watch.close()
   const write = venue=>transport('u23')(presenceUrl,{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({venue,revision:0})})
+    body:JSON.stringify({venue,revision:1})})
   const outcomes = await Promise.all([write('theater'),write('mcdonalds')])
   assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409])
   const won = outcomes[0].status===200?'theater':'mcdonalds'
@@ -362,8 +394,9 @@ try {
   assert.deepEqual(alone.organizationIds,[])
   assert.deepEqual(alone.agents.map(a=>a.id),['u23'])
   assert.ok(!occupantIds(await sceneRead(won,'u0')).includes('u23'))
-  await move('u23','office',1)
-  assert.deepEqual((await sceneRead(won,'u23')).seats,[])
-  assert.deepEqual(occupantIds(await sceneRead('office','u23')),['u23'])
+  await move('u23','office',2,403)
+  assert.deepEqual((await sceneRead('office','u23')).seats,[])
+  assert.deepEqual((await sceneRead(won,'u23')).presence.allowed,['mcdonalds','theater'])
+  assert.deepEqual(occupantIds(await sceneRead(won,'u23')),['u23'])
   console.log('共同组织、个人联系人隔离、跨组织配置、单一场景、移出组织、过期收件人和双设备并发验证通过。')
 } finally {await mf.dispose()}
