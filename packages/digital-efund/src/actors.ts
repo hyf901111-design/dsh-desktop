@@ -64,8 +64,12 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     next.add(staff)
     dining = layout
     officeChairs.visible = !dining
+    const previous = floors.visible
     floors = simulation()
-    if (last) assign(...last)
+    if (last) {
+      assign(...last)
+      if (last[3] && last[3].id === previous.meeting?.directive.id) floors.visible.continueMeeting(previous)
+    }
   }
   function discard({ rig, shadow }: Figure) {
     rig.mesh.skeleton.dispose()

@@ -65,6 +65,19 @@ export class Meeting {
     this.phase = directive.stage === 'discussion' ? 'gathering' : 'returning'
     this.next = now + 0.22
   }
+  // Rebind the turn and timers to the same roster on the new floor. Each
+  // floor has its own simulation clock, and heard replies must not replay.
+  inVenue(people: Worker[], clockOffset: number) {
+    const next = new Meeting(people, this.directive, 0)
+    next.phase = this.phase
+    next.next = this.next + clockOffset
+    next.gathered = this.gathered + clockOffset
+    next.leave = this.leave + clockOffset
+    next.utterance = this.utterance + clockOffset
+    next.heard = new Set(this.heard)
+    next.turn = this.turn && people[this.turn.index]
+    return next
+  }
   private gather(move: Move) {
     // A newly joined colleague on a refreshed floor was not a recipient.
     // Clear their seat without attributing any speech to them.

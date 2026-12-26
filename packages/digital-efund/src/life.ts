@@ -1,4 +1,4 @@
-import { distance, officePlan, windowSeats, type Place, type Point } from './layout'
+import { distance, inRoom, officePlan, windowSeats, type Place, type Point } from './layout'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -175,6 +175,32 @@ export class OfficeLife {
     } else if (directive.stage === 'work' || directive.stage === 'discussion') {
       this.meeting = new Meeting(this.workers, directive, this.time)
     }
+  }
+  // Both venues share the exact discussion seats. Keep those who have
+  // arrived, but never carry a path through a different set of obstacles.
+  continueMeeting(previous: OfficeLife) {
+    const prior = previous.meeting
+    if (!prior || previous === this || previous.workers.length !== this.workers.length) return
+    if (prior.phase === 'complete' && !this.meeting) return
+    const active = this.meeting?.directive
+    if (active && (active.id !== prior.directive.id || active.revision !== prior.directive.revision)) return
+    this.workers.forEach((worker, i) => {
+      const before = previous.workers[i]!
+      const seated = !before.journey && inRoom(before.place) && prior.directive.attending.includes(i)
+      worker.journey = undefined
+      worker.place = seated ? before.place : worker.desk
+      worker.pose = settle(worker.place, 1, worker.place.yaw)
+      worker.countdown = before.countdown
+      worker.talking = before.talking
+      worker.speechStart = before.speechStart
+      worker.emphasis = before.emphasis
+      worker.attention = before.attention
+      worker.listenerStart = before.listenerStart
+      worker.listeningAngle = before.listeningAngle
+      worker.lastFrame = before.lastFrame
+      worker.conversing = false
+    })
+    this.meeting = prior.inVenue(this.workers, this.time - previous.time)
   }
   private chance() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0

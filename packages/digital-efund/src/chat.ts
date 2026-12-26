@@ -7,7 +7,7 @@ import { quickPicker } from './quick-picker'
 import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
-import { meetingZone } from './venue-switch'
+import { inRestaurant, meetingZone } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
 import { capacity, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
@@ -484,14 +484,14 @@ export function mountChat(
       html = '',
       tools = ''
     if (!state) {
-      title = '办公室预览'
+      title = inRestaurant() ? '门店预览' : '办公室预览'
       html = desktop
         ? '<p>使用当前 EWork 账号连接主智能体。</p>' + button('login', '重新连接', 'primary')
         : hosted
           ? `<p>连接 EWork，查看易方达主智能体并开始对话。</p>${button('login', '连接 EWork', 'primary')}`
           : `<p>当前为离线预览。对话和协作需要本机服务。</p><a href="${local}" target="_blank" rel="noopener noreferrer">打开独立协作版 ↗</a>`
     } else if (view === 'list') {
-      title = handoff ? '选择复核人' : desktop ? '办公室成员' : esc(state.organization) + ' · ' + count + ' 位主智能体'
+      title = handoff ? '选择复核人' : desktop ? (inRestaurant() ? '门店成员' : '办公室成员') : esc(state.organization) + ' · ' + count + ' 位主智能体'
       tools = desktop ? '' : button('refresh', '刷新')
       const members = state.agents
         .map(
@@ -574,7 +574,7 @@ export function mountChat(
           : '使用你的主智能体设定。'
       const disclosure = delegated
         ? '指令仅交给自己的分身，不朗读。分身会用自己的话回应。'
-        : notice ? '仅记入本次办公室会话，不请求回复，不消耗模型额度。'
+        : notice ? '仅记入本次会话，不请求回复，不消耗模型额度。'
         : (broadcast ? (group ? '只请下列成员执行。' : '只请这位同事回应。') : '') +
             scope + '使用你的模型额度。' + (large ? '分批发送，每分钟最多 18 次。' : '')
       const label = delegated ? '交给分身' : notice ? '发布通知' : meeting ? '开会并共享要点' :

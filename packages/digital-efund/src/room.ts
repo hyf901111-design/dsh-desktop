@@ -5,6 +5,7 @@ import type { makeStaff } from './actors'
 import { waitingForCompany, type FloorProgress } from './meeting'
 import { chatTurn, changedReport, discussion, done, noDiscussion, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
+import { inRestaurant } from './venue-switch'
 import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
 import type { mountChat } from './chat'
@@ -391,7 +392,8 @@ export class Room {
     if (current && current.phase === 'gathering')
       return floor + '集合中  ' + current.present.length + ' / ' + current.total
     if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
-    if (current?.phase === 'returning') return floor + '回工位  ' + current.seated.length + ' / ' + current.total
+    if (current?.phase === 'returning')
+      return floor + (inRestaurant() ? '回餐位  ' : '回工位  ') + current.seated.length + ' / ' + current.total
     return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
   }
   private activeSpeaker() {
