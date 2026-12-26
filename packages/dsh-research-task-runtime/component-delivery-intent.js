@@ -237,10 +237,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   const researchSetup=scope==='research'&&request.length<1800&&
     !/(?:现有|已有|当前|之前|刚才|原有|上一个|上一张|[这那][张块个](?:的)?(?:研究)?(?:看板|仪表盘|工作台|组件|卡片|图表|画布|页面)|选中|如何|怎样|怎么|为什么|能否|是否可以|可不可以|能不能|请问|例如|例子|举例|教程|步骤|原话|假如|假设|转述|示例|代码|修复|检查|修改|导出|截图|复制|移动|智能容器|手动容器|(?:不|不用|不要|禁止|别|取消)(?:再|立即|现在)?(?:执行|操作|放|摆|建|做|搭)|暂不处理|仅供|“|”|「|」|")/u.test(request)&&
     !authoredClauses.some(creationDenied)
+  // A ranked data question may be one part of an imperative tracking brief.
+  // Ignore only its punctuation, not questions about the UI or whether the
+  // assistant should do anything. Keep both cadence and output compulsory.
+  const monitoring=researchSetup&&request.replace(/(?:哪(?:一?[个只项家支种]|些)|谁)[\p{L}\d %]{0,18}最(?:多|少|高|低|早|晚|快|慢|大|小|活跃)[？?]/gu,match=>match.slice(0,-1))
   const trackingDisplay=researchSetup&&
-    /(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]|\d+)?\s*(?:分钟|小时|天|日|周|月)|定期)(?:自动)?(?:更新|刷新)/u.test(request)&&
-    /(?:显示|展示|分组|排序|列出|画出|标出|标注|呈现|对照|可视化|矩阵|图表|折线|柱状|公[用共]的?零点)/u.test(request)&&
-    !/(?:[？?]|吗(?:[。！!\s]|$)|(?:不|别|不要|无需|禁止|取消|停止|先不)(?:自动)?(?:更新|刷新|跟踪|盯|监测|追踪))/u.test(request)
+    /(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]|\d+)?\s*(?:分钟|小时|天|日|周|月)|定期|(?:收市|收盘|盘)(?:之)?后)(?:自动|定时)?(?:更新|刷新)/u.test(request)&&
+    /(?:显示|展示|分组|排序|列出|画出|标出|标注|呈现|对照|可视化|矩阵|图表|折线|柱状|公[用共]的?零点|同一行(?:里)?(?:放|看|比较)|并排(?:放|看|比较))/u.test(request)&&
+    !/(?:[？?]|[吗呢](?:[。！!\s]|$)|是不是|有没有|是否|为何|如果|转述|只(?:是问|查|读|看|答|回答|修改)|仅(?:问|查|查看|回答)|原来的|既有|做过|现成|原先|不要操作|不执行|别动|已经|失败|出错|无法|坏了|取消|停止|禁止|暂不|先不)/u.test(monitoring)&&
+    !/(?:不|别|不要|无需|不必|不用|不需要)(?:再|在)?(?:每个交易日|交易日|收盘后|收市后|盘后|每(?:隔)?\s*(?:[一二两三四五六七八九十半]|\d+)?\s*(?:分钟|小时|天|日|周|月))?(?:定时|自动)?(?:更新|刷新|跟踪|盯|监测|追踪)/u.test(request)
   // In the research composer an explicitly requested *new* page can be
   // named by its subject instead of the word "dashboard". Keep this local
   // to the surface and don't rewrite the request the planner receives.
@@ -304,7 +309,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const setup=researchSetup&&request.trimStart().startsWith(clause.trimStart())&&
       !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
         /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
-        trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用)\s*)*研究(?:工作台|看板|仪表盘)(?:请)?(?:帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
+        trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用|在)\s*)*研究(?:工作台|看板|仪表盘)\s*(?:请)?(?:[上里中内](?:帮我|给我|替我)?|帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
     const accepted=(create||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)

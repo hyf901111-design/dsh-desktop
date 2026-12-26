@@ -58,6 +58,28 @@ it('distinguishes placing a research board and setting up a live monitor from re
  }
 })
 
+it('routes an addressed monitor with a ranked question, a row layout and a real update time',()=>{
+ const request="研究看板上盯一下场内 ETF，510500、588000 和 512880，最近交易日哪只成交金额最高？同一行放涨跌幅和收盘价。收市后更新，不用实时盯。"
+ const forecast='请在研究工作台里跟踪宁波和杭州的天气。每小时刷新，同一行显示气温、风速和降水。'
+ const releases='研究看板上帮我盯一下铁路软件发布。哪个项目发布最晚？列出最近版本，每天更新。'
+ for(const parse of [classify,renderer]){
+  for(const raw of [request,forecast,releases,request.replace('收市后更新','每个交易日收盘后自动刷新')]){
+   expect(parse(raw,'research')?.kind,raw).toBe('workbench')
+   expect(parse(raw,'creation'),raw).toBeFalsy()
+  }
+  for(const raw of [
+   request.replace('研究看板上','现有研究看板上'),request.replace('盯一下','只查一下'),
+   request.replace('哪只成交金额最高？','能这样盯吗？'),request.replace('收市后更新','先看一次'),
+   request.replace('收市后更新','不要收市后更新'),request.replace('同一行放','想了解一下'),
+   request+'别建新卡。',request+'只回答，不要操作。',request+'只修改原来的组件。',
+   request+'只查一下。',request+'怎么实现？',request+'请在现有卡片上修改。',
+   '如果'+request,request+'先别动。',forecast.replace('跟踪','查看'),forecast+'不用每隔三小时刷新。',forecast+'只用现成的卡片。',forecast+'我只是问问。',
+   '研究看板上盯一下为什么发布失败，列出原因，每天更新。',
+   releases.replace('哪个项目发布最晚？','哪个页面坏了？')
+  ])expect(parse(raw,'research'),raw).toBeFalsy()
+ }
+})
+
 it('requires a dated interactive study addressed to the research app, not just a question or a recurring interest',()=>{
  const history='请在研究区里复盘东亚港口，比较 2010—2020 年吞吐量，能按经济体切换年份看原始读数。'
  const live='我想在研究应用里每周看一眼人民币汇率。可以在图中点选日期核对原始值，数据发布后自动刷新。'
