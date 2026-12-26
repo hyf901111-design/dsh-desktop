@@ -3079,6 +3079,61 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_HOURLY_ROLL)('restores the selected hour and edited thresholds after the forecast window actually advances',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const [before,after]=JSON.parse(process.env.EWORK_VERIFY_HOURLY_ROLL).map(file=>{
+      const model=readTemplateModel(JSON.parse(readFileSync(file,'utf8')))
+      const {data,reading}=model
+      return {data,reading,output:composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)}
+    })
+    expect(after.data.rows[0][0]>before.data.rows[0][0]).toBe(true)
+    expect(after.reading).toEqual(before.reading)
+    const stamps=data=>data.rows.map(r=>r[0])
+    const next=stamps(after.data)
+    const prior=stamps(before.data)
+    const common=prior.filter(t=>next.includes(t)).at(-2)
+    expect(common).toBeTruthy()
+    const saved=new Map()
+    const state=host=>host.evaluate(n=>JSON.parse(n.dataset.workbenchChartView))
+    await verify(before,async(f,data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      await control('band-weekend').click()
+      const low=control('band-low'),newLow=String(Number(await low.inputValue())-1)
+      await low.fill(newLow)
+      await low.press('Enter')
+      await control('date').selectOption(String(prior.indexOf(common)))
+      const selection=await state(host)
+      expect(selection.t).toBe(common)
+      expect(selection.q.weatherPair.weekendsOnly).toBe(false)
+      await control('latest').click()
+      const start=await state(host)
+      expect(start.t).toBe('')
+      saved.set(width,{selection,start,newLow})
+    })
+    await verify(after,async(f,data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const restore=detail=>host.evaluate((el,state)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail:state})),detail)
+      const {selection,start,newLow}=saved.get(width)
+      for(const [view,tick] of [[start,next[0]],[selection,common]]){
+        await restore(view)
+        expect(await control('date').inputValue()).toBe(String(next.indexOf(tick)))
+        expect(await control('band-low').inputValue()).toBe(newLow)
+        expect(await control('band-weekend').getAttribute('aria-pressed')).toBe('false')
+        const row=data.rows[next.indexOf(tick)]
+        expect(await host.locator('.band-place b').allTextContents()).toEqual([row[2],row[4]].map(v=>v+' °C'))
+        expect((await state(host)).q).toEqual(view.q)
+        const rules=view.q.rows
+        const floor=rules.find(r=>r.op==='gte').b,cap=rules.find(r=>r.op==='lte').b
+        const count=data.rows.filter(([,p1,a,p2,b])=>!p1&&!p2&&[a,b].every(v=>Number.isFinite(v)&&floor<=v&&v<=cap)).length
+        const groups=await host.locator('.band-buckets button .points').allTextContents()
+        expect(groups.reduce((n,s)=>n+parseInt(s),0)).toBe(count)
+        expect(await host.locator('.instrument-time').textContent()).toBe(data.asOf)
+      }
+    })
+  },40000)
+
   it('checks both urban forecasts on the same clock and edits one common temperature band',async()=>{
     const text='我在上海和杭州之间选周末跑步的时间，帮我搭个以后也能看的研究看板。接 MET Norway 对照两个市中心未来 48 小时的天气，哪几个连续时段两边下一小时降水都是 0 毫米，气温都在 3 至 12 度？能自己调整温度条件，时间统一按北京时间。'
     const {views,note}=planningBindings(text)
