@@ -180,13 +180,14 @@ export const currentCapacity = (job) => capacityTurns(job).at(-1)
 // without new instructions leaves the existing clock range intact.
 export function contributionTurns(job) {
   const notices = noticeTurns(job)
+  const agendas = agendaTurns(job)
   let window
   return capacityTurns(job).map((capacity, index) => {
     const text = index ? job.interventions[index - 1].text?.trim() : job.text
     if (text) window = eventWindow({ text })
     const end = job.source && job.mode === 'same' && !job.context && job.intent !== 'delegate' && text
       ? meetingEnd(text) : undefined
-    return { capacity, window, notice: notices[index], end }
+    return { capacity, window, agenda: agendas[index], notice: notices[index], end }
   })
 }
 
@@ -302,11 +303,39 @@ export function specifiedAgenda(input) {
     return { name, ...clockRange(from, end) }
   })
   if (end > 1440 || (total && end - start !== Number(total[1]))) return
-  const calculation = '整场时间 ' + clockRange(start, end).display + '。' +
+  const span = clockRange(start, end)
+  const calculation = '整场时间 ' + span.display + '。' +
     parts.map(p => p.name + ' ' + p.display).join('，') +
     '。合计 ' + (end - start) + ' 分钟。仅用这些时段，不能额外分配时间。'
-  return { start, end, parts, calculation }
+  return { ...span, parts, calculation }
 }
+
+// A change of assignments alone preserves the plan. For duration edits
+// require an explicit start and a full replacement of the same ordered list.
+// A partial update must never turn the previous timings into current facts.
+function agendaTurns(job) {
+  const plans = [specifiedAgenda(job.text)]
+  for (const change of job.interventions ?? []) {
+    const text = change.text?.trim().normalize('NFKC')
+    const previous = plans.at(-1)
+    if (!text) {
+      plans.push(previous)
+      continue
+    }
+    if (!/(?:改为|改成|调整为)\s*\d{1,3}\s*分钟/.test(text)) {
+      plans.push(specifiedAgenda(text))
+      continue
+    }
+    const restated = text
+      .replace(/(?:也)?(?:改为|改成|调整为)(?=\s*[1-9]\d{0,2}\s*分钟)/g, '')
+      .replace(/按(?:照)?新时长/g, '')
+    const edited = previous && specifiedAgenda(restated)
+    plans.push(edited && edited.parts.length === previous.parts.length &&
+      edited.parts.every((part, i) => part.name === previous.parts[i].name) ? edited : undefined)
+  }
+  return plans
+}
+export const currentAgenda = (job) => agendaTurns(job).at(-1)
 
 // A clock range for the whole event contains the reserved segment. Do not
 // infer a start time from a deadline or carry old times past an amendment.
