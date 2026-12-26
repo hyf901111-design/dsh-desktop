@@ -62,3 +62,101 @@ it.runIf(receipt)('reattaches the validated view only to its exact original tabl
   await runtime.dispose()
  }
 })
+
+// Use actual public source workbench receipts and the corresponding jobs.
+// Reopen the plan store with a fresh task store, as after history eviction.
+// The renderer must not relaunch a model or a network request on a read.
+const publicReceipts=process.env.EWORK_VERIFY_PUBLIC_RECEIPTS
+it.runIf(publicReceipts)('keeps delivered public readings across task eviction and restricts retries to the original node',async()=>{
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises')
+ const {join}=await import('node:path')
+ const {tmpdir}=await import('node:os')
+ const {JsonResearchTaskStorage}=require('../packages/dsh-research-task-runtime/index.js')
+ const {registerWorkbench}=require('../packages/dsh-research-task-runtime/workbench.js')
+ const {retainPublicResults,savedPublicResult}=require('../packages/dsh-research-task-runtime/workbench-public-retention.js')
+ const {plans,tasks,expired}=JSON.parse(readFileSync(publicReceipts,'utf8'))
+ const ids=new Set(expired)
+ expect(ids.size).toBeGreaterThan(0)
+ expect(tasks.length).toBeGreaterThan(0)
+ expect(plans.every(p=>p.dataMode!=='simulated'&&!p.canvasSessionId)).toBe(true)
+ const expected=new Map(tasks.map(t=>[t.taskId,t]))
+ const dir=await mkdtemp(join(tmpdir(),'workbench-reopen-'))
+ const filePath=join(dir,'plans.json')
+ const forbidden=()=>{throw Error('Reading a saved panel must not generate new content')}
+ const open=async storage=>{
+  const runtime=new ResearchTaskRuntime({adapter:{start:forbidden},storage,publicDataClient:{query:forbidden}})
+  await runtime.restore()
+  let route
+  const stop=await registerWorkbench({tools:{register:()=>()=>{}},webServer:{register:r=>{route=r;return ()=>{}}}},
+    runtime,{filePath,isTrustedRequest:()=>true,readJsonBody:r=>r.body})
+  const request=async body=>{
+   let output
+   await route.handler({method:'POST',body},{writeHead:code=>expect(code).toBe(200),end:s=>{output=JSON.parse(s)}})
+   return output
+  }
+  return {runtime,request,dispose:async()=>{await stop();await runtime.dispose()}}
+ }
+ try{
+  await writeFile(filePath,JSON.stringify(plans),{mode:0o600})
+  const prior=new JsonResearchTaskStorage(join(dir,'prior.json'))
+  await prior.save({version:1,tasks})
+  const previous=await open(prior)
+  try{expect(previous.runtime.tasks.size).toBe(tasks.length)}finally{await previous.dispose()}
+  const saved=JSON.parse(readFileSync(filePath,'utf8'))
+  let checked=0,retried=0,delivered=0
+  const fresh=await open(new JsonResearchTaskStorage(join(dir,'after.json')))
+  try{
+   expect(fresh.runtime.tasks.size).toBe(0)
+   for(const plan of saved){
+    const parentSessionId=plan.parentSessionId
+    const {plans:offered}=await fresh.request({parentSessionId})
+    const offer=offered.find(p=>p.id===plan.id)
+    if(plan.applied)expect(offer).toBeUndefined()
+    else{
+     expect(offer).toBeDefined()
+     expect(offer).not.toHaveProperty('publicResults')
+    }
+    for(const panel of plan.panels){
+     const job=expected.get(panel.taskId)
+     if(!job)continue
+     const restored=savedPublicResult(plan,panel)
+     const original=readTemplateModel(JSON.parse(job.finalOutput))
+     expect(readTemplateModel(JSON.parse(restored.preparedOutput))).toEqual(original)
+     expect(plan.publicResults[panel.nodeId].model).not.toHaveProperty('html')
+     expect(restored.preparedDelivery?.deliveryStatus).toBe(job.deliveryStatus)
+     if(offer){
+      const card=offer.panels.find(p=>p.nodeId===panel.nodeId)
+      expect(card.preparedOutput).toBe(restored.preparedOutput)
+      expect(card.error).toBeUndefined()
+      delivered++
+     }
+     // Even another valid node, plan or real instruction is not a match.
+     const other=plans.find(p=>p.id!==plan.id&&p.parentSessionId!==parentSessionId)
+     expect(savedPublicResult({...plan,parentSessionId:other.parentSessionId},panel)).toBeUndefined()
+     expect(savedPublicResult(plan,{...panel,prompt:other.originalRequest})).toBeUndefined()
+     expect(savedPublicResult(plan,{...panel,taskId:other.panels[0].taskId})).toBeUndefined()
+     checked++
+    }
+    if(!plan.applied&&plan.panels.some(p=>ids.has(p.nodeId))){
+     await fresh.request({parentSessionId,acknowledged:[plan.id]})
+    }
+    for(const panel of plan.panels.filter(p=>ids.has(p.nodeId))){
+     const retry=fresh.runtime.expiredPublicRequest
+     const r=retry(parentSessionId,panel.nodeId,panel.prompt)
+     expect(r.publicData).toEqual(panel.publicData)
+     expect(r.publicDataPrompt).toBe(panel.prompt)
+     const other=plans.find(p=>p.id!==plan.id&&p.parentSessionId!==parentSessionId)
+     expect(retry(other.parentSessionId,panel.nodeId,panel.prompt)).toBeUndefined()
+     expect(retry(parentSessionId,panel.nodeId,other.originalRequest)).toBeUndefined()
+     expect(retry(parentSessionId,other.panels[0].nodeId,panel.prompt)).toBeUndefined()
+     retried++
+    }
+   }
+   expect(checked).toBe(tasks.length)
+   expect(delivered).toBeGreaterThan(0)
+   expect(retried).toBe(ids.size)
+   expect(fresh.runtime.tasks.size).toBe(0)
+   expect(retainPublicResults(saved,expected)).toBe(false)
+  }finally{await fresh.dispose()}
+ }finally{await rm(dir,{recursive:true,force:true})}
+},60000)

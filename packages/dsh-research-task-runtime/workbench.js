@@ -41,6 +41,7 @@ import {LIVE_WORKBENCH_PRESETS} from './live-workbench-presets.js';
 import {generateSimulatedPanel} from './simulated-workbench-generator.js';
 import {marketVariant} from './workbench-design-contract.js';
 import { PUBLIC_DATA_PROFILES } from './workbench-public-data.js';
+import {expiredPublicRequest,retainPublicResults,savedPublicResult} from './workbench-public-retention.js';
 import {DATASET_HIERARCHY_SCHEMA,DATASET_VIEW_GUIDANCE,DATASET_VIEW_SCHEMA,WORKBENCH_DATASETS_SCHEMA,assertWorkbenchViewSources} from './dataset-view-contract.js';
 import {acquireFundComparison,fundComparisonArtifacts,fundComparisonCount,fundComparisonReader,includeFundComparisonOverview,prepareFundComparisonPanel} from './workbench-fund-comparison.js';
 export {validateWorkbench, layoutWorkbench, PANEL_SIZES} from './workbench-plan.js';
@@ -85,6 +86,9 @@ function panelForCanvas(plan, {artifact, ...panel}, runtime) {
         }
     } else if (!runtime.tasks || runtime.tasks.has(panel.taskId)) {
         return panel;
+    } else {
+        const retained=savedPublicResult(plan,panel);
+        if(retained)return {...panel,...retained};
     }
     const {taskId, ...expired} = panel;
     return {...expired, error:'组件任务记录已过期，请重试。'};
@@ -103,8 +107,9 @@ export function recoverableWorkbench(plans, sessionId, tasks, now=Date.now()) {
     const ids=new Set();
     for(const panel of plan.panels){
         const task=tasks?.get(panel.taskId);
-        if(!task||task.parentSessionId!==sessionId||task.canvasNodeId!==panel.nodeId||
-            task.state!=='completed'||!task.finalOutput||ids.has(panel.nodeId))return;
+        if(ids.has(panel.nodeId))return;
+        if(task ? task.parentSessionId!==sessionId||task.canvasNodeId!==panel.nodeId||
+            task.state!=='completed'||!task.finalOutput : !savedPublicResult(plan,panel))return;
         ids.add(panel.nodeId);
     }
     return plan;
@@ -321,6 +326,24 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         await writeFile(tmp, JSON.stringify(plans), 'utf8');
         await rename(tmp, filePath);
     };
+    // Coalesce concurrent completions behind the same serialized plan
+    // write. Do not delay the first paint on a second disk receipt.
+    let retaining=false;
+    const retain = () => {
+        if(retaining)return;
+        retaining=true;
+        const pending=chain.then(async()=>{
+            retaining=false;
+            if(retainPublicResults(plans,runtime.tasks))await persist();
+        });
+        chain=pending.catch(()=>{});
+    };
+    const publicRetry = (sessionId,nodeId,requirement) =>
+        expiredPublicRequest(plans,runtime.tasks,sessionId,nodeId,requirement);
+    runtime.retainPublicResults=retain;
+    runtime.expiredPublicRequest=publicRetry;
+    // Cover retained terminal jobs from releases before this field existed.
+    retain();
     const create = (args, exec, planningSession = exec.agent?.session) => {
         args = normalizePanelNotes(useArtifactPanelTitles(args));
         const pairedSource=Array.isArray(args.panels)&&args.panels.length===2&&args.tabs===undefined&&
@@ -959,5 +982,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 send(400, { error: '工作台读取失败' });
             }
         } });
-    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; if (runtime.workbenchTaskForCanvas === workbenchTaskForCanvas) delete runtime.workbenchTaskForCanvas; await chain; };
+    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; if (runtime.workbenchTaskForCanvas === workbenchTaskForCanvas) delete runtime.workbenchTaskForCanvas;
+        if(runtime.retainPublicResults===retain) delete runtime.retainPublicResults;
+        if(runtime.expiredPublicRequest===publicRetry) delete runtime.expiredPublicRequest;
+        await chain; };
 }

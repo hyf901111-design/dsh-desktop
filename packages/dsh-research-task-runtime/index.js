@@ -1437,7 +1437,8 @@ export class ResearchTaskRuntime {
     if (request.kind === 'container') {
       const original = [...this.tasks.values()].reverse().find(task => task.publicData && terminalState(task.state) &&
         task.parentSessionId === request.parentSessionId && task.canvasNodeId === request.canvasNodeId &&
-        [task.prompt, task.publicDataPrompt].includes(sourceRetryPrompt(request.prompt)))
+        [task.prompt, task.publicDataPrompt].includes(sourceRetryPrompt(request.prompt))) ??
+        (!hostContext && this.expiredPublicRequest?.(request.parentSessionId,request.canvasNodeId,sourceRetryPrompt(request.prompt)))
       if (original) {
         const scope=[original.title,original.publicDataPrompt,original.prompt].filter(Boolean).join('\n')
         const requirement = publicDataNewsTaskRequirement(original.publicData, original.type,scope)
@@ -1669,6 +1670,7 @@ export class ResearchTaskRuntime {
       const partial = result.partial ?? journalCoverageIssue(task, result.data)
       const delivery = partial ? partialDelivery('incomplete-scope', partial) : {}
       await this.finish(task, 'completed', { finalOutput: result.output, ...delivery })
+      this.retainPublicResults?.()
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return
       await this.finish(task, 'failed', { error: publicProgressText(error.message) || '免费来源暂不可用，请重试。' })
