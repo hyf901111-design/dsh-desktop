@@ -82,7 +82,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         for(const xs of rightEdges)for(const [i,x]of xs.entries())expect(Math.abs(x-rightEdges[0][i])).toBeLessThan(1)
         await rows.last().click()
         const detail=host.locator('.field-receipt')
-        expect(await detail.textContent()).toContain(data.rows.at(-1).at(-1))
+        expect(await detail.locator('dd').allTextContents()).toEqual(data.rows.at(-1).slice(1).map(String))
+        const fields=await detail.evaluate(dl=>{
+          const cells=[...dl.children].map(el=>el.getBoundingClientRect())
+          const edges=cells.filter(c=>c.top===cells[0].top)
+          return {
+            columns:edges.length,
+            gaps:edges.slice(1).map((c,i)=>c.left-edges[i].right),
+            overflow:[...dl.querySelectorAll('dd,dt')].some(v=>v.scrollWidth>v.clientWidth+1),
+            inline:[...dl.children].every(c=>Math.abs(c.firstElementChild.getBoundingClientRect().top-c.lastElementChild.getBoundingClientRect().top)<4)
+          }
+        })
+        const columns=w>=900?6:w>=410?3:2
+        expect(fields.columns).toBe(columns)
+        expect(fields.overflow).toBe(false)
+        expect(fields.gaps.every(x=>Math.abs(x-1)<.51)).toBe(true)
+        expect(fields.inline).toBe(w===730)
         await expect.poll(()=>grid.evaluate(scroll=>{
           const rect=s=>scroll.querySelector(s).getBoundingClientRect()
           return scroll.scrollWidth<=scroll.clientWidth+1&&scroll.getBoundingClientRect().top>=0&&
