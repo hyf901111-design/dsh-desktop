@@ -63,7 +63,16 @@ it('projects only local media inside the installed sandbox, seats the owner and 
         ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageShell })
         : (errors.push('unexpected request'), r.abort()),
     )
-    await tab.exposeFunction('officeRequest', (data: object) => f.request(data))
+    await tab.exposeFunction('officeRequest', async (data: object) => {
+      const reply = await f.request(data)
+      const agents = reply.body.agents
+      if (!Array.isArray(agents)) return reply
+      // The owner's assigned floor differs from both the current view
+      // and the floor that an index-based roster would have predicted.
+      const colleague = agents.find((agent) => !agent.mine)
+      const people = agents.map((agent) => ({ ...agent, floor: agent === colleague ? 1 : 3 }))
+      return { ...reply, body: { ...reply.body, agents: people } }
+    })
     await tab.goto('http://localhost/')
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
     await tab.evaluate((pages: unknown) => {
@@ -95,9 +104,15 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       await side.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),
     ).not.toContain('media-src blob:')
     await shots('house')
+    await scene.locator('#recipient').click()
+    const level = scene.locator('#quick-area select')
+    expect(await level.inputValue()).toBe('3')
+    await level.selectOption('1')
+    await scene.locator('#my-ticket').waitFor({ state: 'hidden' })
     await scene.locator('#chairs').click()
-    expect(await scene.locator('[data-seat]:disabled').count()).toBe(3)
-    expect(await scene.locator('[data-seat]:enabled').count()).toBe(51)
+    await scene.locator('#my-ticket').waitFor()
+    expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
+    expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })

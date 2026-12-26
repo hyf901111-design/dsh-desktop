@@ -1386,9 +1386,9 @@ export function mountChat(
     locate,
     showOwner() {
       if (!state) return
-      const index=state.agents.findIndex(p=>p.mine)
-      if(index<0)return
-      page = Math.floor(index / capacity)
+      const index = state.agents.findIndex((p) => p.mine)
+      if (index < 0) return
+      floor = floorOf(state.agents, index)
       updateStage()
     },
     showTeam() {
