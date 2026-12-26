@@ -1,4 +1,5 @@
-import { distance, officePlan, windowSeats, type Place, type Point } from './layout'
+import { distance, inRoom, officePlan, windowSeats, type Place, type Point } from './layout'
+import { landing, theaterPlan } from './theater-plan'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -113,6 +114,7 @@ export class Worker {
   lastFrame = 0
   greetAt = -Infinity
   emphasis = 0
+  tabletBlend = 0
   talking = false
   speechStart = 0
   listenerStart = 0
@@ -142,11 +144,15 @@ export class Worker {
     this.phase = 0.67 * index + this.energy * 6
     this.speed = 0.981 + 0.187 * this.energy
     this.countdown =
-      this.place.kind === 'work'
-        ? 92 + ((index * 41) % 145) + this.energy * 56
-        : this.place.kind === 'welcome'
-          ? 270 + this.energy * 120
-          : 26 + ((index * 21) % 51) + this.energy * 36
+      this.place.activity === 'order'
+        ? 13 + this.energy * 12
+        : this.place.activity === 'pickup'
+          ? 26 + this.energy * 21
+          : this.place.kind === 'work'
+            ? 92 + ((index * 41) % 145) + this.energy * 56
+            : this.place.kind === 'welcome'
+              ? 270 + this.energy * 120
+              : 26 + ((index * 21) % 51) + this.energy * 36
   }
   get destination() {
     return this.journey?.to ?? this.place
@@ -173,6 +179,62 @@ export class OfficeLife {
       this.meeting = new Meeting(this.workers, directive, this.time)
     }
   }
+  viewer?: Worker
+  // The local owner enters on the landing. Only that worker can request a
+  // seat. A refresh of the same roster must not reset a trip in progress.
+  enterTheater(index: number) {
+    if (this.plan !== theaterPlan || this.viewer || index < 0) return
+    const owner = this.workers[index]
+    if (!owner) return
+    this.viewer = owner
+    owner.place = landing
+    owner.pose = settle(landing, 1, landing.yaw)
+  }
+  takeSeat(seat: Place) {
+    const owner = this.viewer
+    if (!owner || owner.journey || this.plan.byId.get(seat.id) !== seat || !seat.seat) return false
+    return owner.place === seat || this.tryTo(owner, seat)
+  }
+  // Only the office and restaurant share discussion seats. Each theater
+  // spectator joins from their chosen seat, never a conference coordinate.
+  continueMeeting(previous: OfficeLife) {
+    const prior = previous.meeting
+    if (!prior || previous === this || previous.workers.length !== this.workers.length) return
+    if (prior.phase === 'complete' && !this.meeting) return
+    const active = this.meeting?.directive
+    if (active && (active.id !== prior.directive.id || active.revision !== prior.directive.revision)) return
+    const next = prior.inVenue(this.workers, this.time - previous.time)
+    this.meeting = next
+    if (this.plan === theaterPlan) return
+    if (previous.plan === theaterPlan) {
+      // Rejoin the old table, including anyone who was still on their way.
+      if (
+        next.phase === 'meeting' &&
+        this.workers.some((w) => next.directive.attending.includes(w.index) && (w.journey || !inRoom(w.place)))
+      ) next.phase = 'gathering'
+      if (
+        (next.phase === 'working' || next.phase === 'complete') &&
+        this.workers.some((w) => w.journey || w.place !== w.desk)
+      ) next.phase = 'returning'
+      return
+    }
+    this.workers.forEach((worker, i) => {
+      const before = previous.workers[i]!
+      const seated = !before.journey && inRoom(before.place) && prior.directive.attending.includes(i)
+      worker.journey = undefined
+      worker.place = seated ? before.place : worker.desk
+      worker.pose = settle(worker.place, 1, worker.place.yaw)
+      worker.countdown = before.countdown
+      worker.talking = before.talking
+      worker.speechStart = before.speechStart
+      worker.emphasis = before.emphasis
+      worker.attention = before.attention
+      worker.listenerStart = before.listenerStart
+      worker.listeningAngle = before.listeningAngle
+      worker.lastFrame = before.lastFrame
+      worker.conversing = false
+    })
+  }
   private chance() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
@@ -188,7 +250,8 @@ export class OfficeLife {
       .filter((place) => distance(actor.place.door, place) > 0.7 && distance(p.door, place) > 0.7)
     const route = findPath(actor.place, p, idle, this.plan)
     if (!route) return false
-    const trip = new Journey(actor.place, p, route, actor.speed * (called ? 1.114 : 1), actor)
+    const speed = this.plan === theaterPlan ? 1.355 : actor.speed * (called ? 1.114 : 1)
+    const trip = new Journey(actor.place, p, route, speed, actor)
     let end = trip.duration - trip.time
     for (const other of others) if (other.journey) end = Math.max(end, other.journey.duration - other.journey.time)
     for (let t = 0; t < end + 0.105; t += 0.102) {
@@ -263,11 +326,12 @@ export class OfficeLife {
             visit: 31,
             call: 47,
           }
-          worker.countdown = seconds[worker.place.kind] * (0.71 + this.chance() * 0.75)
+          const stay = worker.place.activity === 'pickup' ? 32 : seconds[worker.place.kind]
+          worker.countdown = stay * (0.71 + this.chance() * 0.75)
         }
         continue
       }
-      if (this.meeting && this.meeting.phase !== 'complete') continue
+      if (this.plan === theaterPlan || (this.meeting && this.meeting.phase !== 'complete')) continue
       if (worker.busy && worker.place === worker.desk) continue
       worker.countdown -= dt
       if (worker.busy) worker.countdown = Math.min(worker.countdown, 1.25)

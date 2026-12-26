@@ -34,7 +34,8 @@ export function timeline(self?: Identity) {
     const mine = !options.sender
     const sender = options.sender ?? (options.instruction ? undefined : self)
     const stamp = { senderId: !mine && sender ? (owner ? 'owner/' : 'agent/') + sender.id : 'me', createdAt: at }
-    const { showTime, continued } = groupMessage(stamp, prior)
+    const { showTime, continued: sameSender } = groupMessage(stamp, prior)
+    const continued = sameSender && changes === undefined
     prior = stamp
     const when = showTime ? '<time class="im-time-divider">' + clock(at) + '</time>' : ''
     const name = sender ? (owner ? sender.owner + '（本人）' : sender.name) : '我'

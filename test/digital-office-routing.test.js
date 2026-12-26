@@ -1,8 +1,8 @@
 import { afterEach, it, expect } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
 import { contributionTurns, meetingEnd, specifiedAgenda, unitBudget } from '../packages/digital-efund/tools/checks.mjs'
-import { contributionIssue } from '../packages/digital-efund/tools/review.mjs'
-import { messageFor } from '../packages/digital-efund/tools/meeting.mjs'
+import { contributionIssue, scheduleReview } from '../packages/digital-efund/tools/review.mjs'
+import { messageFor, reportInput } from '../packages/digital-efund/tools/meeting.mjs'
 import { route, interpretDecision } from '../packages/digital-efund/tools/routing.mjs'
 import { mentions, memberName } from '../packages/digital-efund/tools/address.mjs'
 
@@ -144,6 +144,38 @@ it('checks only unambiguous meeting times offline, without rewriting original re
   expect(specifiedAgenda(task)?.parts.map(part=>part.display)).toEqual(['14:00–14:20','14:20–14:30'])
   expect(specifiedAgenda(task+'另有环节待定。')).toBeUndefined()
   expect(specifiedAgenda(task+'总时长40分钟。')).toBeUndefined()
+})
+it('checks amended meeting times against that round and keeps invented extensions out of the handoff', () => {
+  const task = '请开会讨论一场产品演示的日程，周一下午两点开始，讲解20分钟、问答10分钟，请核对每段起止时间，给出最终时间表。'
+  const change = '调整一下，周一下午两点开始不变，讲解改为15分钟，问答也改为15分钟。请按新时长汇总时间表。'
+  const wrong = '环节顺序：开场（14:00-14:02）→ 讲解（14:02-14:17）→ 问答（14:17-14:32）→ 结束（14:32-14:35）。依据：按发起人新要求，讲解15分钟，问答15分钟，总时长30分钟，起止时间核对无误。'
+  const original = '讲解 14:00–14:20，问答 14:20–14:30。'
+  const corrected = '讲解 14:00–14:15，问答 14:15–14:30。'
+  const job = {
+    mode: 'meeting', text: task, interventions: [{ text: change, revision: 1 }, { text: '', revision: 2 }],
+    parts: [{ answer: wrong, brief: '复核日程' }, { answer: corrected, brief: '列出时间' }],
+  }
+  const [before, revised, reassigned] = contributionTurns(job)
+  expect(contributionIssue(before, original)).toBeUndefined()
+  expect(contributionIssue(revised, original)).toContain('14:00–14:15')
+  expect(contributionIssue(reassigned, wrong)).toContain('14:00–14:30')
+  expect(contributionIssue(reassigned, '问答 14:15–14:30')).toBeUndefined()
+  expect(contributionIssue(reassigned, '讲解 2:00–2:15，问答 2:15–2:30。')).toBeUndefined()
+  expect(scheduleReview(job, wrong).join('')).toContain('14:00–14:30')
+  expect(scheduleReview(job, corrected)).toEqual([])
+  const report = reportInput(job)
+  expect(report.calculated).toContain('讲解 14:00–14:15')
+  expect(report.contributions[0].answer).not.toContain('14:35')
+  expect(report.contributions[1].answer).toContain('14:15–14:30')
+  expect(job.parts[0].answer).toBe(wrong)
+  for (const text of [
+    change.replace('问答也改为15分钟', '问答待定'),
+    change.replace('问答也改为', '休息也改为'),
+    change.replace('周一下午两点开始不变，', ''),
+    change.replace('讲解改为', '讲解延长'),
+    change.replace('下午两点', '两点'),
+    change.replace('15分钟。', '15分钟，另外预留5分钟。'),
+  ]) expect(contributionTurns({ text: task, interventions: [{ text }] }).at(-1).agenda).toBeUndefined()
 })
 it('does not present model claims as completed external actions',()=>{
   for(const output of ['已向对方咨询。', '{"reply":"我已经联系同事","question":""}', '{"reply":"根据他的回复，已确认。"}'])

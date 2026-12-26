@@ -1,4 +1,4 @@
-import { fixedSlot, pairedCounts, currentCapacity, eventWindow, specifiedAgenda } from './checks.mjs'
+import { fixedSlot, pairedCounts, currentCapacity, eventWindow, currentAgenda } from './checks.mjs'
 import { currentNotice, noticeIssue } from './notices.mjs'
 import { acceptancePlan, missingData, recordCount, wantsAdvice } from './briefs.mjs'
 
@@ -79,7 +79,7 @@ function separateOverview(intervals, warnings, window) {
 
 // Personal contributions may omit the rest of the agenda. Check only
 // explicit ranges and durations here. Completeness belongs to the final draft.
-function intervalFacts(answer, window, slot) {
+function intervalFacts(answer, window, slot, agenda) {
   const warnings = new Set()
   if (window) {
     const total = window.event.end - window.event.start
@@ -145,6 +145,19 @@ function intervalFacts(answer, window, slot) {
     intervals.push({ start, end, kind: !!m1, interval, unlabelled, total: total ? Number(total[1]) : undefined })
   }
   const overview = separateOverview(intervals, warnings, window)
+  if (agenda && intervals.length >= agenda.parts.length && intervals.every(i => i.kind) && !/并行|备选|可选|方案[一二]/.test(answer)) {
+    // An afternoon reply may use a 12-hour shorthand. Check it only if
+    // it can be aligned to the requested afternoon on the same day.
+    const offset = agenda.start >= 13 * 60 && intervals.every(i => i.end < 12 * 60) ? 12 * 60 : 0
+    const outside = intervals.some(i => i.start + offset < agenda.start || i.end + offset > agenda.end)
+    if (intervals.length === agenda.parts.length && (!offset || !outside)) {
+      const incorrect = agenda.parts.find((p, i) =>
+        p.start !== intervals[i].start + offset || p.end !== intervals[i].end + offset)
+      if (incorrect) warnings.add(incorrect.name + '应安排在 ' + incorrect.display + '。请按本轮起点和各段时长重新核对。')
+    } else if (outside && !offset) {
+      warnings.add('整场应为 ' + agenda.display + '，合计 ' + (agenda.end - agenda.start) + ' 分钟。请勿额外安排时间。')
+    }
+  }
   // A per-segment claim must agree with each actual interval. Do not treat
   // an average, limit, alternative, or rejected suggestion as a fixed length.
   if (intervals.length >= 2 && !/并行|同时进行|备选|可选|方案[一二]/.test(answer)) {
@@ -165,7 +178,7 @@ export function scheduleReview(job, answer) {
   const window = eventWindow(job)
   const source = sources.find((v) => v.trim()) ?? ''
   const slot = fixedSlot(source)
-  const agenda = specifiedAgenda(source)
+  const agenda = currentAgenda(job)
   answer = scheduleText(answer)
 
   if (
@@ -173,11 +186,7 @@ export function scheduleReview(job, answer) {
     /同时进行|并行|多套|多场|两套方案|第二天|次日|只(?:列|给|写|要)(?:前|后|第|其中)/.test(text)
   )
     return []
-  const { warnings, intervals, overview } = intervalFacts(answer, window, slot)
-  if (agenda && intervals.length === agenda.parts.length && intervals.every(i => i.kind)) {
-    const incorrect = agenda.parts.find((p, i) => p.start !== intervals[i].start || p.end !== intervals[i].end)
-    if (incorrect) warnings.add(incorrect.name + '应安排在 ' + incorrect.display + '。请按本轮起点和各段时长重新核对。')
-  }
+  const { warnings, intervals, overview } = intervalFacts(answer, window, slot, agenda)
   const requested = requestedSegments(job)
   if (
     requested &&
@@ -431,11 +440,11 @@ export function contributionIssue(context, raw) {
   }
   const problem = noticeIssue(context.notice, raw) ?? capacityReview(context.capacity, raw)[0]
   const claimsTimes =
-    context.window ||
+    context.window || context.agenda ||
     (raw.includes('分钟') && /(?:每|各)(?:个)?(?:段|阶段|环节)|\d[:：]\d{2}\s*[–—‐~至到-]/.test(raw))
   if (problem || !claimsTimes || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
     return problem
-  return intervalFacts(scheduleText(raw), context.window).warnings.values().next().value
+  return intervalFacts(scheduleText(raw), context.window, undefined, context.agenda).warnings.values().next().value
 }
 
 // A maximum is not a requirement to fill every seat. Check only direct

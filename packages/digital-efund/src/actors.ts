@@ -4,7 +4,8 @@ import type { Surfaces } from './surfaces'
 import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
-import { capacity, look, type Identity, type Look } from './identity'
+import { floorHeight, theaterPlan } from './theater-plan'
+import { capacity, look, standIns, type Identity, type Look } from './identity'
 import { conference, desks, inRoom, officePlan, type FloorPlan, type Place } from './layout'
 import type { Task } from './collaboration'
 import { Floors } from './floors'
@@ -12,15 +13,15 @@ import { sculpt, type Rig } from './sculpt'
 import { animate } from './motion'
 
 type Figure = { person: Identity; style: Look; rig: Rig; shadow: T.Group }
-export type Dining = { plan: FloorPlan; meals: Map<Place, T.Group> }
-export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = false, dining?: Dining) {
+export type StageLayout = { plan: FloorPlan; meals?: Map<Place, T.Group> }
+export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = false, stage?: StageLayout) {
   const staff: T.Group = new T.Group()
   staff.name = '主智能体'
   scene.add(staff)
   const coating = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91, metalness: 0 })
   const officeChairs = new T.Group()
   officeChairs.name = '办公室座椅'
-  officeChairs.visible = !dining
+  officeChairs.visible = !stage
   staff.add(officeChairs)
   const seats = [...desks, ...conference].map((place, i) => {
     const task = place.kind === 'work'
@@ -54,18 +55,22 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   const figures: Figure[] = []
   const plans = new Map<FloorPlan, Floors>()
   function simulation() {
-    const plan = dining?.plan ?? officePlan
+    const plan = stage?.plan ?? officePlan
     if (!plans.has(plan)) plans.set(plan, new Floors(plan))
     return plans.get(plan)!
   }
   let floors = simulation()
   let last: Parameters<typeof assign> | undefined
-  function relocate(next: T.Scene, layout?: Dining) {
+  function relocate(next: T.Scene, layout?: StageLayout) {
     next.add(staff)
-    dining = layout
-    officeChairs.visible = !dining
+    stage = layout
+    officeChairs.visible = !stage
+    const previous = floors.visible
     floors = simulation()
-    if (last) assign(...last)
+    if (last) {
+      assign(...last)
+      if (last[3] && last[3].id === previous.meeting?.directive.id) floors.visible.continueMeeting(previous)
+    }
   }
   function discard({ rig, shadow }: Figure) {
     rig.mesh.skeleton.dispose()
@@ -142,6 +147,12 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       figures[i] = { person, style, rig, shadow }
     })
     floors.assign(people, key, tasks, job)
+    if (stage?.plan === theaterPlan) {
+      const owner = people.findIndex((p) => p.mine)
+      // Only the bundled offline cast has a stand-in. Never borrow another
+      // member's avatar when a signed-in account has no main agent.
+      floors.visible.enterTheater(owner < 0 && people[0] === standIns[0] ? 0 : owner)
+    }
   }
   function update(dt: number, time: number, yaw: number, eye?: { x: number; z: number }) {
     signal.count = 0
@@ -149,8 +160,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     const life = floors.visible
     const speaker = life.speaker()
     selected.visible = false
-    if (!dining) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
-    else for (const food of dining.meals.values()) food.matrix.identity()
+    if (!stage) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
+    else if (stage.meals) for (const food of stage.meals.values()) food.matrix.identity()
     life.workers.forEach((w, i) => {
       const { rig, style, shadow } = figures[i]
       const p = w.pose
@@ -159,14 +170,16 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       rig.mesh.visible = shadow.visible = !eye || Math.hypot(eye.x - p.x, eye.z - p.z) > 0.83
       const seat = seats.find((s) => s.place === p.place)
       if (seat) seat.mesh.rotation.y = p.chair
-      const ground = 0.011
+      const height = stage?.plan === theaterPlan ? floorHeight(p.z) : 0
+      const ground = height + 0.011
       if (!rig.mesh.visible) return
       shadow.position.set(p.x, ground, p.z)
       if (w.focus) {
         selected.visible = true
         selected.position.set(p.x, ground + 0.013, p.z)
       }
-      animate(rig, style, w, time, speaker, i === voiceIndex, dining?.meals.get(p.place))
+      animate(rig, style, w, time, speaker, i === voiceIndex, stage?.meals?.get(p.place))
+      rig.mesh.position.y = height
       // Keep depth-tested marks for the first-person view. The client uses
       // one screen-size mark in the overhead view, even at a distance.
       const speaking =
@@ -180,7 +193,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         life.meeting.directive.attending.includes(i)
       if (approaching) {
         const r = 0.072 + 0.009 * Math.sin(3 * time - w.phase)
-        dot.makeScale(r, r, r).setPosition(p.x, rig.face.position.y + 0.632, p.z)
+        dot.makeScale(r, r, r).setPosition(p.x, height + rig.face.position.y + 0.632, p.z)
         signal.setMatrixAt(signal.count++, dot)
       } else if (
         speaking ||
@@ -193,7 +206,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
             .makeScale(r, speaking ? 0.083 + wave * 0.091 : r, r)
             .setPosition(
               p.x + j * 0.143 * Math.cos(yaw),
-              rig.face.position.y + 0.657 + (speaking ? 0 : wave * 0.081),
+              height + rig.face.position.y + 0.657 + (speaking ? 0 : wave * 0.081),
               p.z - j * 0.143 * Math.sin(yaw),
             )
           signal.setMatrixAt(signal.count++, dot)
@@ -228,6 +241,15 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   }
   return {
     assign,
+    get life() {
+      return floors.visible
+    },
+    get eyeHeight() {
+      const me = floors.visible.viewer
+      if (!me) return
+      const style = figures[me.index]?.style
+      return style && me.place.seat + 0.093 + 0.766 * style.height + 0.012
+    },
     relocate,
     update,
     pick,

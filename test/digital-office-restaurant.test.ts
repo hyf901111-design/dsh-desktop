@@ -57,3 +57,56 @@ it.each([3, 12, 17])(
   },
   15000,
 )
+
+it('carries arrivals and the current speaker through scene changes without replaying earlier replies', () => {
+  const seeds = [0, 320, 530, 702, 954, 996]
+  const office = new OfficeLife(seeds, officePlan)
+  const store = new OfficeLife(seeds, restaurantPlan)
+  const next = (area: OfficeLife, ready: () => boolean) => {
+    for (let n = 0; n < 1350 && !ready(); n++) area.advance(0.1)
+    expect(ready()).toBe(true)
+  }
+  const cue = {
+    id: 'active',
+    attending: seeds.map((_, i) => i),
+    voices: [] as number[],
+    stage: 'discussion' as const,
+  }
+  office.direct(cue)
+  next(office, () => office.meeting!.progress().present.length >= 2)
+  const arrived = office.meeting!.progress().present
+  expect(arrived.length).toBeLessThan(seeds.length)
+  store.direct(cue)
+  store.continueMeeting(office)
+  expect(store.meeting!.progress().present).toEqual(arrived)
+  expect(store.workers.every((worker) => !worker.journey)).toBe(true)
+  next(store, () => store.meeting!.phase === 'meeting')
+
+  const debate = { ...cue, voices: [2, 1] }
+  store.direct(debate)
+  store.advance(0.1)
+  expect(store.speaker()?.index).toBe(2)
+  office.direct(debate)
+  office.continueMeeting(store)
+  expect(office.meeting!.phase).toBe('meeting')
+  expect(office.workers.map((w) => w.place.id)).toEqual(store.workers.map((w) => w.place.id))
+  expect(office.speaker()).toBe(office.workers[2])
+  next(office, () => office.speaker()?.index === 1)
+  store.continueMeeting(office)
+  expect(store.speaker()).toBe(store.workers[1])
+  next(store, () => !store.speaker())
+  office.continueMeeting(store)
+  office.advance(0.1)
+  expect(office.speaker()).toBeUndefined()
+
+  office.direct({ ...debate, stage: 'work' })
+  next(office, () => office.meeting!.phase === 'returning')
+  store.direct({ ...debate, stage: 'work' })
+  store.continueMeeting(office)
+  next(store, () => store.meeting!.phase === 'working')
+  expect(store.workers.every((w) => w.place === w.desk && w.place.activity === 'dine')).toBe(true)
+  office.direct({ ...cue, revision: 1 })
+  office.continueMeeting(store)
+  expect(office.meeting!.phase).toBe('gathering')
+  expect(office.meeting!.directive.revision).toBe(1)
+}, 15000)

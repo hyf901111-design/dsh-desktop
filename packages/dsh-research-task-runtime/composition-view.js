@@ -122,6 +122,13 @@ header{
 .time-tools>button[aria-disabled=true]{cursor:default;background:none;color:var(--muted)}
 .time-tools .period-toggle[data-sliced]{background:var(--wash)}
 .time-tools .period-toggle{min-width:42px;text-align:center}
+@container reading (width<226px){
+ /* The complete day matters more than the native select arrow.
+    Preserve the select itself, including keyboard and pointer access. */
+ .time-tools:has(.period-toggle) .dates select.iso-date{
+  appearance:none;text-align:center;background:var(--wash);padding-inline:1px;min-height:26px
+ }
+}
 .period-reset{justify-content:flex-end;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .period-reset .link{white-space:nowrap}
 .period-reset,.period-editor{margin:0 0 10px}
@@ -188,8 +195,14 @@ header[data-fit] .ledger-years button{padding-inline:4px}
  header[data-fit="brief"] .switches .link{margin-inline-start:auto}
 }
 @container reading (width<240px){
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)){column-gap:1px}
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:2px;min-width:27px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(5)){column-gap:1px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(5)) .mode{padding-inline:2px;min-width:28px}
+}
+@container reading (width<202px){
+ /* Keep the settings action with its tabs. Six short labels and the
+    action fit the narrowest card without shrinking the text or targets. */
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:1px;min-width:24px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .link{min-width:24px;padding-inline:2px}
 }
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
 header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
@@ -1645,6 +1658,62 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // hiding a record remains in place until the reader changes it.
  const table=(initial.record||clock||initial.ledger)&&document.querySelector('.market-table-wrap table')
  const sharedLedger=table&&initial.ledger
+ if(sharedLedger&&table.tBodies[0]){
+  // Add visual punctuation only. Text, clipboard values, search
+  // filters, selection keys and sort values stay at source precision.
+  const records=[...table.querySelectorAll('tbody tr')]
+  for(let i=1;i<data.columns.length;i++){
+   if(!/[（(]元[）)]$/u.test(data.columns[i]))continue
+   const values=records.map(r=>r.cells[i]).filter(c=>c&&!c.childElementCount&&/^-?\d+(?:\.\d{1,2})?$/u.test(c.textContent))
+   if(!values.some(c=>/\d{5}/u.test(c.textContent)))continue
+   const digits=Math.max(...values.map(c=>c.textContent.split('.')[1]?.length||0))
+   for(const cell of values){
+    const [whole,part]=cell.textContent.split('.')
+    const pieces=whole.split(/(?<=\d)(?=(?:\d{3})+$)/u)
+    const pad=digits-(part?.length||0)
+    cell.replaceChildren(pieces.shift())
+    for(const piece of pieces){
+     const span=document.createElement('span')
+     span.className='filing-triad'
+     span.textContent=piece
+     cell.append(span)
+    }
+    if(part)cell.append('.'+part)
+    if(pad)cell.dataset.filingPad=(part?'':'.')+'0'.repeat(pad)
+   }
+  }
+  // Identify groups in the current page, not in the input array. A sort
+  // by an amount can interleave years and companies. In that case keep
+  // ordinary stripes and don't imply a grouping that no longer exists.
+  const bands=()=>{
+   const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
+   const groupedBy=i=>{
+    const seen=new Set()
+    let last,band=-1
+    const ids=[]
+    for(const row of rows){
+     const key=row.cells[i]?.textContent.trim()
+     if(!key)return
+     if(last!==key){
+      if(seen.has(key))return
+      seen.add(key)
+      last=key
+      band++
+     }
+     ids.push(band)
+    }
+    if(band>0&&rows.length>=1.5*seen.size)return ids
+   }
+   const ids=groupedBy(sharedLedger.when)??groupedBy(0)
+   rows.forEach((row,i)=>{
+    if(ids)row.dataset.readingBand=String(ids[i]%2)
+    else row.removeAttribute('data-reading-band')
+    row.toggleAttribute('data-reading-break',!!ids&&i>0&&ids[i-1]!==ids[i])
+   })
+  }
+  bands()
+  new MutationObserver(bands).observe(table.tBodies[0],{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']})
+ }
  const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
  const field=sharedClock?0:data.exploration?.identity
@@ -1830,7 +1899,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','排名对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
-     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'震级与深度',
+     '单项走势':'单项','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
      '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
     }
     if(short[item.label]&&short[item.label]!==item.label){
@@ -1949,6 +2018,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const dates=el(timing,'div','dates')
   named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
   const picker=pick(dates,d.ticks,current,clock?'预报有效时刻（'+d.zone+'）':'查看日期',j=>choose(person,j),'date')
+  if(!clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t))){
+   picker.classList.add('iso-date')
+   picker.title='选择日期 · '+d.ticks[current]
+  }
   if(clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d \d\d:00$/u.test(t))){
    // Hourly ranges can span New Year's Eve. Keep the date and hour
    // together, with the year and zone still explicit in the accessible text.
@@ -2182,7 +2255,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       if(comparison.unit==='change'&&moveView){
        slot.classList.add('move-surface')
        moveView(slot,observation,comparison,(ref,ascending=comparison.ascending)=>
-        apply(fractions.signature(comparison.a,ref,'change',ascending)))
+        apply(fractions.signature(comparison.a,ref,'change',ascending,comparison.magnitude)))
       }else ratioView(slot,observation,fractions,comparison,apply)
      }
      else if(part==='share'){
@@ -2299,7 +2372,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   depthRecipe=byDepth&&typeof state.depth==='string'&&state.depth.startsWith('depth: ')&&
    !state.depth.includes('|')&&clean([state.depth])?.[0]===state.depth?state.depth:byDepth
   shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
-  formula=typeof state.ratio==='string'&&state.ratio.length<=22&&fractions?.evaluate(state.ratio)?state.ratio:''
+  formula=typeof state.ratio==='string'&&state.ratio.length<=28&&fractions?.evaluate(state.ratio)?state.ratio:''
   if(person<0&&primary==='age')person=firstPush()
   other=canOrder&&typeof state.against==='string'?d.series.findIndex(r=>identity(r)===state.against):-1
   expanded=state.open===true&&person>=0

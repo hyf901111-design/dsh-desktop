@@ -3,7 +3,7 @@ import { boardroom, conference, windowBench } from './layout'
 import { plant, trough, cup, tissues, laptop } from './props'
 import { bistro, booths, restaurantChairs, restaurantPlan } from './restaurant-plan'
 import { black, cream, maple, steel, walnut, yellow, type RestaurantArt } from './restaurant-art'
-import { bag, dispenser, tray } from './restaurant-food'
+import { bag, dispenser, lunchBox, tray } from './restaurant-food'
 
 const ember = 0xcd4133,
   pine = 0x155647
@@ -74,6 +74,7 @@ export function dining(k: Kit, art: RestaurantArt) {
     t.slab(0, 0.759, 0, 1.721, 0.09, 0.934, 0.068, maple, s.wood)
     t.slab(0, 0.802, 0, 1.724, 0.01, 0.937, 0.068, cream, s.stone)
     dispenser(t.at(-0.589, 0.807, 0, PI / 2), i)
+    if (i === 2) lunchBox(t.at(-0.309, 0.808, 0, -0.382, 0.789))
     if (i !== 2) plant(t.at(-0.339, 0.807, 0, 0, 0.169), 827 + i, pine)
   }
   for (const [i, [x, z]] of bistro.entries()) {
@@ -86,6 +87,7 @@ export function dining(k: Kit, art: RestaurantArt) {
       b.slab(0, 0.768, 0, 1.21, 0.078, 0.869, 0.065, maple, s.wood)
       if (i > 3) b.slab(0, 0.801, 0, 1.215, 0.012, 0.872, 0.058, 0xfff6e5, s.lacquer)
     }
+    if (i === 4) lunchBox(b.at(-0.204, 0.808, 0.183, 0.281, 0.902))
     const side = i > 5 ? -1 : 1
     dispenser(b.at(side * 0.41, 0.807, 0, 0.34 * i, 0.88), i + 1)
   }

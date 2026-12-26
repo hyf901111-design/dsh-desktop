@@ -9,7 +9,7 @@ import {
   adviceFocus,
   wantsAdvice,
 } from './briefs.mjs'
-import { arithmetic, contributionTurns, currentCapacity, eventWindow, fixedSlot, meetingEnd, specifiedAgenda } from './checks.mjs'
+import { arithmetic, contributionTurns, currentCapacity, eventWindow, fixedSlot, meetingEnd, currentAgenda } from './checks.mjs'
 import {
   scheduleReview,
   endpoints,
@@ -192,7 +192,7 @@ function checks(job, purpose = 'report', notice = currentNotice(job)) {
       check +=
         '未指定时请建议一个具体观察期。到期后直接比较两组指标，实验组更好可继续试点，否则停止。写明更好是更低还是更高。不要照抄材料中的虚构百分比。'
   }
-  const agenda = track.schedule && !window && specifiedAgenda(latest || job.text)
+  const agenda = track.schedule && !window && currentAgenda(job)
   if (agenda) {
     calculated = agenda.calculation
     check = '使用已核算的起止时间和各环节原名，另列要求的其他字段。只按发起人指定的时长排程，不增加环节、指标或未确认的要求。'
@@ -268,7 +268,7 @@ export function messageFor(job, part) {
     // Independent answers and private messages receive the original task.
     // A direct split has no meeting digest to supply these boundaries.
     if (job.mode === 'split' && !costOnly && brief) {
-      const schedule = window || (trackFor(task).schedule && specifiedAgenda(task))
+      const schedule = window || (trackFor(task).schedule && currentAgenda(job))
       if (schedule) {
         const guide = '\n\n只交付分工要求的部分。时间字段直接采用以下核算的起止时刻。\n' + schedule.calculation
         if (task.length + guide.length + brief.length <= 8000) return task + brief + guide
@@ -392,7 +392,7 @@ function checkedExcerpt(plan, part, cap) {
   const issue = contributionIssue(plan, part.answer)
   if (issue && plan.notice) return issue
   if (issue)
-    return plan.window ? '时间有冲突，请按本轮指定时段重新核对。' : '数字有冲突，请按本轮条件重新核算。'
+    return plan.window || plan.agenda ? '时间有冲突，请按本轮指定时段重新核对。' : '数字有冲突，请按本轮条件重新核算。'
   return excerpt(part.answer, cap)
 }
 
@@ -420,7 +420,7 @@ export function reportInput(job) {
   // starts fit the requested segment count, total and fixed edge. This is a
   // proposal for the summarizer; never rewrite any participant's answer.
   const segments = requestedSegments(job)
-  if (segments && guidance.calculated) {
+  if (segments && guidance.calculated && !context.agenda) {
     for (const p of available) {
       const times = endpoints({ ...job, summary: p.answer })
       if (times?.length !== segments) continue

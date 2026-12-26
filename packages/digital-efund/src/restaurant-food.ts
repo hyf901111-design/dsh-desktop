@@ -1,6 +1,6 @@
 import { Kit, PI, random, sides, TAU } from './kit'
 import { cup } from './props'
-import { black, cream, maple, red, steel, yellow, type RestaurantArt } from './restaurant-art'
+import { arches, black, cream, maple, red, steel, yellow, type RestaurantArt } from './restaurant-art'
 
 export function burger(k: Kit, seed = 31) {
   const r = random(seed)
@@ -80,6 +80,24 @@ export function bag(k: Kit, art: RestaurantArt, tall = 1) {
     k.box(0.083, 0.36 * tall - i * 0.018, 0.113, 0.057 - (i % 2) * 0.017, 0.006, 0.002, black)
 }
 
+// A folded red children's meal carton. The yellow carry handle is visible
+// even from above, while the folded seams and smile read at table height.
+export function lunchBox(k: Kit) {
+  k.shadow(0, 0, 0, 0.517, 0.387)
+  k.box(0, 0.14, 0, 0.357, 0.28, 0.251, red)
+  for (const side of sides) {
+    const f = k.at(0, 0, 0, side > 0 ? 0 : PI)
+    f.at(0, 0.317, 0.062, 0, 1, 0.59).box(0, 0, 0, 0.356, 0.014, 0.157, 0xe62b26)
+    f.box(0.175, 0.139, 0.055, 0.009, 0.28, 0.032, 0xb91a19)
+    for (let j = -6; j < 6; j++) {
+      const x = j * 0.019,
+        nx = x + 0.019
+      f.rod([x, 0.082 + x * x * 4.45, 0.127], [nx, 0.082 + nx * nx * 4.45, 0.127], 0.012, 0xffecd0)
+    }
+  }
+  k.box(0, 0.354, 0, 0.36, 0.021, 0.021, red)
+  arches(k, 0, 0.354, -0.011, 0.172, 0.022)
+}
 export function tray(k: Kit, art: RestaurantArt, seed: number, meal = true) {
   k.shadow(0, 0, 0, 0.81, 0.58)
   k.slab(0, 0.018, 0, 0.664, 0.036, 0.404, 0.043, seed % 2 ? 0x543327 : 0x3d3332)

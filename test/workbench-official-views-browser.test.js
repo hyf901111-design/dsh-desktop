@@ -28,6 +28,165 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   const publishedCurve='看美国财政部最近两天公布的美债名义收益率曲线，请按 10 年减 2 年列利差变化，每天刷新。'
   const releaseWatch='给我个能一直用的看板，每周都要看 GitHub 上 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 SYSTRAN/faster-whisper 最近一次稳定版的发版时间、版本号和距今天数，突出超过 30 天的。不要用 push 时间替代，一天查一次就够了。'
+  // The same authorized turn must include all stock identities and the original income reports.
+  async function pairedEvidence(){
+    const {events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FINANCIAL_PAIR,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const reader=observed.find(r=>r.args.api_name==='income').tool
+    const quote=observed.find(r=>r.args.source==='tencent-quotes')
+    const companies=quote.response.records.map(r=>r.name)
+    return {observed,reader,quote,companies}
+  }
+
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('orders actual quote moves by distance from the named price without losing their sign',async()=>{
+    const {observed,quote,companies}=await pairedEvidence()
+    const request=companies.join('、')+'，最新价相对昨收变化最大的是谁，能点开核对报价时间和昨收。行情自动更新。'
+    const {priceComparison}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const offer=priceComparison(request,observed)
+    expect(offer?.suggestion?.complete).toBe(true)
+    const panel={...offer.views[0],title:offer.suggestion.card}
+    const {data}=measurementProjection(panel,panel.publicData,[quote.response])
+    const reading=panelComposition(panel,request)
+    expect(reading.rows).toEqual(['ratio: 2/4 change abs'])
+    for(const [word,rule] of [['涨得最多',''],['跌得最多',' asc'],['变动幅度最大',' abs'],['变化率从高到低','']]){
+      expect(panelComposition(panel,request.replace('变化最大',word)).rows).toEqual(['ratio: 2/4 change'+rule])
+    }
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const button=k=>host.locator('[data-key="'+k+'"]')
+      const sort=button('move-sort')
+      const check=async(col,order)=>{
+        const list=data.rows.map((r,i)=>({i,v:(r[2]/r[col]-1)*100})).sort((a,b)=>order*(Math.abs(b.v)-Math.abs(a.v)))
+        const items=host.locator('.move-item')
+        expect(await items.evaluateAll(els=>els.map(el=>el.dataset.key))).toEqual(list.map(p=>'move-'+p.i))
+        for(const [j,{v}] of list.entries()){
+          const displayed=await items.nth(j).locator('.move-pct').innerText()
+          expect(Number(displayed.replace('−','-').replace('%',''))).toBeCloseTo(v,2)
+        }
+        expect(await sort.getAttribute('aria-label')).toContain('绝对值')
+        expect(await sort.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
+        return list[0].i
+      }
+      const first=await check(4,1)
+      expect(await button('move-'+first).getAttribute('aria-pressed')).toBe('true')
+      expect(await host.locator('.move-detail').innerText()).toContain(data.rows[first][7].slice(-8))
+      await sort.click()
+      await check(4,-1)
+      await button('move-base-3').click()
+      await check(3,-1)
+      await sort.press('Enter')
+      await check(3,1)
+    })
+  },30000)
+
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('fits whole annual rows below the sticky heading and keeps free scrolling',async()=>{
+    const {request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FINANCIAL_PAIR,'utf8'))
+    const {observed,reader}=await pairedEvidence()
+    const {annualStatementOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const panel=annualStatementOffer(request,observed,reader).views.find(v=>v.id==='income-ledger')
+    const data={...panel.artifact,title:panel.description.slice(0,26)}
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),{rows:['ledger'],first:'original'})
+    await verify({data,output},async(f,_,width,page)=>{
+      const pane=f.locator('body>.market-table-wrap')
+      const settle=()=>pane.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))))
+      for(const height of [458,327,550,410]){
+        await page.setViewportSize({width,height})
+        await settle()
+        const edges=await pane.evaluate(node=>{
+          const rect=el=>el.getBoundingClientRect()
+          const a=rect(node.querySelector('th')).bottom,b=rect(node).bottom
+          const rows=[...node.querySelectorAll('tbody tr:not([hidden])')].map(rect).filter(r=>r.top<b-1&&r.bottom>a+1)
+          const selected=rect(node.querySelector('tr[aria-selected="true"]'))
+          return [Math.abs(a-rows[0].top),Math.abs(b-rows.at(-1).bottom),a-selected.top,selected.bottom-b]
+        })
+        expect(Math.max(...edges),JSON.stringify({width,height,edges})).toBeLessThanOrEqual(1)
+      }
+      await pane.evaluate(node=>{node.scrollTop=11})
+      await settle()
+      expect(await pane.evaluate(node=>node.scrollTop)).toBe(11)
+      const body=pane.locator('tbody')
+      const year=data.columns.indexOf('年报')
+      const revenue=data.columns.indexOf('营业收入（元）')
+      const column=()=>body.locator('tr:not([hidden])').evaluateAll((rs,i)=>rs.map(r=>r.cells[i].textContent),revenue)
+      const breaks=()=>body.locator('tr[data-reading-break]:not([hidden])').count()
+      const numbers=data.rows.map(r=>String(r[revenue]))
+      const years=new Set(data.rows.map(r=>r[year]))
+      expect(await breaks()).toBe(years.size-1)
+      expect(await column()).toEqual(numbers)
+      const cell=body.locator('td:has(.filing-triad)').first()
+      const original=await cell.evaluate(cell=>{
+        const range=document.createRange()
+        range.selectNodeContents(cell)
+        const selection=window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        const value=selection.toString()
+        selection.removeAllRanges()
+        return value
+      })
+      expect(numbers).toContain(original)
+      const sort=pane.locator('thead th button')
+      await sort.nth(revenue).click()
+      await settle()
+      const sorted=await column()
+      const asc=numbers.slice().sort((a,b)=>Number(a)-Number(b))
+      expect([asc,asc.slice().reverse()]).toContainEqual(sorted)
+      expect(await breaks()).toBe(0)
+      await sort.nth(year).click()
+      await settle()
+      expect(await breaks()).toBe(years.size-1)
+      const search=f.locator('[data-market-search]')
+      await search.fill(original)
+      await settle()
+      expect(await column()).toEqual([original])
+      expect(await breaks()).toBe(0)
+    })
+  },30000)
+
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('keeps a live price ranking and a fixed annual margin on one page with the same real subjects',async()=>{
+    const {observed,reader,companies}=await pairedEvidence()
+    const {financialPagesOffer,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const rows=companies.join('、')
+    const request='做个能每天打开看的汽车行业工作台，'+rows+'放在同一页。上面一眼看出最新价相对昨收变化最大的是谁，能点开核对报价时间和昨收。下面比较三家 2020 至 2024 年的年报归母净利率，想切换年份看差距和原始金额。行情自动更新，年报就用当时披露的数字，不用重复拉取。'
+    const get=(s,list=observed)=>financialPagesOffer(s,list,reader)?.suggestion?.pagesPlan
+    const plan=get(request)
+    expect(plan?.panels.map(p=>p.binding)).toEqual(['equity-prices','income-ledger'])
+    expect(plan.tabs).toBeUndefined()
+    expect(plan.panels.every(p=>p.layout==='wide')).toBe(true)
+    const {panels}=validateWorkbench({...expandWorkbenchBindings(plan,request,observed,reader),originalRequest:request,requestId:'stock-filing'})
+    const [prices,filings]=panels
+    expect(prices.publicData.intervalMinutes).toBe(1)
+    expect(filings.publicData).toBeUndefined()
+    expect(filings.artifact.rows).toHaveLength(companies.length*5)
+    expect(panelTimeScope(request,prices.prompt)).toBe('tracking')
+    expect(panelTimeScope(request,filings.prompt)).toBe('fixed')
+    expect(panelComposition(prices,request,panels).rows).toEqual(['ratio: 2/4 change abs'])
+    const study=panelComposition(filings,request,panels)
+    expect(study.rows).toEqual(['ledger'])
+    expect(compositionData(filings.artifact)[study.metric].name).toBe('归母净利率')
+    expect(get(request,observed.slice(1))).toBeUndefined()
+    expect(get(request,observed.slice(0,-1))).toBeUndefined()
+    for(const other of [
+      request.replace('三家','两家'),request.replace('行情自动更新','行情也只看一次'),
+      request.replace('年报归母','半年报归母'),request.replace('最新价','股价差额和最新价'),
+      request.replace('一眼看出','只看港股，'),request.replace(rows,rows+'、宁德时代'),
+      request+'整个看板不要更新。',request+'第三行还要成交量。',request+'另外看现金流。',request+'再加走势。',
+    ])expect(get(other),other).toBeUndefined()
+    const reversed='研究看板。上方对比'+rows+'2020年至2024年年报的营业收入和归母净利率，切换年份核对披露日，年报不更新。下方跟踪'+rows+'的最新价相对今开的涨跌幅。'
+    expect(get(reversed)?.panels.map(p=>p.binding)).toEqual(['income-ledger','equity-prices'])
+    const split=reversed.replace('上方','第一页').replace('下方','第二页')
+    expect(get(split)?.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+  })
+
   it.runIf(process.env.EWORK_VERIFY_RELEASE_ACTIVITY)('pairs repository activity with release dates only for the same verified GitHub project',async()=>{
     const batch=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RELEASE_ACTIVITY,'utf8'))
     const repos=batch.filter(v=>v.args.source==='github-repo').map(v=>JSON.parse(v.args.parameters_json).repo)
@@ -2841,7 +3000,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           }
           return {visible,partial,pinned:Math.round(first.left-bound.left)}
         })
-        for(const w of [230,312,364]){
+        for(const w of [205,212,230,312,364]){
           await page.setViewportSize({width:w,height:362})
           await pane.locator('table').waitFor()
           await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
@@ -2853,6 +3012,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             expect(pinned).toBe(0)
             expect(partial).toEqual([])
             expect(visible.length).toBeGreaterThan(0)
+            const time=data.columns.findIndex(k=>k.includes('最后报价'))
+            if(visible.includes(time)){
+              const cells=pane.locator('tr:not([hidden])>td:nth-child('+(time+1)+')')
+              expect(await cells.count()).toBe(data.rows.length)
+              expect(await cells.evaluateAll(ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1))).toBe(true)
+            }
             visited.push(...visible)
             if(await next.isDisabled())break
             await next.click()
@@ -3349,6 +3514,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(()=>resolve({asOf:response.records})).toThrow('sourceRef')
     expect(()=>resolveObservedWorkbenchDatasets({sharedDatasets:[reference]},[])).toThrow('sourceRef')
   },55000)
+
+  it.runIf(process.env.EWORK_VERIFY_PARTIAL_JOURNAL)('distinguishes a shortfall disclosure and a print exclusion from extra journal windows',async()=>{
+    const {request,sources}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PARTIAL_JOURNAL,'utf8'))
+    const {verifiedBindingChoice}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {journalDateKind,journalLimit}=await import('../packages/dsh-research-task-runtime/workbench-journals.js')
+    const [online,empty,printed]=sources
+    const {issn,limit,total}=online.response.coverage
+    expect(online.response.quality).toBe('source-response')
+    expect(total).toBeGreaterThan(0)
+    expect(total).toBeLessThan(limit)
+    expect(empty.response.quality).toBe('empty-result')
+    expect(printed.response.coverage.limit).toBeLessThan(limit)
+    const plan=(text,list=[online])=>{
+      const calls=list.map(r=>({type:'tool/call',data:{name:r.tool,arguments:r.args}}))
+      const offer=continuePublicBindings(text,calls,list)
+      if(!offer?.suggestion||!verifiedBindingChoice(text,calls,offer.views,offer.suggestion))return
+      return offer
+    }
+    expect(planningBindings(request)?.note).toContain('核对刊名')
+    for(const t of [request,request.replace('别拿纸刊日期补','不要用印刷日期代替'),
+      request.replace('不够','不足').replace('别拿纸刊日期补','不用纸刊出版日补齐')]){
+      expect(journalDateKind(t)).toBe('online')
+      expect(journalLimit(t)).toBe(limit)
+      for(const list of [[online],[printed,online],[online,empty,printed]]){
+        const offer=plan(t,list)
+        expect(offer?.views).toHaveLength(1)
+        expect(offer.views[0].publicData.requests).toEqual([{source:'sciencedirect-online',parameters_json:JSON.stringify({issn,limit})}])
+        expect(offer.suggestion.handoff).toContain('仅有 '+total+' 篇')
+        expect(offer.suggestion.handoff).toContain('不足 '+limit+' 篇')
+      }
+    }
+    for(const text of [request.replace('不够 20','不够 10'),request.replace('不够','另找'),request.replace('不够','至少'),
+      request.replace('别拿','也拿'),request.replace('别拿纸刊日期补','需要纸刊和上线两个日期'),
+      request.replace('别拿纸刊日期补','还要补齐缺少的论文'),request+'另查作者在其他期刊上的文章。',
+      request+'不要按上线日期。',request+'只看 2024 年的。'])expect(plan(text),text).toBeUndefined()
+    expect(plan(request,[printed])).toBeUndefined()
+  })
 
   it('keeps a parallel publication query out of the real available-online window',async()=>{
     const text='追踪学术期刊 Computer Speech & Language 最新上线的 20 篇论文，想顺着一位作者找他合作的其他文章，保留论文链接，定期有新文章时更新。'
@@ -4308,8 +4510,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(data.series[i].values[j]).toBeCloseTo((cross(currency,j)/first-1)*100,3)
       }
     }
-    await verify(result,async(f,model)=>{
+    await verify(result,async(f,model,width,page)=>{
       const host=f.locator('[data-reading-composition]')
+      if(width<400){
+        for(const w of [205,213,250]){
+          await page.setViewportSize({width:w,height:505})
+          await expect.poll(()=>host.locator('header').evaluate(el=>{
+            const switches=el.querySelector('.switches')
+            const first=switches.firstElementChild.getBoundingClientRect()
+            const edit=switches.lastElementChild.getBoundingClientRect()
+            const controls=el.querySelector('.time-tools').getBoundingClientRect()
+            const day=el.querySelector('select[data-key="date"]')
+            const style=getComputedStyle(day)
+            const ctx=document.createElement('canvas').getContext('2d')
+            ctx.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily
+            const textWidth=ctx.measureText(day.selectedOptions[0].label).width
+            const needed=textWidth+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+(style.appearance==='none'?0:17)
+            return first.left===el.getBoundingClientRect().left&&Math.abs(first.top-edit.top)<2&&
+              [...switches.children].every(n=>n.offsetHeight>=24&&n.offsetWidth>=24)&&
+              Math.abs(controls.right-el.getBoundingClientRect().right)<1&&day.offsetWidth>=needed-1
+          })).toBe(true)
+        }
+        await page.setViewportSize({width,height:416})
+      }
       expect(await host.locator('[data-key=trace-0]').isVisible()).toBe(true)
       expect(await host.locator('.trace-slot').count()).toBe(1)
       expect(await host.locator('.focus-slot').count()).toBe(0)

@@ -20,6 +20,9 @@ export type FloorProgress = {
 }
 // The first two arrivals can start while the rest of the floor is en route.
 export const waitingForCompany = (present: number, total: number) => present < Math.min(2, total)
+const audience = (w: Worker) => w.place.activity === 'watch'
+const present = (w: Worker) => !w.journey && (inRoom(w.place) || audience(w))
+const settled = (w: Worker) => !w.journey && (w.place === w.desk || audience(w))
 type Move = (person: Worker, to: Place) => boolean
 // Fill far seats first. The two standing positions on the door side
 // block the window aisle, then the exit. Vacate them in reverse order.
@@ -65,6 +68,19 @@ export class Meeting {
     this.phase = directive.stage === 'discussion' ? 'gathering' : 'returning'
     this.next = now + 0.22
   }
+  // Rebind the turn and timers to the same roster on the new floor. Each
+  // floor has its own simulation clock, and heard replies must not replay.
+  inVenue(people: Worker[], clockOffset: number) {
+    const next = new Meeting(people, this.directive, 0)
+    next.phase = this.phase
+    next.next = this.next + clockOffset
+    next.gathered = this.gathered + clockOffset
+    next.leave = this.leave + clockOffset
+    next.utterance = this.utterance + clockOffset
+    next.heard = new Set(this.heard)
+    next.turn = this.turn && people[this.turn.index]
+    return next
+  }
   private gather(move: Move) {
     // A newly joined colleague on a refreshed floor was not a recipient.
     // Clear their seat without attributing any speech to them.
@@ -109,21 +125,11 @@ export class Meeting {
   private respond(now: number) {
     if (this.turn && now < this.utterance && this.directive.voices.includes(this.turn.index)) return
     this.turn = undefined
-    if (
-      this.phase === 'gathering' &&
-      waitingForCompany(this.group.filter((w) => !w.journey && inRoom(w.place)).length, this.group.length)
-    )
+    if (this.phase === 'gathering' && waitingForCompany(this.group.filter(present).length, this.group.length))
       return
     for (const i of this.directive.voices) {
       const worker = this.people[i]
-      if (
-        !worker ||
-        !this.group.includes(worker) ||
-        worker.journey ||
-        !inRoom(worker.place) ||
-        this.heard.has(i)
-      )
-        continue
+      if (!worker || !this.group.includes(worker) || !present(worker) || this.heard.has(i)) continue
       this.heard.add(i)
       this.turn = worker
       // Replies often arrive as a batch. Give each real speaker time for a
@@ -142,8 +148,8 @@ export class Meeting {
       revision: this.directive.revision,
       phase: this.phase,
       total: this.group.length,
-      present: this.group.filter((w) => !w.journey && inRoom(w.place)).map((w) => w.index),
-      seated: this.group.filter((w) => !w.journey && w.place === w.desk).map((w) => w.index),
+      present: this.group.filter(present).map((w) => w.index),
+      seated: this.group.filter(settled).map((w) => w.index),
       speaker: this.turn?.index,
     }
   }
@@ -152,7 +158,7 @@ export class Meeting {
     const stage = this.directive.stage
     if (this.phase === 'gathering' || this.phase === 'meeting') {
       this.respond(now)
-      if (this.phase === 'gathering' && this.group.every((w) => !w.journey && inRoom(w.place))) {
+      if (this.phase === 'gathering' && this.group.every(present)) {
         this.phase = 'meeting'
         this.gathered = now
       }
@@ -165,7 +171,7 @@ export class Meeting {
         this.next = now + 0.27
       }
     }
-    if (this.phase === 'returning' && this.people.every((w) => !w.journey && w.place === w.desk)) {
+    if (this.phase === 'returning' && this.people.every(settled)) {
       this.phase = 'working'
       this.leave = now + 6
     }
@@ -173,6 +179,7 @@ export class Meeting {
       this.phase = 'complete'
       for (const w of this.people) w.countdown = Math.max(w.countdown, 78 + w.energy * 135)
     }
+    if (this.people.some(audience)) return
     if (now < this.next || (this.phase !== 'gathering' && this.phase !== 'returning')) return
     const moved = this.phase === 'gathering' ? this.gather(move) : this.disperse(move)
     this.next = now + (moved ? 0.52 : 0.34)

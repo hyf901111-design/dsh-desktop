@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { screen, theaterPlan } from './theater-plan'
 import { officePlan, rearOffset } from './layout'
 
 type Stop = { x: number; y: number; z: number; yaw: number; pitch: number; fov: number }
@@ -71,8 +72,43 @@ export class Visit {
   get active() {
     return !!this.pose
   }
+  // A cinema lens has exactly one position, supplied by the seated owner's rig.
+  watch(x: number, y: number, z: number) {
+    if (this.plan !== theaterPlan) return
+    this.leave()
+    // Shift the projection centre vertically instead of tilting the lens.
+    // From centre seats the four edges stay parallel, even in the first row.
+    // Side seats still look inwards and show the actual horizontal parallax.
+    const yaw = Math.atan2(x - screen.x, z - screen.z) * 0.68
+    const pitch = 0
+    const cam = this.camera
+    cam.position.set(x, y, z)
+    cam.rotation.set(-pitch, yaw, 0, 'YXZ')
+    cam.updateMatrixWorld()
+    let left = Infinity,
+      right = -Infinity,
+      top = -Infinity,
+      bottom = Infinity
+    for (const a of [-0.5, 0.5])
+      for (const b of [-0.5, 0.5]) {
+        const corner = new T.Vector3(
+          screen.x + a * screen.width,
+          screen.y + b * screen.height,
+          screen.z,
+        ).applyMatrix4(cam.matrixWorldInverse)
+        const u = corner.x / -corner.z,
+          v = corner.y / -corner.z
+        left = Math.min(left, u)
+        right = Math.max(right, u)
+        bottom = Math.min(bottom, v)
+        top = Math.max(top, v)
+      }
+    this.aperture = { left, right, bottom, top }
+    this.pose = { x, y, z, yaw, pitch, fov: 65 }
+  }
+  private aperture?: { left: number; right: number; bottom: number; top: number }
   enter(station: string) {
-    if (!Object.hasOwn(stations, station)) return false
+    if (this.plan === theaterPlan || !Object.hasOwn(stations, station)) return false
     this.leave()
     const place = station as Station
     this.pose = {
@@ -81,6 +117,7 @@ export class Visit {
     return true
   }
   leave() {
+    this.aperture = undefined
     this.pose = undefined
     this.motion.clear()
     this.last = this.elapsed = this.walk = 0
@@ -98,7 +135,7 @@ export class Visit {
   }
   key(name: string, down: boolean) {
     if (!down) this.motion.delete(name)
-    else if (this.pose) {
+    else if (this.pose && !this.aperture) {
       this.motion.add(name)
     }
   }
@@ -139,7 +176,18 @@ export class Visit {
     cam.aspect = aspect
     cam.position.set(p.x, p.y + Math.sin(this.elapsed * 10.6) * this.walk * 0.013, p.z)
     cam.rotation.set(-p.pitch, p.yaw, 0, 'YXZ')
-    cam.updateProjectionMatrix()
+    if (this.aperture) {
+      const { left, right, bottom, top } = this.aperture
+      // Fit the four corners at the selected seat without flattening their
+      // perspective. Keep distant rows visibly further from the image.
+      const span =
+        Math.max(((right - left) * 0.568) / aspect, (top - bottom) * 0.683, 0.701 / aspect, 0.396) * (p.fov / 65)
+      cam.fov = T.MathUtils.radToDeg(2 * Math.atan(span))
+      cam.updateProjectionMatrix()
+      cam.projectionMatrix.elements[8] = ((left + right) * 0.5) / (span * aspect)
+      cam.projectionMatrix.elements[9] = ((top + bottom) * 0.5) / span - 0.038
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+    } else cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     return {
       x: p.x,

@@ -1,4 +1,5 @@
-import { Kit, PI, sides, TAU } from './kit'
+import { workEnd } from './layout'
+import { Kit, PI, random, sides, TAU } from './kit'
 import { plant, tree, trough } from './props'
 import { arches, black, cream, maple, red, steel, walnut, yellow, type RestaurantArt } from './restaurant-art'
 import { bag, soda, tray } from './restaurant-food'
@@ -101,8 +102,14 @@ function parasol(k: Kit, art: RestaurantArt, i: number) {
   for (let j = 0; j < 10; j++) {
     const a = k.at(0, 0, 0, (j * TAU) / 10)
     a.rod([0, 2.803, 0], [0, 2.181, 1.563], 0.011, 0xf8d5a4)
-    if (j % 2 === 0)
-      a.at(0, 2.394, 0.989, PI / 10, 1, -1.174).face(0, 0, 0.073, 0.489, 0.49, art.decal, i ? 0xfffbed : 0xffd51d)
+    a.rod([0, 2.038, 0.017], [0, 2.038, 1.53], 0.012, 0xcd9e68, s.metal)
+    a.rod([0, 1.77, 0.011], [0, 2.035, 0.599], 0.012, 0xe9c59b, s.metal)
+    if (j % 2 === 0) {
+      // Centre each stamp on a flat panel between two canopy ribs.
+      a.at(0, 0, 0, PI / 10)
+        .at(0, 2.419, 0.937, 0, 1, -1.167)
+        .face(0, 0, 0.006, 0.448, 0.458, i ? art.whiteDecal : art.decal)
+    }
   }
   k.cyl(0, 2.815, 0, 0.076, 0.069, steel, s.metal)
 }
@@ -124,7 +131,7 @@ export function stoop(k: Kit, art: RestaurantArt) {
       g.rod([0.091 * j, 0.86, 0.43], [0.091 * j, 1.624, 0.43], 0.024, steel, s.metal)
     }
     g.box(0, 1.138, 0, 0.054, 0.089, 1.119, 0xffffff, s.etch)
-    plant(front.at(side * 1.986, 0, 0.662, 0, 0.829), iSeed(side), black)
+    plant(front.at(side * 1.986, 0, 0.662, 0, 0.829), side < 0 ? 653 : 434, black)
   }
   front.box(0, 2.773, 0.322, 3.489, 0.166, 1.338, black, s.metal)
   front.box(0, 2.721, 0.896, 3.151, 0.092, 0.102, 0xffd181, s.light, 2.2)
@@ -157,6 +164,77 @@ export function stoop(k: Kit, art: RestaurantArt) {
   sign.round(0, 3.476, 0, 2.174, 2.053, 0.327, 0.162, red, s.lacquer)
   for (const side of sides) arches(sign.at(0, 0, 0, side < 0 ? PI : 0), 0, 2.794, 0.165, 1.705, 0.076)
 }
-function iSeed(side: number) {
-  return side < 0 ? 653 : 434
+
+// This extension only appears at eye level, so the overhead view remains
+// a compact cutaway. The curb meets the outer edge of the existing paving.
+export function avenue(k: Kit) {
+  const s = k.surfaces
+  const r = random(116)
+  const paving = 0xbcb6ae
+  for (const side of sides) {
+    k.box(22 * side, -0.086, 2, 22.2, 0.157, 22.4, paving, s.tile)
+    k.at(32 * side, 0, 1, (-side * PI) / 2).face(0, 5, 0, 55, 21, s.skyline)
+  }
+  k.at(0, 0, 28, PI).face(0, 6, 0, 65, 24, s.skyline)
+  k.face(0, 6, -15, 65, 24, s.skyline)
+  k.box(0, -0.16, 17.74, 66, 0.084, 8.33, 0x52565a, s.stone)
+  k.box(0, -0.093, workEnd + 0.248, 66, 0.182, 0.502, paving, s.stone)
+  k.box(0, -0.081, 24.8, 66, 0.163, 6.476, paving, s.tile)
+  k.box(0, -0.115, 17.681, 66, 0.018, 0.073, 0xe6bc72)
+  for (let j = -9; j <= 9; j++) {
+    const x = 3.441 * j
+    for (const z of [15.47, 19.87]) k.box(x, -0.115, z, 1.858, 0.022, 0.083, cream)
+  }
+  for (let j = 0; j < 12; j++) k.box(1.744, -0.112, 14.243 + j * 0.594, 2.782, 0.018, 0.304, 0xf8f4e4)
+  for (let i = 0; i < 14; i++) {
+    const f = k.at(-29.576 + 4.522 * i, 0, 25.565, PI)
+    const trim = [0x63757a, 0x8e604e, 0x645b59, 0xa08972][i % 4]
+    f.box(0, 2.495, 0, 4.517, 5.01, 0.581, trim, s.stone)
+    f.box(0, 2.678, 0.509, 4.523, 0.131, 0.633, 0x69625a, s.metal)
+    for (const side of sides) {
+      const window = f.at(side * 1.011, 0, 0.331)
+      window.box(0, 1.343, 0, 1.976, 2.334, 0.05, 0x475861, s.lacquer)
+      window.box(0, 3.842, 0, 1.934, 1.335, 0.041, 0x354751, s.lacquer)
+      window.box(0, 3.879, 0.05, 0.064, 1.538, 0.063, trim)
+      window.box(0, 2.549, 0.134, 1.916, 0.048, 0.073, 0xf5c578, s.light, 0.669)
+      if (r() < 0.44) window.box(0.478, 3.843, 0.047, 0.837, 1.291, 0.051, 0xecba70, s.light, 0.644)
+    }
+  }
+  for (const x of [-24, -18, -12.1, -5.585, 5.204, 10.963, 18.99, 24.26]) {
+    const t = k.at(x, 0, 22.431)
+    t.cyl(0, 1.423, 0, 0.146, 2.846, 0x584632, undefined, 0.8)
+    for (const side of sides) {
+      t.rod([0, 1.82, 0], [0.931 * side, 3.212, 0], 0.092, 0x584632, undefined, 0.56)
+      t.ellipsoid(0.981 * side, 3.214, 0.352 * r(), 1.325, 1.391, 1.516, side < 0 ? 0x35604a : 0x486f47)
+    }
+    t.ellipsoid(0, 4.1 + r(), 0, 1.853, 1.565, 1.62, 0x5f814b)
+    t.shadow(0, 0, 0, 4, 1.443)
+    const lamp = t.at(-1.98, 0, -0.585)
+    lamp.cyl(0, 1.905, 0, 0.067, 3.81, 0x383c3e, s.metal, 0.68)
+    lamp.rod([0, 3.778, 0], [0, 3.913, -0.893], 0.039, black)
+    lamp.box(0, 3.93, -0.867, 0.445, 0.124, 0.703, black, s.metal)
+    lamp.box(0, 3.861, -0.867, 0.382, 0.092, 0.597, 0xffe2aa, s.light, 1.724)
+  }
+  for (const [x, color] of [
+    [-19, 0x909390],
+    [-11.213, 0xf0e6d4],
+    [-4.151, 0x627678],
+    [8.423, 0xdfd2b9],
+    [17.31, 0x855144],
+  ]) {
+    const car = k.at(x, -0.119, 20.678)
+    car.shadow(0, 0, 0, 5.046, 2.239)
+    car.round(0, 0.586, 0, 4.226, 0.699, 1.763, 0.191, color, s.metal)
+    car.round(0.174, 1.022, 0, 2.64, 0.84, 1.638, 0.247, 0x2d4149, s.lacquer)
+    car.round(0.174, 1.407, 0, 2.356, 0.138, 1.552, 0.068, color, s.metal)
+    car.box(0.201, 1.11, 0, 0.121, 0.571, 1.657, color, s.metal)
+    for (const side of sides) {
+      for (const sign of sides) {
+        const wheel = car.at(1.362 * sign, 0.334, 0.826 * side, 0, 1, PI / 2)
+        wheel.cyl(0, 0, 0, 0.334, 0.184, black, undefined, 1, 16)
+        wheel.cyl(0, 0.093 * side, 0, 0.173, 0.012, steel, s.metal)
+        car.box(2.067 * sign, 0.633, 0.593 * side, 0.129, 0.134, 0.416, sign < 0 ? cream : red, s.light, 0.853)
+      }
+    }
+  }
 }

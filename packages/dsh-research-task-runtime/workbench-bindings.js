@@ -11,7 +11,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes } from './workbench-income.js'
-import { validIssn, journalDateKind, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
+import { validIssn, journalDateKind, journalLimit, journalScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
@@ -205,9 +205,9 @@ function journalViews(text,observed){
  // Avoid mistaking a four-digit ISSN segment for a publication year.
  const rest=text.replace(issues[0][0],'')
  const years=[...rest.matchAll(/(?<!\d)((?:1[6-9]|20)\d{2})(?!\d)/gu)]
- const size=[...rest.matchAll(/(\d+)\s*篇/gu)]
- if(years.length>1||size.length!==1||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
- const limit=Number(size[0][1]),year=years.length?Number(years[0][1]):null
+ const limit=journalLimit(rest)
+ if(years.length>1||!limit||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
+ const year=years.length?Number(years[0][1]):null
  const kind=journalDateKind(rest)
  if(!kind||kind==='online'&&year)return []
  const online=kind==='online'
@@ -278,11 +278,11 @@ export function priceComparison(raw,observed){
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
  const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
  const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
-  '的百分比变化，'+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
+  '的百分比变化，'+(reference.magnitude?'按变化率绝对值':'')+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
  const view=sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })
- const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+'的涨跌与原价'}
+ const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+reference.label+(reference.magnitude?'的变动幅度与原价':'的涨跌与原价')}
  // The full planner can still present a partial quote, but never close
  // over it as a verified ranking when a basis is zero or dates differ.
  if(coversCurrentPrices(text,symbols)){
@@ -681,8 +681,8 @@ export function financialPagesOffer(raw,observed,tool){
  if(!pages||!eligibleText(pages.statements))return
  const {prices,statements,priceIndex}=pages
  const window=incomeWindow(statements)
- const hint='按用户指定的两页分别取数。行情页只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
-  '年报页明确说这几家公司时，只复用价格页已核实且数量相符的完整名单。若年报页有行情页未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
+ const hint=(pages.stacked?'两张宽卡放在同一页，上下排列。':'按用户指定的两页分别取数。')+'行情只用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 是含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位代码，放入行情页点名的全部沪深 A 股，勿增减。'+incomeReadHint(window,tool,true)+
+  '年报部分明确说这几家公司时，只复用行情中已核实且数量相符的完整名单。若年报有行情中未包含的公司、额外指标或不同市场，按通常方式查证和规划，不遗漏。'
  if(!observed?.length)return {views:[],hint}
  if(observed.some(e=>e.tool!==tool&&e.tool!=='public_data_query'||e.tool===tool&&e.args?.api_name!=='income'||
   e.tool==='public_data_query'&&e.args?.source!=='tencent-quotes'))return
@@ -702,9 +702,9 @@ export function financialPagesOffer(raw,observed,tool){
  const pagesPlan={
   title:labels.join('与'),
   panels:views.map((v,i)=>({type:v.type,binding:v.id,title:titles[i],layout:'wide'})),
-  tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))
+  ...(!pages.stacked&&{tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))})
  }
- return {views,hint:'两页均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
+ return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
 }
 
 // A planner may describe the two source tables without using a binding.
@@ -719,7 +719,7 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
  const offer=financialPagesOffer(raw,observed,reader)
  const plan=offer?.suggestion?.pagesPlan
  const quote=offer?.views.findIndex(v=>v.id==='equity-prices')
- if(!plan||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
+ if(!plan?.tabs||quote<0||!(offer.views[quote].publicData?.intervalMinutes>0))return
  for(const [i,p] of args.panels.entries()){
   const tab=args.tabs[i]
   if(!isDeepStrictEqual(tab?.panelIndexes,[i])||Object.keys(tab).some(k=>!['name','panelIndexes'].includes(k))||
@@ -972,7 +972,7 @@ function verifiedPanel(text,views,observed){
   if(first.quality!=='source-response'||typeof journal!=='string'||journal.length>65||
      journal!==first.records[0].journal||
      actual.count!==first.records.length||/[<>\r\n]/u.test(journal)||
-     !journalHint(text)||/其他期刊|跨期刊|单列|另查|外部|补查|补齐|找齐|必须.{0,6}篇|至少|完整的?清单|另做|导出|附件/u.test(text))return
+     !journalHint(text)||/其他期刊|跨期刊|单列|另查|外部|补查|补齐|找齐|必须.{0,6}篇|至少|完整的?清单|另做|导出|附件/u.test(journalScope(text)))return
   const gap=actual.count<limit?'仅有 '+actual.count+' 篇符合上线口径，不足 '+limit+' 篇。向用户说明本批缺口。':'本批已够本次请求的篇数。'
   return {board:journal+' · 论文追踪',card:journal+' · 本批上线论文',
    handoff:gap+'先交付这个按上线日取数的来源。作者及合作文章的浏览范围是本刊这批已核实的论文。一般出版日期、同名作者的跨刊检索都不能补充这批上线记录。'}
@@ -1542,7 +1542,8 @@ export function verifiedBindingChoice(raw,reads,views,suggestion){
  // batch and a guide. Extra instructions must survive the scope check.
  const ledger=views[0].id==='income-ledger'&&suggestion.complete===true&&coversAnnualComparison(raw,views[0])
  const limit=ledger?Math.max(10,views[0].artifact.rows.length+2):10
- if(reads.length>limit||(!ledger&&extraDelivery.test(raw))||
+ const scopeText=views[0].id==='journal-latest'?journalScope(raw):raw
+ if(reads.length>limit||(!ledger&&extraDelivery.test(scopeText))||
     explicitCards.test(raw)||reads.some(e=>e.type!=='tool/call'||!['skill','public_data_query','web_search'].includes(e.data?.name)&&
       !(views[0].id==='github-repositories'&&e.data?.name==='web_fetch')&&
       !e.data?.name?.startsWith('ework__')))return false
@@ -1669,10 +1670,11 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   JSON.stringify({title:suggestion.board,panels:[{binding:one.id,type:one.type,title:suggestion.card,layout:'wide'}]}):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan
- const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages)
- if(pages&&!choice)note+='\n若已覆盖全部要求，按下列顺序各页一个面板，省略 compose。'+JSON.stringify(pages)
+ const choice=short&&(ready||pages)&&directBindingTools(tools,views,!!pages?.tabs)
+ const placement=pages?.tabs?'按需求顺序各页只放对应组件':'在同一页按顺序上下放置两张宽卡，不传 tabs'
+ if(pages&&!choice)note+='\n若已覆盖全部要求，'+placement+'，省略 compose。'+JSON.stringify(pages)
  if(pages&&choice)return {...request,tools:choice.slice(0,1),system:[request.system,note,offer,
-  '现在调用一次 research_workbench_create，按需求顺序各页只放对应组件，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
+  '现在调用一次 research_workbench_create，'+placement+'，简短标题可改。宿主从本轮回执计算，不重抄、不另查目录、不运行脚本。以创建回执和实际刷新状态为准。',
   JSON.stringify(pages)
  ].filter(Boolean).join('\n')}
  // Use the single creation schema only when every clause was accounted for

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
+import { theaterPlan } from './theater-plan'
 import { TAU } from './kit'
 import { Visit, type OfficeCamera } from './visit'
 
@@ -86,7 +87,19 @@ function floorSize(yaw: number, pitch: number, aspect: number, available = 0.86)
   )
 }
 
-function preset(area: Area, aspect: number, available = 0.86, dining = false): Pose {
+function preset(area: Area, aspect: number, available = 0.86, plan = officePlan): Pose {
+  if (plan === theaterPlan) {
+    const yaw = clamp(0.186 + (aspect - 1) * 0.118, 0.094, 0.32)
+    const pitch = clamp(0.678 + (1.25 - aspect) * 0.137, 0.557, 0.758)
+    const s = Math.sin(yaw),
+      c = Math.cos(yaw)
+    const height = Math.max(
+      (21.4 * c + 20 * s) / (0.939 * aspect),
+      ((21.4 * s + 20 * c) * Math.sin(pitch) + 10.65 * Math.cos(pitch)) / (available - 0.02),
+    )
+    return { framing: 0, x: 0, y: 4.768, z: 1.513, yaw, pitch, height }
+  }
+  const dining = plan !== officePlan
   if (area === 'all') {
     const portrait = easing(clamp((1.46 - aspect) / 0.865, 0, 1))
     const yaw = dining ? lerp(0.413, 0.702, portrait) : lerp(baseYaw, 1.493, portrait)
@@ -118,12 +131,14 @@ function preset(area: Area, aspect: number, available = 0.86, dining = false): P
 export type Subject = 'meeting' | 'floor' | 'work'
 export class Tour {
   readonly visit = new Visit()
-  private dining = false
   useFloor(plan: FloorPlan) {
-    this.dining = plan !== officePlan
     this.visit.plan = plan
     if (this.saved)
-      this.saved = { area: 'all', manual: false, end: preset('all', this.aspect, this.available, this.dining) }
+      this.saved = {
+        area: 'all',
+        manual: false,
+        end: preset('all', this.aspect, this.available, this.visit.plan),
+      }
     this.go('all', true)
   }
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
@@ -152,7 +167,7 @@ export class Tour {
   private panel?: HTMLElement
   private subject: Subject = 'meeting'
   private fitRoom() {
-    const p = preset('meeting', this.aspect)
+    const p = preset('meeting', this.aspect, this.available, this.visit.plan)
     const r = this.panel!.getBoundingClientRect()
     // The room occupies the free portion of the viewport beside or above
     // the transcript. The full-size WebGL canvas stays interactive.
@@ -161,6 +176,10 @@ export class Tour {
     const h = side ? this.height : r.top
     this.insetX = (1 - w / this.width) * 0.5
     this.insetY = h / (2 * this.height) - this.center
+    if (this.visit.plan === theaterPlan) {
+      const fit = preset('all', w / h, 0.93, theaterPlan)
+      return { ...fit, height: (fit.height * this.height) / h, framing: 1 }
+    }
     p.framing = 1
     if (this.subject === 'floor') {
       // Include the rear desks, even beside a narrow conversation pane.
@@ -171,7 +190,7 @@ export class Tour {
     }
     const { x, y, z, width, height, yaw, pitch } =
       this.subject === 'work'
-        ? { ...(this.dining ? restaurantShots.work! : shots.work), y: 1.179, yaw: -0.21 }
+        ? { ...(this.visit.plan !== officePlan ? restaurantShots.work! : shots.work), y: 1.179, yaw: -0.21 }
         : { ...shots.meeting, width: 8.846, height: 6.671, y: 1.4, yaw: 0.42, pitch: 0.53 }
     p.x = x
     p.y = y
@@ -200,7 +219,7 @@ export class Tour {
   // A deliberate click on a group avatar can point to someone outside
   // the current crop. Keep the user's framing if the head is already visible.
   reveal(head: T.Vector3) {
-    if (this.panel) return
+    if (this.panel || (this.visit.plan === theaterPlan && this.visit.active)) return
     const point = head.clone().project(this.camera)
     if (!this.duration && Math.abs(point.x) < 0.88 && point.y > -0.71 && point.y < 0.7 && Math.abs(point.z) <= 1)
       return
@@ -218,7 +237,7 @@ export class Tour {
     this.area = before.area
     this.saved = undefined
     this.panel = undefined
-    const dest = before.manual ? before.end : preset(before.area, this.aspect, this.available, this.dining)
+    const dest = before.manual ? before.end : preset(before.area, this.aspect, this.available, this.visit.plan)
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
     this.move(dest, 650)
   }
@@ -241,7 +260,7 @@ export class Tour {
       this.move(this.fitRoom(), 0)
     } else if (!this.manual || Math.abs(aspect - this.aspect) > 0.36) {
       this.aspect = aspect
-      const dest = preset(this.area, this.aspect, this.available, this.dining)
+      const dest = preset(this.area, this.aspect, this.available, this.visit.plan)
       this.manual = false
       this.move(dest, 0)
     } else {
@@ -259,7 +278,7 @@ export class Tour {
       Math.max(2.31, 2.19 / this.aspect),
       Math.max(
         1.15 * floorSize(p.yaw, p.pitch, this.aspect, this.available),
-        preset('all', this.aspect, this.available, this.dining).height,
+        preset('all', this.aspect, this.available, this.visit.plan).height,
       ),
     )
     this.end = p
@@ -272,7 +291,7 @@ export class Tour {
 
   go(area: Area, snap = false) {
     this.visit.leave()
-    const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available, this.dining)
+    const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available, this.visit.plan)
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
     this.area = area
     this.manual = false
@@ -351,7 +370,7 @@ export class Tour {
 
   zoom(factor: number, x = this.width / 2, y = this.height * this.center, ms = 123) {
     if (this.visit.active) {
-      if (factor < 1 && this.visit.camera.fov > 78) this.go('all', true)
+      if (this.visit.plan !== theaterPlan && factor < 1 && this.visit.camera.fov > 78) this.go('all', true)
       else {
         this.visit.lens(factor)
         this.draw()

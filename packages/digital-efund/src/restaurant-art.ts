@@ -221,6 +221,95 @@ function touch() {
     words(p, '开始点餐', 112, 582, 25, 'white')
   })
 }
+// A small series of cut-paper illustrations to break up the long timber wall.
+function espressoPrint(p: Pen) {
+  fill(p, '#20544b', 0, 0, 840, 420)
+  fill(p, '#eaa45b', 508, -58, 472, 546, 225)
+  fill(p, '#f5e6c8', 114, -54, 459, 502, 224)
+  p.strokeStyle = '#faf2e2'
+  p.lineWidth = 43
+  p.beginPath()
+  p.arc(528, 193, 65, -1.5, 1.65)
+  p.stroke()
+  const circle = (x: number, y: number, r: number, c: string) => fill(p, c, x - r, y - r, r * 2, r * 2, r)
+  circle(362, 201, 176, '#d78b4f')
+  circle(362, 193, 176, '#fffdf4')
+  circle(362, 193, 154, '#9e4d26')
+  circle(362, 193, 138, '#c8743f')
+  p.save()
+  p.translate(362, 193)
+  p.rotate(-0.412)
+  for (let i = 0; i < 4; i++) {
+    const size = 1 - i * 0.187
+    p.fillStyle = '#fff3dd'
+    p.beginPath()
+    p.moveTo(0, 108 - 51 * i)
+    for (const side of [-1, 1]) {
+      p.quadraticCurveTo(side * 145 * size, 21 - 44 * i, side * 92 * size, -41 - 23 * i)
+      p.quadraticCurveTo(side * 80 * size, 13 - 39 * i, 0, 61 - 52 * i)
+      p.lineTo(0, 108 - 51 * i)
+    }
+    p.fill()
+  }
+  p.restore()
+  for (const [x, y, a] of [
+    [63, 102, 0.8],
+    [71, 279, 0.14],
+    [687, 74, -0.44],
+    [764, 164, 0.53],
+    [643, 305, -0.8],
+    [778, 372, 0.21],
+  ]) {
+    p.save()
+    p.translate(x, y)
+    p.rotate(a)
+    fill(p, '#452a22', -35, -55, 70, 110, 35)
+    p.strokeStyle = '#98603a'
+    p.lineWidth = 6
+    p.beginPath()
+    p.moveTo(0, -55)
+    p.bezierCurveTo(42, -21, -42, 21, 0, 55)
+    p.stroke()
+    p.restore()
+  }
+}
+function friesPrint(p: Pen) {
+  fill(p, '#941f29', 0, 0, 840, 420)
+  p.save()
+  p.translate(389, 222)
+  for (let i = 0; i < 19; i++) {
+    p.rotate(TAU / 19)
+    p.fillStyle = '#bf2d22'
+    p.beginPath()
+    p.moveTo(0, 0)
+    p.lineTo(-39, 558)
+    p.lineTo(39, 558)
+    p.fill()
+  }
+  p.rotate(-0.19)
+  fill(p, '#fff2c6', -169, -171, 338, 338, 169)
+  fries(p, -137, -179, 275)
+  p.restore()
+  for (const [x, y, angle] of [
+    [61, 77, -0.86],
+    [136, 144, 0.67],
+    [88, 313, 0.28],
+    [211, 359, 0.95],
+    [600, 112, -0.69],
+    [741, 58, 0.38],
+    [676, 259, -1.01],
+    [599, 344, 0.84],
+    [787, 349, 0.37],
+  ]) {
+    p.save()
+    p.translate(x, y)
+    p.rotate(angle)
+    fill(p, '#f49622', -18, -64, 36, 143, 4)
+    fill(p, gold, -17, -64, 26, 142, 4)
+    fill(p, '#ffe189', -17, -64, 32, 10, 3)
+    p.restore()
+  }
+}
 export class RestaurantArt {
   menus = [0, 1, 2, 3].map(menu)
   touchscreen = touch()
@@ -249,14 +338,19 @@ export class RestaurantArt {
   }
   order = this.sign('点  餐', 'ORDER')
   collect = this.sign('取  餐', 'PICK UP')
-  mural = placard(840, 420, (p) => {
-    fill(p, '#f6ddac', 0, 0, 840, 420)
-    fill(p, gold, -135, -31, 500, 500, 230)
-    fill(p, '#e43223', 508, -56, 408, 546, 180)
-    burger(p, -49, 62, 446)
-    fries(p, 409, 77, 235)
-    drink(p, 706, 71, 190)
-  })
+  murals = [
+    placard(840, 420, espressoPrint),
+    placard(840, 420, (p) => {
+      fill(p, '#f6ddac', 0, 0, 840, 420)
+      fill(p, gold, -135, -31, 500, 500, 230)
+      fill(p, '#e43223', 508, -56, 408, 546, 180)
+      burger(p, -49, 62, 446)
+      fries(p, 409, 77, 235)
+      drink(p, 706, 71, 190)
+    }),
+    placard(840, 420, friesPrint),
+  ]
+  whiteDecal = placard(128, 128, (p) => logo(p, 9, 13, 110, '#fff8e5'))
   decal = placard(128, 128, (p) => logo(p, 9, 13, 110))
   orders = placard(448, 256, (p) => this.paintQueue(p, 0))
   private stage = 0

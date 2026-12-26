@@ -5,10 +5,10 @@ import { tree } from './props'
 import type { Surfaces } from './surfaces'
 import { arches, black, maple, red, steel, walnut, yellow, RestaurantArt } from './restaurant-art'
 import { burger } from './restaurant-food'
-import { restaurantPlan } from './restaurant-plan'
+import { booths, restaurantPlan } from './restaurant-plan'
 import { communityTable, dining, tableHeight, plateDistance } from './restaurant-dining'
 import { kitchen, gantry, ordering } from './restaurant-kitchen'
-import { glazing, stoop, streetFront } from './restaurant-street'
+import { avenue, glazing, stoop, streetFront } from './restaurant-street'
 
 type View = { yaw: number; x: number; z: number; height: number; pitch: number; meeting: boolean; eye?: boolean }
 const centre = (workEnd - halfZ) / 2
@@ -78,11 +78,11 @@ function west(k: Kit, art: RestaurantArt) {
   wall.box(0, 3.394, 0, 17.2, 0.141, 0.329, 0x1d2122)
   wall.box(0, 3.224, 0.18, 17.117, 0.035, 0.054, 0xffca77, s.light, 1.656)
   for (let i = 0; i < 130; i++) wall.box(-8.508 + i * 0.132, 1.59, 0.137, 0.087, 3.181, 0.047, walnut, s.wood)
-  for (const z of [-0.81, 2.38, 5.57]) {
+  for (const [i, z] of booths.entries()) {
     const b = wall.at(-z, 0, 0.193)
     b.box(0, 1.316, 0.237, 3.24, 0.098, 0.472, maple, s.wood)
     b.box(0, 2.239, 0, 2.476, 1.607, 0.074, black)
-    b.face(0, 2.24, 0.044, 2.369, 1.505, art.mural, 0xffffff, 0.914)
+    b.face(0, 2.24, 0.044, 2.369, 1.505, art.murals[i], 0xffffff, 0.914)
     for (const side of sides) {
       b.rod([side * 1.409, 2.452, 0], [side * 1.409, 2.597, 0.187], 0.033, black)
       b.ellipsoid(side * 1.409, 2.381, 0.189, 0.139, 0.188, 0.146, 0xffcb83, s.light, true, 2.489)
@@ -182,7 +182,10 @@ export function buildRestaurant(surfaces: Surfaces) {
   const cut = layer('橱窗窗台', (k) => streetFront(k, art, false))
   layer('入口与户外座位', (k) => stoop(k, art))
   const lamps = layer('餐区吊灯', lanterns)
-  const roof = layer('天花与格栅灯', ceiling)
+  const roof = layer('天花、格栅灯与沿街景色', (k) => {
+    ceiling(k)
+    avenue(k)
+  })
   roof.traverse((o) => (o.castShadow = false))
   // A burger rests on each home tray and moves with the diner's hands.
   // Keep the food attached to the table when the diner leaves for a meeting.
@@ -223,7 +226,7 @@ export function buildRestaurant(surfaces: Surfaces) {
     surfaces,
     steam,
     cutaway,
-    dining: { plan: restaurantPlan, meals },
+    layout: { plan: restaurantPlan, meals },
     update: (time: number) => art.update(time),
   }
 }

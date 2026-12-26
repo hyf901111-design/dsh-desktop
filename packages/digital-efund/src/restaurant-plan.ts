@@ -91,11 +91,11 @@ export const terrace: [number, number][] = [
 for (const [x, z] of terrace) {
   rounds.push([x, z, 0.63], [x - 0.96, z, 0.33], [x + 0.96, z, 0.33])
 }
-stop('espresso', -2.19, -2.854, pi, 'coffee')
-stop('latte', -0.945, -2.854, pi, 'coffee')
+stop('espresso', -2.19, -2.854, pi, 'coffee', 'pickup')
+stop('latte', -0.945, -2.854, pi, 'coffee', 'pickup')
 stop('pickup', 1.985, -2.88, pi, 'welcome', 'pickup')
 stop('register', 4.03, -2.88, pi, 'visit', 'pickup')
-stop('drink', 7.985, -2.878, pi, 'coffee')
+stop('drink', 7.985, -2.878, pi, 'coffee', 'pickup')
 stop('patio', -0.735, 11.72, -0.39, 'call')
 stop('entrance', 4.045, 9.79, 0.67, 'call')
 stop('queue', 2.994, -1.488, 3.45, 'visit', 'pickup')

@@ -1,6 +1,8 @@
-export type Venue = 'office' | 'mcdonalds'
+const venues = ['office', 'mcdonalds', 'theater'] as const
+export type Venue = (typeof venues)[number]
 export const venueKey = 'ework.digital-efund.venue'
-export const toVenue = (value: unknown): Venue => (value === 'mcdonalds' ? 'mcdonalds' : 'office')
+export const toVenue = (value: unknown): Venue =>
+  value === 'mcdonalds' || value === 'theater' ? value : 'office'
 export function preferredVenue(win: Window): Venue {
   try {
     return toVenue(win.localStorage.getItem(venueKey))
@@ -9,11 +11,15 @@ export function preferredVenue(win: Window): Venue {
   }
 }
 export const inRestaurant = () => document.documentElement.dataset.odysseyVenue === 'mcdonalds'
-export const meetingZone = () => (inRestaurant() ? '长桌讨论区' : '会议室')
-const labels = { office: '办公室', mcdonalds: '麦当劳' }
+export const inTheater = () => document.documentElement.dataset.odysseyVenue === 'theater'
+export const meetingZone = () => (inTheater() ? '观众席' : inRestaurant() ? '长桌讨论区' : '会议室')
+export const placeName = () => (inTheater() ? '剧院' : inRestaurant() ? '门店' : '办公室')
+const labels = { office: '办公室', mcdonalds: '麦当劳', theater: '方达剧院' }
 const paths: Record<Venue, string> = {
   office:
     'M5 2h8a1 1 0 0 1 1 1v18h-3v-5H7v5H4V3a1 1 0 0 1 1-1Zm2 3v3h2V5Zm4 0v3h1.5V5Zm-4 5v3h2v-3Zm4 0v3h1.5v-3ZM16 7h4a1 1 0 0 1 1 1v13h-5v-3h2v-2h-2v-2h2v-2h-2Z',
+  theater:
+    'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11H2zm8 1.3v6.4l5.5-3.2zM1 19a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2H1zm8 0a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2H9zm8 0a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2h-6z',
   mcdonalds:
     'M5 3h14a2 2 0 0 1 1.9 1.4L23 10a3.5 3.5 0 0 1-5.6 2.1A3.6 3.6 0 0 1 12 12a3.6 3.6 0 0 1-5.4.1A3.5 3.5 0 0 1 1 10l2.1-5.6A2 2 0 0 1 5 3Zm-2 11a5 5 0 0 0 3.6-.2A5 5 0 0 0 12 14a5 5 0 0 0 5.4-.2A5 5 0 0 0 21 14v5a2 2 0 0 1-2 2h-4v-5h-4v5H5a2 2 0 0 1-2-2Zm2.5 2v3h3v-3Z',
 }
@@ -80,7 +86,7 @@ export function mountVenueSwitch(
   menu.hidden = true
   menu.setAttribute('role', 'menu')
   menu.setAttribute('aria-label', '切换场景')
-  const choices = (['office', 'mcdonalds'] as const).map((venue) => {
+  const choices = venues.map((venue) => {
     const item = doc.createElement('button')
     item.type = 'button'
     item.setAttribute('role', 'menuitemradio')
@@ -136,7 +142,9 @@ export function mountVenueSwitch(
       if (menu.hidden) open()
       else {
         const j = choices.findIndex(({ item }) => item === doc.activeElement)
-        choices[e.key === 'Home' ? 0 : e.key === 'End' ? 1 : j === 0 ? 1 : 0]?.item.focus()
+        const n = choices.length
+        const next = (j + (e.key === 'ArrowUp' ? -1 : 1) + n) % n
+        choices[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : next]?.item.focus()
       }
     } else return
     e.preventDefault()

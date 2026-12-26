@@ -6,6 +6,7 @@ import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
+import {financialPageScope} from './workbench-financial-pages.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
@@ -201,10 +202,9 @@ export function cleanComposition(value) {
     if(!fields.length){row.push('ratio')}
     else{
      const pair=/^([1-9]|[12]\d|3[01])\/([1-9]|[12]\d|3[01])$/u.exec(fields[0])
-     const asc=fields[1]==='change'&&fields[2]==='asc'
-     if(!pair||pair[1]===pair[2]||fields.length>(asc?3:2)||
-        fields.length>=2&&!/^(?:1|100|1000|10000|%|change)$/u.test(fields[1]))return
-     row.push('ratio: '+pair[0]+' '+(fields[1]||'1')+(asc?' asc':''))
+     const scale=fields.slice(1).join(' ')||'1'
+     if(!pair||pair[1]===pair[2]||!/^(?:1|100|1000|10000|%|change(?: abs)?(?: asc)?)$/u.test(scale))return
+     row.push('ratio: '+pair[0]+' '+scale)
     }
    }
    else if(kind==='share'){
@@ -391,8 +391,10 @@ function compositionPlan(panel,request,neighbors){
    // A question about a gap has a specific subject, which need not
    // be the first numeric column in the filing.
    const margin=/(归母|合并)?净利(?:润)?率(?:各自|分别|之间|的)?(?:相差|差距|差多少|差值|高出|高于|高低|低于|比较)|(?:比较|对比|关注|先看|重点看)(?:两家|两者|各自)?的?(归母|合并)?净利(?:润)?率/u.exec(request)
-   const field=(margin?.[1]||margin?.[2])==='归母'?'归母净利率':'净利率'
-   const metric=margin&&!/(?:无需|不需要|不要|不用|别)(?:再|单独)?(?:比较|对比|看|关注)?(?:归母|合并)?净利(?:润)?率/u.test(request)?
+   const parentGap=!margin&&/归母净利(?:润)?率/u.test(request)&&/(?:[差落][距值]|差多少|相差)/u.test(request)&&
+     !/净利润?(?:额|差额)|合并净利(?:润)?率|(?:营业收入|营收)(?:的)?(?:相差|差值|差距)/u.test(request)
+   const field=(margin?.[1]||margin?.[2])==='归母'||parentGap?'归母净利率':'净利率'
+   const metric=(margin||parentGap)&&!/(?:无需|不需要|不要|不用|别)(?:再|单独)?(?:比较|对比|看|关注)?(?:归母|合并)?净利(?:润)?率/u.test(request)?
     metrics.findIndex(m=>m.name===field&&m.unit==='%'):-1
    return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed',...(metric>0?{metric}:{})}
   }
@@ -428,7 +430,7 @@ function compositionPlan(panel,request,neighbors){
  }
  if(type==='market'&&panel.publicData?.profile==='equity-prices'){
   const ref=priceReference(request)??priceReference(panel.title)
-  const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
+  const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.magnitude?' abs':'')+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
   return {rows,first:tableFirst?'original':'composed'}
  }
@@ -553,6 +555,12 @@ export function requestsWindow(request){
 export function panelComposition(panel,request,neighbors){
  // Paired releases and curves have date-specific navigation in the table reader.
  if(panel.type==='market'&&['github-releases','github-release-activity','treasury-curve'].includes(panel.publicData?.profile))return
+ // Resolve the basis and the first filing metric in their own section.
+ // “原始金额” belongs to the filing and cannot cancel a price movement.
+ if(neighbors?.length===2&&neighbors.some(p=>p.publicData?.profile==='equity-prices')){
+  const pair=financialPageScope(request)
+  if(pair)request=panel.publicData?.profile==='equity-prices'?pair.prices:pair.statements
+ }
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
@@ -560,7 +568,7 @@ export function panelComposition(panel,request,neighbors){
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&
-   /^ratio: 2\/[3456] change(?: asc)?$/u.test(plan.rows[0])&&tabs.includes('movement')
+   /^ratio: 2\/[3456] change(?: abs)?(?: asc)?$/u.test(plan.rows[0])&&tabs.includes('movement')
   const windows=panel.publicData?.profile==='met-hourly'&&plan.rules&&plan.rows[0]==='where'&&tabs.includes('windows')
   if((!reserved&&!plan.rules||movement||windows)&&(!tabs.includes('movement')||movement)&&(!tabs.includes('windows')||windows))
    plan={...plan,tabs,first:tabs[0]==='raw'?'original':'composed'}

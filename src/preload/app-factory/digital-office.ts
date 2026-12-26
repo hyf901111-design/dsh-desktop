@@ -40,7 +40,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
-    if (venue === 'office' || venue === 'mcdonalds') send({ venueReady: venue })
+    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater') send({ venueReady: venue })
   })
   const register = (receive: Receive) => {
     listener = receive
@@ -58,7 +58,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         applyTheme(data.theme)
         return
       }
-      if (data?.venue === 'office' || data?.venue === 'mcdonalds') {
+      if (data?.venue === 'office' || data?.venue === 'mcdonalds' || data?.venue === 'theater') {
         document.documentElement.dataset.odysseyVenue = data.venue
         window.dispatchEvent(new Event('odyssey:venuechange'))
         return
@@ -134,10 +134,13 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
   const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}")`
+  // Local files selected by the viewer are blob URLs owned by the scene.
+  // Keep both sandbox documents offline and the chat frame media-free.
+  const policy = conversation ? restricted : restricted + '; media-src blob:'
   frame.srcdoc = source.replace(
     '<head>',
     () =>
-      '<head><meta http-equiv="Content-Security-Policy" content="' + restricted + '"><script>' + boot + '</script>',
+      '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '"><script>' + boot + '</script>',
   )
   let ready = false
   frame.addEventListener('load', () => {
@@ -392,10 +395,10 @@ export function mountDigitalOffice(
   }
   scene.port.onmessage = async ({ data }) => {
     if (data === 'show') return show()
-    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds') {
+    if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater') {
       if (active()) {
         venueSwitch?.reflect(data.venueReady)
-        scene.frame.title = data.venueReady === 'mcdonalds' ? '数字易方达麦当劳门店' : '数字易方达三维办公区'
+        scene.frame.title = data.venueReady === 'theater' ? '数字易方达 · 方达剧院' : data.venueReady === 'mcdonalds' ? '数字易方达麦当劳门店' : '数字易方达三维办公区'
         right?.port.postMessage({ venue: data.venueReady })
       }
       return

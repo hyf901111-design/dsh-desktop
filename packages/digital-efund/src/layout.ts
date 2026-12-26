@@ -3,7 +3,7 @@ import { automaticDesks } from '../tools/seating.mjs'
 // All coordinates are metres. Forward is local +Z for both a chair and its occupant.
 export type Point = { x: number; z: number }
 export type Activity = 'work' | 'meeting' | 'present' | 'coffee' | 'read' | 'call' | 'printer' | 'welcome' | 'visit'
-export type Place = Point & { id: string; kind: Activity; yaw: number; door: Point; turn: number; seat: number; activity?: 'dine' | 'order' | 'pickup' }
+export type Place = Point & { id: string; kind: Activity; yaw: number; door: Point; turn: number; seat: number; activity?: 'dine' | 'order' | 'pickup' | 'watch' }
 const pi = Math.PI
 export const places: Place[] = []
 function add(kind: Activity, id: string, x: number, z: number, yaw: number, side = 0, seat = 0) {
@@ -220,7 +220,7 @@ export function obstacleDistance(x: number, z: number, blocks: Block[], rounds: 
   return gap
 }
 
-// The two venues share the same meeting capacity and world coordinates.
+// All venues share the same capacity and use metres for their world coordinates.
 // Keep the navigation grid tied to its furniture, including hidden floors.
 export const officePlan = { homeDesks, initial, places, byId, clearance }
 export type FloorPlan = typeof officePlan

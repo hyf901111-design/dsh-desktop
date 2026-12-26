@@ -41,7 +41,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(key==='raw')continue
    const op=key==='annual'?(d.ledger?'ledger':'rank'):key==='movement'?'ratio':key==='windows'?'where':key
    if(!available.includes(op)||key==='annual'&&!year||
-      key==='movement'&&(!d.record?.quote||!cols.some(t=>/^ratio: 2\/[3456] change(?: asc)?$/u.test(t)))||
+      key==='movement'&&(!d.record?.quote||!cols.some(t=>/^ratio: 2\/[3456] change(?: abs)?(?: asc)?$/u.test(t)))||
       key==='windows'&&(!clock||!layout.rules||!found.includes('where'))||
       key==='trace'&&!temporal||key==='map'&&!geo||key==='share'&&temporal){
     supported=false

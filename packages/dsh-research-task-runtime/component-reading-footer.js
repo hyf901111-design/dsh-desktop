@@ -202,6 +202,13 @@ export function refineComponentReadingFooter(html){
     link.insertBefore(document.createElement('wbr'),project)
    }
   }
+  // Allow a timestamp to break at its space. Truncating seconds makes
+  // distinct quotes in the same minute look like the same observation.
+  for(const cell of table.querySelectorAll('tbody td:not(:first-child)')){
+   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?$/u.test(cell.textContent))continue
+   cell.setAttribute('data-reading-time','')
+   fields[cell.cellIndex]?.toggleAttribute('data-reading-time',true)
+  }
   const controls=child(toolbar,'span')
   controls.className='table-move'
   controls.hidden=true
@@ -210,6 +217,8 @@ export function refineComponentReadingFooter(html){
   // Respect manual widths and renderer colgroups. Long names can wrap.
   // Keep wide prose available in the row inspector without stretching
   // each row to the height of an offscreen abstract.
+  const filter=toolbar.querySelector('input[data-market-search]')
+  const defaultLabel=filter?.placeholder
   let slices=[],fittedWidth=-1
   const fitColumns=()=>{
    const width=pane.clientWidth
@@ -219,7 +228,7 @@ export function refineComponentReadingFooter(html){
    slices=[]
    pane.removeAttribute('data-reader-sets')
    const forecast=table.hasAttribute('data-forecast-table')
-   if(width<(forecast?176:192)||fields.length<3||fields.length>32||
+   if(width<176||fields.length<3||fields.length>32||
       table.querySelector('colgroup')||table.scrollWidth<=width+2)return
    pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
@@ -321,6 +330,36 @@ export function refineComponentReadingFooter(html){
    prev.disabled=pane.scrollLeft<1
    next.disabled=pane.scrollWidth-pane.scrollLeft-pane.clientWidth<2
   }
+  // Distribute the last fraction of a row over a viewport of compact
+  // records. Keep natural heights for wrapping, short or custom tables.
+  // The initial reveal may precede this reader. Preserve the row index
+  // on resize without snapping trackpad scrolling or changing columns.
+  let rowGeometry='',rowPitch=0
+  const fitRows=()=>{
+   const area=pane.clientHeight-(table.tHead?.offsetHeight||0)
+   if(area<=0||!pane.clientWidth)return
+   const rows=table.querySelectorAll('tbody tr:not([hidden])')
+   const custom=!!table.querySelector('colgroup')
+   const geometry=[pane.clientWidth,area,rows.length,custom].join('/')
+   if(geometry===rowGeometry)return
+   rowGeometry=geometry
+   const before=pane.scrollTop,previous=rowPitch
+   rowPitch=0
+   pane.style.removeProperty('--reader-row-height')
+   if(custom||rows.length<5||rows.length>500)return
+   const natural=rows[0].offsetHeight
+   if(!natural||natural>34)return
+   const count=Math.floor(area/natural)
+   if(count<4||count>=rows.length||area/count>natural+5)return
+   for(const row of rows)if(row.offsetHeight!==natural)return
+   const prior=previous||natural
+   const index=Math.round(before/prior)
+   rowPitch=area/count
+   if(rowPitch>natural)pane.style.setProperty('--reader-row-height',rowPitch+'px')
+   const active=Array.prototype.findIndex.call(rows,r=>r.getAttribute('aria-selected')==='true')
+   const start=active<0?index:Math.max(active-count+1,Math.min(index,active))
+   pane.scrollTop=Math.round(start*rows[0].getBoundingClientRect().height)
+  }
   let userSelected=false,scheduled=false
   summary.addEventListener('click',()=>{userSelected=true})
   pane.addEventListener('scroll',updateControls,{passive:true})
@@ -329,6 +368,10 @@ export function refineComponentReadingFooter(html){
    fitColumns()
    const overflow=pane.scrollWidth>pane.clientWidth+2
    controls.hidden=!overflow
+   if(defaultLabel==='搜索表格内容'){
+    const label=filter.clientWidth<104?'搜索':defaultLabel
+    if(filter.placeholder!==label)filter.placeholder=label
+   }
    pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
    updateControls()
    // Keep the selected record next to a short table. The auto margin
@@ -350,6 +393,7 @@ export function refineComponentReadingFooter(html){
     const room=Math.max(0,Math.floor(free-1))
     grid.style.maxHeight=open?Math.min(cap,room)+'px':''
    }else grid.style.maxHeight=Math.min(cap,Math.max(54,Math.floor(space-minimum-2)))+'px'
+   fitRows()
    // On a resize or row change, reveal the record associated with the
    // readout below the sticky headers. Ordinary scrolling remains free
    // and the user's horizontal column group does not change.
@@ -380,7 +424,7 @@ export function refineComponentReadingFooter(html){
   }
   const observer=new ResizeObserver(resize)
   observer.observe(pane);observer.observe(table);observer.observe(document.body)
-  const invalidate=()=>{fittedWidth=-1;resize()}
+  const invalidate=()=>{fittedWidth=-1;rowGeometry='';resize()}
   new MutationObserver(invalidate).observe(table,{attributes:true,attributeFilter:['data-workbench-chart-view','data-table-rounded']})
   document.fonts?.ready.then(invalidate)
   new MutationObserver(show).observe(status,{childList:true,characterData:true,subtree:true})
@@ -406,6 +450,13 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) td:not(:first-child){white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+    body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) td[data-reading-time]:not(:first-child){white-space:normal!important;overflow-wrap:normal!important;word-break:keep-all!important}
+    @media(max-width:242px){
+     body .market-table-wrap[data-reader-sets][data-reader-frozen] table:not(:has(colgroup)) td[data-reading-time]{
+      padding-inline:3px!important;font-size:11px!important
+     }
+     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th[data-reading-time]>button[data-column]{display:flex!important;align-items:center;font-size:11px!important;min-width:0!important}
+    }
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(th,td:first-child){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) :is(td:first-child,th)>:is(a,button){white-space:normal!important;overflow-wrap:anywhere!important}
     body .market-table-wrap[data-reader-sets] th[data-reader-stop]{scroll-snap-align:none start}
@@ -434,6 +485,16 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
     body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr:nth-child(even):not([aria-selected=true]) td:first-child{background-color:var(--sherlock-surface-muted)!important}
     body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
+    body .market-table-wrap table:not(:has(colgroup)) tbody tr{height:var(--reader-row-height,revert-layer)}
+    body[data-reading-mounted] .market-table-wrap tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover),
+    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band]:not([aria-selected=true]):not(:hover) td:first-child{background-color:var(--sherlock-bg)!important}
+    body[data-reading-mounted] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
+    body[data-reading-mounted] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:first-child{background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
+    body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--sherlock-border),var(--sherlock-border))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
+    @media(min-width:254px){
+     body .market-table-wrap td .filing-triad::before{content:","}
+     body .market-table-wrap td[data-filing-pad]::after{content:attr(data-filing-pad);visibility:hidden}
+    }
     body [data-row-reader]{flex:none;min-width:0}
     body[data-sherlock-market="table"]:has(>[data-row-reader]){overflow-y:auto!important}
     body[data-sherlock-market="table"]>.market-table-wrap:has(~ [data-row-reader]){flex-grow:0!important;min-height:var(--reader-minimum,0px)!important}

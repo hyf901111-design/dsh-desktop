@@ -5,6 +5,7 @@ import type { makeStaff } from './actors'
 import { waitingForCompany, type FloorProgress } from './meeting'
 import { chatTurn, changedReport, discussion, done, noDiscussion, received, reportTitle, type Task } from './collaboration'
 import { sound } from './minutes'
+import { inRestaurant, inTheater } from './venue-switch'
 import { desktop, focusControl } from './desktop'
 import { MeetingPane, type PaneRequest, type PaneState } from './meeting-pane'
 import type { mountChat } from './chat'
@@ -391,7 +392,8 @@ export class Room {
     if (current && current.phase === 'gathering')
       return floor + '集合中  ' + current.present.length + ' / ' + current.total
     if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
-    if (current?.phase === 'returning') return floor + '回工位  ' + current.seated.length + ' / ' + current.total
+    if (current?.phase === 'returning')
+      return floor + (inTheater() ? '入座  ' : inRestaurant() ? '回餐位  ' : '回工位  ') + current.seated.length + ' / ' + current.total
     return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
   }
   private activeSpeaker() {
@@ -564,7 +566,7 @@ export class Room {
     // The right conversation already shows this status and offers “看现场”.
     // Keep the room shortcut available when reading another tab or a private chat.
     const inConversation = this.sideVisible && this.job === job && !this.chat().thread?.active
-    const hide = !job || this.isOpen || inConversation || (!sample && done(job) && this.viewed === job.id)
+    const hide = !job || this.isOpen || (inTheater() && this.tour.visit.active) || inConversation || (!sample && done(job) && this.viewed === job.id)
     if (this.pin.hidden !== hide) this.pin.hidden = hide
     if (!job || hide) return
     const description = (sample ? '演练 · ' : '') + this.describe(job, true)
@@ -573,7 +575,9 @@ export class Room {
       this.pin.dataset.label = description
       this.pin.title = '查看讨论现场'
     }
-    anchor.set(-7.615, 3.228, -6.079).project(this.tour.camera)
+    if (inTheater()) anchor.set(-2.34,1.16,-4.321)
+    else anchor.set(-7.615, 3.228, -6.079)
+    anchor.project(this.tour.camera)
     const x = Math.max(94, Math.min(innerWidth - 94, (1 + anchor.x) * 0.5 * innerWidth))
     const y = Math.max(32, Math.min(innerHeight - 117, (1 - anchor.y) * 0.5 * innerHeight))
     const position = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0) translate(-50%,-50%)'

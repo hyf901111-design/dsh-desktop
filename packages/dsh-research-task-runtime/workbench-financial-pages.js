@@ -30,11 +30,44 @@ export function expandReportGroup(statements,symbols,priceIndex){
  return statements.replace(group[0],symbols.map(s=>s.name).join('、'))
 }
 
+// Top and bottom are placement within one page. A cadence given after
+// both sections belongs to the named live series, never the filing table.
+// Keep every other word for the ordinary identity, time and subject checks.
+function stackedSections(text){
+ if(/页签|标签页|第.{1,3}(?:行|层|屏|页)|左右|中间|左[边侧]|右[边侧]|分[页屏栏]|各一页|不同页|两页|上下颠倒/u.test(text))return
+ const marks=[...text.matchAll(/(?:^|[,;。:\n])\s*(上[面方边]|下[面方边]|[上下]半(?:部分|区)|顶部|底部)\s*[:、]?\s*/gu)]
+ if(marks.length!==2||!/^[上顶]/u.test(marks[0][1])||!/^[下底]/u.test(marks[1][1]))return
+ const [top,bottom]=marks
+ const common=text.slice(0,top.index).trim()
+  .replace(/^(?:我想要?|请|帮我|给我)?(?:做|建|搭|创建|生成)?(?:一?个)?(?:能?每[天日](?:都)?打开看的?)?(?:(?:汽车|家电|医药|消费|制造|新能源|半导体)行业)?(?:研究)?(?:工作台|看板)(?:[,。:;]|$)/u,'')
+  .replace(/(?:放|排)?[在到]?同一页(?:里|上)?$/u,'')
+ const blocks=[text.slice(top.index+top[0].length,bottom.index),text.slice(bottom.index+bottom[0].length)]
+ const priceIndex=blocks.findIndex(s=>priceReference(s))
+ if(priceIndex<0)return
+ const quote=blocks[priceIndex],reports=blocks[1-priceIndex]
+ const update=[]
+ const statements=reports.replace(/(?:^|[,;。\n])\s*((?:行情|股价|报价)(?:每分钟|实时)?(?:自动|持续|自己)?(?:更新|刷新))(?=[,;。\n]|$)/gu,
+  (_,clause)=>{update.push(clause);return '。'})
+  .replace(/(比较|对照|对比)([两二三四234]家)(?=\s*(?:公司|企业|(?:19|20)\d{2}))/u,'$1这$2')
+  .replace(/年报(?:就)?用当时披露的(?:数字|数据)(?:,\s*(?:不用|无需|不必)重复拉取)?(?=$|[。;,\n])/gu,'年报固定')
+  .replace(/[。;,\n]{2,}/gu,'。').trim()
+ const prices=[common,quote,...update].filter(Boolean).join('。')
+ if(!incomeWindow(statements)?.compare)return
+ return scopedSections(text,prices,statements,priceIndex,true)
+}
+
+function scopedSections(text,prices,statements,priceIndex,stacked=false){
+ if(priceIndex===1&&companyGroup.test(statements))return
+ if(!priceReference(prices)||panelTimeScope(prices,'当日行情')!=='tracking'||
+    panelTimeScope(text,'当日行情')!=='tracking'||panelTimeScope(statements,'年报原表')!=='fixed')return
+ return {prices,statements,priceIndex,...(stacked&&{stacked:true})}
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
  const text=raw.normalize('NFKC')
  const labels=boardPages(text)
- if(!labels)return
+ if(!labels)return stackedSections(text)
  let prefix=text.slice(0,labels[0].index).replace(/\s/gu,'')
  // A positive request to follow current performance applies only to
  // the price page. Never infer tracking merely from today's quote.
@@ -49,11 +82,8 @@ export function financialPageScope(raw){
  const reportIndex=parts.findIndex(t=>incomeWindow(t)?.compare)
  if(reportIndex<0)return
  const priceIndex=1-reportIndex,statements=parts[reportIndex]
- if(reportIndex===0&&companyGroup.test(statements))return
  const prices=(follow?'跟踪':'')+parts[priceIndex]
- if(!priceReference(prices)||panelTimeScope(prices,'当日行情')!=='tracking'||
-    panelTimeScope(text,'当日行情')!=='tracking'||panelTimeScope(statements,'年报原表')!=='fixed')return
- return {prices,statements,priceIndex}
+ return scopedSections(text,prices,statements,priceIndex)
 }
 
 // Narrow tool selection only if every named subject and every requested
@@ -74,8 +104,8 @@ export function coversCurrentPrices(raw,symbols){
  const vocabulary=[
   /^[\s。.,:、;?！!()]+/u,
   /^(?:盘中行情|盘中|行情|现价|最新价|当前价|今开|昨收盘价|昨收|报价|股价|价格|原价|原数|原表|开盘以来|开盘价|日高|日低|开盘|最低价|最高价)/u,
-  /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
-  /^(?:我关注|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
+  /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|幅度|绝对值|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
+  /^(?:我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
   /^(?:工作台|研究应用|看板|个股|沪深|A股|股票|腾讯|研究|生成|做|搭|建|一个|个)/u,
   /^(?:以及|并且|和|跟|与|或|及|按|从|到|的|能|可以|给我|帮我|请|看看|看|想要|想|要|我|就好|是|在|让|每分钟)/u
  ]
