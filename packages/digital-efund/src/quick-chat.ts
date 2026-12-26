@@ -164,6 +164,7 @@ export class QuickChat {
       document.getElementById('portraits')!.replaceChildren()
       this.faceKey = ''
       this.recipient.title = '选择主智能体'
+      this.field.removeAttribute('title')
       this.field.placeholder = office ? '点一个角色聊聊…' : '连接主智能体后可以聊天'
       this.field.setAttribute('aria-label', this.field.placeholder)
       this.send.setAttribute('aria-label', '发送消息')
@@ -196,10 +197,15 @@ export class QuickChat {
       this.recipient.title = agent.mine ? '委派给自己的分身 · 切换对话对象' : '以' + name + '的身份和大家说话 · 切换对话对象'
       this.field.placeholder = agent.mine ? '给自己的分身安排任务…' : '和大家说点什么…'
       this.field.setAttribute('aria-label',agent.mine ? '委派给自己的分身' : '以我的数字分身发言')
-      this.field.title = privateTask ? '只交给你的分身，原指令不朗读' : '发送后由自己的分身朗读'
-      this.send.disabled = this.posting.has(target) || !body.trim() || !!(agent.mine && !privateTask)
+      // The client owns the mute switch. Keep this hint true after a toggle,
+      // on a reopened muted session and when no local voice is available.
+      this.field.title = privateTask || agent.mine
+        ? '只交给你的分身，原指令不朗读'
+        : '开启朗读后，分身会读出你发送的消息'
+      const choosing = !!error && /[@＠]\s*$/.test(this.field.value)
+      this.send.disabled = this.posting.has(target) || choosing || !body.trim() || !!(agent.mine && !privateTask)
       this.send.setAttribute('aria-busy',String(this.posting.has(target)))
-      this.send.title = this.problems.get(target) || error || (agent.mine && !privateTask ? '请 @自己 安排任务'
+      this.send.title = this.problems.get(target) || (choosing ? '请选择要提及的分身' : error) || (agent.mine && !privateTask ? '请 @自己 安排任务'
         : privateTask ? '核对私下委派' : ids.length ? '请指定成员回应' : '以' + name + '的身份发言')
       this.send.setAttribute('aria-label',this.send.title)
       const problem = this.problems.get(target) || (agent.mine && !privateTask && this.field.value.trim() ? '请 @自己 委派任务，或选择「和大家说」。' : '')
