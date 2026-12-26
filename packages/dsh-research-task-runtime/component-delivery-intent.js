@@ -208,10 +208,16 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   // new study without saying "build". Require both a concrete data scope
   // and a requested interactive result. A question about the current UI,
   // an existing board or a request to inspect/export never authorizes it.
+  // A fixed range can explicitly opt out of refresh. Only exempt a
+  // standalone data-scope clause: "不用更新工作台" still refers to an
+  // existing display, and "不要新建" must remain a veto.
+  const studyInstructions=scope==='research'&&request.length<1600&&request.replace(/(?:^|[，,。；;\n])\s*(?:这段|这份|这部分|这批|上述|该)?(?:历史(?:数据|记录|区间)?|年报数据)(?:不用|无需|不需要|不必|不要)(?:自动|滚动|定时)?(?:刷新|更新)(?=\s*(?:[，,。；;！!\n]|$))/gu,'。')
   const interactiveStudy=scope==='research'&&request.length<1600&&
     /(?:\b(?:19|20)\d\d\b.{1,14}(?:19|20)\d\d|(?:近|过去|未来|最近)\s*\d+\s*(?:个)?(?:小时|日|天|周|月|年)|每(?:天|日|小时)(?:更新|刷新)|逐年|逐日)/u.test(request)&&
-    /(?:能|可以|可|允许|支持|让我|我能|想自己|自己)(?:自由|手动|自己|直接|来回)?(?:切换|点选|拖选|选择|筛选|调整)(?:不同|任意|对照|起止)?(?:年份|年度|报告期|财年|日期|区间|时间段|参照|比较对象|行列|币种|公司|城市)/u.test(request)&&
-    !/(?:为什么|为何|如何|怎样|怎么|是否|能否|有没有|能不能|可不可以|[吗呢？?]|刚才|之前|已经|上次|原有|原来|已有|现有|当前|以前|做过|做完|这[个块张]|那[个块张]|只读|检查|只看一下|仅读|仅查看|不要|不必|不需要|不用|无需|别再|先不|手动容器|文件|网页|导出|截图|说明书|修复|优化|编辑|例子|例如|复述|他说|教程|解释|建议|句子|如果|假如|假设|无法|失败|不能|改一下|测试|示例|“|”|「|」|"|\t)/u.test(request)&&
+    (/(?:能|可以|可|允许|支持|让我|我能|想自己|自己)(?:自由|手动|自己|直接|来回)?(?:切换|点选|拖选|选择|选中|筛选|调整)(?:不同|任意|对照|起止)?(?:年份|年度|报告期|财年|日期|区间|时间段|参照|比较对象|行列|币种|公司|城市)/u.test(request)||
+     /(?:^|[，,。；;\n])\s*(?:我|也|还|我也|我还)?(?:想|希望)(?:自己|直接|手动)?(?:切换|点选|选择|选中)(?:不同|任意)?(?:年份|年度|财年|日期|报告期|时间段|月份|城市|币种|公司)(?:后|来|再)?(?:查|看|读|对照|核对)/u.test(request))&&
+    !/(?:不想|不希望|不允许|只是问|我自己操作|仅供|不用做|不打算|不可(?:以)?选中|不能|不支持|不执行)/u.test(request)&&
+    !/(?:为什么|为何|如何|怎样|怎么|是否|能否|有没有|能不能|可不可以|[吗呢？?]|刚才|之前|已经|上次|原有|原来|已有|现有|当前|以前|做过|做完|这[个块张]|那[个块张]|只读|检查|只看一下|仅读|仅查看|不要|不必|不需要|不用|无需|别再|先不|手动容器|文件|网页|导出|截图|说明书|修复|优化|编辑|例子|例如|复述|他说|教程|解释|建议|句子|如果|假如|假设|无法|失败|不能|改一下|测试|示例|“|”|「|」|"|\t)/u.test(studyInstructions)&&
     !authoredClauses.some(creationDenied)
   // These two forms address the research surface without a creation
   // verb. Require either a new, counted board as the thing being placed,

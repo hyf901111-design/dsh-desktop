@@ -198,6 +198,24 @@ it('recognizes a new, scoped and interactive study without treating an inspectio
  }
 })
 
+it('accepts a dated interactive review with a fixed history while preserving explicit non-creation',()=>{
+ const motor='我想用研究工作台复盘长城汽车、长安汽车和比亚迪的年报，年份固定在 2020 到 2024 年。用营业收入算各公司的营收同比，2020 年作为基期，再对照逐年的归母净利率。我想看哪一年的增长分化最大，也想选中年份查归母净利润、营业收入和披露日。用真实年报数字，这段历史不用更新。'
+ const energy='我想用看板比较 2001 至 2021 年各国可再生电力占比，希望点选年度核对各国读数。这份历史数据无需自动刷新。'
+ for(const parse of [classify,renderer]){
+  for(const text of [motor,energy,energy.replace('希望点选年度','可切换国家和年份，能选中日期')]){
+   expect(parse(text,'research'),text).toMatchObject({kind:'workbench',request:text})
+   expect(parse(text,'creation'),text).toBeFalsy()
+  }
+  for(const text of [
+   motor.replace('想选中年份查','不想选中年份查'),motor.replace('选中年份查','选中了年份，已经查了'),
+   motor.replace('也想选中年份查','选中年份可以查吗？'),motor.replace('也想选中年份查','也想选中图表然后查'),
+   motor.replace('这段历史不用更新','不用更新工作台'),motor.replace('用研究工作台','用已有研究工作台'),
+   motor+'不要新建。',motor+'只是问问，不是让你做。',energy+'需要我自己操作。',
+   energy.replace('希望点选年度核对','点选年度为什么无法核对')
+  ])expect(parse(text,'research'),text).toBeFalsy()
+ }
+})
+
 it('distinguishes a retained collection from reading an existing page',()=>{
  const raw='想在研究看板上读 Physica A（ISSN 0378-4371），按 Crossref 记录回顾 2023 年最后出版的 12 篇文章。标题直接去 DOI，作者和日期也要，保留为历史资料。'
  expect(classify(raw,'research')).toMatchObject({kind:'workbench',request:raw})
