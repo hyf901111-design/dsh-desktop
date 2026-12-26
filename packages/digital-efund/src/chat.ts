@@ -180,8 +180,8 @@ export function mountChat(
         messages,
         displayName,
         updateStage,
+        () => busy ? 'busy' : view === 'preview' ? 'review' : 'ready',
         async (target, text, version, valid) => {
-          if (busy || view === 'preview') throw Error('请先完成右侧的确认或返回修改。')
           const { plan } = await call({ action: 'plan', target, text, version, mode: 'same', auto: false, source:'direct' })
           if (
             !valid() ||
@@ -200,7 +200,6 @@ export function mountChat(
           }
         },
         async (source) => {
-          if (busy || view === 'preview') throw Error('请先完成右侧的确认或返回修改。')
           if (view !== 'closed') close()
           to = all
           await prepare('auto',true,undefined,source)
@@ -790,7 +789,8 @@ export function mountChat(
     const source = data.action === 'plan' ? data.source : draft?.source
     const key = draftKey(source)
     const original = draftText(source)
-    if (!quick) node<HTMLButtonElement>('send').disabled = true
+    if (quick) quick.render()
+    else node<HTMLButtonElement>('send').disabled = true
     for (const b of panel.querySelectorAll<HTMLButtonElement>('button:not(.close),textarea,input')) b.disabled = true
     if (data.action === 'suggest') {
       const button = panel.querySelector('[data-act=suggest]')
