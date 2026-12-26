@@ -306,6 +306,10 @@ it('requires both the field and the literal for a list-scoped find after a selec
     ['在类型里挑组件任务，再在列表中查找周报','在类型里挑组件任务再在列表中查找周报','type','component','周报'],
     ['切换到插件，再在列表里找一下提醒','切换到插件再在列表里找一下提醒','category','plugins','提醒'],
   ] as const)expect(choiceSequence(text,peer),text).toMatchObject({change:{field,value},query})
+  const future='分类里选应用那个，然后在列表里搜索下半年安排'
+  expect(choiceSequence(future,future.replace('，',''))).toMatchObject({change:{field:'category',value:'apps'},query:'下半年安排'})
+  for(const other of [future.replace('下半年','半年'),future.replace('下半年','上半年'),future.replace('在列表','再列表')])
+    expect(()=>choiceSequence(future,other),other).toThrow()
   const picked='在分类里挑技能那个然后在列表里找找手册'
   for(const other of [picked.replace('技能','插件'),picked.replace('技能','已完成'),picked.replace('分类','类型'),
     picked.replace('挑','别挑'),picked.replace('找找手册','找找'),picked+'，再启用',picked+'停一下',

@@ -502,6 +502,11 @@ function pickedTabSearch(phrase: string) {
   // Leave a complete “再在列表里…” and quoted query particles with
   // fieldClauses. Only resolve a missing or confused 在 after a connector.
   if (scope && !link && !list!.endsWith('列表')) return
+  // With the full scope and an unambiguous verb, preserve the leading
+  // 下 of the literal (下周、下半年) just as in a stand-alone query.
+  // Never use a guessed 再/在 or 收/搜 for this boundary.
+  if (scope && at==='在' && !list!.endsWith('列表') && term!.startsWith('下') &&
+      clauses(phrase)?.query===term) return
   if (/(?:这个词|这组词)(?:吧|啊|呗)?$/u.test(term!) || /^一下/u.test(term!)) return
   const prefix = lead!.trimEnd().replace(/^(快点?)[！!]/u,'$1').replace(/ *m *c *p *$/iu,'MCP')
   const assignment = assignedTab(prefix)
