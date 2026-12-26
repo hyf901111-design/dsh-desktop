@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { pinyin } from 'pinyin-pro'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { contextualRecord, gridSound, numericAddress, numericLabel } from './office-speech'
 import {
@@ -185,7 +186,7 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   return {...input,changes:[{...change,target:row+'的'+field}]}
 }
 
-const repeatedMarker=/的(?:那(?:一|1)?个)?$/u
+const repeatedMarker=/(?:[这那](?:一|1)?项的?|的(?:那(?:一|1)?个)?)$/u
 
 export function abbreviatedRecords(request?:TableRequest) {
   return request?.kind==='numbers'&&request.changes.slice(1).some(c=>repeatedMarker.test(c.target))
@@ -226,10 +227,29 @@ function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names):
      [first,second].some(q=>Object.keys(q).some(k=>k!=='kind'&&k!=='changes')||
        q.changes.some(c=>c.op!=='set'||c.limit||c.possibleSuffix)))return
   const head=first.changes[0]!
-  if(!isDeepStrictEqual(head,second.changes[0]))return
-  const target=/^([^的]{2,30})的([^的]{2,30})$/u.exec(head.target)
-  if(!target)return
-  const subject=target[1]!,measure=target[2]!
+  const other=second.changes[0]!
+  if(head.amount!==other.amount)return
+  const split=/^([^的]{2,30})的([^的]{2,30})$/u
+  const target=split.exec(head.target),peer=split.exec(other.target)
+  if(!target||!peer||target[1]!==peer[1])return
+  const subject=target[1]!,x=target[2]!,y=peer[2]!
+  let measure=x
+  // Only one shared heading is spoken. A polyphonic suffix need not
+  // sound the same in isolation. Match the complete word and the tone
+  // of the differing character, then require one literal live heading.
+  if(x!==y){
+    if(!/[这那](?:一|1)?项$/u.test(subject)||x.length<3||!sameLabel(x,y))return
+    const at=Array.from(x).flatMap((s,i)=>s!==y[i]?[i]:[])
+    if(at.length!==1)return
+    const index=at[0]!
+    if(pinyin(x[index]!,{toneType:'num'})!==pinyin(y[index]!,{toneType:'num'}))return
+    if(names){
+      if(names.records.length+names.measures.length>=512)return
+      const hits=[...names.records,...names.measures,names.category??''].filter(n=>sameLabel(n,x))
+      if(hits.length!==1||(hits[0]!==x&&hits[0]!==y))return
+      measure=hits[0]!
+    }
+  }
   const row=subject.replace(/(?:[这那](?:一|1)?(?:项|条记录)(?:里|中)?|对应)$/u,'')
   const records=[row]
   for(let i=1;i<first.changes.length;i++){
@@ -247,12 +267,13 @@ function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names):
   // measure (including a text header) into an abbreviated record.
   const labels=[...names.records,...names.measures,names.category??'']
   if(labels.length>512||names.measures.filter(n=>n===measure).length!==1||
-     names.records.includes(measure)||(subject!==row&&(labels.includes(subject)||labels.includes(head.target))))return
+     names.records.includes(measure)||(subject!==row&&(labels.includes(subject)||labels.includes(head.target)||labels.includes(other.target))))return
   // “乙的那个” may itself be a record, or refer to a field literally
   // named 那个. Either possibility blocks the entire batch.
   for(const q of [first,second])for(const {target} of q.changes.slice(1)){
     const marker=repeatedMarker.exec(target)?.[0]
-    if(marker&&marker!=='的'&&(labels.includes(target)||labels.includes(marker.slice(1))))return
+    if(marker&&marker!=='的'&&(labels.includes(target)||labels.includes(marker)||labels.includes(marker.slice(1))||
+       labels.includes(target.replace(/的$/u,''))))return
   }
   for(const record of records){
     const sound=recordKey(record)
@@ -352,7 +373,24 @@ function qualifiedWrites(a:NumericRequest,b:NumericRequest,names?:Names):Numeric
   return names?{kind:'numbers',changes}:a
 }
 
+// A local recognizer can attach a surname to an introducer ending
+// in 里. Require one literal preposition, the same rows and amounts, and
+// no competing name spanning either reading. The check stays atomic.
+function groupPlace(a:NumericRequest,b:NumericRequest,names?:Names):NumericRequest|undefined {
+  const lead=a.locationCue?.lead,peer=b.locationCue?.lead
+  if(!lead?.endsWith('表格里')||peer!==lead.slice(0,-1)+'李'||
+     !isDeepStrictEqual(a,{...b,locationCue:{...b.locationCue,lead}}))return
+  const first=a.changes[0]?.target.split('的')[0]
+  if(!first||a.changes.length<2)return
+  if(names&&[...names.records,...names.measures,names.category??''].some(s=>
+    (s.length>first.length&&[lead,peer].some(prefix=>(prefix+first).endsWith(s)))||s.startsWith('李'+first)))return
+  return a
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
+  if(first.kind==='numbers'&&second.kind==='numbers'&&
+     [first,second].some(q=>q.groupAxis==='record'&&q.locationCue?.lead.endsWith('李')))
+    return groupPlace(first,second,names)??groupPlace(second,first,names)
   if (first.kind === 'numbers' && second.kind === 'numbers' && (first.joined || first.locationCue) &&
       first.changes[0]?.target !== second.changes[0]?.target) {
     const resolved = measuredCell(first,second,names)

@@ -390,9 +390,14 @@ export async function resolveTableRequest(
           changes = [{ ...head, target: matches[0]!.key + '的' + metric }, ...changes.slice(1)]
         }
       }
-      for (const change of changes) {
+      for (const [i,change] of changes.entries()) {
         const [record,measure] = change.target.split('的')
         if (!record || !measure) throw Error(missing)
+        const suffix=i&&request.groupAxis==='record'?request.references?.[i-1]:undefined
+        if(suffix){
+          const longer=record+suffix
+          if(rows.some(r=>r.key.length>record.length&&longer.startsWith(r.key))||allHeaders.includes(longer))throw Error(missing)
+        }
         if (request.locationCue) {
           const {lead,link,ending} = request.locationCue
           const address = record + request.locator + link + measure

@@ -63,7 +63,10 @@ export function groupedValues(words: string, repeatedAxis=false) {
   const sentence = compact ? trimmed.replace(/(?:就好|就行|即可)$/u,'') : trimmed
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
-  const body = compact ? sentence.slice(compact.intro.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:,?对了?)?|对了)[,。!]?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
+  // A table introducer remains part of the address until the sheet has
+  // excluded a longer literal record. A homophone cannot authorize it.
+  const lead = !compact && !repeatedAxis && /^(?:请你?|帮我|麻烦你?)?[给把将](?:这张|当前)?表格[里李]/u.exec(sentence)?.[0]
+  const body = compact ? sentence.slice(compact.intro.length) : lead ? sentence.slice(lead.length) : sentence.replace(/^(?:(?:[嗯啊哎诶哦嘿](?:,?对了?)?|对了)[,。!]?)?(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
   const announced = repeatedAxis || body !== sentence ? undefined : announcedField(sentence)
   if (!announced && body === sentence) return
   const axis = announced ? null : compact?.header ?? setAddress.exec(body)
@@ -72,6 +75,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
   const locator = header[2]!.replace('1','一')
   let rest = body.slice(header[0].length)
   const first = axis && !compact ? (repeatedAxis ? spokenField : firstValue).exec(rest) : null
+  if (lead && !first) return
   if(repeatedAxis && (!first || first[1]!.startsWith('的')))return
   // Keep the locative attached to the first record until the sheet
   // can disambiguate 中港湾 from 中 + 港湾. A comma here may come
@@ -101,12 +105,13 @@ export function groupedValues(words: string, repeatedAxis=false) {
     // A later record may repeat the same axis, keep only 的 or
     // omit both. Keep the actual form for two-reader agreement.
     const suffix = item[2]?.replace('1','一') ?? ''
-    if ((repeatedAxis && !suffix) || (suffix && (!first || suffix !== locator))) return
+    if ((repeatedAxis && !suffix) || (suffix && (!first || suffix.at(-1) !== locator.at(-1)))) return
     if (first) references.push(suffix + item[3]!)
     if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)
   }
-  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro}), ...(first && {references})}
+  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro}),
+    ...(first && {references}), ...(lead && {locationCue:{lead,link:'的',ending:'',verb:''}})}
 }
 
 export function operation(word: string) {

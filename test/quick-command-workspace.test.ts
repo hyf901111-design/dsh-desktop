@@ -4368,6 +4368,42 @@ it.each([false,true])('matches each record to its own spoken amount under one na
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('retains every row qualifier across abbreviated assignments, transposed %s',async rotate=>{
+  const rows=[['网点','预订量','发货量'],['青山',44,16],['文昌',28,48],['城北',37,45]]
+  const x=Math.floor(100+Math.random()*90),y=Math.floor(200+Math.random()*80)
+  const a=rotate?'列':'行',other=rotate?'行':'列'
+  const pair='给表格里青山这一'+a+'的发货量改成'+x+'，城北那'+a+'的改成'+y
+  const peer=pair.replace('里','李').replace('，','')
+  const f=spokenMatrix(rows,rotate)
+  await f.say(pair,peer)
+  expect(await f.say('青山的发货量是多少')).toContain(String(x))
+  expect(await f.say('城北的发货量是多少')).toContain(String(y))
+  const batch='把青山这一项的预订量改成'+y+'，文昌那项改为'+x
+  const quick=batch.replace('订','定').replace('那项','').replace('，','')
+  await f.say(quick,batch)
+  expect(await f.say('青山的预订量是多少')).toContain(String(y))
+  expect(await f.say('文昌的预订量是多少')).toContain(String(x))
+  expect(await f.say('城北的预订量是多少')).toContain('37')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(rows,rotate),before=g.snapshot()
+  for(const [one,two] of [[peer,peer],[pair,pair.replace('那'+a,'那'+other)],[batch,quick.replace(String(x),String(x+1))],
+    [batch,quick.replace('文昌','城北')],[batch,batch+'先别动'],[batch,quick.replace('预定','预计')]]){
+    await g.say(one!,two!).catch(()=>{})
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const key of ['文昌那项','李青山','城北那'+a]){
+    const h=spokenMatrix([...rows,[key,62,51]],rotate)
+    const saved=h.snapshot()
+    if(key.startsWith('文昌'))await h.say(batch,quick).catch(()=>{})
+    else await h.say(pair,peer).catch(()=>{})
+    expect(h.snapshot(),key).toEqual(saved)
+  }
+  const twin=spokenMatrix(rows.map(r=>[...r,...(r[0]==='网点'?['预定量']:[77])]),rotate)
+  const saved=twin.snapshot()
+  await twin.say(batch,quick).catch(()=>{})
+  expect(twin.snapshot()).toEqual(saved)
+})
+
 it.each([false,true])('keeps an opening interjection outside a fully addressed group of assignments, transposed %s',async rotate=>{
   const rows=[['网点','到货量','下单量'],['白杨',42,26],['河西',58,61],['云湖',75,43]]
   const f=spokenMatrix(rows,rotate)
