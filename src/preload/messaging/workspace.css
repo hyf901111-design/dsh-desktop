@@ -1563,6 +1563,44 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-twin-settings .im-figure-stage canvas { bottom: 56px; height: calc(100% - 58px); }
 .im-twin-settings .im-figure-rotate { right: auto; left: 12px; bottom: 14px; }
 .im-twin-settings .im-figure-rotate button { min-width: 26px; }
+.im-twin-settings .im-figure-stage { container-type: inline-size; }
+.im-twin-settings .im-figure-stage .im-twin-voice {
+  position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px;
+  top: 13px; right: 13px; max-width: calc(100% - 74px);
+}
+.im-twin-voice .im-assistant-resource-field {
+  display: flex; align-items: center; gap: 0; border-radius: 16px;
+  color: var(--im-ink); background: var(--im-panel); box-shadow: inset 0 0 0 1px var(--im-line);
+}
+.im-twin-voice .im-assistant-resource-field > span:first-child {
+  flex: none; margin-left: 11px; font-size: 12px; color: var(--im-muted);
+}
+.im-twin-settings .im-twin-voice .im-assistant-resource-field > button {
+  border: 0; border-radius: 16px; color: var(--im-ink); font-size: 12px; min-width: 0;
+  background: transparent; padding: 0 8px; height: 32px; white-space: nowrap;
+}
+.im-twin-settings .im-twin-voice .im-assistant-resource-field > button:is(:hover:enabled,[aria-expanded=true]) {
+  background: var(--im-hover);
+}
+.im-twin-settings .im-twin-voice .im-assistant-listbox:popover-open { width: min(178px,calc(100vw - 16px)); }
+.im-twin-settings .im-twin-voice .im-twin-play {
+  flex: none; display: grid; place-items: center; padding: 0; width: 30px; height: 30px;
+  color: var(--im-panel); background: var(--im-ink); border-radius: 50%;
+}
+.im-twin-settings .im-twin-voice .im-twin-play:enabled:hover { background: color-mix(in srgb,var(--im-ink) 84%,var(--im-panel)); }
+.im-twin-voice-error {
+  position: absolute; top: calc(100% + 6px); right: 0; padding: 6px 9px; font-size: 12px; width: max-content;
+  max-width: calc(100cqw - 26px); border-radius: 8px; color: var(--im-ink); background: var(--im-panel);
+}
+@container (max-width: 265px) {
+  .im-twin-voice .im-assistant-resource-field > span:first-child { display: none; }
+  .im-twin-settings .im-figure-stage .im-twin-voice { right: 7px; top: 8px; max-width: calc(100% - 58px); }
+  .im-twin-settings .im-twin-voice .im-assistant-resource-field > button { padding: 0 6px; gap: 2px; }
+}
+@container (max-width: 190px) {
+  .im-twin-settings .im-figure-stage .im-figure-sample { display: none; }
+  .im-twin-settings .im-figure-stage .im-twin-voice { max-width: calc(100% - 14px); }
+}
 .im-twin-settings .im-figure-stage .im-edit-figure {
   position: absolute; bottom: 11px; right: 14px; height: 32px; padding: 0 13px;
   color: var(--im-ink); background: var(--im-panel); box-shadow: 0 1px 6px #10172512,inset 0 0 0 1px var(--im-line);

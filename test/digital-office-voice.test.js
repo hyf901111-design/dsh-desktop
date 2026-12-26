@@ -1,6 +1,7 @@
 import { it, afterEach, expect, vi } from 'vitest'
 import { chineseVoice, speechChunks, OfficeVoice } from '../src/preload/app-factory/digital-office-voice'
 import { officeFixture } from './digital-office-fixture'
+import { localSpeech, savedVoice, saveVoice, sampleStart, twinGreeting, twinVoiceOptions } from '../src/preload/twin-voice'
 
 const remote={lang:'zh-CN',name:'Cloud',localService:false}
 const female={lang:'zh-CN',name:'婷婷',localService:true}
@@ -17,10 +18,12 @@ function setup(voices=[remote,female,male]){
   const events=new Map()
   const doc={
     defaultView:{
+      dispatchEvent:()=>true,
       setTimeout,clearTimeout,localStorage:{setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k)},
       speechSynthesis:{getVoices:()=>voices,cancel,speak:u=>spoken.push(u)},
       SpeechSynthesisUtterance:class { constructor(text){this.text=text} },
     },
+    dispatchEvent:event=>events.get(event.type)?.(event),
     createElement:()=>button, addEventListener:(key,fn)=>events.set(key,fn),
     removeEventListener:(key)=>events.delete(key),
   }
@@ -104,4 +107,35 @@ it('issues a single speech receipt even if a send is confirmed twice, never on r
     expect((await f.request({action:'attach'})).body.posted).toBeUndefined()
     expect((await f.request({action:'status'})).body.posted).toBeUndefined()
   } finally { f.service.dispose() }
+})
+
+it('keeps six local presets distinct, falls back safely and never sends voice text online',()=>{
+  const names=['瀚（高音质）','Reed','Eddy','婷婷','Sandy','Shelley']
+  const voices=names.map(name=>({...male,name}))
+  expect(twinVoiceOptions.slice(1).map(({value})=>localSpeech(voices,value,false).voice.name)).toEqual(names)
+  expect(localSpeech([remote,{...female,lang:'en-US'}],'female-light',true)).toBeUndefined()
+  expect(localSpeech([remote,female,male],'male-bright',true).voice).toBe(male)
+  expect(localSpeech([remote,female],'male-bright',false).voice).toBe(female)
+  expect(twinGreeting(' 林知夏的数字分身 ')).toBe('你好，我是林知夏的数字分身，很高兴认识你。')
+})
+it('uses the saved preference for directed speech, interrupts for previews, and scopes it by owner',()=>{
+  const {voice,doc,spoken,cancel}=setup()
+  const win=doc.defaultView
+  saveVoice(actor.id,'male-clear',win)
+  expect(savedVoice('other',win)).toBe('auto')
+  expect(savedVoice(actor.id,win)).toBe('male-clear')
+  voice.update({...state,jobs:[{...job,intent:'mention'}]},receipt)
+  expect(spoken[0].voice).toBe(male)
+  doc.dispatchEvent(new Event(sampleStart))
+  expect(cancel).toHaveBeenCalledOnce()
+  spoken[0].onend()
+  vi.advanceTimersByTime(20000)
+  expect(spoken).toHaveLength(1)
+  voice.dispose()
+})
+it('leaves a draft selected on storage failure and ignores corrupt values',()=>{
+  const win={localStorage:{getItem:()=> 'constructor',setItem:()=>{throw Error('denied')}}}
+  expect(savedVoice('owner',win)).toBe('auto')
+  expect(()=>saveVoice('owner','female-gentle',win)).toThrow('无法保存音色')
+  expect(savedVoice('owner',win)).toBe('auto')
 })

@@ -1,4 +1,7 @@
-type Actor = { id:string; name:string; mine:boolean; appearance?:{ gender:number } }
+import { appearanceFor } from '../../../packages/digital-efund/tools/figure.mjs'
+import { configureSpeech, localSpeech, officeSpeechStart, sampleStart, savedVoice } from '../twin-voice'
+
+type Actor = { id:string; name:string; mine:boolean; character?:string; appearance?:{ gender:number } }
 type Receipt = {id:string; event:string; text:string}
 type Part = { id:string; agent:Actor; answer?:string; arrival?:number; status:string }
 type Job = {
@@ -18,9 +21,7 @@ const icon = (muted:boolean) =>
     : '<path d="M15 8.5a1 1 0 0 1 1.5-1.3 7 7 0 0 1 0 9.6 1 1 0 0 1-1.5-1.3 5 5 0 0 0 0-7Zm3.4-3a1 1 0 1 1 1.5-1.3 11.6 11.6 0 0 1 0 15.6 1 1 0 1 1-1.5-1.3 9.6 9.6 0 0 0 0-13Z"/>') + '</svg>'
 
 export function chineseVoice(list: SpeechSynthesisVoice[], female:boolean) {
-  const voices = list.filter(v=>v.localService && /^zh[-_](CN|Hans)(?:\b|_)/i.test(v.lang))
-  const preferred = female ? /婷婷|ting.?ting|晓晓|xiaoxiao|huihui|lili|sandy|shelley/i : /瀚|\bhan\b|云希|yunxi|kangkang|rocko|eddy/i
-  return voices.find(v => preferred.test(v.name)) ?? voices.find(v=>v.default) ?? voices[0]
+  return localSpeech(list,'auto',female)?.voice
 }
 
 // Short chunks avoid platform utterance limits. Keep the complete text
@@ -60,7 +61,9 @@ export class OfficeVoice {
     this.synth = this.win.speechSynthesis
     this.synth?.getVoices()
     doc.addEventListener('visibilitychange',this.visibility)
+    doc.addEventListener(sampleStart,this.interrupt)
   }
+  private interrupt = () => this.clear()
   private visibility = () => { if (this.doc.hidden) this.clear() }
   private get key() { return 'ework.office.read-aloud.' + this.owner }
   private reflect() {
@@ -130,7 +133,8 @@ export class OfficeVoice {
   private add(actor:Actor,turn:string,words:string,read:boolean,job:Job) {
     const peer=job.target==='*' ? undefined : job.target
     const line:Line={id:actor.id,name:actor.name,turn,words,peer,live:true,kind:'spoken'}
-    this.queue.push({line,read:read && this.enabled,female:actor.appearance?.gender===1})
+    const gender = actor.appearance?.gender ?? appearanceFor({ id:actor.id, character:actor.character ?? '' }).gender
+    this.queue.push({line,read:read && this.enabled,female:gender===1})
   }
   private next() {
     if (this.playing || !this.queue.length) return
@@ -161,13 +165,15 @@ export class OfficeVoice {
       this.reflect()
       silent()
     }
+    this.doc.dispatchEvent(new Event(officeSpeechStart))
+    const preference=savedVoice(this.owner,this.win)
     const parts=speechChunks(line.words)
     const start=Date.now()
     const speak = () => {
       if (this.playing!==item) return
       if (!this.current() || this.doc.hidden) return this.clear()
       try {
-        const voice=chineseVoice(this.synth?.getVoices() ?? [],item.female)
+        const voice=localSpeech(this.synth?.getVoices() ?? [],preference,item.female)
         if (!this.synth || !voice) {
           if (Date.now()-start<1600) return delay(speak,150)
           return fail()
@@ -176,8 +182,7 @@ export class OfficeVoice {
         const piece = parts.shift()
         if (!piece) return delay(finish,Math.max(160,1550-(Date.now()-start)))
         const u = this.utterance = new this.win.SpeechSynthesisUtterance(piece)
-        u.lang=voice.lang
-        u.voice=voice
+        configureSpeech(u,voice)
         u.onend = () => {
           if (this.utterance!==u) return
           this.utterance=undefined
@@ -204,6 +209,7 @@ export class OfficeVoice {
   dispose() {
     this.clear()
     this.doc.removeEventListener('visibilitychange',this.visibility)
+    this.doc.removeEventListener(sampleStart,this.interrupt)
     this.button?.remove()
   }
 }

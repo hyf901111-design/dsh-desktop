@@ -206,8 +206,8 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
         constructor(text:string){ this.text=text }
       }})
       Object.defineProperty(window,'speechSynthesis',{value:{
-        getVoices:()=>[{lang:'zh-CN',name:'婷婷',localService:true}],
-        speak:(u:SpeechSynthesisUtterance)=>{say.push(u.text); setTimeout(()=>u.onend?.call(u,{} as SpeechSynthesisEvent),800)},
+        getVoices:()=>['婷婷','Sandy'].map(name=>({lang:'zh-CN',name,localService:true})),
+        speak:(u:SpeechSynthesisUtterance)=>{(window as any).lastVoice = u.voice?.name; say.push(u.text); setTimeout(()=>u.onend?.call(u,{} as SpeechSynthesisEvent),800)},
         cancel:()=>{},
       }})
     })
@@ -349,6 +349,18 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     expect(f.delivered).toEqual([])
     await settings.click()
     await panel.getByRole('button', { name: '编辑形象' }).waitFor()
+    const voiceChoice = panel.getByRole('combobox', { name: '音色' })
+    await voiceChoice.click()
+    await panel.getByRole('option', { name: '女声 · 明快' }).click()
+    await panel.getByRole('button', { name: '试听音色' }).click()
+    await expect.poll(spoken).toEqual(['你好，我是演练用户的数字分身，很高兴认识你。'])
+    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('Sandy')
+    await panel.getByRole('button', { name: '保存', exact: true }).click()
+    await panel.waitFor({ state: 'detached' })
+    expect(f.delivered).toEqual([])
+    await page.evaluate(() => { (window as any).spoken.length = 0; (window as any).lastVoice = '' })
+    await settings.click()
+    await expect.poll(() => voiceChoice.textContent()).toContain('女声 · 明快')
     await page.evaluate(() => (window as any).changeOfficeViewer('u1'))
     await panel.waitFor({ state: 'detached' })
     expect(await settings.count()).toBe(0)
@@ -641,6 +653,7 @@ it('links the installed 3D scene, participant messages and feedback exclusively 
     await capture('broadcast-preview')
     await thread.locator('[data-act=confirm]').click()
     await expect.poll(spoken,{timeout:9500}).toEqual(['大家早上好'])
+    expect(await page.evaluate(() => (window as any).lastVoice)).toBe('Sandy')
     await pane.locator('#room-feed').getByText('大家早上好',{exact:true}).waitFor()
     expect(await text.inputValue()).toBe('')
     await capture('broadcast')

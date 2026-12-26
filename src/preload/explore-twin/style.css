@@ -145,6 +145,7 @@
   background: linear-gradient(#202023,#29292b) center 8% / 79% 17% no-repeat;
   filter: drop-shadow(0 1px 1px #0006);
 }
+.odyssey-twin-voice-anchor,
 .odyssey-explore button.odyssey-twin-card {
   position: absolute;
   display: block;
@@ -155,6 +156,38 @@
   height: calc(1.45 * var(--twin-width));
   transform-origin: 50% 6.207%;
   transform-style: preserve-3d;
+}
+.odyssey-twin-voice-anchor {
+  pointer-events: none;
+  container-type: inline-size;
+}
+.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play {
+  pointer-events: auto;
+  position: absolute;
+  right: 9%;
+  top: 40%;
+  display: grid;
+  place-items: center;
+  width: clamp(22px,16cqw,32px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2a2b34;
+  color: #fff;
+  box-shadow: 0 1px 4px #18192722, 0 0 0 2px #ffffffc9;
+  padding: 0;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background .14s, scale .14s;
+}
+.odyssey-twin-voice-anchor .im-twin-play svg { width: 59%; height: 59%; }
+.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:hover { background: #494c5a; scale: 1.05; }
+.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:active { scale: .96; }
+.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:focus-visible { outline: 2px solid #5866d7; outline-offset: 3px; }
+.odyssey-twin-voice-anchor .im-twin-voice-error {
+  position: absolute; left: 4%; right: 4%; top: 48%; padding: 5px 7px; border-radius: 7px;
+  background: #252731; color: #fff; font-size: 12px; line-height: 1.4; text-align: center;
+}
+.odyssey-explore button.odyssey-twin-card {
   background: transparent;
   border-radius: calc(.095 * var(--twin-width));
   cursor: grab;

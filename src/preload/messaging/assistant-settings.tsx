@@ -8,6 +8,8 @@ import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { assistantBrief, assistantPersona, assistantPlanDraft, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
 import { PlanPreview, SimpleBrief, SkillSyncNote } from './assistant-simple'
 import { FigureEditor, FigurePreview } from './figure-editor'
+import { TwinVoiceButton } from '../twin-voice-button'
+import { savedVoice, saveVoice, twinVoiceOptions, voicePreference, type TwinVoice } from '../twin-voice'
 import { AssistantResourceMenu, AssistantSelect, type AssistantChoice } from './assistant-menu'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
@@ -237,6 +239,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
 }) {
   const creating = assistantId === undefined
   const memory = useMemoryPage()
+  const [voiceDraft, setVoiceDraft] = useState<{ owner: string; value: TwinVoice }>()
+  const currentVoice = savedVoice(accountId)
+  const voice = voiceDraft?.owner === accountId ? voiceDraft.value : currentVoice
   const origin = useRef<{ trigger: HTMLButtonElement; top: number }>()
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? {
     ...DEFAULT_ATHENA_PROFILE, groupMentionEnabled: false, groupPermissions: { readFiles: false, device: false, share: false, screenshot: false }
@@ -323,6 +328,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const proposedPublishIds = plan && published.some(id => !keepSkill(id)) ? published.filter(keepSkill) : publishSkillIds
   const input = brief ?? assistantBrief(profile.persona)
   const busy = saving || planning
+  const voiceChanged = primary && voice !== currentVoice
+  const onlyVoice = voiceChanged && !plan && (!simple || !brief) && profile === initialProfile
+    && pendingMemory === undefined && publishSkillIds === undefined
 
   function switchMode(next: boolean) {
     if (simple === next || busy) return
@@ -352,6 +360,13 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   async function submit(appearance = proposed.appearance) {
     if (busy || plan?.reviewRequired) return
     setError('')
+    if (onlyVoice) {
+      try {
+        saveVoice(accountId, voice)
+        saved()
+      } catch (failure) { setError(settingsError(failure, '本机无法保存音色，请重试。')) }
+      return
+    }
     if (simple && !plan) {
       setPlanning(true)
       try {
@@ -369,6 +384,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       const payload = { accountId, profile: primary && appearance ? { ...proposed, appearance } : proposed, publishSkillIds: proposedPublishIds }
       const created = creating ? await request({ action: 'create-assistant', ...payload }) : undefined
       if (!creating) await request({ action: 'save-athena-profile', assistantId, initialProfile, ...payload })
+      if (voiceChanged) saveVoice(accountId, voice)
       const memory = plan ? plan.memory.change : pendingMemory
       if (memory !== undefined) await applyMemory(memory, created)
       else if (mounted.current) saved(created)
@@ -379,7 +395,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   }
 
   if (primary && showAvatars) {
-    const staged = profile !== initialProfile || pendingMemory !== undefined || publishSkillIds !== undefined
+    const staged = voiceChanged || profile !== initialProfile || pendingMemory !== undefined || publishSkillIds !== undefined
     return <FigureEditor initial={{ id: accountId, character: profile.character, appearance: profile.appearance }}
       staged={staged} saving={saving} error={error}
       dismiss={() => { setShowAvatars(false); setError('') }}
@@ -484,7 +500,14 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     {!primary && !memory.page && modes}
     <form onSubmit={event => { event.preventDefault(); if (!memory.page) void submit() }}>
       {primary && <FigurePreview person={{ id: accountId, character: profile.character, appearance: profile.appearance }}
-        disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }} />}
+        disabled={busy || !!memory.page} edit={() => { setError(''); setShowAvatars(true) }}>
+        {!memory.page && <fieldset className="im-twin-voice" disabled={busy} aria-label="本机音色">
+          <AssistantSelect label="音色" choices={twinVoiceOptions} value={voice}
+            onChange={value => setVoiceDraft({ owner: accountId, value: voicePreference(value) })} />
+          <TwinVoiceButton value={voice} disabled={busy}
+            person={{ id: accountId, name: profile.name, character: profile.character, appearance: profile.appearance }} />
+        </fieldset>}
+      </FigurePreview>}
       <div ref={fields} className="im-assistant-settings-fields" hidden={!!memory.page}>
         {accountSync?.status === 'pending' && <p className="im-dialog-text" role="status">智能体资料正在等待账号同步。</p>}
         <fieldset disabled={busy}>
@@ -553,8 +576,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
         {plan ? <button className="im-secondary" type="button" disabled={busy}
           onClick={() => { setPlan(undefined); setError('') }}>修改描述</button>
           : <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>}
-        <button className="im-primary" type="submit" disabled={busy || plan?.reviewRequired || (simple && !plan && (!input.role.trim() || !input.capabilities.trim()))}>
-          {planning ? '正在配置…' : simple && !plan ? '智能配置' : saving ? '正在保存…' : creating ? plan ? '确认添加' : '添加' : plan ? '保存并应用' : '保存'}
+        <button className="im-primary" type="submit" disabled={busy || plan?.reviewRequired || (simple && !plan && !onlyVoice && (!input.role.trim() || !input.capabilities.trim()))}>
+          {planning ? '正在配置…' : simple && !plan && !onlyVoice ? '智能配置' : saving ? '正在保存…' : creating ? plan ? '确认添加' : '添加' : plan ? '保存并应用' : '保存'}
         </button>
       </footer>
       </>}

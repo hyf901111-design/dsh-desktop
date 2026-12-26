@@ -30,8 +30,8 @@ const palette = {
   trousers: [trouserColors, '藏蓝 石灰 蓝黑 雾蓝 炭黑 卡其 米白', [6,5,3,1,0,2,4]]
 } as const
 
-export function FigurePreview({ person, closeUp = false, edit, disabled }: {
-  person: Figure; closeUp?: boolean; edit?: () => void; disabled?: boolean
+export function FigurePreview({ person, closeUp = false, edit, disabled, children }: {
+  person: Figure; closeUp?: boolean; edit?: () => void; disabled?: boolean; children?: React.ReactNode
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const preview = useRef<ReturnType<typeof createPreview>>()
@@ -76,6 +76,7 @@ export function FigurePreview({ person, closeUp = false, edit, disabled }: {
     preview.current?.rotate(next)
   }
   return <div className="im-figure-stage" data-close={zoom > .05} data-zoom={Math.round(zoom * 100)}>
+    {children}
     {edit && <button type="button" className="im-edit-figure" disabled={disabled} aria-haspopup="dialog" onClick={edit}>
       <MessagingIcon name="pencil" />编辑形象
     </button>}

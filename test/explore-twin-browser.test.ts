@@ -488,3 +488,73 @@ it('isolates errors and discards late responses when the tab closes or the accou
     expect(errors).toEqual([])
   } finally { await close() }
 }, 20000)
+
+it('previews a local voice and greets from the front of the badge without flipping or messaging', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch()
+  try {
+    await page.evaluate(() => {
+      const w = window as any
+      w.samples = []
+      w.stops = 0
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {
+        constructor(public text: string) {}
+      } })
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => ['婷婷', '瀚', 'Reed', 'Sandy'].map(name => ({ lang: 'zh-CN', localService: true, name })),
+        cancel() { w.stops++ },
+        speak(u: SpeechSynthesisUtterance) { w.samples.push([u.text, u.voice?.name]); w.sample = u },
+      } })
+    })
+    const samples = () => page.evaluate(() => (window as any).samples)
+    const stops = () => page.evaluate(() => (window as any).stops)
+    const greeting = '你好，我是林知夏的数字分身，很高兴认识你。'
+    const edit = panel.getByRole('button', { name: '编辑设定' })
+    const dialog = page.locator('.odyssey-twin-editor dialog')
+    const combo = dialog.getByRole('combobox', { name: '音色' })
+    const play = panel.locator('.im-twin-play')
+    await tab.click()
+    await ui.uiExpect(play).toHaveAccessibleName('播放自我介绍')
+    await play.click()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    await ui.uiExpect(play).toHaveAccessibleName('停止播放')
+    expect(await samples()).toEqual([[greeting, '婷婷']])
+    await play.press('Space')
+    expect(await stops()).toBe(1)
+    await play.press('Enter')
+    await card.click()
+    await ui.uiExpect(play).toHaveCount(0)
+    await expect.poll(stops).toBe(2)
+    await card.press('Space')
+    await edit.click()
+    await combo.click()
+    await ui.uiExpect(dialog.getByRole('option')).toHaveCount(7)
+    await page.screenshot({ path: ui.evidence + '/twin-voices.png' })
+    await dialog.getByRole('option', { name: '男声 · 沉稳' }).click()
+    await dialog.getByRole('button', { name: '试听音色' }).click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'Reed'])
+    await combo.click()
+    await dialog.getByRole('option', { name: '女声 · 明快' }).click()
+    await expect.poll(stops).toBe(3)
+    await dialog.getByRole('button', { name: '试听音色' }).click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'Sandy'])
+    await page.evaluate(() => (window as any).sample.onend())
+    await ui.uiExpect(dialog.locator('.im-twin-play')).toHaveAttribute('aria-pressed', 'false')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await ui.uiExpect(dialog).toHaveCount(0)
+    await play.click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'Sandy'])
+    await page.screenshot({ path: ui.evidence + '/twin-speaking.png' })
+    await play.click()
+    await edit.click()
+    await ui.uiExpect(combo).toContainText('女声 · 明快')
+    await combo.click()
+    await dialog.getByRole('option', { name: '男声 · 沉稳' }).click()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await play.click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'Sandy'])
+    await page.getByRole('tab', { name: '应用程序', exact: true }).click()
+    await expect.poll(stops).toBe(5)
+    expect((await requests()).filter((r: any) => /save|send|plan|chat/.test(r.action))).toEqual([])
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 45000)

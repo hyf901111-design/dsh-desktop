@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { deepSeekFlash } from '../../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import type { AthenaProfile } from '../../shared/athena-profile'
 import { Avatar } from '../messaging/components'
+import { TwinVoiceButton } from '../twin-voice-button'
 import { Lanyard } from './lanyard'
 import { knowledgeSharing, type MemoryPreview } from './summary'
 import logo from '../../../build/sherlock-logo.svg?inline'
@@ -90,6 +91,7 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
   const drawFront = bindRibbon('front')
   const drawBack = bindRibbon('back')
   const print = stage.querySelector<HTMLElement>('.odyssey-twin-strap > span')!
+  const sound = stage.querySelector<HTMLElement>('.odyssey-twin-voice-anchor')!
   const clasp = stage.querySelector<HTMLElement>('.odyssey-twin-clip')!
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
   const band = new Lanyard()
@@ -104,6 +106,7 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
     const tilt = clamp(x * .035 - twist * .42, -12, 12)
     const offset = 'translate3d(' + x + 'px,' + y + 'px,0)'
     button.style.transform = offset + ' rotateZ(' + band.rotation + 'rad) perspective(1300px) rotateY(' + tilt + 'deg) rotateX(' + lift * 6 + 'deg)'
+    sound.style.transform = button.style.transform
     button.style.setProperty('--twin-light', (45 - tilt * 3) + '%')
     clasp.style.transform = offset + ' rotate(' + swivel + 'rad)'
     drawBack(band.back)
@@ -267,6 +270,10 @@ export function Badge({ accountId, profile, memory, en }: { accountId: string; p
           </span>
         </span>
       </button>
+      <div className="odyssey-twin-voice-anchor" aria-hidden={flipped}>
+        {!flipped && <TwinVoiceButton badge en={en}
+          person={{ id: accountId, name: profile.name, character: profile.character, appearance: profile.appearance }} />}
+      </div>
     </div>
   </div>
 }
