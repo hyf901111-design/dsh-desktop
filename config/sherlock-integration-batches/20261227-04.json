@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-04",
+  "branch": "codex/integration/20261227-04",
+  "baseMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+  "expectedMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+  "createdAt": "2026-12-26T18:27:28.683Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达固定本人发言头像、直接发送、图书馆接入知识库共享目录",
+        "branch": "codex/feat/office-mentions-20261227",
+        "baseCommit": "d47a44a4536a7027fb2f10615d90762262371e35",
+        "tipCommit": "647b8064b6b0f416850a77df8aa67d23e5cd54b8",
+        "commits": [
+          {
+            "commit": "f7032bbe8ee074e7955b7e4fc6ed92e8d10a44af",
+            "parents": [
+              "d47a44a4536a7027fb2f10615d90762262371e35"
+            ],
+            "subject": "固定各场景输入框的本人分身头像，点击人物改为可见的提及并保留草稿"
+          },
+          {
+            "commit": "86b72ec2d88956cbd7368e584fda4b2a3a76a13a",
+            "parents": [
+              "f7032bbe8ee074e7955b7e4fc6ed92e8d10a44af"
+            ],
+            "subject": "数字易方达两处输入框直接发送消息与协作任务，按当前会话和提及校验收件人"
+          },
+          {
+            "commit": "b8e7e1cf192b280d4b6dcddbeddb35c5794156da",
+            "parents": [
+              "86b72ec2d88956cbd7368e584fda4b2a3a76a13a"
+            ],
+            "subject": "隔离场景渲染测试依赖，覆盖重复发送和新草稿保护"
+          },
+          {
+            "commit": "647b8064b6b0f416850a77df8aa67d23e5cd54b8",
+            "parents": [
+              "b8e7e1cf192b280d4b6dcddbeddb35c5794156da"
+            ],
+            "subject": "图书馆仅上架他人共享文件，按实际目录分架并接入知识库上传共享和管理"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/index.html"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/compose.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-picker.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-plan.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-stacks.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-targets.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/mentions.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/quick-chat.ts"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/src/quick-picker.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/routing.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/sharing.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-sharing.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/icons.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/composer.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/office-composer.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/knowledge-library.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/public-library.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-ipc.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-routing.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-speaker.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过，另核对三维入口与对话页类型",
+            "verifiedCommit": "647b8064b6b0f416850a77df8aa67d23e5cd54b8",
+            "completedAt": "2026-12-26T18:27:13.553Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-speaker.test.js",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "聚焦发言身份、提及、直接发送、收件范围、图书馆实际目录、权限和工位",
+            "verifiedCommit": "647b8064b6b0f416850a77df8aa67d23e5cd54b8",
+            "completedAt": "2026-12-26T18:27:13.553Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用隔离服务和浏览器验证多场景、会话恢复、中央与右侧单次发送、会议进展及反馈。图书馆验证悬停和点击书架、右侧文件预览、实际分类增减、服务台共享、失败重试、账号变化和共享目录跳转。"
+        },
+        "acceptanceCriteria": [
+          "场景底部只显示本人的透明分身头像，点击人物以可见的提及指定回应方，不出现切换菜单。",
+          "回车或点击一次即可发言和安排任务。两处输入框同步，输入法、补全、无效收件人和脚本操作不会误发。",
+          "图书馆只读他人共享的真实文件和分类，撤回、刷新和账号切换正确，文件在客户端右侧打开。",
+          "服务台及工具栏能选择本机文件，通过知识库上传共享，失败重试及身份切换不误发，进入我的共享可管理。"
+        ],
+        "risks": [
+          "共享沿用已有权限和知识库服务。真实账号仅读取，写入验证仅在隔离账号进行。保留线上图书馆空名单，桌面仅本机签名构建。"
+        ],
+        "generatedAt": "2026-12-26T18:27:13.553Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-routing.test.js",
+        "test/digital-office-speaker.test.js",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-library.test.ts"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
