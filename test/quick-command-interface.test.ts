@@ -54,6 +54,85 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('keeps the named destination, required status and contained phrase together before switching pages',async()=>{
+  const {page,run,get,navigate,state}=await fixture('plugin')
+  try{
+    const [label,status]=randomInt(2)?['已暂停','paused']:['已完成','completed']
+    const query=['考勤','换班','汇总','发票'][randomInt(4)]!
+    const intro='帮我查一下定时任务里状态是'+label+'的'
+    const text=intro+'，筛选出包含'+query+'的条目。'
+    const old=await get({})
+    for(const peer of [intro,text.replace(query,'入库'),text.replace(label!,'已开启'),text.replace('包含','不包含'),
+      text.replace(query,''),text.replace(query,'发票和报告'),text.replace('任务里','任务以外'),
+      text.replace('状态','类型'),text+'再全部启动',text.replace(query,'先删除'),text+'等等别动']){
+      await run(text,peer).catch(()=>{})
+      await run(peer,text).catch(()=>{})
+      expect(navigate,peer).not.toHaveBeenCalled()
+      expect((await get({})).facts).toEqual(old.facts)
+    }
+    await run(text,text.replace(/[，。]/gu,''))
+    const selected=await get({})
+    expect(selected.selected?.status).toBe(status)
+    expect((await get({token:selected.token,matchSearch:query})).searchMatches).toBe(true)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('requires literal agreement on a page lookup even with a repeated locative',async()=>{
+  const query=['周五排班','资料导入','团队目录','园区服务'][randomInt(4)]!
+  const [label,category]=randomInt(2)?['技能','skills']:['应用','apps']
+  const item='插件中心的分类里选'+label
+  const place='帮我在'+item+'，然后把检索词改成'+query
+  const find='请把插件中心里分类改成'+label+'，再在列表里搜'+query
+  for(const [literal,alternate] of [[place,place.replace('在','再')],[find,find.replace('再在','在在')]] as const){
+    const {page,run,get,navigate,state}=await fixture()
+    try{
+      for(const peer of [alternate.replace(query,'会议'),alternate.replace(label!,'插件'),alternate.replace(query,''),
+        alternate.replace(query,query.slice(0,2)+'，'+query.slice(2)),alternate.replace('插件中心','任务中心'),
+        '别'+alternate,alternate+'然后打开第一个',alternate+'下次再说']){
+        await run(literal,peer).catch(()=>{})
+        expect(navigate,peer).not.toHaveBeenCalled()
+      }
+      await run(literal,alternate.replace('，',''))
+      const selected=await get({})
+      expect(selected.selected?.category).toBe(category)
+      expect((await get({token:selected.token,matchSearch:query})).searchMatches).toBe(true)
+      const reset='把分类改成插件，把搜索框里的字全清了'
+      for(const blocked of [reset.replace('字','任务'),reset.replace('全清了','不用清了'),reset+'算了',
+        reset.replace('插件','应用'),reset.replace('搜索框','筛选框')]){
+        await run(reset,blocked).catch(()=>{})
+        const after=await get({})
+        expect(after.selected,blocked).toEqual(selected.selected)
+        expect(after.facts,blocked).toEqual(selected.facts)
+        expect((await get({token:after.token,matchSearch:query})).searchMatches,blocked).toBe(true)
+      }
+      await run(reset,reset.replace('，',''))
+      expect((await get({})).selected?.category).toBe('plugins')
+      expect((await get({})).facts.search).toBe('搜索框为空')
+      await run('把 MCP 这个分类给选上','把MCP这个分类给选上')
+      expect((await get({})).selected?.category).toBe('mcp')
+      expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    }finally{await page.close()}
+  }
+})
+
+it('distinguishes a public option request from actions on tasks and plugins',async()=>{
+  const {page,run,get,navigate}=await fixture('plugin')
+  try{
+    const show='麻烦你看看定时任务里状态为已暂停的那些'
+    for(const peer of [show+'有多少个',show.replace('暂停','完成'),show+'再启动它们','先别'+show]){
+      await run(show,peer).catch(()=>{})
+      expect(navigate,peer).not.toHaveBeenCalled()
+    }
+    await run(show)
+    expect((await get({})).selected?.status).toBe('paused')
+    await run('到计划任务里把已完成的任务都列出来吧')
+    expect((await get({})).selected?.status).toBe('completed')
+    await run('切换到知识库后，能顺便给我选上经验记忆吗？','切换到知识库后能顺便给我选上经验记忆吗')
+    expect((await get({})).selected?.library).toBe('memory')
+  }finally{await page.close()}
+})
+
 it('requires an identical selector and keyword after a conversational address',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{

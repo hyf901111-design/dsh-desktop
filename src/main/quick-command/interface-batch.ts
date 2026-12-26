@@ -484,7 +484,10 @@ function scopedReset(text:string, surface:string): Atom[] | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   if (!/清[空除掉理了]|擦掉|抹掉/u.test(text)) return
   const body = text.replace(aside, '清空搜索框').replace(/^[嘿诶嗨啊](?=(?:帮我|请你?|替我|给我)?[把将](?:任务)?(?:状态|类型|分类|类别))/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
-  const last = resetLast.exec(body)
+  // Only interpret 清了 as a requested reset after a selection and an
+  // explicit 把/将 object. Never reinterpret “我清了” or empty a list.
+  const ordered=body.replace(/[把将]((?:搜索|检索|查询|查找)(?:框|栏)(?:里面?|中|内)的(?:内容|文字|字|关键词))(?:都|全|全部|全都)清了$/u,'把$1清空')
+  const last = resetLast.exec(ordered)
   const part = last?.[1] ?? resetFirst.exec(body)?.[1]
   if (!part) return
   const field = part.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选(?=改[成为]|换成|设(?:置)?[成为])/u,'$1')

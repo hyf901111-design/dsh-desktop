@@ -542,6 +542,10 @@ const pageRequest = new RegExp(
 const returnToPage = new RegExp('^(?:快点儿?|赶紧|马上|立刻|先|请)?[，,]?' +
   '我(?:现在)?(?:想要?|要|得)[，,]?回(?:到|去)?(' + publicPageName +
   ')(?:[这那](?:一?页|个页面|边|里|儿)|页面)(?:去?(?:看看|看一下|看一眼))?$','u')
+// A complete page is a distinct target from an extension, job or
+// document. “开起来” must not be matched inside another instruction.
+const centerPage = /^(?:去|请|麻烦你?|帮我|给我)?[把将](插件中心|任务中心|知识库)(?:页面|这页)?给?(?:开起来|打开来)$/u
+const wantedPage = new RegExp('^我(?:得|要|想要?)看(' + publicPageName + ')(?:页面?)?了[，,]?(?:请你?|麻烦你?|帮我|给我)(?:现在|马上|赶紧)?打开(?:一下)?$','u')
 const pageFirst = new RegExp('^去?(?:把|将)(' + publicPageName + ')(?:[这那]一?页|页面)?(?:给我)?(?:打开|调出来)(?:一下)?$', 'u')
 // An emphatic restatement must point back to the named public page.
 // Never strip an arbitrary second verb (search, edit, send, etc.).
@@ -651,7 +655,8 @@ export function fixedNavigationPhrase(text: string) {
   // Courtesy and urgency can follow a complete page request; never
   // drop an aside from a panel action, search, or authored content.
   const tail = /[，,]?(?:麻烦(?:你了?|啦|了)|快点儿?[啊吧呀]?|赶紧的?)$/u
-  const page = pageRequest.exec(instruction.replace(tail,'')) ?? returnToPage.exec(words.replace(tail,'')) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
+  const page = pageRequest.exec(instruction.replace(tail,'')) ?? returnToPage.exec(words.replace(tail,'')) ?? pageFirst.exec(instruction) ??
+    centerPage.exec(instruction) ?? wantedPage.exec(words) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
     showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body)

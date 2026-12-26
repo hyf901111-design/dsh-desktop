@@ -10,6 +10,15 @@ import { streamChoicePrefix } from '../src/main/quick-command/interface-activati
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 
+it('opens the named application page without enabling a plugin or touching an individual file',()=>{
+  const name=['表格','研究看板','笔记','插件中心'][randomInt(4)]!
+  expect(fixedNavigationPhrase('我得看'+name+'了，麻烦现在打开。')).toEqual({kind:'page',phrase:'打开'+name})
+  expect(fixedNavigationPhrase('去把插件中心给开起来吧。')).toEqual({kind:'page',phrase:'打开插件中心'})
+  for(const text of ['把插件给开起来','去把插件中心里第一个给开起来','去把任务给开起来','我得看笔记了，麻烦现在打开收入表',
+    '我得看笔记了，麻烦现在打开吗？','先别把插件中心开起来','他想去把插件中心开起来','把插件中心的服务开起来'])
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
 it('accepts an immediate return only to a complete built-in page and keeps a trailing courtesy outside the label',()=>{
   const name=['工作首页','笔记','表格','图像工厂','研究看板','插件中心'][randomInt(6)]!
   const command='快点儿，我得回'+name+'那页。'

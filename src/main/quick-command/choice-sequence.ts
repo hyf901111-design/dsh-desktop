@@ -126,7 +126,10 @@ const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开
 // path. Neither path can treat a name on the destination as a click
 // on the old page or complete the page change without its option.
 export function publicTabPair(raw: string): Selection | null | undefined {
-  if (raw.length > 64 || /[\r\n?？]/u.test(raw)) return
+  if (raw.length > 64) return
+  const polite=/^(?:请你?|麻烦你?|帮我)?(?:切换?到|进入|打开|回到)(定时任务|计划任务|任务中心|知识库|插件中心)(?:之?后|以后)[，,]?(?:能|能不能|可以|可不可以)(?:顺便|顺手)?(?:给我|帮我|替我)?(?:选上|选中|点选|点击)([\p{Script=Han}A-Za-z]{2,8})吗[?？。]?$/u.exec(raw)
+  if(polite)return tabSelection(polite[1]!,polite[2]!)
+  if (/[\r\n?？]/u.test(raw)) return
   const words = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'')
   const selection = pageOption(words)
   if (selection !== undefined) return selection
@@ -169,6 +172,9 @@ function tabSelection(page: string, label: string, role?: string): Selection | n
 function taskListView(raw: string) {
   if (raw.length>62 || /[\n\r?？]/u.test(raw)) return
   const text=raw.trim().replace(/ /gu,'').replace(/[。！!]$/u,'')
+  const scoped=/^(?:(?:嘿|嗨|哎)[，,]?)?(?:(?:请你?|麻烦你?|给我|帮我|替我)[，,]?){0,3}(?:看看|看一下|瞅瞅|瞧瞧|只看|显示)(定时任务|计划任务|任务中心)(?:里面?|内|中)的?(?:任务)?状态(?:是|等于|为)(已开启|已暂停|已完成|全部)的(?:那些|这些|任务|条目|记录)(?:吧|呗)?$/u.exec(text) ??
+    /^(?:(?:嘿|嗨|喂)(?:搭档|助手)[，,]?)?(?:去|在|到)(定时任务|计划任务|任务中心)(?:里面?|中|内)[把将](已开启|已暂停|已完成)的(?:任务|条目|记录)?(?:都|全)?(?:找出来|列出来|筛选?出来)(?:呗|吧)?$/u.exec(text)
+  if(scoped)return {page:scoped[1]!,label:scoped[2]!,key:text.replace(/[，,]/gu,''),exact:true}
   const match=/^((?:我(?:现在)?(?:想要?|要)(?:看到|只看)|我现在只看|(?:请你?|麻烦你?|给我|帮我){1,3}(?:显示|打开|切到|调出)|只显示)(定时任务|计划任务|任务中心))(?:里(?:面)?|内|中)?的?[，,]?(?:任务)?状态(设为|等于|为|位|是)(已开启|已暂停|已完成|全部)的(?:任务)?列表([吧呀呗]?)$/u.exec(text)
   if (!match) return
   return {page:match[2]!,label:match[4]!,key:[match[1],match[3]==='位'?'为':match[3],match[4],match[5]].join(''),exact:match[3]!=='位'}
@@ -232,6 +238,15 @@ function directedEnd(verb: string, term: string) {
 function pageLookup(raw: string): Sequence | null | undefined {
   if (raw.length > 150 || !launch.test(raw) || /[\r\n]/u.test(raw)) return
   const words = raw.trim().replace(/[。!！]+$/u,'')
+  // “查一下任务里状态为…的，筛选出包含…的条目” names a
+  // destination, a public status and a terminal literal. Claims about a
+  // list, typed text and a dangling second condition are not selections.
+  if (/(?:定时任务|计划任务|任务中心).{0,8}状态.{0,15}(?:筛选?出|找出|只看|仅显示)(?:包含|含有)/u.test(words)) {
+    const request=/^(?:(?:请你?|帮我|麻烦你?|给我|先|替我)[，,]?){0,3}(?:查一下|查看|看看|看一下|打开|去|在)(定时任务|计划任务|任务中心)(?:里面?|中|内)的?(?:任务)?状态(?:是|为|等于)(已暂停|已完成|已开启|全部)的?[，,]?(?:再|然后|并且)?(?:筛选?出|找出|只看|仅显示)(?:包含|含有)(.+?)的(?:条目|任务|项目|记录)(?:吧|就好|就行)?$/u.exec(words)
+    if(!request||/[，,。；;、\s]|不|先|从|再|保留|只有|或者|以及|和|含有|包含|状态|类型|全部|只看|任务|筛选|多少|几条|哪些|结果/u.test(request[3]!))return null
+    const selected=tabSelection(request[1]!,request[2]!,'状态')
+    return selected?checkedPageQuery(selected,request[3]!,true):null
+  }
   const slot = /(?:搜索内容|检索内容|搜索词|检索词|关键[词字])(?:换成|改[成为]|设(?:置)?[成为])/u.exec(words)
   const find = slot ?? /(?:搜一搜|搜索(?![框栏词])|搜(?!索)|查找|找一下|检索(?![框栏词]))(?:一下)?/u.exec(words)
   if (!find) return
@@ -241,7 +256,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
   const action = prefix.replace(/^(?:(?:你|您|我想(?!要?看到)要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|立刻|马上|直接)[，,]?){0,5}/u,'')
-  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=的?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
+  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=(?:的|里面?|中|内)?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
   if (page === '插件中心' && words.includes(page) && !slot) {
@@ -686,6 +701,26 @@ function sameLookupVerb(heard: string, other: string, query?: string) {
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
+  // Only one recognizer can substitute 再 for 在 at the start of a named
+  // location. Require a complete, independently valid 在 reading and
+  // the very same filter, command and literal after the preposition.
+  if(local&&!!route!==!!secondRoute){
+    const canonical=route?text:local,other=route?local:text
+    const place=/^((?:请你?|麻烦你?|帮我|给我|替我){0,3})在(?=(?:插件中心|定时任务|计划任务|任务中心)(?:的|里|中|内)(?:任务)?(?:分类|类别|状态|类型))/u
+    const match=route||secondRoute
+    const head=(raw:string)=>{
+      const phrase=raw.trim().replace(/[。！!]$/u,'')
+      if(match?.query&&phrase.endsWith(match.query))return phrase.slice(0,-match.query.length).replace(/[，,]/gu,'')
+    }
+    const left=head(canonical),right=head(other)
+    if(match&&left&&right){
+      if(place.test(left)&&left.replace(place,'$1再')===right)return match
+      // “再在列表里搜” may produce two 在. Never consume an extra
+      // syllable inside the search field, or accept two damaged readings.
+      const join=/(再)(?=在(?:当前|这个)?列表(?:里面?|中|内)(?:搜(?:索|一搜)?|检索|查找)(?:一下)?$)/u
+      if(join.test(left)&&left.replace(join,'在')===right)return match
+    }
+  }
   if (route && local && secondRoute===undefined && sameLookupVerb(text,local,route.query)) return route
   if (secondRoute && local && route===undefined && sameLookupVerb(local,text,secondRoute.query)) return secondRoute
   if (route !== undefined || secondRoute !== undefined) {
