@@ -618,6 +618,21 @@ it('keeps the full value and the following selector after spoken filter box name
   }
 })
 
+it('only consumes a spoken urgency phrase after two fully confirmed selectors',()=>{
+  const sentence='把任务类型改成组件任务，状态选已开启，现在帮我弄好。'
+  const peer=sentence.replace(/[，。]/gu,'')
+  expect(listBatch(sentence,peer,tasks)?.steps).toEqual([{field:'type',value:'component'},{field:'status',value:'enabled'}])
+  for(const other of [peer+'吗',peer+'然后执行',peer+'先别动',peer.replace('已开启','已完成'),
+      peer.replace('组件任务','全局任务'),peer.replace('已开启',''),peer.replace('状态','类型')])
+    expect(()=>listBatch(sentence,other,tasks),other).toThrow()
+  const search='把状态选已暂停，再把检索词改成周报现在帮我弄好'
+  expect(()=>listBatch(search,search,tasks)).toThrow()
+  const split=sentence.replace('组件任务，状态','组件，任务状态')
+  expect(listBatch(split,peer,tasks)).toEqual(listBatch(sentence,peer,tasks))
+  for(const other of [split,peer.replace('组件任务','组件'),peer.replace('现在','马上'),peer.replace('已开启','已暂停')])
+    expect(()=>listBatch(split,other,tasks),other).toThrow()
+})
+
 it('resolves polite task selectors only when both readings assign every field literally',()=>{
   for(const [text,steps] of [
     ['能不能帮我把状态改成已暂停，然后把任务类型调到全部类型。',[{field:'status',value:'paused'},{field:'type',value:'all'}]],

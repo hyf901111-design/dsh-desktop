@@ -659,6 +659,7 @@ function taskAssignment(phrase: string) {
 const taskAddress=/^(?:(?:哎呀?|嗯|哎|诶|哦|嘿|好|来|帮个忙|你帮我|帮忙|[你您]|麻烦你?|帮我|给我|请你?|这边|快点?|赶紧|立刻|直接|现在就?|先)[，, ]*){0,5}/u
 const nextCondition=/^[，, ]*(?:接着再?|然后再?|再|顺便|同时|并且|我(?:还)?(?:想|要)再(?=帮我|给我|替我|搜|检索|查找))?[，, ]*(?:帮我|给我|替我){0,2}/u
 const conditionsEnd=/(?:[，, ]*(?:就好|就行|谢谢你?|现在就做|马上就做|[吧呗啊])){1,2}$/u
+const filterUrgency=/[，, ]*((?:现在|马上)(?:帮我|给我)?(?:弄完|弄好|搞定))$/u
 
 // Only the short colloquial verb 搜 can absorb a separate 下. A
 // calendar period, a lexical prefix (下载, 下单), or a literal assignment
@@ -714,15 +715,20 @@ function pairedQueryFirst(raw: string, local: string | undefined) {
 
 function linkedTaskEdits(raw:string) {
   if(raw.length>122||/[\r\n?？]|[，,]\s*$/u.test(raw))return
-  const text=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
+  const original=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
+  // A recognizer may pause between a task type and 任务 at the
+  // next field. Only the second reading can confirm the full value.
+  const text=original.replace(/^([把将]?(?:任务)?类型(?:筛选)?(?:设[成为]|改[成为]|选|切到|换成)(?:全局|组件))[，,](?=任务状态)/u,'$1')
   const prefix=/^((?:把|将)?(?:任务)?(?:状态|类型)[\p{Script=Han}]{1,10}?(?:[已以](?:开启|完成|暂停)|全部类型|全部|组[件建]任务|全局任务))/u.exec(text)
   if(!prefix)return
   const first=taskAssignment(prefix[1]!)
   if(!first)return
   const remaining=text.slice(prefix[0].length).replace(nextCondition,'')
-  const second=taskAssignment(remaining.replace(conditionsEnd,''))
+  const tag=filterUrgency.exec(remaining)
+  const second=taskAssignment(tag ? remaining.slice(0,tag.index) : remaining.replace(conditionsEnd,''))
   if(second&&first.cell.field!==second.cell.field)
-    return {first,second,ending:''}
+    return {first:text===original?first:{...first,literal:false},second,ending:'',urgency:tag?.[1]}
+  if (text!==original) return
   const action=/^(?:搜一搜|搜(?!索)(?![词框栏])|(?:搜索|检索|查找)(?![词框栏]|条件|内容|范围|关键[字词]))(?:一下)?/u.exec(remaining)
   const assign=/^(?:把|将)?(?:搜索词|检索词|关键[字词])(?:改成|改为|换成|设为|设成|射程)/u.exec(remaining)
   const verb=action??assign
@@ -749,6 +755,7 @@ export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[]) 
 
 function pairedTaskEdits(raw:string,peer:string) {
   const a=linkedTaskEdits(raw),b=linkedTaskEdits(peer)
+  if (a?.urgency !== b?.urgency) throw Error(noScope)
   if(!a||!b)return
   if(a.ending!==b.ending||a.particle!==b.particle||a.ending&&!a.boundary&&!b.boundary)throw Error(noScope)
   const cells:Cell[]=[]

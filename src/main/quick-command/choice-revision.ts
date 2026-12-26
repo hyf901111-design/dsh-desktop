@@ -322,7 +322,11 @@ const reaffirmed = new RegExp('^先?' + selectVerb + noun + tabSuffix +
 // edit of the listed tasks. Retain both names and the entire second
 // verb. The controller also checks the original page and live tabs.
 const statusSwap = new RegExp('^先?(?:不要|别)' + action + noun +
-  '(?:标签页?|页签)?(?:改成|换成|改选)' + noun + '(?:标签页?|页签)?' + finish + '$','u')
+  '(?:标签页?|页签)?[啦了]?(?:改成|换成|改选)' + noun + '(?:标签页?|页签)?(?:嘛|' + finish + ')$','u')
+// No verb in the first clause. Require a demonstrative, a complete
+// public option and a second, explicit switch back on the same page.
+const switchBack = new RegExp('^不要(?:这个|那个)' + noun +
+  '了(?:麻烦你?|帮我|给我|请你?|替我)?(?:切换?回|换回)' + noun + finish + '$','u')
 // The negative clause can start with the name. A pause or 了 does
 // not authorize a click. Require another literal selection in full.
 const namedRejection = new RegExp('^' + noun + '(?:标签页?|页签)?(?:先)?(?:别|不要)(?:点|选)了' +
@@ -387,7 +391,7 @@ function fieldRevision(input: string) {
     return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
   const changedStatus = statusSwap.exec(body)
   if (changedStatus) return sameSelector('状态',changedStatus[1]!,changedStatus[2]!)
-  const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body)
+  const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
   if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)
