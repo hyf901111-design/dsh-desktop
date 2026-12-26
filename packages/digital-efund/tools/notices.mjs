@@ -79,7 +79,7 @@ function specifics(s) {
   )
   const where = new Set(
     s.match(
-      /茶水间|大堂|休息区|餐厅|培训室|多功能厅|前台|工位区|[A-Z]?\d{2,5}(?:号?会议室|室)|[A-Z]区(?:会议室)?|[A-Z]座|会议室[A-Z]\d*|[A-Z]会议室/g,
+      /茶水间|大堂|休息区|餐厅|培训室|阅览室|多功能厅|前台|工位区|[A-Z]?\d{2,5}(?:号?会议室|室)|[A-Z]区(?:会议室)?|[A-Z]座|会议室[A-Z]\d*|[A-Z]会议室|(?<=[楼层]的?)会议室/g,
     ),
   )
   for (const [, n] of s.matchAll(/(?<![\d.])(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:楼(?!梯)|层(?!级))/g))
@@ -117,7 +117,7 @@ export function noticeTurns(job) {
   let freeTime = false,
     freePlace = false
   return lines.map((raw) => {
-    const text = compact(raw)
+    const text = compact(raw.replace(/[\r\n]+/g, '。'))
     draft ||= wantsNotice(raw)
     if (
       text &&
@@ -127,34 +127,49 @@ export function noticeTurns(job) {
         ))
     )
       bill = singlePrice(text)
-    for (const clause of text.split(/[,。;!?]/)) {
-      const change = clause.split(/改[成为到]|改在|改至|更正为|换[成为到]|调整[为到]/)
-      const facts = specifics(change.at(-1))
+    // "改到周五，删除原来的时间和地点" only withdraws prior facts.
+    // Keep the new details for this turn, including a reconfirmed hour or floor.
+    const confirmed = new Set()
+    const clauses = text.split(/[,。;!?]|(?:并且?|同时|然后|再)(?=删[除掉去]|取消|去掉|撤回|改[为成到至在]|换[为成到])/)
+    for (const clause of clauses) {
+      const change = clause.split(/改[成为到在至]|更正为|换[成为到]|调整[为到]/)
+      const value = change.at(-1)
+      const facts = specifics(value)
       const remove =
         /删掉|删除|删去|取消|去掉|不写|别写|虚构|编造|不要写|不确定|未确定|未确认|未定|待定|尚未|没有确认|不提供|省略|撤回/.test(
-          clause,
+          value,
         )
+      const previousOnly =
+        remove &&
+        /(?:原[来先定有本]?|旧|之前|此前|先前|上次|上一[轮版])的?(?:时间|日期|时段|钟点|地点|位置|场地|会场)/.test(value)
       const choice =
         !remove &&
         /(?:建议|推荐|代拟|自拟|自行(?:安排|确定|选择|决定|设定|拟定)|自由(?:拟定|安排|选择))/.test(clause)
-      if (/(?:时间|日期|时段|钟点)/.test(clause) && (choice || remove || facts.when.size)) freeTime = choice
-      if (/(?:地点|位置|场地|会场)/.test(clause) && (choice || remove || facts.where.size)) freePlace = choice
-      if (remove && /时间|日期|时段|钟点/.test(clause)) when.clear()
-      if (remove && /地点|位置|场地|会场/.test(clause)) where.clear()
-      if (change.length > 1) {
+      const time = /时间|日期|时段|钟点/.test(clause)
+      const place = /地点|位置|场地|会场/.test(clause)
+      const replacing = !remove && change.length > 1
+      if ((time && (choice || remove)) || ((time || replacing) && facts.when.size)) freeTime = choice
+      if ((place && (choice || remove)) || ((place || replacing) && facts.where.size)) freePlace = choice
+      if (replacing) {
         // A revised hour alone does not cancel a confirmed day.
         const kinds = new Set([...facts.when].map((item) => item.endsWith('m')))
         for (const prior of when) if (kinds.has(prior.endsWith('m'))) when.delete(prior)
         if (facts.where.size) where.clear()
       }
-      for (const [given, set] of [
-        [facts.when, when],
-        [facts.where, where],
-      ])
-        for (const item of given) {
-          if (remove) set.delete(item)
-          else set.add(item)
+      for (const [given, set, named] of [
+        [facts.when, when, time],
+        [facts.where, where, place],
+      ]) {
+        if (remove) {
+          for (const item of named ? set : given)
+            if (!previousOnly || !confirmed.has(item)) set.delete(item)
+        } else {
+          for (const item of given) {
+            set.add(item)
+            confirmed.add(item)
+          }
         }
+      }
     }
     return draft
       ? { when: freeTime ? null : new Set(when), where: freePlace ? null : new Set(where), bill }

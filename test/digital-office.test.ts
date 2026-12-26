@@ -473,6 +473,40 @@ it('rechecks E Fund membership before sharing minutes even if a contact is still
   }
 }, 16000)
 
+it('keeps the new time and place in shared minutes when the host also withdraws the old plan', async () => {
+  const f = officeFixture()
+  const previous = '周四上午10点在三楼阅览室参加读书会。'
+  const updated = '请大家周五下午3点在二楼会议室参加读书会。'
+  const host = f.account.officeHostedRequest
+  let content = previous
+  f.account.officeHostedRequest = async (path, signal, body, key) => {
+    if (path === 'catalog') return host(path, signal, body, key)
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Job = { minutes?: string; summary?: string; warnings?: string[]; past?: Job[] }
+  const current = async () => ((await f.request({ action: 'status' })).body.jobs as Job[])[0]!
+  try {
+    const { version } = (await f.request({ action: 'attach' })).body
+    const { plan } = (await f.request({ action: 'plan', target: '*', auto: true, mode: 'meeting', version,
+      text: '请为周四读书会拟一条提醒。时间为上午10点，地点为三楼阅览室。只给通知正文。' })).body
+    const { id } = plan as { id: string }
+    expect((await f.request({ action: 'send', id, approveMeeting: true })).status).toBe(200)
+    await expect.poll(async () => (await current()).summary, { timeout: 13000 }).toBe(previous)
+    content = updated
+    const amended = await f.request({ action: 'feedback', id, approveMeeting: true, version,
+      revision: 0, request: crypto.randomUUID(), text: '改为周五下午3点在二楼会议室。保留读书会，删除原来时间和地点。' })
+    expect(amended.status).toBe(200)
+    await expect.poll(async () => (await current()).summary, { timeout: 13000 }).toBe(updated)
+    const revised = await current()
+    expect(revised.warnings).toEqual([])
+    expect(revised.minutes).toBe(updated)
+    expect(revised.past?.[0]?.summary).toBe(previous)
+    expect(f.delivered.slice(-2).every(text => text.includes(updated))).toBe(true)
+  } finally {
+    f.service.dispose()
+  }
+}, 32000)
+
 it('keeps unconfirmed meeting details out of the shared brief and gives notice writing its own seat', async () => {
   const f = officeFixture()
   const text = '18人参加分享会，每人一份23.5元茶点，总预算400元。请核算总价和差额，拟一句通知。'
