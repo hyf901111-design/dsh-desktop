@@ -615,9 +615,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             return pixels(s.marginTop)+(element.hasAttribute('data-row-reader')?0:pixels(s.marginBottom));
           };
           const rows=Array.from(table.querySelectorAll('tbody tr')).filter(visible);
+          // Ignore row padding distributed to fill a manually resized
+          // viewport. Arrange must not turn that padding into extra rows.
+          const natural=Number(wrap.dataset.readerNatural);
+          const fitted=natural>0&&natural<=44&&wrap.style.getPropertyValue('--reader-row-height');
           // Hidden source tables contribute no border, scrollbar or margins.
           let height=insets(document.body)+(!visible(wrap)?0:(table.querySelector('thead')?.getBoundingClientRect().height||0)
-            +rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)+insets(wrap)+margins(wrap)
+            +(fitted?rows.length*natural:rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0))+insets(wrap)+margins(wrap)
             // Reserve a real horizontal scrollbar even on overlay-scrollbar Macs.
             +(table.scrollWidth>wrap.clientWidth+1?16:0));
           for(const element of Array.from(document.body.children).filter(visible)) {

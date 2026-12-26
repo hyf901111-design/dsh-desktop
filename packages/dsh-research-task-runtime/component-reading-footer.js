@@ -306,6 +306,13 @@ export function refineComponentReadingFooter(html){
   })
   const label=child(summary,'span')
   label.className='table-reading-key'
+  // A rank or trading date alone is ambiguous when multiple instruments
+  // share a day. Keep the identifier visible while moving across columns.
+  const headings=fields.map(field=>field.textContent.trim())
+  const identify=/^(?:排名|名次|序号|交易日|日期|报告期|rank|date|#)$/iu.test(headings[0])
+  const name=identify?headings.findIndex(s=>/^(?:公司|证券|基金|企业|股票|产品|资产)?(?:名称|简称|全称|名字|name)$/iu.test(s)):-1
+  const symbol=identify?headings.findIndex(s=>/^(?:(?:证券|基金|股票|产品)?代码|symbol|ticker)$/iu.test(s)):-1
+  const identity=name>0?name:symbol
   const grid=child(details,'dl')
   grid.className='table-reading-row'
   // A short table and all its fields should fit together. A percentage
@@ -346,16 +353,22 @@ export function refineComponentReadingFooter(html){
    const before=pane.scrollTop,previous=rowPitch
    rowPitch=0
    pane.style.removeProperty('--reader-row-height')
+   delete pane.dataset.readerNatural
    if(custom||rows.length<5||rows.length>500)return
    const natural=rows[0].offsetHeight
-   if(!natural||natural>34)return
+   // A narrow forecast stacks day and local time. These are still
+   // uniform rows, even though they need two lines plus padding.
+   if(!natural||natural>(table.hasAttribute('data-forecast-table')?44:34))return
    const count=Math.floor(area/natural)
    if(count<4||count>=rows.length||area/count>natural+5)return
    for(const row of rows)if(row.offsetHeight!==natural)return
    const prior=previous||natural
    const index=Math.round(before/prior)
    rowPitch=area/count
-   if(rowPitch>natural)pane.style.setProperty('--reader-row-height',rowPitch+'px')
+   if(rowPitch>natural){
+    pane.dataset.readerNatural=String(natural)
+    pane.style.setProperty('--reader-row-height',rowPitch+'px')
+   }
    const active=Array.prototype.findIndex.call(rows,r=>r.getAttribute('aria-selected')==='true')
    const start=active<0?index:Math.max(active-count+1,Math.min(index,active))
    pane.scrollTop=Math.round(start*rows[0].getBoundingClientRect().height)
@@ -410,7 +423,11 @@ export function refineComponentReadingFooter(html){
    const row=table.querySelector('tbody tr[aria-selected="true"]:not([hidden])')
    grid.replaceChildren()
    const cells=row?[...row.cells]:[]
-   label.textContent=cells[0]?.textContent??status.textContent
+   const key=cells[0]?.textContent??status.textContent
+   const subject=identity>0&&cells[identity]?.textContent?.trim()
+   label.textContent=subject&&subject!==key?key+' · '+subject:key
+   label.title=label.textContent
+   label.toggleAttribute('data-identity',!!subject&&subject!==key)
    for(let i=1;i<cells.length;i++){
     const pair=child(grid,'div')
     const heading=fields[i]?.querySelector('button')?.textContent??fields[i]?.textContent??''
@@ -434,6 +451,52 @@ export function refineComponentReadingFooter(html){
  if(composedTable||market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
   const tableStyles=`<style data-table-reader>
    @layer ework-workbench{
+    /* The original template places the filter after a short audit table.
+       Keep saved interaction routes and use a single visual order, with
+       pagination below the data and notes beside the selected record. */
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile]):has(>[data-row-reader]){
+      reading-flow:flex-visual
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.terminal-table-toolbar{
+      order:-1!important;align-items:center!important;gap:6px!important;margin:0 0 6px!important;
+      padding-bottom:5px;border-bottom:1px solid var(--sherlock-border);min-width:0
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.terminal-table-toolbar input[data-market-search]{
+      flex:1 1 68px!important;min-width:64px!important;width:auto!important;max-width:360px!important;
+      padding:3px 7px!important;background:var(--sherlock-surface-muted)!important;border-color:transparent!important
+    }
+    body[data-sherlock-market="table"]>.terminal-table-toolbar input[data-market-search]:focus-visible{
+      outline:1px solid var(--sherlock-control-primary)!important;outline-offset:-1px!important
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.terminal-table-toolbar [data-market-count]{
+      margin-inline-start:auto;color:var(--sherlock-muted);font-size:11px
+    }
+    body[data-sherlock-market="table"]>.terminal-table-toolbar .table-move{gap:1px!important}
+    body[data-sherlock-market="table"]:not([data-layout-profile]) :is(.terminal-table-toolbar .table-move,.terminal-table-pagination) :is(button,select){
+      padding:1px 3px!important;border-color:transparent!important;background:transparent!important;
+      min-height:24px!important;height:25px!important;cursor:pointer
+    }
+    body[data-sherlock-market="table"] :is(.terminal-table-toolbar .table-move,.terminal-table-pagination) :is(button,select):enabled:hover{
+      background:var(--sherlock-surface-muted)!important
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.terminal-table-pagination{
+      margin:5px 0 0!important;padding-top:4px;border-top:1px solid var(--sherlock-border)
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>[data-component-body]{
+      order:2;margin:5px 0 0!important;color:var(--sherlock-muted)!important;font:11px/17px var(--sherlock-font-sans)!important
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>details[data-row-reader]{
+      margin:5px 0 0!important
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>[data-component-body]:has(>[data-component-narrative]){
+      margin-top:2px!important
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile]) details[data-component-narrative]>summary{
+      font-size:12px!important;padding:4px 0!important;gap:6px!important;min-height:28px!important;max-width:100%
+    }
+    body[data-sherlock-market="table"]:not([data-reading-mounted],[data-period-view],[data-layout-profile])>.market-footer:not(:empty){
+      order:3;margin-top:6px!important;padding-top:6px;border-top:1px solid var(--sherlock-border)
+    }
     body .terminal-table-toolbar .table-precision{flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
     body .terminal-table-toolbar .table-precision:hover{text-decoration:underline}
     body .terminal-table-toolbar .table-precision:focus-visible{outline:1px solid currentColor;outline-offset:1px}
@@ -511,6 +574,10 @@ export function refineComponentReadingFooter(html){
     body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
     body [data-row-reader]>summary:before{flex:none}
     body .table-reading-key{min-width:0;color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+    body .table-reading-key[data-identity]{
+     max-width:100%;line-height:20px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+    }
     body [data-row-reader]>.terminal-table-readout{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden!important;margin:0!important;padding:0!important}
     body .table-reading-row{
      display:grid!important;--reader-column:132px;

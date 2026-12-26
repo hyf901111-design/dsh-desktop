@@ -722,6 +722,87 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_FUND_TIMELINE)('keeps audit actions above short and long provider tables and identifies the selected row',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_TIMELINE,'utf8'))
+    expect(board.plan.dataMode).not.toBe('simulated')
+    const tables=board.cards.map(c=>typeof c.output==='string'?JSON.parse(c.output):c.output)
+      .filter(o=>readTemplateModel(o)?.data.type==='table')
+    expect(tables.length).toBeGreaterThan(1)
+    for(const artifact of tables){
+      const {data}=readTemplateModel(artifact)
+      expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
+      await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
+        const pane=f.locator('.market-table-wrap')
+        const read=()=>pane.evaluate(el=>{
+          const rect=sel=>document.querySelector(sel).getBoundingClientRect()
+          const area=el.getBoundingClientRect(),tools=rect('.terminal-table-toolbar')
+          return {space:area.top-tools.bottom,edge:tools.left-area.left,height:tools.height,
+            over:document.documentElement.scrollWidth-innerWidth}
+        })
+        for(const w of [width,312,254,642]){
+          await page.setViewportSize({width:w,height:510})
+          await expect.poll(async()=>(await read()).space).toBeGreaterThanOrEqual(3)
+          const d=await read()
+          expect(d.space).toBeLessThanOrEqual(10)
+          expect(Math.abs(d.edge)).toBeLessThanOrEqual(1)
+          expect(d.height).toBeLessThanOrEqual(34)
+          expect(d.over).toBeLessThanOrEqual(1)
+        }
+        const name=model.columns.indexOf('证券简称')
+        if(name<0)return
+        await pane.locator('tbody tr').nth(1).locator('td').first().click()
+        const key=f.locator('.table-reading-key')
+        const label=await key.textContent()
+        expect(label).toContain(model.rows[1][name])
+        await page.setViewportSize({width:312,height:618})
+        await expect.poll(()=>key.evaluate(e=>Math.max(e.scrollHeight-e.clientHeight,e.scrollWidth-e.clientWidth))).toBeLessThanOrEqual(1)
+        const shift=f.locator('button[aria-label="查看右侧列"]')
+        if(await shift.isVisible()){
+          await shift.click()
+          expect(await pane.evaluate(el=>el.scrollLeft)).toBeGreaterThan(1)
+          expect(await key.textContent()).toBe(label)
+        }
+        const detail=f.locator('details[data-row-reader]')
+        if(!await detail.evaluate(el=>el.open))await detail.locator('summary').click()
+        const cells=await detail.locator('dd').allTextContents()
+        expect(cells).toEqual(model.rows[1].slice(1).map(String))
+        const filter=f.locator('input[data-market-search]')
+        await filter.fill(model.rows[1][name])
+        expect(await pane.locator('tbody tr:visible').count()).toBe(model.rows.filter(r=>r[name]===model.rows[1][name]).length)
+      })
+    }
+  },40000)
+
+  it.runIf(process.env.EWORK_VERIFY_HOURLY_TABLE)('fits complete two-line forecast records before the pagination divider',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_HOURLY_TABLE,'utf8'))
+    expect(board.plan.dataMode).not.toBe('simulated')
+    const card=board.cards[0]
+    const {data}=readTemplateModel(typeof card.output==='string'?JSON.parse(card.output):card.output)
+    expect(data.sources.some(s=>new URL(s.url).hostname==='api.met.no')).toBe(true)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(board.plan.panels[0],board.prompt,board.plan.panels))
+    await verify({data,output},async(f,model,width,page)=>{
+      const pane=f.locator('.market-table-wrap')
+      const inspect=()=>pane.evaluate(async el=>{
+        await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))
+        const top=el.getBoundingClientRect().top+el.querySelector('thead').offsetHeight
+        const bottom=el.getBoundingClientRect().top+el.clientHeight
+        const rows=[...el.querySelectorAll('tbody tr:not([hidden])')].map(r=>r.getBoundingClientRect()).filter(r=>r.top<bottom-1&&r.bottom>top+1)
+        return [top-rows[0].top,rows.at(-1).bottom-bottom,rows.length]
+      })
+      for(const [w,h] of [[312,767],[358,609],[291,642],[width,719]]){
+        await page.setViewportSize({width:w,height:h})
+        await expect.poll(async()=>Math.max(...(await inspect()).slice(0,2))).toBeLessThanOrEqual(1)
+        expect((await inspect())[2]).toBeGreaterThan(4)
+      }
+      const next=f.locator('button[aria-label="下一页"]')
+      const size=Number(await f.locator('select[aria-label="每页显示数量"]').inputValue())
+      await next.click()
+      expect((await pane.locator('tr:visible td').first().innerText()).trim()).toContain(String(model.rows[size][0]).slice(-5))
+      expect(Math.max(...(await inspect()).slice(0,2))).toBeLessThanOrEqual(1)
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_FUND_TIMELINE)('keeps dated lines, the comparison matrix and the untouched daily receipt in sync',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_TIMELINE,'utf8'))
     expect(saved.plan.dataMode).not.toBe('simulated')
