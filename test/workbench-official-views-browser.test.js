@@ -78,6 +78,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       expect(await host.locator('.move-detail').innerText()).toContain(ranked[0].time.slice(-8))
       if(ranked.length!==6)return
+      // A wide price must not push the second number underneath a
+      // neighbouring row. Test both sides of the compact breakpoint.
+      for(const w of width>500?[566,748]:[209,228,312]){
+        await page.setViewportSize({width:w,height:520})
+        await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
+          const pairs=Array.from(grid.querySelectorAll('.quote-pair')).filter(p=>p.clientWidth)
+          const range=grid.nextElementSibling.querySelector('.day-values')
+          return grid.clientWidth>=innerWidth-32&&grid.scrollWidth<=grid.clientWidth+1&&
+            pairs.every(p=>p.scrollWidth<=p.clientWidth+1&&p.scrollHeight<=p.clientHeight+1&&
+             p.getBoundingClientRect().bottom<=p.parentElement.getBoundingClientRect().bottom+1)&&
+            (!range?.clientWidth||range.clientHeight<24)
+        })).toBe(true)
+      }
       for(const w of width>500?[586,748]:[267,312]){
         await page.setViewportSize({width:w,height:254})
         await host.locator('.move-pager').waitFor({state:'visible'})
@@ -3034,8 +3047,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         return label.bottom<=facts.top+1&&(innerWidth>540?split:math.top>=facts.bottom)&&
           el.scrollWidth<=el.clientWidth+1
       })).toBe(true)
-      let zero,pixelsPerPoint
+      let pairedZero,pairedPixels,extremePixels
       for(const col of [3,4,5,6]){
+        let zero,pixelsPerPoint
         await control('move-base-'+col).click()
         const facts=await host.locator('.move-facts>span').evaluateAll(els=>els.map(e=>
           [e.firstChild.textContent,e.lastChild.textContent]))
@@ -3065,6 +3079,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)
+        const edge=col===5&&list.every(r=>!(r.v>0))?1:col===6&&list.every(r=>!(r.v<0))?0:null
         for(const [rank,{i,v}] of list.entries()){
           const item=host.locator('.move-item').nth(rank)
           expect(await item.getAttribute('data-key')).toBe('move-'+i)
@@ -3082,14 +3097,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           zero??=bar.zero
           expect(bar.zero).toBeCloseTo(zero,1)
           expect(Math.abs(bar.tick-zero)).toBeLessThan(1)
-          expect(bar.fraction).toBeGreaterThan(.249)
-          expect(bar.fraction).toBeLessThan(.751)
+          if(edge!==null)expect(bar.fraction).toBeCloseTo(edge,3)
+          else{
+            expect(bar.fraction).toBeGreaterThan(.249)
+            expect(bar.fraction).toBeLessThan(.751)
+            pairedZero??=bar.zero
+            expect(bar.zero).toBeCloseTo(pairedZero,1)
+          }
           if(v===null)expect(bar.mark).toBeUndefined()
           else if(v!==0){
             expect(Math.abs((v>0?bar.mark.start:bar.mark.end)-zero)).toBeLessThan(1)
             if(bar.mark.width>1){
+              // Highs and lows each use the entire axis, with zero at
+              // opposite ends. Within either pair the scale stays fixed.
               pixelsPerPoint??=bar.mark.width/Math.abs(v)
-              expect(Math.abs(bar.mark.width-pixelsPerPoint*Math.abs(v))).toBeLessThan(1)
+              if(edge!==null)extremePixels??=pixelsPerPoint
+              else pairedPixels??=pixelsPerPoint
+              const pixels=edge!==null?extremePixels:pairedPixels
+              expect(Math.abs(bar.mark.width-pixels*Math.abs(v))).toBeLessThan(1)
             }
           }
           expect(await item.getAttribute('aria-label')).toContain(rows[i][7])

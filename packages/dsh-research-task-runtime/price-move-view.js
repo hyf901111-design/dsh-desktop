@@ -21,7 +21,7 @@ export const priceMoveStyle=`
  border-bottom:1px solid var(--rule);text-align:right;width:100%;max-width:none;border-radius:0}
 .move-heading{position:sticky;top:0;z-index:1;background:var(--paper);color:var(--muted);font-size:12px}
 .move-line .stock{display:flex;gap:2px 9px;flex-wrap:wrap;align-items:baseline;text-align:left}
-.move-line .quote-pair{display:none}
+.move-line .quote-pair{display:none;white-space:nowrap}
 .move-item .stock strong{font-size:14px;font-weight:530}
 .move-item .ticker{color:var(--muted);font-size:11px;letter-spacing:.02em}
 .move-item{min-height:43px;font-size:14px}
@@ -33,6 +33,10 @@ export const priceMoveStyle=`
 @container price-axis (max-width:218px){
  .move-ruler span:not(:nth-child(2)){visibility:hidden;font-size:0}
 }
+@container price-axis (min-width:88px){
+ .move-distance .move-ruler span:not(:nth-child(2)){visibility:visible;font-size:11px}
+}
+.move-distance .move-track::before{transform:translateX(-.5px)}
 .move-track{position:relative;display:block;align-self:stretch;min-height:22px;margin-block:-6px}
 .move-track::before{content:'';position:absolute;height:100%;width:1px;left:var(--move-zero);top:0;background:color-mix(in srgb,var(--muted) 75%,transparent)}
 .move-track::after{content:'';position:absolute;inset:50% 0 auto;border-top:1px solid var(--rule);z-index:-1}
@@ -70,7 +74,7 @@ export const priceMoveStyle=`
 @container prices (min-width:546px){
  .move-detail:has(.move-range){grid-template-columns:minmax(190px,1fr) minmax(145px,1.14fr) minmax(165px,.96fr);gap:8px}
  .move-range{
-  display:grid;grid-template-rows:auto 18px;align-self:stretch;align-content:center;gap:4px;
+  container:quote-range / inline-size;display:grid;grid-template-rows:auto 18px;align-self:stretch;align-content:center;gap:4px;
   padding-inline:clamp(10px,2cqi,24px);border-inline:1px solid var(--rule);font-size:12px
  }
  .move-range+.move-formula{padding-inline-start:0;border:0}
@@ -82,7 +86,10 @@ export const priceMoveStyle=`
  .day-scale{height:2px;background:color-mix(in srgb,var(--muted) 45%,transparent);position:relative;align-self:center;margin-inline:4px}
  .day-scale i{position:absolute;top:50%;transform:translate(-50%,-50%);outline:2px solid var(--paper);width:9px;height:9px}
 }
-@container prices (min-width:546px) and (max-width:709px){
+@container quote-range (max-width:163px){
+ .day-values .day-key{display:none}
+}
+@container quote-range (max-width:196px){
  .move-range[data-wide-price] .day-key{display:none}
 }
 @container prices (min-width:546px) and (max-width:649px){
@@ -159,13 +166,30 @@ export const priceMoveStyle=`
  .price-bases .hint{padding-right:2px}
  .move-item,.move-item .stock strong{font-size:13px}
  .move-line{column-gap:7px;padding-inline:4px}
- .move-grid{grid-template-columns:minmax(min(125px,54%),1.5fr) minmax(30px,1fr) 61px}
+ .move-heading .quote-pair{font-size:11px}
+ .move-line .quote-pair{word-spacing:-.25em}
+ .move-grid{grid-template-columns:minmax(min(125px,55%),1.5fr) minmax(24px,1fr) 60px}
  .move-formula{font-size:12px}
+}
+@container prices (max-width:231px){
+ .move-line .quote-pair{font-size:11px}
+ .move-line{column-gap:6px;padding-inline:2px}
+ .move-step{min-width:21px;padding-inline:2px}
+ .move-name{gap:2px 5px}
+ .move-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:5px}
+ .move-facts>span{display:grid;gap:0}
+ .move-formula .equation{font-size:11px;word-spacing:-.08em}
+}
+@container prices (max-width:248px){
+ .move-formula{border-top:1px solid var(--rule);padding-top:4px;justify-content:space-between}
+ .move-formula .hint{display:block}
+ .move-formula .equation{width:100%;order:0;margin:0;color:var(--muted)}
+ .move-formula .equation::after{content:none}
 }
 `
 
-// Returns compare one price with another on the same security. All
-// rows and bases share one scale; sorting never changes the zero point.
+// Keep the scale fixed within each pair of references. High and low
+// are one-sided distances, unlike changes from the open or prior close.
 export function drawPriceMove(slot,ui,view,set){
  const {el,btn,named,person,choose,data}=ui
  const {a,b,items,ranked,other}=view
@@ -193,25 +217,32 @@ export function drawPriceMove(slot,ui,view,set){
   facts.append(ui.stamp)
  }
  const summary=el(facts,'div','price-summary')
- for(const [count,label,css] of [[above,'涨','rise'],[flat,'平',''],[below,'跌','fall'],[items.length-valid.length,'不可比','']]){
-  if(count)el(summary,'span',css,count+' '+label)
+ const fromHigh=b.name==='最高价'&&!above,fromLow=b.name==='最低价'&&!below
+ const extreme=fromHigh||fromLow
+ const label=fromHigh?'日高':'日低'
+ const counts=extreme?[[above+below,fromHigh?'只低于日高':'只高于日低',fromHigh?'fall':'rise'],[flat,'只在'+label,'']]:
+  [[above,'涨','rise'],[flat,'平',''],[below,'跌','fall']]
+ for(const [count,description,css] of [...counts,[items.length-valid.length,'不可比','']]){
+  if(count)el(summary,'span',css,count+' '+description)
  }
- // Keep scale fixed across basis switches for this edition. A tiny
- // pullback from the daily high must not grow when it is selected.
- const levels=other.flatMap(ref=>items.map(({i,y})=>{
+ const bases=other.filter(ref=>extreme===(ref.name==='最高价'||ref.name==='最低价'))
+ // A quote outside the reported high/low range must remain visible.
+ // In that case retain the full signed scale and all reference values.
+ const levels=(bases.includes(b)?bases:other).flatMap(ref=>items.map(({i,y})=>{
   const x=ref.series[i].values[0]
   const v=x>0&&y>0?(y/x-1)*100:0
   return Number.isFinite(v)?v:0
  }))
- // Reserve space in proportion to the largest positive and negative
- // returns across all bases. Keep enough of the smaller side for a
- // legible signed axis, even if the current ranking is all one colour.
+ // Rounding is shared by every row. Keep room for axis labels on both
+ // sides of a signed scale, including when all companies moved together.
  const high=Math.max(0,...levels),low=-Math.min(0,...levels)
  const max=Math.max(low,high)
  const step=max?10**(Math.floor(Math.log10(max))-1)||max:1
  const units=n=>Math.max(Math.ceil(n/step),Math.ceil(max/step/3))
- const minus=units(low),plus=units(high),extent=(minus+plus)*step
- const zero=extent?100*minus/(minus+plus):50
+ const minus=fromHigh?units(max):fromLow?0:units(low)
+ const plus=fromLow?units(max):fromHigh?0:units(high)
+ const extent=(minus+plus)*step
+ const zero=fromHigh?100:fromLow?0:extent?100*minus/(minus+plus):50
  const digits=n=>Math.min(10,Math.max(2,n?1-Math.floor(Math.log10(Math.abs(n))):2))
  const pct=n=>n===null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(digits(n))+'%'
  const price=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—'
@@ -219,15 +250,16 @@ export function drawPriceMove(slot,ui,view,set){
  grid.dataset.fitRows='6'
  const head=el(grid,'div','move-line move-heading')
  grid.style.setProperty('--move-zero',zero+'%')
- if(extent)grid.title='同一批报价共用刻度 '+pct(-minus*step)+' 至 '+pct(plus*step)
+ if(extreme)grid.classList.add('move-distance')
+ if(extent)grid.title=(extreme?'距日高和日低共用幅度刻度':'今开与昨收共用刻度')+' '+pct(-minus*step)+' 至 '+pct(plus*step)
  const company=el(head,'span','stock','名称')
- el(head,'span','quote-pair',b.name+' → 现价（'+unit+'）')
+ el(head,'span','quote-pair',b.name+' → 现价 ('+unit+')')
  el(head,'span','quote-basis',b.name+'（'+unit+'）')
  el(head,'span','quote-now',a.name+'（'+unit+'）')
  const axis=el(head,'span','move-ruler')
- el(axis,'span','',extent?pct(-minus*step):'')
+ el(axis,'span','',minus?pct(-minus*step):'')
  el(axis,'span','','0')
- el(axis,'span','',extent?pct(plus*step):'')
+ el(axis,'span','',plus?pct(plus*step):'')
  const order=view.ascending?'由低到高':'由高到低'
  const reverse=view.ascending?'由高到低':'由低到高'
  const sort=btn(head,'move-pct',(view.magnitude?'幅度 ':'变化率 ')+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
@@ -241,7 +273,8 @@ export function drawPriceMove(slot,ui,view,set){
   const stock=el(row,'span','stock')
   el(stock,'strong','',name)
   el(stock,'span','ticker',data.rows[i][quote.code])
-  el(row,'span','quote-pair',price(x)+' → '+price(y))
+  // Keep both full prices visible on the one-line compact quote.
+  el(row,'span','quote-pair',(price(x)+' → '+price(y)).replaceAll(',',''))
   el(row,'span','quote-basis',price(x))
   el(row,'span','quote-now',price(y))
   const track=el(row,'span','move-track')
@@ -335,6 +368,7 @@ export function drawPriceMove(slot,ui,view,set){
  // card is short. Follow the same code after a sort or a resize.
  const selected=grid.querySelector('[aria-pressed=true]')
  const quotes=Array.from(grid.querySelectorAll('.move-item'))
+ let pitch=0
  const fit=()=>{
   if(!grid.isConnected||!grid.clientWidth)return
   // Give the pager an existing line. Its appearance must not change
@@ -356,6 +390,12 @@ export function drawPriceMove(slot,ui,view,set){
   grid.style.maxHeight=rowsHeight+'px'
   grid.style.scrollPaddingTop=head.offsetHeight+'px'
   nav.hidden=grid.scrollHeight<=grid.clientHeight+1
+  // Keep the same first row across the compact/wide breakpoint. Ordinary
+  // scrolling stays free and the selected row can still take precedence.
+  const nextPitch=quotes[0]?.getBoundingClientRect().height
+  if(nextPitch&&pitch&&nextPitch!==pitch&&grid.scrollTop)
+   grid.scrollTop=Math.round(grid.scrollTop/pitch)*nextPitch
+  pitch=nextPitch
   if(selected){
    const y=selected.getBoundingClientRect().top-grid.getBoundingClientRect().top
    if(y<head.offsetHeight)grid.scrollTop+=y-head.offsetHeight
