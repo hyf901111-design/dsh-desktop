@@ -104,7 +104,7 @@ export const ledgerStyle=`
  .ledger-source b{flex-basis:100%;margin:0}
 }
 `
-export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,compare,toggle,growth}={}){
+export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,compare,toggle,custom}={}){
  const {node,el,btn,named,pick,fmt,pigment,scale,choose,navigate,d,measures,active,current,person,data}=ctx
  const {ledger,ticks,series}=d
  const at=ticks[current],ids=[person,peer],unit=u=>u==='%'?'百分点':u
@@ -123,8 +123,8 @@ export function drawLedger(panel,ctx,peer,selectPeer,selectMetric,{overview,comp
   if(lo<0)el(bar,'b').style.left=zero+'%'
  }
  const area=el(panel,'div','ledger')
- if(growth){
-  sourcesNote(growth(area))
+ if(custom){
+  sourcesNote(custom(area))
   return
  }
  const multi=overview&&series.length>2&&data.columns[ledger.when]==='年报'&&data.columns[0]==='公司'&&

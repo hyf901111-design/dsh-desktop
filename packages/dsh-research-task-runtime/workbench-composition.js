@@ -1,4 +1,6 @@
 import {revenueGrowthStudy} from './annual-growth-scope.js'
+import {annualLevels} from './workbench-income-scope.js'
+import {filingTrends} from './filing-trends.js'
 import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
@@ -223,7 +225,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','position','pair','trace','bins','map','scatter','inspect','offset','where','ledger','growth','age','order'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','position','pair','trace','bins','map','scatter','inspect','offset','where','ledger','growth','trends','age','order'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -382,6 +384,11 @@ function compositionPlan(panel,request,neighbors){
      const periods=annualGrowth(panel.artifact,metrics)
      if(periods?.[0].year===String(growth.start)&&periods.at(-1).year===String(growth.end))
       return {rows:['growth'],first:'composed',metric:metrics.findIndex(m=>m.name==='归母净利率')}
+    }
+    const levels=annualLevels(request)
+    if(levels&&filingTrends(metrics)&&panel.artifact.columns[0]==='公司'&&panel.artifact.columns[metrics[0].ledger.when]==='年报'){
+     const metric=metrics.findIndex(m=>m.name===levels.names[0])
+     return {rows:['trends'],first:'composed',...(metric?{metric}:{})}
     }
     const movement=annualMovement(request)
     const metric=movement?metrics.findIndex(m=>m.name===movement):-1
@@ -578,7 +585,7 @@ export function panelComposition(panel,request,neighbors){
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
-  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','endpoints','growth'].includes(v.split(':')[0])))
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','endpoints','growth','trends'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&

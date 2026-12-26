@@ -376,6 +376,90 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },30000)
 
+  it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('links both filing charts and separates the latest price clock from a frozen report page',async()=>{
+    const {observed,reader,companies}=await pairedEvidence()
+    const {financialPagesOffer,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const request='做两个研究看板页签，第一个平时盯三家汽车企业的盘中表现，'+companies.join('、')+'，想知道现价相对开盘价涨跌多少，点开能核对最高最低和最新行情时间。第二个只复盘这三家 2020 到 2024 年年报，看营业收入和归母净利率怎么变化，保留报表原值，历史复盘别自动更新。'
+    const get=(s,list=observed)=>financialPagesOffer(s,list,reader)?.suggestion?.pagesPlan
+    for(const other of [
+      request.replace('三家汽车','四家汽车'),request.replace('这三家','这两家'),
+      request.replace('盘中表现','盘中表现和成交量'),request.replace('怎么变化','怎么变化和现金流'),
+      request.replace('别自动更新','每年自动更新'),request.replace('平时盯','只查一次'),
+      request.replace('最高最低','盘中最高到最低的回撤')
+    ])expect(get(other),other).toBeUndefined()
+    const plan=get(request)
+    expect(plan?.tabs?.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+    expect(get(request,observed.slice(0,-1))).toBeUndefined()
+    const {panels}=validateWorkbench({...expandWorkbenchBindings(plan,request,observed,reader),originalRequest:request,requestId:'annual-changes'})
+    const [quote,history]=panels
+    expect(quote.publicData.intervalMinutes).toBe(1)
+    expect(panelComposition(quote,request,panels).rows).toEqual(['ratio: 2/3 change'])
+    expect(history.publicData).toBeUndefined()
+    const data=history.artifact
+    const reading=panelComposition(history,request,panels)
+    expect(reading.rows).toEqual(['trends'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const fields=compositionData(data)
+    const ordered=['营业收入','归母净利率'].map(name=>fields.find(m=>m.name===name))
+    const reverse=panelComposition(history,request.replace('营业收入和归母净利率','归母净利率和营业收入'),panels)
+    expect(fields[reverse.metric].name).toBe('归母净利率')
+    await verify({data,output},async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const paths=host.locator('.filing-path')
+      const rows=host.locator('.filing-values button')
+      const [revenue,margin]=ordered
+      const numeric=s=>Number(s.replace(/,/gu,'').replace('−','-'))
+      async function check(j){
+        expect(await host.locator('.filing-ticks span[aria-current=true]').allTextContents()).toEqual(Array(2).fill(revenue.ticks[j]))
+        expect(await rows.count()).toBe(companies.length)
+        for(const [i,s] of revenue.series.entries()){
+          const line=rows.nth(i)
+          const values=await line.locator('b').allTextContents()
+          expect(values.map(numeric)).toEqual([Number((s.values[j]/1e8).toFixed(2)),margin.series[i].values[j]])
+          const change=await line.locator('.previous').allTextContents()
+          if(!j)expect(change).toEqual(['—','—'])
+          else{
+            expect(numeric(change[0])).toBeCloseTo((s.values[j]-s.values[j-1])/1e8,2)
+            expect(numeric(change[1])).toBeCloseTo(margin.series[i].values[j]-margin.series[i].values[j-1],4)
+          }
+        }
+      }
+      await check(4)
+      await paths.first().press('Home')
+      await check(0)
+      await paths.last().press('ArrowRight')
+      await check(1)
+      await rows.nth(1).click()
+      expect(await rows.nth(1).getAttribute('aria-pressed')).toBe('true')
+      await host.locator('.ledger-audit summary').click()
+      const source=host.locator('.ledger-source').nth(1)
+      expect(await source.textContent()).toContain(revenue.series[1].name)
+      expect(numeric(await source.locator('.operands span span').first().textContent())).toBe(revenue.series[1].values[1])
+      await control('angle-ledger').click()
+      await control('analysis').click()
+      await check(1)
+      await control('original').click()
+      await control('analysis').click()
+      await check(1)
+      for(const size of [225,246,271,299,318,390,498,593,607,625,640,760,975,width]){
+        await page.setViewportSize({width:size,height:582})
+        const ok=await host.locator('.ledger').evaluate(root=>{
+          const box=e=>e.getBoundingClientRect()
+          const fields=e=>[...e.querySelectorAll('.current,.previous')].filter(t=>t.offsetWidth>0)
+          const head=fields(root.querySelector('.filing-key'))
+          const paths=[...root.querySelectorAll('.filing-path')].map(box)
+          return root.scrollWidth<=root.clientWidth+1&&(paths[0].top===paths[1].top||Math.abs(paths[0].left-paths[1].left)<1)&&
+           [...root.querySelectorAll('.filing-values button')].every(row=>fields(row).every((v,k)=>
+            Math.abs(box(v).right-box(head[k]).right)<1&&getComputedStyle(head[k]).textAlign!=='left'&&v.scrollWidth<=v.clientWidth+1))
+        })
+        expect(ok,'size '+size).toBe(true)
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_FINANCIAL_PAIR)('keeps a live price ranking and a fixed annual margin on one page with the same real subjects',async()=>{
     const {observed,reader,companies}=await pairedEvidence()
     const {financialPagesOffer,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
