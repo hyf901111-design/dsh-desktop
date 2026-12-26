@@ -796,7 +796,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                             intervalMinutes: { type: 'number', description: '历史保持0。ECB、期刊、GitHub、npm 默认每天，MET 逐小时，USGS 半小时，报价每分钟。0 仅手动，遵从用户频率。' },
                             locations: {type:'array',items:{type:'string'},description:'仅 met-hourly，地点名按请求中的坐标顺序逐一对应。'},
                             hourlyFields:{type:'array',items:{type:'string',enum:['air_temperature','wind_speed','precipitation_1h']},description:'仅 met-hourly。按需选择气温、风速和从所列时刻起下一小时预报降水量，省略时为气温和风速。'},
-                            thresholdDays: {type:'integer',minimum:1,maximum:3650,description:'仅 github-releases，突出距今天数严格超过该值的项目。'},
+                            thresholdDays: {type:'number',description:'仅 github-releases，填写 1 至 3650 的整数，突出距今天数严格超过该值的项目。'},
                             timeZone: {type:'string',enum:['UTC','Asia/Shanghai'],description:'仅 met-hourly、usgs-earthquakes 和 github-releases。'},
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
                             window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'用于 ecb-cny 系列，按最近公布日向前滚动的日历区间，默认1m。' },
