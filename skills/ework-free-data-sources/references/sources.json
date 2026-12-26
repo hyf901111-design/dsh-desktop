@@ -243,6 +243,44 @@
       "reviewedOn": "2026-12-25"
     },
     {
+      "id": "treasury-curve",
+      "name": "美国财政部名义国债收益率曲线",
+      "category": "macro",
+      "documentation": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve",
+      "coverage": "财政部最新两个已公布日期，各期限名义国债平价收益率，单位为百分比",
+      "parameters": {},
+      "example": {},
+      "cacheSeconds": 1800,
+      "access": "official-open",
+      "authentication": "none",
+      "limitations": "按美国东部时间检索本月，月初必要时查上月，不补齐休市日，不支持盘中、实际收益率或任意历史区间。",
+      "rights": "标注 U.S. Department of the Treasury 和数据日期。",
+      "queryable": true,
+      "defaultEligible": true,
+      "reviewedOn": "2026-12-26"
+    },
+    {
+      "id": "github-releases",
+      "name": "GitHub 公开仓库版本发布",
+      "category": "software",
+      "documentation": "https://docs.github.com/en/rest/releases/releases#list-releases",
+      "coverage": "每个公开仓库首屏 5 条 Release 内，按实际发布时间取最新的数字版本标签，排除预发布和草稿。",
+      "parameters": {
+        "repo": "owner/repository"
+      },
+      "example": {
+        "repo": "ggml-org/whisper.cpp"
+      },
+      "cacheSeconds": 3600,
+      "access": "official-open",
+      "authentication": "none",
+      "limitations": "每个仓库核对元数据和 Release，GitHub 匿名额度合计 60 次每小时。仅支持 v 可选的三至四段数字版本，无法确认时不使用提交时间。",
+      "rights": "按 GitHub 条款保留原始 Release 链接，项目内容遵循各自许可。",
+      "queryable": true,
+      "defaultEligible": true,
+      "reviewedOn": "2026-12-26"
+    },
+    {
       "id": "github-repo",
       "name": "GitHub 公开仓库",
       "category": "software",

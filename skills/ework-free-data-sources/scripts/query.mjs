@@ -158,11 +158,76 @@ function scienceOnline(xml,issn,limit,at) {
     coverage:{issn,journal,limit,feedSize:all.length,total:articles.length,order:'available-online-desc'}};
 }
 
+// A calendar month is a small, complete Treasury Atom feed. Read actual
+// publication dates (including weekends/holidays at month boundaries).
+const treasuryBase = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml';
+const curveFields = ['1MONTH','1_5MONTH','2MONTH','3MONTH','4MONTH','6MONTH','1YEAR','2YEAR','3YEAR','5YEAR','7YEAR','10YEAR','20YEAR','30YEAR'];
+const treasuryUrl = month => treasuryBase + '?data=daily_treasury_yield_curve&field_tdr_date_value_month=' + month;
+const treasuryMonth = at => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit'}).format(at).replace('-','');
+function parYields(xml, month, at) {
+  const invalid = () => { throw Error('treasury feed'); };
+  const feed = treasuryBase + '-item?data=daily_treasury_yield_curve';
+  if (typeof xml!=='string' || /<!|rel="next"/iu.test(xml) || !xml.trimEnd().endsWith('</feed>') ||
+      !xml.includes('<feed xml:base="'+treasuryBase+'"') || !xml.includes('<title type="text">DailyTreasuryYieldCurveRateData</title>') ||
+      !xml.includes('<id>'+feed+'</id>')) invalid();
+  const seen = new Set(), parts = xml.split('<entry>').slice(1);
+  if (parts.length>31 || parts.length!==(xml.match(/<entry\b/gu)??[]).length) invalid();
+  const records=parts.map(part=>{
+    const fields = part.match(/<m:properties>([\s\S]*?)<\/m:properties>/u)?.[1];
+    const id = fields?.match(/<d:Id m:type="Edm.Int32">(\d+)<\/d:Id>/u)?.[1];
+    const time = fields?.match(/<d:NEW_DATE m:type="Edm.DateTime">(\d{4}-\d{2}-\d{2})T00:00:00<\/d:NEW_DATE>/u)?.[1];
+    if (!fields || !id || !part.includes('<id>'+feed+'&amp;id='+id+'</id>') ||
+        !time || time.slice(0,7).replace('-','')!==month || seen.has(time) || Date.parse(time)>at ||
+        new Date(time).toISOString().slice(0,10)!==time || !part.includes('</entry>')) invalid();
+    seen.add(time);
+    const yields={};
+    for(const [,key,value] of fields.matchAll(/<d:BC_([\d_]+(?:MONTH|YEAR)) m:type="Edm.Double">(-?\d{1,2}(?:\.\d{1,2})?)<\/d:BC_\1>/gu)){
+      if (!curveFields.includes(key) || Object.hasOwn(yields,key)) invalid();
+      yields[key]=Number(value)||0;
+    }
+    // BC_30YEARDISPLAY repeats 30 years. Never invent missing rates or
+    // silently discard a new maturity when Treasury changes the series.
+    const tags=[...fields.matchAll(/<d:BC_([A-Z\d_]+)\b/gu)].map(m=>m[1]).filter(k=>k!=='30YEARDISPLAY');
+    if (tags.length!==curveFields.length || Object.keys(yields).length!==tags.length) invalid();
+    return {time,yields};
+  }).sort((a,b)=>a.time.localeCompare(b.time));
+  return {records:records.slice(-2),dataTime:records.at(-1)?.time??null,units:{yields:'%'},
+    timeMeaning:'美国财政部名义国债平价收益率曲线，日期为 NEW_DATE，只取已公布的日期。'};
+}
+
+// GitHub's /latest can be a rolling nightly or an asset collection even
+// if prerelease=false. Only promise a result within this bounded page.
+const releasePage = repo => 'https://api.github.com/repos/'+repo+'/releases?per_page=5';
+function publishedVersion(items, repo, at) {
+  if (!Array.isArray(items) || items.length>5) throw Error('release page');
+  const candidates=[];
+  const seen=new Set();
+  for(const row of items){
+    const {id,tag_name:version,html_url:url,published_at:time,draft,prerelease}=row;
+    if (!Number.isSafeInteger(id) || id<1 || seen.has(id) || typeof row.url!=='string' ||
+        row.url.toLowerCase()!=='https://api.github.com/repos/'+repo.toLowerCase()+'/releases/'+id ||
+        typeof prerelease!=='boolean'||typeof draft!=='boolean') throw Error('release identity');
+    seen.add(id);
+    if (draft || prerelease || typeof version!=='string' || !/^v?\d{1,8}\.\d{1,8}(?:\.\d{1,8}){1,2}$/iu.test(version) ||
+        /nightly|preview|snapshot|canary|unstable|alpha|beta|\brc\d*\b|预览|测试版|候选版/iu.test(row.name??'')) continue;
+    const name=row.url.slice('https://api.github.com/repos/'.length,-('/releases/'+id).length);
+    if (url!=='https://github.com/'+name+'/releases/tag/'+version ||
+        typeof time!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u.test(time) ||
+        new Date(time).toISOString()!==time.slice(0,-1)+'.000Z' || Date.parse(time)>at) throw Error('release date or tag');
+    candidates.push({name,version,releaseId:id,time,url});
+  }
+  candidates.sort((a,b)=>b.time.localeCompare(a.time));
+  if (!candidates.length || candidates[0].time===candidates[1]?.time) throw Error('no unique versioned release');
+  return {records:candidates.slice(0,1),units:{},dataTime:candidates[0].time,
+    coverage:{inspected:items.length,limit:5,criteria:'versioned-release'},
+    timeMeaning:'核对接口返回的前 5 条 Release，排除草稿、预发布和无数字版本号的滚动标签。时间取 published_at（UTC）。'};
+}
+
 export function catalog(category) {
   if (category !== undefined && (typeof category !== 'string' || category.length > 40)) fail('类别无效');
   return structuredClone({ ...DIRECTORY, sources: DIRECTORY.sources.filter(s => !category || s.category === category || s.categories?.includes(category)) });
 }
-export function prepareRequest(sourceId, p = {}) {
+export function prepareRequest(sourceId, p = {}, at = Date.now()) {
   const source = DIRECTORY.sources.find(s => s.id === sourceId);
   if (!source) throw new PublicDataError('UNKNOWN_SOURCE', '来源不在内置目录中，请先查询 catalog');
   if (!source.queryable || !source.defaultEligible) throw new PublicDataError('SOURCE_REQUIRES_SETUP', `该来源需要先核对接入条件：${source.limitations}`);
@@ -345,6 +410,17 @@ export function prepareRequest(sourceId, p = {}) {
         timeMeaning:online?'records.time 仅取 Crossref 的 published-online 字段。未登记上线日期的文章不会出现在结果中。':'records.time为来源出版日期，可能只到年/月；无统一数据时点',
         ...(issue?{coverage:{...issue,total:count,order:publication+'-desc'}}:{})};
     };
+  } else if (sourceId === 'treasury-curve') {
+    const month=treasuryMonth(at);
+    headers.accept='application/atom+xml, application/xml';
+    endpoint=treasuryUrl(month);
+    normalize=(xml,received=Date.now())=>parYields(xml,month,received);
+  } else if (sourceId === 'github-releases') {
+    const repo=token(p,'repo',/^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/u);
+    if (repo.split('/').some(part => part === '.' || part === '..')) fail('仓库名无效');
+    headers.accept='application/vnd.github+json';
+    endpoint=releasePage(repo);
+    normalize=(items,received=Date.now())=>publishedVersion(items,repo,received);
   } else if (sourceId === 'github-repo') {
     const repo = token(p, 'repo', /^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/);
     if (repo.split('/').some(part => part === '.' || part === '..')) fail('仓库名无效');
@@ -488,7 +564,35 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
     cooldown.set(providerId, Number.isFinite(reset) && reset > now() ? reset : now() + 3600000);
   }
   async function request(args, signal) {
-    const req = prepareRequest(args.source, args.parameters ?? {});
+    const req = prepareRequest(args.source, args.parameters ?? {},now());
+    if (req.source.id==='treasury-curve') {
+      const started=now();
+      const result=await fetchSource(req,{},signal,timeoutMs);
+      if (result.records.length===2) return result;
+      const ym=result.sourceUrl.slice(-6);
+      const month=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(4)-2,1)).toISOString().slice(0,7).replace('-','');
+      const budget=timeoutMs-(now()-started);
+      if(budget<=0)throw new PublicDataError('TIMEOUT','核对月初的上一交易日超时');
+      const prior=await fetchSource({...req,endpoint:treasuryUrl(month),normalize:(xml,at)=>parYields(xml,month,at)}, {},signal,budget);
+      const records=[...prior.records,...result.records].slice(-2);
+      if(records.length!==2||records[0].time>=records[1].time)
+        throw new PublicDataError('INVALID_RESPONSE','尚未取得财政部最近两个不同的公布日期');
+      return {...result,records,dataTime:records[1].time,quality:'source-response',
+        previousSourceUrl:prior.sourceUrl,cacheHit:prior.cacheHit||result.cacheHit};
+    }
+    if (req.source.id==='github-releases') {
+      // A repository name can be reused. Bind the release to the immutable
+      // repository ID; both requests share the anonymous rate limit.
+      const started=now(), {repo}=args.parameters;
+      const info=await request({source:'github-repo',parameters:{repo}},signal);
+      const project=info.records[0];
+      if (project.name.toLowerCase()!==repo.toLowerCase())
+        throw new PublicDataError('INVALID_RESPONSE','仓库已更名，请使用新的完整仓库名。');
+      const budget=timeoutMs-(now()-started);
+      if(budget<=0)throw new PublicDataError('TIMEOUT','核对仓库版本超时');
+      const result=await fetchSource(req,{repo,repositoryId:project.repositoryId},signal,budget);
+      return {...result,records:result.records.map(v=>({...v,repositoryId:project.repositoryId})),windowAt:new Date(now()).toISOString()};
+    }
     if (req.source.id === 'ecb-fx' && (args.parameters.limit ?? 20) <= 65) {
       const { currency, limit = 20 } = args.parameters;
       const start = now();
@@ -574,8 +678,8 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
           hit.result.revalidatedAt=new Date(now()).toISOString();
           return cached(hit);
         }
+        if (github||source.id==='github-releases') remainingRepositoryBudget(response, providerId);
         if (github) {
-          remainingRepositoryBudget(response, providerId);
           if ([301, 302, 307, 308].includes(response.status)) {
             // Only this exact GitHub repository-ID route may be followed.
             // Never forward options to a URL supplied by the response.
@@ -601,7 +705,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
         let normalized, forecastData;
         try {
-          const data = ['sciencedirect-online','ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
+          const data = ['sciencedirect-online','ecb-fx','treasury-curve','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');
@@ -609,7 +713,11 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
           normalized = normalize(data, now());
           if (github) normalized.records[0].repositoryId = data.id;
         }
-        catch { throw new PublicDataError('INVALID_RESPONSE', '来源返回了无法核验的数据，请换用适用来源或稍后重试'); }
+        catch {
+          if(source.id==='github-releases')throw new PublicDataError('INVALID_RESPONSE',parameters.repo+' 的前 5 条 Release 中未核实唯一最新的数字稳定版。');
+          if(source.id==='treasury-curve')throw new PublicDataError('INVALID_RESPONSE','美国财政部本期曲线不完整或日期、期限无法核实。');
+          throw new PublicDataError('INVALID_RESPONSE', '来源返回了无法核验的数据，请换用适用来源或稍后重试');
+        }
         if (!Array.isArray(normalized.records) || normalized.records.length > 100) throw new PublicDataError('INVALID_RESPONSE', '来源记录不符合数量约束');
         // Do not retain a partial ISSN page for the full journal cache TTL.
         if (source.id === 'crossref' && normalized.coverage) {

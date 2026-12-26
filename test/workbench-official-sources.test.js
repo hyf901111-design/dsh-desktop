@@ -5,6 +5,46 @@ const parameters = { country: 'CHN;USA;JPN', indicator: 'NY.GDP.MKTP.KD.ZG', sta
 const bank = changes => prepareRequest('world-bank', { ...parameters, ...changes })
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
 
+it('keeps release and yield requests on fixed public endpoints',()=>{
+  for(const parameters of [{repo:'../x'},{repo:'a/b/releases'},{repo:'x/y',tag:'nightly'},{repo:'x/y',page:2}])
+    expect(()=>prepareRequest('github-releases',parameters)).toThrow()
+  for(const parameters of [{month:202612},{url:'https://home.treasury.gov'},{limit:2}])
+    expect(()=>prepareRequest('treasury-curve',parameters)).toThrow()
+  const path=prepareRequest('treasury-curve',{}).endpoint
+  expect(path).toMatch(/^https:\/\/home\.treasury\.gov\/resource-center\/data-chart-center\/interest-rates\/pages\/xml\?data=daily_treasury_yield_curve&field_tdr_date_value_month=\d{6}$/u)
+})
+
+live('reads two official Treasury par curves without duplicating the display tenor',async()=>{
+  const client=createQueryClient(), request={source:'treasury-curve',parameters:{}}
+  const {records,dataTime,units}=await client.query(request)
+  expect(records).toHaveLength(2)
+  expect(records[0].time<records[1].time).toBe(true)
+  expect(records[1].time).toBe(dataTime)
+  expect(units.yields).toBe('%')
+  for(const {yields} of records){
+    expect(Object.keys(yields)).toHaveLength(14)
+    expect(Object.keys(yields)).toEqual(expect.arrayContaining(['1_5MONTH','2YEAR','10YEAR','30YEAR']))
+    expect(Object.values(yields).every(Number.isFinite)).toBe(true)
+  }
+  expect(await client.query(request)).toMatchObject({records,cacheHit:true})
+},45000)
+
+live('reads a versioned GitHub release with a repository ID and published date',async()=>{
+  const client=createQueryClient(),repo='k2-fsa/sherpa-onnx',parameters={repo}
+  const request={source:'github-releases',parameters}
+  const result=await client.query(request)
+  const info=await client.query({source:'github-repo',parameters})
+  const [{repositoryId,version,releaseId,url,time}]=result.records
+  expect(repositoryId).toBe(info.records[0].repositoryId)
+  expect(releaseId).toBeGreaterThan(0)
+  expect(version).toMatch(/^v?\d+\.\d+\.\d+(?:\.\d+)?$/iu)
+  expect(time).toBe(result.dataTime)
+  expect(url).toBe('https://github.com/'+repo+'/releases/tag/'+version)
+  expect(result.coverage.inspected).toBeLessThanOrEqual(5)
+  expect((await client.query(request)).cacheHit).toBe(true)
+},45000)
+
+
 live('uses one MET edition for different horizons and one USGS window within the cache lifetime',async()=>{
   const client=createQueryClient()
   const forecast=limit=>client.query({source:'met-weather',parameters:{lat:31.2304,lon:121.4737,...(limit?{limit}:{})}})
