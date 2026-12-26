@@ -73,17 +73,25 @@ function intervalFacts(answer, window, slot) {
     if (!!m1 !== !!m2 || (m1 && (from.includes('.') || to.includes('.')))) continue
     const start = m1 ? Number(from) * 60 + Number(m1) : Number(from)
     const end = m2 ? Number(to) * 60 + Number(m2) : Number(to)
-    if (end <= start || (m2 && (Number(from) > 23 || Number(to) > 24))) continue
     const interval = raw.trim().split('(')[0].trim()
+    if (m2 && (Number(from) > 23 || end > 24 * 60)) {
+      // An unlabelled timecode may describe media rather than a clock.
+      if (window || n) warnings.add(interval + ' 包含无效的钟点，请核对起止时间。')
+      continue
+    }
+    if (end <= start) continue
     if (n && Number(n) !== minuteDelta(end, start))
       warnings.add(interval + ' 实际为 ' + minuteDelta(end, start) + ' 分钟，与标注的 ' + n + ' 分钟不符。')
-    const prior = answer.slice(Math.max(0, match.index - 16), match.index)
-    // The overall range and the individual segments belong to different levels.
+    const prior = answer.slice(Math.max(0, match.index - 36), match.index)
+    // A weekday or day part can separate the whole-event label from its
+    // range. Require that label so overlaps between real items still fail.
+    const heading = prior.replace(
+      /(?:(?:周|星期|礼拜)[一二三四五六日天])?\s*(?:上午|下午|中午|晚上|早上)?\s*$/, '',
+    )
     const overall =
-      /(?:总时段|整场|全程|总时长|合计|总计)(?:时间段?|时段)?(?:为|是)?[:\s]*$/.test(prior) ||
-      /(?:^|[,。;:\s|]|整场|本次)(?:活动|会议|培训|分享会|讲座)(?:的)?(?:起止)?(?:时间段?|时段|起止)(?:为|是)?[:\s|]*$/.test(
-        prior,
-      )
+      /(?:总时段|整场|全程|总时长|总长|合计|总计|整体时段|时序完整)(?:时间段?|时段)?(?:为|是)?[:\s]*$/.test(heading) ||
+      /(?:活动|会议|例会|周会|晨会|培训|分享会|讲座)(?:的)?(?:起止)?(?:时间段?|时段|起止)(?:为|是)?[:\s|]*$/.test(heading) ||
+      (m1 && /^(?:符合|满足)\s*\d{1,3}\s*分钟(?:总长|总时长)/.test(answer.slice(match.index + raw.length)))
     if (overall) {
       if (window && m1 && (start !== window.event.start || end !== window.event.end))
         warnings.add('整场时间应为 ' + window.event.display + '，已包含' + window.name + '。')
@@ -381,7 +389,9 @@ export function incidentReview(job, answer) {
 export function contributionIssue(context, raw) {
   if (!context || !raw) return
   const problem = noticeIssue(context.notice, raw) ?? capacityReview(context.capacity, raw)[0]
-  const claimsTimes = context.window || (raw.includes('分钟') && /(?:每|各)(?:个)?(?:段|阶段|环节)/.test(raw))
+  const claimsTimes =
+    context.window ||
+    (raw.includes('分钟') && /(?:每|各)(?:个)?(?:段|阶段|环节)|\d[:：]\d{2}\s*[–—‐~至到-]/.test(raw))
   if (problem || !claimsTimes || /如果|假设|若|原定|原方案|上轮|上一轮|改为|备选|并非|不是/.test(raw))
     return problem
   return intervalFacts(scheduleText(raw), context.window).warnings.values().next().value

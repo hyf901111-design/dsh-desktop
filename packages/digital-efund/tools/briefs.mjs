@@ -32,6 +32,22 @@ export function recordCount(text) {
     : [...text.matchAll(/(?:^|[\s；;。:：])(\d{1,2})[.、)](?!\d)/g)].map((m) => Number(m[1]))
   if (ids.length >= 2 && ids.length <= 50 && ids.every((v, i) => v === i + 1)) return ids.length
 }
+// A meeting title alone doesn't make a cost calculation a timetable.
+const timedMeeting = (text) =>
+  /例会|周会|晨会/.test(text) && /分钟|小时|总长|时长|起止|时段/.test(text)
+
+// “决策” can be an agenda item rather than a request to compare options.
+function wantsChoice(text) {
+  if (/比选|优先选|选一个|二选一|取舍|评选|对比.{0,8}方案|方案.{0,8}对比|比较.{0,12}方案|选型/.test(text))
+    return true
+  return (
+    /决策/.test(text) &&
+    !/议程|日程|议题|每段起止|会议时间表/.test(text) &&
+    !timedMeeting(text) &&
+    !wantsNotice(text)
+  )
+}
+
 const tracks = [
   {
     when: { test: (t) => !!recordCount(t) },
@@ -201,7 +217,7 @@ const tracks = [
     ],
   },
   {
-    when: /比选|优先选|选一个|二选一|取舍|决策|评选|对比.{0,8}方案|方案.{0,8}对比|比较.{0,12}方案|选型/,
+    when: { test: wantsChoice },
     check: '先逐一应用所有硬条件，再在可行项中按偏好排序。没有可行项时明确说明，禁止放宽条件。',
     roles: [
       '给出推荐项和关键依据，逐项说明入选或被排除的原因。',
@@ -243,9 +259,13 @@ const tracks = [
   },
   {
     schedule: true,
-    when: /议程|排期|流程表|时间表|日程|(?:活动|会议|培训|讲座)(?:的)?(?:时间段|起止时间)|分段时长|流程安排|环节.{0,16}分钟|起止分钟|相对时间|每段起止|复盘会|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/,
+    when: {
+      test: (text) =>
+        timedMeeting(text) ||
+        /议程|排期|流程表|时间表|日程|(?:活动|会议|培训|讲座)(?:的)?(?:时间段|起止时间)|分段时长|流程安排|环节.{0,16}分钟|起止分钟|相对时间|每段起止|复盘会|分享会|培训安排|活动策划|活动安排|主持词|里程碑|项目计划/.test(text),
+    },
     check:
-      '按最新要求锁定固定时段，再分配剩余时间。检查起止相接、各段时长、合计和已取消项目。未给开始时间时从第 0 分钟算起，不设具体钟点。不可行时明确冲突。采用一套时间划分，按各段起止点核算时长，不能把平均值当成每段的实际时长。',
+      '按最新要求锁定各环节的指定时长和固定时段，再分配剩余时间。整场起止单独标明，不能算作一个环节。检查起止相接、各段时长、合计和已取消项目。未给开始时间时从第 0 分钟算起，不设具体钟点。不可行时明确冲突。采用一套时间划分，按各段起止点核算时长，不能把平均值当成每段的实际时长。',
     roles: [
       '按最新时长给出可用的时间表，逐段列起止点。下一段起点等于上一段终点，时长等于终点减起点。',
       '只复算用户指定的总时长、固定时段与剩余时间，用一行算式给出结果，无需另排时间表。未指定等分时不按段数平分总时长。',

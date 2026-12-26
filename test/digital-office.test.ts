@@ -436,6 +436,52 @@ it('matches exact single-purpose roles without moving recipients or replacing ma
   }
 })
 
+it('keeps decision items in an agenda, shares its overall time and points competing meetings to the sidebar', async () => {
+  const f = officeFixture([{ name: '晨光', owner: '日程协调席' }])
+  const first = 'session-00000000-0000-4000-8000-000000000001'
+  const second = 'session-00000000-0000-4000-8000-000000000002'
+  const text = '请一起安排周五上午九点开始的产品例会。总长 30 分钟，进展 10 分钟、风险 8 分钟、决策 12 分钟。请核对每段起止时间并列出议程。'
+  const digest = '确认产品例会时间为周五上午9:00-9:30，总时长30分钟。议程为进展10分钟（9:00-9:10）、风险8分钟（9:10-9:18）、决策12分钟（9:18-9:30）。'
+  const host = f.account.officeHostedRequest
+  f.account.officeHostedRequest = async (path, signal, body, id) => {
+    if (path === 'catalog') return host(path, signal, body, id)
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content: digest } }] }) + '\n\ndata: [DONE]\n\n')
+  }
+  type Plan = { id: string; parts: { brief: string }[] }
+  type Job = { summary?: string; minutes?: string; minutesError?: string; warnings?: string[] }
+  try {
+    f.holdReplies()
+    const { version } = (await f.request({ action: 'attach' })).body
+    const next = async (officeSession: string) => {
+      const { plan } = (await f.request({
+        action: 'plan', target: '*', members: ['u0', 'u1'], mode: 'meeting', auto: true, text, version, officeSession,
+      })).body
+      return plan as Plan
+    }
+    const a = await next(first)
+    const b = await next(second)
+    expect(a.parts[0]!.brief).toContain('给出可用的时间表')
+    expect(a.parts[1]!.brief).toContain('复算')
+    expect(f.delivered).toEqual([])
+    const run = (plan: Plan, officeSession: string) =>
+      f.request({ action: 'send', id: plan.id, officeSession, approveMeeting: true })
+    expect((await run(a, first)).status).toBe(200)
+    const blocked = await run(b, second)
+    expect(blocked.status).toBe(409)
+    expect(JSON.stringify(blocked.body)).toContain('左侧栏')
+    f.releaseReplies()
+    const status = async () => ((await f.request({ action: 'status' })).body.jobs as Job[])[0]!
+    await expect.poll(async () => (await status()).summary, { timeout: 12000 }).toBe(digest)
+    const job = await status()
+    expect(job.minutesError).toBeFalsy()
+    expect(job.minutes).toBe(digest)
+    expect(job.warnings).toEqual([])
+    expect(f.delivered.filter(message => message.includes(digest))).toHaveLength(2)
+  } finally {
+    f.service.dispose()
+  }
+}, 20000)
+
 it('separates scheduling and cost work and keeps an incorrect full-event range out of shared minutes', async () => {
   const f = officeFixture()
   const text = '内部分享会16:00开始，时长20分钟，最后5分钟答疑。4组，每组6人，每人1瓶水，每瓶3元，预算80元。请只列活动时间段、答疑时间段、瓶数、总费用和预算余额。'

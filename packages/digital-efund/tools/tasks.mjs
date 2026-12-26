@@ -433,7 +433,7 @@ export class Office {
           ensure(
             !this.jobs.some((j) => !j.stopped && inDiscussion(j)),
             this.jobs.some((j) => !j.stopped && inDiscussion(j) && j.officeSession !== plan.officeSession)
-              ? '另一个会话正在开会，可从会话历史返回讨论，或等会议结束后再发起。'
+              ? '另一个会话正在开会，可从左侧栏切回该会话，或等会议结束后再发起。'
               : '会议室正在协作中，请在当前会议补充或等结束后再发起。',
             409,
           )
