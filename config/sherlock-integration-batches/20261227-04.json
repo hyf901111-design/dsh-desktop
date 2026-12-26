@@ -81,6 +81,41 @@
           "共享沿用已有权限和知识库服务。真实账号仅读取，写入验证仅在隔离账号进行。保留线上图书馆空名单，桌面仅本机签名构建。"
         ],
         "generatedAt": "2026-12-26T18:30:29.000Z"
+      },
+      "merged": {
+        "mergeCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+        "verificationCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+            "completedAt": "2026-12-26T18:30:43.381Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-speaker.test.js",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-routing.test.js test/digital-office-speaker.test.js test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+            "verifiedCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+            "completedAt": "2026-12-26T18:30:43.381Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-26T18:30:43.381Z"
       }
     }
   ],
