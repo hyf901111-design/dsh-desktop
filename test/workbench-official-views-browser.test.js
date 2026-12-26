@@ -1056,6 +1056,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await tabs.first().getAttribute('aria-selected')).toBe('true')
         await page.setViewportSize({width:1140,height:568})
         await f.locator('.market-table-wrap').waitFor({state:'visible'})
+        const pane=f.locator('.market-table-wrap')
+        const size=f.locator('.terminal-table-pagination select').first()
+        const pages=f.locator('.terminal-table-pagination select').last()
+        const perDay=rows.filter(row=>row[0]===days[0]).length
+        expect(Number(await size.inputValue())%perDay).toBe(0)
+        const price=columns.findIndex(h=>/^(?:开盘|收盘)价/u.test(h))
+        const activity=columns.findIndex(h=>/^成交[量额]/u.test(h))
+        const visible=pane.locator('tbody tr:not([hidden])')
+        const seen=[]
+        for(const option of await pages.locator('option').evaluateAll(entries=>entries.map(o=>o.value))){
+          await pages.selectOption(option)
+          const batch=await visible.evaluateAll(rs=>rs.map(r=>[...r.cells].map(c=>c.textContent)))
+          const sections=new Set(batch.map(row=>row[0]))
+          for(const day of sections)expect(batch.filter(r=>r[0]===day)).toHaveLength(perDay)
+          expect(await pane.locator('tbody tr[data-reading-repeat]:not([hidden])').count()).toBe(batch.length-sections.size)
+          expect(await pane.locator('tbody tr[data-reading-break]:not([hidden])').count()).toBe(sections.size-1)
+          seen.push(...batch)
+        }
+        expect(seen).toEqual(rows.map(r=>r.map(String)))
+        const groups=await pane.locator('tbody tr:not([hidden])').first().evaluate(r=>[...r.cells].flatMap((cell,i)=>
+          getComputedStyle(cell).boxShadow.includes('inset')?[i]:[]))
+        expect(groups).toEqual([price,activity])
+        const offsets=await pane.locator('thead th').evaluateAll(head=>head.flatMap(h=>{
+          if(h.dataset.columnAlign!=='right')return []
+          const b=h.querySelector('button')
+          const text=document.createRange()
+          text.selectNodeContents(b)
+          const tr=h.closest('table').querySelector('tbody tr:not([hidden])')
+          const td=tr.cells[h.cellIndex]
+          return [Math.abs(td.getBoundingClientRect().right-parseFloat(getComputedStyle(td).paddingRight)-text.getBoundingClientRect().right)]
+        }))
+        expect(offsets.length).toBeGreaterThan(2)
+        expect(Math.max(...offsets)).toBeLessThanOrEqual(1)
+        await size.selectOption('20')
+        expect(await visible.count()).toBe(20)
+        await pane.locator('thead button[data-column]').nth(1).click()
+        expect(await pane.locator('tbody tr[data-reading-repeat]:not([hidden])').count()).toBe(0)
+        await pane.locator('thead button[data-column]').first().click()
+        await pane.locator('thead button[data-column]').first().click()
+        expect(await size.inputValue()).toBe('20')
         await page.setViewportSize({width,height:416})
         await tabs.first().click()
         expect(await sel.locator('option').allTextContents()).toEqual(days)

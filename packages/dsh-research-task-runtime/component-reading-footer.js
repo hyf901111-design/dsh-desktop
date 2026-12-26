@@ -385,6 +385,38 @@ export function refineComponentReadingFooter(html){
    if(shared)for(const row of rows)row.cells[0].dataset.readingCode=row.cells[symbol].textContent.trim()
    return shared
   })()
+  if(hasSymbols){
+   const rows=Array.from(table.tBodies[0].rows)
+   const firstPrice=headings.findIndex(h=>/^(?:开盘|收盘|最高|最低)价|^(?:open|close|high|low)\b/iu.test(h))
+   const activity=headings.findIndex(h=>/^成交[量额]|^(?:volume|turnover)\b/iu.test(h))
+   // Mark the groups on the cells, not by viewport position. They follow
+   // horizontal paging, manually adjusted widths and the original sort.
+   if(firstPrice>Math.max(symbol,name)&&activity>firstPrice){
+    for(const i of [firstPrice,activity]){
+     fields[i].setAttribute('data-reading-measure','')
+     for(const row of rows)row.cells[i]?.setAttribute('data-reading-measure','')
+    }
+   }
+   // Start at a whole number of sessions for a regular, contiguous
+   // security panel. Never rewrite the user's sort, filter or page size.
+   // Install on the reader so boards saved with older tables benefit too.
+   const pager=pane.nextElementSibling
+   const [size,page]=pager?.matches('.terminal-table-pagination')?pager.querySelectorAll('select'):[]
+   if(size?.value==='20'&&page?.value==='0'&&!filter?.value&&!table.querySelector('th[aria-sort]')){
+    const days=rows.map(r=>r.cells[0].textContent.trim())
+    const count=days.findIndex(d=>d!==days[0])
+    const limit=Math.floor(20/count)*count
+    if(count>1&&limit>=15&&limit<20&&rows.length%count===0&&new Set(days).size===rows.length/count&&
+       days.every((d,i)=>d===days[i-i%count])){
+     const option=size.selectedOptions[0].cloneNode(true)
+     option.textContent=option.textContent.replace('20',String(limit))
+     option.value=String(limit)
+     size.insertBefore(option,size.selectedOptions[0])
+     size.value=option.value
+     size.dispatchEvent(new Event('change'))
+    }
+   }
+  }
   const periodColumn=()=>Number(table.dataset.readingPeriod??(datesFirst?0:-1))
   const bands=()=>{
    const period=periodColumn()
@@ -416,6 +448,7 @@ export function refineComponentReadingFooter(html){
     if(ids)row.dataset.readingBand=String(ids[i]%2)
     else row.removeAttribute('data-reading-band')
     row.toggleAttribute('data-reading-break',!!ids&&i>0&&ids[i-1]!==ids[i])
+    if(hasSymbols)row.toggleAttribute('data-reading-repeat',!!ids&&i>0&&ids[i-1]===ids[i])
    })
   }
   bands()
@@ -728,7 +761,18 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
     body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
     body .market-table-wrap[data-reader-dual] tr>:nth-child(2){--reader-left:var(--reader-key-width)}
-    body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--sherlock-border),var(--sherlock-border))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
+    /* Keep the numerical edge aligned. Sorting is still indicated by
+       the original button, on the open side of the header. */
+    body[data-sherlock-market="table"] .market-table-wrap table:not([data-forecast-table]) th[data-column-align="right"]>button[data-column]{
+     display:inline-flex!important;align-items:center;justify-content:flex-end!important
+    }
+    body[data-sherlock-market="table"] .market-table-wrap table:not([data-forecast-table]) th[data-column-align="right"]>button[data-column]::after{
+     order:-1;flex-shrink:0;margin:0 3px 0 0!important
+    }
+    body[data-sherlock-market="table"] .market-table-wrap [data-reading-measure]{box-shadow:inset 1px 0 var(--sherlock-border)}
+    body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-repeat]:not([aria-selected=true]):not(:hover)>td:first-child{color:color-mix(in srgb,var(--sherlock-muted) 80%,currentColor)}
+    body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-break]{--session-rule:color-mix(in srgb,var(--sherlock-muted) 32%,var(--sherlock-border))}
+    body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--session-rule),var(--session-rule))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
     body .table-reading-row dd .filing-triad::before{content:","}
     @media(min-width:224px){
      body .market-table-wrap td .filing-triad::before{content:","}
