@@ -184,6 +184,21 @@ function closingRead(entry,reader,window){
  return api==='trade_cal'?params.exchange==='SSE'&&'calendar':params.ts_code
 }
 
+// A trade_date lookup can return only the first page of the whole market.
+// It cannot stand in for even one targeted read. Ignore it only when every
+// row belongs to another security and the provider confirms partial coverage.
+function unrelatedMarketPage(entry,reader,scope,window){
+ const {args,response}=entry??{},date=args?.params?.trade_date
+ if(entry?.tool!==reader||entry.purpose||args?.api_name!=='fund_daily'||
+   typeof date!=='string'||!/^\d{8}$/u.test(date)||date<window.start||date>window.end||
+   Object.keys(args.params).length!==1||Object.keys(args).some(k=>!['api_name','params','fields','limit','offset'].includes(k)))return false
+ const page=response?.pagination,rows=response?.records
+ return response?.source==='Tushare'&&response.api==='fund_daily'&&response.sourceUrl===dailyUrl&&
+  response.timezone===timezone&&Number.isFinite(Date.parse(response.receivedAt))&&
+  page?.possiblyMore===true&&Array.isArray(rows)&&rows.length>0&&rows.length===page.returned&&
+  rows.every(r=>r?.trade_date===date&&/^\d{6}\.(?:SH|SZ)$/u.test(r.ts_code)&&!scope.codes.includes(r.ts_code))
+}
+
 // Expose only missing parts of a verified batch. Re-evaluate all
 // evidence on creation, including the clock, even after a partial read.
 export function remainingFundReads(raw,entries,reader,now=new Date()){
@@ -200,6 +215,7 @@ export function remainingFundReads(raw,entries,reader,now=new Date()){
     if(!names||!coversFunds(raw,names.instruments))return
     symbols=undefined
    }else{
+    if(unrelatedMarketPage(entry,reader,scope,window))continue
     const key=closingRead(entry,reader,window)
     if(key==='calendar'&&calendar){
      fundCalendar(entry.response,now)
@@ -215,12 +231,13 @@ export function remainingFundReads(raw,entries,reader,now=new Date()){
 // supply an arbitrary request, tool name or replacement date window.
 export function observedFundClose(request,entries,reader,now=new Date()){
  const scope=fundCloseScope(request)
- if(!scope||!Array.isArray(entries)||entries.length!==scope.codes.length+2||
-   !/^ework__t_[a-f\d]+$/iu.test(reader))return
+ if(!scope||!Array.isArray(entries)||!/^ework__t_[a-f\d]+$/iu.test(reader))return
  try{
+  const window=chinaMarketWindow(now,19)
+  entries=entries.filter(row=>!unrelatedMarketPage(row,reader,scope,window))
+  if(entries.length!==scope.codes.length+2)return
   const verified=instrumentNames(entries,scope.codes)
   if(!verified||!coversFunds(request,verified.instruments))return
-  const window=chinaMarketWindow(now,19)
   const reads=new Map(entries.map(entry=>[closingRead(entry,reader,window),entry]))
   const keys=['calendar',...scope.codes],requests=[],responses={}
   for(const [index,key] of keys.entries()){

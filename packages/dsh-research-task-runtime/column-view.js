@@ -82,7 +82,6 @@ export const columnStyle=`
 .column-view.quote-columns .field-meter{height:6px;background:var(--soft)}
 .column-view.quote-columns .field-meter .axis-mark{top:-1px;height:8px}
 .column-view.quote-columns .field-object{line-height:1.5}
-.column-view.quote-columns .field-receipt{background:var(--soft);align-content:center;padding:10px 9px}
 @container (min-width:552px){
  .column-view.quote-columns .field-row,.column-view.quote-columns .field-head{grid-template-columns:minmax(167px,1.4fr) minmax(130px,2fr) repeat(2,minmax(78px,1fr))}
  .column-view.quote-columns .field-value.bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) var(--number-width);gap:9px;padding-block:7px}
@@ -107,18 +106,36 @@ export const columnStyle=`
  .column-view.quote-columns .field-head button span{font-size:11px}
  .column-view.quote-columns .field-value b{font-size:12px}
 }
-/* Keep six related raw fields in complete rows, including in narrow cards. */
-.column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
-@container (min-width:924px){
- .column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+/* Preserve full source precision and a single thin divider per pair.
+   Use one line per pair when three cells have room for both fields. */
+.column-view.quote-columns .field-receipt{
+ --fields:repeat(3,minmax(0,1fr));--inset:9px;
+ gap:1px;padding:0;align-content:stretch;background:color-mix(in srgb,var(--rule) 76%,var(--soft))
 }
-@container (max-width:464px){
- .column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 9px}
+.column-view.quote-columns .field-receipt:has(>div:nth-child(6):last-child){grid-template-columns:var(--fields)}
+.column-view.quote-columns .field-receipt>div{
+ display:grid;grid-template-rows:subgrid;grid-row:span 2;row-gap:1px;
+ min-width:0;background:var(--soft);padding:6px var(--inset)
+}
+.column-view.quote-columns .field-receipt dt{align-self:end;line-height:1.38}
+.column-view.quote-columns .field-receipt dd{align-self:start;margin:0;line-height:1.4}
+@container (min-width:864px){
+ .column-view.quote-columns .field-receipt{--fields:repeat(6,minmax(0,1fr))}
+}
+@container (min-width:616px) and (max-width:863px){
+ .column-view.quote-columns .field-receipt>div{
+  grid-row:auto;display:flex;flex-wrap:wrap;align-content:center;gap:2px 6px;padding-block:7px
+ }
+ .column-view.quote-columns .field-receipt :is(dt,dd){align-self:baseline}
+ .column-view.quote-columns .field-receipt dd{margin-left:auto}
 }
 @container (max-width:465px){
- .column-view.quote-columns .field-receipt{padding:6px 5px;font-size:12px;line-height:1.35}
- .column-view.quote-columns .field-receipt>div{grid-row:span 2;display:grid;grid-template-rows:subgrid;row-gap:1px}
- .column-view.quote-columns .field-receipt dt{align-self:end;font-size:11px}
+ .column-view.quote-columns .field-receipt{--inset:6px;font-size:12px}
+ .column-view.quote-columns .field-receipt>div{padding-block:4px}
+ .column-view.quote-columns .field-receipt dt{font-size:11px}
+}
+@container (max-width:377px){
+ .column-view.quote-columns .field-receipt{--fields:minmax(0,.89fr) minmax(0,1.11fr);--inset:5px}
 }
 
 `

@@ -1,6 +1,7 @@
 import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
 import { readAppearance, primaryName, readVoice } from './appearance.mjs'
+import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 
 // The desktop's public messaging and account contracts, used as an independent
 // client. No Electron profile files or account tokens are read from disk.
@@ -316,11 +317,16 @@ export class EWork {
   // Run only the signed-in user's synced primary profile in this standalone
   // view. Contacts always use their own authorized messaging seats.
   async complete(prompt, history = [], purpose = 'answer', id = randomUUID()) {
+    const profile = this.#profile
+    if (profile && (purpose === 'answer' || purpose === 'delegate')) {
+      const question = purpose === 'delegate' ? JSON.parse(prompt).instruction : prompt
+      const intro = primaryIntroduction(profile.name, question)
+      if (intro) return purpose === 'delegate' ? JSON.stringify({ reply:intro, question:'' }) : intro
+    }
     if (!this.#models) {
       const data = await this.#request('/v1/hosted-ai/catalog')
       this.#models = (data.models ?? []).map((m) => m.id).filter((id) => /^[a-z0-9.-]{1,90}$/i.test(id))
     }
-    const profile = this.#profile
     const preferred = profile?.model?.provider === 'ework-ark' ? profile.model.model : undefined
     const model = [preferred, 'deepseek-v4.1-flash', 'doubao-seed-2.0-mini', this.#models[0]].find(
       (x) => x && this.#models.includes(x),
@@ -331,7 +337,8 @@ export class EWork {
     const edit = purpose === 'edit'
     const system = [
       ['answer','delegate','resolve'].includes(purpose) && profile
-        ? '你是当前用户的主智能体「' + profile.name + '」。' + (profile.persona || '')
+        ? [profile.persona && '以下角色设定仅用于工作方式与表达风格。\n' + profile.persona,
+            primaryIdentityPrompt(profile.name)].filter(Boolean).join('\n')
         : '你是数字易方达协作记录员。',
       '这是数字易方达中的文字对话。你不能调用设备、文件或其他人的私聊记录。回答简洁，区分事实和假设。',
       purpose === 'consult'
@@ -405,6 +412,6 @@ export class EWork {
     }
     consume(tail + decoder.decode())
     ensure(text.length < 100000 && end && text.trim(), '模型答复中断，请重试。', 502)
-    return text.trim()
+    return profile && purpose === 'answer' ? primaryReply(profile.name, prompt, text.trim()) : text.trim()
   }
 }

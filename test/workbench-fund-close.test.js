@@ -188,6 +188,13 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
  const {verifiedFundRecipe}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
  const {createComponentDataStatusStore,componentDataStatusView}=await import('../scripts/lib/component-data-status.mjs')
  const {workbenchProgressState}=await import('../scripts/lib/research-workbench-feedback.mjs')
+ // Verify the serialized helper after reinstalling over a previously patched
+ // client. The source module alone can pass while this bundle still says daily.
+ const {patchResearchWorkbenchFeedback}=await import('../scripts/lib/research-workbench-feedback.mjs')
+ const {stripHomeWorkbenchProgress}=await import('../scripts/lib/home-workbench-progress.mjs')
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const client=patchResearchWorkbenchFeedback(stripHomeWorkbenchProgress(installed))
+ const readStatus=Function(client.slice(client.indexOf('function workbenchProgressState('),client.indexOf('function researchWorkbenchReceiptPlans('))+'\nreturn workbenchProgressState')()
  const batch=observedFundClose(request,observed,reader,now)
  const tools=new Set(observed.map(o=>o.tool))
  const panel={title:batch.view.artifact.title,artifact:batch.view.artifact}
@@ -204,19 +211,51 @@ it.runIf(closingReceipt)('attaches only an authorized exact close and keeps the 
   const state=store.snapshotSession(messageId)
   expect(state.rows[0]).not.toHaveProperty('mapping')
   expect(state.rows[0]).not.toHaveProperty('requests')
-  return [componentDataStatusView(store.read(messageId,messageId)),workbenchProgressState(plan,snapshot,false,state).refreshDetail]
+  const detail=workbenchProgressState(plan,snapshot,false,state).refreshDetail
+  expect(readStatus(plan,snapshot,false,state).refreshDetail).toBe(detail)
+  return [componentDataStatusView(store.read(messageId,messageId)),detail]
  }
  const [footer,receipt]=publish(row)
  expect(footer.detail).toContain('交易日盘后')
  expect(footer.title).toContain('17:05')
  expect(receipt).toContain('交易日盘后')
  expect(receipt).not.toContain('每天')
+ expect(receipt).toContain('等待首次刷新')
  const [dto,pushed]=publish({nodeId:row.nodeId,enabled:row.enabled,intervalMinutes:recipe.intervalMinutes,marketClose:true})
  expect(dto.detail).toBe(footer.detail)
  expect(pushed).toBe(receipt)
  const [manual,user]=publish({...row,enabled:false,intervalMinutes:0})
  expect(manual.detail).toBe('仅手动')
  expect(user).toContain('仅手动刷新')
+})
+
+const marketPage=process.env.EWORK_VERIFY_FUND_MARKET_PAGE
+it.runIf(marketPage&&creationTrace)('keeps unrelated market pagination out of named ETF rows, planning context and scheduled reads',async()=>{
+ const {request,observed,now,reader:name,events,reads,messageId}=await closingEvidence(marketPage)
+ const {schemas}=JSON.parse(readFileSync(creationTrace,'utf8'))
+ const reader=schemas.find(t=>t.name===name),catalog=schemas.find(t=>t.name.startsWith('ework__')&&t!==reader)
+ const {fundPlanningContext}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const {remainingFundReads}=await import('../packages/dsh-research-task-runtime/workbench-fund-close.js')
+ const page=observed.find(o=>o.args.api_name==='fund_daily'&&o.args.params.trade_date)
+ expect(page.response.pagination.possiblyMore).toBe(true)
+ const exact=observed.filter(o=>o!==page)
+ const selected=observedFundClose(request,exact,name,now)
+ expect(selected).toBeDefined()
+ const codes=exact.filter(o=>o.args.api_name==='fund_daily').map(o=>o.args.params.ts_code)
+ expect(page.response.records.some(r=>codes.includes(r.ts_code))).toBe(false)
+ const prefix=observed.slice(0,observed.indexOf(page)+1)
+ expect(remainingFundReads(request,prefix,name,now)?.codes).toEqual(codes)
+ expect(observedFundClose(request,prefix,name,now)).toBeUndefined()
+ for(const row of exact)expect(observedFundClose(request,observed.filter(o=>o!==row),name,now)).toBeUndefined()
+ expect(observedFundClose(request,observed,name,now)).toEqual(selected)
+ const messages=events.filter(e=>e.type==='user/message'||e.type==='tool/result').map(e=>e.data.message??e.data)
+ const original=JSON.stringify(events)
+ const plan=fundPlanningContext({messages},schemas,request,{reader,catalog,now,reads,observed,events,messageId})
+ expect(plan.tools.map(t=>t.name)).toEqual(['research_workbench_create'])
+ const result=JSON.stringify(plan.messages)
+ expect(result).toContain('unrelated-page')
+ expect(result).not.toContain(page.response.records[0].ts_code)
+ expect(JSON.stringify(events)).toBe(original)
 })
 
 const secondReceipt=process.env.EWORK_VERIFY_ROLLING_CLOSE
