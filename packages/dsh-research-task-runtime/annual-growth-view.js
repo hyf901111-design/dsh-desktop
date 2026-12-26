@@ -133,7 +133,7 @@ export function drawGrowth(area,ctx,periods){
  }
  const r=selected.ranked.find(x=>x.i===person)
  const audit=el(grid,'details','ledger-audit yg-audit')
- const summary=el(audit,'summary')
+ const summary=el(el(audit,'summary'),'span')
  el(summary,'strong','',r.name+' · 核对原数')
  el(summary,'span','hint','披露 '+r.date)
  const line=el(audit,'div','yg-amounts')
@@ -149,6 +149,7 @@ export function drawGrowth(area,ctx,periods){
  el(text,'div','','归母净利率 = 归母净利润 ÷ 营业收入 × 100% = '+number(r.margin,4)+'%')
  el(text,'div','hint',[r.code,'本期披露 '+r.date,r.previous?'上期披露 '+r.previous:''].filter(Boolean).join(' · '))
  if(selected.spread!==null)el(text,'div','hint','差距取当年最高与最低的营收同比之差，单位为百分点。各项均按原值计算。')
+ return audit
 }
 
 export const growthStyle=`
@@ -210,7 +211,7 @@ button.yg-line{min-height:30px;border-radius:3px}
  .yg-row{font-size:12px;padding-inline:3px;gap:4px}
  .yg-name{gap:3px}
  .yg-amounts b{font-size:12px}
- .yg-audit summary .hint{display:block;margin-inline-start:14px}
+ .yg-audit summary .hint{display:block;margin-inline-start:0}
  .yg-heading{padding-inline:3px}
 }
 @container growth (width<281px){
