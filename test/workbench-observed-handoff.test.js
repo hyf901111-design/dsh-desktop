@@ -77,6 +77,58 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const prices=process.env.EWORK_VERIFY_INFLATION_HISTORY
+it.runIf(prices)('keeps complete observed CPI series with the widest spread, annual order and source table in a single submission',()=>{
+ const {request,schemas,observed,reader,submitted}=readReceipt(prices)
+ const context=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ const start=context(request)
+ expect(start?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(start.system.split('\n').at(-1))
+ const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},request,[],reader)
+ const {panels}=validateWorkbench({...args,originalRequest:request})
+ expect(panels.map(p=>p.publicData.profile)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+ const receipt=observed.find(e=>e.args.source==='world-bank')
+ const input=JSON.parse(receipt.args.parameters_json)
+ const [trend,,sheet]=panels.map(p=>{
+  expect(p.publicData.intervalMinutes).toBe(0)
+  expect(JSON.parse(p.publicData.requests[0].parameters_json)).toEqual(input)
+  return worldBankHistory(p.title,p.publicData.profile.slice(11),input,receipt.response).data
+ })
+ expect(panelComposition(panels[1],request,panels)).toMatchObject({rows:['gap'],first:'composed'})
+ expect(panelComposition(panels[0],request,panels).rows.join(' ')).toContain('rank:')
+ const spread=annualSpreads({ticks:trend.labels,series:trend.series})
+ const byYear=sheet.rows.map(([year,...values])=>({year,v:Math.max(...values)-Math.min(...values)}))
+ expect(spread.high[0]).toMatchObject(byYear.sort((a,b)=>b.v-a.v)[0])
+ for(const addition of ['另外单列对比表。','还想解释通胀成因。','还想查看各国核心 CPI。','请每月更新。','要两两差距。','分两页。'])
+  expect(context(request+addition),addition).toBeUndefined()
+ for(const s of ['核心 CPI','累计 CPI','食品 CPI','月度 CPI'])
+  expect(planningBindings(request.replace('CPI',s)).views?.length??0,s).toBe(0)
+ for(const q of [request.replace('三国','四国'),request.replace('从高到低','从低到高'),request.replace('最悬殊','最接近')])
+  expect(context(q),q).toBeUndefined()
+})
+
+const climate=process.env.EWORK_VERIFY_JOURNAL_NAVIGATION
+it.runIf(climate)('resolves combined month and title navigation without treating all bylines as all article history',()=>{
+ const {request,schemas,observed,events,expand}=readReceipt(climate)
+ const first=q=>journalDiscoveryContext({},schemas,q)
+ expect(first(request)?.tools.map(t=>t.name)).toEqual(['public_data_query','web_search','research_workbench_source_catalog'])
+ const reads=events.filter(e=>e.type==='tool/call')
+ const actual=continuePublicBindings(request,reads,observed)
+ expect(actual?.views.map(p=>p.id)).toEqual(['journal-latest'])
+ expect(verifiedBindingChoice(request,reads,actual.views,actual.suggestion)).toBe(true)
+ const [{publicData}]=validateWorkbench({...expand(),requestId:events[0].data.id}).panels
+ expect(publicData.intervalMinutes).toBe(1440)
+ expect(publicData.requests).toEqual(actual.views[0].publicData.requests)
+ const receipt=observed.find(e=>e.args.source==='crossref')
+ expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual(JSON.parse(receipt.args.parameters_json))
+ for(const text of ['并按月统计','和搜索标题中的排放','和查找所有作者的历史论文','和检索关键词','和按月份汇总']){
+  const q=request.replace('和搜索标题',text)
+  expect(first(q),q).toBeUndefined()
+ }
+ for(const goal of ['所有作者的其他论文','全部年份','所有合作机构','所有合作者网络'])
+  expect(first(request.replace('所有作者',goal)),goal).toBeUndefined()
+})
+
 const journal=process.env.EWORK_VERIFY_JOURNAL_HANDOFF
 const extended=process.env.EWORK_VERIFY_JOURNAL_EXTENDED
 for(const [i,file] of [journal,extended].entries()){

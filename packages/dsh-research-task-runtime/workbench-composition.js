@@ -138,6 +138,10 @@ export function firstAnnualTarget(panel,raw){
  return 'threshold: '+ops[m[1]]+' '+number
 }
 
+// Use the same question to plan the annual views and to choose the
+// initial chart. A pairwise difference is not the full annual spread.
+export const widestAnnualSpread=text=>/差(?:异|距|值).{0,4}最(?:大|宽|悬殊)|最(?:大|宽|悬殊).{0,3}差(?:异|距|值)/u.test(text)
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
 export function annualEndpoints(panel,text){
@@ -470,7 +474,7 @@ function compositionPlan(panel,request,neighbors){
   if(ids?.length>2){
    const pair=/两两|每(?:一)?对|任[选意]两|逐对|两[者国]之间|互换|反超|切换(?:国家|参照)|交换对象/u.test(request)
    if(pair)return {rows:['pair'],first:'composed'}
-   if(/差(?:异|距|值).{0,4}最[大宽]|最[大宽].{0,3}差(?:异|距|值)/u.test(request)&&
+   if(widestAnnualSpread(request)&&
       !/(?:先看|默认|优先|只要|只看|不要|不看).{0,8}(?:原图|原表|曲线|柱状图|差距)/u.test(request))
     return {rows:['gap'],first:'composed'}
   }

@@ -18,7 +18,12 @@ export function journalScope(text){
 // window. Only remove complete navigation clauses. A search phrase,
 // a date range, or a condition on the provider result stays in scope.
 export function journalBrowsingScope(text){
- return journalScope(text).replace(/(?:^|[，,。；;！!、\s])(?:支持|可以|能够?|可|希望|允许)?(?:按(?:上线|发表|出版)?月份?(?:翻阅?|浏览|切换|查看|翻页)|(?:按|用)关键[词字](?:检索|搜索|查找)(?:文章|论文)?(?:标题|题名))(?=[，,。；;！!、\s]|$)/gu,' ')
+ const boundary='(?=[，,。；;！!、\\s]|$)'
+ const month='按(?:上线|发表|出版)?月份?(?:翻阅?|浏览|切换|查看|翻页)'
+ const title='(?:(?:按|用)关键[词字])?(?:检索|搜索|查找)(?:文章|论文)?(?:标题|题名)'
+ const local=new RegExp('(?:^|[，,。；;！!、\\s])(?:支持|可以|能够?|可|希望|允许)?(?:'+month+'(?:(?:和|并|及|以及)'+title+')?|'+title+')'+boundary,'gu')
+ return journalScope(text).replace(local,' ')
+  .replace(/(展开|查看|查阅)(?:全部|所有)(作者|署名)(?=[，,。；;！!、\s]|$)/gu,'$1完整$2')
 }
 
 // A maximum can be repeated in a request to disclose a shortfall.

@@ -1,7 +1,7 @@
 import { observedFundClose } from './workbench-fund-close.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -78,6 +78,8 @@ function annualViews(text){
  // Electricity generation and final energy consumption have different denominators.
  if(indicator==='EG.ELC.RNEW.ZS'&&
     /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
+ if(indicator==='FP.CPI.TOTL.ZG'&&
+    /核心|季调|月度|月均|每月|按月|逐月|季度|季度末|按季|逐季|环比|累计|食品|能源|非食品|服务业|住房|平减|剔除|城镇|农村|core\s+(?:inflation|cpi)|monthly|quarterly/iu.test(text))return []
  if(indicator==='SP.DYN.CBRT.IN'&&/生育率|死亡率|每万|每百|每十万|百分比|百分之|%|自然增长|出生率(?:的)?(?:变化率|增长率|增幅|同比)/u.test(text))return []
  const params={country:countries.join(';'),indicator,start,end}
  try { worldBankWindow(params,'table') } catch { return [] }
@@ -1760,19 +1762,26 @@ function directBindingTools(tools,views,paged=false){
 export function initialAnnualContext(request,tools,raw,views){
  if(typeof raw!=='string'||raw.length>360||!Array.isArray(views)||
    views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
-   !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次/u.test(raw)||
-   !/原表|原数|原始(?:数据|明细|比率)|核对.{0,8}(?:数值|比率)/u.test(raw)||
-   !/差(?:异|距|值).{0,4}最[大宽]|最[大宽].{0,3}差(?:异|距|值)/u.test(raw)||
+   !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次|从高到低|由高到低|降序/u.test(raw)||
+   /(?:[从由]低到高|升序|倒数|不要排名|不排[名序])/u.test(raw)||
+   !/原表|原数|原始(?:数据|明细|比率|表格?)|核对.{0,8}(?:数值|比率)/u.test(raw)||
+   !widestAnnualSpread(raw)||
    !/固定|定格|不(?:用|要|需(?:要)?)自动(?:更新|刷新)|历史快照/u.test(raw)||
    pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ // A request to see the source table is already covered. Leave any
+ // extra analysis, ranking restriction or file delivery for planning.
  const scope=raw.replace(/(?:不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
- if(extraDelivery.test(scope)||/最新|实时|刷新|更新|另列|额外|两两|每一?对|参照|基准|页签|分组|分国|分地区|对照组|加权|平均|合计|相对|增长量|同比增量|峰值|低点|交叉|换位|超过|相关|回归|性别|女性|男性|男女|年龄|青年|少年|农村|城镇|城市|登记|调查|非农|行业|贫富|城乡|细分|分类|只列|附录|补全|插值|估算|填充|地图|导入|换算|一并|总结|报告|摘要|原因|成因|快讯/u.test(scope))return
+   .replace(/(?:还想|还要|以及)(?:再|能|可以)?(?:查看|看|核对|对照|查阅)?(?:原表|原始表格?)(?=[，,。；;！!\s]|$)/gu,'')
+ if(extraDelivery.test(scope)||/最新|实时|刷新|更新|另列|额外|两两|每一?对|参照|基准|页签|标签页|[两二三四五2-9]个?页|分[页屏]|分组|分国|分地区|对照组|加权|平均|合计|相对|增长量|同比增量|峰值|低点|交叉|换位|超过|相关|回归|性别|女性|男性|男女|年龄|青年|少年|农村|城镇|城市|登记|调查|非农|行业|贫富|城乡|细分|分类|只列|附录|补全|插值|估算|填充|地图|导入|换算|一并|总结|报告|摘要|原因|成因|快讯/u.test(scope))return
  const binding=views[0].publicData
  if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
    !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
  const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
  const ids=country.split(';')
  const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
+ for(const [,n] of raw.matchAll(/(?<![十百千万\d])([两二三四五六七八九十\d]+)\s*(?:个)?国(?:家|之间|的|间|中|每|各|年|[，,。；;]|$)/gu)){
+  if((({两:2,二:2,三:3,四:4,五:5})[n]??Number(n))!==ids.length)return
+ }
  if(ids.length<3||ids.length>5||!metric||end<=start||end>=new Date().getUTCFullYear()||
    !isDeepStrictEqual(ids,namedEconomies(raw)))return
  const choice=directBindingTools(tools,views)
