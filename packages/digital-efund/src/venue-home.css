@@ -37,8 +37,21 @@
   -webkit-user-select: none;
   -webkit-app-region: no-drag;
 }
-:root[data-venue-home] #cinema {
-  display: none;
+:root[data-venue-home]:not([data-arriving]) :is(#cinema, main > :not(#view), #dock) {
+  visibility: hidden;
+}
+:root[data-arriving] :is(#cinema-bar, #transport, #dock, #quick-reply, #meeting-pin) {
+  animation: venue-appear 175ms ease-out;
+}
+@keyframes venue-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#venue-home[aria-busy='true'] :is(#venue-options, .venue-step, #enter-venue, #venue-strip img:not([data-selected])) {
+  animation: venue-appear 135ms ease-out reverse both;
+}
+#venue-home[data-entering] {
+  cursor: default;
 }
 :root[data-odyssey-theme='dark'] #venue-home,
 :root:not([data-odyssey-theme])[data-night] #venue-home {

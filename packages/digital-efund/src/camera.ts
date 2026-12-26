@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { VenueArrival } from './venue-home'
 import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
 import { theaterPlan } from './theater-plan'
 import { TAU } from './kit'
@@ -298,7 +299,7 @@ export class Tour {
     this.move(dest, snap ? 0 : 655)
   }
 
-  update(now: number) {
+  update(now: number, arrival?: VenueArrival) {
     const station = this.visit.update(now, this.aspect)
     if (station) return station
     const t = this.duration ? clamp((now - this.began) / this.duration, 0, 1) : 1
@@ -310,7 +311,27 @@ export class Tour {
       for (const key of Object.keys(this.view) as (keyof Pose)[])
         this.view[key] = lerp(this.start[key], this.end[key], f)
     }
-    const { x, y, z, yaw, pitch, height } = this.view
+    // The still was cropped from an orthographic camera looking at (0,3,1.8).
+    // Interpolate its actual lens and crop, without touching the saved orbit.
+    let pose = this.view
+    let center = this.center, shift = 0
+    if (arrival && arrival.rect.width) {
+      const { rect, crop, progress } = arrival
+      const f = easing(progress)
+      const scale = crop.width / rect.width
+      pose = {
+        framing: this.view.framing * f,
+        x: this.view.x * f,
+        y: lerp(3, this.view.y, f),
+        z: lerp(1.8, this.view.z, f),
+        yaw: lerp(nearestAngle(this.view.yaw, crop.yaw), this.view.yaw, f),
+        pitch: lerp(crop.pitch, this.view.pitch, f),
+        height: lerp(scale * this.height, this.view.height, f),
+      }
+      shift = (crop.x + (this.width / 2 - rect.left - rect.width / 2) * scale) * (1 - f)
+      center = lerp((rect.top + rect.height / 2 + crop.y / scale) / this.height, this.center, f)
+    }
+    const { x, y, z, yaw, pitch, height } = pose
     const cam = this.overview
     cam.position.set(
       x + focus * Math.sin(yaw) * Math.cos(pitch),
@@ -318,17 +339,17 @@ export class Tour {
       z + focus * Math.cos(yaw) * Math.cos(pitch),
     )
     cam.lookAt(x, y, z)
-    const offset = this.view.framing
-    cam.left = height * this.aspect * (-0.5 + this.insetX * offset)
+    const offset = pose.framing
+    cam.left = shift + height * this.aspect * (-0.5 + this.insetX * offset)
     cam.right = cam.left + height * this.aspect
-    cam.top = (this.center + this.insetY * offset) * height
+    cam.top = (center + this.insetY * offset) * height
     cam.bottom = cam.top - height
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     return {
-      ...this.view,
+      ...pose,
       aspect: this.aspect,
-      moving: t < 1,
+      moving: t < 1 || !!arrival,
       eye: false,
       meeting:
         (offset > 0.39 && x < -1.93) || (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),

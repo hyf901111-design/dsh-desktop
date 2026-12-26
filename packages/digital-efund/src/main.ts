@@ -249,7 +249,8 @@ async function start() {
       resize()
       if (!bufferWidth || !bufferHeight) return
     }
-    const browsing = home.visible && !!canvas.dataset.ready
+    const arrival = home.arrival(now)
+    const browsing = home.visible && !arrival && !!canvas.dataset.ready
     if (!redraw && last && now - last < (browsing ? 110 : 1000 / 30 - 1)) {
       loop()
       return
@@ -259,7 +260,7 @@ async function start() {
     last = now
     redraw = false
     if (world.cinema) theater?.step()
-    const view = tour.update(now)
+    const view = tour.update(now, arrival)
     const projection = view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
@@ -288,6 +289,10 @@ async function start() {
     key = walls
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    if (arrival) {
+      home.presented()
+      request()
+    }
     status.hidden = true
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true'
     if (view.moving) request()

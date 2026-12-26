@@ -1,4 +1,5 @@
 import css from './venue-home.css?raw'
+import framing from '../assets/venues/framing.json'
 import { focusControl } from './desktop'
 import officeDay from '../assets/venues/office-light.webp'
 import officeNight from '../assets/venues/office-dark.webp'
@@ -8,6 +9,7 @@ import hallDay from '../assets/venues/theater-light.webp'
 import hallNight from '../assets/venues/theater-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
+export type VenueArrival = { crop: (typeof framing)[Venue]; rect: DOMRect; progress: number }
 const art = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
@@ -73,6 +75,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     back = false
   let commit: ((venue: Venue) => Promise<boolean>) | undefined
   let pending = false
+  let entering: { key: Venue; began?: number } | undefined
   let drag: { id: number; x: number; y: number; start: number; time: number; moved: boolean } | undefined
   let lastWheel = 0,
     accumulated = 0,
@@ -120,13 +123,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(strip)
-  function select(next: number, snap = false) {
+  function select(next: number, snap = false, settling = false) {
     if (busy) return
     cancelAnimationFrame(frame)
     error.hidden = true
     index = wrap(next)
     dialog.dataset.selected = venues[index]!
-    for (const [i, { tab }] of cards.entries()) {
+    for (const [i, { tab, image }] of cards.entries()) {
+      image.toggleAttribute('data-selected', i === index)
       tab.setAttribute('aria-pressed', String(i === index))
       tab.tabIndex = i === index ? 0 : -1
     }
@@ -134,14 +138,20 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       travel = apart(index - start)
     if (snap || reduced.matches || Math.abs(travel) < 0.003) return draw(index)
     const began = performance.now()
-    const duration = Math.min(398, 150 + 248 * Math.abs(travel))
-    function tick(now: number) {
-      const t = Math.min(1, Math.max(0, (now - began) / duration))
-      if (t >= 1) return draw(index)
-      draw(start + travel * (1 - (1 - t) ** 3))
+    const duration = settling ? 150 : Math.min(398, 150 + 248 * Math.abs(travel))
+    return new Promise<void>((resolve) => {
+      function tick(now: number) {
+        const t = Math.min(1, Math.max(0, (now - began) / duration))
+        if (t >= 1) {
+          draw(index)
+          resolve()
+          return
+        }
+        draw(start + travel * (1 - (1 - t) ** 3))
+        frame = requestAnimationFrame(tick)
+      }
       frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
+    })
   }
   function close() {
     cancelAnimationFrame(frame)
@@ -151,24 +161,51 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     accumulated = 0
     pending = false
     busy = false
+    entering = undefined
+    dialog.style.removeProperty('opacity')
+    dialog.removeAttribute('data-entering')
+    document.documentElement.removeAttribute('data-arriving')
     dialog.removeAttribute('aria-busy')
     dialog.close()
     scene.inert = false
     document.documentElement.removeAttribute('data-venue-home')
   }
+  function finishEntry() {
+    close()
+    focusControl(document.getElementById('view'))
+  }
+  // The live scene draws under an opaque preview first. Start the clock
+  // after that frame, so shader compilation and roster loading cost no frames.
+  function arrival(now: number): VenueArrival | undefined {
+    if (!entering) return
+    const t = entering.began === undefined ? 0 : Math.max(0, (now - entering.began) / 520)
+    if (t >= 1 || reduced.matches) {
+      finishEntry()
+      return
+    }
+    const fade = Math.min(1, t / 0.23)
+    dialog.style.opacity = String(1 - fade * fade * (3 - 2 * fade))
+    if (t > 0.59) document.documentElement.toggleAttribute('data-arriving', true)
+    const rect = cards[index]!.image.getBoundingClientRect()
+    return { crop: framing[entering.key], rect, progress: Math.max(0, (t - 0.11) / 0.89) }
+  }
   async function accept() {
     if (busy || drag || !dialog.open) return
     const key = venues[index]!
-    select(index, true)
+    const alignment = select(index, false, true)
     busy = true
+    if (alignment) await alignment
+    if (signal.aborted || !dialog.open) return
     dialog.setAttribute('aria-busy', 'true')
     if (!commit) {
       pending = true
       return
     }
     if (await commit(key)) {
-      close()
-      focusControl(document.getElementById('view'))
+      if (signal.aborted || !dialog.open) return
+      if (reduced.matches || document.hidden) return finishEntry()
+      entering = { key }
+      dialog.setAttribute('data-entering', '')
     } else {
       busy = false
       dialog.removeAttribute('aria-busy')
@@ -296,6 +333,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         busy = pending = false
         void accept()
       }
+    },
+    arrival,
+    presented() {
+      if (entering && entering.began === undefined) entering.began = performance.now()
     },
     resume,
     close,
