@@ -960,10 +960,15 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"]>.market-table-wrap th>button[data-column]{min-height:28px!important;vertical-align:middle!important}
     /* In a very narrow card the range is also available from the
        pager. Let the page size and number keep their native arrows. */
-    @media(max-width:278px){
+    @media(max-width:315px){
      body[data-sherlock-market="table"]>.terminal-table-pagination>span{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)}
      body[data-sherlock-market="table"]>.terminal-table-pagination>select:first-of-type{margin-inline-end:auto!important}
      body[data-sherlock-market="table"]>.terminal-table-pagination>button{flex-shrink:0!important;min-width:24px!important}
+    }
+    @media(max-width:249px){
+     body[data-sherlock-market="table"]>.terminal-table-pagination{gap:1px!important}
+     body[data-sherlock-market="table"]>.terminal-table-pagination>select{padding-inline:1px!important;font-size:11px!important}
+     body[data-sherlock-market="table"]>.terminal-table-pagination>button{padding-inline:0!important;width:24px!important}
     }
     body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
     body [data-row-reader]>summary:before{flex:none}

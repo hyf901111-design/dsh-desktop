@@ -12,7 +12,8 @@ import {WORKBENCH_TABS_GUIDANCE} from './workbench-tabs.js'
 import {componentCreationRequest,planningHumanRequest} from './conversation-components-policy.js'
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { projectFilingResults } from './workbench-income.js'
-import { fundPlanningContext,registerFundHandoff } from './workbench-fund-planning.js'
+import {fundNavScope} from './workbench-fund-nav.js'
+import { fundPlanningContext,registerFundHandoff,navPlanningContext } from './workbench-fund-planning.js'
 import { fundCloseScope } from './workbench-fund-close.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
@@ -622,11 +623,19 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
       const closing=fundCloseScope(human.text)&&(reads.length||!availableSources.length)
       const filings=/(年报|年度报告|年度财报|年度利润表)/u.test(human.text)
-      const reader=(closing||filings)?trusted(builtinTushareRead):undefined
+      const nav=(reads.length||!availableSources.length)&&fundNavScope(human.text)
+      const reader=(closing||filings||nav)?trusted(builtinTushareRead):undefined
       const allowed=state.allowedTools
       const current=()=>currentPlanning(agent)===state&&state.signal===signal&&
         state.allowedTools===allowed&&state.projectSources&&state.directBoard&&
         trusted(builtinTushareRead)===reader&&workbenchCreationRequest(agent.session)?.text===human.text
+      if(nav){
+        const planned=navPlanningContext(request,tools,nav,{
+          reader,catalog:trusted(builtinTushareCatalog),handoff:fundHandoff,current,
+          reads,observed:observedSources??[],events:turnEvents,messageId:human.messageId
+        })
+        if(planned)return planned
+      }
       if(closing){
         const planned=fundPlanningContext(request,tools,human.text,{
           reader,catalog:trusted(builtinTushareCatalog),handoff:fundHandoff,current,

@@ -1,3 +1,4 @@
+import {fundNavTable} from './fund-nav-reader.js'
 import { dailyQuotes } from './daily-quote-reader.js'
 import { datedView } from './dated-measurements.js'
 import { tradingCalendar } from './trading-calendar-reader.js'
@@ -16,6 +17,8 @@ export function enhanceDatedTable(html){
  if(model?.version==='21m-20260923-v1'&&model.data){
   const calendar=tradingCalendar(html,encoded,model)
   if(calendar!==html)return calendar
+  const nav=fundNavTable(html,encoded,model)
+  if(nav!==html)return nav
   const daily=dailyQuotes(html,encoded,model)
   if(daily!==html)return daily
  }

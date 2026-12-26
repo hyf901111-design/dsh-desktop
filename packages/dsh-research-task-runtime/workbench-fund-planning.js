@@ -2,7 +2,8 @@ import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {fundCalendar,fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
 import {bindingPlanningContext,singleBindingPlan} from './workbench-bindings.js'
-import {planningReceipt,projectDailyReadResults,projectPlanningResults,quoteGuide} from './workbench-planning-receipts.js'
+import {fundNavPages} from './workbench-fund-nav.js'
+import {planningReceipt,projectDailyReadResults,projectPlanningResults,quoteGuide,componentGuide} from './workbench-planning-receipts.js'
 
 const identity='public_data_query'
 const fields={trade_cal:'exchange,cal_date,is_open,pretrade_date',fund_daily:'ts_code,trade_date,close,pct_chg,amount'}
@@ -200,6 +201,56 @@ export function fundPlanningContext(request,tools,raw,{reader,catalog,reads=[],o
  const call={name:'research_workbench_create',args:singleBindingPlan(view,suggestion)}
  return handoff.prepare(result,[call],()=>current()&&stillClosed(calendar.response,view.artifact.asOf.replaceAll('-','')),
   closingSummary(view.artifact))
+}
+
+
+// A dated comparison needs one verified identity and one complete NAV
+// history per fund. Keep the general catalog available until all arrive.
+export function navPlanningContext(request,tools,scope,{reader,catalog,reads,observed,events,messageId,handoff,current}){
+ const fallback=tools.find(t=>t.name==='research_workbench_source_catalog')
+ if(!scope||!reader?.parameters?.properties?.api_name||!reader.parameters.properties.params||
+    !reader.parameters.properties.fields||!reader.parameters.properties.limit||!fallback||
+    !tools.includes(reader)||!tools.some(t=>t.name==='research_workbench_create')||!Array.isArray(observed))return
+ const calls=[]
+ try{
+  for(const event of reads){
+   if(event.type!=='tool/call')return
+   const {name,arguments:input}=event.data
+   const args=typeof input==='string'?JSON.parse(input):input
+   if(name==='skill'&&(quoteGuide(args)||componentGuide(args)))continue
+   if(catalog&&name===catalog.name&&Object.keys(args).length===1&&['fund_nav','fund_basic'].includes(args.api_name))continue
+   if(name!==reader.name||!observed.some(t=>t.tool===name&&isDeepStrictEqual(t.args,args)))return
+   calls.push(event)
+  }
+ }catch{return}
+ if(calls.length!==observed.length)return
+ const proposal=fundNavPages(scope,observed,reader.name)
+ if(!proposal)return
+ const {pending,view,suggestion}=proposal
+ if(pending){
+  const fields=[...new Set(pending.map(r=>r.fields))],identifiers=[...new Set(pending.map(r=>r.params.ts_code))]
+  const types=[...new Set(pending.map(r=>r.api_name))],values=pending.map(r=>JSON.stringify(r))
+  const params={ts_code:one(identifiers)}
+  if(types.includes('fund_nav'))Object.assign(params,{start_date:one([scope.start]),end_date:one([scope.end])})
+  if(types.includes('fund_basic'))params.market=one(['O'])
+  const read={...reader,description:'按指定代码查基金名称或区间内全部单位净值，日期只用净值日期。每个参数组合读取一次。',
+   parameters:object({api_name:one(types),params:object(params,types.length===1?Object.keys(params):['ts_code']),
+    fields:one(fields),limit:{type:'integer',enum:[...new Set(pending.map(r=>r.limit))]}})}
+  return {...request,tools:[read,fallback],system:[request.system,
+   '这是已结束的基金净值区间。逐个并行调用 '+reader.name+'，仅余以下参数组合，各一次：',
+   ...values,
+   '宿主核对当轮净值与基金代码后直接按日对齐，保留空值、名称、公告日和原表。无需另写网页或转抄数据。范围不符时用 research_workbench_source_catalog 恢复完整规划。'
+  ].filter(Boolean).join('\n')}
+ }
+ const planned=bindingPlanningContext(request,tools,[view],'只读历史快照，不启用刷新。',suggestion,true)
+ const compact=projectPlanningResults(planned,calls,events,messageId,(args,response,call)=>{
+  const source=observed.find(e=>e.tool===call.data.name&&isDeepStrictEqual(e.args,args))
+  if(source&&isDeepStrictEqual(source.response,response))
+   return {source:args.api_name,code:args.params.ts_code,rows:response.records.length,binding:view.id}
+ })
+ if(!handoff||compact===planned||!current)return compact
+ const action={name:'research_workbench_create',args:singleBindingPlan(view,suggestion)}
+ return handoff.prepare(compact,[action],current)
 }
 
 function stillClosed(calendar,target){

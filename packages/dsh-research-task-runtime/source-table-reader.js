@@ -31,7 +31,7 @@ export const tableReaderControls=`
  .time .next::before{transform:translateX(-1px) rotate(45deg)}
 `
 
-export function installTableReader(html,encoded,plan,mount,style){
+export function installTableReader(html,encoded,plan,mount,style,tableStyle=''){
  const outer=`<style data-period-reader-style>
  @layer ework-workbench.ework-workbench{
  body[data-period-view]{height:auto!important;min-height:100%!important;overflow:auto!important;reading-flow:flex-visual}
@@ -55,12 +55,13 @@ export function installTableReader(html,encoded,plan,mount,style){
  body[data-period-view=source]>.terminal-table-pagination{order:3!important;flex-wrap:wrap!important}
  body[data-period-view=source]>details:has(.terminal-table-readout){order:4!important}
  /* Keep the time axis separate from the methodology and original units. */
- body[data-period-view=values]:has(>[data-dated-reader=daily-quotes])>[data-component-body]{
+ body[data-period-view=values]:has(>:is([data-dated-reader=daily-quotes],[data-dated-reader=fund-nav]))>[data-component-body]{
   border-top:1px solid var(--sherlock-border);padding-top:8px;font-size:12px!important;line-height:1.55!important
  }
  /* Keep the title and period selector first, even with a long report note. */
  body[data-period-view]>[data-component-body]{order:5!important;margin:8px 0 0!important}
  body[data-period-view]>.market-footer{order:6!important}
+ ${tableStyle}
  }
  </style>`
  const code=JSON.stringify(plan).replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')

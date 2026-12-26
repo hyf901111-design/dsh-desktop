@@ -1,4 +1,5 @@
 import { observedFundClose } from './workbench-fund-close.js'
+import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
@@ -836,6 +837,8 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
 }
 
 export function workbenchBindings(raw,observed,tool,referenceTime){
+ const nav=observed?.length&&tool&&fundNavPages(fundNavScope(raw,referenceTime),observed,tool)
+ if(nav?.view)return [nav.view]
  const fund=observed?.length&&observedFundClose(raw,observed,tool,referenceTime)
  if(fund)return [fund.view]
  const pages=observed?.length?financialPagesOffer(raw,observed,tool):undefined
@@ -1956,7 +1959,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时每 '+(v.library.options.refreshMinutes??1)+' 分钟检查':'')).join('\n')
  const one=views.length===1&&!separate?views[0]:undefined
- const ready=one&&suggestion&&['income-ledger','fund-close','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
+ const ready=one&&suggestion&&['income-ledger','fund-close','fund-nav','equity-prices','equity-drawdown','journal-latest','github-repositories'].includes(one.id)?
   JSON.stringify(singleBindingPlan(one,suggestion)):''
  const direct=one&&(!!ready||interactiveSources.has(one.id)||one.id==='repository-packages'||one.id==='ecb-cny-comparison')
  const pages=views.length===2&&suggestion?.pagesPlan
@@ -1979,6 +1982,10 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   offer,note,suggestion.handoff,
   '现在调用一次 research_workbench_create，提交这个可刷新组件，可按用户主题修改标题。'+ready,
   '行情由组件直接读取，峰谷日期、回撤及原数以实际载入的交易日为准。仅依据创建回执汇报。'
+ ].filter(Boolean).join('\n')}
+ if(choice&&one?.id==='fund-nav'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
+  offer,note,'本轮净值和简称已核实，直接调用 research_workbench_create，按以下字段提交：'+ready,
+  '宿主自动显示各基金的单位净值走势，按净值日期联动读数、公告日和原表。无需重录数值或另写网页。'
  ].filter(Boolean).join('\n')}
  if(choice&&one?.id==='fund-close'&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
   '本轮代码、简称和共同开市日已核实，各基金成交额、涨跌幅、收盘价和单位齐备。',offer,note,

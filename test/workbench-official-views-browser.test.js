@@ -6544,6 +6544,101 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_FUND_NAV)('keeps the daily NAV selection and all observations visible when sorting or paging a real fund history',async()=>{
+    const {request,rows:events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_NAV,'utf8'))
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {fundNavScope,fundNavPages}=await import('../packages/dsh-research-task-runtime/workbench-fund-nav.js')
+    const {singleBindingPlan,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const schemas=events.filter(e=>e.type==='tool/call').map(e=>e.data)
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const reader=observed[0].tool
+    const scope=fundNavScope(request)
+    const {view,suggestion}=fundNavPages(scope,observed,reader)
+    const bound=expandWorkbenchBindings(singleBindingPlan(view,suggestion),request,observed,reader)
+    const data=bound.panels[0].artifact
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    const quotes=observed.filter(x=>x.args.api_name==='fund_nav').flatMap(x=>x.response.records)
+    const date=s=>s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)
+    const dates=[...new Set(quotes.map(q=>date(q.nav_date)))].sort()
+    const expected=dates.map(day=>scope.codes.map(code=>{
+      const q=quotes.find(x=>x.ts_code===code&&date(x.nav_date)===day)
+      return [String(q?.unit_nav??'—'),!q?.ann_date&&q?.unit_nav==null?'当日无记录':'公告 '+(q?.ann_date?date(q.ann_date):'—')]
+    }))
+    await verify({data,output},async(f,model,width,page)=>{
+      const nav=f.locator('[data-dated-reader=fund-nav]')
+      const range=nav.locator('input[type=range]').last()
+      const picker=nav.locator('.time select')
+      const tabs=nav.getByRole('tab')
+      const pane=f.locator('.market-table-wrap')
+      const table=pane.locator('table')
+      const settle=()=>nav.evaluate(async()=>{await document.fonts.ready;await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))})
+      expect(await picker.inputValue()).toBe(dates.at(-1))
+      expect(await picker.evaluate(input=>[...input.options].map(o=>o.value))).toEqual(dates)
+      const seen=await nav.evaluate(n=>{
+        const root=n.shadowRoot,select=root.querySelector('select')
+        return Array.from(select.options,option=>{
+          select.value=option.value
+          select.dispatchEvent(new Event('change',{bubbles:true}))
+          return [...root.querySelectorAll('.lane')].map(row=>[row.querySelector('strong').textContent,row.querySelector('.announced').textContent])
+        })
+      })
+      expect(seen).toEqual(expected)
+      await range.press('Home')
+      expect(await picker.inputValue()).toBe(dates[0])
+      await nav.getByRole('button',{name:'下个净值日'}).click()
+      expect(await picker.inputValue()).toBe(dates[1])
+      await tabs.first().press('ArrowRight')
+      expect(await tabs.last().getAttribute('aria-selected')).toBe('true')
+      const selected=table.locator('tbody tr[aria-selected=true] td:first-child')
+      expect(await selected.textContent()).toBe(dates[1])
+      // A page can have zero document overflow while the first price is
+      // completely outside the scrollport. Verify every column at its stop.
+      for(const w of [...new Set([width,308,216])]){
+        await page.setViewportSize({width:w,height:475})
+        await settle()
+        const covered=new Set()
+        for(let i=0;i<data.columns.length;i++){
+          await table.locator('th button[data-column="'+i+'"]').focus()
+          await settle()
+          const {visible,lines}=await pane.evaluate(p=>{
+            const {left,right}=p.getBoundingClientRect()
+            const cells=p.querySelector('tr[aria-selected=true]').cells
+            const visible=[]
+            for(const cell of cells){
+              const r=cell.getBoundingClientRect()
+              if(r.left>=(cell.cellIndex?cells[0].getBoundingClientRect().right:left)-1.5&&r.right<=right+1.5&&cell.scrollWidth<=cell.clientWidth+1)visible.push(cell.cellIndex)
+            }
+            const controls=[...document.querySelectorAll('.terminal-table-pagination :is(select,button)')]
+            return {visible,lines:new Set(controls.map(b=>Math.round(b.getBoundingClientRect().top))).size}
+          })
+          expect(visible).toContain(0)
+          expect(visible,'width '+w+' column '+i).toContain(i)
+          expect(lines).toBeLessThanOrEqual(1)
+          visible.forEach(k=>covered.add(k))
+        }
+        expect(covered.size).toBe(data.columns.length)
+      }
+      await page.setViewportSize({width,height:416})
+      await settle()
+      await table.locator('th button[data-column="0"]').click()
+      await table.locator('th button[data-column="0"]').click()
+      expect(await table.locator('th').first().getAttribute('aria-sort')).toBe('descending')
+      const row=table.locator('tbody tr:not([hidden])').nth(2)
+      const day=await row.locator('td').first().textContent()
+      await row.locator('td').first().click()
+      await tabs.first().click()
+      expect(await picker.inputValue()).toBe(day)
+      await nav.locator('.name').first().click()
+      expect(await selected.textContent()).toBe(day)
+      await tabs.first().click()
+      await picker.selectOption(dates[0])
+      await tabs.last().click()
+      expect(await selected.textContent()).toBe(dates[0])
+      expect(await selected.isVisible()).toBe(true)
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_CONVERSION_FEED)('keeps a saved ECB conversion, its dates and both quotations together in the workbench',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_CONVERSION_FEED,'utf8'))
     const card=cards.find(c=>c.status==='completed'&&c.type==='kpi')
