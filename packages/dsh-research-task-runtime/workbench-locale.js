@@ -5,7 +5,7 @@ export const WORKBENCH_ENGLISH={
  '时间按原文显示，未换算时区':'Source times shown without time zone conversion',
  '时间口径未齐全或无法比较，保留原记录顺序。':'Times are incomplete or not comparable. Source order is preserved.',
  '展示时区：未提供，时间列保留原偏移':'Display time zone unspecified. Source offsets are preserved.',
- '时间待定':'Time pending','显示最新动态':'Show latest event','定位最近的后续节点':'Show next event',
+ '时间待定':'Time pending','显示最新动态':'Show latest event',
  '还原':'Reset','标记条件':'Highlight rule','恢复原始标记条件':'Reset highlight rule',
  '比较条件':' comparison operator','阈值（':' threshold (','标记':'Highlight','不符合':'No match','符合':'Match',
  '圆环标记符合条件的点':'Rings mark matching observations','数字表示同一坐标的记录数':'Numbers count observations at identical coordinates',
