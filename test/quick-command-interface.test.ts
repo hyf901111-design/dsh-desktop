@@ -3547,6 +3547,9 @@ it('applies urgency to both named sidebars only when both instructions are compl
     ['麻烦你立刻把右边栏打开，左侧边栏赶紧收起！','right',true,false],
     ['你快把左侧栏和右侧栏一并折叠一下。','left',false,false],
     ['请把右侧跟左边的栏都展开，马上做。','right',true,true],
+    ['请帮我把右边与左侧的边栏一起收起来，现在就处理。','right',false,false],
+    ['左侧和右侧的面板都折起来立即操作','left',false,false],
+    ['帮我把左边栏和右边栏一并展开，赶紧办吧','left',true,true],
     ['帮我把左侧和右边的面板都收起来吧现在就办！','left',false,false],
     ['现在马上把右侧边栏跟左侧栏都展开吧','right',true,true],
     ['赶紧帮我把左边边栏展开，再把右边栏马上收起来','left',true,false],
@@ -3568,7 +3571,7 @@ it('applies urgency to both named sidebars only when both instructions are compl
   for(const text of ['赶紧把右侧栏打开左侧栏','右侧栏立刻折叠左侧栏别收','赶紧把右侧栏展开，右侧栏马上收起来',
     '赶紧把左侧栏和底部面板都收起来','你快把左侧栏的文字和右侧栏都展开','有人说'+phrase,'如果'+phrase,
     '先别'+phrase,phrase+'了吗',phrase+'？',phrase+'又收起来了',phrase+'然后发送',phrase+'到屏幕外',
-    phrase+'，不对',phrase+'，我在念原话'])expect(fixedSidebars(text),text).toBe(false)
+    phrase+'，马上处理文件',phrase+'立即操作后撤销',phrase+'，不对',phrase+'，我在念原话'])expect(fixedSidebars(text),text).toBe(false)
 })
 
 it('rejects incomplete panel clauses, conflicting edges and a discussion about wording',()=>{

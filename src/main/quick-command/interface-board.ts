@@ -502,7 +502,7 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:(?:[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?)[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
+  const cue=/^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?)[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu.exec(address)
   if(!cue)return address
   // The greeting and the following imperative can each belong to a
   // longer literal title. Keep the possible boundaries until lookup.
@@ -614,7 +614,12 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   if (named) return {op:'update',...named}
   const group=sharedGeometry(view,measurements,resolve,dimension)
   if(group)return {op:'dimensions',...group}
-  const changes=geometry(view,measurements,resolve,dimension)
+  // A spoken greeting can otherwise take one transcript through the
+  // spatial editor and the other through a single-card edit. Resolve the
+  // literal address first. Leave values, units and any second clause intact.
+  const corner=voice&&/^((?:hey|[嘿喂诶欸哎嗯啊哦])[，,。]?(?:请你?|麻烦你?|给我|帮我|快点?|赶紧|马上|立即|直接){0,2}[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块)的?)(?=[宽高])/iu.exec(measurements)
+  const spatial=corner?spokenProperty(view,corner[1]!)+measurements.slice(corner[1]!.length):measurements
+  const changes=geometry(view,spatial,resolve,dimension)
   if(changes?.length)return {op:'dimensions',changes}
   // An implicit rename needs both an exact old title and a specific
   // location, with an explicit request to check the resulting title.

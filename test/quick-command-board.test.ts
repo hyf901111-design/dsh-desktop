@@ -23,6 +23,24 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('resolves bilingual greetings only before a complete card command agreed by both readers',async()=>{
+  const {board,run,model}=setup()
+  const height=randomInt(251,297)
+  const line='Hey，把右上那卡片的高度改成'+height+'像素呗。'
+  const other='嘿把右上的卡片的高度改成'+height+'像素呗'
+  await run(line,other)
+  await run('喂，把左下那张卡片的宽改成329像素。','hey把左下那张卡片的宽改成329像素')
+  expect(board.state.artifacts[1]!.height).toBe(height)
+  expect(board.state.artifacts[2]!.width).toBe(329)
+  for(const [a,b] of [[line,other.replace('右上','右下')],[line,other.replace(String(height),'230')],
+      ['昨天他说'+line,other],[line,other+'先不要动'],['Heyday'+line,other]] as const)
+    await run(a,b).catch(()=>undefined)
+  board.state.artifacts[0]!.title='Hey把右上那卡片'
+  await expect(run(line,other)).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('checks greeting, direct title and repeated verbs against every live corner before a rename',async()=>{
   const {board,run,model}=setup()
   const id=String(randomInt(200,900))
