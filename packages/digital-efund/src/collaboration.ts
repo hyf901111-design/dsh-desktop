@@ -38,6 +38,7 @@ export type Task = Turn & {
   audience?: string[]
   helper?: Identity
   help?: boolean
+  consult?: boolean
   held?: string
   subset?: boolean
   text: string

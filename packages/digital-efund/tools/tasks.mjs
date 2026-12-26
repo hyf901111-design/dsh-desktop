@@ -113,6 +113,7 @@ function view(job) {
     audience: job.audience,
     helper: job.helper,
     help: job.help,
+    consult: job.consult,
     held: job.held,
     text,
     created,
@@ -367,6 +368,7 @@ export class Office {
       context: routing?.context,
       helper: routing?.helper,
       help: routing?.suggestHelp,
+      consult: routing?.consult,
       subset: routing ? routing.intent === 'mention' : team && agents.length < roster.length,
       mode: routing?.intent === 'notice' ? 'notice' : meeting ? 'meeting' : split ? 'split' : 'same',
       round: meeting ? 'discussion' : undefined,
@@ -550,7 +552,7 @@ export class Office {
           // A suggestion only becomes permission on the specific confirmed
           // preview. No generated text can add a recipient or enable sharing.
           plan.help = !!plan.helper && data.allowHelp === true
-          if (!plan.help) plan.helper = undefined
+          if (!plan.help) { plan.helper = undefined; plan.consult = false }
         }
         plan.autoReport = plan.auto
         plan.created = Date.now()
@@ -858,7 +860,7 @@ export class Office {
           const input = JSON.stringify({ instruction:job.body, allowQuestion:!!job.help })
           // Only the current instruction is eligible for rephrasing. No
           // contacts, private threads or tools go to this turn.
-          const result = await this.link.complete(input, [], 'delegate', part.id)
+          const result = await this.link.complete(input, [], job.consult ? 'consult' : 'delegate', part.id)
           if (this.closed || this.expired || job.stopped || part.status !== 'sending') return
           const decision = interpretDecision(result,job)
           part.answer = decision.answer
@@ -867,7 +869,7 @@ export class Office {
             const helper = job.helper
             if (job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
                 || this.jobs.some(j => busyWith(j,helper.id))) {
-              job.held = '协作者忙碌或名单已变化，未发出问题。'
+              part.answer = '协作者忙碌或名单已变化，未发出问题。'
             } else {
               job.parts.push({id:randomUUID(), agent:helper, status:'queued', brief:'',
                 consultation:decision.question})

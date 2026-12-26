@@ -564,7 +564,7 @@ export function mountChat(
       const helper = draft.helper
       const help = delegated && helper
         ? '<label class="delegate-help"><input type="checkbox" id="help" '+(draft.help ? 'checked' : '')+'>' +
-          '<span>需要时可请 '+esc(displayName(helper))+' 协助<small>只发一个改写后的问题，所属用户可见。</small></span></label>' : ''
+          '<span>'+(draft.consult ? '请 ' : '需要时可请 ')+esc(displayName(helper))+' 协助<small>只发一个改写后的问题，所属用户可见。</small></span></label>' : ''
       const scope = meeting
         ? '先讨论，再向已回复的成员发送要点和分工。每人最多收到两条消息，所属用户可见。'
         : shared

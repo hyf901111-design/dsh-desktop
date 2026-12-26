@@ -211,7 +211,8 @@ function workTimeline(job: Task, connected: boolean, self?:Identity, earlier=fal
       if (p.consultation && self) content += say({at:job.parts[0].answeredAt ?? job.created,
         sender:self, caption:'向'+p.agent.owner+'咨询',text:p.consultation})
       if (p.answer) content += say({at:p.answeredAt ?? job.created,sender:p.agent,text:p.answer,
-        response:p.id,group:!earlier && !assignment})
+        response:p.id,group:!earlier && !assignment,
+        tail:p.calculationNote ? '<div class="caution">复核提示 · '+esc(p.calculationNote)+'</div>' : ''})
       if (p.ownerReply) content += say({at:p.answeredAt ?? job.created,sender:p.agent,owner:true,text:p.ownerReply})
       if (!p.answer && !active(p)) {
         content += '<p class="note">'+esc(p.error || labels[p.status])+'</p>'

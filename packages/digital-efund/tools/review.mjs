@@ -424,6 +424,11 @@ export function incidentReview(job, answer) {
 // Warnings are attached to the original turn without rewriting its text.
 export function contributionIssue(context, raw) {
   if (!context || !raw) return
+  if (context.end) {
+    const times = [...raw.normalize('NFKC').matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)]
+    if (times.length === 1 && times[0][1].padStart(2,'0') + ':' + times[0][2] !== context.end.end)
+      return '按本次给出的时间，' + context.end.calculation
+  }
   const problem = noticeIssue(context.notice, raw) ?? capacityReview(context.capacity, raw)[0]
   const claimsTimes =
     context.window ||

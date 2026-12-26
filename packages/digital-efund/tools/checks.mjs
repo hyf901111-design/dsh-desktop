@@ -184,7 +184,9 @@ export function contributionTurns(job) {
   return capacityTurns(job).map((capacity, index) => {
     const text = index ? job.interventions[index - 1].text?.trim() : job.text
     if (text) window = eventWindow({ text })
-    return { capacity, window, notice: notices[index] }
+    const end = job.source && job.mode === 'same' && !job.context && job.intent !== 'delegate' && text
+      ? meetingEnd(text) : undefined
+    return { capacity, window, notice: notices[index], end }
   })
 }
 
@@ -240,14 +242,7 @@ const clock = (n) =>
   String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
 const clockRange = (start, end) => ({ start, end, display: clock(start) + '–' + clock(end) })
 
-// Compute only fully allocated, sequential agendas. A day part disambiguates
-// a spoken hour. Never invent missing slots or carry old times into edits.
-export function specifiedAgenda(input) {
-  const text = input.normalize('NFKC')
-  if (
-    !/议程|例会|周会|晨会|会议|起止|时间表|日程/.test(text) ||
-    /并行|同时进行|多场|次日|跨天|大约|左右|至少|最多|不超过|以内|另加|备选|顺序不限|自行排序|或/.test(text)
-  ) return
+function startFor(text) {
   const starts = [...text.matchAll(
     /(?<![\d:])(?:(上午|早上|下午|晚上)\s*)?([01]?\d|2[0-3]|十一|十二|[一二两三四五六七八九十])(?::([0-5]\d)|点(半|整)?)(?!\d)/g,
   )]
@@ -260,13 +255,45 @@ export function specifiedAgenda(input) {
   let hour = /^\d+$/.test(h) ? Number(h) : spoken.indexOf(h.replace('两', '二'))
   if (period && (hour < 1 || hour >= 12)) return
   if (period === '下午' || period === '晚上') hour += 12
-  const start = hour * 60 + (suffix === '半' ? 30 : Number(m ?? 0))
+  return hour * 60 + (suffix === '半' ? 30 : Number(m ?? 0))
+}
+
+// Answer a single, unambiguous clock question. If the duration is
+// approximate, multi-part, or crosses midnight, leave it to the responder.
+export function meetingEnd(input) {
+  const text = input.normalize('NFKC')
+  if (!/开会|会议|例会|周会|晨会/.test(text) || !/结束|散会|几点开完/.test(text) ||
+      /约|左右|至少|最多|不超过|以内|另加|不到|推迟|变更|加时|延长|提前|预计|跨天|小时|次日|或/.test(text) ||
+      text.split('分钟').length !== 2) return
+  const start = startFor(text)
+  if (start === undefined) return
+  const found = text.match(/(?:时长|持续|历时|总长|全程)(?:为|是|:)?\s*([1-9]\d{0,2}|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])\s*分钟/)
+  if (!found) return
+  const digits = '零一二三四五六七八九'
+  const [tens, units] = found[1].replace('两','二').split('十')
+  const duration = Number(found[1]) || (units === undefined ? digits.indexOf(tens)
+    : (tens ? digits.indexOf(tens) : 1) * 10 + digits.indexOf(units))
+  if (!duration || start + duration >= 1440) return
+  const end = clock(start + duration)
+  return { end, calculation: clock(start) + ' 开始，持续 ' + duration + ' 分钟，' + end + ' 结束。' }
+}
+
+// Compute only fully allocated, sequential agendas. A day part disambiguates
+// a spoken hour. Never invent missing slots or carry old times into edits.
+export function specifiedAgenda(input) {
+  const text = input.normalize('NFKC')
+  if (
+    !/议程|例会|周会|晨会|会议|起止|时间表|日程/.test(text) ||
+    /并行|同时进行|多场|次日|跨天|大约|左右|至少|最多|不超过|以内|另加|备选|顺序不限|自行排序|或/.test(text)
+  ) return
+  const start = startFor(text)
+  if (start === undefined) return
   const total = text.match(/(?:总长|总时长|总共|共计|全程)(?:仍为|为|是|:)?\s*([1-9]\d{0,2})\s*分钟/)
-  if (!total || start + Number(total[1]) > 1440) return
+  if (!total && /合计|总共|总计|共计|总长|时长|全程|小时|其余|剩余|另有|待定|机动|预留|中途|间隔|每[段个]\s*\d/.test(text)) return
   const slots = text.split(/[、,。;:\n]/).map(line =>
     line.trim().match(/^([\p{L}]{1,12}?)\s*([1-9]\d{0,2})\s*分钟$/u),
   ).filter(match => match && !/总长|总时长|总共|共计|全程|约|其余|剩余|合计|预留|开头|最后|取消|改为/.test(match[1]))
-  if (slots.length < 2 || slots.length > 12 || slots.length + 1 !== (text.match(/\d\s*分钟/g) ?? []).length ||
+  if (slots.length < 2 || slots.length > 12 || slots.length + (total ? 1 : 0) !== (text.match(/\d\s*分钟/g) ?? []).length ||
     new Set(slots.map(s => s[1])).size !== slots.length) return
   let end = start
   const parts = slots.map(([, name, duration]) => {
@@ -274,10 +301,10 @@ export function specifiedAgenda(input) {
     end += Number(duration)
     return { name, ...clockRange(from, end) }
   })
-  if (end - start !== Number(total[1])) return
+  if (end > 1440 || (total && end - start !== Number(total[1]))) return
   const calculation = '整场时间 ' + clockRange(start, end).display + '。' +
     parts.map(p => p.name + ' ' + p.display).join('，') +
-    '。合计 ' + total[1] + ' 分钟，已排满。仅用这些时段，不能额外分配时间。'
+    '。合计 ' + (end - start) + ' 分钟。仅用这些时段，不能额外分配时间。'
   return { start, end, parts, calculation }
 }
 

@@ -1,5 +1,8 @@
 import { afterEach, it, expect } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
+import { contributionTurns, meetingEnd, specifiedAgenda } from '../packages/digital-efund/tools/checks.mjs'
+import { contributionIssue } from '../packages/digital-efund/tools/review.mjs'
+import { messageFor } from '../packages/digital-efund/tools/meeting.mjs'
 import { route, interpretDecision } from '../packages/digital-efund/tools/routing.mjs'
 import { mentions, memberName } from '../packages/digital-efund/tools/address.mjs'
 
@@ -118,3 +121,69 @@ it('consults once with a rewritten question, records its real reply, then resolv
   expect(lab.delivered).toEqual(['请帮忙核实大会议室能坐几人？'])
   expect((await lab.latest()).parts[1].consultation).toEqual(lab.delivered[0])
 },8000)
+
+it('quotes only the relevant public notice as material before the active question',()=>{
+  const note=decide('仅通知，周五九点开会，不用回复')
+  const task=decide('@同事1 刚才的通知，开会时间是什么？',{jobs:[{...note,parts:[]}]})
+  const message=messageFor({...task,target:'*'}, {})
+  expect(message).toContain(note.body)
+  expect(message.endsWith(task.body)).toBe(true)
+})
+it('checks only unambiguous meeting times offline, without rewriting original replies',()=>{
+  const text='周四下午三点开会，时长四十五分钟，请只回复结束时间。'
+  expect(meetingEnd(text)?.end).toBe('15:45')
+  expect(meetingEnd('例会09:59开始，持续十分钟，几点结束？')?.end).toBe('10:09')
+  expect(meetingEnd('早上八点半开会，时长为三十分钟，几点结束？')?.end).toBe('09:00')
+  for(const invalid of ['下午三点开会，时长约30分钟，几点结束？','23:55开会，时长35分钟，几点结束？',
+    '三点开会，时长35分钟，几点结束？','上午十一点开会，时长30分钟或40分钟，几点结束？'])
+    expect(meetingEnd(invalid)).toBeUndefined()
+  const context=contributionTurns({source:'broadcast',mode:'same',text})[0]
+  expect(contributionIssue(context,'16:45')).toContain('15:45')
+  expect(contributionIssue(context,'15:45')).toBeUndefined()
+  const task='产品演示日程，周一下午两点开始，讲解20分钟、问答10分钟，请核对每段起止时间。'
+  expect(specifiedAgenda(task)?.parts.map(part=>part.display)).toEqual(['14:00–14:20','14:20–14:30'])
+  expect(specifiedAgenda(task+'另有环节待定。')).toBeUndefined()
+  expect(specifiedAgenda(task+'总时长40分钟。')).toBeUndefined()
+})
+it('does not present model claims as completed external actions',()=>{
+  for(const output of ['已向对方咨询。', '{"reply":"我已经联系同事","question":""}', '{"reply":"根据他的回复，已确认。"}'])
+    expect(interpretDecision(output,{help:false}).answer).toContain('没有联系其他人')
+  expect(interpretDecision('已收到，请继续。',{help:false}).answer).toBe('已收到，请继续。')
+  const job={help:true,consult:true,helper:roster[1],body:'请询问餐费总额。'}
+  expect(interpretDecision('已联系成本核算席，正在等反馈。',job).question).toBeUndefined()
+  expect(interpretDecision('18人每人35元的总餐费是多少？问？',job).question).toBe('18人每人35元的总餐费是多少？')
+  expect(interpretDecision('总餐费是多少？有哪些人参加？',job).question).toBeUndefined()
+})
+it('asks the explicitly approved colleague once without exposing private profile details in the rewrite',async()=>{
+  const lab=await start()
+  lab.completions.push('每人35元，18人的总餐费是多少？','总额630元，余70元。')
+  const plan=await lab.plan('@自己 @小岚 请先向小岚咨询18人的总餐费，每人35元。然后告诉我预算700元还剩多少。')
+  expect(plan.consult).toBe(true)
+  await lab.send(plan,true)
+  await expect.poll(lab.latest,{timeout:6500}).toMatchObject({summary:'总额630元，余70元。'})
+  expect(lab.inference[0][0].content).not.toContain('private context')
+  expect(lab.inference[0]).toHaveLength(2)
+  expect(lab.delivered).toEqual(['每人35元，18人的总餐费是多少？'])
+  expect(lab.inference[1][0].content).toContain('private context')
+},8000)
+it('requires approval even when explicitly asking the twin to consult a colleague',async()=>{
+  const lab=await start()
+  lab.completions.push('{"reply":"我独立核算。","question":"需要多少费用？"}')
+  const plan=await lab.plan('@自己 @小岚 请向小岚咨询每人餐费。')
+  expect(plan.consult).toBe(true)
+  await lab.send(plan,false)
+  await expect.poll(lab.latest).toMatchObject({parts:[{answer:'我独立核算。'}]})
+  expect(lab.delivered).toEqual([])
+  expect(lab.hosted).toHaveLength(1)
+})
+
+it('distinguishes arranging or asking about a meeting from actually starting one',()=>{
+  for(const question of ['刚才说几点开会？','周三上午九点开会，记得带电脑。','开会时间是什么？',
+    '这两个部门如何协作？','请不要开会讨论，直接给一个建议。','无需分工，请独立完成。'])
+    expect(decide(question).agents).toHaveLength(1)
+  for(const request of ['开会讨论','请大家一起开会','开个会商量下周安排','一起讨论一下预算'])
+    expect(decide(request).mode).toBe('meeting')
+  expect(decide('请不要开会',{mode:'meeting'}).mode).toBe('meeting')
+  expect(decide('@自己 请你自行决定是否需要联系同事').consult).toBe(false)
+  expect(decide('@自己 请先向同事9咨询申报要求').helper.id).toBe('p9')
+})
