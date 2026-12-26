@@ -787,11 +787,44 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(label).toContain(model.rows[1][name])
         await page.setViewportSize({width:312,height:618})
         await expect.poll(()=>key.evaluate(e=>Math.max(e.scrollHeight-e.clientHeight,e.scrollWidth-e.clientWidth))).toBeLessThanOrEqual(1)
+        const byDate=model.columns[0]==='交易日'
+        const columns=()=>pane.evaluate(el=>{
+          const first=el.querySelector('tbody tr:not([hidden])')
+          const [day,...cells]=first.cells
+          const a=day.getBoundingClientRect().right,b=el.getBoundingClientRect().left+el.clientWidth
+          return cells.filter(cell=>{
+            const rect=cell.getBoundingClientRect()
+            return rect.left>=a-1&&rect.right<=b+1&&cell.scrollWidth<=cell.clientWidth+1
+          }).map(cell=>cell.cellIndex)
+        })
+        if(byDate){
+          await pane.evaluate(el=>el.scrollLeft=0)
+          await expect.poll(columns).toEqual(expect.arrayContaining([model.columns.indexOf('代码'),name]))
+        }
         const shift=f.locator('button[aria-label="查看右侧列"]')
         if(await shift.isVisible()){
           await shift.click()
           expect(await pane.evaluate(el=>el.scrollLeft)).toBeGreaterThan(1)
           expect(await key.textContent()).toBe(label)
+          if(byDate){
+            const index=model.columns.indexOf('代码')
+            const identity=()=>pane.locator('tbody tr:not([hidden])').evaluateAll((rows,i)=>rows.every(row=>{
+              const cell=row.cells[0]
+              return cell.dataset.readingCode===row.cells[i].textContent&&
+                getComputedStyle(cell,'::after').content!=='none'&&cell.scrollWidth<=cell.clientWidth+1
+            }),index)
+            await expect.poll(identity).toBe(true)
+            await page.setViewportSize({width:862,height:618})
+            await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
+            await pane.evaluate(el=>el.scrollLeft=el.scrollWidth)
+            await expect.poll(async()=>(await columns()).length).toBeGreaterThanOrEqual(3)
+            await page.setViewportSize({width:965,height:618})
+            await expect.poll(()=>pane.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2)
+            expect(await shift.isVisible()).toBe(false)
+            await page.setViewportSize({width:312,height:618})
+            await expect.poll(()=>pane.getAttribute('data-reader-sets')).toBe('')
+            expect(await key.textContent()).toBe(label)
+          }
         }
         const detail=f.locator('details[data-row-reader]')
         if(!await detail.evaluate(el=>el.open))await detail.locator('summary').click()

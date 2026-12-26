@@ -219,17 +219,26 @@ export function refineComponentReadingFooter(html){
   // each row to the height of an offscreen abstract.
   const filter=toolbar.querySelector('input[data-market-search]')
   const defaultLabel=filter?.placeholder
-  let slices=[],fittedWidth=-1
+  let slices=[],fittedWidth=-1,fits=false
   const fitColumns=()=>{
    const width=pane.clientWidth
-   if(!width||width===fittedWidth)return
+   // Sorting affordances and font metrics can arrive after a width
+   // change. Recheck an unpaged table if it no longer fits the pane.
+   if(!width||width===fittedWidth&&(!fits||table.scrollWidth<=width+2))return
+   fits=false
    const old=slices.find(s=>s.start<=pane.scrollLeft+1&&s.end>pane.scrollLeft+1)
    fittedWidth=width
    slices=[]
    pane.removeAttribute('data-reader-sets')
+   pane.removeAttribute('data-reader-compact')
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
-      table.querySelector('colgroup')||table.scrollWidth<=width+2)return
+      table.querySelector('colgroup'))return
+   if(table.scrollWidth<=width+2){fits=true;return}
+   if(!forecast&&(hasSymbols||table.scrollWidth-width<=fields.length*6)){
+    pane.setAttribute('data-reader-compact','')
+    if(table.scrollWidth<=width+2)return
+   }
    pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
    const widths=fields.map(el=>Math.ceil(el.getBoundingClientRect().width/scale))
@@ -241,14 +250,29 @@ export function refineComponentReadingFooter(html){
     if(fields[i].dataset.columnAlign==='right'&&widths[i]>room)return
     widths[i]=room
    }
+   // Arrange contiguous groups in source order. Minimize turns first,
+   // then share spare width across pages so that a final value does
+   // not expand to fill an otherwise empty card.
+   const last=fields.length
+   const best=Array(last+1)
+   best[last]={pages:0,cost:0}
+   for(let from=last-1;from>0;from--){
+    let used=0
+    for(let end=from+1;end<=last;end++){
+     used+=widths[end-1]
+     if(used>room)break
+     const pages=1+best[end].pages,cost=(room-used)**2+best[end].cost
+     if(!best[from]||pages<best[from].pages||pages===best[from].pages&&cost<best[from].cost)
+      best[from]={pages,cost,end}
+    }
+   }
    const sizes=[fixed]
-   for(let i=1;i<fields.length;){
+   for(let i=1;i<last;){
     const from=i
     let used=0
-    // Keep the two clocks together, then show all hourly readings
-    // beside the frozen time when that set fits on one page.
-    const end=forecast&&i===1&&fields.length>3&&widths.slice(2).reduce((a,b)=>a+b,0)<=room?2:fields.length
-    while(i<end&&used+widths[i]<=room)used+=widths[i++]
+    // Keep forecast clocks together, followed by the hourly readings.
+    const end=forecast&&i===1&&last>3&&widths.slice(2).reduce((a,b)=>a+b,0)<=room?2:best[i].end
+    while(i<end)used+=widths[i++]
     const extra=room-used,count=i-from
     for(let j=from;j<i;j++)sizes.push(widths[j]+Math.floor(extra/count)+(j-from<extra%count?1:0))
     const start=room*slices.length
@@ -316,6 +340,23 @@ export function refineComponentReadingFooter(html){
   // Use the visible rows after each filter/sort/page change. A group
   // must remain contiguous. Never imply a period when dates interleave.
   const datesFirst=/^(?:交易日|日期|报告期|date)$/iu.test(headings[0])
+  // Repeated dates identify a session but not the instrument. Retain
+  // the current row's short code once both code and name have scrolled
+  // away. Leave the source strings untouched for the renderer.
+  const hasSymbols=datesFirst&&symbol>0&&(()=>{
+   const rows=Array.from(table.tBodies[0]?.rows??[])
+   if(rows.length<2||rows.length>2000)return false
+   const days=new Map()
+   let shared=false
+   for(const row of rows){
+    const day=row.cells[0]?.textContent.trim(),code=row.cells[symbol]?.textContent.trim()
+    if(!/^\d{4}-\d\d-\d\d$/u.test(day)||!/^[-A-Z0-9._]{1,10}$/iu.test(code))return false
+    if(days.has(day)&&days.get(day)!==code)shared=true
+    days.set(day,code)
+   }
+   if(shared)for(const row of rows)row.cells[0].dataset.readingCode=row.cells[symbol].textContent.trim()
+   return shared
+  })()
   const bands=()=>{
    const period=table.hasAttribute('data-reading-period')?Number(table.dataset.readingPeriod):datesFirst?0:-1
    if(!Number.isInteger(period)||period<0||period>=fields.length)return
@@ -357,6 +398,13 @@ export function refineComponentReadingFooter(html){
   details.dataset.rowReader=''
   const updateControls=()=>{
    const selected=slices.find(s=>s.end>pane.scrollLeft+(s.end-s.start)/2)??slices.at(-1)
+   if(hasSymbols){
+    const show=!!selected&&![symbol,name].some(i=>i>=selected.from&&i<=selected.to)
+    if(show!==pane.hasAttribute('data-reader-context')){
+     pane.toggleAttribute('data-reader-context',show)
+     resize()
+    }
+   }
    if(selected){
     const a=selected.from+1,b=selected.to+1
     const span=a===b?String(a):a+'–'+b
@@ -382,7 +430,7 @@ export function refineComponentReadingFooter(html){
    if(area<=0||!pane.clientWidth)return
    const rows=table.querySelectorAll('tbody tr:not([hidden])')
    const custom=!!table.querySelector('colgroup')
-   const geometry=[pane.clientWidth,area,rows.length,custom].join('/')
+   const geometry=[pane.clientWidth,area,rows.length,custom,pane.hasAttribute('data-reader-context')].join('/')
    if(geometry===rowGeometry)return
    rowGeometry=geometry
    const before=pane.scrollTop,previous=rowPitch
@@ -393,7 +441,7 @@ export function refineComponentReadingFooter(html){
    const natural=rows[0].offsetHeight
    // A narrow forecast stacks day and local time. These are still
    // uniform rows, even though they need two lines plus padding.
-   if(!natural||natural>(table.hasAttribute('data-forecast-table')?44:34))return
+   if(!natural||natural>(table.hasAttribute('data-forecast-table')||pane.hasAttribute('data-reader-context')?44:34))return
    const count=Math.floor(area/natural)
    if(count<4||count>=rows.length||area/count>natural+5)return
    for(const row of rows)if(row.offsetHeight!==natural)return
@@ -479,6 +527,7 @@ export function refineComponentReadingFooter(html){
   const invalidate=()=>{fittedWidth=-1;rowGeometry='';resize()}
   new MutationObserver(invalidate).observe(table,{attributes:true,attributeFilter:['data-workbench-chart-view','data-table-rounded']})
   document.fonts?.ready.then(invalidate)
+  new MutationObserver(invalidate).observe(document.documentElement,{attributes:true,attributeFilter:['data-sherlock-font-status']})
   new MutationObserver(show).observe(status,{childList:true,characterData:true,subtree:true})
   details.addEventListener('toggle',resize)
   show()
@@ -544,6 +593,10 @@ export function refineComponentReadingFooter(html){
     body .table-move button:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateX(1px) rotate(-135deg)}
     body .table-move .table-visible-columns:not([hidden]){display:inline-block;min-width:42px;font:400 11px/16px var(--sherlock-font-sans);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;color:var(--sherlock-muted)}
     body .table-move .table-visible-columns[hidden]{display:none!important}
+    body .market-table-wrap[data-reader-compact] table:not(:has(colgroup)) :is(th,td){padding-inline:5px!important}
+    body .market-table-wrap[data-reader-compact] td[data-reading-code]{font-size:11px!important}
+    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]{line-height:16px!important;padding-block:3px!important}
+    body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]::after{content:attr(data-reading-code);display:block;font-weight:500;color:var(--sherlock-muted);font-variant-numeric:tabular-nums}
     body .market-table-wrap[data-reader-sets]{scroll-padding-left:var(--reader-first-width);scroll-snap-type:x mandatory}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
