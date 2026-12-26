@@ -35,6 +35,7 @@ const sessions=[
   item('project','剧院使用说明','工作台','research'),item('digital','放映讨论','数字易方达','digital-office')
 ]
 const files=[item(file.id,file.label,'PDF','knowledge'),item('invalid','损坏图片.png','图片','knowledge')]
+if (window.filmSource) files.push(item('film','剧院测试片.mp4','视频','knowledge'))
 window.reads=[]
 window.attach=({pages,pdf})=>{
 const collection={
@@ -43,6 +44,7 @@ const collection={
    window.reads.push(id)
    if(id==='pending')await new Promise(resolve=>window.resume=resolve)
    if(id===file.id)return {kind:'pdf',name:file.label,bytes:new Uint8Array(pdf)}
+   if(id==='film')return {kind:'media',name:'剧院测试片.mp4',bytes:Uint8Array.from(atob(await window.filmSource()),c=>c.charCodeAt(0))}
    if(id==='invalid')return {kind:'media',name:'broken.png',bytes:new Uint8Array([1,2,3])}
    if(id==='second')return {kind:'document',blocks:[{label:'排片表',rows:Array.from({length:18},(_,r)=>
      Array.from({length:14},(_,c)=>r===0?'第 '+(c+1)+' 场':(c?'下午 '+(c+1)+' 点':'第 '+r+' 天')))}]}
@@ -141,6 +143,8 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
       return r.abort()
     })
     await tab.exposeFunction('officeRequest', (data: object) => f.request(data))
+    const movie = process.env.OFFICE_FILM
+    if (movie) await tab.exposeFunction('filmSource', async () => (await readFile(movie)).toString('base64'))
     await tab.goto('http://localhost/')
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
     await tab.evaluate((data: unknown) => (window as any).attach(data), { pages, pdf: Array.from(pdf) })
@@ -220,10 +224,42 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await page(2)
     await scene.locator('#page-end').click()
     await scene.locator('#cinema:not([data-page])').waitFor()
+    if (movie) {
+      await booth.click()
+      await pick('剧院测试片')
+      await scene.locator('#cinema[data-loaded] #transport:not([hidden])').waitFor({ timeout: 18000 })
+      await scene.locator('#film-end').click()
+      await scene.locator('#transport').waitFor({ state: 'hidden' })
+      await booth.click()
+      await scene.locator('[data-source=local]').click()
+      expect(await scene.locator('#cinema-queue').innerText()).not.toContain('剧院测试片')
+      await tab.keyboard.press('Escape')
+    }
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'light'
+      Object.assign(document.querySelector('main')!.style, { width: '386px', height: '456px' })
+    })
     await booth.click()
     await scene.locator('[data-source=sessions]').click()
+    await scene.locator('.projection-item').first().waitFor()
+    const compact = async (id: string) => {
+      const spot = await scene.locator('#' + id).boundingBox()
+      expect(spot.x).toBeGreaterThanOrEqual(0)
+      expect(spot.x + spot.width).toBeLessThanOrEqual(386.5)
+      expect(spot.y + spot.height).toBeLessThanOrEqual(506.5)
+      if (process.env.OFFICE_SHOTS)
+        await tab.locator('main').screenshot({
+          path: resolve(process.env.OFFICE_SHOTS, 'projection-compact-' + id + '.png'),
+        })
+    }
+    await compact('film-list')
     await pick('映后交流')
     await page(1)
+    await compact('page-deck')
+    await scene.locator('#page-expand').click()
+    await tab.keyboard.press('Space')
+    await page(2)
+    await compact('screen-reader')
     await tab.evaluate(() => (window as any).app.switchSession('different-session'))
     await scene.locator('#page-deck').waitFor({ state: 'hidden' })
     expect(await scene.locator('#screen-reader img').count()).toBe(0)
