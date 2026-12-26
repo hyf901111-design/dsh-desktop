@@ -511,8 +511,9 @@ export function refineComponentReadingFooter(html){
    }
    pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
    updateControls()
-   // Keep the selected record next to a short table. The auto margin
-   // below details holds the remaining space even while it is closed.
+   // Keep the selected record next to a short table. With a narrative
+   // below the row, the footer groups the two without an auto margin.
+   // Measure that unused space after the LAST in-flow element instead.
    // If the card is too short for one whole row and the sticky header,
    // keep both readable and let the surrounding document scroll.
    const row=table.querySelector('tbody tr:not([hidden])')
@@ -520,7 +521,19 @@ export function refineComponentReadingFooter(html){
    pane.style.setProperty('--reader-minimum',minimum+'px')
    const margin=parseFloat(getComputedStyle(details).marginBottom)||0
    const body=document.body
-   const space=margin+pane.clientHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)-
+   let spare=margin
+   if(!spare&&pane.clientHeight&&details.offsetHeight&&body.scrollHeight<=body.clientHeight){
+    const bottom=body.getBoundingClientRect().bottom-(parseFloat(getComputedStyle(body).paddingBottom)||0)
+    let end=details.getBoundingClientRect().bottom
+    for(const item of body.children){
+     if(!item.offsetHeight)continue
+     const style=getComputedStyle(item)
+     if(style.position==='absolute'||style.position==='fixed')continue
+     end=Math.max(end,item.getBoundingClientRect().bottom+(parseFloat(style.marginBottom)||0))
+    }
+    spare=Math.max(0,Math.floor(bottom-end))
+   }
+   const space=spare+pane.clientHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)-
     Math.max(0,body.scrollHeight-body.clientHeight)
    const free=space-table.offsetHeight
    if(!userSelected){

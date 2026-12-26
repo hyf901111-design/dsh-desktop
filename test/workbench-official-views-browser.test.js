@@ -3858,7 +3858,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const hasRange=[last,high,low].every(n=>Number.isFinite(n)&&n>0)&&low<high&&last>=low&&last<=high
         const range=host.locator('.move-range')
         expect(await range.count()).toBe(Number(hasRange))
-        expect(await range.isVisible()).toBe(hasRange&&width>570)
+        expect(await range.isVisible()).toBe(hasRange)
         if(await range.isVisible()){
           const scale=await range.locator('.day-scale').boundingBox()
           const marker=await range.locator('i').boundingBox()
@@ -3869,8 +3869,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const day=await range.boundingBox()
           const facts=await host.locator('.move-facts').boundingBox()
           const equation=await host.locator('.move-formula').boundingBox()
-          expect(day.x).toBeGreaterThan(facts.x+facts.width)
-          expect(day.x+day.width).toBeLessThan(equation.x)
+          if(width>570){
+            expect(day.x).toBeGreaterThan(facts.x+facts.width)
+            expect(day.x+day.width).toBeLessThan(equation.x)
+          }else{
+            expect(day.y).toBeGreaterThanOrEqual(facts.y+facts.height)
+            expect(day.y+day.height).toBeLessThanOrEqual(equation.y)
+            const [left,right]=await range.locator('.day-values b').evaluateAll(els=>els.map(el=>el.getBoundingClientRect()))
+            expect(left.right).toBeLessThan(scale.x)
+            expect(right.left).toBeGreaterThan(scale.x+scale.width)
+            expect(Math.abs(left.top-right.top)).toBeLessThan(1)
+          }
         }
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)

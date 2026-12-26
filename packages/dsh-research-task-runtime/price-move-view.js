@@ -70,21 +70,39 @@ export const priceMoveStyle=`
 }
 .move-formula b{font-size:16px;color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
 .move-formula .equation{width:100%;font-size:12px;text-wrap:balance}
-.move-range{display:none}
+/* On a narrow card the range belongs to the selected quote as much
+   as the formula. Reflow its scale between the two endpoints. */
+.move-range{container:quote-range / inline-size;display:grid;font-size:12px;align-content:center}
+.day-values b{font-weight:540}
+.day-values>span{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.day-key{color:var(--muted)}
+.day-key::before,.day-scale i{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink)}
+.day-key::before{display:inline-block;align-self:center}
+.day-scale{height:2px;background:color-mix(in srgb,var(--muted) 45%,transparent);position:relative;align-self:center;margin-inline:4px}
+.day-scale i{position:absolute;top:50%;transform:translate(-50%,-50%);outline:2px solid var(--paper);width:9px;height:9px}
 @container prices (min-width:546px){
  .move-detail:has(.move-range){grid-template-columns:minmax(190px,1fr) minmax(145px,1.14fr) minmax(165px,.96fr);gap:8px}
  .move-range{
-  container:quote-range / inline-size;display:grid;grid-template-rows:auto 18px;align-self:stretch;align-content:center;gap:4px;
-  padding-inline:clamp(10px,2cqi,24px);border-inline:1px solid var(--rule);font-size:12px
+  grid-template-rows:auto 18px;align-self:stretch;row-gap:4px;
+  padding-inline:clamp(10px,2cqi,24px);border-inline:1px solid var(--rule)
  }
  .move-range+.move-formula{padding-inline-start:0;border:0}
- .day-values,.day-values>span{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1px 4px}
- .day-values b{font-weight:540}
- .day-key{color:var(--muted)}
- .day-key::before,.day-scale i{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink)}
- .day-key::before{display:inline-block;align-self:center}
- .day-scale{height:2px;background:color-mix(in srgb,var(--muted) 45%,transparent);position:relative;align-self:center;margin-inline:4px}
- .day-scale i{position:absolute;top:50%;transform:translate(-50%,-50%);outline:2px solid var(--paper);width:9px;height:9px}
+ .day-values{display:flex;align-items:baseline;justify-content:space-between;gap:1px 4px}
+}
+@container prices (width < 546px){
+ .move-detail:has(.move-range){padding-top:4px;row-gap:5px}
+ .move-range{grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;align-items:center}
+ .day-values{display:contents}
+ .day-values .day-key{display:none}
+ .day-values>span:last-child{grid-column:3;grid-row:1}
+ .day-scale{grid-column:2;grid-row:1}
+}
+@container prices (min-width:500px) and (width < 546px){
+ .move-range{grid-row:2;grid-column:1}
+ .move-range+.move-formula{grid-column:2;grid-row:1/3}
+}
+@container prices (max-width:499px){
+ .move-range+.move-formula{border-top:1px solid var(--rule);padding-top:5px}
 }
 @container quote-range (max-width:163px){
  .day-values .day-key{display:none}
@@ -141,6 +159,14 @@ export const priceMoveStyle=`
  .move-track{grid-column:2}
  .move-pct{grid-column:3}
  .move-facts{width:100%;gap:0 10px}
+}
+/* Keep a complete price pair on two lines in compact cards. */
+@container prices (max-width:448px){
+ .move-detail:has(.move-range){padding-block:0;row-gap:2px}
+ .move-range+.move-formula{padding-top:3px}
+ .move-item{min-height:35px;line-height:1.24;padding-block:1px}
+ .move-track{margin-block:-1px}
+ .move-heading .stock{min-height:20px}
 }
 /* A six-row card must still fit at its suggested height. Do not let
    rows grow again when Arrange increases a short viewport. */
@@ -341,6 +367,7 @@ export function drawPriceMove(slot,ui,view,set){
   if(price(ceiling).length>6)range.dataset.widePrice=''
   range.setAttribute('role','img')
   named(range,s.name+' · 日内最低 '+price(floor)+unit+'，现价 '+price(s.y)+unit+'，日内最高 '+price(ceiling)+unit)
+  range.title=range.getAttribute('aria-label')
   const text=el(range,'div','day-values')
   const limit=(label,v)=>{
    const group=el(text,'span')
@@ -379,12 +406,13 @@ export function drawPriceMove(slot,ui,view,set){
   const end=host.getBoundingClientRect().bottom-grid.getBoundingClientRect().bottom
   const inset=parseFloat(getComputedStyle(document.body).paddingBottom)||0
   const height=Math.ceil(window.innerHeight-top-end-inset)
-  // Settle on a whole number of rows when initially fitting or changing
-  // the sort. Keep free scrolling for readers inspecting a longer list.
+  // Show at least the active row. A second one is useful only if it
+  // leaves the full price range and calculation in view. The pager
+  // always stays in the name line, including when a single row fits.
   let rowsHeight=head.getBoundingClientRect().height
   for(const [index,row] of quotes.entries()){
    const next=rowsHeight+row.getBoundingClientRect().height
-   if(index>=2&&next>height+1)break
+   if(index>=1&&next>height+1)break
    rowsHeight=next
   }
   grid.style.maxHeight=rowsHeight+'px'
