@@ -136,6 +136,44 @@ it('accepts either leading axis only with two complete measurements and one lite
     expect(model).not.toHaveBeenCalled()
   }
 })
+it('corroborates a pointed pixel measurement and only reverses an expressly rejected single edit',async()=>{
+  const w=randomInt(301,365),h=randomInt(262,320)
+  const probes=[
+    {call:'左上角那张，替我把它调到'+w+'像素宽。',id:'a',field:'width',value:w,
+      undo:'刚才改那下帮忙撤了，我还想用原来的。'},
+    {call:'选中的这个，帮我调一下高度，'+h+'像素。',id:'b',field:'height',value:h,
+      undo:'不合适，刚刚改的这一步能不能撤回去？'}
+  ]
+  for(const {call,id,field,value,undo} of probes) {
+    const {board,run}=setup()
+    const original=structuredClone(board.state.artifacts)
+    const words=call.replace(/[，。]/gu,'')
+    for(const peer of ['','如果'+words,'他说'+words,'别'+words,words+'吗',words+'然后呢',
+      words.replace(/左上|选中/u,'右下'),words.replace(String(value),String(value+1)),words.replace('像素',''),
+      words.replace(/\d{3}/u,'３ ２０'),words.replace(/宽|高/u,field==='width'?'高':'宽')]){
+      await run(call,peer).catch(()=>{})
+      expect(board.state.artifacts,peer).toEqual(original)
+    }
+    const conflict=setup()
+    conflict.board.state.artifacts[2]!.title=id==='a'?'左上角那张':'选中的这个'
+    const stable=structuredClone(conflict.board.state.artifacts)
+    await conflict.run(call,words).catch(()=>{})
+    expect(conflict.board.state.artifacts).toEqual(stable)
+    await run(call,words)
+    const once=original.map(n=>n.id===id?{...n,[field]:value}:n)
+    expect(board.state.artifacts).toEqual(once)
+    await run(undo,undo.replace(/[，。？]/gu,''))
+    expect(board.state.artifacts).toEqual(original)
+    for(const other of ['刚才改的那一下能不能撤回去？','刚才改那下撤了','他说'+undo,'先别'+undo,
+      undo.replace(/那下|这一步/u,'那两步'),undo+'另外再帮我改名']){
+      const check=setup()
+      await check.run(call,words)
+      await check.run(other,other).catch(()=>{})
+      expect(check.board.state.artifacts,other).toEqual(once)
+    }
+  }
+})
+
 it('checks a selected title after a demonstrative and can reverse just that verified change',async()=>{
   const {board,run}=setup()
   const title=['华南出货','费用趋势','暑期客流','库存盘点'][randomInt(4)]!

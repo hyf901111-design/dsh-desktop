@@ -833,10 +833,30 @@ export function undoTarget(raw:string) {
   return card[1]!.startsWith('宽')?'width':card[1]!.startsWith('高')?'height':'title'
 }
 
+// Resolve a demonstrative only inside the research board. Keep the entire
+// address, directive, axis, absolute number and unit in one bounded request;
+// the normal board controller still verifies both readings and the target.
+export function spokenBoardMeasurement(raw:string) {
+  raw=raw.normalize('NFKC')
+  if (raw.length>96 || !/(?:像素|px)/iu.test(raw) ||
+      /[\r\n？?]|\d[\s，,。]+\d/u.test(raw)) return
+  const text=raw.replace(/[ \t]/gu,'').replace(/[。!]+$/u,'')
+  const subject=/^(?:请你?|麻烦你?|帮我|给我|替我|先|直接|把|将){0,4}(?:现在|当前)?我?已?(?:(?:选择|选着|选中|选|圈选)的[这那][一1]?[张个块]|([左右][上下])(?:角|方|边)?的?[这那][一1]?[个张块])(?:卡片|组件)?[,。]?(?:请你?|麻烦你?|替我|帮我|给我|直接|先){0,3}(?:[把将]它的?)?/u.exec(text)
+  if (!subject) return
+  const tail=text.slice(subject[0].length).replace(/(?:就行|就好|可以了|吧|呗|哈|呀)$/u,'')
+  const axisFirst=/^(?:调整?|改|设置?)(?:一?下)?[,]?(宽|高)度?[,]?(?:(?:调整?|改|设置?)?[成到为])?([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(?:个)?(?:像素|px)$/iu.exec(tail)
+  const axisLast=/^(?:调整?|改|设置?|变)[到成为]([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(?:个)?(?:像素|px)([宽高])度?$/iu.exec(tail)
+  if (!axisFirst&&!axisLast) return
+  const axis=axisFirst?.[1]??axisLast![2], value=axisFirst?.[2]??axisLast![1]
+  return (subject[1]?subject[1]+'角':'选中')+'卡片的'+axis+'度改为'+value+'像素'
+}
+
 // Only a full, single-field, absolute measurement on the board can be
 // followed by a request to preserve everything else. No quoted text,
 // relative deltas or other commands are accepted as part of this slot.
 export function boardMeasurement(raw:string) {
+  const spoken=spokenBoardMeasurement(raw)
+  if(spoken)return spoken
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>96)return
   const match=/^((?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:帮我|给我)?(?:调|调整|改|变|设|设置|掉(?=到))(?:成|到|为)(?:[1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,9})(?:个)?)(\p{Script=Han}{2}|px)(?:就好|就行|即可)?(?:(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样))?[哈啊吧呀]?$/iu.exec(text)

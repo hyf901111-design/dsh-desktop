@@ -159,9 +159,18 @@ const oneChange = new RegExp('^[嗯哦哎诶嘿]?(?:' +
   '|(?:你|请你?|麻烦你?)?[把将](?:上一[次步]|刚才[那这][一1]?次)的?' + edit + politeUndo +
   '|[把将]?' + moments + '我(?:请|让|叫)你(?:做|改)的' + edit + politeUndo +
   ')(?:就行|就好)?[啊吧呗]?$', 'u')
+// A repair phrased as “刚才改的那一下” still identifies only one
+// recent field. Never accept an unqualified feasibility question.
+const justEdited = moments + '(?:修改|调整|改)(?:过)?的?[这那][一1]?(?:下|步)'
+const revertRequest = new RegExp('^[把将]?' + justEdited +
+  '(?:(?:'+listener+'|帮忙)(?:' + spokenUndo + '|撤了)|' + spokenUndo + ')(?:就行|吧|呗)?(?:我?还(?:想|是想)(?:用|要)原来的)?$', 'u')
+const rejectedEdit = new RegExp('^(?:不行不行|不合适|还是原来好)' + justEdited +
+  '能不能' + spokenUndo + '[啊呢]?[？?]?$', 'u')
 export function singleBoardUndo(raw: string) {
-  if (raw.length > 54 || /[\r\n?？]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
+  if (raw.length > 54 || /[\r\n]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+  if (rejectedEdit.test(text) || revertRequest.test(text)) return text.replace(/[？?]$/u,'').replace('1','一')
+  if (/[？?]/u.test(raw)) return
   // Both the earlier state and a literal single undo must be present.
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')

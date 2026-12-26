@@ -11,7 +11,7 @@ import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDim
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
-import { recentCardQuestion, recalledDimension, boardMeasurement, protectedInterfaceRead, implicitBoardUndo, undoBoard, undoTarget, sameLabel } from './interface-speech'
+import { recentCardQuestion, recalledDimension, boardMeasurement, spokenBoardMeasurement, protectedInterfaceRead, implicitBoardUndo, undoBoard, undoTarget, sameLabel } from './interface-speech'
 import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
@@ -70,7 +70,7 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(spokenBoardMeasurement(raw)||groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||!!frontedAssignment(raw)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
@@ -809,6 +809,19 @@ export class BoardControls {
       }
       return subject ? namedCard(before,subject) : undefined
     }
+    const pointedMeasurement=spokenBoardMeasurement(text)
+    const peerMeasurement=local&&spokenBoardMeasurement(local)
+    if (pointedMeasurement || peerMeasurement) {
+      // The same card can occupy a corner and be selected. Matching its
+      // ID is insufficient if the two readings used different addresses.
+      if (!pointedMeasurement || !peerMeasurement || !local ||
+          pointedMeasurement.split('卡片')[0]!==peerMeasurement.split('卡片')[0]) throw Error(cannot)
+      const addresses=[text,local,pointedMeasurement].map(s=>normal(s).replace(/[，,。]/gu,''))
+      if(before.nodes.some(n=>{
+        const title=n.title&&normal(n.title)
+        return title&&title.length>=2&&addresses.some(s=>s.includes(title))
+      })) throw Error(unique)
+    }
     const named = namedProperty(text)
     if (local && named?.id !== namedProperty(local)?.id) throw Error(unique)
     const projected = named ? undefined :
@@ -941,7 +954,7 @@ export class BoardControls {
       const words=readings.map(t=>t.replace(/[\s，,。！!]/gu,''))
       const directive=words.every(t=>!!boardMeasurement(t)&&/(?:就好|就行|即可)[哈啊吧呀]?$/u.test(t)&&t.includes('掉到'))
       if(!words.some(t=>/(?:像素|px)/iu.test(t))||
-          !directive&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
+          !directive&&!pointedMeasurement&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
     }
     if(!before.writable)throw Error('看板已锁定或没有编辑权限')
     const {revision}=before
