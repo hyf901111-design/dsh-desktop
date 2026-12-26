@@ -2,12 +2,11 @@ import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../..
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
-import { mountOfficeArchive } from './digital-office-archive'
 import { OfficeVoice } from './digital-office-voice'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { GroupStatus, OfficeArchive, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -462,15 +461,6 @@ export function mountDigitalOffice(
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
-  let hasLegacy = false
-  const archive = settings && mountOfficeArchive(settings.topbar, async () => {
-    if (!active() || entered || !hasLegacy) throw Error('请返回场景首页。')
-    const attempt = revision
-    const result = await request({ action:'archive', officeSession:sessionId })
-    if (!active() || entered || attempt !== revision || result.status !== 200 || !Array.isArray(result.body.archive))
-      throw Error('旧版记录不可用。')
-    return result.body.archive as OfficeArchive
-  })
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}))
@@ -525,7 +515,6 @@ export function mountDigitalOffice(
         entered = undefined
         voice.clear()
         publishHistory()
-        archive?.show(hasLegacy)
         home?.hide()
         scene.frame.title = '数字易方达 · 选择场景'
       }
@@ -536,7 +525,6 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
-        archive?.show(false)
         publishHistory()
         home?.reflect(venue)
         scene.frame.title = '数字易方达 · ' + venueNames[venue]
@@ -614,12 +602,10 @@ export function mountDigitalOffice(
         history = { lines: [] }
         sessions.clear()
         publishHistory()
-        hasLegacy = false
-        archive?.show(false)
         bindSettings()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
-          const {posted, hasLegacy:legacy, ...snapshot} = result.body
+          const {posted, hasLegacy:_, ...snapshot} = result.body
           const moved = !!lastSnapshot && lastSnapshot.venue !== snapshot.venue
           const attached = data.data.action === 'attach' || moved
           if (moved) {
@@ -630,10 +616,6 @@ export function mountDigitalOffice(
             lastSnapshot = undefined
             history = { lines:[] }
             scene.port.postMessage({officeScope:true, revision:++revision})
-          }
-          if (attached) {
-            hasLegacy = !!legacy
-            archive?.show(!entered && hasLegacy)
           }
           const continued = (data.data.action === 'resume' || data.data.action === 'retry') &&
             Array.isArray(lastSnapshot?.jobs) ? lastSnapshot.jobs.find(job =>
@@ -662,7 +644,6 @@ export function mountDigitalOffice(
     if (!active() || !id || sessionId === id) return
     voice.clear()
     projection?.reset()
-    archive?.show(false)
     sessionId = id
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
@@ -738,7 +719,6 @@ export function mountDigitalOffice(
       win.cancelAnimationFrame(frame)
       detach()
       bindSettings()
-      archive?.dispose()
       home?.dispose()
       voice.dispose()
       projection?.dispose()
