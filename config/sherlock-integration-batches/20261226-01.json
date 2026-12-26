@@ -195,6 +195,52 @@
           "项目 typecheck 在当前主干已有 75 项三维场景数组索引诊断，功能提交保留其中 73 项，场景独立类型检查通过。"
         ],
         "generatedAt": "2026-12-26T04:24:26.590Z"
+      },
+      "merged": {
+        "mergeCommit": "6f1045952623a7c1f5c1533eecac45119cc1ed60",
+        "verificationCommit": "6f1045952623a7c1f5c1533eecac45119cc1ed60",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "6f1045952623a7c1f5c1533eecac45119cc1ed60",
+            "completedAt": "2026-12-26T04:24:48.704Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+            "verifiedCommit": "6f1045952623a7c1f5c1533eecac45119cc1ed60",
+            "completedAt": "2026-12-26T04:24:48.704Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-seating.test.ts",
+              "test/digital-office-restaurant.test.ts",
+              "test/digital-office.test.ts",
+              "test/digital-office-routing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-seating.test.ts test/digital-office-restaurant.test.ts test/digital-office.test.ts test/digital-office-routing.test.js",
+            "verifiedCommit": "6f1045952623a7c1f5c1533eecac45119cc1ed60",
+            "completedAt": "2026-12-26T04:24:48.704Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T04:24:48.704Z"
       }
     }
   ],
