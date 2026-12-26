@@ -62,6 +62,10 @@ export function drawGrowth(area,ctx,periods){
   if(at>=0&&!together)el(heading,'span','yg-tag',label)
   else named(btn(heading,'link yg-jump',label,()=>choose(person,top.j),'growth-peak'),
    '定位同比差距最大的年份 · '+maxima.map(p=>p.year).join('、'))
+  // Reserve one shared numeric column for the entire series. Changing
+  // the selected year must not shift the scale or change its precision.
+  const places=Math.max(...known.map(p=>number(p.spread,4).length))
+  grid.style.setProperty('--spread-width',Math.min(places+1,14)+'ch')
   const header=el(grid,'div','yg-line yg-axis')
   el(header,'span','','年报')
   const scale=el(header,'span','yg-scale')
@@ -106,7 +110,7 @@ export function drawGrowth(area,ctx,periods){
     }
    }
    ctx.onResize(rail,separate)
-   el(row,'b','yg-value',number(p.spread))
+   el(row,'b','yg-value',number(p.spread,4))
    named(row,p.year+' 年'+(isPeak?' · '+(together?'并列':'')+'最大差距':'')+' · '+number(p.spread,4)+' 个百分点 · '+p.ranked.map(labels).join('、'))
   }
  }
@@ -161,11 +165,13 @@ export const growthStyle=`
 .yg-heading b{margin-inline:5px;font-size:clamp(17px,3.2cqi,21px);line-height:1.25}
 .yg-tag,.yg-heading .yg-jump{margin-inline-start:auto;color:var(--action);font-size:12px;padding:3px 0}
 .yg-heading .yg-jump{min-height:28px}
-.yg-line{display:grid;align-items:center;grid-template-columns:40px minmax(0,1fr) max(53px,11%);gap:12px;padding-inline:6px;width:100%;text-align:start;font-size:12px}
+.yg-line{display:grid;align-items:center;grid-template-columns:40px minmax(0,1fr) max(var(--spread-width,56px),9%);gap:12px;padding-inline:6px;width:100%;text-align:start;font-size:12px}
 .yg-scale{display:flex;justify-content:space-between;gap:6px;align-items:center}
 .yg-scale span{white-space:nowrap}
 .yg-line>:last-child{text-align:end}
-.yg-axis{color:var(--muted);margin-bottom:2px}
+.yg-band{min-width:0}
+.yg-axis{color:var(--muted);padding-block:3px 5px;border-bottom:1px solid var(--rule)}
+.yg-value{font-variant-numeric:tabular-nums;font-weight:540}
 button.yg-line{min-height:30px;border-radius:3px}
 .yg-band{display:block;padding-inline:4px}
 .yg-rail{display:block;position:relative;height:12px;pointer-events:none}
@@ -207,7 +213,7 @@ button.yg-line{min-height:30px;border-radius:3px}
 @container growth (width<360px){
  .yg-heading .yg-difference{order:1;flex-basis:100%}
  .yg-scale .hint{display:none}
- .yg-line{gap:7px;grid-template-columns:32px minmax(0,1fr) 47px}
+ .yg-line{gap:7px;grid-template-columns:32px minmax(0,1fr) var(--spread-width,56px)}
  .yg-row{font-size:12px;padding-inline:3px;gap:4px}
  .yg-name{gap:3px}
  .yg-amounts b{font-size:12px}
@@ -218,7 +224,8 @@ button.yg-line{min-height:30px;border-radius:3px}
  .yg-row{grid-template-columns:1fr 1fr 1fr}
  .yg-heading .yg-subject{display:none}
  .yg-line,.yg-labels{font-size:11px}
- .yg-line{grid-template-columns:30px minmax(0,1fr) 40px}
+ .yg-scale{font-size:10px;gap:2px}
+ .yg-line{grid-template-columns:30px minmax(0,1fr) var(--spread-width,53px)}
  .yg-tag,.yg-heading .yg-jump{font-size:11px}
 }
 `

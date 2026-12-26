@@ -235,6 +235,11 @@ header:has(.end-tools) .switches .link{margin-inline-start:6px}
 .unranked .end-axis,.unranked .end-bar{margin:0;padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
 .unranked .end-bar{gap:8px;white-space:nowrap;color:var(--muted);font-size:12px;height:auto}
 .unranked .end-bar::before{display:none}
+/* Label the segmented axis from its first year. In compact layouts
+   only the count remains, so keep the heading aligned to the number. */
+@container reading (min-width:580px){
+ .unranked:has(.end-samples:not([hidden])) .end-axis{justify-content:flex-start}
+}
 .end-samples{gap:1px;flex:1}
 .end-samples[hidden]{display:none}
 .unranked .end-samples i{position:static;flex:1;height:10px;box-shadow:inset 0 0 0 1px var(--rule);background:transparent}

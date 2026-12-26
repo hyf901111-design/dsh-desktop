@@ -19,6 +19,8 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  const level=goalMode?Number(goal.replace(/[>%]/gu,'')):undefined
  const card=el(slot,'div','coverage')
  card.style.setProperty('--digits',Math.max(74,number(ranked[0].n).length*8.5)+'px')
+ const maxName=Math.max(...ranked.map(r=>Array.from(r.name).reduce((n,c)=>n+(/[一-龥]/u.test(c)?2:1),0)))
+ card.style.setProperty('--cov-name',Math.min(244,Math.max(119,maxName*7+16))+'px')
  const head=el(card,'div','cov-head')
  const heading=el(head,'span','cov-scope',d.name+' · '+ranked.length+unitName)
  el(heading,'span','','合计')
@@ -106,6 +108,9 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  el(description,'span','cov-guide','累计进度')
  for(const text of [d.name,'单项占比','累计'])el(labels,'span','',text)
  const list=el(card,'div','cov-list')
+ // Expose the measured rows for auto-fit, separately from the fixed-
+ // height reader and its pager. A short list should fit in one glance.
+ if(!ui.hasInspect)list.dataset.fitRows=String(Math.min(7,ranked.length))
  list.setAttribute('role','group')
  list.setAttribute('aria-label','按'+d.name+'从高到低选择累计范围')
  for(const [i,r] of ranked.entries()){
@@ -191,10 +196,13 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
  // question or the selected item wraps at a new card width.
  function reveal(row){
   pager.hidden=true
-  const space=()=>window.innerHeight-Math.ceil(list.getBoundingClientRect().top+window.scrollY)-9
+  // Keep the same 8px bottom inset measured by the host when fitting
+  // a table. One extra pixel here can hide an entire last row while
+  // the pager, measuring the same list, already considers it visible.
+  const space=()=>window.innerHeight-Math.ceil(list.getBoundingClientRect().top+window.scrollY)-8
   // Prefer a whole number of rows, also when package names wrap.
   const selected=entries.indexOf(row),sizes=entries.map(el=>el.getBoundingClientRect().height)
-  pager.hidden=sizes.reduce((a,b)=>a+b,0)<=Math.max(80,Math.min(520,space()))+1
+  pager.hidden=Math.ceil(sizes.reduce((a,b)=>a+b,0))<=Math.max(80,Math.min(520,space()))
   const pair=sizes[selected]+(sizes[selected-1]??sizes[selected+1]??0)
   const max=Math.max(80,Math.min(pair,148),Math.min(520,space()))
   let height=sizes[selected]
@@ -276,7 +284,7 @@ export function drawCountShare(slot,ui,d,measure,goal,defaultGoal,onChange,evalu
 export const coverageStyle=`
 .coverage{font-size:13px;--track:color-mix(in srgb,var(--ink) 17%,var(--paper));--cov-text:color-mix(in srgb,var(--ink) 60%,var(--sherlock-text))}
 .cov-head,.cov-tools,.cov-answer,.cov-explain,.cov-read{display:flex;gap:3px 8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
-.cov-head{margin-bottom:7px}
+.cov-head{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
 .cov-scope,.cov-explain,.cov-volume,.cov-index,.cov-line.cov-label{color:var(--muted);font-size:12px}
 .cov-tools{gap:3px;justify-content:flex-start;font-size:12px}
 .cov-tools select{padding:2px 1px;font-size:12px}
@@ -286,6 +294,8 @@ export const coverageStyle=`
 .cov-tools .link,.cov-explain .link{font-size:12px;padding:4px}
 .cov-tools .link{background:var(--wash);padding:5px 7px}
 .cov-error:not(:empty){margin:3px 0;color:var(--sherlock-negative,currentColor)}
+.cov-tools select{height:28px;border-radius:4px;border:1px solid transparent;background:var(--soft)}
+.cov-tools .link{height:28px;border-radius:4px}
 .cov-answer{justify-content:flex-start;gap:4px 10px;align-items:baseline}
 .cov-answer strong{font-size:clamp(21px,7cqi,29px);letter-spacing:-.03em;line-height:1.25}
 .cov-read{align-items:baseline}
@@ -328,7 +338,7 @@ export const coverageStyle=`
 .cov-line[data-cut]{background:var(--wash);box-shadow:inset 2px 0 var(--ink)}
 .cov-in .cov-index,.cov-in .cov-through{font-weight:650;color:var(--cov-text)}
 .cov-through,.cov-own,.cov-line b{white-space:nowrap}
-.cov-steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,44%);align-items:center;gap:9px;overflow-wrap:anywhere}
+.cov-steps{display:grid;grid-template-columns:minmax(0,min(42%,var(--cov-name,156px))) minmax(72px,1fr);align-items:center;gap:9px;overflow-wrap:anywhere}
 .cov-step{
  height:7px;position:relative;border-radius:2px;
  background:linear-gradient(to right,var(--track) var(--from),var(--ink) var(--from) var(--to),var(--soft) var(--to))

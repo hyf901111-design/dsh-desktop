@@ -399,6 +399,16 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  .extreme-field{height:111px}
 }
 .details{border-inline-start:3px solid var(--ink);padding-left:9px;gap:4px 12px;align-items:baseline;font-size:13px}
+.details.package-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 0;align-items:stretch;padding:0}
+.package-facts .pkg-fact{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:2px;padding-inline:10px;overflow-wrap:anywhere}
+.pkg-fact+.pkg-fact{border-inline-start:1px solid var(--rule)}
+.pkg-fact b{font-size:13px;font-weight:580}
+@container (max-width:540px){
+ .details.package-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .package-facts .pkg-fact{padding-inline:7px}
+ .package-facts .pkg-fact:nth-child(odd){border-inline-start:0}
+ .package-facts .pkg-fact:nth-child(3):last-child{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 8px}
+}
 .record{display:flex;flex-wrap:wrap;flex-basis:100%;gap:8px 16px;margin:4px 0}
 .record dl,.record dd{margin:0}
 .record.source-meta{margin:0;color:var(--muted);gap:2px 14px;font-size:12px}
@@ -589,6 +599,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
  const clock=!!initial.clock,observations=clock||!!initial.record
+ // These counts describe one common, verified window. Put that window
+ // in the toolbar once. Compare the selection with its neighbour rather
+ // than repeating the count and dates from the table underneath it.
+ const packageWindow=!temporal&&initial.record&&data.columns?.length===4&&
+  data.columns[0]==='包名'&&data.columns[1]==='下载量（次）'&&data.columns[2]==='统计开始'&&data.columns[3]==='统计结束'&&
+  data.rows?.length>1&&data.rows.every(r=>Number.isSafeInteger(r[1])&&r[1]>=0&&
+   data.asOf===r[2]+' 至 '+r[3]+' · UTC')
+ const packageCount=packageWindow?data.rows.reduce((sum,r)=>sum+r[1],0):0
+ const packageShare=n=>{
+  const rate=100*n/packageCount
+  if(!packageCount||!finite(n))return '—'
+  return (n>0&&rate<.01?'<0.01':n<packageCount&&rate>99.99?'>99.99':Number(rate.toFixed(2)))+'%'
+ }
  const orderEnabled=!!drawOrdering&&!!agreement
  const hasAge=orderEnabled&&!!initial.record?.push
  const canOrder=orderEnabled&&!temporal&&initial.series.length>=2&&initial.series.length<=10&&measures.length>1
@@ -1092,7 +1115,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const order=key==='rank'?[...s.ranked,...s.people.filter(r=>!finite(r.level))]:s.people
   const cols={name:'minmax(60px,1.35fr)',value:'minmax(54px,auto)',change:'minmax(60px,auto)',bar:'minmax(58px,1.9fr)',spark:'minmax(68px,2fr)',span:'minmax(62px,1.6fr)'}
   const caption={name:key==='rank'?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
-  if(group.classList.contains('row-list-bars'))cols.name='minmax(min(158px,40%),1.35fr)'
+  if(group.classList.contains('row-list-bars')){
+    // Keep a useful label width for long names while leaving the shared
+    // scale enough room for comparisons between shorter names.
+    const chars=Math.max(...order.map(r=>Array.from(r.name).reduce((n,c)=>n+(/[一-龥]/u.test(c)?2:1),0)))
+    const minimum=key==='rank'?98:76
+    cols.name='minmax(64px,min(38%,'+Math.min(272,Math.max(minimum,chars*7+52))+'px))'
+    if(packageWindow){
+     caption.name=key==='rank'?'排名 · 包名':'包名'
+     caption.bar='下载量对比'
+     caption.value='下载量（次）'
+    }
+   }
   group.style.setProperty('--columns',fields.map(f=>cols[f]).join(' '))
   const labels=el(group,'div','row labels')
   for(const f of fields)el(labels,'span',f,caption[f])
@@ -1543,6 +1577,23 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const r=s.people[person],d=selected()
   const box=el(body,'div','details')
   box.style.setProperty('--ink',pigment(r.i))
+  if(packageWindow&&s.ranked.length>1&&finite(r.level)){
+   const ahead=s.ranked.findIndex(v=>v.i===r.i)
+   const other=s.ranked[ahead===0?1:ahead-1]
+   const cell=(label,text)=>{
+    const term=el(box,'span','pkg-fact')
+    el(term,'span','hint',label)
+    el(term,'b','',text)
+   }
+   box.classList.add('package-facts')
+   cell(r.name+' · 下载量',valueLabel(s,r.level))
+   cell('占 '+s.ranked.length+' 个包总量',packageShare(r.level))
+   if(other){
+    const diff=r.level-other.level
+    cell('与 '+other.name+' 相比',diff===0?'持平':(diff>0?'多 ':'少 ')+valueLabel(s,Math.abs(diff),s.differenceUnit))
+   }
+   return
+  }
   el(box,'strong','',r.name)
   el(box,'span','',(s.at?s.at+' · ':'')+valueLabel(s,r.level))
   if(temporal){
@@ -2002,7 +2053,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   el(edit,'span','',description)
   named(edit,editing?'完成调整':'调整视图、列和排列顺序')
   edit.setAttribute('aria-expanded',String(editing))
-  const period=namedViews&&d.record&&data.exploration?.through&&data.asOf&&!data.asOf.includes(' · npm ')
+  const period=packageWindow||namedViews&&d.record&&data.exploration?.through&&data.asOf&&!data.asOf.includes(' · npm ')
   if(period)el(controls,'span','source-period',data.asOf)
   if(original){
    if(sharedClock||requested&&native&&sharedDate)dateTools(d,true)

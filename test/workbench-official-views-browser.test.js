@@ -785,7 +785,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const check=async()=>{
         expect(await f.locator('.market-table-wrap').isVisible()).toBe(false)
         expect(await f.locator('.terminal-table-pagination:visible').count()).toBe(0)
-        expect(await host.locator('.instrument-time').textContent()).toBe(data.asOf)
+        const period=data.columns?.[0]==='包名'?'.controls .source-period':'.instrument-time'
+        expect(await host.locator(period).textContent()).toBe(data.asOf)
         expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
       }
       await check()
@@ -1284,6 +1285,12 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         })
         await control('cover-prev').waitFor({state:'visible'})
         expect((await visible()).length).toBeGreaterThanOrEqual(2)
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.height)).toBeGreaterThan(330)
+        const requested=await page.evaluate(()=>window.latestReadingSize.height)
+        await page.setViewportSize({width:288,height:requested})
+        await expect.poll(visible).toEqual(rows.map(r=>r[0]))
+        await page.setViewportSize({width:288,height:330})
+        await control('cover-prev').waitFor({state:'visible'})
         const before=await view()
         for(const [button,i]of [['cover-next',rows.length-1],['cover-prev',0]]){
           for(let j=0;j<rows.length&&await control(button).getAttribute('aria-disabled')!=='true';j++)await control(button).click()
@@ -1526,7 +1533,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await control('date').inputValue()).toBe(String(i))
         const heading=host.locator('.yg-heading')
         if(!i)expect(await heading.textContent()).toContain('基期，不计算同比')
-        else expect(num(await heading.locator('b').innerText())).toBeCloseTo(gaps[i],4)
+        else {
+          const displayed=await heading.locator('b').innerText()
+          expect(num(displayed)).toBeCloseTo(gaps[i],4)
+          expect(await control('growth-year-'+year).locator('.yg-value').innerText()).toBe(displayed)
+        }
         for(const [j,s] of series.entries()){
           const row=control('growth-firm-'+j)
           const values=await row.evaluate(n=>[...n.children].map(c=>c.textContent))
@@ -3687,6 +3698,19 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       await verify(result,async f=>{
         const toggles=f.locator('.switches .mode')
+        if(view.id==='npm-downloads'){
+          expect(await f.locator('.source-period').innerText()).toBe(result.data.asOf)
+          const packages=[...result.data.rows].sort((a,b)=>b[1]-a[1])
+          const bars=f.locator('.row-list-bars .row:not(.labels)')
+          for(const i of [0,2,1,4]){
+            await bars.nth(i).click()
+            const info=f.locator('.package-facts')
+            expect(await info.locator('.pkg-fact').count()).toBe(3)
+            expect(await info.innerText()).toContain(packages[i][0])
+            expect(await info.innerText()).toContain(Math.abs(packages[i][1]-packages[i===0?1:i-1][1]).toLocaleString('zh-CN'))
+            expect(await info.innerText()).not.toContain('统计开始')
+          }
+        }
         expect(await toggles.allTextContents()).toEqual(labels)
         for(const i of [1,2,0]){
           await toggles.nth(i).click()

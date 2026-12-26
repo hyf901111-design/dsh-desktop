@@ -649,6 +649,15 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
                 if (receipt) height+=Number(receipt.dataset.natural)||receipt.getBoundingClientRect().height;
                 height+=sample.reduce((h,row)=>h+row.getBoundingClientRect().height,0)-list.getBoundingClientRect().height;
               }
+              const cumulative=element.shadowRoot?.querySelector('.cov-list[data-fit-rows]');
+              if(cumulative && cumulative.closest('.band')?.childElementCount===1){
+                // Auto-fit to whole records, not the subset that happened
+                // to fit in the previous iframe. Manual resizing still
+                // uses the scrollable list and keyboard/pointer pager.
+                const sample=Array.from(cumulative.children).slice(0,Number(cumulative.dataset.fitRows));
+                const wanted=sample.reduce((h,row)=>h+row.getBoundingClientRect().height,0);
+                height+=Math.min(520,Math.ceil(wanted))-cumulative.getBoundingClientRect().height;
+              }
               const grid=element.shadowRoot?.querySelector('.move-grid[data-fit-rows]');
               if(grid){
                 const shown=Array.from(grid.children).slice(0,1 + Number(grid.dataset.fitRows));
