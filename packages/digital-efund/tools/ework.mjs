@@ -153,6 +153,7 @@ export class EWork {
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
     if (path === im + '/directory') {
       headers['x-ework-digital-office'] = '1'
+      headers['x-ework-digital-library'] = '1'
       if (venue !== 'office') headers['x-ework-digital-venue'] = venue
     }
     if (requestId) headers['x-ework-request-id'] = requestId

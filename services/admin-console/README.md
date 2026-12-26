@@ -73,9 +73,9 @@ npm run admin
 
 #### 场景接入
 
-共享账号 D1 只需迁移 `0041_digital_office.sql`。同一办公区内，数字富凯（`office`）是顶层配置，其他场景保存在 `areas[].scenes[venue]`。缺少的场景按跟随名单、自动排座处理。各场景共享办公区修订号，管理端每次只提交当前场景。后端保留未编辑的场景，拒绝过期修订和跨场景位置。独立名单不随办公室名单增减而变化。
+共享账号 D1 依次使用 `0041_digital_office.sql`、`0042_digital_office_presence.sql` 和 `0043_digital_office_library.sql`。已有 0042 的库只需执行 0043，迁移仅扩展场景取值并原样保留在场信息。同一办公区内，数字富凯（`office`）是顶层配置，其他场景保存在 `areas[].scenes[venue]`。缺少的场景按跟随名单、自动排座处理。各场景共享办公区修订号，管理端每次只提交当前场景。后端保留未编辑的场景，拒绝过期修订和跨场景位置。独立名单不随办公室名单增减而变化。
 
-管理台 `POST /api/digital-office` 的 `venue` 支持 `office`、`mcdonalds` 和 `theater`，默认 `office`。只有数字富凯可以新建、改名和启用办公区。客户端通过 `GET /v1/messaging/directory` 发送 `x-ework-digital-office: 1` 和可选的 `x-ework-digital-venue`。未带场景名时读取数字富凯。普通通讯录不接收座位数据。客户端需要配套版本才会按场景请求，不向旧客户端强制下发。
+管理台 `POST /api/digital-office` 的 `venue` 支持 `office`、`mcdonalds`、`theater` 和 `library`，默认 `office`。只有数字富凯可以新建、改名和启用办公区。客户端通过 `GET /v1/messaging/directory` 发送 `x-ework-digital-office: 1` 和可选的 `x-ework-digital-venue`。支持图书馆的客户端同时发送 `x-ework-digital-library: 1`。未带场景名时读取数字富凯。图书馆有两张六人阅览桌和六个窗边座位，每层最多 17 位分身。借阅文件由本机知识库核验共享权限，排座不授予文件访问权。普通通讯录不接收座位数据。客户端需要配套版本才会按场景请求，不向旧客户端强制下发。
 
 增加新场景时，在 `packages/digital-efund/tools/seating.mjs` 登记与场景首页一致的名称、版本化布局、可选位置和默认位置。前端用真实场景位置投影顶视图，复用 SeatMap、名单和编辑器。同步扩展客户端场景选择与座位测试。座位 ID 和默认顺序必须与三维场景一致，保留位不可选。改变现有 ID 时需兼容已保存的座位。
 
