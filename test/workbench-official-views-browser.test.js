@@ -4210,7 +4210,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const origin=parseFloat(getComputedStyle(track,'::before').left)
           const ticks=[...grid.querySelectorAll('.move-ruler span')].map(e=>e.getBoundingClientRect())
           const bars=[...grid.querySelectorAll('.move-track i')].map(e=>e.getBoundingClientRect())
-          return {fraction:origin/bar.width,origin:origin+bar.left,label:ticks[1].x+ticks[1].width/2,
+          const price=[...grid.querySelectorAll('.move-heading .quote-now,.move-heading .quote-pair')]
+            .find(el=>el.getClientRects().length)
+          const text=document.createRange()
+          text.selectNodeContents(price)
+          const rects=[...text.getClientRects()]
+          return {priceLines:rects.length,spacing:bar.left-rects[0].right,
+            fraction:origin/bar.width,origin:origin+bar.left,label:ticks[1].x+ticks[1].width/2,
             left:bar.left,right:bar.right,bars:bars.map(b=>[b.left,b.right]),peak:Math.max(...bars.map(b=>b.width))/bar.width}
         })
         for (const w of (width>700?[width,611,488]:[width,313])){
@@ -4219,6 +4225,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           for (const base of [3,4]){
             await host.locator('[data-key="move-base-'+base+'"]').click()
             const s=await range()
+            expect(s.priceLines).toBe(1)
+            if(w>=480)expect(s.spacing).toBeGreaterThanOrEqual(17)
             expect(Math.abs(s.origin-s.label)).toBeLessThan(1)
             expect(s.fraction).toBeCloseTo(first?.fraction??s.fraction,3)
             if(edge!==null)expect(s.fraction).toBeCloseTo(edge,3)

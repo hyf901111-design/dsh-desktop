@@ -16,12 +16,13 @@ export const priceMoveStyle=`
 :is(.price-moves,.price-summary) .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
 :is(.price-moves,.price-summary) .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
 .price-summary span,.move-item b{color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
-.move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(142px,1.1fr) repeat(2,82px) minmax(76px,2.5fr) 76px}
+.move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(142px,1.1fr) 88px 94px minmax(76px,2.5fr) 76px}
 .move-line{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;column-gap:16px;padding:6px 7px;
  border-bottom:1px solid var(--rule);text-align:right;width:100%;max-width:none;border-radius:0}
 .move-heading{position:sticky;top:0;z-index:1;background:var(--paper);color:var(--muted);font-size:12px}
 .move-line .stock{display:flex;gap:2px 9px;flex-wrap:wrap;align-items:baseline;text-align:left}
 .move-line .quote-pair{display:none;white-space:nowrap}
+.move-heading .quote-now,.move-heading .quote-basis{white-space:nowrap}
 .move-item .stock strong{font-size:14px;font-weight:530}
 .move-item .ticker{color:var(--muted);font-size:11px;letter-spacing:.02em}
 .move-item{min-height:43px;font-size:14px}
@@ -29,6 +30,10 @@ export const priceMoveStyle=`
 .move-item[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
 .move-ruler{display:flex;justify-content:space-between;align-items:center;white-space:nowrap;position:relative;font-size:11px}
 .move-ruler{container:price-axis / inline-size}
+@container prices (min-width:449px){
+ .move-line .quote-pair,.move-line .quote-now{padding-inline-end:6px}
+ .move-heading .move-ruler::before{content:"";position:absolute;inset-block:0;inset-inline-start:-10px;border-inline-start:1px solid var(--rule)}
+}
 /* Align a midpoint cue with the bar track on wide, single-sided plots. */
 .move-tick{display:none}
 @container prices (min-width:740px){
