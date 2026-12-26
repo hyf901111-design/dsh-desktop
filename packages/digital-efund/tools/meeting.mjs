@@ -1,3 +1,4 @@
+import { mentions } from './address.mjs'
 import { randomUUID } from 'node:crypto'
 import {
   acceptancePlan,
@@ -34,7 +35,7 @@ export const canReport = (job) => job.mode !== 'meeting' || job.round === 'work'
 // is private to the affected seat. No names or work replies enter this field.
 export function objective(job) {
   return (
-    job.text +
+    (job.body ?? job.text) +
     (job.interventions ?? [])
       .filter((v) => v.text)
       .map((v) => '\n\n发起人补充 · 第' + (v.revision + 1) + '轮\n' + v.text)
@@ -42,7 +43,7 @@ export function objective(job) {
   )
 }
 
-export function revise(job, data) {
+export function revise(job, data, roster) {
   const revision = (job.interventions?.length ?? 0) + 1
   ensure(data.approveMeeting === true, '请确认将意见发给参会者。')
   ensure(data.revision === revision - 1, '会议已有新的补充，请核对后再发言。', 409)
@@ -69,6 +70,17 @@ export function revise(job, data) {
   }
   const affected = job.parts.filter((p) => changes.has(p.agent.id) && changes.get(p.agent.id) !== p.brief)
   ensure(text.trim() || affected.length, '请补充意见或修改分工。')
+  let participants = job.parts
+  if (job.source && text.trim()) {
+    const { ids, error } = mentions(text, roster)
+    ensure(!error,error)
+    if (ids.length) {
+      ensure(!roster.some(p=>p.mine && ids.includes(p.id)), '私下委派请在广播中 @ 自己，原指令不会发到会议。')
+      participants = job.parts.filter(p=>ids.includes(p.agent.id))
+      ensure(participants.length === ids.length, '只能 @ 本轮参会者。')
+      ensure(affected.every(p=>ids.includes(p.agent.id)), '本次仅能调整 @ 成员的分工。')
+    }
+  }
   const amendment = {
     id: data.request,
     revision,
@@ -100,8 +112,9 @@ export function revise(job, data) {
   })
   Object.assign(job, {
     interventions,
-    round: 'discussion',
-    auto: job.autoReport,
+    round: participants.length === 1 ? 'work' : 'discussion',
+    auto: participants.length > 1 && job.autoReport,
+    subset: job.subset || participants.length !== parts.length,
     writing: false,
     summary: undefined,
     summaryCount: undefined,
@@ -112,7 +125,7 @@ export function revise(job, data) {
     minutesError: undefined,
     assignedAt: undefined,
     resumeAt: 0,
-    parts: parts.map((p) => ({
+    parts: participants.map((p) => ({
       id: randomUUID(),
       agent: p.agent,
       brief: changes.get(p.agent.id) ?? p.brief,
@@ -233,7 +246,13 @@ function checks(job, purpose = 'report', notice = currentNotice(job)) {
 }
 
 export function messageFor(job, part) {
-  const task = objective(job)
+  if (job.intent === 'delegate' && !part.agent.mine) {
+    ensure(job.help && part.agent.id === job.helper?.id && part.consultation, '未授权协作，未转发委派内容。',403)
+    return part.consultation
+  }
+  let task = objective(job)
+  if (job.context && task.length + job.context.length < 7200)
+    task += '\n\n相关的上一条办公室广播（仅供参考）\n' + job.context
   const window = job.mode !== 'same' && eventWindow(job)
   const costOnly =
     window &&

@@ -4,12 +4,7 @@ import { homeDesks, meetingPlaces } from './layout'
 export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance }
 // Names are locked to the display name. Two owners can still share one.
 // Keep the label stable while the member list is filtered or reordered.
-export function memberName(person: Identity, people: Identity[]) {
-  const matches = people.filter(p => p.name === person.name)
-  if (matches.length < 2) return person.name
-  const ordinal = matches.map(p => p.id).sort().indexOf(person.id) + 1
-  return person.name + (person.mine ? '（我）' : '（同名 ' + ordinal + '）')
-}
+export { memberName } from '../tools/address.mjs'
 // Every visible participant has a distinct desk to return to.
 export const capacity = Math.min(homeDesks.length, meetingPlaces.length)
 // The offline rehearsal has its own 12 scripted parts. Never invent extra

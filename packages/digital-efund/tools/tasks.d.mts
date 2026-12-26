@@ -3,7 +3,7 @@ import type { EWork } from './ework.mjs'
 type SavedPart = { agent:{id:string; name:string}; answeredAt?:number }
 export type SavedOfficeJob = {
   job:{
-    id:string; officeSession:string; version?:string; offered?:boolean; text:string; target:string; source?:string
+    id:string; officeSession:string; version?:string; offered?:boolean; text:string; target:string; source?:string; intent?:string
     created:number; assignedAt?:number; reportedAt?:number; interventions?:{at:number}[]
     parts:SavedPart[]; discussion?:SavedPart[]
   }

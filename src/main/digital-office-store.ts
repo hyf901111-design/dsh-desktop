@@ -74,7 +74,7 @@ export class DigitalOfficeStore {
     const {version:_, offered:_offered, ...value} = job
     const id = job.officeSession
     const team = job.target === '*'
-    const title = team ? job.text.replace(/\s+/g,' ').trim().slice(0,48)
+    const title = job.intent === 'delegate' ? '给我的分身的任务' : team ? job.text.replace(/\s+/g,' ').trim().slice(0,48)
       : '与' + job.parts[0]!.agent.name + '的对话'
     const when = Math.max(job.created,job.assignedAt ?? 0,job.reportedAt ?? 0,job.interventions?.at(-1)?.at ?? 0,
       ...[...job.parts,...(job.discussion ?? [])].map(part=>part.answeredAt ?? 0))

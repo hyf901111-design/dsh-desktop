@@ -164,6 +164,7 @@ type OfficeJob = {
   interventions?: { at: number }[]
   discussion?: { answeredAt?: number }[]
   target: string
+  intent?: string
   text: string
   round?: string
   writing?: boolean
@@ -232,7 +233,7 @@ export class OfficeSessions {
     if (!drafts && !tasks.length) return this.saved.get(id)
     const team = tasks.find(job => job.target === '*')
     const peer = tasks[0]?.parts[0]?.agent
-    const title = team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
+    const title = team?.intent === 'delegate' ? '给我的分身的任务' : team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
       (peer ? '与' + peer.name + '的对话' : '新会话')
     const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
     const status = active ? '进行中' : tasks.some(job=>job.paused) ? '可继续' : drafts?.hasDraft ? '草稿' : undefined

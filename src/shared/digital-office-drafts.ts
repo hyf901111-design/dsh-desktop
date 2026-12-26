@@ -93,7 +93,7 @@ export class OfficeDrafts {
     if (target === '*') {
       // A matching message with a different audience is a different draft.
       const ids = job.subset && Array.isArray(job.parts) ? job.parts.map((p: { agent: { id: string } }) => p.agent.id) : undefined
-      if (JSON.stringify(ids) !== JSON.stringify(this.group)) return
+      if ((!job.source || this.group) && JSON.stringify(ids) !== JSON.stringify(this.group)) return
       this.group = undefined
     }
     this.texts.delete(target)

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { busyWith, interpretDecision, route } from './routing.mjs'
+import { mentions } from './address.mjs'
 import { readAppearance } from './appearance.mjs'
 import { Notice, ensure } from './ework.mjs'
 import {
@@ -21,7 +23,7 @@ const detail = (e) => (e instanceof Notice ? e.message : '未能取得有效响�
 const active = (part) => ['queued', 'sending', 'waiting'].includes(part.status)
 const fingerprint = (a) => JSON.stringify([a.id, a.name, a.owner, a.character, a.mine])
 function publicPart(
-  { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred },
+  { id, agent, brief, status, answer, answeredAt, arrival, error, ownerReply, deferred, consultation },
   plan,
 ) {
   const calculationNote = contributionIssue(plan, answer)
@@ -35,6 +37,7 @@ function publicPart(
     arrival,
     error,
     ownerReply,
+    consultation,
     deferred,
     calculationNote,
   }
@@ -66,7 +69,7 @@ function readyToSkip(job, part) {
   return !!since && prior?.status === 'waiting' && Date.now() - Math.max(prior.since, since) >= 15000
 }
 function mayAdvance(job) {
-  if (job.paused) return false
+  if (job.paused || job.intent === 'delegate') return false
   if (job.stopped || job.target !== '*' || job.writing || job.summary || job.round === 'minutes') return false
   const waiting = job.parts.filter(active)
   return waiting.length > 0 && waiting.every((p) => readyToSkip(job, p)) && job.parts.some(answered)
@@ -105,6 +108,12 @@ function view(job) {
     id,
     ...(job.officeSession ? { officeSession: job.officeSession } : {}),
     target,
+    source: job.source,
+    intent: job.intent,
+    audience: job.audience,
+    helper: job.helper,
+    help: job.help,
+    held: job.held,
     text,
     created,
     mode,
@@ -251,6 +260,7 @@ export class Office {
   }
   present(job) {
     const item = view(job)
+    if (item.helper) item.helper = this.styled(item.helper)
     for (const turn of [item, ...(item.past ?? [])])
       for (const part of [...turn.parts, ...(turn.discussion ?? [])]) part.agent = this.styled(part.agent)
     return item
@@ -307,7 +317,7 @@ export class Office {
         })
     await this.reloading
   }
-  draft({ text, target, mode, version, auto, members, officeSession }) {
+  draft({ text, target, mode, version, auto, members, officeSession, source }) {
     ensure(officeSession === undefined || (typeof officeSession === 'string' &&
       /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(officeSession)), '应用会话标识无效。')
     ensure(!this.closed && version === this.version, '成员已变化，请刷新后重新选择。', 409)
@@ -315,8 +325,18 @@ export class Office {
     // A narrower audience is resolved against this snapshot, never against
     // names or agent data supplied by a renderer. Invalid lists must fail closed.
     const roster = this.directory.agents
-    let selected
-    if (members !== undefined) {
+    const team = target === '*'
+    let selected, routing
+    if (team && source !== undefined) {
+      routing = route({roster, jobs:this.jobs, text, mode, source, officeSession, members})
+      mode = routing.mode
+    } else if (source !== undefined) {
+      ensure(source === 'direct' && !team && members === undefined && roster.some(a => a.id === target && !a.mine),
+        '委派自己的分身，请在广播中 @ 自己。')
+      const mention = mentions(text,roster)
+      ensure(!mention.error && (!mention.ids.length || (mention.ids.length === 1 && mention.ids[0] === target)),
+        '请在广播里 @ 对应的分身，避免私聊误发。')
+    } else if (members !== undefined) {
       ensure(
         target === '*' && Array.isArray(members) && members.length >= 2 && members.length <= roster.length,
         '请选择至少两位协作成员。',
@@ -327,22 +347,28 @@ export class Office {
         '请核对协作成员。',
       )
     }
-    const agents = roster.filter((a) => (target === '*' ? !selected || selected.has(a.id) : a.id === target))
+    const agents = routing?.agents ?? roster.filter((a) => (target === '*' ? !selected || selected.has(a.id) : a.id === target))
     ensure(!selected || agents.length === selected.size, '成员已变化，请重新选择。', 409)
-    ensure(agents.length, '没有可以接收消息的主智能体。')
-    const team = target === '*',
-      split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
+    ensure(agents.length || routing?.intent === 'notice', '没有可以接收消息的主智能体。')
+    const split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
       meeting = split && mode === 'meeting'
     ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')
-    const briefs = split ? briefsFor(text, agents.length, undefined, agents) : []
+    const briefs = split ? briefsFor(routing?.body ?? text, agents.length, undefined, agents) : []
     const job = {
       id: randomUUID(),
       created: Date.now(),
       officeSession,
       text: text.trim(),
       target,
-      subset: team && agents.length < roster.length,
-      mode: meeting ? 'meeting' : split ? 'split' : 'same',
+      source,
+      intent: routing?.intent,
+      audience: routing?.audience,
+      body: routing?.body,
+      context: routing?.context,
+      helper: routing?.helper,
+      help: routing?.suggestHelp,
+      subset: routing ? routing.intent === 'mention' : team && agents.length < roster.length,
+      mode: routing?.intent === 'notice' ? 'notice' : meeting ? 'meeting' : split ? 'split' : 'same',
       round: meeting ? 'discussion' : undefined,
       auto: team && agents.length > 1 && auto === true,
       version,
@@ -370,7 +396,7 @@ export class Office {
   }
   async suggest(id) {
     const plan = this.preview(id)
-    ensure(plan.mode !== 'same' && !this.planning, '请稍后再试。', 409)
+    ensure(['split','meeting'].includes(plan.mode) && !this.planning, '请稍后再试。', 409)
     this.planning = true
     try {
       // The planner receives the request and count only. Neither staff names
@@ -469,7 +495,7 @@ export class Office {
         const edits = data.briefs
         if (edits !== undefined) {
           ensure(
-            plan.mode !== 'same' &&
+            ['split','meeting'].includes(plan.mode) &&
               Array.isArray(edits) &&
               edits.length === plan.parts.length &&
               edits.every(
@@ -519,6 +545,12 @@ export class Office {
         if (edits) plan.parts.forEach((p, i) => (p.brief = edits[i].text.trim()))
         if (typeof data.auto === 'boolean')
           plan.auto = plan.target === '*' && plan.parts.length > 1 && data.auto
+        if (plan.intent === 'delegate') {
+          // A suggestion only becomes permission on the specific confirmed
+          // preview. No generated text can add a recipient or enable sharing.
+          plan.help = !!plan.helper && data.allowHelp === true
+          if (!plan.help) plan.helper = undefined
+        }
         plan.autoReport = plan.auto
         plan.created = Date.now()
         this.changed(plan,'message')
@@ -578,7 +610,7 @@ export class Office {
         // roll back the new turn if it could not be committed locally.
         const previous = { ...job, past:job.past?.slice() }
         const progress = job.parts.map(p => ({status:p.status, superseded:p.superseded}))
-        revise(job, data)
+        revise(job, data, this.directory.agents)
         try { this.changed(job,'amendment') }
         catch (error) {
           for (const key of Object.keys(job)) if (!(key in previous)) delete job[key]
@@ -637,6 +669,7 @@ export class Office {
         // Already accepted messages are never retracted or re-sent.
         if (
           job.paused || inDiscussion(job) ||
+          (job.intent === 'delegate' && (job.writing || job.parts.some(active))) ||
           (job.mode === 'meeting' && (job.writing || job.parts.some(active))) ||
           job.parts.some((p) => p.status === 'queued' || (p.status === 'sending' && !p.committed))
         ) {
@@ -646,11 +679,11 @@ export class Office {
           job.writing = false
           // A stopped meeting no longer occupies a seat in a new task. Keep
           // the original reply IDs under observation without resending.
-          if (job.mode === 'meeting')
+          if (job.mode === 'meeting' || job.intent === 'delegate')
             for (const turn of rounds(job))
               for (const p of turn.parts) if (p.status === 'waiting') p.status = 'closed'
           for (const p of job.parts) {
-            if (p.status === 'queued' || (p.status === 'sending' && !p.committed)) {
+            if (p.status === 'queued' || (p.status === 'sending' && (!p.committed || (job.intent === 'delegate' && p.agent.mine)))) {
               p.status = 'stopped'
               p.error = ''
             }
@@ -722,6 +755,7 @@ export class Office {
             canReport(job) &&
             !job.paused &&
             job.target === '*' &&
+            (job.intent !== 'delegate' || !!job.parts[1]?.answer) &&
             !job.writing &&
             !job.parts.some(active) &&
             job.parts.some((p) => p.answer),
@@ -815,7 +849,27 @@ export class Office {
                 ])
         part.committed = true
         this.changed(job)
-        part.answer = await this.link.complete(text, history, 'answer', part.id)
+        if (job.intent === 'delegate') {
+          const input = JSON.stringify({ instruction:job.body, allowQuestion:!!job.help })
+          // Only the current instruction is eligible for rephrasing. No
+          // contacts, private threads or tools go to this turn.
+          const result = await this.link.complete(input, [], 'delegate', part.id)
+          if (this.closed || this.expired || job.stopped || part.status !== 'sending') return
+          const decision = interpretDecision(result,job)
+          part.answer = decision.answer
+          job.held = decision.held
+          if (decision.question) {
+            const helper = job.helper
+            if (job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
+                || this.jobs.some(j => busyWith(j,helper.id))) {
+              job.held = '协作者忙碌或名单已变化，未发出问题。'
+            } else {
+              job.parts.push({id:randomUUID(), agent:helper, status:'queued', brief:'',
+                consultation:decision.question})
+              job.auto = job.autoReport = true
+            }
+          }
+        } else part.answer = await this.link.complete(text, history, 'answer', part.id)
         part.status = 'answered'
         part.answeredAt = Date.now()
         part.arrival = ++this.arrival
@@ -1009,6 +1063,7 @@ export class Office {
       return
     if (job.round === 'discussion') return void this.conclude(job)
     if (!canReport(job) || !job.auto) return
+    if (job.intent === 'delegate' && !job.parts[1]?.answer) return
     if (job.parts.some((p) => p.answer)) void this.summarize(job)
   }
   async conclude(job) {
@@ -1056,15 +1111,17 @@ export class Office {
     try {
       const answers = delivered(job).map((p) => [p, p.answer])
       const editing = job.summary && job.warnings?.length && job.summaryCount === answers.length
-      const input = editing ? revisionInput(job, lastLimit(job)) : reportInput(job)
-      const report = await this.link.complete(JSON.stringify(input), [], editing ? 'edit' : 'summary')
+      const delegated = job.intent === 'delegate'
+      const input = delegated ? {instruction:job.body, question:job.parts[1]?.consultation,
+        answer:job.parts[1]?.answer?.slice(0,4000)} : editing ? revisionInput(job, lastLimit(job)) : reportInput(job)
+      const report = await this.link.complete(JSON.stringify(input), [], delegated ? 'resolve' : editing ? 'edit' : 'summary')
       if (
         !this.closed &&
         !job.stopped &&
         job.parts === generation &&
         answers.every(([p, answer]) => p.answer === answer)
       ) {
-        const checked = review(job, report, editing)
+        const checked = delegated ? {summary:report,warnings:[]} : review(job, report, editing)
         job.summary = checked.summary
         job.warnings = checked.warnings
         job.reviewId = job.warnings.length ? randomUUID() : undefined

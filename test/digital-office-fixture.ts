@@ -14,6 +14,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
   const inference: {role: string; content: string}[][] = []
   const pending: (() => void)[] = []
   let delay = false
+  const completions:string[] = []
   const people = ['小岚', '翎风', '阿树'].map((name, i) => ({
     name: peers[i]?.owner ?? name,
     id: 'u' + i,
@@ -100,7 +101,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
       const input = messages.at(-1).content as string
       hosted.push(input)
       const plan = input.startsWith('{"task"') ? JSON.parse(input) : null
-      const content = plan?.proposals ? '确认讨论要点' : plan ? '本轮协作成果' : '已收到，请继续。'
+      const content = completions.shift() ?? (plan?.proposals ? '确认讨论要点' : plan ? '本轮协作成果' : '已收到，请继续。')
       return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
     },
   }
@@ -110,6 +111,7 @@ export function officeFixture(peers: { name: string; owner: string }[] = [], loc
     people,
     delivered,
     hosted,
+    completions,
     inference,
     routes,
     history,
