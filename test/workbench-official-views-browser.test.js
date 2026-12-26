@@ -952,6 +952,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const method=f.locator('[data-component-body] [data-reading-method]')
         expect(await method.isVisible()).toBe(false)
         expect(await summary.textContent()).toBe('分析与口径')
+        const chrome=await summary.evaluate(n=>{
+          const body=n.closest('[data-component-body]'),box=n.closest('details')
+          return [getComputedStyle(box).borderTopWidth,getComputedStyle(box).marginTop,
+            getComputedStyle(body).marginBottom,n.getBoundingClientRect().height]
+        })
+        expect(chrome.slice(0,3)).toEqual(['0px','0px','0px'])
+        expect(chrome[3]).toBeGreaterThanOrEqual(26)
+        expect(chrome[3]).toBeLessThanOrEqual(30)
         await summary.focus()
         await page.keyboard.press('Enter')
         expect(await method.isVisible()).toBe(true)
@@ -989,8 +997,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const {data}=readTemplateModel(artifact)
       expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
       await verify({data,output:JSON.stringify(artifact)},async(f,model,width,page)=>{
-        const calendar=f.locator('[data-dated-reader="trading-calendar"]')
-        if(await calendar.count())await calendar.locator('[role=tab]').last().click()
+        const reader=f.locator('[data-dated-reader="trading-calendar"],[data-dated-reader="daily-quotes"]')
+        if(await reader.count())await reader.locator('[role=tab]').last().click()
         const raw=f.locator('[data-reading-composition] [data-key="original"]')
         if(await raw.count())await raw.click()
         const pane=f.locator('.market-table-wrap')

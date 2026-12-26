@@ -585,6 +585,20 @@ export function refineComponentReadingFooter(html){
   const tableStyles=`<style data-table-reader>
    @layer ework-workbench{
     body[data-sherlock-market="table"]>.market-footer[data-method-grouped]{display:none!important}
+    /* The ranked rows already end with a rule. A second rule and the
+       original chart caption margins separate the method from its table. */
+    body[data-sherlock-market="table"]:is([data-reading-active],[data-period-view]):has(>.market-footer[data-method-grouped])>[data-component-body]{
+      margin:3px 0 0!important
+    }
+    body[data-sherlock-market="table"]:is([data-reading-active],[data-period-view])>[data-component-body]>details:has([data-reading-method]){
+      margin:0!important;padding:0!important
+    }
+    body[data-sherlock-market="table"][data-reading-active]>[data-component-body]>details:has([data-reading-method]){
+      border-top:0!important
+    }
+    body[data-sherlock-market="table"]:is([data-reading-active],[data-period-view])>[data-component-body]>details:has([data-reading-method])>summary{
+      font-size:12px!important;padding:3px 0!important;min-height:28px!important;gap:7px!important
+    }
     body details[data-component-narrative] [data-reading-method]{
       display:block;white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere;
       color:var(--sherlock-muted);margin-top:7px;padding-top:7px;border-top:1px solid var(--sherlock-border)

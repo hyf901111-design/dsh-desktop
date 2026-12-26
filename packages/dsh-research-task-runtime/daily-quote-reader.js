@@ -265,8 +265,9 @@ const style=`
  .caption span:last-child{font-weight:540;color:var(--sherlock-text);margin-inline-start:auto;white-space:pre}
  .plot{display:flex;height:clamp(54px,12cqi,88px);margin:5px 0 3px;border-bottom:1px solid var(--rule)}
  .plot button{flex:1;display:flex;align-items:flex-end;justify-content:center;border-radius:0;height:100%;padding:0}
- .volume{width:68%;max-width:36px;background:color-mix(in srgb,var(--ink) 42%,transparent);border-radius:2px 2px 0 0}
- .plot :is([aria-pressed=true],:hover) .volume{background:var(--ink)}
+ .volume{width:68%;max-width:36px;background:color-mix(in srgb,var(--ink) 74%,var(--bg));border-radius:2px 2px 0 0}
+ .plot :is([aria-pressed=true],:hover) .volume{background:color-mix(in srgb,var(--ink) 60%,var(--sherlock-text))}
+ .plot [aria-pressed=true]{box-shadow:0 2px 0 -0.2px var(--sherlock-text)}
  @container detail (max-width:465px){
   .fields{display:none}
   .quote{grid-template-columns:minmax(0,.82fr) minmax(0,1fr) minmax(0,1.45fr);padding:9px 6px;gap:6px}
