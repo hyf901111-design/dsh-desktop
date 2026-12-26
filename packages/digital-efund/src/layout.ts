@@ -1,3 +1,5 @@
+import { automaticDesks } from '../tools/seating.mjs'
+
 // All coordinates are metres. Forward is local +Z for both a chair and its occupant.
 export type Point = { x: number; z: number }
 export type Activity = 'work' | 'meeting' | 'present' | 'coffee' | 'read' | 'call' | 'printer' | 'welcome' | 'visit'
@@ -102,9 +104,9 @@ add('welcome', 'reception', -6.516, 2.358, -0.61)
 export const byId = new Map(places.map((p) => [p.id, p]))
 // Leave gaps within every row. Preserve each existing agent's desk as
 // the team grows, then fill the rear row, the window and the aisle seats.
-export const homeDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map((i) => {
-  const desk = desks[i]
-  if (!desk) throw Error('缺少对应工位 ' + i)
+export const homeDesks = automaticDesks.map((id) => {
+  const desk = byId.get(id)
+  if (!desk) throw Error('缺少对应工位 ' + id)
   return desk
 })
 const morning: Record<number, string> = { 1: 'm1', 2: 'latte', 4: 'armchair', 6: 'm2' }

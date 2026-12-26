@@ -267,10 +267,11 @@ export class Office {
     return item
   }
   snapshot() {
-    const { organization, me } = this.directory
+    const { organization, me, area } = this.directory
     const agents = this.directory.agents.map((a) => this.styled(a))
     return {
       organization,
+      ...(area && { area }),
       me,
       agents,
       version: this.version,
@@ -291,8 +292,8 @@ export class Office {
             '易方达组织已切换，请重新登录。',
             401,
           )
-          const renamed = this.directory.aliases !== directory.aliases
-          if (renamed || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
+          const renamed = this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id
+          if (renamed || this.directory.area?.name !== directory.area?.name || JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
             // A wardrobe change must not invalidate recipients, private
             // drafts or an approved send. Identity changes still do.
             if (renamed || directory.agents.length !== this.directory.agents.length ||

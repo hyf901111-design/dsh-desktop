@@ -1,0 +1,159 @@
+// Exercise both production handlers against one throwaway D1. Never use a
+// real credential, send messages, call a model or contact the live service.
+import assert from 'node:assert/strict'
+import {readFile, readdir} from 'node:fs/promises'
+import {build} from 'esbuild'
+import {Miniflare, convertV4MiniflareOptions} from 'miniflare'
+import {hash, passwordHash} from '../services/accounts/auth.js'
+import {EWork, scope} from '../packages/digital-efund/tools/ework.mjs'
+import {Office} from '../packages/digital-efund/tools/tasks.mjs'
+import {arrange, deskIds, floorCapacity} from '../packages/digital-efund/tools/seating.mjs'
+
+const origin = 'https://admin.test'
+const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+  import admin from './services/admin-console/worker.mjs'
+  import messaging from './services/messaging/worker.js'
+  export default {fetch(req,env,ctx) {
+    if (new URL(req.url).origin === env.ADMIN_ORIGIN) return admin.fetch(req,env,ctx)
+    return messaging.fetch(req,{...env,HOSTED_GROUP_AI:{}},ctx)
+  }}
+`},bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
+const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
+  modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],
+  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},
+  d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS'],
+  outboundService(){throw Error('Unexpected external request')}
+}]}))
+try {
+  const db = await mf.getD1Database('ACCOUNTS_DB')
+  const dir = 'services/accounts/migrations/'
+  const apply = async file => db.exec((await readFile(dir+file,'utf8')).replace(/^--.*$/gm,'').replaceAll('\n',' '))
+  for (const file of (await readdir(dir)).sort()) {
+    const n = parseInt(file,10)
+    if (n <= 4 || (n >= 10 && n <= 37 && n !== 18)) await apply(file)
+  }
+  const run = (sql,...params) => db.prepare(sql).bind(...params).run()
+  await run('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,unixepoch())',
+    crypto.randomUUID(),'admin',passwordHash('synthetic-admin-password'))
+  let csrf, cookie
+  const call = async (path = '/api/digital-office',data,token = csrf) => {
+    const response = await mf.dispatchFetch(origin+path,{method:data?'POST':'GET',headers:{
+      'cf-connecting-ip':'192.0.2.15',...(data && {origin,'content-type':'application/json'}),
+      ...(cookie && {cookie}),...(token && {'x-admin-csrf':token})},body:data && JSON.stringify(data)})
+    if (response.headers.has('set-cookie')) cookie=response.headers.get('set-cookie').split(';')[0]
+    return {status:response.status,data:await response.json()}
+  }
+  const expect = async (promise,status=200) => {
+    const result = await promise
+    assert.equal(result.status,status,JSON.stringify(result.data).slice(0,450))
+    return result.data
+  }
+  await expect(call(),401)
+  csrf = (await expect(call('/api/auth/login',{username:'admin',password:'synthetic-admin-password'}))).csrf
+  await expect(call(undefined,{},'bad'),403)
+  await expect(call(),503)
+  await apply('0041_digital_office.sql')
+  await expect(call(),409)
+  await run("INSERT INTO yigoutong_organizations VALUES('ef','易方达',1,1),('other','同业',1,1)")
+  await run("INSERT INTO invites(hash,expires_at,max_uses) VALUES('fake',unixepoch()+3600,100)")
+  const tokens = new Map()
+  for (let i=0;i<24;i++) {
+    const id='u'+i, token=String(i+10).repeat(32)
+    tokens.set(id,token)
+    await run(`INSERT INTO users(id,username,display_name,password_hash,created_at,invite_hash,disabled)
+      VALUES(?,?,?,'secret-password',unixepoch(),'fake',?)`,id,'account'+i,i<3?'同名':'用户'+i,Number(i===22))
+    await run('INSERT INTO sessions VALUES(?,?,unixepoch()+3600)',hash(token),id)
+    await run('INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES(?,?,1)',i===23?'other':'ef',id)
+    if (i!==21) await run("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)",id,
+      JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20}))
+  }
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
+  const transport = id => (url,init) => {
+    assert.equal(init.method,'GET')
+    assert.ok(url.includes('/v1/messaging/'))
+    const headers = new Headers(init.headers)
+    headers.set('authorization','Bearer '+tokens.get(id))
+    return mf.dispatchFetch(url,{method:'GET',headers})
+  }
+  const read = async (id,office=true) => {
+    const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
+    assert.equal(r.status,200)
+    return r.json()
+  }
+  const initial = await expect(call())
+  assert.equal(initial.revision,0)
+  assert.equal(initial.members.length,23)
+  assert.equal(initial.members.filter(m=>m.available).length,20)
+  assert.doesNotMatch(JSON.stringify(initial),/private-persona|secret-password|原始名字|account23/)
+  const wire = await read('u0')
+  assert.equal(wire.digitalOffice.seats.length,20)
+  assert.equal(wire.digitalOffice.seats.filter(s=>s.floor===1).length,floorCapacity)
+  assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
+  assert.equal((await read('u23')).digitalOffice,undefined)
+  const member = i=>initial.members.find(m=>m.id==='u'+i).membershipId
+  const pin = (i,deskId,floor=1) => ({memberId:member(i),deskId,floor})
+  const main = initial.areas[0]
+  const moved=arrange({...main,seats:[pin(0,'director')]},initial.members.toReversed())
+  for (const s of wire.digitalOffice.seats.filter(s=>s.userId!=='u0')) {
+    const after=moved.find(row=>row.userId===s.userId)
+    assert.equal(after.deskId,s.deskId)
+    assert.equal(after.floor,s.floor)
+  }
+  const save = (area, revision=0, overrides={}) => call(undefined,{area,revision,reason:'验证办公区',organizationId:'ef',
+    operationId:crypto.randomUUID(),activate:false,...overrides})
+  for (const invalid of [
+    {name:''},{layout:'v2'},{mode:'none'},{mode:'selected',members:[member(0),member(0)]},
+    {mode:'selected',members:['other']},{mode:'selected',members:[member(20)]},{mode:'selected',members:[member(21)]},
+    {seats:[null]},{seats:[pin(22,'d0')]},{seats:[pin(0,'d33')]},{seats:[pin(1,'d0',0)]},
+    {seats:[pin(0,'d1'),pin(1,'d1')]},{seats:[pin(0,'d1'),pin(0,'d0',2)]},
+    {mode:'selected',seats:[pin(1,'d0')]},{seats:deskIds.slice(0,18).map((id,i)=>pin(i,id))}
+  ]) await expect(save({...main,...invalid}),400)
+  await expect(save(main,0,{organizationId:'other'}),409)
+  await expect(save(main,0,{reason:''}),400)
+  const office = {...main,mode:'selected',members:[member(0),member(1),member(2)],
+    seats:[pin(0,'director'),pin(1,'d32'),pin(2,'d32',3)]}
+  const operationId=crypto.randomUUID()
+  await expect(save(office,0,{operationId}))
+  await expect(save(main,1,{operationId}),409)
+  await expect(save(main,0),409)
+  const link=new EWork(transport('u0'))
+  const engine=new Office(link,await link.attach('u0'))
+  const before=engine.snapshot()
+  assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d32',3]])
+  const plan=engine.draft({target:'*',text:'仅供本地验证',mode:'same',version:before.version}).plan
+  assert.deepEqual(plan.parts.map(p=>p.agent.id),['u0','u1','u2'])
+  const excluded = await new EWork(transport('u4')).attach('u4')
+  assert.equal(excluded.agents.some(a=>a.mine),false)
+  const restricted=await read('u0')
+  assert.equal(restricted.contactAssistants.length,2)
+
+  assert.doesNotMatch(JSON.stringify(restricted.digitalOffice),/membership|account|private|members|character/)
+  const ordinary=await read('u0',false)
+  assert.equal(ordinary.digitalOffice,undefined)
+  assert.ok(ordinary.contactAssistants.some(a=>a.ownerId==='u4'))
+  const bad={...restricted,digitalOffice:{...restricted.digitalOffice,seats:[{},{}]}}
+  assert.throws(()=>scope(bad,null,'u0'),/配置无效/)
+  await expect(save({...office,seats:[pin(1,'d3')]},1))
+  await engine.refresh()
+  assert.equal(engine.snapshot().version,before.version)
+  assert.equal(engine.snapshot().agents[1].deskId,'d3')
+  const backup = {...main,id:null,name:'备用',mode:'selected',members:[]}
+  const created=await expect(save(backup,2))
+  assert.equal((await read('u0')).digitalOffice.id,'main')
+  await expect(save({...backup,id:created.id},3,{activate:true}))
+  await assert.rejects(engine.command({action:'send',id:plan.id}),err=>err.status===409)
+  assert.deepEqual(engine.snapshot().agents,[])
+  assert.notEqual(engine.snapshot().version,before.version)
+  await engine.close()
+  const stored=await expect(call())
+  assert.equal(stored.areas.length,2)
+  assert.equal(stored.currentId,created.id)
+  await expect(save(office,4,{activate:true}))
+  await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u1'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('ef','u1',3)")
+  await run("UPDATE users SET disabled=1 WHERE id='u2'")
+  assert.deepEqual((await read('u0')).digitalOffice.seats,[{userId:'u0',floor:1,deskId:'director'}])
+  await expect(save(office,5),400)
+  assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
+  console.log('数字易方达管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
+} finally {await mf.dispose()}

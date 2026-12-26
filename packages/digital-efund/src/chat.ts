@@ -8,7 +8,7 @@ import { clientThread } from './client-thread'
 import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
 import type { Feedback, MeetingControl } from './collaboration'
-import { capacity, memberName, standIns, type Identity } from './identity'
+import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
 
 import {
@@ -32,6 +32,7 @@ type State = {
   agents: Identity[]
   me: string
   organization: string
+  area?: { id: string; name: string }
   version: string
   jobs: Task[]
   syncing?: boolean
@@ -159,7 +160,7 @@ export function mountChat(
   let speaking: Speech | undefined
   let state: State | undefined,
     to = all,
-    page = 0,
+    floor = 1,
     view: View = 'closed',
     draft: Task | undefined
   let busy = false,
@@ -213,12 +214,16 @@ export function mountChat(
   function locate(id: string) {
     const index = state?.agents.findIndex((p) => p.id === id) ?? -1
     if ((index < 0 && id !== broadcastId) || !quick) return
-    if (index >= 0) page = Math.floor(index / capacity)
+    if (index >= 0 && state) floor = floorOf(state.agents, index)
     quick.choose(id)
     updateStage()
     quick.focus()
   }
-  const picker = quick && quickPicker(recipient, displayName, locate, signal)
+  const picker = quick && quickPicker(recipient, displayName, locate, signal, level => {
+    if (!occupiedFloors(roster()).includes(level)) return
+    floor = level
+    updateStage()
+  })
   function markRead() {
     unread.delete(to)
     updateComposer()
@@ -282,7 +287,7 @@ export function mountChat(
   }
   function updateStage() {
     hint.hidden = true
-    const visible = roster().slice(page * capacity, (page + 1) * capacity)
+    const visible = roster().filter((_, i, people) => floorOf(people, i) === floor)
     const working = new Set<string>(state?.elsewhere)
     for (const j of state?.jobs ?? [])
       for (const part of j.parts)
@@ -303,7 +308,7 @@ export function mountChat(
       meeting: meetings.at(-1),
       connected: !!state,
       problem: desktop && !state ? error : state?.saveError,
-      floor: page + 1,
+      floor,
     })
     if (quick) return
     const selected = chosen()
@@ -338,7 +343,7 @@ export function mountChat(
     handoff = undefined
     input.value = ''
     syncInput()
-    page = 0
+    floor = 1
     setSession('')
     close()
     if (next) apply(next)
@@ -415,6 +420,9 @@ export function mountChat(
         }
       }
     }
+    if (!state || state.area?.id !== data.area?.id) {
+      floor = data.agents.find(agent => agent.mine)?.floor ?? 1
+    }
     const restore = desktop && !state && data.unsent
     state = data
     if (restore) {
@@ -443,8 +451,9 @@ export function mountChat(
       view = 'list'
       error = '此前选择的主智能体已不可用。'
     }
-    if (chosen() && !quick) page = Math.floor(state.agents.findIndex((a) => a.id === to) / capacity)
-    if (page * capacity >= roster().length) page = 0
+    if (chosen() && !quick) floor = floorOf(state.agents, state.agents.findIndex((a) => a.id === to))
+    const floors = occupiedFloors(state.agents)
+    if (!floors.includes(floor)) floor = floors[0] ?? 1
     updateStage()
   }
   function syncInput() {
@@ -502,11 +511,11 @@ export function mountChat(
           },
         )
         .join('')
-      const floors = Math.ceil(count / capacity)
+      const floors = occupiedFloors(state.agents)
       const team = desktop ? '' : `<button class="member" ${unread.has(all) ? 'data-unread' : ''} aria-current="${to === all}" data-peer="*"><strong class="em">全体协作</strong><span class="muted">${count} 位</span></button>`
       html = `${reviewing ? '<small class="review-help">在办公区起草复核消息，确认后再发送。</small>' : ''}${count > 7 || reviewing ? '<input id="search" type="search" class="question" placeholder="搜索成员" aria-label="搜索成员">' : ''}
       ${team}
-      ${!desktop && floors > 1 ? `<div class="row"><span class="muted">楼层 ${page + 1} / ${floors}</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
+      ${!desktop && floors.length > 1 ? `<div class="row"><span class="muted">第 ${floor} 层</span>${button('prev', '上一层')}${button('next', '下一层')}</div>` : ''}
       <div class="roster">${members || '<p class="muted">暂无可联系的成员</p>'}${reviewing ? '<p class="muted" data-empty hidden>没有匹配的成员</p>' : ''}</div>
       ${desktop ? '' : '<footer><span class="muted clip">' + esc(state.me) + '</span><span class="spacer"></span>' + button('logout', '退出登录') + '</footer>'}`
     } else if (view === 'preview' && picking) {
@@ -724,7 +733,7 @@ export function mountChat(
     }
     if (quick && id !== all) quick.choose(id, review)
     syncInput()
-    if (id !== all) page = Math.floor(state.agents.findIndex((a) => a.id === id) / capacity)
+    if (id !== all) floor = floorOf(state.agents, state.agents.findIndex((a) => a.id === id))
     updateStage()
     if (keepTask) close()
     else if (history || (quick && id !== all)) display('chat', true)
@@ -1008,8 +1017,9 @@ export function mountChat(
           break
         case 'prev':
         case 'next': {
-          const n = Math.ceil(roster().length / capacity)
-          page = (page + (action === 'next' ? 1 : -1) + n) % n
+          const floors = occupiedFloors(roster())
+          const n = floors.length
+          floor = floors[(floors.indexOf(floor) + (action === 'next' ? 1 : -1) + n) % n] ?? 1
           if (to !== all) {
             if (!quick) {
               messages.set(to, input.value)
@@ -1176,7 +1186,7 @@ export function mountChat(
   recipient.addEventListener(
     'click',
     () => {
-      if (quick && state) return picker?.toggle(state.agents, quick.peer?.id, messages)
+      if (quick && state) return picker?.toggle(state.agents, quick.peer?.id, messages, floor, state.area?.name)
       if (!state) return connect()
       if (!panel.hidden && view === 'list') close()
       else display('list')

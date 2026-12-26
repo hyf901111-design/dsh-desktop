@@ -128,9 +128,13 @@ export class Worker {
     readonly index: number,
     seed: number,
     plan = officePlan,
+    assigned?: string,
   ) {
-    this.place = plan.byId.get(plan.initial[index])!
-    this.desk = plan.homeDesks[index]
+    const desk = assigned ? plan.byId.get(assigned) : undefined
+    const home = desk?.kind === 'work' ? desk : plan.homeDesks[index]
+    if (!home) throw Error('当前楼层的工位不足')
+    this.desk = home
+    this.place = assigned ? home : plan.byId.get(plan.initial[index]!) ?? home
     this.pose = settle(this.place, 1, this.place.yaw)
     this.energy = (seed % 227) / 227
     this.gesture = (seed >>> 6) % 4
@@ -173,8 +177,8 @@ export class OfficeLife {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
   }
-  constructor(seeds: number[], private plan = officePlan) {
-    this.workers = seeds.map((seed, i) => new Worker(i, seed, plan))
+  constructor(seeds: number[], private plan = officePlan, assignments?: (string | undefined)[]) {
+    this.workers = seeds.map((seed, i) => new Worker(i, seed, plan, assignments?.[i]))
   }
   private tryTo(actor: Worker, p: Place, called = false) {
     const others = this.workers.filter((w) => w !== actor)
