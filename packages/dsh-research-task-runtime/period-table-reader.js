@@ -142,19 +142,61 @@ export function enhancePeriodTable(html) {
   }
   const common=/[（(]([^（）()]{1,10})[）)]$/u.exec(fields.find(f=>f.numeric).label)?.[1]
   const unit=common&&fields.filter(f=>f.numeric).every(f=>/[（(]([^（）()]{1,10})[）)]$/u.exec(f.label)?.[1]===common)?common:''
+  // A table of paired amounts and filing dates needs a scale per line.
+  // Never infer units from the size of a number, chart identifiers, or
+  // silently change the precision shown in a retained statement.
+  const amounts=fields.filter(f=>f.numeric)
+  const currency=/[（(](?:[^（）(),，]+[，,]\s*)?(元|千元|万元|百万元|亿元|港元|美元|人民币元)[）)]$/u
+  const money=currency.exec(amounts[0].label)?.[1]
+  const compare=paired&&!!money&&amounts.every(f=>currency.exec(f.label)?.[1]===money)&&
+   (amounts.length>=4||amounts.length<fields.length)
+  const displayName=field=>{
+   if(!field.numeric)return field.label
+   if(unit)return field.label.replace(/[（(][^（）()]+[）)]$/u,'').trim()
+   if(!compare)return field.label
+   return field.label.replace(currency,suffix=>{
+    const detail=suffix.slice(1,-1).split(/[，,]/u)
+    return detail.length===2?'（'+detail[0].trim()+'）':''
+   }).trim()
+  }
   const content=el(panel,'div','values')
   content.classList.toggle('paired',paired)
+  content.classList.toggle('comparison',compare)
   const head=el(content,'div','line heading')
-  el(head,'span','',unit?'单位 · '+unit:'项目')
+  el(head,'span','',compare?'金额（'+money+'）':unit?'单位 · '+unit:'项目')
+  if(compare)el(head,'span','scale','同项对比 · 各行独立刻度')
   if(paired)dimensions.forEach(d=>el(head,'strong','',d))
   else el(head,'strong','','数值')
-  const items=[...fields.filter(f=>f.numeric),...fields.filter(f=>!f.numeric)].map(field=>{
+  const items=[...amounts,...fields.filter(f=>!f.numeric)].map(field=>{
    const row=el(content,'div','line '+(field.numeric?'amount':'meta'))
-   const label=unit&&field.numeric?field.label.replace(/[（(][^（）()]+[）)]$/u,'').trim():field.label
-   el(row,'span','',label||field.label)
-   const cells=field.cols.map(()=>el(row,'b'))
-   return {cells,field,label}
+   const label=displayName(field)
+   el(row,'span','metric',label||field.label)
+   const bars=[]
+   const cells=field.cols.map((_,i)=>{
+    if(!compare)return el(row,'b')
+    const id=String(i)
+    el(row,'span','identity subject'+id,dimensions[i])
+    if(field.numeric){
+     const range=el(row,'div','range subject'+id)
+     range.setAttribute('aria-hidden','true')
+     bars.push(el(range,'i'))
+    }
+    return el(row,'b','figure subject'+id)
+   })
+   return {cells,field,label,bars}
   })
+  const setRange=(bars,values)=>{
+   if(!bars.length)return
+   const low=Math.min(0,...values),extent=Math.max(0,...values)-low
+   // A zero entry is a zero-length bar. Scaling never changes the printed amount.
+   const ratio=value=>extent>0&&Number.isFinite(extent)?value/extent*100:0
+   for(const [i,bar] of bars.entries()){
+    const value=values[i]
+    bar.parentElement.style.setProperty('--axis',ratio(-low)+'%')
+    bar.style.marginLeft=ratio(Math.min(value,0)-low)+'%'
+    bar.style.width=ratio(Math.abs(value))+'%'
+   }
+  }
   // A uniform x axis is meaningful only for uninterrupted annual data.
   // Each measure has its own scale, shared by both series. Older or wider
   // observations keep the exact figures and date picker without interpolation.
@@ -216,7 +258,8 @@ export function enhancePeriodTable(html) {
    select.value=stamp
    back.disabled=index===0;next.disabled=index===stamps.length-1
    const active=records.get(stamp)
-   for(const {field,cells,markers} of items){
+   for(const {field,cells,markers,bars} of items){
+    if(bars.length)setRange(bars,field.cols.map((col,i)=>active[key?i:0][col]))
     markers?.forEach((m,j)=>{m.dateLabel?.classList.toggle('chosen',j===index);m.tabIndex=j===index?0:-1;m.setAttribute('aria-pressed',String(j===index))})
     cells.forEach((cell,i)=>{
      const raw=active[key?i:0][field.cols[i]]
@@ -314,6 +357,79 @@ export function enhancePeriodTable(html) {
   .line{padding:11px 9px}
   .amount b{font-size:14px}
   .meta{padding-block:7px}
+ }
+ .comparison{
+  --second:color-mix(in srgb,var(--sherlock-chart-2,#d9812f) 86%,var(--sherlock-text));
+  --first:var(--ink)
+ }
+ .comparison .line{
+  grid-template-columns:minmax(0,1.03fr) minmax(0,1.38fr) repeat(2,minmax(0,1fr));column-gap:14px;
+  align-items:center;row-gap:4px;padding:10px 7px
+ }
+ .comparison .heading{padding-block:9px}
+ .comparison .subject0,.comparison strong:first-of-type{--key:var(--first)}
+ .comparison .subject1,.comparison strong:last-of-type{--key:var(--second)}
+ .comparison .heading strong{color:var(--sherlock-text)}
+ .comparison strong::before,.comparison .identity::before{
+  content:"";display:inline-block;background:var(--key);width:7px;height:7px;margin:0 6px 1px 0;border-radius:50%
+ }
+ .comparison strong:last-of-type::before,.comparison .subject1::before{border-radius:1px}
+ .comparison .identity{display:none}
+ .comparison .line:not(.heading)>:is(.metric,.figure){grid-row:1/3}
+ .comparison .metric{color:var(--sherlock-text);font-size:13px;grid-column:1}
+ .comparison .figure.subject0{grid-column:3}
+ .comparison .figure.subject1{grid-column:4}
+ .comparison .range{
+  height:6px;background:color-mix(in srgb,var(--rule) 35%,transparent);position:relative;grid-column:2
+ }
+ .comparison .range.subject0{grid-row:1;align-self:end}
+ .comparison .range.subject1{grid-row:2;align-self:start}
+ .comparison .range i{display:block;height:100%;background:var(--key);opacity:.83}
+ .comparison .range::before{content:"";position:absolute;left:clamp(0px,var(--axis),calc(100% - 1px));width:1px;background:var(--quiet);inset-block:-1px}
+ .comparison .meta{padding-block:7px}
+ .comparison .meta .metric{font-size:12px;color:var(--quiet);grid-column:1/3}
+ .comparison .amount:has(+.meta){border-bottom:0}
+ .comparison .amount+.meta{margin-top:3px;border-block-start:1px solid var(--rule);padding-top:10px}
+ @container detail (max-width:712px){
+  .comparison .line{grid-template-columns:minmax(0,.83fr) minmax(0,1fr) minmax(0,1fr);gap:4px 12px;padding:8px 4px}
+  .comparison .line .identity{display:block;grid-column:1;font-size:12px}
+  .comparison .heading strong{display:none}
+  .comparison .heading .scale{grid-column:2/4;text-align:right}
+  .comparison .heading span:first-child{grid-column:1}
+  .comparison .line:not(.heading) .metric{grid-column:1/-1;grid-row:1;margin-bottom:2px;font-weight:550}
+  .comparison .line:not(.heading) .figure{grid-column:3;grid-row:auto;font-size:13px}
+  .comparison .line .range{align-self:center;grid-row:auto}
+  .comparison .line.meta{padding-block:6px;row-gap:4px}
+  .comparison .line.meta .metric{font-weight:450;color:var(--quiet);margin-bottom:0}
+  .comparison .line.meta .figure{font-size:12px}
+ }
+ @container detail (max-width:455px){
+  .comparison .line{grid-template-columns:minmax(0,1fr) minmax(0,.82fr) minmax(0,1.87fr);column-gap:8px}
+  .comparison .heading{grid-template-columns:auto 1fr}
+  .comparison .heading .scale{grid-column:2}
+ }
+ @container detail (max-width:246px){
+  .comparison .line:not(.heading){grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+  .comparison .line:not(.heading) .figure{grid-column:2}
+  .comparison .line .identity{grid-column:1}
+  .comparison .heading .scale,.comparison .line .range{display:none}
+  .comparison .line.heading{grid-template-columns:1fr}
+ }
+ @container detail (max-width:455px){
+  .comparison .line.amount{row-gap:3px;padding-block:7px}
+ }
+ @container detail (min-width:247px) and (max-width:712px){
+  .comparison .line.meta{grid-template-columns:minmax(0,.92fr) repeat(2,minmax(0,1fr));column-gap:7px}
+  .comparison .line.meta .identity{display:none}
+  .comparison .line.meta .metric{grid-row:auto;grid-column:1}
+  .comparison .line.amount+.meta .identity{display:block;grid-row:1;text-align:right;color:var(--sherlock-text);font-weight:550}
+  .comparison .line.amount+.meta .metric{grid-row:2}
+  .comparison .line.meta .subject0{grid-column:2}
+  .comparison .line.meta .subject1{grid-column:3}
+  .comparison .line.amount+.meta .figure{grid-row:2}
+ }
+ @container detail (max-width:246px){
+  .comparison .line.meta .metric{font-weight:550;color:var(--sherlock-text)}
  }
  `
  return installTableReader(html,encoded,plan,mount,style)

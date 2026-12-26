@@ -864,6 +864,75 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it.runIf(process.env.EWORK_VERIFY_PAIRED_STATEMENT)('keeps exact filing values beside both companies and scales only the current measure',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PAIRED_STATEMENT,'utf8'))
+    expect(saved.plan.dataMode).not.toBe('simulated')
+    const artifact=saved.cards.filter(c=>c.status==='completed').map(c=>typeof c.output==='string'?JSON.parse(c.output):c.output)
+      .find(o=>readTemplateModel(o)?.data.columns?.includes('营业总收入（元）'))
+    const {rows,columns}=readTemplateModel(artifact).data
+    const periods=[...new Set(rows.map(r=>String(r[0])))].sort()
+    const companies=[...new Set(rows.map(r=>r[1]))]
+    const amounts=columns.flatMap((label,i)=>i>1&&rows.every(r=>Number.isFinite(r[i]))?[i]:[])
+    expect(companies.length).toBe(2)
+    expect(amounts.length).toBeGreaterThan(3)
+    await verify({data:artifact,output:JSON.stringify(artifact)},async(f,_data,width,page)=>{
+      const host=f.locator('[data-period-reader]')
+      const picker=host.locator('select')
+      const lines=host.locator('.comparison .line.amount')
+      await lines.first().waitFor()
+      const check=async stamp=>{
+        const entries=companies.map(name=>rows.find(r=>r[1]===name&&String(r[0])===stamp))
+        expect(await picker.inputValue()).toBe(stamp)
+        expect(await lines.count()).toBe(amounts.length)
+        for(const [j,col] of amounts.entries()){
+          const figures=entries.map(r=>r[col])
+          const extent=Math.max(0,...figures)-Math.min(0,...figures)
+          const selected=lines.nth(j)
+          expect((await selected.locator('b').allTextContents()).map(t=>t.replaceAll(',',''))).toEqual(figures.map(String))
+          const fractions=await selected.locator('.range i').evaluateAll(items=>items.map(i=>parseFloat(i.style.width)))
+          for(const [i,v] of figures.entries())expect(fractions[i]).toBeCloseTo(extent?Math.abs(v)/extent*100:0,2)
+        }
+        expect(await host.locator('.meta .range').count()).toBe(0)
+      }
+      await check(periods.at(-1))
+      await picker.selectOption(periods[0])
+      await check(periods[0])
+      for(const w of [225,250,266,278,298,312,345,432,475,525,710,735,760,955]){
+        await page.setViewportSize({width:w,height:580})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        const height=await page.evaluate(()=>window.latestReadingSize.height)
+        await page.setViewportSize({width:w,height})
+        const problems=await host.locator('.comparison').evaluate(root=>{
+          const errors=[]
+          const box=e=>e.getBoundingClientRect()
+          const mid=e=>box(e).y+box(e).height/2
+          if(document.documentElement.scrollWidth>innerWidth+1||document.documentElement.scrollHeight>innerHeight+2)errors.push('outside')
+          const heads=root.querySelectorAll('.heading strong')
+          const right=[]
+          for(const row of root.querySelectorAll('.line:not(.heading)')){
+            const ids=row.querySelectorAll('.identity'),cells=row.querySelectorAll('.figure')
+            cells.forEach((cell,i)=>{
+              if(cell.scrollWidth>cell.clientWidth+1)errors.push('clipped')
+              if(heads[i].offsetWidth){
+                if(Math.abs(box(cell).right-box(heads[i]).right)>1)errors.push('heading')
+              }else if(row.classList.contains('amount')){
+                if(Math.abs(mid(ids[i])-mid(cell))>1||box(ids[i]).right>=box(cell).left)errors.push('pair')
+                right.push(box(cell).right)
+              }
+            })
+          }
+          if(right.length&&Math.max(...right)-Math.min(...right)>1)errors.push('alignment')
+          return errors
+        })
+        expect(problems,String(w)).toEqual([])
+      }
+      await host.getByRole('tab',{name:'原表'}).click()
+      await f.locator('.market-table-wrap').waitFor()
+      await host.getByRole('tab',{name:'对比'}).click()
+      await check(periods[0])
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_DAILY_QUOTES)('keeps same-day measures paired with the exact security through paging and source sort',async()=>{
     for(const file of JSON.parse(process.env.EWORK_VERIFY_DAILY_QUOTES)){
       const saved=JSON.parse(readFileSync(file,'utf8'))
