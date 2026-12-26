@@ -4214,6 +4214,32 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it.each(['scheduled','integrations'])('keeps a detached search from running in the wrong %s list after a rejected filter',async surface=>{
+  const {page,probe,navigate,state,get}=await fixture(surface)
+  const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,()=>{})
+  const task=surface==='scheduled'
+  const input=page.locator(task?'.st-search input':'.ig-search input')
+  const before=(await get({})).selected
+  try{
+    const filter=task?'把状态改成已完成':'把分类改成技能'
+    await expect(run(filter,task?'把状态改成已暂停':'把分类改成应用')).rejects.toThrow()
+    for(const phrase of ['然后在列表里搜目录呗','接着再给我查找周报','再把检索词改成录音','接下来就在这个列表里检索季度']){
+      await expect(run(phrase+'。',phrase)).rejects.toThrow(/上次筛选或排序未确认/u)
+    }
+    expect(await input.inputValue()).toBe('')
+    expect((await get({})).selected).toMatchObject(before!)
+    await run('搜索“目录呗”')
+    expect(await input.inputValue()).toBe('目录呗')
+    await run('清空搜索框')
+    await run(filter)
+    await run('然后在列表里搜目录')
+    expect(await input.inputValue()).toBe('目录')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps the actual list distinct from intended results across turns even after an admission failure', async () => {
   const { page, state, get, probe, navigate } = await fixture()
   try {
