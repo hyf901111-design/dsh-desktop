@@ -201,6 +201,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       pending = true
       return
     }
+    if (!reduced.matches && !document.hidden) {
+      // Paint the accepted selection before assembling a new room. A hidden
+      // pane can suspend frame callbacks, so it must never gate entry.
+      await new Promise<void>((resolve) => {
+        const deadline = window.setTimeout(resolve, 60)
+        requestAnimationFrame(() => {
+          window.clearTimeout(deadline)
+          window.setTimeout(resolve, 0)
+        })
+      })
+      if (signal.aborted || !dialog.open) return
+    }
     if (await commit(key)) {
       if (signal.aborted || !dialog.open) return
       if (reduced.matches || document.hidden) return finishEntry()

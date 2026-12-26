@@ -53,6 +53,15 @@
 #venue-home[data-entering] {
   cursor: default;
 }
+/* Let the compositor carry the model forward while a first visit builds
+   geometry and shaders. The live camera follows this same measured rect. */
+@media (prefers-reduced-motion: no-preference) {
+  #venue-home[aria-busy='true'] #venue-strip {
+    transform-origin: 50% var(--axis);
+    transform: translateY(0.8vh) scale(1.035);
+    transition: transform 510ms cubic-bezier(0.2, 0.5, 0.32, 1);
+  }
+}
 :root[data-odyssey-theme='dark'] #venue-home,
 :root:not([data-odyssey-theme])[data-night] #venue-home {
   --stage: radial-gradient(ellipse at 50% 38%, #303136 0%, #212227 56%, #16171b 100%);
