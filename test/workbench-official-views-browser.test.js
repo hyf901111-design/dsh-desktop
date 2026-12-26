@@ -3543,6 +3543,32 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     expect(begin(request,tools.slice(1))).toBeUndefined()
   })
 
+  it.runIf(process.env.EWORK_VERIFY_JOURNAL_PROGRESS)('counts a real partially covered journal and its refresh separately from a failed component',async()=>{
+    const {node,row,plan,sessionId}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_JOURNAL_PROGRESS,'utf8'))
+    const feedback=await import('../scripts/lib/research-workbench-feedback.mjs')
+    const {data}=readTemplateModel(node.containerSpec)
+    expect(data.items.length).toBeGreaterThan(0)
+    expect(data.items.every(x=>x.date&&x.url)).toBe(true)
+    expect(row.lastSuccess).toBeGreaterThan(0)
+    const runtime=Function(feedback.researchWorkbenchFeedbackDefinitions()+'\nreturn {publishResearchWorkbenchProgress,workbenchProgressState}')()
+    for(const api of [feedback,runtime]){
+      const snapshot=api.publishResearchWorkbenchProgress({},sessionId,[node])
+      const available=api.workbenchProgressState([plan],snapshot,false,{rows:[row],ready:true})
+      expect(available).toMatchObject({phase:'partial',available:1,completed:0,partial:1,failed:0,gaps:1})
+      expect(available.title).toContain('已生成 1 个组件')
+      const total=Number(node.unmetRequirements[0].match(/\/ (\d+) 篇/u)[1])
+      expect(available.detail).toContain(data.items.length+'/'+total+' 篇')
+      expect(available.detail).not.toContain('已生成 0')
+      expect(available.refreshDetail).toContain('每天刷新，最近刷新成功')
+      expect(api.workbenchProgressState([plan],snapshot,true).detail).toContain('articles')
+      expect(JSON.stringify(snapshot)).not.toContain(data.items[0].title)
+      expect(JSON.stringify(snapshot)).not.toContain(data.items[0].url)
+      // Incomplete saved evidence must retain the ordinary warning, with no inferred coverage.
+      const {unmetRequirements,...noReceipt}=node
+      expect(api.publishResearchWorkbenchProgress({},sessionId,[noReceipt]).nodes[0].coverage).toBeUndefined()
+    }
+  })
+
   it.runIf(process.env.EWORK_VERIFY_PUBLICATION_FEED)('fits the real short online bylines without losing focus, links or the reader choice on resize',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PUBLICATION_FEED,'utf8'))
     const card=cards.find(c=>c.type==='reports'&&c.status==='completed')
