@@ -23,6 +23,34 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('keeps interjections and a noisy particle outside complete pixel edits with corroborated addresses',async()=>{
+  const {board,run,model}=setup()
+  const width=randomInt(312,358)
+  const full='哎，赶紧。把。现在。这。张。卡片的。宽改成'+width+'像素呗。'
+  const other='哎赶紧把现在这张卡片的宽改成'+width+'像素北'
+  await run(full,other)
+  expect(board.state.artifacts[1]!.width).toBe(width)
+  const corner='啊，对了，把右下那卡片的宽度改成378像素。'
+  const peer='对了把右下的卡片的宽度改成378像素'
+  await run(corner,peer)
+  expect(board.state.artifacts[0]!.width).toBe(378)
+  const clear='把名为门店客流的卡片宽设为358，高设为236。'
+  const named='法名为门店客流的卡片宽设为358高设为236'
+  await run(clear,named)
+  expect(board.state.artifacts[3]).toMatchObject({width:358,height:236})
+  for(const [a,b] of [[other,other],[full,other.replace(String(width),'216')],[full,other.replace('北','米')],
+    [full,other.replace('宽','高')],[full,other+'别改'],[peer,corner.replace('右下','左下')],
+    [clear,named.replace('358','35，8')],[clear,named.replace('236','237')],[named,named],
+    [clear,named.replace('门店客流','门店客留')],[clear,named+'？'],['听说'+clear,named]] as const)
+    await run(a,b).catch(()=>{})
+  board.state.artifacts[2]!.title='法名为门店客流'
+  await expect(run(clear,named)).rejects.toThrow()
+  board.state.artifacts[2]!.title='对了把右下的卡片'
+  await expect(run(corner,peer)).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(3)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('resolves bilingual greetings only before a complete card command agreed by both readers',async()=>{
   const {board,run,model}=setup()
   const height=randomInt(251,297)

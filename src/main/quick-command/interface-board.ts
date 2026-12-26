@@ -107,6 +107,32 @@ function reference(s:string) {
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.
 function pairedSizeAddress(view: Board, a: string, b: string) {
+  // Both readers must supply the full address, all digits and units.
+  // A stop in the address can be checked below, a stop in a numeric
+  // token or an extra action can never be removed by this comparison.
+  if(a.length<=128&&b.length<=128&&!/[\r\n]|[0-9０-９][\s，,。]+[0-9０-９]/u.test(a+';'+b)){
+    const compact=(s:string)=>s.replace(/[\s，,。]/gu,'').replace(/[!！]$/u,'')
+    const x=compact(a),y=compact(b)
+    const particle=/(?:宽|高)度?(?:改|设置?|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u
+    if(particle.test(x)&&y===x.slice(0,-1)+'北')b=b.replace(/北(?=[。！!\s]*$)/u,'呗')
+    if(particle.test(y)&&x===y.slice(0,-1)+'北')a=a.replace(/北(?=[。！!\s]*$)/u,'呗')
+    // An initial 把 may be rendered as 法. Require a named card
+    // and a complete absolute assignment on each axis. Do not repair
+    // either name, and reject any competing interpretation of the title.
+    if(x.startsWith('法名')!==y.startsWith('法名')){
+      const [clear,noisy]=x.startsWith('法名')?[b,a]:[a,b]
+      const target=/^把名[为叫](\p{Script=Han}{2,24})的(?:卡片|组件)的?([宽高])度?(?:设置?|改)(?:为|成|到)[1-9]\d{1,3}(?:像素)?[，,]?([宽高])度?(?:设置?|改)(?:为|成|到)[1-9]\d{1,3}(?:像素)?[。！!]?$/u.exec(clear)
+      if(target&&target[2]!==target[3]&&/^法名/u.test(noisy)&&
+         noisy.replace(/[，,]/gu,'').replace(/[。！!]$/u,'').slice(1)===compact(clear).slice(1)){
+        const name=target[1]!
+        const exact=view.nodes.filter(n=>n.title===name)
+        const text=compact(noisy)
+        if(exact.length!==1||view.nodes.some(n=>n.title&&n.title!==name&&
+           [text,compact(clear)].some(s=>s.includes(normal(n.title!))&&normal(n.title!).includes(name))))throw Error(unique)
+        return [clear,clear] as const
+      }
+    }
+  }
   const subject = (s: string) =>
     /^(.{2,102}?(?:卡[。，,]?片|组[。，,]?件|卡[。，,]?块)(?:[。，,]?的)?[。，,]?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?(?:吧|呀|呗|就好|就行)?[。！!]?$/iu.exec(s)?.[1]
   const left = subject(a), right = subject(b)
@@ -502,7 +528,7 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?)[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu.exec(address)
+  const cue=/^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu.exec(address)
   if(!cue)return address
   // The greeting and the following imperative can each belong to a
   // longer literal title. Keep the possible boundaries until lookup.
@@ -617,7 +643,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   // A spoken greeting can otherwise take one transcript through the
   // spatial editor and the other through a single-card edit. Resolve the
   // literal address first. Leave values, units and any second clause intact.
-  const corner=voice&&/^((?:hey|[嘿喂诶欸哎嗯啊哦])[，,。]?(?:请你?|麻烦你?|给我|帮我|快点?|赶紧|马上|立即|直接){0,2}[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块)的?)(?=[宽高])/iu.exec(measurements)
+  const corner=voice&&/^((?:hey|[嘿喂诶欸哎嗯啊哦](?:[，,。]?对[了啦]?)?|对[了啦])[，,。]?(?:请你?|麻烦你?|给我|帮我|快点?|赶紧|马上|立即|直接){0,2}[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块)的?)(?=[宽高])/iu.exec(measurements)
   const spatial=corner?spokenProperty(view,corner[1]!)+measurements.slice(corner[1]!.length):measurements
   const changes=geometry(view,spatial,resolve,dimension)
   if(changes?.length)return {op:'dimensions',changes}
