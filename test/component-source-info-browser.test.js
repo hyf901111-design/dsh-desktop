@@ -18,6 +18,7 @@ beforeAll(async()=>{
  ${definitions}
  const right=createRoot(document.getElementById('right')),main=createRoot(document.getElementById('main'));
  const coordinator={sessions:{list:{getSnapshot:()=>({current:'sources',byId:{sources:{cwd:'/workspace'}}})}},sourceWorkspaces:{openPath:async path=>window.systemOpened=path},service:{openTab:tab=>{window.lastTab=tab;right.render(react_jsx_runtime.jsx(ComponentSourceDetailsTab,{tab,scope:{sessionId:'sources'},coordinator}))},setPanelState:()=>{},openFile:(scope,path)=>window.previewOpened={scope,path}}};
+ window.setReceipt=binding=>componentDataStatusStore.publish('sources',binding?[binding]:[]);
  window.show=(node)=>main.render(react_jsx_runtime.jsxs(react.Fragment,{children:[react_jsx_runtime.jsx(ComponentSourceHost,{coordinator}),react_jsx_runtime.jsx('div',{'data-research-node-id':node.id,children:react_jsx_runtime.jsx(ComponentDataStatusBar,{node,sessionId:'sources'})})]}));`
  script=(await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent'})).outputFiles[0].text
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
@@ -29,6 +30,62 @@ async function fixture(){
  await page.route('http://127.0.0.1/sources',route=>route.fulfill({contentType:'text/html',body:`<style>${componentSourceCss+componentDataStatusCss+componentDataSettingsCss}#main{width:680px}#right{position:absolute;left:720px;top:0;width:360px;height:800px}</style><div id="main"></div><div id="right"></div>`}))
  await page.goto('http://127.0.0.1/sources');await page.addScriptTag({content:script});return {page,errors}
 }
+
+// Capture the node and its own binding together, including the actual
+// provider labels, covered dates and any last successful refresh.
+const stampReceipts=process.env.EWORK_VERIFY_SOURCE_FOOTERS
+it.runIf(stampReceipts)('keeps the update state, observation time and source actions separate at narrow grid widths',async()=>{
+ const evidence=JSON.parse(await readFile(stampReceipts,'utf8'))
+ expect(evidence.some(({binding})=>binding?.status==='error')).toBe(true)
+ expect(evidence.some(({binding})=>binding?.lastSuccess)).toBe(true)
+ expect(evidence.some(({binding})=>!binding)).toBe(true)
+ const {page,errors}=await fixture()
+ try{
+  await page.addStyleTag({content:await readFile(new URL('../scripts/lib/research-grid-workbench.css',import.meta.url),'utf8')})
+  for(const {node,binding} of evidence){
+   const card=page.locator('#main [data-research-node-id]')
+   await page.evaluate(({node,binding})=>{
+    document.querySelector('#main').setAttribute('data-ework-grid','')
+    window.setReceipt(binding)
+    window.show(node)
+   },{node,binding})
+   await expect.poll(()=>card.getAttribute('data-research-node-id')).toBe(node.id)
+   const bar=card.locator('.odyssey-data-stamp')
+   await expect.poll(()=>bar.getAttribute('data-component-data-status')).toBe(binding?.status||'unbound')
+   expect(await bar.getByRole('button',{name:'查看来源信息',exact:true}).count()).toBe(1)
+   expect(await bar.getByRole('button',{name:'设置数据源与刷新频率'}).count()).toBe(Number(!!binding))
+   const failures=await card.evaluate(card=>{
+    card.setAttribute('data-research-generated-container','')
+    card.style.setProperty('transition','none','important')
+    const bar=card.querySelector('.odyssey-data-stamp'),state=bar.querySelector('.ew-stamp-mode')
+    const row=bar.querySelector('.odyssey-data-frequency'),actions=bar.querySelector('.ew-source-actions')
+    const failures=[]
+    for(const width of [216,234,256,278,308,332,353,374,432,456,550,760]){
+     card.style.width=width+'px'
+     const rect=el=>el.getBoundingClientRect()
+     if(bar.offsetWidth!==width||bar.scrollWidth>width||bar.offsetHeight!==24||!state.offsetWidth||
+        state.offsetWidth>row.clientWidth||rect(state).right>rect(actions).left-3||
+        rect(actions).right>rect(bar).right||[...actions.querySelectorAll('button')].some(b=>b.offsetHeight<20||b.offsetWidth<22))
+      failures.push([width,bar.offsetWidth,bar.scrollWidth,state.offsetWidth,row.clientWidth])
+    }
+    return failures
+   })
+   expect(failures,node.title).toEqual([])
+   if(binding?.status==='error'){
+    expect(await bar.getByRole('status').getAttribute('aria-label')).toContain('更新失败')
+    await card.evaluate(card=>card.style.width='216px')
+    const settings=bar.getByRole('button',{name:'设置数据源与刷新频率'})
+    await settings.focus()
+    await page.keyboard.press('Tab')
+    const source=bar.getByRole('button',{name:'查看来源信息',exact:true})
+    expect(await source.evaluate(b=>document.activeElement===b)).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect.poll(()=>page.locator('#right a').count()).toBeGreaterThan(0)
+   }
+  }
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},30000)
 it('opens the actual chat file card, all ambiguous file matches, preview and system open choices without guessing paths',async()=>{
  const {page,errors}=await fixture()
  try{

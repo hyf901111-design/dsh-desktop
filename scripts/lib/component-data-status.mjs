@@ -356,16 +356,28 @@ export function ComponentDataStatusBar({sessionId,node,workbench=false}){
  react.useLayoutEffect(()=>{const card=ref.current?.closest('[data-research-node-id]');if(workbench&&card){feedback.current=createComponentRefreshFeedback(card,{initialState:readPersonalChartView(node),onState:(state,revision)=>{if(typeof researchPersonalChartViewSinks!=='undefined')researchPersonalChartViewSinks.get(sessionId)?.(node.id,revision,state)}});feedback.current.update(binding,content,identity)}return()=>{feedback.current?.dispose();feedback.current=null}},[sessionId,node.id,workbench,node.containerSpec?.type==='html'])
  react.useLayoutEffect(()=>{feedback.current?.update(binding,content,identity)},[binding,content,identity])
  const rss=componentRssStatusView(node),view=rss||componentDataStatusView(binding,notice?.key===key?notice.status:null,node,ready),shared=sherlockShared(sessionId),plain=Boolean(rss),lastSuccess=rss?rss.lastSuccess:binding?.lastSuccess
- const label=(view.source||'来源未标注')+' · '+(shared?'静态组件':view.detail)
+ const origin=view.source||'来源未标注',mode=shared?'静态组件':view.detail,label=origin+' · '+mode
+ // Keep the full date and status available for assistive technology and
+ // hover even where the narrow row needs shorter labels.
+ const sourceNames=origin.split(' / ').map(value=>value.trim().match(/^(?:ScienceDirect\b|GitHub\b|Tushare\b|欧洲央行|美国财政部|世界银行|腾讯财经)/iu)?.[0]||value)
+ const vendor=[...new Set(sourceNames)].join(' / ')
+ const until=view.time?.match(/ 至 (\d{4}-\d\d-\d\d)$/u)?.[1]
+ const day=view.time?.replace(/^数据 /u,'').replace(/^(\d{4}-)(\d\d-\d\d) 至 \1/u,'$1$2–').replace(' 至 ','–')
+ const brief=view.phase==='error'?'更新失败':view.phase==='refreshing'?'更新中':view.phase==='unchanged'?'无变化':
+  mode==='刷新状态待确认'?'待确认':mode==='离开看板已暂停'?'已暂停':mode
+ const span=(name,text)=>react_jsx_runtime.jsx('span',{className:name,children:text})
  const savedInfo=react.useMemo(()=>getComponentSourceInfo(node),[node.containerSpec,node.generationSources]);
  if(['iframe','youtube'].includes(node.containerSpec?.type))return null;
  const sourceInfo={...savedInfo,records:[...savedInfo.records]};if(!sourceInfo.records.length)sourceInfo.records=(binding?.sourceNames||[]).map(label=>({label,url:'',path:'',filename:'',text:''}));if(!sourceInfo.asOf)sourceInfo.asOf=binding?.dataAsOf||'';const files=sourceInfo.records.filter(row=>row.filename||row.path),sourceLabel=files.length?files.map(row=>row.filename||row.label).join(' / '):label
  return react_jsx_runtime.jsxs('div',{ref,className:'odyssey-data-stamp','data-component-data-status':rss?(rss.phase||'manual'):binding?.status||(ready||shared?'unbound':'pending'),'data-refresh-feedback':shared?undefined:view.phase||undefined,onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),children:[
-  files.length?react_jsx_runtime.jsx('button',{type:'button',className:'ew-source-file',title:sourceLabel,'aria-label':'查看来源文件：'+sourceLabel,onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'files',e.currentTarget,sourceInfo)},children:sourceLabel}):react_jsx_runtime.jsx('span',{className:'odyssey-data-frequency',role:'status','aria-live':'polite',children:label}),
+  files.length?react_jsx_runtime.jsx('button',{type:'button',className:'ew-source-file',title:sourceLabel,'aria-label':'查看来源文件：'+sourceLabel,onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'files',e.currentTarget,sourceInfo)},children:sourceLabel}):react_jsx_runtime.jsxs('span',{className:'odyssey-data-frequency',role:'status','aria-live':'polite','aria-label':label,title:label,children:[
+    react_jsx_runtime.jsx('span',{className:'ew-stamp-origin','data-short':vendor,children:span('ew-stamp-full',origin)}),span('ew-stamp-sep',' · '),
+    react_jsx_runtime.jsx('span',{className:'ew-stamp-mode','data-short':brief,children:mode})
+  ]}),
   react_jsx_runtime.jsxs('span',{className:'ew-source-actions',children:[
-   view.time&&react_jsx_runtime.jsx('time',{dateTime:lastSuccess?new Date(lastSuccess).toISOString():undefined,children:view.time}),
-   !plain&&!shared&&binding&&react_jsx_runtime.jsx('button',{type:'button','aria-label':'设置数据源与刷新频率',onClick:e=>{e.stopPropagation();openComponentData(sessionId,node,'settings',e.currentTarget)},children:'更新设置'}),
-   react_jsx_runtime.jsx('button',{type:'button',onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'details',e.currentTarget,sourceInfo)},children:'查看来源信息'})
+   view.time&&react_jsx_runtime.jsx('time',{'data-short':day,'data-end':until&&(binding||day.length>16)?'截至 '+until:undefined,title:view.time,'aria-label':view.time,dateTime:lastSuccess?new Date(lastSuccess).toISOString():undefined,children:view.time}),
+   !plain&&!shared&&binding&&react_jsx_runtime.jsxs('button',{type:'button','aria-label':'设置数据源与刷新频率',title:'设置数据源与刷新频率',onClick:e=>{e.stopPropagation();openComponentData(sessionId,node,'settings',e.currentTarget)},children:[span('ew-stamp-long','更新'),'设置']}),
+   react_jsx_runtime.jsxs('button',{type:'button','aria-label':'查看来源信息',title:'查看来源信息',onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'details',e.currentTarget,sourceInfo)},children:[span('ew-stamp-long','查看'),'来源',span('ew-stamp-long','信息')]})
   ]})
  ]})
 }
