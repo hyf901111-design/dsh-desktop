@@ -174,6 +174,25 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(moves).toEqual(['theater'])
     await check(['@broadcast','u0'],['2 位','D03'],['u1','u3'])
     expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
+    // Visiting a show must never move the owner's avatar or suggest
+    // signing in again when it is in a different scene.
+    await go('方达剧院','theater')
+    const hint = scene.locator('#cinema-status')
+    await scene.locator('#watch').click()
+    await hint.waitFor()
+    expect(await hint.innerText()).toContain('顶部「分身」')
+    expect(await hint.innerText()).toContain('方达剧院')
+    await scene.locator('#chairs').click()
+    expect(await hint.innerText()).toContain('顶部「分身」')
+    await go('办公室','office')
+    presence.allowed = ['office']
+    await go('方达剧院','theater')
+    await scene.locator('#chairs').click()
+    await hint.waitFor()
+    expect(await hint.innerText()).toContain('未开放')
+    expect(await hint.innerText()).not.toContain('登录')
+    expect(await location.innerText()).toContain('数字富凯')
+    expect(moves).toEqual(['theater'])
     expect(f.delivered).toEqual([])
     expect(errors).toEqual([])
   } catch (error) {
