@@ -3,7 +3,7 @@
   "batchId": "20261226-01",
   "branch": "codex/integration/20261226-01",
   "baseMainCommit": "dff0783072227b66f28eaa164a4588f2928ef601",
-  "expectedMainCommit": "5524fb30b41fdf80847fc653c5c1c9c65dd75d30",
+  "expectedMainCommit": "a144401b4a9206713d1671c5e353e57045bf9846",
   "createdAt": "2026-12-26T04:24:43.166Z",
   "features": [
     {
@@ -369,6 +369,54 @@
         }
       ],
       "recordedAt": "2026-12-26T05:14:40.346Z"
+    },
+    {
+      "previousMainCommit": "5524fb30b41fdf80847fc653c5c1c9c65dd75d30",
+      "mainCommit": "a144401b4a9206713d1671c5e353e57045bf9846",
+      "mergeCommit": "5f1904dbb945b17d226124f3aaf29da092adf7f3",
+      "verificationCommit": "5f1904dbb945b17d226124f3aaf29da092adf7f3",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "admin:build"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run admin:build",
+          "verifiedCommit": "5f1904dbb945b17d226124f3aaf29da092adf7f3",
+          "completedAt": "2026-12-26T05:17:33.473Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-digital-office-admin.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+          "verifiedCommit": "5f1904dbb945b17d226124f3aaf29da092adf7f3",
+          "completedAt": "2026-12-26T05:17:33.473Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-seating.test.ts",
+            "test/digital-office-restaurant.test.ts",
+            "test/digital-office.test.ts",
+            "test/digital-office-routing.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-seating.test.ts test/digital-office-restaurant.test.ts test/digital-office.test.ts test/digital-office-routing.test.js",
+          "verifiedCommit": "5f1904dbb945b17d226124f3aaf29da092adf7f3",
+          "completedAt": "2026-12-26T05:17:33.473Z",
+          "timeoutMs": 180000
+        }
+      ],
+      "recordedAt": "2026-12-26T05:17:33.473Z"
     }
   ]
 }
