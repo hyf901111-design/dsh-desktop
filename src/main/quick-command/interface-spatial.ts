@@ -213,9 +213,11 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
     const first=strip(a), second=strip(b)
     const literal = /像素[呗吧]$/u.test(first)
     const [clear,other]=literal?[first,second]:[second,first]
-    const suffix=clear.endsWith('呗')?'倍':'版'
+    // A weak final 呗 can also be transcribed as 为. It cannot be a
+    // dangling connector before another value, qualifier or second action.
+    const suffix=clear.endsWith('呗')?/[倍为]$/u:/版$/u
     if (!doubtful.test(a+b) && !/[；;\r\n]|标题|名字|名称|更名|改名/u.test(a+b) && !clear.includes('倍') &&
-        !splitMeasure.test(a) && !splitMeasure.test(b) && other===clear.slice(0,-1)+suffix &&
+        !splitMeasure.test(a) && !splitMeasure.test(b) && suffix.test(other) && other.slice(0,-1)===clear.slice(0,-1) &&
         /[宽高]度?(?:直接)?(?:设(?:置)?|改|调整?)(?:为|成|到)[1-9]\d{1,3}像素[呗吧]$/u.test(clear))
       return literal ? a : b
   }

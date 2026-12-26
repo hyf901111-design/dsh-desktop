@@ -935,6 +935,27 @@ it('accepts a homophone of 呗 only after two identical explicit pixel measureme
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('requires an explicit command and an absolute pixel unit before a final weak syllable',async()=>{
+  const {board,run}=setup()
+  const base='把左下卡片的宽度调到316像素'
+  await run(base+'呗。',base+'为')
+  expect(board.state.artifacts[2]).toMatchObject({width:316})
+  const next='请把右上角卡片的高度改成226像素'
+  await run(next+'为',next+'呗')
+  expect(board.state.artifacts[1]).toMatchObject({height:226})
+  const before=structuredClone(board.state.artifacts)
+  for(const other of [base+'为两倍',base+'为三百二十',base+'为？',base+'为先别改',base+'为然后重命名',
+      base.replace('左下','右下')+'为',base.replace('316','216')+'为',base.replace('宽','高')+'为',
+      base.replace('像素','厘米')+'为',base.replace('316','3，16')+'为']){
+    await run(base+'呗',other).catch(()=>undefined)
+  }
+  await run(base+'为',base+'为').catch(()=>undefined)
+  await run(base+'呗？',base+'为').catch(()=>undefined)
+  await run(base.replace('像素','呗'),base.replace('像素','为')).catch(()=>undefined)
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('checks a clipped sentence-final particle after a pixel value against the other reading',async()=>{
   const {board,run}=setup()
   const request='帮我把左下卡片的宽度改成325像素'
