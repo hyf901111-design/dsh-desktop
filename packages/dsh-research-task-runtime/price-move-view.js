@@ -13,10 +13,10 @@ export const priceMoveStyle=`
 .price-meta>.price-summary{margin-inline-start:auto}
 @container reading (max-width:470px){.price-meta>.price-summary{display:none}}
 .price-summary{font-size:12px;gap:2px 12px}
-.price-moves .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
-.price-moves .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
+:is(.price-moves,.price-summary) .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
+:is(.price-moves,.price-summary) .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
 .price-summary span,.move-item b{color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
-.move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(76px,1.1fr) repeat(2,82px) minmax(76px,2.5fr) 76px}
+.move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(142px,1.1fr) repeat(2,82px) minmax(76px,2.5fr) 76px}
 .move-line{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;column-gap:16px;padding:6px 7px;
  border-bottom:1px solid var(--rule);text-align:right;width:100%;max-width:none;border-radius:0}
 .move-heading{position:sticky;top:0;z-index:1;background:var(--paper);color:var(--muted);font-size:12px}
@@ -24,7 +24,7 @@ export const priceMoveStyle=`
 .move-line .quote-pair{display:none}
 .move-item .stock strong{font-size:14px;font-weight:530}
 .move-item .ticker{color:var(--muted);font-size:11px;letter-spacing:.02em}
-.move-item{min-height:50px;font-size:14px}
+.move-item{min-height:43px;font-size:14px}
 .move-item[aria-pressed=true] .stock strong{font-weight:640}
 .move-item[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
 .move-ruler{display:flex;justify-content:space-between;align-items:center;white-space:nowrap;position:relative;font-size:11px}
@@ -59,6 +59,33 @@ export const priceMoveStyle=`
 }
 .move-formula b{font-size:16px;color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
 .move-formula .equation{width:100%;font-size:12px}
+.move-range{display:none}
+@container prices (min-width:546px){
+ .move-detail:has(.move-range){grid-template-columns:minmax(190px,1fr) minmax(145px,1.14fr) minmax(165px,.96fr);gap:8px}
+ .move-range{
+  display:grid;grid-template-rows:auto 18px;align-self:stretch;align-content:center;gap:4px;
+  padding-inline:clamp(10px,2cqi,24px);border-inline:1px solid var(--rule);font-size:12px
+ }
+ .move-range+.move-formula{padding-inline-start:0;border:0}
+ .day-values,.day-values>span{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1px 4px}
+ .day-values b{font-weight:540}
+ .day-key{color:var(--muted)}
+ .day-key::before,.day-scale i{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink)}
+ .day-key::before{display:inline-block;align-self:center}
+ .day-scale{height:2px;background:color-mix(in srgb,var(--muted) 45%,transparent);position:relative;align-self:center;margin-inline:4px}
+ .day-scale i{position:absolute;top:50%;transform:translate(-50%,-50%);outline:2px solid var(--paper);width:9px;height:9px}
+}
+@container prices (min-width:546px) and (max-width:649px){
+ .move-detail:has(.move-range) .move-facts{column-gap:7px}
+ .move-facts>span{column-gap:3px}
+ .day-values>span{column-gap:3px}
+}
+@container prices (min-width:500px) and (max-width:750px){
+ /* Keep pagination next to the symbol, never below the price calculation. */
+ .move-detail:has(.move-pager:not([hidden])){grid-template-columns:minmax(254px,1.3fr) minmax(0,1fr)}
+ .move-detail:has(.move-pager:not([hidden])) .move-range{display:none}
+ .move-detail:has(.move-pager:not([hidden])) .move-formula{border-inline-start:1px solid var(--rule);padding-inline-start:12px}
+}
 @container prices (max-width:499px){
  .move-detail{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 4px 2px}
  .move-formula{border:0;padding:0;justify-content:flex-start;gap:0 6px;text-align:left}
@@ -69,7 +96,7 @@ export const priceMoveStyle=`
  .move-pager{margin-left:auto}
 }
 @container prices (max-width:595px){
- .move-grid{grid-template-columns:minmax(68px,1fr) minmax(126px,1.3fr) minmax(76px,2fr) 70px}
+ .move-grid{grid-template-columns:minmax(138px,1fr) minmax(126px,1.3fr) minmax(76px,2fr) 70px}
  .move-line{column-gap:12px}
  .move-line .quote-basis,.move-line .quote-now{display:none}
  .move-line .quote-pair{display:block;font-size:12px}
@@ -84,10 +111,20 @@ export const priceMoveStyle=`
  .move-line .quote-pair{grid-column:1;text-align:left}
  .move-heading .stock,.move-item .ticker{display:none}
  .move-item .quote-pair{grid-row:2;color:var(--muted)}
+ .move-item{min-height:50px}
  .move-item .move-track,.move-item .move-pct{grid-row:1 / span 2}
  .move-track{grid-column:2}
  .move-pct{grid-column:3}
  .move-facts{width:100%;gap:0 10px}
+}
+@media (max-height:304px) and (min-width:470px){
+ .price-moves{gap:7px}
+ .move-heading{padding-block:2px}
+ .move-item{min-height:35px;padding-block:4px}
+ .move-track{margin-block:-4px}
+ .move-name{min-height:21px}
+ .move-detail{line-height:1.4}
+ .move-facts{margin-top:1px}
 }
 @media (max-height:345px) and (max-width:499px){
  .price-moves{gap:5px}
@@ -99,6 +136,12 @@ export const priceMoveStyle=`
  .move-detail{gap:2px;line-height:1.4}
  .move-name{min-height:19px}
  .move-facts{margin-top:1px}
+}
+@media (max-height:345px) and (max-width:469px){
+ header:has(.price-bases){margin-bottom:6px;padding-bottom:3px}
+ .move-item{min-height:37px;padding-block:2px}
+ .move-track{margin-block:-2px}
+ .move-step{min-height:24px}
 }
 @container prices (max-width:310px){
  .price-base{padding-inline:6px;font-size:12px}
@@ -243,6 +286,26 @@ export function drawPriceMove(slot,ui,view,set){
    el(fact,'b','',price(n))
   }
  }
+ // Only same-row, positive and self-consistent observations can
+ // support a position on the day's high-low range. No fallback price.
+ const dayPrice=field=>other.find(v=>v.name===field)?.series[s.i].values[0]
+ const floor=dayPrice('最低价'),ceiling=dayPrice('最高价')
+ if([floor,ceiling,s.y].every(v=>Number.isFinite(v)&&v>0)&&floor<=s.y&&s.y<=ceiling&&floor<ceiling){
+  const range=el(detail,'div','move-range')
+  range.setAttribute('role','img')
+  named(range,s.name+' · 日内最低 '+price(floor)+unit+'，现价 '+price(s.y)+unit+'，日内最高 '+price(ceiling)+unit)
+  const text=el(range,'div','day-values')
+  const limit=(label,v)=>{
+   const group=el(text,'span')
+   el(group,'span','hint',label)
+   el(group,'b','',price(v))
+  }
+  limit('低',floor)
+  el(text,'span','day-key','现价')
+  limit('高',ceiling)
+  const track=el(range,'div','day-scale')
+  el(track,'i').style.left=100*(s.y-floor)/(ceiling-floor)+'%'
+ }
  const formula=el(detail,'div','move-formula'+(s.value>0?' rise':s.value<0?' fall':''))
  formula.dataset.key='move-math'
  if(s.value===null){
@@ -255,14 +318,22 @@ export function drawPriceMove(slot,ui,view,set){
  // Hold the selected quote and its arithmetic together when the
  // card is short. Follow the same code after a sort or a resize.
  const selected=grid.querySelector('[aria-pressed=true]')
+ const quotes=Array.from(grid.querySelectorAll('.move-item'))
  const fit=()=>{
   if(!grid.isConnected||!grid.clientWidth)return
   const top=grid.getBoundingClientRect().top+window.scrollY
   const end=host.getBoundingClientRect().bottom-grid.getBoundingClientRect().bottom
   const inset=parseFloat(getComputedStyle(document.body).paddingBottom)||0
   const height=Math.ceil(window.innerHeight-top-end-inset)
-  const atLeast=head.offsetHeight+2*(selected?.offsetHeight||50)
-  grid.style.maxHeight=Math.max(atLeast,height)+'px'
+  // Settle on a whole number of rows when initially fitting or changing
+  // the sort. Keep free scrolling for readers inspecting a longer list.
+  let rowsHeight=head.getBoundingClientRect().height
+  for(const [index,row] of quotes.entries()){
+   const next=rowsHeight+row.getBoundingClientRect().height
+   if(index>=2&&next>height+1)break
+   rowsHeight=next
+  }
+  grid.style.maxHeight=rowsHeight+'px'
   grid.style.scrollPaddingTop=head.offsetHeight+'px'
   nav.hidden=grid.scrollHeight<=grid.clientHeight+1
   if(selected){

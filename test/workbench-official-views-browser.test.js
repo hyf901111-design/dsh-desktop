@@ -2894,6 +2894,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(row).toEqual([t.name,t.code,t.price??null,t.open??null,t.previousClose??null,t.high??null,t.low??null,t.time,t.changePercent??null])
       }
       await headerGroup(host,'.price-bases')
+      if(width>700){
+        for(const [w,h] of [[640,400],[589,275],[574,251],[868,270]]){
+          await page.setViewportSize({width:w,height:h})
+          await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
+            const viewport=grid.getBoundingClientRect(),top=grid.firstElementChild.getBoundingClientRect().bottom
+            const rows=[...grid.querySelectorAll('.move-item')]
+            const visible=rows.filter(row=>{
+              const b=row.getBoundingClientRect()
+              return b.bottom>top+1&&b.top<viewport.bottom-1
+            })
+            const whole=visible.filter(row=>{
+              const b=row.getBoundingClientRect()
+              return b.top>=top-1&&b.bottom<=viewport.bottom+1
+            })
+            const inset=rows.map(row=>row.querySelector('strong').getBoundingClientRect().top-row.getBoundingClientRect().top)
+            const detail=grid.nextElementSibling.getBoundingClientRect()
+            return whole.length>=2&&whole.length===visible.length&&
+              Math.max(...inset)-Math.min(...inset)<1&&detail.bottom<=innerHeight+1
+          })).toBe(true)
+        }
+        await page.setViewportSize({width,height:416})
+      }
       await control('move-base-3').press('End')
       expect(await control('move-base-6').evaluate(el=>el.matches(':focus'))).toBe(true)
       await control('move-base-6').press('Home')
@@ -2917,6 +2939,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }))
         expect(await host.locator('.move-detail').innerText()).toContain(rows[1][7].slice(-8))
         expect((await view()).s).toBe(rows[1][1])
+        const [, ,last,,,high,low]=rows[1]
+        const hasRange=[last,high,low].every(n=>Number.isFinite(n)&&n>0)&&low<high&&last>=low&&last<=high
+        const range=host.locator('.move-range')
+        expect(await range.count()).toBe(Number(hasRange))
+        expect(await range.isVisible()).toBe(hasRange&&width>570)
+        if(await range.isVisible()){
+          const scale=await range.locator('.day-scale').boundingBox()
+          const marker=await range.locator('i').boundingBox()
+          expect(Math.abs(marker.x+marker.width/2-scale.x-scale.width*(last-low)/(high-low))).toBeLessThan(1)
+          const label=await range.getAttribute('aria-label')
+          expect(label).toContain(rows[1][0])
+          expect(label).toContain('日内最低')
+          const day=await range.boundingBox()
+          const facts=await host.locator('.move-facts').boundingBox()
+          const equation=await host.locator('.move-formula').boundingBox()
+          expect(day.x).toBeGreaterThan(facts.x+facts.width)
+          expect(day.x+day.width).toBeLessThan(equation.x)
+        }
         const list=rows.map((r,i)=>({i,v:r[col]>0&&r[2]>0?(r[2]/r[col]-1)*100:null})).sort((a,b)=>
           a.v===null||b.v===null?Number(a.v===null)-Number(b.v===null):b.v-a.v)
         for(const [rank,{i,v}] of list.entries()){
@@ -3096,6 +3136,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         }))
         await page.setViewportSize({width:288,height:269})
         await control('move-next').waitFor()
+        await expect.poll(async()=>{
+          const math=await control('move-math').boundingBox()
+          return math.y+math.height
+        }).toBeLessThanOrEqual(269)
         const items=host.locator('.move-item')
         await items.first().click()
         for(let i=1;i<rows.length;i++){
