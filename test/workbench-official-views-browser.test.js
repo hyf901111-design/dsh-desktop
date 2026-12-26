@@ -2300,7 +2300,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const a=common[0],b=common.at(-1),replacement=key('end-common')
       if(a!==0||b!==data.labels.length-1){
         expect(await host.locator('.end-result').innerText()).toContain('缺测')
+        // Check the actual publication gap, when present. A reference
+        // value is not a zero delta or a substitute for the end date.
+        if(data.series.every(s=>!Number.isFinite(s.values.at(-1)))){
+          const fields=host.locator('.end-fields')
+          expect(await fields.innerText()).toContain(data.labels.at(-1))
+          expect(await fields.innerText()).not.toContain('变化')
+          for(const [i,s] of data.series.entries()){
+            const row=key('end-row-'+i)
+            const valid=s.values.filter(Number.isFinite)
+            expect(await row.locator('.end-bar').innerText()).toContain(valid.length+' / '+data.labels.length)
+            expect(await row.locator('.end-samples .reported').count()).toBe(valid.length)
+            expect(Number(await row.locator('.end-reference b').textContent())).toBeCloseTo(valid.at(-1),1)
+            expect(await row.getAttribute('aria-label')).toContain(data.labels.at(-1)+' 年 缺测')
+          }
+          expect(await host.locator('.end-bar').first().isVisible()).toBe(width>500)
+          const nearby=key('end-nearby')
+          const ref=data.series[0].values.findLastIndex(Number.isFinite)
+          expect(await nearby.textContent()).toContain(data.labels[ref])
+          await nearby.click()
+          expect(await selected(key('end-at'))).toBe(data.labels[ref])
+          expect(await selected(end)).toBe(data.labels.at(-1))
+          expect(await selected(first)).toBe(data.labels[0])
+          expect(await key('end-at').evaluate(el=>el.getRootNode().activeElement===el)).toBe(true)
+          expect(await nearby.count()).toBe(0)
+          const plot=key('end-point')
+          await plot.press('Home')
+          expect(await selected(key('end-at'))).toBe(data.labels[0])
+          const box=await plot.boundingBox()
+          await plot.click({position:{x:box.width-3,y:box.height/2}})
+          expect(await selected(key('end-at'))).toBe(data.labels.at(-1))
+          expect(await nearby.count()).toBe(1)
+          await plot.press('ArrowLeft')
+          expect(await selected(key('end-at'))).toBe(data.labels.at(-2))
+          expect(await toolbar()).toEqual(initialToolbar)
+        }
         await replacement.click()
+        expect(await host.locator('.end-reference').count()).toBe(0)
       }
       const expected=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((a,b)=>b.delta-a.delta)
       const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
