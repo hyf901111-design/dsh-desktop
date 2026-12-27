@@ -461,6 +461,49 @@
           "已验证线上管理台及消息服务权限，不向真实用户发布测试公告。"
         ],
         "generatedAt": "2026-12-27T15:26:42.808Z"
+      },
+      "merged": {
+        "mergeCommit": "0c488592b837ddd2e22139622fea69bb8f54ceae",
+        "verificationCommit": "0c488592b837ddd2e22139622fea69bb8f54ceae",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0c488592b837ddd2e22139622fea69bb8f54ceae",
+            "completedAt": "2026-12-27T15:27:42.001Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-dining.test.js",
+              "test/digital-office-talks.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
+            "verifiedCommit": "0c488592b837ddd2e22139622fea69bb8f54ceae",
+            "completedAt": "2026-12-27T15:27:42.001Z",
+            "timeoutMs": 100000
+          }
+        ],
+        "recordedAt": "2026-12-27T15:27:42.001Z"
       }
     }
   ],
