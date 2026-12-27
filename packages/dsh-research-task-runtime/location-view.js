@@ -28,7 +28,7 @@ export const locationStyle=`
 .earth-by-depth .earth-limits time{font-variant-numeric:tabular-nums}
 .earth-by-depth .facts{container:event-detail / inline-size}
 .earth-by-depth .measures .picked{order:0}
-.earth-by-depth .stepper{border-block-end:1px solid var(--rule);padding-block-end:6px}
+.earth-by-depth .stepper{justify-content:center;border-block-end:1px solid var(--rule);padding-block-end:6px}
 .earth-by-depth .record-heading{gap:6px 12px}
 .earth-by-depth .facts.measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
 .earth-by-depth .facts.measures>div{min-width:0;padding:2px 12px 2px 0}
@@ -36,11 +36,16 @@ export const locationStyle=`
 .earth-by-depth .measures b{font-size:21px}
 .earth-by-depth dl.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;padding-top:9px;border-block-start:1px solid var(--rule)}
 .earth-by-depth dl.facts>div:first-child{grid-column:1/-1}
+@container (min-width:328px) and (max-width:598px){
+ .earth-by-depth dl.facts{grid-template-columns:50% repeat(2,minmax(0,1fr));column-gap:13px}
+ .earth-by-depth dl.facts>div:first-child{grid-column:auto}
+}
 .earth-by-depth .event-scale{margin:9px 4px 5px;height:2px;background:var(--rule);position:relative}
 .event-scale i{position:absolute;width:8px;height:8px;inset-block-start:-3px;transform:translateX(-50%);border-radius:50%;background:var(--marker,var(--action));box-shadow:0 0 0 2px var(--paper)}
 .earth-by-depth .event-limits{color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;font-size:11px;gap:2px 6px;font-variant-numeric:tabular-nums}
 .earth-by-depth .event-limits>span{white-space:nowrap}
 .earth-pick{position:relative;display:flex;align-items:center;justify-content:center;margin-inline:auto;min-width:0;padding:3px 8px;min-height:28px;border-radius:3px;font-size:12px;font-weight:500}
+.earth-by-depth .earth-pick{margin-inline:clamp(0px,2cqi,12px)}
 .earth-pick span{display:flex;gap:8px;align-items:baseline}
 .earth-pick select{position:absolute;inset:0;min-width:100%;height:100%;opacity:0;cursor:pointer}
 .earth-pick:hover{background:var(--wash)}

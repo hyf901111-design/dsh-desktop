@@ -4306,6 +4306,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       // The compact caption is a replacement, not a second rendering
       // of the time and both values that are visible below the map.
       expect(await host.locator('.earth-selected .hint').isVisible()).toBe(false)
+      const nav=host.locator('.earth-detail .stepper')
+      if(await nav.count()){
+        const [previous,next]=await nav.locator('button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().x))
+        expect(next-previous).toBeLessThan(210)
+      }
+      if(width===354){
+        const cells=await host.locator('.earth-detail dl.facts>div').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()))
+        expect(cells).toHaveLength(3)
+        expect(new Set(cells.map(c=>c.y)).size).toBe(1)
+        const depth=await host.locator('.earth-detail .measures>div:nth-child(2) .hint').first().boundingBox()
+        expect(Math.abs(cells[1].x-depth.x)).toBeLessThan(1)
+      }
       const compare=async(indices,index)=>{
         const marks=await host.locator('.earth-detail .measures>div').evaluateAll(nodes=>nodes.map(box=>{
           const dot=box.querySelector('.event-scale[role=img]>i')
