@@ -1,5 +1,5 @@
 import { depth, place, plan, project } from './community'
-import { fountainTitle, jet } from './fountain'
+import { emergence, fountainTitle, jet } from './fountain'
 import { fountainFlight, type MapView, type StreetFrame } from './town-camera'
 import { townCloseButton } from './town-board'
 
@@ -24,7 +24,7 @@ export function createTownFountain(
   button.style.zIndex = String(depth(project(x, z, 0.2).y))
   place(button, at.x, at.y)
   const path = Array.from({ length: 25 }, (_, i) => {
-    const p = jet(i / 24)
+    const p = jet(emergence + (1 - emergence) * (i / 24))
     const q = project(x + p.z * Math.sin(turn), z + p.z * Math.cos(turn), p.y)
     return (i ? 'L' : 'M') + (q.x - at.x).toFixed(3) + ',' + (q.y - at.y).toFixed(3)
   }).join('')
