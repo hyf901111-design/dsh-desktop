@@ -9,43 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "让公告栏前的街灯和绿植避开降镜轨迹",
+        "featureName": "简化小镇公告栏和往期公告的版式",
         "branch": "codex/feat/theater-twin-20261227",
-        "baseCommit": "cd4bf5a4b3941e219753963b18c104024b896d22",
-        "tipCommit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
+        "baseCommit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
+        "tipCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
         "commits": [
           {
-            "commit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
+            "commit": "92e980be0261ffab127f3e88fbf455de1558a851",
             "parents": [
-              "cd4bf5a4b3941e219753963b18c104024b896d22"
+              "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4"
             ],
-            "subject": "为公告栏降镜留出视线，将路灯移到长椅旁并降低前景树冠"
+            "subject": "简化小镇公告栏，移除几何装饰并统一正文与往期公告的排版"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-dark.webp"
+            "path": "packages/digital-efund/src/town-board.css"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-light.webp"
+            "path": "packages/digital-efund/src/town-board.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-scene.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-camera.test.js"
+            "path": "test/digital-office-community-browser.test.ts"
           }
         ],
         "checks": [
@@ -56,9 +44,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "客户端和小镇单独类型检查通过",
-            "verifiedCommit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
-            "completedAt": "2026-12-27T13:03:48.786Z",
+            "summary": "客户端与小镇独立类型检查通过",
+            "verifiedCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
+            "completedAt": "2026-12-27T13:38:59.637Z",
             "timeoutMs": 240000
           },
           {
@@ -80,67 +68,24 @@
               "test/digital-office-talks.test.ts"
             ],
             "outcome": "passed",
-            "summary": "小镇 56 项聚焦检查通过，含降镜路径的绿植和路灯遮挡检查",
-            "verifiedCommit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
-            "completedAt": "2026-12-27T13:03:48.786Z",
+            "summary": "小镇 56 项定向检查通过，含公告栏运镜、街区与场景交互",
+            "verifiedCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
+            "completedAt": "2026-12-27T13:38:59.637Z",
             "timeoutMs": 100000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "核对不同宽高和日夜主题的降镜实景，移开近处路灯，避免穿过树冠；地图、场馆和剧院交互通过，往期回看和返回地图录制已完成。"
+          "summary": "浏览器核验八组日夜窗口尺寸的正文、长文、无内容和历史列表，确认文字居中排布区域左右等宽、无横向滚动且能关闭回到街区。"
         },
         "acceptanceCriteria": [
-          "保留公告栏、街角花园及喷泉，镜头降到公告栏时没有放大树冠或路灯。",
-          "平面地图与剧院全景沿用同一布景。"
+          "街边公告栏与阅读界面不再显示红黄蓝图案、条纹和装饰插画。",
+          "正文与往期公告采用相同的留白，切换标题无重复，保留回看、返回和镜头过渡。"
         ],
         "risks": [
-          "样例回看仅使用本机离线数据，没有发布任何公告。"
+          "离线示例仅用于验证，未向用户发布公告。"
         ],
-        "generatedAt": "2026-12-27T13:03:48.786Z"
-      },
-      "merged": {
-        "mergeCommit": "fdcc076c88c6fbed82907cfc88e83e1520d0352f",
-        "verificationCommit": "fdcc076c88c6fbed82907cfc88e83e1520d0352f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "fdcc076c88c6fbed82907cfc88e83e1520d0352f",
-            "completedAt": "2026-12-27T13:05:46.219Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-lectern.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-dining.test.js",
-              "test/digital-office-talks.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
-            "verifiedCommit": "fdcc076c88c6fbed82907cfc88e83e1520d0352f",
-            "completedAt": "2026-12-27T13:05:46.219Z",
-            "timeoutMs": 100000
-          }
-        ],
-        "recordedAt": "2026-12-27T13:05:46.219Z"
+        "generatedAt": "2026-12-27T13:38:59.637Z"
       }
     }
   ],
