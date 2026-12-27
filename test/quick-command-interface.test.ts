@@ -2115,6 +2115,56 @@ it('keeps literal list searches intact across field pauses and explicit characte
   }finally{await page.close()}
 })
 
+it('binds the spoken column to its filter and requires a literal verb on at least one reading',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try {
+    await run('把任务类型改成全局任务')
+    const label=randomInt(2)?'已开启':'已暂停'
+    const words='你把任务状态那一栏给勾成'+label+'就行'
+    const heard=words.replace('勾成','构成')
+    const pinned=(await get({})).selected
+    for(const peer of [words.replace(label,'已完成'),words.replace('状态','类型'),words+'吗？',
+      '不要'+words,words+'，再开启任务',words.replace('那一栏','')]){
+      await run(words,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(pinned)
+    }
+    await run(heard,heard).catch(()=>{})
+    expect((await get({})).selected).toEqual(pinned)
+    await run(words+'。',heard)
+    expect((await get({})).selected).toMatchObject({type:'global',status:label==='已开启'?'enabled':'paused'})
+    await navigate('integrations')
+    await run('快点啊，分类那儿帮我点技能这一项。','快点啊分类那儿帮我点技能这一项')
+    expect((await get({})).selected.category).toBe('skills')
+    for(const peer of ['分类那儿别点应用这一项','分类这边点应用那项后卸载','快点啊分类那儿帮我点插件这一项']){
+      await run('快点啊分类那儿帮我点应用这一项',peer).catch(()=>{})
+      expect((await get({})).selected.category,peer).toBe('skills')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('pairs a direct list search with a category change without treating an ongoing search as a new command',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    const field=page.locator('.ig-search input[name=query]')
+    await run('分类改成技能，然后在列表里搜花呗')
+    const term=['会议记录','年度预算','社区计划','海边酒吧'][randomInt(4)]!
+    const head='给我把分类换成应用'
+    const words=head+'再搜索'+term
+    const ongoing=head+'，在搜搜'+term
+    for(const [a,b] of [[ongoing,ongoing],[words,ongoing.replace(term,'别的词')],[words,ongoing.replace('应用','插件')],
+      [words,head],[words,'别'+ongoing],[words,ongoing+'，再停用'],[words,ongoing+'吗？']]){
+      await run(a!,b!).catch(()=>{})
+      expect((await get({})).selected.category,b).toBe('skills')
+      expect(await field.inputValue(),b).toBe('花呗')
+    }
+    await run(ongoing+'。',words)
+    expect((await get({})).selected.category).toBe('apps')
+    expect(await field.inputValue()).toBe(term)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('applies a spoken option inside its stated public selector, preserving unrelated fields and rows',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{

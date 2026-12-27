@@ -737,6 +737,7 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
 export function selectorSpeech(words: string) {
   return words
     .replace(/^(?:(?:嘿|嗨|喂),?)?(?:助手|搭档|搭子),?/u,'')
+    .replace(/^快点儿?[啊呀]?,?(?=(?:在)?(?:分类|类别|(?:任务)?状态|(?:任务)?类型)[这那])/u,'')
     .replace(/^(?:啊对了|行|好[的了]),?(?=现在|快|你|请|帮|把|将|在|换|选|任务|分类)/u,'')
     .replace(/(?:吧|呗|嘛|呀|啊|哈)?,?(?:就[这那](?:一(?:步|个(?:操作)?))?(?:,?快点儿?)?|就行|就好|马上执行)$/u,'')
 }
@@ -774,7 +775,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
     ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
     // A spoken location can precede the selection verb, or follow a
     // specific column name. Bind both parts to this one field.
-    ?? /^(?:在)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|里面?|中|内|筛选[栏框]),?(?:请你?|帮我|给我|替我|就|直接)?(?:选[中择]?|点[击选]?|挑选?)(?:一?下)?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那]个)?$/u.exec(words)
+    ?? /^(?:在)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?栏|儿|边)|里面?|中|内|筛选[栏框]),?(?:请你?|帮我|给我|替我|就|直接)?(?:选[中择]?|点[击选]?|挑选?)(?:一?下)?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那](?:个|一?项))?$/u.exec(words)
     ?? /^(?:选|切换?)(分类|类别|任务类型|任务状态)(?:这儿|这里|这边),?我(?:就)?(?:想要?|要)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?状态)筛选(?:改[成为]|设[为成]|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那]个)?$/u.exec(words)
@@ -1147,9 +1148,13 @@ function addressedSelection(raw:string) {
     const id=Object.entries(interfaceFields[field]).find(([,label])=>label.toLowerCase()===name)?.[0]
     if(!id)return
     const key=text.replace(/,/gu,'').replace(/他$/u,'它').replace(/这儿(?=选[下项])/u,'这')
-      .replace('选项','选下').replace('塞到','筛到')
+      .replace('选项','选下').replace('塞到','筛到').replace('构成','勾成')
     return {field,id,key,literal,filter}
   }
+  // 勾成 can only refer to the named status column, never a task
+  // switch. A homophone needs an exact verb on the other channel.
+  const column=/^(?:你|请你?|帮我|麻烦你?)?(?:把|将)((?:任务)?状态)[这那]一?栏,?(?:给我?|帮我)?(勾成|构成)(已开启|已暂停|已完成|全部)(?:吧|呗|就好|就行)?$/u.exec(text)
+  if(column)return match(column[1]!,column[3]!,column[2]==='勾成')
   // In a topic-first request, require a selector location and a
   // directed action. The preference alone does not authorize a tap.
   const pointed=/^((?:任务)?状态|(?:任务)?类型|分类|类别)[这那]一?[排栏],?我(?:想要?|要)选[择中]?([\p{Script=Han}a-z]{2,5}?),?[你您]?(?:帮我|替我|给我)(?:按|点|选)(?:一下|下)(?:吧|呗)?$/u.exec(text)
