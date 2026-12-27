@@ -1,0 +1,397 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-19",
+  "branch": "codex/integration/20261227-19",
+  "baseMainCommit": "5a9aafd5664c38ad7c5d2039af833539da001508",
+  "expectedMainCommit": "5a9aafd5664c38ad7c5d2039af833539da001508",
+  "createdAt": "2026-12-27T12:34:17.928Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易方达小镇公告栏镜头与建筑衔接、剧院双吊屏和下台回座",
+        "branch": "codex/feat/theater-twin-20261227",
+        "baseCommit": "123d041fec2d7cb62d4617523995f2a0e02116e2",
+        "tipCommit": "d2c5ba279773281d561f440e1e46ad02f99b34fe",
+        "commits": [
+          {
+            "commit": "9c19c8c5818ff00814243199789a855c3ba67141",
+            "parents": [
+              "123d041fec2d7cb62d4617523995f2a0e02116e2"
+            ],
+            "subject": "将方达剧院前台排期改为独立可点击的双吊屏并留出标志墙"
+          },
+          {
+            "commit": "a549ae69205e6df5e96305b30f8e5f9d63c84fb7",
+            "parents": [
+              "9c19c8c5818ff00814243199789a855c3ba67141"
+            ],
+            "subject": "区分剧院预览与下台回座，释放主持权后让分身优先返回原座"
+          },
+          {
+            "commit": "541b8cc469740237e7702717a351389cb2c36d4e",
+            "parents": [
+              "a549ae69205e6df5e96305b30f8e5f9d63c84fb7"
+            ],
+            "subject": "以街区实景和连续降镜衔接包豪斯公告栏，保留历史公告与地图原位"
+          },
+          {
+            "commit": "f47fb5b27b54478c0def23cb2d5fdfab217c2dc3",
+            "parents": [
+              "541b8cc469740237e7702717a351389cb2c36d4e"
+            ],
+            "subject": "让公告栏关闭按钮完整响应点击并核验途中返回"
+          },
+          {
+            "commit": "d2c5ba279773281d561f440e1e46ad02f99b34fe",
+            "parents": [
+              "f47fb5b27b54478c0def23cb2d5fdfab217c2dc3"
+            ],
+            "subject": "让富凯楼下两层、餐厅和图书馆与小镇地图共用建筑外立面和窗外街景"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/community.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/framing.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-roof-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-roof-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-roof-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/outlook-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/outlook-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-near-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-near-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera-travel.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/community.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/floor.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/life.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/lighting.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/live-theater.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/live-theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/park-view.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection-desk.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/render.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/restaurant-street.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/restaurant.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/surfaces.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/talk-display.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-foyer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-marquee.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-plan.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/town-board.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/town-board.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-camera.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-shell.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-background.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-background.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-buildings.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-buildings.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-models.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-scene.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-sky.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/theater-outlook.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-community-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-foyer.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-live-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端与小镇单独类型检查通过",
+            "verifiedCommit": "d2c5ba279773281d561f440e1e46ad02f99b34fe",
+            "completedAt": "2026-12-27T12:33:54.095Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-dining.test.js",
+              "test/digital-office-talks.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "小镇镜头、剧院排期、讲台、选座、地图、图书馆和餐厅 55 项聚焦检查通过",
+            "verifiedCommit": "d2c5ba279773281d561f440e1e46ad02f99b34fe",
+            "completedAt": "2026-12-27T12:33:54.095Z",
+            "timeoutMs": 100000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本地浏览器实测四场景进入和旋转、深浅主题街景、公告拉近和历史回看、动画中途返回与减少动态效果。剧院双屏分别进入排期，讲台、预览和全景可回原座或就近空座。隔离的联机双用户测试和投影、图书馆、地图共六项通过。"
+        },
+        "acceptanceCriteria": [
+          "公告栏以包豪斯几何图案和实体结构呈现。镜头连续下降、靠近，关闭回到原地图位置，可翻阅往期。",
+          "富凯办公层下保留低层建筑外观，餐厅、图书馆和剧院沿用小镇建筑与窗外街景，原工位不变。",
+          "剧院前台双吊屏可分别点击，保留金色标志墙与预约。主持下台和镜头预览分离，回座优先复用原座，原座被占时就近另选。"
+        ],
+        "risks": [
+          "楼下两层作为外立面和街景，不新增可用工位。",
+          "公告、双人放映、主持移交只使用隔离测试数据，未向真实用户发布或放映。"
+        ],
+        "generatedAt": "2026-12-27T12:33:54.095Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-foyer.test.js",
+        "test/digital-office-lectern.test.js",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-library.test.ts",
+        "test/digital-office-dining.test.js",
+        "test/digital-office-talks.test.ts"
+      ],
+      "timeoutMs": 100000
+    }
+  ],
+  "mainSynchronizations": []
+}
