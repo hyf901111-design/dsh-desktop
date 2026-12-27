@@ -77,6 +77,31 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+it.runIf(annual)('offers one fixed change view only when it covers the countries, period and exact rate',()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ for(const [raw,indicator,country] of [
+   ['用世界银行的实际统计做个研究看板，比较中国、日本、韩国 2014 至 2024 年 65 岁及以上人口占总人口的比例。显示各国期末水平和十年变动的百分点，保留逐年数据和原始来源。只做这一段历史，不自动刷新。','SP.POP.65UP.TO.ZS','CHN;JPN;KOR'],
+   ['建一个美国、日本、中国、德国、韩国 2000 到 2024 年城市化率的对比工作台，使用世界银行城镇人口占比，每个国家都要能看期末值和累计变化的百分点，按增幅排序。','SP.URB.TOTL.IN.ZS','USA;JPN;CHN;DEU;KOR'],
+ ]){
+  const first=offer(raw)
+  expect(first?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const proposal=JSON.parse(first.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},raw,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:raw})
+  expect(panels).toHaveLength(1)
+  const [{publicData}]=panels
+  expect(publicData).toMatchObject({profile:'world-bank-trend',intervalMinutes:0})
+  expect(JSON.parse(publicData.requests[0].parameters_json)).toMatchObject({indicator,country})
+  expect(panelComposition(panels[0],raw,panels)?.rows).toEqual(['endpoints'])
+  for(const extra of ['按月自动更新','分成两个组件','请列出六个国家','另列首年最高值','同步展示总人口','按平均值排序',
+   '另加世界平均值。','按期末值排序','只保留增幅前三名','和上一年环比','按性别细分','分析原因','并做预测',
+   '另列按年两两差值','附上可下载的数据文件','给一张饼图','加上2018年为对照','以韩国为基准','降幅排序','按劳动力占比计算']){
+   expect(offer(raw+extra),extra).toBeUndefined()
+  }
+ }
+})
+
 const prices=process.env.EWORK_VERIFY_INFLATION_HISTORY
 it.runIf(prices)('keeps complete observed CPI series with the widest spread, annual order and source table in a single submission',()=>{
  const {request,schemas,observed,reader,submitted}=readReceipt(prices)

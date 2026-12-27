@@ -1843,12 +1843,58 @@ function directBindingTools(tools,views,paged=false){
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
+function knownAnnualScope(raw,views){
+ const binding=views[0].publicData
+ if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
+   !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
+ const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
+ const ids=country.split(';')
+ const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
+ for(const [,n] of raw.matchAll(/(?<![十百千万\d])([两二三四五六七八九十\d]+)\s*(?:个)?国(?:家|之间|的|间|中|每|各|年|[，,。；;]|$)/gu)){
+  if((({两:2,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[n]??Number(n))!==ids.length)return
+ }
+ if(ids.length<2||ids.length>12||!metric||end<=start||end>=new Date().getUTCFullYear()||
+   !isDeepStrictEqual(ids,namedEconomies(raw)))return
+ return {country,indicator,start,end,metric,ids}
+}
+
+// This view answers a signed *difference* over one fixed interval.
+// The full planner still owns additional metrics, dates and comparisons.
+function initialPointChange(request,tools,raw,views){
+ if(!/百分点/u.test(raw)||(raw.match(/(?:19|20)\d{2}/gu)?.length??0)!==2||
+    annualEndpoints(views[0],raw)!=='endpoints'||pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const scope=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
+   .replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
+ // Don't specialize a refresh, a different ordering, an extra view
+ // or a statistic that cannot be read from the selected endpoints.
+ if(extraDelivery.test(scope)||
+    /最新|近期|滚动|跟踪|追踪|实时|刷新|更新|近[两一二三四五六七八九十\d]+年/u.test(scope)||
+    /排序|排名|名次|前[一二三四五六七八九十\d]|[升降]序|从低到高|倒数|降幅|跌幅|最低|最高/u.test(scope)||
+    /图例|地图|附[表图]|页签|标签页|分页|并排|分[组类屏栏]|分开|报告|结论|分析|列表|另列|专题|摘要/u.test(scope)||
+    /按年(?:度)?对比|绝对|基准|参考国|参照|两两|加权|平均|中位|环比|同比|阈值|超过|门槛|交叉|增速|速率|合计|插值|估算|填充|换算|回归/u.test(scope)||
+    /占劳动力|利率|细分|性别|调查|行业|非农|青年|食品|核心|城乡|另一个|其他来源|来源不限|数据源不限/u.test(scope))return
+ const checked=knownAnnualScope(raw,views)
+ if(!checked)return
+ const {metric,indicator,country,start,end,ids}=checked
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ const period=start+'–'+end+' 年'
+ const title=metric+' · '+period
+ const panels=[{binding:views[0].id,type:views[0].type,layout:'wide',title}]
+ return {...request,tools:choice,system:[request.system,
+   '世界银行 '+indicator+' · '+ids.map(economyLabel).join('、')+'（'+country+'）· '+period+'，固定历史。',
+   '同一视图可调整起止年份，首屏对照两端原值，按末值减初值的百分点变化降序排列，缺值不推算。年度趋势、逐年原数与原始来源均可查看。',
+   '先核对国家、指标、时间、顺序和额外要求。完全符合则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数值或宣称成功。如有遗漏或需要自定义，调用 research_workbench_source_catalog 继续规划。',
+   JSON.stringify({title,panels})].filter(Boolean).join('\n')}
+}
+
 // A fixed series can be addressed before the model has seen any values.
 // Each view still goes through the usual source, coverage and window checks.
 // The model can reopen planning if a requested detail is missing.
 export function initialAnnualContext(request,tools,raw,views){
- if(typeof raw!=='string'||raw.length>360||!Array.isArray(views)||
-   views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
+ if(typeof raw!=='string'||raw.length>360||!Array.isArray(views))return
+ if(views.length===1&&views[0].id==='world-bank-trend')return initialPointChange(request,tools,raw,views)
+ if(views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
    !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次|从高到低|由高到低|降序/u.test(raw)||
    /(?:[从由]低到高|升序|倒数|不要排名|不排[名序])/u.test(raw)||
    !/原表|原数|原始(?:数据|明细|比率|表格?)|核对.{0,8}(?:数值|比率)/u.test(raw)||
@@ -1860,17 +1906,9 @@ export function initialAnnualContext(request,tools,raw,views){
  const scope=raw.replace(/(?:不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
    .replace(/(?:还想|还要|以及)(?:再|能|可以)?(?:查看|看|核对|对照|查阅)?(?:原表|原始表格?)(?=[，,。；;！!\s]|$)/gu,'')
  if(extraDelivery.test(scope)||/最新|实时|刷新|更新|另列|额外|两两|每一?对|参照|基准|页签|标签页|[两二三四五2-9]个?页|分[页屏]|分组|分国|分地区|对照组|加权|平均|合计|相对|增长量|同比增量|峰值|低点|交叉|换位|超过|相关|回归|性别|女性|男性|男女|年龄|青年|少年|农村|城镇|城市|登记|调查|非农|行业|贫富|城乡|细分|分类|只列|附录|补全|插值|估算|填充|地图|导入|换算|一并|总结|报告|摘要|原因|成因|快讯/u.test(scope))return
- const binding=views[0].publicData
- if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
-   !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
- const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
- const ids=country.split(';')
- const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
- for(const [,n] of raw.matchAll(/(?<![十百千万\d])([两二三四五六七八九十\d]+)\s*(?:个)?国(?:家|之间|的|间|中|每|各|年|[，,。；;]|$)/gu)){
-  if((({两:2,二:2,三:3,四:4,五:5})[n]??Number(n))!==ids.length)return
- }
- if(ids.length<3||ids.length>5||!metric||end<=start||end>=new Date().getUTCFullYear()||
-   !isDeepStrictEqual(ids,namedEconomies(raw)))return
+ const checked=knownAnnualScope(raw,views)
+ if(!checked||checked.ids.length<3||checked.ids.length>5)return
+ const {country,indicator,metric,start,end,ids}=checked
  const choice=directBindingTools(tools,views)
  if(!choice)return
  const period=start+'–'+end
