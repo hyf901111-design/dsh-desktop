@@ -695,3 +695,34 @@ it.runIf(datedGroup)('keeps a dated issuer reference bound to the verified price
   expect(plan(request+extra)?.suggestion?.pagesPlan).toBeUndefined()
  }
 })
+
+const authorizedQuote=process.env.EWORK_VERIFY_QUOTE_CONTINUATION
+it.runIf(authorizedQuote)('explains a changed handoff without recording any user or provider data',async()=>{
+ const {request,events,schemas,reader}=receipt(authorizedQuote)
+ const end=events.findIndex(e=>e.type==='tool/result')
+ const batch=events.slice(0,end+1)
+ const messages=batch.flatMap(e=>e.type==='user/message'?[e.data]:['assistant/message','tool/result'].includes(e.type)?[e.data.message]:[])
+ const messageId=messages[0].id
+ const observed=captureWorkbenchObservedSources({session:{events:batch},messageId,schemas})
+ expect(observed).toHaveLength(1)
+ const reads=batch.filter(e=>e.type==='tool/call')
+ const {registerFundHandoff}=await import('../packages/dsh-research-task-runtime/workbench-fund-planning.js')
+ const hooks=new Map(),warnings=[]
+ const handoff=registerFundHandoff({on:(k,v)=>{hooks.set(k,v);return()=>hooks.delete(k)}},{warn:(...a)=>warnings.push(a)})
+ const plan=(current=()=>true)=>statementDiscoveryContext({messages},schemas,request,reader,{
+  observed,events:batch,reads,messageId,handoff,current,
+ })
+ const stream=next=>hooks.get('llm/stream')(next,()=>null)
+ try{
+  const matched=plan(),calls=[]
+  for await(const block of stream(matched))if(block.type==='block-end'&&block.block.type==='tool-call')calls.push(block.block)
+  expect(stream(matched)).toBeNull()
+  expect(calls).toHaveLength(observed[0].response.records.length)
+  expect(calls.every(c=>c.name===reader.name)).toBe(true)
+  expect(warnings).toEqual([])
+  expect(stream({...plan(),messages:messages.slice(0,1)})).toBeNull()
+  expect(stream({...plan(),tools:[]})).toBeNull()
+  expect(stream(plan(()=>false))).toBeNull()
+  expect(warnings).toEqual([['[workbench] planning resumed: messages'],['[workbench] planning resumed: tools'],['[workbench] planning resumed: stale']])
+ }finally{handoff.dispose()}
+})

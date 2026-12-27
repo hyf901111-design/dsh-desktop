@@ -100,24 +100,35 @@ function planRead(request,tools,raw,reader,remaining,catalog){
 // Register an opaque, single-use continuation only for an exact match on
 // the current tool receipts. The normal loop owns tool dispatch, approvals,
 // durable results, cancellation and any recovery after a rejected call.
-export function registerFundHandoff(ctx){
+export function registerFundHandoff(ctx,logger=console){
+ // Use only fixed reason codes. Do not include prompts, tools, source
+ // fields, account data or the contents of any injected reference.
+ const resumed=reason=>logger.warn('[workbench] planning resumed: '+reason)
  const key=Symbol('verifiedFundStep'),pending=new WeakMap()
  const dispose=ctx.on('llm/stream',(request,next)=>{
   const token=request[key],job=pending.get(token)
   if(!job)return next()
   pending.delete(token)
   request.signal?.throwIfAborted()
-  if(request.purpose||Date.now()>job.until||!job.current()||
-     !isDeepStrictEqual(request.tools,job.tools)||!isDeepStrictEqual(request.messages,job.messages))return next()
+  const reason=request.purpose?'auxiliary':Date.now()>job.until?'expired':!job.current()?'stale':
+   !isDeepStrictEqual(request.tools,job.tools)?'tools':!isDeepStrictEqual(request.messages,job.messages)?
+    appendedReference(job.messages,request.messages)?'memory':'messages':undefined
+  if(reason){resumed(reason);return next()}
   return streamStep(job.blocks,request.signal)
  },{global:true})
- return {dispose,prepare:(request,calls,current,text)=>{
+ return {dispose,unverified:()=>resumed('receipt'),prepare:(request,calls,current,text)=>{
   if(request.purpose||!calls.length||calls.some(c=>!request.tools?.some(t=>t.name===c.name)))return request
   const token={},blocks=calls.map(c=>({type:'tool-call',id:randomUUID(),name:c.name,arguments:JSON.stringify(c.args)}))
   if(text)blocks.unshift({type:'text',text})
   pending.set(token,{blocks,current,until:Date.now()+10000,tools:request.tools,messages:request.messages})
   return {...request,[key]:token}
  }}
+}
+
+function appendedReference(before,after){
+ if(!Array.isArray(before)||!Array.isArray(after)||after.length!==before.length+1)return false
+ const source=after.at(-1)?.source
+ return source?.kind==='plugin'&&source.plugin==='dsh-memory-runtime'&&isDeepStrictEqual(before,after.slice(0,-1))
 }
 
 async function* streamStep(blocks,signal){

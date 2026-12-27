@@ -261,7 +261,7 @@ export function continueSharedIncome(request,follow,reader,view,codes,scope){
   if(!isDeepStrictEqual(verified,codes))return
   return {source:args.source,verified,dataTime:receipt.workbench.dataTime}
  })
- if(compact===request)return request
+ if(compact===request){handoff.unverified?.();return request}
  const calls=codes.map(ts_code=>({name:reader.name,args:{
   api_name:'income',params:{ts_code,...reportingPeriod(scope)},
   fields:incomeFields.join(','),limit:200,
