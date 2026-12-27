@@ -198,6 +198,60 @@
           "多人放映依赖单独的放映服务。在尚未部署的环境显示仅本机放映。主持人的连接中断后释放讲台，不自动续播。"
         ],
         "generatedAt": "2026-12-27T01:40:39.278Z"
+      },
+      "merged": {
+        "mergeCommit": "882282f451df3a6a247e7d4e8447a84ddd0dab14",
+        "verificationCommit": "882282f451df3a6a247e7d4e8447a84ddd0dab14",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "882282f451df3a6a247e7d4e8447a84ddd0dab14",
+            "completedAt": "2026-12-27T01:41:13.345Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-presence.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-theater.test.ts test/digital-office-theater-relay.test.ts test/digital-office-lectern.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-venue-seating.test.ts test/digital-office-presence.test.js",
+            "verifiedCommit": "882282f451df3a6a247e7d4e8447a84ddd0dab14",
+            "completedAt": "2026-12-27T01:41:13.345Z",
+            "timeoutMs": 175000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-theater-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
+            "verifiedCommit": "882282f451df3a6a247e7d4e8447a84ddd0dab14",
+            "completedAt": "2026-12-27T01:41:13.345Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "recordedAt": "2026-12-27T01:41:13.345Z"
       }
     }
   ],
