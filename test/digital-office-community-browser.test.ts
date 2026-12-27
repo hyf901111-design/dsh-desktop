@@ -126,6 +126,24 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.keyboard.press('Escape')
     await tab.locator('#town-reader').waitFor({ state: 'hidden' })
     expect(await transform()).toBe(camera)
+    // A split pane must not stretch the circular tile or clip the last
+    // triangle when the motif moves into the header on a narrow screen.
+    const originalSize = tab.viewportSize()
+    await board.click()
+    await reader.waitFor()
+    for (const [width, height] of [[550, 830], [360, 848], [1100, 648]]) {
+      await tab.setViewportSize({ width, height })
+      const mark = await reader.locator('.town-print').evaluate((el: Element) => {
+        const circle = el.querySelector('circle')!.getBoundingClientRect()
+        const svg = el.querySelector('svg')!.getBoundingClientRect()
+        return { stretch: Math.abs(circle.width - circle.height), clip: svg.bottom - el.getBoundingClientRect().bottom }
+      })
+      expect(mark.stretch).toBeLessThan(1)
+      expect(mark.clip).toBeLessThan(1)
+    }
+    await tab.setViewportSize(originalSize)
+    await reader.getByRole('button', { name: '返回小镇' }).click()
+    await tab.locator('#town-reader').waitFor({ state: 'hidden' })
     await tab.mouse.move(10, 10)
     const names = await map
       .locator('[data-walker]')
@@ -163,13 +181,15 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       return pixels.data.some((v, i) => i % 4 === 3 && v > 155)
     })
     expect(hasPixels).toBe(true)
-    const a = await position()
-    await expect
-      .poll(async () => {
-        const b = await position()
-        return Math.hypot(b.x - a.x, b.y - a.y)
-      })
-      .toBeGreaterThan(1)
+    // The walker can reach a lamp post while we read and resize the board.
+    // Allow for the natural 1.9–5.4 second stop on either side of a hover.
+    const expectMovement = async (start: { x: number; y: number }) => {
+      await expect.poll(async () => {
+        const point = await position()
+        return Math.hypot(point.x - start.x, point.y - start.y)
+      }, { timeout: 8000 }).toBeGreaterThan(1)
+    }
+    await expectMovement(await position())
     const b = await position()
     await tab.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
     await home.locator('#venue-pin[data-person]').waitFor()
@@ -178,12 +198,7 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.waitForTimeout(320)
     expect(await position()).toEqual(stopped)
     await tab.mouse.move(15, 15)
-    await expect
-      .poll(async () => {
-        const c = await position()
-        return Math.hypot(c.x - stopped.x, c.y - stopped.y)
-      })
-      .toBeGreaterThan(1)
+    await expectMovement(stopped)
     // Press and start dragging on the roof itself, not just on empty ground.
     const footprint = await map.boundingBox()
     const site = await office.boundingBox()
