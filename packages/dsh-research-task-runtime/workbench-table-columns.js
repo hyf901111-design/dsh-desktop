@@ -143,6 +143,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     }
     const stamps=headers.map((_,i)=>rows.some(row=>row.cells[i].querySelector('[data-record-stamp]')))
     const links=headers.map((_,i)=>rows.every(row=>row.cells[i].querySelector('[data-record-source]')))
+    const minimum = headers.map(()=>0)
     const widths = headers.map((header,i) => {
       if (ordered && i === 0) return 46
       if (i === last) return 68
@@ -154,12 +155,20 @@ export function installWorkbenchTableColumns(root, options = {}) {
         const cell = row.cells[i]
         if(cell.querySelector('[data-record-source]'))return 84
         if(cell.querySelector('[data-record-stamp]'))return 96
-        return Math.min(cell.querySelector('a') ? 180 : 520,textWidth(cell.querySelector('[data-record-unit]') ? cell.firstChild.textContent : cell.textContent.trim()) + 18)
+        const value=cell.querySelector('[data-record-unit]') ? cell.firstChild.textContent : cell.textContent.trim()
+        const length=textWidth(value)
+        if(cell.matches('.dv-number')||/^\d{4}(-\d\d-\d\d)?$/.test(value))
+          minimum[i]=Math.max(minimum[i],width<=282?Math.ceil(length*.9)+12:Math.ceil(length*1)+18)
+        return Math.min(cell.querySelector('a') ? 180 : 520,length+18)
       }))
     })
     const folded = table.hasAttribute('data-fold-record-key')
     const keyIndex = folded ? id+1 : id
-    if (keyIndex>=last || widths.reduce((sum,n)=>sum+n,0) - (folded ? widths[id] : 0) <= width) return
+    // An unconstrained header lays out its subject, unit and sort affordance
+    // on one line. Only release automatic widths when that line also fits.
+    const natural = widths.reduce((sum,w,i) => folded && i===id ? sum :
+      sum+Math.max(w,textWidth(headers[i].textContent.trim()||labels[i])+42),0)
+    if (keyIndex>=last || natural <= width) return
     widths[id] = widths[id] >= 102 ? Math.min(142,widths[id]+3) : Math.max(84,widths[id]-10)
     // A record-only table has neither a leading priority nor action buttons.
     // Pin its identity when a value still fits. A folded year alone cannot
@@ -174,22 +183,53 @@ export function installWorkbenchTableColumns(root, options = {}) {
     // amount alongside the project even in a very narrow card.
     if(!ordered&&folded&&keyIndex+1<last&&links.some(Boolean)&&space>=184)
       widths[keyIndex]=Math.min(widths[keyIndex],Math.max(88,space-104))
+    const needed=Math.max(104,...minimum.slice(keyIndex+1))
     const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
-    const pinned = keyIndex+1<last && (stack&&width>=244 || space-pinnedWidth >= (folded&&links.some(Boolean)?96:104))
-    const pair = !ordered && pinned && folded && keyIndex+2<last &&
-      space-pinnedWidth-widths[keyIndex+1]>=112 &&
-      new Set(rows.map(r=>r.cells[keyIndex].textContent)).size<rows.length &&
-      new Set(rows.map(r=>JSON.stringify([r.cells[keyIndex].textContent,r.cells[keyIndex+1].textContent]))).size===rows.length
-    const room = space - (pinned ? pinnedWidth : 0) - (pair ? widths[keyIndex+1] : 0)
+    const pinned = keyIndex+1<last && (stack&&width>=244 || space-pinnedWidth >= (folded&&links.some(Boolean)?96:needed))
+    // Freeze the complete identity of an observation when its record
+    // number is folded. A code between the name and financial year is
+    // part of that prefix, not the period itself.
+    const entity=/^(?:公司(?:名称|简称)?|证券名称|证券简称|企业|国家|地区|股票|城市|基金|机构|company|country|issuer)$/iu
+    const period=/^(?:(?:报告|财报|年报)?(?:年度|年份|报告期|年|财年)|期间|月份|year|period)$/iu
+    const peer=entity.test(labels[keyIndex])?period:period.test(labels[keyIndex])?entity:null
+    const partner=!ordered&&folded&&peer?labels.findIndex((s,i)=>i>keyIndex&&i<last&&peer.test(s)):-1
+    const distinct=i=>new Set(rows.map(r=>JSON.stringify([r.cells[keyIndex].textContent,r.cells[i].textContent]))).size===rows.length
+    const across=partner>keyIndex&&distinct(partner)&&rows.every(r=>{
+      const value=r.cells[partner].textContent.trim()
+      return value&&value.length<=18&&!/未提供|暂无|^[—-]$/u.test(value)
+    })
+    const fixed = !ordered && pinned ? new Map([[keyIndex,0]]) : null
+    let start=pinned?keyIndex+1:0, room=space-(pinned?pinnedWidth:0),context
+    if(fixed&&start+1<last){
+      const next=labels[start]
+      const pair=folded&&new Set(rows.map(r=>r.cells[keyIndex].textContent)).size<rows.length&&distinct(start)
+      const issuer=!folded&&entity.test(next)&&labels.slice(start+1).some(s=>period.test(s))
+      const end=across?partner:start
+      const short=end===start||end===start+1&&/^(?:证券|股票|国家|企业)?代码$/u.test(next)
+      const margin=widths.slice(start,end+1).reduce((a,b)=>a+b,0)
+      if(short&&end+1<last&&room-margin>=Math.max(112,needed)&&(across||pair||issuer)){
+        for(;start<=end;start++){
+          fixed.set(start,space-room)
+          room-=widths[start]
+        }
+      }else if(across){
+        // A secondary line follows the pinned name when the other
+        // dimension is outside the visible set of columns.
+        context=partner
+        const width=Math.max(widths[keyIndex],Math.min(space-needed,widths[partner],112))
+        room-=width-widths[keyIndex]
+        widths[keyIndex]=width
+      }
+    }
     const pages = []
-    for (let i = pinned ? keyIndex+(pair ? 2 : 1) : 0; i < last; i++) {
+    for (let i=start;i<last;i++) {
       if (folded && i===id) continue
       // Values prefer a single line. Descriptive labels may wrap, and
       // an oversized field still gets a full page at the narrowest widths.
       const unit = headers[i].querySelector('[data-record-measure]')?.textContent
       const compact=widths[i]<=128&&unit&&headers[i].querySelector('[data-record-subject]')?.textContent.length>=6
       const min = Math.min(room, widths[i], i <= id || compact || stamps[i] ? widths[i] :
-        headers[i].matches('.dv-number') ? Math.max(82,unit ? Math.min(148,32+11*unit.length) : 0,Math.ceil(widths[i]*.67)) : Math.max(90,Math.ceil(widths[i]*.57)))
+        minimum[i] || headers[i].matches('.dv-number') ? Math.max(82,minimum[i],unit ? Math.min(148,32+11*unit.length) : 0,Math.ceil(widths[i]*.67)) : Math.max(90,Math.ceil(widths[i]*.57)))
       let page = pages.at(-1)
       if (!page || page.min + min > room) {
         page = {min:0,natural:0,items:[]}
@@ -208,9 +248,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         used += widths[i]
       }
     }
-    const fixed = !ordered && pinned ? new Map([[keyIndex,0]]) : null
-    if (pair) fixed.set(keyIndex+1,widths[keyIndex])
-    return {widths,manual:widths.map((_,i)=>i>=id&&i<last),stack,pinned:ordered&&pinned,fixed,folded,id,starts:pages.map(page=>page.items[0].i)}
+    return {widths,context,manual:widths.map((_,i)=>i>=id&&i<last),stack,pinned:ordered&&pinned,fixed,folded,id,starts:pages.map(page=>page.items[0].i)}
   }
   // Leave both pinned edges clear when moving focus or paging with buttons.
   const recordNavigation = (table, headers) => {
@@ -257,6 +295,11 @@ export function installWorkbenchTableColumns(root, options = {}) {
       }))
     }
     const position = () => {
+      if(table.hasAttribute('data-context-column')){
+        const other=headers[Number(table.dataset.contextColumn)]
+        const {left,right}=edges(),area=pane.getBoundingClientRect(),rect=other.getBoundingClientRect()
+        table.toggleAttribute('data-peer-needed',rect.left<area.left+left-1||rect.right>area.right-right+1)
+      }
       if(picker.hidden)return
       const {width,left,right}=edges()
       const index=Math.max(0,Math.min(picker.options.length-1,Math.round(pane.scrollLeft/Math.max(1,width-left-right))))
@@ -264,7 +307,15 @@ export function installWorkbenchTableColumns(root, options = {}) {
       picker.title=picker.options[index].title
       controls.setAttribute('data-record-page-label',(index+1)+' / '+picker.options.length)
     }
-    title.append(controls)
+    // A wrapped title must not strand its page controls on the left.
+    const toggle = title.hasAttribute('data-record-tools') ? null : title.querySelector('[data-toggle-record-key]')
+    let actions
+    if (toggle) {
+      actions = doc.createElement('span')
+      actions.setAttribute('data-record-actions','')
+      title.append(actions)
+      actions.append(toggle,controls)
+    } else title.append(controls)
     const edges = () => {
       const action = headers.find(el => el.matches('.dv-actions'))
       const folded = table.matches('[data-fold-record-key]:is([data-record-pages],:not(:has(>colgroup)))')
@@ -349,7 +400,11 @@ export function installWorkbenchTableColumns(root, options = {}) {
         cell.removeAttribute('data-fixed-record-key')
         cell.style.removeProperty('--record-left')
       }
+      table.removeAttribute('data-context-column')
+      table.removeAttribute('data-peer-needed')
+      for(const cell of table.querySelectorAll('[data-record-peer]'))cell.removeAttribute('data-record-peer')
       controls.remove()
+      if(actions)actions.replaceWith(...actions.children)
     }
   }
   const configure = (table, pending) => {
@@ -439,6 +494,18 @@ export function installWorkbenchTableColumns(root, options = {}) {
           table.toggleAttribute('data-fixed-record-rank',!!pages?.pinned)
           table.toggleAttribute('data-stack-record-actions',!!pages?.stack)
           headers.forEach((header,i)=>header.toggleAttribute('data-record-start',!!pages?.starts.includes(i)))
+        }
+        // A saved manual width disables both automatic grouping and
+        // its secondary context. Never modify the stored labels or data.
+        if(pages?.context!=null||table.hasAttribute('data-context-column')){
+          if(pages?.context!=null)setAttr(table,'data-context-column',String(pages.context))
+          else table.removeAttribute('data-context-column')
+          for(const row of rows)for(const [i,cell]of [...row.cells].entries()){
+            if(pages?.context!=null&&i===pages.id+1){
+              const text=row.parentElement===table.tHead?labels[pages.context]:row.cells[pages.context].textContent
+              setAttr(cell,'data-record-peer',text)
+            }else cell.removeAttribute('data-record-peer')
+          }
         }
         const layout=state||automatic
         if (layout) {
@@ -583,7 +650,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     if(view?.sections?.length&&Array.isArray(dataset?.fields)&&Array.isArray(dataset.records)&&dataset.records.length&&dataset.records.length<=2000){
       describeRecords(dataset)
       for(const field of dataset.fields){
-        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|星标|[项个条][（(]含\s*PRs?[)）]|stars|forks|TEU|km)$/u
+        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|星标|[%％]|每(?:千|万|十万)人|[项个条][（(]含\s*PRs?[)）]|stars|forks|TEU|km)$/u
         const stated=/[（(，,]([^，,（）()]+)[）)]$/u.exec(String(field?.label))?.[1]
         if(typeof field?.key==='string'&&typeof field.unit==='string'&&units.test(field.unit)&&
            (!stated||!units.test(stated)||stated===field.unit)&&
@@ -662,6 +729,8 @@ export function installWorkbenchTableColumns(root, options = {}) {
     }
   }
   const releaseSearch=joinSearch()
+  const search=root.querySelector('main.dv-shell>.dv-toolbar:has(label) input[data-view-search][placeholder="搜索完整数据"]')
+  if(search)search.placeholder='搜索记录'
   const releaseRecordKey = compactRecordKey()
   const scan = () => {
     queued = false
@@ -683,7 +752,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   }) : null
   resizeObserver?.observe(root)
   observer.observe(root, { childList: true, characterData: true, attributes:true, attributeFilter:['aria-label'], subtree: true }); scan()
-  return () => { disposed = true; observer.disconnect(); releaseSearch?.(); releaseRecordKey?.(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
+  return () => { disposed = true; observer.disconnect(); if(search)search.placeholder='搜索完整数据'; releaseSearch?.(); releaseRecordKey?.(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
 }
 
 export function createWorkbenchTableColumnState(storage, sessionId) {

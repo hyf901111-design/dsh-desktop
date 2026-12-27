@@ -118,6 +118,10 @@ html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>td:i
 html body[data-research-kind="view"] .dv-records[data-record-pages] tr>[data-fixed-record-key]{
  position:sticky!important;left:var(--record-left)!important;z-index:2;box-shadow:1px 0 var(--sherlock-border)
 }
+html body[data-research-kind="view"] .dv-records[data-peer-needed] tr>[data-record-peer]::after{
+ content:attr(data-record-peer);display:block;font-size:11px;font-weight:450;
+ line-height:15px;color:var(--sherlock-muted);overflow-wrap:anywhere;white-space:normal
+}
 html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-fixed-record-key]{
  z-index:5;background:var(--sherlock-surface-muted)!important
 }
@@ -192,6 +196,41 @@ html body[data-research-kind="view"] .dv-action-buttons button:enabled:hover{bac
 html body[data-research-kind="view"] .dv-records[data-release-actions] tr>.dv-actions{right:auto!important}
 html body[data-research-kind="view"] .dv-records[data-release-key] tr>.dv-identity,
 html body[data-research-kind="view"] .dv-records[data-fold-record-key][data-release-key]:not(:has(>colgroup)) tr>*:nth-child(2){left:auto!important;box-shadow:none!important}
+html body[data-research-kind="view"] [data-record-actions]{
+ display:inline-flex;gap:7px;align-items:center;max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:auto
+}
+html body[data-research-kind="view"] .dv-section [data-record-actions]>[data-toggle-record-key]{margin-left:0!important}
+/* Keep the match count with the search and the related selectors together.
+   The calendar control stays at the trailing edge of the toolbar. */
+@container dv (min-width:501px){
+ html body[data-research-kind="view"] .dv-toolbar:has(label)>.dv-search{order:-2}
+ html body[data-research-kind="view"] .dv-toolbar:has(label)>.dv-count{order:-1;margin-inline:0 auto!important}
+}
+@container dv (max-width:500px){
+ html body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3)))>label{
+  justify-self:stretch!important
+ }
+}
+@container dv (max-width:358px){
+ html body[data-research-kind="view"] .dv-toolbar:has(>label:only-of-type){
+  display:grid!important;grid-template-columns:minmax(0,1fr) auto
+ }
+ html body[data-research-kind="view"] .dv-toolbar:has(>label:only-of-type)>.dv-count{order:-1}
+ html body[data-research-kind="view"] .dv-toolbar:has(>label:only-of-type)>.dv-search{
+  order:-2;min-width:0!important;width:100%!important
+ }
+ html body[data-research-kind="view"] .dv-toolbar>label:only-of-type select{max-width:none!important}
+ html body[data-research-kind="view"] .dv-toolbar>label:only-of-type{
+  grid-column:1/-1;grid-template-columns:auto minmax(55px,1fr)
+ }
+}
+@container dv (max-width:258px){
+ html body[data-research-kind="view"] .dv-toolbar .dv-count{line-height:15px!important;text-wrap:balance}
+ html body[data-research-kind="view"] .dv-toolbar .dv-search{padding-inline:5px!important;font-size:11px!important}
+ html body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3)))>.dv-count{
+  font-size:10.5px!important;letter-spacing:-.15px
+ }
+}
 html body[data-research-kind="view"] .dv-section h3:has([data-record-columns]:not([hidden])){
  display:flex!important;align-items:center!important;justify-content:flex-start!important;
  gap:4px 8px!important;flex-wrap:wrap!important

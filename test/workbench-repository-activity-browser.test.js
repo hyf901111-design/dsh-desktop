@@ -295,6 +295,69 @@ it.runIf(records&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('groups repository units
   })
 },45000)
 
+// Two saved reports have a security code between the issuer and period.
+// The identifier alone cannot distinguish two years for the same issuer.
+const annualContext=process.env.EWORK_VERIFY_ANNUAL_CONTEXT
+it.runIf(annualContext&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('retains the issuer and the correct period while paging and sorting full precision results',async()=>{
+  await withBrowser(async({page,open})=>{
+    for(const file of JSON.parse(annualContext)){
+      const output=read(file).find(o=>o.html?.includes('class="dv-records"')&&/data-view-sort="revenue(?:Yi)?"/u.test(o.html))
+      const original=output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1]
+      const {dataset,view}=JSON.parse(original)
+      const [issuer,code,period]=view.sections[0].fields
+      const values=new Map(dataset.records.map(r=>[r.id,String(r[period])]))
+      expect(new Set(values.values()).size).toBeGreaterThan(1)
+      expect(new Set(dataset.records.map(r=>r[issuer])).size).toBeGreaterThan(1)
+      await page.setViewportSize({width:416,height:760})
+      const f=await open(output,period==='period'?'dark':'light'),table=f.locator('table.dv-records')
+      const picker=f.locator('[data-record-page-picker]')
+      const fixed=table.locator('thead [data-fixed-record-key] [data-view-sort]')
+      const prefix=()=>fixed.evaluateAll(nodes=>nodes.map(n=>n.dataset.viewSort))
+      await picker.waitFor()
+      await expect.poll(prefix).toEqual([issuer,code,period])
+      await page.setViewportSize({width:328,height:760})
+      await expect.poll(prefix).toEqual([issuer])
+      const pages=await picker.locator('option').count()
+      expect(pages).toBeGreaterThan(1)
+      const check=async()=>{
+        await expect.poll(()=>table.evaluate(t=>t.hasAttribute('data-peer-needed'))).toBe(true)
+        const pairs=await table.locator('tbody tr').evaluateAll(nodes=>nodes.map(r=>[
+          r.dataset.recordId,r.cells[1].dataset.recordPeer,getComputedStyle(r.cells[1],'::after').content
+        ]))
+        expect(pairs).toHaveLength(values.size)
+        for(const [id,peer,value]of pairs){
+          expect(peer).toBe(values.get(id))
+          expect(value).toBe(JSON.stringify(peer))
+        }
+      }
+      for(let i=1;i<pages;i++){
+        await picker.selectOption({index:i})
+        await check()
+        const split=await table.locator('tbody td.dv-number').evaluateAll(cells=>cells.filter(c=>{
+          if(!c.offsetWidth||c.firstChild?.nodeType!==3)return false
+          const range=document.createRange()
+          range.selectNodeContents(c.firstChild)
+          return range.getClientRects().length>1||c.scrollWidth>c.clientWidth+1
+        }).map(c=>c.textContent))
+        expect(split).toEqual([])
+      }
+      await table.locator('[data-view-sort="'+issuer+'"]').click()
+      await picker.selectOption({index:1})
+      await check()
+      await picker.selectOption({index:0})
+      await expect.poll(()=>table.evaluate(t=>t.hasAttribute('data-peer-needed'))).toBe(false)
+      const handle=table.locator('[data-workbench-column-resize="1"]')
+      await handle.press('ArrowRight')
+      expect(await table.locator('[data-record-peer]').count()).toBe(0)
+      await handle.press('Home')
+      await expect.poll(prefix).toEqual([issuer])
+      await picker.selectOption({index:1})
+      await check()
+      expect(await f.locator('#dataset-view-source').textContent()).toBe(original)
+    }
+  })
+},45000)
+
 const plain=process.env.EWORK_VERIFY_ANNUAL_COLUMNS
 it.runIf(plain&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('paginates a non-reorderable annual table by whole fields and regroups the current rows',async()=>{
   const output=read(plain).find(o=>o.html?.includes('class="dv-records"')&&o.html.includes('data-view-filter="reportYear"'))
