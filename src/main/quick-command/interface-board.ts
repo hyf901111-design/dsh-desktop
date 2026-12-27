@@ -103,11 +103,39 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// Accept a pause after the role only when both utterances contain
+// one complete absolute assignment. A bare “选中那张” could be a
+// request to change the selection, so it cannot authorize an edit.
+function pausedSelection(view:Board,a:string,b:string) {
+  const parse=(s:string)=>{
+    const m=/^((现在|当前)(已)?选中(的)?([这那](?:一|1)?[张块个])(卡片?|组件)的?)[，,]?([宽高])度?(给我|帮我)?(弄成|改[成为]|调(?:整)?[到成]|设(?:置)?[为成])([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(个?像素|px)?(?:吧|呗)?[。！!]?$/iu.exec(s)
+    if(!m)return
+    const [,head,when,already,possessive,pointer,role,axis,request,verb,number,unit]=m
+    if(!already&&!possessive&&!request)throw Error(unique)
+    const reference=[when,pointer!.replace('1','一'),role==='卡'?'卡片':role,axis,verb]
+    return {head:head!,reference,value:axis+'度改成'+number+(unit??'')}
+  }
+  const x=parse(a),y=parse(b)
+  if(!x&&!y)return
+  if(!x||!y||!isDeepStrictEqual(x.reference,y.reference))throw Error(unique)
+  const aliases=[x,y].flatMap(({head})=>[head,head+'的',head.replace('选中','选中的'),head.replace('卡片','卡')])
+  if(view.nodes.some(n=>{
+    const title=n.title&&normal(n.title)
+    return title&&(title==='卡'||aliases.some(label=>title.length>1&&label.includes(title)))
+  }))throw Error(unique)
+  const prefix='把当前卡片的'
+  if(!currentCard(view,prefix))throw Error(unique)
+  // Keep distinct numbers and units for the final comparison.
+  return [prefix+x.value,prefix+y.value] as const
+}
+
 // Short 卡 is also used for payment cards. Require a live canvas,
 // explicit 现在/当前 + 这 + possessive and the same edited property
 // on both readings. Keep both values for the normal edit comparison.
 function pairedCurrentAddress(view:Board,a:string,b:string){
   if(Math.max(a.length,b.length)>128||/[\r\n？?]/u.test(a+b))return
+  const paused=pausedSelection(view,a,b)
+  if(paused)return paused
   const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
   const x=short.exec(a),y=short.exec(b)
   let heads:string[],phrases:string[]

@@ -23,6 +23,35 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('pairs a paused selection with a complete spoken dimension and checks the live selection on write',async()=>{
+  for(const [axis,attr] of [['高度','height'],['宽度','width']] as const){
+    const {board,run,model}=setup()
+    const n=randomInt(190,234)
+    const a='现在选中那块卡，'+axis+'给我弄成'+n+'。'
+    const b='现在选中的那块卡片'+axis+'给我弄成'+n
+    for(const other of [b+'吗',b+'然后撤回',b+'先等等',b.replace('选中','要选中'),b.replace('现在','刚才'),b.replace('那块','这张'),
+      b.replace('卡片','信用卡'),b.replace('那块','那两块'),b.replace(axis,axis==='高度'?'宽度':'高度'),
+      b.replace('给我','别给我'),b.replace(String(n),String(n+2)),b.replace(String(n),String(n).split('').join('，')),
+      '他说'+b,b+'行不行？',b+'厘米'])await run(a,other).catch(()=>undefined)
+    await run(a,b,true).catch(()=>undefined)
+    for(const ids of [[],['a','b']]){
+      board.state.selection.selectedNodeIds=ids
+      await run(a,b).catch(()=>undefined)
+    }
+    board.state.selection.selectedNodeIds=['b']
+    for(const name of ['那块卡','现在选中','选中的那块卡片','那块卡的','当前卡片']){
+      board.state.artifacts[0]!.title=name
+      await run(a,b).catch(()=>undefined)
+    }
+    board.state.artifacts[0]!.title='本周汇总'
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+    await run(a,b)
+    expect(board.state.artifacts.find(n=>n.id==='b')![attr]).toBe(n)
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
 it('binds an abbreviated current card only to the single selected object and keeps both proposals literal',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()
