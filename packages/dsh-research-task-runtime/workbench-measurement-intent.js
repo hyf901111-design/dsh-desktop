@@ -1,8 +1,8 @@
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
-import {forecastFields,hourlyFieldsOf,measurementPanel,repoName} from './workbench-measurements.js'
+import {forecastFields,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,mapDepthCeiling} from './depth-layers.js'
+import {depthLayers,mapDepthCeiling,eventSourceText,requestsEventMap} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
 import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
@@ -22,13 +22,18 @@ function intervalAmount(a) {
 }
 
 export function measurementInterval(text){
- const normal=text.replace(/每隔?\s*一刻钟/gu,'每15分钟')
+ // There is no "on open" timer. Leave this to the full planner
+ // instead of prescribing periodic background refresh.
+ const instruction=text.replace(/[“「][^”」]*[”」]/gu,'')
+ if(/(?:(?:仅|只)(?:当|在)?(?:我|用户)?(?:每次|再次|重新)?打开|每次打开|打开(?:这个|这张)?(?:看板|工作台|页面|卡片)?(?:时|的时候))[^,，。;；\n]{0,9}(?:刷新|更新|查(?:询|一次)|取数)/u.test(instruction))return null
+ const normal=instruction.replace(/每隔?\s*一刻钟/gu,'每15分钟')
   .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
    (_,sep,n,unit)=>sep+'每'+intervalAmount(n)+unit)
   .replace(/(?:每隔?|间隔)\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|分|日|天|秒)/gu,(_,n,unit)=>
    '每'+intervalAmount(n)+({分:'分钟',日:'天'}[unit]||unit))
+  .replace(/(每天|每日|每小时|每\d+(?:分钟|小时|天)|一天)(?:只|仅)(?:查[询看]?|看|获取|取)一次/gu,(_,period)=>(period==='一天'?'每天':period)+'刷新')
   .replace(/每日/gu,'每天').replace(/每个小时/gu,'每小时')
   .replace(/(?<!近|过去|最近|未来|前|后|[.0-9])(\d+)\s*(分钟|小时|秒|天)\s*(?=看一次|查一次|一次|一遍)/gu,'$1$2刷新')
   .replace(/(每\s*\d*\s*(?:分钟|小时|天)|\d+\s*分钟)\s*(?:自动)?(?:定时)?(?:查(?:看|询)?|看看?|去看|抓取|检查|拉取|获取|监控|监测|同步|巡检)(?:一次|一遍|一眼|一下)?/gu,'$1刷新')
@@ -40,9 +45,9 @@ export function measurementInterval(text){
  if(/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十几]+)?\s*(?:分钟|分|小时|天|秒|星期|周|个月|月)(?:自动|定期)?\s*(?:刷新|更新|检查|抓取)/u.test(normal)&&setting===undefined||
     /每\s*\d+\s*(?:分钟|小时|天|周|秒)/u.test(normal)&&setting===undefined||
     /毫秒|秒级|每秒|\d+\s*秒|每(?:隔|个)?\s*\d+(?:\.\d+)?\s*(?:小时|分钟|天|分)\s*(?:到|至|~|-)|每(?:个)?(?:星期|周|月)|每隔?\s*(?:几|[一二两三四五六七八九十百]+)\s*(?:个?小时|分|秒|日|天)|固定在|每天\s*(?:早上|凌晨|晚上|\d)/u.test(normal))return null
- const scope=panelTimeScope(text,'最新数据')
+ const scope=panelTimeScope(instruction,'最新数据')
  if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(normal))return null
- if(scope==='fixed'||/只[取查]一次|仅此一次|单次查询|手动刷新/u.test(normal))return setting>0?null:0
+ if(scope==='fixed'||/单次查询|手动刷新/u.test(normal))return setting>0?null:0
  if(setting!==undefined)return setting
  if(/(?:不要|不用|禁止|无需).{0,4}(?:更新|刷新)|定点|每\s*隔/u.test(normal))return null
  // A single comparison is useful as of now. Keep an on-demand refresh
@@ -359,6 +364,8 @@ function earthquakeScope(text){
  return text.replace(/(^|[。?!！？，,;；])\s*(?:请|能否|顺便|再|也|帮我|讲讲|说说|解释一下|解释下|说明一下){0,3}(?:在)?(?:海沟(?:附近|一带|周边)?|俯冲带(?:附近)?)(?:的|里|内|中)?\s*(?:深(?:源)?震(?:和|与|跟|、)浅(?:源)?震|浅(?:源)?震(?:和|与|跟|、)深(?:源)?震)(?:之间)?(?:有什么|有何|有啥|有多大|的)?(?:不同|区别|差异|差别)(?:吗|呢)?\s*(?=$|[。?!！？，,;；])/gu,'$1')
 }
 function earthquakes(raw){
+ // Never turn an excluded provider or another catalogue into USGS.
+ if(/(?:不(?:想|希望|许|能|允许|需要|要)?|别|避免|严禁|排除|除去?)\s*(?:再|采用|使用|用|从|走|按|把|访问|参考|依据|接入|获取|选择|依赖|读取|\s)*USGS|地震台网|气象厅|欧洲地中海地震中心|EMSC|CENC/iu.test(raw))return
  const scope=earthquakeScope(raw)
  const text=mapDepthCeiling(scope)?.rest??scope
  if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
@@ -377,6 +384,19 @@ function earthquakes(raw){
   description:'USGS 最近 24 小时全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
 }
 
+// A forecast response may carry several observations at the same hour.
+// Include only measurements named in this request, in reading order.
+// Keep negative limits such as "风速不超过 5" available to the rule parser.
+function forecastSelection(text){
+ const excluded=new Set()
+ const term=word=>word==='风速'?'wind_speed':/温度|气温/u.test(word)?'air_temperature':'precipitation_1h'
+ const wanted=text.replace(/(^|[，。,;；])\s*(?:(?:不要|不想|不必|无需|不用|不需要|别|不)(?:看|显示|展示|列出|保留)?(气温|温度|风速)|(气温|温度|风速)(?:不用|不需要|不要)(?:显示|展示|列出|保留)?)(?=\s*(?:$|[，。,;；！!？?]))/gu,
+  (_,sep,before,after)=>{excluded.add(term(before??after));return sep})
+ if(/(?:不用|不要|排除|不看|无需|不想|不需要|(?<![区分辨个])别再?).{0,5}(?:气温|温度|风速)/u.test(wanted))return
+ const fields=[...new Set((wanted.match(/气温|温度|风速|降水量|降雨量|雨量/gu)??[]).map(term))]
+ if(fields.length&&!fields.some(k=>excluded.has(k)))return fields
+}
+
 function hourly(raw,city){
  const text=forecastWords(raw)
  const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
@@ -384,7 +404,7 @@ function hourly(raw,city){
  const zone=timeZone(city?clocks+' 北京时间':text)
  const rain=/(?:降水|降雨|雨量)/u.test(text)
  if(!zone||period.length!==1||!rain&&!/温度|气温|风速/u.test(text)||
-    /湿度|概率|几率|可能性|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
+    /湿度|概率|几率|可能性|风向|风力|阵风|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
  // The provider reports a quantity for the *following* hour, not a
  // probability, a last-hour observation or a multi-hour accumulation.
  if(rain){
@@ -397,20 +417,18 @@ function hourly(raw,city){
   if((total.test(scope)&&!totals)||otherWindow.test(scope)||!/(?:降水量|降雨量|雨量)/u.test(scope)||
      /雨强|强度|降雨分布|(?:不用|不要|排除|不看|无需|不想).{0,5}(?:降水|降雨|雨量)/u.test(scope))return
  }
- const fields=rain?Object.keys(forecastFields).map(key=>{
-  const re=key==='air_temperature'?/温度|气温/u:key==='wind_speed'?/风速/u:/降水|降雨|雨量/u
-  return {key,index:text.search(re)}
- }).filter(x=>x.index>=0).sort((a,b)=>a.index-b.index).map(x=>x.key):undefined
+ const fields=forecastSelection(text)
+ if(!fields)return
+ const metrics=fields.map(k=>forecastFields[k].name).join('、')
  const limit=Number(period[0][1])
  if(city){
   const towns=Array.isArray(city)?city:[city]
-  const keys=fields??hourlyFieldsOf({})
   const locations=towns.map(t=>t.name)
   const points=towns.map(t=>t.name+'市区代表点 ('+t.lat+', '+t.lon+')')
   return {profile:'met-hourly',timeZone:zone,locations,
-   requests:towns.map(({lat,lon})=>query('met-weather',{lat,lon,limit})),hourlyFields:keys,
+   requests:towns.map(({lat,lon})=>query('met-weather',{lat,lon,limit})),hourlyFields:fields,
    description:points.join('、')+' · MET Norway 未来 '+limit+' 个逐小时预报（'+(city.clock?city.name+'当地时间与':'')+'北京时间），'+
-    keys.map(k=>forecastFields[k].name).join('、')+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
+    metrics+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
  }
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
  if(!pairs.length||pairs.length>6||text.match(/\d\.\d+\s*,\s*[-+]?\d+\.\d+/gu)?.length>pairs.length)return
@@ -441,8 +459,7 @@ function hourly(raw,city){
  // more resolution. Never silently plot just the recognized subset.
  if(/^\s*(?:和|与|以及|还有|及|、|及其)\s*[\p{L}]|^\s*[,，]\s*\p{Script=Han}{2,12}\s*(?:未来|接下来)/u.test(text.slice(at))||
     /[（(]\s*[-+]?\d+(?:\.\d+)?\s*[,]?\s*[-+]?\d/u.test(text.slice(at)))return
- const metrics=(fields??hourlyFieldsOf({})).map(k=>forecastFields[k].name).join('、')
- return {profile:'met-hourly',timeZone:zone,locations,requests,...(fields?{hourlyFields:fields}:{}),
+ return {profile:'met-hourly',timeZone:zone,locations,requests,hourlyFields:fields,
   description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐'+metrics+'，非实测。'}
 }
 
@@ -515,6 +532,7 @@ function datedOffer(raw,eligible){
 
 export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000)return
+ raw=eventSourceText(raw)
  if(/美国财政部|U\.?S\.?\s+Treasury|稳定版|正式版|stable\s+releases?/iu.test(raw)){
   const dated=datedOffer(raw,eligible)
   if(dated)return offerPanel(dated.result,measurementInterval(dated.cadence))
@@ -554,7 +572,7 @@ export function measurementOffer(raw,eligible,observed){
  // A saved event map is a rolling window. A one-off look-up or
  // an explicit refresh preference still takes priority.
  const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&
-  /地图|震中分布|地理分布/u.test(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
+  requestsEventMap(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
  // "每天查看的工作台" describes revisiting a board, not a second
  // polling frequency. Preserve independent explicit update schedules.
  const mapTiming=eventMap?timingText.replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))/gu,'反复查看'):timingText

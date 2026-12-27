@@ -2,6 +2,15 @@ import { it, expect } from 'vitest'
 import { panelTimeScope } from '../packages/dsh-research-task-runtime/workbench-refresh-scope.js'
 
 // Language routing only. Data and rendering checks use the live adapters.
+it('distinguishes a single retrieval from a cadence and a rejected snapshot in a tracking request',()=>{
+ const lookup=clause=>panelTimeScope('建个看板跟踪最近 24 小时的记录。'+clause,'最新数据')
+ for(const s of ['只查这一次。','仅查看这一次','查一次就行','取一次即可','这次只看一次','固定快照','本次快照。','仅此一次','请保留这次的快照。'])
+  expect(lookup(s),s).toBe('fixed')
+ for(const s of ['每次打开只查一次。','每天只查一次。','每小时查一次就行','每15分钟看一次即可。',
+  '不要只查这一次。','别只看一次。','不要这次的快照。','不要固定快照。','标题叫“只查一次”。','先查一次，之后持续更新。','每天把本次快照存档。'])
+  expect(lookup(s),s).toBe('tracking')
+})
+
 it('does not treat a rejected snapshot as a stop or start instruction',()=>{
  const moving='把最近一个月的汇率走势放一起，后续我还会经常打开看。'
  const day='建个随时能打开看的看板，比较未来 24 小时的逐时预报。'

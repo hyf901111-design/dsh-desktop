@@ -158,11 +158,16 @@ function framedDelta(raw:string) {
   // An interjection followed by an explicit imperative can carry the
   // same full address as a table preface. Preserve every name boundary.
   const urgent=/^[哎唉诶哦嘿喂啊嗯],?(?:快点?|赶紧|[帮替给]我)[把将]/u.exec(text)?.[0]
-  const lead=urgent??/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
+  // A courtesy verb before 把 can make 给我把…直接加… look
+  // like a longer heading in a generic recipient request. Keep the
+  // modifier separate so the live sheet can rule out both readings.
+  const directed=/^(?:麻烦你?|请你?)?[帮替给]我[把将]/u.exec(text)?.[0]
+  const lead=urgent??directed??/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
   if (!lead) return
   const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加[上个]?|减[去掉个]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗嘛]?[。!]?$/u.exec(text.slice(lead.length))
   if (!match) return
   const [,row,qualifier='',metric,ending='',verb,digits,counter,finish]=match
+  if (directed && ending !== '直接') return
   if ((urgent && !qualifier && !ending) || (verb!.endsWith('个') && (counter || !qualifier))) return
   // Without 把/将 an unaffirmed observation or an arithmetic expression
   // is not an instruction. A marker like 行 names a physical axis.

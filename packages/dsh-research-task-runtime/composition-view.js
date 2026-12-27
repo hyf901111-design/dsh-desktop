@@ -88,6 +88,20 @@ header{
 :is(.controls,.peers,.ledger-head) select:hover{background-color:var(--wash)}
 .controls>select{padding-inline:5px;field-sizing:content;font-weight:550}
 .controls>select+.time-tools{position:relative}
+/* Reserve space for the longest forecast option so changing the
+   plotted field never moves the date stepper to another line. */
+.controls>select.forecast-metric{field-sizing:fixed;text-align:end}
+@container reading (max-width:455px){
+ .controls:has(.forecast-metric){column-gap:8px}
+ .controls>select.forecast-metric{padding-inline:3px;font-size:12px}
+ .forecast-metric+.time-tools{gap:2px}
+ .forecast-metric+.time-tools>button{padding-inline:4px}
+}
+@container reading (max-width:324px){
+ .controls:has(.forecast-metric){column-gap:5px}
+ .forecast-metric+.time-tools .dates .square{width:24px}
+ .forecast-metric+.time-tools .dates .hour-date{appearance:none;text-align:center}
+}
 .controls>select+.time-tools::before{content:'';height:12px;width:1px;background:var(--rule);position:absolute;inset-inline-start:-6px;top:calc(50% - 6px)}
 @container reading (max-width:500px){.controls>select+.time-tools::before{display:none}}
 .controls :is(.price-bases,.push-sort){display:flex;align-items:center;justify-content:flex-end;gap:2px}
@@ -140,12 +154,18 @@ header{
 header:has(+.settings:not([hidden])){margin-bottom:0}
 header+.settings{border-top:0}
 header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
-.instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre}
+.instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre;width:1px;height:1px;overflow:hidden}
 .instrument-time .published-at{white-space:nowrap;font-variant-numeric:tabular-nums}
 .instrument-time:has(.published-at){column-gap:10px;align-items:baseline}
 .instrument-time .publication{display:inline-flex;gap:0 6px;align-items:baseline;flex-wrap:wrap}
 .instrument-time .publication:not(:only-child){margin-inline-start:auto;justify-content:flex-end}
 .instrument-time .publication>.published-at{color:var(--sherlock-text)}
+.instrument-time .publication[data-shared-day]{gap:2px 12px;max-width:100%}
+.publication .publication-head{display:inline-flex;gap:5px;flex-wrap:wrap}
+.publication .issue-day::before{content:attr(data-day);font-variant-numeric:tabular-nums}
+.publication .issue-sites{display:inline-flex;flex-wrap:wrap;max-width:100%;gap:2px 14px}
+.publication .issue-site{display:inline-flex;max-width:100%;gap:0 4px;flex-wrap:wrap;align-items:baseline}
+.publication .issue-site .published-at{color:var(--sherlock-text)}
 @container reading (max-width:500px){
  .instrument-time .publication:not(:only-child){margin-inline-start:0;justify-content:flex-start}
 }
@@ -242,6 +262,21 @@ header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-b
  .time-tools .dates .square{width:24px}
  .time-tools .start-label{font-size:0}
  .time-tools .start-label::before{content:'起点';font-size:12px}
+}
+@container reading (max-width:239px){
+ .controls:has(.forecast-metric){column-gap:2px}
+ .controls>select.forecast-metric{
+  width:36px;appearance:none;text-align:left;padding:0 10px 0 1px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:right 5px center,right 1px center;background-size:4px 4px;background-repeat:no-repeat
+ }
+ .forecast-metric+.time-tools{gap:1px}
+ .forecast-metric+.time-tools .dates select.hour-date{padding-inline:0}
+ .forecast-metric+.time-tools .start-label,.forecast-metric+.time-tools .period-toggle{
+  min-width:26px;padding-inline:0
+ }
+ .forecast-metric+.time-tools .start-label{text-align:start}
+ .forecast-metric+.time-tools .period-toggle{margin-inline-start:2px;text-align:end}
 }
 .link,.inline{color:var(--action);font-size:12px;padding:4px}
 .settings,.analysis,.stack,.cells,.band,.details,.record-list,.guide{max-width:100%}
@@ -2770,8 +2805,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }else if(showMetric&&measures.length>1){
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
-   pick(controls,items,active,'对比指标',change,'measure')
-  }else if(!period&&showMetric&&d.name&&!downloads&&(!temporal||!chart))el(controls,'strong','metric',d.name)
+   const field=pick(controls,items,active,'对比指标',change,'measure')
+   if(clock){
+    field.classList.add('forecast-metric')
+    field.title=items[active]
+   }
+  }else if(!period&&showMetric&&d.name&&!downloads&&!clock&&(!temporal||!chart))el(controls,'strong','metric',d.name)
   if(endpointMode()){
    const group=el(controls,'div','end-tools')
    group.setAttribute('role','group')
@@ -2803,11 +2842,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    // together, with the year and zone still explicit in the accessible text.
    picker.classList.add('hour-date')
    const labels=d.ticks.map(t=>t.slice(5,13)+'时')
+   const field=controls.querySelector('.forecast-metric')
    let brief
    const fit=()=>{
-    const small=top.clientWidth<256
-    if(small===brief)return
-    brief=small
+    const width=top.clientWidth
+    const mode=field?(width<294?2:width<=455?1:0):width<256?1:0
+    if(mode===brief)return
+    brief=mode
+    const small=mode>0
+    if(field)Array.from(field.options).forEach((o,i)=>{
+     const name=measures[i].name
+     o.label=!small?o.textContent:name==='下一小时降水量'?(mode===2?'雨量':'下小时雨量'):name
+     o.setAttribute('aria-label',o.textContent)
+    })
     Array.from(picker.options).forEach((o,j)=>{
      const prefix=d.zone==='北京时间'?'北京':d.zone
      o.label=small?labels[j]:d.city?prefix+' '+d.ticks[j].slice(5):d.ticks[j]
@@ -2982,14 +3029,32 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       el(stamp,'span','stamp-sep',' · ')
      }
      const issue=el(stamp,'span','publication')
-     el(issue,'span','',split>0?label.slice(split+3):label)
-     el(issue,'span','stamp-sep',' · ')
-     for(const segment of data.asOf.slice(mark+3).split(/(?<=；)/u)){
-      const time=/\d{4}-\d\d-\d\d \d\d:\d\d；?$/u.exec(segment)
-      if(!time){el(issue,'span','',segment);continue}
-      const source=time.index?el(issue,'span','',segment.slice(0,time.index)):issue
-      el(source,'span','published-at',time[0])
+     const segments=data.asOf.slice(mark+3).split('；')
+     const times=segments.map(s=>/\d{4}-\d\d-\d\d \d\d:\d\d$/u.exec(s))
+     const day=times[0]?.[0].slice(0,10)
+     const shared=segments.length>1&&day&&times.every(t=>t?.index&&t[0].startsWith(day))
+     const head=el(issue,'span','publication-head',split>0?label.slice(split+3):label)
+     // All forecast sites share a zone. Fold only identical publication
+     // days. Copying the line still includes each complete timestamp.
+     if(shared){
+      issue.dataset.sharedDay=day
+      const common=el(head,'span','issue-day')
+      common.dataset.day=day
+      common.setAttribute('aria-hidden','true')
+      stamp.title=data.asOf
      }
+     el(issue,'span','stamp-sep',' · ')
+     const cities=shared?el(issue,'span','issue-sites'):issue
+     segments.forEach((segment,i)=>{
+      const end=i+1<segments.length?'；':''
+      const time=times[i]
+      if(!time){el(issue,'span','',segment+end);return}
+      const source=time.index?el(cities,'span',shared?'issue-site':'',segment.slice(0,time.index)):issue
+      const at=el(source,'span','published-at')
+      if(shared)el(at,'span','stamp-sep',time[0].slice(0,11))
+      at.append(shared?time[0].slice(11):time[0]+end)
+      if(shared&&end)el(source,'span','stamp-sep',end)
+     })
     }else if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf

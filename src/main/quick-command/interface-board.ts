@@ -103,6 +103,40 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// Short 卡 is also used for payment cards. Require a live canvas,
+// explicit 现在/当前 + 这 + possessive and the same edited property
+// on both readings. Keep both values for the normal edit comparison.
+function pairedCurrentAddress(view:Board,a:string,b:string){
+  if(Math.max(a.length,b.length)>128||/[\r\n？?]/u.test(a+b))return
+  const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
+  const x=short.exec(a),y=short.exec(b)
+  let heads:string[],phrases:string[]
+  if(x?.[4]==='卡'||y?.[4]==='卡'){
+    if(!x||!y||x[2]!==y[2]||x[3]&&y[3]&&x[3]!==y[3]||x[5]!==y[5])throw Error(unique)
+    heads=[x[1]!,y[1]!]
+    phrases=[x[0],y[0]]
+    // Resolve both spellings against the same live board before
+    // canonicalizing them. A title matching either form must win a veto.
+    for(const h of heads)if(!candidates(view,h,true).selection)throw Error(unique)
+  }else{
+    // 来把 and 来吧 can meet at the pause before the noun. Keep
+    // the explicit imperative on one reading and all quantities on both.
+    const lead=/^((来[，,]?把|来吧[，,])当前卡片的)(?=[宽高]度?(?:直接)?改[成为到])/u
+    const left=lead.exec(a),right=lead.exec(b)
+    if(!left||!right||left[2]!.includes('把')===right[2]!.includes('把'))return
+    heads=[left[1]!,right[1]!]
+    phrases=heads
+  }
+  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,]/gu,'').replace('1','一')])
+  if(view.nodes.some(n=>{
+    const title=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return title&&title.length>=2&&aliases.some(v=>v.includes(title))
+  }))throw Error(unique)
+  const prefix='把当前卡片的'
+  if(!currentCard(view,prefix))throw Error(unique)
+  return [prefix+a.slice(heads[0]!.length),prefix+b.slice(heads[1]!.length)] as const
+}
+
 // In “我现在选的卡片” the possessive is part of the reference. A
 // generic title lookup would strip it and could rename a card called
 // “我现在选”. Resolve the full role before either name lookup, keeping
@@ -268,7 +302,7 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
   if(/卡的?$/u.test(raw)){
     // Resolve the whole current-card role before stripping 现在 and
     // 这张 as fillers. The abbreviated titles are still literal names.
-    const compact = write && /[把将]((?:当前|现在)的?(这[一1]?张卡))的?$/u.exec(raw)
+    const compact = write && /[把将]((?:当前|现在)的?(这(?:[一1]?[张个块])?卡))的?$/u.exec(raw)
     if (compact) {
       const labels = new Set([raw.replace(/的$/u,''),compact[0]!.replace(/的$/u,''),
         compact[1]!,compact[2]!,compact[2]!.replace(/[一1]/u,''),'卡'])
@@ -831,7 +865,8 @@ export class BoardControls {
       if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
       local=corrected
     }
-    const reconciled = local && (pairedSelectionProperty(before,text,local) ??
+    const reconciled = local && ((!request.readOnly ? pairedCurrentAddress(before,text,local) : undefined) ??
+      pairedSelectionProperty(before,text,local) ??
       (!request.readOnly ? pairedIntroduction(before,text,local) : undefined) ??
       pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled

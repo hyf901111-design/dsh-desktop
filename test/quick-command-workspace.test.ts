@@ -5681,6 +5681,33 @@ it.each([false,true])('verifies a single spoken syllable against an explicit row
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('agrees on the complete address and modifier before a signed adjustment, rotated %s',async rotated=>{
+  const grid=[['区域','订单量','进货量'],['新河',210,38],['城北',99,142]]
+  const f=spokenMatrix(grid,rotated)
+  const text='给我把新河的进货量直接加十九。', sign='给我把新河的进货量直接+19'
+  const save=f.snapshot()
+  for(const [a,b] of [[sign,sign],[text,sign.replace('新河','城北')],[text,sign.replace('进货量','订单量')],
+    [text,sign.replace('19','9')],[text,sign.replace('+','-')],[text,sign.replace('直接','再')],
+    [text,sign.replace('直接','')],[text,sign.replace('给我把','给')],[text,sign+'吗？'],
+    [text,sign.replace('19','1 9')],['别'+text,sign],[text+'等等',sign],[text+'再改库存',sign]]){
+    await f.say(a!,b!).catch(()=>undefined)
+    expect(f.snapshot(),b).toEqual(save)
+  }
+  await f.say(text,sign)
+  expect(await f.say('新河的进货量是多少')).toContain('57')
+  await f.say('帮我把城北的订单量直接减12','帮我把城北的订单量直接-12')
+  expect(await f.say('城北的订单量是多少')).toContain('87')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const g of [
+    [['区域','进货量','进货量直接'],['新河',88,32],['城北',25,46]],
+    [['区域','订单量','进货量'],['新河',88,32],['把新河',25,46]]
+  ]){
+    const c=spokenMatrix(g,rotated),before=c.snapshot()
+    await c.say(text,sign).catch(()=>undefined)
+    expect(c.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('checks both labels and the physical axis after an urgent request, rotated %s',async rotated=>{
   const axis=rotated?'列':'行',other=rotated?'行':'列'
   const f=spokenMatrix([['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]],rotated)

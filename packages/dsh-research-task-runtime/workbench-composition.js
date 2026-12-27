@@ -8,7 +8,7 @@ import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,depthReading,mapDepthCeiling} from './depth-layers.js'
+import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap} from './depth-layers.js'
 import {repositoryRatio} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
@@ -345,8 +345,7 @@ function measurementReading(panel,request){
  if(daily)return {rows:['rank: name spark value'],first:onlyTable?'original':'composed'}
  if(paired)return {rows:['order'],first:onlyTable?'original':'composed'}
  const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
- const places=events&&/(?:世界|全球|地震|震中)?地图|震中(?:位置|分布|坐标)|空间分布|地理分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text)&&
-  !/(?:不要|无需|不想|不用|不必|别|去掉|省略|禁止).{0,6}(?:地图|地理|位置|震中)/u.test(text)
+ const places=events&&requestsEventMap(text,true)
  const layers=places&&depthLayers(intent)
  if(layers&&!/(?:分开|单独|独立|另[画加做]|两张).{0,7}(?:卡|图|组件|看板)/u.test(text)){
   return {rows:['depth: '+layers.join(' ')],first:onlyTable?'original':'composed'}
@@ -392,7 +391,7 @@ function measurementReading(panel,request){
   if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value,...(ceiling.exclusive?{depthExclusive:true}:{})}
   // Offer the standard depth classes only on an unbounded map.
   // Custom cut points and numeric conditions have their own honest scales.
-  if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?震/u.test(intent)&&
+  if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?地?震/u.test(intent)&&
      !/(?:不要|不用|不需要|不必|不按|无需|取消|不想|去掉|(?<![区分辨])别).{0,8}(?:深度|筛选|分[层组]|过滤)|(?:深度|震源).{0,12}[\d一二三四五六七八九十百]+\s*(?:公里|千米|km)|自定义分/u.test(intent))
    return {rows,first:onlyTable?'original':'composed',depthFilter:true}
  }

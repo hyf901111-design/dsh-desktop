@@ -686,6 +686,41 @@ function spokenTaskTerm(verb:string,term:string) {
   return segments.containing(0)?.segment==='下'&&(segments.containing(1)?.segment.length??0)>=2?word.slice(1):word
 }
 
+// In speech the pause may move from before a named selector to after
+// it ("搜周报，状态改成…" / "搜周报状态，改成…"). Only a complete
+// public option ends the query. A task row or record cannot be edited here.
+export function searchThenFilter(raw:string) {
+  if(raw.length>128||!/(?:搜|查找|检索).{1,45}(?:状态|类型|分类|类别)/u.test(raw))return
+  const text=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
+  const find=/(?:搜一搜|搜索(?![框栏词])|搜(?![索框栏词])|查找|检索(?![词框栏]))(?:一下)?/u.exec(text)
+  if(!find)return
+  const prefix=text.slice(0,find.index).replace(/ /gu,'')
+  const nav=/^(?:去|前往|到|打开|回到|进入|切换?到)(定时任务|计划任务|任务中心|插件中心)(?:页面|页)?[，,]?(?:在?(?:当前|这个)?列表(?:里面?|中|内)?)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
+  if(!nav&&!/^(?:把|在|将)?(?:当前|这个)?任务列表(?:里面?|内|中)$/u.test(prefix))return
+  const rest=text.slice(find.index+find[0].length)
+  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|筛)/u.exec(rest)
+  if(!edge)return
+  const term=rest.slice(0,edge.index)
+  const change=/^(改[成为]|设(?:置)?[成为]|选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
+  if(!change||/[\r\n?？]/u.test(raw)||!plainListTerm(term)||
+     /这[一条项个]|那[一条项个]|任务|记录|[的把将和或与]$|出来|搜到|就好|就行|给我|帮我|同事|说|之前|之后|下次|稍后|如果|开头|结尾|先别|文件|这次|那次|改为|然后|[啊呗吧呀]$/u.test(term))return null
+  const field=literalFilter(edge[2]+'选'+change[2])
+  const plugin=nav?.[1]==='插件中心'
+  if(!field||(plugin?field.field!=='category':field.field!=='type'&&field.field!=='status'))return null
+  // “年度任务状态” could be a longer title or a task edit. An
+  // explicit 任务 needs a filter cue. 把 alone may end a name (拖把).
+  const namedTask=edge[0].includes('任务')
+  if(namedTask&&!edge[0].includes('筛选')&&!/^(?:就看|只看|筛)/u.test(change[1]!))return null
+  const divider=edge[1]!.replace(/[把将]$/u,'')
+  const boundary=divider||(!namedTask&&!edge[1]&&
+    (edge[3]||edge[4]||/只看|就看/u.test(change[1]!)))
+  const query=spokenTaskTerm(find[0],term)
+  if(!taskSearchCells(field,query))return null
+  return {go:nav?(plugin?'plugin' as const:'scheduled' as const):undefined,
+    change:{field:field.field,value:field.id} as InterfaceChange,query,
+    boundary:!!boundary}
+}
+
 // Split on the named filter before matching any single-field replacement.
 // ASR can drop the pause after the keyword. Without a separator in either
 // reading, require an explicit list target and a closing imperative in both.
@@ -1190,12 +1225,33 @@ function spokenListObject(raw:string) {
   return {cells,exact:verb?.[1]!=='收',words:text.replace(/[，,。]/gu,'').replace(/(列表(?:里(?:面)?|中|内))收/u,'$1搜')}
 }
 
+type InputReset = {field: Cell; id: ''; key:string; literal:true; keep?: 'status'|'type'}
+
+// A retained task facet names the other selector, not a request to
+// reset all filters. Keep it in the paired key even when the recognizer
+// removes every pause. The before/after witness checks the retained value.
+function retainedTaskClear(text:string): InputReset | undefined {
+  const lead=/^(?:任务)?(状态|类型)(?:保持原样|保持不变|照旧)[,。]?/u.exec(text)
+  const tail=/[,。]?(?:任务)?(状态|类型)(?:保持原样|保持不变|照旧)[吧啊呀]?$/u.exec(text)
+  const guard=lead??tail
+  if(!guard||lead&&tail)return
+  const keep=guard[1]==='状态'?'status':'type'
+  const body=lead?text.slice(lead[0].length):text.slice(0,guard.index)
+  const match=/^([^,。]{3,29}?)[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?((?:[把将](?:搜索|检索)[框栏](?:清空|清掉|清除)|(?:清空|清掉|清除)(?:搜索|检索)[框栏]))[吧啊呀]?$/u.exec(body)
+  if(!match)return
+  const field=literalFilter(match[1]!)
+  if(!field||field.field!==(keep==='status'?'type':'status'))return
+  return {field,id:'',key:keep+':'+match[2],literal:true,keep}
+}
+
 // Only a named filter followed by the contents of a search input is
 // reversible here. A result, record, task, file or control is never a
 // valid object of this erase. Preserve both slots for paired validation.
-export function clearFilteredInput(raw:string) {
+export function clearFilteredInput(raw:string): InputReset | undefined {
   if (raw.length>85 || !/[删抹清]/u.test(raw) || !/搜索|检索/u.test(raw) || /[\r\n]/u.test(raw)) return
   const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
+  const scoped=retainedTaskClear(text)
+  if(scoped)return scoped
   const match=/^([^,。]{3,32})[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?(?:请你?|帮我|给我|替我)?[把将]((?:搜索|检索)[框栏])(?:里面?|中|内)(?:剩下?|输入|填入)?的(字儿?|文字|内容|关键[字词])(?:全都|都|全部)?(?:给我)?(删掉|删除|清空|清掉|抹掉|清除)[吧啊呀呗]?$/u.exec(text)
   if (!match) return
   const lead=match[1]!.replace(/^(?:先|请你?|帮我|给我|替我|麻烦你?){0,3}(?:选(?:择|中|一下)?|切换?到|点开)(MCP|插件|技能|应用)(?:分类|类别)$/iu,'分类选$1')
@@ -1252,6 +1308,11 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   const clearing=clearFilteredInput(raw) || (local && clearFilteredInput(local))
   if (clearing && (!local || (view.surface==='integrations')!==(clearing.field.field==='category'))) throw Error(noScope)
+  if(clearing&&clearing.keep){
+    const role=clearing.keep
+    const id=view.selected?.[role]
+    if(!id||!view.fields[role]?.includes(id))throw Error(noScope)
+  }
   const both=local&&pairedSelectorAndBox(raw,local,view.surface)
   if(both)return batchPlan(both,view)
   const point=spokenListObject(raw),witness=local?spokenListObject(local):undefined

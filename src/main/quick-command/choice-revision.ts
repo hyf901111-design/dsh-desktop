@@ -26,8 +26,11 @@ for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', 
   for (const repeat of [noun + noun, noun + first, noun + last, first + noun])
     echoes.set(repeat, noun)
 }
+const splitName = new Map<string,string>()
 for (const noun of ['左侧栏', '右侧栏', '左边栏', '右边栏', '侧边栏', '左侧边栏', '右侧边栏',
   '知识库', '定时任务', '插件中心', '图像工厂', '研究看板', '工作首页', '演示文稿', '经验记忆', '文件资料']) {
+  // 左边 and 右边 are already valid addresses on their own.
+  if (noun.length===4 && !noun.endsWith('边栏')) splitName.set(noun.charAt(0)+noun.charAt(2),noun)
   for (let n = 1; n <= noun.length; n++) {
     echoes.set(noun + noun.slice(0,n),noun)
     echoes.set(noun + noun.slice(-n),noun)
@@ -74,6 +77,15 @@ export function controlOverlap(previous: string, next: string) {
   if (previous === next + '一' && /(?:点击|点按|选择|点|选)一下$/u.test(next))
     return {prefix:next,restored:true}
   if (/[不别勿？?]|取消|等一下|先停|算了|口误|说[错反]/u.test(previous)) return
+  // Apple can show the first syllable of two words (文资) before
+  // restoring 文件资料. Constrain the whole name, never insert a
+  // syllable into an actionable reading. A second rollback vetoes it.
+  const name=splitName.get(previous.slice(-2))
+  if(name){
+    const full=previous.slice(0,-2)+name
+    if(next===full.slice(0,-1))return {prefix:full,restored:false}
+    if(next.startsWith(full))return {prefix:next,restored:true}
+  }
   // One incomplete overlap at the very end of a control word. Only
   // a later clean preview can release it. Never remove 停, a different
   // role or an objection.

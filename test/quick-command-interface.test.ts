@@ -549,6 +549,49 @@ it('checks both tasks and text when the list location comes before a second sele
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+it('requires a paired task selector, search reset and preserved field before touching either control',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('只看已开启的全局任务')
+    await run('搜索晨报')
+    const before=(await get({})).facts
+    const ask='状态改成已暂停，顺便把搜索框清空，类型保持原样。'
+    for(const other of [
+      '状态改成已暂停，顺便把搜索框清空。',ask.replace('已暂停','已完成'),ask.replace('类型','状态'),
+      ask.replace('搜索框','搜索结果'),ask.replace('搜索框','编辑框'),ask.replace('清空','删除'),
+      ask.replace('类型保持原样','类型改成组件任务'),ask+'接着执行第一项。',ask+'别动。',ask+'这是同事说的。'
+    ]){
+      await expect(run(ask,other)).rejects.toThrow()
+      expect((await get({})).facts,other).toEqual(before)
+    }
+    for(const phrase of [
+      ask.replace('类型','状态'),ask.replace('搜索框','搜索结果'),ask.replace('搜索框','编辑框'),
+      ask.replace('清空','删除'),ask.replace('保持原样','保持'),ask+'别动。',ask+'接着执行第一项。',
+      '类型保持不变。状态改成已暂停，再清空搜索框，状态照旧。','刚才他说'+ask,
+    ]){
+      await run(phrase,phrase).catch(()=>{})
+      expect((await get({})).facts,phrase).toEqual(before)
+    }
+    for(const [text,filters] of [
+      ['把状态改为全部，顺便把搜索框清空，类型保持原样。','全部、全局任务'],
+      ['任务状态切到已暂停，接着清空搜索栏，任务类型保持不变。','已暂停、全局任务'],
+      ['任务类型改成组件任务，再把检索框清掉，状态照旧。','已暂停、组件任务'],
+      ['状态保持原样。把类型改为全局任务，然后清空搜索框。','已暂停、全局任务']
+    ] as const){
+      await run('搜索晨报')
+      const peer=text.replace(/[，。]/gu,'')
+      expect(interfaceCandidate(peer,'scheduled'),text).toBe(true)
+      await run(text,peer)
+      expect((await get({})).facts,text).toMatchObject({filters:'当前选择'+filters,search:'搜索框为空'})
+    }
+    await navigate('integrations')
+    const other=(await get({})).facts
+    await expect(run(ask,ask)).rejects.toThrow()
+    expect((await get({})).facts).toEqual(other)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks that only the named filter changes when clearing the contents of a search box',async()=>{
   const {page,run,get,state}=await fixture()
   try{

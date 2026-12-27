@@ -56,6 +56,18 @@ const intradayWatch=text=>!closed(text)&&!archived.test(text)&&!declined.test(te
  /^\s*(?:交易时段|开市后)(?:请|需要|要)?(?:用|看|显示)最新(?:的)?(?:行情|报价)\s*$/u.test(s)||/盘中/u.test(text)&&
  /^\s*(?:我|能|可以|要|希望)?随时(?:能|可以)?(?:查看|核对|查|看)(?:到)?(?:开盘价|现价|报价|最新价|股价|盘中行情)/u.test(s))
 
+// "只查一次" limits the whole request. Inside "每天只查一次"
+// it limits the number of calls per day. A quoted title or a
+// rejected snapshot must not supply the refresh policy.
+function singleFetch(clause){
+ const text=clause.replace(/(?:不要|不想|别|不需要|并非|不是)\s*(?:给我)?(?:仅|只)(?=(?:需|需要|要)?(?:查[询看]?|看|取|获取|读)?(?:这)?一次)/gu,'')
+  .replace(/(?:每(?:天|日|次(?:打开)?|隔?(?:\d+|[一二两三四五六七八九十]+)?(?:个?小时|分钟))|一天)(?:都)?\s*(?:只|仅)?(?:查[询看]?|看|获取|取)一次(?:即可|就好|就行)?/gu,'')
+ if(!/(?:不要|不必|不想|别|不用|不需要|并非|不是|拒绝|避免).{0,8}(?:一次|快照|取数)/u.test(text)&&
+    /(?:只|仅)(?:需|需要|要|做|做个)?(?:(?:这次|本次)(?:取数|查询)|(?:一份|一个|这次的)?快照|一次性查询)|(?:做成|生成|保存为?|给我|保留)(?:一份|一个)?(?:固定|静态)快照/u.test(text))return true
+ return /(?:只|仅)(?:需|需要|要)?(?:看|查看|取|读|查|获取|查询)?(?:这)?一次(?![性]|[以之]后)|仅此一次/u.test(text)||
+  /^\s*(?:请|帮我|就|这次|只要|仅需|给我|保留|保存)*(?:(?:查[询看]?|获取|取|看)(?:这)?一次(?:即可|就行|就好|够了)|(?:本次|这次|固定|静态)的?快照(?:即可|就行|就好)?)\s*[!?！？]?\s*$/u.test(text)
+}
+
 // Scope time per card, before verifying the actual tool, identity and query.
 // An authored live clause on another panel cannot reopen a dated query, and
 // neither a generated card title nor a product default can override a ban.
@@ -66,9 +78,8 @@ export function panelTimeScope(original,local) {
  if(!request || offline.test(request) || staticOnly.test(panel)||closed(panel)||stopped.test(panel))return 'fixed'
  const directions=request.replace(/[“「][^”」]*[”」]/gu,'')
  const pages=directions===request?orderedPricePages(request):undefined
- const clauses=parts(pages?[pages.prefix,pages.prices,pages.statements].join('。'):request)
- const denies=s=>staticOnly.test(s)||stopped.test(s)||
-   /(?:只|仅)(?:需|需要|要)?(?:看|查看|取|读|查|获取|查询)?一次(?![性]|[以之]后)|仅此一次/u.test(s)
+ const clauses=parts(pages?[pages.prefix,pages.prices,pages.statements].join('。'):directions)
+ const denies=s=>staticOnly.test(s)||stopped.test(s)||singleFetch(s)
  // Scope a negative to a historical clause only if the user explicitly gave
  // both periods. A bare ban or board-wide prohibition remains authoritative.
  if(clauses.some(s=>denies(s)&&(boardWide.test(s)||!fixedPeriod.test(s)&&!/历史|复盘|回顾|回看/u.test(s))))return 'fixed'

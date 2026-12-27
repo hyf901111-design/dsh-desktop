@@ -705,37 +705,59 @@ static bool ClosedSelectorTail(NSString *words) {
 static double FirstFieldPause(NSString *s, double span) {
   if (s.length < 4 || s.length > 32 || span < .14 * s.length) return 0;
   const double pace = span / s.length;
+  // A partial public option may not yet name a valid target (a
+  // single letter, syllable or a second selector without its value).
+  // Let the recognizer finish it, without completing any text here.
+  static NSRegularExpression *const pending = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:请你?|你|先|帮我|给我|赶紧|现在){0,3}(?:"
+       "[把将]?(?:任务)?(?:分类|类别|类型|状态)(?:改[为成到]|设[为成]|换成|选中?|要)(?:已[开暂完]?|全(?:部类|局任?)?|组件任?|[Mm])?|"
+       "(?:在|选)?(?:分类|类别)(?:里面?|中|内)的?(?:应|技|插|[Mm])|"
+       "(?:全局|组件)任务(?:[这那]个)?类型(?:任务)?状态|"
+       "[把将][左右]侧?边?栏(?:收[齐集]?|展|打))$" options:0 error:nil];
+  if ([pending firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.68, 3.5 * pace);
   static NSRegularExpression *const field = [NSRegularExpression regularExpressionWithPattern:
       @"^[嗯诶哎啊嘿]?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|直接){0,2}(?:"
        "(?:(?:[把将]?(?:插件中心的?)?(?:分类|类别)(?:里|中)?(?:改[为成到]|选中?|点选?|设[为成]|换成|切换?到)|"
        "(?:分类|类别)我想看)(?:技能?|应用?|插件?|[Mm][Cc][Pp]?))|"
        "(?:我要看(?:到|的是)?(?:定时任务里)?|去定时任务里?[把将]?状态(?:选|调到|改成|里)?)"
        "已(?:暂停|完成|开启)(?:状态)?(?:的(?:条目?|项目?|任务))?|"
-       "[把将](?:左[上下]|右[上下]|当前|选中)的?(?:[这那]一?[个张块])?(?:卡片|组件)的?"
-       "[宽高]度?[\\p{Han}]{0,2}[到为成][0-9]{2,4}|"
+       "([把将](?:左[上下]|右[上下]|当前|选中)的?(?:[这那]一?[个张块])?(?:卡片|组件)的?"
+       "[宽高]度?[\\p{Han}]{0,2}[到为成][0-9]{2,4})|"
        "(?:改|换)一?下表头)$" options:0 error:nil];
-  if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+  NSTextCheckingResult *first = [field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  if (first) {
+    // A slow first dimension can be followed by its counterpart.
+    // A unit, final particle or second assignment ends the grace.
+    if ([first rangeAtIndex:1].location != NSNotFound && pace > .24)
+      return std::min(.90, 3 * pace);
     return std::min(.70, 3.8 * pace);
+  }
   // An explicit row/column scope or a card dimension can govern two
   // assignments. A recognizer may still be revising the measure or 里
   // at the pause. Only reserve audio time here. No transcript is
   // repaired and a second value, a unit or a final particle ends it.
   if ([s containsString:@"把"] || [s containsString:@"将"]) {
     static NSRegularExpression *const scoped = [] {
-      NSString *lead = @"^(?:[嗯诶哎啊嘿]对?)?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|马上|赶紧|直接){0,3}";
+      NSString *lead = @"^(?:[嗯诶哎啊嘿]对?|那对|对了?)?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|马上|赶紧|直接){0,3}";
       NSString *subject =
-        @"(?:[把将](?:[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内)|列表)|[这那]一?(?:行|项|条(?:记录)?)的?)"
-         "[\\p{Han}]{2,10}|[\\p{Han}]{1,6}[量额数率价值][里中内立力李][\\p{Han}]{2,8}|"
+        @"(?:[把将](?:[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内|离)|列表)|[这那]一?(?:行|项|条(?:记录)?)的?|对应的)"
+         "[\\p{Han}]{2,10}|[\\p{Han}]{2,7}里[\\p{Han}]{2,8}|"
+         "[\\p{Han}]{1,6}[量额数率价值][中内立力李][\\p{Han}]{2,8}|"
          "[\\p{Han}]{0,12}(?:卡片|组件)的?[\\p{Han}]{1,2})|"
-         "看(?:着|看|一下|下)?(?:[这那]张?)?表格?呢?[把将][\\p{Han}]{4,16})";
+         "我?看(?:着|看|一下|下)?(?:[这那]张?)?表格?呢?[把将][\\p{Han}]{4,16})";
       NSString *verb = @"(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)";
       NSString *request = [NSString stringWithFormat:
           @"%@(?!.*(?:说|如果|输入|搜索|只|仅|再把|再将|然后|接着|%@.+%@))"
            "%@%@[0-9一二三四五六七八九十百千零两]{1,8}$",lead,verb,verb,subject,verb];
       return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
     }();
-    if ([scoped firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    if ([scoped firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) {
+      // A first-person table preface can introduce just one value.
+      // Keep that weaker cue shorter than an explicit shared column.
+      if ([s hasPrefix:@"我看"]) return std::min(.64, 3.25 * pace);
       return std::min(.82, 4.8 * pace);
+    }
   }
   if (pace < .175 || ![s containsString:@"的"]) return 0;
   static NSRegularExpression *const measure = [NSRegularExpression regularExpressionWithPattern:
@@ -761,6 +783,8 @@ static double AddressedPause(NSString *words, double span) {
   // A topic can precede its predicate by a full pause. Apple may still
   // be finalizing the role noun (状态那… / 关键词…) at the first quiet
   // sample. Limit the extra budget to unassigned roles and vocatives.
+  // A selected card or metric can be named before any property,
+  // row or amount. Once the predicate starts it owns its own timing.
   // Never turn a fragment into a command or match inside a literal.
   static NSRegularExpression *const topic = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:[嘿喂诶哎]?(?:小助手|搭档|助理|塞壬)|"
@@ -768,12 +792,14 @@ static double AddressedPause(NSString *words, double span) {
        "(?:任务)?(?:状态|类型|分类|类别)(?:[这那]一?[栏项列个]?|筛选栏)|"
        "[左右](?:侧|边|侧边|边栏|侧边栏)[这那](?:里|边|一?[栏块列])?|"
        "(?:改|换)(?:一?下|一?个)(?:关键[词字]?|(?:搜索|检索|查询)[词字])|"
+       "(?:现在|当前|已经)选(?:中|定)的?[这那](?:[一1]?[张个块](?:卡片?|组件)?)?|"
+       "改一?下(?:库存|单价|预算|(?!.*(?:改|设|换|调|说|输入|不要|别|取消|搜索))[\\p{Han}]{1,6}[量额数率值])|"
        "(?:刚才|刚刚|上一步)的?[那这](?:一?[个次处步])?(?:编辑?|修改|操作)))$"
       options:0 error:nil];
   if (s.length <= 22 && [topic firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.82, 3.8 * pace);
   static NSRegularExpression *const table = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:我(?:正在|正|在)?)?看(?:看|着|一下|下)?(?:这张?)?表格?呢?$" options:0 error:nil];
+      @"^(?:我(?:正在|正|在)?)?看(?:看|着|一下|下)?(?:这[张个]?)?表格?呢?$" options:0 error:nil];
   if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
     return std::min(.8, 3 * pace);
 
@@ -2336,7 +2362,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       os_unfair_lock_unlock(&session->audioLock);
       if (eligible && silence < .85 && clause.length <= 34 && [clause containsString:@"我"] &&
           ExampleLead(ClauseWords(clause), true)) return;
-      if (eligible && silence < .82 && silence < AddressedPause(clause, span)) return;
+      if (eligible && silence < .90 && silence < AddressedPause(clause, span)) return;
       if (eligible && silence < .68 &&
           ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
            silence < ListLeadPause(clause, span, closedNavigation) || silence < SelectorGrace(clause, span))) return;

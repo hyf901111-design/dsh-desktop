@@ -2054,6 +2054,82 @@ it('applies both independently named task fields even when all can refer to eith
   } finally {await page.close()}
 })
 
+it('binds a list search before a trailing selector including a pause after the role',async()=>{
+  const {page,run,probe,navigate,state,interpret}=await fixture('knowledge')
+  const first='帮我去定时任务，列表里搜周报，状态给我改成已暂停。'
+  const spoken='帮我去定时任务列表里搜周报状态，给我改成已暂停。'
+  const peer=first.replace(/[，。]/gu,'')
+  try{
+    for(const other of [
+      peer.replace('周报','日报'),peer.replace('已暂停','已完成'),peer.replace('状态','分类'),
+      peer.replace('定时任务','插件中心'),peer.replace('周报','周 报'),peer.replace('周报','周，报'),
+      peer.replace('给我改成已暂停',''),peer.replace('周报',''),peer.split('状态')[0]!,peer+'然后执行第一项',
+      peer+'等一下','别'+peer,'他刚才说'+peer,peer.replace('状态','这条任务的状态'),
+      '去定时任务，状态选已暂停，再搜日报','去定时任务，列表里搜周报，状态不要改成已暂停。'
+    ])await expect(run(spoken,other),other).rejects.toThrow()
+    for(const bad of [
+      '请去定时任务列表里搜周报，把任务本身的状态改成已暂停',
+      '去定时任务列表里搜年度任务状态给我改成已完成',
+      '去定时任务，列表里搜周报，把任务状态改成已暂停',
+      '去定时任务列表里搜采购拖把状态改成已完成',
+      '去定时任务列表里搜周报状态改成已完成',
+      '去定时任务，列表里搜月报，把这个任务的状态改成已完成',
+      '去插件中心，在列表里搜周报，然后把状态切到已暂停',
+      '到任务中心，在列表里搜索月报，状态改为已暂停吗？',
+      '去插件中心，搜索图表，分类切到应用，再打开它',
+      '去定时任务，搜索周报状态，改成已暂停，然后发给同事',
+    ])await expect(run(bad,bad),bad).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([p])=>p.change)).toBe(false)
+    await run(spoken,peer)
+    const input=page.locator('.st-search input')
+    expect(await input.inputValue()).toBe('周报')
+    expect((await probe({})).selected).toMatchObject({status:'paused'})
+    await run('帮我把任务列表里搜一下归档状态，改成已开启吧。','帮我把任务列表里搜一下归档状态改成已开启吧')
+    expect(await input.inputValue()).toBe('归档')
+    expect((await probe({})).selected).toMatchObject({status:'enabled'})
+    await run('打开计划任务，在列表里检索下周报告，然后类型选组件任务。','打开计划任务在列表里检索下周报告然后类型选组件任务')
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await input.inputValue()).toBe('下周报告')
+    await run('去插件中心，搜翻译，分类只看应用。','去插件中心搜翻译分类只看应用')
+    expect((await probe({})).selected).toMatchObject({category:'apps'})
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('翻译')
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('distinguishes a named category, a search assignment and an immediate spoken ending',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('knowledge')
+  const phrase='麻烦带我去插件中心，在技能分类底下把搜索词改成翻译吧，现在就做。'
+  const peer=phrase.replace(/[，。]/gu,'')
+  try{
+    for(const other of [
+      peer.replace('技能','应用'),peer.replace('翻译','校对'),peer.replace('翻译','翻，译'),
+      peer.replace('现在就做','过会再做'),peer.replace('现在就做','现在别做'),peer+'等会儿',peer+'然后打开',
+      peer.replace('去','别去'),peer.replace('翻译',''),peer.replace('插件中心','定时任务'),
+      peer.replace('现在就做',''),peer.replace('吧',''),peer.replace('现在就做','立刻执行'),peer+'吗？'
+    ])await expect(run(phrase,other),other).rejects.toThrow()
+    for(const s of [peer,'听说'+phrase,'如果可以'+phrase,phrase.replace('搜索词','文档名称'),
+      peer.replace('现在就做','马上删掉'),peer.replace('现在就做','等会再说'),peer.replace('现在就做','立刻执行'),
+      phrase.replace('翻译吧','“翻译吧”'),phrase.replace('翻译吧','百度贴吧'),phrase.replace('分类','状态'),
+      phrase.replace('吧，','吧，然后发给人，'),phrase.replace('现在就做','明天就做'),phrase+'别去了'])
+      await expect(run(s,s),s).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(phrase,peer)
+    const input=page.locator('.ig-search input[name=query]')
+    expect(await input.inputValue()).toBe('翻译')
+    expect((await probe({})).selected).toMatchObject({category:'skills'})
+    await run('去插件中心，分类，改成应用，搜档案。','去插件中心分类改成应用搜档案')
+    expect(await input.inputValue()).toBe('档案')
+    expect((await probe({})).selected).toMatchObject({category:'apps'})
+    await run('带我去定时任务，状态选已完成，把检索词换成巡检呗，马上搜。','带我去定时任务状态选已完成把检索词换成巡检呗马上搜')
+    expect(await page.locator('.st-search input').inputValue()).toBe('巡检')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps the named destination, selector and literal query in one navigation request', async () => {
   const {page,run,probe,navigate,state} = await fixture('knowledge')
   try {
