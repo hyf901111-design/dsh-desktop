@@ -504,7 +504,7 @@ export class CommandController {
 
   private brakeOnSpeech(words:string, final = false) {
     if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
-        !this.execution.clientFocused?.() || !(interruptAtStart(words,final) || this.brake.revisedObjection(words))) return false
+        !this.execution.clientFocused?.() || !(interruptAtStart(words,final) || this.brake.revisedObjection(words,final))) return false
     this.utterance='interrupted'
     this.cue=undefined
     this.heardAt=this.markedAt=undefined

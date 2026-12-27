@@ -936,6 +936,86 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it.each(['pause','preview','review','revised','new','literal','photo','noise','silence'])(
+    'keeps a resumed navigation reversible through the first delayed word and the whole objection (%s)',async scenario=>{
+      const pause=scenario==='pause'||scenario==='preview'
+      const text=pause?'去一下插件中心':'打开研究看板'
+      const {f,reader,control,run,editor}=pairedCapture(async()=>text)
+      try{
+        startPhrase(f,text)
+        const first=f.turns[0]!
+        first.receive({type:'partial',text})
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        vi.useFakeTimers()
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text,continuationMs:pause?182:128})
+        f.emit({type:'state',state:'listening'})
+        const wait=(n:number)=>vi.advanceTimersByTimeAsync(n)
+        const partial=async(ms:number,words:string)=>{
+          await wait(ms)
+          expect(control,words).not.toHaveBeenCalled()
+          f.emit({type:'partial',text:words})
+          await wait(1)
+        }
+        await wait(83)
+        expect(reader.decode).toHaveBeenCalledOnce()
+        if(pause){f.emit({type:'command-lead'});await wait(65)}
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+        await wait(200)
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200),sustainedSpeech:scenario!=='noise'})
+        let last=''
+        if(pause){
+          await partial(220,'等')
+          await partial(301,'等会儿')
+          if(scenario==='preview'){
+            await partial(296,'等会儿会')
+            await partial(210,'等会儿')
+          }else await wait(501)
+          await partial(202,'等会儿先')
+          await partial(201,'等会儿先去')
+          last='等会儿先别去'
+          await partial(2,last)
+          await wait(292)
+        }else if(scenario==='noise'||scenario==='silence'){
+          await wait(scenario==='noise'?717:1310)
+          expect(control).toHaveBeenCalledOnce()
+          return
+        }else{
+          await partial(939,'我看一下')
+          if(scenario==='new'||scenario==='literal'){
+            await partial(266,scenario==='new'?'我看一下天气':'我看一下“先别开”这个标题')
+            expect(control).toHaveBeenCalledOnce()
+            return
+          }
+          await partial(603,'我看一下你先')
+          await partial(17,'我看一下你先别')
+          await partial(270,'我看一下你先别拍')
+          if(scenario==='photo'){
+            await partial(330,'我看一下你先别拍这张照片')
+            expect(control).toHaveBeenCalledOnce()
+            return
+          }
+          await partial(498,'我看一下你先别拍我')
+          await partial(690,'我看一下你先别拍我改主意')
+          last='我看一下你先别拍我改主意了'
+          if(scenario==='revised'){
+            await partial(16,'我看一下你先别拍我了主意')
+            await partial(66,'我看一下你先别改主意了主意')
+            await partial(65,'我看一下你先别改主意了')
+          }else await partial(25,last)
+          await wait(128)
+        }
+        expect(control).not.toHaveBeenCalled()
+        f.emit({type:'command-reset',witness:last,peer:pause?'等会先别去。':'我看一下可以先别开，我改主意了。',reviewTail:Buffer.alloc(600)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:last})
+        await wait(3500)
+        for(const action of [control,editor,run,f.run])expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose();vi.useRealTimers()}
+    },
+  )
+
   it.each(['stop','silence','new','binding','expired','overlap','invalid'])(
     'overlaps a measured navigation pause with both decoders and keeps the next turn live: %s',async scenario=>{
     const text='切换到工作首页'

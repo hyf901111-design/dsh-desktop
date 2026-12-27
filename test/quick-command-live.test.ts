@@ -490,6 +490,52 @@ it('lets sustained speech and a hesitant first syllable cancel an in-flight navi
   }
 })
 
+it('only stops a pending resumed switch for a whole withdrawal and never renews the pause on repeated words',()=>{
+  const brake=new PendingBrake()
+  vi.useFakeTimers()
+  try{
+    for(const [parts,final] of [
+      [['我','我看','我看一','我看一下','我看一下诶','我看一下诶先别'],'我看一下，诶先别开'],
+      [['先','先别','先别切'],'先别切换'],
+      [['我看一下','我看一下先别','我看一下先别动我改主意','我看一下先别动我了主意',
+        '我看一下先别改主意了主意','我看一下先别改主意了'],'我看一下先别动我改主意了'],
+      [['我看看','我看看你先别开','我看看你先别开我'],'我看看你先别开我改主意了'],
+      [['嗯','嗯等','嗯等一会','嗯等一会先','嗯等一会先去'],'嗯，等一会先别去'],
+    ] as const){
+      brake.cadence(150)
+      brake.onset()
+      const held=brake.pending
+      for(const part of parts){
+        brake.partial(part)
+        expect(brake.pending,part).toBe(held)
+      }
+      expect(brake.revisedObjection(final,true),final).toBe(true)
+      for(const other of ['我看一下天气','我看一下“先别开”','我看一下先别打开表格','我看看你先别拍我',
+        '我看一下先别拍我改主意了吗','等会儿先去','先别切换标题','先别去那里','输入等会先别去','他说我看一下先别开'])
+        expect(brake.revisedObjection(other,true),other).toBe(false)
+      brake.release()
+      expect(brake.revisedObjection(final,true)).toBe(false)
+    }
+    brake.onset()
+    brake.partial('我看一下')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(120)
+    brake.onset()
+    brake.sustain('speech')
+    for(let i=0;i<12;i++){
+      brake.partial('我看一下你先别开')
+      vi.advanceTimersByTime(180)
+    }
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(150)
+    brake.onset()
+    brake.partial('等会儿先去')
+    expect(brake.pending).toBeDefined()
+    brake.partial('等会儿先去找昨天的记录')
+    expect(brake.pending).toBeUndefined()
+  }finally{brake.release();vi.useRealTimers()}
+})
+
 it('waits for the first late word only after sustained voiced frames and bounds the wait from onset', async()=>{
   for(const next of ['stop','new','timeout','volume'] as const){
     const t=control()
