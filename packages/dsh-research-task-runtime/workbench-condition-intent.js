@@ -81,7 +81,7 @@ function sharedHourly(config,text,term){
  if(!Array.isArray(cities)||cities.length<2||cities.length>3||
     /或|除非|无论|若|假定|大约|接近|几乎|不足|相对|可能|概率/u.test(text))return
  const head=text.slice(0,term.index)
- const match=/(两(?:[个座]?城市|个?(?:地方|地点)|[地边市处])|各地|所有(?:城市|地点)|每(?:个|座)城市|各个地点)的?(?:下(?:一|1)个?小时|之后一小时|逐小时|每小时)?(?:的)?(?:预报的?)?(降水量|降雨量|雨量|气温|温度|风速)(?:都|均|全)$/u.exec(head)
+ const match=/(两(?:[个座]?城市|个?(?:地方|地点)|[地边市处])|各地|所有(?:城市|地点)|每(?:个|座)城市|各个地点)(?:同时)?的?(?:下(?:一|1)个?小时|之后一小时|逐小时|每个?小时)?(?:的)?(?:预报的?)?(降水量|降雨量|雨量|气温|温度|风速)(?:都|均|全)$/u.exec(head)
  if(!match||match[1].startsWith('两')&&cities.length!==2)return
  const key=hourlyFieldsOf(config).find(k=>weatherFieldWords[k]?.includes(match[2]))
  if(!key)return
@@ -128,7 +128,7 @@ export function conditionIntent(config,request){
  }
  const text=config.profile==='met-hourly'?hourlyComparisons(normalized).replace(
   /(?:无需|不要|不需要|不用|禁止)(?:自动|定时|定期)?(?:更新|刷新)(?=$|[,。;?!])/gu,''):normalized
- if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段|些)(?:连续)?(?:时间|时段|小时)/u.test(text)))return
+ if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段|些)(?:连续)?(?:时间|时段|小时)|最长连续|连续(?:时段)?最长/u.test(text)))return
  const terms=[...text.matchAll(compare)]
  if(config.profile==='met-hourly'){
   // Treat equality as an operator only after a weather measurement.

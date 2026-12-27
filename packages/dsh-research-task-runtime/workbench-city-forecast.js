@@ -111,8 +111,9 @@ function pairedClocks(text){
 export function pairedForecast(input){
  if(typeof input!=='string'||input.length>2000)return
  const text=forecastRequestContent(input.normalize('NFKC')).replace(/[ \t]/gu,'')
+ if(!sharedBand(text))return rainCities(text)
  if(!/(?:市中心|市区|城区|中心城区)/u.test(text)||!/(?:天气|预报|看板|工作台|下一小时降[水雨])/u.test(text)||
-    !/北京时间|中国标准时间|东八区/u.test(text)||!sharedBand(text)||
+    !/北京时间|中国标准时间|东八区/u.test(text)||
     /小时平均|实况|采集站|精确|定位|整座|全市|站点|经度|纬度|附近|公园|街道|机场|车站|场馆|本地|当地|半径|概率|大风|风速|温差|湿度|空气|降雪|雷暴|预警|预报站|气象台|博物馆|路线|景区|片区|城区外|只看白天|夜里|白天|上午|下午|晨跑|夜跑|晚上|傍晚|每日|工作日|本周|这周|下周|今天|明天|后天|(?:周|星期)[一二三四五六日天]|[0-9一二三四五六七八九十]点|[()]/u.test(text))return
  const scope=text.replaceAll('北京时间','').replace(/(?:只用|仅用|使用|用|通过|来自|根据|从|接入?)?(?:METNorway|挪威气象局)/iu,'')
   .replace(/(?:不要|不用|禁止|无需)(?:自动|定期|定时)?(?:刷新|更新)/gu,'')
@@ -125,6 +126,29 @@ export function pairedForecast(input){
     '(?=$|[,。?!;]|之间|两地|两座城市|两个城市|气温|天气|预报|未来|接下来|往后|的|哪|逐时)','gu')
  const rest=scope.replace(pair,'！')
  if(rest===scope||names.some(n=>rest.includes(n))||/[、]|(和|与|及)(?!气温|温度|降水|降雨|北京时)|第三|三地|[东西南北]区/u.test(rest))return
+ return names.map(name=>({name,lat:towns[name][0],lon:towns[name][1]}))
+}
+
+// Resolve only an explicit pair with one shared, hourly precipitation
+// ceiling. A district, an extra place or a different time window needs
+// the planner. Never use a numeric rainfall rule for probabilities.
+function rainCities(text){
+ if(!/北京时间|东八区|中国标准时间/u.test(text)||
+    !/最长连续|连续(?:时段)?最长/u.test(text)||
+    !/两(?:地|市|城|座城市|个城市)(?:同时)?的?(?:每个?小时|逐小时|下一小时)(?:的)?(?:预报)?(?:降水量|降雨量|雨量)(?:都|均|全)(?:小于(?:等于)?|低于|不超过|不高于|<=?|≤)\d+(?:\.\d+)?(?:mm|毫米)/u.test(text))return
+ const scope=text.replaceAll('北京时间','').replace(/(?:METNorway|挪威气象局)/iu,'')
+  .replace(/(?:不需要|无需|不用|不要)(?:自动|定时|定期)?(?:刷新|更新)/gu,'')
+ const names=urbanNames.filter(n=>scope.includes(n)).sort((a,b)=>scope.indexOf(a)-scope.indexOf(b))
+ if(names.length!==2||names.some(n=>towns[n][2]))return
+ const [a,b]=names
+ const pair=new RegExp('(?:^|[,。;:?!]|在|想看|看看|关注|查|比较|对比|对照|小时|为|用|给|看|安排)'+
+  a+'(?:市中心|市区|城区|市)?(?:和|与|、|及)'+b+'(?:市中心|市区|城区|市)?'+
+  '(?=$|[,。;:?!]|两地|两座城市|两个城市|分别|各|天气|预报|未来|接下来|往后|的|哪|逐时)')
+ const rest=scope.replace(pair,'！')
+ if(rest===scope||names.some(n=>rest.includes(n))||
+    /[()、]|和|或|及|与|还有|另外|以及|改为|改成|其他|三地|三城|加上|再加|多地|除外|排除|不要|不用|别用|之外|以外|禁止|不在|指定|只用|唯一|来源|天气通|气象/u.test(rest)||
+    /全市|附近|地址|定位|区|机场|路线|场馆|街道|公园|站点|郊|纬度|经度|本地|当地|郡|车站|概率|几率|可能性|气温|温度|湿度|风速|降雪|雷暴|雨强|预警|最大|峰值|平均/u.test(rest.replace(/东八区/gu,''))||
+    /工作日|周末|上午|下午|夜间|白天|今天|明天|后天|晚上|早上|上周|本周|下周|[零一二两三四五六七八九十0-9]点|[a-z]{2,}/iu.test(rest.replace(/mm|东八区/gu,'')))return
  return names.map(name=>({name,lat:towns[name][0],lon:towns[name][1]}))
 }
 

@@ -45,6 +45,49 @@ export const rainWindowStyle=`
 .rain-places{display:grid;grid-template-columns:repeat(var(--cities),minmax(0,1fr));gap:5px 12px}
 .rain-places>div{display:grid;gap:2px}
 .rain-places>div+div{padding-left:14px;border-left:1px solid var(--rule)}
+.rain-readings{border-top:1px solid var(--rule);padding-top:7px}
+.rain-readings:has(+div){border-bottom:1px solid var(--rule);padding-bottom:7px}
+.rain-readings>div{display:flex;gap:4px 8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.rain-readings .rain-value{justify-content:end;margin-left:auto}
+.rain-readings .rain-extra:empty,.rain-place span:empty{display:none}
+.rain-readings .rain-value:has(.rain-extra:not(:empty)){display:grid;text-align:end;gap:0}
+.rain-live{display:grid;gap:8px}
+.rain-live:has(+div){border-bottom:1px solid var(--rule);padding-bottom:7px}
+@container query (min-width:570px){
+ .rain-live{align-items:center;grid-template-columns:minmax(202px,1fr) minmax(0,2fr);gap:14px;border-top:1px solid var(--rule);padding-top:7px}
+ .rain-live .hour-focus{display:grid;justify-content:start;gap:1px}
+ .rain-live .rain-readings{border:0;padding:0}
+ .rain-live .rain-readings>div:first-child{padding-left:14px;border-left:1px solid var(--rule)}
+ .rain-live .rain-readings>div{align-content:center;min-height:38px}
+ .rain-live .rain-place{display:grid;gap:1px}
+ .rain-live .rain-place span{padding-left:14px}
+ .rain-live .rain-main{font-size:17px}
+}
+@container query (max-width:365px){
+ .rain-readings{grid-template-columns:minmax(0,1fr)}
+ .rain-places.rain-readings>div+div{padding:5px 0 0;border:0;border-top:1px solid var(--rule)}
+}
+.rain-limits{border-block:1px solid var(--rule);padding-block:7px;gap:8px 14px}
+.rain-limits>div{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:4px 8px;align-items:baseline}
+.rain-limits .rain-place{grid-column:1/-1;justify-content:space-between}
+.rain-limits .rain-value,.rain-total{
+ display:grid;gap:2px;align-content:start;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums
+}
+.rain-total b{font-weight:610;color:var(--sherlock-text);font-size:15px}
+.rain-limits .rain-total{text-align:right}
+.rain-limits:not(:has(+div)){border-bottom:0;padding-bottom:1px}
+@container query (min-width:638px){
+ .rain-limits>div{grid-template-columns:minmax(0,1.05fr) minmax(0,.9fr) minmax(0,1fr);align-items:center}
+ .rain-limits .rain-place{grid-column:auto;display:grid;justify-content:start}
+}
+@container query (max-width:343px){
+ .rain-places.rain-limits{grid-template-columns:minmax(0,1fr)}
+ .rain-limits>div{grid-template-columns:minmax(0,1fr) minmax(0,.95fr) minmax(63px,1.12fr);align-items:center}
+ .rain-places.rain-limits>div+div{padding:7px 0 0;border-left:0;border-top:1px solid var(--rule)}
+ .rain-limits .rain-place{grid-column:auto;display:grid;justify-content:start}
+ .rain-limits .rain-value,.rain-limits .rain-total{font-size:11px}
+ .rain-limits :is(.rain-total,.rain-value) b{font-size:13px}
+}
 .rain-chart{position:relative;margin:6px 0}
 .rain-chart svg{display:block;width:100%;height:clamp(62px,17vh,116px);overflow:visible;touch-action:pan-y}
 .rain-chart .hour-point{background:var(--muted)}
@@ -59,6 +102,7 @@ export const rainWindowStyle=`
 .rain-audit th,.rain-audit td{background:var(--paper);text-align:end;padding:5px 6px;vertical-align:middle;border-bottom:1px solid var(--rule);font-weight:470}
 .rain-audit th:first-child{text-align:start;width:30%}
 .rain-audit thead th{position:sticky;z-index:1;top:0;color:var(--muted)}
+.rain-audit tbody tr[data-day]:not(:first-child)>*{border-top:1px solid var(--muted)}
 .rain-audit tbody [aria-current] :is(th,td){background:var(--wash)}
 .rain-audit button{padding:1px 3px;font-size:12px;font-weight:530}
 .rain-audit td span{display:block;color:var(--muted);font-size:11px}
@@ -78,6 +122,7 @@ export const rainWindowStyle=`
  .rain-value b{font-size:14px}
  .rain-places:has(>div:nth-child(3)){grid-template-columns:100%}
  .rain-places:has(>div:nth-child(3))>div{display:flex;justify-content:space-between;align-items:center;padding:0;border:0;flex-wrap:wrap}
+ .rain-places:has(>div:nth-child(3))>div+div{padding-top:5px;border-top:1px solid var(--rule)}
  .rain-ticker .hour-labels span:nth-child(even):not(:last-child){display:none}
  .rain-ticker .hour-labels span:last-child{display:block}
  .rain-audit :is(th,td){padding:5px 3px}
@@ -96,7 +141,9 @@ export function drawRainSchedule(p,head,options,clock){
  const tied=runs.filter(g=>g.length===best.length).length>1
  const chosen=runs.find(group=>group.includes(focused))
  const missing=status.filter((_,i)=>rows.some(r=>r.results[i]===null)).length
- const qualify=sites.length>1?(sites.length===2?'两地':'三地')+'降水量均为 0 mm':'降水量为 0 mm'
+ const ceiling=clock.ceiling?{amount:rows[0].b[0],op:rows[0].op}:null
+ const rule=ceiling?(ceiling.op==='lt'?'< ':'≤ ')+ceiling.amount+' mm':'为 0 mm'
+ const qualify=(sites.length>1?(sites.length===2?'两地':'三地')+'降水量均':'降水量')+(ceiling?'\u00a0'+rule.replaceAll(' ','\u00a0'):rule)
  const dateRange=group=>span(group[0],group.at(-1))
  const first=group=>group===best?'hour-first':'where-hit-'+group[0]
  const windowLabel=group=>'从 '+labels[group[0]]+' 至 '+until(group.at(-1))+' · 共 '+group.length+' 小时'
@@ -122,7 +169,7 @@ export function drawRainSchedule(p,head,options,clock){
  // An empty intersection is quite different from an incomplete source.
  // Name a continuously wet site only with positive amounts at every tick.
  let reason=qualify
- if(!runs.length&&!missing){
+ if(!runs.length&&!missing&&!ceiling){
   const wet=sites.filter((_,k)=>labels.every((_,j)=>{
    const v=rows[k].a.values[j]
    return Number.isFinite(v)&&v>0
@@ -172,13 +219,15 @@ export function drawRainSchedule(p,head,options,clock){
   label.style.left=i/n*100+'%'
   label.style.transform='translateX('+(end?'-100%':k?'-50%':'0')+')'
  }
- const focus=el(ledger,'div','hour-focus')
+ const live=!ceiling&&sites.length<=2?el(ledger,'div','rain-live'):ledger
+ const focus=el(live,'div','hour-focus')
  const hour=el(focus,'b'),check=el(focus,'span','hint')
- const read=el(ledger,'div','rain-places')
+ const read=el(live,'div','rain-places')
  read.style.setProperty('--cities',sites.length)
+ read.classList.add(ceiling?'rain-limits':'rain-readings')
  const matching=name=>sites.map(city=>fields.find(f=>f.key[0]===name&&f.key[2]===city))
  const temperature=matching('气温'),wind=matching('风速')
- const allZero=hits.length===n
+ const allZero=rows.every(row=>row.a.values.every(v=>v===0))
  const main=allZero?temperature.every(Boolean)?temperature:wind.every(Boolean)?wind:undefined:rows.map(r=>r.a)
  const city=sites.map((name,k)=>{
   const item=el(read,'div')
@@ -189,13 +238,22 @@ export function drawRainSchedule(p,head,options,clock){
   title.append(name)
   const annotation=el(head,'span')
   const values=el(item,'div','rain-value')
+  const scope=ceiling&&el(values,'span','')
   const count=el(values,'b','rain-main')
   const detail=el(values,'span','rain-extra')
+  if(ceiling){
+   const total=el(item,'div','rain-total')
+   const series=rows[k].a.values
+   const complete=series.length===n&&series.every((v,j)=>Number.isFinite(v)&&(!j||adjacent(j-1,j)))
+   el(total,'span','',n+' 小时累计')
+   el(total,'b','',complete?exact(Number(series.reduce((sum,v)=>sum+v,0).toFixed(6)),'mm'):'资料不全')
+  }
   return i=>{
    const row=rows[k]
    count.textContent=exact(row.a.values[i],row.a.unit)
    count.title=rawPair(row,i)
-   annotation.textContent=allZero?'全段符合':verdict(row.results[i])
+   if(scope)scope.textContent=i===focused?'所选小时':'预览小时'
+   annotation.textContent=hits.length===n?'':verdict(row.results[i])
    const instant=[temperature[k],wind[k]].filter(Boolean)
    detail.textContent=instant.length?'起点 '+instant.map(f=>exact(f.values[i],f.unit)).join(' / '):''
   }
@@ -218,6 +276,11 @@ export function drawRainSchedule(p,head,options,clock){
   const svg=vec(lane,'svg',{viewBox:'0 0 720 80',preserveAspectRatio:'none','aria-hidden':true})
   for(const y of [5,40,75])vec(svg,'path',{d:'M0 '+y+'h720',stroke:'var(--rule)','stroke-dasharray':'4 5'})
   if(chosen&&chosen.length<n)vec(svg,'rect',{x:chosen[0]*w,y:0,width:w*chosen.length,height:h,fill:'var(--wash)'})
+  if(ceiling&&!allZero&&ceiling.amount>0&&ceiling.amount<=high){
+   const y=dy(ceiling.amount)
+   vec(svg,'path',{d:'M0 '+y+'h720',stroke:'var(--muted)','stroke-dasharray':'5 4','vector-effect':'non-scaling-stroke'})
+   title.lastElementChild.textContent+=' · 虚线 '+ceiling.amount+' mm'
+  }
   const cursor=el(lane,'span','hour-point')
   const marks=main.map(({values:v},k)=>{
    const c=pigment(k)
@@ -280,7 +343,6 @@ export function drawRainSchedule(p,head,options,clock){
   track.addEventListener('click',e=>jump(index(e)))
  }
  const guide=el(p,'details','predicate-guide rain-audit')
- if(!indicate&&allZero)guide.open=true
  const summary=el(guide,'summary')
  el(summary,'span','',chosen?'查看这段的逐小时数值':'查看逐小时数值')
  el(summary,'span','hint',chosen?dateRange(chosen):'全部 '+n+' 小时')
@@ -293,6 +355,7 @@ export function drawRainSchedule(p,head,options,clock){
  for(const i of chosen||labels.keys()){
   const row=el(body,'tr')
   if(i===focused)row.setAttribute('aria-current','true')
+  if(i&&labels[i].slice(0,10)!==labels[i-1].slice(0,10))row.dataset.day=''
   const time=el(row,'th')
   time.scope='row'
   const link=btn(time,'',labels[i].slice(5),()=>jump(i),'rain-row-'+i)

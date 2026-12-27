@@ -111,9 +111,13 @@ export function drawHourConditions(p,head,options,rainSchedule,temperature) {
   runs.at(-1).push(i)
  }
  if(temperature?.(p,head,options,{runs,adjacent}))return
- if(intervals&&rainSchedule&&(!any||rows.length===1)&&rows.every(row=>!row.other&&row.b.every(v=>v===0)&&row.op==='eq')&&
+ const [first]=rows
+ const ceiling=rows.length===2&&['lt','lte'].includes(first.op)&&Number.isFinite(first.b[0])&&first.b[0]>=0&&
+  rows.every(r=>!r.other&&r.op===first.op&&r.b.every(v=>v===first.b[0]))
+ if(intervals&&rainSchedule&&(!any||rows.length===1)&&
+    (ceiling||rows.every(row=>!row.other&&row.b.every(v=>v===0)&&row.op==='eq'))&&
     new Set(rows.map(row=>row.a.key[2])).size===rows.length)
-  return rainSchedule(p,head,options,{runs,span,until,adjacent})
+  return rainSchedule(p,head,options,{runs,span,until,adjacent,ceiling})
  // A zero-rain hour and a wind reading at its start form a candidate
  // departure time. Do not turn point wind readings into interval claims.
  const dry=rows.find(r=>rain(r)&&r.op==='eq'&&!r.other&&r.b[0]===0)

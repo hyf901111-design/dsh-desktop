@@ -2,6 +2,21 @@ import { it, expect } from 'vitest'
 import { panelTimeScope } from '../packages/dsh-research-task-runtime/workbench-refresh-scope.js'
 
 // Language routing only. Data and rendering checks use the live adapters.
+it('does not treat a rejected snapshot as a stop or start instruction',()=>{
+ const moving='把最近一个月的汇率走势放一起，后续我还会经常打开看。'
+ const day='建个随时能打开看的看板，比较未来 24 小时的逐时预报。'
+ const use=text=>panelTimeScope(text,'最新数据')
+ for(const text of [moving,day]){
+  expect(use(text)).toBe('tracking')
+  expect(use(text+'不要给我静态快照。')).toBe('tracking')
+  for(const fixed of ['仅看一次。','这次先别自动刷新。','只用快照。','每次由我手动刷新。'])
+   expect(use(text+fixed)).not.toBe('tracking')
+ }
+ expect(use('不要静态快照。')).not.toBe('tracking')
+ expect(use('做个随时能打开看的读书清单。')).not.toBe('tracking')
+ expect(use('这些是过去一周的资料，我不想随时能打开看。')).not.toBe('tracking')
+})
+
 it('classifies a mixed board per card instead of copying the history window to all cards', () => {
   for (const request of [
     '平时盯着沪深300和中证500指数现在什么水平，再放一块回顾 2024 年各自的月度变化。',
