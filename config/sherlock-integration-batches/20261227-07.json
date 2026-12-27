@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-07",
+  "branch": "codex/integration/20261227-07",
+  "baseMainCommit": "0e474c30040314b1ea7f9ae24e1bd7a1589cc095",
+  "expectedMainCommit": "0e474c30040314b1ea7f9ae24e1bd7a1589cc095",
+  "createdAt": "2026-12-27T00:46:41.118Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达跟随本人入场、书架近景和仅在场景记录的自然接话",
+        "branch": "codex/feat/camera-flow-20261227",
+        "baseCommit": "0cdd2e5f6bcb87315509ba82202f44fcb604d72f",
+        "tipCommit": "0ae6454bcc35ec4ea8c95f8dc96dda4085223b72",
+        "commits": [
+          {
+            "commit": "be169c02616a7bb7129f682f03d5e0d14ebb8f53",
+            "parents": [
+              "0cdd2e5f6bcb87315509ba82202f44fcb604d72f"
+            ],
+            "subject": "允许数字易方达独处或同事忙碌时直接发言并保留会话记录"
+          },
+          {
+            "commit": "5a28c4da80cef2a2808856cdcb3de6e72b54392c",
+            "parents": [
+              "be169c02616a7bb7129f682f03d5e0d14ebb8f53"
+            ],
+            "subject": "让四个场景从导航图推近本人分身并平滑衔接观影、演讲和查阅视角"
+          },
+          {
+            "commit": "21a440b776516f2a94b962ff872c285055dcb55b",
+            "parents": [
+              "5a28c4da80cef2a2808856cdcb3de6e72b54392c"
+            ],
+            "subject": "点图书馆书架进入实景近景，按他人共享分类和共享人浏览文件"
+          },
+          {
+            "commit": "0ae6454bcc35ec4ea8c95f8dc96dda4085223b72",
+            "parents": [
+              "21a440b776516f2a94b962ff872c285055dcb55b"
+            ],
+            "subject": "未点名的数字易方达发言由同场分身直接接话，仅在场景与右侧屏留存"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/actors.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/camera-travel.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/collaboration.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/controls.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/library-shelf.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-stacks.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/lighting.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/owner-mark.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/presenter.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/render.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/seat-lens.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/visit.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/meeting.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/routing.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-digital-office-replies.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/digital-office.js"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/office-reply.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-shelf.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-shelf.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-fixture.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-routing.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-history.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面与 Three.js 场景类型检查通过",
+            "verifiedCommit": "0ae6454bcc35ec4ea8c95f8dc96dda4085223b72",
+            "completedAt": "2026-12-27T00:43:27.268Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "镜头入场、图书馆授权、多人场景、发言、草稿和历史的 91 项聚焦检查通过",
+            "verifiedCommit": "0ae6454bcc35ec4ea8c95f8dc96dda4085223b72",
+            "completedAt": "2026-12-27T00:43:27.268Z",
+            "timeoutMs": 190000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-replies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "一次性双账号的消息服务隔离检查通过，点名往来可见，场景接话不产生私聊、接待、通知或聊天历史",
+            "verifiedCommit": "0ae6454bcc35ec4ea8c95f8dc96dda4085223b72",
+            "completedAt": "2026-12-27T00:43:27.268Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实渲染验证四个场景的入场镜头、演讲台、换座和返回全景，七个书架及窄窗翻页、共享撤回、资料台和右侧阅读。两个输入框同时核对普通发言、点名、独处、音色和重启后恢复。"
+        },
+        "acceptanceCriteria": [
+          "四个场景从导航图衔接到本人的分身位置，演讲、座位、近景与返回平滑且支持减少动态效果。",
+          "书架近景以收到的共享分类上架，按共享人展开文件，通过原知识库在右侧阅读并响应权限更新。",
+          "未点名时保留场景及右侧屏记录，最多一位同事为日常对话接话，无人也能说话。仅显式点名沿用聊天路径，独立聊天应用保持原有消息。"
+        ],
+        "risks": [
+          "场景接话依赖已部署的同场回应接口。旧网关只保留自己的场景发言，不降级到聊天。已注册的原会话历史保留，不自动重发中断的场景推理。"
+        ],
+        "generatedAt": "2026-12-27T00:43:27.268Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-library.test.ts",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-routing.test.js",
+        "test/digital-office-voice.test.js",
+        "test/digital-office-chat-history.test.ts",
+        "test/digital-office-venue-history.test.ts",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/digital-office-venue-seating.test.ts"
+      ],
+      "timeoutMs": 190000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-digital-office-replies.mjs"
+      ],
+      "timeoutMs": 82000
+    }
+  ],
+  "mainSynchronizations": []
+}
