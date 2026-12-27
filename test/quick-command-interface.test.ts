@@ -1220,7 +1220,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await run('清空搜索框')
     await run('嘿，搭档，帮我把文件资料里搜出远航就行。','嘿搭档帮我把文件资料里搜出远航就行')
     expect(await currentSearch.inputValue()).toBe('远航')
-    await run('清空搜索框')
+    const clearFileInput='你去文件资料那一页，把上面搜索框里填的东西清了呗。'
+    for(const local of ['你去文件资料那一页发上面搜索框里填的东西清了呗','把搜索框里填的东西发给我','去经验记忆清空搜索框']){
+      await run(clearFileInput,local).catch(()=>{})
+      expect(await currentSearch.inputValue()).toBe('远航')
+    }
+    await run(clearFileInput,clearFileInput.replace(/[，。]/gu,''))
+    expect(await currentSearch.inputValue()).toBe('')
     for(const [text,term] of [
       ['帮我在文件资料里搜出清单就好','清单'],
       ['在文件资料里搜出差清单就行','出差清单'],

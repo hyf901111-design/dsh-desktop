@@ -36,6 +36,33 @@ it('keeps a polite or urgent tag paired with the full choice, visible filter mod
  }
 })
 
+it('clears only the existing knowledge query when both readings identify text in its search box',()=>{
+  const rest={folderId:'folder',savedOnly:true,sort:'name' as const,ascending:true}
+  const base={...rest,query:'会务安排'}
+  for(const words of [
+    '你去文件资料那一页，把上面搜索框里填的东西清了呗。',
+    '请把当前检索框里面输入的东西都清掉吧',
+    '到知识库的文件资料页，把顶部搜索栏中刚才写入的文字清空',
+    '麻烦帮我将上方的搜索框里打的内容抹掉',
+    '请清空上面搜索框里填的内容',
+    '搜索框里填的文字帮我清掉',
+    '把搜索框里刚刚填的字都给我清干净。',
+  ]){
+    const local=words.replace(/[，。]/gu,'')
+    expect(libraryBatch(words,local,base),words).toEqual(rest)
+    expect(base.query).toBe('会务安排')
+    for(const other of [undefined,'清空所有筛选','查找会议',local+'然后再删记录',local+'吗？',
+      '请把当前检索框里面输入的东西别清掉','你去经验记忆那一页把上面搜索框里填的东西清了呗']){
+      expect(()=>libraryBatch(words,other,base),String(other)).toThrow()
+      if(other)expect(()=>libraryBatch(other,words,base),other).toThrow()
+    }
+  }
+  for(const text of ['把上面搜索框里填的东西','你去文件资料那一页，把上面搜索框里填的东西清了呗？',
+    '把当前搜索框里填的东西删除再发给我','上面搜索框里填的东西清了就行吗','请把顶部搜索框中填入的东西清空，再打开第一个']){
+    expect(()=>libraryBatch(text,text,base),text).toThrow()
+  }
+})
+
 it('keeps literal 看 titles unless both readings say a conversational repeat before a separate term',async()=>{
   const binding={mode:'scheduled',ownerAccountId:'qa',sessionId:'list',generation:'one'}
   const read=async(word:string,names:string[],lead='再搜搜',local=lead,count=names.length,search='搜索框为空')=>{

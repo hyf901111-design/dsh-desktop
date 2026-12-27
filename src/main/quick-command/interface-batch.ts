@@ -1441,7 +1441,32 @@ export function constrainedFiles(raw:string) {
     return '按当前范围调整文件列表'
 }
 
+// “搜索框里填的东西” refers to an existing input, not a new
+// keyword. Only the mounted file list can supply this filter. Keep
+// the page, location and action in both readings, including the verb.
+const existingInput = /(?:搜索|检索|查找)[框栏](?:里面?|中|内)(?:刚才|刚刚|之前)?(?:填入?|输入?|打|写入?)的(?:东西|文字|内容|关键[词字]|字(?!母|段))/u
+function fileInputClear(raw: string) {
+  if (raw.length > 140 || !/搜索|检索|查找/u.test(raw) || /[“”「」‘’《》"']/u.test(raw)) return
+  const text = raw.normalize('NFKC').replace(/[ ，,]/gu,'').replace(/[。!]$/u,'')
+  const found = existingInput.exec(text)
+  if (!found) return
+  const lead = text.slice(0,found.index)
+  const tail = text.slice(found.index+found[0].length).replace(/(?:吧|呗|啊|就好|就行)$/u,'')
+  const frame = /^(?:请你?|麻烦你?|你|帮我|给我|替我|先){0,3}(?:(?:去|到|在)(?:知识库的?)?文件资料(?:[这那]一?)?页(?:面)?(?:里|中)?)?(?:帮我|给我|替我)?(?:(清掉|清空|清除|抹掉)|[把将])?(?:(?:当前|上面|上方|顶部)的?)?$/u.exec(lead)
+  if (!frame || (frame[1] ? !!tail : !/^(?:都|全都)?(?:帮我|给我)?(?:清了|清掉|清空|清除|清干净|抹掉)(?:一下)?$/u.test(tail)))
+    throw Error(noScope)
+  return text
+}
+
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
+  const empty = fileInputClear(raw)
+  const confirmed = local && fileInputClear(local)
+  if (empty || confirmed) {
+    if (!empty || empty !== confirmed) throw Error(noScope)
+    const next = { ...base }
+    delete next.query
+    return next
+  }
   const located = pairedReplacement(raw,local,!!base.query)
   if (located) return {...base, query:located}
   const keyword = keywordConditions(raw)
