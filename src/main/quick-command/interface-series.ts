@@ -102,14 +102,16 @@ function displaySeries(text: string) {
 type Edge = Extract<Control, { kind: 'panel' }>['panel']
 const panelNames = { left: '左侧栏', right: '右侧屏', bottom: '底部面板' } as const
 
+// Urgency belongs to the whole command only after both sides and all
+// actions resolve. Never strip a question, postponement or veto.
+const immediate = /(?:[，,。])?(?:(?:现在就|立刻|马上|立即|赶紧)(?:做|办|执行|操作|处理)|快点儿?|赶快)[吧呗]?[。!！]?$/u
+
 // A shared predicate applies only to an exhaustive list of client
 // panels. Never infer an unmentioned edge, a tab or a document.
 function panelList(raw: string): Control[] | undefined {
   const text = raw.replace(/\s+/gu, '')
     .replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
-    // This grammar closes over an exhaustive panel list and a single
-    // shared verb. No other text can be treated as a timing request.
-    .replace(/(?:[，,。])?(?:(?:现在就|立刻|马上|立即|赶紧)(?:做|办|执行|操作|处理)|快点儿?|赶快)[吧呗]?[。!！]?$/u, '')
+    .replace(immediate, '')
   const tail =
     /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|折起来|收了|展开来?|打开)(?:一下|吧|呗|哈|[，,。!！])*$/u.exec(
       text,
@@ -158,7 +160,8 @@ function opposingPanels(raw: string): Control[] | undefined {
   if (raw.length > 64 || !raw.includes('左') || !raw.includes('右') || /[\r\n?？]/u.test(raw)) return
   let words = raw.normalize('NFKC').replace(/[\s,。!]/gu,'')
     .replace(/^(?:你好|那个|哎呀|[嘿喂嗨哎诶欸好嗯啊唉])?(?:搭档|小?助手)?/u,'')
-    .replace(/^(?:(?:你?(?:赶紧|赶快|快点?|马上|立即|立刻|现在就|尽快|直接|帮我|替我|给我)|请你?|麻烦(?:你|帮忙)?|劳驾|现在|先)){0,4}/u,'')
+    .replace(/^(?:(?:你?(?:赶紧|赶快|快点?|马上|立即|立刻|现在就|尽快|直接|帮我|替我|给我)|请你?|麻烦(?:你|帮忙)?|劳驾|现在|先|你(?=[把将]))){0,4}/u,'')
+    .replace(immediate,'')
     // Bind “把它展开” to the immediately preceding, explicitly named
     // sidebar. “收了” on its own would be an observation, not a request.
     .replace(/^我(?:想|得|要)看([左右](?:边|侧|侧边)栏)把它(?:展开|打开)(?:吧|呗)?(?=[左右])/u,'$1展开')

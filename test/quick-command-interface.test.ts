@@ -3817,6 +3817,9 @@ it('requires a complete action before a single disputed sidebar ending',()=>{
 
 it('applies urgency to both named sidebars only when both instructions are complete',()=>{
   for (const [text,first,open,other] of [
+    ['你把右侧边栏合上，左边的面板展开一下，现在就处理吧！','right',false,true],
+    ['左边栏先收起来右侧面板打开就好马上办','left',false,true],
+    ['请先展开左边面板，再把右边面板收起，赶紧做。','left',true,false],
     ['麻烦你立刻把右边栏打开，左侧边栏赶紧收起！','right',true,false],
     ['你快把左侧栏和右侧栏一并折叠一下。','left',false,false],
     ['请把右侧跟左边的栏都展开，马上做。','right',true,true],
@@ -3839,6 +3842,10 @@ it('applies urgency to both named sidebars only when both instructions are compl
       {go:{kind:'panel',panel:first,open}},
       {go:{kind:'panel',panel:first==='left'?'right':'left',open:other}},
     ])
+  }
+  const dual='帮我把右侧栏收起，左边栏展开一下'
+  for(const suffix of ['现在就','马上办吗','先等等，马上做','明天再做','再给老板发一下，马上办','但是不要动，现在就办','现在就做不了','现在就不要做','这句话怎么说','收起来现在就做']){
+    expect(fixedSidebars(dual+suffix),suffix).toBe(false)
   }
   const phrase='你赶紧把左侧栏和右侧栏一起展开'
   for(const text of ['赶紧把右侧栏打开左侧栏','右侧栏立刻折叠左侧栏别收','赶紧把右侧栏展开，右侧栏马上收起来',
