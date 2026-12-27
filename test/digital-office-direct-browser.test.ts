@@ -160,6 +160,30 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await left.waitFor()
     const sidebar = page.locator('#odyssey-right-workspace-panel')
     expect(await sidebar.isVisible()).toBe(false)
+    // On a cold launch the shell can restore a previously open panel
+    // after the map has mounted. A later manual expansion must still win.
+    const restorePanel = () => page.evaluate(() => {
+      document.getElementById('odyssey-right-workspace-panel')!.hidden = false
+      document.body.dataset.odysseyGlobalRightOpen = 'true'
+      window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+    })
+    await restorePanel()
+    await sidebar.waitFor({ state: 'hidden', timeout: 2000 })
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.dataset.odysseyPanelEntry = 'right'
+      button.setAttribute('aria-expanded', 'false')
+      document.body.append(button)
+      button.click()
+      button.remove()
+    })
+    await restorePanel()
+    expect(await sidebar.isVisible()).toBe(true)
+    await page.evaluate(() => {
+      document.getElementById('odyssey-right-workspace-panel')!.hidden = true
+      document.body.dataset.odysseyGlobalRightOpen = 'false'
+      window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+    })
     expect(await scene.locator('[data-peer=reader]').count()).toBe(0)
     const box = await left.boundingBox()
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)

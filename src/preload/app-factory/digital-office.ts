@@ -594,7 +594,10 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
-  const scene = sandbox(doc, pages.html, false, mountTab, !!theater, !!theater?.connect, !!settings?.direct)
+  const scene = sandbox(doc, pages.html, false, () => {
+    reconcileLobbyPanel()
+    mountTab()
+  }, !!theater, !!theater?.connect, !!settings?.direct)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -709,8 +712,22 @@ export function mountDigitalOffice(
     if (!active() || !sessionId) return
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-hide-chat', { detail: { sessionId } }))
   }
+  // On a cold start the shell can restore the session's saved panel after
+  // the map mounts. Respect explicit opens, including the native toggle.
+  let lobbyPanelRequested = false
+  function reconcileLobbyPanel() {
+    if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
+        doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
+  }
+  function panelToggle(event: MouseEvent) {
+    if (active() && !entered && event.target instanceof win.Element &&
+        event.target.closest('[data-odyssey-panel-entry="right"][aria-expanded="false"]')) lobbyPanelRequested = true
+  }
+  win.addEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
+  doc.addEventListener('click', panelToggle, true)
   const show = () => {
     if (!active() || !sessionId) return
+    lobbyPanelRequested = true
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true, sessionId } }))
     schedule()
   }
@@ -722,6 +739,7 @@ export function mountDigitalOffice(
     if (data?.venueHome === true) {
       if (active()) {
         closeDirect()
+        lobbyPanelRequested = false
         hidePane()
         disconnectStage()
         leaveLibrary()
@@ -777,7 +795,10 @@ export function mountDigitalOffice(
       peerId = peer.id
       direct = settings.direct(owner, peer, () => {
         closeDirect()
-        if (!entered) hidePane()
+        if (!entered) {
+          lobbyPanelRequested = false
+          hidePane()
+        }
       })
       syncDirect()
       return
@@ -957,6 +978,7 @@ export function mountDigitalOffice(
     voice.clear()
     projection?.reset()
     sessionId = id
+    lobbyPanelRequested = false
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
     // cannot populate the newly selected conversation.
@@ -1032,6 +1054,8 @@ export function mountDigitalOffice(
     dispose() {
       if (disposed) return
       disposed = true
+      win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
+      doc.removeEventListener('click', panelToggle, true)
       initial.disconnect()
       observer.disconnect()
       themes.disconnect()
