@@ -1,3 +1,4 @@
+import { playback, noticeMediaResponse } from '../../packages/digital-efund/tools/notice-media.mjs'
 import {
   arrange, areaForVenue, efundOrganization, emptyArea, floorCapacity, isVenue, venuePlans, withOfficeMembers,
 } from '../../packages/digital-efund/tools/seating.mjs'
@@ -44,14 +45,30 @@ export { isVenue }
 export async function townNotices(db, userId, before) {
   const limit = 8
   const { results } = await db.prepare(`SELECT n.id, n.title, n.body, n.published_at AS publishedAt,
-      n.updated_at AS updatedAt, o.name AS organization
+      n.updated_at AS updatedAt, o.name AS organization,
+      n.revision, n.media
     FROM yigoutong_org_assignments m
     JOIN yigoutong_organizations o ON o.id=m.organization_id
     JOIN digital_office_notices n ON n.organization_id=o.id
     WHERE m.user_id=? AND n.withdrawn_at IS NULL AND n.id<?
     ORDER BY n.id DESC LIMIT ?`).bind(userId, before, limit + 1).all()
-  const items = results.slice(0, limit)
+  const items = results.slice(0, limit).map(({revision, media, ...item}) =>
+    media ? {...item, media:playback({revision, media})} : item)
   return { items, before: results.length > limit ? items[limit - 1].id : null }
+}
+
+// Poll just the latest poster reference while the map is visible. Never
+// return all eight images in a page, or an obsolete revision after an edit.
+export async function townPoster(db, userId, bucket, ref) {
+  const scope = `FROM digital_office_notices n JOIN yigoutong_org_assignments m ON m.organization_id=n.organization_id
+    WHERE m.user_id=? AND n.withdrawn_at IS NULL`
+  if (!ref) {
+    const row = await db.prepare(`SELECT n.id, n.media, n.revision ${scope} ORDER BY n.id DESC LIMIT 1`).bind(userId).first()
+    return row?.media ? {id:row.id, media:playback(row)} : { id: null }
+  }
+  const row = await db.prepare(`SELECT n.media ${scope} AND n.id=? AND n.revision=? AND n.media IS NOT NULL`)
+    .bind(userId, ref[0], ref[1]).first()
+  return noticeMediaResponse(bucket, row, ref[2])
 }
 
 // Fetch the signed-in account's assignments, never an organization supplied

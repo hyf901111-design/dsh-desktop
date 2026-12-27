@@ -29,6 +29,7 @@
     }
   ],
   "r2_buckets": [
+    { "binding": "TOWN_MEDIA", "bucket_name": "ework-town-media" },
     { "binding": "MESSAGING_ATTACHMENTS", "bucket_name": "sherlock-messaging-attachments" }
   ]
 }

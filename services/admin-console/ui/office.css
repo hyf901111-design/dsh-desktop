@@ -145,6 +145,21 @@
 .town-admin article > p {white-space:pre-wrap;line-height:1.76;margin:8px 0 0;max-height:13em;overflow:auto}
 .town-admin .field textarea {line-height:1.75;font-size:14px}
 .town-admin .field small {align-self:flex-end;font-variant-numeric:tabular-nums}
+.town-upload {margin:16px 0 20px;font-size:13px}
+.town-upload strong {font-size:14px;font-weight:500}
+.town-upload .secondary {margin:5px 0 10px;font-size:12px;line-height:1.6;color:var(--muted)}
+.town-editor {display:grid;grid-template-columns:41% 1fr;gap:10px;align-items:start;margin:8px 0}
+.town-preview {aspect-ratio:16/9;background:#080b14;overflow:hidden;border-radius:5px}
+.town-preview :is(img,video) {display:block;width:100%;height:100%;object-fit:contain}
+.town-editor ol {max-height:144px;overflow:auto;list-style:none;padding:0;margin:0;min-width:0}
+.town-editor li {display:flex;align-items:center;gap:1px;border-radius:6px}
+.town-editor li[aria-current=true] {background:var(--divider)}
+.town-editor button {background:none;border:0;color:inherit;cursor:pointer;padding:0;width:24px;height:34px;font:inherit;font-size:15px}
+.town-editor button:first-child {min-width:0;flex:1;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-size:12px}
+.town-editor button:disabled {opacity:.25;cursor:default}
+.town-editor button:enabled:hover {background:var(--divider);border-radius:5px}
+.town-upload input[type=number] {width:66px;height:30px;padding:3px 8px;margin:0 6px;border:1px solid var(--divider);border-radius:6px;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
+@media(max-width:440px) {.town-editor {grid-template-columns:1fr}}
 .theater-admin .office-tabs {margin:4px 0 15px}
 .theater-admin .office-tabs button {cursor:pointer}
 .theater-admin time {font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}

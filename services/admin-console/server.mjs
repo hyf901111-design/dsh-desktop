@@ -1,3 +1,4 @@
+import { maxNoticeForm } from './notice-files.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat, writeFile, mkdir } from 'node:fs/promises'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -8,7 +9,7 @@ import { adminBodyLimit, handleAdminApi, apiJson } from './api.mjs'
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
 const securityHeaders={
   'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
-  'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'x-frame-options':'DENY','cross-origin-resource-policy':'same-origin','permissions-policy':'camera=(), microphone=(), geolocation=()'
 }
 export async function startAdminServer({db,actor,port=4318,assets=new URL('./dist/',import.meta.url).pathname,runtimeDirectory,openOffice=false}) {
@@ -24,9 +25,10 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
       if(url.pathname==='/api/auth/mode'&&req.method==='GET')return send(apiJson({mode:'local'}))
       let body
       if(req.method==='POST'){
-        if(!req.headers['content-type']?.startsWith('application/json'))return send(apiJson({error:'请求格式无效'},400))
+        const form=url.pathname==='/api/digital-office/notices'&&req.headers['content-type']?.startsWith('multipart/form-data;')
+        if(!form&&!req.headers['content-type']?.startsWith('application/json'))return send(apiJson({error:'请求格式无效'},400))
         const chunks=[];let size=0
-        for await(const chunk of req){size+=chunk.length;if(size>adminBodyLimit(url.pathname))return send(apiJson({error:'请求过大'},413));chunks.push(chunk)}
+        for await(const chunk of req){size+=chunk.length;if(size>(form?maxNoticeForm:adminBodyLimit(url.pathname)))return send(apiJson({error:'请求过大'},413));chunks.push(chunk)}
         body=Buffer.concat(chunks)
       }
       if(url.pathname==='/api/bootstrap'&&req.method==='POST'){
@@ -40,7 +42,7 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
         if(!bootstrapped||Date.now()>expires||!same(supplied,session))return send(apiJson({error:'管理会话已失效，请使用本机启动入口重新打开',code:'ADMIN_LOGIN_REQUIRED'},401))
         if(req.method==='POST'&&!same(req.headers['x-admin-csrf'],csrf))return send(apiJson({error:'操作校验失败，请刷新后重试'},403))
         if(url.pathname==='/api/context'&&req.method==='GET')return send(apiJson({actor,environment:db.environment||'local',label:db.label||'本地验证数据',database:'sherlock-accounts',csrf,ready:await repo.ready(),expiresAt:Math.floor(expires/1000)}))
-        const response=await handleAdminApi(new Request(url,{method:req.method,headers:req.headers,...(body?{body}:{} )}),repo)
+        const response=await handleAdminApi(new Request(url,{method:req.method,headers:req.headers,...(body?{body}:{} )}),repo,db.townMedia)
         return send(response)
       }
       const pathname=decodeURIComponent(url.pathname)

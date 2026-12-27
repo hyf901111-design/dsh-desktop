@@ -22,7 +22,7 @@ const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
   modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],
   bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64),DIGITAL_FUKAI_ORGANIZATION_ID:'ef'},
-  d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS'],
+  d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS','TOWN_MEDIA'],
   outboundService(){throw Error('Unexpected external request')}
 }]}))
 try {
@@ -83,6 +83,7 @@ try {
   await apply('0043_digital_office_library.sql')
   await apply('0044_digital_office_notices.sql')
   await apply('0045_digital_office_talks.sql')
+  await apply('0046_town_notice_media.sql')
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
@@ -122,23 +123,77 @@ try {
   for (const query of ['?organizationId=other','?before=-1','?before=0','?before=1&before=2'])
     await viewBoard('u0',query,400)
   assert.deepEqual(await viewBoard(), {items:[], before:null})
-  const post = publish()
-  await expect(call(notices,post))
-  await expect(call(notices,post), 409)
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')
+  const film = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32','hex')
+  const media = {seconds:5, items:[{upload:0},{upload:1}]}
+  const types = ['image/gif','video/mp4']
+  const upload = async (post, files = [gif,film]) => {
+    const form = new FormData()
+    form.append('notice', JSON.stringify(post))
+    files.forEach((file,i)=>form.append('file', new Blob([file],{type:types[i]}),'item'+i))
+    const body = await new Response(form).blob()
+    return mf.dispatchFetch(origin+notices, {method:'POST',headers:{origin,cookie,'x-admin-csrf':csrf,
+      'content-type':body.type,'content-length':String(body.size)},body})
+  }
+  const objects = await mf.getR2Bucket('TOWN_MEDIA')
+  const objectCount = async () => (await objects.list()).objects.length
+  for (const value of ['https://localhost/test.gif',{seconds:60,items:[{keep:0}]},true,{...media,seconds:1}])
+    await expect(call(notices,publish({media:value})),400)
+  assert.equal((await upload(publish({media}),[film,gif])).status,400)
+  await expect(call(notices,publish({media:'x'.repeat(25000)})),413)
+  for (const query of ['?media=1-2-0&organizationId=other','?screen=1&screen=1','?media=1-0-0','?media=9007199254740992-1-0'])
+    await viewBoard('u0',query,400)
+  assert.equal((await mf.dispatchFetch(board+'?screen=1')).status,401)
+  assert.deepEqual(await viewBoard('u0','?screen=1'),{id:null})
+  const post = publish({media})
+  const result = await upload(post)
+  assert.equal(result.status,200,await result.text())
+  assert.equal((await upload(post)).status,409)
+  assert.equal(await objectCount(),2)
   const published = (await expect(call(notices))).items[0]
   assert.equal(published.body,post.body)
+  assert.deepEqual(published.media,{seconds:5,types,revision:1})
+  const key = '?media=' + published.id + '-'
+  const getFile = async (ref, data, type) => {
+    const response = await transport('u0')(board+key+ref,{method:'GET'})
+    assert.equal(response.status,200)
+    assert.equal(response.headers.get('cache-control'),'private, no-store')
+    assert.equal(response.headers.get('content-type'),type)
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),data)
+  }
+  await expect(call(elsewhere + '&media=' + published.id + '-1-0'),404)
+  assert.deepEqual(await viewBoard('u0','?screen=1'),{id:published.id,media:published.media})
+  assert.deepEqual((await viewBoard()).items[0].media,published.media)
+  await getFile('1-0',gif,types[0])
+  await getFile('1-1',film,types[1])
+  await viewBoard('u23',key+'1-0',404)
+  await viewBoard('u0',key+'1-8',404)
+  assert.deepEqual(await viewBoard('u23','?screen=1'),{id:null})
   assert.deepEqual((await viewBoard('u23')).items,[])
   const change = { action:'edit', id:published.id, revision:1, body:'更新后的公告' }
   await expect(call(elsewhere,publish({...change,organizationId:'other'})),409)
   const edits = await Promise.all([call(notices,publish(change)),call(notices,publish(change))])
   assert.deepEqual(edits.map(r=>r.status).sort(),[200,409])
   assert.equal((await viewBoard()).items[0].body, change.body)
+  await viewBoard('u0',key+'1-0',404)
+  await getFile('2-0',gif,types[0])
   await expect(call(notices,publish({...change,action:'withdraw',revision:2})))
+  await viewBoard('u0',key+'3-0',404)
+  assert.deepEqual(await viewBoard('u0','?screen=1'),{id:null})
   assert.equal((await viewBoard()).items.length,0)
   assert.ok((await expect(call(notices))).items[0].withdrawnAt)
   await expect(call(notices,publish({...change,action:'restore',revision:3})))
   assert.equal((await viewBoard()).items.length,1)
   assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM admin_audit WHERE action LIKE '%-town-notice'").first()).count,4)
+  await getFile('4-1',film,types[1])
+  await expect(call(notices,publish({...change,revision:4,media:{seconds:9,items:[{keep:1},{keep:0}]}})))
+  await getFile('5-0',film,types[1])
+  assert.deepEqual((await viewBoard()).items[0].media,{revision:5,seconds:9,types:[types[1],types[0]]})
+  await expect(call(notices, publish({...change,revision:5,media:null})))
+  await viewBoard('u0',key+'6-0',404)
+  assert.equal(await objectCount(),0)
+  assert.deepEqual(await viewBoard('u0','?screen=1'),{id:null})
+  console.log('电子屏验证通过，图文视频混排、组织隔离、旧版编辑、撤下恢复、过期版本和素材清理正常。')
   for(let n=0;n<10;n++) await expect(call(notices,publish({title:'第'+n+'期'})))
   const firstPage = await viewBoard()
   assert.equal(firstPage.items.length,8)
