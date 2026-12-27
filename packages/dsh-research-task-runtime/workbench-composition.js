@@ -1,5 +1,5 @@
 import {worldBankIndicatorUnit} from './workbench-world-bank.js'
-import {dailyReferenceRequest} from './workbench-ecb-currencies.js'
+import {dailyReferenceRequest,referenceSpending} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {annualLevels} from './workbench-income-scope.js'
@@ -255,6 +255,8 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
+   else if(kind==='outlay'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='total'))
+    row.push(fields.length?'outlay: total':'outlay')
    else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
    else if(kind==='threshold'){
     if(fields.length!==2||!['lt','lte','gt','gte'].includes(fields[0])||
@@ -547,6 +549,10 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ if(temporal&&profile==='ecb-cny-comparison'&&!panel.compose?.length&&(!neighbors||neighbors.length===1)){
+  const purpose=referenceSpending(request,panel.publicData.amounts)
+  if(purpose)return {rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
+ }
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1)){
@@ -704,7 +710,7 @@ export function panelComposition(panel,request,neighbors){
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
-  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','endpoints','growth','trends'].includes(v.split(':')[0])))
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','outlay','endpoints','growth','trends'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&

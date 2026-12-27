@@ -1,6 +1,13 @@
 import { it, expect } from 'vitest'
 import { panelTimeScope } from '../packages/dsh-research-task-runtime/workbench-refresh-scope.js'
 
+it('recognises a publication schedule without turning a closing price into a timer',()=>{
+ const scope=s=>panelTimeScope('过去30天的外币折算，'+s,'折合人民币')
+ for(const q of ['按公布日刷新','每个工作日收盘后更新一次','每个发布日更新'])expect(scope(q),q).toBe('tracking')
+ for(const q of ['按公布日比较','不要每个工作日收盘后更新','收盘价对照','只按公布日手动刷新'])
+  expect(scope(q),q).not.toBe('tracking')
+})
+
 // Language routing only. Data and rendering checks use the live adapters.
 it('distinguishes a single retrieval from a cadence and a rejected snapshot in a tracking request',()=>{
  const lookup=clause=>panelTimeScope('建个看板跟踪最近 24 小时的记录。'+clause,'最新数据')

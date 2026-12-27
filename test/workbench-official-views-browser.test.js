@@ -9410,6 +9410,81 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('reconciles a combined trip budget and separate FX amounts against every official fixing',async()=>{
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    const cases=[
+      ['按欧洲央行最近 30 天的参考价，2500 英镑、12 万日元和 3500 美元分别折合成人民币，预算合计多少？显示每笔比期初的增减。按公布日更新。',true],
+      ['安排行程用的工作台，1000 美元、1500 欧元、100000 日元近 30 天折合人民币的金额变动，按欧洲央行参考汇率，每个工作日收盘后更新一次。',false]
+    ]
+    for(const [raw,total] of cases){
+      const {views}=planningBindings(raw)
+      expect(views.map(x=>x.id)).toEqual(['ecb-cny-comparison'])
+      const panel={...views[0],title:total?'预算合计':'各笔换算'}
+      const reading=panelComposition(panel,raw)
+      expect(reading.rows).toEqual([total?'outlay: total':'outlay'])
+      const rates={}
+      const result=await preparePublicDataPanel({...panel,reading},{
+        ...client,query:async(args,signal)=>{
+          const data=await client.query(args,signal)
+          rates[JSON.parse(args.parameters_json).currency]=data
+          return data
+        }
+      })
+      const {data,recipe}=result
+      expect(recipe.intervalMinutes).toBe(1440)
+      const responses=Object.fromEntries(recipe.requests.map(({key,args})=>[key,rates[JSON.parse(args.parameters_json).currency]]))
+      expect(materializeComponentMapping(recipe.mapping,responses)).toEqual(data)
+      const {amounts}=recipe.mapping.observedWorkbench
+      const rate=(day,c)=>c==='EUR'?1:rates[c].records.find(r=>r.time===day).value
+      const quoted=(i,date)=>amounts[i].amount*rate(date,'CNY')/rate(date,amounts[i].currency)
+      const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2,minimumFractionDigits:2})
+      const delta=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+fmt(Math.abs(n))
+      const first=data.labels[0],last=data.labels.at(-1)
+      await verify(result,async(f,_data,width)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=k=>host.locator('[data-key="'+k+'"]')
+        const check=async(index,person)=>{
+          const date=data.labels[index]
+          const rows=amounts.map((_,i)=>quoted(i,date))
+          const sum=d=>amounts.reduce((a,_,i)=>a+quoted(i,d),0)
+          const price=d=>total?sum(d):quoted(person,d)
+          expect(await host.locator('.bill-totals b').textContent()).toBe(fmt(price(date))+'元')
+          expect(await host.locator('.bill-compared strong').textContent()).toBe(delta(price(date)-price(first)))
+          expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(date)
+          for(const [i,item] of amounts.entries()){
+            const row=key('bill-line-'+i)
+            expect(await row.locator('strong').textContent()).toBe(fmt(rows[i]))
+            expect(await row.locator('.bill-delta').textContent()).toBe(delta(rows[i]-quoted(i,first)))
+            expect(await row.getAttribute('aria-pressed')).toBe(String(person===i))
+            expect(await row.textContent()).toContain(item.currency)
+          }
+        }
+        await check(data.labels.length-1,0)
+        await key('bill-line-1').click()
+        await check(data.labels.length-1,1)
+        await key('bill-line-1').press('ArrowDown')
+        await check(data.labels.length-1,2)
+        await key('bill-trace').press('Home')
+        await check(0,2)
+        await key('bill-trace').press('ArrowRight')
+        await check(1,2)
+        for(const [i,date] of data.labels.entries()){
+          await key('date').selectOption(String(i))
+          const values=await host.locator('.bill-table strong').allTextContents()
+          expect(values).toEqual(amounts.map((_,j)=>fmt(quoted(j,date))))
+          expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(date)
+        }
+        await key('angle-fixings').click()
+        expect(await host.locator('.fixing-report tbody tr').count()).toBe(data.labels.length)
+        expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[2].currency)
+        await key('angle-trace').click()
+        await key('analysis').click()
+        await check(data.labels.indexOf(last),2)
+        expect(await host.locator('.bill-plot').evaluate(node=>node.getBoundingClientRect().width)).toBeGreaterThan(width*.35)
+      })
+    }
+  },95000)
+
   it('uses the last requested ECB fixings across the plot, selected conversion, source and refresh',async()=>{
     const text="建一个跟踪汇率的研究工作台，欧洲央行最近 30 个有报价的日子，按人民币算 100 美元、100 英镑、100 日元分别值多少，哪种相对第一天升得最多？把三条相对涨跌放在一起，能点选任一天核对当日交叉汇率和原始欧元报价，每个工作日跟着新数据更新。"
     const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')

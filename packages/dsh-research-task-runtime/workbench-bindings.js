@@ -13,7 +13,7 @@ import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
-import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest } from './workbench-ecb-currencies.js'
+import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest, referenceSpending } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
 import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
@@ -137,6 +137,16 @@ function ecbPeriod(text){
 }
 
 function ecbViews(text){
+ // "After close" may describe the update schedule. It must never
+ // authorize a closing price, intraday quote or other market feed.
+ const spending=/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text)&&referenceSpending(text,namedEcbAmounts(text))
+ if(spending){
+  text=text.replace(/每(?:个)?工作日收盘后(?=(?:自动)?(?:更新|刷新))/gu,'每个工作日')
+  // A single exact 30-day window can be restated colloquially as
+  // "过去一个月每笔…". Preserve that precise length and label.
+  if(/(?:最近|近|过去)\s*(?:30|三十)\s*(?:自然日|天)/u.test(text))
+   text=text.replace(/过去一个月(?=每[一笔]|各笔|逐笔)/u,'该区间')
+ }
  // The series already uses the first published rate for the full
  // requested period. A drag must never silently rebase those percentages.
  if(requestsWindow(text)&&/相对(?:于)?(?:期初|起点|首日|首个公布日)|较期初/u.test(text))
@@ -153,6 +163,13 @@ function ecbViews(text){
  const config={...period,...(legacy&&!dailyReferenceRequest(text)?{}:{amounts})}
  const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
  if(risk&&period.observations!==undefined&&period.observations<3)return []
+ // In “安排行程” the two characters 排行 do not request a ranking.
+ const brief=text.replaceAll('安排行程','行程安排')
+ if(spending&&!risk&&!extraDelivery.test(brief)&&!explicitCards.test(text)&&!separateReadings(text)&&
+    !/独立|分开|多张|两张|并[排列]|排序|排行|对冲|热力|分组|汇率曲线|分析|原因|摘要|建议|风险|图解|复盘|单[独列]|输入|修改|编辑|选择币种|[分页]签|另[加做列放]|按[周月]|分摊|金额可调|下载|发送|推送/u.test(brief)){
+  const focus=spending==='total'?'逐笔金额和合计预算':'每笔金额'
+  return [sourceView('ecb-cny-comparison',note+focus+'、相对期初增减的人民币金额、汇率走势和原始参考汇率',config)]
+ }
  const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
   sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{...period,amounts})
  return [hub,sourceView('ecb-cny-comparison',note+'相对期初涨跌幅和逐日换算明细，图中百分比以首个公布日为零',config)]
@@ -1095,6 +1112,8 @@ function planningOptions(raw,observed){
   }
  }
  const position=views.find(v=>v.id==='ecb-cny-comparison')
+ if(views.length===1&&position&&referenceSpending(text,position.publicData.amounts))
+  return {views:[position],note:spendingInstruction(position,text)}
  if(position&&quotePosition(text)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('ecb-cny-'))&&
     !/明细表|另[列开加做]|分开|并排|单独|报告|摘要|导出|结论|说明原因|转换器|换算器|金额输入/u.test(text)){
   return {views:[position],note:'按欧洲央行公布日滚动更新，无需另查。直接提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。首屏已按各币种原始折合人民币值标出所选日的区间位置、最高最低点和日期，可切换币种、日期、查看逐日原数。不要另写网页、静态表或重复汇率卡。'}
@@ -2048,7 +2067,24 @@ export function initialObservationContext(request,tools,raw,views){
 // The host owns one grouped comparison and the period boundaries. An
 // explicit coverage target must fit the resolved set. Keep a path back
 // to the full catalog for any additional metric or presentation.
+function spendingInstruction(view,raw){
+ const values=view.publicData.amounts
+ const all=referenceSpending(raw,values)==='total'
+ const proposal={title:values.map(a=>a.currency).join(' · ')+(all?' 预算':' 换算'),
+  panels:[{type:'chart',binding:view.id,title:all?'人民币预算与逐笔增减':'各笔折合人民币与期初差额',layout:'wide'}]}
+ return ['直接调用 research_workbench_create，提交单个宽面板，省略 compose。按原话中的币种和各笔金额折合人民币，'+
+   (all?'合计后比较总预算，逐笔核对差额。':'分笔比较金额，不代为合计。')+
+   '原始汇率明细与走势共用日期，以首个公布日为基准。按欧洲央行公布日更新，显示参考汇率，不推测金额或银行交易价。',
+   '需要其他来源或额外功能时调用 research_workbench_source_catalog 继续完整规划。符合请求时可用以下参数。',JSON.stringify(proposal)].join('\n')
+}
+
 export function initialReferenceContext(request,tools,raw,views){
+ if(views.length===1&&views[0].id==='ecb-cny-comparison'&&!views[0].separate&&raw?.length<=380&&
+    referenceSpending(raw,views[0].publicData?.amounts)&&eligibleText(raw)&&
+    !explicitCards.test(raw)&&!separateReadings(raw)&&ecbViews(raw).length===1){
+  const choice=directBindingTools(tools,views)
+  if(choice)return {...request,tools:choice,system:[request.system,views[0].description,spendingInstruction(views[0],raw)].join('\n')}
+ }
  if(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
     !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
     explicitCards.test(raw)||separateReadings(raw)||extraDelivery.test(raw)||

@@ -77,6 +77,42 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+it.runIf(annual)('binds only explicitly requested ECB budget totals and retains the three original denominations',async()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {namedEcbAmounts}=await import('../packages/dsh-research-task-runtime/workbench-ecb-currencies.js')
+ const total='给我做个预算看板。用欧洲央行最近30天公布的数据，2500 英镑、12 万日元和 3500 美元分别折合成人民币。每笔比期初多付多少，算算合计多少。按公布日自动更新。'
+ const each='做个安排行程用的工作台，比较 1000 美元、1500 欧元、100000 日元近 30 天折合人民币的金额变动，按欧洲央行参考汇率，每个工作日收盘后更新一次。'
+ const offer=q=>initialReferenceContext({},schemas,q,planningBindings(q).views)
+ for(const [text,expected,reading] of [
+   [total,[['GBP',2500],['JPY',120000],['USD',3500]],'outlay: total'],
+   [each,[['USD',1000],['EUR',1500],['JPY',100000]],'outlay']
+ ]){
+  const ctx=offer(text)
+  expect(ctx?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const plan=JSON.parse(ctx.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...plan,requestId:submitted.requestId},text,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:text})
+  expect(panels).toHaveLength(1)
+  expect(panels[0].publicData).toMatchObject({profile:'ecb-cny-comparison',window:'30d',intervalMinutes:1440,
+    amounts:expected.map(([currency,amount])=>({currency,amount}))})
+  expect(panelComposition(panels[0],text,panels)).toEqual({rows:[reading],first:'composed',tabs:['outlay','trace','fixings']})
+ }
+ for(const extra of ['12.5 万','-12 万','一万二千','5万3千','110万','1,200','0万','20%']){
+  const q=total.replace('12 万',extra)
+  expect(namedEcbAmounts(q),q).toBeUndefined()
+  expect(offer(q)).toBeUndefined()
+ }
+ for(const q of [total.replace('30天','30天和最近7天'),each.replace('参考汇率','收盘价'),
+    total.replace('英镑','英镑或者5000英镑'),total.replace('3500 美元','3500 美元、3500 美元'),
+    total.replace('合计','不要合计'),total.replace('合计','额外还有320加币，合计'),
+    total+'银行现钞手续费另列',total+'再做一页汇率风险分析',total+'换算金额可改',
+    each+'并排两张卡',each+'按收盘价计',each+'另给汇率分组排行',
+    total.replace('按公布日自动更新','只用这一次不刷新'),total.replace('按公布日自动更新','每小时更新')]){
+  expect(offer(q),q).toBeUndefined()
+ }
+})
+
 it.runIf(annual)('offers one fixed change view only when it covers the countries, period and exact rate',()=>{
  const {schemas,submitted,reader}=readReceipt(annual)
  const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
