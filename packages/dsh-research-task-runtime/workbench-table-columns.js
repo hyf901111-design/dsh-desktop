@@ -7,7 +7,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   // Keep this helper inside the installer: sandboxed HTML embeds its source.
   const alignment = (header, label, cells) => {
     const type = (header.getAttribute('data-column-type') || header.getAttribute('data-type') || '').toLowerCase()
-    if (/^(number|numeric|integer|decimal|currency|percent|percentage)$/.test(type)) return 'right'
+    if (header.classList.contains('dv-number') || /^(number|numeric|integer|decimal|currency|percent|percentage)$/.test(type)) return 'right'
     if (/^(boolean|bool)$/.test(type)) return 'center'
     if (/^(string|text|date|datetime|time|code|identifier)$/.test(type)) return 'left'
     if (/代码|编号|名称|日期|时间|报告期|证券|公司|(?:^|\b)(?:id|code|symbol|ticker|name|date|time)(?:\b|$)/i.test(label)) return 'left'
@@ -33,7 +33,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   // dataset. Keep the original text in the cell for copy, hover and export.
   const recordUnits = new Map()
   const showColumnUnits = (headers, rows) => {
-    if (!recordUnits.size || !headers.at(-1)?.matches('.dv-actions')) return
+    if (!headers.some(h=>h.matches('.dv-identity'))) return
     headers.forEach((header,i)=>{
       const sort=header.querySelector('[data-view-sort]'), unit=recordUnits.get(sort?.dataset.viewSort)
       if(!sort)return
@@ -44,7 +44,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         subject.setAttribute('data-record-subject','')
         subject.textContent=parts?.[1]??label
         suffix.setAttribute('data-record-measure','')
-        suffix.textContent=(parts?.[2]??'')+(!unit||label.endsWith(unit+'）')||label.endsWith(unit+')')?'':'（'+unit+'）')
+        suffix.textContent=(parts?.[2]??'')+(!unit||label.toLowerCase()===unit.toLowerCase()||label.endsWith(unit+'）')||label.endsWith(unit+')')||label.endsWith('，'+unit+'）')?'':'（'+unit+'）')
         sort.replaceChildren(subject,suffix)
       }
       if(!unit)return
@@ -65,31 +65,33 @@ export function installWorkbenchTableColumns(root, options = {}) {
   // columns. A clipped digit under a sticky button can look like a real price.
   // This is an automatic layout only: a user's column sizes always take over.
   const recordPages = (table, headers, labels, rows) => {
-    if (root !== doc.documentElement || !win.ResizeObserver || !table.matches('body[data-research-kind="view"] .dv-table-wrap > table.dv-records') ||
-        !headers[0]?.matches('.dv-rank') || !headers[1]?.matches('.dv-identity') ||
-        !headers.at(-1)?.matches('.dv-actions') || headers.length < 4) return
+    if (root !== doc.documentElement || !win.ResizeObserver || !table.matches('body[data-research-kind="view"] .dv-table-wrap > table.dv-records')) return
+    const ordered = headers[0]?.matches('.dv-rank'), id = ordered ? 1 : 0
+    if (!headers[id]?.matches('.dv-identity') || ordered !== headers.at(-1)?.matches('.dv-actions') ||
+        headers.length < (ordered ? 4 : 2)) return
     const width = table.parentElement.clientWidth
     if (width < 188 || !rows.length) return
     const textWidth = value => Array.from(value.slice(0,100)).reduce((w,c) =>
       w + (/[^\u0000-\u007f]/u.test(c) ? 13 : /[iIl.,: /-]/.test(c) ? 4 : /[MW@]/.test(c) ? 12 : 8),0)
-    const last = headers.length - 1
+    const last = headers.length - (ordered ? 1 : 0)
     // Keep links verifiable even when a long URL uses an ellipsis. Split a
     // repository path at its slash before allowing the name to break inside.
-    for (let i=2;i<last;i++) {
+    for (let i=id;i<last;i++) {
       const path = /仓库|repository|repo\b/iu.test(labels[i])
       for (const row of rows) {
         const cell=row.cells[i], anchor=cell.querySelector('a[href]')
         if(anchor&&!anchor.title)anchor.title=anchor.href
-        if(!path||cell.childElementCount||!/^[-\w.]+\/[-\w.]+$/u.test(cell.textContent))continue
-        const [owner,name]=cell.textContent.split('/')
+        const text=i===id?cell.querySelector('button.dv-record-select')??cell:cell
+        if(!(path||i===id)||text.childElementCount||!/^[-\w.]+\/[-\w.]+$/u.test(text.textContent))continue
+        const [owner,name]=text.textContent.split('/')
         const leaf=doc.createElement('span')
         leaf.setAttribute('data-record-name','')
         leaf.textContent=name
-        cell.replaceChildren(owner+'/',doc.createElement('wbr'),leaf)
+        text.replaceChildren(owner+'/',doc.createElement('wbr'),leaf)
       }
     }
     const widths = headers.map((header,i) => {
-      if (i === 0) return 46
+      if (ordered && i === 0) return 46
       if (i === last) return 68
       const base = Math.max(54, textWidth(header.textContent.trim()||labels[i]) + 30)
       return Math.max(base,...rows.map(row => {
@@ -98,19 +100,28 @@ export function installWorkbenchTableColumns(root, options = {}) {
       }))
     })
     const folded = table.hasAttribute('data-fold-record-key')
-    const keyIndex = folded ? 2 : 1
-    if (widths.reduce((sum,n)=>sum+n,0) - (folded ? widths[1] : 0) <= width) return
-    widths[1] = widths[1] >= 102 ? Math.min(142,widths[1]+3) : Math.max(84,widths[1]-10)
-    const pinnedWidth = widths[0]+widths[keyIndex]
-    const pinned = width - widths[last] - pinnedWidth >= 104
-    const room = width - widths[last] - (pinned ? pinnedWidth : 0)
+    const keyIndex = folded ? id+1 : id
+    if (keyIndex>=last || widths.reduce((sum,n)=>sum+n,0) - (folded ? widths[id] : 0) <= width) return
+    widths[id] = widths[id] >= 102 ? Math.min(142,widths[id]+3) : Math.max(84,widths[id]-10)
+    // A record-only table has neither a leading priority nor action buttons.
+    // Pin its identity when a value still fits. A folded year alone cannot
+    // distinguish issuers, so keep the adjacent company with it when possible.
+    const space = width - (ordered ? widths[last] : 0)
+    const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
+    const pinned = keyIndex+1<last && space-pinnedWidth >= 104
+    const pair = !ordered && pinned && folded && keyIndex+2<last &&
+      space-pinnedWidth-widths[keyIndex+1]>=112 &&
+      new Set(rows.map(r=>r.cells[keyIndex].textContent)).size<rows.length &&
+      new Set(rows.map(r=>JSON.stringify([r.cells[keyIndex].textContent,r.cells[keyIndex+1].textContent]))).size===rows.length
+    const room = space - (pinned ? pinnedWidth : 0) - (pair ? widths[keyIndex+1] : 0)
     const pages = []
-    for (let i = pinned ? keyIndex+1 : 0; i < last; i++) {
-      if (folded && i===1) continue
+    for (let i = pinned ? keyIndex+(pair ? 2 : 1) : 0; i < last; i++) {
+      if (folded && i===id) continue
       // Values prefer a single line. Descriptive labels may wrap, and
       // an oversized field still gets a full page at the narrowest widths.
-      const min = Math.min(room, widths[i], i < 2 ? widths[i] :
-        headers[i].matches('.dv-number') ? Math.max(82,Math.ceil(widths[i]*.67)) : Math.max(90,Math.ceil(widths[i]*.57)))
+      const unit = headers[i].querySelector('[data-record-measure]')?.textContent
+      const min = Math.min(room, widths[i], i <= id ? widths[i] :
+        headers[i].matches('.dv-number') ? Math.max(82,unit ? Math.min(148,32+11*unit.length) : 0,Math.ceil(widths[i]*.67)) : Math.max(90,Math.ceil(widths[i]*.57)))
       let page = pages.at(-1)
       if (!page || page.min + min > room) {
         page = {min:0,natural:0,items:[]}
@@ -129,7 +140,9 @@ export function installWorkbenchTableColumns(root, options = {}) {
         used += widths[i]
       }
     }
-    return {widths,manual:widths.map((_,i)=>i>0&&i<last),pinned,folded,starts:pages.map(page=>page.items[0].i)}
+    const fixed = !ordered && pinned ? new Map([[keyIndex,0]]) : null
+    if (pair) fixed.set(keyIndex+1,widths[keyIndex])
+    return {widths,manual:widths.map((_,i)=>i>=id&&i<last),pinned:ordered&&pinned,fixed,folded,id,starts:pages.map(page=>page.items[0].i)}
   }
   // Leave both pinned edges clear when moving focus or paging with buttons.
   const recordNavigation = (table, headers) => {
@@ -168,7 +181,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
       picker.hidden=starts.length<2
       picker.replaceChildren(...starts.map((start,i)=>{
         const option = doc.createElement('option')
-        const fields = headers.slice(start,starts[i+1]??headers.length-1)
+        const fields = headers.slice(start,starts[i+1]??(headers.length-Number(headers.at(-1).matches('.dv-actions'))))
         const names = fields.map(h=>h.textContent.trim()).filter(Boolean).join('、')
         option.textContent = (i+1)+' / '+starts.length+'　'+names
         option.title = names
@@ -191,7 +204,8 @@ export function installWorkbenchTableColumns(root, options = {}) {
       const width = pane.clientWidth
       const right = action && action.offsetWidth + 128 <= width ? action.offsetWidth : 0
       const left = table.hasAttribute('data-record-pages') ?
-        table.hasAttribute('data-fixed-record-rank') ? headers[0].offsetWidth + key.offsetWidth : 0 :
+        table.hasAttribute('data-fixed-record-rank') ? headers[0].offsetWidth + key.offsetWidth :
+        headers.reduce((sum,h)=>sum+(h.hasAttribute('data-fixed-record-key')?h.offsetWidth:0),0) :
         key && key.offsetWidth + right + 128 <= width ? key.offsetWidth : 0
       return { key, action, width, left, right, limit: Math.max(0, pane.scrollWidth - width) }
     }
@@ -235,7 +249,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
       if (!cell || cell.closest('table') !== table) return
       const {key, action, left, right} = edges()
       const header = headers[cell.cellIndex]
-      if (header === key && left || header === action && right || header === headers[0] && table.hasAttribute('data-fixed-record-rank')) return
+      if (header.hasAttribute('data-fixed-record-key') || header === key && left || header === action && right || header === headers[0] && table.hasAttribute('data-fixed-record-rank')) return
       const area = pane.getBoundingClientRect(), box = cell.getBoundingClientRect()
       if (table.hasAttribute('data-record-pages')) {
         const step = pane.clientWidth - left - right
@@ -262,6 +276,10 @@ export function installWorkbenchTableColumns(root, options = {}) {
       table.removeAttribute('data-record-pages')
       table.removeAttribute('data-fixed-record-rank')
       headers.forEach(header=>header.removeAttribute('data-record-start'))
+      for(const cell of table.querySelectorAll('[data-fixed-record-key]')){
+        cell.removeAttribute('data-fixed-record-key')
+        cell.style.removeProperty('--record-left')
+      }
       controls.remove()
     }
   }
@@ -298,7 +316,12 @@ export function installWorkbenchTableColumns(root, options = {}) {
         // boundaries from the rows actually mounted after sorting or filtering.
         if (table.classList.contains('dv-records')) {
           showColumnUnits(headers,bodyRows)
-          const index = headers.findIndex(header => !header.matches('.dv-identity,.dv-rank,.dv-actions'))
+          const first = headers.findIndex(header => !header.matches('.dv-identity,.dv-rank,.dv-actions'))
+          // A company block can start with its years. Group by the actual
+          // consecutive issuer runs, never just every fourth or fifth row.
+          const period = /^(?:报告|年报|财报)?(?:年度|年份|年|财年|报告期)$/u
+          const index = period.test(labels[first]) && /^(?:公司|公司名称|股票|证券名称|证券简称|企业|国家|地区)$/u.test(labels[first+1]) ?
+            first+1 : first
           const keys = bodyRows.map(row => row.cells[index]?.textContent?.trim() || '')
           const starts = keys.map((value, i) => i === 0 || keys[i-1] !== value)
           const runs = keys.filter((_, i) => starts[i])
@@ -351,7 +374,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
           let group = table.querySelector('colgroup[data-workbench-columns]')
           if (!group) { table.querySelectorAll(':scope>colgroup').forEach(el => el.remove()); group = doc.createElement('colgroup'); group.setAttribute('data-workbench-columns', ''); table.prepend(group) }
           usedGroup = true
-          const visibleWidths = layout.folded ? layout.widths.filter((_,i)=>i!==1) : layout.widths
+          const visibleWidths = layout.folded ? layout.widths.filter((_,i)=>i!==layout.id) : layout.widths
           while (group.children.length > visibleWidths.length) group.lastElementChild.remove()
           while (group.children.length < visibleWidths.length) group.append(doc.createElement('col'))
           ;[...group.children].forEach((col, i) => col.style.setProperty('width', visibleWidths[i] + 'px', 'important'))
@@ -364,6 +387,13 @@ export function installWorkbenchTableColumns(root, options = {}) {
           for (const name of ['width', 'min-width', 'table-layout']) table.style.removeProperty(name)
         }
         for (const row of rows) [...row.cells].forEach((cell, i) => {
+          if (pages?.fixed?.has(i)) {
+            setAttr(cell, 'data-fixed-record-key', '')
+            cell.style.setProperty('--record-left',pages.fixed.get(i)+'px')
+          } else if (cell.hasAttribute('data-fixed-record-key')) {
+            cell.removeAttribute('data-fixed-record-key')
+            cell.style.removeProperty('--record-left')
+          }
           setAttr(cell, 'data-column-wrap', state?.manual[i] || automatic?.manual[i] ? 'true' : 'false')
           setAttr(cell, 'data-column-align', columns[i].align)
         })
@@ -424,9 +454,9 @@ export function installWorkbenchTableColumns(root, options = {}) {
     let spec
     try { spec = JSON.parse(source) } catch { return }
     const {view, dataset} = spec || {}, section = view?.sections?.[0]
-    if(view?.reorder&&Array.isArray(dataset?.fields)&&Array.isArray(dataset.records)&&dataset.records.length&&dataset.records.length<=2000){
+    if(view?.sections?.length&&Array.isArray(dataset?.fields)&&Array.isArray(dataset.records)&&dataset.records.length&&dataset.records.length<=2000){
       for(const field of dataset.fields){
-        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点)$/u
+        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|stars|forks|TEU|km)$/u
         const stated=/[（(，,]([^，,（）()]+)[）)]$/u.exec(String(field?.label))?.[1]
         if(typeof field?.key==='string'&&typeof field.unit==='string'&&units.test(field.unit)&&
            (!stated||!units.test(stated)||stated===field.unit)&&
@@ -442,6 +472,12 @@ export function installWorkbenchTableColumns(root, options = {}) {
     const visibleKeys = new Set([...table.querySelectorAll('thead [data-view-sort]')].map(button => button.dataset.viewSort))
     const candidates = dataset.fields.filter(field => field && visibleKeys.has(field.key) && section.fields.includes(field.key) &&
       /代码|年份|年度|报告期|日期|^(?:年|期间|时间|year|date|time|period|[a-z]*code)$/iu.test(field.label + '')).map(field => field.key)
+    // A visible package or project can already be its own record ID.
+    // Exact equality must hold across the complete data, not just this page.
+    const adjacent = section.fields[0]
+    if (!view.reorder && visibleKeys.has(adjacent) && dataset.records.every(row=>row && row.id===row[adjacent])) {
+      if(!candidates.includes(adjacent))candidates.push(adjacent)
+    }
     if (!candidates.length || candidates.length > 12) return
     const plain = value => (typeof value === 'string' || Number.isSafeInteger(value)) ? String(value).replace(/[-_./]/g, '') : ''
     const projects = (a,b) => dataset.records.every(row => {

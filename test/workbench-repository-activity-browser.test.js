@@ -221,6 +221,77 @@ run('keeps values whole between fixed controls and navigates measured column gro
   })
 },45000)
 
+const plain=process.env.EWORK_VERIFY_ANNUAL_COLUMNS
+it.runIf(plain&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('paginates a non-reorderable annual table by whole fields and regroups the current rows',async()=>{
+  const output=read(plain).find(o=>o.html?.includes('class="dv-records"')&&o.html.includes('data-view-filter="reportYear"'))
+  const spec=JSON.parse(output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1])
+  const rows=spec.dataset.records
+  expect(spec.view.reorder).toBeFalsy()
+  expect(new Set(rows.map(row=>row.company)).size).toBeGreaterThan(1)
+  await withBrowser(async({page,open})=>{
+    await page.setViewportSize({width:356,height:760})
+    const f=await open(output,'light'),table=f.locator('.dv-records')
+    const picker=f.locator('[data-record-page-picker]')
+    await picker.waitFor()
+    const fixed=table.locator('thead [data-fixed-record-key]')
+    expect(await fixed.locator('[data-view-sort]').evaluateAll(nodes=>nodes.map(n=>n.dataset.viewSort))).toEqual(['reportYear','company'])
+    const matches=async()=>{
+      const groups=await table.locator('tbody tr').evaluateAll(nodes=>nodes.map(n=>[n.dataset.recordId,n.hasAttribute('data-record-break')]))
+      const company=new Map(rows.map(row=>[row.id,row.company]))
+      for(const [i,[id,split]] of groups.entries()){
+        expect(company.has(id)).toBe(true)
+        expect(split).toBe(i>0&&company.get(groups[i-1][0])!==company.get(id))
+      }
+    }
+    await matches()
+    const visible=new Set()
+    const count=await picker.locator('option').count()
+    for(let k=0;k<count;k++){
+      await picker.selectOption({index:k})
+      await expect.poll(()=>table.evaluate((t)=>{
+        const bounds=t.parentElement.getBoundingClientRect()
+        const fixed=Array.from(t.tHead.querySelectorAll('[data-fixed-record-key]'))
+        const left=fixed.at(-1).getBoundingClientRect().right
+        const scroll=t.parentElement.scrollLeft
+        const page=Math.round(scroll/(bounds.right-left))
+        const gate=Array.from(t.tHead.rows[0].cells).every(h=>{
+          const b=h.getBoundingClientRect()
+          return h.hasAttribute('data-fixed-record-key')||b.right<=left+1||b.left>=bounds.right-1||
+            b.left>=left-1&&b.right<=bounds.right+1
+        })
+        return gate?page:-1
+      })).toBe(k)
+      const fields=await table.evaluate(t=>{
+        const right=t.parentElement.getBoundingClientRect().right
+        const left=t.tHead.querySelectorAll('[data-fixed-record-key]')[1].getBoundingClientRect().right
+        return Array.from(t.tHead.rows[0].cells).filter(h=>{
+          const b=h.getBoundingClientRect()
+          return h.hasAttribute('data-fixed-record-key')||b.left>=left-1&&b.right<=right+1
+        }).map(h=>h.querySelector('button').dataset.viewSort)
+      })
+      fields.forEach(name=>visible.add(name))
+    }
+    expect([...visible]).toEqual(spec.view.sections[0].fields)
+    expect(await picker.locator('option').last().textContent()).toContain('报告期')
+    await f.locator('[data-toggle-record-key]').click()
+    await expect.poll(()=>table.locator('tbody td.dv-identity').first().isVisible()).toBe(true)
+    await f.locator('[data-toggle-record-key]').click()
+    await f.locator('[data-view-filter="company"]').selectOption({index:1})
+    await expect.poll(()=>table.locator('tbody tr').count()).toBeLessThan(rows.length)
+    expect(await table.locator('tr[data-record-break]').count()).toBe(0)
+    expect(await table.locator('tbody tr').count()).toBeGreaterThan(1)
+    await f.locator('[data-view-filter="company"]').selectOption({index:0})
+    await expect.poll(()=>table.locator('tbody tr').count()).toBe(rows.length)
+    await matches()
+    const row=table.locator('tbody tr').nth(1)
+    await row.focus()
+    await row.press('Enter')
+    await f.locator('.dv-detail dl').waitFor()
+    expect(await f.locator('.dv-detail h3').textContent()).toContain(rows[1].id)
+    expect(await f.locator('.dv-shell>.dv-meta').textContent()).toBe(spec.dataset.asOf)
+  })
+},45000)
+
 it.runIf(process.env.EWORK_VERIFY_REORDER_ANNUAL&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('folds only exactly repeated year IDs and keeps both annual filters together at small widths',async()=>{
   const outputs=read(process.env.EWORK_VERIFY_REORDER_ANNUAL)
   const annual=outputs.filter(o=>o.html?.includes('class="dv-actions"'))

@@ -76,7 +76,7 @@ html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>.dv-
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]{
  position:relative!important;display:block!important;box-sizing:border-box;min-width:0!important;
- padding-inline:0 14px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-wrap:balance
+ padding-inline:0 14px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-wrap:wrap
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]::after{
  position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0!important
@@ -105,6 +105,23 @@ html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:nth-
 }
 html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:is(:hover,[aria-selected=true])>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
  background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] tr>[data-fixed-record-key]{
+ position:sticky!important;left:var(--record-left)!important;z-index:2;box-shadow:1px 0 var(--sherlock-border)
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-fixed-record-key]{
+ z-index:5;background:var(--sherlock-surface-muted)!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] td[data-fixed-record-key]{background:var(--sherlock-bg)!important}
+html body[data-research-kind="view"] .dv-records[data-record-pages] tr:nth-child(even)>td[data-fixed-record-key]{background:var(--sherlock-row-alternate)!important}
+html body[data-research-kind="view"] .dv-records[data-record-pages] tr:hover>td[data-fixed-record-key]{
+ background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+}
+html body[data-research-kind="view"] .dv-records tr[aria-selected=true]>td{
+ background:var(--sherlock-row-selected)!important
+}
+html body[data-research-kind="view"] .dv-records tr[aria-selected=true]>td:first-child{
+ box-shadow:inset 2px 0 var(--sherlock-control-primary)
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] td>a{
  white-space:nowrap!important;max-inline-size:100%!important;text-overflow:ellipsis!important;overflow:hidden!important
@@ -160,7 +177,7 @@ html body[data-research-kind="view"] [data-record-columns] button::before{
 html body[data-research-kind="view"] [data-record-columns] button:first-child::before{transform:rotate(135deg)}
 html body[data-research-kind="view"] [data-record-columns] button:hover:enabled{background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-primary)!important}
 html body[data-research-kind="view"] [data-record-columns] button:disabled{opacity:.32!important}
-body[data-research-kind="view"] .dv-records tr[data-record-break]>td{border-top:1px solid color-mix(in srgb,var(--sherlock-text) 16%,var(--sherlock-border))!important}
+body[data-research-kind="view"] .dv-records tr[data-record-break]>td{border-top:1px solid color-mix(in srgb,var(--sherlock-text) 24%,var(--sherlock-border))!important}
 body[data-research-kind="view"] .dv-records tr[data-record-break]>td,
 body[data-research-kind="view"] .dv-records tr:has(+tr[data-record-break])>td{padding-block:6px!important}
 body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tr:focus-visible td:nth-child(2){box-shadow:inset 2px 0 var(--sherlock-control-primary),inset 0 2px var(--sherlock-control-primary),inset 0 -2px var(--sherlock-control-primary)!important}
@@ -199,6 +216,23 @@ body[data-research-kind="view"] .dv-toolbar{justify-content:flex-end!important}
  }
  body[data-research-kind="view"] .dv-toolbar label>select{min-width:0!important}
 }
+/* Give the field name its natural width before shrinking a long option.
+   In the smallest panels reserve one line per filter, not per character. */
+body[data-research-kind="view"] .dv-toolbar label:has(>select){
+ display:grid!important;grid-template-columns:auto minmax(55px,1fr);align-items:center!important;
+ min-width:0!important;max-width:100%!important;line-height:18px!important
+}
+body[data-research-kind="view"] .dv-toolbar label>select{min-width:0!important;width:100%!important;text-overflow:ellipsis!important}
+@container dv (max-width:288px){
+ body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3))) label{
+  grid-template-columns:minmax(0,1fr);justify-self:stretch!important;gap:3px!important;align-self:end
+ }
+}
+body[data-research-kind="view"] .dv-shell>.dv-meta{
+ font-size:11px!important;line-height:17px!important;color:color-mix(in srgb,var(--sherlock-muted) 74%,var(--sherlock-text))!important;
+ text-wrap:balance;overflow-wrap:anywhere
+}
+body[data-research-kind="view"] .dv-heading{text-wrap:balance}
 body[data-research-kind="view"] .dv-tabs{justify-content:flex-start!important;gap:0 14px!important;padding:0!important}
 body[data-research-kind="view"] .dv-tabs [role=tab]{padding:2px 0 6px!important;min-height:28px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--sherlock-muted)!important;overflow-wrap:anywhere!important;white-space:normal!important}
 body[data-research-kind="view"] .dv-tabs [aria-selected=true]{color:var(--sherlock-text)!important;font-weight:600!important;box-shadow:inset 0 -2px var(--sherlock-control-primary)!important}
