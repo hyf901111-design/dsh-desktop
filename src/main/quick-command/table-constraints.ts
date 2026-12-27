@@ -172,10 +172,16 @@ function axisTitle(words:string,old:string,value:string,row:boolean,prefix:strin
 // after it, and any qualifier following the literal name are used again
 // when ruling out a longer or homophonic label on the active sheet.
 export function spokenHeader(words:string) {
-  if (!/表头|列头|[行列](?:名|标签)|[行列栏]的(?:名字|名称)/u.test(words)) return
+  if (!/表头|列头|[行列](?:名|标签)|[行列栏](?:的|改(?:一?个|一下))(?:名字|名称)/u.test(words)) return
   const lead=/^(?:[啊哎诶哦嘿嗯](?:对[了啦]?)?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3},?/u.exec(words)![0]
   const body=words.slice(lead.length)
-  const edit=/^((?:我(?:正在|正)?看(?:着|一下|下)(?:这张?|这个)?表格?呢?,?)?[把将](?:(?:当前|这张?|这个)?表格?[里中]的?)?|(?:改|修改|换)(?:一下|下)(?:这张?)?表格?[里中]的?)/u.exec(body)?.[0]??''
+  // A first-person aside can precede a complete rename without 把. Never
+  // consume the 我 of 帮我看看, or infer a rename from the aside alone.
+  const aside=/^我看看(?:这张?|这个)?表格?呢?,?/u.exec(body)?.[0]??''
+  if (aside && /请|麻烦|帮|给|替/u.test(lead)) return
+  const edit=aside
+    ? aside+(/^[把将]/u.exec(body.slice(aside.length))?.[0]??'')
+    : /^((?:我(?:正在|正)?看(?:着|一下|下)(?:这张?|这个)?表格?呢?,?)?[把将](?:(?:当前|这张?|这个)?表格?[里中]的?)?|(?:改|修改|换)(?:一下|下)(?:这张?)?表格?[里中]的?)/u.exec(body)?.[0]??''
   const request=body.slice(edit.length)
   const urgent=/,?((?:现在|马上|立刻)(?:就)?(?:做|执行))[!。]?$/u.exec(request)
   const action=/,?(换(?:一?个)?(?:名字|名称)(?:叫|为)|改名叫|改名为|重命名为|更名为|改叫|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(urgent ? request.slice(0,urgent.index) : request)
@@ -183,7 +189,7 @@ export function spokenHeader(words:string) {
   const [,verb,value,ending='']=action
   const address=request.slice(0,action.index)
   const first=/^((表头|行名|列名|行标签|列标签),?(?:[这那](?:一|1)?个)?)(\p{Script=Han}{2,26}?)([这那](?:一|1)?格)?$/u.exec(address)
-  const last=edit?/^(\p{Script=Han}{2,26}?)((?:的|[这那](?:一|1)?个)(表头|列头|列名称?|行名称?|列标签|行标签)|[这那](?:一|1)?([行列栏])的(?:名字|名称))$/u.exec(address):null
+  const last=edit?/^(\p{Script=Han}{2,26}?)((?:的|[这那](?:一|1)?个)(表头|列头|列名称?|行名称?|列标签|行标签)|[这那](?:一|1)?([行列栏])(?:的|改(?:一?个|一下))(?:名字|名称))$/u.exec(address):null
   if (Boolean(first)===Boolean(last)) return
   const old=first?first[3]!:last![1]!
   const role=first?first[2]!:(last![3]??last![4]!)
@@ -191,7 +197,8 @@ export function spokenHeader(words:string) {
   const prefix=lead+edit+(first?.[1]??'')
   // Keep direct, unqualified renames on the literal parser. They may
   // include mixed-language names or meaningful leading demonstratives.
-  if (!urgent && first && !qualifier && !edit.includes('表') && !/[这那]/u.test(first[1]!) && !/叫|名字|名称/u.test(verb!)) return
+  const hurry=/^(?:把|将)$/u.test(edit) && /(?:赶紧|快点?),?$/u.test(lead)
+  if (!hurry && !urgent && first && !qualifier && !edit.includes('表') && !/[这那]/u.test(first[1]!) && !/叫|名字|名称/u.test(verb!)) return
   if (/^(?:把|将|请|麻烦|帮忙|给我|快点?|原来|原本)|询问|暂缓|再说|等等|能不能|请问|讨论|之前|以后|一会|下一步|确认|设为|行不行/u.test(old+value!) ||
       ((!urgent || !first || qualifier) && /计划/u.test(old+value!))) return
   return axisTitle(words,old,value!,role.startsWith('行'),prefix.replace(/,/gu,''),qualifier,ending)

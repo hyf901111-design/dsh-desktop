@@ -7801,3 +7801,48 @@ it('accepts an elided recent table change or an explicit last cell only for a si
     expect(f.model).not.toHaveBeenCalled()
   }
 })
+
+it('keeps the self preface or explicit new name instruction through both readings and sheet resolution',async()=>{
+  const rows=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
+  for (const phrase of [
+    '我看看这表，把列名进货量改成当日进货量。',
+    '我看看这张表格，进货量这个表头换成当日进货量。',
+    '麻烦你把表格里进货量这一列改个名字，改成当日进货量吧。',
+    '请你将进货量那一栏改一下名称，换成当日进货量。',
+    '赶紧把列名进货量改成当日进货量',
+  ]) {
+    const heard=phrase.replace(/[，。]/gu,'')
+    const f=spokenMatrix(rows)
+    expect(workAdmission(phrase,'spreadsheet'),phrase).toBe(true)
+    await f.say(phrase,heard)
+    expect(await f.say('北辰的当日进货量是多少'),phrase).toContain('24')
+    expect(await f.say('松岭的订单量是多少'),phrase).toContain('19')
+    expect(f.model).not.toHaveBeenCalled()
+    for (const peer of [heard.replace('当日','累计'),heard.replace('进货量','订单量'),heard+'吗',heard.replace('改个名字','').replace('我看看','帮我看看')]) {
+      if (peer === heard) continue
+      const other=spokenMatrix(rows)
+      const before=other.snapshot()
+      await expect(other.say(phrase,peer),peer).rejects.toThrow()
+      expect(other.snapshot()).toEqual(before)
+    }
+  }
+  for (const phrase of [
+    '帮我看看这表，把列名进货量改成当日进货量',
+    '我看看这表，进货量这一列改成当日进货量',
+    '我看看这表，把列名进货量改成当日进货量是不是合适',
+    '我看看这表，先别把列名进货量改成当日进货量',
+    '我看看这表，把进货量这行改个名字，改成当日进货量',
+    '把表格里进货量这一列改成当日进货量就好',
+  ]) {
+    const f=spokenMatrix(rows)
+    const before=f.snapshot()
+    await f.say(phrase).catch(()=>{})
+    expect(f.snapshot(),phrase).toEqual(before)
+  }
+  for (const title of ['进货量这一列','进货量这一列改个名字','表格里进货量']){
+    const f=spokenMatrix([['网点','进货量',title],...rows.slice(1)])
+    const before=f.snapshot()
+    await expect(f.say('把表格里进货量这一列改个名字，改成当日进货量')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
