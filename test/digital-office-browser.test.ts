@@ -266,6 +266,9 @@ it('shares one conversation and group draft between the trusted composer and the
     const opening = page.getByRole('status', { name: '正在加载易方达小镇' })
     await opening.waitFor({ timeout: 3000 })
     expect(await opening.locator('svg path').count()).toBe(10)
+    const mark = await opening.locator('svg').boundingBox()
+    expect(mark?.width).toBeCloseTo(112.5, 1)
+    expect(mark?.height).toBeCloseTo(112.5 * 137 / 253, 1)
     expect(await opening.evaluate((el: Element) => [getComputedStyle(el).backgroundImage,
       getComputedStyle(el).backgroundColor])).toEqual(['none','rgba(0, 0, 0, 0)'])
     expect(await page.locator('[data-factory-opening]').count()).toBe(0)

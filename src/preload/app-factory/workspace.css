@@ -132,7 +132,7 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
   color:light-dark(#232323,#fff);
 }
 .od-app-factory .af-town-opening svg {
-  display:block;width:min(40%,clamp(150px,16vw,225px));max-height:42%;overflow:visible;
+  display:block;width:min(20%,clamp(75px,8vw,112.5px));max-height:21%;overflow:visible;
 }
 @media (prefers-reduced-motion:no-preference) {
   .af-town-opening svg { animation:af-town-arrive .48s cubic-bezier(.2,.75,.18,1) both; }
