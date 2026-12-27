@@ -103,7 +103,12 @@ void main(){
                    texture2D(park,vUv+vec2(k.x,-k.y)).rgb+texture2D(park,vUv+vec2(-k.x,k.y)).rgb)*.25;
       garden=pow(garden*shade*soft,vec3(1./2.2));
       float edgeFade=1.-.59*smoothstep(.37,.64,length(q));
-      paper=mix(paper,garden,parkOpacity*strength*edgeFade);
+      // Soften truncated tree crowns and lamps at the camera-facing lip.
+      vec2 centre=theater ? vec2(${pavilion.x},${pavilion.z}) : vec2(0.,2.28);
+      float front=smoothstep(0.,5.,dot(centre-mid,normalize(groundUp)));
+      float pitch=length(groundRight)*viewport.y/(length(groundUp)*viewport.x);
+      float rim=mix(1.,smoothstep(.12,2.65,d*clamp(pitch,.32,1.)),front);
+      paper=mix(paper,garden,parkOpacity*strength*edgeFade*rim);
     }
     gl_FragColor=vec4(paper+(hash12(gl_FragCoord.xy)-.5)*.006,1.);
     return;

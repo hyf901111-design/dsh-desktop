@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
-import { parkLens } from '../packages/digital-efund/src/park-view'
+import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
@@ -310,6 +310,35 @@ it('keeps the stage, door and eave aligned to the moving map through the theatre
     }
   }
   expect(arrivalTiming('theater', 1).progress).toBe(1)
+})
+
+it('clears approaching roofs as a whole without losing distant buildings or popping during an orbit', () => {
+  const eye = new T.OrthographicCamera()
+  for (const [venue, site] of Object.entries(plan.sites)) {
+    for (const [key, other] of Object.entries(plan.sites)) {
+      if (key === venue) continue
+      const toward = Math.atan2(other.x - site.x, other.z - site.z)
+      const coverage = (angle, pitch = .282, arrival = 1) => {
+        eye.rotation.set(-pitch, toward + angle, 0, 'YXZ')
+        eye.updateMatrixWorld()
+        return neighbourVisibility(venue, key, eye, 10, arrival)
+      }
+      expect(coverage(0, .38, 0)).toBe(1)
+      expect(coverage(0)).toBe(0)
+      expect(coverage(Math.PI)).toBe(1)
+      expect(coverage(Math.PI / 2)).toBeCloseTo(1)
+      let delta = 0
+      for (let i = 0, last = coverage(0); i <= 1440; i++) {
+        const next = coverage(i * Math.PI / 720)
+        delta = Math.max(delta, Math.abs(next - last))
+        last = next
+      }
+      expect(delta).toBeLessThan(.1)
+    }
+  }
+  eye.rotation.set(-1.305, Math.atan2(5.2, 29.95), 0, 'YXZ')
+  eye.updateMatrixWorld()
+  expect(neighbourVisibility('theater', 'mcdonalds', eye, 6)).toBe(1)
 })
 
 it('keeps the nearby streets registered to the cutaway as the map dissolves, rotates and pulls in', () => {

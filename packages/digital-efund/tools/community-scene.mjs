@@ -436,12 +436,14 @@ export function district(night, resolution = 4096) {
     box(0, 0.06, 0, extent, 0.11, extent, 0x93b876)
   }
 
+  const lots = {}
   function foundations() {
     const shadowOnly = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
     for (const [name, { x, z, scale: s, turn: a }] of Object.entries(plan.sites)) {
       const w = 21.8 * s,
         d = 21.76 * s
       at(x, z, a, () => {
+        lots[name] = group
         // Cast each mass into the common garden light without burying the
         // independently animated roofs and room previews in the ground art.
         const mass = (geometry, x, y, z, w, h, d, tilt = 0) => {
@@ -867,7 +869,7 @@ export function district(night, resolution = 4096) {
   waterside()
   park()
   gardens()
-  return { scene, camera, low, high }
+  return { scene, camera, low, high, lots }
 }
 
 export function bake(night, width = 3560) {
