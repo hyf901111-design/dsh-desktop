@@ -34,7 +34,7 @@
 ## MET Norway 天气预报（met-weather）
 [官方来源/文档](https://docs.api.met.no/doc/TermsOfService.html)；全球坐标点预报。访问类型：official-open，认证：none。为模式预报，非实测；标明发布时间和有效时间。识别应用User-Agent，遵守缓存。CC BY 4.0，署名MET Norway：https://docs.api.met.no/doc/License.html。
 ## USGS 地震目录（usgs-earthquakes）
-[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近24小时地震。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
+[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近1至7天的地震，默认为24小时。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
 ## Crossref 论文元数据（crossref）
 [官方来源/文档](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)；DOI论文/出版物元数据。访问类型：official-open，认证：none。无密钥公共池5请求/秒且并发1；本客户端串行。元数据不是全文，缺失作者/摘要不补造。元数据及摘要许可不同；不下载全文，不声称摘要开放许可。
 按线上发表日期检索时设置 `dateField="online"` 和确认过的 ISSN，只取 `published-online` 字段。未登记上线日期时，不能以 DOI 注册时间、抓取时间或卷期代替。

@@ -175,8 +175,9 @@
       "name": "USGS 地震目录",
       "category": "geography",
       "documentation": "https://earthquake.usgs.gov/fdsnws/event/1/",
-      "coverage": "全球最近24小时地震",
+      "coverage": "全球最近1至7天的地震，默认为24小时",
       "parameters": {
+        "days": "最近1至7个整天的滚动窗口，默认1",
         "minMagnitude": "-2至10，默认2.5",
         "limit": "1–100，默认20"
       },
@@ -191,7 +192,7 @@
       "rights": "美国政府公开数据；第三方例外遵守USGS说明",
       "queryable": true,
       "defaultEligible": true,
-      "reviewedOn": "2026-10-10"
+      "reviewedOn": "2026-12-28"
     },
     {
       "id": "crossref",

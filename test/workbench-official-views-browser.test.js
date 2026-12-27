@@ -4860,6 +4860,39 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('positions every USGS event on the full rolling week without confusing it with a half-hour refresh',async()=>{
+    const request='用美国地质调查局（USGS）做个工作台，查看过去 7 天全球 4.5 级及以上的地震，按深度筛选，点地图上的震中核对事件时间和深度。半小时更新一次。'
+    const [binding]=planningBindings(request).views
+    expect(binding?.publicData?.intervalMinutes).toBe(30)
+    expect(JSON.parse(binding.publicData.requests[0].parameters_json)).toEqual({days:7,limit:100,minMagnitude:4.5})
+    await observation(request,'地震 · 近七天',async({data,host,control,view})=>{
+      const {windowStart,windowEnd}=data.exploration
+      const start=Date.parse(windowStart),end=Date.parse(windowEnd)
+      expect(end-start).toBe(7*86400000)
+      expect(data.asOf).toContain('近 7 天')
+      const source=new URL(data.sources[0].url)
+      expect(source.searchParams.get('starttime')).toBe(windowStart)
+      expect(source.searchParams.get('endtime')).toBe(windowEnd)
+      expect(source.searchParams.get('minmagnitude')).toBe('4.5')
+      expect(await host.locator('.earth-limits time').evaluateAll(els=>els.map(e=>e.dateTime))).toEqual([windowStart,windowEnd])
+      const marks=await host.locator('.earth-time i').evaluateAll(els=>els.map(e=>parseFloat(e.style.left)))
+      expect(marks.length).toBe(data.rows.length)
+      for(const [i,r] of data.rows.entries()){
+        expect(r[1]).toBeGreaterThanOrEqual(4.5)
+        const at=Date.parse(r[7])
+        expect(at).toBeGreaterThanOrEqual(start)
+        expect(at).toBeLessThanOrEqual(end)
+        expect(marks[i]).toBeCloseTo(100*(at-start)/(end-start),3)
+        expect(data.rowLinks[i]).toContain(r[data.exploration.identity])
+      }
+      const last=data.rows.length-1
+      if(last>=0){
+        await control('earth-pin-'+last).evaluate(e=>e.click())
+        expect((await view()).s).toBe(data.rows[last][data.exploration.identity])
+      }
+    })
+  },65000)
+
   it('groups verified USGS events by depth and keeps the selected magnitude linked across map projections',async()=>{
     await observation('用 USGS 做个地震工作台，最近 24 小时全球 4.5 级及以上，最多 50 条。按深度分成小于70公里、70至不足300公里、300公里及以上三组，组内看震级分布，点选后在地图定位，能查原始事件页。每半小时更新。','分层震级',
       async({data,host,control,view})=>{

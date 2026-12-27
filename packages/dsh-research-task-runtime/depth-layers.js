@@ -1,7 +1,21 @@
 // Normalize only the provider name. Keep exclusions, time windows
 // and all geographic qualifiers available to the scope checks.
 export function eventSourceText(raw){
- return typeof raw==='string'?raw.replace(/美国地质调查局(?:\s*[（(]\s*USGS\s*[）)])?|USGS\s*[（(]\s*美国地质调查局\s*[）)]/giu,'USGS'):raw
+ return typeof raw==='string'?raw.replace(/(?:美国地质调查局|美国地震局)(?:\s*[（(]\s*USGS\s*[）)])?|USGS\s*[（(]\s*美国地质调查局\s*[）)]/giu,'USGS'):raw
+}
+// A rolling week is 168 hours. Calendar weeks, comparisons and
+// unsupported horizons cannot be bound to a one-day feed.
+export function eventWindow(text){
+ const windows=[...text.matchAll(/(?:最近|过去|滚动|近|前)\s*(\d+|[一二两三四五六七八九十]+)\s*个?(小时|天|日|周|星期)/gu)]
+ if(windows.length!==1||/(?:上周|本周|这周|自然周|上一周|上个星期|月初|年初)/u.test(text))return
+ const [token,value,unit]=windows[0]
+ const follows=text.slice(windows[0].index+token.length)
+ if(/^\s*(?:[、,，和及与或]|以及|对比|相比|比较|到|至)\s*(?:前|再往前)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*个?(?:小时|天|日|周|星期|月)/u.test(follows))return
+ if(!/^(?:[1-9]\d{0,2}|[一二两三四五六七])$/u.test(value))return
+ const count=/^\d+$/u.test(value)?Number(value):'一二三四五六七'.indexOf(value.replace('两','二'))+1
+ const days=unit==='小时'?count/24:unit==='周'||unit==='星期'?count*7:count
+ if(!Number.isInteger(days)||days<1||days>7)return
+ return {days,token,label:days===1?'24 小时':days+' 天'}
 }
 const pickEpicentre=/(?:点(?:击|选|开)?|选中)(?:一下)?(?:地图上的?)?(?:某个|一个)?震中/u
 

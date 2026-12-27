@@ -1,4 +1,4 @@
-import {eventSourceText,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
+import {eventSourceText,eventWindow,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
 import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
@@ -1981,11 +1981,14 @@ function eventMapScope(raw,view){
  // breakdown, an alert or a custom map format.
  // Consume one window, threshold, limit and cadence. Extra numbers
  // are often a second comparison even when all their words are known.
+ const window=eventWindow(text)
+ if(!window)return
  const residue=(mapDepthCeiling(text)?.rest??text)
-  .replace(/(?:最近|过去|滚动|近|前)(?:24小时|1天|一天)/u,'')
+  .replace(window.token,'')
+  .replace(/半个?小时(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回]/u,'')
   .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')
   .replace(/\d+(?:条|起|个事件)/u,'')
-  .replace(/每隔?\d+(?:分钟|小时|天)/u,'')
+  .replace(/每隔?\d+(?:分钟|小时|天)(?:(?:自动)?(?:刷新|更新|检查|抓取)一[次遍回])?/u,'')
   .replace(/只查(?:这)?一次|仅此一次|仅手动刷新|只手动刷新|固定快照|不要(?:自动)?刷新|跟踪|发震时间|显示|不低于/gu,'')
   .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|(?:真实)?记录|把震中标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
   .replace(/USGS|北京时间|UTC|全球|全世界|世界各地|地震目录|地震|震源深度|震中|震级|浅源|公里|千米|km|发生时间|发生时刻|时间|时刻|位置|经纬度|事件|来源|原始|链接|详情|地图|分布|深度/giu,'')
@@ -1994,7 +1997,7 @@ function eventMapScope(raw,view){
  if(residue)return
  const depth=reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
   reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
- const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 24 小时的事件。'
+ const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 '+window.label+'的事件。'
  return source+'用地图和时间轴展示全球震中，保留请求的震级和条数范围。'+depth+'点震中核对震级、深度、发生时间和 USGS 事件链接。'
 }
 // A known observation query still needs a coverage decision and good

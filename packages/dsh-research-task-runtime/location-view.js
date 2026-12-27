@@ -296,9 +296,10 @@ export function drawLocations(slot,ctx,land,options) {
  time.addEventListener('pointerleave',hide)
  time.addEventListener('click',e=>choose(locate(e)))
  const ends=el(body,'div','earth-limits')
- const end=band&&Date.parse(data.exploration?.windowEnd)
+ const start=Date.parse(data.exploration?.windowStart)
+ const end=(band||Number.isFinite(start))&&Date.parse(data.exploration?.windowEnd)
  if(Number.isFinite(end)){
-  for(const at of [end-86400000,end]){
+  for(const at of [Number.isFinite(start)?start:end-86400000,end]){
    if(at===end)el(ends,'span','','UTC')
    const value=new Date(at).toISOString()
    const label=el(ends,'time','',value.slice(5,16).replace('T',' '))

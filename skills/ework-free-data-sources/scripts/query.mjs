@@ -344,7 +344,8 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     };
   } else if (sourceId === 'usgs-earthquakes') {
     const magnitude = p.minMagnitude ?? 2.5; if (typeof magnitude !== 'number' || !Number.isFinite(magnitude) || magnitude < -2 || magnitude > 10) fail('minMagnitude无效');
-    const end = new Date(), start = new Date(end.getTime() - 86400000);
+    const days = integer(p, 'days', 1, 7, 1);
+    const end = new Date(), start = new Date(end.getTime() - days * 86400000);
     endpoint = url('https://earthquake.usgs.gov/fdsnws/event/1/query', { format: 'geojson', starttime: start.toISOString(), endtime: end.toISOString(), minmagnitude: magnitude, limit, orderby: 'time' });
     normalize = data => { const records = data.features.map(f => ({ id: f.id, time: new Date(f.properties.time).toISOString(), magnitude: num(f.properties.mag), place: clean(f.properties.place), longitude: num(f.geometry?.coordinates?.[0]), latitude: num(f.geometry?.coordinates?.[1]), depth: num(f.geometry?.coordinates?.[2]), url: f.properties.url })); return { records, units: { magnitude: '源震级类型见USGS事件', depth: 'km', latitude: 'degree', longitude: 'degree' }, dataTime: latest(records), coverage: { start: start.toISOString(), end: end.toISOString() } }; };
   } else if (sourceId === 'sciencedirect-online') {

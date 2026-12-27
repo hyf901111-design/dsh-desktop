@@ -156,11 +156,12 @@ export function compositionData(data) {
   // must never become locations or be filled from a place name.
   if(eventTime!==undefined&&typeof descriptor.windowEnd==='string'&&descriptor.windowEnd.endsWith('Z')){
    const lat=columns.indexOf('纬度（°）'),lon=columns.indexOf('经度（°）'),time=columns.indexOf('原始时间（UTC）')
-   const end=Date.parse(descriptor.windowEnd),day=86400000
-   if(detail.includes(lat)&&detail.includes(lon)&&time>=0&&finite(end)){
+   const end=Date.parse(descriptor.windowEnd)
+   const span=descriptor.windowStart===undefined?86400000:end-Date.parse(descriptor.windowStart)
+   if(detail.includes(lat)&&detail.includes(lon)&&time>=0&&finite(end)&&span>=86400000&&span<=7*86400000&&span%86400000===0){
     const locations=rows.map(r=>({
      lat:r[lat],lon:r[lon],
-     ratio:typeof r[time]==='string'&&r[time].endsWith('Z')?1-(end-Date.parse(r[time]))/day:NaN
+     ratio:typeof r[time]==='string'&&r[time].endsWith('Z')?1-(end-Date.parse(r[time]))/span:NaN
     }))
     if(locations.every(({lat,lon,ratio},i)=>finite(lat)&&Math.abs(lat)<=90&&finite(lon)&&Math.abs(lon)<=180&&
       finite(ratio)&&ratio>=0&&ratio<=1&&(!i||ratio<=locations[i-1].ratio)))record.locations=locations

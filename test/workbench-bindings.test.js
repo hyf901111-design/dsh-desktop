@@ -919,6 +919,29 @@ it('treats an explanatory subduction question as context only on a global USGS m
  expect(panelComposition(planningBindings(text).views[0],text).depthFilter).toBeUndefined()
 })
 
+it('keeps the requested USGS window distinct from cadence and earlier calendar periods',()=>{
+ const raw='用美国地质调查局（USGS）做个工作台，查看过去 7 天全球 4.5 级及以上的地震，按深度筛选，点地图上的震中核对事件时间和深度。半小时更新一次。'
+ const map=period=>planningBindings(raw.replace('过去 7 天',period)).views[0]
+ for(const [period,days] of [['最近 24 小时',1],['近一天',1],['近两天',2],['最近 3 天',3],['过去五日',5],
+   ['最近 168 小时',7],['近一周',7],['过去一个星期',7],['滚动 7 天',7]]){
+  const result=map(period)
+  expect(result?.id,period).toBe('usgs-earthquakes')
+  expect(result.publicData.intervalMinutes).toBe(30)
+  const q=JSON.parse(result.publicData.requests[0].parameters_json)
+  expect(q).toEqual({minMagnitude:4.5,limit:100,...(days>1?{days}:{})})
+ }
+ for(const invalid of ['上周','最近 0 天','过去 8 天','最近三四天','最近 7 个交易日','过去一周对比上周',
+   '过去24小时和过去7天','过去 49 小时','过去两周','过去 7 天及 30 天','前 72 小时与前 144 小时']){
+  expect(map(invalid)?.id,invalid).not.toBe('usgs-earthquakes')
+ }
+ for(const excluded of ['不使用美国地震局','改用中国地震台网，不要再用 USGS']){
+   const alt=raw.replace('用美国地质调查局（USGS）',excluded)
+   expect(planningBindings(alt).views).toEqual([])
+ }
+ const once=raw.replace('半小时更新一次','仅手动刷新')
+ expect(planningBindings(once).views[0]?.publicData.intervalMinutes).toBe(0)
+})
+
 it('keeps USGS magnitude floors independent of declared depth bands',()=>{
  const base='USGS 最近24小时全球4.5级及以上地震，取50条，'
  const result=planningBindings(base+'看地图').views[0]
