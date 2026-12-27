@@ -51,6 +51,46 @@ function laboratory() {
   }
 }
 
+it('protects unsaved town drafts even when the editor is parked in a different venue', () => {
+  const sessions=new OfficeSessions()
+  const first=id(), second=id()
+  const show=(venue:string) => sessions.project({version:venue,venue,agents:[],jobs:[],selfId:'me'},first,true)
+  show('office')
+  expect(sessions.hasLocalContent(first)).toBe(false)
+  sessions.forSession(first).write('@broadcast','尚未保存')
+  expect(sessions.hasLocalContent(first)).toBe(true)
+  show('theater')
+  expect(sessions.hasLocalContent(first)).toBe(true)
+  expect(sessions.hasLocalContent(second)).toBe(false)
+  show('office')
+  sessions.forSession(first).write('@broadcast','')
+  expect(sessions.hasLocalContent(first)).toBe(false)
+})
+
+it('only marks a verified unused town session empty, even before its first visit or after restarting', async () => {
+  const lab = laboratory(), blank=id(), foreign=id(), otherApp=id()
+  const empty = async (officeSession:string) => (await lab.client.request({action:'session-empty',officeSession})).body.empty
+  try {
+    lab.bind(blank)
+    lab.bind(foreign,'other')
+    lab.bind(otherApp,'fixture',troyAppId)
+    expect(await empty(blank)).toBe(true)
+    for (const scope of [id(), 'invalid', foreign, otherApp]) expect(await empty(scope)).toBe(false)
+    expect(await lab.rows()).toHaveLength(0)
+    const {version}=await lab.start(blank)
+    expect(await empty(blank)).toBe(true)
+    const write=async (version:unknown,texts:string[][]) => {
+      const reply=await lab.client.request({action:'save-draft',officeSession:blank,version,draft:{texts,updatedAt:Date.now()}})
+      expect(reply.status).toBe(200)
+    }
+    await write(version,[['@broadcast','先写一半']])
+    lab.restart()
+    expect(await empty(blank)).toBe(false)
+    await write((await lab.start(blank)).version,[])
+    expect(await empty(blank)).toBe(true)
+  } finally { lab.close() }
+})
+
 it('restores native office rows before opening the office, then the right drafts, jobs and personal context', async () => {
   const lab = laboratory()
   const one = id(), two = id(), blank = id()

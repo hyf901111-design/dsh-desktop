@@ -211,6 +211,9 @@ it('keeps one native title through empty venues, delayed sidebar loads and resta
     const next=await l.attach('office',second)
     await l.ok({action:'post',version:next.version,text:'仅通知，第二次讨论',officeSession:second})
     await l.attach('office',blank)
+    await l.attach('theater',first)
+    for (const officeSession of [first,second,blank])
+      expect((await l.ok({action:'session-empty',officeSession})).empty).toBe(officeSession===blank)
     const attach=(venue:VenueId,officeSession=first)=>l.ok({action:'attach',venue,officeSession,nativeSidebar:true})
     const expected={ [first]:'仅通知，第一次讨论',[second]:'仅通知，第二次讨论',[blank]:'新会话' }
     const check=()=>{

@@ -194,6 +194,86 @@ it('waits for the catalog, coalesces a double launch and reuses the allocated id
  expect(h.list.byId[h.list.current].title).toBe('新应用')
  h.route.dispose()
 })
+async function openTown() {
+ const h=fixture()
+ const header=h.doc.createElement('header')
+ header.dataset.officeSessions='office'
+ h.doc.body.append(header)
+ h.doc.body.dataset.appFactoryConversationScope='published'
+ h.project('office',{scope:'published'})
+ h.present('app-factory')
+ await vi.waitFor(()=>expect(h.doc.body.dataset.appFactoryChatSession).toBeTruthy())
+ const first=h.list.current
+ const unused=h.win.dshDesktop.appFactoryOfficeSessionUnused=vi.fn(async (_project,id)=>id!==first)
+ return {...h,first,unused}
+}
+
+it('reclaims only unused new town sessions after a successful switch, including another +',async()=>{
+ const h=await openTown()
+ try {
+  await h.route.start()
+  const second=h.list.current
+  h.sessions.list.notify()
+  h.workspaces.list.notify()
+  expect(h.workspaces.archiveSession).not.toHaveBeenCalled()
+  expect(h.unused).toHaveBeenCalledExactlyOnceWith('office',h.first)
+  await h.route.start()
+  const third=h.list.current
+  await vi.waitFor(()=>expect(h.workspaces.archiveSession).toHaveBeenCalledExactlyOnceWith(second))
+  h.emit('app-factory-open-chat',{projectId:'office',sessionId:h.first})
+  await vi.waitFor(()=>expect(h.workspaces.archiveSession.mock.calls).toEqual([[second],[third]]))
+  expect(h.list.current).toBe(h.first)
+  h.emit('app-factory-open-chat',{projectId:'office',sessionId:third})
+  expect(h.list.current).toBe(h.first)
+ } finally {h.route.dispose();h.win.close()}
+})
+
+it('keeps town drafts, custom names and pending work, and never collects on a failed switch',async()=>{
+ const h=await openTown()
+ try {
+  for (const protect of [
+    id=>h.shells.get(id).setDraft('尚未发送'),
+    id=>{h.list.byId[id].title='手动命名'},
+    id=>{h.records.get(id).session.getSnapshot().queue.push('pending')},
+    id=>{h.records.get(id).session.getSnapshot().running=true},
+    id=>{h.shells.get(id).snapshot.imageIds.push('image')}
+  ]) {
+    await h.route.start()
+    protect(h.list.current)
+  }
+  await h.route.start()
+  const current=h.list.current
+  h.sessions.open.mockImplementationOnce(()=>{})
+  await expect(h.route.start()).rejects.toThrow('未能选中')
+  expect(h.list.current).toBe(current)
+  expect(h.unused).toHaveBeenCalledExactlyOnceWith('office',h.first)
+  h.unused.mockRejectedValueOnce(Error('unavailable'))
+  await h.route.start()
+  expect(h.workspaces.archiveSession).not.toHaveBeenCalled()
+ } finally {h.route.dispose();h.win.close()}
+})
+
+it('cancels a pending town archive when the user switches back or starts typing',async()=>{
+ const h=await openTown()
+ try {
+  await h.route.start()
+  const second=h.list.current
+  let finish
+  h.unused.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
+  h.emit('app-factory-open-chat',{projectId:'office',sessionId:h.first})
+  await vi.waitFor(()=>expect(finish).toBeDefined())
+  h.emit('app-factory-open-chat',{projectId:'office',sessionId:second})
+  await vi.waitFor(()=>expect(h.list.current).toBe(second))
+  finish(true)
+  await Promise.resolve()
+  expect(h.workspaces.archiveSession).not.toHaveBeenCalled()
+  h.unused.mockImplementationOnce(async()=>{h.shells.get(second).setDraft('保留');return true})
+  await h.route.start()
+  expect(h.unused.mock.calls.at(-1)).toEqual(['office',second])
+  expect(h.workspaces.archiveSession).not.toHaveBeenCalled()
+ } finally {h.route.dispose();h.win.close()}
+})
+
 it('allocates native office sessions even with an empty generic chat, deduplicating the same click',async()=>{
  const h=fixture()
  try {

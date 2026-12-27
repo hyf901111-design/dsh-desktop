@@ -376,6 +376,14 @@ export class OfficeSessions {
   // Stable scalar for React's external store across Electron's context bridge.
   // Never project unsent text, private messages, recipients or meeting notes.
   get sidebarSnapshot() { return this.sidebar }
+  hasLocalContent(id: string) {
+    if (this.drafts.get(id)?.hasDraft || this.jobs.some(job => job.officeSession === id)) return true
+    for (const room of this.parked.values()) {
+      const draft = room.get(id)
+      if (draft && (draft.texts.length || draft.note || draft.group)) return true
+    }
+    return false
+  }
   private publish = () => {
     const ids = new Set([...this.saved.keys(), ...this.drafts.keys(), ...this.jobs.map(job => job.officeSession)])
     const rows = []
@@ -936,7 +944,7 @@ export function mountDigitalOffice(
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(action)
+        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence'].includes(action)
       ? closed
       : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }

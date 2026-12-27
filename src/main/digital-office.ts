@@ -21,6 +21,7 @@ type Account = Pick<
 const actions = new Set([
   'attach',
   'sidebar',
+  'session-empty',
   'archive',
   'save-draft',
   'resume',
@@ -248,6 +249,10 @@ export function createDigitalOffice(
           const generation = account.generation
           return await readTownNotices(account, data as Record<string,unknown>, () =>
             !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
+        }
+        if (action === 'session-empty') {
+          const scope = (data as {officeSession?:unknown}).officeSession
+          return {status:200, body:{empty:storage?.()?.isUnused(owner,scope) === true}}
         }
         if (action === 'sidebar') {
           const venue = (data as {venue?:unknown}).venue ?? session?.office?.venue ?? 'office'

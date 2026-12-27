@@ -1371,6 +1371,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   return {
     conversations, bindConversation, restoreConversation, sidebarProjects, openSidebarProject,
     officeSessionRows: () => officeSessions.sidebarSnapshot,
+    async unusedOfficeSession(projectId:string, officeSession:string) {
+      const owner = profile
+      const stillEmpty = () => owner === profile && owner === getFactoryProfile() && !officeSessions.hasLocalContent(officeSession)
+      if (!owner || projectId !== digitalEfundAppId || !stillEmpty()) return false
+      const reply = await projects.office(owner,{action:'session-empty',officeSession})
+      return reply.status === 200 && reply.body.empty === true && stillEmpty()
+    },
     playDocumentCompareDemo: runDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()

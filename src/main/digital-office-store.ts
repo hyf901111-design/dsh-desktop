@@ -58,6 +58,21 @@ export class DigitalOfficeStore {
     const row = this.db.prepare('SELECT org FROM digital_office_sessions WHERE owner=? AND sessionId=?').get(owner, sessionId)
     if (typeof row?.org === 'string') return row.org
   }
+  // A new session may still be on the map, before the first venue attaches.
+  // Check its published binding and every room, including pre-venue history,
+  // in one read. The visible room's title alone cannot establish emptiness.
+  isUnused(owner: string, id: unknown) {
+    if (!owner || typeof id !== 'string' || !valid.test(id)) return false
+    return !!this.db.prepare(`SELECT 1 FROM project_conversations c
+      WHERE c.owner=? AND c.id=? AND c.sessionId=? AND c.publishedActiveAt IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM digital_office_sessions s WHERE s.sessionId=c.sessionId
+          AND (s.owner<>c.owner OR s.title IS NOT NULL OR s.draft IS NOT NULL OR s.team<>0))
+        AND NOT EXISTS (SELECT 1 FROM digital_office_venue_sessions v WHERE v.sessionId=c.sessionId
+          AND (v.title IS NOT NULL OR v.draft IS NOT NULL OR v.team<>0))
+        AND NOT EXISTS (SELECT 1 FROM digital_office_jobs j WHERE j.sessionId=c.sessionId)
+        AND NOT EXISTS (SELECT 1 FROM digital_office_venue_jobs j WHERE j.sessionId=c.sessionId)`)
+      .get(owner,digitalEfundAppId,id)
+  }
   // A native conversation spans the town. Pick the first room that actually
   // received a message, never the most recently visited (possibly empty) room.
   // Only the host consumes this index. The projector still uses list() below.
