@@ -3,7 +3,7 @@
   "batchId": "20261227-10",
   "branch": "codex/integration/20261227-10",
   "baseMainCommit": "5df71187c9150b09601db340d287a29ea7a1d194",
-  "expectedMainCommit": "5df71187c9150b09601db340d287a29ea7a1d194",
+  "expectedMainCommit": "e18409accb32a4eed8b2622ba9969ba0229c8ca1",
   "createdAt": "2026-12-27T03:26:07.701Z",
   "features": [
     {
@@ -228,5 +228,62 @@
       "timeoutMs": 82000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "5df71187c9150b09601db340d287a29ea7a1d194",
+      "mainCommit": "e18409accb32a4eed8b2622ba9969ba0229c8ca1",
+      "mergeCommit": "2c98ad04d6d40dcab9fdfd2fd999c96578e613d3",
+      "verificationCommit": "2c98ad04d6d40dcab9fdfd2fd999c96578e613d3",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "2c98ad04d6d40dcab9fdfd2fd999c96578e613d3",
+          "completedAt": "2026-12-27T03:38:16.190Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/digital-office-theater.test.ts",
+            "test/digital-office-theater-relay.test.ts",
+            "test/digital-office-lectern.test.js",
+            "test/digital-office-camera.test.js",
+            "test/digital-office-venue-history.test.ts",
+            "test/digital-office-projection-content.test.ts",
+            "test/digital-office-projection-sources.test.ts",
+            "test/digital-office-venue-seating.test.ts",
+            "test/digital-office-presence.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-theater.test.ts test/digital-office-theater-relay.test.ts test/digital-office-lectern.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-venue-seating.test.ts test/digital-office-presence.test.js",
+          "verifiedCommit": "2c98ad04d6d40dcab9fdfd2fd999c96578e613d3",
+          "completedAt": "2026-12-27T03:38:16.190Z",
+          "timeoutMs": 175000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-theater-live.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
+          "verifiedCommit": "2c98ad04d6d40dcab9fdfd2fd999c96578e613d3",
+          "completedAt": "2026-12-27T03:38:16.190Z",
+          "timeoutMs": 82000
+        }
+      ],
+      "recordedAt": "2026-12-27T03:38:16.190Z"
+    }
+  ]
 }
