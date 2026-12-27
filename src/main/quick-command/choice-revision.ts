@@ -198,7 +198,7 @@ const tabSuffix = '(?:的?(?:(?:这个|那个)?(?:标签页?|选项卡?|按钮|�
 // A speaker can retract a complete switch after naming its original tab.
 // Only a second explicit action on the same selector can replace it.
 const corrected = selectVerb + noun + tabSuffix +
-  '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)(?:请|改|改为|改成)?'
+  '(?:[哦啊诶哎])?(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)(?:请|改|改为|改成|还是)?'
 const selfCorrection = new RegExp('^先?' + corrected + selectVerb + noun + tabSuffix + '$', 'u')
 // A complete self-correction can outlast a rollback in the fast path.
 // Keep a bounded trace only for a public selector. Never use it to
@@ -220,6 +220,8 @@ export function holdRevision(witness:string, guard?:string): RevisionHold | unde
   return role ? {kind:'role',at:raw,expected} : {kind:'objection',at:guard!,expected}
 }
 
+const publicOptions = [...labels.keys()]
+const namedObjection = new RegExp('^' + noun + '(?:标签页?|页签|[这那]一?栏)?(?:先)?(?:别|不要)','u')
 const initialTap = /^(?:请|麻|劳|帮|替|给|先|再|现|点|选|切|换|不|别)/u
 const repeatableRole = ['这一栏','那一栏','一下','标签页','选项卡','这个','那个','我说','刚才','刚刚']
 
@@ -255,8 +257,10 @@ export class RevisionTrace {
     const part = raw.length<=76 ? revisionWords(raw) : ''
     if (part === seen.at(-1)) return
     const address=side==='local' && part.startsWith('秦选') && seen.some(v=>v.startsWith('请选'))
-    if (!part || seen.length>=56 || (!initialTap.test(part) && !address) || !/^[\p{Script=Han}a-z1]{1,64}$/u.test(part) ||
-        /别|不要|不用|暂停一下|停下|算了|取消|等[一等]|撤回|撤销|先停|算啦|改回|等等|稍后|刚才说|听说|不是/u.test(part.replace(/^先?(?:别|不要)/u,''))) {
+    const named=publicOptions.some(name=>name.startsWith(part)||part.startsWith(name))
+    const remainder=named?part.replace(namedObjection,''):part.replace(/^先?(?:别|不要)/u,'')
+    if (!part || seen.length>=56 || (!initialTap.test(part) && !address && !named) || !/^[\p{Script=Han}a-z1]{1,64}$/u.test(part) ||
+        /别|不要|不用|暂停一下|停下|算了|取消|等[一等]|撤回|撤销|先停|算啦|改回|等等|稍后|刚才说|听说|不是/u.test(remainder)) {
       this.readings = undefined
       return
     }
@@ -266,6 +270,7 @@ export class RevisionTrace {
   agrees(final:string, hold?:RevisionHold) {
     if (!this.readings) return false
     const {local,remote} = this.readings
+    if(!hold&&namedObjection.test(final))return namedEvidence(final,local,remote)
     if(!hold&&/^先?(?:别|不要)/u.test(final))return declinedEvidence(final,local,remote)
     const m = twoActions.exec(final)
     if (!m || !m[1] || !m[2] || !sameSelector('页签',m[1],m[2]) ||
@@ -330,8 +335,15 @@ const switchBack = new RegExp('^不要(?:这个|那个)' + noun +
   '了(?:麻烦你?|帮我|给我|请你?|替我)?(?:切换?回|换回)' + noun + finish + '$','u')
 // The negative clause can start with the name. A pause or 了 does
 // not authorize a click. Require another literal selection in full.
-const namedRejection = new RegExp('^' + noun + '(?:标签页?|页签)?(?:先)?(?:别|不要)(?:点|选)了' +
-  '(?:直接|现在|请)?' + action + noun + '(?:标签页?|页签)?' + finish + '$','u')
+const tabRoleName = '(?:标签页?|页签|[这那]一?栏)?'
+const namedRejection = new RegExp('^' + noun + tabRoleName + '(?:先)?(?:别|不要)(?:点|选)' +
+  '(?:了(?:直接|现在|请)?|了?(?:给我|帮我|替我|麻烦你?|请你?))' + selectVerb + noun + tabRoleName + finish + '$','u')
+// A rejected tap and a directed replacement must both name controls.
+// A task state is eligible only as an explicit filter on the list.
+const directedSwitch = new RegExp('^先?(?:别|不要)' + action + noun + tabRoleName +
+  '了?(?:直接|现在|帮我|给我|请你?)?(?:切换?[回到至]|换[到回])' + noun + tabRoleName + '(?:去|吧|就行|就好)?$','u')
+const statusPreference = new RegExp('^(?:任务)?状态筛选(?:里|中)?我?(?:不要|不选)' + noun +
+  '我(?:要|想)(?:查看|看|选)' + noun + '的?' + finish + '$','u')
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
   '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
   noun + finish + '$','u')
@@ -399,6 +411,35 @@ function declinedPair(body:string){
   return {before:m[1]!,next:m[2]!,after}
 }
 
+// A partial can lose a previously heard 给我/帮我, then repeat part
+// of the next public label. Accept a single omission span only after
+// the entire objection and address have been heard. The original tap,
+// switch verb and both labels must survive every preview. Neither the
+// final nor the independent read is normalized here.
+function namedEvidence(final:string,local:string[],remote:string[]){
+  const names=namedRejection.exec(final)
+  const call=/(?:给我|帮我|替我|麻烦你?|请你?)/u.exec(final)
+  if(!names||!call||!sameSelector('页签',names[1]!,names[2]!)||
+     local.at(-1)!==final||!remote.every((v,i)=>final.startsWith(v)&&(!i||v.startsWith(remote[i-1]!))))return false
+  const intro=final.slice(0,call.index), full=intro+call[0]
+  let seen=false,missing=false,restored=false,progress=0
+  for(const raw of local){
+    let part=raw
+    if(raw.startsWith(full)){
+      seen=true
+      if(missing)restored=true
+    }else if(seen){
+      if(restored||!raw.startsWith(intro)||raw.length===intro.length)return false
+      missing=true
+      part=full+raw.slice(intro.length)
+    }
+    const normalized=overlappingWords(part,final,[names[2]!])
+    if(!normalized||normalized.length<progress||progress===final.length)return false
+    progress=normalized.length
+  }
+  return restored
+}
+
 // A duplicate edge can only retain a fully spoken label. All changes
 // outside these two literal names or the linked change verb are vetoes.
 // Independent remote prefixes, if any, must remain exact. No text here
@@ -456,7 +497,9 @@ function fieldRevision(input: string) {
     return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
   const pair=declinedPair(body)
   if(pair)return pair.after
-  const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
+  const filter = statusPreference.exec(body)
+  if (filter) return sameSelector('状态',filter[1]!,filter[2]!)
+  const declined = namedRejection.exec(body) ?? directedSwitch.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
   if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)

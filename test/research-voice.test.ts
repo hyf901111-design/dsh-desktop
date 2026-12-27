@@ -1692,6 +1692,54 @@ describe('Siren choice corroboration', () => {
     }finally{f.panel.dispose()}
   })
 
+  it('carries a spoken rejection through a directed switch, including the full former and new tab',async()=>{
+    const choose='经验记忆先别选给我切到文件资料那一栏'
+    const early=['经验','经验记忆','经验记忆先','经验记忆先别','经验记忆先别选','经验记忆先别选给我']
+    const full=['经验记忆先别选给我切到文件资料',choose.slice(0,-2),choose.slice(0,-1)]
+    const switched='点插件哦不对还是点技能'
+    const filtered='状态筛选我不要已完成我想看已开启的'
+    const changed='别选应用了现在换到技能去'
+    for(const [mode,text,other,partials,expected] of [
+      ['knowledge',choose,'经验记忆先别选，给我切到文件资料那一栏。',early,'文件资料'],
+      ['integrations',switched,'点插件，哦不对，还是点技能。',['点插件','点插件哦不对'],'技能'],
+      ['scheduled',filtered,'状态筛选我不要已完成，我想看已开启的。',['状态筛选我不要已完成'],'已开启'],
+      ['integrations',changed,'别选应用了，现在换到技能去。',['别选应用了'],'技能'],
+      ['knowledge',choose,choose,[...early,'经验记忆先别选切到','经验记忆先别选切到文件',
+        '经验记忆先别选切到文件文件资料',...full],'文件资料'],
+      ['integrations',choose,choose,[],''],
+      ['knowledge',choose,'文件资料先别选给我切到经验记忆那一栏',early,''],
+      ['knowledge',choose,choose.replace('别选','选'),early,''],
+      ['knowledge',choose,choose,early.concat('经验记忆先别选给我切到技能',...full),''],
+      ['knowledge',choose,choose,early.concat('经验记忆先别选别切到文件资料',...full),''],
+      ['scheduled',filtered,filtered.replace('已开启','已暂停'),[],''],
+      ['integrations',changed,changed.replace('应用','插件'),[],''],
+      ...['经验记忆先别选','经验记忆先别选给我切到','经验记忆先别选文件资料','经验记忆先别选给我切到应用那一栏',
+        '经验记忆先别选给我切到经验记忆','他说'+choose,'如果'+choose,choose+'再打开第一项',choose+'吗',
+        choose+'？',choose+'先别执行',choose+'不对',choose+'算了'].map(t=>['knowledge',t,t,[],''] as const),
+      ...[switched+'还是选应用',changed+'吗','别选插件了现在换到全部去还是点应用'].map(t=>['integrations',t,t,[],''] as const),
+      ...[filtered+'全改成已完成',filtered+'吗',filtered.replace('筛选','批量')].map(t=>['scheduled',t,t,[],''] as const),
+    ] as const) {
+      const {f,run,binding,control,editor}=pairedCapture(async()=>other)
+      binding.mode=mode
+      try{
+        startPhrase(f,partials[0]??text)
+        for(const value of [...partials.slice(1),text])f.emit({type:'partial',text:value})
+        f.emit({type:'command-reset',witness:text,peer:text+'。',reviewTail:Buffer.alloc(3800)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text})
+        if(expected){
+          await vi.waitFor(()=>expect(run,text+' / '+partials.length).toHaveBeenCalledOnce(),{timeout:500})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+expected+'标签',readOnly:false})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,15))
+          expect(run,text+' / '+other+' / '+partials).not.toHaveBeenCalled()
+        }
+        expect(f.turns.every(t=>!t.frames.length&&!t.finished)).toBe(true)
+        for(const op of [control,editor,f.run])expect(op).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
     const change = '别弄应用了现在马上换去技能这个分类'
     const swap = '不弄文件资料现在立刻选经验记忆那个标签'
