@@ -144,6 +144,48 @@ it('keeps competing card labels and explicit review clauses out of a casual rena
   }
 })
 
+it('treats spoken courtesy as an address only before an explicit card property',async()=>{
+  for(const opening of ['劳驾，','有劳','烦请','麻烦一下，']){
+    const {board,run,model}=setup()
+    const other=structuredClone(board.state.artifacts.filter(n=>n.id!=='b'))
+    const label=['采购变化','本月订单','访问明细'][randomInt(3)]!
+    const prompt=opening+'把现在选中的卡片标题改成'+label
+    await run(prompt+'。',prompt.replace('，',''))
+    expect(board.state.artifacts.find(n=>n.id==='b')!.title).toBe(label)
+    const width=randomInt(292,319)
+    await run('哎，把现在这张卡片的宽改成'+width+'像素呗。','嗨把现在这张卡片的宽改成'+width+'像素呗')
+    expect(board.state.artifacts.find(n=>n.id==='b')!.width).toBe(width)
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+    expect(board.state.artifacts.filter(n=>n.id!=='b')).toEqual(other)
+    expect(model).not.toHaveBeenCalled()
+    const shadow=setup()
+    shadow.board.state.artifacts[0]!.title=opening.replace('，','')+'把现在选中的'
+    await expect(shadow.run(prompt)).rejects.toThrow()
+    expect(shadow.board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+})
+
+it('links two measured axes when the speaker asks for both together',async()=>{
+  const width=randomInt(285,333),height=randomInt(186,227)
+  const x='宽改成'+width,y='高度改成'+height
+  for(const body of [x+'，'+y,y+'，'+x]){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    const p='当前卡片的'+body
+    await run(p+'，这两一起调。',p.replace('，','')+'这俩一起调')
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width,height}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+  const p='当前卡片的'+x+'，'+y+'，这两项一起调整'
+  for(const other of [p.replace(x,'宽改成'+(width+1)),p.replace('当前','右上'),p.replace(y,'宽改成'+height),
+      p.replace(x,String(width)),p.replace(y,'高改成1，85'),p+'后撤销',p+'行不行？',p.replace('这两项','这两张卡片')]){
+    const {board,run}=setup()
+    await run(p,other).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),other).toBe(false)
+  }
+})
+
 it('binds a greeting to the selected card without absorbing it into a longer title',async()=>{
   const {board,run,model}=setup()
   const before=structuredClone(board.state.artifacts)
