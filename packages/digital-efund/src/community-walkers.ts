@@ -6,13 +6,15 @@ import { Steps, shortAngle } from './stride'
 import { animate } from './motion'
 import { sculpt } from './sculpt'
 import type { Surfaces } from './surfaces'
-import { depth, place, plan, project } from './community'
+import { depth, place, plan, project, laneSamples, walkingLanes } from './community'
+import heightURL from '../assets/venues/park-heights.png'
 import { desktop } from './desktop'
 import type { Venue } from './venue-switch'
 
 const { paths } = plan
-const streets = [paths.west, paths.east, paths.south, paths.north]
-const trails = [paths.bank, paths.bend, paths.porch, paths.grove]
+type Street = keyof typeof paths
+const streets: Street[] = ['west','east','south','north']
+const trails: Street[] = ['bank','bend','porch','grove']
 const limit = 6
 const tile = 88
 const span = 3.25
@@ -30,13 +32,11 @@ function shuffle<T>(items: T[]) {
 
 // Streets share the baked centre lines. Use the same planted footsteps and
 // joint solver as the rooms, without ever moving a seated worker or a camera.
-function stroll(spine: number[][], id: string, index: number) {
+function stroll(path: Street, id: string, index: number) {
   const actor = new Worker(index, seedOf(id))
-  const curve = new T.CatmullRomCurve3(spine.map(([x, z]) => new T.Vector3(x / size, 0, z / size)))
-  // The far ends run behind the reading room and the theater canopy.
-  // Turn near the lamp posts where the walker can still be inspected.
-  const start = spine === paths.north ? 34 : spine === paths.west ? 24 : 0
-  const points = curve.getSpacedPoints(74).slice(start)
+  const curve = new T.CatmullRomCurve3(paths[path].map(([x, z]) => new T.Vector3(x / size, 0, z / size)))
+  const [start, end] = walkingLanes[path]
+  const points = curve.getSpacedPoints(laneSamples).slice(start, end + 1)
   if (Math.random() < 0.5) points.reverse()
   const route = () => new Steps(new Track(points.slice()), actor.energy, actor.handedness)
   let steps = route()
@@ -105,6 +105,41 @@ export function streetLife(
   sun.position.set(2, 7, 4)
   scene.add(ambient, sun)
   const coating = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 })
+  // The atlas is shot from the map's fixed angle. Compare each animated
+  // vertex against that same ray, not the bounding box of a whole tree.
+  // This also clips feet and contact shadows behind benches and trunks.
+  const anchors = Array.from({length:limit}, () => new T.Vector2())
+  let ready = false
+  const heights = new T.TextureLoader().load(heightURL, () => { ready = true; schedule() })
+  heights.generateMipmaps = false
+  heights.minFilter = heights.magFilter = T.NearestFilter
+  const shadow = new T.MeshBasicMaterial({ color:0x162217, transparent:true, depthWrite:false })
+  const patch = document.createElement('canvas')
+  patch.width = patch.height = 48
+  const pen = patch.getContext('2d')!
+  const shade = pen.createRadialGradient(24,24,0,24,24,24)
+  shade.addColorStop(0,'#000a')
+  shade.addColorStop(1,'#0000')
+  pen.fillStyle = shade
+  pen.fillRect(0,0,48,48)
+  shadow.map = new T.CanvasTexture(patch)
+  const contact = new T.PlaneGeometry(1.29, 0.85)
+  for (const mat of [coating, shadow]) mat.onBeforeCompile = shader => {
+    shader.uniforms.parkHeight = {value:heights}
+    shader.uniforms.foot = {value:anchors}
+    shader.vertexShader = `uniform vec2 foot[${limit}]; varying vec3 street;
+    ` + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 loc = (modelMatrix * vec4(transformed,1.)).xyz;
+      int slot = int(clamp(floor(loc.x / ${span}),0.,${limit-1}.));
+      loc.x -= (float(slot)+.5) * ${span};
+      loc *= ${size};
+      vec2 pos = foot[slot] + vec2(loc.x, loc.z*${Math.sin(plan.pitch)} - loc.y*${Math.cos(plan.pitch)});
+      street = vec3(.5 + pos.x / ${plan.foreground.width}., .5 - pos.y / ${plan.foreground.height}., loc.y);`)
+    shader.fragmentShader = `uniform sampler2D parkHeight; varying vec3 street;
+    ` + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      float obstruction=texture2D(parkHeight,street.xy).r*2.55;
+      if(obstruction>.085 && obstruction>street.z+.055) discard;`)
+  }
   const camera = new T.OrthographicCamera(0, span * limit, span / 2, -span / 2, 0.1, 60)
   camera.position.set(0, eye + 14 * Math.sin(plan.pitch), 14 * Math.cos(plan.pitch))
   camera.lookAt(0, eye, 0)
@@ -115,15 +150,17 @@ export function streetLife(
   const pixels = new ImageData(tile * limit, tile)
   const buffer = new Uint8Array(pixels.data.buffer)
   const clear = new T.Color()
-  function create(person: Identity, members: Identity[], path: number[][], index: number) {
+  function create(person: Identity, members: Identity[], path: Street, index: number, walk = stroll(path,person.id,index)) {
     const style = look(person)
     const rig = sculpt(style, surfaces, coating)
     const stage = new T.Group()
     stage.position.x = span * (index + 0.5)
     stage.rotation.y = -plan.yaw
+    const shade = new T.Mesh(contact,shadow)
+    shade.rotation.x = -Math.PI/2
+    stage.add(shade)
     stage.add(rig.mesh)
     scene.add(stage)
-    const walk = stroll(path, person.id, index)
     const node = document.createElement('div')
     node.className = 'community-walker'
     node.dataset.walker = memberName(person, members)
@@ -146,15 +183,23 @@ export function streetLife(
     const ctx = canvas.getContext('2d')!
     return {
       id: person.id,
+      path, walk,
       update(dt: number) {
         const { actor, elapsed, screen } = walk(dt, node.hasAttribute('data-lit'), reduced.matches)
         animate(rig, style, actor, elapsed)
         rig.mesh.position.set(0, 0, 0)
-        place(node, screen.x, screen.y)
-        node.style.zIndex = String(depth(screen.y + Math.cos(plan.pitch) * eye * size))
+        anchors[index].set(screen.x,screen.y + Math.cos(plan.pitch) * eye * size)
       },
       paint() {
+        const {x,y} = anchors[index]
+        place(node, x, y - Math.cos(plan.pitch) * eye * size)
+        node.style.zIndex = String(depth(y))
         ctx.putImageData(pixels, -index * tile, 0, index * tile, 0, tile, tile)
+        // A hidden figure must not grab clicks or stop behind a tree on hover.
+        let visible = 0
+        for(let j=21;j<71;j+=4) for(let i=28;i<60;i+=4)
+          if (buffer[4*((j*limit+index)*tile+i)+3]>170) visible++
+        node.toggleAttribute('data-obscured', visible<9)
         node.hidden = false
       },
       dispose() {
@@ -174,9 +219,9 @@ export function streetLife(
     frame = 0,
     last = 0,
     drawing = false
-  let routes: number[][][] = []
+  let routes: Street[] = []
   function schedule() {
-    if (venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
+    if (ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
   }
   async function render(now: number) {
     frame = 0
@@ -229,9 +274,14 @@ export function streetLife(
       chosen.map(({ id, owner, name, character, appearance, mine }) => [id, owner, name, character, appearance, mine]),
     )
     if (stamp === version) return
+    const continuing = new Map(figures.filter(p=>unique.has(p.id)).map(p=>[p.id,p]))
+    const free = routes.filter(path=>!figures.some(p=>p.path===path && continuing.has(p.id)))
     clearFigures()
     version = stamp
-    figures = chosen.map((p, i) => create(p, chosen, routes[i], i))
+    figures = chosen.map((p,i) => {
+      const previous = continuing.get(p.id)
+      return create(p,chosen,previous?.path ?? free.shift()!,i,previous?.walk)
+    })
     schedule()
   }
   function hide() {
@@ -274,6 +324,10 @@ export function streetLife(
     () => {
       hide()
       coating.dispose()
+      shadow.map?.dispose()
+      shadow.dispose()
+      contact.dispose()
+      heights.dispose()
       target.dispose()
     },
     { once: true },

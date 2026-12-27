@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import * as T from 'three'
-import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
+import { arrivalTiming, building, plan, project as projectMap, walkingLanes, laneSamples } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { boardCamera, boardFlight } from '../packages/digital-efund/src/town-camera'
@@ -25,6 +25,30 @@ function setup(plan = theaterPlan, width = 920, height = 764) {
 function watch(tour, seat = centralSeat) {
   tour.visit.watch(seat.x, levelAt(seat.row) + 1.36, seat.z - 0.17)
 }
+it('keeps every pair of town pedestrians apart on the ground and in the projected map, including turns', () => {
+  const occupied = []
+  let clearance = Infinity, separation = Infinity
+  for (const [name, path] of Object.entries(plan.paths)) {
+    const [start,end] = walkingLanes[name]
+    const curve = new T.CatmullRomCurve3(path.map(([x,z]) => new T.Vector3(x,0,z)))
+    const points = curve.getSpacedPoints(laneSamples*4).slice(start*4,end*4+1)
+    expect(points.length).toBeGreaterThan(90)
+    const lane = points.map(({x,z})=>({x,z,pixel:projectMap(x,z)}))
+    for(const {x,z,pixel} of lane) {
+      for(const other of occupied) {
+        clearance = Math.min(clearance,(x-other.x)**2+(z-other.z)**2)
+        separation = Math.min(separation,(pixel.x-other.pixel.x)**2+(pixel.y-other.pixel.y)**2)
+      }
+      // The two trees beside the northern path and the theatre bend.
+      expect(Math.hypot(x+2.71,z+2.96)).toBeGreaterThan(1.4)
+      expect(Math.hypot(x-27.5,z+6.86)).toBeGreaterThan(1.4)
+    }
+    occupied.push(...lane)
+  }
+  expect(Math.sqrt(clearance)).toBeGreaterThan(2.8)
+  expect(Math.sqrt(separation)).toBeGreaterThan(1.85)
+})
+
 const project = (tour, { x, y, z } = screen) => new T.Vector3(x,y,z).project(tour.camera).setZ(0)
 const matrix = (tour) => new T.Matrix4().multiplyMatrices(tour.camera.projectionMatrix,tour.camera.matrixWorldInverse)
 

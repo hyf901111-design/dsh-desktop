@@ -913,6 +913,38 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
   return { scene, camera, low, high, lots, bulletin }
 }
 
+// Orthographic map: along any one camera ray, the higher point is nearer
+// to the viewer. Store the nearest opaque park surface in centimetres.
+// No RGB or time-of-day lighting is needed for the walkers' depth test.
+export function streetHeights() {
+  const { scene, camera } = district(false, 1024, { bakingMap: true })
+  const { width, height } = plan.foreground
+  Object.assign(camera, { left:-width / 2, right:width / 2, top:height / 2, bottom:-height / 2 })
+  camera.updateProjectionMatrix()
+  scene.traverse(object => {
+    if (object.material?.transparent || object.material?.colorWrite === false) object.visible = false
+  })
+  const gl = new T.WebGLRenderer({ preserveDrawingBuffer:true })
+  gl.setSize(width * 20, height * 20)
+  scene.overrideMaterial = new T.ShaderMaterial({
+    vertexShader:`varying float h;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        h=world.y;
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader:`varying float h;
+      void main(){
+        float aboveGround=h<.26 ? 0. : min(1.,(h-.16)/2.55);
+        gl_FragColor=vec4(vec3(aboveGround),1.);
+      }`,
+  })
+  gl.render(scene,camera)
+  const data = gl.domElement.toDataURL('image/png').split(',')[1]
+  gl.dispose()
+  return data
+}
+
 export function bake(night, width = 3560) {
   const { scene, camera, low, high } = district(night, 4096, { bakingMap: true })
   const gl = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
