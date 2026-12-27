@@ -615,6 +615,13 @@ it('shares one conversation and group draft between the trusted composer and the
     const secondSession = await session()
     const firstRow = page.locator('[data-session="' + oldSession + '"]')
     const secondRow = page.locator('[data-session="' + secondSession + '"]')
+    // Native sessions stay discoverable across the town, including after a
+    // restart. The messages and unsent text still belong to each venue.
+    const checkNativeSessions = async () => {
+      expect(await secondRow.count()).toBe(1)
+      expect(await secondRow.getAttribute('aria-current')).toBe('false')
+      expect(await firstRow.getAttribute('aria-current')).toBe('true')
+    }
     await expect.poll(() => text.inputValue()).toBe('')
     await expect.poll(() => text.isEditable()).toBe(true)
     expect(await officeView.evaluate((el: Element, prior: Element) => el === prior, oldCanvas)).toBe(true)
@@ -825,7 +832,7 @@ it('shares one conversation and group draft between the trusted composer and the
     for (const [venue, notice] of [['mcdonalds','仅通知，餐厅菜单'],['theater','仅通知，剧院排片']] as const) {
       await changeVenue(venue)
       await expect.poll(()=>messages.count()).toBe(0)
-      expect(await secondRow.count()).toBe(0)
+      await checkNativeSessions()
       expect(await actions.isVisible()).toBe(false)
       expect(await text.inputValue()).toBe(venue === 'mcdonalds' ? '只在餐厅保留的草稿' : '')
       await postFromScene(notice)
@@ -869,7 +876,7 @@ it('shares one conversation and group draft between the trusted composer and the
     for (const [venue, notice] of [['theater','仅通知，剧院排片'],['mcdonalds','仅通知，餐厅菜单']] as const) {
       await changeVenue(venue)
       await expect.poll(()=>messages.allTextContents()).toEqual([notice])
-      expect(await secondRow.count()).toBe(0)
+      await checkNativeSessions()
       expect(await text.inputValue()).toBe('')
     }
     await changeVenue('office')

@@ -65,6 +65,9 @@ const im = mountMessagingWorkspace(document,host,{
 })
 const panel = document.querySelector('#odyssey-right-workspace-panel')
 const tab = () => panel.querySelector('section')
+document.addEventListener('sherlock:app-factory-hide-chat',e=>{
+  if (e.detail.sessionId==='room') panel.hidden=true
+})
 document.addEventListener('sherlock:app-factory-show-chat',()=>{
   panel.hidden=false
   tab().dataset.researchActive='true'
@@ -97,8 +100,11 @@ window.enter()
 const shell = `<!doctype html><html lang="zh" data-odyssey-theme="dark"><head><style>
   body{margin:0;background:#141416}
   main{position:absolute;left:0;right:348px;height:800px;top:0}
+  body:has(#odyssey-right-workspace-panel[hidden]) main{right:0}
   #scene{position:fixed}
+  #bar{position:fixed;top:4px;left:4px;z-index:2}
   #odyssey-right-workspace-panel{position:absolute;right:0;top:0;width:334px;height:800px;background:#242424}
+  :root[data-odyssey-theme=light] #odyssey-right-workspace-panel{background:#f6f6f6}
   [data-research-conversation-panel]{display:grid;height:100%;min-height:0;grid-template-columns:minmax(0,1fr)}
   [data-research-active=false]{display:none}
   [data-dsh-sidebar-root]{position:absolute;width:0;overflow:hidden}
@@ -106,7 +112,7 @@ const shell = `<!doctype html><html lang="zh" data-odyssey-theme="dark"><head><s
 </style></head><body>
 <div data-dsh-sidebar-root><div data-srb-navigation-scroll></div></div>
 <main class="pI_x6G_centerCol"></main><div id="bar"></div><div id="scene"></div>
-<aside id="odyssey-right-workspace-panel" hidden><section data-research-conversation-panel data-research-active="false"></section></aside>
+<aside id="odyssey-right-workspace-panel"><section data-research-conversation-panel data-research-active="false"></section></aside>
 </body></html>`
 
 it('opens the existing peer thread on the right, synchronizes both ways and keeps private messages out of the scene', async () => {
@@ -152,6 +158,8 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     const classic = page.locator('section[data-workspace-surface=messaging]')
     const left = peer('lin')
     await left.waitFor()
+    const sidebar = page.locator('#odyssey-right-workspace-panel')
+    expect(await sidebar.isVisible()).toBe(false)
     expect(await scene.locator('[data-peer=reader]').count()).toBe(0)
     const box = await left.boundingBox()
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -159,6 +167,7 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await page.mouse.move(box.x + box.width / 2 + 36, box.y + box.height / 2 + 7, { steps: 4 })
     await page.mouse.up()
     expect(await dock.count()).toBe(0)
+    expect(await sidebar.isVisible()).toBe(false)
     await left.click()
     await field.waitFor()
     expect(await dock.getByText('这条消息来自聊天应用').count()).toBe(1)
@@ -243,9 +252,39 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     expect(await field.inputValue()).toBe('个人草稿')
     await scene.locator('button[data-venue=library]').click()
     await scene.locator('#venue-home').waitFor({ state: 'hidden' })
-    await page.locator('.im-office-composer').waitFor()
+    await sidebar.waitFor({ state: 'hidden' })
     expect(await dock.count()).toBe(0)
     expect(await page.locator('.im-office-composer textarea').inputValue()).toBe('')
+    await page.getByRole('button', { name: '返回大厅' }).click()
+    await scene.locator('button[data-venue=office]').click()
+    await scene.locator('#venue-home').waitFor({ state: 'hidden' })
+    const draft = scene.locator('#message')
+    await draft.fill('给大家的草稿')
+    const canvas = scene.locator('#view')
+    // Find the actual moving character via the same hover hit-test as the
+    // user, then click through the real canvas with a trusted pointer.
+    const findPerson = () => canvas.evaluate((el: HTMLCanvasElement) => {
+      const hint = document.getElementById('hint')!
+      for (let y = 20; y < el.clientHeight - 50; y += 12) {
+        for (let x = 12; x < el.clientWidth; x += 12) {
+          el.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: x, clientY: y }))
+          if (!hint.hidden && hint.textContent?.includes('林知夏')) return { x, y }
+        }
+      }
+    })
+    let person: { x: number; y: number } | undefined
+    await expect.poll(async () => person = await findPerson()).toBeDefined()
+    expect(await sidebar.isVisible()).toBe(false)
+    await canvas.click({ position: person })
+    await field.waitFor()
+    expect(await field.inputValue()).toBe('个人草稿')
+    expect(await draft.inputValue()).toBe('给大家的草稿')
+    await capture('in-room')
+    await dock.getByRole('button', { name: '关闭对话' }).click()
+    await expect.poll(() => page.locator('.im-office-composer textarea').inputValue()).toBe('给大家的草稿')
+    await page.getByRole('button', { name: '返回大厅' }).click()
+    await left.waitFor()
+    expect(await sidebar.isVisible()).toBe(false)
     const checks = await page.evaluate(() => ({
       sends: (window as any).actions.filter((a: any) => a.action === 'send').map((a: any) => a.conversationId),
       first: (window as any).actions.find((a: any) => a.action === 'open-contact-assistant'),

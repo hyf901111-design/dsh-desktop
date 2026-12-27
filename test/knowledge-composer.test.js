@@ -373,6 +373,39 @@ it('expands a pending chat’s right pane without replacing the selected tab', a
   } finally { dispose(); await window.happyDOM.abort() }
 })
 
+it('collapses the town panel for the bound session only and reopens compact chat on demand', async () => {
+  const window = new Window(), { document } = window
+  let sessionId = 'previous'
+  const service = { registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
+    openTab: vi.fn(), activateTab: vi.fn(), setPanelState: vi.fn() }
+  const dispose = installKnowledgeSidebar({ service, document })
+  try {
+    document.body.dataset.appFactoryChatSession = 'town'
+    const hide = id => document.dispatchEvent(new window.CustomEvent('sherlock:app-factory-hide-chat', {
+      detail: { sessionId: id },
+    }))
+    hide('town')
+    document.body.dataset.workspaceSurface = 'app-factory'
+    hide('stale')
+    expect(service.setPanelState).not.toHaveBeenCalled()
+    hide('town')
+    expect(service.setPanelState).toHaveBeenCalledExactlyOnceWith({open:false}, {sessionId:'town'})
+    expect(service.activateTab).not.toHaveBeenCalled()
+    sessionId = 'town'
+    document.body.innerHTML = '<div data-odyssey-panel-compact="true"><button data-odyssey-panel-entry="right" aria-expanded="false"></button></div>'
+    const toggle = document.querySelector('button')
+    toggle.onclick = () => toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
+    const show = () => document.dispatchEvent(new window.CustomEvent('sherlock:app-factory-show-chat', {
+      detail: { ensureTab: true, sessionId },
+    }))
+    show()
+    show()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    hide(sessionId)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  } finally { dispose(); await window.happyDOM.abort() }
+})
+
 it('reopens the right chat tab from the app creation welcome page', async () => {
   const window = new Window(), { document } = window
   const target = { sessionId: 'app-chat' }

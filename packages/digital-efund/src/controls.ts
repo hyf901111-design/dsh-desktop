@@ -5,7 +5,7 @@ export function bind(
   canvas: HTMLCanvasElement,
   tour: Tour,
   togglePause: () => void,
-  pick: (x: number, y: number, select: boolean) => boolean,
+  pick: (x: number, y: number, select: boolean, tap?: PointerEvent) => boolean,
   signal: AbortSignal,
 ) {
   type Pt = { x: number; y: number }
@@ -69,7 +69,7 @@ export function bind(
       !fingers.size &&
       Math.hypot(tap.x - event.clientX, tap.y - event.clientY) < 6
     )
-      pick(tap.x, tap.y, true)
+      pick(tap.x, tap.y, true, event)
     tap = null
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)

@@ -244,8 +244,17 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
-  const openPeer = canChat ? (event: MouseEvent | KeyboardEvent) => {
+  const openPeer = canChat ? (event: MouseEvent | KeyboardEvent, scenePeer?: string) => {
     if (!event.isTrusted || handled.has(event) || !(event.target instanceof Element)) return
+    if (scenePeer) {
+      // The canvas has one hit target for the whole room. Only accept an
+      // actual release from its tap handler, never a map drag or a UI click.
+      if (!(event instanceof PointerEvent) || event.type !== 'pointerup' || event.button !== 0 ||
+          !event.isPrimary || !event.target.matches('canvas#view') || document.querySelector('#venue-home[open]')) return
+      handled.add(event)
+      send({ chatWith: scenePeer, room: document.documentElement.dataset.odysseyVenue, revision })
+      return
+    }
     if (event instanceof KeyboardEvent
       ? event.type !== 'keydown' || event.isComposing || event.repeat || !['Enter', ' '].includes(event.key)
       : !(event instanceof MouseEvent) || event.button !== 0 ||
@@ -696,15 +705,24 @@ export function mountDigitalOffice(
     attributeFilter: ['data-odyssey-theme', 'data-theme', 'class'],
   })
   themes.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+  const hidePane = () => {
+    if (!active() || !sessionId) return
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-hide-chat', { detail: { sessionId } }))
+  }
   const show = () => {
-    if (!active()) return
-    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true } }))
+    if (!active() || !sessionId) return
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true, sessionId } }))
     schedule()
   }
   scene.port.onmessage = async ({ data }) => {
-    if (data === 'show') return show()
+    if (data === 'show') {
+      closeDirect()
+      return show()
+    }
     if (data?.venueHome === true) {
       if (active()) {
+        closeDirect()
+        hidePane()
         disconnectStage()
         leaveLibrary()
         projection?.reset()
@@ -718,6 +736,7 @@ export function mountDigitalOffice(
     }
     if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater' || data?.venueReady === 'library') {
       if (active()) {
+        if (direct) hidePane()
         closeDirect()
         visitors = []
         const venue: Venue = data.venueReady
@@ -742,8 +761,10 @@ export function mountDigitalOffice(
       return
     }
     if (typeof data?.chatWith === 'string') {
-      if (!settings?.direct || !active() || entered || !owner || !lastSnapshot || data.chatWith === owner) return
-      const roster = lastSnapshot.venue === 'office' ? lastSnapshot.agents as Identity[] : visitors
+      if (!settings?.direct || !active() || data.room !== entered || !owner || !lastSnapshot || data.chatWith === owner) return
+      // Map visitors can differ from the participants admitted to a room.
+      if (entered && lastSnapshot.venue !== entered) return
+      const roster = entered || lastSnapshot.venue === 'office' ? lastSnapshot.agents as Identity[] : visitors
       const peer = roster.find(person => person.id === data.chatWith && !person.mine)
       if (!peer) return
       show()
@@ -754,7 +775,10 @@ export function mountDigitalOffice(
       }
       closeDirect()
       peerId = peer.id
-      direct = settings.direct(owner, peer, closeDirect)
+      direct = settings.direct(owner, peer, () => {
+        closeDirect()
+        if (!entered) hidePane()
+      })
       syncDirect()
       return
     }
@@ -941,7 +965,7 @@ export function mountDigitalOffice(
     history = { lines: [] }
     scene.port.postMessage({ officeSwitch: true, revision: ++revision })
     publishHistory()
-    show()
+    if (!entered) hidePane()
   }
   function detach() {
     tabSize.disconnect()
@@ -996,6 +1020,7 @@ export function mountDigitalOffice(
     if (mounted || !sessionId || !active() || !container.clientWidth || !container.clientHeight) return
     mounted = true
     initial.disconnect()
+    hidePane()
     container.replaceChildren(scene.frame)
   }
   initial.observe(container)

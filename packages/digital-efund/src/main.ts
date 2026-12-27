@@ -233,7 +233,7 @@ async function start() {
       last = 0
       request()
     },
-    (x, y, select) => {
+    (x, y, select, tap) => {
       if (tour.travelling) return false
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
       if (tour.visit.anchored) return false
@@ -256,7 +256,7 @@ async function start() {
           if (room.preview) room.open()
           else {
             room.close()
-            chat.choose(person)
+            chat.choose(person, tap)
           }
         } else if (meeting && (!room.isOpen || desktop)) room.open()
         else if (!meeting && room.isOpen) room.close()

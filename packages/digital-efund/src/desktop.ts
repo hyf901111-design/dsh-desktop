@@ -3,7 +3,7 @@ import type { GroupStatus } from '../../../src/shared/digital-office'
 // Only the trusted installed application bootstraps this capability. The
 // 3D page can request a fixed office action, never an arbitrary URL or token.
 export type DesktopOffice = {
-  openPeer?(press: MouseEvent | KeyboardEvent): void
+  openPeer?(press: MouseEvent | KeyboardEvent, scenePeer?: string): void
   library?(index: number): void
   projection?: import('./projection-link').ProjectionLink
   request(data: object): Promise<{ status: number; body: any }>
