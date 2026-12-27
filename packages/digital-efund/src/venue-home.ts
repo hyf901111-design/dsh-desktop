@@ -255,7 +255,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dialog.removeAttribute('data-returning')
   }
   function close() {
-    board.reset()
+    board.hide()
     life?.hide()
     finishJourney()
     dialog.close()
@@ -485,6 +485,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         journey = { key: current, duration: 1190, returning: true }
       }
       life?.show(current)
+      board.show()
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter

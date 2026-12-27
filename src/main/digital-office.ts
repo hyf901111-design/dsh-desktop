@@ -1,4 +1,6 @@
 import { requestTalks } from './theater-talks'
+import { limitedResponse } from './messaging/attachments'
+import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
 import { isVenue, type VenueId } from '../../packages/digital-efund/tools/seating.mjs'
 import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
@@ -25,6 +27,8 @@ const actions = new Set([
   'status',
   'community',
   'notices',
+  'notice-screen',
+  'notice-media',
   'talks',
   'talk-members',
   'reserve-talk',
@@ -48,28 +52,55 @@ const failure = (status: number, error: string): OfficeReply => ({ status, body:
 
 // Reading the square's bulletin must not enter a room or open a chat. The
 // service derives membership from the account, not from the map or its seats.
-async function readTownNotices(account: Account, before: unknown, current: () => boolean): Promise<OfficeReply> {
-  if (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1))
-    return failure(400, '无效的公告页码。')
-  const path: MessagingCloudRoute = before === undefined ? '/digital-office/notices' : `/digital-office/notices?before=${before}`
-  const response = await account.messagingRequest(path, { method: 'GET', cache: 'no-store' }, AbortSignal.timeout(15_000))
+async function readTownNotices(account: Account, input: Record<string, unknown>, current: () => boolean): Promise<OfficeReply> {
+  const {action, before, id, revision, index} = input
+  let path: MessagingCloudRoute
+  if (action === 'notice-screen') path = '/digital-office/notices?screen=1'
+  else if (action === 'notice-media') {
+    if (!validMediaId(id) || !validMediaId(revision) || typeof index !== 'number' ||
+        !Number.isInteger(index) || index < 0 || index >= maxNoticeFiles) return failure(400, '无效的素材编号。')
+    path = `/digital-office/notices?media=${id}-${revision}-${index}`
+  } else {
+    if (before !== undefined && !validMediaId(before)) return failure(400, '无效的公告页码。')
+    path = before === undefined ? '/digital-office/notices' : `/digital-office/notices?before=${before}`
+  }
+  const response = await account.messagingRequest(path, { method: 'GET', cache: 'no-store' },
+    AbortSignal.timeout(action === 'notice-media' ? 60_000 : 15_000))
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
     if (response.status === 401 || !current()) throw loggedOut()
     return failure(response.status, '暂时无法读取公告。')
   }
+  const invalid = new Notice('暂时无法读取公告。', 502)
+  if (action === 'notice-media') {
+    const type = response.headers.get('content-type') ?? ''
+    const bytes = await limitedResponse(response,maxNoticeBytes).catch(() => { throw invalid })
+    if (!current()) throw loggedOut()
+    if (!matchesMediaHeader(type, bytes)) throw invalid
+    // Never transfer the whole backing buffer of a pooled Node allocation.
+    return { status:200, body:{ type, bytes:Uint8Array.from(bytes).buffer } }
+  }
   const page = await response.json()
   if (!current()) throw loggedOut()
-  const invalid = new Notice('暂时无法读取公告。', 502)
+  function metadata(value: unknown) {
+    if (!validPlayback(value)) throw invalid
+    const { revision, seconds, types } = value
+    return { revision, seconds, types }
+  }
+  if (action === 'notice-screen') {
+    if (page?.id === null) return {status:200,body:{id:null}}
+    if (!validMediaId(page?.id)) throw invalid
+    return {status:200,body:{id:page.id, media:metadata(page.media)}}
+  }
   if (!Array.isArray(page?.items) || page.items.length > 8) throw invalid
-  let cursor = before ?? Number.MAX_SAFE_INTEGER
+  let cursor = typeof before === 'number' ? before : Number.MAX_SAFE_INTEGER
   const items = page.items.map((row: Record<string, unknown>) => {
     const { id, title, body, organization, publishedAt, updatedAt } = row ?? {}
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id >= cursor ||
         typeof title !== 'string' || typeof body !== 'string' || typeof organization !== 'string' ||
         !Number.isSafeInteger(publishedAt) || !Number.isSafeInteger(updatedAt)) throw invalid
     cursor = id
-    return { id, title, body, organization, publishedAt, updatedAt }
+    return { id, title, body, organization, publishedAt, updatedAt, ...(row.media == null ? {} : {media:metadata(row.media)}) }
   })
   if (page.before !== null && (!items.length || page.before !== cursor)) throw invalid
   return { status: 200, body: { items, before: page.before } }
@@ -213,9 +244,9 @@ export function createDigitalOffice(
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
         }
-        if (action === 'notices') {
+        if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
           const generation = account.generation
-          return await readTownNotices(account, (data as { before?: unknown }).before, () =>
+          return await readTownNotices(account, data as Record<string,unknown>, () =>
             !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
         }
         if (action === 'sidebar') {

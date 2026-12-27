@@ -23,7 +23,7 @@ export function boardFlight(t: number, view: MapView, paperWidth: number, paperH
   const span = lerp(start * (paperWidth / start) ** approach, lerp(start, paperWidth, approach), .43)
   const pixels = span / width
   const left = (dx + unit * pin.x) * (1 - align)
-  const top = (dy + unit * pin.y) * (1 - align) + paperHeight * .053 * approach
+  const top = (dy + unit * pin.y) * (1 - align) - paperHeight * .026 * approach
   const focal = Math.max(w * .91, h, paperWidth * 1.15) / Math.max(.01, smootherstep(t, .24, .9))
   return {
     yaw, pitch, pixels, focal, left, top, approach,
@@ -31,7 +31,6 @@ export function boardFlight(t: number, view: MapView, paperWidth: number, paperH
     scaleY: span * lerp(height / width, paperHeight / paperWidth, descend) / paperHeight,
     mapX: left - pixels * pin.x, mapY: top - pixels * pin.y, zoom: pixels / unit,
     street: smootherstep(t, .16, .36),
-    symbol: 1 - smootherstep(t, .36, .55),
     reading: smootherstep(t, .45, .66),
   }
 }

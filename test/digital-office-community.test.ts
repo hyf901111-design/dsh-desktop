@@ -126,3 +126,51 @@ it('reads notices only through the current account and drops an in-flight result
     f.service.dispose()
   }
 })
+
+it('reads only an authorized bulletin revision and transfers the exact media bytes without exposing bucket keys', async () => {
+  const f = officeFixture()
+  const calls: string[] = []
+  const media = { revision: 4, seconds: 3, types: ['image/gif', 'video/webm'] }
+  const poster = { id: 42, media }
+  const reader = { action:'notice-media', id:42, revision:4, index:0 }
+  const gif = Uint8Array.from(Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'))
+  let next = () => Response.json({ id: 42, media: { ...media, files: ['private'] }, admin: true })
+  f.account.messagingRequest = async (url, init) => {
+    calls.push(url)
+    expect(init).toEqual({ method: 'GET', cache: 'no-store' })
+    return next()
+  }
+  try {
+    for (const invalid of [{ id:'42' }, { revision:-1 }, { index:0.2 }, { index:8 }, { index:-1 }, { index:'?org=2' }])
+      expect((await f.request({ ...reader, ...invalid })).status).toBe(400)
+    expect(calls).toHaveLength(0)
+    expect(await f.request({ action:'notice-screen', organizationId:'other' })).toEqual({status:200, body:poster})
+    const notice = { ...poster, organization:'同事', title:'演讲', body:'周五', publishedAt:123, updatedAt:456 }
+    next = () => Response.json({items:[{...notice, files:['private']}], before:null})
+    expect(await f.request({action:'notices'})).toEqual({status:200, body:{items:[notice],before:null}})
+    next = () => new Response(gif, {headers:{'content-type':'image/gif'}})
+    const response = await f.request(reader)
+    expect(response.status).toBe(200)
+    expect(response.body.type).toBe('image/gif')
+    expect(Array.from(new Uint8Array(response.body.bytes as ArrayBuffer))).toEqual(Array.from(gif))
+    expect(calls).toEqual(['/digital-office/notices?screen=1', '/digital-office/notices', '/digital-office/notices?media=42-4-0'])
+    next = () => new Response(gif, {headers:{'content-type':'video/mp4'}})
+    expect((await f.request(reader)).status).toBe(502)
+    next = () => new Response(gif, {headers:{'content-type':'image/gif', 'content-length':String(32*1024*1024+1)}})
+    expect((await f.request(reader)).status).toBe(502)
+    next = () => Response.json({...poster,media:{...media,types:['text/html']}})
+    expect((await f.request({action:'notice-screen'})).status).toBe(502)
+    next = () => new Response('withdrawn',{status:404})
+    expect((await f.request(reader)).status).toBe(404)
+    next = () => new Response(gif, {headers:{'content-type':'image/gif'}})
+    const pending = f.request(reader)
+    f.switch()
+    expect((await pending).status).toBe(401)
+    f.account.authenticated = false
+    expect((await f.request(reader)).status).toBe(401)
+    expect(f.history).toHaveLength(0)
+    expect(f.hosted).toHaveLength(0)
+  } finally {
+    f.service.dispose()
+  }
+})
