@@ -188,6 +188,62 @@
           "朗读沿用账户语音额度与登录校验。双用户自动化使用隔离账号和测试音频，不投放真实用户资料。"
         ],
         "generatedAt": "2026-12-27T03:58:56.902Z"
+      },
+      "merged": {
+        "mergeCommit": "0fc596697e47d42841df4ede991cf404ff0f007e",
+        "verificationCommit": "0fc596697e47d42841df4ede991cf404ff0f007e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0fc596697e47d42841df4ede991cf404ff0f007e",
+            "completedAt": "2026-12-27T03:59:33.135Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-voice.test.js",
+              "test/presentation-narration.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-theater.test.ts test/digital-office-theater-relay.test.ts test/digital-office-lectern.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-venue-seating.test.ts test/digital-office-presence.test.js test/digital-office-voice.test.js test/presentation-narration.test.js",
+            "verifiedCommit": "0fc596697e47d42841df4ede991cf404ff0f007e",
+            "completedAt": "2026-12-27T03:59:33.135Z",
+            "timeoutMs": 175000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-theater-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
+            "verifiedCommit": "0fc596697e47d42841df4ede991cf404ff0f007e",
+            "completedAt": "2026-12-27T03:59:33.135Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "recordedAt": "2026-12-27T03:59:33.135Z"
       }
     }
   ],
