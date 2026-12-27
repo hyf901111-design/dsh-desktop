@@ -685,6 +685,19 @@ it('requires an imperative and a fully resolved direction before treating a past
   }
 })
 
+it('repairs a disputed greeting only at the start of an otherwise confirmed selector and search',()=>{
+  const view={...tasks,facts:{search:'已输入搜索词'}}
+  const clear='把任务状态改成已完成，顺便清掉搜索框里的字吧。'
+  const words='嘿，助手，'+clear, other='黑助手'+clear
+  expect(listBatch(other,words,view)?.steps).toEqual([{field:'status',value:'completed'},{field:'search',value:''}])
+  expect(()=>listBatch(words,'黑搭档'+clear,view)).toThrow()
+  expect(listBatch(other,other,view)).toBeUndefined()
+  const search='把类型改成全局任务，然后在列表里搜黑搭档'
+  const literal='嘿搭档，'+search
+  expect(listBatch(literal,'黑搭档'+search,view)?.steps).toEqual([{field:'type',value:'global'},{field:'search',value:'黑搭档'}])
+  expect(()=>listBatch(literal,'黑搭档'+search.replace('黑搭档','嘿搭档'),view)).toThrow()
+})
+
 it('binds clearing the words in the search box as a separate step after a filter',()=>{
   const view={...tasks,facts:{search:'已输入搜索词'}}
   for(const [first,peer] of [

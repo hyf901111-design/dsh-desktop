@@ -991,6 +991,14 @@ function addressedFilter(primary:string,peer:string,surface:string) {
   return [...first.facets,{field:'search' as const,id:first.value}]
 }
 
+// Change only a leading address with the same literal vocative on
+// the other channel. A query containing 黑搭档 remains literal.
+function pairedGreeting(raw:string,peer:string){
+  if(!raw.startsWith('黑'))return raw
+  const name=/^嘿[，, ]?(搭档|助手)/u.exec(peer)?.[1]
+  return name&&raw.startsWith('黑'+name)?'嘿'+raw.slice(1):raw
+}
+
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
   if(local){
     const fields=addressedFilter(raw,local,surface)??addressedFilter(local,raw,surface)
@@ -1051,14 +1059,10 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
       return first
     }
   }
-  // One recognizer may spell the greeting 嘿 as 黑.
-  // Require the literal vocative in the other. Keep both full commands
-  // and every in-command occurrence (in particular inside a query).
-  const greeting = /^嘿[，, ]?(搭档|助手)/u
   if (local && (surface === 'scheduled' || surface === 'integrations')) {
-    const a = greeting.exec(raw), b = greeting.exec(local)
-    if (a && local.startsWith('黑'+a[1])) local = '嘿'+local.slice(1)
-    if (b && raw.startsWith('黑'+b[1])) raw = '嘿'+raw.slice(1)
+    const peer=pairedGreeting(local,raw)
+    raw=pairedGreeting(raw,local)
+    local=peer
   }
   let a = scan(raw, surface)
   let b = local ? scan(local, surface) : a
@@ -1196,7 +1200,8 @@ function selectorAndBox(raw:string,surface:string) {
 }
 
 function pairedSelectorAndBox(raw:string,peer:string,surface:string){
-  const a=selectorAndBox(raw,surface),b=selectorAndBox(peer,surface)
+  const a=selectorAndBox(pairedGreeting(raw,peer),surface)
+  const b=selectorAndBox(pairedGreeting(peer,raw),surface)
   if(!a&&!b)return
   if(!a||!b||!a.literal&&!b.literal||a.field.field!==b.field.field||a.field.id!==b.field.id||
      a.id!==b.id||a.key!==b.key)throw Error(noScope)
