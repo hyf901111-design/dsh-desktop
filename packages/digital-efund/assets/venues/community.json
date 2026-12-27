@@ -7,7 +7,7 @@
   },
   "yaw": 0.733,
   "pitch": 0.693,
-  "bulletin": { "x": 3.94, "z": -4.03, "turn": 0.48, "width": 5.1, "height": 4.05 },
+  "bulletin": { "x": 3.94, "z": -4.03, "turn": 0.48, "width": 5.1, "height": 3.58 },
   "sites": {
     "office": {
       "x": -17.8,

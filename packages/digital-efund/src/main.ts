@@ -384,6 +384,7 @@ async function start() {
     if (shadows) lastShadow = now
     key = silhouette
     const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress)
+    if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {

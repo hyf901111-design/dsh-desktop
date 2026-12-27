@@ -17,7 +17,8 @@ await mkdir(output, { recursive: true })
 const { outputFiles } = await build({
   stdin: {
     contents: `
-    import {bake} from './tools/community-scene.mjs'
+    import {bake,streetHeights} from './tools/community-scene.mjs'
+    window.streetHeights=streetHeights
     import {models} from './tools/community-models.mjs'
     import {outlook} from './tools/theater-outlook.mjs'
     window.outlook=outlook
@@ -49,6 +50,13 @@ async function stage() {
 const framing = {}
 try {
   for (const venue of (process.env.BAKES || 'office library theater mcdonalds ground').split(' ')) {
+    if (venue === 'depth' || venue === 'ground') {
+      const page = await stage()
+      const png = await page.evaluate(() => window.streetHeights())
+      await writeFile(resolve(output, 'park-heights.png'), Buffer.from(png, 'base64'))
+      await page.close()
+      if (venue === 'depth') continue
+    }
     if (venue === 'panorama' || venue === 'ground') {
       for (const theme of ['light', 'dark']) {
         const page = await stage()

@@ -1,9 +1,10 @@
 import { depth, place, plan, project } from './community'
 import { boardFlight, type BoardFrame, type MapView } from './town-camera'
 import { desktop, focusControl } from './desktop'
+import { townDisplay, type Programme } from './town-display'
 import css from './town-board.css?raw'
 
-type Notice = { id: number; organization: string; title: string; body: string; publishedAt: number; updatedAt: number }
+type Notice = { id: number; organization: string; title: string; body: string; publishedAt: number; updatedAt: number; media?: Programme['media'] }
 type Page = { items: Notice[]; before: number | null }
 const localTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -16,17 +17,16 @@ const localTime = new Intl.DateTimeFormat('zh-CN', {
 const date = (stamp: number) => localTime.format(stamp * 1000).replaceAll('/', '.')
 // The map and close-up use the same fixture. Only the reader loads notice text.
 const frame = `<div class="town-fixture">
-  <i class="town-post" aria-hidden="true"></i><i class="town-post" aria-hidden="true"></i>
   <div class="town-frame">
+    <div class="town-sheet"></div>
     <div class="town-frieze"></div>
-    <div class="town-sheet"><div class="town-lines" aria-hidden="true"></div></div>
   </div>
-  <div class="town-roof" aria-hidden="true"></div>
 </div>`
 
-function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
+function noticeReader(dialog: HTMLDialogElement, display: ReturnType<typeof townDisplay>, signal: AbortSignal) {
   const heading = document.createElement('h2')
-  dialog.querySelector('.town-frieze')!.prepend(heading)
+  const controls = dialog.querySelector('.town-frieze')!
+  controls.prepend(heading)
   const sheet = dialog.querySelector<HTMLElement>('.town-sheet')!
   sheet.insertAdjacentHTML(
     'beforeend',
@@ -41,14 +41,15 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
       <section aria-label="往期公告" hidden>
         <div class="town-list"></div>
       </section>
-      <footer hidden>
+    </div>`,
+  )
+  heading.insertAdjacentHTML('afterend', `<footer hidden>
+        <button type="button" data-text></button>
         <button type="button" data-history></button>
         <span class="town-pages"><button aria-label="上一页" type="button">‹</button>
           <output></output><button aria-label="下一页" type="button">›</button></span>
-      </footer>
-    </div>`,
-  )
-  const find = <T extends HTMLElement = HTMLElement>(selector: string) => sheet.querySelector<T>(selector)!
+      </footer>`)
+  const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!
   const paper = find('.town-paper'),
     state = find('.town-state'),
     retry = find<HTMLButtonElement>('.town-state button')
@@ -57,18 +58,21 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
     index = find('section'),
     footer = find('footer')
   const toggle = find<HTMLButtonElement>('[data-history]'),
+    text = find<HTMLButtonElement>('[data-text]'),
     pages = find('.town-pages')
   const [prev, next] = Array.from(pages.querySelectorAll('button'))
   let request = 0,
     current: Page | undefined,
     selected: Notice | undefined,
-    history = false
+    history = false, showText = false
   let cursors: number[] = [],
     readingPage: number[] = []
   let loadedAt = 0,
     reading = false
   function status(text: string, failed = false) {
     heading.textContent = '公告栏'
+    paper.hidden = !failed
+    heading.hidden = !failed
     index.hidden = article.hidden = footer.hidden = true
     state.hidden = false
     find('.town-state span').textContent = text
@@ -76,14 +80,25 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
   }
   function present(moveFocus = false) {
     const items = current?.items
-    if (!items?.length && !cursors.length) return status('暂无公告')
-    heading.textContent = history ? '往期公告' : '公告栏'
+    if (!items?.length && !cursors.length) {
+      display.read(undefined, false, true)
+      return status('暂无公告')
+    }
+    const watch = !!selected?.media && !showText
+    const latest = !history && !cursors.length && items?.[0]?.id === selected?.id
+    heading.hidden = false
+    heading.textContent = history ? '往期公告' : watch && selected ? selected.title : '公告栏'
     state.hidden = true
     index.hidden = !history
-    article.hidden = history
-    footer.hidden = !history && (items?.length ?? 0) < 2 && !current?.before && !cursors.length
+    paper.hidden = watch && !history
+    article.hidden = history || watch
+    display.read(selected, !paper.hidden, latest)
+    toggle.hidden = !history && (items?.length ?? 0) < 2 && !current?.before && !cursors.length
+    text.hidden = history || !selected?.media || selected.body === selected.title
+    footer.hidden = toggle.hidden && text.hidden
+    text.textContent = watch ? '查看正文' : '看轮播'
     pages.hidden = !history || (!cursors.length && !current?.before)
-    toggle.textContent = history ? '返回正文' : '往期公告'
+    toggle.textContent = history ? (watch ? '返回轮播' : '返回正文') : '往期公告'
     if (history) {
       prev.disabled = !cursors.length
       next.disabled = !current?.before
@@ -101,6 +116,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
         row.onclick = () => {
           if (selected?.id !== item.id) article.scrollTop = 0
           selected = item
+          showText = false
           readingPage = cursors.slice()
           history = false
           present(true)
@@ -119,7 +135,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
       find('time').textContent = date(publishedAt) + (updatedAt > publishedAt ? ' · 已更新' : '')
       find('#town-title').textContent = title
       find('.town-body').textContent = body
-      if (moveFocus) focusControl(article)
+      if (moveFocus) focusControl(watch ? (text.hidden ? toggle : text) : article)
     }
   }
   async function read() {
@@ -147,7 +163,10 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
         selected = page.items.find((item) => item.id === old?.id) ?? page.items[0]
         readingPage = cursors.slice()
       }
-      if (old?.id !== selected?.id) article.scrollTop = 0
+      if (old?.id !== selected?.id) {
+        showText = false
+        article.scrollTop = 0
+      }
       present()
     } catch {
       if (turn !== request) return
@@ -162,6 +181,17 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
     }
   }
   retry.onclick = () => void read()
+  // A removed or undecodable file must never make a historical notice
+  // appear to contain the default campaign. Keep its readable copy instead.
+  dialog.addEventListener('town-media-error', () => {
+    if (!selected?.media || history) return
+    selected = { ...selected, media: undefined }
+    present()
+  }, {signal})
+  text.onclick = () => {
+    showText = !showText
+    present(true)
+  }
   toggle.onclick = () => {
     history = !history
     if (!history && cursors.at(-1) !== readingPage.at(-1)) {
@@ -193,7 +223,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
     load: read,
     clear() {
       ++request
-      reading = history = false
+      reading = history = showText = false
       cursors = []
       readingPage = []
       current = selected = undefined
@@ -244,7 +274,8 @@ export function createTownBoard(
     '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
   fixture.querySelector('.town-frieze')!.append(closeButton)
   document.body.append(dialog)
-  const reader = noticeReader(dialog, signal)
+  const display = townDisplay(button, dialog, reduced, signal)
+  const reader = noticeReader(dialog, display, signal)
   const tilt = (pitch: number, yaw: number) => `rotateX(${pitch}rad) rotateY(${yaw - turn}rad)`
   button.querySelector<HTMLElement>('.town-fixture')!.style.transform = tilt(plan.pitch, plan.yaw)
   let phase = 0, raf = 0, exiting = false
@@ -264,7 +295,6 @@ export function createTownBoard(
       ? `translateY(${Math.round(top)}px)`
       : `translate3d(${left}px,${top}px,0) perspective(${focal}px) ${tilt(pitch, yaw)} scale(${scaleX},${scaleY})`
     dialog.style.setProperty('--approach', String(frame.approach))
-    dialog.style.setProperty('--symbol', String(frame.symbol))
     dialog.style.setProperty('--reading', String(frame.reading))
     dialog.toggleAttribute('data-ready', phase === 1)
   }
@@ -275,6 +305,7 @@ export function createTownBoard(
     zoom()
     button.style.removeProperty('visibility')
     dialog.close()
+    display.close()
     reader.clear()
   }
   function travel(reverse: boolean) {
@@ -315,7 +346,11 @@ export function createTownBoard(
   )
   return {
     button,
-    reset,
+    show: display.show,
+    hide() {
+      display.hide()
+      reset()
+    },
     pose,
     get active() {
       return dialog.open
@@ -324,6 +359,7 @@ export function createTownBoard(
       if (dialog.open || signal.aborted) return
       fw = fh = 0
       dialog.showModal()
+      display.open()
       dialog.focus({ preventScroll: true })
       button.style.visibility = 'hidden'
       travel(false)

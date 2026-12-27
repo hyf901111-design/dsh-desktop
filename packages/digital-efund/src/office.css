@@ -1507,12 +1507,12 @@ body:has(#panel:not([hidden])) #speech-balloon {
   font: 500 13px/1.45 var(--ui-font);
   z-index: 4;
   --chair-open: #995531;
-  --chair-mine: #347467;
+  --chair-mine: #205db7;
   --chair-taken: #a7a6a8;
 }
 [data-night] #cinema {
   --chair-open: #f6c079;
-  --chair-mine: #75d3bd;
+  --chair-mine: #8dbfff;
   --chair-taken: #68676b;
 }
 #cinema svg { flex: none; }
@@ -1538,7 +1538,7 @@ body:has(#panel:not([hidden])) #speech-balloon {
   padding:0 9px; height:30px; gap:5px; border-radius:8px;
   font:500 13px/1 var(--ui-font); white-space:nowrap;
 }
-#cinema #cinema-bar > [aria-current] {
+#cinema #cinema-bar > :is([aria-current],[aria-pressed=true]) {
   color:var(--chair-mine); background:color-mix(in srgb,var(--chair-mine) 12%,transparent);
   font-weight:600;
 }
@@ -1569,7 +1569,17 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   --compose-hover: #ffffff1f;
   background:#171720be; border:1px solid #ffffff2b; color:#f7f7fa;
 }
-#cinema[data-eye] #cinema-bar { --chair-mine:#93e6cb; }
+#cinema[data-eye] #cinema-bar { --chair-mine:#a1cbff; }
+#cinema #cinema-bar #house-light:hover {
+  background:color-mix(in srgb,var(--chair-mine) 21%,transparent);
+}
+@media(max-width:500px) {
+  #cinema-bar #house-light span { display:none; }
+}
+@media(max-width:380px) {
+  #cinema-bar :is(#wide-now,#watch,#present-media,#speaker-seat,#speaker-exit) svg,
+  #cinema-bar #chairs svg:not(:last-child) { display:none; }
+}
 #cinema[data-quiet] #transport:not(:hover,:focus-within) { opacity:0; }
 #cinema[data-quiet] #cinema-bar:not(:hover,:focus-within) { opacity:.76; }
 #cinema-hint,#cinema-status {

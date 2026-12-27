@@ -78,7 +78,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       return [button.clientWidth,button.clientHeight,icon.clientWidth,icon.clientHeight,style.opacity,style.transform,
         getComputedStyle(button).backgroundColor,style.backgroundColor]
     }
-    // At 960px the new office now occupies a second page. Expand by
+    // At 960px the last app occupies a second page. Expand by
     // exactly one cell before checking the full single-row layout.
     await expect.poll(()=>next.isVisible()).toBe(true)
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='1020px'})
@@ -87,8 +87,8 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
     expect(await visible.count()).toBe(15)
-    expect(await visible.nth(13).getAttribute('data-home-app')).toBe(troyAppId)
-    expect(await visible.last().getAttribute('data-home-app')).toBe(digitalEfundAppId)
+    expect(await visible.nth(1).getAttribute('data-home-app')).toBe(digitalEfundAppId)
+    expect(await visible.last().getAttribute('data-home-app')).toBe(troyAppId)
     const game = nav.getByRole('button', { name: '独眼巨人之窟', exact: true })
     await game.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-cyclops'])
@@ -129,7 +129,9 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const firstLeft=await visible.first().evaluate(left)
     await page.evaluate(()=>(window as any).populate())
     const apps: string[]=await viewport.locator('[data-home-app]').evaluateAll((items:HTMLElement[])=>items.map(n=>n.dataset.homeApp!))
-    expect(apps[apps.findIndex(id=>id?.startsWith('factory-app-'))-1]).toBe('odyssey-ithaca')
+    expect(apps.slice(0, 2)).toEqual(['messaging', digitalEfundAppId])
+    expect(apps.filter(app => app === digitalEfundAppId)).toHaveLength(1)
+    expect(apps[apps.indexOf(troyAppId)-1]).toBe('odyssey-ithaca')
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isEnabled()).toBe(true)
     expect(await visible.first().evaluate(left)).toBe(firstLeft)
@@ -272,7 +274,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     await page.evaluate(()=>(window as any).profile('other'))
     expect(await groupIndex()).toBe(0)
-    expect(await nav.locator('[data-home-app^="factory-app-"]').evaluateAll((items:HTMLElement[])=>items.map(i=>i.dataset.homeApp))).toEqual([troyAppId,digitalEfundAppId])
+    expect(await nav.locator('[data-home-app^="factory-app-"]').evaluateAll((items:HTMLElement[])=>items.map(i=>i.dataset.homeApp))).toEqual([digitalEfundAppId,troyAppId])
     await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='rtl'})
     await next.click()
     await expect.poll(()=>viewport.evaluate((el:HTMLElement)=>Math.abs(el.scrollLeft+el.clientWidth))).toBeLessThan(1)

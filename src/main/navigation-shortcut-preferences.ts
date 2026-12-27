@@ -2,12 +2,24 @@ import { digitalEfundAppId, troyAppId } from '../shared/builtin-workspace-apps'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isFactoryAppId, filterFactoryShortcuts, normalizeNavigationShortcuts, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
+import { isFactoryAppId, filterFactoryShortcuts, normalizeNavigationShortcuts, orderedSidebar, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
 import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryAppListing } from '../shared/app-factory-catalog'
 import { registerTrustedMainWindowListener, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
 
 type PreferenceIpc = {
   on(channel: string, listener: (event: TrustedWindowEvent & { returnValue: unknown }, value?: unknown) => void): unknown
+}
+
+// Only migrate the old on-disk layout. An explicit move or unpin must
+// survive account switches, catalog changes and future launches.
+const sidebarLayout = 2
+function readShortcuts(raw: unknown): NavigationShortcuts {
+  const saved = normalizeNavigationShortcuts(raw)
+  if (!raw || (raw as { sidebarLayout?: number }).sidebarLayout === sidebarLayout) return saved
+  const rail = orderedSidebar(saved).filter(id => id !== digitalEfundAppId)
+  const messagingIndex = rail.indexOf('messaging')
+  rail.splice(messagingIndex + 1, 0, digitalEfundAppId)
+  return normalizeNavigationShortcuts({ top: saved.top, side: rail, messagingIndex })
 }
 
 function writePreferenceFile(directory: string, file: string, value: unknown) {
@@ -61,7 +73,7 @@ export function registerNavigationShortcutPreferences(
     const stored = catalog as { version?: number; apps?: unknown; shortcuts?: Partial<NavigationShortcuts> } | undefined
     if ((stored?.version === 2 || stored?.version === 3) && Array.isArray(stored.apps) &&
         Array.isArray(stored.shortcuts?.top) && Array.isArray(stored.shortcuts?.side)) {
-      return { apps: catalogEntries(stored.apps), shortcuts: normalizeNavigationShortcuts(stored.shortcuts), combined: true }
+      return { apps: catalogEntries(stored.apps), shortcuts: readShortcuts(stored.shortcuts), combined: true }
     }
     if (catalog !== undefined && !Array.isArray(catalog)) throw Error('应用目录格式无效')
     let legacy: unknown
@@ -71,16 +83,19 @@ export function registerNavigationShortcutPreferences(
     } catch (error) {
       if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    return { apps: catalogEntries(catalog ?? []), shortcuts: normalizeNavigationShortcuts(legacy), combined: false }
+    return { apps: catalogEntries(catalog ?? []), shortcuts: readShortcuts(legacy), combined: false }
   }
   // A single rename commits catalog membership and both regions' pins together.
   // Arrays and v2 contained only listed records. V3 also retains the metadata of unlisted releases.
   function visibleShortcuts({ apps, shortcuts }: State) {
     return filterFactoryShortcuts(shortcuts, id => id === troyAppId || id === digitalEfundAppId || apps.get(id)?.listed === true)
   }
+  function storedShortcuts(state: State) {
+    return { ...visibleShortcuts(state), sidebarLayout }
+  }
   function saveState(key: string, state: State) {
     return writePreferenceFile(catalogDirectory, catalogFile(key), {
-      version: 3, apps: [...state.apps.values()], shortcuts: visibleShortcuts(state)
+      version: 3, apps: [...state.apps.values()], shortcuts: storedShortcuts(state)
     })
   }
   function storeListing(key: string, state: State, app: FactoryAppListing) {
@@ -169,7 +184,7 @@ export function registerNavigationShortcutPreferences(
       const state = readState(key)
       state.shortcuts = normalizeNavigationShortcuts(input.config)
       if (state.combined || state.apps.size) return saveState(key, state)
-      return writePreferenceFile(directory, fileFor(key), visibleShortcuts(state))
+      return writePreferenceFile(directory, fileFor(key), storedShortcuts(state))
     } catch { return false }
   }, false)
 }

@@ -164,25 +164,32 @@
 .odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play {
   pointer-events: auto;
   position: absolute;
-  right: 9%;
-  top: 40%;
+  /* Center the glyph on the foil seal printed in the 520 × 780 badge artwork. */
+  left: calc(100% * 415 / 520);
+  top: calc(100% * 672 / 780);
+  translate: -50% -50%;
   display: grid;
   place-items: center;
-  width: clamp(22px,16cqw,32px);
+  width: clamp(26px,20.4cqw,44px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: #2a2b34;
-  color: #fff;
-  box-shadow: 0 1px 4px #18192722, 0 0 0 2px #ffffffc9;
+  background: transparent;
+  color: #262939;
+  border: 0;
+  box-shadow: none;
   padding: 0;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: background .14s, scale .14s;
+  transition: color .14s;
 }
-.odyssey-twin-voice-anchor .im-twin-play svg { width: 59%; height: 59%; }
-.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:hover { background: #494c5a; scale: 1.05; }
-.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:active { scale: .96; }
-.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:focus-visible { outline: 2px solid #5866d7; outline-offset: 3px; }
+.odyssey-twin-voice-anchor .im-twin-play svg { width: 55%; height: 55%; transition: scale .14s; }
+.odyssey-explore .odyssey-twin-voice-anchor button.im-twin-play:is(:hover,:focus-visible) {
+  color: #174fbc;
+  outline: none;
+}
+.odyssey-twin-voice-anchor .im-twin-play:hover svg { scale: 1.1; }
+.odyssey-twin-voice-anchor .im-twin-play:focus-visible svg { scale: 1.25; }
+.odyssey-twin-voice-anchor .im-twin-play:active svg { scale: .95; }
 .odyssey-twin-voice-anchor .im-twin-voice-error {
   position: absolute; left: 4%; right: 4%; top: 48%; padding: 5px 7px; border-radius: 7px;
   background: #252731; color: #fff; font-size: 12px; line-height: 1.4; text-align: center;

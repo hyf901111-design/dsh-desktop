@@ -15,7 +15,7 @@ const matte = new T.MeshStandardMaterial({ roughness: 0.88, flatShading: true })
 const lamp = new T.MeshBasicMaterial()
 const turn = pi / 2
 
-export function district(night, resolution = 4096, { bakingMap = false } = {}) {
+export function district(night, resolution = 4096, { bakingMap = false, cover = null } = {}) {
   let sequence = 397
   const rand = () => (sequence = (Math.imul(1664525, sequence) + 1013904223) >>> 0) / 4294967296
   const pick = (items) => items[Math.floor(rand() * items.length)]
@@ -879,24 +879,19 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
     scene.add(bulletin)
     const previous = group
     group = bulletin
-    const ink = 0x222932, paper = 0xf5f1df, blue = 0x184394, red = 0xe7412a, yellow = 0xf8bb27
-    for (const sign of [-1, 1]) {
-      box(sign * w * .379, h * .44, -.08, .16, h * .88, .21, ink)
-      box(sign * w * .379, .09, -.08, .39, .18, .41, ink)
+    // Keep the distant sign in the cutaway at the exact street dimensions.
+    // Its live face replaces this still on the map and throughout the approach.
+    box(0, h * .5, -.13, w, h, .26, 0x1d232e)
+    box(0, h * .09, .012, w * .992, h * .176, .05, 0x121820)
+    const screen = new T.Mesh(new T.PlaneGeometry(w * .952, w * .952 * 9 / 16),
+      new T.MeshBasicMaterial({ map: cover, toneMapped:false }))
+    screen.position.set(0, h * .578, .006)
+    group.add(screen)
+    if (night) {
+      const reflection = halo(0x389cff, T.AdditiveBlending)
+      reflection.opacity = .45
+      surface(0, .96, w * 1.36, 4.7, reflection, .02)
     }
-    box(0, h * .55, 0, w * .96, h * .81, .22, ink)
-    box(0, h * .55, .123, w * .927, h * .761, .046, paper, 0, night)
-    box(0, h * .953, .04, w, h * .048, .59, ink)
-    box(0, h * .921, .263, w * .959, .052, .032, 0xffe4ae, 0, true)
-    box(-w * .387, h * .55, .16, w * .152, h * .756, .05, blue)
-    box(-w * .387, h * .457, .19, w * .152, h * .19, .02, yellow)
-    box(-w * .387, h * .264, .19, w * .152, h * .196, .02, ink)
-    box(-w * .387, h * .826, .19, w * .152, h * .204, .02, paper, 0, night)
-    disk(-w * .387, h * .823, .216, w * .065, .045, red, night).rotation.x = pi / 2
-    for (const [u, y, width, color] of [
-      [-.077, .821, .357, ink], [.386, .826, .079, red], [-.028, .601, .462, ink],
-      [.085, .494, .688, 0x81909b], [.062, .41, .642, 0x81909b], [-.09, .328, .338, 0x81909b],
-    ]) box(w * u, h * y, .166, w * width, y > .55 ? .18 : .087, .041, color)
     group = previous
   }
   landscape()
@@ -911,6 +906,38 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
   })
   if (!bakingMap) streetSign()
   return { scene, camera, low, high, lots, bulletin }
+}
+
+// Orthographic map: along any one camera ray, the higher point is nearer
+// to the viewer. Store the nearest opaque park surface in centimetres.
+// No RGB or time-of-day lighting is needed for the walkers' depth test.
+export function streetHeights() {
+  const { scene, camera } = district(false, 1024, { bakingMap: true })
+  const { width, height } = plan.foreground
+  Object.assign(camera, { left:-width / 2, right:width / 2, top:height / 2, bottom:-height / 2 })
+  camera.updateProjectionMatrix()
+  scene.traverse(object => {
+    if (object.material?.transparent || object.material?.colorWrite === false) object.visible = false
+  })
+  const gl = new T.WebGLRenderer({ preserveDrawingBuffer:true })
+  gl.setSize(width * 20, height * 20)
+  scene.overrideMaterial = new T.ShaderMaterial({
+    vertexShader:`varying float h;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        h=world.y;
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader:`varying float h;
+      void main(){
+        float aboveGround=h<.26 ? 0. : min(1.,(h-.16)/2.55);
+        gl_FragColor=vec4(vec3(aboveGround),1.);
+      }`,
+  })
+  gl.render(scene,camera)
+  const data = gl.domElement.toDataURL('image/png').split(',')[1]
+  gl.dispose()
+  return data
 }
 
 export function bake(night, width = 3560) {

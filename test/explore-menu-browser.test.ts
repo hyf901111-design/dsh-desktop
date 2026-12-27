@@ -721,7 +721,7 @@ it.concurrent.each([[1380,true],[1380,false],[820,true],[820,false]] as const)('
  }finally{await f.close()}
 },20000)
 
-const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca',troyAppId,digitalEfundAppId]
+const builtins=['messaging',digitalEfundAppId,'browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca',troyAppId]
 
 it('pages the live application grid with the wheel, dots and keyboard and opens the selected destinations', async () => {
   const f=await fixture({width:1200,height:850,dark:true,reduced:true})

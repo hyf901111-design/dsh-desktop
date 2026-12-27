@@ -73,7 +73,8 @@ import type { FactoryPreviewMarkSubmission, FactoryPreviewMarkStorageRequest } f
 import type { PptxAnnotationBridge } from '../shared/pptx-annotations'
 import { developerModeEnabledFromArguments } from '../shared/developer-mode'
 import { appVersionFromArguments } from '../shared/app-info'
-import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_REPLAY_EVENT } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_REPLAY_EVENT, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import { mountPostUpdateIntro } from './post-update-intro'
 import { createSherlockAboutBridge } from './about-info'
 import {
@@ -1363,13 +1364,13 @@ function initializeUi(): void {
       }, signal => openNavigationApp('new-chat', signal, 'top')).catch(error => {
         if (!controller.signal.aborted) console.warn('[desktop] could not start the application demo', error)
       }).finally(() => { introDemo = undefined })
-    }, () => {
+    }, intro => {
       document.querySelector<HTMLButtonElement>('.VOzbGW_overlay button.sherlock-settings-back')?.click()
       window.requestAnimationFrame(() => {
-        void openNavigationApp('odyssey-cyclops', new AbortController().signal, 'home')
-          .catch(error => console.warn('[desktop] could not open the game panel', error))
+        void openNavigationApp(intro === 'town' ? digitalEfundAppId : 'odyssey-cyclops', new AbortController().signal, 'home')
+          .catch(error => console.warn('[desktop] could not open the featured app', error))
       })
-    })
+    }, theme => ipcRenderer.invoke(TOWN_PREVIEW_CHANNEL, theme))
   window.addEventListener('unload', () => { introDemo?.abort(); disposePostUpdateIntro() }, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))

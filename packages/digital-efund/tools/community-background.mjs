@@ -8,6 +8,7 @@ import { Kit } from '../src/kit'
 import { plaza, envelope, glazing } from '../src/theater-shell'
 import { theaterArt } from '../src/theater-art'
 import plan from '../assets/venues/community.json'
+import poster from '../assets/town-mascot.webp'
 
 function batchGarden(scene) {
   const batches = new Map()
@@ -68,7 +69,9 @@ function fadeLot(lot) {
 }
 
 export function neighbourhood(surfaces, night) {
-  const { scene, lots, bulletin } = district(night, 1536)
+  const cover = new T.TextureLoader().load(poster)
+  cover.colorSpace = T.SRGBColorSpace
+  const { scene, lots, bulletin } = district(night, 1536, { cover })
   bulletin.removeFromParent()
   // Keep each base separate from the static garden. The map's shadow-only
   // blocks must not leave an imprint on the grass after a building recedes.

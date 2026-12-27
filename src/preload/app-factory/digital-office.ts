@@ -358,8 +358,8 @@ export class OfficeSessions {
     private readonly save?: (id: string, version: string, draft: OfficeDraftRecord) => void,
   ) {}
   list(rows: DigitalOfficeRow[], venue?: Venue) {
-    // A slow sidebar load from before attach cannot relabel the new scene.
-    if (this.venue && venue && venue !== this.venue) return
+    // The bootstrap read may arrive after a newer attach, even in the same room.
+    if (this.version || (this.venue && venue && venue !== this.venue)) return
     this.saved = new Map(rows.map(row => [row.id, row]))
     this.publish()
   }
@@ -383,7 +383,7 @@ export class OfficeSessions {
     this.parked.clear()
     this.clearView()
   }
-  private clearView() {
+  private clearView(publish = true) {
     this.venue = undefined
     this.saved.clear()
     for (const drafts of this.drafts.values()) drafts.clear()
@@ -391,7 +391,7 @@ export class OfficeSessions {
     this.jobs = []
     this.version = ''
     this.managedOwner = ''
-    this.publish()
+    if (publish) this.publish()
   }
   forSession(id: string) {
     let drafts = this.drafts.get(id)
@@ -411,13 +411,15 @@ export class OfficeSessions {
     if (!drafts && !tasks.length) return this.saved.get(id)
     const team = tasks.find(job => job.target === '*')
     const peer = tasks[0]?.parts[0]?.agent
-    const title = team?.intent === 'delegate' ? '给我的分身的任务' : team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
+    const saved = this.saved.get(id)
+    const title = saved?.title && saved.title !== '新会话' ? saved.title :
+      team?.intent === 'delegate' ? '给我的分身的任务' : team?.text.replace(/\s+/g, ' ').trim().slice(0, 48) ||
       (peer ? '与' + peer.name + '的对话' : '新会话')
     const active = tasks.some(job => job.writing || job.parts.some(p => pending(job, p.status)))
     const status = active ? '进行中' : tasks.some(job=>job.paused) ? '可继续' : drafts?.hasDraft ? '草稿' : undefined
     // A native session can predate this sign-in and does not record office
     // traffic. Count only local edits and events belonging to this session.
-    let updatedAt = drafts?.updatedAt ?? 0
+    let updatedAt = Math.max(drafts?.updatedAt ?? 0, saved?.updatedAt ?? 0)
     for (const task of tasks) {
       updatedAt = Math.max(updatedAt, task.created, task.assignedAt ?? 0, task.reportedAt ?? 0,
         task.interventions?.at(-1)?.at ?? 0)
@@ -437,12 +439,17 @@ export class OfficeSessions {
         // without storage keep a separate in-memory draft per venue.
         if (!Array.isArray(body.rows))
           this.parked.set(this.venue, new Map([...this.drafts].map(([key, slot]) => [key, slot.record()])))
-        this.clearView()
+        // Publish only after replacing the room state. An intermediate []
+        // causes the native sidebar to briefly paint every row as 新会话.
+        this.clearView(false)
       } else if (!restore && owner && owner === this.managedOwner) {
         // Only a change of participants inside the same room may rebind
         // the active editor. Validate the recipients against the new roster.
         rebound = this.drafts.get(id)?.record()
-      } else if (this.version) this.clear()
+      } else if (this.version) {
+        this.parked.clear()
+        this.clearView(!owner || owner !== this.managedOwner)
+      }
       this.version = body.version
       this.venue = venue
     }
@@ -832,16 +839,22 @@ export function mountDigitalOffice(
     }
     // A late map read is not a chat response or a sign-out. Do not let it
     // rebind an editor, tear down a projection, or clear other rooms' drafts.
-    if (action === 'community' || action === 'notices') {
+    if (action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
       const available = () => active() && !entered && attempt === revision && scope === sessionId
-      const query = action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
+      const query = action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
+        : action === 'notice-screen' ? { action }
+        : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
       const result = available()
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'community' && available() && result.status === 200 &&
           'visitors' in result.body && Array.isArray(result.body.visitors))
         visitors = result.body.visitors
-      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      if (!disposed) {
+        const reply = available() ? result : closed
+        const bytes = 'bytes' in reply.body && reply.body.bytes
+        scene.port.postMessage({ id:data.id, result:reply }, bytes instanceof ArrayBuffer ? [bytes] : [])
+      }
       return
     }
     const drafts = currentDrafts()
@@ -853,7 +866,7 @@ export function mountDigitalOffice(
     // or a task prepared elsewhere. Resolve routing in the authenticated host.
     const command = action === 'post'
       ? { action, text, version, fromVenue: entered, officeSession: scope }
-      : { ...data.data, officeSession: scope, switching: attempt > 0 && !lastSnapshot }
+      : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
         ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(action)
       ? closed

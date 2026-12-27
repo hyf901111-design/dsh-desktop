@@ -10,7 +10,11 @@ export async function api(path,data,signal){
   const tracked=!data&&!path.startsWith('/api/auth/')&&path!=='/api/context'
   if(tracked){readCount++;emitReads()}
   try{
-  const response=await fetch(path,{method:data?'POST':'GET',credentials:'same-origin',headers:{...(data?{'content-type':'application/json','x-admin-csrf':csrf}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.any([AbortSignal.timeout(30000),...(signal?[signal]:[])])})
+  const form=data instanceof FormData
+  const headers=data?{'x-admin-csrf':csrf,...(!form&&{'content-type':'application/json'})}:{}
+  const response=await fetch(path,{method:data?'POST':'GET',credentials:'same-origin',headers,
+    body:form?data:data?JSON.stringify(data):undefined,
+    signal:AbortSignal.any([AbortSignal.timeout(form?120000:30000),...(signal?[signal]:[])])})
   let result;try{result=await response.json()}catch{throw Error('服务返回异常，请稍后重试')}
   if(epoch!==sessionEpoch){const error=Error('管理员会话已变化，请重新操作');error.code='SESSION_CHANGED';throw error}
   if(!response.ok){

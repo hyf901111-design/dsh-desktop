@@ -1,6 +1,7 @@
 import React, {useRef, useState} from 'react'
 import {api, time, useResource} from './api'
 import {Button, Feedback, Modal, Pagination} from './components'
+import {NoticeCarousel, checkSlides, draftCarousel, noticePayload} from './NoticeCarousel'
 
 const actions = {publish:'发布公告', edit:'更新公告', withdraw:'撤下公告', restore:'恢复公告'}
 
@@ -14,10 +15,11 @@ export function TownNotices({organization, onClose, onToast}) {
   const [error, setError] = useState('')
   const submitting = useRef(false)
   const editing = draft?.action === 'edit' || draft?.action === 'publish'
-  const changed = editing && (draft.title !== (draft.item?.title ?? '') || draft.body !== (draft.item?.body ?? ''))
+  const hasMedia = editing && draft.slides.length > 0
+  const changed = editing && (draft.mediaChanged || draft.title !== (draft.item?.title ?? '') || draft.body !== (draft.item?.body ?? ''))
   function open(action, item) {
     setError('')
-    setDraft({action, item, title:item?.title ?? '', body:item?.body ?? '', operationId:crypto.randomUUID()})
+    setDraft({action, item, ...draftCarousel(path,item), title:item?.title ?? '', body:item?.body ?? '', operationId:crypto.randomUUID()})
   }
   function back() {
     if (busy || (changed && !window.confirm('放弃未发布的公告修改吗？'))) return
@@ -33,10 +35,12 @@ export function TownNotices({organization, onClose, onToast}) {
     setBusy(true)
     setError('')
     try {
-      await api(path, { organizationId:organization.id, action, operationId,
+      if (hasMedia) await checkSlides(draft.slides)
+      const input = { organizationId:organization.id, action, operationId,
         reason: '小镇公告栏 · ' + actions[action],
         ...(item && {id:item.id, revision:item.revision}),
-        ...(editing && {title, body}) })
+        ...(editing && {title, body}) }
+      await api(path, editing ? noticePayload(input, draft) : input)
       if (action === 'publish') setPage(1)
       setDraft(undefined)
       setVersion(v=>v+1)
@@ -63,8 +67,12 @@ export function TownNotices({organization, onClose, onToast}) {
             <input autoFocus required aria-label="公告标题" value={draft.title} maxLength={60}
               disabled={busy} onChange={e=>setDraft({...draft,title:e.target.value})}/>
           </label>
+          <NoticeCarousel disabled={busy} draft={draft} onChange={(patch, message='')=>{
+            setError(message)
+            if (patch) setDraft(previous=>({...previous,...patch}))
+          }}/>
           <label className="field">正文
-            <textarea required aria-label="公告正文" rows={11} maxLength={4000} value={draft.body}
+            <textarea required={!hasMedia} aria-label="公告正文" rows={7} placeholder={hasMedia ? '选填，可补充轮播内容' : ''} maxLength={4000} value={draft.body}
               disabled={busy} onChange={e=>setDraft({...draft,body:e.target.value})}/>
             <small>{draft.body.length} / 4000</small>
           </label>
@@ -78,21 +86,21 @@ export function TownNotices({organization, onClose, onToast}) {
         <div className="dialog-footer">
           <Button disabled={busy} onClick={back}>返回列表</Button>
           <Button type="submit" className={draft.action==='withdraw'?'danger':'primary'} loading={busy}
-            disabled={editing && (!changed || !draft.title.trim() || !draft.body.trim())}>{actions[draft.action]}</Button>
+            disabled={(editing && (!changed || !draft.title.trim() || (!hasMedia && !draft.body.trim())))}>{actions[draft.action]}</Button>
         </div>
       </form> : <>
         <Feedback {...list}/>
         {!list.loading && !list.error && !list.data?.items.length && <p className="feedback">还没有公告</p>}
         {list.data?.items.map(n=><article key={n.id}>
           <div className="town-admin-row">
-            <small className="secondary">{time(n.publishedAt)}{n.withdrawnAt ? ' · 已撤下' : n.revision>1 ? ' · 已更新' : ''}</small>
+            <small className="secondary">{time(n.publishedAt)}{n.media ? ' · '+n.media.types.length+' 份素材' : ''}{n.withdrawnAt ? ' · 已撤下' : n.revision>1 ? ' · 已更新' : ''}</small>
             <div>
               {!n.withdrawnAt && <Button className="text-button" onClick={()=>open('edit',n)}>编辑</Button>}
               <Button className="text-button" onClick={()=>open(n.withdrawnAt?'restore':'withdraw',n)}>{n.withdrawnAt?'恢复':'撤下'}</Button>
             </div>
           </div>
           <h3>{n.title}</h3>
-          <p>{n.body}</p>
+          {n.body !== n.title && <p>{n.body}</p>}
         </article>)}
         {list.data && list.data.total>list.data.pageSize && <Pagination data={list.data} onChange={setPage}/>}
       </>}

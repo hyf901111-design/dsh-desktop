@@ -513,11 +513,32 @@ it('previews a hosted voice and greets from the front of the badge without flipp
     const play = panel.locator('.im-twin-play')
     await tab.click()
     await ui.uiExpect(play).toHaveAccessibleName('播放自我介绍')
+    const checkSeal = async () => {
+      const seal = await play.evaluate((button: HTMLElement) => {
+        const style = getComputedStyle(button)
+        const card = button.parentElement!
+        const offsets = style.translate.split(' ').map((value, i) =>
+          parseFloat(value) * (value.endsWith('%') ? (i ? button.offsetHeight : button.offsetWidth) / 100 : 1))
+        return {
+          x: (button.offsetLeft + (offsets[0] || 0) + button.offsetWidth / 2) / card.clientWidth,
+          y: (button.offsetTop + (offsets[1] || 0) + button.offsetHeight / 2) / card.clientHeight,
+          clear: style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px' &&
+            style.boxShadow === 'none' && style.outlineStyle === 'none',
+        }
+      })
+      expect(seal.x).toBeCloseTo(415 / 520, 2)
+      expect(seal.y).toBeCloseTo(672 / 780, 2)
+      expect(seal.clear).toBe(true)
+    }
+    await checkSeal()
+    await page.screenshot({ path: ui.evidence + '/twin-play-seal.png' })
     await play.click()
+    await checkSeal()
     await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
     await ui.uiExpect(play).toHaveAccessibleName('停止播放')
     expect(await samples()).toEqual([[greeting, 'female-gentle']])
     await play.press('Space')
+    await checkSeal()
     expect(await stops()).toBe(1)
     await play.press('Enter')
     await card.click()

@@ -62,3 +62,42 @@ describe('Cyclops update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 })
+
+describe('E Fund Town update introduction', () => {
+  it.each(['2.0.7', '2.1.0', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
+    installReceipt('2.0.6')
+    writeFileSync(join(profile, 'post-update-intro-cyclops-2.0.0.shown'), '')
+    preparePostUpdateIntro(profile, version)
+    installReceipt(version)
+    preparePostUpdateIntro(profile, version)
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+    installReceipt('2.0.6')
+    preparePostUpdateIntro(profile, '3.0.0')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it('replaces older pending introductions even for an interrupted, skipped release', () => {
+    preparePostUpdateIntro(profile, '1.9.18')
+    installReceipt('1.9.18')
+    preparePostUpdateIntro(profile, '2.0.0')
+    preparePostUpdateIntro(profile, '2.0.7')
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it('keeps the creation guide for fresh installs and skips unrelated upgrades and downgrades', () => {
+    preparePostUpdateIntro(profile, '2.0.7')
+    expect(claimPostUpdateIntro(profile)).toBe('app-factory')
+    installReceipt('2.0.7')
+    for (const release of ['2.0.6','2.0.7','2.0.8']) {
+      preparePostUpdateIntro(profile, release)
+      expect(claimPostUpdateIntro(profile)).toBe(false)
+    }
+    installReceipt('2.0.6')
+    for (const release of ['2.0.6','2.0.7-beta.1']) {
+      preparePostUpdateIntro(profile, release)
+      expect(claimPostUpdateIntro(profile)).toBe(false)
+    }
+  })
+})

@@ -1,4 +1,4 @@
-import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -597,7 +597,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
-      (path === '/digital-office/notices' && /^\?before=[1-9]\d{0,15}$/.test(url.search)) ||
+      (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
     const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/digital-office/messages', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
@@ -624,6 +624,13 @@ export async function handleMessaging(request, env, ctx) {
         { requireRequest, json, authError, isId, members: path.endsWith('/members') })
     }
     if (path === '/digital-office/notices') {
+      if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))
+      if (url.searchParams.has('media')) {
+        const ref = url.searchParams.get('media').split('-').map(Number)
+        requireRequest(ref.every(Number.isSafeInteger))
+        const poster = await townPoster(db, user.id, env.TOWN_MEDIA, ref)
+        return poster ?? authError('NOTICE_MEDIA_NOT_FOUND', 404)
+      }
       const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
       requireRequest(Number.isSafeInteger(before) && before > 0)
       return json(await townNotices(db, user.id, before))

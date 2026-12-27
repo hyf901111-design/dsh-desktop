@@ -1,5 +1,6 @@
 import { readOffice, saveOffice } from './digital-office.mjs'
 import { listTownNotices, saveTownNotice } from './town-notices.mjs'
+import { adminPoster, readNoticeForm } from './notice-files.mjs'
 import { listTalks, saveTalk } from './theater-talks.mjs'
 import { AdminError } from './repository.mjs'
 import { AiQuotaError } from '../accounts/ai-quota.js'
@@ -14,7 +15,7 @@ export async function readAdminBody(request) {
   try {for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw new AdminError('请求内容过大',413);chunks.push(value)}}finally{void reader.cancel().catch(()=>{})}
   try {const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!input||typeof input!=='object'||Array.isArray(input))throw Error();return input}catch{throw new AdminError('JSON 格式无效')}
 }
-export async function handleAdminApi(request,repo) {
+export async function handleAdminApi(request,repo,bucket) {
   const {pathname:path,searchParams:params}=new URL(request.url)
   try {
     if(!await repo.ready())return apiJson({error:'管理数据表尚未初始化，请运行管理迁移命令',code:'MIGRATION_REQUIRED'},503)
@@ -23,6 +24,7 @@ export async function handleAdminApi(request,repo) {
     }
     if(request.method==='GET'){
       if(path==='/api/digital-office')return apiJson(await readOffice(repo,params.get('organizationId')))
+      if(path==='/api/digital-office/notices' && params.has('media'))return await adminPoster(repo,bucket,params)
       if(path==='/api/digital-office/notices')return apiJson(await listTownNotices(repo,params))
       if(path==='/api/digital-office/talks')return apiJson(await listTalks(repo,params))
       if(path==='/api/overview')return apiJson(await repo.overview())
@@ -56,9 +58,13 @@ export async function handleAdminApi(request,repo) {
       }
     }
     if(request.method==='POST'){
+      if(path==='/api/digital-office/notices' && request.headers.get('content-type')?.startsWith('multipart/form-data;')){
+        const {input,files}=await readNoticeForm(request)
+        return apiJson(await saveTownNotice(repo,input,params.get('organizationId'),bucket,files))
+      }
       const input=await readAdminBody(request)
       if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input,params.get('organizationId')))
-      if(path==='/api/digital-office/notices')return apiJson(await saveTownNotice(repo,input,params.get('organizationId')))
+      if(path==='/api/digital-office/notices')return apiJson(await saveTownNotice(repo,input,params.get('organizationId'),bucket))
       if(path==='/api/digital-office/talks')return apiJson(await saveTalk(repo,input,params))
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
       if(path==='/api/notifications/broadcast')return apiJson(await repo.broadcastNotification(input))

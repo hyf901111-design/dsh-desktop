@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
@@ -187,3 +187,72 @@ it('plays a silent game preview only after startup and launches the game only on
     await browser.close()
   }
 }, 15_000)
+
+it('previews the real light and dark town tours, supports reduced motion and launches only the town', async () => {
+  const bundle = await build({
+    stdin: {resolveDir:process.cwd(), contents:`
+      import {mountPostUpdateIntro} from './src/preload/post-update-intro'
+      window.opened = []
+      window.loads = []
+      window.tearDown = mountPostUpdateIntro(document, async () => 'town',
+        () => window.opened.push('factory'), id => window.opened.push(id),
+        async theme => {
+          window.loads.push(theme)
+          const bytes = await window.readTour(theme)
+          return Uint8Array.from(atob(bytes), c => c.charCodeAt(0))
+        })
+    `},
+    bundle:true,write:false,
+    loader:{'.css':'text','.svg':'dataurl','.webp':'dataurl','.png':'dataurl'}
+  })
+  const {chromium} = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  try {
+    const page = await browser.newPage({offline:true,viewport:{width:1200,height:804}})
+    await page.exposeFunction('readTour', async (theme:string) => {
+      if (!['light','dark'].includes(theme)) throw Error(theme)
+      return readFile(join('src/preload/post-update-intro-assets','town-' + theme + '.webm'), 'base64')
+    })
+    await page.setContent('<html lang="zh-CN"><body><aside data-dsh-sidebar-root></aside></body></html>')
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    const dialog = page.getByRole('dialog',{name:'欢迎来到易方达小镇'})
+    const movie = dialog.locator('video')
+    const playing = async () => {
+      await expect.poll(() => movie.evaluate((video:HTMLVideoElement) =>
+        video.loop && video.muted && !video.paused && video.currentTime>.06 && video.videoWidth>600 && video.duration>6
+      ),{timeout:10000}).toBe(true)
+    }
+    const shot = async (name:string) => {
+      if (!process.env.TOWN_INTRO_SHOTS) return
+      await mkdir(process.env.TOWN_INTRO_SHOTS,{recursive:true})
+      await dialog.screenshot({path:join(process.env.TOWN_INTRO_SHOTS, name + '.png')})
+    }
+    await dialog.waitFor()
+    await playing()
+    const initial = await movie.evaluate((video:HTMLVideoElement) => [video.src, video.poster])
+    expect(initial[0]).toMatch(/^blob:/)
+    await shot('light')
+    await page.evaluate(() => {document.body.dataset.dsDarkTheme=''})
+    await expect.poll(() => movie.evaluate((v:HTMLVideoElement) => v.src)).not.toBe(initial[0])
+    await playing()
+    expect(await movie.evaluate((v:HTMLVideoElement) => v.poster!=='' && v.poster.length)).toBeGreaterThan(10000)
+    expect(await movie.evaluate((v:HTMLVideoElement) => v.poster)).not.toBe(initial[1])
+    await movie.evaluate((v:HTMLVideoElement) => {v.currentTime=6.6})
+    await page.waitForFunction(() => !document.querySelector('video')?.seeking)
+    await shot('dark')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await expect.poll(() => movie.evaluate((v:HTMLVideoElement) => v.paused && !v.src)).toBe(true)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('sherlock:replay-post-update-intro',{detail:'town'})))
+    await dialog.waitFor()
+    expect(await movie.evaluate((v:HTMLVideoElement) => v.paused && !v.src && v.poster.startsWith('data:'))).toBe(true)
+    await dialog.getByRole('button',{name:'进入小镇'}).click()
+    await dialog.waitFor({state:'hidden'})
+    expect(await page.evaluate(() => (window as any).opened)).toEqual(['town'])
+    expect(await page.evaluate(() => (window as any).loads)).toEqual(['light','dark'])
+    await page.evaluate(() => (window as any).tearDown())
+  } finally {
+    await browser.close()
+  }
+}, 45000)

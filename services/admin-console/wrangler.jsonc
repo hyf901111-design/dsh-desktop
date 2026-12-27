@@ -8,6 +8,7 @@
   "preview_urls": false,
   "routes": [{"pattern": "admin.evanarts.com", "custom_domain": true}],
   "vars": {"ADMIN_ORIGIN": "https://admin.evanarts.com"},
+  "r2_buckets": [{"binding":"TOWN_MEDIA","bucket_name":"ework-town-media"}],
   "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
   "d1_databases": [{"binding": "ACCOUNTS_DB", "database_name": "sherlock-accounts", "database_id": "1a60b58b-7926-4287-b6ff-c6e84e12827d", "migrations_dir": "../accounts/migrations"}],
   "durable_objects": { "bindings": [{"name": "RESEARCH_NOTIFICATIONS", "class_name": "ResearchNotifications", "script_name": "sherlock-research-collaboration"}] },

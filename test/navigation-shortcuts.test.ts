@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -65,8 +65,10 @@ it('joins repeated clicks on an opening app and clears stale errors on navigatio
   }
 })
 
-it('normalizes six sidebar positions and retains legacy top preferences', () => {
-  expect(normalizeNavigationShortcuts(undefined).side).toEqual(['research', 'spreadsheet', 'browser', 'note', 'knowledge', 'image-factory'])
+it('places the town directly after Chat by default, keeping every existing shortcut', () => {
+  expect(orderedSidebar(normalizeNavigationShortcuts(undefined))).toEqual([
+    'messaging', digitalEfundAppId, 'research', 'spreadsheet', 'browser', 'note', 'knowledge', 'image-factory'
+  ])
   expect(normalizeNavigationShortcuts({ top: ['browser', 'browser', null, 'chat', 'note'], side: ['browser'] })).toEqual({
     top: ['browser', null, null, null], side: ['browser', null, null, null, null, null]
   })
@@ -231,6 +233,27 @@ it('persists an empty or occupied slot across starts and keeps account configura
     expect(request('get')).toBeNull()
     owner = 'first'
     expect(read().config).toEqual(config)
+    // Legacy accounts can have Chat in the middle of either file format.
+    // Upgrade its neighbour once, then honour moving or unpinning it.
+    for (const combined of [false, true]) {
+      owner = combined ? 'catalog' : 'standalone'
+      const { key } = read()
+      const saved = { top: ['note'], side: combined ? [digitalEfundAppId, 'note', 'browser'] : ['note', 'browser'],
+        messagingIndex: combined ? 2 : 1 }
+      const folder = join(directory, combined ? 'app-factory-catalog' : 'navigation-shortcuts')
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(join(folder, key + '.json'), JSON.stringify(combined ? { version: 3, apps: [], shortcuts: saved } : saved))
+      const upgraded = read().config
+      expect(orderedSidebar(upgraded)).toEqual(['note', 'messaging', digitalEfundAppId, 'browser'])
+      expect(upgraded.top[0]).toBe('note')
+      const moved = moveSidebarShortcut(upgraded, digitalEfundAppId, 'note')
+      expect(request('set', { key, config: moved })).toBe(true)
+      register()
+      expect(orderedSidebar(read().config)).toEqual([digitalEfundAppId, 'note', 'messaging', 'browser'])
+      expect(request('set', { key, config: replaceNavigationShortcut(moved, 'side', 0, null) })).toBe(true)
+      register()
+      expect(orderedSidebar(read().config)).toEqual(['note', 'messaging', 'browser'])
+    }
   } finally { rmSync(directory, { force: true, recursive: true }) }
 })
 

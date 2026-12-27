@@ -3,6 +3,14 @@ import framing from '../assets/venues/framing.json'
 import type { Venue } from './venue-switch'
 
 export { plan }
+// One pedestrian per uninterrupted stretch. The painted streets continue
+// through intersections and into the landscaping, the walking lanes don't.
+// Indices address equal-distance samples of the original street splines.
+export const laneSamples = 74
+export const walkingLanes: Record<keyof typeof plan.paths, [number, number]> = {
+  north:[34,63], west:[25,65], east:[2,70], south:[0,68],
+  bank:[12,69], bend:[3,69], porch:[5,61], grove:[6,53],
+}
 const { sin, cos, max, min } = Math
 const { yaw, pitch } = plan
 

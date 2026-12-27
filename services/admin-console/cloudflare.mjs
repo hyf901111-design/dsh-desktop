@@ -46,5 +46,24 @@ export async function createCloudflareDatabase() {
     async run(){return this.all()}
     async first(){return (await this.all()).results[0]??null}
   }
-  return {prepare:sql=>new Statement(sql),batch:query,exec:sql=>query([new Statement(sql)]),environment:'production',label:'生产数据库',name:binding.database_name}
+  // The loopback admin uses the same private objects as the hosted console.
+  // Never accept a caller-selected bucket, origin or arbitrary object path.
+  async function object(key,method,body,type) {
+    if(!/^town\/[a-f0-9-]{36}$/.test(key))throw Error('无效的电子屏素材')
+    const url=`https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/ework-town-media/objects/${key}`
+    const res=await fetch(url,{method,body,headers:{authorization:'Bearer '+await token(),...(type&&{'content-type':type})}})
+    if(method==='GET' && res.status===404)return null
+    if(!res.ok)throw Error('无法访问电子屏素材')
+    if(method==='GET'){
+      const blob=await res.blob()
+      return {body:blob.stream(),size:blob.size}
+    }
+    await res.body?.cancel()
+  }
+  const townMedia={
+    get:key=>object(key,'GET'),
+    put:async(key,body,options)=>object(key,'PUT',await new Response(body).blob(),options.httpMetadata.contentType),
+    delete:key=>object(key,'DELETE'),
+  }
+  return {prepare:sql=>new Statement(sql),batch:query,exec:sql=>query([new Statement(sql)]),environment:'production',label:'生产数据库',name:binding.database_name,townMedia}
 }
