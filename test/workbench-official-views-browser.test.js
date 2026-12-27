@@ -5019,6 +5019,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             const reported=await host.locator('.inspect-slot .measures b').allTextContents()
             expect(reported.map(v=>Number(v.replaceAll(',','')))).toEqual(data.rows[chosen].slice(1,3))
             expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[chosen])
+            if(bin.items.length>1){
+              const peers=host.locator('.bin-peer')
+              const ids=await peers.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.key.slice('bin-peer-'.length))))
+              expect(ids).toContain(chosen)
+              expect(ids.every(i=>bin.items.includes(i))).toBe(true)
+              expect(await control('bin-peer-'+chosen).getAttribute('aria-pressed')).toBe('true')
+              const visible=host.locator('.bin-peer:visible')
+              if(await visible.count()){
+                expect(await visible.count()).toBeGreaterThanOrEqual(2)
+                const item=host.locator('.bin-peer[aria-pressed=false]:visible').first()
+                const row=Number((await item.getAttribute('data-key')).slice('bin-peer-'.length))
+                expect(await item.getAttribute('aria-label')).toContain(data.rows[row][0])
+                expect(await item.getAttribute('aria-label')).toContain(data.rows[row][3])
+                await item.click()
+                expect((await view()).s).toBe(data.rows[row][identity])
+                expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[row])
+              }
+            }
           }
         }
       })
