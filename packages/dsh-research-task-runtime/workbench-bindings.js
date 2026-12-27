@@ -1009,6 +1009,9 @@ function planningOptions(raw,observed){
    return {views,note:'usgs-earthquakes 支持按指定深度分界（'+primary.slice(7).replaceAll(' ','、')+' 千米）分组的震级分布、点选定位和原始事件链接。使用一个绑定面板，省略 compose。不要另做 HTML 或固定计数表。'}
   }
  }
+ if(views.length===1&&views[0].id==='npm-daily'&&!separateReadings(raw)){
+  return {views,note:'用一个 type="market"、layout="wide"、binding="npm-daily" 的逐日面板。内置同区间合计与组内比例、点选日期、趋势和原表，省略 compose 及重复的快照。'}
+ }
  if(views.length===1&&['github-repositories','npm-downloads'].includes(views[0].id)&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
   const primary=reading?.rows[0]?.split(' | ')[0]
@@ -1882,6 +1885,18 @@ export function initialObservationContext(request,tools,raw,views){
 // explicit coverage target must fit the resolved set. Keep a path back
 // to the full catalog for any additional metric or presentation.
 export function initialDownloadContext(request,tools,raw,views){
+ if(views.length===1&&views[0].id==='npm-daily'&&typeof raw==='string'&&raw.length<=360&&
+    !views[0].separate&&!separateReadings(raw)&&!explicitCards.test(raw)){
+  const [view]=views
+  const q=raw.normalize('NFKC').replace(/下载(?:量|次数|数|趋势|走势|情况|记录)/gu,'')
+  if(extraDelivery.test(q)||/分组|周末|周内|结构|变化率|排序规则|指标|同期|速度|异常|摘要|总结|选型建议|推荐|理由|评估|评测|结论|阈值|筛选|基准|基期|页签|选项卡|分别[画做]|翻译|热力|日历|报告|说明|见解|写|提取|导入|独立|费用|比较优缺点/u.test(q))return
+  const choice=directBindingTools(tools,views)
+  if(!choice)return
+  return {...request,tools:choice,system:[request.system,view.description,
+   '上述范围匹配时，直接调用 research_workbench_create，提交一个 type="market"、binding="npm-daily"、layout="wide" 的面板。宿主并发核验各包逐日窗口，可点选日期和包，按相同口径自动重算合计和组内比例。保留原表，省略预查、脚本和静态副本。',
+   '提交前无下载记录，不得报数或推断用户量。其他需求未覆盖时用 research_workbench_source_catalog 恢复完整规划。'
+  ].join('\n')}
+ }
  if(views.length!==1||views[0].id!=='npm-downloads'||views[0].separate||typeof raw!=='string'||
     raw.length>320||separateReadings(raw)||explicitCards.test(raw))return
  const q=raw.normalize('NFKC').replace(/[ \t]/gu,'')

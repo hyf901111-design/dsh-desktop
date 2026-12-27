@@ -75,6 +75,21 @@ export function compositionData(data) {
   if(!Array.isArray(fields)||!fields.length||fields.length>10||
     !fields.every(f=>text(f?.name)&&typeof f.unit==='string'&&f.unit.length<=24)||!distinct(fields.map(f=>f.name)))return []
   const numeric=i=>column(i)&&i!==0&&rows.every(r=>cell(r[i])||r[i]==='缺测')
+  if(descriptor.calendar!==undefined){
+   const [field]=fields,ticks=rows.map(r=>r[0])
+   if(descriptor.calendar!==0||clock!==undefined||identity!==undefined||
+     columns[0]!=='日期（UTC）'||!Array.isArray(labels)||labels.length<1||labels.length>6||
+     labels.length!==columns.length-1||fields.length!==1||field.name!=='每日下载量'||field.unit!=='次'||
+     !Array.isArray(field.fields)||field.fields.length!==labels.length||
+     !labels.every((s,i)=>columns[i+1]===s&&field.fields[i]===i+1)||
+     ticks.length<7||ticks.length>30||descriptor.through!==ticks.at(-1)||
+     !ticks.every((t,i)=>/^\d{4}-\d\d-\d\d$/u.test(t)&&finite(Date.parse(t))&&
+       new Date(t).toISOString().startsWith(t)&&(!i||Date.parse(t)-Date.parse(ticks[i-1])===86400000)))return []
+   const counts=rows.flatMap(row=>row.slice(1))
+   if(!counts.every(v=>Number.isSafeInteger(v)&&v>=0)||!Number.isSafeInteger(counts.reduce((a,b)=>a+b,0)))return []
+   return block(field.name,field.unit,ticks,labels.map((name,i)=>({name,values:rows.map(row=>row[i+1])})))
+    .map(d=>({...d,downloads:true}))
+  }
   if(clock===0){
    if(!Array.isArray(labels)||!unique(labels)||!labels.length||labels.length>8||!text(zone)||rows.length<2||
      fields.some(f=>!Array.isArray(f.fields)||f.fields.length!==labels.length||!f.fields.every(numeric))||
