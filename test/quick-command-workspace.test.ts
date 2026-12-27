@@ -7729,3 +7729,46 @@ it('keeps a trailing preserve-field qualifier out of the destination, even witho
   expect(f.after()).toEqual(saved)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false,true])('resolves a spoken place cue at exactly one record and measure, rotated %s',async rotated=>{
+  const rows=[['城市','销量','到货量'],['滨江',41,8],['朝阳',70,11]]
+  const f=spokenMatrix(rows,rotated)
+  const command='把滨江那边销量的数字改成'
+  await f.say(command+'六十七。',command+'67')
+  expect(await f.say('滨江的销量是多少')).toContain('67')
+  const amount=randomInt(121,360)
+  await f.say('改一下朝阳这边到货量为'+amount)
+  expect(await f.say('朝阳的到货量是多少')).toContain(String(amount))
+  expect(await f.say('朝阳的销量是多少')).toContain('70')
+  const before=f.snapshot()
+  for(const other of [command.replace('那边','这边'),command.replace('滨江','朝阳'),command.replace('销量','到货量'),
+    '别'+command,'我看一下滨江那边销量，先别改成','如果'+command,'滨江那边销量应该是']){
+    await f.say(command+'25',other+'25').catch(()=>undefined)
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for(const alternative of ['滨江那边','滨江那','那边销量','销量的数字','数字']){
+    const conflict=alternative.startsWith('滨江')?[...rows,[alternative,22,98]]:
+      rows.map((row,i)=>[...row,i?23:alternative])
+    const g=spokenMatrix(conflict,rotated),initial=g.snapshot()
+    await g.say(command+'92').catch(()=>undefined)
+    expect(g.snapshot(),alternative).toEqual(initial)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+it.each([false,true])('keeps the full column command after an urgent preface, rotated %s',async rotated=>{
+  const f=spokenMatrix([['地点','销量','订单'],['秋水',21,8],['松山',32,7]],rotated)
+  const axis=rotated?'行':'列'
+  const cue='赶紧把销量'+axis+'里秋水改成'
+  const end='松山改成172'
+  await f.say('哎，'+cue+'125，'+end+'！','哎'+cue+'125'+end)
+  expect(await f.say('秋水的销量是多少')).toContain('125')
+  expect(await f.say('松山的销量是多少')).toContain('172')
+  expect(await f.say('松山的订单是多少')).toContain('7')
+  const next='哎'+cue+randomInt(55,99)+end,before=f.snapshot()
+  for(const mismatch of [next.replace('秋水','秋'),next.replace('松山','秋水'),next.replace('172','176'),
+    next.replace(axis,rotated?'列':'行'),'不要'+next,'我说的是'+next,next+'先别改了']){
+    await f.say(next,mismatch).catch(()=>undefined)
+    expect(f.snapshot(),mismatch).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})

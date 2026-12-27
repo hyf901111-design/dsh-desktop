@@ -22,7 +22,7 @@ function announcedField(s:string){
 
 // Keep a spoken physical axis even without a demonstrative. This rule
 // is limited to an explicit instruction and two or more full assignments.
-const namedAxisLead = /^((?:请你?|麻烦你?|帮我|替我|给我|帮忙){0,2}(?:改一下|修改一下|调整一下|改下|修改|改|把|将|给))(\p{Script=Han}{2,20}?)([行列])(?=,?\p{Script=Han})/u
+const namedAxisLead = /^((?:[嗯哦哎嘿啊],?)?(?:请你?|麻烦你?|帮我|替我|给我|帮忙){0,2}(?:(?:马上|赶紧|现在|快点?)(?=[把将]))?(?:改一下|修改一下|调整一下|改下|修改|改|把|将|给))(\p{Script=Han}{2,20}?)([行列])(?=,?\p{Script=Han})/u
 function shortAxis(input:string) {
   if (input.length>132 || !/[行列]/u.test(input)) return
   const lead=namedAxisLead.exec(input)
@@ -136,7 +136,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
     if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)
   }
-  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro}),
+  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(compact && {measureLead:compact.intro.replace(/,/gu,'')}),
     ...((first || framed) && {references}), ...(framed && { measureFrame: { ...framed.frame, connectors } }),
     ...(lead && {locationCue:{lead,link:'的',ending:'',verb:''}})}
 }
