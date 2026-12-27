@@ -273,7 +273,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   const { port1, port2 } = new win.MessageChannel()
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
-  frame.title = conversation ? '数字易方达对话' : '数字易方达 · 选择场景'
+  frame.title = conversation ? '易方达小镇对话' : '易方达小镇 · 选择场景'
   frame.dataset.digitalOffice = conversation ? 'conversation' : 'scene'
   frame.style.cssText =
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
@@ -705,7 +705,7 @@ export function mountDigitalOffice(
         voice.clear()
         publishHistory()
         home?.hide()
-        scene.frame.title = '数字易方达 · 选择场景'
+        scene.frame.title = '易方达小镇 · 选择场景'
       }
       return
     }
@@ -726,7 +726,7 @@ export function mountDigitalOffice(
         else leaveLibrary()
         publishHistory()
         home?.reflect(venue)
-        scene.frame.title = '数字易方达 · ' + venueNames[venue]
+        scene.frame.title = '易方达小镇 · ' + venueNames[venue]
       }
       return
     }

@@ -248,7 +248,7 @@ try {
   assert.deepEqual((await read('u0')).digitalOffice.seats,[{userId:'u0',floor:1,deskId:'director'}])
   await expect(save(office,5),400)
   assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
-  console.log('数字易方达管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
+  console.log('易方达小镇管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
   // Only an explicit venue request changes the roster. A dormant area,
   // unrelated message directory, or legacy office editor stays independent.
   const sceneRead = async (venue, id = 'u0', status = 200) => {

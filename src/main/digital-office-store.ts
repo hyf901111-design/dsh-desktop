@@ -9,7 +9,7 @@ import { Notice } from '../../packages/digital-efund/tools/ework.mjs'
 import type { SavedOfficeJob } from '../../packages/digital-efund/tools/tasks.mjs'
 
 const valid = /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
-const missing = () => new Notice('当前会话尚未关联数字易方达，请重新打开。', 409)
+const missing = () => new Notice('当前会话尚未关联易方达小镇，请重新打开。', 409)
 
 // Share the app factory's WAL and its native project/session bindings. The
 // public app-storage API cannot enumerate or modify these private records.

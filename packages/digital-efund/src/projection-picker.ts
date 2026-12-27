@@ -14,7 +14,7 @@ function glyph(label: string) {
   const path =
     label === '演示' || label === 'PPT'
       ? paths.deck
-      : label === '对话' || label === '数字易方达'
+      : label === '对话' || label === '易方达小镇'
         ? paths.session
         : label === '表格' || label === 'Excel'
           ? paths.sheet

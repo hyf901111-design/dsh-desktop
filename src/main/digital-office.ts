@@ -37,7 +37,7 @@ const actions = new Set([
   'retry',
   'summarize',
 ])
-const loggedOut = () => new Notice('请在客户端登录 EWork 后重新打开数字易方达。', 401)
+const loggedOut = () => new Notice('请在客户端登录 EWork 后重新打开易方达小镇。', 401)
 const failure = (status: number, error: string): OfficeReply => ({ status, body: { error } })
 
 // Only the local collaboration engine selects a route. Credentials, private

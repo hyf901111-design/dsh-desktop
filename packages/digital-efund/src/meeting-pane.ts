@@ -9,7 +9,7 @@ import { placeName, toVenue, venueNames, type VacantVenue } from './venue-switch
 
 const groupName = () => {
   const root = document.documentElement
-  return (root.hasAttribute('data-venue-home') ? '数字易方达' : venueNames[toVenue(root.dataset.odysseyVenue)]) + '群聊'
+  return (root.hasAttribute('data-venue-home') ? '易方达小镇' : venueNames[toVenue(root.dataset.odysseyVenue)]) + '群聊'
 }
 const backLabel = () => '回到' + placeName()
 const get = (id: string) => document.getElementById(id)!

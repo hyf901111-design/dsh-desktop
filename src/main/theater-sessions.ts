@@ -86,7 +86,7 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
         if (access.sheets.hasRecord(key) && !access.access.reason(id, 'spreadsheet')) add('spreadsheet', '表格')
         if (access.images.hasSavedCanvas(id)) add('image-factory', '图像')
         const room = digital.get(id)
-        if (room) add('digital-office', '数字易方达', room.title, '群聊', room.updatedAt)
+        if (room) add('digital-office', '易方达小镇', room.title, '群聊', room.updatedAt)
         if (!blank) {
           const project = access.project(profile, id)
           const mode = access.view(id)

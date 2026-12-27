@@ -240,12 +240,12 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
     onToast(dialog === 'activate' ? '已切换当前办公区' : (office ? '办公区' : venuePlans[venue].name) + '配置已保存')
     refresh()
   }
-  if (!data) return <><Header title="数字易方达" description="配置办公区、智能体工位和显示范围。"/><Feedback {...resource}/></>
+  if (!data) return <><Header title="易方达小镇" description="配置办公区、智能体工位和显示范围。"/><Feedback {...resource}/></>
   if (!area) return <Feedback loading={!resource.error} error={resource.error}/>
   const total = arrange(area, data.members, parent).length
   const close = () => setDialog('')
   return <div className="office-page">
-    <Header title="数字易方达" description={data.organization.name + ' · ' + (office
+    <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
       ? '数字富凯仅显示易方达成员。分身前往其他场景时保留原工位。'
       : '按名单预留座位，分身只在成员本人选择的场景出现。')}>
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}

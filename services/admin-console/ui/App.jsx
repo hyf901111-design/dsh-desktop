@@ -12,7 +12,7 @@ import {Organizations} from './Organizations'
 import {Broadcasts} from './Broadcasts'
 import './style.css'
 import {AdminLogin,AdminPassword} from './AdminLogin'
-const nav=[['users','users','用户管理'],['organizations','organization','组织管理'],['office','office','数字易方达'],['invites','invite','邀请码'],['usage','cloud','云端用量'],['collaboration','board','协作概览'],['feedback','info','问题反馈'],['broadcasts','info','群发通知'],['audit','audit','操作记录']]
+const nav=[['users','users','用户管理'],['organizations','organization','组织管理'],['office','office','易方达小镇'],['invites','invite','邀请码'],['usage','cloud','云端用量'],['collaboration','board','协作概览'],['feedback','info','问题反馈'],['broadcasts','info','群发通知'],['audit','audit','操作记录']]
 const initialTab=new URLSearchParams(location.search).get('tab')==='office'?'office':'users'
 let initialCode=location.hash.slice(1)
 if(initialCode)history.replaceState(null,'',location.pathname+(initialTab==='office'?'?tab=office':''))
