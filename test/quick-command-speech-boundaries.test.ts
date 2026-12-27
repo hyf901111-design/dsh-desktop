@@ -174,3 +174,41 @@ it('binds a spoken category to its own list and requires duplicate words for dis
     expect(controlIntent(request.replace('分类','知识库分类'))).toBeUndefined()
   }
 })
+
+it('binds fronted public labels and status selections to the stated selector only', async()=>{
+  const {controlIntent}=await import('../src/main/quick-command/interface-activation')
+  const {fixedChoice,fixedTaskFilters}=await import('../src/main/quick-command/choice-confirmation')
+  const {literalFilter}=await import('../src/main/quick-command/interface-form')
+  const {interfaceFields}=await import('../src/shared/command-interface')
+  for(const field of ['category','library','status'] as const){
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const lines=field==='status' ? [
+        '嘿，帮我把任务状态里'+label+'那个给勾上呗。',
+        '来，把任务状态里那个'+label+'给选上',
+        '在状态里面把'+label+'帮我选中'
+      ] : [
+        '快，'+label+'那个标签帮我点开。',
+        label+'这一个选项卡，替我选中吧',
+        ...(field==='category' ? ['快插件中心的分类直接给我点'+label,'请在插件中心的类别给我点开'+label] : [])
+      ]
+      for(const line of lines){
+        if(field==='status'){
+          expect(literalFilter(line),line).toEqual({field,id})
+          expect(fixedTaskFilters(line),line).toBe(true)
+        }else{
+          expect(controlIntent(line),line).toEqual({names:[field+'.'+id],area:'center'})
+          expect(fixedChoice(line),line).toBe(true)
+        }
+        const words=line.replace(/[。吧呗]+$/u,'')
+        for(const bad of [words+'吗',words+'，算了',words+'再点第一行','我说'+line,'别'+line,words+'下次再弄',line.replace(label,label+'的任务'),words+'？']){
+          expect(controlIntent(bad),bad).toBeUndefined()
+          expect(fixedTaskFilters(bad),bad).toBe(false)
+        }
+      }
+    }
+  }
+  for(const bad of ['知识库的分类直接给我点应用','插件中心的分类直接给我点文件资料','文件资料那个标签帮我点开后取消','我把任务状态里的那个任务给勾上','给已暂停任务勾上','把任务状态里已开启那个给取消勾选','把状态里已开启那个给关了','任务状态里那条任务帮我开启']){
+    expect(controlIntent(bad),bad).toBeUndefined()
+    expect(literalFilter(bad),bad).toBeFalsy()
+  }
+})

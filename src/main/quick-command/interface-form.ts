@@ -749,6 +749,9 @@ export function literalFilter(raw: string): Cell | null | undefined {
   // Require both verbs in this turn. Never infer the field from a
   // previous “换一下” or treat a bare “我想选…” as an assignment.
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // A checkbox-like verb must name the status selector and one
+    // complete option. Apply only a list filter, never toggle a task.
+    ?? /^(?:在|从)?((?:任务)?状态)(?:里面?|中|内)(?:把|将)?(?:[那这]个)?(\p{Script=Han}{2,5}?)(?:[那这]个)?,?(?:给我|帮我|替我|给)(?:选上|选中|勾上|勾选)$/u.exec(words)
     // Require an explicit selector location and a complete display request.
     // A row or a report about the current selection is not a field setter.
     ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)

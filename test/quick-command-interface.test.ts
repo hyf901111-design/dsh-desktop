@@ -119,6 +119,33 @@ it('requires literal agreement on a page lookup even with a repeated locative',a
   }
 })
 
+it('keeps a spoken public option on its own list and changes no task or row',async()=>{
+  const [request,id]=randomInt(2)?['技能','skills']:['应用','apps']
+  const [filter,status]=randomInt(2)?['已暂停','paused']:['已完成','completed']
+  for(const [surface,field,label,other,target,line] of [
+    ['plugin','category',request,'插件',id,'快，插件中心的分类直接给我点'+request+'。'],
+    ['knowledge','library','经验记忆','文件资料','memory','快，经验记忆那个标签帮我点开。'],
+    ['scheduled','status',filter,'已开启',status,'嘿，帮我把任务状态里'+filter+'那个给勾上呗。']
+  ] as const){
+    const {page,run,get,state,navigate}=await fixture(surface)
+    try{
+      const before=await get({})
+      const literal=line.replace(/[，。]/gu,'')
+      const wrong=field==='status'?literal.replace('任务状态','任务类型'):
+        field==='category'?literal.replace('插件中心','知识库'):literal.replace('标签','文件')
+      for(const peer of [literal.replace(label,other),wrong,literal+'，我说错了',literal+'然后点第一个',literal+'？','先别'+literal]){
+        await run(line,peer).catch(()=>{})
+        await run(peer,line).catch(()=>{})
+        expect(navigate,peer).not.toHaveBeenCalled()
+        expect((await get({})).selected,peer).toEqual(before.selected)
+      }
+      await run(line,literal)
+      expect((await get({})).selected?.[field],line).toBe(target)
+      expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    }finally{await page.close()}
+  }
+})
+
 it('distinguishes a public option request from actions on tasks and plugins',async()=>{
   const {page,run,get,navigate}=await fixture('plugin')
   try{
