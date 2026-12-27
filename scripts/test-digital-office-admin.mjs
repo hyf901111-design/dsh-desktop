@@ -148,6 +148,7 @@ try {
   assert.equal((await viewBoard('u23')).items.length,1)
   assert.equal((await viewBoard()).items[0].title,'插入新一期')
   assert.deepEqual(await locations(),[])
+  console.log('小镇公告验证通过，登录及组织隔离、版本冲突、更新、撤下、恢复、分页和审计正常。')
   const initial = await expect(call())
   assert.equal(initial.revision,0)
   assert.equal(initial.organization.id,'ef')

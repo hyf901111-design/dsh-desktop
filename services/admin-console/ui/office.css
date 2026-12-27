@@ -134,3 +134,14 @@
 .scene-shell .scene-wall {stroke:var(--plan-wall);stroke-width:3;fill:none}
 .scene-shell .scene-table {fill:var(--plan-furniture);stroke:var(--plan-line);stroke-width:1.5}
 .scene-shell .scene-row {paint-order:stroke;stroke:var(--plan-floor);stroke-width:6;font-size:12px}
+
+.town-admin {overflow-wrap:anywhere}
+.town-admin-row {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.town-admin-row > :last-child {flex:none}
+.town-admin-row .secondary {font-size:12px;margin:4px 0 0;line-height:1.6;color:var(--muted)}
+.town-admin > .town-admin-row {margin-bottom:18px}
+.town-admin h3 {font-size:15px;line-height:1.6;margin:5px 0}
+.town-admin article {padding:13px 0 19px;border-top:1px solid var(--divider)}
+.town-admin article > p {white-space:pre-wrap;line-height:1.76;margin:8px 0 0;max-height:13em;overflow:auto}
+.town-admin .field textarea {line-height:1.75;font-size:14px}
+.town-admin .field small {align-self:flex-end;font-variant-numeric:tabular-nums}
