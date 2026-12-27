@@ -36,6 +36,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
   })
   const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
   const f = officeFixture([], undefined, undefined, true)
+  const send = f.account.messagingRequest.bind(f.account)
+  f.account.messagingRequest = async (path, init) => {
+    if (path !== '/digital-office/notices') return send(path, init)
+    return Response.json({ items: [{
+      id: 8, title: '午间放映', body: '今天在方达剧院见。', organization: '演练', publishedAt: 1800000000, updatedAt: 1800000000,
+    }], before: null })
+  }
   const browser = await pw.chromium.launch({
     executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args: ['--enable-unsafe-swiftshader'],
@@ -108,12 +115,21 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
     await current('易方达小镇')
     expect(await chosen()).toBe('office')
-    expect(await home.locator('button').count()).toBe(4)
+    expect(await home.locator('button[data-venue]').count()).toBe(4)
+    expect(await home.getByRole('button', { name: '公告栏' }).count()).toBe(1)
     expect(await home.locator('#venue-pin').isVisible()).toBe(false)
     await home.locator('#community-map img').evaluateAll(async (images: HTMLImageElement[]) =>
       Promise.all(images.map((img) => img.decode())))
     expect(await back.isVisible()).toBe(false)
     await shots('home')
+    await home.getByRole('button', { name: '公告栏' }).click()
+    const notices = scene.getByRole('dialog', { name: '小镇公告栏' })
+    await notices.getByText('午间放映', { exact: true }).waitFor()
+    await shots('board')
+    await notices.getByRole('button', { name: '返回小镇' }).click()
+    await notices.waitFor({state:'hidden'})
+    expect(await chosen()).toBe('office')
+    expect(f.delivered).toEqual([])
     await checkBuilding('数字富凯')
     await checkBuilding('餐厅')
     await checkBuilding('图书馆')
