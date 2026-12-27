@@ -567,6 +567,36 @@ describe('Siren numeric veto', () => {
     }
   })
 
+  it('requires the complete spoken table assignment even while an intermediate numeral is reformatted',async()=>{
+    const local='看这张表格把西港这一行的签收量改成207'
+    const hosted='看这张表格，把西港这一行的签收量改成207。'
+    const whole=hosted.replace('207','二百零七')
+    const turn=async(witness:string,preview?:string)=>{
+      const audio=new ChoiceAudio()
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>witness)}
+      audio.push(Buffer.alloc(8200),8200)
+      for(const partial of ['二','200','200零','207'])audio.observe('local',local.replace('207',partial))
+      audio.observe('remote',hosted)
+      expect(audio.rowConfirmed(local,hosted)).toBe(false)
+      await audio.amountConflict(reader,local,live)
+      if(preview)audio.observe('remote',preview)
+      return audio
+    }
+    const yes=await turn(whole)
+    expect(yes.rowConfirmed(local,hosted)).toBe(true)
+    expect(yes.rowConfirmed(local,hosted.replace('207','270'))).toBe(false)
+    for(const other of ['','看表格',whole.replace('西港','西郊'),whole.replace('这一行','那一行'),
+        whole.replace('签收量','发货量'),whole.replace('七','八'),whole.replace('把','将'),whole.replace('看','先看'),
+        '他说'+whole,whole+'等等',whole.replace('。','了吗？')]){
+      expect((await turn(other)).rowConfirmed(local,hosted),other).toBe(false)
+    }
+    for(const earlier of ['先不要改','检查一下','我听说',local.replace('西港','西郊'),
+        local.replace('207','205'),local.replace('207','220'),local.replace('207','200八'),
+        local.replace('行','列'),local.replace('签收量','库存'),hosted+'算了']){
+      expect((await turn(whole,earlier)).rowConfirmed(local,hosted),earlier).toBe(false)
+    }
+  })
+
   it('keeps an earlier disputed row, operand or stop as a veto even during late recognition', async () => {
     const device = '把溪口镇一行的访问量改成436'
     const cloud = '把溪口这一行的访问量改成436。'

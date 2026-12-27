@@ -6,6 +6,7 @@ import { creationBrief } from './spoken-deck-brief'
 import { pairedCopy } from './spoken-copy'
 import { headerRead } from './inspect-headers'
 import {valueCheck} from './table-receipt'
+import { reviewedRow } from './table-row-review'
 import { gridInspection } from './grid-inspection'
 import { deckCheck } from './editor-inspection'
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
@@ -191,7 +192,10 @@ export function inquiryOnly(request:WorkRequest) {
     const pair = signedAdjustment(request.text, request.local)
     const a = pair?.[0] ?? tableRequest(request.text)
     const b = pair?.[1] ?? tableRequest(request.local)
-    preface = a?.kind === 'numbers' && !!a.addressedDelta && isDeepStrictEqual(a,b)
+    // A scalar assignment after 看表格 additionally requires the
+    // independent acoustic review bound to this workbook, never raw text.
+    preface = !!request.reviewedRow && !!reviewedRow(request.local,request.text) ||
+      a?.kind === 'numbers' && !!a.addressedDelta && isDeepStrictEqual(a,b)
   }
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{

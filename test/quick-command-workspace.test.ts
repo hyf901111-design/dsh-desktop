@@ -7880,6 +7880,39 @@ it.each([false,true])('keeps a pointed record and an observation tied to unambig
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('requires an audio review and a named intersection after the table preface, rotated %s',async rotated=>{
+ const base=[['站点','调拨量','发货量'],['兰溪',23,6],['长桥',48,31]]
+ const axis=rotated?'列':'行'
+ const device='看表格把长桥那'+axis+'的调拨量改成207'
+ const hosted=device.replace('表格','表格，').replace('207','二百零七')+'。'
+ const run=(f:ReturnType<typeof spokenMatrix>,local=device,text=hosted,extra:Partial<WorkRequest>={})=>
+   f.runner.run({text,local,reviewedRow:true,binding:f.runner.current(),...extra},f.abort.signal,vi.fn())
+ const f=spokenMatrix(base,rotated),before=f.snapshot()
+ for(const extra of [{reviewedRow:undefined},{readOnly:true},{local:undefined}]){
+   await expect(run(f,device,hosted,extra)).rejects.toThrow()
+ }
+ for(const other of [device.replace('长桥','兰溪'),device.replace('调拨量','发货量'),device.replace('207','270'),
+      device.replace('改成','改为'),device.replace('那','这'),device.replace(axis,rotated?'行':'列'),'帮我'+device,
+      '同事说'+device,device+'等一下',device+'吗',device+'再改另一个',device.replace('格','')]){
+   await expect(run(f,other),other).rejects.toThrow()
+ }
+ for(const no of ['检查表格','看看表格','先看表格','我在看表格','只看表格','看表','读一下表格','转述他说看表格']){
+   await run(f,device.replace('看表格',no),hosted.replace('看表格',no)).catch(()=>{})
+ }
+ await run(f,device,device).catch(()=>{})
+ expect(f.snapshot()).toEqual(before)
+ await run(f)
+ expect(await f.say('长桥的调拨量是多少')).toContain('207')
+ expect(await f.say('兰溪的调拨量是多少')).toContain('23')
+ expect(await f.say('长桥的发货量是多少')).toContain('31')
+ expect(f.model).not.toHaveBeenCalled()
+ for(const name of ['把长桥','长桥那'+axis,'长桥那'+axis+'的','长桥','看表格把长桥','常桥']){
+   const other=spokenMatrix([...base,[name,37,41]],rotated),saved=other.snapshot()
+   await expect(run(other),name).rejects.toThrow()
+   expect(other.snapshot()).toEqual(saved)
+ }
+})
+
 it('requires an independently corroborated row marker and rejects longer live labels before a scalar edit',async()=>{
  const base=[['地点','耗用量','结余量'],['河西',54,5],['安亭',33,7]]
  const text='请把河西这一行的耗用量改成62。'

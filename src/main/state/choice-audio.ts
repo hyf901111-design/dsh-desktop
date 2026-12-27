@@ -99,7 +99,7 @@ function pendingRole(text: string) {
 // result but never replace either of the two full, local readings.
 export class ChoiceAudio {
   private frames: Uint8Array[] = []
-  private reviewedDevice?: string
+  private rowReading?: {device:string; whole:string}
   private readonly rowTrace = new RowReviewTrace()
   private readonly revisionTrace = new RevisionTrace()
   private readonly pixels=new PixelReview()
@@ -109,7 +109,7 @@ export class ChoiceAudio {
   }
 
   rowConfirmed(device:string,hosted:string) {
-    return !!device && device === this.reviewedDevice && this.rowTrace.compatible(device, hosted) &&
+    return !!device && device === this.rowReading?.device && this.rowTrace.compatible(device, hosted, this.rowReading.whole) &&
       !!reviewedRow(device,hosted)
   }
   private remote = ''
@@ -396,7 +396,7 @@ export class ChoiceAudio {
     // A complete decode can corroborate the boundary after a row
     // name. It cannot nominate a name, number or change of its own.
     if (row && other && !signal.aborted && peer === n && reviewedRow(final,other))
-      this.reviewedDevice = final
+      this.rowReading = {device:final,whole:other}
     return peer !== undefined && peer !== n
   }
 
