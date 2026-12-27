@@ -7,6 +7,34 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('routes a new comparison table in Research without assuming an existing card',()=>{
+ const brief='我想在研究里做一张能看盘的白酒股对比表，贵州茅台、五粮液、山西汾酒、洋河股份、泸州老窖和古井贡酒这六家，开市后请用最新行情。默认按相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。点开一行要能核对最新价、开盘、昨收、最高、最低和报价时间，原始报价也留着。'
+ const requests=[brief,
+  '请在研究应用里帮我建个逐日客流对照表',
+  '麻烦给我做份外币参考价比较表',
+  '帮我做一张追踪开盘后最新价的行情表。',
+  '弄一张可筛选的销售排名表。',
+  '我想在研究中生成一个成交量比较表。']
+ for(const run of [classify,renderer]){
+  for(const text of requests)expect(run(text,'research'),text).toMatchObject({kind:'component',request:text})
+  for(const text of [
+   '我想在研究里做一张能看盘的白酒股对比表吗？',
+   '在研究里做一张白酒股对比表，先别建。',
+   '他说我想在研究里做一张白酒股对比表',
+   '在研究里做一张白酒股对比表，只给操作步骤。',
+   '在研究里做一张白酒股对比表，只要 Excel 文件。',
+   '新建一个智能容器，里面做份白酒对照表',
+   '在研究里做个股票对比表，改的是已有卡片。',
+   '如果给我做个汇率比较表，就能查了吗',
+   '请把“在研究里做一张能看盘的白酒股对比表”翻译成英语。',
+   '怎么在研究里做一张行情表？',
+   '在研究里查看上次生成的对比表。',
+   '在研究里做一张白酒股对比表，取消。',
+   '做一张长三角站点对比表，直接给 Markdown。',
+  ])expect(run(text,'research'),text).toBeNull()
+ }
+})
+
 it('recognizes a comparison requested on a single board with a time window and interactive records',()=>{
  const request='我想在一个看板上比较安徽、江苏、浙江、上海今天的天气，城市就取合肥、南京、杭州和上海。安排外出用，按当地时间看未来24小时的降水概率和温度，标出每个城市最长的降水概率低于30%的连续时间段，点进去能查每小时的原值。明天也要能继续用。'
  const other='帮我在一张研究看板上对照几家银行过去三年的手续费，按年分组，点一行能看到披露日和原值。'

@@ -267,7 +267,7 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
- if(!text||(!allowUnscoped&&!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘))/iu.test(text))||
+ if(!text||(!allowUnscoped&&!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘|(?:对比|比较|对照)表))/iu.test(text))||
     /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
     /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
  if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return

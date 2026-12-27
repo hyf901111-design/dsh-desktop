@@ -427,7 +427,8 @@ it.runIf(quotedBatch)('separates quoted and traded time on a real source batch w
  const offer=q=>pricePlanningOffer(q,reads,original)
  const records=original[0].response.records
  expect(records.length).toBeGreaterThan(1)
- for(const q of [request,request.replace('成交时间','报价时间')]){
+ const alternate='我想在研究里做一张能看盘的白酒股对比表，贵州茅台、五粮液、山西汾酒、洋河股份、泸州老窖和古井贡酒这六家，开市后请用最新行情。默认按相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。点开一行要能核对最新价、开盘、昨收、最高、最低和报价时间，原始报价也留着。'
+ for(const q of [request,request.replace('成交时间','报价时间'),alternate]){
   const missing=q===request
   const discovery=priceDiscoveryContext({},schemas,q)
   expect(discovery.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_create','research_workbench_source_catalog'])
@@ -448,6 +449,8 @@ it.runIf(quotedBatch)('separates quoted and traded time on a real source batch w
  }
  for(const ask of [request.replace('这六家','这五家'),request.replace('交易时段用','只在交易时段用'),
    request.replace('成交时间','成交金额'),request.replace('成交时间','最后一笔成交时间'),request+'另列市值。',
+   alternate.replace('切到','另列'),alternate+'再补成交额。',alternate.replace('开市后请用','只在开市后用'),
+   alternate.replace('这六家','这四家'),alternate.replace('看强弱','看差额'),
    request.replace('能换成','另做一张表'),request.replace('今日开盘价比较','今日开盘价与昨收的差额比较')]){
   const choice=offer(ask)?.suggestion
   expect(choice?.complete||choice?.quoteTimeOnly,ask).toBeFalsy()

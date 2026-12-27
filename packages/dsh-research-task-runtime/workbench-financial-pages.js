@@ -171,6 +171,7 @@ export function coversCurrentPrices(raw,symbols){
  // unresolved company, a sector-wide screen or a schedule restriction
  // outside the direct creation path.
  text=text.replace(/(?:消费|白酒|医药|家电|汽车|科技|新能源|半导体|金融|银行)股(?=(?:研究|观察|盯盘)(?:看板|工作台))/gu,'')
+  .replace(/^(?:我想|我要|希望|请|麻烦)?(?:在研究(?:应用)?[里中内])?(?:给我|帮我)?(?:做|建|创建|生成)一?[个张份](?:能看盘的|盘中|看盘)?(?:股票|个股|A股|(?:消费|白酒|医药|家电|汽车|科技|新能源|半导体|金融|银行)股)(?:对比|比较|对照)表(?=[,。:;])/u,'看板')
   .replace(/(?:动力电池|电池|汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能)产业链(?=(?:跟踪|盯盘)(?:看板|工作台)[,。:;])/gu,'')
   .replace(/休市(?:期间|时)?(?:就|仍|也)?(?:保留|显示)(?:最后一笔|最近一笔|最后一次)报价(?=[。.,;!]|$)/gu,'')
  text=text.replace(/^(跟踪)?打开(?:时|后)?就(?=看)/u,'$1').replace(/今[天日](?=相对|相比)/gu,'')
@@ -186,8 +187,10 @@ export function coversCurrentPrices(raw,symbols){
  // permission to take six arbitrary members of a sector or omit a name.
  text=text.replace(/这([两二三四五六七八九十]|[1-9]\d?)(?:家|只)(?=[,。;]|$)/gu,
   (phrase,n)=>symbols.length===(n==='两'?2:Number(n)||'〇一二三四五六七八九十'.indexOf(n))?'':phrase)
-  .replace(/(^|[,。;])交易时段(?:用|看|显示)最新(?:的)?(?:行情|报价)(?=[,。;]|$)/gu,'$1盘中行情')
-  .replace(/先按(?=(?:最新价|现价)?相对)/gu,'按')
+  .replace(/(^|[,。;])(?:交易时段|开市后)(?:请|需要|要)?(?:用|看|显示)最新(?:的)?(?:行情|报价)(?=[,。;]|$)/gu,'$1盘中行情')
+  .replace(/(?:先|默认)按(?=(?:最新价|现价)?相对)/gu,'按')
+  .replace(/(点开|点击)一行(?=(?:要)?能核对|查看|看)/gu,'$1')
+  .replace(/原始(?:报价|行情)(?:也)?(?:留着|保留)(?=[,。;]|$)/gu,'原表')
   .replace(/(?:保留|附上|带上)?原始(?:报价|行情)(?=[,。;]|$)/gu,'原表')
  // A counted sector heading may describe the supplied list. Only
  // consume it when every named instrument was verified and the count fits.

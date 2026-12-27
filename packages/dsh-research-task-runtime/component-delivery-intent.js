@@ -319,7 +319,12 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
     const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard)&&request.trimStart().startsWith(clause.trimStart())
     const feed=scheduledReading&&/^(?:(?:请|帮我|给我|替我|我想|想|希望|需要|我要|麻烦)\s*)+在研究(?:应用|模式|区|页|看板|工作台)?[里内中上]\s*(?:帮我|给我|替我)?(?:持续|长期|定期)?(?:跟踪|追踪|监测).{2,}/u.test(action.trim())
-    const namesBoardOutput = page || feed || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
+    // On the research surface a counted comparison table is itself a
+    // card. Do not try to inspect a canvas to discover one to edit.
+    const tableCard = researchSetup && request.trimStart().startsWith(clause.trimStart()) &&
+      !/[？?]|吗|呢|假如|如果|引用|转述|说过|(?:只|仅|先)(?:要|给|说|讲|谈|讨论|解释|提供|回复|回答)|取消|先别|先不|暂不|不需要执行|文字答复|文件|markdown|excel|xlsx?/iu.test(request) &&
+      /^(?:(?:请|麻烦|给我|帮我|替我|我想|想|我要|希望|我需要|先)\s*){0,4}(?:在研究(?:区|应用|模式|页|看板|工作台)?[里中内上]\s*)?(?:帮我|给我|替我)?(?:做|弄|建|新建|生成|加|添加|制作|创建)(?:一?[张个份])[^，,。：:\n\t“”「」]{0,52}(?:对比|比较|对照|行情|监测|速查|排名|跟踪|观察|汇总)表(?:吧|即可)?$/u.test(action.trim())
+    const namesBoardOutput = tableCard || page || feed || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
     const placedCollection=collection&&/^(?:(?:请|帮我|我想|想|希望|需要)\s*)+在(?:研究)?(?:看板|工作台|画布)(?:上|里|内|中)(?:读|阅读|跟踪|追踪|关注|浏览|监测)/u.test(action.trim())
@@ -329,7 +334,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
         /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
         trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用|在)\s*)*研究(?:工作台|看板|仪表盘)\s*(?:请)?(?:[上里中内](?:帮我|给我|替我)?|帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
-    const accepted=(create||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const accepted=(create||tableCard||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
       targets.push(readingDesk || feed || setup || page ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))

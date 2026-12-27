@@ -53,7 +53,7 @@ export function orderedPricePages(raw){
 }
 
 const intradayWatch=text=>!closed(text)&&!archived.test(text)&&!declined.test(text)&&parts(text).some(s=>
- /^\s*交易时段(?:用|看|显示)最新(?:的)?(?:行情|报价)\s*$/u.test(s)||/盘中/u.test(text)&&
+ /^\s*(?:交易时段|开市后)(?:请|需要|要)?(?:用|看|显示)最新(?:的)?(?:行情|报价)\s*$/u.test(s)||/盘中/u.test(text)&&
  /^\s*(?:我|能|可以|要|希望)?随时(?:能|可以)?(?:查看|核对|查|看)(?:到)?(?:开盘价|现价|报价|最新价|股价|盘中行情)/u.test(s))
 
 // Scope time per card, before verifying the actual tool, identity and query.
