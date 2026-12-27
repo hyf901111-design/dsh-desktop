@@ -3,6 +3,7 @@
 // Builds a separate native test binary. Its fake authorization/audio hooks are
 // compiled out of the production addon, so this never opens a permission prompt.
 import assert from 'node:assert/strict'
+import { randomInt } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -1889,6 +1890,11 @@ test('keeps slow list destinations together with a following choice using measur
 })
 
 test('uses the speaker’s pace for a short table preface, addressed filter or page transfer', async()=>{
+  const label=['卡片','组件'][randomInt(2)]
+  const edge=['宽度','高度'][randomInt(2)]
+  const other=edge==='宽度'?'高':'宽'
+  const first='把当前'+label+'的'+edge+'改成'+randomInt(200,440)
+  const amount=randomInt(117,286)
   const audio = ms => native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer))
   const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
@@ -1939,6 +1945,24 @@ test('uses the speaker’s pace for a short table preface, addressed filter or p
     ['请从插件中心切去知识库',2800,740,null],
     ['嗯，把分类换成应',1740,565,'用，接着搜财务'],
     ['把分类改成MC',1510,620,'P再搜索工具箱'],
+    [first,4320,840,'，'+other+'设为'+randomInt(201,410)+'像素'],
+    [first,4320,840,null],
+    [first,2410,760,''],
+    [first+'像素',4320,720,''],
+    [first+'，'+other+'设为224',6200,510,''],
+    ['把分类改成M',2180,570,'CP，再搜索会议'],
+    ['你先选分类里面的应',2860,560,'用，然后搜行程'],
+    ['你把状态设成全',1970,580,'部，再找排期'],
+    ['任务类型要全部类',3140,580,'型，状态也选全部'],
+    ['组件任务那个类型，状态',3920,610,'也切到全部'],
+    ['把右侧边栏收集',2580,600,null],
+    ['我看一下表格，把西湖的到货量改成'+amount,3870,560,'，江南的到货量改成'+randomInt(118,243)],
+    ['那对，赶紧把采购量里桥南改成'+amount,4590,560,'，海湾改成150'],
+    ['帮我把销售量这一列离东城改成'+amount,4200,605,'，大港改为226'],
+    ['我看一下表格，把西湖的到货量改成'+amount,3810,690,''],
+    ['我看一下表格，把西湖的到货量改成'+amount+'件',3810,540,''],
+    ['把状态设成全部了',1990,510,''],
+    ['输入把分类改成M',2200,540,''],
     ['类别我想看插件',1750,645,'，检索词换成图片'],
     ['我要看到已完成状态的条',1660,520,'目，再找年报'],
     ['去定时任务里把状态改成已开启',2940,590,'，搜索月末'],
