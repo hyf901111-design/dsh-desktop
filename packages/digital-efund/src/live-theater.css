@@ -13,7 +13,7 @@
 }
 #on-air:not([hidden]) {
   display:flex; top:11px; left:13px; gap:6px; align-items:center;
-  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 310px);
+  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 390px);
 }
 #on-air::before {
   content:''; flex:none; width:7px; height:7px; border-radius:50%;
@@ -60,7 +60,7 @@ body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
 }
 body:has(#cinema:not([hidden]) #lectern-offer:not([hidden])) #scene-floors,
 body:has(#cinema:not([hidden]) #on-air-name:is(:hover,:focus-visible)) #scene-floors { visibility:hidden; }
-@media (max-width:560px) {
+@media (max-width:650px) {
   #theater-live #on-air { top:55px; left:8px; max-width:calc(100% - 16px); gap:4px; padding-left:9px; font-size:12px; }
   #cinema[data-reading] #on-air { top:11px; }
   #cinema:not([data-reading]) #lectern-offer { top:100px; left:8px; }

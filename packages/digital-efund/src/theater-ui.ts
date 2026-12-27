@@ -27,6 +27,8 @@ import {
 } from './theater-plan'
 
 const paths = {
+  lamp: 'M8 15.7C8 13 5 12.3 5 8.5a7 7 0 1 1 14 0c0 3.8-3 4.5-3 7.2v.8H8zM8 18h8v2H8zm1.7 3.5h4.6a2.6 2.6 0 0 1-4.6 0',
+  unlit: 'M3 1.6 22.4 21 21 22.4l-5.9-5.9H8v-.8C8 13 5 12.3 5 8.5q0-.8.2-1.6L1.6 3zM7.5 3.2a7 7 0 0 1 11.5 5.3q0 2.4-2 4.3zM8 18h8v2H8zm1.7 3.5h4.6a2.6 2.6 0 0 1-4.6 0',
   preview: 'M1 12Q5 4 12 4t11 8q-4 8-11 8T1 12zm6.5 0a4.5 4.5 0 1 0 9 0 4.5 4.5 0 0 0-9 0zm2 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0z',
   rack:'M2 5a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v1H5L2 18zm4 5h17l-3 9a2 2 0 0 1-2 1H2z',
   wide: 'M2 4.2a1 1 0 0 1 1.3-1 31 31 0 0 0 17.4 0 1 1 0 0 1 1.3 1v14.5a1 1 0 0 1-1.3 1 31 31 0 0 0-17.4 0 1 1 0 0 1-1.3-1zM4 6v10l5-5.3 3.2 3L16 9l4 4V6A36 36 0 0 1 4 6zm2 2.8a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0z',
@@ -67,6 +69,7 @@ function rootElement() {
       <button id="leave-lectern" hidden></button>
       <span id="lectern-now" aria-current="true" hidden></span>
       <button id="present-media" aria-expanded="false" aria-controls="film-list"></button>
+      <button id="house-light" type="button"></button>
     </nav>
     <section id="seat-map" aria-label="选座" class="cinema-panel" hidden>
       <header><strong>选择座位</strong><span id="seat-preview"></span><button class="dismiss" aria-label="关闭选座">${icon('close')}</button></header>
@@ -164,6 +167,22 @@ export function mountTheater(
 ) {
   const root = rootElement()
   const find = <T extends HTMLElement = HTMLButtonElement>(id: string) => root.querySelector<T>('#' + id)!
+  const lamp = find('house-light')
+  let lastLight: boolean | undefined
+  function syncLamp() {
+    if (lastLight === cinema.dark) return
+    lastLight = cinema.dark
+    const action = lastLight ? '开灯' : '关灯'
+    lamp.title = action
+    lamp.setAttribute('aria-label', action)
+    lamp.setAttribute('aria-pressed', String(lastLight))
+    lamp.innerHTML = icon(lastLight ? 'unlit' : 'lamp') + '<span>' + action + '</span>'
+  }
+  lamp.onclick = () => {
+    cinema.setLightsOff(!cinema.dark)
+    syncLamp()
+    redraw()
+  }
   const chairBtn = find('chairs'),
     leaveBtn = find('leave-lectern'),
     mediaBtn = find('present-media'),
@@ -586,6 +605,7 @@ export function mountTheater(
     selection = -2,
     count = -1
   function sync() {
+    syncLamp()
     live?.sync()
     consolePad.sync()
     const { video, files, selected, muted, loaded } = player
@@ -792,6 +812,7 @@ export function mountTheater(
   )
   function step() {
     if (!active) return
+    syncLamp()
     if (staff.life !== life) {
       const previous = life
       life = staff.life
@@ -837,6 +858,7 @@ export function mountTheater(
     step,
     follow,
     suspend() {
+      cinema.setLightsOff()
       program.reset()
       live?.reset()
       if (approaching || consolePad.active || pending) overview()
@@ -852,6 +874,7 @@ export function mountTheater(
       root.hidden = !visible
       life = staff.life
       if (!visible) {
+        cinema.setLightsOff()
         program.reset()
         live?.reset()
         lowerDesk()

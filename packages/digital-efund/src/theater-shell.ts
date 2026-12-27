@@ -79,7 +79,7 @@ export function windowView() {
       material.map = textures[night ? 1 : 0]
     },
     dim(darkness: number) {
-      material.color.setScalar(0.88 - darkness * 0.73)
+      material.color.setScalar(0.88 - darkness * 0.85)
     },
     dispose() {
       material.map = null

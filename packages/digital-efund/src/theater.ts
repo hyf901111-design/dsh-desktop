@@ -17,6 +17,7 @@ type PavilionLights = {
   outside: ReturnType<typeof windowView>
 }
 function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline, outside }: PavilionLights) {
+  const spill = surfaces.halo.opacity
   const ambient = new T.HemisphereLight(0xfff7ea, 0xafa6a2, 1.27)
   const key = new T.DirectionalLight(0xfff5e7, 1.213)
   key.position.set(3, 23, 7)
@@ -29,7 +30,7 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline
   const reflection = new T.DirectionalLight(0xc9deff, 1.14)
   reflection.position.set(-2.34, 6, -9.2)
   scene.add(ambient, key, reflection)
-  const background = new T.Color()
+  const background = new T.Color(), daylightTone = new T.Color(), glassTint = new T.Color()
   scene.background = background
   const podium = new T.PointLight(0xffe6ce, 6.6, 4.5)
   podium.position.set(lectern.x + 0.62, lectern.y + 2.88, lectern.z + 0.72)
@@ -42,47 +43,60 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline
       wallLights.push(light)
       scene.add(light)
     }
+  const foyerLights: T.PointLight[] = []
   for (const z of [6.72, -4.992]) {
     const light = new T.PointLight(0xffe9d0, 14.7, 7.96)
     light.position.set(8.413, z > 0 ? 5.441 : 3.861, z)
+    foyerLights.push(light)
     scene.add(light)
   }
   const sunset = new T.Color(2.67, 1.17, 0.44)
   const nightGlass = new T.Color(0xffcb84)
   const glassTone = new T.Color()
-  let ambientPower = 1,
+  let ambientPower = 1, stripPower = 1,
     darkness = 0,
     inside = 0
   function light(date: Date, eye = 0, scheme?: 'dark' | 'light') {
     const k = daylight(date, scheme)
-    background.copy(k.background)
-    curtain.color.setRGB(0.86, 1.11, 1.17).lerp(sunset, k.night)
+    daylightTone.copy(k.background)
+    glassTint.setRGB(0.86, 1.11, 1.17).lerp(sunset, k.night)
     glassTone.setHex(0xa4c0d4).lerp(nightGlass, k.night)
     curtain.opacity = 0.825 - eye * 0.638
     outside.theme(k.night >= 0.5)
     ambientPower = 1 - k.night * 0.336
     inside = eye
-    surfaces.light.color.setScalar(0.876 + k.night * 0.186)
-    outline.color.copy(surfaces.light.color)
+    stripPower = 0.876 + k.night * 0.186
     return k.night >= 0.5
   }
-  function update(showing: boolean, dt: number, speaking: number) {
-    darkness = T.MathUtils.damp(darkness, showing ? 1 : 0, 3.8, dt)
-    // Keep the audience readable from behind the lectern. Use the existing
-    // stage fill so watching from a seat retains the darker projection look.
-    const dim = darkness * (1 - 0.48 * speaking)
+  function update(off: boolean, dt: number, speaking: number) {
+    darkness = T.MathUtils.damp(darkness, off ? 1 : 0, 4.6, Math.max(0,dt))
+    // Dim physical fixtures, not the image. Keep a little reflected light
+    // on the steps and the presenter. The projection has its own shader.
+    const dim = darkness * (1 - 0.13 * speaking)
     outside.dim(darkness)
-    sky.color.copy(glassTone).multiplyScalar(1.18 - darkness)
-    const amount = ambientPower * (1 - 0.715 * dim)
+    background.copy(daylightTone).multiplyScalar(1 - darkness * 0.989)
+    curtain.color.copy(glassTint).multiplyScalar(1 - darkness * 0.974)
+    sky.color.copy(glassTone).multiplyScalar(1.18 - darkness * 1.15)
+    surfaces.light.color.setScalar(stripPower * (1 - dim * 0.939))
+    surfaces.halo.opacity = spill * (1 - 0.957 * darkness)
+    outline.color.setScalar(stripPower * (1 - darkness * 0.987))
+    const amount = ambientPower * (1 - 0.936 * dim)
     ambient.intensity = T.MathUtils.lerp(1.514, 1.129, inside) * amount
     key.intensity = T.MathUtils.lerp(1.804, 0.48, inside) * amount
-    reflection.intensity = T.MathUtils.lerp(0.548 + darkness * 0.129 + inside * 0.196, 1.13, speaking)
-    for (const light of wallLights) light.intensity = T.MathUtils.lerp(9.7, 11.39, inside) * (1 - dim * 0.873)
+    reflection.intensity = T.MathUtils.lerp(0.548 + inside * 0.196, 1.13, speaking) * (1 - 0.85 * dim)
+    podium.intensity = 6.6 * (1 - 0.91 * dim)
+    for (const light of wallLights) light.intensity = T.MathUtils.lerp(9.7, 11.39, inside) * (1 - dim * 0.991)
+    for (const light of foyerLights) light.intensity = 14.7 * (1 - darkness * 0.982)
   }
-  return { light, update }
+  return { light, update, get darkness() { return darkness } }
 }
 
-export function buildTheater(surfaces: Surfaces) {
+export function buildTheater(shared: Surfaces) {
+  // The other three cached rooms reuse the atlas. Dimming the theater must
+  // never leave their task lamps or contact lights turned down.
+  const surfaces: Surfaces = Object.assign(Object.create(shared), {
+    light: shared.light.clone(), halo: shared.halo.clone(),
+  })
   const scene = new T.Scene()
   scene.name = '方达剧院'
   const art = theaterArt()
@@ -178,7 +192,13 @@ export function buildTheater(surfaces: Surfaces) {
   marker.visible = false
   const lights = houseLights(scene, surfaces, { curtain, sky, outline, outside })
   let showing = false
+  // A viewer can override the automatic dimmer for this visit. A slide
+  // change, seat change or a remote presentation must not undo their choice.
+  let lightsOff: boolean | undefined
   const cinema = {
+    get dark() { return lightsOff ?? showing },
+    get darkness() { return lights.darkness },
+    setLightsOff(value?: boolean) { lightsOff = value },
     marquee,
     standby: standby.image as HTMLCanvasElement,
     project(texture?: T.Texture, ratio = 16 / 9) {
@@ -198,6 +218,8 @@ export function buildTheater(surfaces: Surfaces) {
       marker.rotation.y = seat.yaw - PI
     },
     release() {
+      surfaces.light.dispose()
+      surfaces.halo.dispose()
       outside.dispose()
       standby.dispose()
       feature.geometry.dispose()
@@ -235,7 +257,7 @@ export function buildTheater(surfaces: Surfaces) {
       // Restore the real glass plane continuously as the camera moves in.
       stand.scale.y = T.MathUtils.lerp(0.75, 1, speaking)
       stand.position.y = lectern.y * (1 - stand.scale.y)
-      lights.update(showing, Math.min(0.13, time - previous), speaking)
+      lights.update(cinema.dark, Math.min(0.13, time - previous), speaking)
       previous = time
     },
   }
