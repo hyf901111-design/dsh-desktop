@@ -861,6 +861,15 @@ ${WORKBENCH_TIMELINE_CSS}
 ${CALENDAR_PRESENTATION_CSS}
 ${WORKBENCH_TABLE_COLUMNS_CSS}
 ${WORKBENCH_MODE_CSS}
+/* Existing price renderers read the document palette from both canvas
+   and SVG. Keep market direction local to the quote frame. Business
+   indicators and arbitrary positive/negative metrics keep their colors. */
+:root:has(>body:is([data-sherlock-market="candlestick"],[data-sherlock-market="price-performance"],
+ [data-sherlock-market="charting"],[data-sherlock-market="price-volume"],[data-sherlock-market="ticker-information"],
+ [data-sherlock-market="breadth"],[data-sherlock-market="heatmap"])){
+ --sherlock-market-positive:var(--sherlock-price-up)!important;
+ --sherlock-market-negative:var(--sherlock-price-down)!important
+}
 body .terminal-table-toolbar{display:flex!important;align-items:center!important;gap:12px!important;margin-bottom:6px!important}body .terminal-table-toolbar input{flex:1 1 160px!important;min-width:80px!important}body .terminal-table-toolbar [data-market-count]{flex:none!important;white-space:nowrap!important}
 ${OPEN_TERMINAL_LAYOUT_CSS}
 /* Period buttons stay a single right-hand group. Let their whole

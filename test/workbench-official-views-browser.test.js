@@ -909,6 +909,98 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }finally{await page.close()}
   },30000)
 
+  // Use a complete, sourced price history for all three renderers. The
+  // candle compares the current open and close. The daily figure instead
+  // compares adjacent closes, including across market holidays.
+  it.runIf(process.env.EWORK_VERIFY_PRICE_SERIES)('keeps actual price candles, volume and prior close distinct from business status colors',async()=>{
+    const actual=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PRICE_SERIES,'utf8'))
+    const {version,type,title,asOf,sources,variant,...series}=actual
+    expect(variant).toBe('price-performance')
+    expect(sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {candles}=series
+    expect(candles.some(c=>c.close>c.open)).toBe(true)
+    expect(candles.some(c=>c.close<c.open)).toBe(true)
+    const common={version,type,title,asOf,sources}
+    for(const data of [
+      actual,
+      {...common,variant:'candlestick',candles},
+      {...common,variant:'charting',datasets:[{...series,id:series.symbol}],indicators:[],initialRange:'all'},
+    ]){
+      const saved=process.env.EWORK_VERIFY_SAVED_PRICE_DIR
+      const output=saved?readFileSync(saved+'/'+data.variant+'-0.json','utf8'):acceptArtifactOutput(JSON.stringify(data))
+      if(saved){
+        const original=JSON.parse(output)
+        const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+        const html=refineStoredTemplateHtml(original.html)
+        expect(refineStoredTemplateHtml(html)).toBe(html)
+        expect(readTemplateModel({...original,html}).data).toEqual(data)
+      }
+      await verify({data,output},async(f,source,width,page)=>{
+        const chart=f.locator(source.variant==='charting'?'[data-technical-plot]':'canvas').first()
+        await chart.waitFor()
+        const palette=await chart.evaluate(async node=>{
+          await document.fonts.ready
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const root=getComputedStyle(document.documentElement)
+          const read=s=>root.getPropertyValue('--sherlock-'+s).trim()
+          return ['price-up','price-down','muted','market-positive','market-negative'].map(read)
+        })
+        const [up,down,flat]=palette
+        expect(palette.slice(3),source.variant+' '+width).toEqual([up,down])
+        expect(parseInt(up.slice(1,3),16)).toBeGreaterThan(parseInt(up.slice(3,5),16))
+        expect(parseInt(down.slice(1,3),16)).toBeLessThan(parseInt(down.slice(3,5),16))
+        if(source.variant==='charting'){
+          const volumes=await chart.locator('rect[width="4"][fill]').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).fill))
+          const wicks=await chart.locator('line[stroke][stroke-width="1"]').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).stroke))
+          const rgb=key=>'rgb('+key.slice(1).match(/../gu).map(x=>parseInt(x,16)).join(', ')+')'
+          const direction=c=>rgb(c.close===c.open?flat:c.close>c.open?up:down)
+          expect(wicks).toEqual(candles.map(direction))
+          expect(volumes).toEqual(candles.filter(c=>c.volume!==null).map(direction))
+          return
+        }
+        const painted=await chart.evaluate((el,keys)=>{
+          const ctx=el.getContext('2d'),pixels=ctx.getImageData(0,0,el.width,el.height).data
+          const hits=keys.map(()=>0)
+          const rgb=keys.map(key=>parseInt(key.slice(1),16))
+          for(let i=0;i<pixels.length;i+=4){
+            const at=rgb.indexOf((pixels[i]<<16)+(pixels[i+1]<<8)+pixels[i+2])
+            if(at>=0&&pixels[i+3]>0)hits[at]++
+          }
+          return hits
+        },[up,down])
+        expect(painted.every(n=>n>0),source.variant+' '+width).toBe(true)
+        if(source.variant!=='price-performance')return
+        const change=f.locator('[data-price-change]')
+        const check=async index=>{
+          const last=candles[index],prior=candles[index-1]
+          const delta=(last.close-prior.close)/prior.close*100
+          expect(await change.getAttribute('data-move')).toBe(delta>0?'up':delta<0?'down':'same')
+          expect(await change.innerText()).toContain((delta>0?'+':'')+delta.toFixed(2)+'%')
+          expect(await change.getAttribute('aria-label')).toContain(prior.date)
+          expect(await change.evaluate(el=>getComputedStyle(el,'::before').content)).toContain('较前收')
+        }
+        await chart.press('End')
+        await check(candles.length-1)
+        await chart.press('ArrowLeft')
+        await check(candles.length-2)
+        // A longer close or an OpenTerminal font must not push the
+        // daily change onto a third line or detach the date picker.
+        await page.setViewportSize({width:198,height:448})
+        await expect.poll(()=>change.evaluate(el=>{
+          const q=selector=>document.querySelector(selector).getBoundingClientRect()
+          const price=q('[data-price-close]'),delta=el.getBoundingClientRect()
+          const views=q('[data-price-views]'),range=q('[data-price-dates]')
+          return innerWidth<=198&&views.right<=range.left&&range.top<views.bottom&&
+            delta.top<price.bottom&&price.top<delta.bottom&&delta.left>=price.right&&
+            delta.right<=innerWidth&&range.right<=innerWidth
+        })).toBe(true)
+        await chart.press('Home')
+        expect(await change.innerText()).toBe('')
+        expect(await change.evaluate(el=>getComputedStyle(el,'::before').content)).not.toContain('较前收')
+      })
+    }
+  },40000)
+
   // Exercise the exact provider receipts through the host preview. Retain
   // both the date window and axis limits until the user picks a new range.
   for(const [profile,source,params,layoutProfile] of [
