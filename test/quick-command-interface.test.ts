@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { batchCandidate } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
@@ -133,6 +134,53 @@ it('distinguishes a public option request from actions on tasks and plugins',asy
     await run('切换到知识库后，能顺便给我选上经验记忆吗？','切换到知识库后能顺便给我选上经验记忆吗')
     expect((await get({})).selected?.library).toBe('memory')
   }finally{await page.close()}
+})
+
+it('binds both spoken edits when a selector is followed by a list keyword assignment',async()=>{
+  for(const surface of ['plugin','scheduled']){
+    const {page,run,get,navigate}=await fixture(surface)
+    try{
+      const plugin=surface==='plugin'
+      const query=['季度纪要','周末排期','合同台账','会场安排'][randomInt(4)]!
+      const label=plugin?'技能':'已暂停'
+      const other=plugin?'应用':'已开启'
+      const first=plugin?'在分类里选'+label:'在状态里选'+label
+      const full=first+'，然后把检索词改成'+query+'。'
+      const literal=full.replace(/[，。]/gu,'')
+      expect(batchCandidate(full,plugin?'integrations':'scheduled')).toBe(true)
+      const old=await get({})
+      for(const peer of [first,literal.replace(query,''),literal.replace(query,'明日晨报'),
+          literal.replace(label,other),literal.replace('检索词','文件名'),literal.replace('改成','不要改成'),
+          literal+'再打开第一条',literal+'算了','别'+literal,literal.replace(query,query.slice(0,2)+' '+query.slice(2))]){
+        await run(full,peer).catch(()=>{})
+        await run(peer,full).catch(()=>{})
+        const after=await get({})
+        expect(after.selected,peer).toEqual(old.selected)
+        expect(after.facts,peer).toEqual(old.facts)
+      }
+      for(const tail of ['',query+'再删除',query+'先不改了',query+'这次不改',query+'先放着']){
+        await run(first+'，然后把检索词改成'+tail).catch(()=>{})
+        expect((await get({})).selected).toEqual(old.selected)
+      }
+      expect(navigate).not.toHaveBeenCalled()
+      await run(full,literal)
+      const active=await get({})
+      expect(plugin?active.selected?.category:active.selected?.status).toBe(plugin?'skills':'paused')
+      expect((await get({token:active.token,matchSearch:query})).searchMatches).toBe(true)
+      const next='你把'+(plugin?'分类':'任务状态')+'改成'+other+'，再把列表搜索词改成周一汇总吧'
+      await run(next,next.replace('，',''))
+      const changed=await get({})
+      expect(plugin?changed.selected?.category:changed.selected?.status).toBe(plugin?'apps':'enabled')
+      expect((await get({token:changed.token,matchSearch:'周一汇总'})).searchMatches).toBe(true)
+      if(plugin){
+        const phrase='哎，赶紧在分类里挑技能，然后把列表搜索改成年度预算。'
+        await run(phrase,phrase.replace(/[，。]/gu,''))
+        const final=await get({})
+        expect(final.selected?.category).toBe('skills')
+        expect((await get({token:final.token,matchSearch:'年度预算'})).searchMatches).toBe(true)
+      }
+    }finally{await page.close()}
+  }
 })
 
 it('requires an identical selector and keyword after a conversational address',async()=>{
