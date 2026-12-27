@@ -2132,7 +2132,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(data.sources.some(s=>['gu.qq.com','qt.gtimg.cn'].includes(new URL(s.url).hostname))).toBe(true)
       const time=data.columns.findIndex(k=>/报价|行情时间/u.test(k))
       expect(time).toBeGreaterThan(1)
-      await verify({data,output:JSON.stringify(artifact)},async(f,_model,width)=>{
+      // Render the original, verified table with the current comparison reader.
+      const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),readTemplateModel(artifact).reading)
+      expect(readTemplateModel(JSON.parse(output)).data).toEqual(data)
+      await verify({data,output},async(f,_model,width)=>{
         const host=f.locator('[data-reading-composition]')
         const rows=host.locator('button.row')
         if(!await rows.count())await host.locator('button').filter({hasText:/^排名$/u}).click()
@@ -2169,7 +2173,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             clipped:cells.some(c=>c.scrollWidth>c.clientWidth+1),
             unbalanced:[...el.querySelectorAll('.quote-facts')].some(g=>{
               const ys=[...g.querySelectorAll('dd')].map(dd=>dd.getBoundingClientRect().top)
-              return ys.length===3&&new Set(ys).size===2
+              return ys.length>=3&&new Set(ys).size!==1
             }),
             rules:[...el.querySelectorAll('.quote-facts,.quote-meta')].map(c=>getComputedStyle(c).borderTopWidth)}
         })
