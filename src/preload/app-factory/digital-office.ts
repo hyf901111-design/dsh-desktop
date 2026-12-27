@@ -1,5 +1,5 @@
 import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
-import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
+import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
@@ -567,14 +567,30 @@ export function mountDigitalOffice(
     [data-office-direct] > :is(iframe[data-digital-office],.im-office-composer),
     [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat) {display:none!important}
   `
-  function publishHistory() {
+  function publishTranscript() {
     const lobby = !entered && !!settings?.direct
     panel?.toggleAttribute('data-office-lobby', lobby)
     if (active() && right?.ready) {
       // Do not expose the preloaded or last visited room in the lobby.
       const visible = entered && lastSnapshot?.venue === entered
-      right.port.postMessage({ history:visible ? history : { lines:[] }, revision, lobby })
+      const transcript = visible ? history : { lines: [] }
+      let welcome: ChatWelcome | undefined
+      if (!transcript.lines.length) {
+        const agents = (lastSnapshot?.agents ?? []) as Identity[]
+        const self = agents.find(person => person.mine)
+        const roster = visible || (lobby && lastSnapshot?.venue === 'office') ? agents : lobby ? visitors : []
+        const peers = roster.filter(person => !person.mine && person.id !== self?.id)
+        const people = self && (visible || lobby) ? [self, ...peers] : peers
+        welcome = {
+          mode: lobby ? 'map' : visible && self ? 'room' : 'preview',
+          faces: people.slice(0, 3).map(({ id, character, appearance }) => ({ id, character, appearance })),
+        }
+      }
+      right.port.postMessage({ history: transcript, revision, welcome })
     }
+  }
+  function publishHistory() {
+    publishTranscript()
     renderComposer()
   }
   function renderComposer() {
@@ -898,8 +914,10 @@ export function mountDigitalOffice(
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'community' && available() && result.status === 200 &&
-          'visitors' in result.body && Array.isArray(result.body.visitors))
+          'visitors' in result.body && Array.isArray(result.body.visitors)) {
         visitors = result.body.visitors
+        publishTranscript()
+      }
       if (!disposed) {
         const reply = available() ? result : closed
         const bytes = 'bytes' in reply.body && reply.body.bytes
@@ -936,8 +954,8 @@ export function mountDigitalOffice(
         status = undefined
         history = { lines: [] }
         sessions.clear()
-        publishHistory()
         bindSettings()
+        publishHistory()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted, hasLegacy:_, ...snapshot} = result.body
@@ -964,9 +982,9 @@ export function mountDigitalOffice(
           const self = (result.body.agents as Identity[]).find(agent => agent.mine === true)
           const cached = history.self?.id === result.body.selfId ? history.self : undefined
           history = chatHistory(Array.isArray(result.body.jobs) ? result.body.jobs : [], self ?? cached)
-          publishHistory()
           bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
             typeof self?.id === 'string' ? self.id : undefined)
+          publishHistory()
           if (entered === result.body.venue) voice.update(result.body,posted,{attached,continued})
         }
       }

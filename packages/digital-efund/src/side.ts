@@ -1,9 +1,34 @@
 import { timeline } from './chat-timeline'
 import { esc } from './collaboration'
-import type { ChatHistory } from './chat-history'
+import type { ChatHistory, ChatWelcome } from './chat-history'
+import { standIns } from './identity'
+import { portrait } from './portraits'
 
 const feed = document.getElementById('room-feed')!
 const empty = document.getElementById('empty')!
+const faces = empty.querySelector('.team-faces')!
+const heading = empty.querySelector('strong')!
+const hint = empty.querySelector('span')!
+const prompts = {
+  map: ['想和谁聊聊？', '点击地图上的分身开始对话'],
+  room: ['想让大家一起做什么？', '直接发消息，或用 @ 指定分身'],
+  preview: ['场景对话', '大家的消息会显示在这里'],
+} as const
+let previousFaces = ''
+
+function welcome({ mode, faces: [center, left, right] }: ChatWelcome) {
+  const [title, subtitle] = prompts[mode]
+  if (heading.textContent !== title) heading.textContent = title
+  if (hint.textContent !== subtitle) hint.textContent = subtitle
+  // Local illustrations fill gaps in the artwork only. They are never
+  // members, clickable contacts or candidates for an @ mention.
+  const artwork = [left ?? standIns[3]!, center ?? standIns[0]!, right ?? standIns[1]!]
+  const key = JSON.stringify(artwork)
+  if (previousFaces !== key) {
+    previousFaces = key
+    faces.innerHTML = artwork.map(portrait).join('')
+  }
+}
 const rows = new Map<string, { node: HTMLElement; html: string }>()
 let follow = true
 let revision = -1
@@ -56,9 +81,8 @@ function render({ self, lines }: ChatHistory, next: number) {
 }
 
 window.addEventListener('odyssey:office-history', event => {
-  const data = (event as CustomEvent<{ history: ChatHistory; revision: number; lobby?: boolean }>).detail
+  const data = (event as CustomEvent<{ history: ChatHistory; revision: number; welcome?: ChatWelcome }>).detail
   if (data.revision < revision) return
-  const hint = data.lobby ? '点击地图上的分身开始对话' : '暂无聊天记录'
-  if (empty.textContent !== hint) empty.textContent = hint
+  if (data.welcome && !data.history.lines.length) welcome(data.welcome)
   render(data.history, data.revision)
 })

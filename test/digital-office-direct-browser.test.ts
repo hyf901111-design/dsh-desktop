@@ -173,12 +173,31 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
       const button = document.createElement('button')
       button.dataset.odysseyPanelEntry = 'right'
       button.setAttribute('aria-expanded', 'false')
+      document.querySelector<HTMLElement>('[data-research-conversation-panel]')!.dataset.researchActive = 'true'
       document.body.append(button)
       button.click()
       button.remove()
     })
     await restorePanel()
     expect(await sidebar.isVisible()).toBe(true)
+    const side = page.frameLocator('iframe[data-digital-office=conversation]')
+    const welcome = side.locator('#empty')
+    await welcome.getByText('点击地图上的分身开始对话', { exact: true }).waitFor()
+    expect(await welcome.locator('strong').innerText()).toBe('想和谁聊聊？')
+    const faces = welcome.locator('.team-faces svg[data-figure]')
+    await expect.poll(() => faces.evaluateAll((nodes: SVGElement[]) =>
+      nodes.filter(node => getComputedStyle(node).backgroundImage !== 'none').length)).toBe(3)
+    expect(await faces.evaluateAll((nodes: SVGElement[]) => {
+      const centers = nodes.map(node => {
+        const rect = node.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      })
+      return Math.max(...centers) - Math.min(...centers) < 1 && nodes.every(node => {
+        const style = getComputedStyle(node)
+        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px'
+      })
+    })).toBe(true)
+    await capture('map-welcome')
     await page.evaluate(() => {
       document.getElementById('odyssey-right-workspace-panel')!.hidden = true
       document.body.dataset.odysseyGlobalRightOpen = 'false'
