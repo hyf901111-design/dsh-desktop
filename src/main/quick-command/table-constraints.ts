@@ -202,8 +202,12 @@ export function spokenHeader(words:string) {
   // consume the 我 of 帮我看看, or infer a rename from the aside alone.
   const aside=/^我看看(?:这张?|这个)?表格?呢?,?/u.exec(body)?.[0]??''
   if (aside && /请|麻烦|帮|给|替/u.test(lead)) return
+  // An explicit “看着这张表，把…” can locate a rename. Do not
+  // swallow the listener's instruction to inspect (帮我看着…).
+  const scope=!lead && /^看着(?:这张?|这个)表格?,?[把将]/u.exec(body)
   const edit=aside
     ? aside+(/^[把将]/u.exec(body.slice(aside.length))?.[0]??'')
+    : scope ? scope[0]
     : /^((?:我(?:正在|正)?看(?:着|一下|下)(?:这张?|这个)?表格?呢?,?)?[把将](?:(?:当前|这张?|这个)?表格?[里中]的?)?|(?:改|修改|换)(?:一下|下)(?:这张?)?表格?[里中]的?)/u.exec(body)?.[0]??''
   const request=body.slice(edit.length)
   const urgent=/,?((?:现在|马上|立刻)(?:就)?(?:做|执行))[!。]?$/u.exec(request)

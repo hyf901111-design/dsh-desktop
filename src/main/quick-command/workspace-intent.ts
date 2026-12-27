@@ -17,7 +17,7 @@ import { slideControl, slideRequest, sameSection, literalFence } from './slide-r
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { addressedAccountingMetric, signedAdjustment, directSign, reviewBatchDigits, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
+import { addressedAccountingMetric, courtesyTitle, signedAdjustment, directSign, reviewBatchDigits, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -168,13 +168,19 @@ export function inquiryOnly(request:WorkRequest) {
   // A separate spoken aside can introduce a complete header rename.
   // Require a pause before 把/将 in at least one reading. Strip it only
   // for the question check, never for the live name/boundary resolver.
-  const titleAside=/^看(?:看|下|一下)?(?:这张?|这个)表格?([，,]?)(?=[把将])/u
+  const titleAside=/^看(?:着|看|下|一下)?(?:这张?|这个)表格?([，,]?)(?=[把将])/u
   let renameAside=false
   if(request.binding?.mode==='spreadsheet' && request.local && titleAside.test(request.text) &&
      !request.readOnly && !request.opening && !request.following &&
      [request.text,request.local].some(t=>titleAside.exec(t)?.[1])){
-    const a=tableRequest(request.text)
-    renameAside=a?.kind==='label' && !!a.qualifier && isDeepStrictEqual(a,tableRequest(request.local))
+    const a=tableRequest(request.text), b=tableRequest(request.local)
+    if (request.text.startsWith('看着') && titleAside.test(request.local)) {
+      const primary=a ?? courtesyTitle(request.text,b)
+      const peer=b ?? courtesyTitle(request.local,a)
+      renameAside=primary?.kind==='label' &&
+        /^看着(?:这张?|这个)表格?[把将](?:[行列]名|表头)$/u.test(primary.prefix??'') &&
+        !primary.qualifier && isDeepStrictEqual(primary,peer)
+    } else renameAside=a?.kind==='label' && !!a.qualifier && isDeepStrictEqual(a,b)
   }
   // Keep inspection read-only unless both readings contain the same
   // explicit table preface, 把/将, two live coordinates, operation and

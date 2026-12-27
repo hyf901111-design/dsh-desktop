@@ -8024,6 +8024,43 @@ it('keeps proposals, conflicting labels and unqualified column changes out of th
   }
 })
 
+it('keeps an explicit table scope and both literal names when the spoken column role disagrees',async()=>{
+  const matrix=[['站点','出库量','订单数'],['南区',34,89],['西区',21,48]]
+  for(const [plain,other] of [
+    ['看着这表把列名出库量改成总出库量吧','看着这表，把列明出库量改成总出库量吧。'],
+    ['看着这张表格，将列名订单数换成当天订单数','看着这张表格将列明订单数换成当天订单数'],
+    ['我看着这个表，把列名出库量改为总出库量','我看着这个表把列明出库量改为总出库量']
+  ] as const){
+    for(const [a,b] of [[plain,other],[other,plain],[plain.replace(/^看着这表把/u,'看着这表，把'),plain]] as const){
+      const f=spokenMatrix(matrix),before=f.snapshot()
+      await f.say(a,b)
+      const names=plain.includes('出库量')?['站点','总出库量','订单数']:['站点','出库量','当天订单数']
+      expect(f.cells('A1:C3')).toEqual([names,...matrix.slice(1)].map(row=>row.map(value=>expect.objectContaining({value}))))
+      expect(f.snapshot().revision).toBe(before.revision+1)
+      expect(f.model).not.toHaveBeenCalled()
+    }
+  }
+  const a='看着这表，把列名出库量改成总出库量吧',b=a.replace('列名','列明')
+  const noPause=a.replace('，','')
+  for(const [x,y] of [
+    [b,b],[noPause,noPause],[noPause,b.replace('，','')],[a,b.slice(1)],[a,b.slice(0,-1)],[a,b+'吗'],[a,b+'等会先别动'],
+    [a,b.replace('把','别把')],[a,b.replace('列明','行名')],[a,b.replace('列明','列民')],
+    [a,b.replace('出库量','订单数')],[a,b.replace('总出','总，出')],[a,b.replace('总出','当日出')],
+    [a,b.replace('改成','换成')],[a,b.replace('这表','这张表')],['帮我'+a,'帮我'+a],
+    [a.replace('看着','看下'),b.replace('看着','看下')],
+    [a.replace('列名出库量','出库量这一列'),a.replace('列名出库量','出库量这一列')]
+  ] as const){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(x,y),x+' / '+y).rejects.toThrow()
+    expect(f.snapshot(),x+' / '+y).toEqual(before)
+  }
+  for(const name of ['明出库量','列名出库量','把列明出库量','总出库量','列铭出库量']){
+    const f=spokenMatrix([['站点','出库量',name],...matrix.slice(1)]),before=f.snapshot()
+    await expect(f.say(a,b),name).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
 it('confirms only a spoken column marker between the table and two exact literal names',async()=>{
   const matrix=[['门店','库存','出库量'],['南河',37,19],['金水',18,11]]
   const request='把表格里列名库存改成目标库存'
