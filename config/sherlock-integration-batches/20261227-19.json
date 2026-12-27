@@ -11,61 +11,65 @@
         "schemaVersion": 1,
         "featureName": "易方达小镇地图与场景交互、空会话回收、方达剧院看板投映与主持人观众名单",
         "branch": "codex/feat/theater-twin-20261227",
-        "baseCommit": "007f198348bfcbf0d278104e03b812ff9c3729ed",
-        "tipCommit": "32a04cc4ed5f5b1e749916192d9b215a113a12b7",
+        "baseCommit": "32a04cc4ed5f5b1e749916192d9b215a113a12b7",
+        "tipCommit": "9396af6b7541f1d15eb13cb802a15958f104b121",
         "commits": [
           {
-            "commit": "32a04cc4ed5f5b1e749916192d9b215a113a12b7",
+            "commit": "9396af6b7541f1d15eb13cb802a15958f104b121",
             "parents": [
-              "007f198348bfcbf0d278104e03b812ff9c3729ed"
+              "32a04cc4ed5f5b1e749916192d9b215a113a12b7"
             ],
-            "subject": "采用蓝猩猩原模型重塑猿力浇灌，恢复双臂比例并隐藏出水口"
+            "subject": "修复方达剧院演讲台和放大视图中的看板点击、下拉选择与悬停，保留本次放映的视图"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-dark.webp"
+            "path": "packages/digital-efund/src/presenter-console.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-light.webp"
+            "path": "packages/digital-efund/src/projected-board.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
+            "path": "packages/digital-efund/src/projection-desk.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
+            "path": "packages/digital-efund/src/projection-link.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-heights.png"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/assets/yuanli-stone.json"
+            "path": "packages/digital-efund/src/projection.css"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/fountain-mascot.ts"
+            "path": "packages/dsh-research-task-runtime/html-artifact.js"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/fountain.ts"
+            "path": "scripts/build-theater-board.mjs"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/town-fountain.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/prepare-yuanli.py"
+            "path": "scripts/lib/theater-board.jsx"
           },
           {
             "status": "M",
-            "path": "test/digital-office-camera.test.js"
+            "path": "src/main/theater-board-window.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-components-browser.test.js"
           }
         ],
         "checks": [
@@ -77,8 +81,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端和小镇类型检查通过",
-            "verifiedCommit": "32a04cc4ed5f5b1e749916192d9b215a113a12b7",
-            "completedAt": "2026-12-27T19:28:05.340Z",
+            "verifiedCommit": "9396af6b7541f1d15eb13cb802a15958f104b121",
+            "completedAt": "2026-12-27T20:02:56.676Z",
             "timeoutMs": 240000
           },
           {
@@ -108,19 +112,19 @@
             ],
             "outcome": "passed",
             "summary": "小镇、侧栏、欢迎导览、会话与剧院 187 项聚焦检查通过",
-            "verifiedCommit": "32a04cc4ed5f5b1e749916192d9b215a113a12b7",
-            "completedAt": "2026-12-27T19:28:05.340Z",
+            "verifiedCommit": "9396af6b7541f1d15eb13cb802a15958f104b121",
+            "completedAt": "2026-12-27T20:02:56.676Z",
             "timeoutMs": 230000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "八种窗口尺寸核验透明加载标志宽高减半。核对猿力浇灌悬停名称、旋转、日夜视图、出水口与水流和水池落点。实测地图收起右栏、从街道和办公室点击同事分身打开对应私聊、返回时的面板状态与草稿隔离。核对日夜屋顶、开盖、入场、主持和入座，以及欢迎动画、公告屏近景退出、喷泉近景与日程屏。双端验证研究组件投映、滚动、观众名单与同步。"
+          "summary": "八种窗口尺寸核验透明加载标志宽高减半。核对猿力浇灌悬停名称、旋转、日夜视图、出水口与水流和水池落点。实测地图收起右栏、从街道和办公室点击同事分身打开对应私聊、返回时的面板状态与草稿隔离。核对日夜屋顶、开盖、入场、主持和入座，以及欢迎动画、公告屏近景退出、喷泉近景与日程屏。本地双端实测在演讲台与放大画面交互，点击震中、切换筛选或选择事件时，观众同步收到更新。复测长看板返回后视图恢复，验证原表排序、行情周期、指标和业绩口径，原件不回写。"
         },
         "acceptanceCriteria": [
           "小镇加载标志居中透明且宽高减半，猿力浇灌按蓝猩猩原模型还原两侧短臂，水流从四芒星下方自然接出，剧院日程双屏可读，对话空状态采用三枚无底色头像和提示。",
           "新建的空白会话在切走后回收。其他场景消息、未发草稿、改名与进行中的任务受到保护。",
-          "剧院显示研究看板单列组件并可纵向浏览，联机观众同步观看，主持人可展开按账号去重的观众列表。",
+          "演讲台和放大视图可操作单列看板按钮与下拉菜单并纵向浏览，联机观众同步观看，主持人可展开按账号去重的观众列表。",
           "路侧公告屏避开主路和喷泉，近景从右上角、背景或 Esc 返回，日夜灯光和行人遮挡自然。",
           "剧院圆形玻璃立面、悬挑薄边、中性灰同心灯槽屋面与开盖及入场视图使用同一基座，欢迎动画与地图一致。",
           "小镇地图默认收起两侧面板，保留手动展开左栏的选择，点击同事分身后在右侧看到对应单聊，底部公共草稿保持原样，支持手动提及。"
@@ -129,50 +133,7 @@
           "模拟联系人与本地聊天数据用于交互验证，未向实际用户发送测试消息。",
           "仅用于本地集成预览，不递增版本或发布桌面更新。"
         ],
-        "generatedAt": "2026-12-27T19:28:05.340Z"
-      },
-      "merged": {
-        "mergeCommit": "d530c058079c60de5d7a654a541ca3dcdfc7495c",
-        "verificationCommit": "d530c058079c60de5d7a654a541ca3dcdfc7495c",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "d530c058079c60de5d7a654a541ca3dcdfc7495c",
-            "completedAt": "2026-12-27T19:28:19.706Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-lectern.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-dining.test.js",
-              "test/digital-office-talks.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
-            "verifiedCommit": "d530c058079c60de5d7a654a541ca3dcdfc7495c",
-            "completedAt": "2026-12-27T19:28:19.706Z",
-            "timeoutMs": 100000
-          }
-        ],
-        "recordedAt": "2026-12-27T19:28:19.706Z"
+        "generatedAt": "2026-12-27T20:02:56.676Z"
       }
     }
   ],
