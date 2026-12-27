@@ -16,6 +16,7 @@ import {applyObservedPresentation,observedPresentationMetadata} from './componen
 import {calculateSourceValue,validateSourceReduction,reduceSourceValues} from './component-derived-values.js'
 import {normalizeObservedUnitMapping} from './component-unit-projection.js'
 import {fundCalendar} from './workbench-fund-close.js'
+import {dailyEcbReference} from './workbench-reference-clock.js'
 import {afterFundClose,checkCloseInterval,isFundClose,nextComponentCheck,nextFundClose} from './workbench-fund-clock.js'
 import {materializeObservedWorkbenchRefresh} from './workbench-observed-refresh.js'
 import {assertObservationProgress} from './workbench-measurements.js'
@@ -776,7 +777,10 @@ export class ComponentDataRefresh {
    if(!current()||signal.aborted)return
    const failures=(current().failures??0)+1
    const refreshIssue=error?.refreshIssue==='older-forecast'&&b.mapping.observedWorkbench?.settings?.profile==='met-hourly'?'older-forecast':undefined
-   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),refreshIssue,failures,nextRun:!b.enabled?null:isFundClose(b.mapping)?nextFundClose(this.now(),true):this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7)))})
+   const timed=isFundClose(b.mapping)||dailyEcbReference(b.mapping,b.intervalMinutes)
+   const nextRun=!b.enabled?null:timed?nextComponentCheck(b.mapping,b.intervalMinutes,this.now(),true):
+    this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7)))
+   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),refreshIssue,failures,nextRun})
   }finally{if(current()){if(signal.aborted||automatic&&!this.isVisible(b.sessionId))current().status=b.enabled?'idle':'paused';await this.persist()}}
   return structuredClone(current())
  }
