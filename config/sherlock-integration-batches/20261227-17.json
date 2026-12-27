@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-17",
+  "branch": "codex/integration/20261227-17",
+  "baseMainCommit": "4fa311dc46d4997326b1edd28ee6ab79f513df24",
+  "expectedMainCommit": "4fa311dc46d4997326b1edd28ee6ab79f513df24",
+  "createdAt": "2026-12-27T08:57:07.951Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达社区地图单聊、场景周边与剧院进场镜头，按账号保留手动侧栏选择",
+        "branch": "codex/feat/map-dialog-20261227",
+        "baseCommit": "b2b8310b0f5de904ccf35806e1007c51df8526c9",
+        "tipCommit": "cfa676b822f9e309c77c05a6780a86c69e495aec",
+        "commits": [
+          {
+            "commit": "276b02259ac6511d5a008640b2d523fcb4f22edc",
+            "parents": [
+              "b2b8310b0f5de904ccf35806e1007c51df8526c9"
+            ],
+            "subject": "拉低并推近方达剧院进场镜头，在四个场景周围保留随视角淡化的社区实景"
+          },
+          {
+            "commit": "c596c13f4b45ddb5bff96fa7c3ea8ec7a8824329",
+            "parents": [
+              "276b02259ac6511d5a008640b2d523fcb4f22edc"
+            ],
+            "subject": "在社区地图点选他人分身时打开右侧单聊，与聊天应用共用会话、消息和草稿"
+          },
+          {
+            "commit": "cfa676b822f9e309c77c05a6780a86c69e495aec",
+            "parents": [
+              "c596c13f4b45ddb5bff96fa7c3ea8ec7a8824329"
+            ],
+            "subject": "从应用图标打开数字易方达时默认收起左栏，按账号记住手动展开和拖动选择"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/community-walkers.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/desktop.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/park-view.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/render.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/side.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-background.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-background.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-buildings.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-scene.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/office-sidebar.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/community-chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/office-twin.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-direct-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-sidebars.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端和三维场景 TypeScript 检查通过",
+            "verifiedCommit": "cfa676b822f9e309c77c05a6780a86c69e495aec",
+            "completedAt": "2026-12-27T08:57:05.628Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/workspace-sidebars.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "地图衔接、镜头视野、座位、讲台与侧栏共 42 项检查通过",
+            "verifiedCommit": "cfa676b822f9e309c77c05a6780a86c69e495aec",
+            "completedAt": "2026-12-27T08:57:05.628Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "四个场景的社区背景已检查。剧院镜头覆盖全部 54 座位。7 个浏览器场景实测地图、放映、书架、私聊与场景草稿、左栏、切换和重进。8 项聊天聚焦检查覆盖重启后会话与草稿。"
+        },
+        "acceptanceCriteria": [
+          "通过应用图标从其他页面打开时默认收起左栏，记住手动拉开或收起，离开时恢复原页面。",
+          "点选社区中他人数字分身后，复用聊天应用中的单聊记录和草稿，地图拖动不触发会话。进入场景后仅显示该场景信息。",
+          "四个场景周边按地图位置和主题淡化呈现，随镜头变换。进入剧院以更低更近的角度看向银幕，保留座位和全景视角。"
+        ],
+        "risks": [
+          "双向私聊发送验证使用隔离账户及本地测试数据，不向真实同事发送消息。"
+        ],
+        "generatedAt": "2026-12-27T08:57:05.628Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-foyer.test.js",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/workspace-sidebars.test.ts"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": []
+}
