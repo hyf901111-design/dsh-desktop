@@ -61,14 +61,27 @@ export function neighbourVisibility(venue: Venue, key: Venue, eye: T.Camera, hei
 export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
   let park: ReturnType<typeof neighbourhood> | undefined
   const target = new T.WebGLRenderTarget(1, 1)
+  const closeup = new T.WebGLRenderTarget(1, 1, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter })
   // Use the same low-resolution render target and existing park shaders
   // while moving. Only a single textured quad touches the main framebuffer.
   const display = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: target.texture }))
+  // The street stays in focus on approach. As the camera settles beside the
+  // bowl, soften only the distant facades, leaving the paving under it sharp.
+  const focusDepth = { value: 0 }
+  const size = new T.Vector2()
+  display.material.onBeforeCompile = shader => {
+    shader.uniforms.focusDepth = focusDepth
+    shader.fragmentShader = 'uniform float focusDepth;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+      float blur = focusDepth * smoothstep(.045,.49,vMapUv.y);
+      vec3 park = textureLod(map,vMapUv,blur*2.18).rgb;
+      diffuseColor.rgb *= mix(park, park * .57 + vec3(.007,.012,.019), blur);
+    `)
+  }
   const flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
   flat.position.z = 1
   const pose = new T.Matrix4(),
     lens = new T.Matrix4()
-  let last: Venue | undefined
+  let last: Venue | 'fountain' | undefined
   let lastProgress = 1
   let shadows = true
   function district(night: boolean) {
@@ -82,14 +95,24 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
   return {
     // Render the actual street while the map camera lowers to eye level.
     // The accessible DOM fixture occupies the same plane as the park prop.
-    board(eye: T.PerspectiveCamera, night: boolean) {
+    street(eye: T.PerspectiveCamera, night: boolean, waterTime?: number) {
       const town = district(night)
       const previous = gl.getRenderTarget()
+      const autoClear = gl.autoClear
+      const fountain = waterTime !== undefined
+      const background = fountain ? closeup : target
+      display.material.map = background.texture
+      gl.getDrawingBufferSize(size)
+      const ratio = Math.min(.64, Math.sqrt(430000 / Math.max(1, size.x * size.y)))
+      const width = Math.max(1, Math.round(size.x * ratio))
+      const height = Math.max(1, Math.round(size.y * ratio))
+      focusDepth.value = fountain ? T.MathUtils.smoothstep(eye.fov, 1, 12) : 0
+      const focus = fountain ? plan.fountain : plan.bulletin
       const m = eye.matrixWorld.elements
       const yaw = Math.atan2(m[8], m[10])
       for (const key of Object.keys(town.buildings) as Venue[]) {
         const { lot, model, height, coverage } = town.buildings[key]
-        const x = plan.sites[key].x - plan.bulletin.x, z = plan.sites[key].z - plan.bulletin.z
+        const x = plan.sites[key].x - focus.x, z = plan.sites[key].z - focus.z
         const near = x * Math.sin(yaw) + z * Math.cos(yaw)
         const edge = span(key, yaw)
         const gap = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) - edge
@@ -99,18 +122,36 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
         model.visible = true
         lot.visible = coverage.value > 0
       }
-      last = undefined
-      town.bulletin.visible = false
+      town.bulletin.visible = fountain
+      town.fountain.group.visible = !fountain
       try {
-        gl.setRenderTarget(target)
-        gl.shadowMap.needsUpdate = shadows
-        gl.render(town.scene, eye)
+        // Once the lens settles, reuse the static street. Only the close
+        // sculpture, water and spray are drawn at full resolution each frame.
+        if (!fountain || last !== 'fountain' || shadows || width !== background.width || height !== background.height ||
+          !pose.equals(eye.matrixWorld) || !lens.equals(eye.projectionMatrix)) {
+          background.setSize(width, height)
+          gl.setRenderTarget(background)
+          gl.shadowMap.needsUpdate = shadows
+          gl.render(town.scene, eye)
+          shadows = false
+          last = fountain ? 'fountain' : undefined
+          pose.copy(eye.matrixWorld)
+          lens.copy(eye.projectionMatrix)
+        }
         gl.setRenderTarget(null)
         gl.render(display, flat)
-        shadows = false
+        if (fountain) {
+          gl.autoClear = false
+          gl.clearDepth()
+          town.fountain.group.visible = true
+          town.fountain.step(waterTime)
+          gl.render(town.fountain.group, eye)
+        }
       } finally {
+        gl.autoClear = autoClear
         gl.setRenderTarget(previous)
         town.bulletin.visible = true
+        town.fountain.group.visible = true
       }
     },
     invalidate() {
@@ -158,6 +199,7 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
     dispose() {
       park?.dispose()
       target.dispose()
+      closeup.dispose()
       display.geometry.dispose()
       display.material.dispose()
     },

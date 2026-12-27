@@ -11,6 +11,10 @@ export type ChatLine = {
   note?: string
 }
 export type ChatHistory = { self?: Identity; lines: ChatLine[] }
+export type ChatWelcome = {
+  mode: 'map' | 'room' | 'preview'
+  faces: Pick<Identity, 'id' | 'character' | 'appearance'>[]
+}
 
 // A batch of replies can be observed in the same millisecond. Preserve the
 // delivery sequence, rather than falling back to seating / assignment order.

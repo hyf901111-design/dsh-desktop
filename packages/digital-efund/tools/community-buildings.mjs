@@ -446,31 +446,80 @@ function libraryHall(k, face, night, wall, occupied) {
   lid.scale.set(1.086, 1, 1.204)
   return lid
 }
+// A dark reveal with a chamfer on both sides. The light sits on the floor
+// of the reveal, so it goes away with the lid when the auditorium opens.
+const tracks = [.17, .331, .492, .653, .814]
+const groove = .01
+function lightTracks(ctx, radius, night) {
+  for (const [i, r] of tracks.entries()) {
+    const line = (offset, width, color) => {
+      ctx.beginPath()
+      ctx.arc(0, 0, radius * (r + offset), 0, PI * 2)
+      ctx.lineWidth = radius * width
+      ctx.strokeStyle = color
+      ctx.stroke()
+    }
+    line(0, groove * 2.4, night ? '#a0a0a057' : '#ffffffa8')
+    line(0, groove * 2, night ? '#141414' : '#474644')
+    line(0, groove * 1.51, night ? '#080808' : '#282827')
+    // Long, staggered pools of warm light. Keep their falloff local to
+    // the channels, preserving the neutral finish between them.
+    const light = ctx.createConicGradient(.42 * i - 1.19, 0, 0)
+    for (let section = 0; section < 3; section++) {
+      for (const [stop, color] of [[0, '#533826'], [.2, '#ba7e40'], [.43, '#ffe7bd'], [.67, '#f0b76f'], [.95, '#68492d']])
+        light.addColorStop((section + stop) / 3, color)
+    }
+    light.addColorStop(1, '#533826')
+    ctx.save()
+    ctx.shadowColor = night ? '#ffbc68b0' : 'transparent'
+    ctx.shadowBlur = radius * .021
+    line(0, night ? .0084 : .003, night ? light : '#999792')
+    const count = 8 + i * 4
+    ctx.shadowColor = night ? '#ffcc7c' : 'transparent'
+    ctx.shadowBlur = radius * .018
+    ctx.fillStyle = night ? '#fff5d7' : '#e2dfd5'
+    for (let j = 0; j < count; j++) {
+      const phi = (j + .5) / count * PI * 2
+      ctx.beginPath()
+      ctx.arc(radius * r * Math.cos(phi), radius * r * Math.sin(phi), .005 * radius, 0, 2 * PI)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
 // A shallow lens, tangent at the centre, with an unbroken perimeter. Use
 // the same edge and subdivisions as the glazed shell in the live venue.
 export function theaterCanopy(k, night) {
   const { x, z, eave, crown, slope, panels, rise } = pavilion
   const a = k.at(x, crown, z, 0, 1, slope)
   const radius = eave - .19
-  const curve = Array.from({ length: 25 }, (_, i) => {
-    const t = 1 - i / 24
-    return new T.Vector2(t * radius, .087 + rise * (1 - t * t))
-  })
+  const profile = (t, recess = 0) => new T.Vector2(t * radius, .087 + rise * (1 - t * t) - recess)
+  const curve = Array.from({ length: 25 }, (_, i) => i / 24)
+    .filter(t => tracks.every(r => Math.abs(r - t) > groove))
+    .map(t => profile(t))
+  for (const r of tracks) {
+    curve.push(profile(r + groove), profile(r + groove * .72, .064),
+      profile(r - groove * .72, .064), profile(r - groove))
+  }
+  curve.sort((a, b) => b.x - a.x)
   const skin = new T.LatheGeometry(curve, panels * 4)
   const { position, uv } = skin.attributes
   for (let i = 0; i < position.count; i++)
     uv.setXY(i, .5 + position.getX(i) / (2 * radius), .5 - position.getZ(i) / (2 * radius))
-  const map = paintTexture(768, 768, (ctx, w) => {
+  const map = paintTexture(1024, 1024, (ctx, w) => {
     // Two broad sky reflections read continuously across the carbon panels.
     const sky = ctx.createLinearGradient(.1 * w, 0, .9 * w, w)
-    sky.addColorStop(0, night ? '#344660' : '#aab8c4')
-    sky.addColorStop(.46, night ? '#637ca1' : '#e1e5e7')
-    sky.addColorStop(1, night ? '#213049' : '#8292a3')
+    // At night the roof reflects only the dim sky. Keep the brightest
+    // part of the building down in the illuminated glass lobby.
+    sky.addColorStop(0, night ? '#303030' : '#aab8c4')
+    sky.addColorStop(.46, night ? '#484848' : '#e1e5e7')
+    sky.addColorStop(1, night ? '#202020' : '#8292a3')
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, w, w)
     const glint = ctx.createRadialGradient(.69 * w, .31 * w, 0, .69 * w, .31 * w, w * .42)
-    glint.addColorStop(0, night ? '#dbeaff9c' : '#fffffff5')
-    glint.addColorStop(1, '#f9fcff00')
+    glint.addColorStop(0, night ? '#bababa42' : '#fffffff5')
+    glint.addColorStop(1, night ? '#bababa00' : '#f9fcff00')
     ctx.fillStyle = glint
     ctx.fillRect(0, 0, w, w)
     const cut = random(44)
@@ -481,16 +530,17 @@ export function theaterCanopy(k, night) {
       ctx.arc(0, 0, w * .51, 0, step)
       ctx.arc(0, 0, w * .032, step, 0, true)
       ctx.closePath()
-      ctx.fillStyle = 'rgba(30,47,65,' + cut() * .044 + ')'
+      ctx.fillStyle = (night ? 'rgba(41,41,41,' : 'rgba(30,47,65,') + cut() * .044 + ')'
       ctx.fill()
-      ctx.fillStyle = 'rgba(36,49,62,.09)'
-      ctx.fillRect(w * .032, 0, w * .48, .75)
+      ctx.fillStyle = night ? 'rgba(30,30,30,.22)' : 'rgba(36,49,62,.18)'
+      ctx.fillRect(w * .032, 0, w * .48, 1.03)
       ctx.rotate(step)
     }
     ctx.beginPath()
     ctx.arc(0, 0, w * .032, 0, 2 * PI)
-    ctx.fillStyle = 'rgba(17,30,41,.053)'
+    ctx.fillStyle = night ? 'rgba(26,26,26,.054)' : 'rgba(17,30,41,.053)'
     ctx.fill()
+    lightTracks(ctx, w / 2, night)
   }, false)
   const finish = new T.MeshBasicMaterial({ map, vertexColors: true })
   a.shape(skin, new T.Matrix4(), 0xffffff, finish)

@@ -160,6 +160,49 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await left.waitFor()
     const sidebar = page.locator('#odyssey-right-workspace-panel')
     expect(await sidebar.isVisible()).toBe(false)
+    // On a cold launch the shell can restore a previously open panel
+    // after the map has mounted. A later manual expansion must still win.
+    const restorePanel = () => page.evaluate(() => {
+      document.getElementById('odyssey-right-workspace-panel')!.hidden = false
+      document.body.dataset.odysseyGlobalRightOpen = 'true'
+      window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+    })
+    await restorePanel()
+    await sidebar.waitFor({ state: 'hidden', timeout: 2000 })
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.dataset.odysseyPanelEntry = 'right'
+      button.setAttribute('aria-expanded', 'false')
+      document.querySelector<HTMLElement>('[data-research-conversation-panel]')!.dataset.researchActive = 'true'
+      document.body.append(button)
+      button.click()
+      button.remove()
+    })
+    await restorePanel()
+    expect(await sidebar.isVisible()).toBe(true)
+    const side = page.frameLocator('iframe[data-digital-office=conversation]')
+    const welcome = side.locator('#empty')
+    await welcome.getByText('点击地图上的分身开始对话', { exact: true }).waitFor()
+    expect(await welcome.locator('strong').innerText()).toBe('想和谁聊聊？')
+    const faces = welcome.locator('.team-faces svg[data-figure]')
+    await expect.poll(() => faces.evaluateAll((nodes: SVGElement[]) =>
+      nodes.filter(node => getComputedStyle(node).backgroundImage !== 'none').length)).toBe(3)
+    expect(await faces.evaluateAll((nodes: SVGElement[]) => {
+      const centers = nodes.map(node => {
+        const rect = node.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      })
+      return Math.max(...centers) - Math.min(...centers) < 1 && nodes.every(node => {
+        const style = getComputedStyle(node)
+        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px'
+      })
+    })).toBe(true)
+    await capture('map-welcome')
+    await page.evaluate(() => {
+      document.getElementById('odyssey-right-workspace-panel')!.hidden = true
+      document.body.dataset.odysseyGlobalRightOpen = 'false'
+      window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+    })
     expect(await scene.locator('[data-peer=reader]').count()).toBe(0)
     const box = await left.boundingBox()
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)

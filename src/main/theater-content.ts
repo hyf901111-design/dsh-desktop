@@ -131,28 +131,6 @@ export function noteBlocks(items: any[]): TheaterBlock[] {
   return blocks
 }
 
-export function researchBlocks(canvas: { files: unknown[]; artifacts: unknown[] }): TheaterBlock[] {
-  const blocks: TheaterBlock[] = []
-  for (const entry of [...canvas.artifacts, ...canvas.files]) {
-    if (!entry || typeof entry !== 'object') continue
-    const node = entry as Record<string, unknown>
-    const spec = node.containerSpec as Record<string, unknown> | undefined
-    const label = string(node.title) || string(spec?.title)
-    if (spec?.type === 'board-tabs') continue
-    if (spec?.type === 'table' && Array.isArray(spec.columns) && Array.isArray(spec.rows)) {
-      blocks.push({
-        label,
-        rows: [spec.columns.map(cell), ...spec.rows.filter(Array.isArray).map((row) => row.map(cell))],
-      })
-      continue
-    }
-    const content = researchContainerText(spec)
-    const text = content.text.trim() || string(node.excerpt) || string(node.sourceText)
-    if (text) blocks.push({ label, text: text + (content.truncated ? '\n（已显示部分内容）' : '') })
-  }
-  return blocks
-}
-
 function displayedCell(book: Workbook, item: Cell): string {
   const value = item.v
   // Use the saved result. Formulas can reference other, hidden worksheets.

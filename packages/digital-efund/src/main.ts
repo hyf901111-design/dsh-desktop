@@ -27,9 +27,13 @@ import { pointsAtRoom } from './meeting-display'
 
 const status = document.getElementById('loading')!
 const canvas = document.getElementById('view') as HTMLCanvasElement
+function revealTown() {
+  window.dispatchEvent(new Event('odyssey:town-presented'))
+}
 function notice(text: string) {
   status.textContent = text
   status.hidden = false
+  revealTown()
 }
 
 async function start() {
@@ -57,6 +61,8 @@ async function start() {
   // on the community map, with the last confirmed venue selected.
   const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
   if (!direct) home.show(venue)
+  // Decode the map alongside the first 3D frame, without waiting for the roster or chat.
+  const mapReady = desktop && home.decodeMap()
   const surfaces = new Surfaces()
   await surfaces.load()
   type World = Awaited<ReturnType<typeof buildOffice>> & {
@@ -91,7 +97,7 @@ async function start() {
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
-  home.attachPark(renderer.gl, surfaces, park.board)
+  home.attachPark(renderer.gl, surfaces, park.street)
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -275,7 +281,7 @@ async function start() {
     bufferHeight = h
     renderer.resize(w, h)
     tour.resize(w, h)
-    home.refreshBoard()
+    home.refreshStreet()
   }
   const resume = () => {
     if (document.hidden) {
@@ -396,7 +402,11 @@ async function start() {
       request()
     }
     status.hidden = true
-    if (!canvas.dataset.ready) canvas.dataset.ready = 'true'
+    if (!canvas.dataset.ready) {
+      canvas.dataset.ready = 'true'
+      if (home.visible) home.refreshStreet()
+      if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
+    }
     if (view.moving) request()
     else if (!paused) loop()
   }

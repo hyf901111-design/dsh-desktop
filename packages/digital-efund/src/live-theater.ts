@@ -14,6 +14,7 @@ type Stage = {
   epoch: number
   host: Person | null
   viewers: number
+  audience?: string[] | null
   mine: boolean
   waiting: boolean
   requests: Person[]
@@ -48,10 +49,15 @@ export function liveTheater(
       <button id="live-volume" hidden></button>
       <button id="withdraw-request" hidden>撤回申请</button>
     </div>
-    <section id="lectern-offer" role="status" aria-live="polite" hidden>
-      <strong></strong>
-      <div><button id="decline-lectern">暂不</button><button id="grant-lectern">同意交接</button></div>
-    </section>
+    <div id="live-popovers">
+      <section id="lectern-offer" role="status" aria-live="polite" hidden>
+        <strong></strong>
+        <div><button id="decline-lectern">暂不</button><button id="grant-lectern">同意交接</button></div>
+      </section>
+      <section id="live-audience" aria-label="观众列表" tabindex="0" hidden>
+        <ul></ul><p></p>
+      </section>
+    </div>
     <dialog id="request-lectern" aria-labelledby="request-host">
       <strong id="request-host"></strong>
       <p>对方同意后，你就可以上台放映。</p>
@@ -78,6 +84,59 @@ export function liveTheater(
   let blocked: (typeof disconnects)[keyof typeof disconnects] | undefined
   let pending: ((result: boolean) => void) | undefined,
     timeout = 0
+  const audience = find<HTMLElement>('live-audience')
+  const names = audience.querySelector('ul')!
+  const empty = audience.querySelector('p')!
+  function showAudience(open: boolean) {
+    const host = state?.mine && !giving
+    audience.hidden = !host || !open
+    if (!host) {
+      label.removeAttribute('role')
+      label.removeAttribute('aria-expanded')
+      label.removeAttribute('aria-controls')
+    } else {
+      label.setAttribute('role', 'button')
+      label.setAttribute('aria-expanded', String(open))
+      label.setAttribute('aria-controls', audience.id)
+    }
+    if (audience.hidden) {
+      names.replaceChildren()
+      return
+    }
+    const people = state?.audience
+    empty.hidden = !!people?.length
+    empty.textContent = people || !state?.viewers ? '暂无观众' : '暂时无法获取名单'
+    names.replaceChildren(...(people ?? []).map(name => {
+      const entry = document.createElement('li')
+      entry.textContent = name
+      entry.title = name
+      return entry
+    }))
+  }
+  badge.addEventListener('click', () => {
+    if (state?.mine) showAudience(audience.hidden)
+  }, { signal })
+  document.addEventListener('pointerdown', e => {
+    if (!audience.hidden && !badge.contains(e.target as Node) && !audience.contains(e.target as Node))
+      showAudience(false)
+  }, { capture: true, signal })
+  document.addEventListener('focusin', e => {
+    if (!audience.hidden && !badge.contains(e.target as Node) && !audience.contains(e.target as Node))
+      showAudience(false)
+  }, { signal })
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !audience.hidden) {
+      showAudience(false)
+      label.focus({ preventScroll: true })
+    } else if (e.target === label && state?.mine && (e.key === 'Enter' || e.key === ' ')) {
+      if (!e.repeat) showAudience(audience.hidden)
+    } else if (audience.contains(e.target as Node)) {
+      e.stopPropagation()
+      return
+    } else return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, { capture: true, signal })
   const act = (op: string, id?: string) => {
     if (state && hooks.active()) send({ op, epoch: state.epoch, id })
   }
@@ -102,7 +161,7 @@ export function liveTheater(
     root.toggleAttribute('data-releasing', !!giving)
     withdraw.hidden = !state?.waiting
     loaded = player.loaded
-    const n = state?.viewers ?? 0
+    const n = state?.audience?.length ?? state?.viewers ?? 0
     const description = find<HTMLElement>('on-air-help')
     let text: string, help: string
     if (personal) {
@@ -115,10 +174,8 @@ export function liveTheater(
       text = reconnecting ? '正在重连' : '连接中'
       help = '正在连接剧院，尚未共享银幕。'
     } else if (state.mine) {
-      text = loaded
-        ? '同步放映 · ' + (n ? n + ' 人观看' : '等待观众')
-        : '正在主持' + (n ? ' · ' + n + ' 位观众' : '')
-      help = '同场观众能看到银幕，听到影片声音和你开启的朗读。提词器和原文件仅你可见。'
+      text = '当前 ' + n + ' 位观众正在观看'
+      help = '查看观众列表'
     } else if (state.host) {
       text = state.waiting ? '已申请上台' : state.host.name + ' 正在主持'
       help = state.waiting ? '正在等待' + state.host.name + '同意交接。' : '已同步银幕。点击演讲台可向主持人申请上台。'
@@ -128,6 +185,7 @@ export function liveTheater(
     }
     if (label.textContent !== text) label.textContent = text
     if (description.textContent !== help) description.textContent = help
+    showAudience(!audience.hidden)
     if (roleChanged) hooks.refresh()
     panel.hidden = !guest || !state?.mine
     if (guest) panel.querySelector('strong')!.textContent = guest.name + ' 申请上台主持'

@@ -43,7 +43,11 @@ export async function officePages(root, threeLicense, includePanel = true) {
   if (html.includes('./src/') || !html.includes('<script>')) throw Error('未能内联全部入口')
   const transcript = `<body class="conversation"><main>
     <div id="room-feed" role="log" tabindex="0" aria-label="聊天记录" aria-live="polite" aria-relevant="additions text"></div>
-    <p id="empty">暂无聊天记录</p>
+    <div id="empty" hidden>
+      <div class="team-faces" aria-hidden="true"></div>
+      <strong></strong>
+      <span></span>
+    </div>
   </main>`
   const sideCss = includePanel ? await read('src/conversation.css') : ''
   const conversation = panel

@@ -43,6 +43,7 @@ const fileItem = (row: DocumentRow, detail?: string, source?: string): TheaterIt
 
 export function clientTheaterCollection(doc: Document, profile: string, session: string): TheaterCollection {
   return {
+    board: (token, action) => ipcRenderer.invoke('app-factory:theater-board', token, action),
     async list(source, query = '', offset = 0) {
       if (source === 'sessions') {
         const list: TheaterItem[] = await ipcRenderer.invoke('app-factory:theater-sessions', profile, session)

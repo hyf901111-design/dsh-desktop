@@ -1272,6 +1272,37 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
   publish()
 }`
 
+// Chromium's offscreen window can deliver pointer input to the outer
+// iframe element instead of its out-of-process child. Only a projected
+// document listens for these coordinates, never a normal board or export.
+function installProjectionInput() {
+  let previous
+  addEventListener('message', event => {
+    const data = event.data
+    if (event.source !== top || data?.type !== 'theater-pointer' ||
+      ![data.x, data.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) return
+    const init = { clientX:data.x*innerWidth, clientY:data.y*innerHeight,
+      view:window, bubbles:true, cancelable:true, pointerType:'mouse', isPrimary:true, pointerId:1 }
+    const target = document.elementFromPoint(init.clientX,init.clientY)
+    if (!target || target.closest('input[type=file],input[type=password]')) return
+    function emit(el, name, buttons = 0) {
+      el.dispatchEvent(new PointerEvent('pointer'+name, {...init,buttons}))
+      el.dispatchEvent(new MouseEvent('mouse'+name, {...init,buttons}))
+    }
+    if (target !== previous) {
+      if (previous) emit(previous,'out')
+      emit(target,'over')
+      previous = target
+    }
+    emit(target,'move')
+    if (data.click === true) {
+      emit(target,'down',1)
+      emit(target,'up')
+      target.dispatchEvent(new MouseEvent('click',init))
+    }
+  })
+}
+
 const HTML_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
 const escapeAttribute = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -1294,7 +1325,8 @@ export function buildResearchHtmlPreview(html, title = '交互网页', initialTh
   // Declare all defaults first in their own layer, including theme variables.
   // Keep THEME_CSS unwrapped for the separate trusted native-canvas consumer.
   const baseStyle = `${options.workbench ? '@layer ework-workbench;' + WORKBENCH_PRESENTATION_CSS + workbenchRefreshCss : ''}@layer sherlock-terminal;@layer sherlock-component-defaults{${RESEARCH_COMPONENT_THEME_CSS}${RESEARCH_COMPONENT_BASE_CSS}}`
-  const inner = `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${baseStyle}</style><style>${RESEARCH_COMPONENT_CONTROLS_CSS}${RESEARCH_COMPONENT_PROFILE_CSS}${researchComponentScrollbarCss('html', 'html[data-sherlock-theme="dark"]', options.workbench === true)}${researchComponentTypographyCss('html', { notoFont: runtimeFont ? 'runtime' : 'embedded' })}</style>${lockedRuntime}</head><body>${displayHtml}</body></html>`
+  const projectionInput = options.projection === true ? '<script>(' + installProjectionInput.toString() + ')()</script>' : ''
+  const inner = `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${baseStyle}</style><style>${RESEARCH_COMPONENT_CONTROLS_CSS}${RESEARCH_COMPONENT_PROFILE_CSS}${researchComponentScrollbarCss('html', 'html[data-sherlock-theme="dark"]', options.workbench === true)}${researchComponentTypographyCss('html', { notoFont: runtimeFont ? 'runtime' : 'embedded' })}</style>${lockedRuntime}${projectionInput}</head><body>${displayHtml}</body></html>`
   const serialized = JSON.stringify(inner).replace(/</g, '\\u003c')
   const outerRuntime = `const validWorkbenchLocaleMessage=${validWorkbenchLocaleMessage.toString()};const validWorkbenchStyleMessage=${validWorkbenchStyleMessage.toString()};const isWorkbenchViewState=${isWorkbenchViewState.toString()};const isWorkbenchScrollbarMessage=${isWorkbenchScrollbarMessage.toString()};(${RESEARCH_HTML_OUTER_THEME_RUNTIME})(${serialized},${JSON.stringify(theme)},${JSON.stringify(fixedTheme)},${runtimeFont});`
   return `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeAttribute(title)}</title><style>${RESEARCH_COMPONENT_THEME_CSS}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--sherlock-bg);color:var(--sherlock-text)}iframe{display:block;border:0;width:100%;height:100%;background:var(--sherlock-bg)}iframe[hidden]{display:none}p{padding:24px;font:14px var(--sherlock-font-sans)}</style></head><body><p id="notice">当前浏览器不支持安全交互网页，请使用 EWork Odyssey 或支持 Trusted Types 的新版浏览器。</p><iframe id="preview" hidden title="${escapeAttribute(title)}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><script>${outerRuntime}</script></body></html>`

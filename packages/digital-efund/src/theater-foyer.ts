@@ -87,15 +87,15 @@ function suspendedScreens(k: Kit) {
       const dx = side * 0.596
       const base = height / 2
       const drop = top - y - base
-      panel.cyl(dx, base + drop / 2, -0.129, 0.031, drop, 0x544539, s.metal)
+      panel.cyl(dx, base + drop / 2, -0.129, 0.031, drop, graphite, s.metal)
       for (const h of [base + 0.074, top - y - 0.13])
-        panel.cyl(dx, h, -0.129, 0.059, 0.129, 0xc6a16c, s.metal)
+        panel.cyl(dx, h, -0.129, 0.059, 0.129, 0x747983, s.metal)
       panel.round(dx, 0.313, -0.139, 0.094, 0.801, 0.085, 0.021, graphite, s.metal)
     }
     panel.round(0, 0, -0.086, width + 0.129, height + 0.129, 0.116, 0.044, graphite, s.metal)
-    panel.round(0, 0, -0.045, width + 0.104, height + 0.104, 0.051, 0.025, 0xceae77, s.metal)
-    panel.round(0, 0, -0.022, width + 0.074, height + 0.074, 0.036, 0.016, 0x101617)
-    panel.box(0, -height / 2 - 0.022, 0, 0.079, 0.007, 0.01, ivory, s.light, 1.15)
+    panel.round(0, 0, -0.045, width + 0.103, height + 0.103, 0.051, 0.025, 0x66717c, s.metal)
+    panel.round(0, 0, -0.022, width + 0.086, height + 0.086, 0.036, 0.016, 0x0a0f19)
+    panel.box(0, -height / 2 - 0.022, 0, 0.066, 0.006, 0.01, 0xb1d3ff, s.light, 1.15)
   }
 }
 

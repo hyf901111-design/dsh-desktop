@@ -6,6 +6,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { fixture } from './fixtures/pptx'
 import { KnowledgeContent } from '../src/main/knowledge/content'
 import { theaterFile } from '../src/main/knowledge/theater-file'
+import { createKnowledgeSessionSnapshot } from '../src/main/knowledge/session-share'
+import { releaseResearchBoard, researchSource } from '../src/main/theater-research'
 import { theaterSessions } from '../src/main/theater-sessions'
 import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 
@@ -15,6 +17,29 @@ const content = new KnowledgeContent(() => {
 function fromLibrary(name: string, data: Buffer, size = data.length, check = () => {}) {
   return theaterFile({ name, size, source: 'upload' }, data, content, async (bytes) => bytes, check)
 }
+
+it('plays a knowledge snapshot as its original components rather than a summary of them', async () => {
+  const { name, data } = await createKnowledgeSessionSnapshot({
+    mode: 'research',
+    canvas: { files: [], artifacts: [
+      { id: 'text', kind: 'generated-container', x: 1, y: 1, width: 550, title: '介绍',
+        containerSpec: { type: 'markdown', content: '正文' } },
+      { id: 'chart', kind: 'generated-container', x: 0, y: 2, width: 550, title: '图表',
+        containerSpec: { type: 'chart', variant: 'bar', labels: ['一','二'], series: [{ name:'样例', values:[8,0] }] } },
+    ] },
+    readLayout: key => key === 'ework.research.grid.v1:' ? JSON.stringify({
+      cells: [{ id:'chart', x:0, y:0 }, { id:'text', x:0, y:1 }],
+    }) : null,
+  }, '示例看板')
+  const material = await theaterFile({ name, source: 'generated', size: data.length }, data, content, async b => b, () => {})
+  if (material.kind !== 'research') throw Error('未保留看板组件')
+  try {
+    expect(material.count).toBe(2)
+    expect(researchSource(material.token).cards.map(c => c.spec)).toMatchObject([
+      { type:'chart', variant:'bar', series:[{ values:[8,0] }] }, { type:'markdown', content:'正文' },
+    ])
+  } finally { releaseResearchBoard(material.token) }
+})
 
 it('keeps original PDF and media bytes and extracts only visible document content', async () => {
   const data = Buffer.from('演示原件')
@@ -169,6 +194,9 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
       history,
     },
     hasResearch: (s: string) => s === id(5),
+    research: () => ({ files: [], artifacts: [
+      { title: '价格', containerSpec: { type: 'table', columns: ['序号','值'], rows: [[1,2]] } },
+    ] }),
     shared: (s: string) => s === id(5),
     notes: { hasRecord: (_: string, s: string) => [4, 5, 6].some((n) => id(n) === s), load: notes },
     images: { hasSavedCanvas: (s: string) => s === id(7) },
@@ -205,6 +233,12 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     blocks: [{ text: '周三加场' }],
   })
   expect(notes).toHaveBeenCalledWith('tenant', id(6))
+  const board = await store.read({ kind: 'research', id: id(5) })
+  if (board.kind !== 'research') throw Error('看板无法放映')
+  try {
+    expect(board.count).toBe(1)
+    expect(researchSource(board.token).cards[0]?.spec.type).toBe('table')
+  } finally { releaseResearchBoard(board.token) }
   expect(await store.read({ kind: 'presentation', id: id(10) })).toMatchObject({
     kind: 'pdf', name: '演示稿', notes: ['先介绍主题\n然后提问', '', ''],
   })

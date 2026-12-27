@@ -35,12 +35,38 @@ body {
 #empty {
   position: absolute;
   inset: 0;
-  margin: 0;
+  padding: 0 12px;
   display: grid;
   place-content: center;
-  color: var(--muted);
+  text-align: center;
+  gap: 5px;
+  color: var(--secondary);
   font-size: 13px;
+  text-wrap: balance;
   pointer-events: none;
+}
+#empty strong {
+  color: var(--compose-fg);
+  font-size: 17px;
+  font-weight: 600;
+}
+.team-faces {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.team-faces svg { width: 36px; height: 36px; }
+.team-faces svg:nth-child(2) { width: 42px; height: 42px; }
+@media (max-height: 145px) {
+  #empty { gap: 2px; }
+  .team-faces { margin-bottom: 2px; }
+  .team-faces svg { width: 26px; height: 26px; }
+  .team-faces svg:nth-child(2) { width: 30px; height: 30px; }
+}
+@media (max-height: 90px) {
+  #empty strong { display: none; }
 }
 .im-record { flex: 0 0 28px; }
 .im-sender, .im-time-divider { user-select: none; }

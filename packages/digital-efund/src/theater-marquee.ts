@@ -17,10 +17,12 @@ export function signSize(width: number, height: number) {
   }
 }
 
-const gold = '#f8d59a', white = '#faf9ef', silver = '#b2ceca'
+const paper = '#fff',
+  mist = '#c5ddff'
+const typeface = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
 
-// Two independent faces, with a combined texture budget smaller than the old
-// wall display. They share a single programme request and one reading view.
+// The two screens share a wash of blue light across their inside edges.
+// Only the left shows the list. Keep the right legible from across the hall.
 function board(panel: ProgramScreen, glass: T.PlaneGeometry) {
   const map = paintTexture(960, 560, () => {}, false)
   const material = new T.MeshBasicMaterial({ map, toneMapped: false })
@@ -28,13 +30,17 @@ function board(panel: ProgramScreen, glass: T.PlaneGeometry) {
   mesh.position.set(panel.x, programSign.y, programSign.z)
   mesh.name = '前台吊屏 · ' + panel.name
   const ctx = (map.image as HTMLCanvasElement).getContext('2d')!
-  const backdrop = ctx.createLinearGradient(0, 0, 960, 560)
-  backdrop.addColorStop(0, '#193c3d')
-  backdrop.addColorStop(1, '#0c1d28')
-  function line(text: string, x: number, y: number, size: number, color: string, maxWidth = 874) {
+  const origin = panel === programScreens[0] ? 927 : 33
+  const field = ctx.createRadialGradient(origin, 694, 10, origin, 694, 965)
+  field.addColorStop(0, '#23daf4')
+  field.addColorStop(0.26, '#0460d5')
+  field.addColorStop(0.54, '#092584')
+  field.addColorStop(0.83, '#061346')
+  field.addColorStop(1, '#070d28')
+
+  function line(text: string, x: number, y: number, size: number, color = paper, maxWidth = 850, weight = 600) {
     ctx.fillStyle = color
-    ctx.font = '600 ' + size + 'px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'
-    // Avoid squeezing long titles into hairlines in the distant view.
+    ctx.font = weight + ' ' + size + 'px ' + typeface
     if (ctx.measureText(text).width > maxWidth) {
       const chars = Array.from(text)
       while (chars.length && ctx.measureText(chars.join('') + '…').width > maxWidth) chars.pop()
@@ -42,75 +48,49 @@ function board(panel: ProgramScreen, glass: T.PlaneGeometry) {
     }
     ctx.fillText(text, x, y)
   }
-  function header(title: string) {
-    ctx.fillStyle = backdrop
+  function background() {
+    ctx.fillStyle = field
     ctx.fillRect(0, 0, 960, 560)
-    for (let i = 0; i < 6; i++) {
-      ctx.beginPath()
-      ctx.arc(958, -111, 205 + 27 * i, 0, Math.PI)
-      ctx.strokeStyle = '#dbb96d2c'
-      ctx.lineWidth = 3
-      ctx.stroke()
-    }
     ctx.textAlign = 'left'
-    ctx.fillStyle = gold
-    for (const [i, h] of [23, 45, 33, 54, 26].entries()) ctx.fillRect(42 + 13 * i, 62 - h / 2, 8, h)
-    line(title, 132, 84, 56, gold)
-    ctx.fillRect(40, 120, 880, 3)
     map.needsUpdate = true
   }
-  function schedule(items: TheaterTalk[], empty: string) {
-    header('演讲排期')
+  function schedule(items: TheaterTalk[], loaded: boolean) {
+    background()
     if (!items.length) {
-      ctx.save()
-      ctx.translate(480, 260)
-      ctx.lineWidth = 8
-      ctx.strokeStyle = gold
-      ctx.beginPath()
-      ctx.roundRect(-80, -66, 160, 142, 16)
-      ctx.moveTo(-78, -22)
-      ctx.lineTo(78, -22)
-      for (const side of [-43, 43]) {
-        ctx.moveTo(side, -84)
-        ctx.lineTo(side, -48)
-      }
-      ctx.stroke()
-      ctx.fillStyle = silver
-      for (const x of [-43, 0, 43]) for (const y of [7, 44]) ctx.fillRect(x - 9, y - 9, 18, 18)
-      ctx.restore()
-      ctx.textAlign = 'center'
-      line(empty, 480, 459, 64, white)
+      line('演讲排期', 59, 293, 132)
+      if (loaded) line('暂无排期', 66, 397, 53, mist, 836, 450)
+      return
     }
+    line('演讲排期', 53, 87, 53)
     for (const [index, item] of items.slice(0, 4).entries()) {
-      const top = 131 + index * 103
+      const top = 124 + index * 103
       const start = beijingInput(item.startsAt)
-      line(start.slice(11), 41, top + 49, 46, gold)
-      line(start.slice(5, 10).replace('-', ' / '), 43, top + 85, 27, silver)
-      line(item.title, 211, top + 48, 40, white, 700)
-      line(item.speaker, 212, top + 85, 27, silver, 700)
-      ctx.fillStyle = '#f7e7bc33'
-      ctx.fillRect(40, top + 101, 880, 2)
+      ctx.fillStyle = '#d4e6ff40'
+      ctx.fillRect(53, top, 854, 2)
+      line(start.slice(11), 53, top + 68, 52, paper, 149)
+      line(start.slice(5, 10).replace('-', '/'), 228, top + 64, 34, mist, 108, 450)
+      line(item.title, 369, top + 66, 43, paper, 536, 550)
     }
   }
   function spotlight(item: TheaterTalk | undefined, time?: number) {
-    if (item && time !== undefined) {
-      header(item.startsAt <= time ? '正在进行' : '下一场')
-      const start = beijingInput(item.startsAt)
-      ctx.textAlign = 'center'
-      line(start.slice(5, 10).replace('-', '/') + '   ' + start.slice(11), 480, 255, 96, gold)
-      line(item.title, 480, 390, 90, white)
-      line(item.speaker, 480, 485, 50, silver)
-    } else if (time !== undefined) {
-      header('北京时间')
-      const stamp = beijingInput(time)
-      ctx.textAlign = 'center'
-      line(stamp.slice(11), 480, 391, 255, white)
-      line(stamp.slice(0, 10).replaceAll('-', '  /  '), 480, 493, 58, gold)
+    background()
+    if (time === undefined) {
+      // Never bake a stale clock or a member's talk into the map.
+      line('预约演讲', 59, 293, 132)
+      return
+    }
+    const stamp = beijingInput(item?.startsAt ?? time)
+    line(item ? (item.startsAt <= time ? '正在进行' : '下一场') : '北京时间', 57, 92, 52)
+    ctx.textAlign = 'right'
+    line(stamp.slice(0, 10).replaceAll('-', '.'), 903, 90, 44, mist, 455, 500)
+    ctx.textAlign = 'left'
+    if (item) {
+      line(stamp.slice(11), 49, 300, 207, paper, 860, 550)
+      line(item.title, 59, 410, 73, paper, 842)
+      line(item.speaker, 62, 490, 45, mist, 836, 500)
     } else {
-      // The static map must never bake a stale clock or a member's talk.
-      header('演讲预告')
       ctx.textAlign = 'center'
-      line('预约演讲', 480, 379, 113, white)
+      line(stamp.slice(11), 480, 417, 276, paper, 884, 550)
     }
   }
   return { mesh, material, schedule, spotlight }
@@ -122,9 +102,9 @@ export function theaterMarquee() {
   const boards = programScreens.map((panel) => board(panel, glass))
   mesh.add(...boards.map((part) => part.mesh))
   let minute = -1
-  function display(page?: TheaterProgram, label = '查看排期') {
+  function display(page?: TheaterProgram) {
     const items = page?.items ?? []
-    boards[0].schedule(items, label)
+    boards[0].schedule(items, !!page)
     boards[1].spotlight(items[0], page?.now)
     minute = page && !items.length ? Math.floor(page.now / 60) : -1
   }

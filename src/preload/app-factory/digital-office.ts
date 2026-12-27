@@ -1,5 +1,5 @@
 import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
-import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
+import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
@@ -46,6 +46,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     if (host) host.postMessage(data)
     else queued.push(data)
   }
+  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
@@ -375,6 +376,14 @@ export class OfficeSessions {
   // Stable scalar for React's external store across Electron's context bridge.
   // Never project unsent text, private messages, recipients or meeting notes.
   get sidebarSnapshot() { return this.sidebar }
+  hasLocalContent(id: string) {
+    if (this.drafts.get(id)?.hasDraft || this.jobs.some(job => job.officeSession === id)) return true
+    for (const room of this.parked.values()) {
+      const draft = room.get(id)
+      if (draft && (draft.texts.length || draft.note || draft.group)) return true
+    }
+    return false
+  }
   private publish = () => {
     const ids = new Set([...this.saved.keys(), ...this.drafts.keys(), ...this.jobs.map(job => job.officeSession)])
     const rows = []
@@ -566,14 +575,30 @@ export function mountDigitalOffice(
     [data-office-direct] > :is(iframe[data-digital-office],.im-office-composer),
     [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat) {display:none!important}
   `
-  function publishHistory() {
+  function publishTranscript() {
     const lobby = !entered && !!settings?.direct
     panel?.toggleAttribute('data-office-lobby', lobby)
     if (active() && right?.ready) {
       // Do not expose the preloaded or last visited room in the lobby.
       const visible = entered && lastSnapshot?.venue === entered
-      right.port.postMessage({ history:visible ? history : { lines:[] }, revision, lobby })
+      const transcript = visible ? history : { lines: [] }
+      let welcome: ChatWelcome | undefined
+      if (!transcript.lines.length) {
+        const agents = (lastSnapshot?.agents ?? []) as Identity[]
+        const self = agents.find(person => person.mine)
+        const roster = visible || (lobby && lastSnapshot?.venue === 'office') ? agents : lobby ? visitors : []
+        const peers = roster.filter(person => !person.mine && person.id !== self?.id)
+        const people = self && (visible || lobby) ? [self, ...peers] : peers
+        welcome = {
+          mode: lobby ? 'map' : visible && self ? 'room' : 'preview',
+          faces: people.slice(0, 3).map(({ id, character, appearance }) => ({ id, character, appearance })),
+        }
+      }
+      right.port.postMessage({ history: transcript, revision, welcome })
     }
+  }
+  function publishHistory() {
+    publishTranscript()
     renderComposer()
   }
   function renderComposer() {
@@ -594,7 +619,10 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
-  const scene = sandbox(doc, pages.html, false, mountTab, !!theater, !!theater?.connect, !!settings?.direct)
+  const scene = sandbox(doc, pages.html, false, () => {
+    reconcileLobbyPanel()
+    mountTab()
+  }, !!theater, !!theater?.connect, !!settings?.direct)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -709,12 +737,30 @@ export function mountDigitalOffice(
     if (!active() || !sessionId) return
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-hide-chat', { detail: { sessionId } }))
   }
+  // On a cold start the shell can restore the session's saved panel after
+  // the map mounts. Respect explicit opens, including the native toggle.
+  let lobbyPanelRequested = false
+  function reconcileLobbyPanel() {
+    if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
+        doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
+  }
+  function panelToggle(event: MouseEvent) {
+    if (active() && !entered && event.target instanceof win.Element &&
+        event.target.closest('[data-odyssey-panel-entry="right"][aria-expanded="false"]')) lobbyPanelRequested = true
+  }
+  win.addEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
+  doc.addEventListener('click', panelToggle, true)
   const show = () => {
     if (!active() || !sessionId) return
+    lobbyPanelRequested = true
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true, sessionId } }))
     schedule()
   }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.townPresented === true) {
+      if (active()) revealTown()
+      return
+    }
     if (data === 'show') {
       closeDirect()
       return show()
@@ -722,6 +768,7 @@ export function mountDigitalOffice(
     if (data?.venueHome === true) {
       if (active()) {
         closeDirect()
+        lobbyPanelRequested = false
         hidePane()
         disconnectStage()
         leaveLibrary()
@@ -777,7 +824,10 @@ export function mountDigitalOffice(
       peerId = peer.id
       direct = settings.direct(owner, peer, () => {
         closeDirect()
-        if (!entered) hidePane()
+        if (!entered) {
+          lobbyPanelRequested = false
+          hidePane()
+        }
       })
       syncDirect()
       return
@@ -872,8 +922,10 @@ export function mountDigitalOffice(
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'community' && available() && result.status === 200 &&
-          'visitors' in result.body && Array.isArray(result.body.visitors))
+          'visitors' in result.body && Array.isArray(result.body.visitors)) {
         visitors = result.body.visitors
+        publishTranscript()
+      }
       if (!disposed) {
         const reply = available() ? result : closed
         const bytes = 'bytes' in reply.body && reply.body.bytes
@@ -892,7 +944,7 @@ export function mountDigitalOffice(
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'archive', 'save-draft', 'set-presence'].includes(action)
+        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence'].includes(action)
       ? closed
       : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
@@ -910,8 +962,8 @@ export function mountDigitalOffice(
         status = undefined
         history = { lines: [] }
         sessions.clear()
-        publishHistory()
         bindSettings()
+        publishHistory()
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted, hasLegacy:_, ...snapshot} = result.body
@@ -938,9 +990,9 @@ export function mountDigitalOffice(
           const self = (result.body.agents as Identity[]).find(agent => agent.mine === true)
           const cached = history.self?.id === result.body.selfId ? history.self : undefined
           history = chatHistory(Array.isArray(result.body.jobs) ? result.body.jobs : [], self ?? cached)
-          publishHistory()
           bindSettings(typeof result.body.selfId === 'string' ? result.body.selfId :
             typeof self?.id === 'string' ? self.id : undefined)
+          publishHistory()
           if (entered === result.body.venue) voice.update(result.body,posted,{attached,continued})
         }
       }
@@ -957,6 +1009,7 @@ export function mountDigitalOffice(
     voice.clear()
     projection?.reset()
     sessionId = id
+    lobbyPanelRequested = false
     if (!mounted) return mountScene()
     // Clear immediately. Late replies carry their original revision and
     // cannot populate the newly selected conversation.
@@ -1012,6 +1065,22 @@ export function mountDigitalOffice(
     attributeFilter: ['data-research-active', 'hidden', 'aria-hidden', 'inert'],
   })
   doc.head.append(style)
+  let opening = container.querySelector<HTMLElement>(':scope > [data-town-opening]')
+  let revealTimeout = 0
+  function revealTown() {
+    const layer = opening
+    if (!layer) return
+    opening = null
+    win.clearTimeout(revealTimeout)
+    layer.style.pointerEvents = 'none'
+    scene.frame.style.removeProperty('opacity')
+    if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
+    const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
+      duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
+    })
+    exit.onfinish = exit.oncancel = () => layer.remove()
+  }
   // The client lays out the center surface after activating it. Mount the
   // WebGL document only once that surface can receive both drawing and input.
   let mounted = false
@@ -1021,7 +1090,13 @@ export function mountDigitalOffice(
     mounted = true
     initial.disconnect()
     hidePane()
-    container.replaceChildren(scene.frame)
+    if (opening) {
+      // Leave the native workspace visible behind the logo while layers decode.
+      scene.frame.style.opacity = '0'
+      container.prepend(scene.frame)
+      // A failed document must not hide its own error behind the wordmark.
+      revealTimeout = win.setTimeout(revealTown, 15000)
+    } else container.replaceChildren(scene.frame)
   }
   initial.observe(container)
   mountScene()
@@ -1032,6 +1107,10 @@ export function mountDigitalOffice(
     dispose() {
       if (disposed) return
       disposed = true
+      win.clearTimeout(revealTimeout)
+      opening?.remove()
+      win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
+      doc.removeEventListener('click', panelToggle, true)
       initial.disconnect()
       observer.disconnect()
       themes.disconnect()

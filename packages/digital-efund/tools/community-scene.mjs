@@ -1,3 +1,4 @@
+import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
@@ -694,28 +695,13 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     footbridge(41.4, -5, 1.73, 12)
   }
 
+  const fountain = plazaFountain(night)
   function park() {
-    // Low sculptural fountain in the central pedestrian courtyard.
-    at(0.12, 0.83, 0.18, () => {
-      disk(0, 0.186, 0, 3.23, 0.074, 0xd1b78c)
-      disk(0, 0.234, 0, 3.04, 0.066, 0xf0e3c3)
-      disk(0, 0.435, 0, 2.59, 0.45, 0xb59773)
-      disk(0, 0.674, 0, 2.68, 0.11, 0xf9e9c2)
-      disk(0, 0.75, 0, 2.39, 0.065, night ? 0x388e9a : 0x4bbcca, night)
-      for (let i = 0; i < 3; i++) ring(0, 0.8 + i * 0.003, 0, 0.85 + i * 0.48, 0.882 + i * 0.48, 0x8cdfd8, night)
-      disk(0, 0.94, 0, 0.67, 0.32, 0x46676b)
-      disk(0, 1.124, 0, 0.68, 0.13, 0xffdb80, night)
-      for (let i = 0; i < 2; i++) {
-        const pts = []
-        for (let n = 0; n <= 42; n++) {
-          const t = n / 42,
-            a = pi * i + t * pi * 1.25
-          const r = 0.14 + 0.78 * Math.sin(t * pi)
-          pts.push(new T.Vector3(Math.sin(a) * r, 1.17 + 2.43 * t, Math.cos(a) * r))
-        }
-        piece(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 38, 0.133, 8), 0, 0, 0, 1, 1, 1, 0xf3ae53, 0, night)
-      }
-      light(0, 0, 2.3, 7, 0.809)
+    // Keep the physical bowl and the live jet on the same plaza footing.
+    low.add(fountain.group)
+    at(plan.fountain.x, plan.fountain.z, plan.fountain.turn, () => {
+      disk(0, .186, 0, 3.23, .074, 0xabaaa2)
+      disk(0, .234, 0, 3.04, .066, 0xe1ded2)
     })
     for (const [x, z, a] of [
       [-11, -0.53, turn],
@@ -932,7 +918,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
   })
   if (!bakingMap) streetSign()
-  return { scene, camera, low, high, lots, bulletin }
+  return { scene, camera, low, high, lots, bulletin, fountain }
 }
 
 // Orthographic map: along any one camera ray, the higher point is nearer

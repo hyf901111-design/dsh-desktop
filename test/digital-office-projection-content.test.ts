@@ -2,11 +2,83 @@ import { expect, it } from 'vitest'
 import {
   conversationBlocks,
   noteBlocks,
-  researchBlocks,
   workbookBlocks,
   officeBlocks,
 } from '../src/main/theater-content'
+import { researchCards, researchMaterial, researchSource } from '../src/main/theater-research'
 import type { Rpc } from '../src/main/scheduled/task-runner'
+
+it('projects the saved tabs and grid rows in reading order without exposing hidden or recovered cards', () => {
+  const node = (id: string) => ({ id, title: id, containerSpec: { type: 'markdown', content: id } })
+  const nav = { id: 'n', containerSpec: { version: 1, type: 'board-tabs', title: '页签', revision: 0, tabs: [
+    { id: 'one', name: '市场', nodeIds: ['a', 'b', 'c', 'hidden'] },
+    { id: 'ework-recovered-membership', name: '恢复', nodeIds: ['recovered'] },
+    { id: 'two', name: '正文', nodeIds: ['d'] },
+  ] } }
+  const artifacts = [nav, node('a'), node('b'), node('c'), node('d'), node('recovered'),
+    { ...node('hidden'), hidden: true }, node('unassigned')]
+  const cards = researchCards({ files: [], artifacts,
+    grid: suffix => suffix === ':tabs:n:one' ? JSON.stringify({ cells: [
+      { id: 'a', x: 0, y: 1 }, { id: 'b', x: 4, y: 0 }, { id: 'c', x: 0, y: 0 },
+    ] }) : null })
+  expect(cards.map(c => [c.section, c.title])).toEqual([['市场','c'], ['市场','b'], ['市场','a'], ['正文','d']])
+  nav.containerSpec.tabs.pop()
+  nav.containerSpec.tabs[0]!.nodeIds.push('recovered')
+  expect(() => researchCards({ artifacts, files: [] })).toThrow('分页')
+})
+
+it('shows completed legacy content and the selected agenda without importing reminders or task metadata', () => {
+  const cards = researchCards({
+    files: [], artifacts: [
+      { kind: 'generated-mind-map', generationStatus: 'completed', excerpt: '# 概览\n- 项目', sourceText: 'private' },
+      { kind: 'generated-summary', generationStatus: 'completed', excerpt: '已保存' },
+      { kind: 'generated-summary', generationStatus: 'failed', excerpt: 'private' },
+      { id: 'date', title: '日历', containerSpec: { type: 'calendar-tool' } },
+    ],
+    calendar: id => {
+      expect(id).toBe('date')
+      return [{ id: 'e', nodeId: id, sessionId: 'private', title: '分享会', date: '2026-12-24',
+        time: null, timezone: 'Asia/Shanghai', repeat: 'none', notes: '', reminderMinutes: 15, createdAt: 1,
+        updatedAt: 1, completedDates: [], nextReminder: null }]
+    },
+  })
+  expect(cards.map(c => c.spec.type)).toEqual(['mind-map', 'markdown', 'calendar-tool'])
+  expect(cards[2]?.events).toEqual([expect.objectContaining({ title: '分享会' })])
+  expect(JSON.stringify(cards)).not.toMatch(/private|reminderMinutes|nextReminder/)
+})
+
+it('invalidates a running projection when access to a shared board changes', () => {
+  let allowed = true
+  const board = researchMaterial({
+    files: [], artifacts: [{ title: '当前', containerSpec: { type: 'markdown', content: '保存内容' } }],
+    authorize: () => { if (!allowed) throw Error('权限变化') },
+  }, () => {})
+  expect(Object.keys(board).sort()).toEqual(['count','kind','token'])
+  const source = researchSource(board.token)
+  let disposed = false
+  source.dispose = () => { disposed = true }
+  allowed = false
+  expect(() => researchSource(board.token)).toThrow('权限变化')
+  expect(disposed).toBe(true)
+  expect(() => researchSource(board.token)).toThrow('已关闭')
+})
+
+it('only resolves an authorised image in the current gallery and never exposes the grant to the renderer', async () => {
+  const identities: string[][] = []
+  const canvas = {
+    files: [],
+    artifacts: [{ id: 'gallery', title: '画册', containerSpec: { type: 'gallery', items: [
+      { id: 'photo', name: '展览.png', authorizationId: 'private-grant' },
+      { id: 'denied', name: '受限.png', authorizationId: 'hidden-grant', permissions: { preview: false } },
+    ] } }],
+  }
+  const card = researchCards({ ...canvas, attachment: async (...args) => { identities.push(args); return null } })[0]!
+  expect(JSON.stringify(card)).not.toContain('grant')
+  expect(card.previews?.size).toBe(1)
+  await card.previews?.get(0)?.()
+  expect(identities).toEqual([['gallery:attachment:photo', 'private-grant']])
+  expect(researchCards(canvas)[0]!.previews?.size).toBe(0)
+})
 
 it('projects visible turns from older and newer history in order, leaving out injected context and internal channels', async () => {
   const msg = (seq: number, type: string, data: object) => ({ event: { seq, type, data } })
@@ -61,23 +133,18 @@ it('keeps note structure, saved study tables, visible cells, zero and false valu
     { label: '标题', text: '正文' },
     { label: '标题', rows: [['金额', '0']] },
   ])
-  const blocks = researchBlocks({
+  const cards = researchCards({
     files: [],
     artifacts: [
       { title: '测试', path: '/private/draft', containerSpec: { type: 'markdown', content: '研究结论' } },
       { title: '数据', containerSpec: { type: 'table', columns: ['A', 'B'], rows: [[1, 2]] } },
     ],
   })
-  expect(blocks).toEqual([
-    { label: '测试', text: '研究结论' },
-    {
-      label: '数据',
-      rows: [
-        ['A', 'B'],
-        ['1', '2'],
-      ],
-    },
+  expect(cards).toMatchObject([
+    { title: '测试', spec: { type: 'markdown', content: '研究结论' } },
+    { title: '数据', spec: { type: 'table', columns: ['A', 'B'], rows: [[1, 2]] } },
   ])
+  expect(JSON.stringify(cards)).not.toContain('/private/draft')
   expect(
     workbookBlocks({
       id: 'w',

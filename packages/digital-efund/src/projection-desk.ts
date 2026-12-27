@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { focusControl } from './desktop'
-import type { ProjectionItem, ProjectionLink } from './projection-link'
+import type { BoardPosition, ProjectionItem, ProjectionLink } from './projection-link'
+import { projectedBoard } from './projected-board'
 import { mountPicker } from './projection-picker'
 import { lecternReading } from './lectern-reading'
 import type { Projector } from './projector'
@@ -16,7 +17,7 @@ const right = graphic('M10 4 18 12l-8 8-2-2 6-6-6-6z')
 const expand = graphic('M3 3h7v2H5v5H3zm11 0h7v7h-2V5h-5zM3 14h2v5h5v2H3zm16 0h2v7h-7v-2h5z')
 const collapse = graphic('M3 8h5V3h2v7H3zm11-5h2v5h5v2h-7zM3 14h7v7H8v-5H3zm11 0h7v2h-5v5h-2z')
 const cross = graphic('M5 6.5 6.5 5l5.5 5.5L17.5 5 19 6.5 13.5 12l5.5 5.5-1.5 1.5-5.5-5.5L6.5 19 5 17.5l5.5-5.5z')
-type Book = { id: string; title: string; count: number; index: number; cue?: string }
+type Book = { id: string; title: string; count: number; index: number; cue?: string; board?: BoardPosition }
 
 export function mountProjectionDesk(
   root: HTMLElement,
@@ -65,12 +66,13 @@ export function mountProjectionDesk(
   const input = find<HTMLInputElement>('page-jump'),
     total = find('page-total')
   let book: Book | undefined
+  let board: ReturnType<typeof projectedBoard> | undefined
   let external = false
   let desired = 0,
     operation = 0,
     turning = false
   let photo: HTMLImageElement | undefined
-  const narrator = lecternReading(link, deck, signal, message, () => book,
+  const narrator = lecternReading(link, deck, signal, message, () => book?.board ? undefined : book,
     async () => { if (book && !turning) await turn(book.index + 1, true) },
     () => turning || !loading.hidden)
 
@@ -85,7 +87,18 @@ export function mountProjectionDesk(
   function refresh() {
     narrator.refresh()
     deck.hidden = !book
+    root.toggleAttribute('data-research-board', !!book?.board)
     if (!book) return
+    const live = !!book.board
+    back.setAttribute('aria-label', live ? '上一组件' : '上一页')
+    next.setAttribute('aria-label', live ? '下一组件' : '下一页')
+    back.title = back.getAttribute('aria-label') + '（←）'
+    next.title = next.getAttribute('aria-label') + '（→）'
+    input.setAttribute('aria-label', live ? '跳至组件' : '跳至页码')
+    if (book.board) {
+      deck.style.setProperty('--board-offset', 100 * book.board.top + '%')
+      deck.style.setProperty('--board-size', 100 * book.board.fraction + '%')
+    }
     find('book-title').textContent = find('book-title').title = book.title
     back.disabled = desired <= 0
     next.disabled = desired >= book.count - 1
@@ -94,7 +107,8 @@ export function mountProjectionDesk(
     total.textContent = '/ ' + book.count
     input.style.width = Math.max(2, String(book.count).length + 0.8) + 'ch'
     deck.setAttribute('aria-busy', String(desired !== book.index))
-    deck.setAttribute('aria-label', '放映控制台，第 ' + (book.index + 1) + ' 页，共 ' + book.count + ' 页')
+    const unit = live ? ' 个组件' : ' 页'
+    deck.setAttribute('aria-label', '放映控制台，第 ' + (book.index + 1) + unit + '，共 ' + book.count + unit)
     root.dataset.page = String(book.index + 1)
   }
   function releasePage() {
@@ -109,6 +123,8 @@ export function mountProjectionDesk(
     loading.hidden = true
   }
   function end() {
+    board?.close()
+    board = undefined
     cancel()
     if (book) void link.project({ op: 'close', book: book.id }).catch(() => {})
     book = undefined
@@ -138,13 +154,32 @@ export function mountProjectionDesk(
     }
     return image
   }
-  function present(image: HTMLImageElement) {
-    player.page(image)
+  function present(image: HTMLImageElement, boardPage?: Blob) {
+    player.page(image, boardPage)
     releasePage()
     photo = image
     reading.append(image)
     reading.scrollTop = reading.scrollLeft = 0
     refresh()
+  }
+  function follow(target: Book) {
+    board = projectedBoard(link, target.id, canvas, reading, () => last, async (position, page, pendingJump) => {
+      const image = page && await decode(page)
+      if (target !== book) {
+        if (image) URL.revokeObjectURL(image.src)
+        return
+      }
+      const prev = target.board
+      target.board = position
+      target.index = position.index
+      if (!pendingJump) desired = position.index
+      if (image) present(image, page)
+      else if (prev?.top !== position.top || prev.fraction !== position.fraction || prev.index !== position.index) refresh()
+    }, err => {
+      if (book !== target) return
+      end()
+      error(err)
+    })
   }
   async function open(item: ProjectionItem) {
     dismiss()
@@ -175,10 +210,12 @@ export function mountProjectionDesk(
         }
         loading.hidden = true
         end()
-        book = { id: result.id, count: result.count, title: result.title, index: 0, cue: result.cue }
-        desired = 0
+        book = { id: result.id, count: result.count, title: result.title, index: result.board?.index ?? 0,
+          board:result.board, cue: result.cue }
+        desired = book.index
         external = true
-        present(image)
+        present(image, result.board ? result.page : undefined)
+        if (book.board) follow(book)
       }
     } catch (err) {
       if (ticket === operation) error(err)
@@ -192,6 +229,11 @@ export function mountProjectionDesk(
     const target = book
     if (!target || !loading.hidden) return
     desired = Math.min(target.count - 1, Math.max(0, to))
+    if (board) {
+      board.jump(desired)
+      refresh()
+      return
+    }
     if (!auto && desired !== target.index) narrator.stop()
     refresh()
     if (turning) return
@@ -252,6 +294,7 @@ export function mountProjectionDesk(
     if (Number.isInteger(page) && page > 0 && page <= book.count) void turn(page - 1)
   }
   reading.onclick = () => {
+    if (board) return
     reading.toggleAttribute('data-zoom')
     if (reading.hasAttribute('data-zoom')) reading.scrollLeft = (reading.scrollWidth - reading.clientWidth) / 2
   }
@@ -267,6 +310,11 @@ export function mountProjectionDesk(
       return true
     }
     if ((event.target as HTMLElement)?.closest('input, textarea, [contenteditable]')) return false
+    if (board && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)) {
+      const distance = event.key.startsWith('Page') ? .88 : .14
+      board.scroll(event.key.endsWith('Up') ? -distance : distance)
+      return true
+    }
     if (!reading.hidden && (event.key === 'f' || event.key === 'F' || event.key === '0')) {
       if (!event.repeat) full(false)
       return true

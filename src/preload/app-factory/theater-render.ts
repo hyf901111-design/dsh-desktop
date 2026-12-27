@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import { knowledgeFormat } from '../../shared/knowledge-library'
-import type { TheaterMaterial } from '../../shared/theater-sources'
+import type { TheaterCollection, TheaterMaterial } from '../../shared/theater-sources'
+import { workspaceColorScheme } from '../workspace-surface-host'
 import { drawLayers, type ImageLayer } from '../image-factory/layers'
 import { drawAiWatermark } from '../image-factory/watermark'
 import { encode, loadRaster } from '../image-factory/raster'
@@ -108,7 +109,33 @@ export async function openTheaterBook(
   title: string,
   group: string,
   material: TheaterMaterial,
+  board?: TheaterCollection['board'],
 ): Promise<TheaterBook | File> {
+  if (material.kind === 'research') {
+    if (!board) throw Error('无法打开研究看板。')
+    const { token, count } = material
+    const close = () => { void board(token, { type:'close' }).catch(() => {}) }
+    const raster = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)], { type:'image/jpeg' })
+    try {
+      const first = await board(token, { type:'start', dark: workspaceColorScheme(doc) === 'dark' })
+      if (!first?.jpeg) throw Error('看板画面未就绪。')
+      const page = raster(first.jpeg)
+      return {
+        count, close, render: async () => page,
+        board: {
+          position: first.position,
+          async update(gesture) {
+            const frame = await board(token, gesture)
+            if (!frame) throw Error('看板已关闭。')
+            return { position: frame.position, page: frame.jpeg && raster(frame.jpeg) }
+          },
+        },
+      }
+    } catch (error) {
+      close()
+      throw error
+    }
+  }
   if (material.kind === 'document') return textBook(doc, title, group, material.blocks)
   if (material.kind === 'image-factory') return imageBook(doc, material)
   if (material.kind === 'pdf') return pdfBook(doc, material)

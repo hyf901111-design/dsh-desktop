@@ -75,7 +75,7 @@ export function mountTheaterHost(
     switch (command.op) {
       case 'narrate': {
         const view = books.get(command.book)
-        if (!narration || !view || !onScreen || onScreen.book !== command.book || onScreen.index !== command.index)
+        if (!narration || !view || view.board || !onScreen || onScreen.book !== command.book || onScreen.index !== command.index)
           throw changed()
         narration.request(command, view.cue?.(command.index))
         return { kind: 'narration' }
@@ -96,8 +96,11 @@ export function mountTheaterHost(
         for (const id of books.keys()) if (id !== command.keep) release(id)
         const current = () => live() && opening === turn
         const material = await client.read({ id: item.id, kind: item.kind })
-        if (!current()) throw changed()
-        const result = await service.open(frame.ownerDocument, item.title, item.group, material)
+        if (!current()) {
+          if (material.kind === 'research') void client.board?.(material.token, { type:'close' }).catch(() => {})
+          throw changed()
+        }
+        const result = await service.open(frame.ownerDocument, item.title, item.group, material, client.board)
         if (result instanceof File) {
           if (!current()) throw changed()
           return { kind: 'media', file: result }
@@ -109,15 +112,22 @@ export function mountTheaterHost(
           const id = crypto.randomUUID()
           books.set(id, result)
           onScreen = {book:id, index:0}
-          return { kind: 'book', id, count: result.count, title: item.title, page, cue: result.cue?.(0) }
+          return { kind: 'book', id, count: result.count, title: item.title, page, cue: result.cue?.(0), board: result.board?.position }
         } catch (err) {
           result.close()
           throw err
         }
       }
+      case 'board': {
+        const view = books.get(command.book)
+        if (!view?.board || !['watch','jump','move','click','scroll'].includes(command.gesture?.type)) throw changed()
+        const frame = await view.board.update(command.gesture)
+        if (!live() || view !== books.get(command.book)) throw changed()
+        return { kind:'board', ...frame }
+      }
       case 'page': {
         const view = books.get(command.book)
-        if (!view || !Number.isSafeInteger(command.index) || command.index < 0 || command.index >= view.count)
+        if (!view || view.board || !Number.isSafeInteger(command.index) || command.index < 0 || command.index >= view.count)
           throw changed()
         narration?.stop()
         const page = await view.render(command.index)

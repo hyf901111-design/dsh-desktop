@@ -1,5 +1,6 @@
 import { officePages } from './packages/digital-efund/tools/bundle.mjs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { renderTroy } from './scripts/build-odyssey-troy.mjs'
 import {buildSync} from 'esbuild'
 import {readFileSync} from 'node:fs'
@@ -23,6 +24,10 @@ export default defineConfig({
         const office = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
         this.emitFile({ type: 'asset', fileName: 'digital-efund.html', source: office.html })
         this.emitFile({ type: 'asset', fileName: 'digital-efund-conversation.html', source: office.conversation })
+        // Keep the real Research renderers isolated from both the map and the main preload.
+        const { renderTheaterBoard, boardPreload } = await import(pathToFileURL(resolve('scripts/build-theater-board.mjs')).href)
+        this.emitFile({ type: 'asset', fileName: 'digital-efund-board.html', source: await renderTheaterBoard() })
+        this.emitFile({ type: 'asset', fileName: 'digital-efund-board-preload.cjs', source: boardPreload })
         // Keep the silent tours out of the preload parsed by every desktop window.
         for (const theme of ['light', 'dark']) {
           const fileName = 'town-' + theme + '.webm'
