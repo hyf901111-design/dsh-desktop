@@ -7,11 +7,30 @@ import { Surfaces } from '../src/surfaces'
 import { lighting } from '../src/lighting'
 import { createRenderer } from '../src/render'
 import { makeStaff } from '../src/actors'
-import { exterior } from './community-buildings.mjs'
+import { Kit } from '../src/kit'
+import { acousticShell, exterior } from './community-buildings.mjs'
 import plan from '../assets/venues/community.json'
 
-// Frame the union of the shell and its contents. Both passes have exactly
-// the same lens, image registration, floor height and light/dark variant.
+// Project the room's normal camera target (0, 3, 1.8) into the opening.
+// Uniform scaling and a lens shift keep all the furniture in registration
+// with the real 3D room when the user clicks through the roof.
+function roomCrop({ opening, fit }, center, lens) {
+  const { x, z, floor, scale, turn = 0 } = fit
+  const offset = center
+    .clone()
+    .sub(new T.Vector3(x, 0, z))
+    .multiplyScalar(scale)
+  offset.applyAxisAngle(new T.Vector3(0, 1, 0), turn)
+  offset.y += floor
+  const target = opening.localToWorld(offset).sub(center)
+  const { yaw, pitch } = lens
+  const right = target.x * Math.cos(yaw) - target.z * Math.sin(yaw)
+  const up = target.y * Math.cos(pitch) - (target.x * Math.sin(yaw) + target.z * Math.cos(yaw)) * Math.sin(pitch)
+  return { yaw: yaw - turn, pitch, x: (lens.x - right) / scale, y: (lens.y - up) / scale, width: lens.width / scale }
+}
+
+// Render the permanent building, including the interior, and just the removable
+// roof in front of it. The same facade stays on screen throughout a hover.
 export async function models(venue) {
   const surfaces = new Surfaces()
   await surfaces.load()
@@ -31,92 +50,142 @@ export async function models(venue) {
     pitch = plan.pitch
   const center = new T.Vector3(0, 3, 1.8)
   const cam = new T.OrthographicCamera(-24, 24, 24, -24, 0.1, 140)
-  cam.position
-    .set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-    .multiplyScalar(68)
-    .add(center)
-  cam.lookAt(center)
-  world.cutaway({ x: 0, z: 1.8, height: 32, yaw, pitch, meeting: false, eye: false })
+  function aim({ yaw, x, y, width }, aspect = 1.2) {
+    cam.position
+      .set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+      .multiplyScalar(68)
+      .add(center)
+    cam.lookAt(center)
+    cam.left = x - width / 2
+    cam.right = x + width / 2
+    cam.top = y + width / (2 * aspect)
+    cam.bottom = y - width / (2 * aspect)
+    cam.updateProjectionMatrix()
+  }
   const canvas = document.createElement('canvas')
   const live = createRenderer(canvas, world.steam, venue === 'mcdonalds', venue === 'theater')
   const gl = live.gl
   const mask = new T.WebGLRenderTarget(1, 1, { samples: 4 })
-  function silhouette(scene, width, height) {
+  // Depth-test the roof and aperture against the actual signboards,
+  // gables and parapets. Red marks the exposed part, alpha the silhouette.
+  const body = new T.MeshBasicMaterial({ color: 0x000000 })
+  const lid = new T.MeshBasicMaterial({ color: 0xff0000 })
+  function matte({ scene, opening, roof }, width, height) {
     const previous = scene.background
     scene.background = null
+    const materials = new Map()
+    scene.traverseVisible((mesh) => {
+      if (!mesh.isMesh) return
+      materials.set(mesh, mesh.material)
+      mesh.material = mesh.parent === opening || mesh.parent === roof ? lid : body
+    })
     mask.setSize(width, height)
     gl.setRenderTarget(mask)
     gl.setClearColor(0, 0)
-    gl.shadowMap.needsUpdate = true
     gl.render(scene, cam)
     const pixels = new Uint8Array(width * height * 4)
     gl.readRenderTargetPixels(mask, 0, 0, width, height, pixels)
     gl.setRenderTarget(null)
     scene.background = previous
+    materials.forEach((material, mesh) => (mesh.material = material))
     return pixels
   }
-  function relight(theme) {
-    light(new Date(2026, 0, 1, 12), false, theme)
-    world.update?.(1)
-    staff.update(0, 0, yaw)
-  }
-  relight('light')
   const outer = exterior(venue, surfaces, false)
+  aim({ yaw, x: 0, y: 0, width: 48 }, 1)
   const n = 768
   let x0 = n,
     x1 = 0,
     y0 = n,
     y1 = 0
-  for (const scene of [outer, room]) {
-    const pixels = silhouette(scene, n, n)
-    for (let y = 0; y < n; y++)
-      for (let x = 0; x < n; x++)
-        if (pixels[(y * n + x) * 4 + 3] > 12) {
-          x0 = Math.min(x0, x)
-          x1 = Math.max(x1, x)
-          y0 = Math.min(y0, y)
-          y1 = Math.max(y1, y)
-        }
-  }
+  const pixels = matte(outer, n, n)
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      if (pixels[(y * n + x) * 4 + 3] > 12) {
+        x0 = Math.min(x0, x)
+        x1 = Math.max(x1, x)
+        y0 = Math.min(y0, y)
+        y1 = Math.max(y1, y)
+      }
   const aspect = 1.2
-  const w = (Math.max(x1 - x0 + 7, (y1 - y0 + 7) * aspect) * 48) / n
-  const x = ((x0 + x1 + 1 - n) * 24) / n,
-    y = ((y0 + y1 + 1 - n) * 24) / n
-  cam.left = x - w / 2
-  cam.right = x + w / 2
-  cam.top = y + w / (2 * aspect)
-  cam.bottom = y - w / (2 * aspect)
-  cam.updateProjectionMatrix()
+  const lens = {
+    yaw,
+    pitch,
+    x: ((x0 + x1 + 1 - n) * 24) / n,
+    y: ((y0 + y1 + 1 - n) * 24) / n,
+    width: (Math.max(x1 - x0 + 7, (y1 - y0 + 7) * aspect) * 48) / n,
+  }
+  const entry = roomCrop(outer, center, lens)
+  if (world.cinema) room.add(Kit.build('圆厅声学墙', surfaces, (k) => acousticShell(k, entry.yaw)))
+  // The theater's curved gallery replaces the straight side walls on the map.
+  world.cutaway({ x: 0, z: 1.8, height: 32, yaw: world.cinema ? 0 : entry.yaw, pitch, meeting: false, eye: false })
   const width = 1200,
     height = 1000
   live.resize(width, height)
   const art = document.createElement('canvas')
   art.width = width
   art.height = height
-  const brush = art.getContext('2d')
+  const brush = art.getContext('2d', { willReadFrequently: true })
+  // Both themes use the very same depth masks. Nothing outside the
+  // permanent facade may appear, disappear or change the pointer target.
+  aim(lens)
+  const cover = matte(outer, width, height)
+  outer.roof.visible = false
+  const base = matte(outer, width, height)
+  const offsets = [0.11, 0.31, 0.62].flatMap((distance) => {
+    const step = 4 * Math.round((distance * width) / lens.width)
+    return [-step, step, -width * step, width * step]
+  })
+  // Ambient occlusion on the inside lip of the opening, in model units.
+  function transmission(m) {
+    let sum = 0
+    for (const step of offsets) sum += base[m + step] ?? 0
+    return 0.51 + (0.49 * sum) / (255 * offsets.length)
+  }
+  function render(scene) {
+    live.render(scene, cam, 68, 0, true)
+    live.present(cam, 1000, scene === room ? world.cinema?.film : undefined)
+    brush.drawImage(canvas, 0, 0)
+    return brush.getImageData(0, 0, width, height)
+  }
   const frames = []
   for (const theme of ['light', 'dark']) {
-    relight(theme)
-    const facade = theme === 'light' ? outer : exterior(venue, surfaces, true)
-    for (const [scene, stem] of [
-      [room, venue],
-      [facade, venue + '-exterior'],
-    ]) {
-      const pixels = silhouette(scene, width, height)
-      const shape = brush.createImageData(width, height)
+    light(new Date(2026, 0, 1, 12), false, theme)
+    world.update?.(1)
+    staff.update(0, 0, entry.yaw)
+    aim(entry)
+    const inside = render(room).data
+    aim(lens)
+    const building = theme === 'light' ? outer : exterior(venue, surfaces, true)
+    for (const closed of [false, true]) {
+      building.roof.visible = closed
+      const image = render(building.scene)
+      const rgba = image.data
       for (let row = 0; row < height; row++) {
         const offset = (height - 1 - row) * width * 4
-        shape.data.set(pixels.subarray(offset, offset + width * 4), row * width * 4)
+        for (let x = 0; x < width; x++) {
+          const i = (row * width + x) * 4
+          const m = offset + x * 4
+          if (closed) {
+            if (cover[m] && base[m + 3] !== 255)
+              throw Error(venue + ' roof extends beyond the facade at ' + x + ',' + row)
+            rgba[i + 3] = cover[m]
+          } else {
+            rgba[i + 3] = base[m + 3]
+            if (!base[m]) continue
+            const a = base[m] / 255
+            const ambient = transmission(m)
+            for (let c = 0; c < 3; c++) rgba[i + c] += (inside[i + c] * ambient - rgba[i + c]) * a
+          }
+        }
       }
-      live.render(scene, cam, 68, 0, true)
-      live.present(cam, 1000, scene === room ? world.cinema?.film : undefined)
-      brush.putImageData(shape, 0, 0)
-      brush.globalCompositeOperation = 'source-in'
-      brush.drawImage(canvas, 0, 0)
-      frames.push([stem + '-' + theme, art.toDataURL('image/webp', 0.91).split(',')[1]])
+      brush.putImageData(image, 0, 0)
+      const name = venue + (closed ? '-roof-' : '-') + theme
+      frames.push([name, art.toDataURL('image/webp', 0.91).split(',')[1]])
     }
   }
+  body.dispose()
+  lid.dispose()
   mask.dispose()
   live.dispose()
-  return { frames, camera: { yaw, pitch, x, y, width: w } }
+  return { frames, camera: { ...lens, entry } }
 }

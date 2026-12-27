@@ -62,7 +62,7 @@ it('aligns both rows with the actual shelf boards and clears the adjacent stacks
 it.each([
   ['office', officePlan], ['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan],
 ])('flies from the actual %s card down to the signed-in avatar and leaves the orbit free', (venue, plan) => {
-  const crop = framing[venue]
+  const crop = framing[venue].entry
   for (const [width,height] of [[440,780],[932,760],[1390,682]]) {
     const {tour} = setup(plan,width,height)
     const rect = {width:Math.min(width*0.73,height*0.72),height:height*0.72,top:height*0.11}
@@ -74,6 +74,14 @@ it.each([
     expect(first.pitch).toBeCloseTo(crop.pitch)
     expect(first.height).toBeCloseTo(crop.width*height/rect.width)
     const start = project(tour,owner)
+    // The first live frame must place a desk exactly where it appeared
+    // inside the open roof, including the rotated auditorium.
+    const dx = owner.x * Math.cos(crop.yaw) - (owner.z-1.8) * Math.sin(crop.yaw)
+    const dz = owner.x * Math.sin(crop.yaw) + (owner.z-1.8) * Math.cos(crop.yaw)
+    const dy = (owner.y-3) * Math.cos(crop.pitch) - dz * Math.sin(crop.pitch)
+    const scale = rect.width / crop.width
+    expect((1 + start.x) * width/2).toBeCloseTo(rect.left + rect.width/2 + (dx - crop.x) * scale, 3)
+    expect((1 - start.y) * height/2).toBeCloseTo(rect.top + rect.height/2 - (dy - crop.y) * scale, 3)
     let previous = first
     const sample = []
     for (let step=1;step<=30;step++) {

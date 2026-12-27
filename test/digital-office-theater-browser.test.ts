@@ -94,11 +94,11 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       expect(await building.getAttribute('data-lit')).toBe('')
       expect(await home.locator('#venue-pin').innerText()).toBe(name)
       expect(await home.locator('button[data-lit]').count()).toBe(1)
-      const roofs = await home.locator('.venue-exterior').evaluateAll((images: HTMLImageElement[]) =>
+      const roofs = await home.locator('.venue-roof').evaluateAll((images: HTMLImageElement[]) =>
         images.map(img => [img.parentElement!.hasAttribute('data-lit'), getComputedStyle(img).opacity,
           getComputedStyle(img.previousElementSibling!).opacity]))
       expect(roofs.filter(([lit]:boolean[])=>lit)).toEqual([[true,'0','1']])
-      expect(roofs.filter(([lit]:boolean[])=>!lit)).toEqual(Array(3).fill([false,'1','0']))
+      expect(roofs.filter(([lit]:boolean[])=>!lit)).toEqual(Array(3).fill([false,'1','1']))
     }
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
     const current = (title: string) =>
