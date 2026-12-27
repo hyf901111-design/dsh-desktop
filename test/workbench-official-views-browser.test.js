@@ -2477,6 +2477,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await date(days.at(-2))
       await f.locator('.comparison-switch button').first().click()
       await date(days.at(-2))
+      const amountOn=(i,day)=>String(model.series[i].values[model.labels.indexOf(day)])
+      const legend=f.locator('.legend button[data-chart-series]')
+      const readings=f.locator('.chart-readout')
+      for(const w of [222,260,282,298]){
+        await page.setViewportSize({width:w,height:493})
+        await expect.poll(()=>plot.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.viewBox.baseVal.width))).toBeLessThan(2)
+        await expect.poll(()=>readings.evaluate(el=>el.offsetHeight)).toBe(1)
+        const lines=await legend.evaluateAll(buttons=>buttons.map(b=>{
+          const r=b.getBoundingClientRect()
+          return [r.left,r.right,r.top,r.bottom,Math.max(b.scrollWidth-b.clientWidth,b.scrollHeight-b.clientHeight),getComputedStyle(b,'::after').content]
+        }))
+        expect(lines.length).toBe(3)
+        expect(lines.every(([l,r,t,b,x,value],i)=>l===lines[0][0]&&r===lines[0][1]&&
+          (!i||t>=lines[i-1][3]-1)&&b-t>=24&&x<=1&&value.includes(amountOn(i,days.at(-2))))).toBe(true)
+      }
+      await legend.nth(1).click()
+      expect(await legend.nth(1).getAttribute('aria-pressed')).toBe('false')
+      expect(await legend.nth(1).getAttribute('data-date-value')).toBeNull()
+      expect(await legend.nth(1).getAttribute('title')).toBeNull()
+      expect(await legend.nth(1).getAttribute('aria-describedby')).toBeNull()
+      await chooser.selectOption(days[2])
+      expect(await legend.first().getAttribute('data-date-value')).toContain(amountOn(0,days[2]))
+      await legend.nth(1).click()
+      await date(days[2])
+      expect(await legend.nth(1).getAttribute('data-date-value')).toContain(amountOn(1,days[2]))
+      expect(await legend.nth(1).getAttribute('title')).toContain(days[2])
+      expect(await legend.nth(1).evaluate(b=>document.getElementById(b.getAttribute('aria-describedby')).textContent)).toContain(amountOn(1,days[2]))
+      for(const w of [350,416,530,670,740,855]){
+        await page.setViewportSize({width:w,height:430})
+        await expect.poll(()=>plot.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.viewBox.baseVal.width))).toBeLessThan(2)
+        const row=await legend.evaluateAll(buttons=>buttons.map(b=>{
+          const r=b.getBoundingClientRect()
+          return [r.top,r.bottom,r.left,r.right,Math.max(b.scrollWidth-b.clientWidth,b.scrollHeight-b.clientHeight),getComputedStyle(b,'::after').content]
+        }))
+        expect(row.every(([t,b,l,r,x,value],i)=>t===row[0][0]&&b===row[0][1]&&
+          (!i||l>=row[i-1][3]-1)&&x<=1&&value.includes(amountOn(i,days[2])))).toBe(true)
+        expect(await readings.evaluate(el=>el.offsetHeight)).toBe(1)
+      }
+      expect(await f.locator('#sherlock-template-data').evaluate(s=>JSON.parse(s.textContent).data)).toEqual(original)
       await f.locator('.component-reading-toggle').click()
       expect(await f.locator('body>details tbody tr').first().locator('td').first().textContent()).toBe(model.labels[0])
     })
@@ -5294,16 +5333,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await page.setViewportSize({width:w,height:580})
         await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
         expect(await items.count()).toBe(model.series.length)
-        const layout=await items.evaluateAll(els=>els.map(el=>{
-          const x=el.getBoundingClientRect(),a=el.querySelector('.chart-amount').getBoundingClientRect()
-          return {dx:document.documentElement.scrollWidth-innerWidth,over:Math.max(x.left-a.left,a.right-x.right),
-            height:x.height,top:x.top,y:a.top,rule:getComputedStyle(el,'::before').borderInlineStartWidth}
+        const layout=await legend.evaluateAll(els=>els.map(el=>{
+          const x=el.getBoundingClientRect(),a=getComputedStyle(el,'::after')
+          return {dx:document.documentElement.scrollWidth-innerWidth,over:Math.max(el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight),
+            text:a.content,height:x.height,top:x.top,bottom:x.bottom,left:x.left,right:x.right,
+            rule:getComputedStyle(el,'::before').borderInlineStartWidth}
         }))
-        for(const b of layout){
+        const values=await items.locator('.chart-amount').allTextContents()
+        expect(layout).toHaveLength(values.length)
+        for(const [i,b] of layout.entries()){
           expect(Math.max(b.dx,b.over)).toBeLessThanOrEqual(1)
           expect(b.rule).toBe('1px')
-          expect(layout.filter(c=>Math.abs(c.top-b.top)<1).every(c=>Math.abs(c.y-b.y)<1)).toBe(true)
+          expect(b.height).toBeGreaterThanOrEqual(24)
+          expect(b.text).toContain(values[i])
+          expect(layout.filter(c=>Math.abs(c.top-b.top)<1).every(c=>Math.abs(c.bottom-b.bottom)<1)).toBe(true)
+          expect(layout.slice(i+1).every(c=>c.top>=b.bottom-1||c.left>=b.right-1)).toBe(true)
         }
+        expect(await f.locator('.chart-readout').evaluate(el=>el.offsetHeight)).toBe(1)
         await legend.nth(1).click()
         expect(await items.count()).toBe(model.series.length-1)
         await legend.nth(1).click()

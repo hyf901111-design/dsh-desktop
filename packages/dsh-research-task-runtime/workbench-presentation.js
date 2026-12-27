@@ -754,11 +754,64 @@ body[data-reading-active][data-component-reading-tabs] details[data-component-na
   }
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/3!important}
 }
-@media(max-width:298px){
+@media(max-width:275px){
   body[data-chart-template]:not([data-reading-mounted]) .chart-dates{grid-area:2/1/3/-1}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)::before{grid-row:3}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.legend{grid-row:4!important}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/-1!important}
+}
+/* Each key in a daily chart toggles a series and displays
+   its selected reading. Use the button's own space, not the viewport,
+   to put the amount beside the name or directly underneath it. */
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys]{
+  gap:0!important;padding-block:0;overflow:clip;align-items:stretch
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series]{
+  container:date-key / inline-size;flex:1 1 min(108px,100%);display:grid!important;
+  grid-template-columns:9px minmax(0,1fr) auto;align-items:center;column-gap:clamp(3px,1vw,6px)!important;row-gap:1px!important;
+  height:auto!important;min-height:28px!important;font-size:clamp(11px,3.12vw,12px)!important;line-height:17px!important;text-align:start;
+  padding:5px clamp(5px,1.35vw,10px)!important;outline-offset:-2px;position:relative;border-radius:0!important
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series] i{width:9px!important}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series]:enabled:hover{
+  background:var(--sherlock-surface-muted)!important
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend[data-date-keys] button[data-chart-series]::before{
+  content:'';position:absolute;inset:-1px 0 0 -1px;
+  border-inline-start:1px solid var(--sherlock-border);border-top:1px solid var(--sherlock-border);pointer-events:none
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend button[data-date-value]::after{
+  content:attr(data-date-value);font-variant-numeric:tabular-nums;
+  font-size:13px;font-weight:610;text-align:end;max-width:51cqi;overflow-wrap:anywhere
+}
+@container date-key (max-width:172px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend button[data-date-value]::after{
+    grid-column:2/-1;grid-row:2;max-width:100%;text-align:start
+  }
+}
+/* Keep the existing live region, including the selected date for
+   assistive technology. It must no longer consume a second visual row. */
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys]~.chart-readout{
+  position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;
+  min-height:0!important;padding:0!important;margin:0!important;overflow:hidden;white-space:nowrap
+}
+@media(max-width:457px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys="4"] button[data-chart-series]{
+    flex-basis:50%
+  }
+}
+@media(max-width:348px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys="3"] button[data-chart-series]{
+    flex-basis:100%;padding-inline:0!important
+  }
+}
+body[data-chart-template]:not([data-reading-mounted]) figure>.legend[data-date-keys]{grid-area:3/1/4/-1!important}
+body[data-reading-calendar] figure:not([data-comparison])>.chart-context[data-date-unit]{display:none!important}
+body[data-reading-calendar] figure:not([data-comparison])>.chart-context[data-date-unit]+.legend[data-date-keys]{
+  grid-column:1/-1!important;gap:0!important
+}
+@media(max-width:275px){
+  body[data-chart-template]:not([data-reading-mounted]) figure>.legend[data-date-keys]{grid-row:4!important}
 }
 /* This disclosure opens the sortable source table even when the chart
    already has a comparison matrix. Keep the full row clickable. */

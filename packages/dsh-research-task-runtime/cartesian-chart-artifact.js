@@ -21,7 +21,12 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   // Keep type at its measured size on narrow series. A long pair of
   // endpoint captions still needs room for both labels, the right inset
   // and the value axis (at most 38% of the plot width).
-  const tickCaption=label=>label.length>10?label.slice(0,9)+'…':label;
+  // A daily chart has a full date on the picker and in each tick's
+  // title. Within a single year keep month and day, instead of scaling
+  // every mark and label down to fit two repeated year prefixes.
+  const shortDays=width<262&&n>1&&['line','step'].includes(kind)&&
+    spec.labels.every(day=>/^(?:19|20|21)\d{2}-\d{2}-\d{2}$/u.test(day)&&day.slice(0,4)===spec.labels[0].slice(0,4));
+  const tickCaption=label=>shortDays?label.slice(5):label.length>10?label.slice(0,9)+'…':label;
   const endpoints=textWidth(tickCaption(spec.labels[0]))+(n>1?10+textWidth(tickCaption(spec.labels[n-1])):0);
   const minWidth=horizontal?208:Math.min(280,Math.max(184,Math.ceil((endpoints+right)/.62)));
   const w=Math.max(minWidth,width), h=Math.max(minimumHeight,Math.min(240,availableHeight));
@@ -429,7 +434,14 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     });
     const fields=[category];
     for(const [i,series] of spec.series.entries()){
-      if(!visible[i])continue;
+      if(!visible[i]){
+        if(dated&&legend[i]){
+          delete legend[i].dataset.dateValue;
+          legend[i].removeAttribute('title');
+          legend[i].removeAttribute('aria-describedby');
+        }
+        continue;
+      }
       const field=document.createElement('span'),value=document.createElement('strong');
       const raw=series.values[selected];
       field.className='chart-readout-series';
@@ -452,6 +464,14 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
         shared.textContent=suffix;
         amount.append(value,shared);
       }else amount.append(value,suffix);
+      // Reuse the visible precision and unit. Keep the unrounded
+      // observation on hover and a live description for each toggle.
+      if(dated&&legend[i]){
+        amount.id='chart-date-value-'+i;
+        legend[i].dataset.dateValue=amount.textContent;
+        legend[i].title=spec.labels[selected]+' · '+seriesNames[i]+' '+literal+suffix;
+        legend[i].setAttribute('aria-describedby',amount.id);
+      }
       field.append(marker,label,amount);
       fields.push(field);
     }
@@ -577,6 +597,13 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   const showMatrix=comparison?.(spec,svg,seriesNames,unit,select,()=>selected);
   if(dated){
     const figure=svg.parentElement;
+    const keys=figure.querySelector('.legend');
+    if(keys&&legend.length===spec.series.length){
+      keys.dataset.dateKeys=String(legend.length);
+      // When the parent supplies the tab strip, a unit on its own is
+      // already repeated next to each value. Never suppress a subtitle.
+      if(!spec.subtitle)figure.querySelector('.chart-context')?.setAttribute('data-date-unit','');
+    }
     const nav=document.createElement('div');
     nav.className='chart-dates';
     nav.style.display='none';
