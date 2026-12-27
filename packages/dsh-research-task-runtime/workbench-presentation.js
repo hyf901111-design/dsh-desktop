@@ -4,6 +4,7 @@ import {TIMELINE_PRESENTATION_CSS,WORKBENCH_TIMELINE_CSS} from './timeline-prese
 import {KPI_PRESENTATION_CSS} from './kpi-presentation.js';
 import {RANGE_CSS} from './kpi-range.js';
 import {WORKBENCH_MODE_CSS} from './workbench-style.js'
+import {MARKET_READING_CSS} from './workbench-market-reading.js'
 import {CALENDAR_PRESENTATION_CSS} from './calendar-presentation.js'
 import {WORKBENCH_TABLE_COLUMNS_CSS} from './workbench-table-columns.js'
 // Presentation only: the artifact's data, DOM and event handlers stay intact.
@@ -957,5 +958,8 @@ body[data-sherlock-market="price-volume"] .price-volume-legend span:last-child::
 
 export function applyWorkbenchPresentation(html) {
   if (typeof html !== 'string') return html
-  return html.replace(/<style>\/\* ODYSSEY_TERMINAL_20260926 \*\/[\s\S]*?<\/style>/g, '')
+  const page = html.replace(/<style>\/\* ODYSSEY_TERMINAL_20260926 \*\/[\s\S]*?<\/style>/g, '')
+  const variant = page.match(/<body\b[^>]*\bdata-sherlock-market="(breadth)"[^>]*\bdata-sherlock-design=/)?.[1]
+  if (!variant || page.includes('<style data-market-reading=')) return page
+  return page.replace('</head>',()=>`<style data-market-reading="${variant}">${MARKET_READING_CSS[variant]}</style></head>`)
 }

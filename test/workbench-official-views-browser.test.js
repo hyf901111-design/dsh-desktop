@@ -1093,6 +1093,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },50000)
 
+  it.runIf(process.env.EWORK_VERIFY_BREADTH)('keeps sourced breadth totals, individual observations and methodology in separate bands',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_BREADTH,'utf8'))
+    expect(data.variant).toBe('breadth')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const total=data.advancing+data.flat+data.declining
+    expect(total).toBeGreaterThan(0)
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    await verify({data,output},async(f,_,width,page)=>{
+      const figure=f.locator('.market-breadth')
+      expect(await figure.locator('.market-participation').innerText()).toBe((data.advancing/total*100).toFixed(1)+'%')
+      expect(await figure.locator('.market-metric .market-value').allTextContents()).toEqual(data.metrics.map(m=>m.value))
+      expect(await figure.locator('.market-distribution>.market-detail').textContent()).toBe(data.note)
+      const check=async(w,h)=>{
+        await page.setViewportSize({width:w,height:h})
+        const measured=await figure.evaluate(async root=>{
+          await document.fonts.ready
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const rect=selector=>root.querySelector(selector).getBoundingClientRect()
+          const top=rect('.market-participation'),counts=rect('.market-counts'),items=rect('.market-metrics')
+          const note=rect('.market-distribution>.market-detail')
+          const labels=[...root.querySelectorAll('.market-metric,.market-counts span')]
+          const first=[...root.querySelectorAll('.market-metric')].map(e=>e.getBoundingClientRect())
+          const columns=first.filter(p=>Math.abs(p.top-first[0].top)<1).length
+          const padding=parseFloat(getComputedStyle(document.body).paddingBottom)
+          return {columns,order:top.top<46&&items.top>=Math.max(top.bottom,counts.bottom)+5&&note.top>=items.bottom+4,
+            overflow:document.body.scrollWidth>innerWidth+1||labels.some(n=>n.scrollWidth>n.clientWidth+1),
+            height:Math.ceil(root.getBoundingClientRect().bottom+scrollY+padding)}
+        })
+        expect(measured.order).toBe(true)
+        expect(measured.overflow).toBe(false)
+        if(w>=268&&data.metrics.length>=2)expect(measured.columns).toBeGreaterThanOrEqual(2)
+        // A glyph's ink can extend a fractional pixel beyond the layout box.
+        await expect.poll(()=>page.evaluate(height=>{
+          const reported=window.latestReadingSize
+          return !!reported?.intrinsicMetrics&&reported.width===innerWidth&&
+            reported.height>=height&&reported.height<=height+1
+        },measured.height)).toBe(true)
+        return measured.height
+      }
+      for(const w of [width,198,268,416,740])expect(await check(w,280)).toBe(await check(w,640))
+    })
+  },38000)
+
   // Exercise the exact provider receipts through the host preview. Retain
   // both the date window and axis limits until the user picks a new range.
   for(const [profile,source,params,layoutProfile] of [
