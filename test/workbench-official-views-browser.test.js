@@ -1783,6 +1783,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Reopen the real comparison with and without a leading ordinal. Neither
   // the field order nor the number format is inferred from screen position.
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_RANKS)('keeps quote times out of the price comparison and follows every ranked issuer',async()=>{
+    for(const [file,index] of JSON.parse(process.env.EWORK_VERIFY_QUOTE_RANKS)){
+      const {plan,cards}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      const raw=cards[index].output
+      const artifact=typeof raw==='string'?JSON.parse(raw):raw
+      const {data}=readTemplateModel(artifact)
+      expect(data.sources.some(s=>['gu.qq.com','qt.gtimg.cn'].includes(new URL(s.url).hostname))).toBe(true)
+      const time=data.columns.findIndex(k=>/报价|行情时间/u.test(k))
+      expect(time).toBeGreaterThan(1)
+      await verify({data,output:JSON.stringify(artifact)},async(f,_model,width)=>{
+        const host=f.locator('[data-reading-composition]')
+        const rows=host.locator('button.row')
+        if(!await rows.count())await host.locator('button').filter({hasText:/^排名$/u}).click()
+        await rows.first().waitFor()
+        const details=host.locator('.details')
+        for(let i=0;i<data.rows.length;i++){
+          await rows.nth(i).click()
+          const name=await rows.nth(i).locator('.name span').textContent()
+          const selected=data.rows.find(r=>r[0]===name)
+          expect(await details.locator('strong').textContent()).toBe(name)
+          const fields=await details.locator('[data-field]').evaluateAll(nodes=>nodes.map(n=>
+            [Number(n.dataset.field),n.querySelector('dt').textContent,n.querySelector('dd').textContent]
+          ).sort(([a],[b])=>a-b))
+          expect(fields).toEqual(selected.slice(1).map((v,k)=>[k+1,data.columns[k+1],String(v??'—')]))
+          expect(await details.locator('.quote-meta [data-field="'+time+'"] dd').textContent()).toBe(selected[time])
+          expect(await details.locator('.quote-facts .measured').count()).toBe(1)
+        }
+        const chooser=host.locator('[data-key="measure"]')
+        const measures=compositionData(data)
+        for(const [idx,m] of measures.entries()){
+          await chooser.selectOption(String(idx))
+          const selected=await rows.locator('.name span').allTextContents()
+          expect(await details.locator('.quote-facts .measured dt').textContent()).toBe(data.columns[m.column])
+          const read=v=>Number(String(v).replace(/[%％,]/gu,''))
+          const levels=selected.map(name=>read(data.rows.find(r=>r[0]===name)[m.column]))
+          expect(levels).toEqual([...levels].sort((a,b)=>b-a))
+          expect(await details.locator('strong').textContent()).toBe(await host.locator('.row[aria-pressed=true] .name span').textContent())
+        }
+        const layout=await details.evaluate(el=>{
+          const rank=el.parentElement.querySelector('.row-list-bars').getBoundingClientRect()
+          const detail=el.getBoundingClientRect()
+          const cells=[...el.querySelectorAll('dd,dt')]
+          return {x:detail.left-rank.right,y:detail.top-rank.bottom,
+            clipped:cells.some(c=>c.scrollWidth>c.clientWidth+1),
+            unbalanced:[...el.querySelectorAll('.quote-facts')].some(g=>{
+              const ys=[...g.querySelectorAll('dd')].map(dd=>dd.getBoundingClientRect().top)
+              return ys.length===3&&new Set(ys).size===2
+            }),
+            rules:[...el.querySelectorAll('.quote-facts,.quote-meta')].map(c=>getComputedStyle(c).borderTopWidth)}
+        })
+        expect(layout.clipped).toBe(false)
+        expect(layout.unbalanced).toBe(false)
+        expect(layout.rules).toEqual(['1px','1px','1px'])
+        if(width>=740)expect(layout.x).toBeGreaterThanOrEqual(12)
+        else expect(layout.y).toBeGreaterThanOrEqual(8)
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_RANK_FIELDS)('groups identifiers apart from aligned original amounts in a saved ranking',async()=>{
     for(const file of JSON.parse(process.env.EWORK_VERIFY_RANK_FIELDS)){
       const board=JSON.parse(readFileSync(file,'utf8'))

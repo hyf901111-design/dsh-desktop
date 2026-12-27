@@ -228,7 +228,6 @@ export function drawFilingTrends(area,ctx,first){
    reading.textContent=format(m.series[who].values[index],m)
    lines.forEach((line,i)=>{
     line.setAttribute('stroke-width',i===who?'2.5':'1.65')
-    line.setAttribute('opacity',i===who?'1':'.76')
    })
    for(const {point,j,i} of points){
     point.classList.toggle('on',j===index)

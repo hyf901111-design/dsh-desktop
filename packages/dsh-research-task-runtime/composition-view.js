@@ -265,7 +265,9 @@ ${editorStyle}
 .labels{position:sticky;top:0;min-height:29px;background:var(--paper);z-index:1}
 .value,.change,.num{text-align:right}
 .row:is(button){border-inline-start:2px solid transparent}
-.row[aria-pressed=true]{border-inline-start-color:var(--ink)}
+.record-list button.row[aria-pressed=true]{border-inline-start-color:var(--ink);background:var(--wash)}
+.record-list button.row[aria-pressed=false]:hover{background:var(--soft)}
+.record-list button.row[aria-pressed=true] .name>span{font-weight:600}
 .name{display:flex;gap:8px;align-items:baseline}
 .ordinal{white-space:nowrap;flex:none;font:11px/1.5 var(--sherlock-font-mono,monospace);color:var(--muted)}
 .narrow{display:none}
@@ -284,7 +286,11 @@ ${editorStyle}
 @supports (color:oklch(from white l c h)){
  .trend-rows .spark .mini{--line:oklch(from var(--ink) min(l,.54) c h)}
 }
-:host-context([data-sherlock-theme="dark"]) .trend-rows .spark .mini{--line:var(--ink)}
+:host-context([data-workbench-style="dark"]),:host-context([data-workbench-style="openterminal"]),
+:host-context([data-sherlock-theme="dark"]:not([data-workbench-style])){--native-mark:100%}
+:host-context([data-workbench-style="dark"]) .trend-rows .spark .mini,
+:host-context([data-workbench-style="openterminal"]) .trend-rows .spark .mini,
+:host-context([data-sherlock-theme="dark"]:not([data-workbench-style])) .trend-rows .spark .mini{--line:var(--ink)}
 .trend-rows .mini-guide{visibility:hidden;pointer-events:none}
 .trend-rows .mini:hover .mini-guide{visibility:visible}
 .trend-rows .labels .spark small{font:inherit;text-align:center}
@@ -464,6 +470,56 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .source-values dt{color:var(--muted);font-size:12px}
 .source-values dd{margin-top:2px;font-weight:520}
 .source-values .measured dd{font-weight:650;color:var(--action)}
+.details.quote-detail{
+ container:quote / inline-size;display:grid;grid-template-columns:minmax(0,1fr);
+ align-content:start;gap:7px;padding-inline:10px 5px
+}
+.quote-title,.quote-id,.quote-id>div,.quote-meta>div{
+ display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px
+}
+.quote-detail .record{margin:0;font-size:12px;line-height:1.42}
+.quote-title strong{font-size:15px}
+.quote-title .quote-id{flex-basis:auto;gap:2px 12px}
+.quote-id>div,.quote-meta>div{column-gap:5px}
+.quote-meta dd{margin-inline-start:auto}
+.quote-detail .quote-facts,.quote-detail .quote-meta{
+ display:grid;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--rule);padding-block-start:7px
+}
+.quote-detail .quote-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
+.quote-detail .quote-facts:where(:has(>div:nth-child(3):last-child)){grid-template-columns:repeat(3,minmax(0,1fr))}
+.quote-facts>div{
+ position:relative;display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:2px;
+ font-variant-numeric:tabular-nums
+}
+.quote-facts dt{align-self:end;text-wrap:balance}
+.quote-facts dt span{display:inline-block}
+.quote-facts dd{font-weight:560;font-size:13px}
+.quote-facts.prices dd{font-size:15px}
+.quote-facts .measured dd{font-weight:650;color:var(--action)}
+.quote-facts>div+div::before{
+ content:'';position:absolute;inset-block:2px;inset-inline-start:-9px;border-left:1px solid var(--rule)
+}
+@container quote (min-width:404px){
+ .quote-facts:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container quote (max-width:403px){
+ .quote-facts:has(>div:nth-child(4))>div:nth-child(3)::before{display:none}
+}
+@container quote (max-width:286px){
+ .quote-detail .quote-facts{grid-template-columns:minmax(0,1fr);gap:3px}
+ .quote-facts>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px}
+ .quote-facts>div::before{display:none}
+ .quote-facts dt{align-self:baseline}
+ .quote-facts dd{margin-left:auto}
+}
+.quote-rank .rank-totals .answer{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;padding:0 6px}
+.quote-rank .rank-totals .big{font-size:20px}
+@container reading (min-width:694px){
+ .rank-board.quote-rank{grid-template-columns:minmax(0,1fr) clamp(305px,43cqi,468px);column-gap:16px;row-gap:6px;grid-template-rows:auto 1fr}
+ .quote-rank .rank-totals{grid-column:1;grid-row:1;padding:0;border:0;align-self:start}
+ .quote-rank .rank-totals+.band{grid-column:1;grid-row:2;align-self:start}
+ .quote-rank .quote-detail{grid-column:2;grid-row:1/3;border-left:1px solid var(--rule);padding-left:16px;padding-right:0}
+}
 .details:has(>.scalar-facts){row-gap:5px}
 .record.scalar-context{margin:0;gap:3px 16px;font-size:12px}
 .scalar-context>div{display:flex;flex-wrap:wrap;gap:0 6px}
@@ -708,6 +764,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const withUnit=(n,unit,signed=false,rate=false)=>finite(n)?fmt(n,signed,rate)+(unit==='%'?unit:unit?' '+unit:''):'缺测'
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
+ // The lighter categorical swatches (notably yellow) disappear on
+ // white or tinted rows. Preserve their hues and the dark palette.
+ const plotTone=i=>'color-mix(in srgb,'+pigment(i)+' var(--native-mark,'+[78,62,89,52,70][i%5]+'%),var(--sherlock-text))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
   trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻',ledger:'同期对照',growth:'营收同比',trends:'双指标走势',
@@ -1342,7 +1401,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   for(const r of order){
    const hit=btn(group,'row','',()=>choose(r.i,current),'row-'+key+'-'+r.i)
-   hit.style.setProperty('--ink',pigment(r.i))
+   hit.style.setProperty('--ink',group.classList.contains('row-list-bars')?plotTone(r.i):pigment(r.i))
    hit.setAttribute('aria-pressed',String(person===r.i))
    if(temporal)hit.addEventListener('keydown',e=>navigate(e,r.i))
    const rank=key==='rank'&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
@@ -1816,10 +1875,58 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const sourceRow=i=>data.rows[sourcePosition(i)]
  const exact=n=>typeof n==='number'?n.toLocaleString('zh-CN',{maximumSignificantDigits:17}):String(n??'缺测')
+ // A quote receipt separates its timestamp from the price levels.
+ // If a column is unknown or extra, retain the complete generic view.
+ function quoteFields(d){
+  if(chart||temporal||d.ledger||d.ranking||!data.columns)return
+  const identity=[],moves=[],session=[]
+  let last,time,code
+  for(let i=1;i<data.columns.length;i++){
+   const heading=data.columns[i]
+   const key=heading.replace(/[（(](?:元|CNY|%|％)[）)]$/u,'')
+   if(/^(?:证券|股票)?代码$/u.test(heading)&&!code){code=i;identity.push(i)}
+   else if(heading==='单位')identity.push(i)
+   else if(/^(?:最后报价|最新行情时间|行情时间|报价时间)(?:[（(](?:北京时间|Asia\/Shanghai|UTC)[）)])?$/u.test(heading)&&!time)time=i
+   else if(/^(?:现价|最新价)$/u.test(key)&&!last)last=i
+   else if(/^(?:较开盘价|行情)?涨跌(?:额|幅)?$/u.test(key))moves.push(i)
+   else if(/^(?:开盘|今开|昨收|最高|最低)价?$/u.test(key))session.push(i)
+   else return
+  }
+  if(!code||!last||!time||!moves.length||moves.length>2||session.length<2||session.length>4)return
+  if(![last,...moves,...session].includes(d.column))return
+  return {identity,prices:[last,...moves],session,time:[time]}
+ }
+ function quoteDetail(box,r,s,d,fields,record){
+  box.classList.add('quote-detail')
+  if(body.classList.contains('rank-board')&&s.people.length<=5&&body.querySelector('.rank-totals')?.childElementCount===1)
+   body.classList.add('quote-rank')
+  const group=(parent,style,columns)=>{
+   const dl=el(parent,'dl','record '+style)
+   for(const i of columns){
+    const term=el(dl,'div',i===d.column?'measured':'')
+    term.dataset.field=String(i)
+    const label=data.columns[i],dt=el(term,'dt','hint')
+    const split=label.match(/^(.+?)(涨跌.*)$/u)
+    if(split){el(dt,'span','',split[1]);el(dt,'span','',split[2])}
+    else dt.textContent=label
+    el(term,'dd','',record[i]??'—')
+   }
+  }
+  const heading=el(box,'div','quote-title')
+  el(heading,'strong','',r.name)
+  group(heading,'quote-id',fields.identity)
+  if(s.ranked.length>1&&finite(r.level)){
+   const other=s.ranked[r.i===s.ranked[0].i?1:0]
+   el(box,'span','hint','与'+other.name+'相差 '+valueLabel(s,Math.abs(r.level-other.level),s.differenceUnit))
+  }
+  group(box,'quote-facts prices',fields.prices)
+  group(box,'quote-facts',fields.session)
+  group(box,'quote-meta',fields.time)
+ }
  function detail(s){
   const r=s.people[person],d=selected()
   const box=el(body,'div','details')
-  box.style.setProperty('--ink',pigment(r.i))
+  box.style.setProperty('--ink',body.querySelector('.row-list-bars')?plotTone(r.i):pigment(r.i))
   if(packageWindow&&s.ranked.length>1&&finite(r.level)){
    const ahead=s.ranked.findIndex(v=>v.i===r.i)
    const other=s.ranked[ahead===0?1:ahead-1]
@@ -1859,6 +1966,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    return
   }
+  const quote=quoteFields(d),record=!chart&&sourceRow(person)
+  if(quote&&record)return quoteDetail(box,r,s,d,quote,record)
   el(box,'strong','',r.name)
   el(box,'span','',(s.at?s.at+' · ':'')+valueLabel(s,r.level))
   if(temporal){
@@ -1874,7 +1983,6 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(box,'span','hint','与'+other.name+'相差 '+valueLabel(s,Math.abs(r.level-other.level),s.differenceUnit))
   }
   if(!chart){
-   const record=sourceRow(person)
    if(!record){el(box,'span','hint','缺少该期记录');return}
    // A pre-ranked row starts with a rank. Its subject is already
    // the selected title. Keep identifiers and timestamps above the
@@ -2504,7 +2612,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(depthMapAlone()&&!depthBand.indices.includes(person))depthBand=layers[0]
   toolbar(d)
   settings.hidden=!editing
-  body.classList.remove('rank-board')
+  body.classList.remove('rank-board','quote-rank')
   body.hidden=original
   controls.hidden=!controls.childElementCount
   fitToolbar()
@@ -2657,7 +2765,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city},rainSchedule,temperature):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
-     else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,observation,initial.name)})
+     else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,{...observation,pigment:plotTone},initial.name)})
      else if(part==='growth')ledgerView(slot,observation,peer,null,null,{custom:area=>showGrowth(area,observation,growth)})
      else if(part==='ledger')ledgerView(slot,observation,peer,i=>{
       if(i===person)choose(peer,current)
