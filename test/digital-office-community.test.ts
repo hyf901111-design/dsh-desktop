@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { bounded, building, plan, project, viewLimits } from '../packages/digital-efund/src/community'
 import framing from '../packages/digital-efund/assets/venues/framing.json'
+import { pavilion } from '../packages/digital-efund/src/theater-plan'
 import { venues } from '../packages/digital-efund/src/venue-switch'
 import { officeFixture } from './digital-office-fixture'
 
@@ -87,4 +88,12 @@ it('reads only the visible Fukai figures without moving anyone, fetching a priva
   } finally {
     f.service.dispose()
   }
+})
+
+it('uses the actual theatre for the map cutaway and the first frame after entry', () => {
+  const { entry, ...frame } = framing.theater
+  const { centerX, center } = plan.sites.theater
+  expect({ centerX, center }).toEqual({ centerX: pavilion.x, center: pavilion.z })
+  expect(entry).toEqual(frame)
+  expect(frame.width).toBeGreaterThan(2 * pavilion.eave)
 })

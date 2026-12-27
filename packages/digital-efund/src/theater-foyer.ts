@@ -1,20 +1,22 @@
+import * as T from 'three'
 import { Kit, PI, sides } from './kit'
-import { fronds, goldEmblem, tree } from './props'
+import { galleryRail } from './theater-hall'
+import { fronds, goldEmblem } from './props'
 import { aluminium, graphite, ivory, maple, oak, stone, type TheaterArt } from './theater-art'
-import { levelAt, rows } from './theater-plan'
+import { bow, bowlEdge, levelAt, rows, pavilion, rearAisle, stageX } from './theater-plan'
 
 // Keep the centre of the foyer and both door approaches completely clear.
 // The planted seat and low glass return share the stair guardrail line.
 function gardenSeat(a: Kit) {
   const s = a.surfaces
-  const rail = a.at(2.257, 0.042, -2.707, -PI / 2)
-  for (let i = 0; i < 6; i++) {
-    const x = (i - 2.5) * 1.671
+  const rail = a.at(2.257, 0.042, -1.84, -PI / 2)
+  for (let i = 0; i < 5; i++) {
+    const x = (i - 2) * 1.671
     rail.box(x, 0.51, 0, 1.662, 0.94, 0.026, 0xb8d8e2, s.glass)
     rail.box(x - 0.831, 0.51, 0, 0.012, 0.94, 0.032, 0xdce7ec, s.etch)
     rail.box(x, 0.07, 0, 1.67, 0.102, 0.069, aluminium, s.metal)
   }
-  rail.box(0, 0.989, 0, 10.035, 0.038, 0.049, aluminium, s.metal)
+  rail.box(0, 0.989, 0, 8.36, 0.038, 0.049, aluminium, s.metal)
   const ledge = a.at(1.858, 0.043, -1.77, -PI / 2)
   ledge.shadow(0, 0, 0, 7.19, 1.08)
   ledge.slab(0, 0.181, 0, 6.58, 0.357, 0.623, 0.243, graphite)
@@ -32,25 +34,61 @@ function gardenSeat(a: Kit) {
   }
 }
 
+// Extend the last row around the landing. Sample the same arc for the tile,
+// glass rail and timber panels so the handrail meets its neighbour exactly.
+function landingDeck(a: Kit, left: number, landing: number, height: number) {
+  const s = a.surfaces
+  const right = 2.348,
+    width = right - left
+  const edge = (x: number) => rearAisle + bow(bowlEdge + x - left)
+  const n = 10
+  const floor = new T.BoxGeometry(width, 0.041, 1, n)
+  const p = floor.attributes.position
+  for (let j = 0; j < p.count; j++) {
+    const x = left + width / 2 + p.getX(j)
+    p.setX(j, x)
+    p.setZ(j, p.getZ(j) > 0 ? edge(x) : landing)
+  }
+  floor.computeVertexNormals()
+  a.shape(floor, new T.Matrix4().makeTranslation(0, height, 0), stone, s.tile)
+  const wall = (bay: Kit, w: number) => {
+    bay.box(0, height / 2, -0.105, w + 0.035, height, 0.207, oak, s.wood)
+    bay.box(0, height - 0.061, 0, w + 0.004, 0.137, 0.137, maple, s.wood)
+    bay.box(0, height - 0.126, 0.028, w + 0.002, 0.039, 0.084, ivory, s.light, 1.32)
+    bay.box(0, 0.063, 0, w + 0.021, 0.127, 0.09, graphite, s.metal)
+    galleryRail(bay.at(0, height, 0), w)
+  }
+  for (let i = 0; i < n; i++) {
+    const x = left + (width * i) / n,
+      u = x + width / n
+    const z = edge(x),
+      v = edge(u)
+    const side = a.at((x + u) / 2, 0, (z + v) / 2, Math.atan2(z - v, u - x))
+    wall(side, Math.hypot(u - x, z - v))
+    if (i === 0) a.box(left + 0.13, height / 2, landing, 0.26, height, 0.071, oak, s.wood)
+  }
+  wall(a.at(right, 0, (landing + edge(right)) / 2, PI / 2), edge(right) - landing)
+}
+
 export function foyer(k: Kit, art: TheaterArt) {
   const s = k.surfaces
-  const a = k.at(8.27, 0, 0)
-  const width = 4.72,
+  const axis = 8.27
+  const a = k.at(axis, 0, 0)
+  const width = 4.48,
     landing = 5.75,
     height = levelAt(rows - 1)
   for (let i = 0; i < 3; i++)
-    for (let j = 0; j < 9; j++) {
+    for (let j = 0; j < 8; j++) {
       const size = width / 3
-      a.box((i - 1) * size, 0.003, -7.496 + j * 1.563, size - 0.009, 0.078, 1.553, stone, s.tile)
+      a.box((i - 1) * size, 0.003, -6.812 + j * 1.689, size - 0.009, 0.078, 1.68, stone, s.tile)
     }
-  const foyer = a.at(0, 0, -7.97)
-  foyer.box(0, 2.211, 0, 4.72, 4.42, 0.493, stone, s.paint)
-  foyer.box(0, 4.379, 0.081, 4.722, 0.091, 0.72, graphite)
-  foyer.box(0, 4.312, 0.38, 4.541, 0.049, 0.056, ivory, s.light, 1.84)
-  for (const x of [-1.21, 0, 1.21])
-    foyer.face(x, 2.91, 0.249, 2.04, 2.599, s.halo, 0xfff3db, 1.16)
-  goldEmblem(foyer.at(0, 2.653, 0.251, 0, 1.11))
-  const counter = foyer.at(0, 0.046, 1.651)
+  const foyer = a.at(0, 0, -7.94)
+  foyer.box(0, 2.211, 0, 3.84, 4.42, 0.419, stone, s.paint)
+  foyer.box(0, 4.379, 0.081, 3.96, 0.091, 0.62, graphite)
+  foyer.box(0, 4.312, 0.38, 3.73, 0.049, 0.056, ivory, s.light, 1.84)
+  for (const x of [-1.21, 0, 1.21]) foyer.face(x, 2.91, 0.249, 2.04, 2.599, s.halo, 0xfff3db, 1.16)
+  goldEmblem(foyer.at(0, 2.653, 0.251, 0, 1.025))
+  const counter = foyer.at(0, 0.046, 1.516)
   counter.slab(0, 0.491, 0, 3.134, 0.941, 0.862, 0.369, oak, s.wood)
   counter.slab(0, 0.947, 0, 3.267, 0.095, 0.958, 0.442, stone, s.stone)
   counter.slab(0, 0.059, 0, 3.147, 0.059, 0.877, 0.381, ivory, s.light)
@@ -79,24 +117,23 @@ export function foyer(k: Kit, art: TheaterArt) {
     const x = side * 2.257
     a.rod([x, 1.013, 2.324], [x, 3.095, 5.749], 0.041, aluminium, s.metal)
   }
-  // Open landing at the rear doors. The glass edge continues the stair
-  // handrail, so the foyer stays open all the way to the back row.
-  const deck = a.at(0, height, landing)
-  deck.box(0, -height / 2, 2.82, width, height, 5.64, graphite)
-  for (let i = -1; i <= 1; i++)
-    for (let j = 0; j < 4; j++)
-      deck.box((i * width) / 3, 0, 0.705 + 1.41 * j, width / 3 - 0.009, 0.044, 1.401, stone, s.tile)
-  function rail(edge: Kit, length: number) {
-    edge.box(0, 0.49, 0, length, 0.952, 0.033, 0xccdce2, s.glass)
-    edge.box(0, 0.968, 0, length, 0.047, 0.052, aluminium, s.metal)
-    edge.box(0, 0.062, 0, length, 0.081, 0.086, aluminium, s.metal)
+  landingDeck(a, stageX + bowlEdge - axis, landing, height)
+  // The opposite concourse echoes the curved glass, with a setback
+  // timber bench and integrated floor lighting rather than freestanding pots.
+  const hall = k.at(pavilion.x, 0, pavilion.z)
+  for (let i = 0; i < 26; i++) {
+    const bay = hall.at(0, 0, 0, -0.93 - (i + 0.5) * 0.059)
+    for (const r of [11.06, 13.695]) {
+      const t = bay.at(0, 0, r)
+      t.box(0, 0.012, 0, r * 0.0593, 0.032, 0.056, 0xae874f, s.metal)
+      if (i % 3 === 1) t.box(0, 0.034, 0, 0.301, 0.021, 0.068, ivory, s.light, 1.67)
+    }
+    if (i < 2 || i > 22 || (i > 11 && i < 19)) continue
+    const b = bay.at(0, 0, 14.19)
+    b.box(0, 0.244, 0, 0.847, 0.483, 0.787, graphite, s.paint)
+    b.box(0, 0.424, -0.406, 0.836, 0.04, 0.053, ivory, s.light, 1.672)
+    b.box(0, 0.513, 0, 0.856, 0.095, 0.934, oak, s.wood)
+    b.box(0, 0.8, 0.411, 0.87, 0.529, 0.102, maple, s.wood)
+    b.slab(0, 0.603, -0.035, 0.796, 0.1, 0.734, 0.108, 0xb8ac96, s.fabric)
   }
-  rail(deck.at(2.256, 0, 2.8, PI / 2), 5.58)
-  rail(deck.at(0, 0, 5.55), 4.556)
-  const bench = deck.at(1.48, 0.026, 2.48, -PI / 2)
-  bench.shadow(0, 0, 0, 3.56, 1.39)
-  bench.slab(0, 0.208, 0, 2.941, 0.382, 0.616, 0.184, graphite)
-  bench.slab(0, 0.419, 0, 3.211, 0.102, 0.817, 0.249, maple, s.wood)
-  for (const end of sides) bench.slab(end * 0.845, 0.526, 0, 1.177, 0.111, 0.708, 0.149, 0xc4bab0, s.fabric)
-  tree(deck.at(1.41, 0.023, 4.736, 0, 0.761), 95, 0xe9e7de)
 }

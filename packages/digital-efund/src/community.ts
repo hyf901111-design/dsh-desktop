@@ -14,16 +14,32 @@ export function project(x: number, z: number, y = 0) {
     y: (x * sin(yaw) + z * cos(yaw)) * sin(pitch) - y * cos(pitch),
   }
 }
+const ease = (t: number) => t * t * (3 - 2 * t)
+
+// The theatre exposes the real facade twice during the dissolve. Hold the
+// camera on the moving map crop until only the 3D building is visible.
+export function arrivalTiming(venue: Venue, t: number) {
+  const fadeStart = 0.138, fadeEnd = 0.398
+  const pushStart = venue === 'theater' ? fadeEnd : 0.172
+  return {
+    travel: ease(min(1, t / 0.49)),
+    opacity: 1 - ease(min(1, max(0, (t - fadeStart) / (fadeEnd - fadeStart)))),
+    progress: max(0, (t - pushStart) / (1 - pushStart)),
+  }
+}
+
 export function building(key: Venue) {
-  const { x, z, scale, center } = plan.sites[key]
+  const site = plan.sites[key]
+  const { x, z, scale, center } = site
   const crop = framing[key]
   const foot = project(x, z, 0.214)
   // Camera aim in the live room is (0, 3, 1.8), the base is at -0.51.
+  const dx = 'centerX' in site ? site.centerX : 0
   const dz = center - 1.8
   return {
     order: depth(foot.y),
-    x: foot.x + (crop.x + dz * sin(crop.yaw)) * scale,
-    y: foot.y - (crop.y + 3.51 * cos(pitch) + dz * cos(crop.yaw) * sin(pitch)) * scale,
+    x: foot.x + (crop.x - dx * cos(crop.yaw) + dz * sin(crop.yaw)) * scale,
+    y: foot.y - (crop.y + 3.51 * cos(pitch) + (dx * sin(crop.yaw) + dz * cos(crop.yaw)) * sin(pitch)) * scale,
     width: crop.width * scale,
   }
 }

@@ -1,13 +1,17 @@
 import * as T from 'three'
 import { Kit, PI, sides, type Surface } from './kit'
-import { aluminium, graphite, ivory, maple, oak, type TheaterArt } from './theater-art'
+import { aluminium, graphite, ivory, maple, oak, stone, type TheaterArt } from './theater-art'
 import {
   aisleStart,
   aisleX,
   auditorium,
+  bowlEdge as wallX,
+  rearAisle as rear,
   bow,
   lectern,
   glass,
+  pavilion,
+  canopyAt,
   rostrum,
   levelAt,
   rise,
@@ -23,9 +27,7 @@ import {
 const felt = 0x464644,
   aisle = 0xc9b18e,
   black = 0x16171a,
-  saddle = 0xb47d53,
-  rear = 11.47,
-  wallX = 8.11
+  saddle = 0xb47d53
 
 // A continuous curved strip. The outer boundary of the floor plan and the
 // back of the stage remain straight while the inside follows the seating arc.
@@ -68,10 +70,15 @@ function platform(k: Kit) {
   }
 }
 
+export function galleryRail(rail: Kit, span: number) {
+  const s = rail.surfaces
+  rail.box(0, 0.49, 0, span - 0.018, 0.974, 0.036, 0xd2e2e4, s.glass)
+  rail.box(0, 1.003, 0, span + 0.003, 0.052, 0.077, aluminium, s.metal)
+  rail.box(span / 2, 0.493, 0, 0.034, 1.006, 0.048, aluminium, s.metal)
+}
+
 export function bowl(k: Kit, art: TheaterArt) {
   const s = k.surfaces
-  k.slab(0, -0.35, 1.6, 21.2, 0.32, 19.81, 0.14, graphite)
-  k.slab(0, -0.124, 1.6, 21.3, 0.188, 19.898, 0.09, aluminium, s.metal)
   const hall = k.at(stageX, 0, 0)
   platform(hall)
   const halfAisle = 0.622
@@ -90,7 +97,7 @@ export function bowl(k: Kit, art: TheaterArt) {
         width = right - left
       const start = row ? rowEdge(row) : -8.28
       const end = last ? rear : rowEdge(row + 1)
-      sweep(hall, x, width, -0.06, h, start, end, felt, s.fabric, row ? 1 : 0, last ? 0 : 1)
+      sweep(hall, x, width, -0.06, h, start, end, felt, s.fabric, row ? 1 : 0)
       if (row) sweep(hall, x, width, h - rise, h - 0.022, start - 0.023, start + 0.01, oak, s.wood)
     }
     for (const sign of sides) {
@@ -98,19 +105,7 @@ export function bowl(k: Kit, art: TheaterArt) {
         w = 2 * halfAisle
       const start = row ? aisleStart(row) : -8.28
       const end = last ? rear : z + 0.402
-      sweep(
-        hall,
-        x,
-        w,
-        -0.062,
-        h,
-        start,
-        end,
-        row ? aisle : felt,
-        row ? s.wood : s.fabric,
-        row ? 1 : 0,
-        last ? 0 : 1,
-      )
+      sweep(hall, x, w, -0.062, h, start, end, row ? aisle : felt, row ? s.wood : s.fabric, row ? 1 : 0)
       if (!row) sweep(hall, x, w, -0.006, 0.004, aisleStart(row) - 0.51, end, aisle, s.wood)
       if (!last) {
         const depth = (rowPitch - 1.216) / 3
@@ -138,22 +133,55 @@ export function bowl(k: Kit, art: TheaterArt) {
       plaque.face(0, 0, 0, 0.227, 0.221, art.row[row]!, 0xffffff, 0.87, -PI / 2)
     }
   }
-  // Oak fascia covers the exposed edge of the top landing in cutaway view.
+  // The back of the bowl follows the same arc as the last row of seats.
   const top = levelAt(rows - 1)
-  hall.box(0, top / 2, rear + 0.015, wallX * 2, top, 0.084, graphite)
-  for (let j = 0; j < 12; j++)
-    hall.box((j - 5.5) * 1.35, top / 2 + 0.037, rear + 0.048, 1.343, top - 0.12, 0.062, oak, s.wood)
-  hall.box(0, top - 0.021, rear + 0.058, wallX * 2, 0.038, 0.069, maple, s.wood)
+  sweep(hall, 0, wallX * 2, 0, top, rear - 0.01, rear + 0.068, oak, s.wood)
+  sweep(hall, 0, wallX * 2, top - 0.078, top + 0.025, rear - 0.034, rear + 0.112, maple, s.wood)
+  sweep(hall, 0, wallX * 2, top - 0.15, top - 0.098, rear + 0.064, rear + 0.107, ivory, s.light)
+  // Keep the curved glass guard clear of both return flights.
+  for (const [left, right] of [
+    [-wallX, -aisleX - 0.923],
+    [-aisleX + 0.923, aisleX - 0.923],
+    [aisleX + 0.923, wallX],
+  ]) {
+    const n = Math.ceil((right - left) / 1.4)
+    for (let j = 0; j < n; j++) {
+      const u = left + ((j + 0.5) * (right - left)) / n
+      const span = (right - left) / n / Math.cos(tangent(u))
+      const rail = hall.at(u, top, rear + bow(u), tangent(u))
+      galleryRail(rail, span)
+    }
+  }
+  // Two short return stairs connect the rear cross-aisle to the glass foyer.
+  for (const side of sides) {
+    const x = side * aisleX
+    for (let j = 0; j < 12; j++) {
+      const tread = rear + j * 0.276
+      const h = (top * (12 - j)) / 12
+      sweep(hall, x, 1.78, -0.015, h, tread, tread + 0.281, stone, s.tile)
+      sweep(hall, x, 1.79, h - 0.057, h - 0.038, tread + 0.279, tread + 0.295, ivory, s.light)
+    }
+    for (const sign of sides) {
+      const u = x + sign * 0.927
+      const z = rear + bow(u)
+      const a = hall.at(u, 0, z)
+      a.rod([0, top + 0.837, 0], [0, 1.016, 3.312], 0.041, aluminium, s.metal)
+      for (let j = 0; j < 4; j++) {
+        const h = top - j * 0.66
+        a.box(0, h + 0.39, j * 1.104, 0.052, 0.905, 0.064, aluminium, s.metal)
+      }
+    }
+  }
 }
-
 // The cutaway edge follows the risers even at the far side of each arc.
 export function aisleEdge(hall: Kit, side: number) {
   const x = side * (wallX - 0.1)
   const shift = bow(x)
   for (let row = 0; row < rows; row++) {
     const start = rowEdge(row) + shift
-    const end = row === rows - 1 ? rear : rowEdge(row + 1) + shift
+    const end = (row === rows - 1 ? rear : rowEdge(row + 1)) + shift
     const h = levelAt(row)
+    if (side === 1 && row === rows - 1) continue // open onto the landing
     const edge = hall.at(x, 0, (start + end) / 2)
     edge.box(0, h + 0.229, 0, 0.218, 0.494, end - start, graphite)
     edge.box(0, h + 0.496, 0, 0.236, 0.046, end - start, maple, hall.surfaces.wood)
@@ -248,7 +276,53 @@ export function presentationStand(k: Kit) {
   }
 }
 
+// The projection wall spans a chord of the pavilion. Return both ends to
+// the curved lining, leaving an acoustic cavity behind the screen.
+function stageReturns(k: Kit) {
+  const s = k.surfaces
+  const radius = pavilion.glass - 0.48
+  const wall = (x: number) => pavilion.z - Math.sqrt(radius ** 2 - x ** 2)
+  const x = 8.218,
+    start = wall(x),
+    end = -7.824
+  const span = end - start
+  for (const side of sides) {
+    const bay = k.at(x * side, 0, (start + end) / 2)
+    bay.box(0, 4.955, 0, 0.15, 9.91, span + 0.14, 0x493529, s.fabric)
+    for (let j = 0; j < 17; j++)
+      bay.box(0.087 * side, 4.97, ((j - 8) * span) / 17, 0.143, 9.94, 0.115, j % 3 ? oak : maple, s.wood)
+    for (const y of [0.288, 4.93, 9.823]) {
+      bay.box(0.149 * side, y, 0, 0.106, 0.133, span, 0x694a39, s.wood)
+      bay.box(0.205 * side, y - 0.03, 0, 0.032, 0.048, span, ivory, s.light, 1.436)
+    }
+  }
+  // A sloped acoustic reflector closes the narrow gap to the rear wall.
+  const hood = new T.BoxGeometry(16.55, 0.13, 1, 48)
+  const p = hood.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const z = p.getZ(i) > 0 ? -8.12 : wall(p.getX(i))
+    p.setZ(i, z)
+    p.setY(i, p.getY(i) + canopyAt(z - pavilion.z) - 0.368)
+  }
+  hood.computeVertexNormals()
+  k.shape(hood, new T.Matrix4(), 0x74533d, s.wood)
+  for (const r of [14.77, 13.78, 12.79, 11.8, 10.81]) {
+    const arc = Math.min(Math.asin(x / r), Math.acos((pavilion.z + 8.305) / r))
+    const segments = Math.ceil(arc * r * 2)
+    const point = (j: number): [number, number, number] => {
+      const a = ((j / segments) * 2 - 1) * arc
+      const dz = -r * Math.cos(a)
+      return [r * Math.sin(a), canopyAt(dz) - 0.303, pavilion.z + dz]
+    }
+    for (let i = 0; i < segments; i++) {
+      const lit = r === 14.77
+      k.rod(point(i), point(i + 1), lit ? 0.037 : 0.023, lit ? ivory : 0x503326, lit ? s.light : s.wood)
+    }
+  }
+}
+
 export function stage(k: Kit) {
+  stageReturns(k)
   const s = k.surfaces
   const { width: w, height: h, y, z } = screen
   // Black acoustic baffle wall with a flush shadow gap around the silver screen.
@@ -268,78 +342,4 @@ export function stage(k: Kit) {
   k.box(0, 9.633, -7.743, 16.517, 0.718, 1.043, graphite)
   sweep(k, 0, 16.517, 9.809, 10.034, -8.274, -6.694, maple, s.wood, 0, 0.36)
   sweep(k, 0, 16.317, 9.68, 9.834, -7.114, -6.748, black, s.paint, 0.36, 0.36)
-}
-
-export function sideWall(k: Kit, art: TheaterArt, side: number, full: boolean) {
-  const s = k.surfaces
-  const pitch = 2.475
-  for (let i = 0; i < 8; i++) {
-    const a = k.at((i - 3.5) * side * pitch, 0, 0)
-    const height = full ? 10.016 : 4.09 + 0.301 * i
-    a.box(0, height / 2, 0, pitch, height, 0.276, graphite, s.fabric)
-    // Closely spaced, full-height fins hide the absorber behind the veneer.
-    // Two dark breaks accommodate flush doors and the lighting galleries.
-    if (i === 1 || i === 6) {
-      const base = i === 1 ? 0 : levelAt(rows - 1)
-      const portal = a.at(0, base, 0.137)
-      portal.box(0, 1.271, 0, 2.199, 2.542, 0.089, black)
-      for (const sign of sides) {
-        portal.box(sign * 0.503, 1.222, 0.035, 0.992, 2.405, 0.082, 0x383739)
-        portal.box(sign * 0.113, 1.072, 0.1, 0.034, 0.617, 0.054, aluminium, s.metal)
-      }
-      portal.face(0, 2.77, 0.046, 0.728, 0.197, art.exit, 0xffffff, 0.84)
-      if (full) {
-        for (let j = 0; j < 3; j++) {
-          const unit = a.at(0, 6.015 + j * 1.04, 0.155, 0, 1, 0.28)
-          unit.round(0, 0, 0, 0.607, 0.876, 0.322, 0.05, black)
-          unit.box(0, 0, 0.164, 0.476, 0.762, 0.018, 0x424449, s.perforated)
-        }
-      }
-    } else {
-      const width = pitch / 18
-      for (let j = 0; j < 18; j++) {
-        const x = (j - 8.5) * width
-        a.box(x, height / 2, 0.185, width - 0.022, height - 0.03, 0.139, j % 5 ? oak : 0xce9e73, s.wood)
-      }
-    }
-    a.box(0, height - 0.037, 0.064, pitch, 0.087, 0.426, maple, s.wood)
-    a.box(0, height - 0.119, 0.255, pitch - 0.075, 0.041, 0.036, ivory, s.light, 1.32)
-  }
-}
-
-export function ceiling(k: Kit) {
-  const s = k.surfaces
-  k.box(0, 10.244, 1.56, 16.811, 0.393, 20, black)
-  // Satin acoustic sails and recessed black lighting arcs. A solid ceiling
-  // stays behind them so the slots don't show the page background.
-  for (let j = 0; j < 9; j++) {
-    const z = -5.876 + 2.298 * j
-    const bend = 0.446 + 0.077 * j
-    sweep(k, 0, 16.23, 9.941, 10.068, j ? z - 2.098 : -7.917, z, 0xe4d4bf, s.paint, j ? bend - 0.077 : 0, bend)
-    if (j === 8) continue
-    sweep(k, 0, 16.18, 9.969, 10.058, z, z + 0.206, black, s.paint, bend, bend)
-    for (let i = -5; i <= 5; i++) {
-      const x = i * 1.362
-      const light = k.at(x, 9.927, z + 0.099 + bow(x) * bend, tangent(x), 1, -0.376)
-      light.cyl(0, -0.052, 0, 0.089, 0.184, black)
-      light.cyl(0, -0.149, 0, 0.059, 0.018, ivory, s.light, 1, 12, i % 2 ? 1.74 : 0.41)
-    }
-  }
-  k.box(0, 5.08, 11.567, 16.554, 10.096, 0.211, graphite, s.fabric)
-  // The reverse view from the lectern reveals the rear acoustic facade.
-  for (let i = -8; i <= 8; i++) {
-    const wall = k.at(i * 0.943, 0, 11.436, PI)
-    wall.box(0,6.57,0,0.921,6.822,0.098,i % 2 ? 0x302f30 : 0x383737, s.fabric)
-    for (let j=-3;j<=3;j++) {
-      wall.box(j*0.132,8.135,0.109,0.107,3.614,0.093, i%3 ? oak : maple,s.wood)
-      wall.box(j*0.132,3.12,0.109,0.108,1.91,0.086,oak,s.wood)
-    }
-    wall.box(0,6.294,0.099,0.943,0.055,0.086,ivory,s.light,1.33)
-    wall.box(0,4.068,0.126,0.943,0.051,0.094,maple,s.wood)
-  }
-  for (const i of [-1,1]) {
-    const grille = k.at(5.7*i,5.21,11.312,PI)
-    grille.round(0,0,0,0.937,0.703,0.161,0.039,black)
-    grille.box(0,0,0.089,0.808,0.628,0.018,graphite,s.perforated)
-  }
 }

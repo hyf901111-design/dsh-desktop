@@ -2,7 +2,7 @@ import type { WebGLRenderer } from 'three'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
-import { bounded, building, plan, place, viewLimits } from './community'
+import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
 import nearDay from '../assets/venues/park-near-light.webp'
@@ -42,7 +42,6 @@ const roofs = {
   library: [libraryRoofDay, libraryRoofNight],
 }
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
-const ease = (n: number) => n * n * (3 - 2 * n)
 
 // Keep the transparent corners available for dragging, including the
 // space around the theater's curved facade and the office roof terrace.
@@ -247,20 +246,20 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     const card = cards.get(entering.key)!
-    const travel = ease(Math.min(1, t / 0.49))
+    const { travel, opacity, progress } = arrivalTiming(entering.key, t)
     const scale = 1 + travel * 0.61
-    // Ease toward the opening on the upper floor, not the centre of the facade.
+    // Keep the opening aligned with the live room as the map moves.
     const crop = framing[entering.key].entry
     const ratio = card.box.width / crop.width
     const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
     const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
-    dialog.style.opacity = String(1 - ease(clamp((t - 0.138) / 0.26, 0, 1)))
+    dialog.style.opacity = String(opacity)
     if (t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
     return {
       crop,
       rect: card.image.getBoundingClientRect(),
-      progress: Math.max(0, (t - 0.172) / 0.828),
+      progress,
     }
   }
   async function accept(key: Venue, resuming = false) {

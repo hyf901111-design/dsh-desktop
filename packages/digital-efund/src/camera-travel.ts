@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { ledger } from './library-targets'
 import { shelfDistance } from './library-shelf'
-import { screen } from './theater-plan'
+import { canopyAt, pavilion, screen } from './theater-plan'
 import { seatLens } from './seat-lens'
 import type { OfficeCamera } from './visit'
 
@@ -161,8 +161,11 @@ export class CameraTravel {
     cam.updateMatrixWorld()
     const {x,y,z} = cam.position
     const house = stageOrSeat(path.from.kind) || stageOrSeat(end.kind)
-    const eye = house ? y < 9.4 && x > -10 && x < 5.37 && z > -6.98 && z < 11.12 :
-      y < (kind === 'catalog' || path.from.kind === 'catalog' ? 4.3 : 3.02)
+    // Close the cutaway only after the lens clears the sloped ceiling.
+    // The eave above the last row is lower than the wall behind the stage.
+    const eye = house
+      ? y < canopyAt(z - pavilion.z) - 0.72 && x > -10 && x < 5.37 && z > -6.98 && z < 11.12
+      : y < (kind === 'catalog' || path.from.kind === 'catalog' ? 4.3 : 3.02)
     return { x, y, z, eye, yaw:f.yaw, pitch:f.pitch, height:f.height, moving:true }
   }
 }

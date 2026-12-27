@@ -1,3 +1,4 @@
+import { pavilion } from '../src/theater-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
 import * as T from 'three'
@@ -436,15 +437,16 @@ export function district(night) {
   function foundations() {
     const shadowOnly = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
     for (const [name, { x, z, scale: s, turn: a }] of Object.entries(plan.sites)) {
-      const w = (name === 'theater' ? 21.3 : 21.8) * s,
-        d = (name === 'theater' ? 19.898 : 21.76) * s
+      const w = 21.8 * s,
+        d = 21.76 * s
       at(x, z, a, () => {
         // Cast each mass into the common garden light without burying the
         // independently animated roofs and room previews in the ground art.
-        const mass = (geometry, x, y, z, w, h, d) => {
+        const mass = (geometry, x, y, z, w, h, d, tilt = 0) => {
           const block = new T.Mesh(geometry, shadowOnly)
           block.position.set(x * s, y * s, z * s)
           block.scale.set(w * s, h * s, d * s)
+          block.rotation.x = tilt
           block.castShadow = true
           group.add(block)
         }
@@ -452,8 +454,19 @@ export function district(night) {
           mass(square, 0, 2.1, -1.85, 20.1, 4.2, 17.1)
           mass(square, -0.53, 7.36, -3.27, 18.6, 6.5, 13.5)
         } else if (name === 'theater') {
-          mass(drum, -0.74, 3.5, -0.68, 8.17, 6.4, 8.17)
-          mass(drum, -0.74, 6.6, -0.68, 10.62, 0.56, 10.62)
+          const { glass, eave, base, crown, slope } = pavilion
+          // Shear the glass up to the same inclined eave as the cutaway.
+          const shell = drum.clone()
+          const p = shell.attributes.position
+          for (let i = 0; i < p.count; i++)
+            if (p.getY(i) > 0) p.setY(i, 0.5 - (p.getZ(i) * glass * Math.tan(slope)) / crown)
+          const floor = 0.214 + 0.51 * s
+          mass(shell, 0, floor / s + crown / 2, 0, glass, crown, glass)
+          mass(drum, 0, floor / s + crown, 0, eave, 0.69, eave, slope)
+          disk(0, 0.168, 0, base * s + 0.886, 0.075, 0xb6a991)
+          disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
+          disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
+          return
         } else if (name === 'library') mass(square, 0, 3.2, -1.23, 20, 6.4, 17.7)
         else mass(square, 0, 2.1, -2.3, 21.6, 4.2, 17.3)
         const color = name === 'library' ? 0xd3c4a0 : 0xe3d8c1
@@ -778,8 +791,8 @@ export function district(night) {
         dz = z - site.z
       const u = dx * Math.cos(a) - dz * Math.sin(a),
         v = dx * Math.sin(a) + dz * Math.cos(a)
-      const w = site.scale * (name === 'theater' ? 10.65 : 10.9),
-        d = site.scale * (name === 'theater' ? 9.95 : 10.88)
+      if (name === 'theater') return Math.hypot(dx, dz) < site.scale * pavilion.eave + r + 0.8
+      const w = site.scale * 10.9, d = site.scale * 10.88
       return Math.abs(u) < w + r + 0.76 && Math.abs(v) < d + r + 0.76
     })
   }

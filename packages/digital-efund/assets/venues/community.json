@@ -25,9 +25,10 @@
     "theater": {
       "x": 12.25,
       "z": -17.25,
-      "scale": 1.016,
+      "scale": 0.687,
+      "centerX": -2.34,
       "center": 1.6,
-      "turn": 0.076
+      "turn": 0.509
     },
     "mcdonalds": {
       "x": 17.45,

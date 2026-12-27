@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { podiumPoint } from './digital-office-theater-point'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { officeFixture } from './digital-office-fixture'
 
@@ -239,10 +240,10 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     // Exiting restores the owner's crop. Reset to the full house before
     // checking the absolute canvas coordinates from the floor plan.
     await view.press('0')
-    // These are actual canvas positions in the 970×762 overview.
+    // Empty floor outside the seating area must not open the projector.
     await view.click({ position: { x: 686, y: 573 } })
     expect(await scene.locator('#film-list').isVisible()).toBe(false)
-    const podium = { position: { x: 299, y: 273 } }
+    const podium = { position: podiumPoint(await view.boundingBox()) }
     await view.hover(podium)
     await hint.filter({ hasText: '演讲台' }).waitFor()
     await shots('lectern')
