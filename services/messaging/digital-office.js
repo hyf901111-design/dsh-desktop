@@ -79,6 +79,36 @@ function admits(group, venue, fukaiOrgId) {
   return area.mode === 'all' || area.members.includes(group.membershipId)
 }
 
+// Resolve the pair in one read. Two independent grants (or an existing
+// contact room) must never substitute for a shared, active venue grant.
+export async function officeSpeaker(db, self, owner, venue, fukaiOrgId) {
+  if (self === owner) return
+  const { results } = await db.prepare(`
+    SELECT mine.*, peer.membership_id AS peerId, me.revision AS myLocation,
+      coalesce(p.revision,0) AS peerLocation, profile.revision AS profileRevision,
+      coalesce(nullif(trim(u.display_name),''),u.username) AS speakerName,
+      json_extract(profile.payload,'$.persona','$.model','$.skillIds','$.instructionSkills') AS settings
+    FROM (${activeAreas}) mine
+    JOIN (${myPresence}) me ON me.available AND me.venue=?3
+    JOIN yigoutong_org_assignments peer ON peer.organization_id=mine.orgId AND peer.user_id=?2
+    JOIN users u ON u.id=peer.user_id AND u.disabled=0
+    JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
+    LEFT JOIN digital_office_presence p ON p.user_id=u.id
+    WHERE coalesce(p.venue,'office')=?3 AND ${contactAssistantEnabled}
+    ORDER BY mine.orgId`).bind(self,owner,venue).all()
+  for (const row of results) {
+    const area = activeOffice(row)
+    if (!admits(area, venue, fukaiOrgId) ||
+        !admits({...area,membershipId:row.peerId}, venue, fukaiOrgId)) continue
+    const [persona, model, skillIds, instructionSkills] = JSON.parse(row.settings)
+    return {
+      name: primaryName(row.speakerName), profile: { persona, model, skillIds, instructionSkills },
+      revision: JSON.stringify([row.orgId,row.revision,row.membershipId,row.peerId,
+        row.myLocation,row.peerLocation,row.profileRevision,row.speakerName]),
+    }
+  }
+}
+
 // A change is a preference, not a grant. Check both the profile and the
 // membership that allowed this venue in the same statement as the write.
 export async function setOfficePresence(db, userId, venue, revision, fukaiOrgId) {

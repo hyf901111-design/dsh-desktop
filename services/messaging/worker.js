@@ -1,4 +1,5 @@
 import { applyOfficeDirectory, isVenue, setOfficePresence } from './digital-office.js'
+import { officeReply } from './office-reply.js'
 import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
@@ -546,7 +547,7 @@ export async function handleMessaging(request, env, ctx) {
   const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
-    '/digital-office/presence': 'POST', '/digital-office/messages': 'POST',
+    '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -610,6 +611,7 @@ export async function handleMessaging(request, env, ctx) {
           if (presence.venue === 'library') presence.venue = venue === 'theater' ? 'mcdonalds' : 'theater'
         }
         directory.officeThreads = true
+        directory.officeReplies = !!env.HOSTED_GROUP_AI
       }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
@@ -655,6 +657,16 @@ export async function handleMessaging(request, env, ctx) {
     }
     if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
     switch (path) {
+      case '/digital-office/reply': {
+        const body = await readJson(request)
+        const {id,ownerId,venue,mode,text} = body
+        requireRequest(Object.keys(body).length === 5 && isId(id) && isAccountId(ownerId) &&
+          ownerId !== user.id && isVenue(venue) && ['same','meeting','split'].includes(mode) &&
+          typeof text === 'string' && text.trim().length > 0 && text.length <= MAX_TEXT_LENGTH)
+        if (!env.HOSTED_GROUP_AI) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+        const answer = await officeReply(env,user,body)
+        return answer ? json({id,text:answer}) : authError('OFFICE_SPEAKER_UNAVAILABLE', 403)
+      }
       case '/contacts/assistant-chat': {
         const { ownerId } = await readJson(request, 1024)
         requireRequest(isAccountId(ownerId) && ownerId !== user.id)

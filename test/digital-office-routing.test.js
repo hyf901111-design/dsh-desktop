@@ -2,22 +2,25 @@ import { afterEach, it, expect } from 'vitest'
 import { officeFixture } from './digital-office-fixture'
 import { contributionTurns, meetingEnd, specifiedAgenda, unitBudget } from '../packages/digital-efund/tools/checks.mjs'
 import { contributionIssue, scheduleReview } from '../packages/digital-efund/tools/review.mjs'
-import { messageFor, reportInput } from '../packages/digital-efund/tools/meeting.mjs'
+import { messageFor, reportInput, revise } from '../packages/digital-efund/tools/meeting.mjs'
 import { route, interpretDecision } from '../packages/digital-efund/tools/routing.mjs'
 import { mentions, memberName } from '../packages/digital-efund/tools/address.mjs'
 import { chatTurn } from '../packages/digital-efund/src/collaboration'
 import { transcript } from '../packages/digital-efund/src/minutes'
 
 const roster = Array.from({length:17},(_,i)=>({name:'同事'+i+'的数字分身',owner:'同事'+i,id:'p'+i,mine:i===0}))
-const decide = (text,options={}) => route({roster,text,source:'broadcast',jobs:[],...options})
+const decide = (text,options={}) => route({roster,text,source:'broadcast',jobs:[],random:()=>0,...options})
 it('publishes once to 17 local seats, requests one other speaker, prefers continuity and skips busy peers',()=>{
   const first=decide('大家好')
   expect(first.audience).toHaveLength(17)
   expect(first.agents).toEqual([roster[1]])
+  expect(decide('大家好',{random:()=>.999}).agents).toEqual([roster.at(-1)])
   const job={...first,created:1,parts:[{agent:roster[1],status:'answered',answer:'你好'}]}
   const next=(text)=>decide(text,{jobs:[job]}).agents[0]
   expect(next('给个建议')).toEqual(roster[2])
   expect(next('继续')).toEqual(roster[1])
+  expect(decide('继续',{jobs:[job]}).context).toContain('上次你的回应：你好')
+  expect(decide('@同事2 继续',{jobs:[job]}).context).toBeUndefined()
   job.parts[0].status='waiting'
   expect(next('继续')).toEqual(roster[2])
   expect(decide('开会讨论').agents).toHaveLength(3)
@@ -40,6 +43,19 @@ it('posts ordinary speech with no reply work when alone or when everyone else is
   expect(decide('@自己 帮我想一想',{roster:solo}).agents).toEqual(solo)
   expect(()=>decide('@同事1 在吗？',{roster:solo})).toThrow(/成员/)
   expect(()=>decide('大家好',{roster:[]})).toThrow(/你的数字分身/)
+})
+
+it('chooses the delivery path from the current meeting comment without inheriting a prior chat room',()=>{
+  const {agents,...begin}=decide('@同事1 @同事2 开会讨论分工')
+  const meeting={...begin,parts:agents.map(agent=>({agent,brief:'',to:{room:agent.id},status:'answered'}))}
+  expect(meeting.intent).toBe('mention')
+  revise(meeting,{revision:0,text:'请把截止日期改到周五',approveMeeting:true},roster)
+  expect(meeting.intent).toBe('broadcast')
+  expect(meeting.parts.every(p=>!p.to)).toBe(true)
+  expect(meeting.past[0].parts.map(p=>p.to.room)).toEqual(['p1','p2'])
+  revise(meeting,{revision:1,text:'@同事2 单独核对预算',approveMeeting:true},roster)
+  expect(meeting.intent).toBe('mention')
+  expect(meeting.parts.map(p=>p.agent.id)).toEqual(['p2'])
 })
 
 it('resolves only exact roster addresses, including duplicate names, IME punctuation and mixed email',()=>{
@@ -152,6 +168,9 @@ it('sends @only to the named peers, never to the speaker',async()=>{
   expect(plan.parts[0].agent.id).toBe('u1')
   await lab.send(plan)
   await expect.poll(()=>lab.delivered).toEqual(['请说明'])
+  expect(lab.sceneTurns).toEqual([])
+  expect(lab.routes).toContain('/contacts/assistant-chat')
+  expect(lab.routes).toContain('/digital-office/messages')
   expect(lab.hosted).toEqual([])
 })
 it('keeps a multi-mention conversation in chat and does not infer a third answer from two introductions',async()=>{

@@ -127,6 +127,7 @@ function reason(status, code) {
   if (code === 'MESSAGE_RECALLED') return '消息已撤回。'
   if (code === 'OFFICE_PRESENCE_CHANGED') return '分身位置已在其他设备上更新，请重新选择。'
   if (code === 'OFFICE_VENUE_UNAVAILABLE') return '分身暂时不能进入这个场景，请核对显示范围。'
+  if (code === 'OFFICE_SPEAKER_UNAVAILABLE') return '场景成员或分身设置已变化，这次没有回应。'
   if (status === 403) return '当前账号没有此项权限。'
   if (status === 402 || code?.includes?.('QUOTA')) return 'EWork 模型额度暂不可用。'
   return 'EWork 暂时无法完成请求，请稍后再试。'
@@ -165,7 +166,7 @@ export class EWork {
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
         cache: 'no-store',
-        signal: AbortSignal.any([live, AbortSignal.timeout(stream ? 120000 : 18000)]),
+        signal: AbortSignal.any([live, AbortSignal.timeout(stream ? 120000 : path === im + '/digital-office/reply' ? 90000 : 18000)]),
       })
     } catch {
       throw new Notice('未能连接 EWork，请检查网络。', 503)
@@ -253,6 +254,7 @@ export class EWork {
     // Kept in the transport only. A pending approval must be revalidated
     // if the underlying account profile changes on an older server.
     roster.officeThreads = directory.officeThreads === true
+    roster.officeReplies = directory.officeReplies === true
     roster.venue = venue // Also scope clients connected to a pre-seating directory.
     roster.aliases = JSON.stringify(roster.agents.map(a => this.#aliases.get(a.id)))
     return roster
@@ -261,6 +263,16 @@ export class EWork {
     ensure(isVenue(venue) && Number.isSafeInteger(revision) && revision >= 0, '场景选择无效。')
     const result = await this.#request(im + '/digital-office/presence', { venue, revision })
     ensure(result.venue === venue && result.revision === revision + 1, '未能确认分身位置，请刷新。', 502)
+  }
+  async sceneReply(agent, id, text, job) {
+    ensure(!agent.mine && job.intent === 'broadcast' && text.trim() && text.length <= 8000,
+      '场景发言不完整或过长。')
+    const data = await this.#request(im + '/digital-office/reply', {
+      id, ownerId:agent.id, venue:job.venue, mode:job.mode, text,
+    })
+    ensure(data?.id === id && typeof data.text === 'string' && data.text.trim() && data.text.length <= 8000,
+      '未收到有效的场景回应。', 502)
+    return data.text.trim()
   }
   async open(agent) {
     ensure(!agent.mine && agent.id !== this.#account && idPattern.test(agent.id) && this.#aliases.has(agent.id),

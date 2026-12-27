@@ -12,10 +12,10 @@ export const busyWith = (job,id) => !job.paused &&
   [...(job.past ?? []),job].some(t => t.parts.some(p => p.agent.id === id &&
     (unavailable(p) || ['discussion','minutes'].includes(job.round))))
 
-// Publication is one local event per office session. Delivering to an IM
-// assistant always triggers a model turn, so only selected speakers get a
-// request. Never use a model (or private profile data) to pick a speaker.
-export function route({roster, jobs, text, mode, source, officeSession, members, venue}) {
+// One publication per scene turn. Pick responders locally, without a model
+// call or access to any assistant's private profile.
+export function route({roster, jobs, text, mode, source, officeSession, members, venue,
+  sceneReplies = true, random = Math.random}) {
   ensure(source === 'team' || source === 'broadcast' || source === 'self','发言入口无效。')
   const self = roster.find(p => p.mine)
   ensure(self, '没有找到你的数字分身，请刷新成员后再试。')
@@ -61,13 +61,25 @@ export function route({roster, jobs, text, mode, source, officeSession, members,
   const limit = requested === 'same' ? 1 : 3
   // A post belongs to the room even when nobody is free to answer it.
   // An empty speaker list is final. Never queue a reply for future arrivals.
-  const agents = publicPost ? (silent ? [] : available.slice(0,limit)) : targeted
+  const agents = publicPost ? (silent || !sceneReplies ? [] : available.slice(0,limit)) : targeted
+  if (publicPost && requested === 'same' && agents.length && agents[0].id !== preferred) {
+    // Among the least recent speakers, rotate at random. A follow-up
+    // instead stays with the previous speaker when they are still free.
+    const oldest = recent.get(agents[0].id)
+    const pool = available.filter(p => recent.get(p.id) === oldest)
+    if (pool.length > 1) agents[0] = pool[Math.floor(random() * pool.length)]
+  }
   const modeUsed = !silent && agents.length < 2 ? 'same' : requested
   // Context is confined to a prior public message in the same room, never
   // private instructions, consultations, replies or meeting amendments.
-  const context = (continuing || /上次广播|刚才的通知|前面的通知|刚才的广播|刚刚的广播/.test(body))
-    && last?.audience && last.body && agents.every(p => last.audience.includes(p.id))
+  let context = (continuing || /上次广播|刚才的通知|前面的通知|刚才的广播|刚刚的广播/.test(body))
+    && last?.audience && last.body && (publicPost || last.intent === 'notice') &&
+      agents.every(p => last.audience.includes(p.id))
     ? last.body.slice(0,420) : undefined
+  if (context && publicPost && continuing && preferred && agents.length === 1 && agents[0].id === preferred &&
+      last.intent === 'broadcast' && last.mode === 'same' && last.parts.length === 1) {
+    context += '\n上次你的回应：' + last.parts[0].answer.slice(0,420)
+  }
   return {source, intent:silent ? 'notice' : publicPost ? 'broadcast' : 'mention',
     mode:modeUsed, agents, body, context,
     audience:publicPost ? roster.map(p=>p.id) : undefined}

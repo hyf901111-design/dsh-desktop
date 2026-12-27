@@ -49,11 +49,12 @@ const rounds = (job) => (job.past ? [...job.past, job] : [job])
 const running = (job) => rounds(job).some((r) => r.parts.some(active))
 const answered = (p) => p.status === 'answered' && !!p.answer
 const delivered = (job) => job.parts.filter(answered)
-const watching = (p) =>
-  p.status === 'waiting' ||
-  (!p.answer &&
-    Date.now() - p.since < 180000 &&
+function watching(p) {
+  // Scene speakers also wait, but only an IM destination can have mail.
+  if (!p.to) return false
+  return p.status === 'waiting' || (!p.answer && Date.now() - p.since < 180000 &&
     (p.status === 'closed' || (p.deferred && ['overdue', 'skipped'].includes(p.status))))
+}
 
 // A queued send normally cannot be skipped. One exception is an amendment
 // held back solely by an acknowledged, unanswered earlier turn at that seat.
@@ -228,7 +229,7 @@ export class Office {
       job.resumeAt = 0
       for (const turn of rounds(job)) for (const part of [...turn.parts, ...(turn.discussion ?? [])]) {
         this.arrival = Math.max(this.arrival, part.arrival ?? 0)
-        if (part.status === 'sending') {
+        if (part.status === 'sending' || (part.status === 'waiting' && !part.to)) {
           if (part.committed && part.to && !part.agent.mine) {
             part.status = 'waiting'
             part.since ??= Date.now()
@@ -326,6 +327,7 @@ export class Office {
         )
         const moved = this.venue !== (directory.area?.venue ?? directory.venue ?? 'office')
         const renamed = this.directory.officeThreads !== directory.officeThreads ||
+          this.directory.officeReplies !== directory.officeReplies ||
           this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id ||
           JSON.stringify(this.directory.organizationIds) !== JSON.stringify(directory.organizationIds)
         if (moved || renamed || this.directory.area?.name !== directory.area?.name ||
@@ -379,7 +381,8 @@ export class Office {
     const team = target === '*'
     let selected, routing
     if (team && source !== undefined) {
-      routing = route({roster, jobs:this.jobs, text, mode, source, officeSession, members, venue:this.venue})
+      routing = route({roster, jobs:this.jobs, text, mode, source, officeSession, members, venue:this.venue,
+        sceneReplies:this.directory.officeReplies === true})
       mode = routing.mode
     } else if (source !== undefined) {
       ensure(source === 'direct' && !team && members === undefined && roster.some(a => a.id === target && !a.mine),
@@ -399,7 +402,7 @@ export class Office {
       )
     }
     const agents = routing?.agents ?? roster.filter((a) => (target === '*' ? !selected || selected.has(a.id) : a.id === target))
-    ensure(this.directory.officeThreads !== false || agents.every(a => a.mine),
+    ensure(routing?.intent === 'broadcast' || this.directory.officeThreads !== false || agents.every(a => a.mine),
       '消息服务尚未支持场景隔离，暂时无法联系同事分身。', 409)
     ensure(!selected || agents.length === selected.size, '成员已变化，请重新选择。', 409)
     ensure(agents.length || routing?.intent === 'notice' || routing?.intent === 'broadcast',
@@ -994,6 +997,24 @@ export class Office {
         part.arrival = ++this.arrival
         return
       }
+      if (job.intent === 'broadcast') {
+        // The office transcript, bubbles and voice observe this same job.
+        // No IM cursor, room creation, history write or fallback delivery.
+        ensure(this.directory.officeReplies, '当前服务暂不支持场景回应。', 409)
+        const text = (part.message ??= messageFor(job,part))
+        part.to = undefined
+        part.committed = true
+        part.since = Date.now()
+        part.status = 'waiting'
+        this.changed(job)
+        const answer = await this.link.sceneReply(a,part.id,text,job)
+        if (this.closed || this.expired || job.stopped || part.status === 'closed') return
+        part.answer = answer
+        part.status = 'answered'
+        part.answeredAt = Date.now()
+        part.arrival = ++this.arrival
+        return
+      }
       ensure(this.directory.officeThreads !== false, '消息服务尚未支持场景隔离，消息未发送。', 409)
       await this.prepareCursor()
       if (this.closed || part.status !== 'sending') return
@@ -1018,7 +1039,7 @@ export class Office {
       this.watch()
     } catch (e) {
       if (e.status === 401) this.expired = true
-      if (part.status === 'stopped' || part.status === 'recalled' || this.closed) return
+      if (part.status === 'stopped' || part.status === 'recalled' || part.status === 'closed' || this.closed) return
       if (e.rateLimited && !part.agent.mine && !part.answer) {
         this.budget.defer()
         part.committed = false

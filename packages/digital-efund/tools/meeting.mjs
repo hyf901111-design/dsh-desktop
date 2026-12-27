@@ -71,9 +71,13 @@ export function revise(job, data, roster) {
   const affected = job.parts.filter((p) => changes.has(p.agent.id) && changes.get(p.agent.id) !== p.brief)
   ensure(text.trim() || affected.length, '请补充意见或修改分工。')
   let participants = job.parts
+  let intent = job.intent
   if (job.source && text.trim()) {
     const { ids, error } = mentions(text, roster)
     ensure(!error,error)
+    // Re-evaluate the author's own address on each new intervention.
+    // A previous mention cannot turn a later open comment into an IM.
+    intent = ids.length ? 'mention' : 'broadcast'
     if (ids.length) {
       ensure(!roster.some(p=>p.mine && ids.includes(p.id)), '私下委派请在场景输入框中 @ 自己，原指令不会发到会议。')
       participants = job.parts.filter(p=>ids.includes(p.agent.id))
@@ -111,6 +115,7 @@ export function revise(job, data, roster) {
     reportedAt,
   })
   Object.assign(job, {
+    intent,
     interventions,
     round: participants.length === 1 ? 'work' : 'discussion',
     auto: participants.length > 1 && job.autoReport,
@@ -129,7 +134,7 @@ export function revise(job, data, roster) {
       id: randomUUID(),
       agent: p.agent,
       brief: changes.get(p.agent.id) ?? p.brief,
-      to: p.to,
+      to: intent === 'broadcast' ? undefined : p.to,
       status: 'queued',
     })),
   })

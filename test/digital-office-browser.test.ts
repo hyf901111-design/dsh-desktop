@@ -673,10 +673,15 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => text.inputValue()).toBe('')
     await expect.poll(() => messages.allTextContents()).toContain(greeting)
     await expect.poll(() => groupText.inputValue()).toBe('')
-    await feed.getByText(/会议反馈 u0/).first().waitFor()
+    await feed.getByText(/会议反馈 u[013] · 第1条/).first().waitFor()
     expect(f.delivered).toHaveLength(1)
+    expect(f.sceneTurns).toHaveLength(1)
+    expect(f.history).toHaveLength(0)
+    expect(f.routes).not.toContain('/contacts/assistant-chat')
+    const selectedSpeaker = f.sceneTurns[0]!.ownerId
     await expect.poll(async () => (await spoken()).length,{timeout:15000}).toBe(2)
-    expect(await voices()).toEqual(['female-light','male-calm'])
+    const speakerVoice = {u0:'male-calm',u1:'female-steady',u3:'male-bright'}[selectedSpeaker]
+    expect(await voices()).toEqual(['female-light',speakerVoice])
     await scene.locator('#quick-at').click()
     await mentions.locator('[data-id="u1"]').click()
     await text.pressSequentially('请帮我看下第一段')
@@ -685,7 +690,9 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await ownPortrait.getAttribute('data-figure')).toBe(ownFace)
     await text.press('Enter')
     await expect.poll(() => messages.allTextContents()).toContain(direct)
-    await feed.getByText(/会议反馈 u1/).first().waitFor()
+    await feed.getByText('会议反馈 u1 · 第2条',{exact:true}).first().waitFor()
+    expect(f.sceneTurns).toHaveLength(1)
+    expect(f.history).toHaveLength(1)
     expect(await review.isVisible()).toBe(false)
     expect(f.delivered).toHaveLength(2)
     expect(await ownPortrait.getAttribute('data-figure')).toBe(ownFace)
@@ -695,7 +702,7 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => messages.allTextContents()).toContain(silent)
     expect(f.delivered).toHaveLength(2)
     expect(await messages.allTextContents()).toEqual([
-      assignment, '已收到，请继续。', greeting, '会议反馈 u0 · 第1条',
+      assignment, '已收到，请继续。', greeting, '会议反馈 ' + selectedSpeaker + ' · 第1条',
       direct, '会议反馈 u1 · 第2条', silent,
     ])
     await checkTranscript()
@@ -722,6 +729,8 @@ it('shares one conversation and group draft between the trusted composer and the
     await capture('meeting-start')
     await feed.getByText('本轮协作成果',{exact:true}).first().waitFor({timeout:45000})
     expect(f.delivered).toHaveLength(10)
+    expect(f.sceneTurns).toHaveLength(7)
+    expect(f.history).toHaveLength(3)
     expect(f.delivered.join('')).toContain('开会讨论演示议程')
     const answers = (await messages.allTextContents()).filter((s:string) => s.startsWith('会议反馈'))
     expect(answers.length).toBe(10)
@@ -842,7 +851,7 @@ it('shares one conversation and group draft between the trusted composer and the
     // should be replayed when resuming from the scene.
     await secondRow.click()
     await expect.poll(() => text.inputValue()).toBe('另一会话的草稿')
-    const interrupted = '开会讨论进度，分工并汇总。'
+    const interrupted = '@小岚 @翎风 @小晴 开会讨论进度，分工并汇总。'
     f.holdReplies()
     await postFromScene(interrupted)
     await expect.poll(() => f.delivered.length, {timeout:15000}).toBe(3)
