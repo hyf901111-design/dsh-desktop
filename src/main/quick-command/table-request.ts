@@ -101,6 +101,15 @@ export function tableControl(raw: string) {
 export function courtesyTitle(heard: string, other?: TableRequest) {
   if (other?.kind !== 'label' || !other.wording || heard.length>88 || /[\r\n]/u.test(heard)) return
   const spoken=heard.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
+  // Only a parsed, explicit column role can confirm its homophone.
+  // Rebuild both full sentences so no name, verb or urgency can differ.
+  if (other.axis==='column' && !other.qualifier && other.prefix &&
+      /^(?:请你?|麻烦你?|帮我|给我|替我){0,2}[把将](?:当前|这张?|这个)?表格?[里中]的?列名$/u.test(other.prefix)) {
+    for (const verb of ['改成','改为','换成']) {
+      const rest=other.target+verb+other.value
+      if (other.wording===other.prefix+rest && spoken===other.prefix.slice(0,-1)+'明'+rest) return other
+    }
+  }
   const corrected=spoken.replace(/^((?:麻烦你?|请你?)?(?:帮我|帮忙))吧,(?=表格[里中])/u,'$1把')
   if (corrected!==spoken && corrected===other.wording && namingAxis.test(corrected)) return other
 }

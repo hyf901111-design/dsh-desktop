@@ -7955,6 +7955,75 @@ it('keeps proposals, conflicting labels and unqualified column changes out of th
   }
 })
 
+it('confirms only a spoken column marker between the table and two exact literal names',async()=>{
+  const matrix=[['门店','库存','出库量'],['南河',37,19],['金水',18,11]]
+  const request='把表格里列名库存改成目标库存'
+  const witnessed=request.replace('列名','列明')+'。'
+  for(const [a,b] of [[request,witnessed],[witnessed,request],[request,request]] as const){
+    const f=spokenMatrix(matrix)
+    const before=f.snapshot()
+    await f.say(a,b)
+    expect(f.snapshot().revision).toBe(before.revision+1)
+    expect(f.cells('A1:C3')).toEqual([
+      ['门店','目标库存','出库量'],...matrix.slice(1)
+    ].map(row=>row.map(value=>expect.objectContaining({value}))))
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [a,b] of [
+    [witnessed,witnessed],[request,witnessed.replace('库存','出库量')],
+    [request,witnessed.replace('改成','换成')],[request,witnessed.replace('目标','木标')],
+    [request,witnessed.replace('表格里','')],[request,witnessed.replace('列明','行名')],
+    [request,request+'吗'],[request+'现在做',witnessed.slice(0,-1)+'现在做'],
+    [request,witnessed.replace('列明','列民')],[request,witnessed+'先别执行'],
+    [request,witnessed.replace('把','如果把')],[request,witnessed.replace('列明','列名，别动')],
+  ] as const){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(a,b),a+' / '+b).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['明库存','列名库存','列明库存','里列明库存','列铭库存','目标库存']){
+    for(const n of [[['仓库','库存',other],['南河',3,8],['金水',7,2]],[['站点','库存','余额'],[other,3,8],['金水',7,2]]]){
+      const f=spokenMatrix(n),before=f.snapshot()
+      await expect(f.say(witnessed,request),other).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+  }
+  const lone=spokenMatrix(matrix),before=lone.snapshot()
+  await expect(lone.runner.run({text:witnessed,binding:lone.runner.current()},lone.abort.signal,vi.fn())).rejects.toThrow()
+  expect(lone.snapshot()).toEqual(before)
+  expect(lone.model).not.toHaveBeenCalled()
+})
+
+it('keeps a table aside attached to the subsequent explicit header operation',async()=>{
+  const matrix=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
+  const request='看这表格，把进货量那列表头换成当日进货量。'
+  for(const lead of ['看这表格','看一下这张表','看看这个表格']){
+    const a=request.replace('看这表格',lead)
+    const f=spokenMatrix(matrix)
+    const before=f.snapshot()
+    await expect(f.runner.run({text:a,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    await f.say(a,a.replace('，',''))
+    expect(f.cells('B1')[0]![0]!.value).toBe('当日进货量')
+    expect(await f.say('北辰的当日进货量是多少')).toContain('24')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const b of [request.replace('看这表格，',''),request.replace('这表格','这张表格'),
+    request.replace('当日','上月'),request.replace('，把','，别把'),request+'可以吗？']){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(request,b),b).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const raw of [request.replace('，',''),'帮我'+request,'请你'+request,
+    request.replace('表头',''),request.replace('把','是否把'),
+    request.replace('看','帮我检查'),request.replace('看','请问'),request.replace('把','先别把')]){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(before)
+  }
+})
+
 it('keeps the self preface or explicit new name instruction through both readings and sheet resolution',async()=>{
   const rows=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
   for (const phrase of [

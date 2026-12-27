@@ -165,6 +165,17 @@ export function inquiryOnly(request:WorkRequest) {
       !isDeepStrictEqual(a.plan,b.plan) ||
       !!request.readOnly || !!request.opening || !!request.following
   }
+  // A separate spoken aside can introduce a complete header rename.
+  // Require a pause before 把/将 in at least one reading. Strip it only
+  // for the question check, never for the live name/boundary resolver.
+  const titleAside=/^看(?:看|下|一下)?(?:这张?|这个)表格?([，,]?)(?=[把将])/u
+  let renameAside=false
+  if(request.binding?.mode==='spreadsheet' && request.local && titleAside.test(request.text) &&
+     !request.readOnly && !request.opening && !request.following &&
+     [request.text,request.local].some(t=>titleAside.exec(t)?.[1])){
+    const a=tableRequest(request.text)
+    renameAside=a?.kind==='label' && !!a.qualifier && isDeepStrictEqual(a,tableRequest(request.local))
+  }
   // Keep inspection read-only unless both readings contain the same
   // explicit table preface, 把/将, two live coordinates, operation and
   // amount. A signed number alone cannot turn 看表 into a write.
@@ -179,6 +190,7 @@ export function inquiryOnly(request:WorkRequest) {
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
     let words=(controlWords(text)??text).replace(/\s+/gu,'')
+    if (renameAside) words=words.replace(titleAside,'')
     if (preface) words=words.replace(/^(?:我看一下表格?|看(?:这张)?表格?)[，,]?(?=[把将])/u,'')
     // An explicit scalar question must stay read-only even when it is
     // outside the cell parser and a general planner proposes a write.

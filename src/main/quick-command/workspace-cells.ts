@@ -326,6 +326,14 @@ export async function resolveTableRequest(
       // Check all alternative boundaries that still span that name.
       if ([...allHeaders, ...rows.map(r => r.key)].some(name => {
         if (name.length <= item.name.length) return false
+        // The final role syllable may be part of a longer literal
+        // heading, even when the other recognizer spells it as 列名.
+        if (prefix.endsWith('列名') && !request.qualifier && name.length<=full.length) {
+          const alternative=full.slice(-name.length)
+          const sound=pronunciation(name)
+          if (alternative===name || (prefix.slice(0,-1)+'明'+item.name).endsWith(name) ||
+              sound && sound===pronunciation(alternative)) return true
+        }
         const start = Math.max(0, prefix.length + item.name.length - name.length)
         const at = full.indexOf(name, start)
         return at >= 0 && at <= prefix.length
