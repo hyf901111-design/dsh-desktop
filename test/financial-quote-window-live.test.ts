@@ -5,7 +5,7 @@ import {bindingOfferReads,pricePlanningOffer,expandWorkbenchBindings} from '../p
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {financialWidgetSpec} from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {financialBarQuote} from '../scripts/lib/financial-widget-client.mjs'
-import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
+import {closeDrawdown,confirmedDailyCloses,nextMainlandCloseCheck} from '../scripts/lib/financial-close-drawdown.mjs'
 
 const live=it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1')
 live('links a verified single name with its rolling daily closes and an ordered peak and trough',async()=>{
@@ -129,6 +129,19 @@ live('finds the first return to a closing peak after the deepest loss in each ac
     const history=await client.query({action:'history',source:'default',period:'1d',adjustment:'none',symbols})
     expect(history.source).toBe('腾讯财经')
     expect(history.bars.length).toBeGreaterThanOrEqual(60)
+    const bars=history.bars
+    const last=bars.at(-1)!.date
+    const before=Date.parse(last+'T14:59:59+08:00')
+    const close=Date.parse(last+'T15:00:00+08:00')
+    const refresh=Date.parse(last+'T15:10:00+08:00')
+    // Probe the market clock around the date of a genuine source row.
+    expect(confirmedDailyCloses(bars,before)).toEqual(bars.slice(0,-1))
+    expect(confirmedDailyCloses(bars,close)).toEqual(bars)
+    expect(confirmedDailyCloses(bars,Date.parse(history.receivedAt))).toHaveLength(
+      Date.parse(history.receivedAt)<close?bars.length-1:bars.length)
+    expect(nextMainlandCloseCheck(before)).toBe(refresh)
+    expect(nextMainlandCloseCheck(close)).toBe(refresh)
+    expect(nextMainlandCloseCheck(refresh)).toBe(refresh+86_400_000)
     for(const count of [2,10,20,30,60,90,120,240,320]){
       const rows=history.bars.slice(-count)
       const result=closeDrawdown(rows,count)
@@ -142,7 +155,8 @@ live('finds the first return to a closing peak after the deepest loss in each ac
       if(maxLoss)for(let i=low+1;i<rows.length;i++){
         if(rows[i].close>=rows[high].close){day=i;break}
       }
-      expect(result).toMatchObject({high,low,recovery:day})
+      expect(result).toMatchObject({high,low})
+      expect(result.recovery).toBe(day)
       expect(result.loss).toBeCloseTo(-maxLoss*100,10)
     }
   }

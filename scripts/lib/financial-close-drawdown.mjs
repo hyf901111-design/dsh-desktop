@@ -1,3 +1,21 @@
+// This study is restricted to SH/SZ shares. A daily bar returned
+// intraday still changes, so it must not set a peak or a recovery date.
+// Keep using the receipt time when displaying cached data after 15:00.
+export function confirmedDailyCloses(bars,asOf){
+ if(!Array.isArray(bars)||!bars.length||!Number.isFinite(asOf))return []
+ const close=Date.parse(bars.at(-1)?.date+'T15:00:00+08:00')
+ return asOf<close?bars.slice(0,-1):bars
+}
+
+// Align daily checks to the exchange clock, including when the card
+// is first opened in the morning or becomes visible after a suspension.
+export function nextMainlandCloseCheck(now){
+ const day=86_400_000
+ const today=Math.floor((now+8*3_600_000)/day)*day
+ const at=today+(7*60+10)*60_000
+ return at>now?at:at+day
+}
+
 // Peak and loss are relative to the requested trailing window, not
 // earlier prices. Keep the first chronological occurrence of ties.
 export function closeDrawdown(bars,count){
