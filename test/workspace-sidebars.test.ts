@@ -51,8 +51,11 @@ it('remembers a settled office drag per account and leaves both surrounding pane
     const first = enterOfficeSidebar(doc, 'one')
     expect(rail.dataset.dshSidebarWide).toBe('false')
     handle.dispatchEvent(new window.PointerEvent('pointerdown', { pointerId: 3, bubbles: true }))
-    rail.dataset.dshSidebarWide = 'true'
-    handle.dispatchEvent(new window.PointerEvent('pointerup', { pointerId: 3, bubbles: true }))
+    window.dispatchEvent(new window.PointerEvent('pointerup', { pointerId: 3, bubbles: true }))
+    // The last coordinate can be committed by the shell's own frame after
+    // the capturing listener has already received pointerup.
+    window.requestAnimationFrame(() => { rail.dataset.dshSidebarWide = 'true' })
+    await vi.waitFor(() => expect(window.localStorage.getItem('ework.digital-efund.sidebar.one')).toBe('true'))
     first()
     const second = enterOfficeSidebar(doc, 'two')
     expect(rail.dataset.dshSidebarWide).toBe('false')
