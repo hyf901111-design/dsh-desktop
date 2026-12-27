@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { NO_BOUND_CANVAS } from '../../../packages/dsh-research-task-runtime/client-visible-binding.js'
 import { registerTrustedMainWindowHandler, type TrustedWindow, type TrustedWindowEvent } from '../ipc-trust'
 type ResidentTarget = {documentSessionId:string;lease:AbortSignal;signal:AbortSignal}
 type Binding = { selectedIds: string[]; expires: number; resident?:ResidentTarget }
@@ -45,7 +46,9 @@ export class CanvasActionBridge {
   async execute(value:any,signal?:AbortSignal):Promise<unknown> {
     if(value?.guardId!==undefined&&(!validId(value.guardId)||value.source!=='component-data-refresh'||!['inspect','apply'].includes(value.method)))throw Error('画板操作内部校验标识无效。')
     const binding=this.bindings.get(value?.sessionId)
-    if(!binding||!this.isAvailable(value.sessionId)||binding.resident&&value.scheduled||!['inspect','apply','undo','use'].includes(value.method)||this.pending.size>=20)throw Error('当前执行未绑定可访问的画板，请从画板右侧重新发送指令。')
+    if(!binding||!this.isAvailable(value.sessionId)||binding.resident&&value.scheduled)throw Error(NO_BOUND_CANVAS)
+    if(!['inspect','apply','undo','use'].includes(value.method))throw Error('画板操作类型无效。')
+    if(this.pending.size>=20)throw Error('画板操作繁忙，请稍后再试。')
     const resident=binding.resident
     const sessionId=resident?.documentSessionId??value.sessionId
     if(resident)signal=signal?AbortSignal.any([signal,resident.signal]):resident.signal

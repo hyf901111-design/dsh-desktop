@@ -1,7 +1,7 @@
 import {chatAppGuidance,chatAppIntent} from './chat-app-publication.js'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
-import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
+import {isLostCanvasResult,isLostViewResult,isVisibleCapabilityTool,requiresBoundCanvas} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
@@ -99,16 +99,22 @@ export function clientModeTurn(session) {
       state.message = undefined
       state.turnId = event.type === 'turn/start' ? data?.turn : undefined
       state.viewLostFor = undefined
+      state.canvasLostFor = undefined
       state.visibleCalls.clear()
     }
-    if (event.type === 'tool/call' && state.message?.id && state.turnId !== undefined && data?.turn === state.turnId && typeof data.callId === 'string' && isVisibleCapabilityTool(data.name)) {
-      state.visibleCalls.set(data.callId, state.message.id)
+    if (event.type === 'tool/call' && state.message?.id && state.turnId !== undefined && data?.turn === state.turnId && typeof data.callId === 'string' &&
+        (isVisibleCapabilityTool(data.name) || requiresBoundCanvas(data.name))) {
+      state.visibleCalls.set(data.callId, {owner:state.message.id, canvas:requiresBoundCanvas(data.name)})
     }
     if (event.type === 'tool/result' && state.turnId !== undefined && data?.turn === state.turnId) {
       const callId = data.message?.source?.callId
-      const owner = state.visibleCalls.get(callId)
+      const call = state.visibleCalls.get(callId)
       state.visibleCalls.delete(callId)
-      if (owner && owner === state.message?.id && isLostViewResult(data.message, callId)) state.viewLostFor = owner
+      if (call && call.owner === state.message?.id) {
+        if (call.canvas) {
+          if (isLostCanvasResult(data.message, callId)) state.canvasLostFor = call.owner
+        } else if (isLostViewResult(data.message, callId)) state.viewLostFor = call.owner
+      }
     }
     if (event.type === 'user/message' && data?.source?.kind === 'user') {
       state.message = data
@@ -166,6 +172,10 @@ export function clientModeTurn(session) {
 
 // Before user/message is committed, the loop's actual claim identifies the
 // admitted draft. Queued or cancelled messages do not enter this projection.
+export function lostResearchCanvas(session, turn) {
+  return Boolean(turn?.mode === 'research' && turn.messageId && projections.get(session)?.canvasLostFor === turn.messageId)
+}
+
 export function lostVisibleClientView(session, turn) {
   return Boolean(turn?.messageId && projections.get(session)?.viewLostFor === turn.messageId)
 }
