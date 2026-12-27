@@ -18,13 +18,14 @@ export const pavilion = {
   x: stageX,
   z: 1.6,
   base: 16.58,
+  apron: .886, // Extra pavement in town metres, outside the scaled plinth.
   glass: 15.67,
-  eave: 17.15,
-  crown: 8.74,
-  slope: 0.165,
-  oculus: 5.15,
-  spokes: 20,
-  innerRing: 0.631,
+  eave: 17.95,
+  // The flat lip clears the 10.034 m proscenium and its acoustic baffle.
+  crown: 10.46,
+  slope: 0,
+  panels: 44,
+  rise: 1.03,
   viewArc: 4.04,
 } as const
 export const canopyAt = (depth: number) => pavilion.crown - depth * Math.tan(pavilion.slope)

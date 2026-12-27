@@ -969,7 +969,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       leaveOfficeSidebar = enterOfficeSidebar(doc, profile)
     if(appId && chatScope?.projectId!==appId)setChatScope()
     if(draft){startNewApp(draft);return}
-    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+    if(appId !== digitalEfundAppId) doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
     const opening=appFactoryOpening(doc)

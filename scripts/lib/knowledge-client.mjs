@@ -354,11 +354,11 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  const messagingTabs=new Map()
  const messagingSurface=()=>doc.body.dataset.workspaceSurface==='messaging'
  const chatId='sherlock-research-conversation'
- const revealNativeToggle=()=>{
+ const revealNativeToggle=(open=true)=>{
   // Compact presentation controls its own open state even when the session panel is open.
   const compact=doc.querySelector('[data-odyssey-panel-compact="true"]')
   const toggle=(compact||(!service.setPanelState&&doc))?.querySelector?.('[data-odyssey-panel-entry="right"]')
-  if(toggle?.getAttribute('aria-expanded')==='false')toggle.click()
+  if(toggle?.getAttribute('aria-expanded')===String(!open))toggle.click()
  }
  const messagingPreview=event=>{
   const {id,name}=event.detail??{}
@@ -466,19 +466,30 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   service.activateTab?.(id,target)
   service.setPanelState?.({open:true},target)
  }
+ const hideAppChat=({detail})=>{
+  // A newly bound app can precede the shell's sidebar snapshot by one
+  // render. Never collapse the previous project's panel in its place.
+  const sessionId=detail?.sessionId
+  if(doc.body.dataset.workspaceSurface!=='app-factory'||!sessionId||sessionId!==doc.body.dataset.appFactoryChatSession)return
+  service.setPanelState?.({open:false},{sessionId})
+  if(scope().sessionId===sessionId)revealNativeToggle(false)
+ }
  const openAppChat=event=>{
   const surface=event.type==='sherlock:messaging-show-chat'?'messaging':
    event.type==='sherlock:app-factory-show-chat'?'app-factory':'image-factory'
   if(doc.body.dataset.workspaceSurface!==surface)return
+  const requested=surface==='app-factory'?event.detail?.sessionId:undefined
+  if(requested&&requested!==doc.body.dataset.appFactoryChatSession)return
   if(event.detail?.ensureTab){
-   const {sessionId}=scope()
+   const sessionId=requested??scope().sessionId
    openSessionChat({detail:{sessionId,pending:sessionId===undefined}})
   }else{
    service.activateTab?.(chatId,scope())
    service.setPanelState?.({open:true},scope())
   }
-  if(surface==='messaging')revealNativeToggle()
+  if(surface==='messaging'||(requested&&requested===scope().sessionId))revealNativeToggle()
  }
+ doc.addEventListener('sherlock:app-factory-hide-chat',hideAppChat)
  doc.addEventListener('sherlock:app-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:image-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
@@ -507,6 +518,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   delete doc.body.dataset.eworkMessagingAiVisible
   off()
   offFile()
+  doc.removeEventListener('sherlock:app-factory-hide-chat',hideAppChat)
   doc.removeEventListener('sherlock:app-factory-show-chat',openAppChat)
   doc.removeEventListener('sherlock:image-factory-show-chat',openAppChat)
   doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat)

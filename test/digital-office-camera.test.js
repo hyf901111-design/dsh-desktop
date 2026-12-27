@@ -538,6 +538,7 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     expect(path(0).zoom).toBeCloseTo(1, 9)
     expect(path(1)).toMatchObject({ pitch:0, yaw:turn, street:1, reading:1 })
     expect(path(1).left).toBeCloseTo(0, 9)
+    expect((h - fh) / 2 + path(1).top).toBeGreaterThanOrEqual(58)
     expect(path(1).scaleX).toBeCloseTo(1, 9)
     expect(path(1).scaleY).toBeCloseTo(1, 9)
     let previous = path(0)
@@ -556,6 +557,25 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     }
     expect(path(.001).scaleX - path(0).scaleX).toBeLessThan(.00001)
     expect(path(1).scaleX - path(.999).scaleX).toBeLessThan(.00001)
+  }
+})
+
+it('keeps the entire bulletin footing off the fountain square, paths and theater steps', () => {
+  const { x, z, turn, width } = plan.bulletin
+  const theater = plan.sites.theater
+  const margin = (px, pz) => {
+    const dx = px - x, dz = pz - z
+    const u = dx * Math.cos(turn) - dz * Math.sin(turn)
+    const v = dx * Math.sin(turn) + dz * Math.cos(turn)
+    return Math.hypot(Math.max(0, Math.abs(u) - width / 2 - .15), Math.max(0, Math.abs(v) - .46))
+  }
+  expect(margin(.35, .92)).toBeGreaterThan(5.14 + .2)
+  const outer = Math.max(pavilion.base * theater.scale + pavilion.apron, pavilion.eave * theater.scale)
+  expect(margin(theater.x, theater.z)).toBeGreaterThan(outer + .15)
+  for (const [points, span] of [[plan.paths.north, 3.15], [plan.paths.east, 3.62]]) {
+    const path = new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
+    const gap = Math.min(...path.getSpacedPoints(200).map(p => margin(p.x, p.z))) - span / 2
+    expect(gap).toBeGreaterThan(.25)
   }
 })
 

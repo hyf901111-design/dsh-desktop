@@ -25,7 +25,7 @@
 }
 :root[data-odyssey-theme='dark'] #venue-home,
 :root:not([data-odyssey-theme])[data-night] #venue-home {
-  --grass: #36513e;
+  --grass: #16283a;
 }
 :root[data-venue-home]:not([data-arriving]) :is(#cinema, main > :not(#view), #dock) {
   visibility: hidden;

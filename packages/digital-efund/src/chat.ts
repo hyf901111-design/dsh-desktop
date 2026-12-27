@@ -189,12 +189,13 @@ export function mountChat(
         signal,
       )
     : undefined
-  function locate(id: string) {
+  function locate(id: string, resumeDraft = false) {
     const index = state?.agents.findIndex((p) => p.id === id) ?? -1
     if ((index < 0 && id !== broadcastId) || !quick) return
     if (index >= 0 && state) floor = floorOf(state.agents, index)
     if (view === 'preview') close()
-    quick.address(id)
+    // Finding a speaker must not add a mention to the shared draft.
+    if (resumeDraft) quick.address(id)
     updateStage()
     quick.focus()
   }
@@ -1073,7 +1074,7 @@ export function mountChat(
           if (quick && draftKey(draft?.source)) {
             const key = draftKey(draft?.source)!
             close()
-            locate(key)
+            locate(key, true)
           } else if (desktop) {
             openChat(true)
           } else {
@@ -1381,10 +1382,14 @@ export function mountChat(
       hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 13)) + 'px'
       hint.style.top = Math.max(6, y - 42) + 'px'
     },
-    choose(person: Identity) {
+    choose(person: Identity, tap?: PointerEvent) {
       hint.hidden = true
-      if (quick && state) locate(person.id)
-      else select(person.id)
+      if (!desktop) return select(person.id)
+      // A character tap opens a private thread. Only explicit mentions in
+      // the shared composer address somebody in the scene.
+      if (person.mine) return quick?.focus()
+      if (desktop.openPeer && tap) desktop.openPeer(tap, person.id)
+      else desktop.showPane()
     },
   }
 }

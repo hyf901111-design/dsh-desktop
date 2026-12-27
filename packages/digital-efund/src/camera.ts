@@ -110,7 +110,7 @@ function arrivalShot(owner: Anchor, plan: FloorPlan, aspect: number): Pose {
   }
 }
 
-// Orthographic extremes of the circular plinth and inclined upper rim.
+// Orthographic extremes of the circular plinth and upper rim.
 // The same bounds apply when the camera is orbiting the stage from behind.
 function theaterFrame(yaw: number, pitch: number, aspect: number, available: number) {
   const { base, crown, slope, eave, x, z } = pavilion

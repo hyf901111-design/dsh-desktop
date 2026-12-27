@@ -1,8 +1,10 @@
-/* One landscape LED panel, with the controls recessed into its plinth. */
+/* Keep the map's pointer target aligned with the actual tilted panel. */
 #community-map #town-board {
-  --building: polygon(0 0, 100% 12%, 100% 100%, 0 88%);
+  --building: none;
   filter: drop-shadow(-1px 2px 1px #15172148);
 }
+#community-map #town-board::before,
+#town-board .town-fixture { transform:var(--board-tilt); }
 #community-map #town-board[data-lit] {
   filter: brightness(1.1) drop-shadow(0 0 1px #fff9e0) drop-shadow(0 0 5px #ffce6082);
 }
@@ -134,9 +136,11 @@
 }
 #town-reader::backdrop { background:transparent; }
 #town-reader .town-fixture {
-  width:min(91vw,115vh,896px);
+  width:min(91vw,115vh,896px,calc((100vh - 76px) * 5.1 / 3.58));
   height:auto;
   aspect-ratio:5.1/3.58;
+  /* Keep the top clear even before the map's ResizeObserver runs. */
+  transform:translateY(max(-2.6%, calc(50% - 50vh + 58px)));
 }
 #town-reader:not([data-ready]) .town-fixture { pointer-events:none; }
 #town-reader [hidden] { display:none!important; }
@@ -179,14 +183,28 @@
   border-radius:.6em;
 }
 #town-reader :is(.town-frieze,.town-state) button:enabled:hover { background:#ffffff19; color:#fff; }
-#town-reader .town-frieze .town-close, #town-reader .town-pages button {
+#town-reader .town-close, #town-reader .town-pages button {
   aspect-ratio:1;
   display:grid;
   place-items:center;
   padding:0;
 }
-#town-reader .town-close { margin-left:auto; color:#e2ebf4; }
-#town-reader .town-close svg { width:clamp(21px,3.5cqw,28px); height:auto; }
+#town-reader .town-close {
+  position:absolute;
+  inset:16px 16px auto auto;
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  background:rgb(15 23 35 / 62%);
+  backdrop-filter:blur(12px);
+  color:#f2f6fa;
+  opacity:var(--approach);
+  transition:background-color 150ms;
+}
+#town-reader .town-close:hover { background:rgb(50 63 80 / 90%); }
+#town-reader .town-close:active { background:rgb(10 17 28 / 88%); }
+#town-reader .town-close:focus-visible { opacity:1; }
+#town-reader .town-close svg { width:20px; height:20px; }
 #town-reader .town-pages { display:flex; align-items:center; gap:.4em; font-variant-numeric:tabular-nums; }
 #town-reader .town-pages button { font-size:24px; line-height:1; }
 #town-reader button:disabled { opacity:.3; cursor:default; }

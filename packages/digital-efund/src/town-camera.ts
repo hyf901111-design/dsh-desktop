@@ -23,7 +23,10 @@ export function boardFlight(t: number, view: MapView, paperWidth: number, paperH
   const span = lerp(start * (paperWidth / start) ** approach, lerp(start, paperWidth, approach), .43)
   const pixels = span / width
   const left = (dx + unit * pin.x) * (1 - align)
-  const top = (dy + unit * pin.y) * (1 - align) - paperHeight * .026 * approach
+  // Match the reader's CSS resting position, including the 58 px clearance
+  // below the close control, so reversing out of a resize stays continuous.
+  const restingY = Math.max(-paperHeight * .026, 58 - (h - paperHeight) / 2)
+  const top = (dy + unit * pin.y) * (1 - align) + restingY * approach
   const focal = Math.max(w * .91, h, paperWidth * 1.15) / Math.max(.01, smootherstep(t, .24, .9))
   return {
     yaw, pitch, pixels, focal, left, top, approach,

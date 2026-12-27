@@ -47,14 +47,14 @@ it('leaves a continuous 3.4 m passage to the stairs and mounts the E Fund mark a
   }
 })
 
-it('keeps the screen in sight from all 54 seats with the skylight, railings and foyer in place', () => {
+it('keeps the screen in sight from all 54 seats with the ceiling, railings and foyer in place', () => {
   const finish = new T.MeshBasicMaterial({ side: T.DoubleSide })
   const surfaces = new Proxy({}, { get: () => finish })
   const art = { row: Array(6).fill(finish), console: finish, exit: finish }
   const hall = Kit.build('完整剧院', surfaces, k => {
     plaza(k)
     envelope(k, art, finish)
-    soffit(k, finish)
+    soffit(k)
     foyer(k, art)
     bowl(k, art)
     const front = k.at(screen.x, 0, 0)

@@ -35,7 +35,9 @@ export function parkLens(source: OfficeCamera, venue: Venue, anchor: T.Matrix4) 
 // small gutter for its shadow. Behind the room, natural occlusion is correct.
 function span(key: Venue, yaw: number) {
   const { turn, scale } = plan.sites[key]
-  if (key === 'theater') return pavilion.eave * scale + 0.6
+  // The apron and the overhanging disc share a centre. Whichever reaches
+  // farther defines the silhouette, with the same shadow gutter as below.
+  if (key === 'theater') return Math.max(pavilion.base * scale + pavilion.apron, pavilion.eave * scale)
   const radius = key === 'office' ? 12.4 : key === 'library' ? 12.71 : 10.9
   return (radius * scale + 0.68) * (Math.abs(Math.cos(yaw - turn)) + Math.abs(Math.sin(yaw - turn)))
 }

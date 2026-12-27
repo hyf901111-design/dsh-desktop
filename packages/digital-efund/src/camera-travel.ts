@@ -163,8 +163,7 @@ export class CameraTravel {
     cam.updateMatrixWorld()
     const {x,y,z} = cam.position
     const house = stageOrSeat(path.from.kind) || stageOrSeat(end.kind)
-    // Close the cutaway only after the lens clears the sloped ceiling.
-    // The eave above the last row is lower than the wall behind the stage.
+    // Close the cutaway only after the lens clears the recessed lights.
     const eye = house
       ? y < canopyAt(z - pavilion.z) - 0.72 && x > -10 && x < 5.37 && z > -6.98 && z < 11.12
       : y < (kind === 'catalog' || path.from.kind === 'catalog' ? 4.3 : 3.02)
