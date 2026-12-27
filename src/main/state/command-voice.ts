@@ -19,7 +19,7 @@ import { preservesOtherFields, protectedCover } from '../quick-command/workspace
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
 import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard, implicitBoardUndo } from '../quick-command/interface-speech'
-import { protectedBoardUndo, singleBoardUndo } from '../quick-command/recent-edit'
+import { completeCardUndo, continuesCardUndo, endsCardUndo, pendingCardUndo, protectedBoardUndo, singleBoardUndo } from '../quick-command/recent-edit'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { cancelledControl, withdrawnRequest } from '../../shared/spoken-navigation'
@@ -207,6 +207,7 @@ export class CommandVoice {
   private assignmentTail?: string
   private tableLead?: string
   private changedPrefix = false
+  private undoHeld = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
@@ -286,7 +287,7 @@ export class CommandVoice {
       this.invalid = true
       return false
     }
-    if (!text.startsWith(this.prefix)) this.changedPrefix = true
+    if (!text.startsWith(this.prefix) && !continuesCardUndo(this.prefix, text)) this.changedPrefix = true
     if (this.tableLead && !continuesTopic(this.tableLead, text)) {
       this.reset(true)
       this.invalid = true
@@ -357,11 +358,11 @@ export class CommandVoice {
     return true
   }
 
-  private admitsProof(proof: string, text: string) {
+  private admitsProof(proof: string, text: string, waiting = false) {
     if (!proof.startsWith('recent-edit:')) return this.canStream(text)
     // Recheck at both the pause and the final. A different board,
     // dropped preview or held question invalidates this proof.
-    return !this.changedPrefix && editProof(this.prefix) === proof &&
+    return !this.changedPrefix && (waiting ? endsCardUndo(this.prefix, text) : editProof(this.prefix) === proof) &&
       !this.reading && !this.questionHeld && !this.guard && !this.guideHold &&
       this.canStream(text, 'recent-board-edit')
   }
@@ -406,7 +407,10 @@ export class CommandVoice {
       this.frame(tail, true)
       return
     }
-    const proof = reviewProof(witness, peer)
+    // Keep the tail local. Only this pause may use the newer reading.
+    // Recheck the complete preview and active board at detach.
+    const waiting = this.prefix === witness && endsCardUndo(witness, peer)
+    const proof = waiting ? editProof(peer) : reviewProof(witness, peer)
     if (
       !proof ||
       (proof.startsWith('recent-edit:') && !!peer && editProof(peer) !== proof) ||
@@ -414,7 +418,7 @@ export class CommandVoice {
       this.invalid ||
       this.ended ||
       (!tail?.length && !this.bytes) ||
-      !this.admitsProof(proof,proof===sceneProof(witness) ? witness : peer)
+      !this.admitsProof(proof,proof===sceneProof(witness) ? witness : peer,waiting)
     )
       return this.reset(true)
     this.pairedReview = !!witness && !!peer
@@ -475,7 +479,8 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if(this.questionHeld || this.listQuestion || this.assignmentTail || this.tableLead){
+    if (this.current && !this.current.closed && pendingCardUndo(this.prefix)) this.undoHeld = true
+    if (this.undoHeld || this.questionHeld || this.listQuestion || this.assignmentTail || this.tableLead) {
       this.held=true
       return
     }
@@ -599,9 +604,11 @@ export class CommandVoice {
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
-    const proof = this.proof ?? (this.questionHeld ? inspectionProof(finalText) :
+    const proof = this.proof ?? (this.undoHeld ? editProof(finalText) : this.questionHeld ? inspectionProof(finalText) :
       this.listQuestion ? namedListProof(finalText) : undefined)
     if (
+      (this.undoHeld && (!completeCardUndo(finalText) || !proof?.startsWith('recent-edit:') ||
+        !this.ended || !this.current || this.current.closed)) ||
       (this.listQuestion && (!proof || !proof.startsWith('named:' + this.listQuestion))) ||
       (this.questionHeld && (!proof || proof !== inspectionProof(finalText))) ||
       this.vetoed ||
@@ -735,6 +742,7 @@ export class CommandVoice {
     this.assignmentTail = undefined
     this.tableLead = undefined
     this.changedPrefix = false
+    this.undoHeld = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.numberAtPause = new NumberAtPause()

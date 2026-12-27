@@ -4820,6 +4820,95 @@ it('holds an explicit recent edit reversal until both final readings match the n
   }
 })
 
+it('waits for the whole card undo on the active board when a final syllable follows the native pause',async()=>{
+  const head='就把我刚才对卡片做的修改'
+  const text=head+'撤回一下'
+  const witness=text.slice(0,-1)
+  for(const variant of ['complete','segmented','question','short','peer','missing','dropped','cancel','recalled','changed','stale','host','extra'] as const){
+    const binding={mode:'research',sessionId:'same',ownerAccountId:'qa',generation:'live'}
+    let current=binding
+    const run=vi.fn(async (_r:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
+    const editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>current,run:editor},ui:{run}})
+    try{
+      startPhrase(f,'就把我刚才')
+      const pieces=variant==='complete'?[head]:[
+        head.replace('的','得'),head,head+'修改撤',head+'撤回撤',
+      ]
+      for(const words of pieces)f.emit({type:'partial',text:words})
+      if(variant==='changed')f.emit({type:'partial',text:head.replace('卡片','组件')})
+      if(variant==='recalled')f.emit({type:'partial',text:head+'撤回算了'})
+      if(variant==='question')f.emit({type:'partial',text:head+'撤回吗'})
+      f.emit({type:'partial',text:witness})
+      const peer=variant==='peer'?text.replace('我','你'):variant==='missing'?'':text+'。'
+      f.emit({type:'command-reset',witness,peer,reviewTail:Buffer.alloc(3200,2)})
+      f.emit({type:'state',state:'transcribing'})
+      expect(f.turns.every(t=>!t.finished)).toBe(true)
+      if(variant==='stale')current={...binding,sessionId:'switched'}
+      if(variant!=='short')f.emit({type:'partial',text:variant==='extra'?text+'别撤':text})
+      if(variant==='cancel')f.emit({type:'partial',text:text+'，先不要动'})
+      f.emit({type:'utterance',text:variant==='dropped'?witness:text})
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(run).not.toHaveBeenCalled()
+      for(const attempt of f.turns)if(attempt.finished)attempt.receive({type:'final',text:variant==='host'?text.replace('刚才','方才'):text+'。'})
+      if(variant==='segmented'||variant==='complete'){
+        await vi.waitFor(()=>expect(run,variant).toHaveBeenCalledOnce(),{timeout:450})
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:text,readOnly:false})
+      }else{
+        await new Promise(resolve=>setTimeout(resolve,25))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(editor,variant).not.toHaveBeenCalled()
+      expect(f.run,variant).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+
+it('keeps tentative card undo audio on device until an unchanged full preview and final',async()=>{
+  const head='请把刚才对组件做的调整'
+  const text=head+'撤销一下'
+  for(const variant of ['done','changed','rolled','reply','missing','question','switched','truncated','append','replace','objection'] as const){
+    const binding={mode:'research',sessionId:'same',ownerAccountId:'qa',generation:'live'}
+    let current=binding
+    const run=vi.fn(async (_r:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
+    const editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>current,run:editor},ui:{run}})
+    const sent=()=>f.turns.flatMap(t=>t.frames).filter(frame=>frame[0]===9).length
+    try{
+      startPhrase(f,'请把刚才')
+      const emit=(text:string)=>f.emit({type:'partial',text})
+      emit(head)
+      emit(head+'撤销一')
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,9)})
+      if(variant==='switched')current={...binding,sessionId:'other'}
+      if(variant==='rolled')emit(head+'撤销')
+      if(variant==='changed')emit(head.replace('调整','修改')+'撤销一')
+      if(variant==='question')emit(head+'撤销一下吗')
+      if(variant==='objection')emit(head+'撤销一下别动')
+      const final=variant==='truncated'?head+'撤销':variant==='append'?text+'再保存':
+        variant==='replace'?text.replace('组件','卡片'):text
+      if(variant!=='missing')emit(final)
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(sent(),variant).toBe(0)
+      pause(f,final)
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(run,variant).not.toHaveBeenCalled()
+      const allowed=variant==='done'||variant==='reply'
+      expect(sent(),variant).toBe(allowed?1:0)
+      for(const attempt of f.turns)if(attempt.finished)attempt.receive({type:'final',text:variant==='reply'?text.replace('组件','卡片'):final+'。'})
+      if(variant==='done'){
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:550})
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:text,readOnly:false})
+      }else{
+        await new Promise(resolve=>setTimeout(resolve,22))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(editor,variant).not.toHaveBeenCalled()
+      expect(f.run,variant).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
 it('keeps reviewed board reversals out of other editors and switched sessions',async()=>{
   const phrase='刚刚那次修改帮我撤回来'
   for(const mode of ['spreadsheet','notes','presentation','integrations','research']){

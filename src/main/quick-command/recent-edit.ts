@@ -181,11 +181,46 @@ const rejectedEdit = new RegExp('^(?:不行不行|不合适|还是原来好)' + 
 // The object is a just-completed change, never a named widget or a
 // message. Keep the pronoun, recency, object and verb in the proof. An
 // elided “那步” still needs an explicit request addressed to the listener.
-const recentCardAction = new RegExp('^' + politeness + '(?:就|只)?[把将][我你]?' + moments +
-  '对(?:卡片|组件)做的(?:[这那][一1]?(?:次|处))?(?:修改|调整|改动|更改)' +
+const cardEditLead = '^' + politeness + '(?:就|只)?[把将][我你]?' + moments + '对(?:卡片|组件)做'
+const cardEditScope = '(?:[这那][一1]?(?:次|处))?'
+const recentCardAction = new RegExp(cardEditLead + '的' + cardEditScope + '(?:修改|调整|改动|更改)' +
   listener + '?(?:撤回[去来]?|撤销掉?|撤掉)(?:一下)?[吧呀啊]?$','u')
 const recentStep = new RegExp('^[嗯啊哦诶哎]?[把将]?' + moments + '[这那]步' + listener +
   '(?:' + backOne + '|退回[去来])[啊吧呗]?$','u')
+
+// Buffer a possible undo ending on device. A false start such as
+// “撤回一…” cannot start a stream or supply the missing word.
+const editTail = new RegExp(cardEditLead + '[的得]' + cardEditScope +
+  '(修改|调整|改动|更改)(?:\\1)?撤(?:[回销掉](?:撤|一)?)?$','u')
+export function pendingCardUndo(text: string) {
+  return text.length <= 54 && text.includes('撤') && editTail.test(text)
+}
+
+export function completeCardUndo(text: string) {
+  return text.length <= 54 && recentCardAction.test(text.replace(/[。.!！]$/u,''))
+}
+
+// Keep the full original subject and scope. Allow only 做得 → 做的
+// and a repeated noun or verb fragment during word alignment.
+const editPrefix = new RegExp(cardEditLead + '(?=[得的])','u')
+export function continuesCardUndo(before: string, after: string) {
+  if (!before || before.length > 54 || after.length > 54 || !before.includes('做')) return false
+  const lead = editPrefix.exec(before)?.[0]
+  if (!lead || !after.startsWith(lead + '的')) return false
+  const previous = before.slice(lead.length + 1)
+    .replace(/^(修改|调整|改动|更改)\1(?=撤)/u,'$1')
+    .replace(/^(修改|调整|改动|更改)(撤[销回掉])撤$/u,'$1$2')
+  const next = after.slice(lead.length + 1)
+  return next.startsWith(previous) && /^(?:修改|调整|改动|更改)(?:撤(?:[销回掉](?:撤|一下?)?)?)?$/u.test(next)
+}
+
+// Only the final 下 may arrive after the pause. The final preview and
+// both final readings must still match the peer before a single undo.
+export function endsCardUndo(part: string, peer: string) {
+  return /撤[销回掉]一$/u.test(part) && completeCardUndo(peer) &&
+    peer.replace(/[。.!！]$/u,'') === part + '下'
+}
+
 export function singleBoardUndo(raw: string) {
   if (raw.length > 54 || /[\r\n]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
