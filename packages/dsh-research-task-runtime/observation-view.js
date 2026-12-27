@@ -60,6 +60,37 @@ export const observationStyle=`
 .frequency:disabled{opacity:.72}
 .bin-choice{font-size:12px;min-height:25px}
 .bin-choice strong{margin-left:auto}
+.frequency .bin-share{display:none}
+@container (min-width:305px){
+ .frequencies:has(.bin-share){grid-template-columns:minmax(65px,auto) minmax(54px,1fr) minmax(20px,auto) 54px}
+ .frequency .bin-share{display:block;text-align:right;color:var(--muted);padding-inline-start:6px;border-inline-start:1px solid var(--rule)}
+}
+.band:has(>.inspect-slot:first-child+.bins-slot:last-child):has(.event-facts){
+ display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;
+ >.bins-slot{padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
+ .stepper,.frequency-title{min-height:34px;border-bottom:1px solid var(--rule);padding-bottom:5px}
+ .measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .measures>div{order:0}
+ .measures>div+div{padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
+ .event-facts{display:grid;grid-template-columns:minmax(136px,1.7fr) repeat(2,minmax(0,1fr));gap:7px 12px;border-top:1px solid var(--rule);padding-top:8px}
+ .frequencies{row-gap:2px}
+ .frequency{border-radius:3px;gap:8px}
+ .frequency[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
+ @container (max-width:315px){
+  .event-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .event-facts>div:first-child{grid-column:1/-1}
+ }
+}
+@container reading (max-width:519px){
+ .band:has(>.inspect-slot:first-child+.bins-slot:last-child):has(.event-facts){
+  grid-template-columns:minmax(0,1fr);gap:9px;
+  >.bins-slot{padding:9px 0 0;border-inline-start:0;border-block-start:1px solid var(--rule)}
+  .frequency-title{min-height:0;padding-bottom:0;border-bottom:0}
+  .observations{gap:7px}
+  .frequency{padding-block:6px}
+  .frequencies{row-gap:0}
+ }
+}
 .plot-area{display:grid;grid-template-columns:fit-content(26%) 1fr;gap:0 11px;margin:8px 11px 4px 0}
 .plot-axis,.x-axis{display:flex;font-size:11px;color:var(--muted);justify-content:space-between;gap:5px}
 .plot-axis{text-align:right;flex-direction:column;line-height:16px;margin:-8px 0}
@@ -463,7 +494,9 @@ export function drawObservation(p,part,ctx){
    if(here&&ranked.length>1&&v===ranked[0].level){
     el(top,'span','high-tag',ranked[1].level===v?'并列最高':'最高')
    }
-   el(box,'b','',fmt(v))
+   // Preserve reported precision on the selected event. A rounded
+   // depth can otherwise appear on the far side of a bin boundary.
+   el(box,'b','',event&&finite(v)?ctx.exact(v):fmt(v))
    if(m.unit)el(box,'span','unit',m.unit)
    if(ctx.groupAt&&finite(v)&&indices.length>1){
     const values=indices.map(i=>value(i,m)).filter(finite)
@@ -542,11 +575,15 @@ export function drawObservation(p,part,ctx){
    const hit=btn(list,'frequency','',()=>set(next),'frequency-'+i)
    hit.disabled=!n
    hit.setAttribute('aria-pressed',String(index>=0))
-   named(hit,(from===to?exact(from):'从 '+exact(from)+' 到小于 '+exact(to))+'，'+n+' 条'+(n?'，查看'+title(next):''))
+   // Count only records with this measurement. The bar uses the
+   // largest bin as its scale, the share uses the full valid sample.
+   const share=event&&order.length?(100*n/order.length).toFixed(1).replace(/\.0$/u,'')+'%':''
+   named(hit,(from===to?exact(from):'从 '+exact(from)+' 到小于 '+exact(to))+'，'+n+' 条'+(share?'，占 '+share:'')+(n?'，查看'+title(next):''))
    el(hit,'span','',range)
    const key=el(hit,'span','meter')
    el(key,'i').style.width=(100*n/max)+'%'
    el(hit,'strong','',n)
+   if(share)el(hit,'span','bin-share',share)
   }
   const within=results.find(r=>r.items.includes(person))?.items
   if(within?.length){

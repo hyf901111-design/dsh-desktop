@@ -4585,6 +4585,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             const current=await view()
             const chosen=data.rows.findIndex(r=>r[identity]===current.s)
             expect(bin.items).toContain(chosen)
+            const reported=await host.locator('.inspect-slot .measures b').allTextContents()
+            expect(reported.map(v=>Number(v.replaceAll(',','')))).toEqual(data.rows[chosen].slice(1,3))
             expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[chosen])
           }
         }
@@ -4733,7 +4735,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('locates only observed USGS events and keeps their coordinates, time, depth and link through a change of view',async()=>{
     const text='用 USGS 最近24小时全球≥3级地震做一页工作台，最近50条。地图标出深度低于30公里的事件，调整条件并点开事件页，每30分钟更新。'
-    await observation(text,'震中位置与深度',async({data,control,view,host})=>{
+    await observation(text,'震中位置与深度',async({data,control,view,host,page,width})=>{
       const {identity,windowEnd}=data.exploration
       const signals=host.locator('.earth-signal')
       const times=host.locator('.earth-time i')
@@ -4769,6 +4771,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await check(false,limit)
       const chosen=await view()
       await control('angle-bins').click()
+      expect((await view()).s).toBe(chosen.s)
+      const columns=host.locator('.band:has(>.inspect-slot+.bins-slot)')
+      for(const w of [350,575,827,width]){
+        await page.setViewportSize({width:w,height:568})
+        await expect.poll(()=>columns.evaluate(band=>{
+          const detail=band.querySelector('.inspect-slot'),bins=band.querySelector('.bins-slot')
+          const rect=node=>node.getBoundingClientRect()
+          const header=detail.querySelector('.stepper'),title=bins.querySelector('.frequency-title')
+          const side=rect(detail).right<=rect(bins).left
+          const edge=side?'borderLeftWidth':'borderTopWidth'
+          const records=[...bins.querySelectorAll('.frequency strong')]
+          const count=records.reduce((sum,item)=>sum+Number(item.textContent),0)
+          const shares=records.every(item=>{
+            const share=item.parentElement.querySelector('.bin-share')
+            return share&&Math.abs(parseFloat(share.textContent)-100*Number(item.textContent)/count)<=.05001&&
+              (rect(bins).width<340||rect(share).width>0)
+          })
+          return {side,count,shares,aligned:!side||!header||Math.abs(rect(header).bottom-rect(title).bottom)<1,
+            divided:parseFloat(getComputedStyle(bins)[edge])>0,
+            grouped:parseFloat(getComputedStyle(detail.querySelector('dl.event-facts')).borderTopWidth)>0}
+        })).toMatchObject({...(w===350||w>=575?{side:w>=575}:{}),shares:true,aligned:true,divided:true,grouped:true,count:data.rows.length})
+      }
       expect((await view()).s).toBe(chosen.s)
       await control('analysis').click()
       expect(await view()).toEqual(chosen)
