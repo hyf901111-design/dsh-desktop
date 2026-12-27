@@ -24,6 +24,9 @@ export class Projector {
   video?: HTMLVideoElement
   // Both monitors sample the decoder already used by the silver screen.
   source?: HTMLVideoElement | HTMLImageElement
+  // A running research board is already a sequence of screen-only JPEGs.
+  boardPage?: Blob
+  private boardMap?: T.Texture
   material?: File
   private release?: () => void
   constructor(
@@ -52,6 +55,7 @@ export class Projector {
   private stop() {
     this.release?.()
     this.release = undefined
+    this.boardMap = this.boardPage = undefined
     this.video = this.source = this.material = undefined
     this.loaded = false
     this.selected = -1
@@ -73,10 +77,23 @@ export class Projector {
     this.stop()
     this.update()
   }
-  page(image: HTMLImageElement) {
+  page(image: HTMLImageElement, boardPage?: Blob) {
+    if (boardPage && this.boardMap && this.source instanceof HTMLImageElement &&
+      image.naturalWidth === this.source.naturalWidth && image.naturalHeight === this.source.naturalHeight) {
+      this.source = image
+      this.boardPage = boardPage
+      this.boardMap.image = image
+      this.boardMap.needsUpdate = true
+      this.update()
+      return
+    }
     this.stop()
     this.source = image
     const map = new T.Texture(image)
+    if (boardPage) {
+      this.boardPage = boardPage
+      this.boardMap = map
+    }
     map.colorSpace = T.SRGBColorSpace
     map.needsUpdate = true
     this.screen.project(map, image.naturalWidth / image.naturalHeight)

@@ -129,7 +129,8 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
     }
     const text = book?.title ?? player.material?.name ?? ''
     if (caption.textContent !== text) caption.title = caption.textContent = text
-    const label = player.video ? (player.video.paused ? '播放' : '暂停') : book ? '放大阅读' : '选择放映内容'
+    const label = player.video ? (player.video.paused ? '播放' : '暂停') : book?.board
+      ? '上下滚动看板，点击放大操作组件' : book ? '放大阅读' : '选择放映内容'
     if (label !== monitor.title) {
       monitor.title = label
       monitor.setAttribute('aria-label', '监看画面')

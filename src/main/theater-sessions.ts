@@ -9,14 +9,15 @@ import { presentationSpeakerNotes, type PresentationStore, type Deck } from './p
 import type { OfficeSessionAccess } from './state/office-session-access'
 import type { ImageFactoryCanvases } from './state/image-factory-canvases'
 import type { Rpc } from './scheduled/task-runner'
-import { conversationBlocks, noteBlocks, officeBlocks, researchBlocks, workbookBlocks } from './theater-content'
+import { conversationBlocks, noteBlocks, officeBlocks, workbookBlocks } from './theater-content'
+import { researchMaterial } from './theater-research'
 
 type Catalog = { items: SessionSummary[] }
 type Workspaces = { archivedSessionIds?: string[] }
 type Access = {
   rpc: Rpc
   allowed: (id: string) => boolean
-  research: (id: string) => { files: unknown[]; artifacts: unknown[] }
+  research: (id: string) => Parameters<typeof researchMaterial>[0]
   hasResearch: (id: string) => boolean
   shared: (id: string) => boolean
   project: (profile: string, id: string) => string | undefined
@@ -120,7 +121,7 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
       case 'spreadsheet':
         return { kind: 'document', blocks: workbookBlocks(access.sheets.workbookWithContent(key)) }
       case 'research':
-        return { kind: 'document', blocks: researchBlocks(access.research(id)) }
+        return researchMaterial(access.research(id), check)
       case 'image-factory':
         return { kind: 'image-factory', content: await access.images.read(id) }
       case 'digital-office':

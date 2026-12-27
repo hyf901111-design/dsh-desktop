@@ -120,6 +120,7 @@ import { PresentationStore } from './presentation/store'
 import { assistantPresentation } from './presentation/assistant-presentation'
 import { renderPresentationArchive } from './presentation/archive-renderer'
 import { theaterSessions } from './theater-sessions'
+import { projectResearchBoard } from './theater-board-window'
 import { historySessionId } from '../shared/history-search'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
@@ -2632,8 +2633,23 @@ async function bootstrap(): Promise<void> {
         hasResearch: id => researchBoardsService?.isSharedSession(id)
           ? knowledgeSessionEvidence(owner, id, 'research').hasContent
           : ['artifacts', 'files'].some(kind => (researchCanvasStorage.peekItem('sherlock.research.canvas.' + kind + '.v1:' + id)?.length ?? 0) > 2),
-        research: id => researchBoardsService?.isSharedSession(id) ? researchBoardsService.readSharedCanvas(id)
-          : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id),
+        research: id => {
+          const shared = researchBoardsService?.isSharedSession(id)
+          const canvas = shared ? researchBoardsService!.readSharedCanvas(id)
+            : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id)
+          const prefix = shared ? 'ework.research.shared-grid.v1:' : 'ework.research.grid.v1:'
+          return {
+            ...canvas,
+            grid: suffix => researchCanvasStorage.peekItem(prefix + id + suffix),
+            calendar: shared ? undefined : nodeId => calendarStore.list({ sessionId: id, nodeId }).events,
+            attachment: shared ? undefined : async (nodeId, authorizationId) =>
+              researchFilePreviewRegistry?.resolveExportSource({ sessionId: id, nodeId, authorizationId }) ?? null,
+            authorize: shared ? () => {
+              if (!researchBoardsService?.isSharedSession(id)) throw Error('共享看板已关闭。')
+              researchBoardsService.authorizeCanvasUse(id, false)
+            } : undefined,
+          }
+        },
         pdf: deck => renderPresentationArchive(deck, 'pdf')
       }, { profile, owner, active, check })
       const result = source === undefined ? await sessions.catalog() : await sessions.read(source)
@@ -3013,6 +3029,8 @@ async function bootstrap(): Promise<void> {
     doubao:(query,count,signal)=>accountService!.doubaoSearch(query,count,signal)
   }})
   registerTrustedMainWindowHandler(ipcMain,'research:financial-widget',()=>mainWindow,(_event,args:unknown)=>financialWidgetData.query(args))
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:theater-board', () => mainWindow,
+    (_event, token, action) => projectResearchBoard(token, action, args => financialWidgetData.query(args)))
   registerTrustedMainWindowHandler(ipcMain,'research:financial-open-link',()=>mainWindow,(_event,url:unknown)=>openClientLink(mainWindow,url))
   noteComponentLibrary=await installComponentLibrary({ipcMain,getWindow:()=>mainWindow,file:join(app.getPath('userData'),'component-library.json'),readCanvas:id=>researchBoardsService?.isSharedSession(id)?researchBoardsService.readSharedCanvas(id):readStoredResearchCanvas(researchCanvasStorage,id),getBinding:(sessionId,nodeId)=>componentDataService?.engine.list(sessionId).find((b:any)=>b.nodeId===nodeId),owner:integrationOwner})
   const conversationComponentStore=new ConversationComponentStore(join(app.getPath('userData'),'conversation-components.json'))
@@ -3047,7 +3065,7 @@ async function bootstrap(): Promise<void> {
             mainWindow.webContents.send('app-factory:chat-progress',id,text.slice(0,160))
         }
       },source)))
-  await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
+  const calendarStore = await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
     if(readStoredResearchCanvas(researchCanvasStorage,target.sessionId).artifacts.some((n:any)=>n.id===target.nodeId&&n.containerSpec?.type==='calendar-tool'))return true
     try{return canReadNoteSession(target.sessionId)&&findNoteComponent(calendarNotes.load(integrationOwner()||'local',target.sessionId).saved.blocks,target.nodeId)?.containerSpec?.type==='calendar-tool'}catch{return false}
   }})

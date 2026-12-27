@@ -1,9 +1,14 @@
 import type { TheaterBlock } from '../../shared/theater-sources'
+import type { BoardGesture, BoardPosition } from '../../../packages/digital-efund/src/projection-link'
 import { encode } from '../image-factory/raster'
 
 export interface TheaterBook {
   count: number
   render(index: number): Promise<Blob>
+  board?: {
+    position: BoardPosition
+    update(gesture: BoardGesture): Promise<{ position: BoardPosition; page?: Blob }>
+  }
   // Only authored presenter notes. Page text is never a default script.
   cue?(index: number): string | undefined
   close(): void

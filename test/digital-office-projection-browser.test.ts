@@ -40,11 +40,31 @@ const sessions=[
 const files=[item(file.id,file.label,'PDF','knowledge'),item('invalid','损坏图片.png','图片','knowledge')]
 if (window.filmSource) files.push(item('film','剧院测试片.mp4','视频','knowledge'))
 window.reads=[]
+window.boardActions=[]
 window.attach=({pages,pdf})=>{
+let index = 0
 const collection={
  async list(source){return {items:source==='sessions'?sessions:source==='knowledge'?files:[]}},
+ async board(token, action){
+   if(token!=='local')throw Error('unknown board')
+   window.boardActions.push(action.type)
+   if(action.type==='close')return
+   if(action.type==='jump')index=action.index
+   if(action.type==='scroll')index=action.delta>0?1:0
+   const position={index,top:index/2,fraction:0.5}
+   if(action.type==='watch'||action.type==='move')return {position}
+   const c=document.createElement('canvas')
+   c.width=720;c.height=405
+   const g=c.getContext('2d')
+   g.fillStyle=index?'#125f68':'#264b70';g.fillRect(0,0,720,405)
+   g.fillStyle='#abcfe0'
+   for(let n=0;n<5;n++)g.fillRect(70+n*120,300-(n+1)*40,80,(n+1)*40)
+   const jpg=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg'))
+   return {position,jpeg:new Uint8Array(await jpg.arrayBuffer())}
+ },
  async read({id}){
    window.reads.push(id)
+   if(id==='project')return {kind:'research',token:'local',count:2}
    if(id==='pending')await new Promise(resolve=>window.resume=resolve)
    if(id===file.id)return {kind:'pdf',name:file.label,bytes:new Uint8Array(pdf),...window.authoredNotes}
    if(id==='film')return {kind:'media',name:'剧院测试片.mp4',bytes:Uint8Array.from(atob(await window.filmSource()),c=>c.charCodeAt(0))}
@@ -325,6 +345,24 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await scene.locator('#screen-reader').waitFor({ state: 'hidden' })
     await media.click()
     await search.fill('')
+    await pick('剧院使用说明')
+    await scene.locator('#cinema[data-research-board][data-page="1"]').waitFor()
+    await scene.locator('#monitor-preview').hover()
+    await tab.mouse.wheel(0,300)
+    await page(2)
+    await scene.locator('#page-prev').click()
+    await page(1)
+    await scene.locator('#page-expand').click()
+    await scene.locator('#screen-reader img').click()
+    const actions = () => tab.evaluate(() => (window as any).boardActions)
+    await expect.poll(actions).toContain('click')
+    await tab.keyboard.press('PageDown')
+    await page(2)
+    await tab.keyboard.press('Escape')
+    await scene.locator('#page-end').click()
+    await expect.poll(actions).toContain('close')
+    expect(await scene.locator('#cinema[data-research-board]').count()).toBe(0)
+    await media.click()
     await pick('准备中')
     await scene.locator('#project-opening button').click()
     await tab.evaluate(() => (window as any).resume())
@@ -345,7 +383,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
     await tab.mouse.up()
     expect(await material.getAttribute('data-previews')).toBe('1')
-    expect(await reads()).toEqual([...initialReads, 'first', 'pending', 'second'])
+    expect(await reads()).toEqual([...initialReads, 'first', 'project', 'pending', 'second'])
     await pressFile()
     // The remote iframe and the host have separate hit-test surfaces. Start the
     // single jump once Chromium presents the pressed frame (no dragover yet).
@@ -358,7 +396,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await scene.locator('#playing-title').filter({ hasText: '放映测试.pdf' }).waitFor()
     await page(1)
     expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
-    expect(await reads()).toEqual([...initialReads, 'first', 'pending', 'second', fileId])
+    expect(await reads()).toEqual([...initialReads, 'first', 'project', 'pending', 'second', fileId])
     expect(await scene.locator('#cue-text').inputValue()).toBe('')
     expect(await scene.locator('#cue-narrate').isDisabled()).toBe(true)
     await scene.locator('#page-next').click()

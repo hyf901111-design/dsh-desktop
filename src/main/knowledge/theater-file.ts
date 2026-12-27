@@ -4,7 +4,8 @@ import { load } from 'cheerio'
 import { knowledgeFormat } from '../../shared/knowledge-library'
 import { sharedKnowledgeSessionFile } from '../../shared/knowledge-sessions'
 import type { TheaterMaterial } from '../../shared/theater-sources'
-import { noteBlocks, researchBlocks, workbookBlocks } from '../theater-content'
+import { noteBlocks, workbookBlocks } from '../theater-content'
+import { researchMaterial } from '../theater-research'
 import { presentationFileBytes } from '../presentation/import-file'
 import { pptxSpeakerNotes } from '../pptx/content'
 import { readWorkbookFile } from '../spreadsheet/files'
@@ -55,12 +56,11 @@ export async function theaterFile(
   check()
   if (sharedKnowledgeSessionFile(name, row.source)) {
     const data = readKnowledgeSessionSnapshot(row, bytes)
-    const blocks =
-      data.mode === 'notes'
-        ? noteBlocks(data.note.blocks)
-        : data.mode === 'spreadsheet'
-          ? workbookBlocks(data.workbook)
-          : researchBlocks(data.canvas)
+    if (data.mode === 'research') return researchMaterial({
+      ...data.canvas,
+      grid: suffix => data.layout?.find(([key, id]) => key === 'ework.research.grid.v1:' && id === suffix)?.[2] ?? null,
+    }, check)
+    const blocks = data.mode === 'notes' ? noteBlocks(data.note.blocks) : workbookBlocks(data.workbook)
     return { kind: 'document', blocks }
   }
   if (format === 'pdf') return { kind: 'pdf', name, bytes }

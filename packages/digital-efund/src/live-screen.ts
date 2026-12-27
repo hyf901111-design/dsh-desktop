@@ -99,8 +99,17 @@ export function liveScreen(
     if (!width || !height) return
     encoding = true
     try {
-      const maxBytes = moving ? 320000 : 2097152
-      const scale = Math.min(1, (moving ? 1152 : 2048) / Math.max(width, height))
+      // Reuse the already isolated raster. Cap a busy board well below the
+      // relay's one-second budget and avoid an extra lossy canvas pass.
+      const board = player.boardPage
+      const maxBytes = board ? 225000 : moving ? 320000 : 2097152
+      if (board && board.size + header <= maxBytes && width <= 2048 && height <= 2048) {
+        const bytes = packet(slide, epoch, board.size)
+        bytes.set(new Uint8Array(await board.arrayBuffer()), header)
+        if (token === generation && epoch === publishing && player.source === source) send(bytes.buffer)
+        return
+      }
+      const scale = Math.min(1, (moving || board ? 1152 : 2048) / Math.max(width, height))
       const w = Math.max(1, Math.round(width * scale)),
         h = Math.max(1, Math.round(height * scale))
       if (frame.width !== w || frame.height !== h) {
@@ -109,7 +118,7 @@ export function liveScreen(
       }
       context.drawImage(source, 0, 0, w, h)
       let blob = await jpeg(frame, moving ? 0.76 : 0.93)
-      if (blob && blob.size + header > maxBytes) blob = await jpeg(frame, moving ? 0.45 : 0.72)
+      if (blob && blob.size + header > maxBytes) blob = await jpeg(frame, moving || board ? 0.45 : 0.72)
       if (token !== generation || !blob || !epoch) return
       if (blob.size + header > maxBytes) {
         if (!moving) failed()

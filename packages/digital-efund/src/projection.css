@@ -72,6 +72,12 @@
   overscroll-behavior: contain;
 }
 #screen-reader img { width: 100%; height: 100%; object-fit: contain; }
+#cinema[data-research-board] #screen-reader { padding:56px 10px 0; cursor:default; overflow:hidden; }
+#cinema[data-research-board] :is(#page-prev,#page-next) svg { transform:rotate(90deg); }
+#cinema[data-research-board] #page-deck::after {
+  content:''; pointer-events:none; height:3px; background:var(--chair-mine); border-radius:3px;
+  position:absolute; bottom:0; left:var(--board-offset); width:var(--board-size);
+}
 #screen-reader[data-zoom] { cursor: zoom-out; }
 #screen-reader[data-zoom] img { flex-shrink: 0; width: max(100%, min(180vw, 2200px)); height: auto; align-self: flex-start; }
 #cinema[data-reading] { background: #111214; pointer-events: auto; }

@@ -8,7 +8,7 @@ export function validResearchInteractionState(value: unknown): boolean
 export function researchInteractionVersion(html: string): string
 export function researchHtmlDisplayHtml(html:string,workbench?:boolean):string
 export const RESEARCH_HTML_INTERACTION_RUNTIME: string
-export function buildResearchHtmlPreview(html: string, title?: string, initialTheme?: 'light' | 'dark', options?: {notoFont?: 'runtime' | 'embedded'; workbench?: boolean}): string
+export function buildResearchHtmlPreview(html: string, title?: string, initialTheme?: 'light' | 'dark', options?: {notoFont?: 'runtime' | 'embedded'; workbench?: boolean; projection?: boolean}): string
 
 export const RESEARCH_COMPONENT_PALETTES: Readonly<Record<'light' | 'dark', Readonly<Record<string, string>>>>
 export const RESEARCH_COMPONENT_THEME_CSS: string
