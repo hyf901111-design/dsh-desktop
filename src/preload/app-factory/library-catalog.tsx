@@ -1,11 +1,14 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { displayStand, information, ledgerSize, stacks } from '../../../packages/digital-efund/src/library-targets'
+import { shelfLayout } from '../../../packages/digital-efund/src/library-shelf'
 import { findLibraryFiles, libraryCategories, type LibraryFile } from '../../shared/public-library'
 import { knowledgeFormat, knowledgeSharedCatalogError } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 import { LibrarySharingPanel, type LibrarySharing } from './library-sharing'
+import { LibraryShelf } from './library-shelf'
 import styles from './library-catalog.css?raw'
+import shelfStyles from './library-shelf.css?raw'
 
 type Service = LibrarySharing & { received: (refresh: boolean) => Promise<LibraryFile[]> }
 type Hover = { slot: number; x: number; y: number }
@@ -31,7 +34,6 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
   const [revision, refresh] = useState(0)
   const search = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
-  const first = useRef(true)
   const options = useMemo(() => libraryCategories(files ?? []), [files])
   const matches = useMemo(() => findLibraryFiles(files ?? [], category, query), [files, category, query])
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
@@ -53,11 +55,7 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
         const rows = await load(true)
         if (request !== sequence || !active()) return
         const names = libraryCategories(rows)
-        // Resolve a physical position once. A category insertion, rename or
-        // revocation must not point an open filter at a different name.
-        if (first.current) select(names[slot])
-        else select(old => old && names.includes(old) ? old : undefined)
-        first.current = false
+        select(old => old && names.includes(old) ? old : undefined)
         mark(id => rows.some(file => file.id === id) ? id : '')
         report('')
         list(rows)
@@ -118,6 +116,8 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
       else search.current?.focus()
     }
   }
+  if (slot >= 0) return <LibraryShelf files={files} selected={selected} error={error} close={close}
+    refresh={() => refresh(n=>n+1)} preview={preview}/>
   return <section role="dialog" aria-label="他人共享" onKeyDown={keys}>
     <div className="library-leaf library-index">
       <div className="library-heading">
@@ -176,7 +176,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   const host = doc.createElement('div')
   host.className = 'af-library'
   const style = doc.createElement('style')
-  style.textContent = styles
+  style.textContent = styles + '\n' + shelfStyles
   const portal = doc.createElement('div')
   const tip = doc.createElement('span')
   tip.className = 'af-library-tip'
@@ -184,8 +184,18 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   host.append(style, portal)
   container.append(host, tip)
   const root = createRoot(portal)
-  let setDesk: (open: boolean) => void = () => {}
+  let setDesk: (open: boolean, slot?: number) => void = () => {}
+  let shelfSlot: number | undefined
   const layout = () => {
+    if (shelfSlot !== undefined) {
+      const { row, columns, perspective } = shelfLayout(shelfSlot,container.clientWidth,container.clientHeight)
+      host.removeAttribute('data-single')
+      portal.style.width = portal.style.height = '100%'
+      portal.style.setProperty('--shelf-step', row+'px')
+      portal.style.setProperty('--shelf-columns', String(columns))
+      portal.style.setProperty('--shelf-perspective', perspective+'px')
+      return
+    }
     const { width, height, single } = ledgerSize(container.clientWidth, container.clientHeight)
     host.toggleAttribute('data-single', single)
     portal.style.width = width + 'px'
@@ -198,11 +208,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   let generation = 0
   let visible = false
   let uploadRun: { current: boolean } | undefined
-  let hoverId = 0
-  let timer = 0
   function unhover() {
-    ++hoverId
-    win.clearTimeout(timer)
     tip.hidden = true
     tip.textContent = ''
   }
@@ -210,22 +216,13 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     unhover()
     if (!point || disposed || visible || !active() || !validSlot(point.slot) ||
         !(point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return
-    const id = hoverId
-    const label = (text: string) => {
-      if (id !== hoverId || disposed || !active()) return
-      tip.textContent = text
-      tip.hidden = false
-      const { clientWidth: width, clientHeight: height } = container
-      const margin = tip.offsetWidth / 2 + 8
-      tip.style.left = Math.max(margin, Math.min(width - margin, point.x * width)) + 'px'
-      tip.style.top = (point.y * height + (point.y * height > 56 ? -42 : 18)) + 'px'
-    }
-    if (point.slot === information.slot) return label('上传共享')
-    if (point.slot === displayStand.slot) return label('他人共享')
-    timer = win.setTimeout(() => {
-      if (id !== hoverId || disposed || !active()) return
-      service.received(false).then(rows => label(libraryCategories(rows)[point.slot] ?? '他人共享'), () => label('他人共享'))
-    }, 125)
+    // Browsing the room never fetches a catalog or guesses a shelf label.
+    tip.textContent = point.slot === information.slot ? '上传共享' : point.slot === displayStand.slot ? '他人共享' : '浏览书架'
+    tip.hidden = false
+    const { clientWidth: width, clientHeight: height } = container
+    const margin = tip.offsetWidth / 2 + 8
+    tip.style.left = Math.max(margin, Math.min(width - margin, point.x * width)) + 'px'
+    tip.style.top = (point.y * height + (point.y * height > 56 ? -42 : 18)) + 'px'
   }
   function open(slot?: number) {
     if (disposed || (slot !== undefined && (!validSlot(slot) || !active()))) return
@@ -234,13 +231,16 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     if (uploadRun?.current) return
     uploadRun = slot === information.slot ? {current: false} : undefined
     unhover()
-    if (visible !== (slot !== undefined)) {
+    const nextShelf = slot !== undefined && slot >= 0 ? slot : undefined
+    if (visible !== (slot !== undefined) || shelfSlot !== nextShelf) {
+      shelfSlot = nextShelf
+      layout()
       visible = slot !== undefined
       host.toggleAttribute('data-expanded', visible)
       // Hold only the ink until Three.js has drawn the physical book at
       // reading size. Start fetching immediately, even on a slow renderer.
-      portal.inert = visible && !win.matchMedia('(prefers-reduced-motion: reduce)').matches
-      setDesk(visible)
+      portal.inert = visible
+      setDesk(visible, shelfSlot)
     }
     const stamp = ++generation
     const current = () => !disposed && stamp === generation && active()
@@ -291,7 +291,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
       if (!visible || disposed || !portal.inert || !active()) return
       portal.inert = false
       if (doc.activeElement === doc.body || container.contains(doc.activeElement))
-        portal.querySelector<HTMLElement>('.library-query input, .library-choose')?.focus({preventScroll:true})
+        portal.querySelector<HTMLElement>('.library-case, .library-query input, .library-choose')?.focus({preventScroll:true})
     },
     onDesk(listener: typeof setDesk) { setDesk = listener },
     dispose() {

@@ -5,7 +5,8 @@ import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
 import { buildLibrary } from './library'
 import { libraryPicker } from './library-picker'
-import { ledger, ledgerSize } from './library-targets'
+import { ledger, ledgerSize, stacks } from './library-targets'
+import { shelfEye, shelfLayout } from './library-shelf'
 import { buildTheater, type Cinema } from './theater'
 import { Surfaces } from './surfaces'
 import { officePlan } from './layout'
@@ -150,21 +151,37 @@ async function start() {
   }
   const shelf = desktop?.library && libraryPicker(desktop.library, canvas, signal)
   let waitingForDesk: number | undefined
-  const readAtDesk = (open: boolean, turn?: number) => {
+  let pendingDesk: {turn?: number; slot?: number} | undefined
+  const readAtDesk = (open: boolean, turn?: number, slot?: number) => {
+    // Keyboard access in the host can precede the end of the gallery glide.
+    // Take the latest request and honour a close or session change en route.
+    pendingDesk = undefined
     const book = world.catalog
-    if (!book || open === root.hasAttribute('data-reading-desk')) return
+    if (!book || (!open && !root.hasAttribute('data-reading-desk'))) return
+    if (open && home.visible) {
+      pendingDesk = {turn,slot}
+      return
+    }
     waitingForDesk = open ? turn : undefined
     root.toggleAttribute('data-reading-desk', open)
+    delete root.dataset.readingShelf
     if (open) {
       if (room.isOpen) room.close()
       chat.hover(undefined,-1,-1)
-      const { x, y, z, pitch, distance, ratio, height } = ledger
-      tour.visit.atDesk({ x, y: y + distance * Math.sin(pitch), z: z + distance * Math.cos(pitch),
-        yaw: 0, pitch }, () => {
-        const layout = ledgerSize(canvas.clientWidth, canvas.clientHeight)
-        book.scale.x = layout.ratio / ratio
-        return T.MathUtils.radToDeg(2 * Math.atan(height * canvas.clientHeight / (2 * layout.height * distance)))
-      })
+      if (slot !== undefined && Number.isInteger(slot) && stacks[slot]) {
+        root.dataset.readingShelf = String(slot)
+        const reverse = tour.camera.getWorldDirection(new T.Vector3()).z > 0
+        tour.visit.atDesk(shelfEye(slot, reverse),
+          () => shelfLayout(slot, canvas.clientWidth, canvas.clientHeight).fov, 'shelf')
+      } else {
+        const { x, y, z, pitch, distance, ratio, height } = ledger
+        tour.visit.atDesk({ x, y: y + distance * Math.sin(pitch), z: z + distance * Math.cos(pitch),
+          yaw: 0, pitch }, () => {
+          const layout = ledgerSize(canvas.clientWidth, canvas.clientHeight)
+          book.scale.x = layout.ratio / ratio
+          return T.MathUtils.radToDeg(2 * Math.atan(height * canvas.clientHeight / (2 * layout.height * distance)))
+        })
+      }
     } else {
       tour.visit.leave()
       book.scale.x = 1
@@ -173,8 +190,8 @@ async function start() {
     request()
   }
   window.addEventListener('odyssey:reading-desk', event => {
-    const { open, turn } = (event as CustomEvent).detail
-    if (!home.visible) readAtDesk(open, turn)
+    const { open, turn, slot } = (event as CustomEvent).detail
+    readAtDesk(open, turn, slot)
   }, {signal})
   window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
   bind(
@@ -290,6 +307,7 @@ async function start() {
       if (!bufferWidth || !bufferHeight) return
     }
     const arrival = home.arrival(now)
+    if (!home.visible && pendingDesk) readAtDesk(true, pendingDesk.turn, pendingDesk.slot)
     const browsing = home.visible && !arrival && !!canvas.dataset.ready
     if (!redraw && last && now - last < (browsing ? 110 : 1000 / 30 - 1)) {
       loop()
@@ -329,7 +347,7 @@ async function start() {
     key = walls
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
-    if (waitingForDesk !== undefined && !tour.travelling && tour.visit.kind === 'catalog') {
+    if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
       waitingForDesk = undefined
     }

@@ -1,10 +1,11 @@
 import * as T from 'three'
 import { ledger } from './library-targets'
+import { shelfDistance } from './library-shelf'
 import { screen } from './theater-plan'
 import { seatLens } from './seat-lens'
 import type { OfficeCamera } from './visit'
 
-export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog'
+export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog' | 'shelf'
 type Frame = {
   kind: Viewpoint
   aim: T.Vector3
@@ -32,6 +33,7 @@ function read(camera: OfficeCamera, kind: Viewpoint, focus: number): Frame {
     if (kind === 'seat') distance = Math.max(2, (camera.position.z - screen.z) * -forward.z +
       (screen.x - camera.position.x) * forward.x)
     else if (kind === 'catalog') distance = ledger.distance
+    else if (kind === 'shelf') distance = shelfDistance
     else distance = kind === 'lectern' ? 2.08 : 3.26
   }
   return {
@@ -90,8 +92,14 @@ function between(a: Frame, b: Frame, u: number, aspect: number): Frame {
     f.aim.set(p.x - Math.sin(f.yaw) * base, p.y - Math.sin(f.pitch) * distance, p.z - Math.cos(f.yaw) * base)
   } else {
     // Approach through the open roof of the cutaway before lowering to eye level.
-    const lift = stage ? 0.34 : 0.22
-    f.pitch += Math.min(lift, 1.42 - Math.max(a.pitch, b.pitch)) * arc
+    if (a.kind === 'shelf' || b.kind === 'shelf') {
+      // Come down *between* the two banks. Finish the horizontal approach
+      // early and keep looking down until the eye clears the next shelf.
+      const toShelf = b.kind === 'shelf'
+      const along = toShelf ? 1 - (1-u)**2 : u*u
+      f.aim.lerpVectors(a.aim,b.aim,along)
+      f.pitch += Math.min(.68, 1.42 - f.pitch) * (1 - (1-arc)**4)
+    } else f.pitch += Math.min(stage ? .34 : .22, 1.42 - Math.max(a.pitch,b.pitch)) * arc
   }
   return f
 }

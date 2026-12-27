@@ -4,7 +4,8 @@ import { Tour } from '../packages/digital-efund/src/camera'
 import { auditorium, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
-import { ledger } from '../packages/digital-efund/src/library-targets'
+import { ledger, stacks } from '../packages/digital-efund/src/library-targets'
+import { aisleShelf, wallShelf, shelfLayout, shelfEye } from '../packages/digital-efund/src/library-shelf'
 import { officePlan } from '../packages/digital-efund/src/layout'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
 import framing from '../packages/digital-efund/assets/venues/framing.json'
@@ -22,6 +23,41 @@ function watch(tour, seat = centralSeat) {
 }
 const project = (tour, { x, y, z } = screen) => new T.Vector3(x,y,z).project(tour.camera).setZ(0)
 const matrix = (tour) => new T.Matrix4().multiplyMatrices(tour.camera.projectionMatrix,tour.camera.matrixWorldInverse)
+
+it('aligns both rows with the actual shelf boards and clears the adjacent stacks on the way in and out', () => {
+  const collisions = []
+  for (const [width,height] of [[380,775],[980,750],[1520,680]]) {
+    for (const {slot,z} of stacks) for (const reverse of slot < 4 ? [false,true] : [false]) {
+      const {tour} = setup(libraryPlan,width,height)
+      if (reverse) tour.orbit(Math.PI)
+      tour.update(120)
+      const layout = shelfLayout(slot,width,height)
+      const eye = shelfEye(slot,reverse)
+      const board = slot < 4 ? aisleShelf : wallShelf
+      tour.visit.atDesk(eye,()=>layout.fov,'shelf')
+      function travel(from) {
+        for (let i=0;i<1400;i+=16) {
+          tour.update(from+i)
+          const p = tour.camera.position
+          if (stacks.some(bank => Math.abs(bank.x-p.x) < bank.width/2 && p.y < bank.height+.03 &&
+            Math.abs(bank.z-p.z) < bank.depth/2+.03)) {
+            collisions.push({slot,reverse,width,from,i})
+            break
+          }
+        }
+        tour.update(from+1400)
+      }
+      travel(150)
+      for (const row of [-1,0,1]) {
+        const edge = project(tour,{x:eye.x,y:eye.y + row*board.step,z:z + (reverse?-1:1)*board.face})
+        expect(edge.y*height/2).toBeCloseTo(layout.row*row,3)
+      }
+      tour.visit.leave()
+      travel(1600)
+    }
+  }
+  expect(collisions).toEqual([])
+})
 
 it.each([
   ['office', officePlan], ['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan],
