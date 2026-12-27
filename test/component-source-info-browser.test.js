@@ -31,6 +31,59 @@ async function fixture(){
  await page.goto('http://127.0.0.1/sources');await page.addScriptTag({content:script});return {page,errors}
 }
 
+// The first snapshot and the next successful refresh must be deliveries
+// of the same card. Keep its panel open across both renders.
+const changes=process.env.EWORK_VERIFY_OPEN_SOURCE
+it.runIf(changes)('tracks refreshed readings in an open source panel without repeating structured citations',async()=>{
+ const [before,after,other]=JSON.parse(await readFile(changes,'utf8'))
+ expect(after.node.id).toBe(before.node.id)
+ expect(after.binding.sessionId).toBe(before.binding.sessionId)
+ expect(after.binding.status).toBe('success')
+ expect(other.node.id).not.toBe(before.node.id)
+ const old=getComponentSourceInfo(before.node),fresh=getComponentSourceInfo(after.node)
+ expect(fresh.asOf).not.toBe(old.asOf)
+ expect(fresh.asOf).toBe(after.binding.dataAsOf)
+ expect(fresh.records.length).toBeGreaterThan(1)
+ const {page,errors}=await fixture()
+ const apply=({node,binding})=>page.evaluate(({node,binding})=>{
+  window.setReceipt(binding)
+  window.show(node)
+ },{node,binding})
+ try{
+  await apply(before)
+  const panel=page.locator('#right .ew-component-source-details')
+  await page.getByRole('button',{name:'查看来源信息',exact:true}).click()
+  await expect.poll(()=>panel.innerText()).toContain(old.asOf.split(' · ').at(-1))
+  await apply(after)
+  await expect.poll(()=>panel.innerText()).toContain(fresh.asOf.split(' · ').at(-1))
+  expect(await panel.innerText()).not.toContain(old.asOf.split(' · ').at(-1))
+  expect(await panel.locator('pre').allTextContents()).toEqual(fresh.notes)
+  const urls=fresh.records.filter(r=>r.url).map(r=>r.url)
+  expect(await panel.locator('a').evaluateAll(a=>a.map(link=>link.href))).toEqual(urls)
+  expect(await panel.locator('a').allTextContents()).toEqual(urls.map(url=>new URL(url).host+' ↗'))
+  expect(await panel.locator('time').count()).toBe(2)
+  await panel.getByRole('button',{name:'显示完整网址'}).click()
+  expect(await panel.locator('a').allTextContents()).toEqual(urls)
+  const cells=await panel.locator('dl dd').allTextContents()
+  expect(cells[0]).toBe(fresh.asOf.replace(/^发布（北京时间） · /u,''))
+  const model=JSON.parse(after.node.containerSpec.html.match(/<script id="sherlock-template-data"[^>]*>([^<]+)</u)[1]).data
+  expect(cells.at(-1)).toContain(model.rows[0][0])
+  expect(cells.at(-1)).toContain(model.rows.at(-1)[0])
+  for(const width of [216,284,332,412]){
+   const defects=await panel.evaluate((root,width)=>{
+    root.style.width=width+'px'
+    return [root,...root.querySelectorAll('dl,h3,section,h4,a,pre')].filter(t=>t.clientWidth&&t.scrollWidth>t.clientWidth+1).map(t=>t.tagName)
+   },width)
+   expect(defects).toEqual([])
+  }
+  await apply(other)
+  await expect.poll(()=>page.locator('#main [data-research-node-id]').getAttribute('data-research-node-id')).toBe(other.node.id)
+  expect(await panel.innerText()).toContain(cells[0])
+  expect(await panel.innerText()).not.toContain(other.node.title)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 // Capture the node and its own binding together, including the actual
 // provider labels, covered dates and any last successful refresh.
 const stampReceipts=process.env.EWORK_VERIFY_SOURCE_FOOTERS

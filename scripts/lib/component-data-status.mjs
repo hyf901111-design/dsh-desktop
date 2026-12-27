@@ -1,5 +1,5 @@
 import * as sourceInfo from './component-source-info.mjs'
-const {componentSourceDefinitions:sourceDefinitions,componentSourceCss:sourceCss,componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance}=sourceInfo
+const {componentSourceDefinitions:sourceDefinitions,componentSourceCss:sourceCss,componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance,mountedComponentSources}=sourceInfo
 import * as workbenchRefresh from '../../packages/dsh-research-task-runtime/workbench-refresh.js'
 import * as composition from '../../packages/dsh-research-task-runtime/workbench-composition.js'
 const {cleanComposition}=composition
@@ -198,7 +198,7 @@ export function componentDataStatusView(binding,completion=null,node=null,ready=
  const phase=binding?.status==='refreshing'?'refreshing':binding?.status==='error'?'error':completion===binding?.status&&['success','unchanged'].includes(completion)?completion:null
  const detail=!binding?(ready?'静态快照':'刷新状态待确认'):phase==='refreshing'?'正在更新数据…':priorForecast?'预报较早 · 保留原版':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
  const asOf=binding?.dataAsOf||saved.asOf
- return {time,detail,source,phase,...(priorForecast&&{priorForecast}),...(hours&&{hours}),...(retained&&{forecastEnd:'至 '+short(forecast.end)}),title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(close&&binding.enabled?'\n交易日盘后检查，17:05（北京时间）':'')+(asOf?'\n数据时点：'+asOf:'')+(hours?'\n'+hours:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
+ return {time,detail,source,phase,...(priorForecast&&{priorForecast}),...(hours&&{hours,forecast}),...(retained&&{forecastEnd:'至 '+short(forecast.end)}),title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(close&&binding.enabled?'\n交易日盘后检查，17:05（北京时间）':'')+(asOf?'\n数据时点：'+asOf:'')+(hours?'\n'+hours:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
 }
 
 // Personal technical annotations survive a card unmount. Persist only its
@@ -397,9 +397,19 @@ export function ComponentDataStatusBar({sessionId,node,workbench=false}){
  const brief=retained?'预报较早':view.phase==='error'?'更新失败':view.phase==='refreshing'?'更新中':view.phase==='unchanged'?'无变化':
   mode==='刷新状态待确认'?'待确认':mode==='离开看板已暂停'?'已暂停':mode
  const span=(name,text)=>react_jsx_runtime.jsx('span',{className:name,children:text})
- const savedInfo=react.useMemo(()=>getComponentSourceInfo(node),[node.containerSpec,node.generationSources]);
- if(['iframe','youtube'].includes(node.containerSpec?.type))return null;
- const sourceInfo={...savedInfo,records:[...savedInfo.records]};if(!sourceInfo.records.length)sourceInfo.records=(binding?.sourceNames||[]).map(label=>({label,url:'',path:'',filename:'',text:''}));if(!sourceInfo.asOf)sourceInfo.asOf=binding?.dataAsOf||'';if(view.hours)sourceInfo.asOf=[sourceInfo.asOf,view.hours].filter(Boolean).join(' · ')
+ const savedInfo=react.useMemo(()=>getComponentSourceInfo(node),[node.containerSpec,node.generationSources])
+ const sourceInfo=react.useMemo(()=>({
+  ...savedInfo,asOf:savedInfo.asOf||binding?.dataAsOf||'',
+  records:savedInfo.records.length?savedInfo.records:(binding?.sourceNames||[]).map(label=>({label,url:'',path:'',filename:'',text:''})),
+  ...(view.forecast&&{forecast:view.forecast})
+ }),[savedInfo,binding?.sourceNames,binding?.dataAsOf,view.hours])
+ const title=node.title||node.containerSpec?.title||'组件'
+ react.useLayoutEffect(()=>{
+  if(node.containerSpec?.type!=='html'||!sessionId||!node.id)return
+  const id='component-source:'+sessionId+':'+node.id
+  return mountedComponentSources.publish(id,{key:id,title,info:sourceInfo})
+ },[sessionId,node.id,node.containerSpec?.type,title,sourceInfo])
+ if(['iframe','youtube'].includes(node.containerSpec?.type))return null
  const files=sourceInfo.records.filter(row=>row.filename||row.path),sourceLabel=files.length?files.map(row=>row.filename||row.label).join(' / '):label
  return react_jsx_runtime.jsxs('div',{ref,className:'odyssey-data-stamp','data-component-data-status':rss?(rss.phase||'manual'):binding?.status||(ready||shared?'unbound':'pending'),'data-refresh-feedback':shared?undefined:view.phase||undefined,onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),children:[
   files.length?react_jsx_runtime.jsx('button',{type:'button',className:'ew-source-file',title:sourceLabel,'aria-label':'查看来源文件：'+sourceLabel,onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'files',e.currentTarget,sourceInfo)},children:sourceLabel}):react_jsx_runtime.jsxs('span',{className:'odyssey-data-frequency',role:'status','aria-live':'polite','aria-label':label,title:label,children:[
