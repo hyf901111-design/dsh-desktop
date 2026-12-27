@@ -288,7 +288,27 @@ it.runIf(plain&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('paginates a non-reorderab
     await row.press('Enter')
     await f.locator('.dv-detail dl').waitFor()
     expect(await f.locator('.dv-detail h3').textContent()).toContain(rows[1].id)
-    expect(await f.locator('.dv-shell>.dv-meta').textContent()).toBe(spec.dataset.asOf)
+    const meta=f.locator('.dv-shell>.dv-meta')
+    expect(await meta.getAttribute('title')).toBe(spec.dataset.asOf)
+    expect(await meta.innerText()).not.toContain('annDate')
+    const disclosure=spec.dataset.fields.find(x=>x.key==='annDate').label
+    expect(await meta.locator('[title="annDate"]').getAttribute('data-record-field')).toBe(disclosure)
+    expect((await meta.innerText()).split(disclosure)).toHaveLength(2)
+    expect(await meta.innerText()).toContain('明细')
+    const dates=spec.dataset.asOf.match(/\d{4}-\d\d-\d\d/g)
+    expect(await meta.locator('time').allTextContents()).toEqual(dates)
+    expect(await meta.locator('time').evaluateAll(nodes=>nodes.every(node=>node.getClientRects().length===1))).toBe(true)
+    // Frozen cells should look selected even after paging to the right.
+    for (const index of [0,count-1]) {
+      await picker.selectOption({index})
+      const colors=await row.evaluate(r=>[...r.cells].filter(c=>c.offsetWidth).map(c=>getComputedStyle(c).backgroundColor))
+      expect(new Set(colors).size).toBe(1)
+      expect(colors[0]).not.toBe(await row.evaluate(r=>getComputedStyle(r.previousElementSibling.cells[1]).backgroundColor))
+    }
+    const detail=f.locator('.dv-detail')
+    expect(await detail.locator('h3').textContent()).toContain(rows[1].company)
+    expect(await detail.locator('dd').count()).toBe(spec.view.details.length)
+    expect(await detail.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
   })
 },45000)
 
@@ -335,6 +355,21 @@ it.runIf(process.env.EWORK_VERIFY_REORDER_ANNUAL&&process.env.SHERLOCK_TEST_PLAY
         expect(order).toHaveLength(2)
         expect(Math.abs(order[0][2]-order[1][2])).toBeLessThan(1)
         expect(order.find(r=>r[0]==='year')[1]).toBeGreaterThan(order.find(r=>r[0]!=='year')[1])
+        // Narrow reordering retains the original ID at the opposite edge.
+        for(const width of [274,320,352,356]){
+          await page.setViewportSize({width,height:760})
+          await expect.poll(()=>table.evaluate(t=>t.hasAttribute('data-fixed-record-rank'))).toBe(true)
+          await expect.poll(()=>table.locator('thead button').evaluateAll(nodes=>nodes.every(b=>b.scrollWidth<=b.clientWidth+1))).toBe(true)
+          const picker=f.locator('[data-record-page-picker]')
+          await picker.selectOption({index:(await picker.locator('option').count())-1})
+          await expect.poll(()=>table.evaluate(t=>t.parentElement.scrollLeft>0)).toBe(true)
+          expect(await id.evaluate(c=>{
+            const rank=c.previousElementSibling,actions=c.parentElement.lastElementChild
+            return Math.abs(c.getBoundingClientRect().left-rank.getBoundingClientRect().right)<1&&
+              actions.getBoundingClientRect().left-c.getBoundingClientRect().right>70
+          })).toBe(true)
+        }
+        await page.setViewportSize({width:416,height:760})
       }
     }
   })

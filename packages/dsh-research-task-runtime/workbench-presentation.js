@@ -59,29 +59,34 @@ body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colg
 @container dv (min-width:1000px){
  body[data-research-kind="view"] .dv-main[data-layout=stack] .dv-detail dl{grid-template-columns:repeat(3,minmax(100px,12%) minmax(0,1fr))!important}
 }
-/* A pinned action column must occlude the moving links beneath it, even
-   when the selected and hover states use a translucent row tint. */
+/* Opaque backgrounds keep a moving cell from bleeding through either
+   pinned edge. Use the same row colour on keys, values and controls. */
+html body[data-research-kind="view"] .dv-records tbody tr{--record-row-fill:var(--sherlock-bg)}
+html body[data-research-kind="view"] .dv-records tbody tr:nth-child(even){--record-row-fill:var(--sherlock-row-alternate)}
+html body[data-research-kind="view"] .dv-records tbody tr:hover{
+ --record-row-fill:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))
+}
+html body[data-research-kind="view"] .dv-records tbody tr[aria-selected=true]{
+ --record-row-fill:color-mix(in srgb,var(--sherlock-control-primary) 10%,var(--sherlock-bg));
+ --record-rule:color-mix(in srgb,var(--sherlock-control-primary) 32%,transparent)
+}
 html body[data-research-kind="view"] .dv-records tr>.dv-actions{
  position:sticky!important;right:0!important;z-index:3;
- background:var(--sherlock-bg)!important;box-shadow:inset 1px 0 var(--sherlock-border)!important;
+ background:var(--record-row-fill,var(--sherlock-bg))!important;box-shadow:inset 1px 0 var(--sherlock-border)!important;
  text-align:center!important;padding-inline:6px!important
 }
 html body[data-research-kind="view"] .dv-records tr>th.dv-actions{z-index:6;background:var(--sherlock-surface-muted)!important}
-html body[data-research-kind="view"] .dv-records tr:nth-child(even)>td.dv-actions{background:var(--sherlock-row-alternate)!important}
-html body[data-research-kind="view"] .dv-records tr:is(:hover,[aria-selected=true])>td.dv-actions{
- background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
-}
 html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>.dv-rank{
  position:sticky!important;left:0!important;z-index:2
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]{
  position:relative!important;display:block!important;box-sizing:border-box;min-width:0!important;
- padding-inline:0 14px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-wrap:wrap
+ padding-inline:0 11px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-wrap:balance
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]::after{
  position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0!important
 }
-html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-column-align=right]>button[data-view-sort]{padding-inline:14px 0!important}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-column-align=right]>button[data-view-sort]{padding-inline:11px 0!important}
 html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-column-align=right]>button[data-view-sort]::after{right:auto;left:0}
 html body[data-research-kind="view"] .dv-records[data-record-pages] tr>.dv-rank{
  padding-inline:4px!important;text-align:center!important
@@ -93,18 +98,22 @@ html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-action-b
 html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-action-buttons button{
  width:27px!important;min-width:27px!important
 }
+/* Keep the record identity next to every metric in a narrow sortable table. */
+html body[data-research-kind="view"] .dv-records[data-stack-record-actions] tr>.dv-actions{
+ min-width:0!important;white-space:normal!important;padding-inline:4px!important;text-wrap:balance
+}
+html body[data-research-kind="view"] .dv-records[data-stack-record-actions] .dv-action-buttons{
+ flex-direction:column;align-items:center;gap:0
+}
+html body[data-research-kind="view"] .dv-records[data-stack-record-actions] .dv-action-buttons button{
+ height:22px!important;min-height:22px!important
+}
 html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>:is(.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){position:sticky!important;left:46px!important;z-index:2}
 html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>th:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
  z-index:6!important;background:var(--sherlock-surface-muted)!important
 }
 html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
- background:var(--sherlock-bg)!important
-}
-html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:nth-child(even)>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
- background:var(--sherlock-row-alternate)!important
-}
-html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:is(:hover,[aria-selected=true])>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
- background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+ background:var(--record-row-fill)!important
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] tr>[data-fixed-record-key]{
  position:sticky!important;left:var(--record-left)!important;z-index:2;box-shadow:1px 0 var(--sherlock-border)
@@ -112,23 +121,21 @@ html body[data-research-kind="view"] .dv-records[data-record-pages] tr>[data-fix
 html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-fixed-record-key]{
  z-index:5;background:var(--sherlock-surface-muted)!important
 }
-html body[data-research-kind="view"] .dv-records[data-record-pages] td[data-fixed-record-key]{background:var(--sherlock-bg)!important}
-html body[data-research-kind="view"] .dv-records[data-record-pages] tr:nth-child(even)>td[data-fixed-record-key]{background:var(--sherlock-row-alternate)!important}
-html body[data-research-kind="view"] .dv-records[data-record-pages] tr:hover>td[data-fixed-record-key]{
- background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+html body[data-research-kind="view"] .dv-records[data-record-pages] td[data-fixed-record-key]{background:var(--record-row-fill)!important}
+html body[data-research-kind="view"] .dv-shell .dv-records tbody tr[aria-selected=true]>td{
+ background:var(--record-row-fill)!important;
+ box-shadow:inset 0 1px var(--record-rule),inset 0 -1px var(--record-rule)!important
 }
-html body[data-research-kind="view"] .dv-records tr[aria-selected=true]>td{
- background:var(--sherlock-row-selected)!important
-}
-html body[data-research-kind="view"] .dv-records tr[aria-selected=true]>td:first-child{
- box-shadow:inset 2px 0 var(--sherlock-control-primary)
+html body[data-research-kind="view"] .dv-records tr[aria-selected=true]>td:first-child,
+html body[data-research-kind="view"] .dv-records[data-fold-record-key] tr[aria-selected=true]>.dv-identity:first-child+td{
+ box-shadow:inset 2px 0 var(--sherlock-control-primary),inset 0 1px var(--record-rule),inset 0 -1px var(--record-rule)!important
 }
 html body[data-research-kind="view"] .dv-records[data-record-pages] td>a{
  white-space:nowrap!important;max-inline-size:100%!important;text-overflow:ellipsis!important;overflow:hidden!important
 }
 html body[data-research-kind="view"] [data-record-unit]{display:inline-block!important;inline-size:0!important;height:1px!important;overflow:hidden!important;white-space:nowrap!important;vertical-align:middle}
 html body[data-research-kind="view"] :is([data-record-subject],[data-record-measure]){display:inline-block;max-width:100%;vertical-align:top}
-html body[data-research-kind="view"] [data-record-measure]{font-size:11px;color:var(--sherlock-muted);font-weight:400}
+html body[data-research-kind="view"] [data-record-measure]{font-size:11px;color:var(--sherlock-muted);font-weight:400;text-spacing-trim:space-all;overflow-wrap:anywhere!important}
 html body[data-research-kind="view"] .dv-record-select{font-variant-numeric:tabular-nums!important}
 html body[data-research-kind="view"] [data-record-name]{display:inline-block;max-width:100%;vertical-align:top}
 html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-record-select{
@@ -232,7 +239,16 @@ body[data-research-kind="view"] .dv-shell>.dv-meta{
  font-size:11px!important;line-height:17px!important;color:color-mix(in srgb,var(--sherlock-muted) 74%,var(--sherlock-text))!important;
  text-wrap:balance;overflow-wrap:anywhere
 }
+body[data-research-kind="view"] .dv-shell>.dv-meta time{display:inline-block;max-width:100%;font:inherit!important;color:inherit!important;vertical-align:top}
 body[data-research-kind="view"] .dv-heading{text-wrap:balance}
+body[data-research-kind="view"] :is(.dv-section h3,.dv-detail dt,[data-record-subject],[data-record-measure]){text-wrap:balance}
+body[data-research-kind="view"] .dv-detail:has(dl) h3{
+ display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;padding-top:2px!important
+}
+body[data-research-kind="view"] .dv-detail h3 span{font-size:11px;color:var(--sherlock-muted);font-weight:400}
+body[data-research-kind="view"] .dv-detail dd{font-variant-numeric:tabular-nums}
+body[data-research-kind="view"] .dv-detail :is(dt,dd){min-width:0}
+
 body[data-research-kind="view"] .dv-tabs{justify-content:flex-start!important;gap:0 14px!important;padding:0!important}
 body[data-research-kind="view"] .dv-tabs [role=tab]{padding:2px 0 6px!important;min-height:28px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--sherlock-muted)!important;overflow-wrap:anywhere!important;white-space:normal!important}
 body[data-research-kind="view"] .dv-tabs [aria-selected=true]{color:var(--sherlock-text)!important;font-weight:600!important;box-shadow:inset 0 -2px var(--sherlock-control-primary)!important}

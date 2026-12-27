@@ -106,9 +106,14 @@ export function installWorkbenchTableColumns(root, options = {}) {
     // A record-only table has neither a leading priority nor action buttons.
     // Pin its identity when a value still fits. A folded year alone cannot
     // distinguish issuers, so keep the adjacent company with it when possible.
+    const stack = ordered && keyIndex+1<last && width>=244 && width-widths[last]-widths[0]-widths[keyIndex]<104
+    if (stack) {
+      widths[last]=38
+      widths[keyIndex]=Math.min(widths[keyIndex], Math.max(76,width-176))
+    }
     const space = width - (ordered ? widths[last] : 0)
     const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
-    const pinned = keyIndex+1<last && space-pinnedWidth >= 104
+    const pinned = keyIndex+1<last && (stack || space-pinnedWidth >= 104)
     const pair = !ordered && pinned && folded && keyIndex+2<last &&
       space-pinnedWidth-widths[keyIndex+1]>=112 &&
       new Set(rows.map(r=>r.cells[keyIndex].textContent)).size<rows.length &&
@@ -142,7 +147,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     }
     const fixed = !ordered && pinned ? new Map([[keyIndex,0]]) : null
     if (pair) fixed.set(keyIndex+1,widths[keyIndex])
-    return {widths,manual:widths.map((_,i)=>i>=id&&i<last),pinned:ordered&&pinned,fixed,folded,id,starts:pages.map(page=>page.items[0].i)}
+    return {widths,manual:widths.map((_,i)=>i>=id&&i<last),stack,pinned:ordered&&pinned,fixed,folded,id,starts:pages.map(page=>page.items[0].i)}
   }
   // Leave both pinned edges clear when moving focus or paging with buttons.
   const recordNavigation = (table, headers) => {
@@ -275,6 +280,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
       table.removeAttribute('data-release-actions')
       table.removeAttribute('data-record-pages')
       table.removeAttribute('data-fixed-record-rank')
+      table.removeAttribute('data-stack-record-actions')
       headers.forEach(header=>header.removeAttribute('data-record-start'))
       for(const cell of table.querySelectorAll('[data-fixed-record-key]')){
         cell.removeAttribute('data-fixed-record-key')
@@ -367,6 +373,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
           if (pages) setAttr(table,'data-record-pages',String(pages.starts.length))
           else table.removeAttribute('data-record-pages')
           table.toggleAttribute('data-fixed-record-rank',!!pages?.pinned)
+          table.toggleAttribute('data-stack-record-actions',!!pages?.stack)
           headers.forEach((header,i)=>header.toggleAttribute('data-record-start',!!pages?.starts.includes(i)))
         }
         const layout=state||automatic
@@ -444,6 +451,60 @@ export function installWorkbenchTableColumns(root, options = {}) {
     }
     control.apply(pending)
   }
+  // The saved asOf text remains the source of truth. Wrap whole dates
+  // and resolve only explicit references to a known display column.
+  let recordCaption
+  const describeRecords = dataset => {
+    const shell = root.querySelector('main.dv-shell')
+    if (!shell) return
+    const labels = new Map(dataset.fields.filter(f=>typeof f?.key==='string'&&typeof f.label==='string'&&f.label.length<=40).map(f=>[f.key,f.label]))
+    const meta = shell.querySelector(':scope > .dv-meta')
+    if (meta && !meta.childElementCount && meta.textContent === dataset.asOf && dataset.asOf.length<=2000) {
+      const raw=dataset.asOf, result=doc.createDocumentFragment()
+      let start=0
+      for (const hit of raw.matchAll(/\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?Z?)?|(?:见(?:各行|各条)?\s*|\/\s*)([A-Za-z][A-Za-z_0-9]{1,48})(?:\s*字段)?(?![A-Za-z_0-9])/gu)) {
+        const key=hit[1]
+        if (key && (!labels.has(key)||labels.get(key)===key||key==='id'||
+            hit[0].startsWith('/')&&!/见[^，。；()（）]{1,60}$/u.test(raw.slice(0,hit.index)))) continue
+        result.append(raw.slice(start,hit.index))
+        if (key) {
+          const field=doc.createElement('span')
+          field.title=key
+          const label=labels.get(key)
+          field.textContent=raw.slice(0,hit.index).replace(/逐条$/u,'').endsWith(label)?'明细':'「'+label+'」'
+          field.setAttribute('data-record-field',label)
+          result.append(hit[0].slice(0,hit[0].indexOf(key)).trimEnd(),field)
+        } else {
+          const date=doc.createElement('time')
+          date.dateTime=hit[0]
+          date.textContent=hit[0]
+          result.append(date)
+        }
+        start=hit.index+hit[0].length
+      }
+      if (start) {
+        result.append(raw.slice(start))
+        if (!meta.title) meta.title=raw
+        meta.replaceChildren(result)
+      }
+    }
+    // A selected record may sit several screens above its details.
+    // Copy its short subject into the heading, retaining its original ID.
+    const name=[...labels].find(([,label])=>/^(?:(?:上市)?公司(?:名称|简称)?|证券简称|股票名称|城市|国家|地区|项目名|仓库名)$/u.test(label))?.[0]
+    if (!name || !shell.querySelector('.dv-detail')) return
+    const subjects=new Map(dataset.records.map(r=>[r?.id,r?.[name]]))
+    recordCaption = () => {
+      const title=shell.querySelector('.dv-detail:has(dl)>h3')
+      if (!title || title.childElementCount) return
+      const id=shell.querySelector('.dv-records tbody tr[aria-selected=true]')?.dataset.recordId
+      if (!id || title.textContent!=='记录 '+id) return
+      const text=subjects.get(id)
+      if (typeof text!=='string'||!text.trim()||text.length>30||id.includes(text)) return
+      const key=doc.createElement('span')
+      key.textContent=title.textContent
+      title.replaceChildren(text,key)
+    }
+  }
   // Only fold an implicit record key when the same visible field(s)
   // reproduce it for every row, including records outside the current page.
   // The original controls, sorting, exported values and row IDs stay intact.
@@ -455,6 +516,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     try { spec = JSON.parse(source) } catch { return }
     const {view, dataset} = spec || {}, section = view?.sections?.[0]
     if(view?.sections?.length&&Array.isArray(dataset?.fields)&&Array.isArray(dataset.records)&&dataset.records.length&&dataset.records.length<=2000){
+      describeRecords(dataset)
       for(const field of dataset.fields){
         const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|stars|forks|TEU|km)$/u
         const stated=/[（(，,]([^，,（）()]+)[）)]$/u.exec(String(field?.label))?.[1]
@@ -512,6 +574,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   const scan = () => {
     queued = false
     if (disposed) return
+    recordCaption?.()
     for (const [table, control] of tables) if (!root.contains(table)) { control.dispose(); tables.delete(table) }
     const pending = widthBatch()
     for (const table of root.querySelectorAll('table')) configure(table, pending)
