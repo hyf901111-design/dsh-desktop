@@ -41,7 +41,8 @@ const recentValue = new RegExp('^' + politeness + '(?:' + reverseCell + locatedV
 // A short or contradictory account of the last change should prompt a
 // clarification. It must not go to the open-ended planning fallback.
 export function attemptedValueUndo(text:string){
-  return /撤/u.test(text) && /表/u.test(text) && /刚/u.test(text) && /改|更正|动|弄/u.test(text)
+  return /撤/u.test(text) && /刚/u.test(text) &&
+    ((/表/u.test(text) && /改|更正|动|弄/u.test(text)) || (/格/u.test(text) && /调|改/u.test(text)))
 }
 // A specific change to the table, never the whole workbook. The
 // singleCell gate compares both full readings and a fresh write receipt.
@@ -69,8 +70,13 @@ const singleTablePoint = new RegExp('^[嗯哦啊诶]?(?:快点?|赶紧|马上)?'
 // selection. Only a fresh, single-cell write receipt may satisfy this
 // elliptical command. Retain the whole phrase for two-reader agreement.
 const lastTableStep = /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:把|将)?在?(?:这张|当前)?表格?[里中上](?:刚才|刚刚)的?[那这][一1]步(?:修改|编辑|改动)?(?:请你?|麻烦你?|帮忙|帮我|给我)?(?:撤一下|撤回去?|撤掉|撤销掉?)(?:就好|就行|吧|啊)?$/u
+// “表上刚改那一下” omits 的. “我刚调的那格” names a cell
+// explicitly. Neither phrase can authorize a generic undo or a batch.
+const spokenSingle = new RegExp('^(?:' + sheetPlace + just +
+  '(?:改|修改|改动)[那这][一1](?:下|处|笔)|我'+just+'(?:调|改|调整|修改)的那[一1]?格)' +
+  '(?:帮我|给我|替我|麻烦你?|请你?)(?:'+reverseCell+'|撤了(?=吧|就好|就行))(?:吧|就好|就行)?$', 'u')
 export function sheetContentUndo(raw:string) {
-  if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
+  if (raw.length > 52 || !/[表格]/u.test(raw) || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   // A short “刚对表格的修改” may elide only the singular
   // demonstrative. No entity or action can be elided, and the caller
@@ -80,6 +86,7 @@ export function sheetContentUndo(raw:string) {
   if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
   if (tableStep.test(text) || oneTableStep.test(text) || lastTableStep.test(text))return text.replace('1','一')
   const spoken=text.replace(/^[哦嗯啊诶哎]/u,'')
+  if(spokenSingle.test(spoken))return spoken.replace('1','一')
   if(spokenChange.test(spoken))return spoken.replace('1','一').replace(/([这那])一[下项]/u,'$1一下')
   if (contentChange.test(text)||recentValue.test(text)) return text
 }
