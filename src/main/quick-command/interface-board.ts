@@ -103,6 +103,26 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// A short, fixed introduction can sound like a longer name (名叫 / 名教).
+// Reconcile only that prefix. The entire literal title, role, property,
+// value and unit must agree, including any punctuation inside them.
+const namedEdit = /^([把将]名[叫为])(\p{Script=Han}{2,24})的(?:卡片|组件)的?(?:[宽高]度?(?:改|调整?|设置?)(?:为|成|到)[1-9]\d{1,3}像素|(?:标题|名字|名称)(?:改成|改为|换成)\p{Script=Han}{2,24})$/u
+function pairedIntroduction(view:Board, a:string, b:string) {
+  if(a.length>80||b.length>80||a.slice(0,3)===b.slice(0,3))return
+  const x=a.replace(/[。！!]$/u,''), y=b.replace(/[。！!]$/u,'')
+  if(x.slice(3)!==y.slice(3))return
+  const hit=namedEdit.exec(x)??namedEdit.exec(y)
+  if(!hit||!sameLabel(x.slice(0,3),y.slice(0,3)))return
+  const name=hit[2]!
+  const exact=view.nodes.filter(n=>n.title===name)
+  if(exact.length!==1)throw Error(unique)
+  for(const node of view.nodes){
+    if(!node.title||node===exact[0])continue
+    const label=normal(node.title).replace(/[.。,]/gu,'')
+    if(label.includes(name)&&(x.includes(label)||y.includes(label)))throw Error(unique)
+  }
+  return [hit[0],hit[0]] as const
+}
 // A recognizer may segment a title into short sentences. Only reconcile
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.
@@ -779,7 +799,8 @@ export class BoardControls {
       if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
       local=corrected
     }
-    const reconciled = local && (pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
+    const reconciled = local && ((!request.readOnly ? pairedIntroduction(before,text,local) : undefined) ??
+      pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {
       const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)

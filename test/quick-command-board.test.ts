@@ -23,6 +23,46 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('matches a disputed card introduction only against a literal full name and unchanged assignment',async()=>{
+  for(const swap of [false,true]){
+    const {board,run,model}=setup()
+    const pair=(x:string,y:string)=>swap?run(y,x):run(x,y)
+    const width=randomInt(311,346)
+    const resize='把名叫门店客流的卡片宽改成'+width+'像素'
+    const noisy=resize.replace('叫','教')
+    const rename='把名为退货原因的卡片标题改成门店统计'
+    const other=rename.replace('把名为','罢明伟')
+    await pair(resize,noisy+'。')
+    expect(board.state.artifacts.find(n=>n.id==='a')!.width).toBe(width)
+    await pair(rename+'。',other)
+    expect(board.state.artifacts.find(n=>n.id==='b')!.title).toBe('门店统计')
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
+it('leaves competing titles, different card edits, quoted speech and missing literal introductions alone',async()=>{
+  const text='把名叫门店客流的卡片宽改成326像素'
+  const noisy=text.replace('名叫','名教')
+  const {board,run}=setup()
+  for(const peer of [noisy.replace('326','316'),noisy.replace('326','32。6'),noisy.replace('宽','高'),
+    noisy.replace('门店客流','门店客留'),noisy.replace('门店客流','退货原因'),noisy.replace('名教','明早'),
+    noisy.replace('像素',''),noisy+'吗',noisy+'别改',noisy+'再打开表格','他说'+noisy,'不要'+noisy]){
+    await run(text,peer).catch(()=>{})
+    await run(peer,text).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),peer).toBe(false)
+  }
+  await run(noisy,noisy).catch(()=>{})
+  await run(text,noisy,true).catch(()=>{})
+  await run('把名为门店客流的卡片标题改成门店明细','罢明伟门店客流的卡片标题改成门店名细').catch(()=>{})
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  for(const alias of ['门店客流','名教门店客流','把名叫门店客流','门店客流的卡片','门店。客流']){
+    board.state.artifacts[1]!.title=alias
+    await run(noisy,text).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),alias).toBe(false)
+  }
+})
+
 it('keeps interjections and a noisy particle outside complete pixel edits with corroborated addresses',async()=>{
   const {board,run,model}=setup()
   const width=randomInt(312,358)
