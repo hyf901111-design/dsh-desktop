@@ -596,7 +596,7 @@ export class CommandController {
     const tabPause = continuationMs && preferClient && scene !== undefined &&
       (visibleOption || fixedChoice(local))
     if (continuationMs && (tabPause || (mayConfirm && (route || (rail && scene !== undefined)))))
-      this.brake.cadence(continuationMs)
+      this.brake.cadence(continuationMs, !!route)
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])

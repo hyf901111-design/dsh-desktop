@@ -936,10 +936,10 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
-  it.each(['pause','preview','review','revised','new','literal','photo','noise','silence'])(
+  it.each(['pause','preview','review','revised','repeat','different','new','literal','photo','noise','silence'])(
     'keeps a resumed navigation reversible through the first delayed word and the whole objection (%s)',async scenario=>{
       const pause=scenario==='pause'||scenario==='preview'
-      const text=pause?'去一下插件中心':'打开研究看板'
+      const text=pause?'去一下插件中心':scenario==='repeat'?'我想去演示文稿':'打开研究看板'
       const {f,reader,control,run,editor}=pairedCapture(async()=>text)
       try{
         startPhrase(f,text)
@@ -977,6 +977,23 @@ describe('Siren choice corroboration', () => {
           last='等会儿先别去'
           await partial(2,last)
           await wait(292)
+        }else if(scenario==='repeat'||scenario==='different'){
+          await partial(422,'帮我')
+          await partial(330,'帮我打')
+          await partial(162,'帮我打开')
+          await partial(204,'帮我打开一')
+          await partial(192,'帮我打开一下')
+          if(scenario==='different'){
+            await partial(120,'帮我打开一下左侧栏')
+            expect(control).toHaveBeenCalledOnce()
+            return
+          }
+          await partial(503,'帮我打开一下爱别')
+          await partial(493,'帮我打开一下爱开了')
+          await partial(191,'帮我打开一下别开了')
+          await partial(514,'帮我打开一下别开了我改')
+          await partial(292,'帮我打开一下别开了我改主意')
+          last='帮我打开一下艾别开了我改主意了'
         }else if(scenario==='noise'||scenario==='silence'){
           await wait(scenario==='noise'?717:1310)
           expect(control).toHaveBeenCalledOnce()
@@ -1007,7 +1024,7 @@ describe('Siren choice corroboration', () => {
           await wait(128)
         }
         expect(control).not.toHaveBeenCalled()
-        f.emit({type:'command-reset',witness:last,peer:pause?'等会先别去。':'我看一下可以先别开，我改主意了。',reviewTail:Buffer.alloc(600)})
+        f.emit({type:'command-reset',witness:last,peer:pause?'等会先别去。':scenario==='repeat'?'帮我打开一下爱别开了，我改主意了':'我看一下可以先别开，我改主意了。',reviewTail:Buffer.alloc(600)})
         f.emit({type:'state',state:'transcribing'})
         f.emit({type:'utterance',text:last})
         await wait(3500)

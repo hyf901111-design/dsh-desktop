@@ -552,6 +552,54 @@ it('only stops a pending resumed switch for a whole withdrawal and never renews 
   }finally{brake.release();vi.useRealTimers()}
 })
 
+it('only holds an objectless request to open the preceding destination through a matching retraction',()=>{
+  const brake=new PendingBrake()
+  vi.useFakeTimers()
+  try{
+    for(const final of ['帮我打开一下，艾别开了，我改主意了','请你打开一下，别打开了','替我点开，先不要点开了，算了']){
+      brake.cadence(155,true)
+      brake.onset()
+      brake.sustain('speech')
+      expect(brake.revisedObjection(final,true)).toBe(true)
+      expect(brake.revisedObjection(final,false)).toBe(false)
+      for(const other of [final+'吗',final+'那个页面','刚才他说'+final,'帮我打开一下别人的表格',
+        '帮我打开一下别开了这本书','给我打开一下，先别改了','帮我打开一下，别开视频','帮我打开一下，我改主意了']){
+        expect(brake.revisedObjection(other,true),other).toBe(false)
+      }
+      brake.release()
+      expect(brake.revisedObjection(final,true)).toBe(false)
+    }
+    for(const rest of ['文档','上次那个','这条消息','别人的看板','别开生面的作品','我保存的卡片']){
+      brake.cadence(155,true)
+      brake.onset()
+      brake.sustain('speech')
+      brake.partial('帮我打开一下')
+      expect(brake.pending).toBeDefined()
+      brake.partial('帮我打开一下'+rest)
+      expect(brake.pending).toBeUndefined()
+    }
+    // A text-only update or a volume spike does not delay another turn.
+    brake.cadence(155,true)
+    brake.onset()
+    brake.sustain()
+    brake.partial('帮我打开')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(155)
+    brake.onset()
+    brake.sustain('speech')
+    brake.partial('帮我')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(155,true)
+    brake.onset()
+    brake.sustain('speech')
+    for (let i=0;i<12;i++){
+      brake.partial('帮我打开一下爱别')
+      vi.advanceTimersByTime(200)
+    }
+    expect(brake.pending).toBeUndefined()
+  } finally {brake.release();vi.useRealTimers()}
+})
+
 it('waits for the first late word only after sustained voiced frames and bounds the wait from onset', async()=>{
   for(const next of ['stop','new','timeout','volume'] as const){
     const t=control()

@@ -9,6 +9,14 @@ const direction = '(?:去|过去|切换?|跳|进|打开|开)'
 const stopRoute = new RegExp('^先?(?:别|不[要用])' + direction + '了?[吧啊呀]?$', 'u')
 const routeFragment = new RegExp('^先?(?:别|不[要用]?)?' + direction + '了?$', 'u')
 
+// A destination and the request to open it may straddle a short pause.
+// The second fragment has no target of its own. Only a complete final
+// cancelling the open can veto the pending navigation.
+const openLead = /^(?:请你?|麻烦你?|帮我|给我|替我)(?:打开|点开|开)(?:一下|下)?[哎唉诶啊嗯爱艾]?/u
+const cancelOpen = /^先?(?:别|不[用要])(?:打开|点开|开)了?(?:我改主意了|我反悔了|算了)?$/u
+const openingWord = /^(?:请|麻烦?|帮|给|替|(?:请你?|麻烦你?|帮我|给我|替我)[打点]?)$/u
+const openingVeto = /^先?(?:别|不[要用]?)(?:打?开?|点开?)了?(?:我(?:改(?:主(?:意了?)?)?|反(?:悔了?)?)?|算了?)?$/u
+
 // A new word can release a pending result or turn into a brake. No
 // event here grants a click. Repeated evidence cannot extend the hold.
 export class PendingBrake {
@@ -20,6 +28,8 @@ export class PendingBrake {
     started: number
     duration: number
     shortPause: boolean
+    navigation?: 'waiting' | 'resumed'
+    declinedOpen?: boolean
     changingMind?: boolean
     hesitation?: boolean
     negativeLead?: boolean
@@ -29,8 +39,8 @@ export class PendingBrake {
   // A very fast navigation can otherwise outrun the next audio packet.
   // This is the remaining time after measured silence and the native
   // final, spent concurrently with recognition, never after it.
-  cadence(ms: number) {
-    if (!this.hold && ms > 0 && ms <= 360) this.wait('cadence', ms)
+  cadence(ms: number, navigation = false) {
+    if (!this.hold && ms > 0 && ms <= 360) this.wait('cadence', ms, navigation)
   }
 
   // Bridge only the gap to the first eligible audio packet. An
@@ -50,6 +60,7 @@ export class PendingBrake {
     if (!current || current.stage !== 'voice') return
     // Only continuous speech resuming inside the measured native pause
     // gets extra time for its first word. Noise keeps the usual budget.
+    if (source === 'speech' && current.navigation==='waiting') current.navigation='resumed'
     const budget = source === 'level' ? 900 : current.shortPause ? 1320 : 1100
     if (current.duration >= budget) return
     current.duration = budget
@@ -58,7 +69,7 @@ export class PendingBrake {
     current.timer = setTimeout(() => this.release(), remaining)
   }
 
-  private wait(stage: HoldStage, ms: number) {
+  private wait(stage: HoldStage, ms: number, navigation = false) {
     const current = this.hold
     if (current) {
       // Promote the same promise. A result may already be awaiting it.
@@ -74,7 +85,7 @@ export class PendingBrake {
     }
     let complete!: () => void
     const promise = new Promise<void>(resolve => { complete = resolve })
-    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now(), duration:ms, shortPause:stage === 'cadence' }
+    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now(), duration:ms, shortPause:stage === 'cadence', navigation:navigation?'waiting':undefined }
   }
 
   // No text here becomes a new command. Only the pending action
@@ -82,6 +93,7 @@ export class PendingBrake {
   revisedObjection(words: string, final = false) {
     if (!this.hold || words.length > 64) return false
     const text = words.replace(/[ ，,。.!！、]/gu,'').replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂){0,2}/u,'')
+    if (final && this.hold.navigation==='resumed' && openLead.test(text) && cancelOpen.test(text.replace(openLead,''))) return true
     if (final && this.hold.hesitation && waitThen.test(text) && stopRoute.test(text.replace(waitThen, ''))) return true
     if (final && this.hold.shortPause && stopRoute.test(text)) return true
     if (this.hold.shortPause && aside.test(text)) {
@@ -101,6 +113,21 @@ export class PendingBrake {
     // start of a breath 哎 can surface as 爱. It can only keep an
     // existing hold alive. It can never cancel or start an action.
     const call = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|欸|嗳|喂|爱){0,2}(?:(?:麻烦|请)?[你您])?/u, '')
+    if (this.hold?.navigation==='resumed' && text.length<=40) {
+      if (openingWord.test(text)) return this.wait('word',880)
+      const lead = openLead.exec(text)
+      if (lead) {
+        const rest = text.slice(lead[0].length)
+        if (!rest || rest==='一' || rest==='先') return this.wait('clause',1440)
+        if (openingVeto.test(rest)) {
+          this.hold.declinedOpen = true
+          return this.wait('revision',2100)
+        }
+        // Interim recognition can retract 别 and put it back. A bare
+        // verb may keep the same timer but cannot cancel the action.
+        if (this.hold.declinedOpen && /^(?:打?开|点开)了?$/u.test(rest)) return
+      }
+    }
     if (this.hold?.shortPause && /^我先?看一?$/u.test(call)) return this.wait('word', 1020)
     if (this.hold?.shortPause && /^(?:先)?(?:别|不[用要])/u.test(call) && routeFragment.test(call))
       return this.wait('clause', 1440)
