@@ -5061,6 +5061,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_PORTS)('shows actual annual coverage before offering comparable endpoints on the extra view',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PORTS,'utf8'))
+    expect(board.plan.dataMode).toBe('source')
+    const {data,reading}=readTemplateModel(board.cards[0].output)
+    expect(data.sources[0].url).toContain('IS.SHP.GOOD.TU')
+    const common=data.labels.flatMap((t,i)=>data.series.every(s=>Number.isFinite(s.values[i]))?[i]:[])
+    const a=common[0],b=common.at(-1)
+    expect(a).toBeGreaterThan(0)
+    expect(b).toBeGreaterThan(a)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      await key('angle-slope').click()
+      const period=()=>key('end-from').locator('option:checked').textContent()
+      expect(await period()).toBe(data.labels[0])
+      expect(await host.locator('.end-gap span').getAttribute('data-period')).toBe(data.labels[0]+'–'+data.labels[a-1])
+      expect(await host.locator('.end-strip svg circle').count()).toBe(data.series[0].values.filter(Number.isFinite).length)
+      const gaps=data.series.map(s=>s.values[b]-s.values[a])
+      expect(Math.min(...gaps)).toBeGreaterThan(0)
+      await key('end-common').click()
+      expect(await period()).toBe(data.labels[a])
+      expect(await host.locator('.end-gap').count()).toBe(0)
+      for(const [i,gap] of gaps.entries()){
+        const bar=key('end-row-'+i).locator('.end-bar i')
+        const position=await bar.evaluate(v=>[parseFloat(v.style.left),parseFloat(v.style.width)])
+        expect(position[0]).toBe(0)
+        expect(position[1]).toBeCloseTo(gap/Math.max(...gaps)*100,4)
+      }
+      for(const w of [width,205,233,302]){
+        await page.setViewportSize({width:w,height:416})
+        await expect.poll(()=>host.locator('.end-years').evaluate(g=>
+          g.firstElementChild.offsetTop-g.lastElementChild.offsetTop)).toBe(0)
+        await expect.poll(()=>host.locator('header').evaluate(n=>n.offsetHeight)).toBeLessThan(75)
+        expect(await host.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1)
+      }
+      await key('date-clear').click()
+      expect(await period()).toBe(data.labels[0])
+      expect(await host.locator('.end-gap').count()).toBe(1)
+    })
+  },35000)
+
   it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
     const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'
     const {views}=planningBindings(text)

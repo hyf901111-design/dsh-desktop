@@ -88,6 +88,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   !d.alreadyDifferenced&&d.ticks.length<=32&&d.series.length<=8
  const consolidated=matrix&&found.includes('heat')&&found.every(k=>['rank','trace','lead','focus','heat'].includes(k))
  let base=rows
+ // An incomplete year pair needs coverage and an explicit choice of
+ // alternative years, while a complete pair can use the two dots directly.
+ const comparison=year&&available.includes('endpoints')&&d.series.some(r=>
+  !Number.isFinite(r.values[0])||!Number.isFinite(r.values.at(-1)))?'endpoints':'slope'
  const choices=[]
  const add=(id,lines,label)=>{
   const kinds=lines.flatMap(s=>s.split(' | ').map(kind))
@@ -119,7 +123,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   if(choices.length){
    choices[0].coordinated=true
    if(choices.length<4)add('angle-pair',['pair'],names.pair)
-   if(choices.length<4&&!matrix)add('angle-slope',['slope'],names.slope)
+   if(choices.length<4&&!matrix)add('angle-slope',[comparison],names.slope)
    return choices
   }
  }
@@ -222,7 +226,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(!included.includes('pair'))suggest('pair')
    if(included.includes('pair')||included.includes('where'))suggest('trace')
    if(d.series.length===2||included.includes('pair'))suggest('scatter')
-   if(!included.includes('pair')&&!included.includes('where')&&!included.includes('scatter'))suggest('slope')
+   if(!included.includes('pair')&&!included.includes('where')&&!included.includes('scatter'))suggest('slope',comparison)
   }else if(included.includes('where'))add('angle-turn',['focus','turn'],'走势与极值')
  }else if(d.record?.quote){
   if(!included.includes('ratio'))suggest('ratio')

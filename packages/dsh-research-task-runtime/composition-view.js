@@ -213,8 +213,8 @@ header[data-fit] .ledger-years button{padding-inline:3px}
 @container reading (width<202px){
  /* Keep the settings action with its tabs. Six short labels and the
     action fit the narrowest card without shrinking the text or targets. */
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .mode{padding-inline:1px;min-width:24px}
- header[data-fit="brief"] .switches:has(.mode:nth-child(6)) .link{min-width:24px;padding-inline:2px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6),.mode:nth-child(5)[data-key="original-matrix"][data-brief]) .mode{padding-inline:1px;min-width:24px}
+ header[data-fit="brief"] .switches:has(.mode:nth-child(6),.mode:nth-child(5)[data-key="original-matrix"][data-brief]) .link{min-width:24px;padding-inline:2px}
 }
 header[data-fit="brief"] .switches .mode[data-brief]{font-size:0;line-height:0}
 header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-brief);font-size:12px;line-height:20px}
@@ -2427,7 +2427,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    // Keep the three tabs the same width when a missing endpoint forces
    // a shorter comparison. The source chart and matrix cover all years.
    const full=sliced()&&item.id.startsWith('original')
-   const fullYear=full&&!requested&&primary==='endpoints'&&native&&layout===defaults
+   const fullYear=full&&!requested&&native&&layout===defaults&&
+    (primary==='endpoints'||endpointMode()&&angle==='angle-slope')
    const suffix=full&&!fullYear?' · 全期':''
    const label=fullYear?(item.id==='original'?'全期走势':'全期原数'):item.label
    const b=btn(toggles,'mode',label,()=>switchReading(item.id),item.id)
@@ -2444,7 +2445,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '单项走势':'单项','走势与极值':'极值','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
      '分层震级':'分层','同期散点':'散点','指标对照':'对照','相对变动':'变动'
     }
-    if(short[item.label]&&short[item.label]!==item.label){
+    if(fullYear&&primary!=='endpoints'){
+     b.dataset.brief=item.id==='original'?'全期图':'全期表'
+     named(b,label)
+    }else if(short[item.label]&&short[item.label]!==item.label){
      b.dataset.brief=short[item.label]
      named(b,item.label)
     }
@@ -3152,7 +3156,8 @@ export function enhanceComposition(html) {
     (!tag.includes('"calendar":0')&&/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined,undefined,undefined,undefined')+
-    (tag.includes('"endpoints')?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+
+    (tag.includes('"endpoints')||tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)&&
+      (tag.includes('"values":[null')||tag.includes(',null]'))?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+
     (tag.includes('"detailRows":[')&&tag.includes('"series":[')&&tag.includes(' − ')?COMPOSITION_RUNTIME.spread:',undefined,undefined,undefined')+
     (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')

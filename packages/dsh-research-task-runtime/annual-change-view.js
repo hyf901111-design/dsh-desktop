@@ -41,7 +41,7 @@ export function drawAnnualChange(parent,ui,decline,change){
  status.setAttribute('role','status')
  if(!all){
   const incomplete=[0,last].filter(j=>rest.some(r=>!finite(r.values[j]))).map(j=>ticks[j]).join('、')
-  status.textContent=incomplete+' 年缺测'+(known.length>1?'，仅比较有值的 '+known.length+' 项':'，暂不排名')
+  status.textContent=incomplete+' 年缺测'+(coverage?'，无法计算变化':known.length>1?'，仅比较有值的 '+known.length+' 项':'，暂不排名')
   // Offer the widest fully comparable pair within the reader's range.
   // Never clip it silently, substitute another end year or fill a missing cell.
   const common=ticks.flatMap((t,j)=>series.every(r=>finite(r.values[j]))?[j]:[])
@@ -68,8 +68,16 @@ export function drawAnnualChange(parent,ui,decline,change){
  column(ticks[last],unit)
  const axis=el(labels,'span','end-axis')
  axis.setAttribute('aria-hidden','true')
+ // Put zero at the edge for one-sided changes. Mixed signs share
+ // one symmetric scale so the bars can still be compared directly.
+ const up=known.some(r=>r.delta>0),down=known.some(r=>r.delta<0)
+ const zero=up===down?50:up?0:100
  if(coverage)axis.textContent='年度覆盖'
- else for(const sign of ['−','0','+'])el(axis,'span','',sign)
+ else{
+  grid.style.setProperty('--change-zero',zero+'%')
+  const signs=zero===50?['−','0','+']:up?['0','','+']:['−','','0']
+  for(const sign of signs)el(axis,'span','',sign)
+ }
  if(coverage)column(shared?'参考 '+ticks[refs[0]]:reference,unit)
  else column('变化',unitText)
  const bound=Math.max(0,...known.map(r=>Math.abs(r.delta)))
@@ -116,10 +124,10 @@ export function drawAnnualChange(parent,ui,decline,change){
    continue
   }
   if(finite(r.delta)){
-   const width=bound?Math.abs(r.delta)/bound*50:0
+   const width=bound?Math.abs(r.delta)/bound*(zero===50?50:100):0
    const bar=el(mark,'i')
    bar.style.width=width+'%'
-   bar.style.left=(r.delta<0?50-width:50)+'%'
+   bar.style.left=(r.delta<0?zero-width:zero)+'%'
   }
   el(hit,'b','end-num',num(r.delta,true))
  }
@@ -153,6 +161,19 @@ export function drawAnnualChange(parent,ui,decline,change){
  line.style.setProperty('--tone',pigment(row.i))
  line.addEventListener('keydown',navigate)
  const plot=el(line,'span','end-plot')
+ // Retain the whole requested time axis. A gap covers the same
+ // nearest-year hit area as the pointer, never a zero observation.
+ for(let j=0;j<=last;j++){
+  if(finite(row.values[j]))continue
+  const start=j
+  while(j<last&&!finite(row.values[j+1]))j++
+  const missing=el(plot,'span','end-gap')
+  missing.setAttribute('aria-hidden','true')
+  missing.style.left=100*Math.max(0,start-.5)/last+'%'
+  missing.style.right=100*Math.max(0,last-j-.5)/last+'%'
+  const badge=el(missing,'span','','缺测')
+  badge.dataset.period=start===j?ticks[j]:ticks[start]+'–'+ticks[j]
+ }
  const graph=vec(plot,'svg',{viewBox:'0 0 500 48',preserveAspectRatio:'none','aria-hidden':'true'})
  const x=j=>j/last*500,y=n=>row.high===row.low?24:42-(n-row.low)/(row.high-row.low)*36
  const marker=vec(graph,'line',{x1:x(current),x2:x(current),y1:0,y2:48,stroke:'var(--muted)','stroke-dasharray':'3 3','vector-effect':'non-scaling-stroke'})
@@ -181,7 +202,11 @@ export function drawAnnualChange(parent,ui,decline,change){
  line.addEventListener('pointerleave',()=>track(current))
  const years=el(detail,'div','end-years')
  el(years,'span','',ticks[0])
- el(years,'span','hint',finite(row.low)?'区间 '+level(row.low)+' – '+level(row.high):'区间无数据')
+ const values=el(years,'span','hint')
+ if(finite(row.low)){
+  el(values,'span','end-limit','最低 '+level(row.low))
+  el(values,'span','end-limit','最高 '+level(row.high))
+ }else values.textContent='区间无数据'
  el(years,'span','',ticks[last])
 }
 
@@ -264,7 +289,7 @@ header:has(.end-tools) .switches .link{margin-inline-start:6px}
 .end-absent{color:var(--muted);font-size:12px}
 .end-bar{position:relative;height:16px;margin-inline:4px}
 .end-bar::before,.end-bar i{position:absolute;display:block;top:4px;height:8px;background:var(--tone)}
-.end-bar::before{content:"";left:50%;top:0;width:1px;height:100%;background:var(--muted)}
+.end-bar::before{content:"";left:var(--change-zero,50%);top:0;width:1px;height:100%;background:var(--muted)}
 .end-grid{border-bottom:1px solid var(--rule)}
 .end-row:last-child{border-bottom:0}
 .end-detail{padding:9px 2px 0}
@@ -276,9 +301,19 @@ header:has(.end-tools) .switches .link{margin-inline-start:6px}
 button.end-strip{display:block;width:100%;height:clamp(40px,12cqi,82px);padding:0;position:relative;cursor:crosshair;border-radius:0}
 button.end-strip:enabled:hover{background:transparent}
 .end-plot{display:block;position:relative;margin-inline:7px;height:100%}
-.end-strip svg{width:100%;height:100%;display:block;overflow:visible}
+.end-gap{position:absolute;inset-block:2px;pointer-events:none;container:missing-years / inline-size;display:grid;place-items:center;background:repeating-linear-gradient(135deg,transparent 0 4px,var(--rule) 4px 5px)}
+.end-gap span{display:none;font-size:11px;font-weight:500;line-height:16px;color:var(--muted);white-space:nowrap;padding:1px 4px;background:var(--paper)}
+@container missing-years (min-width:40px){.end-gap span{display:block}}
+@container missing-years (min-width:115px){.end-gap span::before{content:attr(data-period) " "}}
+.end-strip svg{position:relative;width:100%;height:100%;display:block;overflow:visible}
 .end-spot{position:absolute;width:9px;height:9px;background:var(--tone);outline:2px solid var(--paper);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
-.end-years{font-size:12px;color:var(--muted);margin-top:4px}
+.end-years{font-size:12px;color:var(--muted);margin-top:4px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start}
+.end-years .hint{text-align:center;display:flex;gap:0 10px;flex-wrap:wrap;justify-content:center}
+.end-years>span:last-child{grid-column:3}
+.end-limit{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+@container reading (max-width:308px){
+ .end-years .hint{grid-row:2;grid-column:1/-1}
+}
 @container reading (max-width:460px){
  .annual-change{--cols:minmax(53px,1fr) repeat(2,minmax(57px,1fr)) minmax(80px,1.3fr)}
  .end-fields,.end-row{gap:4px;padding-inline:5px;font-size:12px}
