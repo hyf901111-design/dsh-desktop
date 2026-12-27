@@ -1006,6 +1006,44 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_TOOLBAR_SPACE)('uses spare tab space without moving the time group or wrapping the settings action',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const [file,index] of JSON.parse(process.env.EWORK_VERIFY_TOOLBAR_SPACE)){
+      const {plan,cards,prompt}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      expect(cards[index].status).toBe('completed')
+      const {data}=readTemplateModel(cards[index].output)
+      expect(data.rows.length).toBeGreaterThan(1)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[index],prompt,plan.panels))
+      await verify({data,output},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const tabs=host.locator('header .switches>.mode')
+        expect(await tabs.count()).toBeGreaterThan(2)
+        for(const w of [416,205,222,354,570,618,width,416]){
+          await page.setViewportSize({width:w,height:438})
+          const geometry=()=>host.evaluate(async element=>{
+            await document.fonts.ready
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+            const head=element.shadowRoot.querySelector('header')
+            const rect=n=>n.getBoundingClientRect()
+            const [first,next]=head.querySelectorAll('.switches>.mode')
+            const menu=head.querySelector('.switches>.link')
+            const controls=head.querySelector('.controls:not([hidden])')
+            const padding=(e,side)=>parseFloat(getComputedStyle(e)['paddingInline'+side])
+            const gap=rect(next).left-rect(first).right+padding(next,'Start')+padding(first,'End')
+            return {line:rect(menu).top<rect(first).bottom,
+              left:Math.abs(rect(first).left-rect(head).left)<1,
+              right:!controls||Math.abs(rect(controls).right-rect(head).right)<1,
+              clear:!controls||(head.hasAttribute('data-stacked')?rect(menu).bottom<=rect(controls).top:rect(menu).right<=rect(controls).left),
+              roomy:innerWidth!==416||gap>=parseFloat(getComputedStyle(head).fontSize),
+              read:[...head.querySelectorAll('.mode[data-brief]')].every(b=>b.getAttribute('aria-label')===b.textContent)}
+          })
+          await expect.poll(geometry,{timeout:2200}).toEqual({line:true,left:true,right:true,clear:true,roomy:true,read:true})
+        }
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_SCATTER_GROUPS)('groups axis controls, selected point values and event details at the actual card width',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SCATTER_GROUPS)){

@@ -197,12 +197,13 @@ header[data-fit] .switches .link{margin-inline-start:auto;padding-inline:4px}
 header[data-fit] .switches .link span,
 header[data-fit] .switches .link::before{display:none}
 header[data-fit]{column-gap:10px}
+header[data-fit=compact]:has(.ledger-years){column-gap:8px}
 header[data-fit] .switches{column-gap:2px}
 header[data-fit="compact"] .switches .mode{font-size:12px}
 header[data-stacked] .switches .link{margin-inline-start:auto!important}
 header[data-stacked] .switches .link::before{display:none}
 header[data-fit] .switches .mode:not(:has(.scope-name)){padding-inline:3px}
-header[data-fit] .ledger-years button{padding-inline:4px}
+header[data-fit] .ledger-years button{padding-inline:3px}
 @container reading (min-width:346px){
  header[data-fit="brief"] .switches .mode:not(:has(.scope-name)){padding-inline:5px}
  header[data-fit="brief"] .switches .link{margin-inline-start:auto}
@@ -227,8 +228,8 @@ header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-b
 }
 .dates .square:last-child::before{transform:translateX(-1px) rotate(45deg)}
 @container reading (min-width:549px){
- .switches:has(+.controls:not([hidden])) .link{margin-inline-start:6px}
- .switches:has(+.controls:not([hidden])) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
+ header:not([data-fit],[data-stacked]) .switches:has(+.controls:not([hidden])) .link{margin-inline-start:6px}
+ header:not([data-fit],[data-stacked]) .switches:has(+.controls:not([hidden])) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
  .switches .mode{font-size:13px}
 }
 @container reading (max-width:548px){
@@ -2363,6 +2364,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const distinct=new Set(names).size===names.length
   const fit=()=>{
    if(!top.clientWidth)return
+   toggles.style.removeProperty('column-gap')
    delete top.dataset.fit
    delete top.dataset.stacked
    if(wraps()){
@@ -2374,6 +2376,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(stacked()||wraps())delete top.dataset.fit
    }
    top.toggleAttribute('data-stacked',stacked())
+   // Use spare room within the tab group, without taking space from
+   // dates or changing which labels fit. Leave room for the settings
+   // separator in the full toolbar. Compact settings have no separator.
+   if(names.length<2||wraps())return
+   const padding=parseFloat(getComputedStyle(first).paddingInlineEnd)
+   const goal=16-2*padding,current=parseFloat(getComputedStyle(toggles).columnGap)
+   if(goal<=current)return
+   const width=Array.from(toggles.children).reduce((sum,b)=>sum+b.getBoundingClientRect().width,0)
+   const reserve=top.dataset.fit?0:8
+   const gap=Math.min(goal,Math.floor((toggles.getBoundingClientRect().width-width-reserve)/names.length))
+   if(gap>current)toggles.style.columnGap=gap+'px'
   }
   fit()
   onResize(toggles,fit)
@@ -2418,8 +2431,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const b=btn(toggles,'mode',label,()=>switchReading(item.id),item.id)
    // Keep the full name in the accessibility tree and on hover. Only
    // abbreviate the visible label in a crowded group of adjacent views.
-   if(!suffix&&(list.length>=4||requested||d.ranking||list.some(v=>v.label.length>4))){
+   if(!suffix){
     const short={
+     '双指标走势':'双图','汇率走势':'走势','涨跌排名':'排名','逐日明细':'明细','当期排名':'排名',
+     '下载对比':'对比','每日走势':'走势','指标排名':'排名','与参照相比':'参照',
      '全体差距':'差距','两两对照':'对照','年度对比':'对比','下载排序':'排序','累计份额':'份额','年度对照':'对照','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
      '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','逐列比较':'多列','排名对照':list.some(v=>v.label==='排名')?'对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
