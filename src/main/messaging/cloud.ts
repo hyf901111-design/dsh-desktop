@@ -1,4 +1,5 @@
 import { isSkillId } from '../../shared/integration-ui'
+import { validAnnouncements, type TalkAnnouncement, type TalkReceipt } from '../../shared/theater-talks'
 import { validateSchedule, type ScheduledTask } from '../../shared/scheduled-tasks'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -16,8 +17,10 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
+import { outfitCount } from '../../../packages/digital-efund/tools/appearance.mjs'
 
-export type MessagingCloudRoute = '/directory' | '/digital-office/presence' | '/digital-office/messages' | '/digital-office/reply' | '/contacts/lookup' | '/contacts/add' | '/contacts/assistant-chat' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
+export type MessagingCloudRoute = '/digital-office/talks' | '/digital-office/talks/members' | '/digital-office/talks/read' |
+  '/digital-office/notices' | `/digital-office/notices?before=${number}` | '/directory' | '/digital-office/presence' | '/digital-office/messages' | '/digital-office/reply' | '/contacts/lookup' | '/contacts/add' | '/contacts/assistant-chat' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
 export type MessagingHistoryEntry = { seq: number } & (
   { conversationId: string; before: number } |
@@ -180,6 +183,12 @@ export class MessagingCloud {
   constructor(private readonly fetch: MessagingTransport) {}
 
   private async request(path: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) {
+    if (path === '/directory' || path === '/contacts/assistant-chat' ||
+        path.startsWith('/rooms') || path.startsWith('/assistant-sync/profile/')) {
+      const headers = new Headers(init.headers)
+      headers.set('x-ework-outfits', String(outfitCount))
+      init = { ...init, headers: Object.fromEntries(headers) }
+    }
     const response = await this.fetch(path, init, signal)
     if (response.ok) return response
     let code = ''
@@ -275,10 +284,13 @@ export class MessagingCloud {
   }
 
   async directory(signal: AbortSignal) {
-    const value = await this.json<MessagingDirectory>('/directory', signal, undefined, participationHeaders)
+    const value = await this.json<MessagingDirectory & { talks?: TalkAnnouncement[] }>('/directory', signal, undefined, {
+      ...participationHeaders, 'x-ework-talk-inbox': '1'
+    })
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
         (value.assistantAppearance !== undefined && value.assistantAppearance !== true) ||
+        (value.assistantOutfitCount !== undefined && (!Number.isSafeInteger(value.assistantOutfitCount) || value.assistantOutfitCount < 1)) ||
         (value.assistantVoice !== undefined && value.assistantVoice !== true) ||
         (value.contactParticipation !== undefined && value.contactParticipation !== true) ||
         (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
@@ -295,7 +307,13 @@ export class MessagingCloud {
       (value.contactAssistants !== undefined && (!Array.isArray(value.contactAssistants) || !value.contactAssistants.every(contact =>
         validIdentifier(contact?.ownerId) && assistantIdentity(contact)))) ||
       !Array.isArray(value.rooms) || !value.rooms.every(room)) throw Error('通讯录返回了无效数据。')
+    if (value.talks !== undefined && !validAnnouncements(value.talks)) delete value.talks
     return value
+  }
+
+  async markTalks(items: TalkReceipt[], signal: AbortSignal) {
+    const result = await this.json<{ ok: boolean }>('/digital-office/talks/read', signal, { items })
+    if (result?.ok !== true) throw Error('公告已读状态未能同步。')
   }
 
   async resolveContact(publicId: string, signal: AbortSignal, contactId?: string) {

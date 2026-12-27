@@ -6,6 +6,7 @@ import { allowsAthenaDelegate, allowsAthenaSendMessage, athenaDelegationDraft } 
 import { primaryReply } from '../../../packages/dsh-research-task-runtime/primary-identity.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
+import { unreadTalks, type TalkAnnouncement } from '../../shared/theater-talks'
 import { voicePreference, type TwinVoice } from '../../shared/twin-voice'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
@@ -99,6 +100,7 @@ type Options = {
   changed(): void
   unreadChanged?(count: number): void
   received?(notice: MessagingIncomingNotice): void
+  receivedAnnouncement?(accountId: string, talk: TalkAnnouncement): void
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
@@ -251,6 +253,7 @@ function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
 }
 
 export class MessagingService {
+  private readonly startedAt = Math.floor(Date.now() / 1000)
   private session?: Session
   private timer?: NodeJS.Timeout
   private stopped = false
@@ -377,7 +380,7 @@ export class MessagingService {
 
   private publishUnread(session?: Session) {
     if (!this.options.unreadChanged) return
-    const count = session?.store.unreadCount() ?? 0
+    const count = session ? session.store.unreadCount() + unreadTalks(session.store.announcements()) : 0
     if (count === this.publishedUnread) return
     this.publishedUnread = count
     this.options.unreadChanged(count)
@@ -657,6 +660,7 @@ export class MessagingService {
       accountId: null, directory: null, addedContactIds: [], conversations: [], unread: 0, refreshedAt: null
     }
     const conversations = session.store.conversations()
+    const talks = session.store.announcements()
     const cached = session.store.directory()
     const directory = cached && { ...cached, rooms: cached.rooms.map(room => !room.assistants ? room : {
       ...room, assistants: room.assistants.map(assistant => {
@@ -671,7 +675,8 @@ export class MessagingService {
       directory,
       addedContactIds: session.store.addedContactIds(directory),
       conversations,
-      unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
+      ...(talks.length && { talks }),
+      unread: conversations.reduce((total, conversation) => total + conversation.unread, unreadTalks(talks)),
       refreshedAt: session.refreshedAt,
       ...(this.options.athena ? { assistant: { character, name, ...(appearance && { appearance }) }, subAssistants: session.store.subAssistants() } : {}),
       ...(session.twinSummaryRevision && { twinSummaryRevision: session.twinSummaryRevision }),
@@ -717,14 +722,31 @@ export class MessagingService {
 
   private async refreshDirectory(session: Session) {
     const signal = session.abort.signal
-    let directory: MessagingDirectory
+    let response: MessagingDirectory & { talks?: TalkAnnouncement[] }
     let revision: number
     do {
       revision = session.directoryRevision
-      directory = await this.options.cloud.directory(signal)
+      response = await this.options.cloud.directory(signal)
       this.current(session)
     } while (revision !== session.directoryRevision)
+    const { talks, ...directory } = response
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
+    const known = talks && session.store.announcements()
+    const announcementsChanged = !!talks && !isDeepStrictEqual(talks, known)
+    if (announcementsChanged) {
+      session.store.saveAnnouncements(talks)
+      this.publishUnread(session)
+      // A batch received in the background needs at most one native banner.
+      // Don't replay old reservations on sign-in or on every directory poll.
+      if (this.options.receivedAnnouncement && !this.options.foreground()) {
+        const latest = talks.find(talk => talk.unread && talk.updatedAt >= this.startedAt &&
+          !known?.some(old => old.id === talk.id && old.revision >= talk.revision))
+        if (latest) {
+          try { this.options.receivedAnnouncement(session.accountId, latest) }
+          catch (error) { console.warn('[messaging] unable to show announcement', error) }
+        }
+      }
+    }
     const previous = session.store.storedDirectory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) {
@@ -737,7 +759,7 @@ export class MessagingService {
     session.status = status
     session.error = undefined
     session.directoryRefreshedAt = Date.now()
-    if (changed || statusChanged) this.options.changed()
+    if (changed || statusChanged || announcementsChanged) this.options.changed()
     return directory
   }
 
@@ -788,6 +810,7 @@ export class MessagingService {
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
       memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, voice: directory.assistantVoice,
+      outfitCount: directory.assistantOutfitCount,
       nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
@@ -1475,6 +1498,11 @@ export class MessagingService {
     void (session.pending?.done ?? Promise.resolve()).then(() => {
       if (this.session === session) return this.synchronize(session, true)
     })
+  }
+
+  refreshAnnouncements() {
+    const session = this.ensureSession()
+    if (session) this.refreshAfterRoomChange(session)
   }
 
   private groupAssistantInputs(store: MessagingStore, profileIds: string[]) {
@@ -2497,6 +2525,26 @@ export class MessagingService {
       case 'mark-read':
         if (store.markRead(this.requireConversation(session, conversationId))) this.unreadStateChanged(session)
         return this.snapshot(session)
+      case 'read-talks': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        if (!Array.isArray(request.items) || !request.items.length || request.items.length > 100 ||
+            !request.items.every(item => Number.isSafeInteger(item?.id) && Number.isSafeInteger(item?.revision)))
+          throw Error('无效的公告记录。')
+        const revisions = new Map(request.items.map(({ id, revision }) => [id, revision]))
+        const items = store.announcements().filter(talk => talk.unread && talk.revision === revisions.get(talk.id))
+          .map(({ id, revision }) => ({ id, revision }))
+        if (!items.length) return this.snapshot(session)
+        await this.options.cloud.markTalks(items, session.abort.signal)
+        this.current(session)
+        // Re-read after the network call. A cancellation or a newer time may
+        // have arrived while we were acknowledging the previous revision.
+        const sent = new Map(items.map(item => [item.id, item.revision]))
+        store.saveAnnouncements(store.announcements().map(talk => sent.get(talk.id) === talk.revision
+          ? { ...talk, unread: false } : talk))
+        session.directoryRevision++
+        this.unreadStateChanged(session)
+        return this.snapshot(session)
+      }
       case 'save-draft': {
         const draft = store.draft(conversationId)
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)

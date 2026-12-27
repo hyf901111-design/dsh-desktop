@@ -1,6 +1,6 @@
 import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
 import { createHash, randomUUID } from 'node:crypto'
-import { readAppearance, primaryName, readVoice } from './appearance.mjs'
+import { readAppearance, primaryName, readVoice, outfitCount } from './appearance.mjs'
 import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 
 // The desktop's public messaging and account contracts, used as an independent
@@ -152,6 +152,8 @@ export class EWork {
     }
     if (this.#token) headers.authorization = 'Bearer ' + this.#token
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
+    if (path === im + '/directory' || path.startsWith(im + '/assistant-sync/profile/') || path === im + '/contacts/assistant-chat')
+      headers['x-ework-outfits'] = String(outfitCount)
     if (path === im + '/directory') {
       headers['x-ework-digital-office'] = '1'
       headers['x-ework-digital-library'] = '1'
@@ -371,8 +373,8 @@ export class EWork {
       ['answer','delegate','resolve'].includes(purpose) && profile
         ? [profile.persona && '以下角色设定仅用于工作方式与表达风格。\n' + profile.persona,
             primaryIdentityPrompt(profile.name)].filter(Boolean).join('\n')
-        : '你是数字易方达协作记录员。',
-      '这是数字易方达中的文字对话。你不能调用设备、文件或其他人的私聊记录。回答简洁，区分事实和假设。',
+        : '你是易方达小镇协作记录员。',
+      '这是易方达小镇中的文字对话。你不能调用设备、文件或其他人的私聊记录。回答简洁，区分事实和假设。',
       purpose === 'consult'
         ? '将当前委派中需要向同事核实的一件事改写成一句可独立作答的中文问题，直接输出完整问句并以问号结尾。带齐回答所需的已知数字和单位。只问委派中要求同事核实的部分，不包含后续给本人的汇总要求、姓名、身份、隐私或委派原话。不作答，不说你已联系谁，不输出 JSON，不超过 150 字。'
         : '',

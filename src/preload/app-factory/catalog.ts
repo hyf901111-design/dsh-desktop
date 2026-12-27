@@ -116,8 +116,8 @@ const troy: FactoryApp = {
 }
 
 const office: FactoryApp = {
-  id: digitalEfundAppId, name: '数字易方达', icon: officeIcon,
-  description: '走进三维办公区，与易方达主智能体对话、开会和协作。'
+  id: digitalEfundAppId, name: '易方达小镇', icon: officeIcon,
+  description: '逛小镇、看公告，和数字分身一起办公、观影、阅读。'
 }
 
 export function listWorkspaceApps(): FactoryApp[] {

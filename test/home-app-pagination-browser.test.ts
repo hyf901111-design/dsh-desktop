@@ -106,7 +106,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual([troyAppId])
     await troy.blur()
     await page.mouse.move(0,0)
-    const office = nav.getByRole('button', { name: '数字易方达', exact: true })
+    const office = nav.getByRole('button', { name: '易方达小镇', exact: true })
     await expect.poll(()=>troy.evaluate(iconPaint)).toEqual(await office.evaluate(iconPaint))
     await office.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual([digitalEfundAppId])

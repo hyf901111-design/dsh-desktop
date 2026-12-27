@@ -416,7 +416,7 @@ function initializeUi(): void {
     file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
-  mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
+  mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation(), undefined, messaging.announcements)
   ipcRenderer.on(OPEN_NOTIFICATION_CENTER, (_event, target) => {
     document.dispatchEvent(new CustomEvent(OPEN_NOTIFICATION_CENTER, { detail: target }))
   })

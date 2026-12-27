@@ -803,7 +803,7 @@ it('shows Troy once without adding it to the personal catalog or overwriting a l
     expect(listFactoryApps().map(app=>app.name)).toEqual(['旧版特洛伊'])
     setFactoryProfile('fresh',owner)
     const office = listWorkspaceApps().find(app => app.id === digitalEfundAppId)!
-    expect(office.name).toBe('数字易方达')
+    expect(office.name).toBe('易方达小镇')
     expect(listWorkspaceApps()).toEqual([builtin,office])
     expect(listFactoryApps()).toEqual([])
   } finally {

@@ -131,7 +131,18 @@ function profile(user: (typeof users)[number]) {
   const f = officeFixture([], undefined, () => db.office)
   f.account.accountId = user.id
   const request = f.account.messagingRequest.bind(f.account)
+  const bookings: { action: string; title: string; recipients: string[] }[] = []
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/talks/members')
+      return Response.json({ members: users.filter((u) => u.id !== user.id) })
+    if (path === '/digital-office/talks') {
+      expect(new Headers(init.headers).get('x-ework-organization')).toBe('hall')
+      if (init.method === 'POST') {
+        bookings.push(JSON.parse(String(init.body)))
+        return Response.json({ ok: true })
+      }
+      return Response.json({ items: [], now: Math.floor(Date.now() / 1000), after: null })
+    }
     const result = await request(path, init)
     if (path !== '/directory') return result
     const venue = (new Headers(init.headers).get('x-ework-digital-venue') ?? 'office') as VenueId
@@ -154,6 +165,7 @@ function profile(user: (typeof users)[number]) {
   }
   return {
     f,
+    bookings,
     session,
     close() {
       f.service.dispose()
@@ -253,7 +265,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
   }
   const errors: string[] = []
   async function start(user: (typeof users)[number]) {
-    const { f, session, close } = profile(user)
+    const { f, session, close, bookings } = profile(user)
     cleanup.push(close)
     const tab = await browser.newPage({
       viewport,
@@ -362,7 +374,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     }
     const back = () => tab.getByRole('button', { name: '返回大厅' }).click()
     const reads = () => tab.evaluate(() => (window as any).reads)
-    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats }
+    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings }
   }
   try {
     const a = await start(users[0])
@@ -370,6 +382,21 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     expect(await a.scene.locator('#on-air-name').innerText()).toBe('已联机')
     expect(await a.media.innerText()).toBe('上台主持')
     await a.shot('ready')
+    // The screen is in the sandbox. A physical submission crosses the preload
+    // exactly once and never acquires the live lectern or creates a chat.
+    const marquee = a.scene.locator('#talk-display')
+    const press = (name: string) => marquee.getByRole('button', { name, exact: true }).click()
+    await a.scene.locator('.talk-access').press('Enter')
+    await press('预约演讲')
+    await marquee.getByLabel('演讲主题', { exact: true }).fill('风景摄影')
+    await press('提醒成员')
+    await press('翎风')
+    await press('完成')
+    await press('提交预约')
+    await marquee.getByText('已预约', { exact: true }).waitFor()
+    expect(a.bookings).toMatchObject([{ action: 'reserve', title: '风景摄影', recipients: ['u1'] }])
+    await press('返回剧院全景')
+    await a.role('ready')
     await a.scene.locator('#on-air-name').hover()
     await a.scene.locator('#on-air-help').filter({ hasText: '自动看到银幕' }).waitFor()
     await a.shot('how')

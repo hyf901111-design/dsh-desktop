@@ -1,5 +1,6 @@
 // Style indices are stable across existing clients, contacts and the 3D scene.
 // No unbounded strings, images, remote URLs or profile text cross this boundary.
+export const outfitCount = 10
 const sizes = {
   gender: 3,
   hair: 20,
@@ -12,7 +13,7 @@ const sizes = {
   glasses: 6,
   build: 5,
   height: 5,
-  outfit: 6,
+  outfit: outfitCount,
   jacket: 18,
   trousers: 7,
 }

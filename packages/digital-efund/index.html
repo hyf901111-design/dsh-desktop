@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#dadcdd">
-<title>数字易方达</title>
+<title>易方达小镇</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/compose.css">
 <link rel="stylesheet" href="./src/office.css">
 </head>
 <body>
 <main>
-  <canvas id="view" tabindex="0" aria-label="数字易方达三维办公室。拖动旋转，滚轮缩放，右键拖动平移，双击恢复全景。空格键暂停或继续人物活动，按 M 进入会议室。"></canvas>
+  <canvas id="view" tabindex="0" aria-label="易方达小镇三维办公室。拖动旋转，滚轮缩放，右键拖动平移，双击恢复全景。空格键暂停或继续人物活动，按 M 进入会议室。"></canvas>
   <div id="owner-mark" role="img" aria-label="我的数字分身" hidden>
     <svg viewBox="0 0 20 26" aria-hidden="true">
       <path fill="#15b969" d="M5 1h10l4.3 7.5L10 25 .7 8.5Z"/>
@@ -60,7 +60,7 @@
     <section id="panel" hidden aria-label="对话"></section>
     <div id="quick-notice" role="status" hidden></div>
     <form id="composer" class="composer" autocomplete="off">
-      <span id="speaker-avatar" aria-hidden="true"></span>
+      <button id="speaker-avatar" type="button" aria-label="跟随我的分身" aria-pressed="false" title="镜头跟随我的分身"></button>
       <textarea rows="1" wrap="off" id="message" aria-label="输入消息或协作任务" maxlength="7600" placeholder="交给大家一起完成…" enterkeyhint="send"></textarea>
       <button id="send" class="send" aria-label="发送" type="button" disabled></button>
     </form>

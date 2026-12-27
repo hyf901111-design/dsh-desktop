@@ -39,6 +39,21 @@ export async function officeSettings(db, orgId) {
 
 export { isVenue }
 
+// Read through the signed-in user's current memberships in this query.
+// Neither seat assignments nor an organization selected by a frame grant access.
+export async function townNotices(db, userId, before) {
+  const limit = 8
+  const { results } = await db.prepare(`SELECT n.id, n.title, n.body, n.published_at AS publishedAt,
+      n.updated_at AS updatedAt, o.name AS organization
+    FROM yigoutong_org_assignments m
+    JOIN yigoutong_organizations o ON o.id=m.organization_id
+    JOIN digital_office_notices n ON n.organization_id=o.id
+    WHERE m.user_id=? AND n.withdrawn_at IS NULL AND n.id<?
+    ORDER BY n.id DESC LIMIT ?`).bind(userId, before, limit + 1).all()
+  const items = results.slice(0, limit)
+  return { items, before: results.length > limit ? items[limit - 1].id : null }
+}
+
 // Fetch the signed-in account's assignments, never an organization supplied
 // by the scene. Keep membership ids and configuration revisions server-side.
 const activeAreas = `

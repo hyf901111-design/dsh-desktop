@@ -9,7 +9,7 @@ function requireValue(valid, message, status = 400) {
 async function officeContext(repo, organizationId) {
   const ready = await repo.first(`SELECT count(*) AS tables FROM sqlite_master WHERE type='table'
     AND name IN ('digital_office_settings','digital_office_presence','yigoutong_org_assignments','yigoutong_assistant_sync')`)
-  requireValue(ready.tables === 4, '请先应用数字易方达数据库迁移 0041 和 0042。', 503)
+  requireValue(ready.tables === 4, '请先应用易方达小镇数据库迁移 0041 和 0042。', 503)
   const organizations = await repo.rows('SELECT id, name FROM yigoutong_organizations ORDER BY name COLLATE NOCASE, id')
   requireValue(organizations.length, '请先在组织管理中创建组织。', 409)
   const organization = organizationId == null ? efundOrganization(organizations) ?? organizations[0]

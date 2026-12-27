@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
-import { parkLens } from '../packages/digital-efund/src/park-view'
+import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
@@ -107,6 +107,66 @@ it.each([
     tour.orbit(.27)
     expect(tour.update(1330).yaw).toBeCloseTo(last.yaw+.27)
   }
+})
+
+it.each([['office', officePlan], ['restaurant', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan]])(
+  'pushes in smoothly, follows a moving owner and restores the prior %s framing', (_, plan) => {
+    const { tour } = setup(plan)
+    const owner = { id: 'mine', x: 3, y: 1.54, z: 3.7 }
+    tour.landAt(owner)
+    tour.update(performance.now())
+    tour.orbit(.4, .12)
+    const original = tour.update(performance.now())
+    const before = matrix(tour)
+    const start = performance.now()
+    const frame = ms => tour.update(start + ms, undefined, owner)
+    tour.follow(owner)
+    expect(frame(0).height).toBeCloseTo(original.height)
+    const halfway = frame(350)
+    expect(halfway.height).toBeLessThan(original.height)
+    expect(halfway.height).toBeGreaterThan(frame(800).height)
+    for (let tick = 1; tick <= 90; tick++) {
+      owner.x -= .044
+      owner.z += .014
+      if (tick === 16) owner.y += .46
+      if (tick === 38) tour.orbit(.42, -.16)
+      if (tick === 48) tour.zoom(1.2, 42, 610, 0)
+      const view = frame(800 + tick * 33)
+      expect(Math.abs(view.x - owner.x)).toBeLessThan(.13)
+      expect(Math.abs(project(tour, owner).x)).toBeLessThan(.08)
+      if (tick === 16) expect(view.y).toBeLessThan(owner.y - .45)
+    }
+    expect(frame(4700).height).toBeLessThan(5.1)
+    expect(tour.following).toBe(true)
+    tour.endFollow()
+    frame(5700)
+    expect(tour.following).toBe(false)
+    expect(matrix(tour).elements).toEqual(before.elements)
+  },
+)
+
+it('keeps owner framing across resizes and yields immediately to panning, a new view or a missing owner', () => {
+  const { tour, preference } = setup()
+  preference.matches = true
+  const actor = { id: 'owner', x: -2, y: 1.54, z: 3 }
+  tour.follow(actor)
+  tour.update(100, undefined, actor)
+  expect(project(tour, actor).x).toBeCloseTo(0)
+  tour.resize(425, 748)
+  tour.update(200, undefined, actor)
+  expect(project(tour, actor).x).toBeCloseTo(0)
+  tour.pan(50, -30)
+  tour.update(250, undefined, actor)
+  expect(tour.following).toBe(false)
+  expect(Math.abs(project(tour, actor).x)).toBeGreaterThan(.1)
+  tour.follow(actor)
+  tour.update(300, undefined, { ...actor, id: 'someone-else' })
+  expect(tour.following).toBe(false)
+  tour.follow(actor)
+  watch(tour)
+  tour.update(350, undefined, actor)
+  expect(tour.following).toBe(false)
+  expect(tour.visit.kind).toBe('seat')
 })
 
 it('drops a prior seat and never borrows another avatar when re-entering without a main agent', () => {
@@ -312,6 +372,63 @@ it('keeps the stage, door and eave aligned to the moving map through the theatre
   expect(arrivalTiming('theater', 1).progress).toBe(1)
 })
 
+it('pulls a seated eye back into the map crop and resumes the same seat without a camera jump', () => {
+  const { tour } = setup()
+  const crop = framing.theater.entry
+  const rect = { left: 531, top: 74, width: 324, height: 270 }
+  watch(tour, auditorium[27])
+  tour.update(180)
+  tour.update(2300)
+  const start = project(tour)
+  const eye = tour.visit.target
+  const frame = (progress, returning) => ({ rect, crop, progress, returning })
+  tour.update(2400, frame(1, true))
+  expect(project(tour).distanceTo(start)).toBeLessThan(.0001)
+  tour.update(2750, frame(.5, true))
+  expect(tour.travelling).toBe(true)
+  expect(tour.interior).toBeCloseTo(.5)
+  tour.update(3110, frame(0, true))
+  expect(tour.camera).toBeInstanceOf(T.OrthographicCamera)
+  expect(tour.visit.target).toBe(eye)
+  const map = matrix(tour)
+  tour.update(4400, frame(0, false))
+  expect(matrix(tour).elements).toEqual(map.elements)
+  tour.update(4570, frame(.4, false))
+  expect(tour.travelling).toBe(true)
+  tour.update(5100)
+  expect(tour.camera).toBe(tour.visit.camera)
+  expect(project(tour).distanceTo(start)).toBeLessThan(.0001)
+})
+
+it('clears approaching roofs as a whole without losing distant buildings or popping during an orbit', () => {
+  const eye = new T.OrthographicCamera()
+  for (const [venue, site] of Object.entries(plan.sites)) {
+    for (const [key, other] of Object.entries(plan.sites)) {
+      if (key === venue) continue
+      const toward = Math.atan2(other.x - site.x, other.z - site.z)
+      const coverage = (angle, pitch = .282, arrival = 1) => {
+        eye.rotation.set(-pitch, toward + angle, 0, 'YXZ')
+        eye.updateMatrixWorld()
+        return neighbourVisibility(venue, key, eye, 10, arrival)
+      }
+      expect(coverage(0, .38, 0)).toBe(1)
+      expect(coverage(0)).toBe(0)
+      expect(coverage(Math.PI)).toBe(1)
+      expect(coverage(Math.PI / 2)).toBeCloseTo(1)
+      let delta = 0
+      for (let i = 0, last = coverage(0); i <= 1440; i++) {
+        const next = coverage(i * Math.PI / 720)
+        delta = Math.max(delta, Math.abs(next - last))
+        last = next
+      }
+      expect(delta).toBeLessThan(.1)
+    }
+  }
+  eye.rotation.set(-1.305, Math.atan2(5.2, 29.95), 0, 'YXZ')
+  eye.updateMatrixWorld()
+  expect(neighbourVisibility('theater', 'mcdonalds', eye, 6)).toBe(1)
+})
+
 it('keeps the nearby streets registered to the cutaway as the map dissolves, rotates and pulls in', () => {
   for (const [venue, site] of Object.entries(plan.sites)) {
     const anchor = new T.Matrix4().makeRotationY(site.turn).scale(new T.Vector3().setScalar(site.scale))
@@ -347,5 +464,24 @@ it('keeps the nearby streets registered to the cutaway as the map dissolves, rot
         expect(street.y).toBeCloseTo(local.y, 8)
       }
     }
+  }
+})
+
+it('keeps the bulletin and passing avatars independently reachable on every street', () => {
+  const { x, z, width, height } = plan.bulletin
+  const board = projectMap(x, z, 0.19 + height / 2)
+  const base = projectMap(x, z, 0.19)
+  for (const [name, points] of Object.entries(plan.paths)) {
+    const path = new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
+    const clear = path.getSpacedPoints(150).every(({ x, z }) => {
+      const person = projectMap(x, z, 0.165 + 0.91 * 1.31)
+      const dx = person.x - board.x, dy = person.y - board.y
+      // Nearer walkers must miss the sign's centre. Farther ones must
+      // clear its entire hit area, even at the small-screen minimum size.
+      if (projectMap(x, z, 0.165).y > base.y) return Math.hypot(dx, dy) > 1.8
+      const w = Math.max(width, plan.width * 0.0325)
+      return Math.abs(dx) > w / 2 || Math.abs(dy) > (height * w) / width / 2
+    })
+    expect(clear, name).toBe(true)
   }
 })

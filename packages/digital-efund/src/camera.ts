@@ -79,6 +79,16 @@ export function easing(t: number) {
 
 type Pose = { framing: number; x: number; y: number; z: number; yaw: number; pitch: number; height: number }
 type Anchor = Pick<Pose, 'x' | 'y' | 'z'>
+type Owner = Anchor & { id: string }
+type Tracking = {
+  owner: string
+  before: { end: Pose; area: Area; manual: boolean; resume?: () => void }
+  from: Anchor
+  focus: Anchor
+  began: number
+  last: number
+}
+const followDuration = 710
 
 // Keep a little space towards the room, especially for a window seat.
 // The theatre needs headroom for the screen and the library for the book desk.
@@ -173,6 +183,7 @@ export class Tour {
   get interior() { return this.travel.interior }
   get speaking() { return this.travel.speaking }
   useFloor(plan: FloorPlan) {
+    this.tracking = undefined
     this.travel.reset()
     this.visit.plan = plan
     if (this.saved)
@@ -184,17 +195,22 @@ export class Tour {
     this.go('all', true)
   }
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
+  private mapFrame = false
   get camera(): OfficeCamera {
-    return this.travel.camera ?? (this.visit.active ? this.visit.camera : this.overview)
+    return this.travel.camera ?? (this.visit.active && !this.mapFrame ? this.visit.camera : this.overview)
   }
   back() {
+    if (this.tracking) return this.endFollow()
     if (!this.visit.active) return this.go('all')
     this.visit.leave()
     this.draw()
   }
   see(station: string) {
     if (this.panel) return
-    if (this.visit.enter(station)) this.draw()
+    if (this.visit.enter(station)) {
+      this.endFollow(false)
+      this.draw()
+    }
   }
   area: Area = 'all'
   private width = 1
@@ -209,6 +225,57 @@ export class Tour {
   private duration = 0
   private manual = false
   private landing?: Anchor
+  private tracking?: Tracking
+  get following() { return !!this.tracking }
+  follow(owner: Owner) {
+    if (this.tracking || this.panel || this.visit.anchored || this.visit.kind === 'seat') return
+    const now = performance.now()
+    this.tracking = {
+      owner: owner.id,
+      before: { end: { ...this.end }, area: this.area, manual: this.manual, resume: this.visit.suspendWalk() },
+      from: { ...this.view }, focus: { x: owner.x, y: owner.y - .28, z: owner.z },
+      began: now, last: now,
+    }
+    this.manual = true
+    // Keep the direction the user chose. In a portrait pane, leave room on
+    // both sides of the owner for adjacent desks and walking companions.
+    const height = Math.max(this.visit.plan === theaterPlan ? 5.9 : 5.2, 3.8 / this.aspect)
+    this.move({ ...this.view, framing: 0, height: Math.min(this.view.height, height),
+      pitch: clamp(this.view.pitch, .52, .77) }, followDuration)
+  }
+  endFollow(restore = true) {
+    const track = this.tracking
+    if (!track) return
+    this.tracking = undefined
+    if (!restore) {
+      this.end = { ...this.view }
+      this.duration = 0
+      this.draw()
+      return
+    }
+    const { manual, area, end, resume } = track.before
+    this.manual = manual
+    this.area = area
+    const dest = manual ? end : this.framing()
+    dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
+    resume?.()
+    this.move(dest, followDuration)
+  }
+  private trackOwner(now: number, owner: Owner) {
+    const track = this.tracking!
+    const dt = Math.max(0, now - track.last)
+    track.last = now
+    // Track the hips and floor elevation, not the animated head. Dampen the
+    // vertical axis a little more for stairs and the sit/stand transition.
+    const t = this.reduce.matches ? 1 : easing(clamp((now - track.began) / followDuration, 0, 1))
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const target = axis === 'y' ? owner.y - .28 : owner[axis]
+      const alpha = this.reduce.matches ? 1 : 1 - Math.exp(-dt / (axis === 'y' ? 160 : 93))
+      track.focus[axis] = lerp(track.focus[axis], target, alpha)
+      this.end[axis] = this.view[axis] = lerp(track.from[axis], track.focus[axis], t)
+    }
+    return t < 1
+  }
   private saved?: { end: Pose; manual: boolean; area: Area }
   private insetX = 0
   private insetY = 0
@@ -249,6 +316,7 @@ export class Tour {
     return p
   }
   frameRoom(panel: HTMLElement, subject: Subject) {
+    this.endFollow(false)
     if (this.saved) {
       if (this.subject !== subject && !this.manual) {
         this.subject = subject
@@ -267,7 +335,7 @@ export class Tour {
   // A deliberate click on a group avatar can point to someone outside
   // the current crop. Keep the user's framing if the head is already visible.
   reveal(head: T.Vector3) {
-    if (this.panel || this.visit.anchored || (this.visit.plan === theaterPlan && this.visit.active)) return
+    if (this.tracking || this.panel || this.visit.anchored || (this.visit.plan === theaterPlan && this.visit.active)) return
     const point = head.clone().project(this.camera)
     if (!this.duration && Math.abs(point.x) < 0.88 && point.y > -0.71 && point.y < 0.7 && Math.abs(point.z) <= 1)
       return
@@ -297,6 +365,7 @@ export class Tour {
   // Snapshot only the local character. Once the card has opened, the orbit
   // belongs to the user, even if their avatar walks away or the roster changes.
   landAt(owner?: Anchor) {
+    this.tracking = undefined
     this.travel.reset()
     this.visit.leave()
     this.area = 'all'
@@ -318,7 +387,10 @@ export class Tour {
     const inset = clamp(dock / h, 0.054, 0.245)
     this.center = 0.5 - inset * 0.5
     this.available = 0.936 - inset
-    if (this.panel) {
+    if (this.tracking) {
+      this.aspect = aspect
+      this.move({ ...this.end }, 0)
+    } else if (this.panel) {
       this.aspect = aspect
       this.move(this.fitRoom(), 0)
     } else if (!this.manual || Math.abs(aspect - this.aspect) > 0.36) {
@@ -354,6 +426,7 @@ export class Tour {
   }
 
   go(area: Area, snap = false) {
+    this.tracking = undefined
     this.landing = undefined
     this.visit.leave()
     const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available, this.visit.plan)
@@ -363,17 +436,24 @@ export class Tour {
     this.move(dest, snap ? 0 : 655)
   }
 
-  update(now: number, arrival?: VenueArrival) {
-    const view = this.destination(now, arrival)
-    const cam = this.visit.active ? this.visit.camera : this.overview
-    const flight = this.travel.update(now, cam, this.visit.kind, this.visit.target, focus, this.aspect,
-      this.reduce.matches || !!arrival)
+  update(now: number, arrival?: VenueArrival, owner?: Owner) {
+    // Keep a seated visit intact for Escape. The last rendered eye flies up
+    // into the moving map crop before the roof closes over the room.
+    this.mapFrame = !!arrival && (!!arrival.returning || arrival.progress === 0)
+    if (this.tracking && (arrival || this.visit.active)) this.endFollow(false)
+    if (this.tracking && this.tracking.owner !== owner?.id) this.endFollow()
+    const view = this.destination(now, arrival, owner)
+    const inside = this.visit.active && !this.mapFrame
+    const cam = inside ? this.visit.camera : this.overview
+    const phase = arrival?.returning ? 1 - arrival.progress : inside ? arrival?.progress : undefined
+    const flight = this.travel.update(now, cam, inside ? this.visit.kind : 'overview',
+      inside ? this.visit.target : undefined, focus, this.aspect, this.reduce.matches || (!!arrival && phase === undefined), phase)
     if (!flight) return view
     return { ...view, ...flight, closeUp: 0 }
   }
 
-  private destination(now: number, arrival?: VenueArrival) {
-    const station = this.visit.update(now, this.aspect)
+  private destination(now: number, arrival?: VenueArrival, owner?: Owner) {
+    const station = this.mapFrame ? undefined : this.visit.update(now, this.aspect)
     if (station) return station
     const t = this.duration ? clamp((now - this.began) / this.duration, 0, 1) : 1
     if (t >= 1) {
@@ -384,6 +464,7 @@ export class Tour {
       for (const key of Object.keys(this.view) as (keyof Pose)[])
         this.view[key] = lerp(this.start[key], this.end[key], f)
     }
+    const approaching = this.tracking && owner && this.trackOwner(now, owner)
     // The still was cropped from an orthographic camera looking at (0,3,1.8).
     // Interpolate its actual lens and crop, without touching the saved orbit.
     let pose = this.view
@@ -432,7 +513,7 @@ export class Tour {
     return {
       ...pose,
       aspect: this.aspect,
-      moving: t < 1 || !!arrival,
+      moving: t < 1 || !!approaching || !!arrival,
       eye: false,
       meeting:
         (offset > 0.39 && x < -1.93) || (x < -3.99 && z < -3.443 && height < Math.max(11.5, 9.45 / this.aspect)),
@@ -441,6 +522,7 @@ export class Tour {
   }
 
   pan(dx: number, dy: number, ms = 0) {
+    if (dx || dy) this.endFollow(false)
     if (this.visit.active) {
       this.visit.turn(dx * 0.0058, -dy * 0.0048)
       this.draw()
@@ -464,7 +546,7 @@ export class Tour {
     }
     const p = { ...(ms ? this.end : this.view) }
     const follow =
-      this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan) * 0.985
+      !this.tracking && this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan) * 0.985
     p.yaw += yaw
     p.pitch = clamp(p.pitch + pitch, 0.282, 1.305)
     if (follow && this.visit.plan === theaterPlan)
@@ -497,7 +579,7 @@ export class Tour {
     p.height = h
     // Re-centre smoothly over the last part of a zoom-out.
     const fit = floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan)
-    if (!this.panel && factor < 1 && p.height > 0.72 * fit) {
+    if (!this.tracking && !this.panel && factor < 1 && p.height > 0.72 * fit) {
       const k = clamp((fit - p.height) / Math.max(0.001, fit - this.view.height, 0.1), 0, 1)
       const anchor =
         this.visit.plan === theaterPlan

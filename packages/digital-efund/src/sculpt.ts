@@ -360,6 +360,85 @@ function frames(k: Kit, a: Look) {
   k.box(0, 0.032, 0.258, 0.057, type === 3 ? 0.009 : 0.014, 0.016, type > 2 ? wire : midnight)
 }
 
+// Light shirts need dark piping. Darker wool uses ivory ribbing instead.
+function contrast(color: number) {
+  return new T.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5 ? 0x31435b : 0xf8edd7
+}
+
+function polo(k: Kit, a: Look) {
+  const trim = contrast(a.jacket)
+  shape(k, [[0.478, 0.159, 0.14], [0.521, 0.122, 0.12], [0.545, 0.1, 0.104]], tint(a.jacket, 0.75))
+  for (const s of sides) {
+    const collar: XYZ[] = [[s * 0.01, 0.471, 0.171], [s * 0.086, 0.386, 0.165],
+      [s * 0.151, 0.481, 0.138], [s * 0.095, 0.54, 0.114]]
+    fabric(k, collar, tint(a.jacket, 1.4))
+    k.rod(collar[1], collar[2], 0.01, trim)
+    k.rod(collar[0], collar[1], 0.009, trim)
+  }
+  k.box(0, 0.399, 0.149, 0.045, 0.157, 0.014, tint(a.jacket, 0.62))
+  for (const y of [0.349, 0.399, 0.449]) k.ellipsoid(0, y, 0.163, 0.009, 0.009, 0.006, trim)
+  // A small embroidered leaf, placed off the placket.
+  k.at(0.124, 0.331, 0.136, 0, 1, 0, -0.65).ellipsoid(0, 0, 0, 0.013, 0.029, 0.008, trim)
+}
+
+function varsity(k: Kit, a: Look, width: number) {
+  const { jacket: coat } = a
+  const trim = contrast(coat)
+  shape(k, [[0.47, 0.158, 0.14], [0.518, 0.122, 0.124], [0.545, 0.114, 0.109]], coat)
+  shape(k, [[0.49, 0.148, 0.141], [0.503, 0.14, 0.136]], trim)
+  shape(k, [[-0.016, width + 0.011, 0.162], [-0.003, width + 0.011, 0.163]], trim)
+  k.box(0, 0.242, 0.149, 0.04, 0.5, 0.015, tint(coat, 0.72))
+  for (let i = 0; i < 6; i++) k.ellipsoid(0, 0.041 + i * 0.081, 0.16, 0.012, 0.012, 0.008, trim)
+  for (const s of sides) k.rod([s * 0.091, 0.183, 0.144], [s * 0.164, 0.087, 0.101], 0.012, trim)
+  // Chenille letter patch.
+  const patch = k.at(0.126, 0.346, 0.139, 0.32)
+  patch.box(-0.036, 0, 0, 0.023, 0.106, 0.011, trim)
+  for (const y of [-0.044, 0, 0.044]) patch.box(0, y, 0, y === 0 ? 0.058 : 0.086, 0.021, 0.012, trim)
+}
+
+function argyle(k: Kit, a: Look, width: number) {
+  const trim = contrast(a.jacket)
+  const light = new T.Color(a.jacket).lerp(new T.Color(trim), 0.42).getHex()
+  const dark = tint(a.jacket, 0.43)
+  // Bend each motif around the torso. Its side corners sit closer to the
+  // body axis than the centre, keeping the diamonds on the knit on rotation.
+  for (let row = 0; row < 3; row++) {
+    for (let col = -1; col <= 1; col++) {
+      const x = (col + (row === 1 ? 0 : 0.5)) * 0.129
+      if (x > 0.18) continue
+      const y = 0.122 + row * 0.077
+      const point = (u: number, v: number): XYZ => [u, v, 0.16 - 0.072 * (u / width) ** 2]
+      const north = point(x, y + 0.072), south = point(x, y - 0.072)
+      for (const s of sides) fabric(k, [north, point(x + s * 0.061, y), south], row === 1 ? light : dark)
+    }
+  }
+  for (const s of sides) {
+    k.rod([s * 0.146, 0.483, 0.137], [0, 0.243, 0.162], 0.015, dark)
+    k.rod([s * 0.128, 0.486, 0.147], [0, 0.27, 0.169], 0.007, light)
+  }
+  shape(k, [[0.007, width + 0.013, 0.162], [0.021, width + 0.013, 0.163]], light)
+}
+
+function trench(k: Kit, a: Look, width: number) {
+  const shade = tint(a.jacket, 0.61), seam = tint(a.jacket, 1.42)
+  // Short split hem stays above the thighs when seated.
+  shape(k, [[-0.119, width + 0.037, 0.184], [-0.027, width + 0.025, 0.168],
+    [0.094, width + 0.007, 0.16]], a.jacket)
+  shape(k, [[0.436, 0.194, 0.144], [0.517, 0.158, 0.132], [0.546, 0.146, 0.129]], shade)
+  fabric(k, [[0, 0.338, 0.165], [-0.103, 0.509, 0.15], [0.103, 0.509, 0.15]], a.shirt)
+  for (const s of sides) {
+    fabric(k, [[s * 0.008, 0.298, 0.171], [s * 0.19, 0.404, 0.117], [s * 0.119, 0.446, 0.157],
+      [s * 0.183, 0.472, 0.121], [s * 0.118, 0.536, 0.141]], seam)
+    k.rod([s * 0.121, 0.446, 0.16], [s * 0.18, 0.472, 0.132], 0.008, shade)
+    k.box(s * 0.18, 0.481, 0.069, 0.119, 0.027, 0.091, shade)
+    for (const y of [0.194, 0.276]) k.ellipsoid(s * 0.082, y, 0.152, 0.018, 0.018, 0.011, 0x513320)
+    k.rod([s * 0.111, 0.037, 0.153], [s * 0.192, -0.03, 0.107], 0.012, shade)
+  }
+  shape(k, [[0.084, width + 0.014, 0.17], [0.143, width + 0.007, 0.166]], shade)
+  k.box(0, 0.114, 0.164, 0.09, 0.055, 0.018, brass)
+  k.box(0, 0.114, 0.176, 0.063, 0.032, 0.01, shade)
+}
+
 function jacket(k: Kit, a: Look, displayOnly: boolean) {
   const tailored = a.gender === 1
   const w = tailored ? 0.208 : a.gender === 0 ? 0.224 : 0.216
@@ -367,7 +446,7 @@ function jacket(k: Kit, a: Look, displayOnly: boolean) {
   const dark = tint(coat, 0.62),
     edge = tint(coat, 1.27)
   const business = outfit < 2
-  const knit = outfit === 2
+  const knit = outfit === 2 || outfit === 8
   if (!displayOnly) k.cyl(0, 0.571, 0, 0.09, 0.135, tint(a.skin, 0.93))
   shape(
     k,
@@ -395,7 +474,7 @@ function jacket(k: Kit, a: Look, displayOnly: boolean) {
       ],
       shirt,
     )
-  if (!business) {
+  if (!business && outfit !== 9) {
     shape(
       k,
       [
@@ -442,7 +521,8 @@ function jacket(k: Kit, a: Look, displayOnly: boolean) {
         shirt,
       )
     }
-    if (knit) {
+    if (outfit === 8) argyle(k, a, w)
+    else if (knit) {
       for (const i of sides) k.rod([i * 0.134, 0.477, 0.152], [0, 0.253, 0.168], 0.013, edge)
     }
     if (!tailored && outfit === 1) {
@@ -537,7 +617,10 @@ function jacket(k: Kit, a: Look, displayOnly: boolean) {
       ],
       dark,
     )
-  } else {
+  } else if (outfit === 6) polo(k, a)
+  else if (outfit === 7) varsity(k, a, w)
+  else if (outfit === 9) trench(k, a, w)
+  else {
     shape(
       k,
       [
@@ -565,7 +648,7 @@ function jacket(k: Kit, a: Look, displayOnly: boolean) {
     k.box(0.153, 0.293, 0.142, 0.083, 0.014, 0.014, dark)
     k.box(0.15, 0.314, 0.145, 0.064, 0.024, 0.009, shirt)
     k.ellipsoid(-0.146, 0.36, 0.151, 0.016, 0.018, 0.011, brass)
-  } else {
+  } else if (outfit < 6) {
     k.rod([0.125, 0.388, 0.14], [0.151, 0.388, 0.133], 0.01, brass)
   }
 }
@@ -579,11 +662,16 @@ export function sculpt(
   crop: 'head' | 'outfit' | 'full' = 'full',
 ) {
   const outfitOnly = crop === 'outfit'
+  const shortSleeves = style.outfit === 6
+  const varsitySleeves = style.outfit === 7
+  const sleeve = style.outfit === 8 ? style.shirt : varsitySleeves ? contrast(style.jacket) : style.jacket
+  const sneakers = shortSleeves || varsitySleeves || style.outfit === 3
   const bones: T.Bone[] = [],
     geometries: T.BufferGeometry[] = []
   function part(name: string, paint: (k: Kit) => void) {
     // Portraits have the very same facial joints, without any torso or props.
     if (outfitOnly && !['suit', 'sleeve', 'cuff'].includes(name)) return new T.Bone()
+    if (outfitOnly && shortSleeves && name === 'cuff') return new T.Bone()
     if (crop === 'head' && !['head', 'pony', 'brows', 'blink', 'mouth'].includes(name)) return new T.Bone()
     const group = Kit.build(name, surfaces, paint)
     const mesh = group.children[0] as T.Mesh
@@ -768,22 +856,33 @@ export function sculpt(
       k.cyl(0, 0.885, 0, 0.075, 0.123, tint(style.pants, 1.27), undefined, 0.982, 9)
     }),
     shoe: part('loafer', (k) => {
-      k.slab(0, -0.064, 0.051, 0.165, 0.035, 0.278, 0.067, style.outfit === 3 ? style.shirt : 0x151923)
-      k.round(0, -0.006, 0.043, 0.162, 0.109, 0.261, 0.052, style.outfit === 3 ? 0xe2ded2 : 0x43302b)
-      k.box(0, 0.031, 0.111, 0.121, 0.023, 0.022, style.outfit === 3 ? 0x758499 : 0x715141)
+      k.slab(0, -0.064, 0.051, 0.165, 0.035, 0.278, 0.067, sneakers ? style.shirt : 0x151923)
+      k.round(0, -0.006, 0.043, 0.162, 0.109, 0.261, 0.052, sneakers ? 0xe2ded2 : 0x43302b)
+      k.box(0, 0.031, 0.111, 0.121, 0.023, 0.022, sneakers ? 0x758499 : 0x715141)
     }),
     arm: part('sleeve', (k) => {
-      k.ellipsoid(0, 0.061, 0, 0.093, 0.287, 0.094, style.jacket, undefined, true)
-      k.cyl(0, 0.503, 0, 0.092, 1, style.jacket, undefined, 0.83, 9)
-      k.ellipsoid(0, 0.955, 0, 0.08, 0.232, 0.08, style.jacket, undefined, true)
+      k.ellipsoid(0, 0.061, 0, 0.093, 0.287, 0.094, sleeve, undefined, true)
+      if (shortSleeves) {
+        k.cyl(0, 0.31, 0, 0.094, 0.62, sleeve, undefined, 0.93, 10)
+        k.cyl(0, 0.546, 0, 0.091, 0.052, contrast(sleeve), undefined, 1, 10)
+        if (outfitOnly) return
+        k.cyl(0, 0.793, 0, 0.07, 0.411, style.skin, undefined, 0.91, 10)
+      } else k.cyl(0, 0.503, 0, 0.092, 1, sleeve, undefined, 0.83, 9)
+      const elbow = shortSleeves ? 0.066 : 0.08
+      k.ellipsoid(0, 0.955, 0, elbow, 0.232, elbow, shortSleeves ? style.skin : sleeve, undefined, true)
+      if (varsitySleeves) {
+        for (const band of [0.46, 0.59]) k.cyl(0, band, 0, 0.088, 0.066, style.jacket, undefined, 1, 9)
+      }
     }),
     forearm: part('cuff', (k) => {
-      k.cyl(0, 0.437, 0, 0.079, 0.927, style.jacket, undefined, 0.735, 10)
-      if (style.outfit >= 2) {
-        k.cyl(0, 0.794, 0, 0.066, 0.144, tint(style.jacket, 0.73), undefined, 0.94, 10)
-        k.cyl(0, 0.74, 0, 0.067, 0.025, tint(style.jacket, 1.27), undefined, 1, 10)
+      k.cyl(0, 0.437, 0, shortSleeves ? 0.068 : 0.079, 0.927, shortSleeves ? style.skin : sleeve, undefined, 0.735, 10)
+      if (!shortSleeves && style.outfit >= 2) {
+        const cuff = varsitySleeves ? style.jacket : sleeve
+        k.cyl(0, 0.794, 0, 0.068, 0.144, tint(cuff, 0.73), undefined, 0.94, 10)
+        k.cyl(0, 0.74, 0, 0.069, 0.025, varsitySleeves ? sleeve : tint(cuff, 1.27), undefined, 1, 10)
+        if (style.outfit === 9) k.ellipsoid(0, 0.796, 0.064, 0.016, 0.043, 0.009, brass)
       }
-      k.cyl(0, 0.898, 0, 0.059, 0.122, style.shirt, undefined, 0.926, 9)
+      if (!shortSleeves) k.cyl(0, 0.898, 0, 0.059, 0.122, varsitySleeves ? sleeve : style.shirt, undefined, 0.926, 9)
       if (outfitOnly) return
       k.cyl(0, 0.96, 0, 0.048, 0.172, style.skin, undefined, 0.92, 8)
       if (i === 1) k.cyl(0, 0.892, 0, 0.062, 0.077, 0x363038)

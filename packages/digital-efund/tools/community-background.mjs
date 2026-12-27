@@ -11,6 +11,8 @@ import plan from '../assets/venues/community.json'
 function batchGarden(scene) {
   const batches = new Map()
   scene.updateMatrixWorld(true)
+  const inverse = scene.matrixWorld.clone().invert()
+  const local = new T.Matrix4()
   scene.traverse((item) => {
     if (!item.isMesh || !item.material.colorWrite) return
     const { x, z } = new T.Vector3().setFromMatrixPosition(item.matrixWorld)
@@ -28,7 +30,7 @@ function batchGarden(scene) {
     batch.castShadow = first.castShadow
     batch.receiveShadow = first.receiveShadow
     items.forEach((item, i) => {
-      batch.setMatrixAt(i, item.matrixWorld)
+      batch.setMatrixAt(i, local.multiplyMatrices(inverse, item.matrixWorld))
       batch.setColorAt(i, item.material.color)
       item.removeFromParent()
     })
@@ -36,8 +38,43 @@ function batchGarden(scene) {
   }
 }
 
+// One screen-space coverage mask per lot, shared by the roof, glazing and
+// paving. The backdrop's soft filter resolves the mask without exposing the
+// insides of buildings or requiring a second pass over the neighbourhood.
+function fadeLot(lot) {
+  const coverage = { value: 1 }
+  const finishes = new Map()
+  lot.traverse((part) => {
+    if (!part.isMesh) return
+    part.castShadow = false
+    if (!finishes.has(part.material)) {
+      const finish = part.material.clone()
+      finish.onBeforeCompile = (shader) => {
+        shader.uniforms.lotCoverage = coverage
+        shader.fragmentShader =
+          'uniform float lotCoverage;\n' +
+          shader.fragmentShader.replace(
+            '#include <clipping_planes_fragment>',
+            `#include <clipping_planes_fragment>
+           if (lotCoverage < 1. && fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) >= lotCoverage) discard;`,
+          )
+      }
+      finishes.set(part.material, finish)
+    }
+    part.material = finishes.get(part.material)
+  })
+  return coverage
+}
+
 export function neighbourhood(surfaces, night) {
-  const { scene } = district(night, 1536)
+  const { scene, lots } = district(night, 1536)
+  // Keep each base separate from the static garden. The map's shadow-only
+  // blocks must not leave an imprint on the grass after a building recedes.
+  for (const lot of Object.values(lots)) {
+    lot.removeFromParent()
+    for (const part of [...lot.children]) if (part.material?.colorWrite === false) part.removeFromParent()
+    batchGarden(lot)
+  }
   batchGarden(scene)
   scene.background = new T.Color(night ? 0x29374a : 0xafcbb7)
   const buildings = {}
@@ -50,22 +87,25 @@ export function neighbourhood(surfaces, night) {
             theaterCanopy(k, night)
           })
         : facade(name, surfaces, night).model
-    // The park already casts stable proxy shadows for all four sites.
-    model.traverse((part) => {
-      part.castShadow = false
-    })
+    const lot = lots[name]
     const plot = new T.Group()
-    plot.position.set(site.x, 0.214, site.z)
-    plot.rotation.y = site.turn
+    plot.position.y = 0.214
     plot.scale.setScalar(site.scale)
     model.position.set(-(site.centerX ?? 0), 0.51, -site.center)
     plot.add(model)
-    scene.add(plot)
-    buildings[name] = model
+    lot.add(plot)
+    scene.add(lot)
+    lot.updateMatrixWorld(true)
+    const height = new T.Box3().setFromObject(model).max.y - 0.214
+    buildings[name] = { lot, model, height, coverage: fadeLot(lot) }
   }
   scene.updateMatrixWorld(true)
   scene.matrixWorldAutoUpdate = false
-  const shared = new Set(Object.values(surfaces).flat())
+  const sharedMaps = new Set(
+    Object.values(surfaces)
+      .flat()
+      .map((material) => material?.map),
+  )
   function dispose() {
     const assets = new Set()
     scene.traverse((item) => {
@@ -73,10 +113,8 @@ export function neighbourhood(surfaces, night) {
       if (item.isInstancedMesh) item.dispose()
       if (!item.isMesh) return
       assets.add(item.geometry)
-      if (!shared.has(item.material)) {
-        assets.add(item.material)
-        if (item.material.map) assets.add(item.material.map)
-      }
+      assets.add(item.material)
+      if (item.material.map && !sharedMaps.has(item.material.map)) assets.add(item.material.map)
     })
     for (const asset of assets) asset.dispose()
   }

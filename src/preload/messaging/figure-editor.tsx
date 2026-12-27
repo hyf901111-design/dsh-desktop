@@ -12,7 +12,7 @@ const haircuts = [
   '侧分短发', '中分短发', '利落短发', '蓬松卷发', '齐肩短发', '丸子头', '马尾', '披肩长发',
   '圆寸', '背头', '短碎发', '羊毛卷', '齐刘海波波头', '波浪长发', '双丸子头', '双辫', '偏分短发', '半扎发', '侧马尾', '短刺发',
 ]
-const clothes = ['西装', '正装', '针织衫', '休闲装', '连帽衫', '条纹衫']
+const clothes = ['西装', '正装', '针织衫', '休闲装', '连帽衫', '条纹衫', 'Polo 衫', '棒球服', '菱格背心', '短风衣']
 const faces = [
   ['face', '脸型', ['鹅蛋脸', '圆脸', '方脸', '心形脸', '长脸', '菱形脸']],
   ['eyes', '眼睛', ['自然', '圆眼', '细长', '笑眼', '杏眼', '豆豆眼']],
@@ -203,7 +203,7 @@ export function FigureEditor({ initial, dismiss, apply, saving, error, staged }:
   function models(key: 'hair' | 'outfit', names: string[]) {
     const hair = key === 'hair'
     return <ChoiceGroup key={key} type={key} title={hair ? '发型' : '服装'} selected={hair ? names[value.hair] : undefined}
-      columns={hair ? 5 : 3}>
+      columns={5}>
       {names.map((name, index) => <button key={name} type="button" aria-pressed={value[key] === index}
         aria-label={name} onClick={() => change({ [key]: index })}>
         <FigureImage view={key} person={{ ...person, appearance: { ...value, [key]: index } }} />

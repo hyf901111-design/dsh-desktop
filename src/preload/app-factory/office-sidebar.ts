@@ -34,7 +34,9 @@ export function enterOfficeSidebar(doc: Document, profile: string) {
   }
   function settled() {
     win.cancelAnimationFrame(pending)
-    pending = win.requestAnimationFrame(save)
+    // The shell can flush its final drag coordinate in the next frame.
+    // Read after that commit, even when the pointer ends outside the handle.
+    pending = win.requestAnimationFrame(() => { pending = win.requestAnimationFrame(save) })
   }
   function clicked(event: MouseEvent) {
     if (event.target instanceof win.Element && event.target.closest('[data-dsh-sidebar-root] .hHd-Xa_toggle'))
@@ -55,13 +57,13 @@ export function enterOfficeSidebar(doc: Document, profile: string) {
   }
   doc.addEventListener('click', clicked, true)
   doc.addEventListener('pointerdown', pressed, true)
-  doc.addEventListener('pointerup', released, true)
-  doc.addEventListener('pointercancel', released, true)
+  win.addEventListener('pointerup', released, true)
+  win.addEventListener('pointercancel', released, true)
   return () => {
     doc.removeEventListener('click', clicked, true)
     doc.removeEventListener('pointerdown', pressed, true)
-    doc.removeEventListener('pointerup', released, true)
-    doc.removeEventListener('pointercancel', released, true)
+    win.removeEventListener('pointerup', released, true)
+    win.removeEventListener('pointercancel', released, true)
     if (pending) {
       win.cancelAnimationFrame(pending)
       save()

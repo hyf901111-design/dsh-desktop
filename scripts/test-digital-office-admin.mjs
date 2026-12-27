@@ -1,6 +1,7 @@
 // Exercise both production handlers against one throwaway D1. Never use a
 // real credential, send messages, call a model or contact the live service.
 import assert from 'node:assert/strict'
+import { checkTalks } from './test-theater-talks.mjs'
 import {readFile, readdir} from 'node:fs/promises'
 import {build} from 'esbuild'
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare'
@@ -59,6 +60,8 @@ try {
   await run("INSERT INTO yigoutong_organizations VALUES('ef','易方达',1,1),('other','同业',1,1)")
   await run("INSERT INTO invites(hash,expires_at,max_uses) VALUES('fake',unixepoch()+3600,100)")
   const tokens = new Map()
+  const newLook = {v:1,gender:1,hair:13,hairColor:3,skin:3,face:1,eyes:2,brows:0,smile:1,glasses:2,
+    build:4,height:1,outfit:9,jacket:5,trousers:3,freckles:true,beard:false,earrings:true}
   for (let i=0;i<24;i++) {
     const id='u'+i, token=String(i+10).repeat(32)
     tokens.set(id,token)
@@ -68,6 +71,7 @@ try {
     await run('INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES(?,?,1)',i===23?'other':'ef',id)
     if (i!==21) await run("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)",id,
       JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20,
+        ...(i===1 && {appearance:newLook}),
         voice:i===1?'female-light':i===2?'bad-preset':'male-calm'}))
   }
   // Migrate a populated table, including the revision used to arbitrate
@@ -77,6 +81,8 @@ try {
   const old = await locations()
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',1,121)"))
   await apply('0043_digital_office_library.sql')
+  await apply('0044_digital_office_notices.sql')
+  await apply('0045_digital_office_talks.sql')
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
@@ -94,6 +100,60 @@ try {
     assert.equal(r.status,200)
     return r.json()
   }
+  // Publishing never touches a room, roster, inbox or a second organization.
+  const notices = '/api/digital-office/notices?organizationId=ef'
+  const elsewhere = '/api/digital-office/notices?organizationId=other'
+  const board = 'https://local.test/v1/messaging/digital-office/notices'
+  const publish = (patch = {}) => ({ action: 'publish', title: '开放日', body: '第一行\n第二行',
+    organizationId: 'ef', reason: '公告栏验证', operationId: crypto.randomUUID(), ...patch })
+  const viewBoard = async (id = 'u0', query = '', status = 200) => {
+    const response = await transport(id)(board + query, { method: 'GET' })
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    return response.json()
+  }
+  assert.equal((await mf.dispatchFetch(board)).status, 401)
+  assert.equal((await mf.dispatchFetch(board, { method: 'POST' })).status, 405)
+  await expect(call(notices, publish(), 'wrong'), 403)
+  await expect(call(notices, publish({ organizationId: 'other' })), 409)
+  await expect(call(notices, publish({ body: '  ' })), 400)
+  await expect(call(notices, publish({ title: 'a\nb' })), 400)
+  await expect(call(notices, publish({ body: '易'.repeat(4001) })), 400)
+  for (const query of ['?organizationId=other','?before=-1','?before=0','?before=1&before=2'])
+    await viewBoard('u0',query,400)
+  assert.deepEqual(await viewBoard(), {items:[], before:null})
+  const post = publish()
+  await expect(call(notices,post))
+  await expect(call(notices,post), 409)
+  const published = (await expect(call(notices))).items[0]
+  assert.equal(published.body,post.body)
+  assert.deepEqual((await viewBoard('u23')).items,[])
+  const change = { action:'edit', id:published.id, revision:1, body:'更新后的公告' }
+  await expect(call(elsewhere,publish({...change,organizationId:'other'})),409)
+  const edits = await Promise.all([call(notices,publish(change)),call(notices,publish(change))])
+  assert.deepEqual(edits.map(r=>r.status).sort(),[200,409])
+  assert.equal((await viewBoard()).items[0].body, change.body)
+  await expect(call(notices,publish({...change,action:'withdraw',revision:2})))
+  assert.equal((await viewBoard()).items.length,0)
+  assert.ok((await expect(call(notices))).items[0].withdrawnAt)
+  await expect(call(notices,publish({...change,action:'restore',revision:3})))
+  assert.equal((await viewBoard()).items.length,1)
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM admin_audit WHERE action LIKE '%-town-notice'").first()).count,4)
+  for(let n=0;n<10;n++) await expect(call(notices,publish({title:'第'+n+'期'})))
+  const firstPage = await viewBoard()
+  assert.equal(firstPage.items.length,8)
+  assert.ok(firstPage.items.every(item=>item.organization==='易方达' && !('revision' in item)))
+  await expect(call(notices,publish({title:'插入新一期',body:'文'.repeat(4000)})))
+  const nextPage = await viewBoard('u0','?before='+firstPage.before)
+  assert.equal(nextPage.before,null)
+  assert.deepEqual(nextPage.items.map(n=>n.title),['第1期','第0期','开放日'])
+  assert.equal((await expect(call(notices + '&page=2'))).items.length,2)
+  assert.equal((await viewBoard('u23')).items.length,0)
+  await expect(call(elsewhere,publish({organizationId:'other',title:'其他组织内容'})))
+  assert.equal((await viewBoard('u23')).items.length,1)
+  assert.equal((await viewBoard()).items[0].title,'插入新一期')
+  assert.deepEqual(await locations(),[])
+  console.log('小镇公告验证通过，登录及组织隔离、版本冲突、更新、撤下、恢复、分页和审计正常。')
   const initial = await expect(call())
   assert.equal(initial.revision,0)
   assert.equal(initial.organization.id,'ef')
@@ -108,6 +168,7 @@ try {
   const wire = await read('u0')
   assert.equal(wire.assistantVoice,true)
   assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u1').voice,'female-light')
+  assert.deepEqual(wire.contactAssistants.find(a=>a.ownerId==='u1').appearance,{...newLook,outfit:0})
   assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u2').voice,undefined)
   assert.ok(initial.members.every(m=>!('voice' in m)))
   assert.equal(wire.digitalOffice.seats.length,20)
@@ -207,6 +268,7 @@ try {
   const engine=new Office(link,await link.attach('u0'))
   const before=engine.snapshot()
   assert.deepEqual(before.agents.map(a=>a.voice),['male-calm','female-light',undefined])
+  assert.deepEqual(before.agents.find(a=>a.id==='u1').appearance,newLook)
   assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d32',3]])
   const plan=engine.draft({target:'*',text:'仅供本地验证',mode:'same',version:before.version}).plan
   assert.deepEqual(plan.parts.map(p=>p.agent.id),['u0','u1','u2'])
@@ -248,7 +310,7 @@ try {
   assert.deepEqual((await read('u0')).digitalOffice.seats,[{userId:'u0',floor:1,deskId:'director'}])
   await expect(save(office,5),400)
   assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
-  console.log('数字易方达管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
+  console.log('易方达小镇管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
   // Only an explicit venue request changes the roster. A dormant area,
   // unrelated message directory, or legacy office editor stays independent.
   const sceneRead = async (venue, id = 'u0', status = 200) => {
@@ -296,6 +358,7 @@ try {
   assert.deepEqual((await sceneRead('theater',viewers[1])).presence,{venue:'theater',revision:1,allowed:['theater']})
   assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed,['theater'])
   const cinema = await sceneRead('theater')
+  const theaterInbox = await checkTalks({mf,call,expect,tokens,area:cinema.id,db})
   assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),viewers)
   assert.ok(cinema.seats.some(s=>s.userId===viewers[0] && s.deskId==='cinema-5-8'))
   assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
@@ -339,6 +402,7 @@ try {
   await expect(save({...backup,id:created.id},8,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,[])
   assert.equal((await sceneRead('theater')).id,created.id)
+  assert.deepEqual(await theaterInbox(viewers[0]),[])
   await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   assert.equal((await sceneRead('theater')).name,'改名后')

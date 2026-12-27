@@ -2,6 +2,7 @@ import type { WebGLRenderer } from 'three'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
+import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
@@ -28,7 +29,7 @@ import libraryRoofDay from '../assets/venues/library-roof-light.webp'
 import libraryRoofNight from '../assets/venues/library-roof-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
-export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number }
+export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number; returning?: boolean }
 const buildings = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
@@ -142,7 +143,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     busy = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
-  let entering: { key: Venue; duration: number; began?: number } | undefined
+  let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
   let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
   let lit: HTMLElement | undefined
   let unit = 0,
@@ -153,6 +154,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   let limits = viewLimits(0, 0)
   let lastTheme: boolean | undefined
   let life: ReturnType<typeof streetLife> | undefined
+  const board = createTownBoard(map, near, reduced, signal, (t, point) => {
+    const scale = 1 + t * 1.72
+    const x = dx - t * (dx + unit * point.x * scale)
+    const y = dy - t * (dy + unit * point.y * scale)
+    map.style.transform = `translate3d(${x}px,${y}px,0)` + (t ? ` scale(${scale})` : '')
+  })
+  function readNotices() {
+    if (busy || drag || !dialog.open || board.active) return
+    highlight()
+    error.hidden = true
+    board.open()
+  }
+  board.button.onclick = (e) => { if (!e.detail) readNotices() }
 
   function updateTheme() {
     if (!dialog.open) return
@@ -186,7 +200,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     target.setAttribute('data-lit', '')
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
-    pin.textContent = person || venueNames[target.dataset.venue as Venue]
+    pin.textContent = target === board.button ? '公告栏' : person || venueNames[target.dataset.venue as Venue]
     pin.hidden = false
     const rect = target.getBoundingClientRect()
     const pad = 10 + pin.offsetWidth / 2
@@ -214,19 +228,25 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const scale = clamp(limits.fit * zoom, limits.min, limits.max)
     const ratio = unit ? scale / unit : 1
     draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
+    board.pose()
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
-  function close() {
-    life?.hide()
+  function finishJourney() {
     cards.get(selected)?.button.removeAttribute('data-opening')
     highlight()
-    drag = pending = entering = undefined
+    drag = pending = journey = undefined
     busy = false
     dialog.removeAttribute('data-dragging')
     dialog.removeAttribute('aria-busy')
     dialog.style.removeProperty('opacity')
     dialog.removeAttribute('data-entering')
+    dialog.removeAttribute('data-returning')
+  }
+  function close() {
+    board.reset()
+    life?.hide()
+    finishJourney()
     dialog.close()
     scene.inert = false
     document.documentElement.removeAttribute('data-arriving')
@@ -239,31 +259,40 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   // Match the rendered room to its exact on-map silhouette. Wait for its
   // first real frame before fading the surrounding landscape.
   function arrival(now: number): VenueArrival | undefined {
-    if (!entering) return
-    const t = entering.began === undefined ? 0 : Math.max(0, (now - entering.began) / entering.duration)
-    if (t >= 1 || reduced.matches) {
-      finishEntry()
+    if (!journey) return
+    const { key, began, duration, returning } = journey
+    const elapsed = began === undefined ? 0 : Math.max(0, (now - began) / duration)
+    if (elapsed >= 1 || reduced.matches || document.hidden) {
+      if (returning) {
+        finishJourney()
+        draw(dx, dy)
+      } else finishEntry()
       return
     }
-    const card = cards.get(entering.key)!
-    const { travel, opacity, progress } = arrivalTiming(entering.key, t)
+    // Use the same registered crop in both directions. The original pan and
+    // zoom are retained even when the user has orbited the room a full turn.
+    const t = returning ? 1 - elapsed : elapsed
+    const card = cards.get(key)!
+    const { travel, opacity, progress } = arrivalTiming(key, t)
     const scale = 1 + travel * 0.61
     // Keep the opening aligned with the live room as the map moves.
-    const crop = framing[entering.key].entry
+    const crop = framing[key].entry
     const ratio = card.box.width / crop.width
     const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
     const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
     dialog.style.opacity = String(opacity)
-    if (t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
+    if (!returning && t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
+    if (returning && opacity === 1) card.button.removeAttribute('data-opening')
     return {
       crop,
       rect: card.image.getBoundingClientRect(),
       progress,
+      returning,
     }
   }
   async function accept(key: Venue, resuming = false) {
-    if (busy || drag || !dialog.open || signal.aborted) return
+    if (busy || drag || board.active || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
     select(key)
@@ -278,7 +307,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       if (await commit(key, resuming)) {
         if (signal.aborted || !dialog.open) return
         if (reduced.matches || document.hidden) return finishEntry()
-        entering = { key, duration: resuming ? 700 : 1290 }
+        journey = { key, duration: resuming ? 1050 : 1290, returning: false }
         dialog.setAttribute('data-entering', '')
         return
       }
@@ -298,7 +327,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!dialog.open || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+      if (!dialog.open || board.active || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
       if (busy || drag) return
       const direction: Record<string, Venue> = {
@@ -317,7 +346,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         if (e.repeat) return
-        if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+        if (targetAt(e.target) === board.button) readNotices()
+        else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
         else void accept(selected)
       } else if (e.key === 'Escape' && back) {
         e.preventDefault()
@@ -328,18 +358,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker]') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
     const node = targetAt(e.target)
-    if (busy || drag || !node?.dataset.peer) return
+    if (busy || drag || (!node?.dataset.peer && node !== board.button)) return
     const rect = node.getBoundingClientRect()
     if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
-  map.addEventListener('focusout', e => { if (lit?.dataset.peer && lit === e.target) highlight() }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || lit === board.button) && lit === e.target) highlight() }, { signal })
   map.onclick = e => {
     if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
   }
@@ -376,7 +406,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (e.type !== 'pointerup' || moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) >= 5) return
     const target = targetAt(press.target)
     if (!target?.isConnected) return
-    if (target.dataset.peer) desktop?.openPeer?.(press)
+    if (target === board.button) readNotices()
+    else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }
   dialog.onpointerup = dialog.onpointercancel = dialog.onlostpointercapture = finish
@@ -432,6 +463,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       updateTheme()
       select(current)
       measure()
+      if (returning && !reduced.matches && !document.hidden && document.querySelector('#view[data-ready]')) {
+        busy = true
+        dialog.style.opacity = '0'
+        dialog.setAttribute('aria-busy', 'true')
+        dialog.setAttribute('data-returning', '')
+        cards.get(current)!.button.setAttribute('data-opening', '')
+        journey = { key: current, duration: 1190, returning: true }
+      }
       life?.show(current)
     },
     connect(onEnter: NonNullable<typeof commit>) {
@@ -445,7 +484,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     },
     arrival,
     presented() {
-      if (entering && entering.began === undefined) entering.began = performance.now()
+      if (journey && journey.began === undefined) journey.began = performance.now()
     },
     resume,
     close,

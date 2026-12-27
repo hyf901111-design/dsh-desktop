@@ -5,6 +5,7 @@ import type { Surfaces } from './surfaces'
 import { ivory, standbyScreen, theaterArt } from './theater-art'
 import { aisleEdge, audience, bowl, presentationStand, stage } from './theater-hall'
 import { foyer } from './theater-foyer'
+import { theaterMarquee } from './theater-marquee'
 import { envelope, glazing, plaza, soffit, windowView } from './theater-shell'
 import { lectern, levelAt, pavilion, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
 
@@ -119,6 +120,8 @@ export function buildTheater(surfaces: Surfaces) {
   const roof = layer('穹顶天窗与环形灯带', (k) => soffit(k, sky))
   roof.traverse((o) => (o.castShadow = false))
   layer('环廊、花槽座椅与接待处', (k) => foyer(k, art))
+  const marquee = theaterMarquee()
+  scene.add(marquee.mesh)
   const stand = layer('演讲台', (k) => presentationStand(k))
   // Keep the office minutes display attached to an invisible anchor; in the
   // cinema the discussion remains in chat and never replaces the feature.
@@ -176,6 +179,7 @@ export function buildTheater(surfaces: Surfaces) {
   const lights = houseLights(scene, surfaces, { curtain, sky, outline, outside })
   let showing = false
   const cinema = {
+    marquee,
     standby: standby.image as HTMLCanvasElement,
     project(texture?: T.Texture, ratio = 16 / 9) {
       showing = !!texture

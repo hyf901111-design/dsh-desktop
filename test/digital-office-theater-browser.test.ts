@@ -36,6 +36,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
   })
   const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
   const f = officeFixture([], undefined, undefined, true)
+  const send = f.account.messagingRequest.bind(f.account)
+  f.account.messagingRequest = async (path, init) => {
+    if (path !== '/digital-office/notices') return send(path, init)
+    return Response.json({ items: [{
+      id: 8, title: '午间放映', body: '今天在方达剧院见。', organization: '演练', publishedAt: 1800000000, updatedAt: 1800000000,
+    }], before: null })
+  }
   const browser = await pw.chromium.launch({
     executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args: ['--enable-unsafe-swiftshader'],
@@ -103,17 +110,26 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
     const current = (title: string) =>
       expect.poll(() => tab.locator('[data-digital-office="scene"]').getAttribute('title'), { timeout: 6000 })
-        .toBe('数字易方达 · ' + (title === '数字易方达' ? '选择场景' : title))
+        .toBe('易方达小镇 · ' + (title === '易方达小镇' ? '选择场景' : title))
     await home.waitFor()
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
-    await current('数字易方达')
+    await current('易方达小镇')
     expect(await chosen()).toBe('office')
-    expect(await home.locator('button').count()).toBe(4)
+    expect(await home.locator('button[data-venue]').count()).toBe(4)
+    expect(await home.getByRole('button', { name: '公告栏' }).count()).toBe(1)
     expect(await home.locator('#venue-pin').isVisible()).toBe(false)
     await home.locator('#community-map img').evaluateAll(async (images: HTMLImageElement[]) =>
       Promise.all(images.map((img) => img.decode())))
     expect(await back.isVisible()).toBe(false)
     await shots('home')
+    await home.getByRole('button', { name: '公告栏' }).click()
+    const notices = scene.getByRole('dialog', { name: '小镇公告栏' })
+    await notices.getByText('午间放映', { exact: true }).waitFor()
+    await shots('board')
+    await notices.getByRole('button', { name: '返回小镇' }).click()
+    await notices.waitFor({state:'hidden'})
+    expect(await chosen()).toBe('office')
+    expect(f.delivered).toEqual([])
     await checkBuilding('数字富凯')
     await checkBuilding('餐厅')
     await checkBuilding('图书馆')
@@ -175,7 +191,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const draft = scene.locator('#message')
     await draft.fill('离线验片草稿')
     await back.click()
-    await current('数字易方达')
+    await current('易方达小镇')
     const box = await home.boundingBox()
     // Camera movement stays in the map, without changing drafts or focus.
     const ground = home.locator('#community-map')
@@ -231,13 +247,29 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await level.innerText()).toContain('1F')
     expect(await scene.locator('#speaker-avatar svg').getAttribute('data-figure')).toBe(face)
     await marker.waitFor({ state: 'hidden' })
+    expect(await scene.getByRole('button', { name: '入座', exact: true }).innerText()).toBe('入座')
+    // The composer always belongs to the account, even while viewing
+    // someone else's floor. Follow returns to that owner's floor only.
+    const follow = scene.getByRole('button', { name: '跟随我的分身' })
+    await follow.click()
+    await marker.waitFor()
+    expect(await level.innerText()).toContain('3F')
+    expect(await follow.getAttribute('aria-pressed')).toBe('true')
+    await expect.poll(async () => marker.evaluate((el: HTMLElement) => {
+      const rect = el.getBoundingClientRect()
+      return Math.abs((rect.left + rect.width / 2) / el.ownerDocument.defaultView!.innerWidth - .5)
+    })).toBeLessThan(.06)
+    await shots('owner-follow')
     await scene.locator('#chairs').click()
     await marker.waitFor()
     expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
     expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
+    expect(await follow.getAttribute('aria-pressed')).toBe('true')
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
+    expect(await scene.locator('#speaker-avatar').getAttribute('aria-pressed')).toBe('false')
+    expect(await draft.inputValue()).toBe('只在剧院保留的草稿')
     expect(await marker.isVisible()).toBe(false)
     expect(await scene.locator('#dock').isVisible()).toBe(false)
     // Compare the projected mark against the client sidebar asset, including
@@ -366,11 +398,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view:focus').waitFor()
     await seek.click({ position: { x: 5, y: 5 } })
     await scene.locator('#view:focus').waitFor()
-    await scene.locator('#speaker-seat').click()
+    const previewSeat = scene.getByRole('button', { name: '入座预览' })
+    expect(await previewSeat.innerText()).toBe('入座')
+    await previewSeat.click()
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor()
     expect(await booth.isVisible()).toBe(false)
     await back.click()
-    await current('数字易方达')
+    await current('易方达小镇')
     expect(await chosen()).toBe('theater')
     expect(await scene.locator('#cinema[data-playing]').count()).toBe(0)
     await home.locator('button[data-venue=library]').focus()
@@ -454,7 +488,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await go('数字富凯', 'office')
     await expect.poll(()=>draft.inputValue()).toBe('离线验片草稿')
     await back.click()
-    await current('数字易方达')
+    await current('易方达小镇')
     await tab.keyboard.press('ArrowRight')
     expect(await chosen()).toBe('theater')
     // There is no second way to enter a room from the chat log.

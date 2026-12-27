@@ -750,7 +750,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await panel.getByRole('button',{name:'保卫特洛伊',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(troyAppId)
     await selectApps()
-    await panel.getByRole('button',{name:'数字易方达',exact:true}).click()
+    await panel.getByRole('button',{name:'易方达小镇',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(digitalEfundAppId)
     await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])

@@ -35,7 +35,7 @@ const item=(id,title,group,kind)=>({id,title,group,kind,updatedAt:Date.now()})
 const sessions=[
   item('first','周一例会','笔记','notes'),item('second','展映安排','表格','spreadsheet'),
   item('third','映后交流','对话','conversation'),item('pending','准备中的会话','演示','presentation'),
-  item('project','剧院使用说明','工作台','research'),item('digital','放映讨论','数字易方达','digital-office')
+  item('project','剧院使用说明','工作台','research'),item('digital','放映讨论','易方达小镇','digital-office')
 ]
 const files=[item(file.id,file.label,'PDF','knowledge'),item('invalid','损坏图片.png','图片','knowledge')]
 if (window.filmSource) files.push(item('film','剧院测试片.mp4','视频','knowledge'))

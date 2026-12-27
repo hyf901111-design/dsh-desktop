@@ -20,6 +20,7 @@ type Options = {
   memoryPages?: true
   nativeSkills?: string[]
   appearance?: true
+  outfitCount?: number
   voice?: true
   cloud: MessagingCloud
   signal: AbortSignal
@@ -213,13 +214,19 @@ async function syncProfile(options: Options, id: string, item: AssistantSyncMeta
   }
   if (!desired) return true
   const desiredHashes = profileHashes(desired)
+  // A client may update before its service. Preserve the server's last known
+  // look and sync unrelated fields now. The next capable directory makes
+  // this field dirty again even if no other setting changed.
+  const localOutfit = desired.appearance && desired.appearance.outfit >= (options.outfitCount ?? 6)
+  if (localOutfit) desiredHashes.appearance = currentHashes?.appearance ?? hash(undefined)
   if (hash(local) !== hash(desired)) {
     store.restoreAthenaProfile(id, desired, supported)
     options.changed()
   }
   if (hash(currentHashes) !== hash(desiredHashes)) {
     // Absence means an older client. An explicit empty list revokes cloud skills.
-    const value = nativeSkills ? { ...desired, ...skillsForCatalog(desired, nativeSkills) } : desired
+    const value = nativeSkills ? { ...desired, ...skillsForCatalog(desired, nativeSkills) } : { ...desired }
+    if (localOutfit) delete value.appearance
     revision = await cloud.assistantSyncWrite('profile', id, revision, value, signal)
     options.current()
   }

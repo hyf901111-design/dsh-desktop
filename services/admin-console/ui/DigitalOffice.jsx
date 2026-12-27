@@ -6,6 +6,8 @@ import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
 import {LibraryPlan} from './LibraryPlan'
+import {TownNotices} from './TownNotices'
+import {TheaterTalks} from './TheaterTalks'
 import './office.css'
 
 const path = '/api/digital-office'
@@ -240,14 +242,16 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
     onToast(dialog === 'activate' ? '已切换当前办公区' : (office ? '办公区' : venuePlans[venue].name) + '配置已保存')
     refresh()
   }
-  if (!data) return <><Header title="数字易方达" description="配置办公区、智能体工位和显示范围。"/><Feedback {...resource}/></>
+  if (!data) return <><Header title="易方达小镇" description="配置办公区、智能体工位和显示范围。"/><Feedback {...resource}/></>
   if (!area) return <Feedback loading={!resource.error} error={resource.error}/>
   const total = arrange(area, data.members, parent).length
   const close = () => setDialog('')
   return <div className="office-page">
-    <Header title="数字易方达" description={data.organization.name + ' · ' + (office
+    <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
       ? '数字富凯仅显示易方达成员。分身前往其他场景时保留原工位。'
       : '按名单预留座位，分身只在成员本人选择的场景出现。')}>
+      <Button onClick={() => setDialog('notices')}>公告栏</Button>
+      {venue === 'theater' && <Button onClick={() => setDialog('talks')}>剧院排期</Button>}
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}
       {office && !active && !draft && <Button onClick={() => setDialog('activate')} disabled={resource.loading}>设为当前办公区</Button>}
       <Button className="primary" disabled={!draft || stale || resource.loading} onClick={() => setDialog('save')}>保存配置</Button>
@@ -275,6 +279,9 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
         !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '当前使用自动排座'}</small>
     </div>
     <Editor key={data.organization.id + '/' + venue + '/' + (area.id ?? 'new')} {...{data,area,edit,onToast,venue,parent}}/>
+    {dialog === 'notices' && <TownNotices key={data.organization.id} organization={data.organization} onClose={close} onToast={onToast}/>}
+    {dialog === 'talks' && <TheaterTalks key={data.organization.id + '/' + area.id} organization={data.organization}
+      area={area} active={active} onClose={close} onToast={onToast}/>}
     {(dialog === 'new' || dialog === 'rename') && <AreaName area={dialog === 'rename' ? area : null} areas={data.areas}
       close={close} submit={name => {edit(dialog === 'new' ? emptyArea(null,name) : {...area,name});close()}}/>}
     {(dialog === 'save' || dialog === 'activate') && <Confirm action={{

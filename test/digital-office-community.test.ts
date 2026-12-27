@@ -97,3 +97,32 @@ it('uses the actual theatre for the map cutaway and the first frame after entry'
   expect(entry).toEqual(frame)
   expect(frame.width).toBeGreaterThan(2 * pavilion.eave)
 })
+
+it('reads notices only through the current account and drops an in-flight result after an account change', async () => {
+  const f = officeFixture()
+  const calls: string[] = []
+  const notice = { id: 3, title: '读书会', body: '下周见', organization: '同事', publishedAt: 1689093000, updatedAt: 1689093200 }
+  f.account.messagingRequest = async (path, init) => {
+    calls.push(path)
+    expect(init).toEqual({ method: 'GET', cache: 'no-store' })
+    return Response.json({ items: [{ ...notice, organizationId: 'hidden', revision: 8 }], before: 3, admin: true })
+  }
+  try {
+    for (const before of ['5&org=other', 0, -1, 42.3, null, Number.MAX_SAFE_INTEGER + 1])
+      expect((await f.request({ action: 'notices', before })).status).toBe(400)
+    expect(await f.request({ action: 'notices', before: 12, organizationId: 'other', actionType: 'publish' })).toEqual({
+      status: 200, body: { items: [notice], before: 3 },
+    })
+    expect((await f.request({ action: 'notices', before: 3 })).status).toBe(502)
+    const pending = f.request({ action: 'notices' })
+    f.switch()
+    expect((await pending).status).toBe(401)
+    f.account.authenticated = false
+    expect((await f.request({ action: 'notices' })).status).toBe(401)
+    expect(calls).toEqual(['/digital-office/notices?before=12', '/digital-office/notices?before=3', '/digital-office/notices'])
+    expect(f.history).toHaveLength(0)
+    expect(f.hosted).toHaveLength(0)
+  } finally {
+    f.service.dispose()
+  }
+})

@@ -3,6 +3,7 @@ import { neighbourhood } from '../tools/community-background.mjs'
 import framing from '../assets/venues/framing.json'
 import { easing } from './camera'
 import { plan } from './community'
+import { pavilion } from './theater-plan'
 import type { Surfaces } from './surfaces'
 import type { Venue } from './venue-switch'
 import type { OfficeCamera } from './visit'
@@ -36,6 +37,29 @@ export function parkLens(source: OfficeCamera, venue: Venue, anchor: T.Matrix4, 
   }
   camera.updateMatrixWorld()
   return camera
+}
+
+// Project the two footprints onto the horizontal and vertical camera axes.
+// A foreground roof must clear the near edge of the open room, including a
+// small gutter for its shadow. Behind the room, natural occlusion is correct.
+function span(key: Venue, yaw: number) {
+  const { turn, scale } = plan.sites[key]
+  if (key === 'theater') return pavilion.eave * scale + 0.6
+  return (10.9 * scale + 0.68) * (Math.abs(Math.cos(yaw - turn)) + Math.abs(Math.sin(yaw - turn)))
+}
+
+export function neighbourVisibility(venue: Venue, key: Venue, eye: T.Camera, height: number, progress = 1) {
+  const m = eye.matrixWorld.elements
+  const yaw = Math.atan2(m[8], m[10])
+  const x = plan.sites[key].x - plan.sites[venue].x
+  const z = plan.sites[key].z - plan.sites[venue].z
+  const near = x * Math.sin(yaw) + z * Math.cos(yaw)
+  if (near <= 0) return 1
+  const extent = span(venue, yaw) + span(key, yaw)
+  const across = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) - extent
+  const below = (near - extent) * m[9] - height * Math.hypot(m[8], m[10])
+  const clear = T.MathUtils.smoothstep(Math.max(across, below), 0.45, 4.0)
+  return 1 - (1 - clear) * T.MathUtils.smoothstep(near, 0, 4) * easing(progress)
 }
 
 // Only rebuild the low-resolution backdrop when its lens, site or lighting
@@ -72,8 +96,13 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
         !pose.equals(camera.matrixWorld) ||
         !lens.equals(camera.projectionMatrix)
       ) {
-        for (const [key, house] of Object.entries(park.buildings)) house.visible = key !== venue
-        const eye = parkLens(camera, venue, park.buildings[venue].matrixWorld, progress)
+        const eye = parkLens(camera, venue, park.buildings[venue].model.matrixWorld, progress)
+        for (const key of Object.keys(park.buildings) as Venue[]) {
+          const { lot, model, height, coverage } = park.buildings[key]
+          model.visible = key !== venue
+          coverage.value = key === venue ? 1 : neighbourVisibility(venue, key, eye, height, progress)
+          lot.visible = coverage.value > 0
+        }
         target.setSize(w, h)
         gl.setRenderTarget(target)
         gl.shadowMap.needsUpdate = shadows

@@ -31,8 +31,14 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       }))
       window.requests=[]
       window.digitalOffice={
-        request:async ({action})=>{
+        request:async ({action,before})=>{
           requests.push(action)
+          if (action==='notices'){
+            const notice={id:9,title:'小镇晚会',body:'<img src=x> 欢迎参加',organization:'演练',publishedAt:1800000000,updatedAt:1800000000}
+            return {status:200,body:before===9
+              ?{items:[{...notice,id:8,title:'共读书房',body:'旧公告正文'}],before:null}
+              :{items:[notice],before:9}}
+          }
           return {status:200,body:{venue:'office',agents,me:'成员0',organization:'演练',version:'a',jobs:[],changed:1}}
         },
         showPane(){}
@@ -93,12 +99,34 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     }
     await checkLayers()
     await map.locator('[data-walker] canvas').first().waitFor()
+    const board = map.getByRole('button', { name: '公告栏' })
+    const reader = tab.locator('#town-reader[open][data-ready]')
+    const transform = () => map.evaluate((el: HTMLElement) => el.style.transform)
+    const camera = await transform()
+    expect(await tab.evaluate(() => (window as any).requests)).not.toContain('notices')
+    await board.hover()
+    expect(await home.locator('#venue-pin').innerText()).toBe('公告栏')
+    await board.click()
+    await reader.getByText('小镇晚会', { exact: true }).waitFor()
+    expect(await transform()).not.toEqual(camera)
+    expect(await reader.locator('.town-body').textContent()).toBe('<img src=x> 欢迎参加')
+    expect(await reader.locator('img').count()).toBe(0)
+    await reader.getByRole('button', { name: '往期公告' }).click()
+    await reader.getByRole('button', { name: '下一页' }).click()
+    await reader.getByText('共读书房', { exact: true }).click()
+    expect(await reader.locator('article').innerText()).toContain('旧公告正文')
+    await tab.keyboard.press('Escape')
+    await tab.locator('#town-reader').waitFor({ state: 'hidden' })
+    expect(await transform()).toBe(camera)
+    expect(await tab.evaluate(() => (window as any).requests.filter((a: string) => a === 'notices'))).toHaveLength(2)
+    await tab.mouse.move(10, 10)
     const names = await map
       .locator('[data-walker]')
       .evaluateAll((els: HTMLElement[]) => els.map((e) => e.dataset.walker))
     expect(new Set(names).size).toBe(6)
     expect(names.every((name: string) => /^成员\d+的数字分身$/.test(name))).toBe(true)
-    expect(await opacity()).toBe('1')
+    // Restoring focus after a native dialog may briefly illuminate a roof.
+    await expect.poll(opacity).toBe('1')
     await roof.evaluate((el: HTMLElement) => {
       el.addEventListener('transitionrun', (event: TransitionEvent) => {
         if (event.propertyName === 'opacity') el.dataset.fade = 'true'

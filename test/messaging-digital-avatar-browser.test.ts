@@ -279,8 +279,26 @@ it('edits the primary office model in four steps, saves the portable look and ke
     await button('针织衫').click()
     await pick('上装颜色', '松石').click()
     await pick('下装颜色', '米白').click()
+    for (const swatch of [pick('下装颜色', '藏蓝'), pick('上装颜色', '松石')]) {
+      await swatch.hover()
+      await page.waitForTimeout(230)
+      const shell = await swatch.evaluate((el: HTMLElement) => {
+        const style = getComputedStyle(el)
+        return [style.backgroundColor, style.boxShadow, style.outlineStyle, getComputedStyle(el.querySelector('span')!).borderRadius]
+      })
+      expect(shell).toEqual(['rgba(0, 0, 0, 0)', 'none', 'none', '50%'])
+    }
+    await pick('下装颜色', '藏蓝').hover()
+    await shot('swatch-hover')
     await shot('clothes')
-    expect(await tiles('outfit').locator('[data-render=model]').count()).toBe(6)
+    expect(await tiles('outfit').locator('[data-render=model]').count()).toBe(10)
+    const looks = ['Polo 衫', '棒球服', '菱格背心', '短风衣']
+    for (const [i, name] of looks.entries()) {
+      await button(name).click()
+      expect(await button(name).getAttribute('aria-pressed')).toBe('true')
+      await shot('look-' + i)
+    }
+    await button('针织衫').click()
     await button('还原').click()
     await button('撤销').click()
     expect(await pick('上装颜色','松石').getAttribute('aria-pressed')).toBe('true')

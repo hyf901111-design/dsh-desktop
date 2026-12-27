@@ -59,7 +59,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief' | 'twin'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'receivedAnnouncement' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief' | 'twin'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -88,6 +88,56 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('keeps theater announcements private across restart, changed times and delayed receipts', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId, unreadChanged = vi.fn()
+    let talks = [{ id: 28, title: '研究交流', speaker: '主讲人', kind: 'reserve', organization: '组织',
+      revision: 1, startsAt: 1800000000, endsAt: 1800003600, updatedAt: 1790000000, unread: true }]
+    let release: (() => void) | undefined
+    const requests: unknown[] = []
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') {
+        expect(new Headers(init.headers).get('x-ework-talk-inbox')).toBe('1')
+        return Response.json({ ...directory(identity.accountId), talks: identity.accountId === accountId ? talks : [] })
+      }
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/digital-office/talks/read') {
+        requests.push(jsonRequest(init))
+        if (requests.length === 1) await new Promise<void>(resolve => { release = resolve })
+        return Response.json({ ok: true })
+      }
+      throw Error('unexpected chat route ' + route)
+    }
+    const client = setup(root, identity, transport, { unreadChanged })
+    const first = await client.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(first).toMatchObject({ talks, unread: 1, conversations: [] })
+    expect(first.directory).not.toHaveProperty('talks')
+    expect(unreadChanged).toHaveBeenLastCalledWith(1)
+    client.stop()
+    const receivedAnnouncement = vi.fn()
+    const reopened = setup(root, identity, transport, { unreadChanged, receivedAnnouncement, foreground: () => false })
+    await expect(reopened.request({ action: 'snapshot' })).resolves.toMatchObject({ talks, unread: 1 })
+    await reopened.request({ action: 'refresh' })
+    expect(receivedAnnouncement).not.toHaveBeenCalled()
+    const read = (revision: number) => reopened.request({ action: 'read-talks', accountId, items: [{ id: 28, revision }] })
+    const old = read(1)
+    await vi.waitFor(() => expect(release).toBeDefined())
+    talks = [{ ...talks[0]!, kind: 'edit', revision: 2, startsAt: 1800000600, updatedAt: Math.floor(Date.now() / 1000) }]
+    await reopened.request({ action: 'refresh' })
+    await reopened.request({ action: 'refresh' })
+    expect(receivedAnnouncement).toHaveBeenCalledExactlyOnceWith(accountId, talks[0])
+    release!()
+    await expect(old).resolves.toMatchObject({ talks, unread: 1 })
+    await expect(read(1)).resolves.toMatchObject({ talks, unread: 1 })
+    await expect(read(2)).resolves.toMatchObject({ talks: [{ revision: 2, unread: false }], unread: 0 })
+    expect(unreadChanged).toHaveBeenLastCalledWith(0)
+    expect(requests).toEqual([1, 2].map(revision => ({ items: [{ id: 28, revision }] })))
+    talks = []
+    await expect(reopened.request({ action: 'refresh' })).resolves.not.toHaveProperty('talks')
+    identity.switchTo('account-b')
+    await expect(read(2)).rejects.toThrow('账号')
+    await expect(reopened.request({ action: 'snapshot' })).resolves.not.toHaveProperty('talks')
+  })
+
   it('scopes chat search and contact opens to the account that requested the results', async () => {
     const identity = account(), root = makeRoot(), accountId = identity.accountId
     const initial = new MessagingStore(root, accountId)

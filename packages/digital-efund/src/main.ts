@@ -135,6 +135,27 @@ async function start() {
     venue,
   )
   let theater: ReturnType<typeof mountTheater> | undefined
+  const portrait = document.getElementById('speaker-avatar') as HTMLButtonElement
+  const reflectFollow = () => {
+    const pressed = String(tour.following)
+    if (portrait.getAttribute('aria-pressed') === pressed) return
+    portrait.setAttribute('aria-pressed', pressed)
+    portrait.title = tour.following ? '退出跟随，恢复原视角' : '镜头跟随我的分身'
+  }
+  portrait.addEventListener('pointerdown', event => {
+    if (document.activeElement?.id === 'message') event.preventDefault()
+  }, { signal })
+  portrait.addEventListener('click', () => {
+    if (home.visible || switching) return
+    if (tour.following) tour.endFollow()
+    else {
+      if (room.isOpen) room.close()
+      if (chat.showOwner()) return
+      const owner = staff.ownerAnchor
+      if (owner) tour.follow(owner)
+    }
+    reflectFollow()
+  }, { signal })
   const setupTheater = () => {
     if (!world.cinema) return
     theater ??= mountTheater(
@@ -326,7 +347,11 @@ async function start() {
     last = now
     redraw = false
     if (world.cinema) theater?.step()
-    const view = tour.update(now, arrival)
+    // The camera and the rendered rigs must sample the same step, even on
+    // a slow machine, or every stride introduces an extra frame of delay.
+    staff.advance(steps)
+    const view = tour.update(now, arrival, tour.following ? staff.ownerAnchor : undefined)
+    reflectFollow()
     const projection = tour.travelling ? 'moving' : view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
@@ -341,7 +366,7 @@ async function start() {
     }
     world.update?.(elapsed, tour.speaking)
     const walls = projection + '|' + world.cutaway(view)
-    const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
+    const progress = staff.update(elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
     // Keep live assignments moving while browsing, but don't redraw a
     // hidden WebGL viewport or run an idle lobby at the full frame rate.
@@ -437,6 +462,7 @@ async function start() {
   }
   function openHome() {
     if (home.visible || switching) return
+    tour.endFollow(false)
     readAtDesk(false)
     if (world.cinema) theater?.suspend()
     if (room.isOpen) room.close()
@@ -447,6 +473,7 @@ async function start() {
     // Release the room before the map can request its read-only figures.
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
     home.show(venue, true)
+    request()
   }
   const menu = desktop ? undefined : mountVenueHome(document, document.body, openHome, true)
   window.addEventListener('odyssey:venue-home', openHome, { signal })

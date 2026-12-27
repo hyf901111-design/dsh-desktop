@@ -282,13 +282,36 @@ noscript {
   outline-color: var(--compose-fg);
 }
 #speaker-avatar {
+  position: relative;
   width: 30px;
   height: 30px;
   display: grid;
   place-items: center;
   margin-inline-start: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
   user-select: none;
-  pointer-events: none;
+}
+#speaker-avatar svg { pointer-events: none; }
+#speaker-avatar::before { content: ''; position: absolute; inset: -5px; }
+/* The same faceted green diamond as the owner marker, without a portrait rim. */
+#speaker-avatar[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 9px;
+  height: 13px;
+  clip-path: polygon(50% 0, 100% 33%, 50% 100%, 0 33%);
+  background: conic-gradient(from 0deg at 50% 33%, #b5ffcd 90deg, #069965 90deg 180deg, #2ed887 180deg 270deg, #63f5a5 270deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #speaker-avatar svg { transition: transform 140ms ease; }
+  #speaker-avatar:hover svg { transform: translateY(-1px) scale(1.05); }
+  #speaker-avatar:active svg { transform: scale(.96); }
 }
 #speaker-avatar:empty { display: none; }
 #composer:has(#speaker-avatar:empty) #message { grid-column: 1 / 3; }

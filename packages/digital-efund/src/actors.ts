@@ -155,9 +155,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       floors.visible.enterTheater(index, people[index]?.id)
     }
   }
-  function update(dt: number, time: number, yaw: number, eye?: { x: number; z: number }) {
+  function update(time: number, yaw: number, eye?: { x: number; z: number }) {
     signal.count = 0
-    floors.advance(dt)
     const life = floors.visible
     const onStage = stage?.plan === theaterPlan ? life.workers.find(w => w.place === presenter && !w.journey) : undefined
     const speaker = voiceIndex >= 0 ? life.workers[voiceIndex] : life.speaker()
@@ -258,7 +257,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       const ground = stage?.plan === theaterPlan ? floorHeight(p.x, p.z) : 0
       const h = figures[i].style.height
       const hip = T.MathUtils.lerp(.773 * h, p.place.seat + .093, p.seat)
-      return {x: p.x, y: ground + hip + .766 * h, z: p.z}
+      return {id: figures[i].person.id, x: p.x, y: ground + hip + .766 * h, z: p.z}
     },
     seatEyeHeight(place: { seat: number }) {
       const me = floors.visible.viewer
@@ -267,6 +266,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       return style && place.seat + 0.093 + 0.766 * style.height + 0.012
     },
     relocate,
+    advance(dt: number) { floors.advance(dt) },
     update,
     pick,
     remove,

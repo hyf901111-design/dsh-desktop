@@ -1,4 +1,5 @@
 import type { AssistantSkill, AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { TalkAnnouncement, TalkReceipt } from './theater-talks'
 import type { AssistantBrief, AssistantPlan, AssistantPlanDraft } from './assistant-plan'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
@@ -63,6 +64,7 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantAppearance?: true
+  assistantOutfitCount?: number
   assistantVoice?: true
   assistantMemoryPages?: true
   assistantCloudSkills?: true
@@ -183,6 +185,7 @@ export type MessagingConversation = {
   lastMessage?: MessagingMessage
 }
 export type MessagingSnapshot = {
+  talks?: TalkAnnouncement[]
   status: 'signed-out' | 'connecting' | 'online' | 'offline' | 'organization-required'
   accountId: string | null
   directory: MessagingDirectory | null
@@ -214,7 +217,7 @@ export type MessagingThread = {
 }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
-export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export type MessagingNotificationTarget = { accountId: string; conversationId: string; talkId?: number }
 export type MessagingSearchCursor = { createdAt: number; id: string }
 export type MessagingSearchHit = {
   accountId: string
@@ -283,6 +286,7 @@ export type MessagingRequests = {
   'set-reaction': [{ accountId: string; conversationId: string; messageId: string; emoji: string; active: boolean }, { reactions: MessagingReaction[]; recent: string[] }]
   'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
+  'read-talks': [{ accountId: string; items: TalkReceipt[] }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   'view-group-result': [{ accountId: string; messageId: string }, MessagingMessage | null]

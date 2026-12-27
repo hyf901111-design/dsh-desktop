@@ -165,7 +165,8 @@ export async function models(venue) {
   for (const theme of ['light', 'dark']) {
     light(new Date(2026, 0, 1, 12), false, theme)
     world.update?.(1)
-    staff.update(0, 0, entry.yaw)
+    staff.advance(0)
+    staff.update(0, entry.yaw)
     aim(entry)
     const inside = world.cinema ? null : render(room).data
     aim(lens)
