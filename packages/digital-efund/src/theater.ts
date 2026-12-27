@@ -113,6 +113,7 @@ export function buildTheater(shared: Surfaces) {
   const outside = windowView()
   scene.add(outside.vista)
   const eaveMetal = surfaces.metal.clone()
+  eaveMetal.userData.roofEdge = true
   const shell = layer('悬挑薄檐、玻璃门厅与木饰面', (k) => envelope(k, art, curtain, eaveMetal))
   // Section the near wall only where it would obscure the seats. Each
   // material belongs to this layer, so the cut never clips people or film.

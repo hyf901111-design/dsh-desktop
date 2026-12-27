@@ -53,6 +53,7 @@ export async function models(venue) {
   // bays. The roof must remain entirely inside the base alpha silhouette.
   const body = new T.MeshBasicMaterial({ color: 0x000000, side: world.cinema ? T.DoubleSide : T.FrontSide })
   const lid = new T.MeshBasicMaterial({ color: 0xff0000 })
+  const edge = new T.MeshBasicMaterial({ color: 0x00ff00, side: T.DoubleSide })
   function matte({ scene, roof }, width, height) {
     const previous = scene.background
     scene.background = null
@@ -60,7 +61,7 @@ export async function models(venue) {
     scene.traverseVisible((mesh) => {
       if (!mesh.isMesh) return
       materials.set(mesh, mesh.material)
-      mesh.material = mesh.parent === roof ? lid : body
+      mesh.material = mesh.parent === roof ? lid : mesh.material.userData.roofEdge ? edge : body
     })
     mask.setSize(width, height)
     gl.setRenderTarget(mask)
@@ -152,6 +153,12 @@ export async function models(venue) {
         for (let x = 0; x < width; x++) {
           const i = (row * width + x) * 4
           const m = offset + x * 4
+          // The shared film pass tints deep shadows blue. Neutralise just the
+          // metal roof and exposed edge, leaving the auditorium lighting intact.
+          if (world.cinema && theme === 'dark' && (closed ? cover[m] : base[m + 1])) {
+            const gray = .2126 * rgba[i] + .7152 * rgba[i + 1] + .0722 * rgba[i + 2]
+            rgba[i] = rgba[i + 1] = rgba[i + 2] = gray
+          }
           if (closed) {
             if (cover[m] && base[m + 3] !== 255)
               throw Error(venue + ' roof extends beyond the facade at ' + x + ',' + row)
@@ -168,6 +175,7 @@ export async function models(venue) {
     room.remove(building.shell)
   }
   body.dispose()
+  edge.dispose()
   lid.dispose()
   mask.dispose()
   live.dispose()

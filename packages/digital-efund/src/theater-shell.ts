@@ -171,7 +171,8 @@ function exit(k: Kit, art: TheaterArt) {
 // The exposed top of the eave sees the sky, not the auditorium lights.
 // Broaden its reflection at night so revealing the seats doesn't flash white.
 export function tintEave(material: T.MeshStandardMaterial, night: number) {
-  material.color.setRGB(1 - .76 * night, 1 - .71 * night, 1 - .62 * night)
+  // Balance the cold skylight on exposed aluminium while keeping the soffit warm.
+  material.color.setRGB(1 - .63 * night, 1 - .735 * night, 1 - .828 * night)
   material.roughness = .31 + .15 * night
   return material
 }

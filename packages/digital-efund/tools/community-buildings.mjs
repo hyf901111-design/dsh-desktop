@@ -465,14 +465,14 @@ export function theaterCanopy(k, night) {
     const sky = ctx.createLinearGradient(.1 * w, 0, .9 * w, w)
     // At night the roof reflects only the dim sky. Keep the brightest
     // part of the building down in the illuminated glass lobby.
-    sky.addColorStop(0, night ? '#25344a' : '#aab8c4')
-    sky.addColorStop(.46, night ? '#394e69' : '#e1e5e7')
-    sky.addColorStop(1, night ? '#162337' : '#8292a3')
+    sky.addColorStop(0, night ? '#303030' : '#aab8c4')
+    sky.addColorStop(.46, night ? '#484848' : '#e1e5e7')
+    sky.addColorStop(1, night ? '#202020' : '#8292a3')
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, w, w)
     const glint = ctx.createRadialGradient(.69 * w, .31 * w, 0, .69 * w, .31 * w, w * .42)
-    glint.addColorStop(0, night ? '#8faaca46' : '#fffffff5')
-    glint.addColorStop(1, '#f9fcff00')
+    glint.addColorStop(0, night ? '#bababa42' : '#fffffff5')
+    glint.addColorStop(1, night ? '#bababa00' : '#f9fcff00')
     ctx.fillStyle = glint
     ctx.fillRect(0, 0, w, w)
     const cut = random(44)
@@ -483,15 +483,15 @@ export function theaterCanopy(k, night) {
       ctx.arc(0, 0, w * .51, 0, step)
       ctx.arc(0, 0, w * .032, step, 0, true)
       ctx.closePath()
-      ctx.fillStyle = 'rgba(30,47,65,' + cut() * .044 + ')'
+      ctx.fillStyle = (night ? 'rgba(41,41,41,' : 'rgba(30,47,65,') + cut() * .044 + ')'
       ctx.fill()
-      ctx.fillStyle = 'rgba(36,49,62,.09)'
+      ctx.fillStyle = night ? 'rgba(30,30,30,.11)' : 'rgba(36,49,62,.09)'
       ctx.fillRect(w * .032, 0, w * .48, .75)
       ctx.rotate(step)
     }
     ctx.beginPath()
     ctx.arc(0, 0, w * .032, 0, 2 * PI)
-    ctx.fillStyle = 'rgba(17,30,41,.053)'
+    ctx.fillStyle = night ? 'rgba(26,26,26,.054)' : 'rgba(17,30,41,.053)'
     ctx.fill()
   }, false)
   const finish = new T.MeshBasicMaterial({ map, vertexColors: true })
