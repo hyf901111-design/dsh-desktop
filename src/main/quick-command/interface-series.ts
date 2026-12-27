@@ -109,6 +109,17 @@ const immediate = /(?:[，,。])?(?:(?:现在就|立刻|马上|立即|赶紧)(?:
 // A shared predicate applies only to an exhaustive list of client
 // panels. Never infer an unmentioned edge, a tab or a document.
 function panelList(raw: string): Control[] | undefined {
+  // “左右都能看到” describes a goal, never a request by itself. Accept
+  // only an explicit two-sidebar expansion consistent with that goal.
+  if (raw.length <= 56 && !/[\r\n?？]/u.test(raw)) {
+    const goal = /^(?:我(?:想|要|希望|得))?让?左右(?:两边|两侧)?都(?:看得[见到]|能看[见到])[，,]?/u
+    const words = raw.replace(/\s+/gu,'')
+    const rest = words.replace(goal, '')
+    if (rest !== words &&
+        /^(?:请你?|麻烦你?|帮我|给我|把|将){0,3}(?:两|2)个(?:边栏|侧栏|侧边栏)(?:都|全|一起|同时|一并)(?:给我|帮我|替我)?(?:打开|展开|显示出来)(?:一下)?(?:吧|呗|就好)?[。!！]?$/u.test(rest)) {
+      return [{kind:'panel',panel:'left',open:true},{kind:'panel',panel:'right',open:true}]
+    }
+  }
   const text = raw.replace(/\s+/gu, '')
     .replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
     .replace(immediate, '')
@@ -151,8 +162,8 @@ function bothSides(controls: Control[] | undefined) {
 // to a complete, opposite pair. Keep this out of the single-pane
 // fallback. A location, a document name or a third action invalidates it.
 const sideRole = '([左右])(?:手边|边|侧)的?(?:(?:(?:这|那)(?:一|1)?(?:个|块)?)?(?:侧边栏|侧栏|边栏|面板|栏|侧屏|(?<=侧)屏))?'
-const sideAction = '(展开来?|打开|显示出来|显示|收起来?|折叠(?:起来)?|合上|隐藏)'
-const sideUrgency = '(?:先|也|快点?|赶快|赶紧|马上|立即|立刻|尽快|直接|给我|帮我)?'
+const sideAction = '(展开来?|打开|显示出来|显示|收起来?|折叠(?:起来)?|合上|隐藏|拉出来|拉开|收进去|收回去|合起来)'
+const sideUrgency = '(?:先|也|快点?|赶快|赶紧|马上|立即|立刻|尽快|直接|给我|帮我|替我|请你?)?'
 const sideBefore = new RegExp('^[把将]?' + sideRole + sideUrgency + sideAction,'u')
 const sideAfter = new RegExp('^' + sideUrgency + sideAction + '(?:一下)?' + sideRole,'u')
 
@@ -165,7 +176,8 @@ function opposingPanels(raw: string): Control[] | undefined {
     // Bind “把它展开” to the immediately preceding, explicitly named
     // sidebar. “收了” on its own would be an observation, not a request.
     .replace(/^我(?:想|得|要)看([左右](?:边|侧|侧边)栏)把它(?:展开|打开)(?:吧|呗)?(?=[左右])/u,'$1展开')
-    .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我)?)(?:拉出来|拉开)/gu,'$1展开')
+    .replace(/^([左右](?:边|侧|侧边)栏)我(?:得|要)用(?=(?:展开|打开))/u,'$1')
+    .replace(/(栏|面板|屏)(?:就|帮我|给我)收了[吧呗]$/u,'$1收起')
     .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我)?)收一下/gu,'$1收起')
     .replace(/([左右](?:边|侧|侧边)栏(?:给我|帮我|替我))收了/gu,'$1收起')
     .replace(/(?:一下|吧|呗|哈|啊|呀|就好|就行|就现在|谢谢|麻烦了){0,2}$/u,'')
@@ -177,7 +189,10 @@ function opposingPanels(raw: string): Control[] | undefined {
     if (!part || (!first && part[0].endsWith('的'))) return
     const edge = part[first ? 1 : 2]
     const verb = part[first ? 2 : 1]!
-    targets.push({kind:'panel', panel:edge==='左'?'left':'right', open:/^(?:打开|展开|显示)/u.test(verb)})
+    // A bare directional “拉开” can refer to arbitrary objects. Require
+    // a named panel in that very clause, even when its peer is explicit.
+    if(/^(?:拉|收进去|收回去|合起来)/u.test(verb)&&!/栏|屏|面板/u.test(part[0]))return
+    targets.push({kind:'panel', panel:edge==='左'?'left':'right', open:/^(?:打开|展开|显示|拉)/u.test(verb)})
     words = words.slice(part[0].length)
   }
   if (!words && bothSides(targets)) return targets
@@ -208,8 +223,8 @@ export function lostSidebarScope(a: string, b: string) {
   if (a === b || !/[左右两]/u.test(a+b)) return false
   const sides = (raw: string) => {
     const s = raw.replace(/[\s，,。!！]/gu,'')
-    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回|拉出来|拉开|收一下|收了/u.test(s)) return 0
-    if (/(?:左右|两)(?:侧|边|手边)(?:的|都|各|栏|面板|收起|展开|折叠)/u.test(s)) return 3
+    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回|收进去|合起来|拉出来|拉开|收一下|收了/u.test(s)) return 0
+    if (/(?:左右|两)(?:侧|边|手边)(?:的|都|各|栏|面板|收起|展开|折叠)|左右都|(?:两|2)个(?:边栏|侧边栏|侧栏)/u.test(s)) return 3
     return (/左(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 1 : 0) |
       (/右(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 2 : 0)
   }

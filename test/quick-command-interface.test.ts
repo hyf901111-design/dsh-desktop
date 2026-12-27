@@ -3875,6 +3875,58 @@ it('requires a complete action before a single disputed sidebar ending',()=>{
   expect(pairedPanel(heard,heard)).toBeUndefined()
 })
 
+it('keeps explicit paired sidebar actions separate from goals and reported side effects',()=>{
+  for(const [text,first,open,other] of [
+    ['右边那一栏帮我拉开，左边的侧栏请收进去。','right',true,false],
+    ['左手边的面板拉出来，右侧屏收回去。','left',true,false],
+    ['我希望左右两边都能看到，请把两个侧栏一并打开。','left',true,true],
+    ['我想左右都看得见，两个边栏全帮我展开。','left',true,true],
+    ['右边栏我得用，打开一下，左侧面板就收了吧。','right',true,false],
+    ['请把左侧边栏合起来，同时拉开右边的面板','left',false,true],
+    ['我得左右都能看见，把两个侧边栏一起显示出来吧','left',true,true],
+    ['左侧边栏帮我收回去，右侧屏给我拉出来','left',false,true],
+  ] as const){
+    expect(fixedSidebars(text),text).toBe(true)
+    expect(interfacePlan(text,snapshot()).steps,text).toEqual([
+      {go:{kind:'panel',panel:first,open}},
+      {go:{kind:'panel',panel:first==='left'?'right':'left',open:other}},
+    ])
+    const clipped='把'+(first==='left'?'左':'右')+'侧栏'+(open?'打开':'收起')
+    expect(lostSidebarScope(text,clipped),text).toBe(true)
+  }
+  for(const text of [
+    '我想左右都能看看',
+    '左右都看得见吗？',
+    '我想左右都能看见，两个边栏一起收起来',
+    '展开两个边栏',
+    '左边抽屉的文件拉出来，右边的收进去',
+    '我想左右都看得见，两个表格全帮我展开',
+    '我想左右都看得见，两个边栏全帮我展开，先别动',
+    '右侧栏我得用，左侧屏收起来',
+    '如果右侧栏拉出来，左侧栏收回去',
+    '左边的拉出来，右边的收进去',
+    '右边栏展开一下，右边栏合起来吧',
+    '有人说左侧栏拉开同时右边栏收进去',
+    '左侧的面板给我拉开，然后收进右边的面板',
+    '左边栏展开，然后右侧栏就收了',
+    '我想左右都能看到，两个边栏都帮我展开再点确认',
+    '把左边栏拉出来，说错了，右边栏收进去。',
+    '右侧栏就收了。',
+    '右边屏展开，左侧栏就收起来了',
+    '左侧栏打开，右侧面板自己合上了',
+    '右手边面板就展开了。',
+  ]){
+    expect(fixedSidebars(text),text).toBe(false)
+    let plan
+    try{plan=interfacePlan(text,snapshot())}
+    catch(error){
+      expect(String(error),text).toMatch(/未确认客户端操作|听到了多个不同选项|操作的目标冲突/)
+      continue
+    }
+    expect(plan.steps,text).toEqual([])
+  }
+})
+
 it('applies urgency to both named sidebars only when both instructions are complete',()=>{
   for (const [text,first,open,other] of [
     ['你把右侧边栏合上，左边的面板展开一下，现在就处理吧！','right',false,true],

@@ -109,6 +109,10 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // “右侧栏就收了” describes a side effect. Reject it before the
+  // navigation and layout planners strip aspect markers or split clauses.
+  if (!/搜|找|查|检索/u.test(compact) &&
+      /[左右](?:侧边?|边|手边)的?(?:侧栏|侧边栏|栏|边栏|面板|屏)(?:(?:就|又|自动|自己)(?:收|关)|(?:就|又|自动|自己)?(?:收起来?|关上|关闭|折叠|展开|打开|合上))了[啊呀啦]?$/u.test(compact)) return true
   // A read-aloud introduction governs the following words even if ASR
   // loses both the quote marks and the trailing “还没说完”.
   if (/^(?:嗯|啊|那个|对了){0,3}(?:我(?:刚才|刚刚|方才|现在)?(?:只|就|就是)?(?:是|是?正在|在|是在)?(?:照着|给你)?(?:朗读|读|念|转述|引用|复述)(?:一下|一遍|下)?(?:这|那)?(?:一?[句条段个])?(?:话|文字|原文|例句|例子|示例|台词|原话)|这是(?:一?[句个段])?(?:例句|示例|例子|台词))/u.test(compact)) return true
