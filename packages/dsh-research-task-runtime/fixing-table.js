@@ -45,12 +45,13 @@ button.fix-order-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
 .fixing-options select{background-color:transparent;color:inherit;border:0;padding-inline:3px;field-sizing:content;font-weight:610}
 .fixing-options .hint{margin-inline-start:auto}
 .fixing-options select:is(:hover,:focus-visible){background-color:var(--wash)}
-.fixing-scroll{max-height:clamp(195px,100vh - 195px,294px);overflow:auto;scrollbar-width:thin;border-block:1px solid var(--rule)}
+.fix-window{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fixing-scroll{max-height:200px;overflow:auto;scrollbar-width:thin;border-block:1px solid var(--rule);scroll-snap-type:y proximity;scroll-padding-top:33px}
 .fixing-report table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;line-height:18px}
 .fixing-report :is(th,td){text-align:right;padding:7px 6px;vertical-align:middle;font-weight:470}
 .fixing-report thead th{font-weight:460;font-size:12px;color:var(--muted);background:var(--paper);position:sticky;top:0;z-index:1;border-bottom:1px solid var(--rule)}
 .fixing-report .fix-date{text-align:left;white-space:nowrap}
-.fixing-report tbody tr{cursor:pointer}
+.fixing-report tbody tr{cursor:pointer;scroll-snap-align:start}
 .fixing-report tbody :is(th,td){padding-block:0;height:33px}
 .fixing-report tbody tr+tr>*{border-top:1px solid color-mix(in srgb,var(--rule) 78%,transparent)}
 .fixing-report tbody tr[aria-current]{background:var(--wash)}
@@ -137,7 +138,10 @@ export function drawFixings(parent,{el,btn,named,pick,d,person,current,fixing,ch
  const panel=el(parent,'section','fixing-report')
  const tools=el(panel,'div','fixing-options')
  pick(tools,items.map(v=>v.amount+' '+v.currency+' '+(names?.[v.currency]??'')),person,'选择折算币种',i=>choose(i,current),'fx-currency')
- el(tools,'span','hint','基准日 '+basis+' · '+d.ticks.length+' 个公布日')
+ const summary=el(tools,'span','hint','基准日 '+basis+' · 公布日 ')
+ const range=el(summary,'span','fix-window')
+ range.title='滚动查看其他日期，或在日期上按 Page Up、Page Down 翻页'
+ let pageSize=5,pitch=33
  const pane=el(panel,'div','fixing-scroll')
  const table=el(pane,'table')
  table.setAttribute('aria-label',amount+' '+currency+' 折合人民币，最近公布日在前')
@@ -165,7 +169,8 @@ export function drawFixings(parent,{el,btn,named,pick,d,person,current,fixing,ch
   if(j===current){active=row;row.setAttribute('aria-current','date')}
   button.onkeydown=e=>{
    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
-   const moves={ArrowUp:j+1,ArrowDown:j-1,Home:d.ticks.length-1,End:0}
+   const moves={ArrowUp:j+1,ArrowDown:j-1,Home:d.ticks.length-1,End:0,
+    PageUp:Math.min(j+pageSize,d.ticks.length-1),PageDown:Math.max(0,j-pageSize)}
    if(!Object.hasOwn(moves,e.key))return navigate(e)
    e.preventDefault()
    const next=moves[e.key]
@@ -182,12 +187,26 @@ export function drawFixings(parent,{el,btn,named,pick,d,person,current,fixing,ch
  const proof=el(panel,'div','fix-proof')
  el(proof,'strong','',d.ticks[current])
  el(proof,'span','',amount+' '+currency+' × '+p.numerator+(cross?' ÷ '+p.denominator:'')+' ≈ '+p.display+' 元')
- const reveal=()=>{
-  if(!active||!pane.clientHeight)return
-  const y=active.getBoundingClientRect().top-pane.getBoundingClientRect().top
-  const start=header.offsetHeight
-  if(y<start)pane.scrollTop+=y-start
-  else if(y+active.offsetHeight>pane.clientHeight)pane.scrollTop+=y+active.offsetHeight-pane.clientHeight
+ // The header stays in the scroll area. Use the actual row pitch so
+ // neither the first nor the last publication sits under a divider.
+ const position=()=>{
+  const start=Math.min(Math.max(0,body.rows.length-pageSize),Math.round(pane.scrollTop/pitch))
+  const label=(start+1)+'–'+(start+pageSize)+' / '+body.rows.length
+  if(range.textContent!==label)range.textContent=label
  }
+ const reveal=()=>{
+  if(!active||!pane.clientHeight||!active.offsetHeight)return
+  const head=header.offsetHeight
+  pitch=active.offsetHeight
+  pageSize=Math.min(body.rows.length,Math.max(5,Math.min(8,Math.floor((innerHeight-195-head-2)/pitch))))
+  pane.style.maxHeight=(head+pageSize*pitch+2)+'px'
+  pane.style.scrollPaddingTop=head+'px'
+  const selected=active.sectionRowIndex
+  const start=Math.round(pane.scrollTop/pitch)
+  const first=Math.max(0,Math.min(selected,Math.max(start,selected-pageSize+1)))
+  if(Math.abs(pane.scrollTop-first*pitch)>.5)pane.scrollTop=first*pitch
+  position()
+ }
+ pane.addEventListener('scroll',position,{passive:true})
  onResize(pane,reveal)
 }

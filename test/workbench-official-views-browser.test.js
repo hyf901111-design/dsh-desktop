@@ -2776,7 +2776,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const y=row.getBoundingClientRect()
         return y.top>=pane.querySelector('thead').getBoundingClientRect().bottom-1&&y.bottom<=pane.getBoundingClientRect().bottom+1
       })
+      const bounds=()=>host.locator('.fixing-scroll').evaluate(pane=>{
+        const top=pane.getBoundingClientRect().top+pane.clientTop
+        const first=top+pane.querySelector('thead').getBoundingClientRect().height
+        const bottom=top+pane.clientHeight
+        const visible=[...pane.querySelectorAll('tbody tr')].filter(row=>{
+          const b=row.getBoundingClientRect()
+          return b.bottom>first+1&&b.top<bottom-1
+        })
+        const range=pane.parentElement.querySelector('.fix-window')?.textContent
+        return {count:visible.length,whole:visible.every(row=>{
+          const b=row.getBoundingClientRect()
+          return b.top>=first-1&&b.bottom<=bottom+1
+        }),range:range===visible[0].rowIndex+'–'+visible.at(-1).rowIndex+' / '+pane.querySelectorAll('tbody tr').length}
+      })
       await expect.poll(visible).toBe(true)
+      await expect.poll(bounds).toMatchObject({whole:true,range:true})
+      const {count}=await bounds()
+      await action('fix-date-0').press('PageUp')
+      expect(await action('date').inputValue()).toBe(String(count))
+      await expect.poll(visible).toBe(true)
+      await action('fix-date-'+count).press('PageDown')
+      expect(await action('date').inputValue()).toBe('0')
+      await expect.poll(bounds).toMatchObject({whole:true,range:true})
       await action('fix-date-0').press('ArrowUp')
       expect(await action('date').inputValue()).toBe('1')
       expect(await current.locator('button').evaluate(el=>el.getRootNode().activeElement===el)).toBe(true)
@@ -2804,6 +2826,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         for(const w of width>700?[1060,668,620,573,461]:[430,395,328,285,256,228]){
           await page.setViewportSize({width:w,height:624})
           await headerGroup(host,'.time-tools')
+          if(tab==='angle-fixings')await expect.poll(bounds).toMatchObject({whole:true,range:true})
           const bad=await host.locator('.analysis').evaluate(el=>[el,...el.querySelectorAll('button,th,td,.fixing-scroll,.fix-relative,.fix-name,.fix-now')]
             .some(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+1))
           expect(bad,tab+' at '+w).toBe(false)
