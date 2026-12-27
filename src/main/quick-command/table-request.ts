@@ -103,11 +103,21 @@ export function courtesyTitle(heard: string, other?: TableRequest) {
   const spoken=heard.normalize('NFKC').replace(/ /gu,'').replace(/[!。]$/u,'')
   // Only a parsed, explicit column role can confirm its homophone.
   // Rebuild both full sentences so no name, verb or urgency can differ.
-  if (other.axis==='column' && !other.qualifier && other.prefix &&
-      /^(?:请你?|麻烦你?|帮我|给我|替我){0,2}[把将](?:当前|这张?|这个)?表格?[里中]的?列名$/u.test(other.prefix)) {
-    for (const verb of ['改成','改为','换成']) {
-      const rest=other.target+verb+other.value
-      if (other.wording===other.prefix+rest && spoken===other.prefix.slice(0,-1)+'明'+rest) return other
+  if (other.axis==='column' && !other.qualifier && other.prefix?.endsWith('列名')) {
+    const pointing=/^我?看着(?:这张?|这个)表格?[把将]列名$/u.test(other.prefix)
+    const scope=/^(?:请你?|麻烦你?|帮我|给我|替我){0,2}[把将](?:当前|这张?|这个)?表格?[里中]的?列名$/u
+    if (pointing || scope.test(other.prefix)) {
+      // Only the pause after the table can be omitted. Keep punctuation
+      // inside either literal name, and require the same final particle.
+      const reading=pointing ? spoken.replace(/^(我?看着(?:这张?|这个)表格?),/u,'$1') : spoken
+      for (const verb of ['改成','改为','换成']) {
+        const rest=other.target+verb+other.value
+        const full=other.prefix+rest
+        if (!other.wording.startsWith(full)) continue
+        const end=other.wording.slice(full.length)
+        if ((!end || (pointing && /^[嘛啊哦呀哈呗吧]$/u.test(end))) &&
+            reading===other.prefix.slice(0,-1)+'明'+rest+end) return other
+      }
     }
   }
   const corrected=spoken.replace(/^((?:麻烦你?|请你?)?(?:帮我|帮忙))吧,(?=表格[里中])/u,'$1把')

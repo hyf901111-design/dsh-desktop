@@ -92,6 +92,39 @@ class Conversations(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "存在性询问"):
                     stories.review({"cases": [goal]}, proposals, {})
 
+    def test_size_review_checks_the_requested_direction_before_synthesis(self):
+        goal = {
+            "id": "draw-01", "negative": False, "kind": "size", "style": "口语",
+            "intent": ["「右上」的宽度改为「350」像素、高度改为「220」像素"],
+            "initial": {"page": "research", "board": True, "b_width": 380, "b_height": 180},
+            "stages": [{"page": "research", "b_width": 350, "b_height": 220}],
+        }
+        deck = {"cases": [goal]}
+        context = next(stories.prompts(deck))[1]
+        self.assertIn("宽度减小", context)
+        self.assertIn("高度增大", context)
+        self.assertNotIn("380", context)
+        with tempfile.TemporaryDirectory() as temp, patch.object(draw, "history", return_value=set()), \
+                patch.object(stories.acoustics, "scenario", side_effect=lambda item: item):
+            proposals = Path(temp) / "proposals"
+            key = "draw-01.1"
+            for text in [
+                "右上这张太窄了，给我改成350像素宽，220像素高",
+                "右上这张加宽到350像素，再调到220像素高",
+                "右上这个太高了，调成宽350高220吧",
+                "右上这张宽调到350，再降低到220像素高",
+            ]:
+                proposals.write_text(json.dumps({"key": key, "text": text}) + "\n")
+                with self.assertRaisesRegex(ValueError, "尺寸方向"):
+                    stories.review(deck, proposals, {})
+            corrected = "右上这张有点宽，缩窄到350像素，高度调到220像素"
+            result, = stories.review(deck, proposals, {key: [corrected, "说明与尺寸变化相反"]})
+            self.assertEqual(result["phrases"], [corrected])
+            self.assertEqual(result["stages"], goal["stages"])
+            self.assertEqual(result["source"][0]["edit"], "说明与尺寸变化相反")
+        self.assertFalse(stories.size_directions(goal, 1))
+        self.assertFalse(stories.size_directions(dict(goal, negative=True), 0))
+
     def test_new_page_defaults_count_as_partial_only(self):
         before = grade.goals({"page": None}, {"page": "plugin"})
         target = grade.goals(before, {"page": "scheduled", "status": "paused", "query": "晚间"})
