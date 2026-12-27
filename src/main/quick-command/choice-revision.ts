@@ -352,7 +352,8 @@ const namedRejection = new RegExp('^' + noun + tabRoleName + '(?:先)?(?:别|不
 // A rejected tap and a directed replacement must both name controls.
 // A task state is eligible only as an explicit filter on the list.
 const directedSwitch = new RegExp('^先?(?:别|不要)' + action + noun + tabRoleName +
-  '了?(?:直接|现在|帮我|给我|请你?)?(?:马上|立刻|就)?(?:切换?[回到至]|换[到回])' + noun + tabRoleName + '(?:去|吧|就行|就好)?$','u')
+  '(?:了还是(?:选[择中]?|点[击按]?)|了?(?:直接|现在|帮我|给我|请你?)?(?:马上|立刻|就)?(?:切换?[回到至]|换[到回]))' +
+  noun + tabRoleName + '(?:去|吧|就行|就好)?$','u')
 // The field must describe the shared selector of both labels.
 const declinedField = '^先?(?:别|不要)' + action + noun + tabRoleName +
   '了?(?:现在|直接|还是)?(?:立刻|马上|就)?'
@@ -365,8 +366,8 @@ const statusPreference = new RegExp('^(?:任务)?状态筛选(?:里|中)?我?(?:
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
   '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
   noun + finish + '$','u')
-const reviseField = new RegExp('^(?:把|将)?' + role + '(?:先)?(?:我刚(?:才|刚)?说(?:的是)?|选了?|选择|选中|改成|换成|调到|切换?到)' +
-  noun + '(?:哎|啊|嗯|诶|等等|等会儿?)?(?:我?说[错反]了|不对|口误)(?:(?:应该)?' +
+const reviseField = new RegExp('^(?:把|将)?' + role + '(?:先|帮我|给我|替我)?(?:我刚(?:才|刚)?说(?:的是)?|选了?|选择|选中|改成|换成|调到|切换?到)' +
+  noun + '(?:哎|啊|嗯|诶|等等|等会儿?)?(?:我?说[错反]了|不对|口误)(?:(?:应该|还是)?' +
   change + '|我要的是)' + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
 const correctedField = new RegExp('^' + noun + '(?:这个|那个)?(?:说错了|口误)' +
@@ -527,6 +528,10 @@ export function replacementSelection(raw:string){
 
 function fieldRevision(input: string) {
   const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
+  // A statement of preference can be withdrawn. A replacement still
+  // needs a directed selection on the same public selector.
+  const wish=/^我(?:想|要)看(应用|插件|技能|mcp|经验记忆|文件资料)(?:哎|啊|诶)?我?(?:说[错反]了|口误)(?:请你?|帮我|给我|替我|麻烦你?)(?:点[击按]?|选[择中]?)(应用|插件|技能|mcp|经验记忆|文件资料)(?:吧|就行|就好)?$/u.exec(body)
+  if(wish)return sameSelector('页签',wish[1]!,wish[2]!)
   const switched = selfCorrection.exec(input)
   if (switched) return sameSelector(input.includes('分类') ? '分类' : '页签', switched[1]!, switched[2]!)
   const again = reaffirmed.exec(body)

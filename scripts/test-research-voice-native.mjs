@@ -841,7 +841,7 @@ test('a result check attached to a scoped control is distinct from retracting it
 })
 
 test('a self-correction of a switching verb is an objection even when the first intent was complete', () => {
-  for (const start of ['先切到文件资料','请切换到已完成标签','帮我点应用','麻烦换到插件这一栏']) {
+  for (const start of ['先切到文件资料','请切换到已完成标签','帮我点应用','麻烦换到插件这一栏','状态帮我选已开启','我想看经验记忆','我要看应用']) {
     for (const change of ['刚才那个说错了','我说反了','说错了，切到已暂停那一栏','口误，改点技能']) {
       assert.equal(native.__testConflict(start + '，' + change, start), true, start + change)
     }
@@ -1380,6 +1380,8 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     ['应用这个不点了','应用这个不点了，还是把分类换成技能吧',true],
     ['先别点插','先别点插件我要点的是MCP',true],
     ['不要选经验记忆，','不要选经验记忆，请选文件资料',true],
+    ['别点文件资料资','别点文件资料了，还是选经验记忆',true],
+    ['先不要选经验记忆记','先不要选经验记忆，还是选中文件资料',true],
   ].entries()) {
     const id='command-cloud-hesitation-'+i
     const say=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,j)=>.17*Math.sin(j*.32)).buffer))
@@ -1530,6 +1532,9 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
     ['帮我把任务状态设为已完成完',2650,'，别改了','帮我把任务状态设为已完成'],
     ['任务类型调整为组件任务任务',2610,'，任务状态调整为全部','任务类型调整为组件任务'],
     ['状态就选已开启开',1700,'，取消','状态就选已开启'],
+    ['状态筛选已暂停暂',2320,'，哎不对还是切到全部','状态先选已暂停'],
+    ['状态帮我选已完成',2220,'，说反了，改成已暂停'],
+    ['我要看插件',1480,'，我说反了，帮我选技能'],
     ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
     ['状态选全部',1360,'，搜索工作坊'],
     ['能不能帮我选一下 MCP 标签',3040,'，接着搜索框填上校历'],
@@ -1579,7 +1584,7 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
         native.__testTick(id,span/1000+.72,.72,true,0)
       }
       await flush()
-      const withheld=/别|取消|说错|算了/.test(tail)
+      const withheld=/别|取消|说[错反]|不对|算了/.test(tail)
       assert.deepEqual(ends().map(e=>e.type),[withheld?'command-reset':'command-end'],full)
       if(withheld)assert.equal(ends()[0].witness,full)
     } finally {native.cancel(id)}
