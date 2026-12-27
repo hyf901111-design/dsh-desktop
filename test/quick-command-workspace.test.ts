@@ -529,6 +529,37 @@ it.each([
   expect(f.cells('A1:B3')).toEqual(before)
 })
 
+it.each([
+  ['42','四十二',42,true],
+  ['1,260','一千二百六十',1260,true],
+  ['三十万','30万',300000,true],
+  ['3.14%','百分之三点一四',0.0314,true],
+  ['-2.8','负二点八',-2.8,true],
+  ['28亿','二十八亿',2800000000,true],
+  ['221','二百二十一',22000000000,false],
+  ['35','三十五','35',false],
+  ['0.25%','百分之零点二五',0.25,false],
+  ['7.85','七点八五',{value:785},false],
+  ['-36','负三十六',36,false],
+  ['3万','三万',3,false],
+] as const)('checks each planned scalar against both spoken readings before saving %s / %s',async (a,b,cell,allowed)=>{
+  const f=fixture('spreadsheet')
+  const prefix='在现有单元格 B3 里填入'
+  const before=f.cells('A1:B3')
+  f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',sheetId,range:'B3',cells:[[cell]]}]})
+  const apply=f.runner.run({binding:f.runner.current(),text:prefix+a,local:prefix+b},f.abort.signal,vi.fn())
+  if(allowed){
+    await expect(apply).resolves.toContain('B3')
+    expect(f.cells('B3')[0]![0]!.value).toBe(cell)
+    expect(f.onChange).toHaveBeenCalledOnce()
+  }else{
+    await expect(apply).rejects.toThrow(/数值/)
+    expect(f.onChange).not.toHaveBeenCalled()
+    expect(f.cells('A1:B3')).toEqual(before)
+  }
+  expect(f.model).toHaveBeenCalledTimes(2)
+})
+
 it('requires explicit write permission for each adjacent numeric range',async()=>{
   const f=fixture('spreadsheet')
   const format={op:'format',sheetId,range:'C2:C3',format:{numberFormat:'0.0%'}}
