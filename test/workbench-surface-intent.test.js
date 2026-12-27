@@ -7,6 +7,23 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('recognizes a comparison requested on a single board with a time window and interactive records',()=>{
+ const request='我想在一个看板上比较安徽、江苏、浙江、上海今天的天气，城市就取合肥、南京、杭州和上海。安排外出用，按当地时间看未来24小时的降水概率和温度，标出每个城市最长的降水概率低于30%的连续时间段，点进去能查每小时的原值。明天也要能继续用。'
+ const other='帮我在一张研究看板上对照几家银行过去三年的手续费，按年分组，点一行能看到披露日和原值。'
+ for (const run of [classify,renderer]) {
+  for(const t of [request,other]){
+   expect(run(t,'research'),t).toMatchObject({kind:'workbench',request:t})
+   expect(run(t,'creation')?.kind,t).not.toBe('workbench')
+  }
+  for(const t of [request.replace('一个','已有的'),request.replace('一个','当前这个'),request.replace('一个','那个'),
+   request.replace('我想','他问我想'),request.replace('我想','假如我想'),request+'先别建。',request+'先解释下怎么做。',
+   request+'只用文字回答。',request.replace('比较','查看上次比较'),request.replace('原值。','原值吗？'),
+   '我想在一个看板上比较北京和上海今天的天气，明天也要能继续用。',
+   '我想在一个看板上对比银行，点进去看明细。', '我想在一个看板上比较过去三年营收，已经列出了排序，点开怎么没明细？'])
+   expect(run(t,'research')?.kind,t).not.toBe('workbench')
+ }
+})
+
 it('routes requested research pages and interactive data briefs only on the research surface',()=>{
  const create=[
   '研究里建一个出差换汇页。按公布日切换币种，明天还能接着看。',

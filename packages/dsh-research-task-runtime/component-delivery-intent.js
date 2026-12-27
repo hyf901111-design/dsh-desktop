@@ -254,6 +254,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   // A research-composer request may name the destination, the period and
   // an interaction in three separate clauses. A question, a static answer,
   // an existing display or the cadence alone do not authorize a new view.
+  // The speaker names a single destination, a period, a presentation
+  // and a drill-down. A comparison question or a reference to an
+  // existing board on its own must never create another one.
+  const comparisonBoard=pageRequest&&
+    /^(?:(?:请|帮我|麻烦|我想|希望|我要|替我|我需要)\s*)+在\s*一[个张块]\s*(?:研究)?(?:看板|工作台|仪表盘)[里上中内]\s*(?:帮我|给我)?(?:比较|对比|对照|跟踪|追踪|观察).{2,}/u.test(request.trim())&&
+    /(?:(?:过去|近|最近|未来|接下来)\s*[一二两三四五六七八九十\d]+\s*(?:个)?(?:小时|天|日|周|月|年)|(?:19|20)\d\d\s*年?\s*(?:到|至|[-~～—–])\s*(?:19|20)\d\d)/u.test(request)&&
+    /(?:标出|突出|高亮|标注|分组|排序|排名|折线|对照表|柱状|并排|热力图)/u.test(request)&&
+    /(?:点进[去来]|点开|点击|点选|点一(?:下|行)|切换|选择|选一(?:下|行))[^，。！？,;\n]{0,14}(?:查|看|读取?|显示|展开)[^，。！？,;\n]{0,14}(?:原始?值|详情|明细|记录|读数|原数|数据)/u.test(request)&&
+    !/(?:[？?]|是否|为何|咨询|建议|设想|既有|上次|现成|打开|找出|已经|仅查|仅看|只[要需用]|只问|不必|不要|不想|无需|不能|不做|不建|不用|先不|(?<!分)别(?:再|去|动|做|给|新建|建|帮|生成|操作|执行)|禁止|取消|停止|暂不|暂时|目前|已做|做过|故障|坏了|不行|报错|失败|不支持|自己操作|不能用|截图|文字|复述|说明|解释|计划书|“|”|「|」|")/u.test(request)
   const appStudy=researchSetup&&
     /^(?:(?:请|帮我|麻烦|我想|希望|我要|替我|我需要)\s*)+在研究(?:区|应用|模式|页)?(?:里|中|内|上)\s*(?:帮我|给我)?(?:复盘|比较|对比|跟踪|追踪|监测|观察|每(?:天|日|周|月)(?:都要|都)?(?:扫一眼|看一眼|关注|看|盯)).{2,}/u.test(request.trim())&&
     pageEligible(request.replace(/只看(?:这段|这个区间的|上述区间的)历史(?:数据)?(?=[。；，,;！!\s]|$)/gu,''))&&
@@ -308,7 +317,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // identifies the destination, while the human still authorizes the object.
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
-    const page=researchPage(action.trim())||(studyBrief||appStudy)&&request.trimStart().startsWith(clause.trimStart())
+    const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard)&&request.trimStart().startsWith(clause.trimStart())
     const feed=scheduledReading&&/^(?:(?:请|帮我|给我|替我|我想|想|希望|需要|我要|麻烦)\s*)+在研究(?:应用|模式|区|页|看板|工作台)?[里内中上]\s*(?:帮我|给我|替我)?(?:持续|长期|定期)?(?:跟踪|追踪|监测).{2,}/u.test(action.trim())
     const namesBoardOutput = page || feed || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
