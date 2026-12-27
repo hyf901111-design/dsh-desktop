@@ -664,14 +664,30 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(data.rows[i][0]).toBe(name)
         expect(data.rows[i][6]).toBe(diff)
       }
-      for(const w of [225,342,492,578,805]){
+      for(const w of [225,320,342,416,492,510,578,805]){
         await page.setViewportSize({width:w,height:562})
         for(const label of ['最近推送','发版对照']){
           await host.getByRole('tab',{name:label}).click()
           const fits=await host.evaluate(el=>[...el.shadowRoot.querySelectorAll('.activity-item,.bar,a,.difference')].every(n=>
             n.scrollWidth<=n.clientWidth+1&&(!n.clientWidth||n.localName!=='a'||n.offsetHeight>=24)))
           expect(fits,w+'px '+label).toBe(true)
-          if(label==='发版对照'&&w<415){
+          const tracks=rows.locator('.window:visible')
+          expect(await tracks.count(),w+'px '+label).toBe(w<320?0:repos.length)
+          if(w>=320&&w<510){
+            const aligned=await rows.evaluateAll(list=>list.every(row=>{
+              const box=sel=>row.querySelector(sel).getBoundingClientRect()
+              const recent=!!row.querySelector('.stars')
+              const [first,last]=[box('.project'),box(recent?'.stars':'.difference')]
+              const [left,range,right]=[box(recent?'.pushed':'.tag'),box('.window'),box(recent?'.since':'.pushed')]
+              const middle=range.top+range.height/2
+              return first.right+7<=last.left&&first.bottom<=left.top&&last.bottom<=right.top&&
+                left.right+7<=range.left&&range.right+7<=right.left&&range.width>=40&&
+                middle>=Math.max(left.top,right.top)&&middle<=Math.min(left.bottom,right.bottom)&&
+                Math.abs(left.left-first.left)<1&&Math.abs(right.right-last.right)<1
+            }))
+            expect(aligned,w+'px '+label).toBe(true)
+          }
+          if(label==='发版对照'&&w<510){
             const offsets=await rows.evaluateAll(list=>list.map(row=>{
               const left=sel=>row.querySelector(sel).getBoundingClientRect().left
               const right=sel=>row.querySelector(sel).getBoundingClientRect().right

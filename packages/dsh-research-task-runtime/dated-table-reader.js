@@ -135,12 +135,12 @@ function mount(plan,style){
    const anchor=(key,url,title)=>attr(el(row,'a',key),{
     href:url,target:'_blank',rel:'noopener noreferrer',title,'aria-label':title})
    const repo=anchor('project',rowLinks[i],'打开仓库 '+name)
-   el(repo,'b','',project+' ↗')
+   el(repo,'b','',project+'\u00a0↗')
    el(repo,'span','sub',owner)
    const pair=list===compare
    if(pair){
     const link=anchor('tag',plan.links[i],name+' · '+tag+' · '+time+' '+plan.zone+' 发布')
-    el(link,'span','version',tag+' ↗')
+    el(link,'span','version',tag+'\u00a0↗')
     el(link,'time','sub',time.slice(0,10))
    }
    const stamp=el(row,'div','pushed')
@@ -474,10 +474,7 @@ const style=`
  .activity-list time{font-size:12px}
  .activity-list .window,.activity-key .window{display:none}
  .recent :is(.activity-head,.activity-item){grid-template-columns:minmax(105px,1.4fr) minmax(80px,1fr) minmax(61px,.65fr) minmax(70px,.7fr)}
- @container detail (min-width:580px){
-  .activity-head,.activity-item{grid-template-columns:minmax(114px,1.25fr) minmax(87px,.9fr) minmax(87px,1fr) minmax(120px,1.6fr) minmax(94px,.93fr)}
-  .recent :is(.activity-head,.activity-item){grid-template-columns:minmax(113px,1.45fr) minmax(85px,1fr) minmax(120px,2fr) minmax(50px,.5fr) minmax(68px,.65fr)}
-  .activity-head .window{display:block;text-align:center}
+ @container detail (min-width:300px){
   .activity-item .window{display:block;height:24px;margin-inline:6px;position:relative}
   .activity-item .window::before{content:"";position:absolute;inset:50% 0 auto;height:1px;background:var(--rule)}
   .activity-item .window i{position:absolute;transform:translateX(-50%)}
@@ -492,7 +489,12 @@ const style=`
   .recent .activity-item .window::before{display:none}
   .recent .activity-item .window .duration{left:0;transform:none;height:5px;background:var(--ink)}
  }
- @container detail (max-width:414px){
+ @container detail (min-width:490px){
+  .activity-head,.activity-item{grid-template-columns:minmax(113px,1.25fr) minmax(79px,.9fr) minmax(79px,1fr) minmax(86px,1.6fr) minmax(92px,.93fr)}
+  .recent :is(.activity-head,.activity-item){grid-template-columns:minmax(113px,1.45fr) minmax(85px,1fr) minmax(100px,2fr) minmax(50px,.5fr) minmax(68px,.65fr)}
+  .activity-head .window{display:block;text-align:center;white-space:nowrap}
+ }
+ @container detail (width<490px){
   .activity-head{display:none}
   .activity-item,.recent .activity-item{grid-template-columns:minmax(0,1fr) minmax(94px,auto);gap:6px 10px;padding-block:9px}
   .activity-item:nth-child(2){border-top:0}
@@ -519,6 +521,27 @@ const style=`
   .activity-item .version,.activity-item time,.activity-item .sub{font-size:11px}
   .activity-list:not(.recent) .pushed .sub::before{content:"推送 "}
   .version::before{content:none}
+ }
+ @container detail (min-width:300px) and (width<490px){
+  .activity-item,.recent .activity-item{
+   grid-template-columns:minmax(94px,1fr) minmax(64px,1.1fr) minmax(102px,1fr);
+   gap:3px 9px;padding-block:8px
+  }
+  .activity-item .project{grid-area:1/1/2/3;display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 7px;min-height:26px}
+  .activity-item :is(.difference,.since){grid-area:1/3}
+  .activity-item .pushed{grid-area:2/3}
+  .activity-item .window{grid-area:2/2}
+  .activity-key .window{float:none;justify-content:flex-start;margin:0 0 3px;gap:2px 12px}
+  .activity-key .window::before{content:"近 30 天"}
+  .recent .activity-item{grid-template-columns:minmax(90px,.9fr) minmax(60px,1.3fr) minmax(84px,.8fr)}
+  .recent .activity-item .stars{grid-area:1/3;justify-self:end;text-align:right;line-height:1.4}
+  .recent .activity-item .pushed{grid-area:2/1;text-align:left}
+  .recent .activity-item .since{grid-area:2/3}
+  .recent .activity-item .window{margin:0}
+  .recent .activity-item .sub{margin-top:0}
+ }
+ @container detail (width<300px){
+  .activity-item .project{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px}
  }
  .pair b,.movement,.releases b{font-weight:600}
  .filter{padding-block:8px;border-bottom:1px solid var(--rule);gap:4px}
