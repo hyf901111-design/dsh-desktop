@@ -145,3 +145,8 @@
 .town-admin article > p {white-space:pre-wrap;line-height:1.76;margin:8px 0 0;max-height:13em;overflow:auto}
 .town-admin .field textarea {line-height:1.75;font-size:14px}
 .town-admin .field small {align-self:flex-end;font-variant-numeric:tabular-nums}
+.theater-admin .office-tabs {margin:4px 0 15px}
+.theater-admin .office-tabs button {cursor:pointer}
+.theater-admin time {font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
+.theater-admin article .town-admin-row {min-height:28px}
+.theater-admin .field input[type="datetime-local"] {font-variant-numeric:tabular-nums}
