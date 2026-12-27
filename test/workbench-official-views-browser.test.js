@@ -950,6 +950,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_REPO_RANK)('groups repository metrics, preserves full names and walks the displayed rank after sorting',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_REPO_RANK)){
+      const {plan,cards,prompt}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      expect(cards[0].status).toBe('completed')
+      const {data}=readTemplateModel(cards[0].output)
+      expect(data.rows.length).toBeGreaterThanOrEqual(3)
+      expect(data.rows.every((r,i)=>data.rowLinks[i]==='https://github.com/'+r[0])).toBe(true)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[0],prompt,plan.panels))
+      await verify({data,output},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=key=>host.locator('[data-key="'+key+'"]')
+        await control('angle-rank').click()
+        const names=host.locator('button.with-context .name>span')
+        const chosen=host.locator('.inspect .point-picker>span')
+        const label=i=>String(model.rows[i][0])
+        for(const [metric,field] of model.exploration.fields.entries()){
+          await control('measure').selectOption(String(metric))
+          const ranked=model.rows.map((_,i)=>i).sort((a,b)=>model.rows[b][field.field]-model.rows[a][field.field])
+          expect(await names.allTextContents()).toEqual(ranked.map(label))
+          const lead=ranked[0]
+          await control('row-rank-'+lead).click()
+          expect(await chosen.textContent()).toBe(label(lead))
+          expect(await control('select-record-prev').isDisabled()).toBe(true)
+          await control('select-record-next').press('Enter')
+          const second=ranked[1]
+          expect(await chosen.textContent()).toBe(label(second))
+          expect(await control('row-rank-'+second).getAttribute('aria-pressed')).toBe('true')
+          expect(await host.locator('a[slot]').getAttribute('href')).toBe(model.rowLinks[second])
+          await control('select-record').selectOption({index:2})
+          expect(await chosen.textContent()).toBe(label(ranked[2]))
+          for(const w of [width,242,416,661,832]){
+            await page.setViewportSize({width:w,height:492})
+            await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+            const check=await host.evaluate(n=>{
+              const all=q=>[...n.shadowRoot.querySelectorAll(q)],one=q=>n.shadowRoot.querySelector(q)
+              const list=one('.repository-list'),detail=one('.inspect-slot')
+              const rect=el=>el.getBoundingClientRect()
+              const id=all('button.row .name')
+              const head=rect(list)
+              return {
+                scroll:list.scrollHeight-list.clientHeight,
+                names:id.every(e=>e.querySelector('.repo-title')&&e.querySelector('.repo-namespace')),
+                clipped:all('.name,.context,.bar,.value,.point-picker,.measures,.facts,.description,.record-list').some(e=>e.scrollWidth>e.clientWidth+1),
+                grouped:head.right<=rect(detail).left?parseFloat(getComputedStyle(detail).borderLeftWidth)>0:head.bottom<=rect(detail).top,
+                meta:parseFloat(getComputedStyle(one('.inspect dl.facts')).borderTopWidth)>0
+              }
+            })
+            expect(check).toEqual({scroll:0,names:true,clipped:false,grouped:true,meta:true})
+          }
+        }
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_SCATTER_GROUPS)('groups axis controls, selected point values and event details at the actual card width',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SCATTER_GROUPS)){

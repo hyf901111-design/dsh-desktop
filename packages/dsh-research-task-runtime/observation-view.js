@@ -303,6 +303,70 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
 .series-label svg{flex:none}
 .row .context{grid-column:1/-1;flex:1 0 100%;text-align:left;order:5;font-size:12px;margin-top:3px;color:var(--muted)}
 .row.with-context{padding-block:8px}
+.repository-list{--name-inset:7px}
+.repository-list .row .name{padding-inline-start:var(--name-inset);gap:0}
+.repository-list .ordinal{width:20px}
+.repository-list:not(:has(>.row:nth-child(7))){max-height:none}
+@container (min-width:641px){
+ .rank-slot:has(>.repository-list):not(:has(>.repository-list>.row:nth-child(7))){display:grid}
+ .repository-list:not(:has(>.row:nth-child(7))){grid-template-rows:auto;grid-auto-rows:minmax(min-content,1fr)}
+}
+.repository-list .name>span,.repository-detail .point-picker>span{line-height:1.38}
+.repo-namespace,.repo-title{display:inline-block;vertical-align:baseline;max-width:100%;overflow-wrap:anywhere}
+.repo-namespace{color:var(--muted);font-size:12px;font-weight:440}
+.repo-title{font-weight:560}
+.repository-list .context{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin-top:4px;padding-inline-start:calc(20px + var(--name-inset))}
+.repository-list .context span{overflow-wrap:anywhere}
+.repository-list .row .bar .track{height:7px}
+.repository-list .track .zero{display:none}
+.repository-list .row.with-context{align-content:center}
+.repository-list .bar .fill{background:color-mix(in srgb,var(--action) 61%,var(--paper))}
+.repository-list .row[aria-pressed=true] .fill{background:var(--action)}
+.repository-list.record-list .row[aria-pressed=true]{border-color:var(--rule);border-inline-start-color:var(--action)}
+.repository-list .value{white-space:nowrap}
+.repository-list .labels .value{white-space:normal}
+.repository-list .labels .name{padding-inline-start:8px}
+.band:has(>.rank-slot:first-child>.repository-list):has(>.inspect-slot:last-child){
+ display:grid;grid-template-columns:minmax(0,1.5fr) minmax(266px,1fr);align-items:stretch;gap:12px 16px
+}
+.rank-slot:has(>.repository-list)+.inspect-slot{border-inline-start:1px solid var(--rule);padding-inline-start:16px}
+.repository-detail .stepper{justify-content:space-between}
+.repository-detail .point-picker{justify-content:center;text-align:center}
+.repository-detail .measures{display:flex;flex-wrap:wrap;gap:7px 12px;align-items:baseline}
+.repository-detail .measures>div{order:0;flex:auto}
+.repository-detail .measures>div+div{border-inline-start:1px solid var(--rule);padding-inline-start:10px}
+.repository-detail .measures b{font-size:clamp(16px,6cqi,20px);font-variant-numeric:tabular-nums}
+.repository-detail dl.facts{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:3px 14px;padding-top:8px;border-top:1px solid var(--rule)}
+.repository-detail dl.facts>div{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:baseline}
+.repository-detail .description{font-weight:420;text-wrap:pretty}
+.repository-actions{display:flex;gap:3px 10px;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;border-top:1px solid var(--rule);padding-top:6px}
+@container (max-width:640px){
+ .band:has(>.rank-slot:first-child>.repository-list):has(>.inspect-slot:last-child){grid-template-columns:minmax(0,1fr);gap:8px}
+ .rank-slot:has(>.repository-list)+.inspect-slot{border:0;padding:0}
+}
+@container (max-width:390px){
+ .repository-list.record-list{display:grid;--name-inset:2px}
+ .repository-list .row{display:grid;grid-template-columns:subgrid;padding:7px 1px;gap:0;align-items:center}
+ .repository-list .row.labels{padding-block:2px}
+ .repository-list .row :is(.value,.bar){order:0;min-width:0}
+ .repository-list .row .narrow{display:none}
+ .repository-list .row .bar{padding-inline:6px}
+ .repository-list .context{gap:1px 9px}
+}
+@container (max-width:314px){
+ .repository-list.record-list{display:block}
+ .repository-list .row.labels{display:none}
+ .repository-list button.row{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ .repository-list .row .bar{order:2;grid-column:1/-1;padding:1px 2px 1px 22px}
+ .repository-list .context{margin:0}
+ .repository-detail .measures{gap:6px 7px}
+ .repository-detail .measures>div+div{padding-inline-start:7px}
+ .repository-detail dl.facts{gap:4px 8px}
+}
+@container (max-width:226px){
+ .repository-detail .measures>div+div{padding:0;border:0}
+ .repository-detail dl.facts{grid-template-columns:minmax(0,1fr)}
+}
 @container (max-width:289px){
  .measures b{font-size:16px}.frequency{gap:4px}
  .offset-head{gap:4px}
@@ -353,12 +417,14 @@ export function drawObservation(p,part,ctx){
    summary.setAttribute('aria-hidden','true')
    el(summary,'span','hint','切换 ▾')
    pick(menu,entries.map(title),index,'查看记录',go,key)
-  }else if(key==='point-record'){
+  }else if(key==='point-record'||ctx.repositoryName){
    // The visible label can wrap in narrow cards. Keep the actual native
    // selector for keyboard and assistive navigation.
    const menu=el(bar,'div','point-picker')
-   el(menu,'span','',title(entries[index])).setAttribute('aria-hidden','true')
-   pick(menu,entries.map(title),index,'查看记录',go,key)
+   const text=title(entries[index])
+   const shown=ctx.repositoryName?ctx.repositoryName(menu,text):el(menu,'span','',text)
+   shown.setAttribute('aria-hidden','true')
+   pick(menu,entries.map(title),index,ctx.repositoryName?'按当前排名选择仓库':'查看记录',go,key)
   }else pick(bar,entries.map(title),index,'查看记录',go,key)
   named(btn(bar,'square','›',()=>go(index+1),key+'-next'),'下一项').disabled=index>=n-1
  }
@@ -368,9 +434,13 @@ export function drawObservation(p,part,ctx){
   if(indices.length>1){
    chooseRecord(group,indices,indices.indexOf(person),i=>set(i))
   }
-  const titleRow=el(group,'div','record-heading')
-  el(titleRow,'strong','',name(person))
-  ctx.sourceLink(titleRow,person,'inspect',ctx.groupAt?'USGS 详情':undefined)
+  const project=ctx.repositoryName&&indices.length>1
+  if(project)group.classList.add('repository-detail')
+  else{
+   const titleRow=el(group,'div','record-heading')
+   el(titleRow,'strong','',name(person))
+   ctx.sourceLink(titleRow,person,'inspect',ctx.groupAt?'USGS 详情':undefined)
+  }
   const facts=el(group,'div','facts measures')
   for(const [idx,m] of measures.entries()){
    const box=el(facts,'div')
@@ -405,9 +475,12 @@ export function drawObservation(p,part,ctx){
    const intro=data.rows[person][context.description]
    if(intro)el(group,'div','description',intro)
   }
+  const actions=project?el(group,'div','repository-actions'):group
   if(ranked.length>1&&ranked[0].i!==person){
-   btn(group,'link jump',(indices.length<s.people.length?'定位组内':'定位')+(d.name||'数值')+'最高项',()=>set(ranked[0].i),'highest')
+   const jump=project?'查看 '+d.name+' 最高项':(indices.length<s.people.length?'定位组内':'定位')+(d.name||'数值')+'最高项'
+   btn(actions,'link jump',jump,()=>set(ranked[0].i),'highest')
   }
+  if(project)ctx.sourceLink(actions,person,'inspect')
   return
  }
 

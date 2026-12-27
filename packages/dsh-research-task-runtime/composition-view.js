@@ -271,6 +271,7 @@ ${editorStyle}
 .record-list button.row[aria-pressed=false]:hover{background:var(--soft)}
 .record-list button.row[aria-pressed=true] .name>span{font-weight:600}
 .name{display:flex;gap:8px;align-items:baseline}
+.row-list-bars .row .name>span{text-wrap:balance}
 .ordinal{white-space:nowrap;flex:none;font:11px/1.5 var(--sherlock-font-mono,monospace);color:var(--muted)}
 .narrow{display:none}
 .track{position:relative;display:block;height:2px;background:var(--rule);margin-inline:5px}
@@ -1362,6 +1363,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(note&&!compact)el(group,'span','hint',note)
   named(button,[title,label,variable?withUnit(val,unit,!mixed):valueLabel(s,val,unit),'查看'+row.name].join('，'))
  }
+ // Split only verified owner/repository names. Keep both parts in
+ // source order for copying and navigation, including the slash.
+ const repoRank=initial.record?.push||initial.record?.registry?'rank: name bar value context':null
+ const repositoryName=(parent,text)=>{
+  const label=el(parent,'span','')
+  const slash=text.indexOf('/')
+  if(slash<1){label.textContent=text;return label}
+  el(label,'span','repo-namespace',text.slice(0,slash+1))
+  el(label,'span','repo-title',text.slice(slash+1))
+  return label
+ }
+ const rankedRows=s=>[...s.ranked,...s.people.filter(r=>!finite(r.level))]
  function rowList(p,recipe,s){
   const d=selected()
   const [key,content]=recipe.split(': ')
@@ -1369,7 +1382,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const fields=requested.filter(x=>x!=='context')
   const group=el(p,'div','record-list')
   if(!showContext&&fields.length===3&&['name','bar','value'].every(f=>fields.includes(f)))group.classList.add('row-list-bars')
-  const order=key==='rank'?[...s.ranked,...s.people.filter(r=>!finite(r.level))]:s.people
+  const projects=recipe===repoRank
+  const order=key==='rank'?rankedRows(s):s.people
   const cols={name:'minmax(60px,1.35fr)',value:'minmax(54px,auto)',change:'minmax(60px,auto)',bar:'minmax(58px,1.9fr)',spark:'minmax(68px,2fr)',span:'minmax(62px,1.6fr)'}
   const caption={name:key==='rank'?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
   // Compare actual levels on one vertical scale when that still
@@ -1406,6 +1420,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      caption.value='下载量（次）'
     }
    }
+  if(projects){
+   group.classList.add('repository-list')
+   cols.name='minmax(0,min(52%,254px))'
+   cols.bar='minmax(34px,1fr)'
+   cols.value='minmax(47px,auto)'
+   caption.name='排名 · 仓库'
+   caption.value=d.name+(d.unit?' ('+d.unit+')':'')
+  }
   group.style.setProperty('--columns',fields.map(f=>cols[f]).join(' '))
   const labels=el(group,'div','row labels')
   for(const f of fields){
@@ -1427,7 +1449,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const cell=el(hit,'span',f)
     if(f==='name'){
      if(rank)el(cell,'i','ordinal',String(rank).padStart(2,'0'))
-     el(cell,'span','',r.name)
+     if(projects)repositoryName(cell,r.name)
+     else el(cell,'span','',r.name)
     }else if(f==='value'||f==='change'){
      if(f==='change')el(cell,'small','narrow','较期初 ')
      el(cell,'b','',f==='value'?valueText(s,r.level):fmt(r.change,true))
@@ -1456,7 +1479,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      const title=data.columns[index]
      extras.push(title+' '+(/^\d{4}-\d\d-\d\d\s/u.test(value)?value.slice(0,10):value))
     }
-    el(hit,'span','context',extras.join(' · '))
+    if(projects){
+     const line=el(hit,'span','context')
+     for(const detail of extras){
+      const brief=detail.replace(/^最后推送（UTC） /u,'推送 ').replace(/^许可证标识 /u,'许可 ')
+      el(line,'span','',brief).title=detail
+     }
+    }else el(hit,'span','context',extras.join(' · '))
     hit.setAttribute('aria-label',hit.getAttribute('aria-label')+'，'+extras.join('，'))
    }
   }
@@ -2888,7 +2917,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        choose(i)
       }})
      }
-     else draw(slot,part,observation)
+     else if(part==='inspect'&&repoRank&&line===repoRank+' | inspect'){
+      draw(slot,part,{...observation,repositoryName,subset:rankedRows(s).map(r=>r.i)})
+     }else draw(slot,part,observation)
     }
    }
    if(!daily&&!fixingOrder&&!rankedDates&&!kinds.some(k=>['position','fixings','threshold','peaks','endpoints','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','growth','trends','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
