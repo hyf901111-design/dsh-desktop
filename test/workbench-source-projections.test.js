@@ -264,6 +264,30 @@ live('ranks comparable Kraken USD turnover from the same batch as the quote tabl
   }
 }, 60_000)
 
+live('slices verified index months without losing the prior close or a move smaller than a hundredth',async()=>{
+  const originalRequest='看2025年后三个月沪深300、上证指数的月度涨跌和原始点位'
+  const {panels}=validateWorkbench(expandWorkbenchBindings({originalRequest,title:'月度收盘',requestId:'index-history-months',
+    panels:[{type:'chart',binding:'index-monthly-returns',title:'逐月涨跌'}]},originalRequest))
+  expect(panels[0].publicData.monthRange).toEqual([10,12])
+  const result=await preparePublicDataPanel(panels[0],client)
+  expect(result.fixedHistory).toBe(true)
+  expect(result.recipe).toBeUndefined()
+  const {data}=result
+  expect(data.labels).toHaveLength(3)
+  for(const [i,request] of panels[0].publicData.requests.entries()){
+    const {records}=await client.query({operation:'query',...request})
+    expect(data.note).toContain(records[9].time)
+    expect(data.note).toContain(records[9].close+' 点')
+    for(const [j,row] of records.slice(10).entries()){
+      const pct=(row.close/records[j+9].close-1)*100
+      expect(data.labels[j]).toEqual(row.time)
+      expect(data.detailRows[j][1+2*i]).toEqual(row.close)
+      expect(data.series[i].values[j]).toBeCloseTo(pct,2)
+      expect(Math.sign(data.series[i].values[j])).toBe(Math.sign(pct))
+    }
+  }
+},60_000)
+
 live('uses the previous December as the base for January and keeps historical panels out of rolling updates', async () => {
   const requests = ['sh000300', 'sh000905'].map(symbol => ({
     source: 'tencent-history', parameters_json: JSON.stringify({ symbol, monthlyYear: 2024 })

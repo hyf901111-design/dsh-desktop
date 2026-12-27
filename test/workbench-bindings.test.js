@@ -462,6 +462,34 @@ it('expands one official series and keeps country order across projections',()=>
   }
 })
 
+it('keeps a repeated index year and applies one unambiguous month range after reading the source',()=>{
+  const charts=[['index-monthly-returns','月度涨跌'],['index-monthly-table','原值']]
+  const full='沪深300和中证500在 2024 年12个月的月度涨跌幅和收盘点位，只看2024年'
+  for(const request of [full,'上证指数2024年全年按月比较涨跌','看2024年沪深300月涨跌']){
+    const {panels}=plan(request,charts)
+    expect(panels[0].publicData.monthRange).toBeUndefined()
+    expect(JSON.parse(panels[0].publicData.requests[0].parameters_json).monthlyYear).toBe(2024)
+  }
+  const ranged=['前6个月','后三个月','下半年','上半年','3到8月','三月至七月','2月到2024年5月']
+  for(const [i,window] of ranged.entries()){
+    const {panels}=plan('按月比较上证50和创业板指在2024年'+window+'的收益和点位',charts)
+    for(const {publicData} of panels){
+      expect(publicData.monthRange,window).toEqual([[1,6],[10,12],[7,12],[1,6],[3,8],[3,7],[2,5]][i])
+      expect(publicData.intervalMinutes).toBe(0)
+      for(const r of publicData.requests)expect(Object.keys(JSON.parse(r.parameters_json)).sort()).toEqual(['monthlyYear','symbol'])
+    }
+  }
+  for(const when of ['2023到2024年','2024年7月','2024年1月、4月','2024年上半年和下半年','2024年6个月',
+    '2024年1到13月','2024年2月至1月','2024年最近12个月','2024年Q2','2024年全年仅前3个月','2024年上半年前三个月',
+    '2024年10月到2025年1月','2024年后十三个月','2024年3月1日至7月15日','2024年3月至4月30日']){
+    expect(ids('按月比较沪深300和中证500在'+when+'的涨跌幅'),when).toEqual([])
+  }
+  const data=plan(full,charts).panels[0].publicData
+  for(const monthRange of [null,[],[1],[2,2],[0,12],[12,13],[1,2,3],[2.5,4],['2',4]]){
+    expect(()=>validatePublicDataPanel({...data,monthRange},'chart')).toThrow(/月/)
+  }
+})
+
 it('keeps completed months fixed and separately enables requested quotes',()=>{
   expect(ids('只要2021各月的月末点位，比较中证1000与上证50')).toEqual(['index-monthly-returns','index-monthly-table'])
   const request='把中证1000、上证50和创业板指放到一个看板上，既要日常盯盘，下面也要比较 2021 年各月涨跌和月末点位。'

@@ -3,6 +3,50 @@ import {financialIndexCatalog} from './financial-index-catalog.js'
 const known = new Map(financialIndexCatalog().flatMap(({symbol:s}) =>
   ['SH','SZ'].includes(s.market)?[[s.market.toLowerCase()+s.code,s.name]]:[]))
 
+// Interpret dates separately from the provider query. Tencent must
+// return the entire completed year and the preceding December even
+// when only part of the year is shown. Do not infer a rolling window.
+export function indexCalendar(text){
+  const years=new Set()
+  const subject=text.replace(/(?<!\d)((?:19|20)\d{2})(?!\d)\s*年?/gu,(_,s)=>{
+    years.add(Number(s))
+    return ' '
+  }).replace(/\s+/gu,'')
+  const [monthlyYear]=years
+  if(years.size!==1||monthlyYear<1991||monthlyYear>=new Date().getUTCFullYear()||
+     !/(?:每个?月|逐月|月度|各月|月末|按月|月涨跌|月收益|monthly|month.end)/iu.test(text)||
+     /同比|月均|月初|最高点|最低点|月内(?!表现最[强好弱差]的?指数)|季度|[Qq][1-4]|\d{4}\s*[./-]\s*\d|年\s*(?:以前|以后|之前|之后|起至|以来)|滚动|近来|最近|过去|近[一二两三四五六七八九十\d]/u.test(text))return
+  const month=s=>s==='两'?2:/^\d+$/u.test(s)?Number(s):
+    ['','一','二','三','四','五','六','七','八','九','十','十一','十二'].indexOf(s)
+  const windows=[]
+  const rest=subject
+    .replace(/(?<![第每隔近\d一二两三四五六七八九十])([一二两三四五六七八九十\d]{1,2})月?(?:至|到|[-~—–])([一二两三四五六七八九十\d]{1,2})月份?(?![末初底\d])/gu,(_,a,b)=>{
+      windows.push([month(a),month(b)])
+      return ' '
+    })
+    .replace(/[上下]半年/gu,s=>{windows.push(s==='上半年'?[1,6]:[7,12]);return ' '})
+    .replace(/(?<![第每隔近\d一二两三四五六七八九十])([前后]?)([一二两三四五六七八九十\d]{1,2})个月/gu,(_,side,n)=>{
+      const count=month(n)
+      windows.push(side==='后'?[13-count,12]:[side||count===12?1:0,count])
+      return ' '
+    })
+  // Single months, enumerations, exclusions and contradictory ranges
+  // belong to general planning, never a silently expanded annual chart.
+  if(windows.length>1||/[一二两三四五六七八九十\d]个?月|半年|年中|年初至|截至|截止|去掉|不含|不看|去除|跨年|部分月份|全年除|按季|其他月份/u.test(rest))return
+  const [a,b]=windows[0]??[1,12]
+  if(a<1||b>12||a>=b||a===1&&b===12&&/[前后](?:12|十二)个月/u.test(subject))return
+  if(a===1&&b===12)return {monthlyYear}
+  if(/全年|一整年|全年度|每年|整年/u.test(rest))return
+  return {monthlyYear,monthRange:[a,b]}
+}
+
+export function checkedMonthRange(range){
+  if(range===undefined)return
+  if(!Array.isArray(range)||range.length!==2||!Number.isInteger(range[0])||!Number.isInteger(range[1])||
+     range[0]<1||range[1]>12||range[0]>=range[1])throw Error('指数月度区间需要同一公历年内先后两个有效月份。')
+  return [...range]
+}
+
 export function indexMonthWindow(parameters) {
   const {symbol,monthlyYear}=parameters
   if (!known.has(symbol) || !Number.isInteger(monthlyYear) || monthlyYear<1991 ||
@@ -13,7 +57,7 @@ export function indexMonthWindow(parameters) {
 
 // Compare closes at identical trading cutoffs. January uses the previous
 // December close, never a January open or a silently shortened 11-month set.
-export function indexMonthHistory(title, view, requests, responses) {
+export function indexMonthHistory(title, view, requests, responses, range) {
   const inputs=requests.map(r=>indexMonthWindow(JSON.parse(r.parameters_json)))
   const year=inputs[0].monthlyYear
   const names=inputs.map(p=>known.get(p.symbol))
@@ -25,17 +69,21 @@ export function indexMonthHistory(title, view, requests, responses) {
       records.some((r,j)=>r.symbol!==inputs[i].symbol || r.time!==dates[j] ||
         r.time.slice(0,7)!==(j?year+'-'+String(j).padStart(2,'0'):(year-1)+'-12') || !Number.isFinite(r.close) || r.close<=0)))
     throw Error('原始月末点位或对齐日期不完整，无法核实各月变化。')
+  const [first,last]=checkedMonthRange(range)??[1,12]
   const change=(i,j)=>{
     const rows=responses[i].records
-    return 100*(rows[j+1].close/rows[j].close-1)
+    const value=100*(rows[j+1].close-rows[j].close)/rows[j].close
+    // A small real movement must not collapse to signed zero in JSON.
+    return Math.abs(value)<0.005?Number(value.toPrecision(3)):Number(value.toFixed(2))
   }
-  const base={version:1,title,asOf:year+' 年 · 历史快照 · 截至 '+dates.at(-1),
-    note:'月涨跌幅 = 月末收盘点位 ÷ 上月末收盘点位 − 1。1 月基准为 '+dates[0]+'，'+names.map((name,i)=>name+' '+responses[i].records[0].close+' 点').join('，')+'。',
+  const base={version:1,title,asOf:year+' 年'+(range?' '+first+'–'+last+' 月':'')+' · 历史快照 · 截至 '+dates[last],
+    note:'月涨跌幅 = 月末收盘点位 ÷ 上月末收盘点位 − 1。'+first+' 月基准为 '+dates[first-1]+'，'+names.map((name,i)=>name+' '+responses[i].records[first-1].close+' 点').join('，')+'。',
     sources:responses.map((r,i)=>({label:'腾讯财经 · '+names[i],url:r.sourceUrl}))}
   const columns=['月末交易日',...names.flatMap(name=>[name+'（点）',name+' 涨跌（%）'])]
-  const rows=dates.slice(1).map((date,j)=>[date,...responses.flatMap(({records},i)=>[records[j+1].close,Number(change(i,j).toFixed(2))])])
+  const labels=dates.slice(first,last+1)
+  const rows=labels.map((date,j)=>[date,...responses.flatMap(({records},i)=>[records[first+j].close,change(i,first+j-1)])])
   if (view==='table') return {...base,type:'table',columns,rows}
-  return {...base,type:'chart',variant:'groupedBar',unit:'%',labels:dates.slice(1),
+  return {...base,type:'chart',variant:'groupedBar',unit:'%',labels,
     series:names.map((name,i)=>({name,values:rows.map(row=>row[2+2*i])})),
     detailColumns:columns,detailRows:rows}
 }

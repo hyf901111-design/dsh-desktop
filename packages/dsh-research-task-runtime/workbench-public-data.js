@@ -10,7 +10,7 @@ import { validatedEcbAmounts, ecbInputs } from './workbench-ecb-currencies.js'
 import { acceptArtifactOutput } from './artifact-output.js'
 import { worldBankHistory, worldBankBatches, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
-import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
+import { checkedMonthRange, indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
 import { measurementPanel, measurementProjection } from './workbench-measurements.js'
 
@@ -35,7 +35,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     const hint=profile.ecbView==='comparison'?'图内已带逐日原始汇率，同一数据无需另外创建表格。':''
     throw Error(`publicData.profile="${value.profile}" 对应面板 type="${profile.type}"。${hint}请保留原币种或对象、时段及更新周期，重新提交完整规划。`)
   }
-  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts'||k==='observations')))
+  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.indexHistory && k==='monthRange') && !(profile.ecbView && (k==='window'||k==='amounts'||k==='observations')))
   if (invalid.length) {
     const fields=invalid.filter(k=>/^[a-z][a-zA-Z0-9_]{0,35}$/u.test(k)).slice(0,4)
     throw Error(`publicData.profile="${value.profile}" 不支持${fields.length?' publicData.'+fields.join('、publicData.'):'额外字段'}。请按该来源的参数重填，保持用户指定的数据范围和更新周期。`)
@@ -127,7 +127,8 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
       throw Error('ECB 换算需要所有目标币种和 CNY 在相同窗口的公布值')
     }
   }
-  return { profile: value.profile, requests, intervalMinutes, ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(observations!==undefined?{observations}:{}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
+  const monthRange=checkedMonthRange(value.monthRange)
+  return { profile: value.profile, requests, intervalMinutes, ...(monthRange?{monthRange}:{}), ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(observations!==undefined?{observations}:{}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
 }
 
 // A valid quote request does not imply that the fixed renderer covers every
@@ -427,7 +428,7 @@ async function renderSourcePanel(panel, client, signal, now) {
   }
   if (archive) {
     const {data,partial} = indexHistory
-      ? {data:indexMonthHistory(panel.title,archive,publicData.requests,responses)}
+      ? {data:indexMonthHistory(panel.title,archive,publicData.requests,responses,publicData.monthRange)}
       : worldBankHistory(panel.title, archive, JSON.parse(publicData.requests[0].parameters_json), responses)
     const output = acceptArtifactOutput(JSON.stringify(data))
     if (!output) throw Error('历史数据未通过组件校验。')

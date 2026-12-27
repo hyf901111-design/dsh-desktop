@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
+import { indexCalendar } from './workbench-index-history.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies, economyLabel } from './workbench-economies.js'
@@ -201,7 +202,7 @@ function priceViews(text,symbols,venue){
 }
 
 function indexViews(text,live){
- const symbols=namedFinancialIndices(text)
+ const symbols=namedFinancialIndices(text.replace(/(?<=\p{Script=Han})((?:19|20)\d{2})\s*年/gu,' $1年'))
  if(!symbols.length||symbols.length>12||/基金|ETF|联接|期货|期权|估值|成分股|股息率|市盈率|市净率|成交占比|换手率|总市值|市值加权|股指衍生|市占率/iu.test(text))return []
  const names=symbols.map(s=>s.name).join('/')
  const views=[]
@@ -210,15 +211,14 @@ function indexViews(text,live){
    {symbols,dataSource:'backup',refreshEnabled:true,refreshMinutes:1}))
   if(symbols.every(s=>['SH','SZ'].includes(s.market)))views.push(...priceViews(text,symbols,'沪深行情'))
  }
- const years=[...text.matchAll(/(?:^|[^\d])((?:19|20)\d{2})\s*(?:年|(?!\d))/gu)]
- if(years.length!==1||!/(?:每个?月|逐月|月度|各月|月末|按月|月涨跌|月收益|monthly|month.end)/iu.test(text)||
-    /(?:同比|月均|月初|最高点|最低点|月内|[上下]半年|[一二三四五六七八九十两\d]\s*月|季度|[Qq][1-4]|\d{4}[./-]\d)/u.test(text)||
-    symbols.length>4||!symbols.every(s=>['SH','SZ'].includes(s.market)))return views
- const monthlyYear=Number(years[0][1])
- if(monthlyYear<1991||monthlyYear>=new Date().getUTCFullYear())return views
- const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear}))}
- const label='腾讯财经 '+names+' '+monthlyYear+' 年固定历史 · '
- views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含上年末基准',opts),
+ // A trailing number in a name (沪深300月涨跌) is not a month.
+ const calendar=indexCalendar(symbols.reduce((s,index)=>s.replaceAll(index.name,'标的'),text))
+ if(!calendar||symbols.length>4||!symbols.every(s=>['SH','SZ'].includes(s.market)))return views
+ const {monthlyYear,monthRange}=calendar
+ const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear})),
+  ...(monthRange?{monthRange}:{})}
+ const label='腾讯财经 '+names+' '+monthlyYear+' 年'+(monthRange?monthRange.join('–')+' 月':'')+'固定历史 · '
+ views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含'+(monthRange?.[0]>1?'上月末':'上年末')+'基准',opts),
   sourceView('index-monthly-table',label+'月末点位与涨跌幅原值',opts))
  return views
 }
