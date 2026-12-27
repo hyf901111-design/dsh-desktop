@@ -48,8 +48,8 @@ body .series-controls button[aria-pressed="true"]{background:var(--sherlock-row-
 body[data-research-kind="view"] .dv-section h3:has([data-toggle-record-key]){display:flex!important;justify-content:space-between!important;align-items:center!important;gap:10px!important}
 body[data-research-kind="view"] .dv-section [data-toggle-record-key]{flex:none!important;font-size:11px!important;font-weight:400!important;min-height:24px!important;line-height:18px!important;padding:2px 3px!important;border:0!important;background:none!important;color:var(--sherlock-control-primary)!important}
 body[data-research-kind="view"] .dv-section [data-toggle-record-key]:hover{background:var(--sherlock-control-bg)!important}
-body[data-research-kind="view"] .dv-section:has(.dv-records>colgroup) [data-toggle-record-key],
-body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) .dv-identity{display:none!important}
+body[data-research-kind="view"] .dv-section:has(.dv-records:not([data-record-pages])>colgroup) [data-toggle-record-key],
+body[data-research-kind="view"] .dv-records[data-fold-record-key]:is([data-record-pages],:not(:has(>colgroup))) .dv-identity{display:none!important}
 body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tr>*:nth-child(2){position:sticky!important;left:0!important;z-index:1!important;box-shadow:1px 0 var(--sherlock-border)!important}
 body[data-research-kind="view"] .dv-records[data-fold-record-key]:not(:has(>colgroup)) tbody td:nth-child(2){background:inherit!important}
 @container dv (min-width:640px){
@@ -71,6 +71,59 @@ html body[data-research-kind="view"] .dv-records tr:nth-child(even)>td.dv-action
 html body[data-research-kind="view"] .dv-records tr:is(:hover,[aria-selected=true])>td.dv-actions{
  background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
 }
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>.dv-rank{
+ position:sticky!important;left:0!important;z-index:2
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]{
+ position:relative!important;display:block!important;box-sizing:border-box;min-width:0!important;
+ padding-inline:0 14px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-wrap:balance
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th>button[data-view-sort]::after{
+ position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-column-align=right]>button[data-view-sort]{padding-inline:14px 0!important}
+html body[data-research-kind="view"] .dv-records[data-record-pages] th[data-column-align=right]>button[data-view-sort]::after{right:auto;left:0}
+html body[data-research-kind="view"] .dv-records[data-record-pages] tr>.dv-rank{
+ padding-inline:4px!important;text-align:center!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] tr>.dv-actions{
+ padding-inline:5px!important;min-width:68px!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-action-buttons{gap:2px}
+html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-action-buttons button{
+ width:27px!important;min-width:27px!important
+}
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>:is(.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){position:sticky!important;left:46px!important;z-index:2}
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>th:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
+ z-index:6!important;background:var(--sherlock-surface-muted)!important
+}
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
+ background:var(--sherlock-bg)!important
+}
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:nth-child(even)>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
+ background:var(--sherlock-row-alternate)!important
+}
+html body[data-research-kind="view"] .dv-records[data-fixed-record-rank] tr:is(:hover,[aria-selected=true])>td:is(.dv-rank,.dv-identity,.dv-records[data-fold-record-key] tr>:nth-child(3)){
+ background:color-mix(in srgb,var(--sherlock-control-primary) 7%,var(--sherlock-bg))!important
+}
+html body[data-research-kind="view"] .dv-records[data-record-pages] td>a{
+ white-space:nowrap!important;max-inline-size:100%!important;text-overflow:ellipsis!important;overflow:hidden!important
+}
+html body[data-research-kind="view"] [data-record-unit]{display:inline-block!important;inline-size:0!important;height:1px!important;overflow:hidden!important;white-space:nowrap!important;vertical-align:middle}
+html body[data-research-kind="view"] :is([data-record-subject],[data-record-measure]){display:inline-block;max-width:100%;vertical-align:top}
+html body[data-research-kind="view"] [data-record-measure]{font-size:11px;color:var(--sherlock-muted);font-weight:400}
+html body[data-research-kind="view"] .dv-record-select{font-variant-numeric:tabular-nums!important}
+html body[data-research-kind="view"] [data-record-name]{display:inline-block;max-width:100%;vertical-align:top}
+html body[data-research-kind="view"] .dv-records[data-record-pages] .dv-record-select{
+ white-space:normal!important;overflow-wrap:anywhere!important;max-inline-size:100%!important
+}
+html body[data-research-kind="view"] .dv-table-wrap:has(>table[data-record-pages]){scroll-snap-type:x mandatory}
+html body[data-research-kind="view"] .dv-records th[data-record-start]{scroll-snap-align:start}
+html body[data-research-kind="view"] .dv-action-buttons button{
+ background:transparent!important;border:none!important;box-shadow:none!important;min-width:28px!important;
+ padding:0!important;height:26px!important;min-height:26px!important;font-weight:500!important
+}
+html body[data-research-kind="view"] .dv-action-buttons button:enabled:hover{background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-primary)!important}
 html body[data-research-kind="view"] .dv-records[data-release-actions] tr>.dv-actions{right:auto!important}
 html body[data-research-kind="view"] .dv-records[data-release-key] tr>.dv-identity,
 html body[data-research-kind="view"] .dv-records[data-fold-record-key][data-release-key]:not(:has(>colgroup)) tr>*:nth-child(2){left:auto!important;box-shadow:none!important}
@@ -82,13 +135,25 @@ html body[data-research-kind="view"] .dv-section [data-toggle-record-key]{margin
 html body[data-research-kind="view"] [data-record-columns]:not([hidden]){
  display:inline-flex!important;align-items:center!important;gap:2px!important;flex:none!important;margin-left:auto!important
 }
-html body[data-research-kind="view"] h3:has([data-toggle-record-key]):not(:has(+.dv-table-wrap colgroup)) [data-record-columns]:not([hidden]){
+html body[data-research-kind="view"] h3:has([data-toggle-record-key]):not(:has(+.dv-table-wrap .dv-records:not([data-record-pages])>colgroup)) [data-record-columns]:not([hidden]){
  margin-left:0!important;border-left:1px solid var(--sherlock-border);padding-left:6px
 }
 html body[data-research-kind="view"] [data-record-columns] button{
  display:grid!important;place-items:center!important;min-width:24px!important;width:24px!important;height:24px!important;min-height:24px!important;
  padding:0!important;background:none!important;border:0!important;color:var(--sherlock-text)!important
 }
+html body[data-research-kind="view"] [data-record-columns]:has(select:not([hidden])){position:relative}
+html body[data-research-kind="view"] [data-record-columns]:has(select:not([hidden]))::before{
+ content:attr(data-record-page-label);position:absolute;z-index:1;inset-inline:26px;text-align:center;pointer-events:none;
+ font:400 11px/24px var(--sherlock-font-sans);font-variant-numeric:tabular-nums;color:var(--sherlock-muted)
+}
+html body[data-research-kind="view"] [data-record-page-picker]:not([hidden]){
+ display:block!important;inline-size:42px!important;min-width:42px!important;height:24px!important;min-height:24px!important;
+ padding:0!important;appearance:none!important;color:transparent!important;background:none!important;
+ border:none!important;border-radius:3px!important;box-shadow:none!important;cursor:pointer
+}
+html body[data-research-kind="view"] [data-record-page-picker] option{color:var(--sherlock-text);background:var(--sherlock-bg)}
+html body[data-research-kind="view"] [data-record-page-picker]:hover{background:var(--sherlock-control-bg)!important}
 html body[data-research-kind="view"] [data-record-columns] button::before{
  content:"";width:6px;height:6px;box-sizing:border-box;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)
 }
@@ -117,6 +182,23 @@ body[data-research-kind="view"] .dv-toolbar label:has(select:is([data-view-filte
  order:1;flex:0 1 auto!important
 }
 body[data-research-kind="view"] .dv-toolbar{justify-content:flex-end!important}
+/* When two filters wrap, keep the match count on the search line and put
+   both filters together. The period keeps its trailing position. */
+@container dv (max-width:500px){
+ body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3))){
+  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px!important
+ }
+ body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3)))>.dv-search{
+  width:100%!important;min-width:0!important;max-width:none!important;order:-2
+ }
+ body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3)))>.dv-count{
+  order:-1;max-width:100%;white-space:normal!important;text-align:right
+ }
+ body[data-research-kind="view"] .dv-toolbar:has(>label:nth-of-type(2)):not(:has(>label:nth-of-type(3))) label:has(select:is([data-view-filter="year" i],[data-view-filter="period" i],[data-view-filter="date" i],[aria-label*="日期"],[aria-label*="时间"],[aria-label*="报告期"],[aria-label*="年份"],[aria-label*="年度"],[aria-label*="月份"],[aria-label*="季度"])){
+  justify-self:end
+ }
+ body[data-research-kind="view"] .dv-toolbar label>select{min-width:0!important}
+}
 body[data-research-kind="view"] .dv-tabs{justify-content:flex-start!important;gap:0 14px!important;padding:0!important}
 body[data-research-kind="view"] .dv-tabs [role=tab]{padding:2px 0 6px!important;min-height:28px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--sherlock-muted)!important;overflow-wrap:anywhere!important;white-space:normal!important}
 body[data-research-kind="view"] .dv-tabs [aria-selected=true]{color:var(--sherlock-text)!important;font-weight:600!important;box-shadow:inset 0 -2px var(--sherlock-control-primary)!important}

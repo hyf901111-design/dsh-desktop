@@ -156,3 +156,115 @@ run('pans a wide record view around the pinned id and move controls without losi
     expect(await pane.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
   })
 },30000)
+
+run('keeps values whole between fixed controls and navigates measured column groups without losing manual widths',async()=>{
+  await withBrowser(async({page,open})=>{
+    const output=read(local).find(o=>o.html.includes('class="dv-actions"'))
+    const spec=JSON.parse(output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1])
+    const data=spec.dataset.records
+    expect(data.length).toBeGreaterThan(1)
+    for(const theme of ['dark','light']){
+      await page.setViewportSize({width:416,height:760})
+      const f=await open(output,theme)
+      const table=f.locator('.dv-records'),selector=f.locator('[data-record-page-picker]')
+      await selector.waitFor()
+      const column=f.locator('[data-view-sort="stars"]')
+      const check=async()=>table.evaluate(t=>{
+        const heads=Array.from(t.tHead.rows[0].cells),pane=t.parentElement.getBoundingClientRect()
+        const pinned=t.hasAttribute('data-fixed-record-rank')
+        const left=pinned?heads[1].getBoundingClientRect().right:pane.left
+        const right=heads.at(-1).getBoundingClientRect().left
+        const visible=[]
+        const defects=[]
+        for(const [i,cell] of heads.entries()){
+          const rect=cell.getBoundingClientRect()
+          if(i===heads.length-1||pinned&&i<=1)continue
+          if(Math.min(rect.right,right)-Math.max(rect.left,left)<2)continue
+          visible.push(i)
+          if(rect.left<left-1||rect.right>right+1)defects.push([i,'covered'])
+          for(const row of t.tBodies[0].rows){
+            const c=row.cells[i]
+            if(c.scrollWidth>c.clientWidth+1)defects.push([i,'overflow'])
+          }
+        }
+        if(pinned)for(const row of [t.tHead.rows[0],t.tBodies[0].rows[0]])for(const i of [0,1,heads.length-1]){
+          const c=row.cells[i],r=c.getBoundingClientRect()
+          if(!c.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))defects.push([i,'layer'])
+          if(!getComputedStyle(c).backgroundColor.startsWith('rgb('))defects.push([i,'translucent'])
+        }
+        return {defects,visible,count:heads.length-(pinned?3:1)}
+      })
+      await expect.poll(async()=>(await check()).visible.includes(3)).toBe(true)
+      const values=await table.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[r.dataset.recordId,r.cells[3].textContent]))
+      for(const [id,value] of values)expect(value).toContain(String(data.find(r=>r.id===id).stars))
+      const pages=await selector.locator('option').count()
+      const seen=new Set()
+      for(let i=pages-1;i>=0;i--){
+        await selector.selectOption({index:i})
+        await expect.poll(async()=>selector.evaluate(s=>s.parentElement.getAttribute('data-record-page-label'))).toBe((i+1)+' / '+pages)
+        const {visible,defects}=await check()
+        expect(defects).toEqual([])
+        for(const key of visible)seen.add(key)
+      }
+      expect(seen.size).toBe((await check()).count)
+      await column.click()
+      await expect.poll(()=>column.evaluate(c=>c.parentElement.getAttribute('aria-sort'))).toBe('ascending')
+      const handle=f.locator('th [data-workbench-column-resize="3"]')
+      const before=Number(await handle.getAttribute('aria-valuenow'))
+      await handle.press('ArrowRight')
+      await expect.poll(()=>handle.getAttribute('aria-valuenow')).toBe(String(before+10))
+      await selector.waitFor({state:'hidden'})
+      await handle.press('Home')
+      await selector.waitFor()
+      expect((await check()).defects).toEqual([])
+    }
+  })
+},45000)
+
+it.runIf(process.env.EWORK_VERIFY_REORDER_ANNUAL&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('folds only exactly repeated year IDs and keeps both annual filters together at small widths',async()=>{
+  const outputs=read(process.env.EWORK_VERIFY_REORDER_ANNUAL)
+  const annual=outputs.filter(o=>o.html?.includes('class="dv-actions"'))
+  expect(annual).toHaveLength(2)
+  await withBrowser(async({page,open})=>{
+    await page.setViewportSize({width:416,height:760})
+    for(const output of annual){
+      const spec=JSON.parse(output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1])
+      const f=await open(output,'dark')
+      const search=f.locator('.dv-search:enabled'),table=f.locator('.dv-records')
+      await search.waitFor()
+      const year=table.locator('tbody tr').first().locator('td').nth(2)
+      const key=f.locator('[data-toggle-record-key]'),id=table.locator('tbody td.dv-identity').first()
+      if(spec.dataset.records.every(r=>r.id===r.year)){
+        await key.waitFor()
+        expect(await id.isVisible()).toBe(false)
+        const measure=table.locator('tbody tr').first().locator('td').nth(3)
+        const box=await measure.boundingBox(),edge=await table.locator('tbody td.dv-actions').first().boundingBox()
+        expect(box.x+box.width).toBeLessThanOrEqual(edge.x+1)
+        expect(await year.innerText()).toBe(spec.dataset.records[0].year)
+        const field=spec.view.sections[0].fields[1]
+        const unit=spec.dataset.fields.find(f=>f.key===field).unit
+        const label=await table.locator('th').nth(3).innerText()
+        expect(label.split(unit)).toHaveLength(2)
+        const original=spec.dataset.records[0][field]
+        expect(await measure.getAttribute('title')).toBe(String(original)+' '+unit)
+        expect(await measure.textContent()).toBe(String(original)+' '+unit)
+        expect(await measure.evaluate(c=>c.firstChild.nodeValue)).toBe(String(original))
+        await key.click()
+        await id.waitFor()
+        expect(await id.innerText()).toBe(await year.innerText())
+        await key.click()
+        await id.waitFor({state:'hidden'})
+        expect(await table.locator('tbody tr').count()).toBe(spec.dataset.records.length)
+      }else{
+        expect(await key.count()).toBe(0)
+        expect(await id.isVisible()).toBe(true)
+        const order=await f.locator('.dv-toolbar select').evaluateAll(items=>items.map(el=>{
+          const {x,y}=el.getBoundingClientRect();return [el.dataset.viewFilter,x,y]
+        }))
+        expect(order).toHaveLength(2)
+        expect(Math.abs(order[0][2]-order[1][2])).toBeLessThan(1)
+        expect(order.find(r=>r[0]==='year')[1]).toBeGreaterThan(order.find(r=>r[0]!=='year')[1])
+      }
+    }
+  })
+},30000)

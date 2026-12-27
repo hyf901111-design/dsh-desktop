@@ -12,7 +12,7 @@ export const WORKBENCH_ENGLISH={
  '同一坐标':'At this position','切换分组保留原坐标范围。':'Axis limits are fixed across group changes.',
  '显示编号':'Show IDs','收起编号':'Hide IDs',
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
- '查看左侧列':'Show previous columns','查看右侧列':'Show next columns',
+ '查看左侧列':'Show previous columns','查看右侧列':'Show next columns','选择要查看的列':'Choose columns to view',
  '展开数据表':'Expand data table','收起数据表':'Collapse data table',
  '演示中输入的原始需求':'Original prompt entered in the demo','依据演示规格编写':'Based on the demo specification',
  '本组件仅允许已校验的腾讯报价请求；其他来源或参数不能替代。':'This component only allows the validated Tencent quote request; other sources or parameters cannot replace it.',
