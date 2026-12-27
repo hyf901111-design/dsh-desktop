@@ -1,6 +1,6 @@
 import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
 import { createHash, randomUUID } from 'node:crypto'
-import { readAppearance, primaryName, readVoice } from './appearance.mjs'
+import { readAppearance, primaryName, readVoice, outfitCount } from './appearance.mjs'
 import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 
 // The desktop's public messaging and account contracts, used as an independent
@@ -152,6 +152,8 @@ export class EWork {
     }
     if (this.#token) headers.authorization = 'Bearer ' + this.#token
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
+    if (path === im + '/directory' || path.startsWith(im + '/assistant-sync/profile/') || path === im + '/contacts/assistant-chat')
+      headers['x-ework-outfits'] = String(outfitCount)
     if (path === im + '/directory') {
       headers['x-ework-digital-office'] = '1'
       headers['x-ework-digital-library'] = '1'

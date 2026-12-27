@@ -10,7 +10,7 @@ let scheduled = false
 export function portraitKey(person: Person, view: View) {
   const a = person.appearance
   // An outfit tile is just the garment. Changing trousers, a haircut or
-  // glasses must not invalidate the six jackets already in view.
+  // glasses must not invalidate the garments already in view.
   const features = a && view === 'outfit' ? [a.gender, a.height, a.build, a.outfit, a.jacket] : a
   return JSON.stringify([view, person.id, person.character, features])
 }

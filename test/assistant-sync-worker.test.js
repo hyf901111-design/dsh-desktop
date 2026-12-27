@@ -246,10 +246,26 @@ describe('account-bound assistant sync', () => {
       expect((await read()).value.name).toBe('portrait的数字分身')
       await json(put(syncPath('profile', 'athena:' + randomUUID()), 0, { ...profile, appearance }, 'portrait'), 400)
       for (const invalid of [{ ...appearance, url: 'unsafe' }, { ...appearance, hair: 20 }, { ...appearance, glasses: -1 },
-        ...['face', 'eyes', 'brows', 'glasses', 'smile', 'outfit'].map(k => ({ ...appearance, [k]: 6 })),
+        ...['face', 'eyes', 'brows', 'glasses', 'smile'].map(k => ({ ...appearance, [k]: 6 })),
+        { ...appearance, outfit: 10 }, { ...appearance, outfit: -1 },
         { ...appearance, face: 1.1 }, { ...appearance, beard: 1 }, { v: 1 }])
         await json(put(path, (await read()).revision, { ...profile, appearance: invalid }, 'portrait'), 400)
       expect((await read()).value.appearance).toEqual(updated)
+      const signal = new AbortController().signal
+      for (const [index, classic] of [2, 3, 2, 0].entries()) {
+        const next = { ...updated, outfit: 6 + index }
+        first.saveAthenaProfile({ ...profile, appearance: next })
+        await sync(first, true)
+        await sync(second, true)
+        expect(second.athenaProfile().appearance).toEqual(next)
+        const legacy = await read()
+        expect(legacy.value.appearance).toEqual({ ...updated, outfit: classic })
+        await json(put(path, legacy.revision, { ...legacy.value, persona: '旧端修改设定' }, 'portrait'))
+        const stored = await cloud.assistantSyncRead('profile', 'athena:personal', signal)
+        expect(stored.value.appearance).toEqual(next)
+        await sync(first, true)
+        await sync(second, true)
+      }
     } finally {
       first.close()
       second.close()

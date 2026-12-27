@@ -16,6 +16,7 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
+import { outfitCount } from '../../../packages/digital-efund/tools/appearance.mjs'
 
 export type MessagingCloudRoute = '/digital-office/notices' | `/digital-office/notices?before=${number}` | '/directory' | '/digital-office/presence' | '/digital-office/messages' | '/digital-office/reply' | '/contacts/lookup' | '/contacts/add' | '/contacts/assistant-chat' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
@@ -180,6 +181,12 @@ export class MessagingCloud {
   constructor(private readonly fetch: MessagingTransport) {}
 
   private async request(path: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) {
+    if (path === '/directory' || path === '/contacts/assistant-chat' ||
+        path.startsWith('/rooms') || path.startsWith('/assistant-sync/profile/')) {
+      const headers = new Headers(init.headers)
+      headers.set('x-ework-outfits', String(outfitCount))
+      init = { ...init, headers: Object.fromEntries(headers) }
+    }
     const response = await this.fetch(path, init, signal)
     if (response.ok) return response
     let code = ''

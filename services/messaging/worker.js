@@ -1,6 +1,6 @@
 import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices } from './digital-office.js'
 import { officeReply } from './office-reply.js'
-import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
+import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
@@ -161,6 +161,20 @@ function supportsContactParticipation(request) {
   return request.headers.get('x-ework-im-contact-participation') === '1'
 }
 
+// Older clients reject the *entire* appearance when one garment is
+// unrecognised. Substitute only the garment, only on their responses.
+const classicOutfits = [2, 3, 2, 0]
+const supportsOutfits = request => Number(request.headers.get('x-ework-outfits')) >= outfitCount
+function classicLook(person) {
+  const look = person?.appearance
+  const fallback = classicOutfits[look?.outfit - 6]
+  if (fallback !== undefined) person.appearance = { ...look, outfit: fallback }
+}
+function classicRoom(room) {
+  classicLook(room?.contactAssistant)
+  room?.assistants?.forEach(classicLook)
+}
+
 function supportsGroupContinuation(request) {
   return request.headers.get('x-ework-im-group-continuation') === '1'
 }
@@ -291,6 +305,7 @@ async function postRoom(request, db, user, actor, withAssistants) {
   const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster, assistants: entries }, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
+  if (!supportsOutfits(request)) classicRoom(room)
   return json({ room }, result === 'created' ? 201 : 200)
 }
 
@@ -322,6 +337,7 @@ async function postRoomManagement(request, db, actor, withAssistants) {
   if (result === 'forbidden') return authError('ROOM_MANAGEMENT_FORBIDDEN', 403)
   if (result === 'members') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'limit') return authError('ROOM_MEMBER_LIMIT_REACHED', 409)
+  if (!supportsOutfits(request)) classicRoom(room)
   return json({ room })
 }
 
@@ -518,7 +534,10 @@ async function assistantSyncRequest(request, db, user, route, url) {
   if (route.operation || url.search) return assistantMemoryPageRequest(request, db, userId, route, url.searchParams)
   if (request.method === 'GET') {
     const saved = await loadAssistantSync(db, userId, route)
-    if (primary && saved?.value) saved.value.name = primaryName(messagingDisplayName(user))
+    if (primary && saved?.value) {
+      saved.value.name = primaryName(messagingDisplayName(user))
+      if (!supportsOutfits(request)) classicLook(saved.value)
+    }
     if (route.kind === 'memory' && isAssistantMemoryManifest(saved?.value)) return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
     return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
   }
@@ -528,6 +547,12 @@ async function assistantSyncRequest(request, db, user, route, url) {
   const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)
   requireRequest(snapshot !== undefined)
   if (primary) snapshot.name = primaryName(messagingDisplayName(user))
+  if (primary && revision && snapshot.appearance && !supportsOutfits(request)) {
+    // A settings-only save from an older device echoes the substitute.
+    // The revision predicate in writeAssistantSync guards this read.
+    const previous = (await loadAssistantSync(db, userId, route))?.value?.appearance?.outfit
+    if (classicOutfits[previous - 6] === snapshot.appearance.outfit) snapshot.appearance.outfit = previous
+  }
   const saved = await writeAssistantSync(db, userId, route, revision, snapshot)
   if (saved) return json(saved)
   if (route.kind === 'memory' && isAssistantMemoryManifest((await loadAssistantSync(db, userId, route))?.value))
@@ -620,6 +645,10 @@ export async function handleMessaging(request, env, ctx) {
         directory.officeThreads = true
         directory.officeReplies = !!env.HOSTED_GROUP_AI
       }
+      if (!supportsOutfits(request)) {
+        directory.contactAssistants?.forEach(classicLook)
+        directory.rooms.forEach(classicRoom)
+      }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
         ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
@@ -678,6 +707,7 @@ export async function handleMessaging(request, env, ctx) {
         const { ownerId } = await readJson(request, 1024)
         requireRequest(isAccountId(ownerId) && ownerId !== user.id)
         const room = env.HOSTED_GROUP_AI && await openContactAssistant(db, actor, ownerId, Date.now(), supportsContactParticipation(request))
+        if (!supportsOutfits(request)) classicRoom(room)
         return room ? json({ room }) : authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
       }
       case '/rooms':

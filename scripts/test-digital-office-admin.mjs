@@ -59,6 +59,8 @@ try {
   await run("INSERT INTO yigoutong_organizations VALUES('ef','易方达',1,1),('other','同业',1,1)")
   await run("INSERT INTO invites(hash,expires_at,max_uses) VALUES('fake',unixepoch()+3600,100)")
   const tokens = new Map()
+  const newLook = {v:1,gender:1,hair:13,hairColor:3,skin:3,face:1,eyes:2,brows:0,smile:1,glasses:2,
+    build:4,height:1,outfit:9,jacket:5,trousers:3,freckles:true,beard:false,earrings:true}
   for (let i=0;i<24;i++) {
     const id='u'+i, token=String(i+10).repeat(32)
     tokens.set(id,token)
@@ -68,6 +70,7 @@ try {
     await run('INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES(?,?,1)',i===23?'other':'ef',id)
     if (i!==21) await run("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)",id,
       JSON.stringify({character:'athena',name:'原始名字',persona:'private-persona',groupMentionEnabled:i!==20,
+        ...(i===1 && {appearance:newLook}),
         voice:i===1?'female-light':i===2?'bad-preset':'male-calm'}))
   }
   // Migrate a populated table, including the revision used to arbitrate
@@ -163,6 +166,7 @@ try {
   const wire = await read('u0')
   assert.equal(wire.assistantVoice,true)
   assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u1').voice,'female-light')
+  assert.deepEqual(wire.contactAssistants.find(a=>a.ownerId==='u1').appearance,{...newLook,outfit:0})
   assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u2').voice,undefined)
   assert.ok(initial.members.every(m=>!('voice' in m)))
   assert.equal(wire.digitalOffice.seats.length,20)
@@ -262,6 +266,7 @@ try {
   const engine=new Office(link,await link.attach('u0'))
   const before=engine.snapshot()
   assert.deepEqual(before.agents.map(a=>a.voice),['male-calm','female-light',undefined])
+  assert.deepEqual(before.agents.find(a=>a.id==='u1').appearance,newLook)
   assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d32',3]])
   const plan=engine.draft({target:'*',text:'仅供本地验证',mode:'same',version:before.version}).plan
   assert.deepEqual(plan.parts.map(p=>p.agent.id),['u0','u1','u2'])
