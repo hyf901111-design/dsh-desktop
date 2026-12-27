@@ -82,17 +82,25 @@
 #cinema #prompt-key { margin-right:auto; }
 #cinema #lectern-panel #cue-narrate, #cinema #page-deck #cue-narrate {
   flex: 0 0 auto;
-  font-weight: 550;
+  font-weight: 600;
   padding: 0 8px;
   gap: 5px;
   white-space: nowrap;
 }
-#cinema #lectern-panel #cue-narrate:not(:disabled) { color: var(--signal); }
-#cinema #cue-narrate[aria-pressed=true] { background: #67ddb01c; }
+#cinema #cue-narrate svg { flex: none; }
+#cinema #lectern-panel #cue-narrate:not(:disabled) { color: var(--signal); background-color:#68eac414; }
+#cinema #lectern-panel #cue-narrate:not(:disabled):hover { background-color:#68eac426; }
+#cinema #lectern-panel #cue-narrate[aria-pressed=true] { color: #142a24; background-color: var(--signal); }
+#cinema #lectern-panel #cue-narrate[aria-pressed=true]:hover { background-color: #a3eed4; }
 #cinema #page-deck #cue-narrate { margin-right: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  #cue-narrate[data-state=playing] path + path { animation: lectern-wave 1.25s ease-in-out infinite; }
+  #cue-narrate[data-state=playing] path:last-child { animation-delay: .2s; }
+}
+@keyframes lectern-wave { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
 @media (max-width: 390px) {
-  #cinema #page-deck #cue-narrate span { display: none; }
-  #cinema #lectern-panel #cue-narrate svg { display: none; }
+  #cinema #page-deck #cue-narrate { padding-inline: 3px; font-size:12px; gap:3px; margin-right:0; }
+  #cinema #page-deck:has(#cue-narrate:not([hidden])) { gap:1px; }
 }
 #cinema #lectern-panel:not([data-compact]) #monitor-key { display:none; }
 #cinema #lectern-panel:not([data-compact]) #present-media { order:-1; }
@@ -259,7 +267,7 @@
   caret-color:var(--signal);
 }
 #cinema #lectern-panel #cue-text:focus { box-shadow:inset 0 0 0 1px #89ebc24f; }
-#cinema #lectern-panel #cue-play { color:var(--signal); }
+#cinema #lectern-panel #cue-play { gap:4px; white-space:nowrap; }
 #cue-speed { font-size:13px; text-align:center; width:3.64em; font-variant-numeric:tabular-nums; }
 #cinema #lectern-panel #cue-slower { margin-left:auto; }
 #lectern-panel[data-compact] { grid-template-columns: minmax(0,1fr); }
@@ -276,6 +284,14 @@
 #lectern-panel[data-compact][data-prompt] #player-bay,
 #lectern-panel[data-compact]:not([data-prompt]) #prompt-bay { display:none; }
 #cinema #lectern-panel[data-compact] #monitor-key::after { content:"放映"; }
+@container (max-width: 335px) {
+  #cinema #lectern-panel[data-compact] #glass-keys button { padding-inline:3px; font-size:12px; gap:3px; }
+  #lectern-panel[data-compact] #speaker-keys, #lectern-panel[data-compact] #source-keys { padding-inline:2px; }
+}
+@container (max-width: 275px) {
+  #cinema #lectern-panel[data-compact] #monitor-key::after { display:none; }
+  #lectern-panel #cue-play span { display:none; }
+}
 @container (max-height:220px) {
   #cinema #lectern-panel .projection-sources input { height:25px; }
   #cinema #lectern-panel .projection-sources nav button { height:23px; }

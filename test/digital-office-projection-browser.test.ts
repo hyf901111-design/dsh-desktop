@@ -268,6 +268,8 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     expect(await reads()).toEqual([...initialReads, 'first'])
     await expect.poll(()=>cues.inputValue()).toBe('')
     const narrate = panel.locator('#cue-narrate')
+    expect(await narrate.innerText()).toBe('自动朗读')
+    expect(await panel.locator('#cue-play').innerText()).toBe('滚动')
     expect(await narrate.isDisabled()).toBe(true)
     expect(await scene.locator('#page-prev').isDisabled()).toBe(true)
     // A private note must never change the image on the silver screen,
@@ -287,6 +289,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await panel.locator('#cue-faster').click()
     expect(await panel.locator('#cue-speed').textContent()).toBe('1.25×')
     await panel.locator('#cue-play').click()
+    expect(await panel.locator('#cue-play').innerText()).toBe('暂停滚动')
     await expect.poll(()=>cues.evaluate((n:HTMLElement)=>n.scrollTop)).toBeGreaterThan(8)
     await panel.locator('#cue-play').click()
     await panel.locator('#cue-reset').click()
