@@ -61,14 +61,30 @@ function namedRail(raw: string): GuideName | undefined {
 const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
 const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
 
+// In a named row of tabs, “叫…的” and “那个” locate one public
+// option. Leave preferences such as “我想选…” with the list planner
+// so that a follow-up search and its earlier constraints stay together.
+function locatedSelection(rest: string) {
+  const body = rest.replace(/(?:吧|呗)?(?:,?现在就做)?$/u,'')
+  const ask = /^(?:点[击按]?|选[择中]?)(?:一下)?([\p{Script=Han}a-z]{2,4}?)(?:吧|呗)?,?你?(?:帮我|给我|替我)(?:点|按|切换?|选)一下$/u.exec(body)
+  if (ask) return ask[1]
+  const direct = /^(?:现在|马上|赶紧|直接|立刻)?(?:给|帮我|给我|替我)?(?:点[击按开]?|选[择中]?)(?:一下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(body)
+  if (direct) return direct[1]
+  const command = /^(.+?)(?:,?(?:给我|帮我|替我|给))?(?:点开来?|点一下|点选中?|选中|选上)$/u.exec(body)
+  if (!command) return
+  const object = command[1]!.replace(/^(?:把|将)/u,'').replace(/^[这那]个/u,'').replace(/[这那]个$/u,'')
+  const named = /^(?:名?叫)([\p{Script=Han}a-z]{2,4})的$/u.exec(object)
+  return named?.[1] ?? object
+}
+
 // A speaker may name the selector before naming a choice. Bind the
 // complete request to its fixed center control. An explicit owner is
 // a constraint on the current view, never a request to navigate there.
 const ownerFields = new Map([['知识库','library'], ['插件中心','category'], ['定时任务','status']])
-const selectorHead = /^(?:把|将|在|从)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里|[这那]儿)?,?(?:帮我|给我|就)?(?:直接)?/u
+const selectorHead = /^(?:把|将|在|从)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那](?:里|儿|块儿?|一?排))?,?(?:帮我|给我|就)?(?:直接)?/u
 function selectorFirst(text: string, preview = false) {
   if (text.length > 54 || !/标签|选项卡|页签|分类|类别/u.test(text)) return
-  const body = text.replace(/^(?:(?:来|嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
+  const body = text.replace(/^(?:(?:来|嘿助手|请(?:助手|搭档)|助手|嘿|哎|诶|请你?|劳驾|麻烦你?|[你您](?=赶紧|快|立刻|马上)|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
   // An affirmative lead is only meaningful before a complete selector
   // assignment. Do not strip it from arbitrary clicks or row actions.
   const statement = body.replace(/^对,?(?=[把将])/u,'')
@@ -85,11 +101,15 @@ function selectorFirst(text: string, preview = false) {
     // A deictic noun after a category may end in “这一类”. Require
     // the complete action and a closed category name, never a readback.
     ?? (category && head[3] ? /^(?:我(?:想要?|要)(?:看看?|看一?下)|切换?到|选[择中]?|点[击开]?)([\p{Script=Han}a-z]{2,4}?)[这那]一?(?:类|分类|类别)$/u.exec(rest)?.[1] : undefined)
-  if (!label) return
+  // A short label plus 给 or 那个 can itself fit the length of a
+  // label. Compare both parses against the closed set and reject
+  // conflicting choices. Only the older prefix form may start a stream.
+  const located = head[3] && !preview ? locatedSelection(rest) : undefined
+  if (!label && !located) return
   const field = head[1] && ownerFields.get(head[1])
   const matches = [...choiceLabels].filter(([name, title]) =>
     (!category || name.startsWith('category.')) && (!field || name.startsWith(field + '.')) &&
-    (preview ? title.toLowerCase().startsWith(label) : title.toLowerCase() === label))
+    (preview ? !!label && title.toLowerCase().startsWith(label) : title.toLowerCase() === label || title.toLowerCase() === located))
   if (matches.length === 1) return matches[0]![0]
 }
 
@@ -426,7 +446,17 @@ function repeatedChoiceRole(first: string, second: string) {
 // imperative. Compare the whole remaining request, not just a noun.
 // A bare 在点 or a syllable attached to a name is not sufficient.
 function choiceLead(literal: string, heard: string) {
-  if (!/^(?:再|嗯)/u.test(literal) || /[\r\n?？]/u.test(literal + heard)) return
+  if (/[\r\n?？]/u.test(literal + heard)) return
+  // 在 before the named owner may sound like 载. Require a literal
+  // location on one channel and the same whole selector on both.
+  // Never repair the owner, tab, action or an additional search term.
+  if (heard.includes('载') && literal.includes('在')) {
+    const words = (s:string) => s.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!]$/u,'')
+    const exact = words(literal), peer = words(heard)
+    const at = /在(?=(?:知识库|插件中心|定时任务)的?(?:标签页?|页签|选项卡|分类|类别)(?:里|中))/u
+    if (exact !== peer && exact.replace(at,'载') === peer && selectorFirst(exact)) return literal
+  }
+  if (!/^(?:再|嗯)/u.test(literal)) return
   if (literal[0] === '再' ? !heard.startsWith('在') : !/^n[ ，,]/iu.test(heard)) return
   const strip = (s: string) => s.slice(1).replace(/ /gu,'').replace(/^[，,]/u,'').replace(/[。.!！]$/u,'')
     .replace(/^(切换?到|点击|点按|(?:点|选|选中|选择)一下)[，,]/u,'$1').replace(/mcp/giu,'MCP')

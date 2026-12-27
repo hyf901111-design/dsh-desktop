@@ -97,6 +97,60 @@ it('requires the whole object marker, public page and matching imperative on ind
   }
 })
 
+it('binds a named choice inside one visible selector without treating adjacent items as tabs',async()=>{
+  const {controlIntent,pairedControl}=await import('../src/main/quick-command/interface-activation')
+  const {fixedChoice}=await import('../src/main/quick-command/choice-confirmation')
+  const {interfaceFields}=await import('../src/shared/command-interface')
+  for(const [field,name] of [['category','插件中心'],['library','知识库']] as const){
+    const role=field==='category'?'分类':'页签'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const choice={names:[field+'.'+id],area:'center'}
+      const lines=[
+        '请搭档赶紧把'+role+'里'+label+'那个给我点开。',
+        '哎，快把'+name+'的'+role+'里叫'+label+'的那个给我点开！',
+        '你赶紧在'+role+'里把'+label+'给选上。',
+        '帮我把'+role+'里那个叫'+label+'的点选中吧，现在就做。',
+        '快，在'+name+role+'里把'+label+'给选中。',
+        '帮我在'+name+role+'里把'+label+'给我点开。',
+        '请把'+name+role+'里'+label+'那个点一下。',
+        role+'那块儿给选'+label+'。',
+        role+'这里现在选那个'+label+'吧。',
+        role+'那一排点'+label+'，你替我按一下。',
+        role+'那儿，就点'+label+'吧，帮我切一下。'
+      ]
+      for(const line of lines){
+        expect(controlIntent(line),line).toEqual(choice)
+        expect(fixedChoice(line),line).toBe(true)
+      }
+      const exact='快在'+name+role+'里把'+label+'给选中'
+      const heard=exact.replace('快在','快载')+'。'
+      expect(controlIntent(heard)).toBeUndefined()
+      expect(pairedControl(exact,heard)).toBe(exact)
+      expect(pairedControl(heard,exact)).toBe(exact)
+      for(const other of [heard.replace('载','再'),heard+'吗',heard.replace('里','中'),
+        '不'+heard,heard.replace(label+'给','那个给'),heard.replace('给选中','给点开'),heard+'先等等']){
+        expect(pairedControl(exact,other),other).toBeUndefined()
+      }
+      for(const bad of ['那块儿叫'+label,'这里我想选'+label,'那一排我想选'+label+'，你替我按一下','里叫'+label+'的那个','里叫'+label+'的文件给我点开',
+        '里叫'+label+'的那个给我点开吗','里'+label+'那个给我点开再搜索合同','那一排我想选'+label+'你替我按第二个',
+        '那儿就点'+label+'吧帮我切一下页面','里'+label+'那个别点开','里叫'+label+'的那个给我点开，算了']){
+        expect(controlIntent(role+bad),bad).toBeUndefined()
+      }
+      const words=lines[1]!.slice(0,-1)
+      for(const bad of ['他说'+words,'先别'+words,words+'？',words+'但不要切换',words.replace('叫','不是叫'),
+          words.replace(name,field==='category'?'知识库':'插件中心'),words.replace('那个','旁边那个')]){
+        expect(controlIntent(bad),bad).toBeUndefined()
+        expect(pairedControl(words,bad),bad).toBeUndefined()
+      }
+    }
+  }
+  for(const conflict of ['分类那一排我想选文件资料，你替我按一下','把分类里叫已暂停的那个给我点开',
+    '分类里应用插件那个给我点开','在右侧标签里把经验记忆给选上','把应用分类里叫插件的那个给我点开',
+    '把标签里叫经验记忆的那个给我点开再选文件资料','替我把分类里的第一项点开']){
+    expect(controlIntent(conflict),conflict).toBeUndefined()
+  }
+})
+
 it('binds a spoken category to its own list and requires duplicate words for disputed punctuation',async()=>{
   const {pairedControl,controlIntent}=await import('../src/main/quick-command/interface-activation')
   const {publicTabPair}=await import('../src/main/quick-command/choice-sequence')
