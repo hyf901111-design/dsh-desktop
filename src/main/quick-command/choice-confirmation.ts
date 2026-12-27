@@ -210,9 +210,18 @@ const directedPage = new RegExp('^((?:嘿[，,]?搭档[，,]?)?(?:(?:你?赶紧|
   '((?:那(?:儿|里|边)?去|里(?:头|面)?看看)(?:吧|呗|啊|呀)?)$', 'u')
 const openNow = new RegExp('^(去[把将吧])[，,]?' + namedPage +
   '(打开|调出来|点开)[，,]?((?:现在就|马上|立刻)(?:做|办|执行))$', 'u')
+// “我得用表格了” is context. Only a direct request to move there
+// binds the destination. Retain the exact page, address and movement
+// in both readings, even when the vocative ends a speech segment.
+const statedPage = new RegExp('^((?:嘿[，,]?搭档[。，,]?)?我(?:现在|这会儿?)?(?:得|需要|要|想要?)(?:用|回到?))' +
+  namedPage + '了?[，,]?(?:从这(?:儿|里))?(?:快点?|赶紧|马上|现在就?|立刻)?' +
+  '(?:(?:你?(?:帮我|替我|给我)|请你?)(?:切换?|跳|转)过去|你(?:切换?|跳|转)到那(?:儿|里)?去)(?:吧|呗|啊|呀)?$', 'u')
 function directedRequest(text: string) {
   if(text.length>40||/[\r\n?？]/u.test(text))return
   const words=text.replace(/ /gu,'').replace(/[。.!！]$/u,'')
+  const stated=statedPage.exec(words)
+  // Preserve the existing local path for a short, fixed page switch.
+  if(stated && !fixedNavigationPhrase(words))return {target:stated[2]!,wording:words.replace(/[。，,]/gu,'').replace(/那儿去/u,'那去')}
   const match=directedPage.exec(words)??openNow.exec(words)
   if(match)return {target:match[2]!,wording:words.replace(/[，,]/gu,'').replace(/那儿去/u,'那去').replace(/^去吧/u,'去把')}
 }
