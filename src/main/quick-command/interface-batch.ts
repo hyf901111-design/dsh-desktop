@@ -1200,12 +1200,17 @@ function selectorAndBox(raw:string,surface:string) {
   const split=/^(.*?(?:分类|类别|状态|类型).{1,9}?(?:已开启|已暂停|已完成|全部类型|组件任务|全局任务|全部|技能|插件|应用|MCP))[,。 ]*(?:然后再?|接着再?|顺便|再|并且|同时)?[,。 ]*(?:帮我|给我|替我)?(.+)$/iu.exec(words)
   if(!split)return
   const lead=split[1]!.replace(/[,。 ]/gu,'').replace(/(状态|类型)还得筛(?=已|全|组)/u,'$1筛成')
-  const field=literalFilter(lead)
+  // The prepositional form names the selector before the verb, e.g.
+  // 在状态里选… . Require a complete, literal option on both hearings.
+  const selector = surface==='scheduled'
+    ? lead.replace(/^(?:我想要?|我要)?在((?:任务)?(?:状态|类型))(?:里面?|中|[这那]一?栏)(?=选[中择]?(?:已开启|已暂停|已完成|全部|全局任务|组件任务))/u,'$1')
+    : lead
+  const field=literalFilter(selector)
   if(!field||(surface==='scheduled'?!['status','type'].includes(field.field):field.field!=='category'))return
   const tail=split[2]!
   const clearText=tail.replace(/[,。 ]/gu,'').replace(/[吧呗啊呀]$/u,'')
   const corrected=clearText.replace(/^清调(?=搜索框|搜索栏|检索栏|检索框)/u,'清掉')
-  if(clear.test(corrected)||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
+  if(clear.test(corrected.replace(/^只(?=清[空除掉理]|擦掉|抹掉)/u,''))||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
     return {field,id:'',key:corrected,literal:corrected===clearText}
   }
   const query=/^([在再]?(?:这个|当前)?列表(?:里[面]?|中|内))(搜一搜|搜索|搜|检索|查找)(?:一下)?([\p{Script=Han}A-Za-z0-9_-]{2,35})$/u.exec(tail)
