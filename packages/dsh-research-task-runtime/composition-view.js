@@ -503,13 +503,14 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .quote-facts>div+div::before{
  content:'';position:absolute;inset-block:2px;inset-inline-start:-9px;border-left:1px solid var(--rule)
 }
-@container quote (min-width:404px){
- .quote-facts:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+@container quote (min-width:286px){
+ .quote-facts:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,auto));column-gap:12px}
+ .quote-facts:has(>div:nth-child(4))>div+div::before{inset-inline-start:-7px}
 }
-@container quote (max-width:403px){
- .quote-facts:has(>div:nth-child(4))>div:nth-child(3)::before{display:none}
+@container quote (min-width:286px) and (width<362px){
+ .quote-facts:has(>div:nth-child(4)) dt{font-size:11px}
 }
-@container quote (max-width:286px){
+@container quote (width<286px){
  .quote-detail .quote-facts{grid-template-columns:minmax(0,1fr);gap:3px}
  .quote-facts>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px}
  .quote-facts>div::before{display:none}
@@ -1934,8 +1935,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    else if(heading==='单位')identity.push(i)
    else if(/^(?:最后报价|最新行情时间|行情时间|报价时间)(?:[（(](?:北京时间|Asia\/Shanghai|UTC)[）)])?$/u.test(heading)&&!time)time=i
    else if(/^(?:现价|最新价)$/u.test(key)&&!last)last=i
-   else if(/^(?:较开盘价|行情)?涨跌(?:额|幅)?$/u.test(key))moves.push(i)
-   else if(/^(?:开盘|今开|昨收|最高|最低)价?$/u.test(key))session.push(i)
+   else if(/^(?:(?:较|相对)(?:今开|开盘价?|昨收(?:盘价?)?)|行情)?涨跌(?:额|幅)?$/u.test(key))moves.push(i)
+   else if(/^(?:开盘|今开|昨收|(?:当日|日内)?(?:最高|最低))价?$/u.test(key))session.push(i)
    else return
   }
   if(!code||!last||!time||!moves.length||moves.length>2||session.length<2||session.length>4)return
@@ -1952,7 +1953,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const term=el(dl,'div',i===d.column?'measured':'')
     term.dataset.field=String(i)
     const label=data.columns[i],dt=el(term,'dt','hint')
-    const split=label.match(/^(.+?)(涨跌.*)$/u)
+    const split=label.match(/^(.+?)(涨跌.*)$/u)??label.match(/^((?:日内|当日)?(?:最高|最低)价?)([（(](?:元|CNY)[）)])$/u)
     if(split){el(dt,'span','',split[1]);el(dt,'span','',split[2])}
     else dt.textContent=label
     el(term,'dd','',record[i]??'—')

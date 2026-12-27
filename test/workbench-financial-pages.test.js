@@ -133,6 +133,56 @@ it('distinguishes a reported level by year from a change in amounts or a calcula
 })
 
 const receipt=process.env.EWORK_VERIFY_QUOTE_AND_FILINGS
+
+const named=process.env.EWORK_VERIFY_NAMED_MARKET_PAGES
+it.runIf(named)('checks issuer and ticker pairs before sharing a live ranking with a fixed annual review',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {request,events,schemas}=JSON.parse(readFileSync(named,'utf8'))
+ const {financialPagesOffer,statementDiscoveryContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+ const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {pendingIncomeCodes}=await import('../packages/dsh-research-task-runtime/workbench-income.js')
+ const {expandReportGroup}=await import('../packages/dsh-research-task-runtime/workbench-financial-pages.js')
+ const {observedEquities}=await import('../packages/dsh-research-task-runtime/workbench-equity-selection.js')
+ const message=events.find(e=>e.type==='user/message').data
+ expect(message.content[0].text).toBe(request)
+ const observed=captureWorkbenchObservedSources({session:{events},messageId:message.id,schemas})
+ const quotes=observed.filter(o=>o.response?.sourceId==='tencent-quotes')
+ const tool=observed.find(o=>o.args?.api_name==='income').tool
+ const reader=schemas.find(s=>s.name===tool)
+ expect(quotes).toHaveLength(1)
+ const records=quotes[0].response.records
+ const codes=records.map(r=>r.code+'.'+r.symbol.slice(0,2).toUpperCase())
+ expect(records.some(r=>/[Ａ-Ｚ]/u.test(r.name))).toBe(true)
+ const first=statementDiscoveryContext({},schemas,request,reader)
+ expect(first?.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+ for(const ask of [request,request.replace('行情页','股价页').replace('另外一页单独','财报页').replace(/（\d+）/gu,''),
+  request.replace('盘中追踪','盘中跟踪').replace('日内高低','最高价和最低价').replace('三家','这三家')]){
+  const {prices,statements,priceIndex}=financialPageScope(ask)
+  const symbols=observedEquities(prices,quotes)
+  const names=expandReportGroup(statements,symbols,priceIndex)
+  expect(pendingIncomeCodes('比较各年'+names,quotes,tool,prices)).toEqual(codes)
+  const offer=financialPagesOffer(ask,observed,tool)
+  expect(offer?.views,ask).toHaveLength(2)
+  const [live,history]=offer.views
+  expect(live.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:1})
+  expect(history.publicData).toBeUndefined()
+  expect(history.artifact.rows).toHaveLength(records.length*4)
+  expect(new Set(history.artifact.rows.map(r=>r[8]))).toEqual(new Set(codes))
+  expect(offer.suggestion.pagesPlan.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+  expect(panelComposition(live,ask,offer.views)?.rows).toEqual(['ratio: 2/4 change'])
+  expect(panelComposition(history,ask,offer.views)?.rows).toEqual(['trends'])
+ }
+ const [one,two]=records.map(r=>r.code)
+ const swapped=request.replace(one,'___').replace(two,one).replace('___',two)
+ for(const ask of [swapped,request.replace('盘中追踪','只看一次'),request.replace('三家','两家'),request.replace('行情页','组件内的行情页'),
+  request.replace('营收','营业总收入'),request.replace('归母净利润','扣非归母净利润'),request.replace('报价时间','报价时间和成交量'),
+  request+'再加一页看市场份额。',request+'再看新能源行业全部股票。',request+'年报每小时更新。']){
+  expect(financialPagesOffer(ask,observed,tool)?.views?.length??0,ask).toBe(0)
+ }
+ expect(financialPagesOffer(request,observed.slice(0,-1),tool)?.views?.length??0).toBe(0)
+})
+
 it.runIf(receipt)('links a ranked quote with amount detail to the same issuers on the subsequent annual page',async()=>{
  const {readFileSync}=await import('node:fs')
  const {request,events}=JSON.parse(readFileSync(receipt,'utf8'))
