@@ -178,6 +178,53 @@ export const orderingStyle=`
  .order-entry .number{min-width:1.2em}
  .order-entry strong{font-size:12px}
 }
+/* Push history is a timestamp, counts describe the fetch. Align the
+   requested totals across repositories without squeezing the time scale. */
+.push-counts{display:grid;grid-template-columns:subgrid;grid-column:5/-1}
+.push-counts>span{font-size:12px;font-weight:500;text-align:right;white-space:nowrap}
+.push-counts small{display:none}
+@container ordering (min-width:660px){
+ .activity-rows.has-counts{grid-template-columns:minmax(120px,23%) max-content minmax(57px,1fr) max-content repeat(var(--metrics),max-content)}
+ .has-counts :is(.activity-line,.push-columns){column-gap:clamp(10px,1.85cqi,18px)}
+ .push-counts>span:first-child{border-inline-start:1px solid var(--rule);padding-inline-start:clamp(10px,1.85cqi,18px)}
+}
+@container ordering (max-width:659.99px){
+ .has-counts .push-columns{display:none}
+ .activity-rows.has-counts{grid-template-columns:minmax(100px,1fr) minmax(80px,1fr) max-content}
+ .has-counts .activity-line{row-gap:5px;padding-block:7px}
+ .has-counts .activity-line .push-elapsed{display:grid;grid-column:2;gap:3px}
+ .has-counts .activity-line .push-missing{grid-column:2/4}
+ .push-counts{grid-column:1/-1;grid-template-columns:repeat(var(--metrics),minmax(0,1fr));column-gap:0}
+ .push-counts>span{display:flex;align-items:baseline;justify-content:space-between;gap:4px;padding-inline:clamp(7px,3cqi,16px)}
+ .push-counts>span+span{border-inline-start:1px solid var(--rule)}
+ .push-counts>span:first-child{padding-inline-start:0}
+ .push-counts>span:last-child{padding-inline-end:0}
+ .push-counts small{display:inline;font-size:11px;color:var(--muted);font-weight:450}
+}
+@container ordering (min-width:458px) and (max-width:659.99px){
+ .activity-rows.has-counts{grid-template-columns:minmax(125px,26%) minmax(0,1fr) max-content}
+ .has-counts .activity-line .push-name{grid-row:1/3}
+ .has-counts .activity-line .push-elapsed{grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px}
+ .push-counts{grid-column:2/-1}
+ .push-counts>span{padding-inline:clamp(6px,1.8cqi,12px)}
+}
+@container ordering (max-width:334px){
+ .activity-rows.has-counts{grid-template-columns:minmax(0,1fr) max-content}
+ .has-counts .activity-line .push-name{grid-area:1/1;display:block;line-height:1.35}
+ .has-counts .push-name .hint::after{content:"/"}
+ .has-counts .activity-line .push-elapsed{display:contents}
+ .has-counts .activity-line time{grid-area:2/1;text-align:left}
+ .has-counts .activity-line>b{grid-area:1/2;padding:0}
+ .has-counts .activity-line .push-rail{grid-area:2/2;margin-inline:4px}
+ .has-counts .activity-line .push-missing{display:block;grid-area:2/1/3/-1}
+ .push-counts>span{display:grid;gap:0;justify-content:stretch;padding-inline:5px}
+ .push-counts>span:first-child{text-align:left}
+ .push-counts>span:nth-child(2):not(:last-child){text-align:center}
+}
+@container ordering (max-width:270px){
+ .has-counts .activity-line .push-name{display:grid;gap:1px}
+ .has-counts .push-name .hint::after{content:none}
+}
 @media(max-height:374px){
  @container ordering (min-width:250px) and (max-width:560px){
   .activity,.catalogue{gap:4px}
@@ -235,7 +282,9 @@ export function drawOrdering(p,part,ctx,agreement,options){
  const current=container=>{
   const footer=el(container,'div','chosen-observation')
   footer.setAttribute('role','status')
-  el(footer,'b','',name(person))
+  const label=el(footer,'b','',name(person))
+  const slash=label.textContent.indexOf('/')
+  if(part==='age'&&slash>0)label.replaceChildren(name(person).slice(0,slash+1),document.createElement('wbr'),name(person).slice(slash+1))
   return footer
  }
  if(part==='age'){
@@ -270,8 +319,24 @@ export function drawOrdering(p,part,ctx,agreement,options){
    const k=btn(controls,'mode',r?'最新在前':'最久在前',()=>sort(r),'age-'+(r?'recent':'old'))
    k.setAttribute('aria-pressed',String(recent===r))
   }
-  const popularity=options.showStars?data.columns.indexOf('Stars'):-1
-  const table=el(host,'div','activity-rows'+(popularity>0?' has-stars':''))
+  const fields=(options.pushFields||[]).filter(j=>['Stars','Forks','开放项（含 PR）'].includes(data.columns[j]))
+  const popularity=!fields.length&&options.showStars?data.columns.indexOf('Stars'):-1
+  const table=el(host,'div','activity-rows'+(fields.length?' has-counts':popularity>0?' has-stars':''))
+  if(fields.length)table.style.setProperty('--metrics',fields.length)
+  const titleFor=j=>data.columns[j].split('（')[0]
+  const counts=(parent,i)=>{
+   if(!fields.length)return ''
+   const group=el(parent,'span','push-counts')
+   return fields.map(j=>{
+    const heading=i===undefined
+    const value=!heading&&Number.isFinite(data.rows[i][j])?data.rows[i][j].toLocaleString('en-US'):'—'
+    const cell=el(group,'span','')
+    cell.title=data.columns[j]
+    if(!heading)el(cell,'small','',titleFor(j))
+    cell.append(heading?titleFor(j):value)
+    return '，'+data.columns[j]+' '+value
+   }).join('')
+  }
   const head=el(table,'div','push-columns')
   el(head,'span','','仓库')
   el(head,'span','','推送时间 · '+zone)
@@ -280,6 +345,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
   el(scale,'span','','较近')
   el(head,'span','',clock?'相隔天数':'经过时长')
   if(popularity>0)el(head,'span','','星标数')
+  counts(head)
   for(const i of [...byTime,...unknown]){
    const known=Number.isFinite(times[i])
    const row=btn(table,'activity-line','',()=>pickRow(i),'push-'+i)
@@ -291,6 +357,7 @@ export function drawOrdering(p,part,ctx,agreement,options){
    el(repo,'span','hint',parts[0])
    el(repo,'span','',parts.slice(1).join('/'))
    const stars=popularity>0&&Number.isFinite(data.rows[i][popularity])?data.rows[i][popularity].toLocaleString('en-US')+' Stars':''
+   let description
    if(known){
     const stamp=el(row,'span','push-elapsed')
     const raw=data.rows[i][col],local=stampAt(times[i])
@@ -302,18 +369,20 @@ export function drawOrdering(p,part,ctx,agreement,options){
     el(rail,'i').style.width=(longest?100*distance(i)/longest:0)+'%'
     const label=clock?distance(i)+' 天':duration(i)
     el(row,'b','',label).title=clock?'实际经过约 '+duration(i):'距本次获取的时长'
-    named(row,name(i)+'，最后推送 '+date.title+'，'+(clock?'按'+zone+'日期相隔 '+label:'距获取约 '+label)+(stars?'，'+stars:''))
+    description=name(i)+'，最后推送 '+date.title+'，'+(clock?'按'+zone+'日期相隔 '+label:'距获取约 '+label)
    }else{
     el(row,'span','push-elapsed hint push-missing','未提供推送时间')
-    named(row,name(i)+'，未提供推送时间'+(stars?'，'+stars:''))
+    description=name(i)+'，未提供推送时间'
    }
    if(popularity>0)el(row,'span','push-stars',stars)
+   named(row,description+(stars?'，'+stars:'')+counts(row,i))
   }
   const footer=current(host)
   el(footer,'span','',Number.isFinite(times[person])?(shift?stampAt(times[person]).slice(0,19)+' '+zone:data.rows[person][col]):'无法核对推送时间')
   sourceLink(footer,person,'age')
   const note=clock?'按'+zone+'日期算到 '+stampAt(end).slice(0,10)+'，同日为 0 天。':'UTC · 线越长，离上次推送越久。'
-  el(host,'div','hint',note+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
+  const scope=fields.some(j=>titleFor(j)==='开放项')?' 开放项含 PR。':''
+  el(host,'div','hint',note+scope+(unknown.length?'另有 '+unknown.length+' 项没有可核实的推送时刻。':''))
   return
  }
  const right=measures[axis],left=d

@@ -9,7 +9,7 @@ import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.j
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap} from './depth-layers.js'
-import {repositoryRatio} from './workbench-repository-metrics.js'
+import {repositoryRatio,repositoryWords} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
 import {countCoverage} from './count-coverage.js'
@@ -307,9 +307,10 @@ function projectReadings(text,authored){
  const asks=age?[descending?'age: recent':'age']:[]
  if(order)asks.push('order')
  const same=authored?.flatMap(line=>line.split(' | '))??[]
- const compare=age&&(sideBySide.test(text)||encodedColumns.test(text))&&
-  !/(?:无需|不要|不必|不需要|不用|别|不想).{0,6}(?:并排|比较|对比|横向|多列|同时看)/u.test(text)
- const columns=[[/stars?|星标/iu,'1=bar'],[/forks?/iu,'2=dot'],[/开放项|未关闭/iu,'6=value']]
+ const together=/(?:同时|一并|一起)(?:展示|列出|显示|对照|对比|比较|看到)/u
+ const compare=age&&(sideBySide.test(text)||encodedColumns.test(text)||together.test(text))&&
+  !/(?:无需|不要|不必|不需要|不用|别|不想).{0,6}(?:并排|比较|对比|横向|多列|同时|一并|一起)/u.test(text)
+ const columns=[[/stars?|星标/iu,'1=bar'],[/forks?/iu,'2=dot'],[/开放(?:事)?项|未关闭/iu,'6=value']]
   .filter(([match])=>match.test(text)).map(([,col])=>col)
  const matrix=compare&&columns.length>1
  if(matrix){
@@ -353,13 +354,14 @@ function measurementReading(panel,request){
  const histogram=/分布|直方图|分组计数/u.test(text)
  const scatter=/散点|关系|关联|相关性/u.test(text)
  const offsets=/差距|相差|比.{0,7}[多少高低]|差额|参照|基准|差值|差多少|差异/u.test(text)
- const priority=/(?:优先|主要|先看|重点|首先|按|突出|聚焦|最关心|第一眼.{0,4}看)\s*(?:的是|看)?\s*(降雨量|降水量|雨量|风速|深度|forks?|开放项|气温|温度|震级|stars?)/iu.exec(text)?.[1]
+ const metricText=project?repositoryWords(text):text
+ const priority=/(?:优先|主要|先看|重点|首先|按|突出|聚焦|最关心|第一眼.{0,4}看)\s*(?:的是|看)?\s*(降雨量|降水量|雨量|风速|深度|forks?|开放项|气温|温度|震级|stars?)/iu.exec(metricText)?.[1]
  const explicit=hourly&&panel.publicData.hourlyFields
  const focusField=priority==='风速'?'wind_speed':priority==='气温'||priority==='温度'?'air_temperature':
   /雨量|降水量/u.test(priority||'')?'precipitation_1h':''
  const metric=hourly?(explicit?Math.max(0,explicit.indexOf(focusField)):focusField==='wind_speed'||!priority&&!/气温|温度/u.test(text)?1:0):
   events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
-  project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
+  project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(metricText)&&!/stars?|星标/iu.test(metricText)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
  // One ratio per subject has a different denominator from a share
  // of the whole group. A formula must never introduce another repo.
@@ -380,7 +382,7 @@ function measurementReading(panel,request){
   return {rows,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
  }
  if(project&&panel.publicData.requests?.length>1){
-  const requested=projectReadings(intent,authored)
+  const requested=projectReadings(repositoryWords(intent),authored)
   if(requested)return {rows:requested,...(requested[0].startsWith('age')?pushDateReading(requestedPushClock(intent)):{}),first:onlyTable?'original':'composed',...(metric?{metric}:{})}
  }
  let rows=authored

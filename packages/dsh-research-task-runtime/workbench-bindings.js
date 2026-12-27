@@ -4,6 +4,7 @@ import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -1065,7 +1066,8 @@ function planningOptions(raw,observed){
   const primary=reading?.rows[0]?.split(' | ')[0]
   const task=primary?.split(':')[0]
   if(task==='age'){
-   const names=reading.rows.some(line=>line.startsWith('rank:'))?'推送时刻、Stars 和原仓库':'推送时刻和原仓库'
+   const names=reading.rows.some(line=>line.startsWith('matrix:'))?'推送时刻、用户要求并排的指标和原仓库':
+    reading.rows.some(line=>line.startsWith('rank:'))?'推送时刻、Stars 和原仓库':'推送时刻和原仓库'
    return {views,note:'用一个 github-repositories 面板，type="market"，layout="wide"，省略 compose。首屏按推送时间排序，可查看每项的完整仓库名、'+names+'。仅用最后推送距今多久反映近期活动，不能推断期间推送次数、频率或提交量。'}
   }
   if(task==='share'||task==='ratio'){
@@ -1941,15 +1943,20 @@ export function initialObservationContext(request,tools,raw,views){
   }
   scope=hourlyAdvice(raw,view,reading.rules)
  }else{
+  const words=repositoryWords(raw)
+  const matrix=rows.find(r=>r.startsWith('matrix:'))?.split(' | ')[0]
   if(source.requests.length<2||!['age','age: recent'].includes(rows[0])||
+     /(?:再|还要|额外|另外)(?:多)?(?:加|选|找|挑|看|列|补|包含|对比).{0,20}(?:项目|仓库|工具|开源库)/u.test(raw)||
+     matrix&&(/forks?/iu.test(words)&&!matrix.includes(' 2=')||/开放(?:事)?项|未关闭/u.test(raw)&&!matrix.includes(' 6='))||
      extendedProject.test(raw.replace(/提交推送/gu,'推送').replace(/(?<=简介、|语言、|语言和|语言与|语言及|查看|列出|显示|核对)许可证(?:标识)?(?=[，。、,;；!?！？]|和原仓库|及原仓库|$)/gu,''))||/最新提交|频率|活跃度评分|法律|授权|商用|商业|合规|传染|条款|兼容|通知|分支|作者|拉取请求|评论|更新次数|提交量|活跃天数|差异|风险|关注者|\b(?:prs?|spdx|watchers?)\b/iu.test(raw)||
-     /stars?|星标|关注度/iu.test(raw)&&!rows.some(r=>r.startsWith('rank:')))return
+     /stars?|星标|关注度/iu.test(words)&&!matrix?.includes(' 1=')&&!rows.some(r=>r.startsWith('rank:')))return
   try{
    const ids=source.requests.map(r=>r.source==='github-repo'&&JSON.parse(r.parameters_json).repo)
    if(new Set(ids).size!==ids.length||!ids.every(id=>id&&raw.includes(id))||
       (raw.match(/\//gu)?.length??0)!==ids.length)return
   }catch{return}
-  scope='按 GitHub 的 pushed_at 比较最近推送和相隔天数，核对仓库全名、官方链接、主要语言、简介和许可证标识。可切换 Stars、Forks、开放项（含 PR）比较。最后推送仅是近期活动线索，不能据此断定仍有人维护、提交次数、发布时间或活动频率。'
+  scope='按 GitHub 的 pushed_at 比较最近推送和相隔天数，核对仓库全名、官方链接、主要语言、简介和许可证标识。可切换 Stars、Forks、开放项（含 PR）比较。最后推送仅是近期活动线索，不能据此断定仍有人维护、提交次数、发布时间或活动频率。'+
+   (matrix?'在推送时间旁并排列出所需计数，联动的指标对照表可按列排序。':'')
  }
  const choice=scope&&directBindingTools(tools,views)
  if(!choice)return

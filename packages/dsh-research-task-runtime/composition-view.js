@@ -909,6 +909,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const orderEnabled=!!drawOrdering&&!!agreement
  const hasAge=orderEnabled&&!!initial.record?.push
+ // The table is a separate perspective. Its requested counts should
+ // also stay next to the push times when that tab is not selected.
+ const pushTable=hasAge&&proposed.flatMap(line=>line.split(' | ')).find(word=>word.startsWith('matrix:'))
+ const pushFields=pushTable?columns(measures,pushTable).map(({m})=>m.column):[]
  const canOrder=orderEnabled&&!temporal&&initial.series.length>=2&&initial.series.length<=10&&measures.length>1
  const countFields=coverage&&drawShare&&!temporal?measures.filter(d=>coverage(d)):[]
  let shareGoal=''
@@ -3161,7 +3165,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       choose(person,current)
      }})
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
-      recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')||/^matrix(?::[^|]*\s1=| \|)/u.test(line)),
+      recent,other,pushFields,showStars:proposed.some(line=>line.startsWith('rank:')||line.startsWith('matrix |')),
       sort:r=>{
        recent=r
        if(followPush)person=firstPush()

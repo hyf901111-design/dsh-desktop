@@ -3,7 +3,7 @@ import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedCh
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
-import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination, undoWrite } from './workspace-tables'
+import { chartAgreement, spokenChart, cellUndoWords, sheetUndoKind, sheetUndoKinds, spokenDestination, undoWrite } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, sameSection, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
@@ -14,7 +14,7 @@ import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader, axisChange } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
-import { attemptedValueUndo, sheetContentUndo } from './recent-edit'
+import { attemptedValueUndo } from './recent-edit'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
@@ -146,7 +146,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
       if((kind==='distinctCell' || kind==='singleCell') && !request.local)return
-      if(kind==='singleCell' && sheetContentUndo(text)!==sheetContentUndo(counterpart))return
+      if(kind==='singleCell' && cellUndoWords(text)!==cellUndoWords(counterpart))return
       if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }

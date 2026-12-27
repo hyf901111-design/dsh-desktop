@@ -7,7 +7,7 @@ import { canvasIntent, type Address, type CanvasIntent } from './canvas-intent'
 import type { BoardEdit } from './interface-board'
 import { LiteralQuestion } from './literal-question'
 import type { WorkBinding } from './workspace-intent'
-import { validateProposed } from './interface-spatial'
+import { namedAddress, validateProposed } from './interface-spatial'
 
 const ambiguous = '没有确认唯一的卡片范围，请重新选择卡片或说出完整标题'
 const conflict = '两次识别的目标、操作或数值不一致，已保留当前画布'
@@ -345,6 +345,18 @@ export function clarifySelectedTitle(board:Board, ask:WorkBinding, a:BoardEdit, 
 // classifier. Drop only the optional 儿 from the classifier when
 // comparing readings. Never shorten a title to disambiguate a write.
 function namedBlock(board: Board, intent: CanvasIntent | undefined): CanvasIntent | undefined {
+  // A proposed size is a question even when it starts with 把. Preserve
+  // the entire phrase for comparison and require an unambiguous name.
+  if (intent?.op === 'set' && intent.preview && intent.subject.kind === 'name' &&
+      intent.subject.labelWithRole && !intent.subject.side) {
+    const explicit = namedAddress.exec(intent.subject.labelWithRole)
+    if (explicit) {
+      const [,intro,title,joining,role] = explicit
+      const aliases = [intro! + title, title! + joining + role, intent.subject.labelWithRole].map(names)
+      if (board.nodes.some(n => n.title && aliases.includes(names(n.title)))) throw Error(ambiguous)
+      return { ...intent, subject: { ...intent.subject, name: title! } }
+    }
+  }
   if (intent?.op !== 'set' || intent.subject.kind !== 'name' ||
       intent.subject.side || intent.subject.selected || intent.subject.labelWithRole) return intent
   const match = /^([\p{L}\d]{2,30}?)([这那]一?块)儿?$/u.exec(intent.subject.name)

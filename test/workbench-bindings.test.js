@@ -82,6 +82,9 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   ['Stars 除以 Forks 的倍数','ratio: 1/2 1'],
   ['先看 Stars 和 Forks，再算 Forks / Stars 并按比值排序。','ratio: 2/1 1'],
   ['开放项和星标的比值','ratio: 6/1 1'],
+  ['未关闭事项与 Forks 的比例，保留仓库链接','ratio: 6/2 %'],
+  ['每百个 Star 对应多少未关闭的事项','ratio: 6/1 100'],
+  ['Forks/开放事项 的比值','ratio: 2/6 1'],
   ['比较 Fork 数占 Star 数的百分比','ratio: 2/1 %'],
   ['按 Stars 的累计占比达到 80% 要几个。不要算 Forks/Stars。','share: 80%'],
   ['先看 Stars 和 Forks 各自占比，关注累计贡献。','share'],
@@ -95,11 +98,14 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   expect(planningBindings(text).note).toContain('已支持 '+recipe)
   expect(cleanComposition(reading.rows)).toEqual(reading.rows)
  }
- for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','分别看项目，别算 Stars/Forks 是几倍','不用算 Forks/Stars 的比值，只看排名']){
+ for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','分别看项目，别算 Stars/Forks 是几倍','不用算 Forks/Stars 的比值，只看排名','不要算未关闭事项和 Forks 的比例']){
   const text=base+phrase
   const [panel]=planningBindings(text).views
   expect(panel.publicData.requests).toHaveLength(3)
   expect(panelComposition(panel,text).rows.join(' ')).not.toContain('ratio')
+ }
+ for(const phrase of ['未关闭事项与 Forks 的比例，不包含 PR','开放项与 Forks 的比例，PR 除外']){
+  expect(planningBindings(base+phrase).views.some(v=>v.id==='github-repositories')).toBe(false)
  }
  for(const invalid of ['ratio: 1/1','ratio: 0/1','ratio: 4/6 200','ratio: 6/2 100 %','ratio: 2/1*100','ratio: 2/1 | ratio: 1/2'])
   expect(cleanComposition([invalid])).toBeUndefined()
@@ -193,12 +199,19 @@ it('distinguishes push recency from total popularity and checks the ordering of 
  expect(recipe(start,stack)).toEqual(['age','order','scatter','matrix: 1=bar 2=dot 6=value'])
  expect(recipe(setup+'哪家最久没有推送了？')[0]).toBe('age')
  expect(recipe(setup+'按最后推送时间从新到旧排列。')[0]).toBe('age: recent')
+ const names='做个 GitHub 看板，对比 starixs/StarDive 和 saadkamal/opensky，按最后推送时间从新到旧排列。'
+ const viewForNames=planningBindings(names).views[0]
+ expect(panelComposition(viewForNames,names).rows).toEqual(['age: recent'])
+ expect(panelComposition(viewForNames,names+'同时显示 Forks 与开放项。').rows).toEqual(['age: recent','matrix: 2=dot 6=value | inspect'])
  for(const query of ['按最近推送先后看','谁最近 push 了？','最新推送排前面','按上次 push 倒序'])
   expect(recipe(setup+query)[0],query).toBe('age: recent')
  for(const query of ['最近一次推送距今最久的','按最近一次推送从旧到新排序','推送时间升序'])
   expect(recipe(setup+query)[0],query).toBe('age')
  const view=setup+'按最近推送先后看，横向比较 Stars、Forks、开放项，能查看原仓库'
  expect(recipe(view)).toEqual(['age: recent','matrix: 1=bar 2=dot 6=value | inspect'])
+ expect(recipe(setup+'按最后推送时间从新到旧排，同时展示 Stars、Forks、未关闭事项和仓库链接。')).toEqual(recipe(view))
+ expect(recipe(setup+'按上次推送倒序，同一行列出 Forks 与开放事项。')).toEqual(['age: recent','matrix: 2=dot 6=value | inspect'])
+ expect(recipe(setup+'按最近推送先后看，不需要同时展示 Stars 和 Forks。').join(' ')).not.toContain('matrix')
  expect(recipe(view,['matrix: 6=tint 1=bar 2=value'])).toEqual(['age: recent','matrix: 6=tint 1=bar 2=value | inspect'])
  expect(recipe(setup+'看哪家最久没推送，并排看 Forks 和开放项')).toEqual(['age','matrix: 2=dot 6=value | inspect'])
  expect(recipe(setup+'按最近推送先后看，不用横向比较 Stars 和 Forks。').join(' ')).not.toContain('matrix')
@@ -812,6 +825,18 @@ it('recognizes the Chinese USGS name, map interactions and explicit snapshot or 
  ])expect(planningBindings(raw).views.some(v=>v.id==='usgs-earthquakes'),raw).toBe(false)
 })
 
+it.runIf(creationMenu)('offers the linked push and count view for explicit names only when its columns cover the request',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const direct=raw=>initialObservationContext({},schemas,raw,planningBindings(raw).views)
+ const base='做个 GitHub 工作台，对比 saadkamal/opensky、Steelman-Labs/open-skydive、ThinkFlowLab/openSkydive、elreco/opendive，按最近推送时间从新到旧排，同时展示 Stars、Forks、未关闭事项和仓库链接，每天更新。'
+ expect(direct(base)?.system).toContain('开放项（含 PR）')
+ expect(direct(base)?.system).toContain('并排')
+ for(const suffix of ['给个法律意见。','更新频率有多高？','还要计算每周的增量。','顺便对比分支。','PR 除外。','再加个语音识别项目。']){
+  expect(direct(base+suffix),suffix).toBeUndefined()
+ }
+})
 it.runIf(creationMenu)('limits the direct event map offer to displayed measures and the actual refresh choice',async()=>{
  const {readFileSync}=await import('node:fs')
  const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))

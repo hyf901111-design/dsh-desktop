@@ -80,6 +80,41 @@ const lastTableStep = /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:把|将)?
 const spokenSingle = new RegExp('^(?:' + sheetPlace + just +
   '(?:改|修改|改动)[那这][一1](?:下|处|笔)|我'+just+'(?:调|改|调整|修改)的那[一1]?格)' +
   '(?:帮我|给我|替我|麻烦你?|请你?)(?:'+reverseCell+'|撤了(?=吧|就好|就行))(?:吧|就好|就行)?$', 'u')
+// Normalize only syntax around an explicitly recent, singular action.
+// Retain all words for agreement. Execution still needs the relevant
+// live receipt (one numeric write or one property of one card).
+function scopedRollback(surface:string,extra:string) {
+  const noun='(?:[那这][一1]?(?:处|下|步|次|笔))'
+  const change='(?:修改|编辑|改动|更改|调整)'
+  const place='(?:在)?'+surface+'[里中上]?'
+  // A single record (条) alone is not a change. Require a noun
+  // such as 修改 to keep record deletion outside this grammar.
+  const subject='(?:'+
+    '(?:'+just+place+'|'+place+just+')(?:改|修改|改动|动)(?:过)?的'+noun+
+    '|'+just+'对'+surface+'(?:做)?的(?:最后)?(?:'+noun+'(?:'+change+')?|[那这][一1]?条'+change+')'+
+    '|'+just+place+'的?(?:'+noun+'|[那这][一1]?条)'+change+
+    '|'+extra+')'
+  const request='(?:你?(?:帮我|给我|替我)|麻烦你?|请你?|帮忙)'
+  const now='(?:马上|快点?|赶快|赶紧|立刻)'
+  const intro='^(?:哎[呀哟]?|哦|嗯|啊|诶)?(?:你(?=[把将]))?(?:'+request+'|'+now+'){0,3}'
+  const verb='(?:撤销掉?|撤掉|撤回去?)(?:一下)?'
+  const end='(?:吧|呗|啊|就好|就行)?(?:快点|我看看原先的)?$'
+  return new RegExp(intro+'(?:'+verb+subject+'|[把将]?'+subject+'(?:'+request+'|'+now+'){0,2}'+
+    '(?:'+verb+'|撤销?了(?=吧|就行|就好)))'+end,'u')
+}
+const rollbackCell=scopedRollback('(?:这张?)?表格?',
+  just+'(?:填|改|动)表格?的?[那这][一1]?(?:下|次|步)|'+
+  just+'(?:动|改|修改)(?:过)?的(?:这张)?表格?[那这][一1](?:下|处|步)|'+
+  '(?:这张?)?表格(?:里)?最后的?[那这][一1]步|'+just+'表格?[里中上][那这][一1]步')
+const rollbackCard=scopedRollback('(?:当前)?(?:画布|看板|卡片|组件)','(?:刚才|刚刚)的(?:编辑|修改|调整)')
+const restorePrior=/^[把将](?:刚才|刚刚)的?(?:编辑|修改|调整)撤销?了直接恢复原状$/u
+
+export function spokenCellRollback(raw:string){
+  if(raw.length>52||!raw.includes('表')||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
+  const words=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if(rollbackCell.test(words))return words.replace('1','一')
+}
+
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !/[表格]/u.test(raw) || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
@@ -229,6 +264,7 @@ export function singleBoardUndo(raw: string) {
   // Both the earlier state and a literal single undo must be present.
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
+  if (rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
   if (recentCardAction.test(text) || recentStep.test(text)) return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
