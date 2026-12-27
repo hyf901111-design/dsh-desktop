@@ -1,4 +1,4 @@
-import { applyOfficeDirectory, isVenue, setOfficePresence } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
@@ -548,6 +548,7 @@ export async function handleMessaging(request, env, ctx) {
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
+    '/digital-office/notices': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -568,6 +569,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (path === '/digital-office/notices' && /^\?before=[1-9]\d{0,15}$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
     const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/digital-office/messages', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
@@ -581,6 +583,11 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
+    if (path === '/digital-office/notices') {
+      const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
+      requireRequest(Number.isSafeInteger(before) && before > 0)
+      return json(await townNotices(db, user.id, before))
+    }
     if (path === '/digital-office/presence') {
       const body = await readJson(request, 512)
       const { venue, revision } = body
