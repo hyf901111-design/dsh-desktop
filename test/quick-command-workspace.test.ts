@@ -4919,6 +4919,22 @@ it.each([false,true])('uses a spoken field before the imperatives and repeated r
   }
 })
 
+it.each([false,true])('ends a complete set of spoken assignments at a polite close, rotated %s',async rotated=>{
+  const f=spokenMatrix([['区间','上车量','下车量'],['科技园',41,67],['新城',42,68],['大学城',43,69]],rotated)
+  const field='上车量这一'+(rotated?'行':'列')+'里'
+  await f.say('麻烦把'+field+'科技园改成53，大学城改成71就行。','麻烦把'+field+'科技园改成五十三大学城改成71')
+  await f.say('把下车量里大学城设为20、新城改成21就好。','把下车量里大学城设为二十新城改成21即可')
+  for(const [where,amount] of [['科技园的上车量',53],['大学城的上车量',71],['大学城的下车量',20],['新城的下车量',21]] as const)
+    expect(await f.say(where+'是多少')).toContain(String(amount))
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot(), edits='把'+field+'科技园改成35、新城改成98'
+  for(const second of [edits+'就行吗',edits+'就好吧？',edits+'就行先别动',edits+'就行或者76',edits+'元就行',
+    edits.replace('98','')+'就行',edits.replace('新城','大学城')+'就行',edits.replace('35','15')+'就好']){
+    await f.say(edits+'就行',second).catch(()=>{})
+    expect(f.snapshot(),second).toEqual(before)
+  }
+})
+
 it.each([false,true])('requires a unique live measure scope even when no physical direction is spoken, rotated %s',async rotated=>{
   const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
   const f=spokenMatrix(rows,rotated)
