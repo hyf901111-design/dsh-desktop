@@ -154,7 +154,7 @@ header{
 header:has(+.settings:not([hidden])){margin-bottom:0}
 header+.settings{border-top:0}
 header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
-.instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre}
+.instrument-time .stamp-sep{position:absolute;clip-path:inset(50%);white-space:pre;width:1px;height:1px;overflow:hidden}
 .instrument-time .published-at{white-space:nowrap;font-variant-numeric:tabular-nums}
 .instrument-time:has(.published-at){column-gap:10px;align-items:baseline}
 .instrument-time .publication{display:inline-flex;gap:0 6px;align-items:baseline;flex-wrap:wrap}
