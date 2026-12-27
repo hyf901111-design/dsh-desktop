@@ -406,6 +406,38 @@ ${editorStyle}
 .slope .axis{padding-inline:calc(var(--left) + 15px) calc(var(--end) + 15px)}
 .pair .join{top:-.5px;bottom:-.5px}
 .focal{justify-content:space-between}
+.focus:not(.with-extremes){container:focus-area / inline-size}
+.focus .focal>select{border-color:transparent;background-color:transparent;padding-inline:0 4px;font-weight:610}
+.focus .focal>select:hover{background-color:var(--soft)}
+.focus-sample,.focus-at,.focus-rate{display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:1px 10px}
+.focus-sample{margin-left:auto;font-variant-numeric:tabular-nums}
+.focus-sample>*{overflow-wrap:anywhere;max-width:100%}
+.focus-at{max-width:100%}
+.focus-sample .focus-rate{padding-inline-start:12px;border-left:1px solid var(--rule)}
+.focus-sample b{font-size:16px}
+.focus:not(.with-extremes) .plot{margin:8px 5px 2px 0}
+.focus-field{position:relative;width:0;flex:1;min-width:0}
+.focus-field svg.trace{width:100%;overflow:visible}
+.focus-field .peak-cursor{bottom:21px}
+.focus-field .peak-cursor span{white-space:normal;overflow-wrap:anywhere;width:max-content;max-width:var(--available);text-align:center;box-shadow:none;line-height:1.4}
+.focus-dates{position:relative;height:18px;overflow:hidden;margin-top:3px;cursor:default;font-size:12px;color:var(--muted);white-space:nowrap}
+.focus-dates span{position:absolute;left:var(--at);transform:translateX(-50%)}
+.focus-dates span:first-child{transform:none;left:0}
+.focus-dates span:last-child:not(:first-child){transform:none;left:auto;right:0}
+.focus:not(.with-extremes) .range{position:relative;padding:0;align-self:stretch;margin-bottom:21px;gap:0;justify-content:flex-start}
+.focus:not(.with-extremes) .range span{position:relative;line-height:1;height:0;transform:translateY(-.5em)}
+.focus:not(.with-extremes) .range .middle{position:absolute;right:0}
+@container focus-area (max-width:441px){
+ .focus-sample:has(.focus-rate){flex:1 0 100%;justify-content:space-between;column-gap:7px}
+ .focus-at,.focus-sample .focus-rate{gap:1px 5px}
+ .focus:not(.with-extremes) .focal{row-gap:2px}
+}
+@container focus-area (max-width:308px){
+ .focus-sample:has(.focus-rate) .focus-at,.focus-sample .focus-rate{width:100%;justify-content:space-between;padding:1px 0 0;border:0}
+ .focus-at{column-gap:4px}
+ .focus-sample b{font-size:14px}
+ .focus-dates{font-size:11px}
+}
 .focal b,.turnpoint b{font-size:15px;line-height:1.4}
 .plot{display:flex;gap:6px;margin-block:10px 3px;cursor:crosshair}
 .range{flex-direction:column;padding-block:2px;flex:none;align-items:flex-end;white-space:nowrap}
@@ -1833,6 +1865,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const fitNotes=()=>fits.forEach(fit=>fit())
   fitNotes()
   onResize(p,fitNotes)
+  hoverReading(p,d,geometry,j=>valueText(r.values[j]),r)
+ }
+ function hoverReading(p,d,geometry,read,r){
+  const {graph,at,ordinate}=geometry
   const guide=el(p,'div','peak-cursor')
   const label=el(guide,'span')
   guide.hidden=true
@@ -1841,12 +1877,71 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(j===undefined)return
    guide.hidden=false
    guide.style.left=at(j)+'%'
-   label.textContent=d.ticks[j]+' · '+valueText(r.values[j])
+   label.textContent=d.ticks[j]+' · '+read(j)
    label.style.transform='translateX(-'+at(j)+'%)'
    label.classList.toggle('top',finite(r.values[j])&&ordinate(r.values[j])>50)
   })
   graph.addEventListener('pointerleave',()=>{guide.hidden=true})
  }
+ // Put dates underneath the actual trace, after the variable-width
+ // numeric scale. Use source indices, even when weekends are absent.
+ function inspectSeries(field,range,r,d,s,geometry,quote){
+  const {graph,at,ordinate}=geometry
+  const n=d.ticks.length
+  const dates=el(field,'div','focus-dates')
+  const daily=n>1&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t)&&t.slice(0,4)===d.ticks[0].slice(0,4))
+  const {width:w,height:h}=graph.viewBox.baseVal
+  const entries=[]
+  const grid=(x1,x2,y1,y2)=>{
+   const rule=vec(graph,'line',{x1,x2,y1,y2,stroke:'var(--rule)','stroke-width':1,
+    'vector-effect':'non-scaling-stroke','stroke-dasharray':'2 4','pointer-events':'none'})
+   graph.prepend(rule)
+   return rule
+  }
+  const add=j=>{
+   const text=d.ticks[j]
+   const node=el(dates,'span','',daily?text.slice(5):text)
+   node.title=text
+   node.style.setProperty('--at',at(j)+'%')
+   const x=at(j)*w/100
+   entries.push({node,guide:j>0&&j<n-1?grid(x,x,0,h):null})
+  }
+  add(0)
+  const parts=Math.min(n-1,4)
+  for(let i=1;i<parts;i++)add(Math.round((n-1)*i/parts))
+  if(n>1)add(n-1)
+  const fit=()=>{
+   const width=field.clientWidth
+   field.style.setProperty('--available',width+'px')
+   if(n===1)return
+   const last=entries.at(-1).node
+   const end=entries[0].node.offsetWidth,start=width-last.offsetWidth
+   last.style.visibility=start>end+5?'visible':'hidden'
+   // Try the full set, then the central label alone. Avoid keeping
+   // three labels at one end while crowding the opposite endpoint.
+   const bounds=entries.slice(1,-1).map(({node,guide})=>({
+    node,guide,left:node.offsetLeft-node.offsetWidth/2,right:node.offsetLeft+node.offsetWidth/2
+   }))
+   const all=bounds.every(({left,right},i)=>left>(i?bounds[i-1].right:end)+9&&right<start-9)
+   bounds.forEach(({node,guide,left,right},i)=>{
+    const show=all||i===(bounds.length-1)/2&&left>end+9&&right<start-9
+    node.style.visibility=show?'visible':'hidden'
+    guide.style.display=show?'':'none'
+   })
+  }
+  fit()
+  onResize(field,fit)
+  // The same scale produces the line, the guides and the y labels.
+  for(const [i,span] of [...range.children].entries()){
+   const pos=ordinate(i?r.low:r.high)
+   span.style.top=pos+'%'
+   grid(0,w,pos*h/100,pos*h/100)
+  }
+  if(r.low<0&&r.high>0&&ordinate(0)>21&&ordinate(0)<79)
+   el(range,'span','middle',s.unit==='%'?'0%':'0').style.top=ordinate(0)+'%'
+  hoverReading(field,d,geometry,j=>withUnit(r.values[j],s.unit,!!quote)+(quote?' · '+quote(j):''),r)
+ }
+
  function focus(p,s,peaks=false){
   const d=selected(),activeItem=s.people[person]
   const panel=el(p,'div','focus'+(peaks?' with-extremes':''))
@@ -1854,22 +1949,40 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const caption=el(panel,'div','focal')
   const fixing=peaks&&sharedNames&&joined&&convertFocus?.({caption,el,pick,choose,joined,names:fxNames,person,current,from,ticks:d.ticks,data})
   const r=fixing?{...activeItem,...fixing.series}:activeItem
-  const reading=fixing?fixing.money(r.level):withUnit(r.level,s.unit)
+  // Only a validated, date-for-date cross rate can supplement the
+  // percentage series with a converted amount in the same reading.
+  const rates=!peaks&&sharedNames&&joined&&d.ticks.every((t,i)=>t===data.labels[from+i])?joined.items[person]:null
+  const digits=rates?.prices.some(p=>p.value<.1)?6:4
+  const quote=rates?j=>rates.prices[from+j].value.toLocaleString('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:digits})+' 元':null
+  const reading=fixing?fixing.money(r.level):withUnit(r.level,s.unit,!!rates)
   if(!fixing){
    if(peaks&&s.people.length===1){
     const metric=/^世界银行 · (.{1,32})$/u.exec(data.sources?.[0]?.label)?.[1]
     const generic=/^(?:values?|数值|值|series\s*1)$/iu.test(r.name)
     const captionText=generic&&data.title?data.title:metric?r.name+' · '+metric:r.name
     el(caption,'strong','',captionText)
+   }else if(rates){
+    const names=joined.items.map(q=>q.amount+' '+(fxNames?.[q.currency]??q.currency))
+    if(names.length===1)el(caption,'strong','',names[0])
+    else pick(caption,names,person,'查看币种和金额',j=>choose(j,current),'subject')
    }else subject(caption,s)
-   el(caption,'span','hint',s.at)
-   el(caption,'b','',reading)
+   const sample=peaks?caption:el(caption,'div','focus-sample')
+   const at=rates?el(sample,'span','focus-at'):sample
+   el(at,'span','hint',s.at)
+   if(rates){
+    const amount=el(at,'b','',quote(current))
+    amount.title=rates.amount+' '+rates.currency+' = '+rates.prices[from+current].display+' 元'
+    const delta=el(sample,'span','focus-rate')
+    el(delta,'span','hint','较 '+joined.basis)
+    el(delta,'b','',reading)
+   }else el(sample,'b','',reading)
   }
   const plot=el(panel,'div','plot')
   const range=el(plot,'div','range')
   if(finite(r.low)){
-   el(range,'span','',fixing?fixing.money(r.high,false):fmt(r.high))
-   if(r.low!==r.high)el(range,'span','',fixing?fixing.money(r.low,false):fmt(r.low))
+   const tick=n=>fixing?fixing.money(n,false):fmt(n)+(!peaks&&s.unit==='%'?'%':'')
+   el(range,'span','',tick(r.high))
+   if(r.low!==r.high)el(range,'span','',tick(r.low))
    if(peaks){
     const field=el(plot,'div','extreme-field')
     const geometry=mini(field,r,d,true)
@@ -1886,17 +1999,22 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     slider.dataset.key='inspect'
     slider.addEventListener('keydown',navigate)
    }else{
-    mini(plot,r,d,true)
+    const field=el(plot,'div','focus-field')
+    inspectSeries(field,range,r,d,s,mini(field,r,d,true),quote)
+    if(temporal){
+     plot.setAttribute('role','slider')
+     plot.setAttribute('aria-valuemin','1')
+     plot.setAttribute('aria-valuemax',String(d.ticks.length))
+     plot.setAttribute('aria-valuenow',String(current+1))
+     plot.setAttribute('aria-valuetext',s.at+' '+reading+(quote?' · '+quote(current):''))
+    }
     plot.tabIndex=0
     plot.dataset.key='inspect'
     named(plot,'点选曲线或按左右方向键查看 '+r.name)
     plot.addEventListener('keydown',navigate)
    }
   }else el(plot,'span','hint','此项区间内无数据')
-  if(peaks)return
-  const axis=el(panel,'div','axis')
-  el(axis,'span','',d.ticks[0])
-  el(axis,'span','',d.ticks.at(-1))
+
  }
  function turn(p,s,solo){
   const d=selected(),r=s.people[person]

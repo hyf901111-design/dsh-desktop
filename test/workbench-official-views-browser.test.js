@@ -4618,6 +4618,67 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_FOCUS_RATES)('keeps the selected ECB amount and percentage with their dates and the cursor off the axis',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FOCUS_RATES,'utf8'))
+    const card=cards.find(c=>c.status==='completed'&&c.type==='chart')
+    const {data}=readTemplateModel(card.output)
+    expect(data.sources.some(s=>new URL(s.url).hostname.endsWith('ecb.europa.eu'))).toBe(true)
+    const {labels,detailRows,detailColumns}=data
+    await verify({data,output:JSON.stringify(card.output)},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      await host.locator('[data-key="angle-focus"]').click()
+      const panel=host.locator('.focus:not(.with-extremes)')
+      const plot=panel.locator('.plot'),field=panel.locator('.focus-field')
+      const read=async(i,j)=>{
+        const currency=data.series[i].name.split('/')[0]
+        const amount=detailColumns.find(s=>s.endsWith(' '+currency+' 折合（元）')).split(' ')[0]
+        const row=detailRows[j],get=k=>row[detailColumns.indexOf(k)]
+        const value=Number(amount)*get('EUR/CNY')/(currency==='EUR'?1:get('EUR/'+currency))
+        expect(await plot.getAttribute('aria-valuenow')).toBe(String(j+1))
+        expect(await panel.locator('.focus-at .hint').textContent()).toBe(labels[j])
+        const shown=await panel.locator('.focus-at b').textContent()
+        expect(Number.parseFloat(shown.replaceAll(',',''))).toBeCloseTo(value,4)
+        expect(await panel.locator('.focus-rate .hint').textContent()).toContain(labels[0])
+        expect(parseFloat(await panel.locator('.focus-rate b').textContent())).toBeCloseTo(data.series[i].values[j],2)
+      }
+      for(const [i] of data.series.entries()){
+        await panel.locator('[data-key="subject"]').selectOption(String(i))
+        await plot.press('Home')
+        await read(i,0)
+        await plot.press('ArrowRight')
+        await read(i,1)
+        await plot.press('End')
+        await read(i,labels.length-1)
+      }
+      for(const w of width<500?[width,330,206]:[width,462]){
+        await page.setViewportSize({width:w,height:416})
+        const graph=field.locator('svg.trace')
+        await graph.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})
+        const box=await graph.boundingBox()
+        await graph.hover({position:{x:box.width/2,y:box.height/2}})
+        const m=await panel.evaluate(root=>{
+          const box=e=>e.getBoundingClientRect()
+          const dates=root.querySelector('.focus-dates')
+          const ticks=[...dates.children].filter(t=>getComputedStyle(t).visibility==='visible').map(box)
+          const cursor=root.querySelector('.peak-cursor')
+          const rules=[...root.querySelectorAll('svg.trace line[x1="0"]')].map(line=>box(line).top)
+          const labels=[...root.querySelectorAll('.range span')]
+          const aligned=labels.every(node=>{
+            const range=document.createRange()
+            range.selectNodeContents(node)
+            const {top,bottom}=range.getBoundingClientRect()
+            return rules.some(y=>Math.abs(y-(top+bottom)/2)<1.6)&&node.textContent.endsWith('%')
+          })
+          return {aligned,shown:!cursor.hidden,stops:box(cursor).bottom<=box(dates).top,
+            count:ticks.length,separate:ticks.every((t,i)=>!i||t.left>=ticks[i-1].right+4),
+            fits:root.scrollWidth<=root.clientWidth+1}
+        })
+        expect(m.count).toBeGreaterThanOrEqual(w>400?5:2)
+        expect(m).toMatchObject({aligned:true,shown:true,stops:true,separate:true,fits:true})
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_CONVERSION_FEED)('keeps a single synchronized date above daily ECB lines and groups visible amounts',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_CONVERSION_FEED,'utf8'))
     const card=saved.cards.find(c=>c.type==='chart'&&c.status==='completed')
