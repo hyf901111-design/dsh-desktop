@@ -165,14 +165,14 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
     await tab.evaluate((data: unknown) => (window as any).attach(data), { pages, pdf: Array.from(pdf) })
     await scene.locator('#view[data-ready]').waitFor({ timeout: 27000 })
-    await scene.locator('#venue-options [data-venue=theater][aria-pressed=true]').waitFor()
+    await scene.locator('#venue-home[data-selected=theater] button[data-venue=theater]').waitFor()
     const source = await pressFile()
     await tab.mouse.move(source.x + 34, source.y + 19, { steps: 3 })
     expect(await material.getAttribute('data-captured')).toBe('false')
     expect(await tab.locator('[data-theater-drop]').count()).toBe(0)
     await tab.mouse.up()
     expect(await reads()).toEqual([])
-    await scene.locator('#venue-strip img[data-selected]').click()
+    await scene.locator('#community-map button[data-venue=theater]').click()
     await scene.getByRole('button', { name: '上台放映', exact: true }).waitFor()
     // The idle screen must accept files before any camera movement, picker
     // or reading mode has caused the renderer to send a second set of bounds.

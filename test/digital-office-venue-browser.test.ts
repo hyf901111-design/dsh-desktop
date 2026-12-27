@@ -119,11 +119,10 @@ it('changes the managed roster and home positions with the live venue, leaving t
       expect(await back.isVisible()).toBe(false)
       expect(await legacy.count()).toBe(0)
       const before = [...moves]
-      if (!(await home.getByRole('button', {name:venuePlans[id].name, exact:true}).count()))
-        await home.getByRole('button', {name:'下一个场景'}).click()
-      await home.getByRole('button', { name:venuePlans[id].name, exact:true }).click()
+      const preview = home.getByRole('button', {name:'进入' + venuePlans[id].name, exact:true})
+      await preview.hover()
+      expect(await home.locator('#venue-pin').innerText()).toBe(venuePlans[id].name)
       expect(moves).toEqual(before)
-      const preview = home.locator('#venue-strip img[data-selected]')
       if (id === 'mcdonalds') await preview.press('Space')
       else await preview.click()
       await home.waitFor({state:'hidden'})
@@ -136,11 +135,16 @@ it('changes the managed roster and home positions with the live venue, leaving t
       const before = [...moves]
       await back.click()
       await home.waitFor()
+      // Even when the prior venue has a different or empty seating plan,
+      // pedestrians can only be public Fukai twins or our own figure.
+      await home.locator('[data-walker="小岚的数字分身"] canvas').waitFor()
+      const names = await home.locator('[data-walker]').evaluateAll((els: HTMLElement[]) => els.map(el=>el.dataset.walker))
+      expect(names.every((name: string) => ['小岚的数字分身','演练用户的数字分身'].includes(name))).toBe(true)
       expect(moves).toEqual(before)
       await enter(id)
     }
     for (const [id, plan] of Object.entries(venuePlans)) {
-      expect(await home.locator('#venue-options [data-venue="' + id + '"]').innerText()).toBe(plan.name)
+      expect(await home.locator('button[data-venue="' + id + '"]').getAttribute('aria-label')).toBe('进入' + plan.name)
     }
     expect(await tab.locator('.od-venue-button,.od-presence-button,.od-venue-list,.im-office-voice').count()).toBe(0)
     expect(moves).toEqual([])
@@ -188,7 +192,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await go('office')
     await check('u0','D03',['u1','u3'])
     expect(moves).toEqual(['office','theater','office'])
-    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
+    // Returning from the restaurant reads Fukai's public figures without
+    // posting a change to the user's actual location.
+    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','office','theater','office'])
     // The location changed remotely. Re-entering the same room must read
     // the newest revision before moving, even without a scene rebuild.
     presence.revision++

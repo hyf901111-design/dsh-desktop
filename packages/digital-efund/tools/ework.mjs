@@ -226,6 +226,15 @@ export class EWork {
       signal: AbortSignal.timeout(4500),
     }).catch(() => {})
   }
+  // Read only Fukai's already visible twins for the public paths. Unlike
+  // roster(), this must not rebind the current room's profiles or aliases.
+  async community(orgId) {
+    const directory = await this.#request(im + '/directory')
+    const view = scope(directory, null, this.#account, 'office')
+    if (view.orgId !== orgId) return []
+    return view.agents.map(({id, name, owner, mine, character, appearance}) =>
+      ({id, name, owner, mine, character, ...(appearance && {appearance})}))
+  }
   async roster(venue = 'office') {
     ensure(isVenue(venue), '场景无效。')
     const directory = await this.#request(im + '/directory', undefined, undefined, false, venue)

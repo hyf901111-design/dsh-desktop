@@ -339,7 +339,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
     await tab.evaluate((o: object) => (window as any).attach(o), { pages, id: session })
     await scene.locator('#view[data-ready]').waitFor({ timeout: 40000 })
-    await scene.locator('#venue-strip img[data-selected]').click()
+    await scene.locator('#community-map button[data-venue=theater]').click()
     await scene.locator('#cinema[data-live]').waitFor()
     const shot = async (name?: string) => {
       if (name) mark(name)

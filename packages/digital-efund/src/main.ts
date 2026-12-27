@@ -51,7 +51,7 @@ async function start() {
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
   const home = createVenueHome(reduce, signal)
   // Keep explicit camera and rehearsal links direct. The application opens
-  // on the picker, with the last confirmed venue selected.
+  // on the community map, with the last confirmed venue selected.
   const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
   if (!direct) home.show(venue)
   const surfaces = new Surfaces()
@@ -85,6 +85,7 @@ async function start() {
     world = await load(venue)
   }
   const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
+  home.attachWalkers(renderer.gl, surfaces)
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -122,7 +123,10 @@ async function start() {
     },
   )
   chat = mountChat(
-    (state) => room.setState(state),
+    (state) => {
+      home.members(state.people)
+      room.setState(state)
+    },
     signal,
     (id) => room.open(id),
     venue,
@@ -153,7 +157,7 @@ async function start() {
   let waitingForDesk: number | undefined
   let pendingDesk: {turn?: number; slot?: number} | undefined
   const readAtDesk = (open: boolean, turn?: number, slot?: number) => {
-    // Keyboard access in the host can precede the end of the gallery glide.
+    // Keyboard access in the host can precede the end of the camera approach.
     // Take the latest request and honour a close or session change en route.
     pendingDesk = undefined
     const book = world.catalog
@@ -398,7 +402,7 @@ async function start() {
     try {
       const level = next === venue ? world : await load(next)
       if (signal.aborted) return false
-      // Confirm even a preloaded scene. Opening the app, previewing a card
+      // Confirm even a preloaded scene. Opening the app, previewing a building
       // and returning to the lobby must have no presence side effects.
       await chat.enterVenue(next)
       if (signal.aborted) return false
@@ -435,8 +439,9 @@ async function start() {
     tour.visit.stop()
     chat.hover(undefined, -1, -1)
     menu?.hide()
-    home.show(venue, true)
+    // Release the room before the map can request its read-only figures.
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
+    home.show(venue, true)
   }
   const menu = desktop ? undefined : mountVenueHome(document, document.body, openHome, true)
   window.addEventListener('odyssey:venue-home', openHome, { signal })

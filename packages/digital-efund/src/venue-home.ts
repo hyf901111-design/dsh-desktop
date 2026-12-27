@@ -1,3 +1,12 @@
+import type { WebGLRenderer } from 'three'
+import type { Surfaces } from './surfaces'
+import type { Identity } from './identity'
+import { streetLife } from './community-walkers'
+import { bounded, building, plan, place, viewLimits } from './community'
+import fieldDay from '../assets/venues/park-base-light.webp'
+import fieldNight from '../assets/venues/park-base-dark.webp'
+import nearDay from '../assets/venues/park-near-light.webp'
+import nearNight from '../assets/venues/park-near-dark.webp'
 import css from './venue-home.css?raw'
 import framing from '../assets/venues/framing.json'
 import { focusControl } from './desktop'
@@ -9,6 +18,14 @@ import hallDay from '../assets/venues/theater-light.webp'
 import hallNight from '../assets/venues/theater-dark.webp'
 import libraryDay from '../assets/venues/library-light.webp'
 import libraryNight from '../assets/venues/library-dark.webp'
+import officeExteriorDay from '../assets/venues/office-exterior-light.webp'
+import officeExteriorNight from '../assets/venues/office-exterior-dark.webp'
+import dinerExteriorDay from '../assets/venues/mcdonalds-exterior-light.webp'
+import dinerExteriorNight from '../assets/venues/mcdonalds-exterior-dark.webp'
+import hallExteriorDay from '../assets/venues/theater-exterior-light.webp'
+import hallExteriorNight from '../assets/venues/theater-exterior-dark.webp'
+import libraryExteriorDay from '../assets/venues/library-exterior-light.webp'
+import libraryExteriorNight from '../assets/venues/library-exterior-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
 export type VenueArrival = { crop: (typeof framing)[Venue]; rect: DOMRect; progress: number }
@@ -18,177 +35,209 @@ const art = {
   theater: [hallDay, hallNight],
   library: [libraryDay, libraryNight],
 }
-function glyph(path: string, stroke = 1.8) {
-  return (
-    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="' +
-    stroke +
-    '"><path d="' +
-    path +
-    '"/></svg>'
-  )
+const exteriors = {
+  office: [officeExteriorDay, officeExteriorNight],
+  mcdonalds: [dinerExteriorDay, dinerExteriorNight],
+  theater: [hallExteriorDay, hallExteriorNight],
+  library: [libraryExteriorDay, libraryExteriorNight],
 }
-const count = venues.length
-const wrap = (index: number) => ((index % count) + count) % count
-const apart = (delta: number) => wrap(delta + count / 2) - count / 2
-const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v))
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+const ease = (n: number) => n * n * (3 - 2 * n)
 
-// Browsing never calls into the chat, the scene switch or local storage.
-// Only an explicit entry commits the selected venue.
+// Keep the transparent corners available for dragging, including the
+// space around the theater's curved facade and the office roof terrace.
+function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
+  const mask = document.createElement('canvas')
+  mask.width = 120
+  mask.height = 100
+  const brush = mask.getContext('2d')!
+  brush.drawImage(img, 0, 0, 120, 100)
+  const data = brush.getImageData(0, 0, 120, 100).data
+  const left = [],
+    right = []
+  for (let y = 0; y < 100; y++) {
+    let a = 120,
+      b = 0
+    for (let x = 0; x < 120; x++)
+      if (data[4 * (120 * y + x) + 3] > 48) {
+        a = Math.min(a, x)
+        b = x + 1
+      }
+    if (b > a) {
+      left.push(Math.floor(a / 1.2) + '% ' + y + '%')
+      right.push(Math.ceil(b / 1.2) + '% ' + y + '%')
+    }
+  }
+  if (left.length) button.style.setProperty('--building', 'polygon(' + left.concat(right.reverse()).join(',') + ')')
+}
+
+// The map only owns the camera and hover state. No room changes or writes
+// to chat, seating or storage take place until the user enters a building.
 export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   const style = document.createElement('style')
   style.textContent = css
+  document.head.append(style)
   const scene = document.querySelector('main')!
   const dialog = document.createElement('dialog')
   dialog.id = 'venue-home'
   dialog.setAttribute('aria-label', '选择场景')
   dialog.innerHTML = `
-    <div id="venue-strip"></div>
-    <button class="venue-step prev" type="button" aria-label="上一个场景">${glyph('M15.5 4 7.5 12l8 8')}</button>
-    <button class="venue-step next" type="button" aria-label="下一个场景">${glyph('M8.5 4l8 8-8 8')}</button>
-    <div id="venue-options" role="group" aria-label="场景"></div>
+    <div id="community-map">
+      <img alt="" draggable="false">
+      <img alt="" draggable="false">
+    </div>
+    <div id="venue-pin" aria-hidden="true" hidden></div>
     <p id="venue-error" role="alert" hidden></p>`
-  document.head.append(style)
   document.body.append(dialog)
-  const strip = dialog.querySelector<HTMLElement>('#venue-strip')!
-  const options = dialog.querySelector<HTMLElement>('#venue-options')!
+  const map = dialog.querySelector<HTMLElement>('#community-map')!
+  const ground = map.firstElementChild as HTMLImageElement
+  const near = map.lastElementChild as HTMLImageElement
+  near.style.width = (plan.foreground.width / plan.width) * 100 + '%'
+  near.style.height = (plan.foreground.height / plan.height) * 100 + '%'
   const error = dialog.querySelector<HTMLElement>('#venue-error')!
-  const cards = venues.map((key, i) => {
-    const image = new Image()
-    image.alt = ''
-    image.draggable = false
-    image.dataset.preview = key
-    image.setAttribute('role', 'button')
-    image.setAttribute('aria-label', '进入' + venueNames[key])
-    // Pointer activation is handled after the drag threshold check below.
-    image.onclick = event => { if (!event.detail) void accept(i) }
-    strip.append(image)
-    const tab = document.createElement('button')
-    tab.type = 'button'
-    tab.dataset.venue = key
-    const text = document.createElement('span')
-    text.textContent = venueNames[key]
-    tab.append(text)
-    tab.onclick = () => select(i)
-    options.append(tab)
-    return { key, image, tab }
-  })
-  let index = 1,
-    position = 1,
-    pitch = 0,
-    frame = 0,
-    busy = false,
-    back = false
+  const pin = dialog.querySelector<HTMLElement>('#venue-pin')!
+  const cards = new Map(
+    venues.map((key) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.venue = key
+      button.setAttribute('aria-label', '进入' + venueNames[key])
+      const box = building(key)
+      button.style.zIndex = String(box.order)
+      place(button, box.x, box.y)
+      button.style.width = (box.width * 100) / plan.width + '%'
+      const image = new Image()
+      image.alt = ''
+      image.draggable = false
+      image.dataset.preview = key
+      const exterior = new Image()
+      exterior.alt = ''
+      exterior.draggable = false
+      exterior.className = 'venue-exterior'
+      exterior.onload = () => {
+        if (!button.style.getPropertyValue('--building')) silhouette(exterior, button)
+      }
+      button.append(image, exterior)
+      map.insertBefore(button, near)
+      button.onclick = (e) => {
+        if (!e.detail) void accept(key)
+      }
+      button.onfocus = () => {
+        if (!busy && !drag) {
+          select(key)
+          const rect = button.getBoundingClientRect()
+          if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h) draw(-box.x * unit, -box.y * unit)
+          highlight(button)
+        }
+      }
+      button.onblur = () => {
+        if (lit === button) highlight()
+      }
+      return [key, { button, image, exterior, box }] as const
+    }),
+  )
+  let active: Venue = 'office',
+    selected: Venue = 'office'
+  let back = false,
+    busy = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
-  let pending = false
+  let pending: { key: Venue; resuming: boolean } | undefined
   let entering: { key: Venue; duration: number; began?: number } | undefined
-  let drag: { id: number; x: number; y: number; start: number; time: number; moved: boolean } | undefined
-  let lastWheel = 0,
-    accumulated = 0,
-    locked = false
-  const updateTheme = () => {
+  let drag: { id: number; x: number; y: number; sx: number; sy: number; moved: boolean; key?: Venue } | undefined
+  let lit: HTMLElement | undefined
+  let unit = 0,
+    w = 0,
+    h = 0,
+    dx = 0,
+    dy = 0
+  let limits = viewLimits(0, 0)
+  let lastTheme: boolean | undefined
+  let life: ReturnType<typeof streetLife> | undefined
+
+  function updateTheme() {
     if (!dialog.open) return
     const root = document.documentElement
-    const dark = root.dataset.odysseyTheme
-      ? root.dataset.odysseyTheme === 'dark'
-      : root.hasAttribute('data-night')
-    for (const { image, key } of cards) image.src = art[key][dark ? 1 : 0]!
+    const dark = root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
+    if (lastTheme === dark) return
+    lastTheme = dark
+    life?.theme(dark)
+    ground.src = dark ? fieldNight : fieldDay
+    near.src = dark ? nearNight : nearDay
+    for (const [key, { image, exterior }] of cards) {
+      exterior.src = exteriors[key][dark ? 1 : 0]
+      image.src = art[key][dark ? 1 : 0]
+    }
   }
   const theme = new MutationObserver(updateTheme)
-  theme.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-night', 'data-odyssey-theme'],
-  })
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night', 'data-odyssey-theme'] })
 
-  // Keep one virtual strip with three slides visible. A card wraps around
-  // only while fully outside the viewport, including when swiping backwards.
-  function draw(at: number) {
-    position = at
-    for (const [i, { image, tab }] of cards.entries()) {
-      const d = apart(i - at)
-      const t = Math.min(1, Math.abs(d))
-      const weight = t * t * (3 - 2 * t)
-      const fade = Math.max(0, 1 - Math.max(0, Math.abs(d) - 1) * 4)
-      image.style.transform =
-        'translate(-50%, -50%) translate3d(' + d * pitch + 'px,0,0) scale(' + (1 - 0.44 * weight) + ')'
-      image.style.opacity = String((1 - 0.28 * weight) * fade)
-      image.style.filter = weight > 0 ? 'blur(' + weight * 3.5 + 'px)' : ''
-      // One label width per scene, using the model's position even mid-drag.
-      tab.style.translate = d * 100 + '%'
-      tab.style.setProperty('--emphasis', String(1 - weight))
-      // The opposite card is off-stage in the four-scene carousel.
-      // Exclude its invisible targets from hit-testing and navigation.
-      image.style.pointerEvents = fade ? '' : 'none'
-      for (const item of [image, tab]) {
-        if (fade) item.removeAttribute('aria-hidden')
-        else item.setAttribute('aria-hidden', 'true')
-      }
-      tab.style.opacity = String(fade)
-      tab.style.pointerEvents = fade ? '' : 'none'
+  function select(key: Venue) {
+    selected = key
+    dialog.dataset.selected = key
+  }
+  function highlight(target?: HTMLElement) {
+    if (lit === target) return
+    lit?.removeAttribute('data-lit')
+    lit = target
+    if (!target) {
+      pin.hidden = true
+      return
     }
+    target.setAttribute('data-lit', '')
+    const person = target.dataset.walker
+    pin.toggleAttribute('data-person', !!person)
+    pin.textContent = person || venueNames[target.dataset.venue as Venue]
+    pin.hidden = false
+    const rect = target.getBoundingClientRect()
+    const pad = 10 + pin.offsetWidth / 2
+    pin.style.left = clamp(rect.left + rect.width / 2, pad, w - pad) + 'px'
+    pin.style.top = clamp(rect.top - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
+  }
+  function draw(x: number, y: number, scale = unit) {
+    highlight()
+    if (unit !== scale) {
+      unit = scale
+      map.style.width = plan.width * unit + 'px'
+      map.style.height = plan.height * unit + 'px'
+    }
+    const offset = bounded(x, y, unit, w, h)
+    dx = offset.x
+    dy = offset.y
+    map.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
   }
   function measure() {
-    if (!dialog.open) return
-    const w = strip.clientWidth,
-      model = cards[0]!.image.offsetWidth
-    pitch = w / 2 + model * 0.28 - Math.min(0.095 * w, model * 0.25)
-    draw(position)
+    if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
+    const zoom = unit && limits.fit ? unit / limits.fit : 1
+    w = dialog.clientWidth
+    h = dialog.clientHeight
+    limits = viewLimits(w, h)
+    const scale = clamp(limits.fit * zoom, limits.min, limits.max)
+    const ratio = unit ? scale / unit : 1
+    draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
   }
   const bounds = new ResizeObserver(measure)
-  bounds.observe(strip)
-  function select(next: number, snap = false, settling = false) {
-    if (busy) return
-    cancelAnimationFrame(frame)
-    error.hidden = true
-    index = wrap(next)
-    dialog.dataset.selected = venues[index]!
-    for (const [i, { tab, image }] of cards.entries()) {
-      image.toggleAttribute('data-selected', i === index)
-      image.tabIndex = i === index ? 0 : -1
-      tab.setAttribute('aria-pressed', String(i === index))
-      tab.tabIndex = i === index ? 0 : -1
-    }
-    const start = position,
-      travel = apart(index - start)
-    if (snap || reduced.matches || Math.abs(travel) < 0.003) return draw(index)
-    const began = performance.now()
-    const duration = settling ? 150 : Math.min(398, 150 + 248 * Math.abs(travel))
-    return new Promise<void>((resolve) => {
-      function tick(now: number) {
-        const t = Math.min(1, Math.max(0, (now - began) / duration))
-        if (t >= 1) {
-          draw(index)
-          resolve()
-          return
-        }
-        draw(start + travel * (1 - (1 - t) ** 3))
-        frame = requestAnimationFrame(tick)
-      }
-      frame = requestAnimationFrame(tick)
-    })
-  }
+  bounds.observe(dialog)
   function close() {
-    cancelAnimationFrame(frame)
-    drag = undefined
-    strip.removeAttribute('data-dragging')
-    locked = false
-    accumulated = 0
-    pending = false
+    life?.hide()
+    cards.get(selected)?.button.removeAttribute('data-opening')
+    highlight()
+    drag = pending = entering = undefined
     busy = false
-    entering = undefined
+    dialog.removeAttribute('data-dragging')
+    dialog.removeAttribute('aria-busy')
     dialog.style.removeProperty('opacity')
     dialog.removeAttribute('data-entering')
-    document.documentElement.removeAttribute('data-arriving')
-    dialog.removeAttribute('aria-busy')
     dialog.close()
     scene.inert = false
+    document.documentElement.removeAttribute('data-arriving')
     document.documentElement.removeAttribute('data-venue-home')
   }
   function finishEntry() {
     close()
     focusControl(document.getElementById('view'))
   }
-  // The live scene draws under an opaque preview first. Start the clock
-  // after that frame, so shader compilation and roster loading cost no frames.
+  // Match the rendered room to its exact on-map silhouette. Wait for its
+  // first real frame before fading the surrounding landscape.
   function arrival(now: number): VenueArrival | undefined {
     if (!entering) return
     const t = entering.began === undefined ? 0 : Math.max(0, (now - entering.began) / entering.duration)
@@ -196,171 +245,188 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       finishEntry()
       return
     }
-    const fade = Math.min(1, t / 0.19)
-    dialog.style.opacity = String(1 - fade * fade * (3 - 2 * fade))
-    if (t > 0.72) document.documentElement.toggleAttribute('data-arriving', true)
-    const rect = cards[index]!.image.getBoundingClientRect()
-    return { crop: framing[entering.key], rect, progress: Math.max(0, (t - 0.075) / 0.925) }
+    const card = cards.get(entering.key)!
+    const travel = ease(Math.min(1, t / 0.49))
+    const scale = 1 + travel * 0.61
+    const x = dx - travel * (dx + unit * card.box.x * scale)
+    const y = dy - travel * (dy + unit * card.box.y * scale)
+    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
+    dialog.style.opacity = String(1 - ease(clamp((t - 0.138) / 0.26, 0, 1)))
+    if (t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
+    return {
+      crop: framing[entering.key],
+      rect: card.image.getBoundingClientRect(),
+      progress: Math.max(0, (t - 0.172) / 0.828),
+    }
   }
-  async function accept(next = index, resuming = false) {
-    if (busy || drag || !dialog.open) return
-    const key = venues[next]!
-    const alignment = select(next, false, next === index)
+  async function accept(key: Venue, resuming = false) {
+    if (busy || drag || !dialog.open || signal.aborted) return
     busy = true
-    if (alignment) await alignment
-    if (signal.aborted || !dialog.open) return
+    error.hidden = true
+    select(key)
+    cards.get(key)!.button.setAttribute('data-opening', '')
+    highlight()
     dialog.setAttribute('aria-busy', 'true')
     if (!commit) {
-      pending = true
+      pending = { key, resuming }
       return
     }
-    if (!reduced.matches && !document.hidden) {
-      // Paint the accepted selection before assembling a new room. A hidden
-      // pane can suspend frame callbacks, so it must never gate entry.
-      await new Promise<void>((resolve) => {
-        const deadline = window.setTimeout(resolve, 60)
-        requestAnimationFrame(() => {
-          window.clearTimeout(deadline)
-          window.setTimeout(resolve, 0)
-        })
-      })
-      if (signal.aborted || !dialog.open) return
+    try {
+      if (await commit(key, resuming)) {
+        if (signal.aborted || !dialog.open) return
+        if (reduced.matches || document.hidden) return finishEntry()
+        entering = { key, duration: resuming ? 700 : 1290 }
+        dialog.setAttribute('data-entering', '')
+        return
+      }
+    } catch (err) {
+      if (!signal.aborted) console.error(err)
     }
-    if (await commit(key, resuming)) {
-      if (signal.aborted || !dialog.open) return
-      if (reduced.matches || document.hidden) return finishEntry()
-      entering = { key, duration: resuming ? 620 : 1160 }
-      dialog.setAttribute('data-entering', '')
-    } else {
-      busy = false
-      dialog.removeAttribute('aria-busy')
-      error.textContent = '暂时无法进入，请重试'
-      error.hidden = false
-    }
+    busy = false
+    cards.get(key)!.button.removeAttribute('data-opening')
+    dialog.removeAttribute('aria-busy')
+    error.textContent = '暂时无法进入，请重试'
+    error.hidden = false
   }
-  dialog.querySelector<HTMLButtonElement>('.prev')!.onclick = () => select(index - 1)
-  dialog.querySelector<HTMLButtonElement>('.next')!.onclick = () => select(index + 1)
+  function resume() {
+    void accept(active, true)
+  }
   dialog.oncancel = (e) => e.preventDefault()
   window.addEventListener(
     'keydown',
     (e) => {
       if (!dialog.open || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+      if (busy || drag) return
+      const direction: Record<string, Venue> = {
+        ArrowLeft: 'library',
+        ArrowRight: 'theater',
+        ArrowUp: 'office',
+        ArrowDown: 'mcdonalds',
+        Home: venues[0],
+        End: venues.at(-1)!,
+      }
+      if (Object.hasOwn(direction, e.key)) {
         e.preventDefault()
-        select(e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : index + (e.key === 'ArrowRight' ? 1 : -1))
-        focusControl(cards[index]!.tab)
-      } else if (e.target instanceof HTMLImageElement && (e.key === ' ' || e.key === 'Enter')) {
+        const key = direction[e.key]
+        select(key)
+        focusControl(cards.get(key)!.button)
+      } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        const selected = cards.findIndex(card => card.image === e.target)
-        if (selected >= 0 && !e.repeat) void accept(selected)
-      } else if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('.venue-step'))) {
-        e.preventDefault()
-        if (!e.repeat) void accept()
-      } else if (e.key === 'Escape' && back && !busy) {
+        if (!e.repeat) void accept(selected)
+      } else if (e.key === 'Escape' && back) {
         e.preventDefault()
         resume()
       }
     },
-    { capture: true, signal },
+    { signal, capture: true },
   )
-  strip.onpointerdown = (e) => {
+  function targetAt(target: EventTarget | null) {
+    return target instanceof Element
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker]') ?? undefined)
+      : undefined
+  }
+  dialog.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0 || busy || drag) return
     e.preventDefault()
-    focusControl(dialog)
-    cancelAnimationFrame(frame)
-    strip.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: position, time: e.timeStamp, moved: false }
+    // Only an explicit pointer press can transfer focus from the other pane.
+    dialog.focus({ preventScroll: true })
+    dialog.setPointerCapture(e.pointerId)
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      sx: dx,
+      sy: dy,
+      moved: false,
+      key: targetAt(e.target)?.dataset.venue as Venue | undefined,
+    }
   }
-  strip.onpointermove = (e) => {
-    if (!drag || drag.id !== e.pointerId) return
-    const dx = e.clientX - drag.x
-    if (!drag.moved && Math.hypot(dx, e.clientY - drag.y) < 6) return
+  dialog.onpointermove = (e) => {
+    if (busy) return
+    if (!drag) return highlight(targetAt(e.target))
+    if (drag.id !== e.pointerId) return
+    const x = e.clientX - drag.x,
+      y = e.clientY - drag.y
+    if (!drag.moved && Math.hypot(x, y) < 5) return
     drag.moved = true
-    strip.setAttribute('data-dragging', '')
-    if (!reduced.matches && pitch) draw(drag.start - clamp(dx / pitch, 1))
+    dialog.setAttribute('data-dragging', '')
+    draw(drag.sx + x, drag.sy + y)
+  }
+  dialog.onpointerleave = () => highlight()
+  dialog.onpointerover = (e) => {
+    if (!busy && !drag && e.pointerType !== 'touch') highlight(targetAt(e.target))
   }
   function finish(e: PointerEvent) {
     if (!drag || drag.id !== e.pointerId) return
-    const { x, y, moved, time } = drag
+    const { key, moved, x, y } = drag
     drag = undefined
-    strip.removeAttribute('data-dragging')
-    const dx = e.clientX - x,
-      dy = e.clientY - y
-    if (e.type === 'pointerup') {
-      if (!moved && Math.hypot(dx, dy) < 6) {
-        const image = document.elementFromPoint(x, y)
-        const i = cards.findIndex((card) => card.image === image)
-        if (i >= 0) return void accept(i)
-      }
-      const flick = e.timeStamp - time < 240 && Math.abs(dx) > 22
-      if (Math.abs(dx) > Math.abs(dy) && (flick || Math.abs(dx) > Math.min(90, pitch * 0.19)))
-        return select(index - Math.sign(dx))
-    }
-    select(index)
+    dialog.removeAttribute('data-dragging')
+    if (dialog.hasPointerCapture(e.pointerId)) dialog.releasePointerCapture(e.pointerId)
+    if (e.type === 'pointerup' && !moved && Math.hypot(e.clientX - x, e.clientY - y) < 5 && key) void accept(key)
   }
-  strip.onpointerup = strip.onpointercancel = strip.onlostpointercapture = finish
+  dialog.onpointerup = dialog.onpointercancel = dialog.onlostpointercapture = finish
   dialog.addEventListener(
     'wheel',
     (e) => {
-      if (e.ctrlKey || e.metaKey) return
       e.preventDefault()
-      if (busy || drag) return
-      if (e.timeStamp - lastWheel > 155) {
-        locked = false
-        accumulated = 0
-      }
-      lastWheel = e.timeStamp
-      if (locked) return
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
-      accumulated += d * (e.deltaMode ? 32 : 1)
-      if (Math.abs(accumulated) >= 25) {
-        select(index + Math.sign(accumulated))
-        locked = true
-      }
+      if (busy || drag || !unit) return
+      const delta = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? h : 1)
+      const scale = clamp(
+        unit * Math.exp(-clamp(delta, -240, 240) * (e.ctrlKey ? 0.009 : 0.0016)),
+        limits.min,
+        limits.max,
+      )
+      const ratio = 1 - scale / unit
+      draw(dx + (e.clientX - w / 2 - dx) * ratio, dy + (e.clientY - h / 2 - dy) * ratio, scale)
     },
     { passive: false },
   )
-  let active: Venue = 'office'
-  function resume() {
-    if (!dialog.open || busy || drag) return
-    select(venues.indexOf(active), true)
-    void accept(index, true)
-  }
   signal.addEventListener(
     'abort',
     () => {
       close()
-      theme.disconnect()
       bounds.disconnect()
+      theme.disconnect()
       dialog.remove()
       style.remove()
     },
     { once: true },
   )
+
   return {
     get visible() {
       return dialog.open
+    },
+    attachWalkers(gl: WebGLRenderer, surfaces: Surfaces) {
+      life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
+      life.theme(!!lastTheme)
+      if (dialog.open) life.show(active)
+    },
+    members(people?: Identity[]) {
+      life?.members(people)
     },
     show(current: Venue, returning = false) {
       if (dialog.open) return
       active = current
       back = returning
+      error.hidden = true
       document.documentElement.setAttribute('data-venue-home', '')
-      // The picker is a page inside one pane. A modal dialog would try to
-      // move focus out of the host or the chat when the sandbox boots.
       scene.inert = true
       dialog.open = true
       focusControl(dialog)
       updateTheme()
+      select(current)
       measure()
-      select(venues.indexOf(current), true)
+      life?.show(current)
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter
       if (pending) {
-        busy = pending = false
-        void accept()
+        const { key, resuming } = pending
+        busy = false
+        pending = undefined
+        void accept(key, resuming)
       }
     },
     arrival,

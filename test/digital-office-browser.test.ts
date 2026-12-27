@@ -174,7 +174,15 @@ it('shares one conversation and group draft between the trusted composer and the
           }))
           ctx.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'ipc' }))
           ctx.onLoad({ filter: /.*/, namespace: 'ipc' }, () => ({
-            contents: 'export const ipcRenderer={invoke:async(channel,...args)=>window.native(channel,args)}',
+            contents: `export const ipcRenderer={
+              invoke:async(channel,...args)=>window.native(channel,args),
+              postMessage(channel, request, [port]) {
+                if(channel !== 'digital-office:theater' || request.owner !== 'fixture' || !request.session)
+                  throw Error('Unexpected theater connection')
+                port.onmessage = ({data}) => { if (data.op === 'exit') port.close() }
+                port.postMessage({type:'personal'})
+              }
+            }`,
           }))
         },
       },
@@ -251,8 +259,10 @@ it('shares one conversation and group draft between the trusted composer and the
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
-    const enterScene = async (wide = false) => {
-      await scene.locator('#venue-home[open] #venue-strip img[data-selected]').click()
+    const enterScene = async (wide = false, destination?: string) => {
+      const home = scene.locator('#venue-home[open]')
+      const key = destination ?? await home.getAttribute('data-selected')
+      await home.locator('button[data-venue="' + key + '"]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
       // The theme probes sample the studio outside the walls. A close arrival
       // on the owner's desk can fill that corner with furniture.
@@ -394,10 +404,9 @@ it('shares one conversation and group draft between the trusted composer and the
       expect(await groupText.isEditable()).toBe(false)
       expect(await venue.count()).toBe(0)
       await expect.poll(()=>feed.textContent()).toBe('')
-      if (!(await home.getByRole('button', {name: label, exact: true}).count()))
-        await home.getByRole('button', {name:'下一个场景'}).click()
-      await home.getByRole('button', { name: label, exact: true }).click()
-      await enterScene(next === 'office' || next === 'mcdonalds')
+      await home.getByRole('button', { name: '进入' + label, exact: true }).hover()
+      expect(await home.locator('#venue-pin').innerText()).toBe(label)
+      await enterScene(next === 'office' || next === 'mcdonalds', next)
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()
       await marker.waitFor()
       await scene.locator('#speaker-avatar svg[data-figure]').waitFor()
@@ -863,6 +872,10 @@ it('shares one conversation and group draft between the trusted composer and the
     await feed.getByText(interrupted, {exact:true}).waitFor()
     const resume = actions.getByRole('button',{name:'继续协作'})
     await resume.waitFor()
+    // The final reply arrived while this client was closed. The service
+    // rejects resuming an outdated round until those replies are visible.
+    await feed.getByText('会议反馈 u1 · 第2条',{exact:true}).waitFor()
+    await expect.poll(()=>feed.getByText(/^会议反馈 u/).count()).toBe(3)
     await checkTranscript()
     expect(await feed.innerText()).not.toContain('已暂停')
     expect(f.delivered).toHaveLength(0)
