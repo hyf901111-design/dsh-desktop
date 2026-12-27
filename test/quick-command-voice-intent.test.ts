@@ -10,6 +10,36 @@ import { streamChoicePrefix } from '../src/main/quick-command/interface-activati
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 
+it('keeps a spoken address or a place suffix on the same built-in page and rejects an extra object',()=>{
+  const apps=['图像工厂','定时任务','研究看板','插件中心','知识库']
+  const any=[...apps,'表格','笔记','聊天','演示文稿']
+  const pick=(pool:string[])=>pool[randomInt(pool.length)]!
+  for(let i=0;i<12;i++){
+    const page=pick(any),site=pick(apps)
+    const where=pick(['那儿','这儿','那边','这里'])
+    const go=pick(['切到','切去','切换到','转到','切回'])
+    for(const [name,raw] of [
+      [page,'喂，'+pick(['帮我','快','赶紧','直接'])+'把当前页面切到'+page+'！'],
+      [page,'帮忙，'+go+page+where+'吧。'],
+      [page,'把页面切换到'+page+'，现在就办。'],
+      [site,site+'，'+pick(['帮我切换过去','带我过去','你给我跳过去'])+'。']
+    ] as const){
+      const plain=raw.replace(/[，。！]/gu,'')
+      for(const phrase of [raw,plain]){
+        expect(fixedNavigationPhrase(phrase),phrase).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(phrase,false,true),phrase).toBe(true)
+        expect(workCandidate(phrase,'spreadsheet'),phrase).toBe(false)
+      }
+      expect(confirmedTranscript(plain,raw,true),raw).toBeTruthy()
+      for(const s of ['他说'+raw,'先别'+raw,plain+'吗？',plain+'等会再办',plain+'再去搜客户',
+         raw.replace(name,name+'里的报告'),'发给小林'+raw,'输入'+raw,'不要'+plain+'然后再回来'])
+        expect(fixedNavigationPhrase(s),s).toBeUndefined()
+    }
+  }
+  for(const s of ['聊天帮我转过去','表格你带我过去','那个文件帮我转过去','喂我要发给聊天那儿','刚才打开的笔记那儿','喂，别打开右边聊天那儿'])
+    expect(fixedNavigationPhrase(s),s).toBeUndefined()
+})
+
 it('opens the named application page without enabling a plugin or touching an individual file',()=>{
   const name=['表格','研究看板','笔记','插件中心'][randomInt(4)]!
   expect(fixedNavigationPhrase('我得看'+name+'了，麻烦现在打开。')).toEqual({kind:'page',phrase:'打开'+name})
