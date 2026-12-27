@@ -7433,6 +7433,62 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  // These are completed source-backed cards, including their original
+  // column names, metric scales, quote times and signed table markup.
+  it.runIf(process.env.EWORK_VERIFY_ORIGINAL_HEIGHT)('fits the original table after switching from a taller reading and back',async()=>{
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_ORIGINAL_HEIGHT)){
+      const {plan,cards}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).toBe('source')
+      const {output}=cards.find(c=>c.status==='completed'&&c.output?.html?.includes('data-sherlock-market="table"'))
+      const {data}=readTemplateModel(output)
+      await verify({data,output:JSON.stringify(output)},async(f,model,width,page)=>{
+        const mode=id=>f.locator('[data-reading-composition] .switches [data-key="'+id+'"]')
+        const readout=f.locator('details[data-row-reader]')
+        const fit=async()=>{
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.intrinsicTable)).toBe(true)
+          const height=await page.evaluate(()=>window.latestReadingSize.height)
+          if(page.viewportSize().height!==height)await page.setViewportSize({width,height})
+          await page.waitForTimeout(360)
+        }
+        await mode('analysis').click()
+        await fit()
+        const adjacent=f.locator('[data-reading-composition] .switches .mode').nth(1)
+        await adjacent.focus()
+        await adjacent.press('Enter')
+        await fit()
+        await fit()
+        await mode('original').click()
+        await readout.waitFor()
+        await fit()
+        await fit()
+        const bounds=()=>readout.evaluate(n=>({
+          bottom:Math.round(innerHeight-n.getBoundingClientRect().bottom),padding:parseFloat(getComputedStyle(document.body).paddingBottom),
+          scroll:document.querySelector('.market-table-wrap').scrollHeight-document.querySelector('.market-table-wrap').clientHeight,
+          overflow:document.documentElement.scrollWidth-innerWidth,
+        }))
+        const end=await bounds()
+        expect(end.overflow).toBeLessThanOrEqual(1)
+        expect(end.scroll).toBeLessThanOrEqual(1)
+        expect(Math.abs(end.bottom-end.padding)).toBeLessThanOrEqual(2)
+        const summary=readout.locator('summary')
+        if(!await readout.evaluate(n=>n.open)){
+          const closed=page.viewportSize().height
+          await summary.focus()
+          await summary.press('Enter')
+          await fit()
+          await fit()
+          expect(page.viewportSize().height).toBeGreaterThan(closed)
+          await summary.press('Enter')
+          await fit()
+          await fit()
+          expect(Math.abs(page.viewportSize().height-closed)).toBeLessThanOrEqual(2)
+        }
+        await mode('analysis').click()
+        await expect.poll(()=>readout.isVisible()).toBe(false)
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_CONVERSION_FEED)('keeps a saved ECB conversion, its dates and both quotations together in the workbench',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_CONVERSION_FEED,'utf8'))
     const card=cards.find(c=>c.status==='completed'&&c.type==='kpi')

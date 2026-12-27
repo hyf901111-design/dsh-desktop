@@ -632,8 +632,10 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           // Hidden source tables contribute no border, scrollbar or margins.
           let height=insets(document.body)+(!visible(wrap)?0:(table.querySelector('thead')?.getBoundingClientRect().height||0)
             +(fitted?rows.length*natural:rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0))+insets(wrap)+margins(wrap)
-            // Reserve a real horizontal scrollbar even on overlay-scrollbar Macs.
-            +(table.scrollWidth>wrap.clientWidth+1?16:0));
+            // Only a space-consuming scrollbar belongs to the measured
+            // height. Workbench scrollbars are normally hidden by the host.
+            +(table.scrollWidth>wrap.clientWidth+1?Math.max(0,wrap.offsetHeight-wrap.clientHeight
+              -pixels(getComputedStyle(wrap).borderTopWidth)-pixels(getComputedStyle(wrap).borderBottomWidth)):0));
           for(const element of Array.from(document.body.children).filter(visible)) {
             if(element===wrap)continue;
             if(element.matches('script,style'))continue;
@@ -872,7 +874,9 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       observer.observe(document.body)
       // A profile has a viewport-height body. Its visible rows and the
       // selected subject can change size without resizing the frame.
-      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, [data-price-layout="v4"] > *, [data-price-table] table, body > [data-period-reader]')) {
+      // Returning from analysis to a compact original table also leaves
+      // the body at 100% height. Observe the changing toolbar and table.
+      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, [data-price-layout="v4"] > *, [data-price-table] table, body > [data-period-reader], body[data-sherlock-market="table"] > [data-reading-composition], body[data-reading-mounted] > .market-table-wrap table')) {
         observer.observe(child)
       }
     }
