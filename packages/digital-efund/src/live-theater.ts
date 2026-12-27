@@ -4,6 +4,11 @@ import { liveScreen } from './live-screen'
 import style from './live-theater.css?raw'
 
 type Person = { id: string; name: string }
+const disconnects = {
+  login: { label: '登录已失效', help: '请重新登录，再进入剧院。' },
+  access: { label: '暂无联机权限', help: '请返回大厅重新进入。若仍无法联机，请联系管理员核对剧院名单。' },
+  ended: { label: '已离开放映', help: '请返回大厅重新进入剧院。' },
+}
 type Stage = {
   type: 'stage'
   epoch: number
@@ -71,8 +76,8 @@ export function liveTheater(
   )
   let state: Stage | undefined
   let personal = false,
-    giving = false,
-    blocked = false
+    giving = false
+  let blocked: (typeof disconnects)[keyof typeof disconnects] | undefined
   let pending: ((result: boolean) => void) | undefined,
     timeout = 0
   const act = (op: string, id?: string) => {
@@ -104,10 +109,10 @@ export function liveTheater(
     let text: string, help: string
     if (personal) {
       text = '仅本机放映'
-      help = '当前未接入组织剧院，放映内容只有你能看到。'
+      help = '只有你能看到银幕。请登录并确认已加入组织的剧院名单，联机后同场成员可同步观看。'
     } else if (blocked) {
-      text = '未连接'
-      help = '请确认账号已登录，并有权限进入本组织的剧院。'
+      text = blocked.label
+      help = blocked.help
     } else if (!state) {
       text = reconnecting ? '正在重连' : '连接中'
       help = '正在连接剧院，尚未共享银幕。'
@@ -162,7 +167,7 @@ export function liveTheater(
       return Promise.resolve(false)
     }
     if (blocked) {
-      hooks.message('当前账号无法加入这场放映。')
+      hooks.message(blocked.help)
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
@@ -178,7 +183,8 @@ export function liveTheater(
     const last = state
     const changed = last?.epoch !== next.epoch
     state = next
-    blocked = reconnecting = false
+    blocked = undefined
+    reconnecting = false
     if (changed) {
       close()
       giving = false
@@ -204,7 +210,7 @@ export function liveTheater(
     }
     render()
   }
-  function reset(disconnected = false, denied = false) {
+  function reset(disconnected = false, denied?: typeof blocked) {
     const occupied = state?.mine || personal
     state = undefined
     personal = giving = false
@@ -226,13 +232,14 @@ export function liveTheater(
     } else if (data.type === 'stage') change(data)
     else if (data.type === 'personal') {
       personal = true
-      blocked = false
+      blocked = undefined
       settle(true)
       render()
     } else if (data.type === 'offline') {
-      const presenting = !!state?.host
-      reset(true, !!data.ended)
-      if (presenting) hooks.message(blocked ? '已离开放映。' : '放映连接已中断，正在重连。')
+      const interrupted = !!state?.host || !!pending
+      const reason: keyof typeof disconnects = data.reason === 'login' || data.reason === 'access' ? data.reason : 'ended'
+      reset(true, data.ended ? disconnects[reason] : undefined)
+      if (interrupted) hooks.message(blocked?.help ?? '放映连接已中断，正在重连。')
     } else if (data.type === 'notice') {
       if (data.reason === 'occupied' && state?.host)
         return hooks.message(state.host.name + ' 正在主持，点击演讲台可申请上台。')
