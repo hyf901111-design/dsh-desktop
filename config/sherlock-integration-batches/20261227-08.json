@@ -60,6 +60,28 @@
           "只恢复一处构建脚本依赖的语句终止符，不更改日历功能或工作台展示。"
         ],
         "generatedAt": "2026-12-27T01:02:30.890Z"
+      },
+      "merged": {
+        "mergeCommit": "ef287a32e32ea720defec737a4e1ad710a4f36f1",
+        "verificationCommit": "ef287a32e32ea720defec737a4e1ad710a4f36f1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "test/component-data-status.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test test/component-data-status.test.js",
+            "verifiedCommit": "ef287a32e32ea720defec737a4e1ad710a4f36f1",
+            "completedAt": "2026-12-27T01:05:03.411Z",
+            "timeoutMs": 85000
+          }
+        ],
+        "recordedAt": "2026-12-27T01:05:03.411Z"
       }
     }
   ],
