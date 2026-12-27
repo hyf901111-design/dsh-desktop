@@ -9,7 +9,7 @@ const firstInstallMarker = 'first-install-intro'
 // Key the announcement by feature so skipping a release still shows it once.
 const firstCyclopsRelease = '2.0.0'
 const cyclopsMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
-const firstTownRelease = '2.0.7'
+const firstTownRelease = '2.1.0'
 const townMarker = 'post-update-intro-town-' + firstTownRelease
 
 function markerPaths(userData: string, marker: string) {
@@ -20,8 +20,12 @@ function markerPaths(userData: string, marker: string) {
 /** Keep an eligible introduction pending until the profile reaches the main interface. */
 export function preparePostUpdateIntro(userData: string, version: string): void {
   let marker = firstInstallMarker
-  if (!isFreshDesktopProfile(userData)) {
-    const previous = bundledPluginProfileVersion(userData)
+  const fresh = isFreshDesktopProfile(userData)
+  const previous = fresh ? undefined : bundledPluginProfileVersion(userData)
+  // A missing plugin receipt also occurs on installations interrupted before setup.
+  if (version === firstTownRelease && !previous) {
+    marker = townMarker
+  } else if (!fresh) {
     if (!previous || !/^\d+\.\d+\.\d+$/u.test(previous) || !/^\d+\.\d+\.\d+$/u.test(version)) return
     const crossed = (release: string) => compareVersions(previous, release) < 0 && compareVersions(version, release) >= 0
     if (crossed(firstTownRelease)) marker = townMarker

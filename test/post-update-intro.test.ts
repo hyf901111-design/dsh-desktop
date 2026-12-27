@@ -64,7 +64,7 @@ describe('Cyclops update introduction', () => {
 })
 
 describe('E Fund Town update introduction', () => {
-  it.each(['2.0.7', '2.1.0', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
+  it.each(['2.1.0', '2.1.1', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
     installReceipt('2.0.6')
     writeFileSync(join(profile, 'post-update-intro-cyclops-2.0.0.shown'), '')
     preparePostUpdateIntro(profile, version)
@@ -81,21 +81,49 @@ describe('E Fund Town update introduction', () => {
     preparePostUpdateIntro(profile, '1.9.18')
     installReceipt('1.9.18')
     preparePostUpdateIntro(profile, '2.0.0')
-    preparePostUpdateIntro(profile, '2.0.7')
+    preparePostUpdateIntro(profile, '2.1.0')
+    installReceipt('2.1.0')
+    preparePostUpdateIntro(profile, '2.1.0')
     expect(claimPostUpdateIntro(profile)).toBe('town')
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('keeps the creation guide for fresh installs and skips unrelated upgrades and downgrades', () => {
-    preparePostUpdateIntro(profile, '2.0.7')
-    expect(claimPostUpdateIntro(profile)).toBe('app-factory')
+  it('introduces the town on a fresh 2.1.0 launch with no second prompt after restart', () => {
+    preparePostUpdateIntro(profile, '2.1.0')
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    installReceipt('2.1.0')
+    for (const version of ['2.1.0', '2.1.1']) {
+      preparePostUpdateIntro(profile, version)
+      expect(claimPostUpdateIntro(profile)).toBe(false)
+    }
+  })
+
+  it('includes existing profiles without a plugin receipt', () => {
+    mkdirSync(join(profile, 'launch-root'))
+    preparePostUpdateIntro(profile, '2.1.0')
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    preparePostUpdateIntro(profile, '2.1.0')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it('announces the actual first release even if a preview already showed a guide', () => {
     installReceipt('2.0.7')
-    for (const release of ['2.0.6','2.0.7','2.0.8']) {
+    writeFileSync(join(profile, 'post-update-intro-town-2.0.7.shown'), '')
+    preparePostUpdateIntro(profile, '2.1.0')
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it('keeps the creation guide on other fresh installs and ignores unrelated upgrades and downgrades', () => {
+    preparePostUpdateIntro(profile, '2.1.1')
+    expect(claimPostUpdateIntro(profile)).toBe('app-factory')
+    installReceipt('2.1.0')
+    for (const release of ['2.0.6', '2.1.0', '2.1.1']) {
       preparePostUpdateIntro(profile, release)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }
     installReceipt('2.0.6')
-    for (const release of ['2.0.6','2.0.7-beta.1']) {
+    for (const release of ['2.0.6', '2.0.7', '2.1.0-beta.1']) {
       preparePostUpdateIntro(profile, release)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }
