@@ -132,6 +132,10 @@ function profile(user: (typeof users)[number]) {
   f.account.accountId = user.id
   const request = f.account.messagingRequest.bind(f.account)
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/talks') {
+      expect(new Headers(init.headers).get('x-ework-organization')).toBe('hall')
+      return Response.json({ items: [], now: Math.floor(Date.now() / 1000), after: null })
+    }
     const result = await request(path, init)
     if (path !== '/directory') return result
     const venue = (new Headers(init.headers).get('x-ework-digital-venue') ?? 'office') as VenueId

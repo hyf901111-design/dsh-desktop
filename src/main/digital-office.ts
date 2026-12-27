@@ -1,3 +1,4 @@
+import { requestTalks } from './theater-talks'
 import { isVenue, type VenueId } from '../../packages/digital-efund/tools/seating.mjs'
 import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
@@ -24,6 +25,10 @@ const actions = new Set([
   'status',
   'community',
   'notices',
+  'talks',
+  'talk-members',
+  'reserve-talk',
+  'cancel-talk',
   'refresh',
   'enter-venue',
   'set-presence',
@@ -158,24 +163,25 @@ export function createDigitalOffice(
     session = value
     return value
   }
+  function theaterScope(owner: unknown, id: unknown) {
+    const office = session?.office
+    if (
+      !session || disposed || !office || office.expired || owner !== session.owner ||
+      account.generation !== session.generation || !account.authenticated || profile() !== owner ||
+      typeof id !== 'string' || !session.loaded.get(id)?.has('theater') || office.venue !== 'theater'
+    ) return
+    const { orgId, area, presence, accountId } = office.directory
+    if (!accountId || accountId !== account.accountId) return
+    // A legacy directory or a local-only visit has no shared auditorium.
+    // The relay handles this scope offline, without probing or joining a server.
+    if (!presence?.allowed.includes('theater') || orgId.startsWith('private:')) {
+      return { org: 'private:' + accountId, area: 'private', generation: session.generation }
+    }
+    if (presence.venue !== 'theater' || !area?.id) return
+    return { org: orgId, area: area.id, generation: session.generation }
+  }
   return {
-    theaterScope(owner: unknown, id: unknown) {
-      const office = session?.office
-      if (
-        !session || disposed || !office || office.expired || owner !== session.owner ||
-        account.generation !== session.generation || !account.authenticated || profile() !== owner ||
-        typeof id !== 'string' || !session.loaded.get(id)?.has('theater') || office.venue !== 'theater'
-      ) return
-      const { orgId, area, presence, accountId } = office.directory
-      if (!accountId || accountId !== account.accountId) return
-      // A legacy directory or a local-only visit has no shared auditorium.
-      // The relay handles this scope offline, without probing or joining a server.
-      if (!presence?.allowed.includes('theater') || orgId.startsWith('private:')) {
-        return { org: 'private:' + accountId, area: 'private', generation: session.generation }
-      }
-      if (presence.venue !== 'theater' || !area?.id) return
-      return { org: orgId, area: area.id, generation: session.generation }
-    },
+    theaterScope,
     dispose() {
       disposed = true
       unsubscribe()
@@ -202,6 +208,11 @@ export function createDigitalOffice(
           (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
         )
           close()
+        if (['talks','talk-members','reserve-talk','cancel-talk'].includes(action)) {
+          const input = data as Record<string,unknown>
+          const scope = input.officeSession
+          return await requestTalks(account, input, () => theaterScope(owner,scope))
+        }
         if (action === 'notices') {
           const generation = account.generation
           return await readTownNotices(account, (data as { before?: unknown }).before, () =>

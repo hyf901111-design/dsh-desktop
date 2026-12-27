@@ -76,7 +76,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
-    const button = event.target.closest<HTMLButtonElement>('#composer #send, #meeting-actions button')
+    const button = event.target.closest<HTMLButtonElement>('#composer #send, #meeting-actions button, #talk-display button[data-command]')
     if (!button || button.disabled) return
     if (button.id === 'send') authorize('post', document.querySelector<HTMLTextAreaElement>('#composer #message')?.value)
     else if (button.id === 'speak') authorize('feedback')
@@ -820,6 +820,16 @@ export function mountDigitalOffice(
     const { action, text, version, fromVenue } = data.data
     const scope = sessionId
     const attempt = revision
+    if (['talks','talk-members','reserve-talk','cancel-talk'].includes(action)) {
+      const available = () => active() && entered === 'theater' && attempt === revision && scope === sessionId
+      const read = action === 'talks' || action === 'talk-members'
+      const allowed = read || (data.authorized && scene.frame.clientWidth && scene.frame.clientHeight)
+      const result = available() && allowed
+        ? await request({ ...data.data, officeSession:scope }).catch(() => unavailable)
+        : closed
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
     // A late map read is not a chat response or a sign-out. Do not let it
     // rebind an editor, tear down a projection, or clear other rooms' drafts.
     if (action === 'community' || action === 'notices') {
