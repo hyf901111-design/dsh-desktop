@@ -9,7 +9,7 @@ import nearDay from '../assets/venues/park-near-light.webp'
 import nearNight from '../assets/venues/park-near-dark.webp'
 import css from './venue-home.css?raw'
 import framing from '../assets/venues/framing.json'
-import { focusControl } from './desktop'
+import { desktop, focusControl } from './desktop'
 import officeDay from '../assets/venues/office-light.webp'
 import officeNight from '../assets/venues/office-dark.webp'
 import dinerDay from '../assets/venues/mcdonalds-light.webp'
@@ -70,8 +70,8 @@ function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
   if (left.length) button.style.setProperty('--building', 'polygon(' + left.concat(right.reverse()).join(',') + ')')
 }
 
-// The map only owns the camera and hover state. No room changes or writes
-// to chat, seating or storage take place until the user enters a building.
+// The map can open a visitor's chat in the client. It never sees that
+// conversation's messages and never posts anything to a room.
 export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   const style = document.createElement('style')
   style.textContent = css
@@ -143,7 +143,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let entering: { key: Venue; duration: number; began?: number } | undefined
-  let drag: { id: number; x: number; y: number; sx: number; sy: number; moved: boolean; key?: Venue } | undefined
+  let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
   let lit: HTMLElement | undefined
   let unit = 0,
     w = 0,
@@ -316,7 +316,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         focusControl(cards.get(key)!.button)
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        if (!e.repeat) void accept(selected)
+        if (e.repeat) return
+        if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+        else void accept(selected)
       } else if (e.key === 'Escape' && back) {
         e.preventDefault()
         resume()
@@ -329,28 +331,33 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       ? (target.closest<HTMLElement>('[data-venue], [data-walker]') ?? undefined)
       : undefined
   }
+  map.addEventListener('focusin', (e) => {
+    const node = targetAt(e.target)
+    if (busy || drag || !node?.dataset.peer) return
+    const rect = node.getBoundingClientRect()
+    if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
+      draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
+    highlight(node)
+  }, { signal })
+  map.addEventListener('focusout', e => { if (lit?.dataset.peer && lit === e.target) highlight() }, { signal })
+  map.onclick = e => {
+    if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+  }
   dialog.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0 || busy || drag) return
     e.preventDefault()
     // Only an explicit pointer press can transfer focus from the other pane.
     dialog.focus({ preventScroll: true })
     dialog.setPointerCapture(e.pointerId)
-    drag = {
-      id: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      sx: dx,
-      sy: dy,
-      moved: false,
-      key: targetAt(e.target)?.dataset.venue as Venue | undefined,
-    }
+    drag = { press: e, sx: dx, sy: dy, moved: false }
+    highlight(targetAt(e.target))
   }
   dialog.onpointermove = (e) => {
     if (busy) return
     if (!drag) return highlight(targetAt(e.target))
-    if (drag.id !== e.pointerId) return
-    const x = e.clientX - drag.x,
-      y = e.clientY - drag.y
+    if (drag.press.pointerId !== e.pointerId) return
+    const x = e.clientX - drag.press.clientX,
+      y = e.clientY - drag.press.clientY
     if (!drag.moved && Math.hypot(x, y) < 5) return
     drag.moved = true
     dialog.setAttribute('data-dragging', '')
@@ -361,12 +368,16 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (!busy && !drag && e.pointerType !== 'touch') highlight(targetAt(e.target))
   }
   function finish(e: PointerEvent) {
-    if (!drag || drag.id !== e.pointerId) return
-    const { key, moved, x, y } = drag
+    if (!drag || drag.press.pointerId !== e.pointerId) return
+    const { press, moved } = drag
     drag = undefined
     dialog.removeAttribute('data-dragging')
     if (dialog.hasPointerCapture(e.pointerId)) dialog.releasePointerCapture(e.pointerId)
-    if (e.type === 'pointerup' && !moved && Math.hypot(e.clientX - x, e.clientY - y) < 5 && key) void accept(key)
+    if (e.type !== 'pointerup' || moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) >= 5) return
+    const target = targetAt(press.target)
+    if (!target?.isConnected) return
+    if (target.dataset.peer) desktop?.openPeer?.(press)
+    else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }
   dialog.onpointerup = dialog.onpointercancel = dialog.onlostpointercapture = finish
   dialog.addEventListener(

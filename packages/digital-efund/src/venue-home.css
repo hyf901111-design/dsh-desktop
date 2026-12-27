@@ -131,6 +131,14 @@
   clip-path: inset(14% 24% 18% round 48%);
   cursor: help;
 }
+.community-walker[data-peer] canvas {
+  clip-path: inset(9% 15% 12% round 46%);
+  cursor: pointer;
+}
+.community-walker:focus-visible {
+  outline: 2px solid #fff4c2;
+  border-radius: 45%;
+}
 #venue-home[data-dragging],
 #venue-home[data-dragging] * {
   cursor: grabbing;

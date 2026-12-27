@@ -45,7 +45,7 @@ function OfficeTwin({ doc, source, accountId, dark, current, saved, voice }: {
   </>
 }
 
-export function officeTwin(source: TwinSource): OfficeControls {
+export function officeTwin(source: TwinSource, direct?: OfficeControls['direct']): OfficeControls {
   const mountSettings: OfficeSettings = (topbar, accountId, current, dark, saved, voice) => {
     const mount = topbar.ownerDocument.createElement('div')
     mount.style.display = 'contents'
@@ -62,5 +62,5 @@ export function officeTwin(source: TwinSource): OfficeControls {
       },
     }
   }
-  return { mount: mountSettings, composer: mountOfficeComposer }
+  return { mount: mountSettings, composer: mountOfficeComposer, direct }
 }

@@ -104,6 +104,58 @@ describe('desktop messaging', () => {
     await expect(service.request({...request,accountId:'account-b'})).resolves.toMatchObject({items:[]})
   })
 
+  it('reopens a community visitor in Chat with one history and one draft after restart', async () => {
+    const root = makeRoot(), reader = account(), accountId = reader.accountId
+    const ownerId = 'contact-b'
+    const bot = { id: 'assistant-' + randomUUID(), name: '同事乙的数字分身', character: 'helen', ownerId, requesterId: accountId }
+    const room = { id: 'visitor-room', name: bot.name, memberIds: [accountId, ownerId], contactAssistant: bot }
+    const conversationId = 'group:' + room.id
+    const submitted: MessagingWireMessage[] = []
+    let opened = false, inbox: MessagingWireMessage[] = []
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), contactAssistants: [bot], rooms: opened ? [room] : [] })
+      if (route === '/contacts/assistant-chat') {
+        expect(jsonRequest(init)).toEqual({ ownerId })
+        opened = true
+        return Response.json({ room })
+      }
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route === '/messages') {
+        const message = { ...jsonRequest(init), senderId: accountId, senderName: '本人', createdAt: Date.now() }
+        submitted.push(message)
+        return Response.json({ message })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const service = setup(root, reader, transport)
+    await service.request({ action: 'refresh' })
+    const open = { action: 'open-contact-assistant', accountId, ownerId }
+    await expect(service.request(open)).resolves.toMatchObject({ id: conversationId })
+    const before = await service.request({ action: 'snapshot' }) as MessagingSnapshot
+    expect(before.conversations.some(row => row.id === conversationId)).toBe(true)
+    expect(before.directory?.rooms[0]?.contactAssistant?.ownerId).toBe(ownerId)
+    expect(submitted).toHaveLength(0)
+    await service.request({ action: 'send', conversationId, text: '几点出发？' })
+    await vi.waitFor(() => expect(submitted).toMatchObject([{ roomId: room.id, senderId: accountId, text: '几点出发？', mentions: [] }]))
+    const question = submitted[0]
+    if (!question) throw Error('未收到分身私聊消息')
+    inbox.push({ id: 'answer', roomId: room.id, senderId: bot.id, senderName: bot.name, text: '十点。',
+      replyTo: question.id, createdAt: question.createdAt + 1, attachments: [], mentions: [] })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'save-draft', conversationId, text: '在哪里集合？' })
+    service.stop()
+    const chat = setup(root, reader, transport)
+    await chat.request({ action: 'refresh' })
+    await expect(chat.request(open)).resolves.toMatchObject({ id: conversationId })
+    const after = await chat.request({ action: 'snapshot' }) as MessagingSnapshot
+    expect(after.conversations.filter(row => row.id === conversationId)).toHaveLength(1)
+    const thread = await chat.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages.map(message => message.text)).toEqual(['几点出发？', '十点。'])
+    expect(thread.draft.text).toBe('在哪里集合？')
+    expect(submitted).toHaveLength(1)
+  })
+
   it('lists an incoming contact assistant chat and sends the owner reply as a human', async () => {
     const owner = account()
     const bot = { id: 'assistant-' + randomUUID(), name: 'Paris', character: 'paris',
