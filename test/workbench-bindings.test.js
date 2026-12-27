@@ -942,6 +942,24 @@ it('keeps the requested USGS window distinct from cadence and earlier calendar p
  expect(planningBindings(once).views[0]?.publicData.intervalMinutes).toBe(0)
 })
 
+it('enables linked magnitude and depth groups only when the request leaves class boundaries open',()=>{
+ const ask='想看近期美国地震局记录的全球 4.5 级及以上地震，把过去 7 天按震级和深度分组，重点标出浅源强震，地图与列表联动，半小时更新一次。'
+ const {views,note}=planningBindings(ask)
+ expect(views).toHaveLength(1)
+ const [view]=views
+ expect(view.publicData.intervalMinutes).toBe(30)
+ expect(JSON.parse(view.publicData.requests[0].parameters_json)).toEqual({minMagnitude:4.5,limit:100,days:7})
+ expect(note).toContain('按深度和震级交叉分组')
+ const base={rows:['map'],first:'composed',depthFilter:true,eventGrid:true}
+ expect(panelComposition(view,ask)).toEqual(base)
+ expect(panelComposition(view,ask.replace('震级和深度分组，重点标出浅源强震','深度与震级交叉分组'))).toEqual(base)
+ for(const alt of ['只按深度筛选','不要按震级和深度分组','不要地图，按震级和深度分组','重点标出深度小于 40 km 的浅源强震',
+    '震级和深度分组，强震从 M5.6 开始','按震级和深度分组，浅源强震要求 M≥5.5','震级和深度分组，取消浅源标注']){
+   const text=ask.replace('按震级和深度分组，重点标出浅源强震',alt)
+   expect(panelComposition(view,text)?.eventGrid,alt).toBeUndefined()
+ }
+})
+
 it('keeps USGS magnitude floors independent of declared depth bands',()=>{
  const base='USGS 最近24小时全球4.5级及以上地震，取50条，'
  const result=planningBindings(base+'看地图').views[0]

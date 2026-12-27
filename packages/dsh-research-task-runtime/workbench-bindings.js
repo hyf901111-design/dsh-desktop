@@ -1088,6 +1088,7 @@ function planningOptions(raw,observed){
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
   if(reading?.depthCeiling)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动地图，省略 compose。内置海岸线、点选震中、时间轴、震级与深度详情和 USGS 事件链接。保留所有查询结果，能单独切换到深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 和其余有效深度的事件。边界值归入'+(reading.depthExclusive?'后':'前')+'者。'}
+  if(reading?.eventGrid)return {views,note:'提交一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动组件，省略 compose。按深度和震级交叉分组，选择行或数字可同步筛选地图、时间轴和事件列表。浅源强震按深度 0 至不足 70 km、震级不低于 6 统计，保留 USGS 原始详情。'}
   if(reading?.depthFilter)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的全球地图，省略 compose，直接提交。内置浅源、中源、深源切换、事件联动、USGS 详情和俯冲带深浅震说明。分界为 70 和 300 千米，仅按震源深度分组，不推断某事件距海沟的距离或成因。'}
   const primary=reading?.rows[0]
   if(primary?.startsWith('depth: ')){
@@ -1983,7 +1984,14 @@ function eventMapScope(raw,view){
  // are often a second comparison even when all their words are known.
  const window=eventWindow(text)
  if(!window)return
- const residue=(mapDepthCeiling(text)?.rest??text)
+ const scopeText=mapDepthCeiling(text)?.rest??text
+ const catalogue=reading.eventGrid?scopeText
+  .replace(/(?:近期|最近)(?=USGS)/iu,'')
+  .replace(/(?:把|将)(?=(?:最近|过去|滚动|近|前))/u,'')
+  .replace(/(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)/u,'')
+  .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
+  .replace(/地图[和与、]列表联动/u,''):scopeText
+ const residue=catalogue
   .replace(window.token,'')
   .replace(/半个?小时(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回]/u,'')
   .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')
@@ -1995,7 +2003,8 @@ function eventMapScope(raw,view){
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
   .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[.,。、;!?]/gu,'')
  if(residue)return
- const depth=reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
+ const depth=reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
+  reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
   reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
  const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 '+window.label+'的事件。'
  return source+'用地图和时间轴展示全球震中，保留请求的震级和条数范围。'+depth+'点震中核对震级、深度、发生时间和 USGS 事件链接。'

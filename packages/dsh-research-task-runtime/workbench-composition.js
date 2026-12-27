@@ -8,7 +8,7 @@ import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap} from './depth-layers.js'
+import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap,eventGridRequest} from './depth-layers.js'
 import {repositoryRatio,repositoryWords} from './workbench-repository-metrics.js'
 import {priceReference} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
@@ -426,6 +426,7 @@ function measurementReading(panel,request){
   rows=['map']
   const ceiling=mapDepthCeiling(intent)
   if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value,...(ceiling.exclusive?{depthExclusive:true}:{})}
+  if(eventGridRequest(intent))return {rows,first:onlyTable?'original':'composed',depthFilter:true,eventGrid:true}
   // Offer the standard depth classes only on an unbounded map.
   // Custom cut points and numeric conditions have their own honest scales.
   if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?地?震/u.test(intent)&&

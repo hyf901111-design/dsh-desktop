@@ -1103,8 +1103,40 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   return part
  })
  let depthBand=layers&&layers[0]
+ const magnitudeGrid=model.reading.eventGrid===true&&layers&&!bounded&&measures.find(m=>m.name==='震级')
+ const catalogue=(()=>{
+  if(!magnitudeGrid)return
+  const magnitude=magnitudeGrid.series.map(s=>s.values[0])
+  if(!magnitude.every(finite)||magnitude.length!==groupAt.length)return
+  const bins=[{label:'< 5',hint:'震级小于 5'},{label:'5–<6',hint:'震级 5 至不足 6'},{label:'≥ 6',hint:'震级不小于 6'}]
+  const groups=layers.slice(1).filter(g=>g.id!=='other'||g.indices.length).map(g=>({
+   depth:g, cells:bins.map((b,j)=>{
+    const indices=g.indices.filter(i=>(magnitude[i]<5?0:magnitude[i]<6?1:2)===j)
+    return {id:g.id+'-m'+j,indices,label:g.label+' · M '+b.label,hint:g.hint+' · '+b.hint,
+     color:g.color,strong:g.id==='shallow'&&j===2}
+   })
+  }))
+  const cells=groups.flatMap(g=>g.cells)
+  return {groups,bins,cells,all:layers[0],magnitude,depth:depths.series.map(s=>s.values[0]),
+   focus:cells.find(c=>c.strong),select:g=>{
+    if(!g.indices.length)return
+    depthBand=depthBand===g?layers[0]:g
+    choose(depthBand.indices.includes(person)?person:depthBand.indices[0])
+   }}
+ })()
  const depthMapAlone=()=>!!layers&&rows.length===1&&rows[0]==='map'&&!filter.rules
  function mapControls(){
+  if(catalogue){
+   const stamp=el(controls,'span','source-period')
+   const value=data.asOf??''
+   const utc=value.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/u)
+   if(!utc)stamp.textContent=value
+   else{
+    stamp.textContent=value.slice(0,utc.index)
+    el(stamp,'time','',utc[0]).style.whiteSpace='nowrap'
+   }
+   return
+  }
   const strip=el(controls,'div','earth-filters')
   strip.setAttribute('role','group')
   strip.setAttribute('aria-label','按震源深度筛选地图和事件')
@@ -3025,7 +3057,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
-    ...(depthMapAlone()?{band:depthBand,groupAt,...(bounded?{ceiling,strict}:{})}:{}),
+    ...(depthMapAlone()?{band:depthBand,groupAt,catalogue,...(bounded?{ceiling,strict}:{})}:{}),
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
      {...observation,subset:depthBand.indices,groupAt}:observation)
    })
@@ -3369,15 +3401,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(follow||person<0)person=d.record?(stats(d,current).ranked[0]?.i??0):0
   if(followEndpoint)focusEndpoint(d)
   if(layers){
-   const group=layers.find(g=>g.id===state.depthBand)
+   const group=layers.find(g=>g.id===state.depthBand)??catalogue?.cells.find(g=>g.id===state.depthBand)
    depthBand=group?.indices.length?group:layers[0]
-   if(group&&!group.indices.length)moved='当前时段内没有该深度的事件，已显示全部深度。'
+   if(group&&!group.indices.length)moved=catalogue?'当前时段内该组没有事件，已显示全部记录。':'当前时段内没有该深度的事件，已显示全部深度。'
    // Do not let the global maximum chosen above hide a departed event
    // merely because that maximum happened to land in the same layer.
    if(depthMapAlone()&&depthBand!==layers[0]&&(leftWindow||!depthBand.indices.includes(person))){
     person=depthBand.indices[0]
     follow=false
-    moved=leftWindow?'所选事件已离开当前时段，现显示组内最新事件。':'原事件已离开该深度组，现显示组内最新事件。'
+    moved=leftWindow?'所选事件已离开当前时段，现显示组内最新事件。':'原事件已离开当前分组，现显示组内最新事件。'
    }
   }
   compareFilings=state.compareFilings===true&&!!d.ledger&&d.series.length>2

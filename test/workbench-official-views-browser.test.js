@@ -2858,7 +2858,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const check=async()=>{
         expect(await f.locator('.market-table-wrap').isVisible()).toBe(false)
         expect(await f.locator('.terminal-table-pagination:visible').count()).toBe(0)
-        const period=data.columns?.[0]==='包名'?'.controls .source-period':'.instrument-time'
+        const period=data.columns?.[0]==='包名'||await host.locator('.earth-catalogue').count()?'.controls .source-period':'.instrument-time'
         expect(await host.locator(period).textContent()).toBe(data.asOf)
         expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
       }
@@ -4890,6 +4890,65 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await control('earth-pin-'+last).evaluate(e=>e.click())
         expect((await view()).s).toBe(data.rows[last][data.exploration.identity])
       }
+    })
+  },65000)
+
+  it('cross-filters a rolling USGS week by magnitude and depth, preserving true event IDs and links',async()=>{
+    await observation('想看近期美国地震局记录的全球 4.5 级及以上地震，把过去 7 天按震级和深度分组，重点标出浅源强震，地图与列表联动，半小时更新一次。','全球地震分布与浅源强震',async({host,data,view,control})=>{
+      const {windowStart,windowEnd,identity}=data.exploration
+      const times=await host.locator('.earth-limits time').evaluateAll(nodes=>nodes.map(t=>Date.parse(t.dateTime)))
+      expect(times).toEqual([Date.parse(windowStart),Date.parse(windowEnd)])
+      expect(times[1]-times[0]).toBe(7*86400000)
+      const events=data.rows.map((r,i)=>({i,group:!Number.isFinite(r[2])||r[2]<0?'other':
+        r[2]<70?'shallow':r[2]<300?'middle':'deep',bin:r[1]<5?0:r[1]<6?1:2}))
+      const check=async(list)=>{
+        const ids=list.map(e=>e.i)
+        expect(await host.locator('.earth-signal').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.row)))).toEqual(ids)
+        expect(await host.locator('.earth-time i').count()).toBe(ids.length)
+        const row=Number(await host.locator('.earth-signal[aria-pressed=true]').getAttribute('data-row'))
+        expect(ids).toContain(row)
+        expect(await host.locator('.event-item[aria-pressed=true]').getAttribute('data-key')).toBe('event-'+row)
+        expect((await view()).s).toBe(data.rows[row][identity])
+        const link=host.locator('a[slot="source-link-mobile-event"]')
+        expect(await link.getAttribute('href')).toBe(data.rowLinks[row])
+        expect(await link.isVisible()).toBe(true)
+        return row
+      }
+      await check(events)
+      const focus=events.filter(e=>e.group==='shallow'&&e.bin===2)
+      expect(await host.locator('.event-grid-focus b').textContent()).toBe('浅源强震 '+focus.length+' 起')
+      for(const group of ['shallow','middle','deep','other']){
+        const rows=events.filter(e=>e.group===group)
+        if(!rows.length&&group==='other')continue
+        for(const bin of [0,1,2]){
+          const subset=rows.filter(e=>e.bin===bin)
+          const key=group+'-m'+bin
+          const cell=control('grid-'+key)
+          expect(await cell.textContent()).toBe(String(subset.length))
+          expect(await cell.isDisabled()).toBe(!subset.length)
+          if(!subset.length)continue
+          await cell.click()
+          expect((await view()).depthBand).toBe(key)
+          await check(subset)
+          await control('earth-map').press('Home')
+          expect(await check(subset)).toBe(subset.at(-1).i)
+          await cell.click()
+          await check(events)
+        }
+      }
+      await control('earth-map').press('End')
+      if(await control('grid-next').isEnabled()){
+        await control('grid-next').click()
+        expect(await check(events)).toBeGreaterThan(0)
+        await control('grid-prev').click()
+        expect(await check(events)).toBe(0)
+      }
+      const target=events[Math.min(events.length-1,1)]
+      await control('event-'+target.i).click()
+      await control('earth-center').click()
+      expect(await check(events)).toBe(target.i)
+      await control('grid-'+target.group+'-m'+target.bin).click()
+      expect(await check(events.filter(e=>e.group===target.group&&e.bin===target.bin))).toBe(target.i)
     })
   },65000)
 
