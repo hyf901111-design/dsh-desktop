@@ -215,6 +215,40 @@ export const observationStyle=`
 .preview{white-space:pre-line;overflow-wrap:anywhere;position:absolute;z-index:4;color:var(--sherlock-text);
  width:max-content;max-width:62%;padding:6px 8px;pointer-events:none;font-size:12px;line-height:1.5;
  border:1px solid var(--rule);background:var(--paper);box-shadow:0 2px 6px #0001;border-radius:6px}
+.precip-summary{display:grid;gap:1px;container:rain / inline-size;border-block-end:1px solid var(--rule);padding-block-end:4px}
+.precip-summary>:is(button,.place-total){min-height:28px;display:grid;align-items:center;grid-template-columns:auto 1fr auto auto;
+ gap:2px 10px;padding:4px 5px;border-radius:0;text-align:start;font-size:13px;line-height:1.4;white-space:normal}
+.precip-summary .place{display:flex;gap:6px;align-items:center;font-weight:560;overflow-wrap:anywhere}
+.precip-summary .place:before{content:'';flex:none;width:10px;height:10px;background:var(--plot-color);border-radius:1px}
+.precip-summary .interval{display:flex;gap:0 5px;flex-wrap:wrap;color:var(--muted)}
+.precip-summary .interval span,.precip-summary strong{white-space:nowrap}
+.precip-summary .jump{margin:0;font-size:12px;color:var(--primary)}
+.precip-summary button:hover,.precip-summary button:focus-visible{background:var(--soft)}
+.precip-summary>*+*{border-top:1px solid var(--rule)}
+.trace.rain-trace .plot-area .field{height:clamp(82px,14cqi,108px)}
+@container rain (max-width:310px){
+ .precip-summary>:is(button,.place-total){grid-template-columns:1fr auto auto;column-gap:8px}
+ .precip-summary .interval{grid-area:2/1/3/-1;font-size:12px}
+}
+@container rain (max-width:239px){
+ .precip-summary>:is(button,.place-total){grid-template-columns:1fr auto}
+ .precip-summary .jump{grid-area:2/2}
+ .precip-summary .interval{grid-column:1}
+}
+.precip-summary.totals>:is(button,.place-total){grid-template-columns:minmax(0,1fr) 106px 104px 106px}
+.precip-summary.totals :is(.interval,strong,.jump,.hint){justify-self:end;font-variant-numeric:tabular-nums}
+.precip-summary.totals .jump{white-space:nowrap}
+.precip-summary .wet-share{display:none}
+@container rain (min-width:554px){
+ .precip-summary.totals>:is(button,.place-total){grid-template-columns:minmax(108px,18%) minmax(0,1fr) 106px 104px 106px}
+ .precip-summary .wet-share{display:block;height:5px;background:linear-gradient(to right,
+   var(--plot-color) 0 var(--wet),var(--rule) var(--wet) 100%)}
+}
+@container rain (max-width:421px){
+ .precip-summary.totals>:is(button,.place-total){grid-template-columns:1fr auto;gap:3px 6px}
+ .precip-summary.totals .interval{grid-area:2/1;font-size:12px;justify-self:start}
+ .precip-summary.totals .jump,.precip-summary.totals .hint{grid-area:2/2;font-size:12px}
+}
 .dry-note{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin-block:2px 0}
 .dry-note strong{font-size:15px;line-height:1.4}
 .dry-trace .plot-area{display:block;margin:0}
@@ -934,7 +968,8 @@ export function drawObservation(p,part,ctx){
    const ticks=Array.from({length:count+1},(_,j)=>Number(((p+j)*step).toPrecision(13)))
    if(ticks[0]>bottom||ticks.at(-1)<top||!ticks.every(finite)||
       new Set(ticks.map(tick)).size!==ticks.length)continue
-   const cost=(ticks.at(-1)-ticks[0])/span+.14*Math.abs(3.5-count)
+   const cost=(ticks.at(-1)-ticks[0])/span+.14*Math.abs(3.5-count)+
+    (totals ? .015*Math.max(...ticks.map(n=>tick(n).length)):0)
    if(cost<best){best=cost;labels=ticks}
   }
   return labels
@@ -978,6 +1013,77 @@ export function drawObservation(p,part,ctx){
   const note=el(group,'div','dry-note')
   el(note,'strong','','全时段预报无降水')
   el(note,'span','hint',total+' 个时段 · 每小时 0 mm')
+ }
+ // Only summarize complete, consecutive local hours. The quantity at
+ // 02:00 covers [02:00,03:00); keep the final hour even at midnight.
+ const precipitation=()=>{
+  if(!totals||dry||total<6||!['UTC','北京时间'].includes(d.zone)||
+     observed.length!==total*d.series.length||!d.series.every(r=>r.values.length===total&&r.values.every(finite)))return
+  const times=d.ticks.map(t=>/^\d{4}-\d\d-\d\d \d\d:00$/u.test(t)?Date.parse(t.replace(' ','T')+':00Z'):NaN)
+  if(!times.every((time,j)=>finite(time)&&(!j||time===times[j-1]+3600000)))return
+  const windows=[],cities=[]
+  const wet=new Set()
+  for(const r of s.people){
+   let sum=0,peak=0,index=0,count=0
+   for(let j=0;j<total;){
+    if(!(r.values[j]>0)){j++;continue}
+    const start=j
+    let amount=0
+    while(j<total&&r.values[j]>0){
+     if(r.values[j]>peak){peak=r.values[j];index=j}
+     wet.add(j)
+     count++
+     amount+=r.values[j++]
+    }
+    sum+=amount
+    const end=new Date(times[j-1]+3600000).toISOString().slice(0,16).replace('T',' ')
+    windows.push({r,start,end,amount})
+   }
+   if(!finite(sum))return
+   cities.push({r,sum,peak,index,count})
+  }
+  if(!windows.length)return
+  if(windows.length<=3&&wet.size<=total/3)return {windows:windows.sort((a,b)=>a.start-b.start||a.r.i-b.r.i)}
+  if(cities.length<=4)return {cities}
+ }
+ const rain=precipitation()
+ if(rain){
+  const panel=el(group,'div','precip-summary')
+  const title=(line,r)=>el(line,'span','place',r.name).style.setProperty('--plot-color',paint(r.i))
+  if(rain.cities){
+   panel.classList.add('totals')
+   panel.setAttribute('role','group')
+   panel.setAttribute('aria-label','所选时段降水预报')
+   for(const {r,sum,peak,index,count} of rain.cities){
+    // When the peak repeats, jumping to its first occurrence is
+    // deterministic and never advances the hour on repeated clicks.
+    const line=peak?btn(panel,'place-total','',()=>set(r.i,index),'peak-hour-'+r.i):el(panel,'div','place-total')
+    title(line,r)
+    const share=el(line,'span','wet-share')
+    share.setAttribute('aria-hidden','true')
+    share.style.setProperty('--plot-color',paint(r.i))
+    share.style.setProperty('--wet',count/total*100+'%')
+    el(line,'span','interval','降水 '+count+'/'+total+' 小时')
+    el(line,'strong','','合计 '+tick(sum)+' mm')
+    el(line,'span',peak?'jump':'hint',peak?'峰值 '+tick(peak)+' mm ›':'无降水')
+    if(peak)named(line,r.name+'，'+total+' 小时内有 '+count+' 小时预报降水，合计 '+tick(sum)+
+     ' mm，定位到首次峰值 '+tick(peak)+' mm，'+d.ticks[index]+' 起一小时（'+d.zone+'）')
+   }
+  }else{
+   group.classList.add('rain-trace')
+   for(const {r,start,end,amount} of rain.windows){
+    const from=d.ticks[start],at=from.slice(11)+'–'+end.slice(end.startsWith(from.slice(0,10))?11:5)
+    const value=tick(amount)+' mm'
+    const line=btn(panel,'','',()=>set(r.i,start),'rain-'+r.i+'-'+start)
+    named(line,'定位到'+r.name+' '+from+' 至 '+end+'，预计降水合计 '+value)
+    title(line,r)
+    const time=el(line,'span','interval')
+    el(time,'span','',from.slice(5,10))
+    el(time,'span','',at)
+    el(line,'strong','','合计 '+value)
+    el(line,'span','jump','定位')
+   }
+  }
  }
  const {chart,axis:bottom,tip,hide}=box(dry?[]:valuesY.slice().reverse().map(tick),suffix)
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
