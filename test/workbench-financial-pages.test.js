@@ -131,3 +131,37 @@ it('distinguishes a reported level by year from a change in amounts or a calcula
  for(const extra of ['先看原表。','不要变化。','不需要展示营业收入变化。','另算同比。'])
   expect(annualMovement(topic+extra)).toBeUndefined()
 })
+
+const receipt=process.env.EWORK_VERIFY_QUOTE_AND_FILINGS
+it.runIf(receipt)('links a ranked quote with amount detail to the same issuers on the subsequent annual page',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {request,events}=JSON.parse(readFileSync(receipt,'utf8'))
+ const {financialPagesOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+ const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const message=events.find(e=>e.type==='user/message').data
+ expect(message.content[0].text).toBe(request)
+ const observed=captureWorkbenchObservedSources({session:{events},messageId:message.id,schemas:events.filter(e=>e.type==='tool/call').map(e=>e.data)})
+ const prices=observed.find(o=>o.response?.sourceId==='tencent-quotes').response.records
+ const tool=observed.find(o=>o.args?.api_name==='income').tool
+ expect(prices).toHaveLength(3)
+ for(const ask of [request,request.replace('另开一页','再用一页').replace('涨跌金额也要有','还要显示涨跌额'),
+   request.replace('这几家','上述三家').replace('按相对昨收涨跌幅排','按相对昨收的涨跌幅排序')]){
+  const offer=financialPagesOffer(ask,observed,tool)
+  expect(offer?.views,ask).toHaveLength(2)
+  const [live,history]=offer.views
+  expect(live.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:1})
+  expect(history.publicData).toBeUndefined()
+  expect(history.artifact.rows).toHaveLength(4*prices.length)
+  expect(new Set(history.artifact.rows.map(r=>r[0]))).toEqual(new Set(prices.map(p=>p.name)))
+  expect(offer.suggestion.pagesPlan.tabs.map(t=>t.panelIndexes)).toEqual([[0],[1]])
+  expect(panelComposition(live,ask,offer.views)?.rows).toEqual(['ratio: 2/4 change'])
+  expect(panelComposition(history,ask,offer.views)?.rows).toEqual(['trends'])
+  expect(financialPagesOffer(ask,observed.slice(0,-1),tool)?.views?.length??0).toBe(0)
+ }
+ for(const ask of [request.replace('这几家','这两家'),request.replace('三一重工、',''),request.replace('中联重科','中联重科、格力电器'),
+  request.replace('涨跌幅排','涨跌金额排'),request.replace('涨跌金额','成交金额'),request.replace('归母净利润','扣非归母净利润'),
+  request.replace('跟踪','只查一次'),request.replace('另开一页','一个组件里的页签'),request+'再开一页看机构预测。',
+  request.replace('给工程机械','给格力电器'),request.replace('这几家公司','其中两家'),request+'另开一页展示周线。'])
+  expect(financialPagesOffer(ask,observed,tool)?.views?.length??0,ask).toBe(0)
+})

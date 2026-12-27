@@ -295,7 +295,7 @@ export function priceComparison(raw,observed,allowUnscoped=false){
   try{
    const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
    const {data}=measurementProjection({...view,title:suggestion.card},view.publicData,[batch.response])
-   const extremes=reference.column>=5||/高低价|低高价|最高价|最低价/u.test(text)
+   const extremes=reference.column>=5||/高低价|低高价|最高价|最低价|最高(?:和|与|、)?最低/u.test(text)
    if(data.rows.every(row=>row[reference.column]>0&&row[3]>0&&row[4]>0&&
       (!extremes||row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))){
     suggestion.complete=true

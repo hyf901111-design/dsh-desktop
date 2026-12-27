@@ -28,11 +28,19 @@ export function openingMoveText(raw){
     /(?:曾经?|一度|一开始|最初|累计|前\d+分|盘中最|第.{0,4}(?:分钟|小时)|跌到|到过|期间|回撤|走势|振幅|波动|收盘时|截至)/u.test(raw))return raw
  return raw.replace(/开盘(?:之后|以后|后)(?=(?:到现在|至今)?(?:谁|各自|哪[家只个]|的|价格|股价|现价|最新价){0,4}(?:[涨跌]得|[涨跌]幅|涨跌幅|变化率|相对变动))/gu,'开盘以来')
 }
+// The price-move reader shows a signed amount alongside the percentage.
+// An extra display clause is covered, an amount as sort basis is not.
+export function priceRankingText(raw){
+ const text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
+ if(!/涨跌幅(?:排(?:序|名)?|从高到低|从低到高)(?=$|[,。;])/u.test(text))return text
+ return text.replace(/([,。;])(?:涨跌金?额(?:也|还)要(?:有|显示|列出)|(?:也|还|并|同时)(?:要)?(?:显示|列出|保留|带上)涨跌金?额)(?=$|[,。;])/gu,'$1')
+  .replace(/涨跌幅排(?=$|[,。;])/gu,'涨跌幅排序')
+}
 export function priceReference(raw){
  if(typeof raw!=='string')return
- const text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
- if(!/最新价?|现价|当前价|报价|股价|价格|盘中行情/u.test(text)||
-    /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|金额|多少[元块钱]|绝对变化|绝对变动|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
+ const text=priceRankingText(raw)
+ if(!/最新价?|现价|当前价|报价|股价|价格|盘中(?:行情|表现)/u.test(text)||
+    /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|涨跌额|金额|多少[元块钱]|绝对变化|绝对变动|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
  const relative=/相对(?:于)?(?:今开|昨收|开盘价|昨收盘价|当日最[高低]价)的?(?:变化|变动)(?![量值额]|[了为的]?[几\d])/u.test(text)
  if(!relative&&!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
  // Negated denominators and an inverted division must not silently

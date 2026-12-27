@@ -1,7 +1,7 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
 import { panelTimeScope, orderedPricePages } from './workbench-refresh-scope.js'
-import { openingMoveText, priceReference } from './workbench-price-reference.js'
+import { priceRankingText, priceReference } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
 // Keep in-card navigation and requests for additional pages with the planner.
@@ -94,13 +94,30 @@ function commonWatchlist(text){
  if(scoped)return {...scoped,sharedCount:names.length}
 }
 
+// “另开一页” can supply the second boundary without a numbered
+// first page. Require an explicit title, a complete enumerated list
+// and an unambiguous reference back to it. All names, quantities and
+// fields must still be checked against the signed-in turn's results.
+function nextPage(text){
+ const split=text.split(/[,。;\n]\s*(?:另(?:外)?|再)(?:开|用|加|做)(?:一|1)(?:个)?页(?:签|面)?\s*[:、]?\s*/u)
+ if(split.length!==2||/第\s*[一二三\d]|组件(?:里|内)|卡片(?:里|内)|还有一页|再加一张/u.test(text))return
+ const prices=split[0].replace(/^(?:请|帮我|麻烦|我想|希望)?(?:给|为)?(?:工程机械|汽车|家电|消费|半导体|新能源|医药|电池|光伏|风电|制造业|白酒)?(?:行业)?(?:做|搭|建|创建|生成)一?个(?:研究)?(?:看板|工作台)[,。;:]\s*/u,'')
+ const list=/^(?:跟踪|盯住|持续观察|追踪|关注)([\p{Script=Han}\d]{2,10}(?:、[\p{Script=Han}\d]{2,10}){1,3})的盘中(?:行情|表现)(?=[,。;])/u.exec(prices)
+ if(!list||!/(?:上述|前述|这|上面)\s*(?:几|[两二三四234])\s*家/u.test(split[1]))return
+ const names=list[1].split('、')
+ if(new Set(names).size!==names.length||names.some(s=>/其他|等|别的|以及|还有|别看|排除|全部/u.test(s)))return
+ const statements=split[1].replace(/(上述|前述|这|上面)\s*几家(?=公司|企业)/u,(_,ref)=>ref+names.length+'家')
+ if(reportGroupSize(statements)!==names.length||!incomeWindow(statements)?.compare)return
+ return scopedSections(text,prices,statements,0)
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
  const text=raw.normalize('NFKC')
  const common=commonWatchlist(text)
  if(common)return common
  const labels=boardPages(text)
- if(!labels)return stackedSections(text)
+ if(!labels)return nextPage(text)??stackedSections(text)
  let prefix=text.slice(0,labels[0].index).replace(/\s/gu,'')
  // A positive request to follow current performance applies only to
  // the price page. Never infer tracking merely from today's quote.
@@ -124,7 +141,7 @@ export function financialPageScope(raw){
 // exchange, fund, sector or metric) must leave the general tools available.
 export function coversCurrentPrices(raw,symbols){
  if(!symbols?.length||raw.length>350)return false
- let text=openingMoveText(priceRequestContent(raw)).normalize('NFKC').replace(/\s/gu,'')
+ let text=priceRankingText(priceRequestContent(raw))
  if(symbols.every(s=>s.name?.endsWith('银行')))text=text.replace(/银行股(?=研究|观察|看板|行情|工作台)/gu,'')
  // A title can label a watch page for an explicit list. Keep an
  // unresolved company, a sector-wide screen or a schedule restriction

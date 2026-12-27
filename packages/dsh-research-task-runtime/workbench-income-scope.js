@@ -15,7 +15,7 @@ export function annualLevels(raw,review=false){
  // Do not use this shortcut to authorize a retrieval or a new metric.
  if(!found.length&&review&&/(?:复盘|回顾|回看|历年|逐年|各年)/u.test(plain)&&
     !/不要|不用(?:再)?(?:看|画)|不需要(?:看|图)|仅列|分开|单独|分别画|对照|差距|差额|差多少|分化|高低|相差|[最谁哪]|排名|排序|先核对|不要图|只做|(?:原表|明细)(?:优先|为主)/u.test(plain)){
-  found.push(...plain.matchAll(/(?:回看|复盘|回顾|观察|关注|查看|看看?|展示|列出)(?:各年|历年|逐年)?(?:的)?(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?=$|[。!?,;\s]|并|再)/gu))
+  found.push(...plain.matchAll(/(?:回看|复盘|回顾|观察|关注|查看|看看?|展示|列出|比较|对比)(?:各年|历年|逐年)?(?:的)?(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?=$|[。!?,;\s]|并|再)/gu))
  }
  if(found.length!==1)return
  const names=found[0].slice(1,3).map(s=>s.startsWith('归母')?'归母净利率':'营业收入')
