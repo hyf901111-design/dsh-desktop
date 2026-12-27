@@ -1190,12 +1190,33 @@ function spokenListObject(raw:string) {
   return {cells,exact:verb?.[1]!=='收',words:text.replace(/[，,。]/gu,'').replace(/(列表(?:里(?:面)?|中|内))收/u,'$1搜')}
 }
 
+type InputReset = {field: Cell; id: ''; key:string; literal:true; keep?: 'status'|'type'}
+
+// A retained task facet names the other selector, not a request to
+// reset all filters. Keep it in the paired key even when the recognizer
+// removes every pause. The before/after witness checks the retained value.
+function retainedTaskClear(text:string): InputReset | undefined {
+  const lead=/^(?:任务)?(状态|类型)(?:保持原样|保持不变|照旧)[,。]?/u.exec(text)
+  const tail=/[,。]?(?:任务)?(状态|类型)(?:保持原样|保持不变|照旧)[吧啊呀]?$/u.exec(text)
+  const guard=lead??tail
+  if(!guard||lead&&tail)return
+  const keep=guard[1]==='状态'?'status':'type'
+  const body=lead?text.slice(lead[0].length):text.slice(0,guard.index)
+  const match=/^([^,。]{3,29}?)[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?((?:[把将](?:搜索|检索)[框栏](?:清空|清掉|清除)|(?:清空|清掉|清除)(?:搜索|检索)[框栏]))[吧啊呀]?$/u.exec(body)
+  if(!match)return
+  const field=literalFilter(match[1]!)
+  if(!field||field.field!==(keep==='status'?'type':'status'))return
+  return {field,id:'',key:keep+':'+match[2],literal:true,keep}
+}
+
 // Only a named filter followed by the contents of a search input is
 // reversible here. A result, record, task, file or control is never a
 // valid object of this erase. Preserve both slots for paired validation.
-export function clearFilteredInput(raw:string) {
+export function clearFilteredInput(raw:string): InputReset | undefined {
   if (raw.length>85 || !/[删抹清]/u.test(raw) || !/搜索|检索/u.test(raw) || /[\r\n]/u.test(raw)) return
   const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
+  const scoped=retainedTaskClear(text)
+  if(scoped)return scoped
   const match=/^([^,。]{3,32})[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?(?:请你?|帮我|给我|替我)?[把将]((?:搜索|检索)[框栏])(?:里面?|中|内)(?:剩下?|输入|填入)?的(字儿?|文字|内容|关键[字词])(?:全都|都|全部)?(?:给我)?(删掉|删除|清空|清掉|抹掉|清除)[吧啊呀呗]?$/u.exec(text)
   if (!match) return
   const lead=match[1]!.replace(/^(?:先|请你?|帮我|给我|替我|麻烦你?){0,3}(?:选(?:择|中|一下)?|切换?到|点开)(MCP|插件|技能|应用)(?:分类|类别)$/iu,'分类选$1')
@@ -1252,6 +1273,11 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   const clearing=clearFilteredInput(raw) || (local && clearFilteredInput(local))
   if (clearing && (!local || (view.surface==='integrations')!==(clearing.field.field==='category'))) throw Error(noScope)
+  if(clearing&&clearing.keep){
+    const role=clearing.keep
+    const id=view.selected?.[role]
+    if(!id||!view.fields[role]?.includes(id))throw Error(noScope)
+  }
   const both=local&&pairedSelectorAndBox(raw,local,view.surface)
   if(both)return batchPlan(both,view)
   const point=spokenListObject(raw),witness=local?spokenListObject(local):undefined
