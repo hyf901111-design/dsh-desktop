@@ -653,6 +653,27 @@ it('keeps a spoken filter and its list search or clear together across both read
   }
 })
 
+it('activates colloquial destinations only on a matching visible category tab',async()=>{
+  const {page,run,get,navigate,state}=await fixture('plugin')
+  try{
+    const [first,second]=randomInt(2)?['应用','技能']:['技能','应用']
+    const name=(value:string)=>value==='技能'?'skills':'apps'
+    const phrase='给我弄到'+first+'这个分类下面吧'
+    const before=await get({})
+    for(const other of ['他们说'+phrase,phrase+'不要了',phrase+'，等会再办',phrase+'然后搜索日历',
+        phrase.replace(first,second),phrase.replace('这个分类','那个文件夹'),'把记录弄到'+first+'这个分类下面吧']){
+      await run(phrase+'？',other).catch(()=>{})
+      expect((await get({})).selected,other).toEqual(before.selected)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    await run(phrase+'？',phrase)
+    expect((await get({})).selected?.category).toBe(name(first))
+    await run('请带我去'+second+'那个分类里。','请带我去'+second+'那个分类里')
+    expect((await get({})).selected?.category).toBe(name(second))
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('rechecks both readings of a spoken selector with a trailing instruction or a search boundary', async () => {
   for (const surface of ['scheduled', 'plugin']) {
     const { page, run, get, state, navigate } = await fixture(surface)

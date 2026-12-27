@@ -188,6 +188,14 @@ function conversationalTab(words:string) {
 function politeChoice(raw: string) {
   if (raw.length > 48 || /[\r\n]/u.test(raw)) return
   const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
+  // A request to take the speaker into a named category is navigation.
+  // Never infer a move of a record, a question about its contents, or an
+  // activation on a different surface. Both readings keep the full request.
+  const destination=/^(?:请你?|麻烦你?)?(?:带我(?:去|到|切到)|(?:给我|帮我|替我)(?:弄到|切到|切换到|转到))(.{2,4}?)(?:这|那)个(?:分类|类别)(?:下面?|里(?:面)?|中|内)(吧|呗)?$/u.exec(words)
+  if(destination&&(!/[?？]$/u.test(raw.trim())||destination[2])){
+    const name=[...choiceLabels].find(([key,label])=>key.startsWith('category.')&&label.toLowerCase()===destination[1])?.[0]
+    if(name)return {words,names:[name],area:'center' as const}
+  }
   const directed=/^(.+?(?:标签页?|页签|选项卡)),?[你您](?:给我|帮我|替我)(?:点(?:一下|开)|选中|选择)(?:呗|吧)?$/u.exec(words)
   if (directed) {
     const tab=tabRole.exec(directed[1]!)
