@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderTroy } from '../scripts/build-odyssey-troy.mjs'
 import afterPack from '../scripts/restore-packaged-runtime-patches.mjs'
 
+vi.mock('../scripts/lib/research-runtime-parity.mjs', () => ({ verifyResearchRuntimeParity: vi.fn() }))
 vi.mock('../scripts/lib/profile-runtime-patches.mjs', () => ({
   syncProfileRuntimePatches: vi.fn(), verifyProfileRuntimePatches: vi.fn()
 }))

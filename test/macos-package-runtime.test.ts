@@ -80,6 +80,15 @@ describe('macOS package runtime verification', () => {
             copyFileSync(path.join(nodeModulesPath, '@deepseek-ai', packageName, file), path.join(pluginPackageRoot, file))
           }
         }
+        for (const tree of ['modules', 'vendor']) {
+          const name = 'dsh-research-task-runtime'
+          const root = path.join(resourcesPath, 'sherlock-plugin-profile', tree)
+          mkdirSync(root, { recursive: true })
+          cpSync(path.join(projectRoot, 'packages', name), path.join(root, name), {
+            recursive: true,
+            filter: file => path.basename(file) !== 'node_modules'
+          })
+        }
         // Mirror extraResources rather than linking in the developer's Python caches.
         cpSync(path.join(projectRoot, 'skills'), packagedSkillRoot, {
           recursive: true,
