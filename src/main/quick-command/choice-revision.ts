@@ -267,6 +267,17 @@ export class RevisionTrace {
     seen.push(part)
   }
 
+  // A normal pause supplies no special native review witness. Do not
+  // promote a late ASR change. Require the whole correction in the last
+  // preview, and keep every earlier constraint, including any trailing veto.
+  complete(final:string) {
+    if (!this.readings) return false
+    const {local,remote}=this.readings
+    if (remote.length || !local.length || local.at(-1)!==final) return false
+    return local.every((part,i)=>final.startsWith(part)&&(!i||part.startsWith(local[i-1]!))) ||
+      this.agrees(final)
+  }
+
   agrees(final:string, hold?:RevisionHold) {
     if (!this.readings) return false
     const {local,remote} = this.readings
@@ -328,7 +339,7 @@ const reaffirmed = new RegExp('^先?' + selectVerb + noun + tabSuffix +
 // edit of the listed tasks. Retain both names and the entire second
 // verb. The controller also checks the original page and live tabs.
 const statusSwap = new RegExp('^先?(?:不要|别)' + action + noun +
-  '(?:标签页?|页签)?[啦了]?(?:改成|换成|改选)' + noun + '(?:标签页?|页签)?(?:嘛|' + finish + ')$','u')
+  '(?:标签页?|页签)?[啦了]?(?:直接|现在)?(?:改成|换成|改选)' + noun + '(?:标签页?|页签)?(?:嘛|' + finish + ')$','u')
 // No verb in the first clause. Require a demonstrative, a complete
 // public option and a second, explicit switch back on the same page.
 const switchBack = new RegExp('^不要(?:这个|那个)' + noun +
@@ -341,7 +352,14 @@ const namedRejection = new RegExp('^' + noun + tabRoleName + '(?:先)?(?:别|不
 // A rejected tap and a directed replacement must both name controls.
 // A task state is eligible only as an explicit filter on the list.
 const directedSwitch = new RegExp('^先?(?:别|不要)' + action + noun + tabRoleName +
-  '了?(?:直接|现在|帮我|给我|请你?)?(?:切换?[回到至]|换[到回])' + noun + tabRoleName + '(?:去|吧|就行|就好)?$','u')
+  '了?(?:直接|现在|帮我|给我|请你?)?(?:马上|立刻|就)?(?:切换?[回到至]|换[到回])' + noun + tabRoleName + '(?:去|吧|就行|就好)?$','u')
+// The field must describe the shared selector of both labels.
+const declinedField = '^先?(?:别|不要)' + action + noun + tabRoleName +
+  '了?(?:现在|直接|还是)?(?:立刻|马上|就)?'
+const directedFilter = new RegExp(declinedField + '(?:把|将)?' + role +
+  '(?:筛选)?(?:改为|改成|切换?到|换成|调到|选中?)' + noun + finish + '$','u')
+const directedField = new RegExp(declinedField + '(?:改|切换?|换)' + role +
+  '(?:筛选)?(?:为|到)' + noun + finish + '$','u')
 const statusPreference = new RegExp('^(?:任务)?状态筛选(?:里|中)?我?(?:不要|不选)' + noun +
   '我(?:要|想)(?:查看|看|选)' + noun + '的?' + finish + '$','u')
 const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
@@ -403,8 +421,14 @@ const actionLast = new RegExp('^(?:先)?(?:别|不要)' + action + noun + '了' 
   noun + '(?:[这那]个)?' + role + '(?:请你?|帮我|给我|替我)?(?:切换?过去|选上|点开|选中)' + finish + '$','u')
 
 function declinedPair(body:string){
+  const field=directedFilter.exec(body)??directedField.exec(body)
+  if(field){
+    const after=sameSelector(field[2]!,field[1]!,field[3]!)
+    if(after)return {before:field[1]!,next:field[3]!,after}
+    return
+  }
   const status=statusSwap.exec(body),library=changeLibrary.exec(body)
-  const m=status??library??actionLast.exec(body)
+  const m=status??library??actionLast.exec(body)??directedSwitch.exec(body)
   if(!m)return
   const after=sameSelector(status?'状态':m[3]??'页签',m[1]!,m[2]!)
   if(!after||library&&after.page!=='knowledge')return
@@ -499,7 +523,7 @@ function fieldRevision(input: string) {
   if(pair)return pair.after
   const filter = statusPreference.exec(body)
   if (filter) return sameSelector('状态',filter[1]!,filter[2]!)
-  const declined = namedRejection.exec(body) ?? directedSwitch.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
+  const declined = namedRejection.exec(body) ?? namedSwitch.exec(body) ?? namedPreference.exec(body) ?? switchBack.exec(body)
   if (declined) return sameSelector('页签',declined[1]!,declined[2]!)
   const rejected = rejectedOption.exec(body)
   if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)

@@ -559,6 +559,16 @@ export class CommandVoice {
       this.reset(true)
       return async () => ''
     }
+    // The OS can deliver a fully spoken objection as a normal pause.
+    // Keep it local and require the complete precursor, an independent
+    // read of the whole clip and two controls on the same live selector.
+    // A stream, attribution, reset, question, guard or cut-off never qualifies.
+    const paused = !this.revision && this.ended && this.bytes && !this.current && !this.invalid &&
+      !this.vetoed && !this.proof && !this.attribution.reported && !this.guard && !this.guideHold &&
+      !this.reading && !this.questionHeld && !this.listQuestion && this.choice && this.reader?.ready
+      ? choiceRevision(finalText) : undefined
+    if (paused && this.choice?.completeRevision(paused.words))
+      this.revision = {words:paused.words,awaitingPreview:false,clippedRole:false,exactPreviews:[paused.words]}
     if (this.revision) {
       const { choice, reader } = this
       const {words,hold,awaitingPreview,clippedRole,exactPreviews} = this.revision
@@ -583,7 +593,7 @@ export class CommandVoice {
         const request = await choice.revise(reader, finalText, signal, hold)
         return this.active() && !signal.aborted ? request ?? '' : ''
       }
-      read.localRevision = true
+      read.localRevision = paused ? 'visible-pair' : true
       return read
     }
     // A native reset can be followed by the (revised) same-phrase

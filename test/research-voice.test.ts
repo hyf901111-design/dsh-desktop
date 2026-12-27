@@ -1925,6 +1925,51 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('keeps an unstreamed choice correction local through an ordinary speech end and rechecks both live options',async()=>{
+    for(const [mode,from,to,words] of [
+      ['scheduled','已完成','已开启','别选已完成直接换成已开启就好'],
+      ['scheduled','全部','已暂停','不要点全部现在就把任务状态改为已暂停'],
+      ['integrations','应用','技能','先别选应用了现在立刻切换到技能去'],
+      ['knowledge','文件资料','经验记忆','别选文件资料换到经验记忆'],
+    ] as const){
+      for(const fault of ['ok','overlap','no visibility','changed','lost source','new label','ambiguous',
+          'other page','retracted','dropped preview','later task','previous label','question','other reading','partial only','no final preview']){
+        let token=3
+        const final=fault==='later task'?words+'再打开设置':fault==='retracted'?words+'算了':fault==='question'?words+'吗？':words
+        const {f,run,binding,control,editor,reader}=pairedCapture(async()=>{
+          if(fault==='changed')token++
+          return (fault==='other reading'?words.replace(from,to):final)+'。'
+        },fault==='no visibility'?undefined:text=>{
+          if(text==='点击'+from+'标签'&&fault!=='lost source')return token
+          if(text==='点击'+to+'标签'&&fault!=='new label')return fault==='ambiguous'?token+1:token
+        })
+        binding.mode=fault==='other page'?'tasks':mode
+        const start=words.slice(0,words.indexOf(from)+from.length)
+        startPhrase(f,start)
+        if(fault==='previous label')f.emit({type:'partial',text:words.replace(to,from)})
+        if(fault==='dropped preview')f.emit({type:'partial',text:words+'别动'})
+        if(fault==='overlap')f.emit({type:'partial',text:words.slice(0,words.indexOf(to))+to+to.slice(1,2)})
+        if(fault!=='no final preview')f.emit({type:'partial',text:final})
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(4800,2)})
+        f.emit({type:'state',state:'transcribing'})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:fault==='partial only'?start:final})
+        if(fault==='ok'||fault==='overlap'){
+          await vi.waitFor(()=>expect(run,words).toHaveBeenCalledOnce(),{timeout:600})
+          expect(run.mock.calls[0]![0]).toMatchObject({text:'点击'+to+'标签',readOnly:false})
+          expect(reader.decode).toHaveBeenCalledOnce()
+          expect(reader.decode.mock.calls[0]?.[0]).toHaveLength(8000)
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,12))
+          expect(run,words+' '+fault).not.toHaveBeenCalled()
+        }
+        for(const fn of [control,editor,f.run])expect(fn).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        f.panel.dispose()
+      }
+    }
+  })
+
   it('requires both visible options and an unchanged selector when a field is explicitly corrected',async()=>{
     for(const [page,from,to,words] of [
       ['scheduled','已暂停','已开启','把任务状态切到已暂停等会儿说反了应该选已开启'],

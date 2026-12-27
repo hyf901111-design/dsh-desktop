@@ -438,6 +438,7 @@ export class CommandController {
         } : undefined
         const revision = transcribe?.localRevision ? choiceRevision(event.text) : undefined
         if (transcribe?.localRevision && (!revision || !preferClient || this.game.active || !this.clientUI ||
+            transcribe.localRevision === 'visible-pair' && !this.clientUI.visibleChoice ||
             !this.workspace || !observed || observed.office || revision.page !== observed.binding?.mode ||
             !sameBinding(observed.binding, this.workspace.current()))) {
           transcribe.discard?.()

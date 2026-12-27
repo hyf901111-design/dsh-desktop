@@ -155,7 +155,7 @@ export type CommandTranscriber = {
   rowConfirmed?: (device: string, hosted: string) => boolean
   pixelsConfirmed?: (device: string, hosted: string) => boolean
   // A local-only repair of one reversible option. No network fallback.
-  localRevision?: true
+  localRevision?: true | 'visible-pair'
   // Release a speculative socket without invoking transcription.
   discard?: () => void
 }

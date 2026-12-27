@@ -400,6 +400,10 @@ export class ChoiceAudio {
     return peer !== undefined && peer !== n
   }
 
+  completeRevision(words:string) {
+    return this.revisionTrace.complete(words)
+  }
+
   // Negated options stay local. A hosted prefix, if one already exists,
   // has veto power only. A rollback, a missing tail or a different first
   // choice invalidates the entire turn, even if the last label matches.
