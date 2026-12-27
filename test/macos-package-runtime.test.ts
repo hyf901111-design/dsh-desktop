@@ -43,7 +43,7 @@ describe('macOS package runtime verification', () => {
         mkdirSync(runtimeRoot, { recursive: true })
         mkdirSync(packagedSkillRoot, { recursive: true })
         // Include the real desktop-control resources checked in every macOS package.
-        for (const script of ['prepare-computer-driver.mjs', 'prepare-computer-candidates.mjs', 'build-computer-stroke.mjs', 'build-youtube-player.mjs', 'build-power-helper.mjs']) {
+        for (const script of ['prepare-computer-driver.mjs', 'prepare-computer-candidates.mjs', 'build-computer-stroke.mjs', 'build-youtube-player.mjs', 'build-power-helper.mjs', 'build-image-subjects.mjs']) {
           const prepared = spawnSync(process.execPath, [path.join(projectRoot, 'scripts', script)], {
             cwd: projectRoot,
             encoding: 'utf8'
