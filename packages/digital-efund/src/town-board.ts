@@ -1,4 +1,5 @@
 import { depth, place, plan, project } from './community'
+import { boardFlight, type BoardFrame, type MapView } from './town-camera'
 import { desktop, focusControl } from './desktop'
 import css from './town-board.css?raw'
 
@@ -13,23 +14,33 @@ const localTime = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 })
 const date = (stamp: number) => localTime.format(stamp * 1000).replaceAll('/', '.')
-const bell = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 4a2 2 0 1 1 4 0c3.3 1 5 3.7 5 7v2.2l2 3.2a1 1 0 0 1-.9 1.6H3.9a1 1 0 0 1-.9-1.6l2-3.2V11c0-3.3 1.7-6 5-7m-1 16h6a3.1 3.1 0 0 1-6 0"/></svg>`
-// The map prop and its close-up have the same silhouette. Only these fixed
-// shapes are HTML. The server can supply plain text for the paper, nothing else.
+// Shared by the map and the reader. All copy from the service goes through
+// textContent in noticeReader, never into the SVG or HTML templates.
 const frame = `<div class="town-fixture">
   <i class="town-post" aria-hidden="true"></i><i class="town-post" aria-hidden="true"></i>
   <div class="town-frame">
-    <div class="town-frieze">${bell}<b>公告栏</b></div>
-    <div class="town-felt">
-      <div class="town-papers" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="town-print" aria-hidden="true">
+      <svg viewBox="0 0 100 400" preserveAspectRatio="none">
+        <path fill="#f6f1e4" d="M0 0h100v100H0z"/>
+        <circle cx="50" cy="50" r="44" fill="#e8442b"/>
+        <path fill="#1c4799" d="M0 100h100v100H0z"/>
+        <path fill="#f6f1e4" d="M0 100a100 100 0 0 1 100 100H0z"/>
+        <path fill="#1c4799" d="M0 128a72 72 0 0 1 72 72H0z"/>
+        <path fill="#f3bc24" d="M0 200h100v100H0z"/>
+        <path fill="#202428" d="m0 300 100-100v100Z"/>
+        <path fill="#202428" d="M0 300h100v100H0z"/>
+        <path stroke="#f6f1e4" stroke-width="6" d="M0 315h100M0 330h100M0 345h100M0 360h100M0 375h100M0 390h100"/>
+      </svg>
     </div>
+    <div class="town-frieze"><b>公告栏</b></div>
+    <div class="town-sheet"><div class="town-lines" aria-hidden="true"></div></div>
   </div>
   <div class="town-roof" aria-hidden="true"></div>
 </div>`
 
 function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
-  const felt = dialog.querySelector<HTMLElement>('.town-felt')!
-  felt.insertAdjacentHTML(
+  const sheet = dialog.querySelector<HTMLElement>('.town-sheet')!
+  sheet.insertAdjacentHTML(
     'beforeend',
     `
     <div class="town-paper">
@@ -48,7 +59,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
       </footer>
     </div>`,
   )
-  const find = <T extends HTMLElement = HTMLElement>(selector: string) => felt.querySelector<T>(selector)!
+  const find = <T extends HTMLElement = HTMLElement>(selector: string) => sheet.querySelector<T>(selector)!
   const paper = find('.town-paper'),
     state = find('.town-state'),
     retry = find<HTMLButtonElement>('.town-state button')
@@ -210,7 +221,8 @@ export function createTownBoard(
   near: HTMLElement,
   reduced: MediaQueryList,
   signal: AbortSignal,
-  zoom: (progress: number, point: { x: number; y: number }) => void,
+  mapView: () => MapView,
+  zoom: (frame?: BoardFrame) => void,
 ) {
   const style = document.createElement('style')
   style.textContent = css
@@ -242,31 +254,34 @@ export function createTownBoard(
   fixture.querySelector('.town-frieze')!.append(closeButton)
   document.body.append(dialog)
   const reader = noticeReader(dialog, signal)
-  const tilt = (k: number) => `rotateX(${plan.pitch * k}rad) rotateY(${(plan.yaw - turn) * k}rad)`
-  button.querySelector<HTMLElement>('.town-fixture')!.style.transform = tilt(1)
-  let phase = 0,
-    raf = 0,
-    exiting = false
-  function pose() {
+  const tilt = (pitch: number, yaw: number) => `rotateX(${pitch}rad) rotateY(${yaw - turn}rad)`
+  button.querySelector<HTMLElement>('.town-fixture')!.style.transform = tilt(plan.pitch, plan.yaw)
+  let phase = 0, raf = 0, exiting = false
+  let fw = 0, fh = 0
+  function pose(resize = true) {
     if (!dialog.open) return
-    const t = phase * phase * (3 - 2 * phase),
-      k = 1 - t
-    zoom(t, point)
-    const box = button.getBoundingClientRect()
-    const dx = box.x + box.width / 2 - innerWidth / 2,
-      dy = box.y + box.height / 2 - innerHeight / 2
-    const sx = (box.width / fixture.offsetWidth) ** k,
-      sy = (box.height / fixture.offsetHeight) ** k
-    fixture.style.transform = `translate3d(${dx * k}px,${dy * k + fixture.offsetHeight * 0.054 * t}px,0) scale(${sx},${sy}) ${tilt(k)}`
-    dialog.style.setProperty('--approach', String(t))
-    dialog.style.setProperty('--reading', String(Math.max(0, (t - 0.67) / 0.33)))
+    if (resize || !fw || !fh) {
+      fw = fixture.offsetWidth
+      fh = fixture.offsetHeight
+    }
+    const view = mapView()
+    if (!view.unit || !fw || !fh) return
+    const frame = boardFlight(phase, view, fw, fh)
+    const { left, top, scaleX, scaleY, pitch, yaw, focal } = frame
+    zoom(frame)
+    fixture.style.transform = phase === 1
+      ? `translateY(${Math.round(top)}px)`
+      : `translate3d(${left}px,${top}px,0) perspective(${focal}px) ${tilt(pitch, yaw)} scale(${scaleX},${scaleY})`
+    dialog.style.setProperty('--approach', String(frame.approach))
+    dialog.style.setProperty('--symbol', String(frame.symbol))
+    dialog.style.setProperty('--reading', String(frame.reading))
     dialog.toggleAttribute('data-ready', phase === 1)
   }
   function reset() {
     cancelAnimationFrame(raf)
     if (!dialog.open) return
     phase = 0
-    zoom(0, point)
+    zoom()
     button.style.removeProperty('visibility')
     dialog.close()
     reader.clear()
@@ -277,11 +292,11 @@ export function createTownBoard(
     let last = performance.now()
     function step(now: number) {
       if (!dialog.open) return
-      const dt = reduced.matches || document.hidden ? 1 : Math.max(0, now - last) / (reverse ? 620 : 830)
+      const dt = reduced.matches || document.hidden ? 1 : Math.max(0, Math.min(60, now - last)) / (reverse ? 920 : 1210)
       last = now
       phase = Math.min(1, Math.max(0, phase + (reverse ? -dt : dt)))
       if (reverse && phase === 0) return reset()
-      pose()
+      pose(false)
       if (phase !== 1 || reverse) raf = requestAnimationFrame(step)
     }
     step(last)
@@ -316,6 +331,7 @@ export function createTownBoard(
     },
     open() {
       if (dialog.open || signal.aborted) return
+      fw = fh = 0
       dialog.showModal()
       dialog.focus({ preventScroll: true })
       button.style.visibility = 'hidden'

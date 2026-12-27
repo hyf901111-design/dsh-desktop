@@ -53,6 +53,7 @@
 #request-lectern::backdrop { background:#070b123d; }
 #request-lectern p { color:var(--glass-muted); margin:6px 0 18px; }
 #cinema[data-reading] #on-air { max-width:calc(100% - 26px); }
+#cinema[data-reading]:has(#leave-lectern:not([hidden])) #on-air { max-width:calc(100% - 145px); }
 /* The office's floor switcher also occupies the top left in a full house. */
 body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
   left:13px; top:56px;

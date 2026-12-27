@@ -61,7 +61,7 @@ it('keeps the same speaker walking through a roster change and eases the hidden 
   expect(trip.time).toBe(elapsed)
   for (let i = 0; i < 32; i++) {
     const last = trip.time
-    trip.rideToStage(0.64)
+    trip.rideWithCamera(0.64)
     expect(trip.time).toBe(last)
     joined.advance(0.02)
     expect(trip.time).toBeGreaterThan(last)
@@ -161,6 +161,27 @@ it('walks the owner up the stage without giving a seat or someone else’s avata
   }
   expect(life.workers.filter(actor => actor !== owner).map(actor => actor.place)).toEqual(occupied)
 }, 20000)
+it('reserves the actual chair on descent and completes the ride without moving other spectators', () => {
+  const life = new OfficeLife(seeds, theaterPlan)
+  life.enterTheater(0)
+  const owner = life.viewer!
+  const occupied = life.workers[1]!.place
+  const free = auditorium.filter(s => !life.workers.some(w => w.place === s))
+  for (const seat of [free[0]!, free.at(-1)!]) {
+    expect(life.takeStage()).toBe(true)
+    advance(life, () => !owner.journey)
+    expect(life.takeSeat(occupied)).toBe(false)
+    expect(life.takeSeat(seat)).toBe(true)
+    expect(owner.destination).toBe(seat)
+    const path = owner.journey!
+    path.rideWithCamera(0.78)
+    for (let i = 0; i < 10; i++) life.advance(.09)
+    expect(owner.journey).toBeUndefined()
+    expect(owner.place).toBe(seat)
+    expect(life.workers[1]!.place).toBe(occupied)
+    expect(life.workers.some(w => w.destination === presenter)).toBe(false)
+  }
+})
 it('curves all six rows toward the screen while retaining the existing seat ids', () => {
   for (let row = 0; row < rows; row++) {
     const seats = auditorium.slice(row * columns, (row + 1) * columns)

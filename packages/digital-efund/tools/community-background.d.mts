@@ -7,6 +7,7 @@ export function neighbourhood(
   night: boolean,
 ): {
   scene: Scene
+  bulletin: Group
   buildings: Record<Venue, { lot: Group; model: Group; height: number; coverage: { value: number } }>
   dispose(): void
   night: boolean

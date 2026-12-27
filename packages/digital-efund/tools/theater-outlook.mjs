@@ -1,8 +1,9 @@
 // Bake the actual neighbourhood outside the glass from a single central
 // station. A cylindrical strip keeps the park out of the live scene graph.
 import * as T from 'three'
+import { horizon } from './community-sky.mjs'
 import { district } from './community-scene.mjs'
-import { exterior } from './community-buildings.mjs'
+import { facade } from './community-buildings.mjs'
 import { Surfaces } from '../src/surfaces'
 import plan from '../assets/venues/community.json'
 import { pavilion } from '../src/theater-plan'
@@ -14,12 +15,10 @@ export async function outlook(night) {
   await surfaces.load()
   for (const [id, { x, z, scale, turn, center }] of Object.entries(plan.sites)) {
     if (id === 'theater') continue
-    const house = exterior(id, surfaces, night)
+    const { model } = facade(id, surfaces, night)
     const world = new T.Group()
-    const pivot = new T.Group()
-    pivot.position.set(0, 0.51, -center)
-    pivot.add(...house.scene.children.filter((o) => o.isGroup))
-    world.add(pivot)
+    model.position.set(0, 0.51 + (plan.sites[id].rise ?? 0), -center)
+    world.add(model)
     world.position.set(x, 0.214, z)
     world.rotation.y = turn
     world.scale.setScalar(scale)
@@ -30,9 +29,8 @@ export async function outlook(night) {
   scene.traverse((o) => {
     if (o.isMesh && !o.material.colorWrite) o.visible = false
   })
-  const sky = night ? 0x243351 : 0xb8d4e5
-  scene.background = new T.Color(sky)
-  scene.fog = new T.Fog(sky, 12, night ? 71 : 65)
+  horizon(scene, night)
+  scene.fog = new T.Fog(night ? 0x27354a : 0xd3e4e9, 46, 101)
   const gl = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
   gl.setSize(2048, 512)
   const panorama = new T.WebGLCubeRenderTarget(768, {

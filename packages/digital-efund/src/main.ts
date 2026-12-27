@@ -10,6 +10,7 @@ import { shelfEye, shelfLayout } from './library-shelf'
 import { buildTheater, type Cinema } from './theater'
 import { landing } from './theater-plan'
 import { Surfaces } from './surfaces'
+import { townShell } from './town-shell'
 import { createParkView } from './park-view'
 import { officePlan } from './layout'
 import { mountVenueHome, preferredVenue, toVenue, type Venue } from './venue-switch'
@@ -62,6 +63,7 @@ async function start() {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
     cinema?: Cinema
+    section?: ReturnType<typeof townShell>
     bookWall?: T.Group
     catalog?: T.Group
     update?(t: number, presenting?: number): void
@@ -70,13 +72,14 @@ async function start() {
   async function load(venue: Venue): Promise<World> {
     const cached = cache.get(venue)
     if (cached) return cached
+    let world: World
     if (venue === 'theater' || venue === 'library') {
-      const hall = venue === 'library' ? buildLibrary(surfaces) : buildTheater(surfaces)
-      cache.set(venue, hall)
-      return hall
+      world = venue === 'library' ? buildLibrary(surfaces) : buildTheater(surfaces)
+    } else {
+      const level = venue === 'mcdonalds' ? buildRestaurant(surfaces) : await buildOffice(surfaces)
+      world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
     }
-    const level = venue === 'mcdonalds' ? buildRestaurant(surfaces) : await buildOffice(surfaces)
-    const world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
+    if (venue !== 'theater') world.section = townShell(world.scene, venue, surfaces)
     cache.set(venue, world)
     return world
   }
@@ -86,9 +89,9 @@ async function start() {
     venue = toVenue(root.dataset.odysseyVenue)
     world = await load(venue)
   }
-  const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
+  const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
-  home.attachWalkers(renderer.gl, surfaces)
+  home.attachPark(renderer.gl, surfaces, park.board)
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -272,6 +275,7 @@ async function start() {
     bufferHeight = h
     renderer.resize(w, h)
     tour.resize(w, h)
+    home.refreshBoard()
   }
   const resume = () => {
     if (document.hidden) {
@@ -375,9 +379,10 @@ async function start() {
       return
     }
     if (world.cinema) theater?.follow()
-    const shadows = walls !== key || timeChanged || now - lastShadow > 88
+    const silhouette = walls + '|' + (world.section?.(view, root.hasAttribute('data-night'), arrival?.progress) ?? 0)
+    const shadows = silhouette !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
-    key = walls
+    key = silhouette
     const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress)
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
@@ -440,7 +445,7 @@ async function start() {
       readAtDesk(false)
       if (world.cinema) theater?.activate(false)
       if ((level.cinema || world.cinema) && room.isOpen) room.close()
-      renderer.changeFloor(level.steam, next === 'mcdonalds', !!level.cinema)
+      renderer.changeFloor(level.steam, next)
       level.north.add(display)
       staff.relocate(level.scene, level.layout)
       world = level

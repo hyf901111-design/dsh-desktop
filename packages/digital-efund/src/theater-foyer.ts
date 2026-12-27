@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Kit, PI, sides } from './kit'
 import { galleryRail } from './theater-hall'
-import { programSign } from './theater-plan'
+import { canopyAt, programScreens, programSign, receptionX } from './theater-plan'
 import { fronds, goldEmblem } from './props'
 import { aluminium, graphite, ivory, maple, oak, stone, type TheaterArt } from './theater-art'
 import { bow, bowlEdge, levelAt, rows, pavilion, rearAisle, stageX } from './theater-plan'
@@ -71,9 +71,37 @@ function landingDeck(a: Kit, left: number, landing: number, height: number) {
   wall(a.at(right, 0, (landing + edge(right)) / 2, PI / 2), edge(right) - landing)
 }
 
+// The suspension rail spans the recess under the sloping soffit. In the
+// cutaway its ends still meet the timber lining, even with the lid removed.
+function suspendedScreens(k: Kit) {
+  const s = k.surfaces
+  const { width, height, y, z } = programSign
+  const mount = z - 0.129
+  const top = canopyAt(mount - pavilion.z) - 0.187
+  const rail = k.at(receptionX, top, mount, 0, 1, pavilion.slope)
+  rail.round(0, 0, 0, 4.94, 0.186, 0.379, 0.048, graphite, s.metal)
+  rail.box(0, -0.088, 0.135, 4.67, 0.018, 0.035, ivory, s.light, 1.21)
+  for (const { x } of programScreens) {
+    const panel = k.at(x, y, z)
+    for (const side of sides) {
+      const dx = side * 0.596
+      const base = height / 2
+      const drop = top - y - base
+      panel.cyl(dx, base + drop / 2, -0.129, 0.031, drop, 0x544539, s.metal)
+      for (const h of [base + 0.074, top - y - 0.13])
+        panel.cyl(dx, h, -0.129, 0.059, 0.129, 0xc6a16c, s.metal)
+      panel.round(dx, 0.313, -0.139, 0.094, 0.801, 0.085, 0.021, graphite, s.metal)
+    }
+    panel.round(0, 0, -0.086, width + 0.129, height + 0.129, 0.116, 0.044, graphite, s.metal)
+    panel.round(0, 0, -0.045, width + 0.104, height + 0.104, 0.051, 0.025, 0xceae77, s.metal)
+    panel.round(0, 0, -0.022, width + 0.074, height + 0.074, 0.036, 0.016, 0x101617)
+    panel.box(0, -height / 2 - 0.022, 0, 0.079, 0.007, 0.01, ivory, s.light, 1.15)
+  }
+}
+
 export function foyer(k: Kit, art: TheaterArt) {
   const s = k.surfaces
-  const axis = programSign.x
+  const axis = receptionX
   const a = k.at(axis, 0, 0)
   const width = 4.48,
     landing = 5.75,
@@ -88,13 +116,8 @@ export function foyer(k: Kit, art: TheaterArt) {
   foyer.box(0, 4.379, 0.081, 3.96, 0.091, 0.62, graphite)
   foyer.box(0, 4.312, 0.38, 3.73, 0.049, 0.056, ivory, s.light, 1.84)
   for (const x of [-1.21, 0, 1.21]) foyer.face(x, 2.91, 0.249, 2.04, 2.599, s.halo, 0xfff3db, 1.16)
-  goldEmblem(foyer.at(0, 3.835, 0.251))
-  const { width: sw, height: sh, y: sy, z: sz } = programSign
-  const sign = k.at(axis, sy, sz)
-  sign.round(0, 0, -0.105, sw + 0.19, sh + 0.19, 0.123, 0.058, 0x564638, s.metal)
-  sign.round(0, 0, -0.056, sw + 0.16, sh + 0.16, 0.083, 0.04, 0xe2bb78, s.metal)
-  sign.box(0, 0, -0.029, sw + 0.101, sh + 0.101, 0.046, 0x161c1d)
-  sign.box(0, -sh / 2 - 0.061, 0, 0.128, 0.013, 0.01, 0xffdead, s.light, 1.25)
+  goldEmblem(foyer.at(0, 2.615, 0.251))
+  suspendedScreens(k)
   const counter = foyer.at(0, 0.046, 1.516)
   counter.slab(0, 0.491, 0, 3.134, 0.941, 0.862, 0.369, oak, s.wood)
   counter.slab(0, 0.947, 0, 3.267, 0.095, 0.958, 0.442, stone, s.stone)

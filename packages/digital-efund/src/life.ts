@@ -60,12 +60,12 @@ class Journey {
   accel: number
   last: number
   arrival: number
-  // Keep the viewer's take-off and the turn at the microphone at real speed.
+  // Keep the first steps and the turn at the microphone or seat at real speed.
   // Once the lens has moved ahead of the walker it can cover the long aisle
   // faster. Both ends of the time warp have zero excess speed and acceleration.
   private ride?: { elapsed: number; start: number; span: number; extra: number }
-  rideToStage(seconds: number) {
-    if (this.to !== presenter || this.ride) return
+  rideWithCamera(seconds: number) {
+    if (this.ride || (this.from !== presenter && this.to !== presenter)) return
     const remaining = this.duration - this.time
     if (seconds >= remaining) return
     this.ride = { elapsed: 0, start: this.time, span: seconds, extra: remaining - seconds }

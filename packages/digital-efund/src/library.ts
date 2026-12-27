@@ -42,7 +42,6 @@ function floor(k: Kit) {
 
 function gallery(k: Kit, width: number, bays: number, height: number) {
   const s = k.surfaces
-  k.face(0, height * 0.5, -0.099, width, height - 0.03, s.skyline, 0xd2e4ea)
   k.box(0, 0.168, 0, width, 0.336, 0.258, frame, s.metal)
   k.box(0, 0.36, 0.011, width, 0.049, 0.294, maple, s.wood)
   k.box(0, height - 0.12, 0, width, 0.241, 0.314, frame, s.metal)
@@ -129,6 +128,16 @@ export function buildLibrary(surfaces: Surfaces) {
   const east = layer('窗边阅览长廊', k => gallery(k.at(10.76, 0, center, -PI / 2), depth - 0.165, 12, 4.689))
   const front = layer('入口两侧玻璃', k => {
     for (const i of sides) gallery(k.at(6.759 * i, 0, workEnd - 0.134, PI), 8.037, 4, 3.614)
+    const door = k.at(0,0,workEnd - 0.138,PI)
+    const s = k.surfaces
+    door.box(0,3.409,0,5.495,0.401,0.253,oak,s.wood)
+    door.box(0,3.187,0.064,5.392,0.042,0.146,cream,s.light,1.64)
+    for (const sign of sides) {
+      const leaf=door.at(1.364*sign,0,0)
+      leaf.face(0,1.58,0,2.724,3.154,s.glass,0xd3edee)
+      leaf.box(-sign*1.344,1.567,0,0.062,3.134,0.076,frame,s.metal)
+      leaf.box(-sign*1.132,1.296,0.061,0.066,0.706,0.089,bronze,s.metal)
+    }
   })
   function cutaway(view: {yaw: number; eye?: boolean}) {
     const {eye, yaw} = view

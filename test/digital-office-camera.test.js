@@ -3,6 +3,7 @@ import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
+import { boardCamera, boardFlight } from '../packages/digital-efund/src/town-camera'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
@@ -296,6 +297,33 @@ it('respects motion preferences, resize and venue resets, including a paused des
   expect(tour.camera.isOrthographicCamera).toBe(true)
 })
 
+it('keeps street-level steps, occupied storey and eaves in the rotating overview', () => {
+  // Test architectural points, independent of the camera fit calculation.
+  expect(plan.sites.office.rise).toBeGreaterThan(6)
+  for (const [floor, foot, edges] of [
+    [officePlan, -8.07, [[12,-8.73,15.63], [11.48,-9.24,13.78,4.31], [4,15,16.63]]],
+    [libraryPlan, -.51, [[11.91,-9.624,15.136], [5.69,-9.479,14.104,8.6], [2.79,15.6,16.72]]],
+    [restaurantPlan, -.51, [[10.9,-8.6,13.16], [11.85,-9.24,9.24,4.41], [11.54,-.08,.08,6.74]]],
+  ]) {
+    for (const [width, height] of [[380, 775], [980, 750], [1520, 680]]) {
+      const { tour } = setup(floor, width, height)
+      for (const pitch of [.3, .68, 1.25]) {
+        tour.orbit(0, pitch - tour.update(120).pitch)
+        for (let i = 0; i < 12; i++) {
+          tour.orbit(Math.PI/6)
+          tour.update(160)
+          for (const [radius, back, front, y=foot] of edges) {
+            for (const x of [-radius,radius]) for (const z of [back,front]) {
+              const q = project(tour,{ x,y,z })
+              expect(Math.max(Math.abs(q.x), Math.abs(q.y))).toBeLessThan(1)
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
 it('keeps the inclined theatre eave and the circular base in frame when orbiting the overview', () => {
   const { x, z, base, eave, slope, crown } = pavilion
   const frame = new T.Matrix4().makeRotationX(slope).setPosition(x, crown, z)
@@ -431,15 +459,21 @@ it('clears approaching roofs as a whole without losing distant buildings or popp
 
 it('keeps the nearby streets registered to the cutaway as the map dissolves, rotates and pulls in', () => {
   for (const [venue, site] of Object.entries(plan.sites)) {
+    const { entry, ...streetCrop } = framing[venue]
+    expect(entry).toEqual(streetCrop)
+    for (let i = 0; i <= 100; i++) {
+      const {opacity, progress} = arrivalTiming(venue, i / 100)
+      if (opacity > 0) expect(progress).toBe(0)
+    }
     const anchor = new T.Matrix4().makeRotationY(site.turn).scale(new T.Vector3().setScalar(site.scale))
     anchor.setPosition(site.x, .214, site.z)
-    anchor.multiply(new T.Matrix4().makeTranslation(-(site.centerX ?? 0), .51, -site.center))
+    anchor.multiply(new T.Matrix4().makeTranslation(-(site.centerX ?? 0), .51+(site.rise ?? 0), -site.center))
     const { tour } = setup({ office: officePlan, theater: theaterPlan, mcdonalds: restaurantPlan, library: libraryPlan }[venue], 960, 780)
     const plot = building(venue)
     const rect = { left: 231, top: 173, width: 382, height: 341 }
     const unit = rect.width / plot.width
     tour.update(120, { rect, progress: 0, crop: framing[venue].entry })
-    const opening = parkLens(tour.camera, venue, anchor, 0)
+    const opening = parkLens(tour.camera, venue, anchor)
     for (const [x, z] of [[0, 0], [-11, 17], [19, -15]]) {
       const expected = projectMap(x, z)
       const street = new T.Vector3(x, 0, z).project(opening)
@@ -464,6 +498,39 @@ it('keeps the nearby streets registered to the cutaway as the map dissolves, rot
         expect(street.y).toBeCloseTo(local.y, 8)
       }
     }
+  }
+})
+
+it('centres the sign in one reversible shot while descending from a panned or zoomed street', () => {
+  const { x, z, width, height, turn } = plan.bulletin
+  const pin = projectMap(x, z, .19 + height / 2)
+  for (const [w, h, fw, fh, dx, dy, unit] of [
+    [1060, 790, 860, 720, 231, -167, 17], [345, 705, 330, 631, -133, 154, 8],
+  ]) {
+    const view = { w, h, dx, dy, unit }
+    const path = t => boardFlight(t, view, fw, fh)
+    expect(path(0)).toMatchObject({ pitch:plan.pitch, yaw:plan.yaw, street:0, reading:0 })
+    expect(path(0).zoom).toBeCloseTo(1, 9)
+    expect(path(1)).toMatchObject({ pitch:0, yaw:turn, street:1, reading:1 })
+    expect(path(1).left).toBeCloseTo(0, 9)
+    expect(path(1).scaleX).toBeCloseTo(1, 9)
+    expect(path(1).scaleY).toBeCloseTo(1, 9)
+    let previous = path(0)
+    for (let i = 0; i <= 120; i++) {
+      const f = path(i / 120)
+      const cam = boardCamera(f, w, h)
+      const at = new T.Vector3(x, .19 + height / 2, z).project(cam)
+      expect(at.x * w / 2).toBeCloseTo(f.left, 6)
+      expect(-at.y * h / 2).toBeCloseTo(f.top, 6)
+      expect(f.mapX + f.pixels * pin.x).toBeCloseTo(f.left, 7)
+      expect(f.mapY + f.pixels * pin.y).toBeCloseTo(f.top, 7)
+      expect(f.pitch).toBeLessThanOrEqual(previous.pitch)
+      expect(f.pixels).toBeGreaterThanOrEqual(previous.pixels)
+      expect(f.scaleX - previous.scaleX).toBeLessThan(.025)
+      previous = f
+    }
+    expect(path(.001).scaleX - path(0).scaleX).toBeLessThan(.00001)
+    expect(path(1).scaleX - path(.999).scaleX).toBeLessThan(.00001)
   }
 })
 

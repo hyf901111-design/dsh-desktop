@@ -1543,6 +1543,17 @@ body:has(#panel:not([hidden])) #speech-balloon {
   font-weight:600;
 }
 #cinema-bar svg { height:16px; width:16px; }
+#cinema #cinema-bar #leave-lectern:not([hidden]) {
+  color:var(--chair-mine); font-weight:600;
+  background:color-mix(in srgb,var(--chair-mine) 11%,transparent);
+}
+#cinema #cinema-bar #leave-lectern:hover {
+  background:color-mix(in srgb,var(--chair-mine) 21%,transparent);
+}
+@media(max-width:665px) {
+  #cinema-bar:has(#leave-lectern:not([hidden])) #chairs svg:not(:last-child),
+  #cinema-bar:has(#leave-lectern:not([hidden])) :is(#wide-now,#watch,#present-media) svg { display:none; }
+}
 #cinema #cinema-bar #chairs svg:last-child {
   width:13px; height:13px; opacity:.82; transition:transform .15s;
 }

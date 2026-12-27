@@ -21,7 +21,7 @@ type Stage = {
 type Hooks = {
   active: () => boolean
   offer: () => boolean
-  leave: () => void
+  leave: (returnToSeat?: boolean) => void
   locate: (id?: string, walk?: boolean) => void
   refresh: () => void
   message: (text: string) => void
@@ -46,7 +46,6 @@ export function liveTheater(
       <span id="on-air-name" tabindex="0" aria-live="polite" aria-describedby="on-air-help"></span>
       <span id="on-air-help" role="tooltip"></span>
       <button id="live-volume" hidden></button>
-      <button id="leave-lectern" hidden>结束主持</button>
       <button id="withdraw-request" hidden>撤回申请</button>
     </div>
     <section id="lectern-offer" role="status" aria-live="polite" hidden>
@@ -63,7 +62,6 @@ export function liveTheater(
   const badge = find<HTMLElement>('on-air'),
     label = find<HTMLElement>('on-air-name')
   const volume = find('live-volume'),
-    leave = find('leave-lectern'),
     withdraw = find('withdraw-request')
   const panel = find<HTMLElement>('lectern-offer'),
     prompt = find<HTMLDialogElement>('request-lectern')
@@ -75,8 +73,8 @@ export function liveTheater(
     hooks.message('当前画面无法同步，请换一份材料。'),
   )
   let state: Stage | undefined
-  let personal = false,
-    giving = false
+  let personal = false
+  let giving: 'grant' | 'release' | 'return' | undefined
   let blocked: (typeof disconnects)[keyof typeof disconnects] | undefined
   let pending: ((result: boolean) => void) | undefined,
     timeout = 0
@@ -96,12 +94,12 @@ export function liveTheater(
     const guest = state?.requests[0]
     const mode = personal ? 'personal' : blocked ? 'blocked' : state?.mine ? 'host'
       : state?.host ? 'audience' : state ? 'ready' : reconnecting ? 'offline' : 'connecting'
-    const roleChanged = root.dataset.live !== mode || root.hasAttribute('data-waiting') !== !!state?.waiting
+    const roleChanged = root.dataset.live !== mode || root.hasAttribute('data-waiting') !== !!state?.waiting ||
+      root.hasAttribute('data-releasing') !== !!giving
     root.dataset.live = mode
     root.toggleAttribute('data-waiting', !!state?.waiting)
     badge.hidden = false
-    leave.hidden = !state?.mine
-    leave.disabled = giving
+    root.toggleAttribute('data-releasing', !!giving)
     withdraw.hidden = !state?.waiting
     loaded = player.loaded
     const n = state?.viewers ?? 0
@@ -133,7 +131,7 @@ export function liveTheater(
     if (roleChanged) hooks.refresh()
     panel.hidden = !guest || !state?.mine
     if (guest) panel.querySelector('strong')!.textContent = guest.name + ' 申请上台主持'
-    accept.disabled = decline.disabled = giving
+    accept.disabled = decline.disabled = !!giving
     renderAudio()
   }
   function settle(ok: boolean) {
@@ -144,9 +142,9 @@ export function liveTheater(
   function close() {
     if (prompt.open) prompt.close()
   }
-  function release() {
+  function release(returnToSeat = false) {
     if (!state?.mine || giving) return
-    giving = true
+    giving = returnToSeat ? 'return' : 'release'
     screen.publish(0)
     act('release')
     render()
@@ -187,11 +185,14 @@ export function liveTheater(
     reconnecting = false
     if (changed) {
       close()
-      giving = false
+      // Only an acknowledged, explicit return moves the local camera into a
+      // chair. A handoff, disconnect or scene change must never trigger it.
+      const sit = giving === 'return'
+      giving = undefined
       screen.publish(0)
       screen.reset()
       if (last?.mine) {
-        hooks.leave()
+        hooks.leave(sit)
         if (next.host) hooks.message('已交给' + next.host.name + '主持。')
       }
       hooks.locate(!next.mine ? next.host?.id : undefined, !!last)
@@ -200,7 +201,7 @@ export function liveTheater(
       if (changed) {
         if (pending) settle(true)
         else if (!last?.waiting || !hooks.offer()) release()
-      } else if (giving && state.requests[0]?.id !== last?.requests[0]?.id) giving = false
+      } else if (giving === 'grant' && state.requests[0]?.id !== last?.requests[0]?.id) giving = undefined
       if (!giving) screen.publish(next.viewers > 0 ? next.epoch : 0)
     } else if (pending) {
       if (next.host) {
@@ -213,7 +214,8 @@ export function liveTheater(
   function reset(disconnected = false, denied?: typeof blocked) {
     const occupied = state?.mine || personal
     state = undefined
-    personal = giving = false
+    personal = false
+    giving = undefined
     reconnecting = disconnected
     blocked = denied
     settle(false)
@@ -256,7 +258,6 @@ export function liveTheater(
       if (data.type === 'clear' && !state.mine) screen.reset()
     }
   }
-  leave.onclick = release
   volume.onclick = () => void screen.toggle()
   withdraw.onclick = () => act('cancel')
   find('cancel-lectern').onclick = close
@@ -267,7 +268,7 @@ export function liveTheater(
   decline.onclick = () => act('decline', state?.requests[0]?.id)
   accept.onclick = () => {
     if (giving || !state?.mine || !state.requests[0]) return
-    giving = true
+    giving = 'grant'
     act('grant', state.requests[0].id)
     render()
   }
