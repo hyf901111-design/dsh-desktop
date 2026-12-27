@@ -32,7 +32,7 @@ import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
-import { factsFor, interfacePlan, interfaceVeto, rejectedSelection, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
+import { checkListReset, factsFor, interfacePlan, interfaceVeto, rejectedSelection, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
@@ -240,6 +240,8 @@ export class ClientInterface {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
+      checkListReset(request.text)
+      if(request.local)checkListReset(request.local)
       request=this.results.prepare(request)
       const reply=await this.execute(request,signal,progress,previous)
       if(request.unconfirmedList)return uncertainScope+reply

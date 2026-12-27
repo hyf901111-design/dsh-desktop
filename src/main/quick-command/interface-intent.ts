@@ -204,6 +204,34 @@ const close = /收[到起一掉]|收回|收收|合[上拢]|折叠|隐藏|藏[起
 const mutating = /清除(?:这些|那些|全部|所有|选中的)(?:任务|插件|文件|数据|内容)(?!筛选|条件|的筛选)|(?:启动|运行|执行|禁用|停用|启用|暂停)(?:这些|那些|这个|那个|它们?|他们|全部|所有|第[一二三四五六七八九\d])|(?:这些|那些|这个|那个|它们|他们|插件|任务|技能)(?:全|都|统统|全部|全都|通通|先|给我|帮我)*(?:开|关|停|运行|执行|启动|启用|停用|删除|禁用|暂停)(?:一下|了|掉|起来)(?!的|吗|没|有)|(?:把|给|先|请|帮我|替我|所有|全部|都|直接|立刻|现在|重新|开始|赶紧|马上|^)(?:再|都|给我|帮我|先|一下|那个)?(?:停用|启用|禁用|运行|执行|暂停|终止|启动|继续|恢复运行)(?!的|了|中|着|状态|有|和|或|多少|几|跟|以及)|(?:任务|插件|技能).{0,8}(?:停掉|关掉|打开开关|禁用掉|启动一下|跑一下|开起来|暂停一下|继续跑|全关|全开|停了吧)|(?:暂停|执行|停用|启用|继续)(?:这|那|第|全部|所有|一下|一个|任务|插件|技能)/u
 const askOnly = /只[读查问]|不用[动改换]|只想知道|想问|请问|怎么|咋排|如何|是否|是不是|有没有|为什么|建议|应该|需要吗|能[做否]到|可不可以只查|有没|会不会|要不要|可以.{0,6}吗|在[哪几]|哪[个几一]|还有|什么|啥|哪些|多[少大]|几[条个项]|吗[呀啊]?[?？]?$/u
 const fieldWord = /搜(?:索)?(?:框|条件|词|的|过|了)|查询(?:框|条件)|关键[词字]/u
+// A list can reset controls, never erase the records they describe. Check
+// both original readings before a compound or single-field plan can drop
+// an object. Keep "文件来源筛选" and readbacks after a reset distinct.
+const erase = /清(?:空|掉|了|干净|一下|理掉?|除)|抹掉|去掉|删(?:掉|除|了)|移除|重置/gu
+const quantity = '(?:(?:全部|所有|选中|当前|这[些批]|那[些批])的?)?'
+const subset = '(?:(?:列表|任务列表)(?:里|中)的?)?(?:(?:刚[才刚]?|方才)?(?:已?筛选?|搜(?:索)?)(?:出来?|到)?的)?'
+const history = '(?:(?:搜索|检索|查询|任务)(?:历史记录|记录|历史)|历史(?:搜索|查询|记录))'
+const results = '(?:(?:搜索|筛选|查询|检索)?结果(?:列表)?|(?:已(?:暂停|开启|完成)的?)?(?:定时|组件|全局)?任务|插件|文件|记录|条目)'
+const records = '(?:' + history + '|' + results + ')'
+const afterErase = new RegExp('^(?:(?:搜索|检索)[框栏][里中]的?)?' + quantity + subset + quantity + records +
+  '(?=$|[。!?、,吧呀呗啊了下]|然后|再|后|的?(?:内容|数据)|以及|[跟和与])','u')
+const beforeErase = new RegExp(records + '(?:的?(?:内容|数据))?(?:都|全都?|统统|全部|一并)?(?:给我?|帮我)?$','u')
+const historyAndFilter = new RegExp('(?:搜索|检索|筛选|查询).{0,12}(?:和|以及|跟|还有)(?:任务|搜索|历史|查询|检索)?记录|' +
+  history + '(?:和|以及|跟|还有)(?:筛选|条件|关键词|搜索框)','u')
+export function checkListReset(raw:string) {
+  if (raw.length>240 || !/清|抹|删|去掉|移除|重置/u.test(raw)) return
+  const body=raw.normalize('NFKC').replace(/\s/gu,'')
+  const mixedHistory=historyAndFilter.test(body)
+  for (const match of body.matchAll(erase)) {
+    const before=body.slice(0,match.index)
+    const after=body.slice(match.index+match[0].length)
+    if (afterErase.test(after) || mixedHistory ||
+        /(?:永久|彻底)$/u.test(before) && /筛选|搜索|任务|插件|文件|记录|结果/u.test(after) ||
+        beforeErase.test(before) && !/^(?:当前|全部|所有)?(?:筛选|过滤|条件|搜索|检索|类型|状态|关键[词字]|排序|来源)/u.test(after))
+      throw Error('未删除记录或结果，列表保持原样。如需清空输入，请说「清空搜索框」')
+  }
+}
+
 // Exclude preserved fields before expanding a collective reset. Voice
 // punctuation is optional, so both prefix and suffix qualifications work.
 function clearScope(body:string){
@@ -399,6 +427,7 @@ export function rejectedSelection(text:string){
 }
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
+  checkListReset(text)
   if(rejectedSelection(text)||interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   // A generic list envelope can hide the only field of a literal reset.
   const resetTarget = searchResetTarget(text)

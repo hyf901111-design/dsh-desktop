@@ -1101,6 +1101,41 @@ it('narrows only the named filters, corroborates a spoken keyword locally and re
     expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
   }finally{await page.close()}
 })
+it('never substitutes a filter reset for clearing search history or the records in a result',async()=>{
+  const {page,get,state,run,navigate}=await fixture('scheduled')
+  try{
+    await run('只看已暂停的组件任务')
+    await run('搜索晨报')
+    const before=await get({})
+    const focus=await state()
+    navigate.mockClear()
+    for(const text of [
+      '清空搜索记录','永久清除搜索历史','把刚才的搜索记录清掉','帮我清空搜索和任务记录',
+      '把搜索历史和筛选全清了','清除搜索框中的历史记录','清掉所有已筛选的任务','清空已完成的任务',
+      '清掉任务列表中筛选出来的全部任务','把筛选出来的任务全清了','清空所有定时任务',
+      '把搜索结果都清掉','清空列表里的所有结果','把已筛选的任务全都清理掉','把搜索框里的字和历史记录都清空',
+      '把任务状态筛选清空，然后把搜到的任务都清掉','帮我把筛选出的那些任务清除',
+      '把已完成任务全部去掉并清空筛选','清掉任务列表里刚才筛出来的全部任务',
+      '把搜索框中的记录清掉','清除筛选再去掉搜索记录','清空搜索框以及查询记录',
+    ]){
+      expect(()=>interfacePlan(text,before),text).toThrow(/未删除|没有删除/)
+      for(const peer of [text,'清空搜索框','清空所有筛选']){
+        await expect(run(text,peer),text).rejects.toThrow(/未删除|没有删除/)
+        await expect(run(peer,text),text).rejects.toThrow(/未删除|没有删除/)
+      }
+      const after=await get({})
+      expect(after.selected,text).toEqual(before.selected)
+      expect(after.facts,text).toEqual(before.facts)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:focus.text,hovered:true,focus:'draft',violations:[]})
+    await run('清空搜索框')
+    expect((await get({})).facts).toMatchObject({filters:'当前选择已暂停、组件任务',search:'搜索框为空'})
+    await run('清空所有筛选，看看是不是回到全部任务？')
+    expect((await get({})).facts.filters).toContain('全部类型')
+  }finally{await page.close()}
+})
+
 it('does not infer modifications from hypothetical, conflicting or qualified inspection requests',()=>{
   for(const text of ['左边栏到底展开还是折叠了？','已暂停的组件任务还有几条，别改设置','插件各有多少？不要跳转页面','只问现在搜索框里有没有关键词']){
     expect(interfacePlan(text,snapshot()).steps).toEqual([])
