@@ -559,6 +559,24 @@ it('centres the sign in one reversible shot while descending from a panned or zo
   }
 })
 
+it('keeps the entire bulletin footing off the fountain square, paths and theater steps', () => {
+  const { x, z, turn, width } = plan.bulletin
+  const theater = plan.sites.theater
+  const margin = (px, pz) => {
+    const dx = px - x, dz = pz - z
+    const u = dx * Math.cos(turn) - dz * Math.sin(turn)
+    const v = dx * Math.sin(turn) + dz * Math.cos(turn)
+    return Math.hypot(Math.max(0, Math.abs(u) - width / 2 - .15), Math.max(0, Math.abs(v) - .46))
+  }
+  expect(margin(.35, .92)).toBeGreaterThan(5.14 + .2)
+  expect(margin(theater.x, theater.z)).toBeGreaterThan(pavilion.base * theater.scale + .886 + .15)
+  for (const [points, span] of [[plan.paths.north, 3.15], [plan.paths.east, 3.62]]) {
+    const path = new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
+    const gap = Math.min(...path.getSpacedPoints(200).map(p => margin(p.x, p.z))) - span / 2
+    expect(gap).toBeGreaterThan(.25)
+  }
+})
+
 it('keeps trees and street lamps clear of the descending camera in front of the notice board', () => {
   // Use the actual seeded park. Only the painted grass and glow textures
   // need a stand-in canvas when there is no browser.

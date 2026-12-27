@@ -30,8 +30,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     .set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
     .multiplyScalar(215)
   camera.lookAt(0, 0, 0)
-  scene.add(new T.HemisphereLight(night ? 0xa9c2ff : 0xfffef1, night ? 0x615c83 : 0xb2bcce, night ? 0.72 : 1.84))
-  const sun = new T.DirectionalLight(night ? 0xb6d6ff : 0xffebd5, night ? 0.49 : 2.14)
+  scene.add(new T.HemisphereLight(night ? 0x86a6ff : 0xfffef1, night ? 0x454b83 : 0xb2bcce, night ? 0.32 : 1.84))
+  const sun = new T.DirectionalLight(night ? 0x9ebaff : 0xffebd5, night ? 0.17 : 2.14)
   sun.position.set(81, 153, -54)
   sun.castShadow = true
   sun.shadow.mapSize.setScalar(resolution)
@@ -106,13 +106,17 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     group.add(mesh)
     return mesh
   }
-  function halo(color, mode) {
+  function halo(color, mode, soft = false) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 128
     const ctx = canvas.getContext('2d')
     const radial = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
     radial.addColorStop(0, '#fff')
-    radial.addColorStop(0.38, '#ffffff98')
+    if (soft) {
+      radial.addColorStop(.13, '#ffffffb4')
+      radial.addColorStop(.38, '#ffffff50')
+      radial.addColorStop(.67, '#ffffff15')
+    } else radial.addColorStop(0.38, '#ffffff98')
     radial.addColorStop(1, '#ffffff00')
     ctx.fillStyle = radial
     ctx.fillRect(0, 0, 128, 128)
@@ -124,16 +128,24 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       blending: mode,
     })
   }
-  const warm = halo(0xffb452, T.AdditiveBlending),
+  const warm = halo(0xffb967, T.AdditiveBlending, true),
+    amber = halo(0xffce7a, T.AdditiveBlending, true),
+    doorway = halo(0xffb862, T.AdditiveBlending, true),
     dim = halo(0x0e1b22, T.NormalBlending)
   dim.opacity = 0.32
-  warm.opacity = night ? 0.42 : 0
+  warm.opacity = .67
+  amber.opacity = .82
+  doorway.opacity = .48
   const shade = (x, z, w, d, y = 0.17) => surface(x, z, w, d, dim, y)
   function light(x, z, y = 2.9, r = 5, base = 0.175) {
     if (!night) return
     surface(x, z, r, r, warm, base)
-    const glow = surface(x, z, 1.8, 1.8, warm, y)
+    const size = Math.min(3.6, r * .53)
+    const glow = surface(x, z, size, size, amber, y)
+    // Put the diffuse glow just in front of the opaque lamp housing.
     glow.quaternion.copy(camera.quaternion)
+    glow.rotateX(turn)
+    glow.translateY(.25)
   }
   function ring(x, y, z, start, end, color, lit = false) {
     const mesh = piece(new T.RingGeometry(start, end, 96).rotateX(-turn), x, y, z, 1, 1, 1, color, 0, lit)
@@ -428,7 +440,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const tex = new T.CanvasTexture(c)
     tex.colorSpace = T.SRGBColorSpace
     tex.anisotropy = 4
-    const earth = new T.MeshStandardMaterial({ map: tex, roughness: 1 })
+    const earth = new T.MeshStandardMaterial({ map: tex, roughness: 1, color: night ? 0xdadfff : 0xffffff })
     surface(0, 0, 256, 256, earth, 0.155)
     // Cover the full diagonal of the camera footprint, including the far
     // corners beyond the pan limit, even if the viewing angle changes.
@@ -472,6 +484,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           disk(0, 0.168, 0, base * s + 0.886, 0.075, 0xb6a991)
           disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
           disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
+          if (night) surface(0, base * s + .86, 9.2, 5.6, doorway, .22)
           return
         } else if (name === 'library') mass(square, 0, 3.2, 2.28 - plan.sites.library.center, 22.62, 6.4, 22.62)
         else mass(square, 0, 2.1, -2.3, 21.6, 4.2, 17.3)
@@ -481,6 +494,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         // One plinth below the street-level footprint, including the part
         // underneath the office terrace. Keep the walk to the lobby free.
         box(0, 0.255, 0, w - 0.22, 0.098, d - 0.22, 0x716b60)
+        if (night) {
+          surface(office ? 2.8 : 0, d / 2 + .42, 9, 5.8, doorway, .22)
+          if (library) surface(w / 2 + .26, 0, 5.7, 15.6, doorway, .22)
+        }
         if (office) {
           hedge(-w / 2 + 0.38, d/2 + 0.32, Math.PI/2, 4.75, true)
           bench(-w / 2 + 5.56, d/2 + 0.24, Math.PI/2)
@@ -586,8 +603,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     disk(u, h - 0.1, z, 0.19, 0.35, lampWhite, true)
     disk(u, h + 0.115, z, 0.294, 0.11, dark)
     disk(u, h - 0.31, z, 0.217, 0.08, dark)
-    light(u, z, h, h < 2 ? 1.9 : 5.8)
-    if (night && h >= 2) surface(u, z, 6, 6, warm, 0.07)
+    light(u, z, h - .1, h < 2 ? 2.3 : 7.3)
+    if (night && h >= 2) surface(u, z, 7.3, 7.3, warm, 0.07)
   }
   function footbridge(x, z, a, length) {
     at(x, z, a, () => {
@@ -720,7 +737,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       if (rand() > 0.4) lilacs(x + Math.sin(a) * 1.62, z + Math.cos(a) * 1.62, 0.6)
     }
     for (const [x, z, h] of [
-      [-2.71, -2.96, 3.55],
+      [-4.52, -1.19, 2.85],
       [-6.85, 4.33, 3.95],
       [-17.27, -0.6, 3.69],
       [-18.61, 3.96, 3.6],
@@ -744,7 +761,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-4.08, -8.21],
       [-0.3, -12.54],
       [-5.59, -19.42],
-      [2.25, -3.8],
+      [-8.32, -0.92],
       [-4.59, 2.69],
       [-11, 3.96],
       [-16.02, -0.85],
@@ -755,7 +772,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [0.18, 16.21],
       [3.56, 20.06],
       [0.12, 25.97],
-      [4.92, 4.86],
+      [7.91, 0.3],
       [9.51, -5.88],
       [16.01, -0.99],
       [21.1, -5.86],
@@ -840,7 +857,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       const dx = x - sign.x, dz = z - sign.z
       const forward = dx * Math.sin(sign.turn) + dz * Math.cos(sign.turn)
       const across = dx * Math.cos(sign.turn) - dz * Math.sin(sign.turn)
-      if (forward > 0 && forward < 13 && Math.abs(across) < sign.width / 2 + r) h = Math.min(h, 1.05)
+      if (forward > -r - 1 && forward < 13 && Math.abs(across) < sign.width / 2 + r) {
+        h = Math.min(h, 1.05)
+        // Move any plants at the footing behind the board without changing
+        // the random sequence (which would move the rest of the park).
+        if (forward < 1.8 && forward > -1.85) {
+          x -= (1.85 + forward) * Math.sin(sign.turn)
+          z -= (1.85 + forward) * Math.cos(sign.turn)
+        }
+      }
       front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
         if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
         else
@@ -901,8 +926,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   gardens()
   const sign = plan.bulletin
   at(sign.x, sign.z, sign.turn, () => {
-    rounded(0, .167, 0, sign.width + .25, .048, .91, .17, 0xb1a486)
-    for (const side of [-1, 1]) box(side * sign.width * .379, .185, 0, .51, .028, .53, 0x6c6d66)
+    // A shallow paved pull-in at the edge of the plaza. The display and
+    // planting stay in the verge, leaving both walking paths open.
+    rounded(0, .159, .35, sign.width + .63, .03, 2.36, .48, 0xc6bea8)
+    rounded(0, .18, 0, sign.width + .3, .02, .92, .17, 0x938e82)
+    hedge(0, -1.04, turn, sign.width + .33)
+    for (const side of [-1, 1]) {
+      box(side * sign.width * .379, .185, 0, .51, .028, .53, 0x6c6d66)
+      lilacs(side * (sign.width / 2 + .29), -.38, .42)
+    }
   })
   if (!bakingMap) streetSign()
   return { scene, camera, low, high, lots, bulletin }

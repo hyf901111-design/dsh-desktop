@@ -269,15 +269,16 @@ export function createTownBoard(
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
   closeButton.className = 'town-close'
+  closeButton.title = '返回小镇'
   closeButton.setAttribute('aria-label', '返回小镇')
   closeButton.innerHTML =
-    '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
-  fixture.querySelector('.town-frieze')!.append(closeButton)
+    '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
+  dialog.append(closeButton)
   document.body.append(dialog)
   const display = townDisplay(button, dialog, reduced, signal)
   const reader = noticeReader(dialog, display, signal)
   const tilt = (pitch: number, yaw: number) => `rotateX(${pitch}rad) rotateY(${yaw - turn}rad)`
-  button.querySelector<HTMLElement>('.town-fixture')!.style.transform = tilt(plan.pitch, plan.yaw)
+  button.style.setProperty('--board-tilt', tilt(plan.pitch, plan.yaw))
   let phase = 0, raf = 0, exiting = false
   let fw = 0, fh = 0
   function pose(resize = true) {

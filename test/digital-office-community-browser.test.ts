@@ -130,13 +130,17 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     const originalSize = tab.viewportSize()
     await board.click()
     await reader.waitFor()
-    for (const [width, height] of [[550, 830], [360, 848], [1100, 648]]) {
+    for (const [width, height] of [[550, 830], [360, 848], [610, 476], [1100, 648]]) {
       await tab.setViewportSize({ width, height })
       const layout = await reader.locator('.town-frame').evaluate((el: Element) => {
         const face = el.getBoundingClientRect()
         const sheet = el.querySelector('.town-sheet')!.getBoundingClientRect()
         const article = el.querySelector('article')!
+        const exit = el.closest('dialog')!.querySelector('.town-close')!.getBoundingClientRect()
         return {
+          exitClear: exit.bottom + 4 <= face.top || exit.left >= face.right + 4,
+          exitTop: exit.top,
+          exitRight: innerWidth - exit.right,
           marginDifference: Math.abs(sheet.left - face.left - (face.right - sheet.right)),
           fraction: sheet.width / face.width,
           overflow: article.scrollWidth - article.clientWidth,
@@ -145,6 +149,10 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       expect(layout.marginDifference).toBeLessThan(1)
       expect(layout.fraction).toBeGreaterThan(0.8)
       expect(layout.overflow).toBe(0)
+      expect(layout.exitClear).toBe(true)
+      expect(layout.exitTop).toBeGreaterThanOrEqual(12)
+      expect(layout.exitRight).toBe(layout.exitTop)
+      expect(layout.exitTop).toBeLessThanOrEqual(24)
     }
     await tab.setViewportSize(originalSize)
     await reader.getByRole('button', { name: '返回小镇' }).click()

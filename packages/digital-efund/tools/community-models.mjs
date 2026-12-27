@@ -135,6 +135,16 @@ export async function models(venue) {
     const building = theme === 'light' ? outer : attach(true)
     for (const closed of [false, true]) {
       building.roof.visible = closed
+      // Outside, the roofs see the same cool sky as the streets. Keep
+      // the occupied rooms, glazed windows and skylights lit from within.
+      if (closed && theme === 'dark') {
+        const moon = new T.Color(0x93b8ff)
+        room.traverse(light => {
+          if (!light.isHemisphereLight && !light.isDirectionalLight) return
+          light.intensity *= world.cinema ? .24 : .5
+          light.color.lerp(moon, world.cinema ? .91 : .52)
+        })
+      }
       const image = render(building.scene)
       const rgba = image.data
       for (let row = 0; row < height; row++) {
