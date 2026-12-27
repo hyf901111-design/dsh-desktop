@@ -84,8 +84,12 @@ function interruptAtStart(raw: string, final: boolean) {
 const listLead=/^(?:(?:麻烦你?|请你?|你|帮我|给我|替我|先|赶紧|现在|马上|快点?|再|然后|接着|嗯|哎|嘿)[，,。]?){0,5}/u
 function spokenDestination(text:string) {
   if(text.length>160)return
-  const s=text.replace(/\s/gu,'').replace(listLead,'')
-  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s)
+  const s=text.replace(/\s/gu,'').replace(listLead,'').replace(/^(?:直接|立刻|带我)/u,'')
+  // “到…里去” and “去把…打开” can precede an unintelligible
+  // filter. Keep only the requested list, never the filter or a verb.
+  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s) ??
+    /^到(知识库|插件中心|定时任务|计划任务|任务中心)(?:里(?:头|面)?|那边|那儿|那)?(?:去|来|看|选|筛|[，,。]|$)/u.exec(s) ??
+    /^(?:去)?把(知识库|插件中心|定时任务|计划任务|任务中心)(?:给我|先)?(?:打开|点开)/u.exec(s)
   if(!route||/[?？]|(?:吗|么|不对|算了|不要|别|取消|先等|说错)/u.test(s))return
   return route[1]==='知识库'?'knowledge':route[1]==='插件中心'?'integrations':'scheduled'
 }
