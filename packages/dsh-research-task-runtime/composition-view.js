@@ -954,9 +954,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // of the USGS depth classes. Keep missing or negative values separate.
  const ceiling=model.reading.depthCeiling
  const bounded=depths&&Number.isFinite(ceiling)&&ceiling>0&&ceiling<1000
+ const strict=bounded&&model.reading.depthExclusive===true
  const custom=bounded?[
-  {id:'within',label:'≤ '+ceiling+' km',hint:'含上限',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
-  {id:'beyond',label:'> '+ceiling+' km',hint:'高于上限',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'}
+  {id:'within',label:(strict?'< ':'≤ ')+ceiling+' km',hint:strict?'不含上限':'含上限',color:'color-mix(in srgb,#009893 78%,var(--sherlock-text))'},
+  {id:'beyond',label:(strict?'≥ ':'> ')+ceiling+' km',hint:strict?'达到或超过上限':'高于上限',color:'color-mix(in srgb,#9262df 82%,var(--sherlock-text))'}
  ]:null
  const layers=depths&&[
   {id:'all',label:'全部',hint:'全部震源深度'},
@@ -970,7 +971,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const groupAt=layers&&depths.series.map((row,i)=>{
   const z=row.values[0]
   const part=!finite(z)||z<0?layers.at(-1):
-   bounded?(z<=ceiling?layers[1]:layers[2]):layers[z<70?1:z<300?2:3]
+   bounded?((strict?z<ceiling:z<=ceiling)?layers[1]:layers[2]):layers[z<70?1:z<300?2:3]
   part.indices.push(i)
   layers[0].indices.push(i)
   return part
@@ -2721,7 +2722,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
-    ...(depthMapAlone()?{band:depthBand,groupAt,...(bounded?{ceiling}:{})}:{}),
+    ...(depthMapAlone()?{band:depthBand,groupAt,...(bounded?{ceiling,strict}:{})}:{}),
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
      {...observation,subset:depthBand.indices,groupAt}:observation)
    })

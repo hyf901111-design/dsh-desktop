@@ -721,6 +721,19 @@ it.runIf(depthEvidence&&creationMenu)('offers one linked event map only for the 
   workbenchRequest:{originalRequest:request,dataMode:'source'},reading:panelComposition(panel,request)}
  expect(restoreWorkbenchHostContext(JSON.parse(JSON.stringify(saved))).reading).toMatchObject({
   depthFilter:true,depthCeiling:70,rows:['map'],first:'composed'})
+ const strict='做个可以每天查看的地震监测工作台。用 USGS 过去 24 小时全球 4.5 级及以上的真实记录，先把震中标在地图上，点击能看地点、发震时间、深度、震级和原始链接。保留最近 50 条，深度小于 70 公里的事件能单独看，每 15 分钟更新。'
+ const [map]=planningBindings(strict).views
+ expect(map.publicData.intervalMinutes).toBe(15)
+ expect(map.separate).toBeFalsy()
+ expect(direct(strict).tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const reading=panelComposition(map,strict)
+ expect(reading).toMatchObject({depthFilter:true,depthCeiling:70,depthExclusive:true,rows:['map']})
+ const roundTrip={...saved,sourceRequirement:strict,workbenchRequest:{originalRequest:strict,dataMode:'source'},reading}
+ expect(restoreWorkbenchHostContext(JSON.parse(JSON.stringify(roundTrip))).reading).toMatchObject(reading)
+ expect(planningBindings(strict.replace('每 15 分钟更新','只手动刷新')).views[0]?.publicData.intervalMinutes).toBe(0)
+ for(const more of ['仅手动刷新。','每小时更新一次。','再做一张表。','另外按国家分组。','日本周边。','半径 30 公里以内。'])
+  expect(direct(strict+more),more).toBeUndefined()
+ expect(planningBindings(strict+'另做两张图。').views[0]?.separate).toBe(true)
  for(const suffix of ['请统计国家排名。','再做独立明细表。','重点看日本。','超过 6 级时通知我。','再加一张图。'])
   expect(direct(request+suffix),suffix).toBeUndefined()
 })

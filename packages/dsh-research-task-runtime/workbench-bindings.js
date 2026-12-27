@@ -1017,7 +1017,7 @@ function planningOptions(raw,observed){
  }
  for(const search of views){
   const rules=conditionIntent(search.publicData,raw)
-  if(!rules)continue
+  if(!rules||search.id==='usgs-earthquakes'&&panelComposition(search,raw)?.depthCeiling)continue
   const compact=search.id==='world-bank-trend'&&
    !/(?:另[设做加放]|单独|独立|并排|分别|分开|再加|两两|差距|差值|单列|[两二三四2-4]张)/u.test(raw)
   const action=hourlyAdvice(raw,search,rules)
@@ -1030,7 +1030,7 @@ function planningOptions(raw,observed){
  }
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
-  if(reading?.depthCeiling)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动地图，省略 compose。内置海岸线、点选震中、时间轴、震级与深度详情和 USGS 事件链接。保留所有查询结果，能单独切换到深度 ≤ '+reading.depthCeiling+' km 和超出该深度的事件。边界值归入前者。'}
+  if(reading?.depthCeiling)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动地图，省略 compose。内置海岸线、点选震中、时间轴、震级与深度详情和 USGS 事件链接。保留所有查询结果，能单独切换到深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 和其余有效深度的事件。边界值归入'+(reading.depthExclusive?'后':'前')+'者。'}
   if(reading?.depthFilter)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的全球地图，省略 compose，直接提交。内置浅源、中源、深源切换、事件联动、USGS 详情和俯冲带深浅震说明。分界为 70 和 300 千米，仅按震源深度分组，不推断某事件距海沟的距离或成因。'}
   const primary=reading?.rows[0]
   if(primary?.startsWith('depth: ')){
@@ -1262,7 +1262,11 @@ export function continuePublicBindings(raw,reads,observed){
 // Ordinary content, source overrides, tabs and links cannot be folded.
 const interactiveSources=new Set(['github-repositories','npm-downloads','usgs-earthquakes','met-hourly'])
 const explicitCards=/(?:分开|分成|分别|各[做放给]|单独|独立|各自|左[边侧]|右[边侧]|分[栏页屏]).{0,10}(?:图|表|面板|卡|组件|视图|窗[格口])|(?:[两二三四五六七八九十2-9]\s*(?:张.{0,6}(?:卡|图|表)|个\s*(?:卡|图|表|组件|面板|视图)|块面板|幅图))|(?:分开|单独|独立)(?:看|放|展示|呈现)|\b(?:separate|distinct|individual)\s+(?:cards|panels|widgets)\b/iu
-const separateReadings=text=>typeof text==='string'&&text.split(/[。；，,;\n]/u).some(clause=>
+// “这一组事件能单独看” describes a map filter. Keep explicit
+// additional views and extra delivery clauses in the card count.
+const requestedCards=raw=>typeof raw==='string'&&/USGS/iu.test(raw)&&/地图|震中分布|地理分布/u.test(raw)?
+ raw.replace(/((?:千米|公里|km)\s*(?:以内|之内)?的(?:浅源)?(?:事件|地震)(?:能|可以))单独看(?=[,，。!！;；\s]|$)/giu,'$1筛选'):raw
+const separateReadings=text=>typeof text==='string'&&requestedCards(text).split(/[。；，,;\n]/u).some(clause=>
  explicitCards.test(clause)&&!/(?:不[要用想必]|无需|不需要|禁止|别再?|避免|不用再).{0,10}(?:分别|分[开成]|单独|独立|[两二三四五六七八九十2-9]\s*[张个块幅栏组])/u.test(clause))
 // Only different operations on a user-requested set of separate panels
 // can repeat a binding. Identical layouts, unsupported operations and
@@ -1849,18 +1853,19 @@ function eventMapScope(raw,view){
  // Preserve additional requests such as a city radius, a regional
  // breakdown, an alert or a custom map format.
  const residue=text
+  .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|真实记录|把震中标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
   .replace(/USGS|北京时间|UTC|全球|全世界|世界各地|地震目录|地震|震源深度|震中|震级|浅源|公里|千米|km|发生时间|发生时刻|时间|时刻|位置|经纬度|事件|来源|原始|链接|详情|地图|分布|深度/giu,'')
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
   .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[0-9.,。、;!?]/gu,'')
  if(residue)return
- return '按 USGS 发布的全球事件画可刷新地图。内置陆地轮廓和时间轴。保留最近 24 小时内请求的震级和条数范围，打开默认看全部，能单独查看深度 ≤ '+reading.depthCeiling+' km 的事件，点震中可核对震级、深度、发生时间和 USGS 事件链接。'
+ return '按 USGS 发布的全球事件画可刷新地图。内置陆地轮廓和时间轴。保留最近 24 小时内请求的震级和条数范围，打开默认看全部，能单独查看深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 的事件，点震中可核对震级、深度、发生时间和 USGS 事件链接。'
 }
 // A known observation query still needs a coverage decision and good
 // titles. Offer a small creation schema alongside the ordinary escape to
 // the catalogue. Never issue a query or infer results from this offer.
 export function initialObservationContext(request,tools,raw,views){
  if(views.length!==1||views[0].separate||!eligibleText(raw,true)||raw.length>360||
-    explicitCards.test(raw)||separateReadings(raw))return
+    explicitCards.test(requestedCards(raw))||separateReadings(raw))return
  const map=eventMapScope(raw,views[0])
  // A second comparison using the same repository fields is already a
  // linked view. Keep separate charts, extra statistics and legal advice

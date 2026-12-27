@@ -4256,28 +4256,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const manual=request.replace('每隔一刻钟','仅手动刷新，')
     expect(planningBindings(manual).views[0].publicData.intervalMinutes).toBe(0)
     const strict=request.replace('在 10 公里以内','小于 10 公里')
-    expect(panelComposition(planningBindings(strict).views[0],strict).rules.rows[0].op).toBe('lt')
-    await observation(request,'震源深度筛选',async({data,control,host,view})=>{
-      const within=[],beyond=[]
-      data.rows.forEach((row,i)=>{
-        const z=row[2]
-        if(Number.isFinite(z)&&z>=0)(z<=10?within:beyond).push(i)
+    expect(panelComposition(planningBindings(strict).views[0],strict)).toMatchObject({
+      rows:['map'],depthFilter:true,depthCeiling:10,depthExclusive:true})
+    const table=strict.replace('先从地图上看分布','只看原表')
+    expect(panelComposition(planningBindings(table).views[0],table).rules.rows[0].op).toBe('lt')
+    for(const current of [request,strict]){
+      const exclusive=current===strict
+      await observation(current,'震源深度筛选',async({data,control,host,view})=>{
+        const within=[],beyond=[]
+        expect(await control('earth-within').textContent()).toContain(exclusive?'< 10 km':'≤ 10 km')
+        expect(await control('earth-beyond').textContent()).toContain(exclusive?'≥ 10 km':'> 10 km')
+        data.rows.forEach((row,i)=>{
+          const z=row[2]
+          if(Number.isFinite(z)&&z>=0)((exclusive?z<10:z<=10)?within:beyond).push(i)
+        })
+        for(const [group,indices] of [['within',within],['beyond',beyond],['all',data.rows.map((_,i)=>i)]]){
+          const button=control('earth-'+group)
+          expect(await button.locator('b').textContent()).toBe(String(indices.length))
+          if(!indices.length){expect(await button.isDisabled()).toBe(true);continue}
+          await button.click()
+          const actual=await host.locator('.earth-signal').evaluateAll(arr=>arr.map(a=>Number(a.dataset.row)))
+          expect(actual).toEqual(indices)
+          expect(await host.locator('.earth-time i').count()).toBe(indices.length)
+          const selected=await view()
+          expect(selected.depthBand).toBe(group==='all'?undefined:group)
+          const index=data.rows.findIndex(row=>row[data.exploration.identity]===selected.s)
+          expect(indices).toContain(index)
+          expect(await host.locator('a[slot="source-link-inspect"]').getAttribute('href')).toBe(data.rowLinks[index])
+        }
       })
-      for(const [group,indices] of [['within',within],['beyond',beyond],['all',data.rows.map((_,i)=>i)]]){
-        const button=control('earth-'+group)
-        expect(await button.locator('b').textContent()).toBe(String(indices.length))
-        if(!indices.length){expect(await button.isDisabled()).toBe(true);continue}
-        await button.click()
-        const actual=await host.locator('.earth-signal').evaluateAll(arr=>arr.map(a=>Number(a.dataset.row)))
-        expect(actual).toEqual(indices)
-        expect(await host.locator('.earth-time i').count()).toBe(indices.length)
-        const selected=await view()
-        expect(selected.depthBand).toBe(group==='all'?undefined:group)
-        const index=data.rows.findIndex(row=>row[data.exploration.identity]===selected.s)
-        expect(indices).toContain(index)
-        expect(await host.locator('a[slot="source-link-inspect"]').getAttribute('href')).toBe(data.rowLinks[index])
-      }
-    })
+    }
   },65000)
 
   it('filters USGS epicentres by depth without losing event indices, the active article or keyboard order',async()=>{

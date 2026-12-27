@@ -362,7 +362,7 @@ function measurementReading(panel,request){
    !/(?:分[为成]?|分别|单独).{0,6}(?:卡片|组件|张卡|两块)/u.test(text)){
   rows=['map']
   const ceiling=mapDepthCeiling(intent)
-  if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value}
+  if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value,...(ceiling.exclusive?{depthExclusive:true}:{})}
   // Offer the standard depth classes only on an unbounded map.
   // Custom cut points and numeric conditions have their own honest scales.
   if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?震/u.test(intent)&&
@@ -440,6 +440,16 @@ function compositionPlan(panel,request,neighbors){
  const rules=conditionIntent(panel.publicData,request)
  if(rules){
   const kind=panel.publicData.profile
+  // A single, switchable focal-depth filter can be read directly on
+  // the requested map. Leave all other predicates in the rule editor.
+  if(kind==='usgs-earthquakes'&&rules.rows.length===1){
+   const rule=rules.rows[0]
+   if(rule.a?.[0]==='深度'&&rule.a[1]==='km'&&['lt','lte'].includes(rule.op)){
+    const mapped=measurementReading(panel,request)
+    if(mapped?.depthCeiling===rule.b&&mapped?.depthFilter&&
+       (mapped.depthExclusive===true)===(rule.op==='lt'))return mapped
+   }
+  }
   const authored=cleanComposition(panel.compose)
   const extra=authored?.flatMap(line=>line.split(' | ')).filter(word=>word!=='where')
   const context=['github-repositories','usgs-earthquakes'].includes(kind)&&

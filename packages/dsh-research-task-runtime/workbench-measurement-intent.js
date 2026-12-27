@@ -555,7 +555,10 @@ export function measurementOffer(raw,eligible,observed){
  // an explicit refresh preference still takes priority.
  const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&
   /地图|震中分布|地理分布/u.test(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
- const cadence=measurementInterval(eventMap?timingText+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
+ // "每天查看的工作台" describes revisiting a board, not a second
+ // polling frequency. Preserve independent explicit update schedules.
+ const mapTiming=eventMap?timingText.replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))/gu,'反复查看'):timingText
+ const cadence=measurementInterval(eventMap?mapTiming+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
  return offerPanel(result,cadence)
 }
 function offerPanel(result,cadence){

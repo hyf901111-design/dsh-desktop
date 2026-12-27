@@ -4,20 +4,22 @@
 export function mapDepthCeiling(raw){
  if(typeof raw!=='string'||raw.length>2000)return
  const text=raw.normalize('NFKC')
- if(!/地图|震中分布|地理分布/u.test(text)||!/(?:筛|过滤|切换|挑出)/u.test(text)||
+ if(!/地图|震中分布|地理分布/u.test(text)||!/(?:筛|过滤|切换|挑出|单独(?:查?看|显示))/u.test(text)||
     /(?:不想|不必|不要|不需要|不用|无需|不按|取消|去掉|(?<![区分辨])别).{0,10}(?:深度|筛|过滤|地图)|(?:分成|分为|分层|分组|或是|或者|也要|自定义|阈值|半径)/u.test(text))return
- const hits=[...text.matchAll(/(?:震源)?深度\s*(?:在|为)?\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km)\s*(?:及?以内|之内)/giu)]
+ // "以内" includes the boundary. Keep a strict operator explicit
+ // through save, reload and redraw, including a threshold at a real event.
+ const hits=[...text.matchAll(/(?:震源)?深度\s*(?:(?:在|为)?\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km)\s*(?:及?以内|之内)|(?:小于|低于|<)\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km))/giu)]
  if(hits.length!==1)return
- const value=Number(hits[0][1])
+ const value=Number(hits[0][1]??hits[0][2])
  const rest=text.replace(hits[0][0],'')
  if(!Number.isFinite(value)||value<=0||/(?:\d|[一二三四五六七八九十百])\s*(?:公里|千米|km)|以内|以外|之内|之外/iu.test(rest))return
- return {value,rest}
+ return {value,rest,...(hits[0][2]?{exclusive:true}:{})}
 }
 
 export function depthReading(reading){
  if(reading?.depthFilter!==true)return {}
  const limit=reading.depthCeiling
- return {depthFilter:true,...(Number.isFinite(limit)&&limit>0&&limit<1000&&Number(limit.toFixed(4))===limit?{depthCeiling:limit}:{})}
+ return {depthFilter:true,...(Number.isFinite(limit)&&limit>0&&limit<1000&&Number(limit.toFixed(4))===limit?{depthCeiling:limit,...(reading.depthExclusive===true?{depthExclusive:true}:{})}:{})}
 }
 
 // Parse only declared, contiguous depth intervals. Keep the numeric

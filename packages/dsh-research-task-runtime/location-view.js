@@ -315,7 +315,7 @@ export function drawLocations(slot,ctx,land,options) {
    heading.dataset.key='earth-guide'
    el(guide,'p','','在俯冲带，两块板块的接触面可以发生浅源地震。深源地震则发生在向下俯冲的板块内部。')
    el(guide,'p','','震级相同时，震源越深，地震波到震中地表的路程越长，震动通常越弱。')
-   el(guide,'p','hint',(options.ceiling?'按指定上限筛选，恰好 '+options.ceiling+' km 计入上限以内。':'按 USGS 深度分组，70 和 300 km 计入较深一组。')+'仅凭震中与深度无法判断单次地震与海沟的关系。')
+   el(guide,'p','hint',(options.ceiling?'按指定上限筛选，恰好 '+options.ceiling+(options.strict?' km 计入较深一组。':' km 计入上限以内。'):'按 USGS 深度分组，70 和 300 km 计入较深一组。')+'仅凭震中与深度无法判断单次地震与海沟的关系。')
    const href='https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth'
    const source=[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')===href)
    if(source){
