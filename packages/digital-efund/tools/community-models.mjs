@@ -155,7 +155,7 @@ export async function models(venue) {
           const m = offset + x * 4
           // The shared film pass tints deep shadows blue. Neutralise just the
           // metal roof and exposed edge, leaving the auditorium lighting intact.
-          if (world.cinema && theme === 'dark' && (closed ? cover[m] : base[m + 1])) {
+          if (world.cinema && theme === 'dark' && (closed ? cover[m] && rgba[i] <= rgba[i+2] : base[m + 1])) {
             const gray = .2126 * rgba[i] + .7152 * rgba[i + 1] + .0722 * rgba[i + 2]
             rgba[i] = rgba[i + 1] = rgba[i + 2] = gray
           }
