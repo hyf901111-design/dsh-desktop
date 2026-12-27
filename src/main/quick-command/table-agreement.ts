@@ -420,6 +420,46 @@ function repeatedAxis(full:NumericRequest,short:NumericRequest,names?:Names):Num
   return full
 }
 
+// A field-first batch may contain one homophone in the first record,
+// including 里 heard as the surname 李. Keep the entire competing name
+// until the live table can check it. No operand, axis or later row can
+// come from a different interpretation.
+function measureBatch(first:NumericRequest, second:NumericRequest, names?:Names):NumericRequest|undefined {
+  if(first.groupAxis!=='measure' || !first.locator || !/^(?:[这那]一?)?[行列]$/u.test(first.locator) ||
+     first.measureFrame || first.changes.length<2 || first.changes.length>6 || !second.changes.length)return
+  const a=first.changes[0]!, b=second.changes[0]!
+  const record=/^([里李])(\p{Script=Han}{2,16})的(\p{Script=Han}{2,16})$/u
+  const x=record.exec(a.target),y=record.exec(b.target)
+  if(!x||!y||x[3]!==y[3]||x[1]!=='里'&&y[1]!=='里'||
+     !isDeepStrictEqual(first,{...second,changes:[{...b,target:a.target},...second.changes.slice(1)]}))return
+  const field=x[3]!, left=x[1]!+x[2]!, right=y[1]!+y[2]!
+  if(x[2]!.startsWith('面')||y[2]!.startsWith('面')||
+     left.length!==right.length||Array.from(left).filter((c,i)=>c!==right[i]).length!==1||
+     !gridSound(left)||gridSound(left)!==gridSound(right)||recordKey(left)!==recordKey(right)||
+     first.changes.some(c=>c.op!=='set'||c.limit||c.possibleSuffix||!c.target.endsWith('的'+field)))return
+  if(!names)return first
+  const labels=[...names.records,...names.measures,names.category??''].filter(Boolean)
+  if(labels.length>512)return
+  const unique=(word:string,axis:string[])=>{
+    const sound=recordKey(word)
+    return sound && axis.includes(word) && labels.filter(s=>s===word||s.length===word.length&&recordKey(s)===sound).length===1
+  }
+  const row=names.records.find(s=>s===x[2]||s===y[2])
+  if(!row||!unique(row,names.records)||!unique(field,names.measures)||
+     first.changes.slice(1).some(c=>{
+       const other=c.target.split('的')[0]!
+       return row===other||!unique(other,names.records)
+     }))return
+  const head=field+first.locator
+  const sound=recordKey(left)
+  if(labels.some(label=>label===row+'的'+field||recordKey(label)===sound||
+     [left,right].some(spoken=>label.startsWith(spoken)||
+       label.length>row.length && (head+spoken).endsWith(label)||
+       label.length>field.length && (head+spoken).startsWith(label))))return
+  // Preserve 里 for the ordinary orientation, header, and name checks.
+  return x[1]==='里'&&x[2]===row?first:y[1]==='里'&&y[2]===row?second:undefined
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
   if((first.kind==='numbers'&&first.joinedMeasure)||(second.kind==='numbers'&&second.joinedMeasure)){
     if(first.kind!=='numbers'||second.kind!=='numbers')return
@@ -509,7 +549,7 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // the same edit. The sheet resolver checks both axes and longer labels.
   if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator)) {
     if (!isDeepStrictEqual(first,second)) return first.kind==='numbers'&&second.kind==='numbers'
-      ? repeatedAxis(first,second,names)??repeatedAxis(second,first,names) : undefined
+      ? repeatedAxis(first,second,names)??repeatedAxis(second,first,names)??measureBatch(first,second,names) : undefined
     return first.kind==='numbers'&&names ? intersectGroup(first,names) : first
   }
   if ([first,second].some(q => q.kind === 'numbers' && q.changes.length === 1 &&

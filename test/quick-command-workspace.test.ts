@@ -4919,6 +4919,38 @@ it.each([false,true])('uses a spoken field before the imperatives and repeated r
   }
 })
 
+it.each([false,true])('checks the entire table before accepting one same-tone reading in a named multi-cell change, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['站点','上车量','下车量'],['华园',27,18],['城南',34,43],['金桥',8,19]]
+  const one='麻烦把上车量这一'+axis+'里华园改成37，金桥改成29就行。'
+  const two=one.replace('华园','华源').replace('，','')
+  const other='把下车量'+axis+'里城南改为46，金桥改为27'
+  const alt=other.replace('里','李')
+  const f=spokenMatrix(rows,rotated)
+  await f.say(two,one)
+  await f.say(other,alt)
+  expect(await f.say('华园的上车量是多少')).toContain('37')
+  expect(await f.say('金桥的上车量是多少')).toContain('29')
+  expect(await f.say('城南的下车量是多少')).toContain('46')
+  expect(await f.say('金桥的下车量是多少')).toContain('27')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[one,two.replace('29','19')],[one,two.replace('金桥','城南')],
+    [one,two.replace('量','数')],[one,two.replace('里','李')],[one,two.replace('华源','花源')],
+    [one,two.replace('金桥','金侨')],[one,two.replace('这一','那一')],
+    [one,two.replace('改成','减少')],[one,two+'先别动'],[one,'只读一下'+two],[other,alt.replace('27','17')],
+    [one.replace(axis,rotated?'列':'行'),two.replace(axis,rotated?'列':'行')]] as const){
+    const g=spokenMatrix(rows,rotated), before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [extra,a,b] of [['华源',one,two],['华圆',one,two],['里华园',one,two],['李华源',one,two],
+      ['上车量这一'+axis+'里',one,two],['金侨',one,two],['李城南',other,alt],['里城南',other,alt]] as const){
+    const g=spokenMatrix([...rows,[extra,20,30]],rotated),before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),extra).toEqual(before)
+  }
+})
+
 it.each([false,true])('ends a complete set of spoken assignments at a polite close, rotated %s',async rotated=>{
   const f=spokenMatrix([['区间','上车量','下车量'],['科技园',41,67],['新城',42,68],['大学城',43,69]],rotated)
   const field='上车量这一'+(rotated?'行':'列')+'里'
