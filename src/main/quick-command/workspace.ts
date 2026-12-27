@@ -23,7 +23,7 @@ import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { deltaWitness, courtesyTitle, headerWitness, directSign, digitSequencePair, measureWitness, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
-import { addressedAssignment } from './office-speech'
+import { addressedAssignment, spokenSheetAmounts } from './office-speech'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -712,6 +712,9 @@ export class WorkspaceRunner {
       }
     }
     // A model cannot settle a conflict in dictated numbers.
+    if (mode==='spreadsheet' && !readOnly && request.local &&
+        !isDeepStrictEqual(spokenSheetAmounts(request.text), spokenSheetAmounts(request.local)))
+      throw Error('两次识别的数值、单位或操作不一致，原表未改。请重说要改的单元格和数值')
     if (mode==='presentation'&&!readOnly&&request.local&&disputedEditNumbers(request.text,request.local))return
     const condition=mode==='spreadsheet'&&!readOnly&&request.local&&conditionChoices(request.text,request.local)
     const fields=condition?'若只要求按数值条件给记录名称设置格式，从两份听写的候选中分别选一个完整字段原名，另返回 conditionFields={"metric":"数值字段","target":"分类字段"}。两份听写可能丢字或同音。无法确定则省略。候选为'+JSON.stringify(condition):''

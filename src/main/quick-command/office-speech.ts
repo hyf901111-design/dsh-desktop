@@ -1,4 +1,5 @@
 import { pinyin } from 'pinyin-pro'
+import { officeQuantity } from './office-numbers'
 
 // ASR punctuation lives outside document labels. Only a single scalar
 // operand can consume grouping commas. Never collapse an enumeration.
@@ -9,6 +10,25 @@ export function scalarGrouping(input: string) {
     (digits) => digits.replaceAll(',', ''),
   )
 }
+
+// A failed named-cell parse may reach the general planner. Compare the
+// operands *in speech order* before asking it to interpret any targets.
+// Numbers in labels, dates and cell coordinates aren't edit operands.
+export function spokenSheetAmounts(raw: string) {
+  const words = scalarGrouping(raw.normalize('NFKC').replace(/\s+/gu,'').replace(/−/gu,'-'))
+  const operand = /(改[为成到至]|设(?:置)?[为成到]|调(?:整)?[为成到至]|换[成为]|替换[成为]|写[入成上为]|填(?:写|入|上|成|为)?|输入|增加|加上?|减少|减[去掉]?)(?:[:,])?(百分之)?([负+-]?(?:\d+(?:\.\d+)?|[零〇一二三四五六七八九十两百千]+(?:点[零〇一二三四五六七八九]+)?))([十百千万亿]*)([%‰倍]?)/gu
+  return [...words.matchAll(operand)].map(match => {
+    const [,verb,percent,amount,scale,suffix] = match
+    const action = /^(?:加|增加)/u.test(verb!) ? 'add' : /^减/u.test(verb!) ? 'subtract' : 'set'
+    const input = amount!.replace(/〇/gu,'零').replace(/^\+/u,'')
+    const number = officeQuantity(input)
+    // Compare units explicitly. Never drop 亿, the percent sign, or
+    // an unparsed quantity, even when the leading digits agree.
+    const unit = scale! + (percent ? '%' : '') + suffix!
+    return { action, number, token: number === undefined ? input : String(number), unit }
+  })
+}
+
 // Keep the introduction attached to the row until the two transcripts
 // can be checked against the actual records in the active sheet.
 const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]|麻烦你?[一以]下|我想好了|啊对))[,。!]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u

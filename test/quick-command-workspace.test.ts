@@ -500,6 +500,35 @@ it('keeps spoken copy out of the address and blocks a page reference lost by eit
   expect(parseScope(intent,{binding,text:'把这一页标题改成封面和最后一页'})?.pages).toEqual([])
 })
 
+it.each([
+  ['麻烦你把件数列里钟楼改成220亿。','麻烦你把件数列表钟楼改成221'],
+  ['把件数列表钟楼改成三百二十一','把件数列里钟楼改成320亿'],
+  ['把件数列表钟楼改成22,000,000,000','把件数列里钟楼改成220亿。'],
+  ['在现有单元格 B3 里填入 28 亿','在现有单元格 B3 里填入28'],
+  ['把单元格B3改成负八点二','把单元格 B3 改成 8.2'],
+  ['把B3的值设置成百分之三十','把B3的值设置成三十'],
+  ['把 B3 里面的数换成 42.8','把 B3 里面的数换成 428'],
+  ['把 B3 的数字调到 52，B2 改为 31','把 B3 的数字调到 52，B2 改为 30'],
+  ['把 B3 的数字调到 52，B2 改为 31','把 B3 的数字调到 31，B2 改为 52'],
+  ['在单元格B3写入1,260','在单元格B3写入126'],
+  ['单元格 B3 填写 0.9%','单元格 B3 填写 0.9'],
+  ['单元格 B3 填 900','单元格 B3 填九十'],
+  ['单元格 B3 的值修改为 500','单元格 B3 的值修改为 ５．００'],
+  ['单元格B3的值改为66万','单元格B3的值改为66亿'],
+  ['把B3的值增加15','把B3的值减少15'],
+  ['把B3的值增加15','把B3的值改为15'],
+  ['把B3的值改为15','把B3的值改为'],
+])('stops disputed spoken amounts before a spreadsheet planner can pick one %s / %s',async(text,local)=>{
+  const f=fixture('spreadsheet')
+  const before=f.cells('A1:B3')
+  f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',sheetId,range:'B3',cells:[[22000000000]]}]})
+  await expect(f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.editor).not.toHaveBeenCalled()
+  expect(f.onChange).not.toHaveBeenCalled()
+  expect(f.cells('A1:B3')).toEqual(before)
+})
+
 it('requires explicit write permission for each adjacent numeric range',async()=>{
   const f=fixture('spreadsheet')
   const format={op:'format',sheetId,range:'C2:C3',format:{numberFormat:'0.0%'}}
