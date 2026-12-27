@@ -392,7 +392,7 @@ function compositionPlan(panel,request,neighbors){
      if(periods?.[0].year===String(growth.start)&&periods.at(-1).year===String(growth.end))
       return {rows:['growth'],first:'composed',metric:metrics.findIndex(m=>m.name==='归母净利率')}
     }
-    const levels=annualLevels(request)
+    const levels=annualLevels(request,true)
     if(levels&&filingTrends(metrics)&&panel.artifact.columns[0]==='公司'&&panel.artifact.columns[metrics[0].ledger.when]==='年报'){
      const metric=metrics.findIndex(m=>m.name===levels.names[0])
      return {rows:['trends'],first:'composed',...(metric?{metric}:{})}

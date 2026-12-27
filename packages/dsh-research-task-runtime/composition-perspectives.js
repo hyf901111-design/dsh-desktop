@@ -187,6 +187,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    return choices
   }
   suggest('ledger')
+  if(!authored&&available.includes('trends')&&included.length===1&&included[0]==='ledger')suggest('trends')
   if(inferred&&d.unit==='%'&&multi)suggest('pair')
   suggest('trace')
   suggest('pair')

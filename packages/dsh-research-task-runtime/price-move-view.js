@@ -79,8 +79,17 @@ export const priceMoveStyle=`
  display:flex;align-items:baseline;justify-content:flex-end;gap:3px 9px;flex-wrap:wrap;
  padding-inline-start:12px;border-inline-start:1px solid var(--rule);text-align:right
 }
+.move-change{display:inline-flex;align-items:baseline;gap:7px;white-space:nowrap}
+.move-amount{font-size:13px;font-weight:560}
+.move-change b{border-inline-start:1px solid var(--rule);padding-inline-start:7px}
 .move-formula b{font-size:16px;color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
-.move-formula .equation{width:100%;font-size:12px;text-wrap:balance}
+.move-formula .equation{width:100%;font-size:12px;text-wrap:balance;color:var(--muted)}
+@container prices (min-width:500px) and (max-width:739px){
+ .move-formula{column-gap:6px;row-gap:1px}
+ .move-change{gap:5px}
+ .move-change b{font-size:14px;padding-inline-start:5px}
+ .move-amount{font-size:12px}
+}
 /* On a narrow card the range belongs to the selected quote as much
    as the formula. Reflow its scale between the two endpoints. */
 .move-range{container:quote-range / inline-size;display:grid;font-size:12px;align-content:center}
@@ -135,11 +144,9 @@ export const priceMoveStyle=`
 }
 @container prices (max-width:499px){
  .move-detail{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 4px 2px}
- .move-formula{border:0;padding:0;justify-content:flex-start;gap:0 6px;text-align:left}
- .move-formula .hint{display:none}
- .move-formula .equation{width:auto;order:-1;margin-inline-start:-.45em}
- .move-formula .equation::after{content:' ='}
- .move-formula b{font-size:13px}
+ .move-formula{border:0;padding:0;justify-content:space-between;align-items:baseline;gap:1px 6px;text-align:left}
+ .move-formula b{font-size:14px}
+ .move-formula .hint{font-size:12px}
  .move-pager{margin-left:auto}
 }
 @container prices (max-width:595px){
@@ -218,10 +225,10 @@ export const priceMoveStyle=`
  .move-formula .equation{font-size:11px;word-spacing:-.08em}
 }
 @container prices (max-width:248px){
- .move-formula{border-top:1px solid var(--rule);padding-top:4px;justify-content:space-between}
- .move-formula .hint{display:block}
- .move-formula .equation{width:100%;order:0;margin:0;color:var(--muted)}
- .move-formula .equation::after{content:none}
+ .move-formula{border-top:1px solid var(--rule);padding-top:4px}
+ .move-amount{font-size:12px}
+ .move-change{gap:4px}
+ .move-change b{font-size:13px;padding-inline-start:4px}
 }
 `
 
@@ -283,6 +290,13 @@ export function drawPriceMove(slot,ui,view,set){
  const digits=n=>Math.min(10,Math.max(2,n?1-Math.floor(Math.log10(Math.abs(n))):2))
  const pct=n=>n===null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(digits(n))+'%'
  const price=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—'
+ // The change from the selected reference is not the provider's
+ // daily change. Keep both differences on the very same quote pair.
+ const amount=({x,y})=>{
+  const v=y-x,abs=Math.abs(v)
+  const value=abs>0&&abs<1e-8?abs.toPrecision(2):price(abs)
+  return (v<0?'−':v>0?'+':'')+value+unit
+ }
  const grid=el(host,'div','move-grid')
  grid.dataset.fitRows='6'
  const head=el(grid,'div','move-line move-heading')
@@ -326,7 +340,7 @@ export function drawPriceMove(slot,ui,view,set){
   }
   el(row,'b','move-pct',pct(value))
   named(row,name+'，'+data.rows[i][quote.time]+'，'+b.name+price(x)+unit+'，'+a.name+price(y)+unit+
-   '，'+(value===null?'不可比，不参与排名':'相对变化 '+pct(value)))
+   '，'+(value===null?'不可比，不参与排名':'变动 '+amount(item)+'，相对变化 '+pct(value)))
   row.addEventListener('keydown',event=>{
    const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
    if(!step||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
@@ -399,8 +413,10 @@ export function drawPriceMove(slot,ui,view,set){
  if(s.value===null){
   formula.textContent=s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'
  }else{
-  el(formula,'span','hint',a.name+'相对'+b.name)
-  el(formula,'b','',pct(s.value))
+  el(formula,'span','hint','较'+b.name)
+  const change=el(formula,'span','move-change')
+  el(change,'span','move-amount',amount(s))
+  el(change,'b','',pct(s.value))
   const [now,base]=[price(s.y),price(s.x)]
   const expression=now.length+base.length>13?'('+now+' ÷ '+base+' − 1) × 100%':'（'+now+' ÷ '+base+' − 1）× 100%'
   el(formula,'span','equation',expression)

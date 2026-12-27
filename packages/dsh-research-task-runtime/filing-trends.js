@@ -204,7 +204,19 @@ export function drawFilingTrends(area,ctx,first){
   }
   graph.addEventListener('pointermove',e=>at(e,preview))
   graph.addEventListener('pointerleave',()=>preview(person,current))
-  graph.addEventListener('click',e=>at(e,choose))
+  // Chromium rounds click coordinates down to whole CSS pixels.
+  // Close curves can be one pixel apart. Keep the release position
+  // only for that pointer's matching click, not a later activation.
+  let release
+  graph.addEventListener('pointerdown',()=>{release=undefined})
+  graph.addEventListener('pointerup',e=>{if(e.isPrimary&&e.button===0)release=e})
+  graph.addEventListener('click',e=>{
+   const p=release
+   release=undefined
+   const same=p&&e.detail>0&&e.pointerId===p.pointerId&&e.timeStamp-p.timeStamp<800&&
+    Math.abs(e.clientX-p.clientX)<1&&Math.abs(e.clientY-p.clientY)<1
+   at(same?p:e,choose)
+  })
   return (index,who)=>{
    active=index
    cursor.style.left=x(index)+'%'
@@ -238,6 +250,10 @@ export function drawFilingTrends(area,ctx,first){
  const rows=series.map((s,i)=>{
   const row=btn(table,'','',()=>choose(i,current),'filing-company-'+i)
   row.setAttribute('aria-pressed',String(i===person))
+  // The name is a larger target than a crowded point. Follow the
+  // pointer without committing a company or changing the active year.
+  row.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!e.buttons)preview(i,current)})
+  row.addEventListener('pointerleave',()=>preview(person,current))
   const name=el(row,'span','filing-label')
   mark(name,i)
   name.append(s.name)

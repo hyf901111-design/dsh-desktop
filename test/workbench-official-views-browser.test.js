@@ -153,6 +153,79 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },50000)
 
+  const reviewPages=process.env.EWORK_VERIFY_REVIEW_PAGES
+  it.runIf(reviewPages)('shows the selected absolute price change beside its percentage for all live quote bases',async()=>{
+    const {cards,plan}=JSON.parse(readFileSync(reviewPages,'utf8'))
+    expect(plan.dataMode).not.toBe('simulated')
+    expect(plan.panels[0].publicData.profile).toBe('equity-prices')
+    const artifact=cards[0].output
+    const {data}=readTemplateModel(artifact)
+    expect(data.sources.some(s=>['gu.qq.com','qt.gtimg.cn'].includes(new URL(s.url).hostname))).toBe(true)
+    await verify({data,output:JSON.stringify(artifact)},async(f,_d,_w,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const number=s=>Number(s.replace(/,/gu,'').replace('−','-'))
+      const button=key=>host.locator('[data-key="'+key+'"]')
+      for(const col of [3,4,5,6]){
+        await button('move-base-'+col).click()
+        for(const [i,row] of data.rows.entries()){
+          await button('move-'+i).click()
+          const result=host.locator('.move-formula')
+          expect(await result.locator('.move-amount').count()).toBe(1)
+          const difference=await result.locator('.move-amount').innerText()
+          expect(difference).toContain('元')
+          expect(number(difference.replace('元',''))).toBeCloseTo(row[2]-row[col],5)
+          expect(number((await result.locator('b').innerText()).replace('%',''))).toBeCloseTo((row[2]/row[col]-1)*100,2)
+          expect(await result.locator('.equation').textContent()).toContain('÷')
+          expect(await result.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+          expect(await host.locator('.move-name').innerText()).toContain(row[7].slice(-8))
+        }
+      }
+      for(const width of [252,308,471,532,590,882]){
+        await page.setViewportSize({width,height:510})
+        expect(await host.locator('.move-formula').evaluate(el=>{
+          const blocks=[el.querySelector('.move-amount'),el.querySelector('b'),el.querySelector('.equation')]
+          const [a,p,t]=blocks.map(b=>b.getBoundingClientRect())
+          return blocks.every(b=>b.scrollWidth<=b.clientWidth+1)&&a.bottom<=t.top+1&&p.bottom<=t.top+1&&a.right<=p.left+1
+        })).toBe(true)
+      }
+    })
+  },45000)
+
+  it.runIf(reviewPages)('opens a paired annual review before the audit table and preserves a saved table preference',async()=>{
+    const {cards,plan,prompt}=JSON.parse(readFileSync(reviewPages,'utf8'))
+    expect(plan.dataMode).not.toBe('simulated')
+    const {panels}=plan,history=panels[1]
+    expect(history.publicData).toBeUndefined()
+    const data=history.artifact
+    expect(data.sources.some(s=>new URL(s.url).hostname==='tushare.pro')).toBe(true)
+    const show=q=>panelComposition(history,q,panels)
+    const planView=show(prompt)
+    expect(planView).toMatchObject({rows:['trends'],first:'composed'})
+    for(const constraint of ['先看原表','只要明细','比较两家公司差距','按年计算同比变化率','分开画两张图']){
+      expect(show(prompt+constraint+'。')?.rows).not.toEqual(['trends'])
+    }
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const fresh=composeOutput(acceptArtifactOutput(JSON.stringify(data)),planView)
+    const prior=JSON.stringify(cards[1].output)
+    for(const output of [fresh,prior]){
+      await verify({data,output},async f=>{
+        const host=f.locator('[data-reading-composition]')
+        if(output===prior){
+          expect(await host.locator('[data-key="original"]').getAttribute('aria-pressed')).toBe('true')
+          await host.locator('[data-key="angle-trends"]').click()
+        }
+        expect(await host.locator('.filing-ticks span[aria-current=true]').allTextContents()).toEqual([data.rows.at(-1)[1],data.rows.at(-1)[1]])
+        await host.locator('.ledger-audit summary').click()
+        const audit=await host.locator('.ledger-audit').innerText()
+        const income=data.columns.indexOf('归母净利润（元）')
+        for(const row of data.rows.filter(r=>r[1]===data.rows.at(-1)[1])){
+          expect(audit).toContain(row[0])
+          expect(audit.replace(/,/gu,'')).toContain(String(row[income]))
+        }
+      })
+    }
+  },40000)
+
   it.runIf(process.env.EWORK_VERIFY_DAY_RANGE)('binds an actual daily range receipt without hand-copied prices',async()=>{
     const {request,events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DAY_RANGE,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

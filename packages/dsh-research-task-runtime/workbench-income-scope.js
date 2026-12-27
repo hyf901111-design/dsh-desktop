@@ -5,10 +5,18 @@ import {revenueGrowthStudy} from './annual-growth-scope.js'
 
 // The levels and rates share reporting dates, not a unit. A question
 // about how both evolved is distinct from a request for growth rates.
-export function annualLevels(raw){
+export function annualLevels(raw,review=false){
  if(typeof raw!=='string'||/不看|排除|不比较|不要(?:再)?(?:看|比较)|同比|环比|增速|增幅|复合|增长|变化率|增长率|变化量|变化额|变化幅度|变化百分比|分别画|只要原表/u.test(raw))return
  const pattern=/(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?:的)?(?:逐年|历年|年度)?(?:怎么|如何|有何|有哪些)?(?:变化|变动)(?:情况)?(?=$|[，。！？,;；!?、\s]|并|再)/gu
- const found=[...raw.normalize('NFKC').replace(/[ \t]/gu,'').matchAll(pattern)]
+ const plain=raw.normalize('NFKC').replace(/[ \t]/gu,'')
+ const found=[...plain.matchAll(pattern)]
+ // Presentation only. An explicit multi-year review may ask for
+ // both measures and retain the original statements for drill-down.
+ // Do not use this shortcut to authorize a retrieval or a new metric.
+ if(!found.length&&review&&/(?:复盘|回顾|回看|历年|逐年|各年)/u.test(plain)&&
+    !/不要|不用(?:再)?(?:看|画)|不需要(?:看|图)|仅列|分开|单独|分别画|对照|差距|差额|差多少|分化|高低|相差|[最谁哪]|排名|排序|先核对|不要图|只做|(?:原表|明细)(?:优先|为主)/u.test(plain)){
+  found.push(...plain.matchAll(/(?:回看|复盘|回顾|观察|关注|查看|看看?|展示|列出)(?:各年|历年|逐年)?(?:的)?(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?=$|[。!?,;\s]|并|再)/gu))
+ }
  if(found.length!==1)return
  const names=found[0].slice(1,3).map(s=>s.startsWith('归母')?'归母净利率':'营业收入')
  if(names[0]!==names[1])return {names,phrase:found[0][0]}
