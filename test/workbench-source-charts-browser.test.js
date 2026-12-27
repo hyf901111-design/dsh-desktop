@@ -64,6 +64,10 @@ it.runIf(matrixSeries&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps whole observ
   await withPlot(matrixSeries,'line',async({page,f,fit,data})=>{
     const map=f.locator('.comparison-map')
     const table=map.locator('[role=grid]')
+    await page.locator('iframe').evaluate(el=>el.contentWindow.postMessage({
+      type:'sherlock-workbench-selection',selected:true
+    },'*'))
+    await f.locator('html[data-workbench-selected="true"]').waitFor({state:'attached',timeout:3000})
     await f.locator('.comparison-switch button').last().click()
     const geometry=()=>map.evaluate(el=>{
       const tab=el.querySelector('table')
@@ -78,6 +82,10 @@ it.runIf(matrixSeries&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps whole observ
       })
       return {
         partial:straddles(head.bottom)||straddles(bottom),
+        // A stale template padding can land the first row 12px under a
+        // shorter sticky heading even when the viewport exactly fits.
+        snap:Math.abs(parseFloat(getComputedStyle(el).scrollPaddingTop)-head.height)<.51&&
+          parseFloat(getComputedStyle(el).scrollPaddingBottom)===0,
         index:cell.parentNode.sectionRowIndex,
         visible:active.top>=head.bottom-.5&&active.bottom<=bottom+.5&&active.left>=head.right-.5,
         separated:getComputedStyle(tab.tBodies[0].rows[0].cells[1]).boxShadow!=='none',
@@ -87,6 +95,12 @@ it.runIf(matrixSeries&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps whole observ
     for(const width of [832,320,480]){
       await page.setViewportSize({width,height:850})
       await fit()
+      await expect.poll(geometry).toMatchObject({visible:true,snap:true,partial:false})
+      await table.press('Home')
+      await map.hover()
+      await page.mouse.wheel(0,81)
+      await expect.poll(()=>map.evaluate(el=>el.scrollTop)).toBeGreaterThan(20)
+      await expect.poll(geometry).toMatchObject({partial:false})
       const last=data.labels.length-1
       for(const [key,index] of [['End',last],['Home',0],['ArrowDown',1],['End',last],['ArrowUp',last-1]]){
         await table.press(key)

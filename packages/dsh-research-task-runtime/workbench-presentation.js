@@ -368,7 +368,9 @@ body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:no
    thin inset rules that leave the scale, cell widths and row stride intact. */
 body[data-chart-template] .comparison-map{
  --map-line:color-mix(in srgb,var(--sherlock-border) 74%,transparent);
- scroll-padding-block:var(--map-head,26px) 0;scroll-snap-type:y proximity
+ /* The source template sets an unlayered scroll-padding shorthand.
+    Its 38px estimate can snap a partial row under the measured header. */
+ scroll-padding-block:var(--map-head,26px) 0!important;scroll-snap-type:y proximity
 }
 body[data-chart-template] .comparison-map tbody tr{scroll-snap-align:start}
 body[data-chart-template] .comparison-map td{
