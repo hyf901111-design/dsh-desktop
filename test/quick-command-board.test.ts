@@ -480,6 +480,11 @@ it('keeps the entire board address and value after a spoken attention cue',async
 it('separates an immediate spoken instruction from a board title and keeps explicit literals intact',async()=>{
   const prefix='门店客流那张卡，标题改成'
   for(const [title,first,second] of [
+    ['酒店概览','酒店概览嘛！','酒店概览嘛'],
+    ['出行地图','出行地图，嘛','出行地图'],
+    ['今天干嘛','今天干嘛','今天干嘛'],
+    ['概览嘛','「概览嘛」','「概览嘛」'],
+    ['月度营收','“月度营收”嘛','“月度营收”嘛'],
     ['门店留存','门店留存呗，现在就改。','门店留存呗现在就改'],
     ['本期趋势','本期趋势吧，马上换！','本期趋势吧马上换'],
     ['复购进展','复购进展呗，立刻就做','复购进展'],
@@ -2784,6 +2789,21 @@ it('carries one measured selection into a conversational follow-up and expires i
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
 })
 
+it('checks a proposed size for an explicitly named card without changing it or guessing between names',async()=>{
+  const {board,run}=setup()
+  const h=randomInt(188,246)
+  const q='哎，把名叫本周汇总的卡片高度改成'+h+'行不行？'
+  const peer='哎把名叫本周汇总的卡片高度改成'+h+'行不行'
+  expect(await run(q,peer)).toContain('本周汇总的高度设为 '+h+' 像素')
+  expect(await run(q,peer)).toContain('尚未修改')
+  for(const other of [peer.replace('本周','上周'),peer.replace('行不行',''),peer.replace(String(h),String(h+1))])
+    await expect(run(q,other)).rejects.toThrow()
+  for(const collision of ['本周汇总','名叫本周汇总','本周汇总的卡片','名叫本周汇总的卡片']){
+    board.state.artifacts[1]!.title=collision
+    await expect(run(q,peer)).rejects.toThrow()
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
 it('previews size questions through the actual constraint checks and applies only an imperative', async () => {
   const { board, run } = setup()
   const q = '我想调左下这张卡片的高度到220，行不行？'
