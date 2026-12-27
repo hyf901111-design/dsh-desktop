@@ -8,6 +8,7 @@ export function neighbourhood(
 ): {
   scene: Scene
   bulletin: Group
+  fountain: ReturnType<typeof import('../src/fountain').plazaFountain>
   buildings: Record<Venue, { lot: Group; model: Group; height: number; coverage: { value: number } }>
   dispose(): void
   night: boolean

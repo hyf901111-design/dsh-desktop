@@ -3,7 +3,10 @@ import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap, walkingLanes, laneSamples } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
-import { boardCamera, boardFlight } from '../packages/digital-efund/src/town-camera'
+import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
+import { plazaFountain, jet } from '../packages/digital-efund/src/fountain'
+import { pool } from '../packages/digital-efund/src/fountain-stone'
+import { spout } from '../packages/digital-efund/src/fountain-mascot'
 import { district } from '../packages/digital-efund/tools/community-scene.mjs'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
@@ -544,7 +547,7 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     let previous = path(0)
     for (let i = 0; i <= 120; i++) {
       const f = path(i / 120)
-      const cam = boardCamera(f, w, h)
+      const cam = streetCamera(f, w, h)
       const at = new T.Vector3(x, .19 + height / 2, z).project(cam)
       expect(at.x * w / 2).toBeCloseTo(f.left, 6)
       expect(-at.y * h / 2).toBeCloseTo(f.top, 6)
@@ -557,6 +560,41 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     }
     expect(path(.001).scaleX - path(0).scaleX).toBeLessThan(.00001)
     expect(path(1).scaleX - path(.999).scaleX).toBeLessThan(.00001)
+  }
+})
+
+it('keeps the mascot and shell basin in frame and the water anchored while orbiting the fountain', () => {
+  const { group, step } = plazaFountain(true)
+  const { x, z, turn } = plan.fountain
+  group.updateMatrixWorld()
+  expect(group.position.toArray()).toEqual([x, 0, z])
+  expect(group.rotation.y).toBe(turn)
+  expect(jet(0)).toEqual(spout)
+  const end = jet(1)
+  expect(end.y).toBeCloseTo(pool.y, 6)
+  expect((end.x / pool.x) ** 2 + ((end.z - pool.z) / pool.depth) ** 2).toBeLessThan(0.7)
+  const spray = group.children.find(part => part.isInstancedMesh)
+  const still = Array.from(spray.instanceMatrix.array)
+  step(.42)
+  expect(Array.from(spray.instanceMatrix.array)).not.toEqual(still)
+  const stone = group.children.find(part => part.castShadow)
+  const vertices = stone.geometry.getAttribute('position')
+  const point = new T.Vector3()
+  for (const [w, h] of [[340, 720], [950, 790], [1620, 640]]) {
+    const view = { w, h, unit: 12, dx: -78, dy: 123 }
+    expect(fountainFlight(0, view)).toMatchObject({ mapX: view.dx, mapY: view.dy, zoom: 1, street: 0 })
+    for (const angle of [-.64, 0, .86]) {
+      const shot = fountainFlight(1, view, angle)
+      const camera = streetCamera(shot, w, h)
+      const projection = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).multiply(stone.matrixWorld)
+      let extent = 0
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(projection)
+        extent = Math.max(extent, Math.abs(point.x), Math.abs(point.y))
+      }
+      expect(extent).toBeLessThan(.97)
+      expect(extent).toBeGreaterThan(.54)
+    }
   }
 })
 

@@ -97,7 +97,7 @@ async function start() {
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
-  home.attachPark(renderer.gl, surfaces, park.board)
+  home.attachPark(renderer.gl, surfaces, park.street)
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -281,7 +281,7 @@ async function start() {
     bufferHeight = h
     renderer.resize(w, h)
     tour.resize(w, h)
-    home.refreshBoard()
+    home.refreshStreet()
   }
   const resume = () => {
     if (document.hidden) {
@@ -404,6 +404,7 @@ async function start() {
     status.hidden = true
     if (!canvas.dataset.ready) {
       canvas.dataset.ready = 'true'
+      if (home.visible) home.refreshStreet()
       if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
     }
     if (view.moving) request()

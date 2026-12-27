@@ -235,6 +235,17 @@ function noticeReader(dialog: HTMLDialogElement, display: ReturnType<typeof town
   }
 }
 
+export function townCloseButton() {
+  const closeButton = document.createElement('button')
+  closeButton.type = 'button'
+  closeButton.className = 'town-close'
+  closeButton.title = '返回小镇'
+  closeButton.setAttribute('aria-label', '返回小镇')
+  closeButton.innerHTML =
+    '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
+  return closeButton
+}
+
 // The approach uses the map's current transform, including a partially panned
 // or zoomed view. Keep its normal scale untouched to reverse the move exactly.
 export function createTownBoard(
@@ -266,13 +277,7 @@ export function createTownBoard(
   dialog.setAttribute('aria-label', '小镇公告栏')
   dialog.innerHTML = frame
   const fixture = dialog.querySelector<HTMLElement>('.town-fixture')!
-  const closeButton = document.createElement('button')
-  closeButton.type = 'button'
-  closeButton.className = 'town-close'
-  closeButton.title = '返回小镇'
-  closeButton.setAttribute('aria-label', '返回小镇')
-  closeButton.innerHTML =
-    '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
+  const closeButton = townCloseButton()
   dialog.append(closeButton)
   document.body.append(dialog)
   const display = townDisplay(button, dialog, reduced, signal)
