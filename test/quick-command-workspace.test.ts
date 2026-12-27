@@ -7772,3 +7772,32 @@ it.each([false,true])('keeps the full column command after an urgent preface, ro
   }
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('accepts an elided recent table change or an explicit last cell only for a single live write',async()=>{
+  const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const make=()=>spokenMatrix([['网点','销量'],['北辰',17],['金山',24]])
+  const set='把金山的销量改成'+randomInt(64,92)
+  const table='哎，表格上刚才改那一下帮我撤了吧'
+  const cell='哎，我刚调的那格帮我撤回去吧'
+  for(const sentence of [table,cell,'表里刚刚改这一处给我撤掉','我刚才改的那一格麻烦你撤销一下']){
+    const f=make()
+    expect(workAdmission(sentence,'spreadsheet'),sentence).toBe(true)
+    expect(sheetUndoKind(sentence)).toBe('singleCell')
+    await f.say(set)
+    expect(await f.say(sentence+'。',sentence.replace('哎，','').replace('一','1'))).toContain('已撤销')
+    expect(await f.say('金山的销量是多少')).toContain('24')
+    await expect(f.say(sentence)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [request,peer] of [[cell,table],[cell,cell.replace('调','改')],[cell,cell.replace('调的那格','掉的那个')],
+      [cell,cell+'吗？'],[table,table.replace('哎，','2')],[table,table.replace('一下','两下')],
+      [table,'别'+table],[cell,'我只是说'+cell],[cell,cell+'再清空它'],[table,'上一张'+table.slice(2)],
+      [cell,''],[cell,'batch']] as const){
+    const f=make()
+    await f.say(peer==='batch'?'把金山的销量改成81，北辰的销量改成78':set)
+    const before=f.snapshot()
+    await f.say(request,peer==='batch'?request:peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
