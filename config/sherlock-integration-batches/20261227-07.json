@@ -279,6 +279,60 @@
           "场景接话依赖已部署的同场回应接口。旧网关只保留自己的场景发言，不降级到聊天。已注册的原会话历史保留，不自动重发中断的场景推理。"
         ],
         "generatedAt": "2026-12-27T00:43:27.268Z"
+      },
+      "merged": {
+        "mergeCommit": "68e127b78277791226cd4353b2499d2e3275bd1e",
+        "verificationCommit": "68e127b78277791226cd4353b2499d2e3275bd1e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "68e127b78277791226cd4353b2499d2e3275bd1e",
+            "completedAt": "2026-12-27T00:47:10.301Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test test/digital-office-camera.test.js test/digital-office-library.test.ts test/digital-office-library-ipc.test.js test/digital-office-routing.test.js test/digital-office-voice.test.js test/digital-office-chat-history.test.ts test/digital-office-venue-history.test.ts test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/digital-office-venue-seating.test.ts",
+            "verifiedCommit": "68e127b78277791226cd4353b2499d2e3275bd1e",
+            "completedAt": "2026-12-27T00:47:10.301Z",
+            "timeoutMs": 190000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-replies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-replies.mjs",
+            "verifiedCommit": "68e127b78277791226cd4353b2499d2e3275bd1e",
+            "completedAt": "2026-12-27T00:47:10.301Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "recordedAt": "2026-12-27T00:47:10.301Z"
       }
     }
   ],
