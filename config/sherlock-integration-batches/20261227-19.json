@@ -321,6 +321,49 @@
           "仅用于本地集成预览，不递增版本或发布桌面更新。"
         ],
         "generatedAt": "2026-12-27T16:23:39.960Z"
+      },
+      "merged": {
+        "mergeCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
+        "verificationCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
+            "completedAt": "2026-12-27T16:24:13.369Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-dining.test.js",
+              "test/digital-office-talks.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
+            "verifiedCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
+            "completedAt": "2026-12-27T16:24:13.369Z",
+            "timeoutMs": 100000
+          }
+        ],
+        "recordedAt": "2026-12-27T16:24:13.369Z"
       }
     }
   ],
