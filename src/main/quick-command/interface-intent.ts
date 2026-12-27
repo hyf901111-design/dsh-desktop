@@ -1,4 +1,4 @@
-import { cancelsChoice } from './choice-revision'
+import { cancelsChoice,directedReselection } from './choice-revision'
 import { beforeReadback, listNoun, sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
@@ -431,7 +431,7 @@ function observesShell(text:string){
 // The separate replacement path checks two complete readings first.
 export function rejectedSelection(text:string){
   const compact=text.replace(/[\s，,。]/gu,'')
-  if(cancelsChoice(compact))return true
+  if(cancelsChoice(compact)||directedReselection(compact.toLowerCase()))return true
   if(/^(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)(?:的?(?:[这那]个)?(?:页签|标签页?|分类|选项卡?|按钮)|[这那]一栏)?(?:哎|诶|爱|啊|嗯)?我?(?:说[错反岔差]了|口误)/iu.test(compact))return true
   return /(?:不|没)(?:想|再|会|有)?(?:去|再)?(?:选[中择回]?|点[击开按]?|切换?[到去回]|换[到回])(?:一下|下)?(?:这[个项]|那[个项])?(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)/iu.test(text.replace(/[\s，,]/gu,''))
 }

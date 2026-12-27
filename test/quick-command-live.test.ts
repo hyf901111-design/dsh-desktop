@@ -1716,6 +1716,9 @@ function replacementSession(mode:string){
 }
 
 it.each([
+  ['scheduled','status.paused','status.completed','状态不选已暂停现在改选已完成','状态不选已暂停，现在改选已完成。','已完成'],
+  ['integrations','category.plugins','category.skills','分类上我不想选插件了现在给我切回技能','分类上我不想选插件了，现在给我切回技能。','技能'],
+  ['knowledge','library.files','library.memory','不选文件资料现在给我点一下经验记忆那个标签','不选文件资料，现在给我点一下经验记忆那个标签。','经验记忆'],
   ['scheduled','status.paused','status.completed','取消已暂停直接选已完成','取消，已暂停，直接选已完成。','已完成'],
   ['integrations','category.plugins','category.skills','取消选中插件改选技能','取消选中插件，改选技能。','技能'],
   ['knowledge','library.files','library.memory','先取消文件资料这一栏还是选择经验记忆','先取消文件资料这一栏，还是选择经验记忆！','经验记忆'],
@@ -1730,7 +1733,7 @@ it.each([
     expect(action.mock.calls[0]![0]).toMatchObject({text,local:text,binding})
     action.mockClear()
     for(const other of ['',words.slice(0,-label.length),words.replace(label,'应用'),words+'吗',words+'取消',
-      words+'再点插件',words.replace('取消','取消选择'),words+'别改了']){
+      words+'再点插件',words.startsWith('取消')?words.replace('取消','取消选择'):'刚才'+words,words+'别改了']){
       await speak(words,other)
       if(other)await speak(other,words)
     }
@@ -1742,6 +1745,20 @@ it.each([
     expect(action).not.toHaveBeenCalled()
     expect(port.run).not.toHaveBeenCalled()
     expect(desk).not.toHaveBeenCalled()
+  }finally{controller.dispose()}
+})
+
+it.each([
+  ['scheduled','status.paused','status.completed','状态先别选已暂停了现在改选已完成'],
+  ['integrations','category.plugins','category.skills','分类先点插件呃我说错了换成技能就好']
+] as const)('does not stream an explicit withdrawal on %s as a fallback when local review is unavailable',async(mode,from,to,words)=>{
+  const {controller,port,action,show,speak,desk}=replacementSession(mode)
+  try{
+    show([{name:from,area:'center'},{name:to,area:'center'}])
+    const send=vi.fn()
+    await speak(words,words,send)
+    expect(send).not.toHaveBeenCalled()
+    for(const run of [action,port.run,desk])expect(run).not.toHaveBeenCalled()
   }finally{controller.dispose()}
 })
 
