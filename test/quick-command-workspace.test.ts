@@ -7842,6 +7842,55 @@ it('accepts an elided recent table change or an explicit last cell only for a si
   }
 })
 
+it.each([false,true])('binds a two-clause spoken rename to its literal name and the live axis, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const cells=[['站点','到站量','发车量'],['松园',27,53],['白桥',32,74]]
+  for(const words of [
+    '请把这张表里到站量这'+axis+'改个名字，就叫夜间到站量。',
+    '帮我将到站量那一'+axis+'换个'+axis+'名，叫夜间到站量吧。',
+    '关于这张表，到站量这一'+axis+'我想改个名，就叫夜间到站量。',
+    '我看着表，把到站量那'+axis+'的名称直接换成夜间到站量。',
+  ]){
+    const local=words.replace(/[，。]/gu,'')
+    const f=spokenMatrix(cells,rotated)
+    const before=f.snapshot()
+    for(const peer of [local.replace('夜间','早间'),local.replace('到站','发车'),local.replace(axis,rotated?'列':'行'),
+       local+'吗',local+'算了别改','你刚才说'+local]){
+      await expect(f.say(words,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text:words,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(words,local)
+    expect(await f.say('松园的夜间到站量是多少')).toContain('27')
+    expect(await f.say('白桥的发车量是多少')).toContain('74')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it('keeps proposals, conflicting labels and unqualified column changes out of the two-clause rename',async()=>{
+  const plain='把本月这列改个名称，就叫本月实收'
+  const cells=[['负责人','本月','上月'],['北港',19,23],['青云',46,71]]
+  for(const text of [
+    '我想把本月这列改个名字', '本月这列我想改个名字就叫本月实收','把本月这列改成本月实收',
+    '你觉得'+plain+'怎么样','上周有人说'+plain,plain+'是不是好些',plain+'吗？',plain+'以后再说',
+    '关于表格，本月这栏改个名字就叫本月实收','把本月这一列改个行名叫本月实收',
+    '帮我看看这表，'+plain,'只读一下，'+plain,plain+'再把上月改成上月实收',
+  ]){
+    const f=spokenMatrix(cells)
+    const before=f.snapshot()
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const extra of ['本月这列','本月这列改个名称','本月实收','本越']){
+    const f=spokenMatrix([['负责人','本月',extra],...cells.slice(1)])
+    const before=f.snapshot()
+    await expect(f.say(plain),extra).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
 it('keeps the self preface or explicit new name instruction through both readings and sheet resolution',async()=>{
   const rows=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
   for (const phrase of [

@@ -131,12 +131,31 @@ export function axisChange(text: string) {
   return text.length <= 132 && /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签)))?[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改名|重命名|更名|改[成为]|换成|替换成)/u.test(text.replace(/ /gu,''))
 }
 export const namingAxis = /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签))[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改|换|替换|重命名|更名)|(?:直接)?(?:改名|重命名|更名))/u
+// “把应收这列换个名字，就叫…” separates the action and the
+// literal replacement. A classifier on its own could mean formatting
+// or replacing a column's data. Require both a naming noun and a
+// second verb, and retain the full surrounding words for agreement.
+const separateName=/[这那](?:一|1)?[行列栏],?(?:我想|请你?|帮我|麻烦你?)?(?:改|换)(?:一?个|一下)(?:名字?|名称|[行列]名)/u
+function twoPartHeader(words:string) {
+  const topic=/^关于(?:这张?|这个|当前)?表格?,?/u.exec(words)?.[0]
+  const lead=topic??/^(?:请你?|帮我|替我|麻烦你?|帮忙|赶紧){0,2}[把将](?:(?:这张?|这个|当前)?表格?[里中]的?)?/u.exec(words)?.[0]
+  if(!lead)return
+  const body=words.slice(lead.length)
+  const hit=/^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]),?(我想|请你?|帮我|麻烦你?)?(?:改|换)(?:一?个|一下)(名字?|名称|[行列]名)),?(就?叫(?:做)?)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(body)
+  if(!hit)return
+  const [,old,qualifier,axis,appeal,role,verb,value,ending='']=hit
+  const row=axis==='行'
+  if(topic&&!appeal||appeal==='我想'&&!verb!.startsWith('就')||
+    row&&role==='列名'||!row&&role==='行名')return
+  if(/^(?:表格?[里中]|把|将|请|麻烦|帮忙)|再把|另外|改动|暂缓|等等|就叫|重命名|请问|可不可以|对吧|好不好|合不合适|还是|打算|之后|过会|提议|考虑/u.test(old!+value!))return
+  return axisTitle(words,old!,value!,row,lead.replace(/,/gu,''),qualifier!.replace(/,/gu,''),ending)
+}
 export const attemptedHeader = (text: string) => {
   const words = text.replace(/\s+/gu, '')
   // Near-homophones can flag a failed dictation, never authorize a
   // rename. In particular a new label has no on-sheet spelling to check.
   return /(?:[行列][明铭民鸣]|[这那](?:一|1)?个[列猎]头|的列头).{0,36}(?:改(?:叫|名|成|为)|更名|重命名|换(?:成|为|个名字)|替换)/u.test(words) ||
-    headerLead.test(words) || namingAxis.test(words) ||
+    headerLead.test(words) || namingAxis.test(words) || separateName.test(words) ||
     /(?:表头|行名|列名|行标签|列标签).{0,32}(?:改叫|改名|换(?:一?个)?(?:名字|名称)|改成|改为|换成)/u.test(words) ||
     /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
     /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
@@ -146,7 +165,7 @@ export const attemptedHeader = (text: string) => {
 // request in the agreement, including the bound on each side of the name.
 export function namedAxis(words: string) {
   if (!axisChange(words)) return
-  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:下|看|一下)(?:这张)?表格?|给个操作),?)?(?:请你?|麻烦你?|帮我|帮忙|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
+  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:着|下|看|一下)(?:这张?|这个)?表格?|给个操作),?)?(?:请你?|麻烦你?|帮我|帮忙|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
   const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的?(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead?.[0].length ?? 0))
   if (!match) return
   const [,old,marker,axis,role='',appeal='',verb,value,ending=''] = match
@@ -172,6 +191,10 @@ function axisTitle(words:string,old:string,value:string,row:boolean,prefix:strin
 // after it, and any qualifier following the literal name are used again
 // when ruling out a longer or homophonic label on the active sheet.
 export function spokenHeader(words:string) {
+  if (separateName.test(words)) {
+    const pair=twoPartHeader(words)
+    if(pair)return pair
+  }
   if (!/表头|列头|[行列](?:名|标签)|[行列栏](?:的|改(?:一?个|一下))(?:名字|名称)/u.test(words)) return
   const lead=/^(?:[啊哎诶哦嘿嗯](?:对[了啦]?)?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3},?/u.exec(words)![0]
   const body=words.slice(lead.length)
