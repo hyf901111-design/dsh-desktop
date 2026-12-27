@@ -178,6 +178,14 @@ const revertRequest = new RegExp('^[把将]?' + justEdited +
   '(?:(?:'+listener+'|帮忙)(?:' + spokenUndo + '|撤了)|' + spokenUndo + ')(?:就行|吧|呗)?(?:我?还(?:想|是想)(?:用|要)原来的)?$', 'u')
 const rejectedEdit = new RegExp('^(?:不行不行|不合适|还是原来好)' + justEdited +
   '能不能' + spokenUndo + '[啊呢]?[？?]?$', 'u')
+// The object is a just-completed change, never a named widget or a
+// message. Keep the pronoun, recency, object and verb in the proof. An
+// elided “那步” still needs an explicit request addressed to the listener.
+const recentCardAction = new RegExp('^' + politeness + '(?:就|只)?[把将][我你]?' + moments +
+  '对(?:卡片|组件)做的(?:[这那][一1]?(?:次|处))?(?:修改|调整|改动|更改)' +
+  listener + '?(?:撤回[去来]?|撤销掉?|撤掉)(?:一下)?[吧呀啊]?$','u')
+const recentStep = new RegExp('^[嗯啊哦诶哎]?[把将]?' + moments + '[这那]步' + listener +
+  '(?:' + backOne + '|退回[去来])[啊吧呗]?$','u')
 export function singleBoardUndo(raw: string) {
   if (raw.length > 54 || /[\r\n]/u.test(raw) || !/撤|退回[去来]/u.test(raw)) return
   const text=raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
@@ -186,6 +194,7 @@ export function singleBoardUndo(raw: string) {
   // Both the earlier state and a literal single undo must be present.
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
+  if (recentCardAction.test(text) || recentStep.test(text)) return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 
