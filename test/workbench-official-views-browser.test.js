@@ -6186,6 +6186,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await host.evaluate((e,detail)=>e.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),current)
       expect(await state()).toEqual(current)
       await check(1,18,true)
+      // Both handles cover more than one tick on a short timeline.
+      // A press off-centre must neither jump a date nor grab its neighbour.
+      for(const w of [222,354]){
+        await page.setViewportSize({width:w,height:660})
+        const start=control('date-from'),end=control('date-to')
+        const track=host.locator('.period-scrub')
+        const drag=async(a,b,x=0)=>{
+          const box=await track.boundingBox()
+          const point=j=>box.x+box.width*j/(years.length-1)+x
+          const y=box.y+box.height/2
+          await page.mouse.move(point(a),y)
+          await page.mouse.down()
+          if(b!==a)await page.mouse.move(point(b),y,{steps:4})
+          await page.mouse.up()
+        }
+        await control('date-clear').click()
+        await start.selectOption('11')
+        await end.selectOption('12')
+        await drag(11,5)
+        expect(await start.inputValue()).toBe('5')
+        expect(await end.inputValue()).toBe('12')
+        await drag(5,5,4)
+        expect(await start.inputValue()).toBe('5')
+        await drag(12,19,-4)
+        expect(await end.inputValue()).toBe('19')
+        expect((await track.boundingBox()).width).toBeGreaterThan(110)
+      }
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
     })
   },90000)

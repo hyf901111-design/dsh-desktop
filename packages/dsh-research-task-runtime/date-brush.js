@@ -25,6 +25,16 @@ export const dateBrushStyle=`
 .period-compact [data-key=date-clear]{order:3}
 .period-compact .period-fields .hint,.period-compact .period-info,.period-compact svg{display:none}
 .period-compact .period-grip::before{inset:-4px -7px}
+/* Keep both dates together rather than squeezing the track down to
+   the width of its handles. The two selects remain keyboard inputs. */
+@container reading (max-width:318px){
+ .period-compact{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding-bottom:4px}
+ .period-compact .period-fields{display:flex;gap:5px;align-items:center}
+ .period-compact .period-fields .hint{display:inline;order:1}
+ .period-compact .period-fields .link{margin-inline-start:0}
+ .period-compact .period-scrub{order:1;margin-inline:11px}
+ .period-compact .period-fields select{flex:0 1 auto;min-width:0}
+}
 @container reading (min-width:625px){
  .period-editor:not(.period-compact){
   grid-template-columns:minmax(0,1fr) minmax(136px,1fr) max-content;align-items:center;gap:5px 18px
@@ -122,7 +132,13 @@ export function drawDateBrush(parent,options) {
  let drag
  const at=e=>{
   const r=track.getBoundingClientRect()
-  return Math.min(last,Math.max(0,Math.round((e.clientX-r.left)*last/Math.max(1,r.width))))
+  // An enlarged handle may span several ticks. Measure motion from
+  // where it was pressed, not the nearest tick under the pointer.
+  const scale=last/Math.max(1,r.width)
+  const position=drag&&drag.edge!==-1
+   ? (drag.edge===0?from:to)+(e.clientX-drag.x)*scale
+   : (e.clientX-r.left)*scale
+  return Math.min(last,Math.max(0,Math.round(position)))
  }
  const move=e=>{
   if(!drag||e.pointerId!==drag.id)return
@@ -136,8 +152,14 @@ export function drawDateBrush(parent,options) {
  track.addEventListener('pointerdown',e=>{
   if(drag||e.button!==0||!e.isPrimary)return
   const index=at(e)
-  const edge=e.target===a?0:e.target===b?1:-1
-  drag={id:e.pointerId,index,edge,left:from,right:to}
+  // At adjacent dates the hit areas overlap. DOM order would always
+  // favour the end even when the pointer is centred on the start.
+  let edge=-1
+  if(e.target===a||e.target===b){
+   const r=track.getBoundingClientRect()
+   edge=e.clientX-r.left<r.width*(from+to)/(2*last)?0:1
+  }
+  drag={id:e.pointerId,index,edge,x:e.clientX,left:from,right:to}
   track.setPointerCapture(e.pointerId)
  })
  track.addEventListener('pointermove',move)
