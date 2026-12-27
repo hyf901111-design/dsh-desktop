@@ -178,6 +178,24 @@ html body[data-research-kind="view"] .dv-records [data-record-source]:hover{text
 html body[data-research-kind="view"] .dv-records :is([data-record-stamp]>i,[data-record-source]>span){
  display:inline-block;width:0;height:1px;overflow:hidden;white-space:nowrap
 }
+html body[data-research-kind="view"] .dv-records[data-context-column]:has([data-record-amount]) .dv-number{
+ padding-inline:5px!important
+}
+html body[data-research-kind="view"] .dv-records[data-context-column] td:has(>[data-record-amount])+td:has(>[data-record-amount]){
+ background-image:linear-gradient(var(--sherlock-border),var(--sherlock-border))!important;
+ background-position:left center!important;background-repeat:no-repeat!important;
+ background-size:1px calc(100% - 14px)!important
+}
+@container dv (max-width:194px){
+ html body[data-research-kind="view"] .dv-records[data-peer-needed] td[data-record-peer]::after{
+  margin-inline-end:-3px;letter-spacing:-.02em
+ }
+}
+html body[data-research-kind="view"] .dv-records [data-record-amount]{
+ display:inline-block;white-space:nowrap;font-variant-numeric:tabular-nums
+}
+html body[data-research-kind="view"] [data-record-amount]>span:not([data-record-decimal]){padding-inline-start:.21em}
+html body[data-research-kind="view"] [data-record-decimal]{display:inline-block;text-align:left!important}
 html body[data-research-kind="view"] [data-record-unit]{display:inline-block!important;inline-size:0!important;height:1px!important;overflow:hidden!important;white-space:nowrap!important;vertical-align:middle}
 html body[data-research-kind="view"] :is([data-record-subject],[data-record-measure]){display:inline-block;max-width:100%;vertical-align:top}
 html body[data-research-kind="view"] [data-record-measure]{font-size:11px;color:var(--sherlock-muted);font-weight:400;text-spacing-trim:space-all;overflow-wrap:anywhere!important}

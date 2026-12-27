@@ -378,6 +378,64 @@ it.runIf(records&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('groups repository units
 
 // Two saved reports have a security code between the issuer and period.
 // The identifier alone cannot distinguish two years for the same issuer.
+const fullAmounts=process.env.EWORK_VERIFY_ANNUAL_DATASET
+it.runIf(fullAmounts&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('groups large monetary amounts without losing the issuer, exact digits or user-selected page',async()=>{
+  const output=read(fullAmounts).find(o=>o.html?.includes('class="dv-records"')&&o.html.includes('data-view-sort="revenue"'))
+  const original=output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1]
+  const {dataset,view}=JSON.parse(original)
+  const [issuer,code,period,revenue,profit]=view.sections[0].fields
+  const rows=dataset.records
+  expect(new Set(rows.map(r=>String(r[revenue]).split('.')[1]?.length)).size).toBeGreaterThan(1)
+  await withBrowser(async({page,open})=>{
+    await page.setViewportSize({width:354,height:760})
+    const f=await open(output,'light'),table=f.locator('.dv-records'),picker=f.locator('[data-record-page-picker]')
+    const columns=()=>table.evaluate(t=>{
+      const pane=t.parentElement.getBoundingClientRect()
+      const heads=[...t.tHead.rows[0].cells]
+      const left=heads.filter(h=>h.hasAttribute('data-fixed-record-key')).reduce((n,h)=>n+h.offsetWidth,0)
+      return heads.filter(h=>{
+        const b=h.getBoundingClientRect()
+        return h.offsetWidth && (h.hasAttribute('data-fixed-record-key')||b.left>=pane.left+left-1&&b.right<=pane.right+1)
+      }).map(h=>h.querySelector('[data-view-sort]').dataset.viewSort)
+    })
+    await expect.poll(columns).toEqual([issuer,revenue,profit])
+    const measured=await table.locator('tbody tr').evaluateAll(items=>items.map(tr=>{
+      const cells=[...tr.querySelectorAll('[data-record-amount]')]
+      return {id:tr.dataset.recordId,period:tr.querySelector('[data-record-peer]').dataset.recordPeer,
+        values:cells.map(s=>s.textContent),aligned:cells.map(s=>s.querySelector('[data-record-decimal]').getBoundingClientRect().left),
+        gap:cells[1].getBoundingClientRect().left-cells[0].getBoundingClientRect().right}
+    }))
+    expect(measured).toHaveLength(rows.length)
+    for(const sample of measured){
+      const source=rows.find(r=>r.id===sample.id)
+      expect(sample.period).toBe(source[period])
+      expect(sample.values).toEqual([String(source[revenue]),String(source[profit])])
+      expect(sample.aligned).toEqual(measured[0].aligned)
+      expect(sample.gap).toBeGreaterThanOrEqual(9)
+    }
+    await table.locator('[data-view-sort="'+revenue+'"]').click()
+    await expect.poll(()=>table.locator('tbody tr').evaluateAll(nodes=>nodes.map(n=>n.dataset.recordId)))
+      .toEqual([...rows].sort((a,b)=>a[revenue]-b[revenue]).map(r=>r.id))
+    await picker.selectOption({index:0})
+    await expect.poll(columns).toEqual([issuer,code,period])
+    await page.setViewportSize({width:358,height:760})
+    await expect.poll(columns).toEqual([issuer,code,period])
+    const search=f.locator('[data-view-search]')
+    await search.fill(String(rows[0][revenue]))
+    await expect.poll(()=>table.locator('tbody tr').count()).toBe(1)
+    expect(await table.locator('tbody tr').getAttribute('data-record-id')).toBe(rows[0].id)
+    expect(await f.locator('#dataset-view-source').textContent()).toBe(original)
+    await page.setViewportSize({width:205,height:760})
+    const narrow=await open(output,'dark')
+    await expect.poll(columns).toEqual([issuer,revenue])
+    const issues=await narrow.locator('tbody tr').evaluateAll(items=>items.filter(tr=>{
+      const a=tr.querySelector('[data-record-amount]'),peer=tr.querySelector('td[data-record-peer]')
+      return !peer||tr.offsetHeight>47||a.parentElement.scrollWidth>a.parentElement.clientWidth+1
+    }).map(tr=>tr.dataset.recordId))
+    expect(issues).toEqual([])
+  })
+},30000)
+
 const annualContext=process.env.EWORK_VERIFY_ANNUAL_CONTEXT
 it.runIf(annualContext&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('retains the issuer and the correct period while paging and sorting full precision results',async()=>{
   await withBrowser(async({page,open})=>{
@@ -415,7 +473,10 @@ it.runIf(annualContext&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('retains the issue
         await picker.selectOption({index:i})
         await check()
         const split=await table.locator('tbody td.dv-number').evaluateAll(cells=>cells.filter(c=>{
-          if(!c.offsetWidth||c.firstChild?.nodeType!==3)return false
+          if(!c.offsetWidth)return false
+          const group=c.querySelector('[data-record-amount]')
+          if(group)return group.offsetHeight>24||c.scrollWidth>c.clientWidth+1
+          if(c.firstChild?.nodeType!==3)return false
           const range=document.createRange()
           range.selectNodeContents(c.firstChild)
           return range.getClientRects().length>1||c.scrollWidth>c.clientWidth+1

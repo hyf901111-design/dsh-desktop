@@ -32,6 +32,60 @@ export function installWorkbenchTableColumns(root, options = {}) {
   // Only promote a unit declared on a numeric field of the complete source
   // dataset. Keep the original text in the cell for copy, hover and export.
   const recordUnits = new Map()
+  // Learn the decimal scale from the whole source, never just a filtered
+  // page. Only real monetary quantities may be grouped (not IDs or years).
+  const moneyScales = new Map(), extraWidth = new WeakMap()
+  const measureMoney = (field, stated, rows) => {
+    const unit = field.unit || stated
+    if (typeof unit !== 'string' || !/^(?:[千百十万亿]{0,2}[美港欧日]?元|英镑|CNY|USD|HKD|EUR|JPY|GBP)$/u.test(unit) ||
+        (field.unit && stated && recordUnits.get(field.key) !== field.unit)) return
+    let large = false, scale = field.minimumFractionDigits ?? 0
+    if (!Number.isInteger(scale)) return
+    for (const row of rows) {
+      const value = row?.[field.key]
+      if (value === null) continue
+      if (!Number.isFinite(value) || !/^-?\d+(?:\.\d{1,4})?$/u.test(String(value))) return
+      if (Math.abs(value) >= 10000) large = true
+      scale = Math.max(scale, String(value).split('.')[1]?.length ?? 0)
+    }
+    if (large && scale >= 0 && scale <= 4) moneyScales.set(field.key, scale)
+  }
+  const alignMoney = (headers, rows) => {
+    if (!moneyScales.size) return
+    headers.forEach((header,i) => {
+      const scale = moneyScales.get(header.querySelector('[data-view-sort]')?.dataset.viewSort)
+      if (scale === undefined) return
+      for (const row of rows) {
+        const cell = row.cells[i], raw = cell.firstChild
+        if (!cell.matches('.dv-number') || raw?.nodeType !== 3 ||
+            raw.nextSibling && !raw.nextSibling.matches?.('[data-record-unit]')) continue
+        const found = /^([+−-]?)(\d+)(\.\d+)?$/u.exec(raw.data)
+        if (!found) continue
+        const [, sign, whole, fraction = ''] = found
+        const amount = doc.createElement('span')
+        amount.setAttribute('data-record-amount','')
+        const first = (whole.length-1)%3+1
+        amount.append(sign+whole.slice(0,first))
+        // Use spacing, not inserted commas or zeroes. Copy, filter and
+        // export retain the source string, including its exact precision.
+        for (let start = first; start < whole.length; start += 3) {
+          const group = doc.createElement('span')
+          group.textContent = whole.slice(start,start+3)
+          amount.append(group)
+        }
+        const gaps = amount.childElementCount
+        if (scale) {
+          const decimal = doc.createElement('span')
+          decimal.setAttribute('data-record-decimal','')
+          decimal.style.minInlineSize = (scale + .65)+'ch'
+          decimal.textContent = fraction
+          amount.append(decimal)
+        }
+        extraWidth.set(cell, gaps*3 + (scale ? (scale + 1 - fraction.length)*8 + (fraction ? 2 : 0) : 0))
+        raw.replaceWith(amount)
+      }
+    })
+  }
   // Keep literal timestamps and URLs for copying. In records with an
   // explicitly named repository, a compact link may stand in for the full
   // address only if it matches that row's owner and project exactly.
@@ -156,9 +210,10 @@ export function installWorkbenchTableColumns(root, options = {}) {
         if(cell.querySelector('[data-record-source]'))return 84
         if(cell.querySelector('[data-record-stamp]'))return 96
         const value=cell.querySelector('[data-record-unit]') ? cell.firstChild.textContent : cell.textContent.trim()
-        const length=textWidth(value)
+        const length=textWidth(value)+(extraWidth.get(cell)??0)
         if(cell.matches('.dv-number')||/^\d{4}(-\d\d-\d\d)?$/.test(value))
-          minimum[i]=Math.max(minimum[i],width<=282?Math.ceil(length*.9)+12:Math.ceil(length*1)+18)
+          minimum[i]=Math.max(minimum[i],width>282?length+18:
+            extraWidth.has(cell)?Math.ceil(length*.875)+10:Math.ceil(length*.9)+12)
         return Math.min(cell.querySelector('a') ? 180 : 520,length+18)
       }))
     })
@@ -184,8 +239,6 @@ export function installWorkbenchTableColumns(root, options = {}) {
     if(!ordered&&folded&&keyIndex+1<last&&links.some(Boolean)&&space>=184)
       widths[keyIndex]=Math.min(widths[keyIndex],Math.max(88,space-104))
     const needed=Math.max(104,...minimum.slice(keyIndex+1))
-    const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
-    const pinned = keyIndex+1<last && (stack&&width>=244 || space-pinnedWidth >= (folded&&links.some(Boolean)?96:needed))
     // Freeze the complete identity of an observation when its record
     // number is folded. A code between the name and financial year is
     // part of that prefix, not the period itself.
@@ -198,6 +251,12 @@ export function installWorkbenchTableColumns(root, options = {}) {
       const value=r.cells[partner].textContent.trim()
       return value&&value.length<=18&&!/未提供|暂无|^[—-]$/u.test(value)
     })
+    // Keep the issuer and period alongside the amount even when the
+    // full-width name column would otherwise force a page of bare digits.
+    if(across && width<=282 && space-needed>=54 && headers.some(h=>moneyScales.has(h.querySelector('[data-view-sort]')?.dataset.viewSort)))
+      widths[keyIndex]=Math.min(widths[keyIndex],space-needed)
+    const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
+    const pinned = keyIndex+1<last && (stack&&width>=244 || space-pinnedWidth >= (folded&&links.some(Boolean)?96:needed))
     const fixed = !ordered && pinned ? new Map([[keyIndex,0]]) : null
     let start=pinned?keyIndex+1:0, room=space-(pinned?pinnedWidth:0),context
     if(fixed&&start+1<last){
@@ -219,6 +278,14 @@ export function installWorkbenchTableColumns(root, options = {}) {
         const width=Math.max(widths[keyIndex],Math.min(space-needed,widths[partner],112))
         room-=width-widths[keyIndex]
         widths[keyIndex]=width
+      }
+    }
+    // With issuer and period already stacked, let adjacent amounts
+    // share a page if both fit with the tighter cell insets.
+    if (context != null && width>282) {
+      for (let i=start;i<last;i++) {
+        if (rows.some(row=>extraWidth.has(row.cells[i])))
+          minimum[i]=Math.ceil((minimum[i]-18)*.96)+10
       }
     }
     const pages = []
@@ -299,7 +366,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         const other=headers[Number(table.dataset.contextColumn)]
         const {left,right}=edges(),area=pane.getBoundingClientRect(),rect=other.getBoundingClientRect()
         table.toggleAttribute('data-peer-needed',rect.left<area.left+left-1||rect.right>area.right-right+1)
-      }
+      }else table.removeAttribute('data-peer-needed')
       if(picker.hidden)return
       const {width,left,right}=edges()
       const index=Math.max(0,Math.min(picker.options.length-1,Math.round(pane.scrollLeft/Math.max(1,width-left-right))))
@@ -335,14 +402,30 @@ export function installWorkbenchTableColumns(root, options = {}) {
       next.disabled = scrollLeft >= scrollWidth - clientWidth - 1
       position()
     }
+    let firstLayout = true
     const refresh = () => {
       const {width,left,right,limit} = edges()
       controls.hidden = !width || limit < 2
+      pane.style.scrollPaddingInline = left + 'px ' + right + 'px'
       pages()
+      // On a narrow annual table the first pages can contain nothing
+      // but IDs. Reveal the first amount once, keeping issuer and period
+      // visible. Do not take over an explicit page or restored scroll.
+      if (firstLayout && limit>=2 && left && !picker.hidden && table.hasAttribute('data-context-column') && table.tBodies[0]?.rows.length) {
+        firstLayout = false
+        // Layout can snap to the unpadded first column before the
+        // sticky inset takes effect. This still represents page zero.
+        if (pane.scrollLeft<=left) {
+          const first = headers.findIndex(h=>h.matches('.dv-number'))
+          if (first>0 && moneyScales.has(headers[first].querySelector('[data-view-sort]')?.dataset.viewSort)) {
+            const index = headers.slice(0,first+1).filter(h=>h.hasAttribute('data-record-start')).length - 1
+            if (index>0) pane.scrollLeft = index * (width-left-right)
+          }
+        }
+      }
       buttons()
       table.toggleAttribute('data-release-actions', !right)
       table.toggleAttribute('data-release-key', !left)
-      pane.style.scrollPaddingInline = left + 'px ' + right + 'px'
     }
     const move = direction => {
       const {key, action, width, left, right, limit} = edges()
@@ -441,6 +524,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         if (table.classList.contains('dv-records')) {
           recordCells(headers,labels,bodyRows)
           showColumnUnits(headers,bodyRows)
+          alignMoney(headers,bodyRows)
           const first = headers.findIndex(header => !header.matches('.dv-identity,.dv-rank,.dv-actions'))
           // A company block can start with its years. Group by the actual
           // consecutive issuer runs, never just every fourth or fifth row.
@@ -655,6 +739,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         if(typeof field?.key==='string'&&typeof field.unit==='string'&&units.test(field.unit)&&
            (!stated||!units.test(stated)||stated===field.unit)&&
            dataset.records.every(row=>row&&(row[field.key]===null||Number.isFinite(row[field.key]))))recordUnits.set(field.key,field.unit)
+        if(typeof field?.key==='string')measureMoney(field, stated, dataset.records)
       }
     }
     if (view?.sections?.length !== 1 || section?.kind !== 'records' ||
