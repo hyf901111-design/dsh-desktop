@@ -109,6 +109,9 @@ function namedOption(text: string): ControlLookup | undefined {
   const after = /^(?:我要|我)?(?:选[择中]?|挑选?|点选)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}),?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内|[这那][里儿])的(?:[这那]个)?$/u.exec(subject)
   const change=/^(?:插件中心这(?:边|里|儿),?)?(分类|类别)(?:就)?选[择中]?([\p{Script=Han}a-z]{2,4}?),?(?:帮我|给我|替我)?切换?(?:一下|下)$/u.exec(subject)
   const named=/^(?:把|将)([\p{Script=Han}a-z]{2,4}?)(?:[那这]一?个?)?(分类|类别|标签页?|页签|选项卡|状态),?(?:给我|帮我|给)?(?:选上|点开|选中|点一下)$/u.exec(subject)
+  // Selection by a named field belongs to the filter plan. Let it
+  // compare both readings and preserve the other active filters.
+  if(named&&literalFilter(subject)!==undefined)return
   const label=first?.[2]??tail??after?.[1]??change?.[2]??named?.[1]
   const role=first?.[1]??field?.[1]??after?.[2]??change?.[1]??named?.[2]
   if(!role||!label)return

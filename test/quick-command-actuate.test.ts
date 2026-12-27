@@ -272,7 +272,8 @@ it.each(['scheduled','integrations'])('separates the spoken list location from a
 it('binds a fronted option to its exact selector before accepting a trailing selection verb', async () => {
   const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
   try {
-    expect(controlIntent('把应用这个分类选中')).toBeUndefined()
+    for(const words of ['把应用这个分类选中','把技能那个分类给我选上','把 MCP 这个分类给选上','把已开启那个状态选上'])
+      expect(controlIntent(words),words).toBeUndefined()
     await run('把应用这个分类选中','把应用这个分类选中。')
     expect((await probe({})).selected?.category).toBe('apps')
     await run('把MCP那个分类给我选上','把 MCP 那个分类给我选上。')

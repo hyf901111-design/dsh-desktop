@@ -686,9 +686,11 @@ it('rechecks both readings of a spoken selector with a trailing instruction or a
       const cases = scheduled ? [
         ['把任务状态筛到已暂停呗。', '把任务状态塞到已暂停呗', 'paused', '排班'],
         ['状态这儿选下，已完成，现在办。', '状态这选项已完成现在办', 'completed', '排班'],
+        ['任务状态这一栏，我要选已开启，帮我点一下。','任务状态这一栏我要选已开启帮我点一下','enabled','排班'],
         ['你把状态改成已暂停，再在列表里搜一下东区就行。', '你把状态改成已暂停再在列表里搜一下东区就行', 'paused', '东区'],
       ] as const : [
         ['我要看到 MC p 分类，直接点选他。', '我要看到MCP分类直接点选它', 'mcp', ''],
+        ['分类那一排我想选技能，你替我按一下。','分类那一排我想选技能你替我按一下','skills',''],
         ['嘿，把分类改成应用，顺便清掉搜索框里的字。', '嘿把分类改成应用顺便清掉搜索框里的字', 'apps', ''],
       ] as const
       // The controller requires an audio witness before it can turn a
@@ -703,7 +705,11 @@ it('rechecks both readings of a spoken selector with a trailing instruction or a
         // before the next instruction explicitly asks to clear it.
         if (!scheduled && value === 'apps') await run('搜索排版')
         const before = await get({})
-        for (const mismatch of [peer + '算了不要动', peer + '然后再搜索西区', peer + '是什么意思']) {
+        const incomplete = peer.includes('我想选') || peer.includes('我要选')
+          ? [peer.replace(/你?(?:替我|帮我).*$/u,''),peer.replace('选技能','选应用').replace('选已开启','选已暂停'),
+            peer.replace(/[栏排]/u,'条任务'),peer.replace(/按|点/u,'删除'),peer+'吗','朋友说'+peer]
+          : []
+        for (const mismatch of [peer + '算了不要动', peer + '然后再搜索西区', peer + '是什么意思',...incomplete]) {
           await run(text, mismatch).catch(() => {})
           const still = await get({})
           expect(still.facts, mismatch).toEqual(before.facts)

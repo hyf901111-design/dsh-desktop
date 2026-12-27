@@ -632,7 +632,7 @@ function frontedFilter(words: string): Cell | null | undefined {
   const option = filterLabels.find(({name}) => text.startsWith(name))
   if (!option) return
   const rest = text.slice(option.name.length)
-  const suffix = /^(?:的?[那这]一?个)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(?:直接|帮我|给我|替我)?选[上中]$/u.exec(rest)
+  const suffix = /^(?:的?[那这]一?个)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(?:直接|帮我|给我?|替我)?选[上中]$/u.exec(rest)
   if (suffix) {
     const field = selectorField(suffix[1]!)
     return option.field === field ? {field,id:option.id} : null
@@ -1097,6 +1097,10 @@ function addressedSelection(raw:string) {
       .replace('选项','选下').replace('塞到','筛到')
     return {field,id,key,literal,filter}
   }
+  // In a topic-first request, require a selector location and a
+  // directed action. The preference alone does not authorize a tap.
+  const pointed=/^((?:任务)?状态|(?:任务)?类型|分类|类别)[这那]一?[排栏],?我(?:想要?|要)选[择中]?([\p{Script=Han}a-z]{2,5}?),?[你您]?(?:帮我|替我|给我)(?:按|点|选)(?:一下|下)(?:吧|呗)?$/u.exec(text)
+  if(pointed)return match(pointed[1]!,pointed[2]!,true)
   const request=/^(?:我想要?|我要|让我)看到?([\p{Script=Han}a-z]{2,5})(分类|任务状态|任务类型),?(?:就|现在|直接|马上)?(?:点选|选中|点击)([它他])$/u.exec(text)
   if(request)return match(request[2]!,request[1]!,request[3]==='它')
   const immediate=/^((?:任务)?状态|(?:任务)?类型|分类|类别)(?:这儿?|这里|这边|那边|那里),?(?:就|直接)?(选一下|选下|选项|点一下|选中),?([\p{Script=Han}a-z]{2,5}),?(?:现在|立刻|马上)(?:就?办|就?选|就?切换)$/u.exec(text)
