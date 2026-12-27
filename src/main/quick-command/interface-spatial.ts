@@ -431,13 +431,24 @@ export function orderedDimensions(raw: string) {
 // recognize the same whole address. Only the live board can bind it.
 export const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
 
+// Share the address grammar with the pause guard. This recognizes
+// syntax only. Uniqueness and longer literal titles need a live board.
+export const propertyLead = /^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu
+export function literalSizeTarget(address:string){
+  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那](?:一?[张块个])?)?(?:卡片|组件))的?$/u.exec(address)
+  if (!subject) return
+  const name = subject[2]!
+  if (/当前|现在|选中|圈选|这|那|第|[左右上下]角|左上|左下|右上|右下|之前|刚才|调整|尺寸|改|其他|所有|每个|两个|一起|另外|分别/u.test(name)) return
+  return subject
+}
+
 // Apply both axes together. The board resolver owns the exact name,
 // and each completed reading has to produce the same validated update.
 export function namedDimensions(view: CanvasInspection, raw: string,
   resolve: (address: string) => CanvasNodeSummary | undefined, dimension: (s:string) => number) {
   if (raw.length > 128 || splitMeasure.test(raw) || unsafe.test(raw) || doubtful.test(raw) ||
       !raw.includes('宽') || !raw.includes('高') || /别|保留|保持|只改|不动|或者|还是|撤销/u.test(raw)) return
-  const text = raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'').replace(/(?:就行|就好|吧|呗|哈|呀)$/u,'')
+  const text = raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'').replace(/(?:就行|就好|吧|呗|哈|呀|啊)$/u,'')
   const pair = /^(.{2,72}?(?:卡片|组件)的?)([宽高]度?(?:设(?:置)?|改|调整?)(?:为|成|到).+)$/u.exec(text)
   if (!pair || !pair[2]!.includes('宽') || !pair[2]!.includes('高')) return
   const card = resolve(pair[1]!)

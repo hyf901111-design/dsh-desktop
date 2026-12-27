@@ -9,7 +9,7 @@ import { canvasIntent, pendingCanvasGuard } from './canvas-intent'
 import { isolatedOrder,layoutReview,shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
-import { cornerUndo, namedAddress } from './interface-spatial'
+import { cornerUndo, namedAddress, literalSizeTarget, propertyLead } from './interface-spatial'
 import { explicitSearch, reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
@@ -289,13 +289,13 @@ function completeSecondAxis(prefix: string, raw: string) {
       /[0-9零一二两三四五六七八九十百千][\s,，。]+[0-9零一二两三四五六七八九十百千]/u.test(raw)) return false
   const pair = /^(.{2,72}?(?:卡片|组件)的?)([宽高])度?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?([宽高])度也?$/u.exec(prefix)
   if (!pair || pair[2] === pair[3]) return false
-  const subject = pair[1]!
+  const subject = pair[1]!.replace(propertyLead,'')
   if (!/^(?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}(?:当前|现在选中|选中|[左右][上下]角?)的?(?:这|那)?一?[张个块]?(?:卡片|组件)的?$/u.test(subject)) {
-    const title = namedAddress.exec(subject)?.[2]
+    const title = namedAddress.exec(subject)?.[2] ?? literalSizeTarget(subject)?.[2]
     if (!title || !/^[\p{L}\d]{2,32}$/u.test(title) ||
         /不|别|改|停|撤|取消|保留|算了|如果|说|假设|其他|发送|删除|然后|密码|账号|支付|口令|查|输入|确认|之前|刚才|能否|怎么|不要|卡片|组件/u.test(title)) return false
   }
-  return /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?(?:吧|哈|呗|呀|就好|就行)?$/u.test(compactBoundary(raw).slice(prefix.length))
+  return /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?(?:吧|哈|呗|呀|啊|就好|就行)?$/u.test(compactBoundary(raw).slice(prefix.length))
 }
 
 export function unfinishedViewGuard(raw:string) {

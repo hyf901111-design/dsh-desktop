@@ -4824,6 +4824,38 @@ it('resolves a bare second dimension only after a new absolute measurement, neve
   }
 })
 
+it('holds the second measurement across a real named-card prefix, then requires both complete finals',async()=>{
+  const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
+  for(const address of ['把运营数据卡片的','哎快把名叫库存明细的卡片','帮我把退货原因组件的']){
+    const first=address+'高度改到242',guard=first+'宽度'
+    for(const suffix of ['改成331','改成331啊','保持不变再删除它','改成331先别动','改成33，1','改成']){
+      const final=guard+suffix
+      const run=vi.fn(async()=>'已核对')
+      const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+      try{
+        startPhrase(f,first)
+        const stream=f.turns[0]!
+        await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+        f.emit({type:'partial',text:guard})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,5)})
+        expect(stream.frames).toHaveLength(1)
+        f.emit({type:'partial',text:final})
+        pause(f,final)
+        if(/^改成331啊?$/u.test(suffix)){
+          await vi.waitFor(()=>expect(stream.finished,final).toBe(true),{timeout:600})
+          expect(run).not.toHaveBeenCalled()
+          stream.receive({type:'final',text:final})
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})
+        }else{
+          await vi.waitFor(()=>expect(stream.signal.aborted,final).toBe(true),{timeout:600})
+          expect(run).not.toHaveBeenCalled()
+        }
+        expect(f.run).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  }
+},15000)
+
 it('releases a second axis only for a complete named component, both operands and the same prefix',async()=>{
   const binding = { mode:'research', sessionId:'board', ownerAccountId:'qa', generation:'live' }
   const first='请把名叫库存明细的卡片高度改到205'

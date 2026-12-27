@@ -117,6 +117,27 @@ it('binds a greeting to the selected card without absorbing it into a longer tit
   await expect(other.run('喂，把现在选中的卡片高度改成'+height+'吧。')).rejects.toThrow()
   expect(other.board.calls.filter(c=>c.method==='apply')).toEqual([])
 })
+it('checks both full readings against the live title before a single size mutation',async()=>{
+  for(const subject of ['把门店客流卡片的','哎，快把名叫门店客流的卡片','帮我把门店客流组件的']){
+    const {board,run,model}=setup()
+    const w=randomInt(322,383),h=randomInt(226,267)
+    const text=subject+'高度改到'+h+'，宽度改成'+w+'啊！'
+    const witness=text.replace(/[，！啊]/gu,'')
+    const original=structuredClone(board.state.artifacts)
+    for(const peer of [witness+'倍',witness+'先别改',witness.replace(String(w),String(w+1)),
+      witness.replace(String(h),String(h-2)),witness.replace('门店客流','退货原因')]){
+      await run(text,peer).catch(()=>{})
+      expect(board.state.artifacts,peer).toEqual(original)
+    }
+    await run(text,witness)
+    expect(board.state.artifacts).toEqual(original.map((n,i)=>i===3?{...n,width:w,height:h}:n))
+    board.state.artifacts[2]!.title='门店客流'
+    await expect(run(witness.replace(String(w),'420'))).rejects.toThrow()
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
 it('accepts either leading axis only with two complete measurements and one literal target',async()=>{
   for(const reverse of [false,true]){
     const {board,run,model}=setup()

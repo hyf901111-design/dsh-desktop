@@ -7,7 +7,7 @@ import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { latestBoardField, protectedBoardUndo, singleBoardUndo } from './recent-edit'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedCurrentSize, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, literalSizeTarget, propertyLead, namedDimensions, orderedDimensions, pairedCurrentSize, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -212,10 +212,9 @@ function namedCard(view:Board, address:string) {
 function literalSizeCard(view: Board, address: string) {
   const explicit = namedCard(view,address)
   if (explicit) return explicit
-  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那](?:一?[张块个])?)?(?:卡片|组件))的?$/u.exec(address)
+  const subject = literalSizeTarget(address)
   if (!subject) return
   const name = subject[2]!
-  if (/当前|现在|选中|圈选|这|那|第|[左右上下]角|左上|左下|右上|右下|之前|刚才|调整|尺寸|改|其他|所有|每个|两个|一起|另外|分别/u.test(name)) return
   const labels = [name, name + subject[3]!.slice(0,-2), name + subject[3]!, subject[1]! + name, address].map(normal)
   const cards = view.nodes.filter(n => n.title && labels.includes(normal(n.title)))
   if (cards.length !== 1 || normal(cards[0]!.title!) !== normal(name)) throw Error(unique)
@@ -531,7 +530,7 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu.exec(address)
+  const cue=propertyLead.exec(address)
   if(!cue)return address
   // The greeting and the following imperative can each belong to a
   // longer literal title. Keep the possible boundaries until lookup.
