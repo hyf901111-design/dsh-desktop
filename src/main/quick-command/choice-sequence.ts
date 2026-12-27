@@ -2,7 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { categoryKeyword, categoryObjectQuery, clearFilteredInput, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
+import { categoryKeyword, categoryObjectQuery, clearFilteredInput, plainListTerm, replacementTerm, searchThenFilter, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup, listInquiry as inquiry, clearPoliteQuery } from './interface-search'
@@ -305,7 +305,7 @@ function checkedPageQuery(target: Selection, query:string, slot:boolean) {
 }
 
 export function namesDestinationQuery(raw: string) {
-  return pageLookup(raw) !== undefined || namesAssignedSearch(raw)
+  return searchThenFilter(raw) !== undefined || pageLookup(raw) !== undefined || namesAssignedSearch(raw)
 }
 
 function namesAssignedSearch(raw: string) {
@@ -332,7 +332,7 @@ function destinationQuery(raw: string): Sequence | null | undefined {
 
 export function sequenceCandidate(raw: string) {
   if(raw.length<=90&&politeTab.test(raw))return true
-  if (destinationQuery(raw) !== undefined) return true
+  if (searchThenFilter(raw)!==undefined || destinationQuery(raw) !== undefined) return true
   if (taskListView(raw) || taskLookup(raw) !== undefined) return true
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
@@ -706,6 +706,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   // A named input reset belongs to the current list. Never take its
   // object as a page destination or a new search literal.
   if (clearFilteredInput(text) || local && clearFilteredInput(local)) return
+  const lookup=searchThenFilter(text),peerLookup=local?searchThenFilter(local):undefined
+  if(lookup!==undefined||peerLookup!==undefined){
+    if(!lookup||!peerLookup||!lookup.boundary&&!peerLookup.boundary||lookup.go!==peerLookup.go||
+       lookup.change.field!==peerLookup.change.field||lookup.change.value!==peerLookup.change.value||lookup.query!==peerLookup.query)
+      throw Error('没有同时确认搜索词和后面的列表筛选条件，未操作')
+    return {go:lookup.go,change:lookup.change,query:lookup.query}
+  }
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
   // Only one recognizer can substitute 再 for 在 at the start of a named
   // location. Require a complete, independently valid 在 reading and

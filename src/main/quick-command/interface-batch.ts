@@ -686,6 +686,41 @@ function spokenTaskTerm(verb:string,term:string) {
   return segments.containing(0)?.segment==='下'&&(segments.containing(1)?.segment.length??0)>=2?word.slice(1):word
 }
 
+// In speech the pause may move from before a named selector to after
+// it ("搜周报，状态改成…" / "搜周报状态，改成…"). Only a complete
+// public option ends the query. A task row or record cannot be edited here.
+export function searchThenFilter(raw:string) {
+  if(raw.length>128||!/(?:搜|查找|检索).{1,45}(?:状态|类型|分类|类别)/u.test(raw))return
+  const text=raw.trim().replace(/[。.!！]$/u,'').replace(taskAddress,'')
+  const find=/(?:搜一搜|搜索(?![框栏词])|搜(?![索框栏词])|查找|检索(?![词框栏]))(?:一下)?/u.exec(text)
+  if(!find)return
+  const prefix=text.slice(0,find.index).replace(/ /gu,'')
+  const nav=/^(?:去|前往|到|打开|回到|进入|切换?到)(定时任务|计划任务|任务中心|插件中心)(?:页面|页)?[，,]?(?:在?(?:当前|这个)?列表(?:里面?|中|内)?)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
+  if(!nav&&!/^(?:把|在|将)?(?:当前|这个)?任务列表(?:里面?|内|中)$/u.test(prefix))return
+  const rest=text.slice(find.index+find[0].length)
+  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|筛)/u.exec(rest)
+  if(!edge)return
+  const term=rest.slice(0,edge.index)
+  const change=/^(改[成为]|设(?:置)?[成为]|选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
+  if(!change||/[\r\n?？]/u.test(raw)||!plainListTerm(term)||
+     /这[一条项个]|那[一条项个]|任务|记录|[的把将和或与]$|出来|搜到|就好|就行|给我|帮我|同事|说|之前|之后|下次|稍后|如果|开头|结尾|先别|文件|这次|那次|改为|然后|[啊呗吧呀]$/u.test(term))return null
+  const field=literalFilter(edge[2]+'选'+change[2])
+  const plugin=nav?.[1]==='插件中心'
+  if(!field||(plugin?field.field!=='category':field.field!=='type'&&field.field!=='status'))return null
+  // “年度任务状态” could be a longer title or a task edit. An
+  // explicit 任务 needs a filter cue. 把 alone may end a name (拖把).
+  const namedTask=edge[0].includes('任务')
+  if(namedTask&&!edge[0].includes('筛选')&&!/^(?:就看|只看|筛)/u.test(change[1]!))return null
+  const divider=edge[1]!.replace(/[把将]$/u,'')
+  const boundary=divider||(!namedTask&&!edge[1]&&
+    (edge[3]||edge[4]||/只看|就看/u.test(change[1]!)))
+  const query=spokenTaskTerm(find[0],term)
+  if(!taskSearchCells(field,query))return null
+  return {go:nav?(plugin?'plugin' as const:'scheduled' as const):undefined,
+    change:{field:field.field,value:field.id} as InterfaceChange,query,
+    boundary:!!boundary}
+}
+
 // Split on the named filter before matching any single-field replacement.
 // ASR can drop the pause after the keyword. Without a separator in either
 // reading, require an explicit list target and a closing imperative in both.
