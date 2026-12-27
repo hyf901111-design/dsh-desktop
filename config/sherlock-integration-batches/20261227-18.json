@@ -11,608 +11,52 @@
         "schemaVersion": 1,
         "featureName": "易方达小镇场景过渡、跟随分身、公告栏、分身服装和剧院预约提醒",
         "branch": "codex/feat/park-depth-20261227",
-        "baseCommit": "d038bc8824c25d22b4cca6ce9b773f66e9cb6bdb",
-        "tipCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
+        "baseCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
+        "tipCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
         "commits": [
           {
-            "commit": "a79aaf72e890a1f6c749311fbfdde7851377deaf",
+            "commit": "1d2d328027e645375d9a132191e25f71f53c30ef",
             "parents": [
-              "d038bc8824c25d22b4cca6ce9b773f66e9cb6bdb"
+              "c9f6cff078bb701abcf741e80990bb40812a12a8"
             ],
-            "subject": "将方达剧院视角栏的观众席操作改为入座，保留选座和主持预览"
-          },
-          {
-            "commit": "1a646881f37aabee49fa44ef506b714927008f2c",
-            "parents": [
-              "a79aaf72e890a1f6c749311fbfdde7851377deaf"
-            ],
-            "subject": "在左栏拖动吸附完成后记住小镇侧栏展开状态，兼容窗口外松手"
-          },
-          {
-            "commit": "d68f466034f2fd43ddd439be33511d92d6e21df8",
-            "parents": [
-              "1a646881f37aabee49fa44ef506b714927008f2c"
-            ],
-            "subject": "让四个场景随旋转平滑隐去挡住地台的邻楼、地基和近景灯树，保留远处街景"
-          },
-          {
-            "commit": "3f4f80be85d94f4918f09003ee28e3ec9293cda3",
-            "parents": [
-              "d68f466034f2fd43ddd439be33511d92d6e21df8"
-            ],
-            "subject": "从全景、座位、演讲台和书架平滑拉回小镇地图，保留地图位置和原座位"
-          },
-          {
-            "commit": "11979bef8859e542698316af2ecea9b94cd1bd4f",
-            "parents": [
-              "3f4f80be85d94f4918f09003ee28e3ec9293cda3"
-            ],
-            "subject": "将数字易方达更名为易方达小镇，保留应用标识和既有会话目录"
-          },
-          {
-            "commit": "a31077f7bf880976e85054b4b94bd7929ed6d3ab",
-            "parents": [
-              "11979bef8859e542698316af2ecea9b94cd1bd4f"
-            ],
-            "subject": "为小镇增加按组织隔离的公告发布、修订、撤下、恢复和分页历史接口"
-          },
-          {
-            "commit": "e78fa422f402a0e58125ec0e0a9b84b0a0b2eff4",
-            "parents": [
-              "a31077f7bf880976e85054b4b94bd7929ed6d3ab"
-            ],
-            "subject": "在易方达小镇管理页增加组织公告编辑和往期管理，支持撤下与恢复"
-          },
-          {
-            "commit": "3785044290ccb7bf5a3954974d900fa4329400ba",
-            "parents": [
-              "e78fa422f402a0e58125ec0e0a9b84b0a0b2eff4"
-            ],
-            "subject": "在客户端为地图公告栏接入登录账号的只读通道，隔离工作区和会话切换"
-          },
-          {
-            "commit": "921ac8bfc2fdb0303be4455d79dc5a1efca045dd",
-            "parents": [
-              "3785044290ccb7bf5a3954974d900fa4329400ba"
-            ],
-            "subject": "在小镇喷泉旁安放公告栏，支持点击推近阅读、分页回看和原位返回"
-          },
-          {
-            "commit": "93d274453e0b00f1399cd757f6367bf5a7109fb5",
-            "parents": [
-              "921ac8bfc2fdb0303be4455d79dc5a1efca045dd"
-            ],
-            "subject": "去掉数字分身配色悬停时的矩形外框，将反馈和键盘焦点收在色块圆周"
-          },
-          {
-            "commit": "1b3e60b1e0d922c79b658f1d9e4c4a8e74c059d2",
-            "parents": [
-              "93d274453e0b00f1399cd757f6367bf5a7109fb5"
-            ],
-            "subject": "为分身增加四款三维服装与两排预览，兼容旧端查看和跨端保存"
-          },
-          {
-            "commit": "763828cd52bc6d79ec8ff1578fd0639021cea0b6",
-            "parents": [
-              "1b3e60b1e0d922c79b658f1d9e4c4a8e74c059d2"
-            ],
-            "subject": "验证小镇公告栏在客户端沙盒内可打开并独立返回，保留四个场景和右栏聊天"
-          },
-          {
-            "commit": "318b4e985108b834d50e413501c8af8764562152",
-            "parents": [
-              "763828cd52bc6d79ec8ff1578fd0639021cea0b6"
-            ],
-            "subject": "按消息服务支持的服装数量同步分身，兼容新旧服务交替时的本地选装"
-          },
-          {
-            "commit": "b93d17724ef9f7e9c53480969284fab0c83305ee",
-            "parents": [
-              "318b4e985108b834d50e413501c8af8764562152"
-            ],
-            "subject": "将公告栏移至喷泉和剧院间的草地，避开八条步道上的分身点击区域"
-          },
-          {
-            "commit": "4c1d8ad51f8fa349ac351ef84da942aac1dc5f28",
-            "parents": [
-              "b93d17724ef9f7e9c53480969284fab0c83305ee"
-            ],
-            "subject": "为方达剧院接入按场次排期、成员预约与公告回执，复用入场授权并拦截并发撞期"
-          },
-          {
-            "commit": "bdecf23150b4d00a556074612207e78d74629603",
-            "parents": [
-              "4c1d8ad51f8fa349ac351ef84da942aac1dc5f28"
-            ],
-            "subject": "按预约人和点选成员投递剧院提醒，排期对同场成员可见且不公开收件人"
-          },
-          {
-            "commit": "2d1cdb937b8b54e5a3a8fc4992b4709b32a30ad4",
-            "parents": [
-              "bdecf23150b4d00a556074612207e78d74629603"
-            ],
-            "subject": "在方达剧院管理页提供演讲排期、编辑和撤下，统一按北京时间处理"
-          },
-          {
-            "commit": "244bc5d8f081728b2039b737d1e06bddf1f53461",
-            "parents": [
-              "2d1cdb937b8b54e5a3a8fc4992b4709b32a30ad4"
-            ],
-            "subject": "在三维镜头用例中检查公告栏和行人触点，保持客户端类型检查独立"
-          },
-          {
-            "commit": "63fc98e607ce077213f1d59d969915854889b5d4",
-            "parents": [
-              "244bc5d8f081728b2039b737d1e06bddf1f53461"
-            ],
-            "subject": "固定位于当前剧场的排期请求与预约权限，隔离账号切换和投放会话"
-          },
-          {
-            "commit": "86dd467e48437ce50a7f01280c4d4afb894705a2",
-            "parents": [
-              "63fc98e607ce077213f1d59d969915854889b5d4"
-            ],
-            "subject": "在方达剧院前台放置可拉近的演讲排期屏，支持预约、点选提醒成员和取消"
-          },
-          {
-            "commit": "b9e88b2eb23fa45a4ecd596a8f9d8b093a0f145e",
-            "parents": [
-              "86dd467e48437ce50a7f01280c4d4afb894705a2"
-            ],
-            "subject": "按账号保存剧院预约提醒，用排期版本同步未读和回执"
-          },
-          {
-            "commit": "35d9a3437e536d68437c489dd2f72b4f218d21a8",
-            "parents": [
-              "b9e88b2eb23fa45a4ecd596a8f9d8b093a0f145e"
-            ],
-            "subject": "联通消息中心、后台提醒和只读公告会话，双向同步预约未读状态"
-          },
-          {
-            "commit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "parents": [
-              "35d9a3437e536d68437c489dd2f72b4f218d21a8"
-            ],
-            "subject": "点击小镇输入框头像平滑跟随本人的数字分身，支持旋转缩放与恢复原视角"
+            "subject": "补齐本地管理台和双客户端验收的公告与预约表，兼容恢复既有验收数据"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "docs/sherlock-hosted-ai.md"
+            "path": "scripts/start-admin-console.mjs"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/community.json"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/index.html"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/actors.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/camera-travel.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/camera.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/controls.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/figure-icons.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/main.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/meeting-pane.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/office.css"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/park-view.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/portraits.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/projection-picker.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/render.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/sculpt.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/talk-display.css"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/talk-display.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/theater-foyer.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/theater-marquee.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/theater-plan.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/theater-ui.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/theater.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/town-board.css"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/town-board.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/venue-home.css"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/venue-home.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/visit.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/appearance.d.mts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/appearance.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-background.d.mts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-background.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-models.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-scene.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/ework.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-digital-office-admin.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-theater-talks.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0044_digital_office_notices.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0045_digital_office_talks.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/README.md"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/api.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/digital-office.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/theater-talks.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/town-notices.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/ui/App.jsx"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/ui/DigitalOffice.jsx"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/TheaterTalks.jsx"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/TownNotices.jsx"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/ui/api.js"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/ui/office.css"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/digital-office.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/office-reply.js"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/theater-talks.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "A",
-            "path": "services/theater/admission.js"
-          },
-          {
-            "status": "M",
-            "path": "services/theater/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/digital-office-store.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/digital-office.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/assistant-sync.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/ipc.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/theater-sessions.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/theater-talks.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/catalog.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/digital-office.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/office-sidebar.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/index.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/messaging/announcements.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/figure-editor.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/notification-center.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/research-board-notifications-ui.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/theater-talks.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/assistant-sync-worker.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/digital-office-announcements-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-camera.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-community-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-community.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-live-theater-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-projection-browser.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/digital-office-talks.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-theater-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/explore-menu-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-app-pagination-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-digital-avatar-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/navigation-shortcuts.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/research-board-notifications-center.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/workspace-sidebars.test.ts"
+            "path": "scripts/start-native-acceptance-services.mjs"
           }
         ],
         "checks": [
           {
             "argv": [
-              "npm",
-              "run",
-              "typecheck"
+              "node",
+              "--check",
+              "scripts/start-native-acceptance-services.mjs"
             ],
             "outcome": "passed",
-            "summary": "客户端和小镇单独类型检查通过",
-            "verifiedCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "completedAt": "2026-12-27T10:42:41.197Z",
-            "timeoutMs": 240000
+            "summary": "验收服务脚本语法正常",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
+            "timeoutMs": 30000
           },
           {
             "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-lectern.test.js",
-              "test/workspace-sidebars.test.ts",
-              "test/digital-office-admin-scope.test.js",
-              "test/digital-office-admin-theater.test.ts",
-              "test/digital-office-talks.test.ts",
-              "test/research-board-notifications-center.test.ts"
+              "node",
+              "scripts/start-admin-console.mjs",
+              "--local",
+              "--migrate-only",
+              "--migrate"
             ],
             "outcome": "passed",
-            "summary": "镜头、剧院、前台排期、权限、侧栏、消息通知等 93 项通过",
-            "verifiedCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "completedAt": "2026-12-27T10:42:41.197Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/assistant-sync-worker.test.js",
-              "-t",
-              "syncs a primary digital look"
-            ],
-            "outcome": "passed",
-            "summary": "新旧服装同步与兼容通过",
-            "verifiedCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "completedAt": "2026-12-27T10:42:41.197Z",
+            "summary": "本地管理台新建数据库加载公告、排期和收件表通过",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
             "timeoutMs": 90000
           },
           {
@@ -621,137 +65,28 @@
               "scripts/test-digital-office-admin.mjs"
             ],
             "outcome": "passed",
-            "summary": "管理台与消息服务隔离数据库实测公告、场次、预约并发、收件范围和回执通过",
-            "verifiedCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "completedAt": "2026-12-27T10:42:41.197Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/messaging-desktop.test.ts",
-              "-t",
-              "theater announcements|community visitor"
-            ],
-            "outcome": "passed",
-            "summary": "聊天服务收取提醒、已读同步和小镇对话隔离通过",
-            "verifiedCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
-            "completedAt": "2026-12-27T10:42:41.197Z",
+            "summary": "预约对象、并发、权限、公告和历史读取在隔离数据库通过",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
             "timeoutMs": 90000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "四个场景验证跟随本人、旋转缩放与原位返回，录制步行至座位和入座切换。主界面沙盒验证场景和公告。管理台与剧院屏幕在隔离数据上实测，聊天公告和消息通知在测试会话内验证联动。"
+          "summary": "本次后继修改仅限本地验收服务。旧库恢复和新库启动验证通过，隔离账号的预约及重试仅产生两份收件提醒并可回执。原应用画面、交互和线上服务文件未变。"
         },
         "acceptanceCriteria": [
           "输入框头像可切换本人镜头跟随，保留草稿和互动。入座或转至专用视角时退出，四场景可平滑回到社区。",
           "应用显示易方达小镇，保留会话与草稿。近处背景随视角避让，公告栏可拉近并翻阅历史，剧院提供入座入口。",
           "主智能体可选十种服装，颜色悬停去掉矩形外框，新旧版本服装数据兼容。",
-          "剧院排期可管理，用户能在前台屏预约时间、主题和接收人。通知和公告号仅提醒本人及点选成员，已读状态一致。"
+          "剧院排期可管理，用户能在前台屏预约时间、主题和接收人。通知和公告号仅提醒本人及点选成员，已读状态一致。",
+          "本地管理台与隔离客户端测试服务可以读取公告和剧院排期，老的临时数据库支持恢复。"
         ],
         "risks": [
           "公告和排期服务使用既有成员权限。线上只读验收，未向真实用户发布测试数据。",
           "旧客户端使用相近款式展示新增服装。"
         ],
-        "generatedAt": "2026-12-27T10:42:41.197Z"
-      },
-      "merged": {
-        "mergeCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-        "verificationCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-            "completedAt": "2026-12-27T10:43:20.537Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-lectern.test.js",
-              "test/workspace-sidebars.test.ts",
-              "test/digital-office-admin-scope.test.js",
-              "test/digital-office-admin-theater.test.ts",
-              "test/digital-office-talks.test.ts",
-              "test/research-board-notifications-center.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-community.test.ts test/digital-office-camera.test.js test/digital-office-venue-seating.test.ts test/digital-office-foyer.test.js test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/workspace-sidebars.test.ts test/digital-office-admin-scope.test.js test/digital-office-admin-theater.test.ts test/digital-office-talks.test.ts test/research-board-notifications-center.test.ts",
-            "verifiedCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-            "completedAt": "2026-12-27T10:43:20.537Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/assistant-sync-worker.test.js",
-              "-t",
-              "syncs a primary digital look"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/assistant-sync-worker.test.js -t syncs a primary digital look",
-            "verifiedCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-            "completedAt": "2026-12-27T10:43:20.537Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-digital-office-admin.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
-            "verifiedCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-            "completedAt": "2026-12-27T10:43:20.537Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/messaging-desktop.test.ts",
-              "-t",
-              "theater announcements|community visitor"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/messaging-desktop.test.ts -t theater announcements|community visitor",
-            "verifiedCommit": "f05e3d82ab37bc8335f386fbe528a784123cf0ac",
-            "completedAt": "2026-12-27T10:43:20.537Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-27T10:43:20.537Z"
+        "generatedAt": "2026-12-27T10:46:54.699Z"
       }
     }
   ],
