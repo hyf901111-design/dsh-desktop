@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-12",
+  "branch": "codex/integration/20261227-12",
+  "baseMainCommit": "9bd579879753e57663eca6dd60ff83da4adccf4f",
+  "expectedMainCommit": "9bd579879753e57663eca6dd60ff83da4adccf4f",
+  "createdAt": "2026-12-27T04:08:10.686Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "方达剧院区分自动朗读、提词滚动与影片播放",
+        "branch": "codex/feat/theater-speech-button-20261227",
+        "baseCommit": "9bd579879753e57663eca6dd60ff83da4adccf4f",
+        "tipCommit": "8674c886b0d342a8ccba69b8041541841ae00284",
+        "commits": [
+          {
+            "commit": "8674c886b0d342a8ccba69b8041541841ae00284",
+            "parents": [
+              "9bd579879753e57663eca6dd60ff83da4adccf4f"
+            ],
+            "subject": "方达剧院用讲稿声波图标和明确文字区分自动朗读、提词滚动与影片播放"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/lectern-reading.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/presenter.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/teleprompter.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-live-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面和 Three.js 场景类型检查通过",
+            "verifiedCommit": "8674c886b0d342a8ccba69b8041541841ae00284",
+            "completedAt": "2026-12-27T04:08:04.983Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-voice.test.js",
+              "test/presentation-narration.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "剧院、放映来源、分身声音和演示朗读等共 95 项聚焦检查通过",
+            "verifiedCommit": "8674c886b0d342a8ccba69b8041541841ae00284",
+            "completedAt": "2026-12-27T04:08:04.983Z",
+            "timeoutMs": 175000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-theater-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "同场主持权、晚进场、申请、断线和撤权验证通过。无聊天写入",
+            "verifiedCommit": "8674c886b0d342a8ccba69b8041541841ae00284",
+            "completedAt": "2026-12-27T04:08:04.983Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "3 项浏览器场景验证。窄屏和标准宽度下都需要显示讲稿声波图标和文字。逐步检查自动朗读、暂停朗读、继续朗读和滚动，暂停后到座位再回讲台，讲稿与页码保持一致。两名隔离用户确认语音和翻页同步，独立 Electron 沙箱验证同场通道。"
+        },
+        "acceptanceCriteria": [
+          "提词器标题旁用面性讲稿加声波图标和自动朗读的文字，区分朗读与影片播放。",
+          "继续朗读保留同一图标，朗读时有声波提示，关掉系统动态效果后也能清楚分辨操作。",
+          "提词器底部用向上滚动的文本与箭头，不再使用播放三角。朗读中的主持人到座位可保留状态并返回讲台。"
+        ],
+        "risks": [
+          "不改变已验证的合成逻辑和同场协议。浏览器场景使用隔离账号及测试音频。"
+        ],
+        "generatedAt": "2026-12-27T04:08:04.983Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-theater-relay.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-history.test.ts",
+        "test/digital-office-projection-content.test.ts",
+        "test/digital-office-projection-sources.test.ts",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-presence.test.js",
+        "test/digital-office-voice.test.js",
+        "test/presentation-narration.test.js"
+      ],
+      "timeoutMs": 175000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-theater-live.mjs"
+      ],
+      "timeoutMs": 82000
+    }
+  ],
+  "mainSynchronizations": []
+}
