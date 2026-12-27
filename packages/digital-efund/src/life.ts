@@ -60,6 +60,25 @@ class Journey {
   accel: number
   last: number
   arrival: number
+  // Keep the viewer's take-off and the turn at the microphone at real speed.
+  // Once the lens has moved ahead of the walker it can cover the long aisle
+  // faster. Both ends of the time warp have zero excess speed and acceleration.
+  private ride?: { elapsed: number; start: number; span: number; extra: number }
+  rideToStage(seconds: number) {
+    if (this.to !== presenter || this.ride) return
+    const remaining = this.duration - this.time
+    if (seconds >= remaining) return
+    this.ride = { elapsed: 0, start: this.time, span: seconds, extra: remaining - seconds }
+  }
+  advance(dt: number) {
+    if (!this.ride) this.time += dt
+    else {
+      const r = this.ride
+      r.elapsed += dt
+      const t = Math.min(1, r.elapsed / r.span)
+      this.time = r.start + r.elapsed + r.extra * t ** 3 * (10 - 15 * t + 6 * t * t)
+    }
+  }
   constructor(
     readonly from: Place,
     readonly to: Place,
@@ -180,15 +199,31 @@ export class OfficeLife {
     }
   }
   viewer?: Worker
+  private viewerId?: string
   // The local owner enters on the landing. Only that worker can request a
   // seat. A refresh of the same roster must not reset a trip in progress.
-  enterTheater(index: number) {
+  enterTheater(index: number, id?: string) {
     if (this.plan !== theaterPlan || this.viewer || index < 0) return
     const owner = this.workers[index]
     if (!owner) return
     this.viewer = owner
+    this.viewerId = id
     owner.place = landing
     owner.pose = settle(landing, 1, landing.yaw)
+  }
+  // A roster refresh rebuilds the cast, sometimes in a different order.
+  // Keep only the same user's view, and never evict a newly assigned viewer.
+  continueView(previous: OfficeLife) {
+    const before = previous.viewer, owner = this.viewer
+    if (!before || !owner || !this.viewerId || previous.viewerId !== this.viewerId) return false
+    if (this.workers.some(w => w !== owner && w.destination === before.destination)) return false
+    owner.place = before.place
+    owner.pose = before.pose
+    owner.journey = before.journey
+    // A cached floor can keep ticking during a meeting. Only one floor may
+    // advance this journey or retain a local presenter after the handoff.
+    previous.settleAt(before, landing)
+    return true
   }
   takeStage() {
     const owner = this.viewer
@@ -198,7 +233,7 @@ export class OfficeLife {
   // The stage is shared, but seat choice is local to each watcher. An arriving
   // spectator sees the current speaker at the lectern without replaying a walk
   // from their original seat. Never move an unrelated member in their place.
-  observeStage(index: number) {
+  observeStage(index: number, walk = false) {
     if (this.plan !== theaterPlan) return
     const actor = this.workers[index]
     for (const w of this.workers) {
@@ -208,7 +243,10 @@ export class OfficeLife {
         if (seat) this.settleAt(w, seat)
       }
     }
-    if (actor && actor !== this.viewer && actor.destination !== presenter) this.settleAt(actor, presenter)
+    if (actor && actor !== this.viewer && actor.destination !== presenter) {
+      if (walk && !actor.journey && this.tryTo(actor, presenter)) return
+      this.settleAt(actor, presenter)
+    }
   }
   leaveStage(seat?: Place) {
     const owner = this.viewer
@@ -342,7 +380,7 @@ export class OfficeLife {
     for (const worker of this.workers) {
       const trip = worker.journey
       if (trip) {
-        trip.time += dt
+        trip.advance(dt)
         worker.pose = trip.sample()
         if (trip.time >= trip.duration) {
           worker.place = trip.to

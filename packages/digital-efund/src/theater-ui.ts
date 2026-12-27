@@ -23,9 +23,10 @@ import {
 
 const paths = {
   rack:'M2 5a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v1H5L2 18zm4 5h17l-3 9a2 2 0 0 1-2 1H2z',
-  enter:
-    'M3 3h18a2 2 0 0 1 2 2v11H1V5a2 2 0 0 1 2-2zm6 3v7l6.4-3.5zM3 18a2 2 0 0 1 2 0l2 2v2H1v-2zm8 0a2 2 0 0 1 2 0l2 2v2H9v-2zm8 0a2 2 0 0 1 2 0l2 2v2h-6v-2z',
-  wide: 'M3 3h7v2H5v5H3zm11 0h7v7h-2V5h-5zM3 14h2v5h5v2H3zm16 0h2v7h-7v-2h5z',
+  wide: 'M2 4.2a1 1 0 0 1 1.3-1 31 31 0 0 0 17.4 0 1 1 0 0 1 1.3 1v14.5a1 1 0 0 1-1.3 1 31 31 0 0 0-17.4 0 1 1 0 0 1-1.3-1zM4 6v10l5-5.3 3.2 3L16 9l4 4V6A36 36 0 0 1 4 6zm2 2.8a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0z',
+  podium: 'M8.2 5.3a3.8 3.8 0 1 1 7.6 0 3.8 3.8 0 1 1-7.6 0zM3 12a1 1 0 0 1 1-1h13V8.2l1.7-1.7a1.5 1.5 0 1 1 1.2 1.2l-1.2 1.2V11H20a1 1 0 0 1 1 1v2H3zm3 3.5h12L17 22H7z',
+  down: 'M4 9l1.7-1.7L12 13.6l6.3-6.3L20 9l-8 8z',
+  request: 'M6 12V5.5a1.5 1.5 0 1 1 3 0V11h1V3a1.5 1.5 0 1 1 3 0v8h1V4a1.5 1.5 0 1 1 3 0v7h1V7a1.5 1.5 0 1 1 3 0v7.5a8 8 0 0 1-8 8h-1a8 8 0 0 1-6.4-3.2l-4-5.4a1.75 1.75 0 0 1 2.7-2.2L6 13.3z',
   chair:
     'M5 5a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v6a3 3 0 0 0-2 3v1H7v-1a3 3 0 0 0-2-3zM2 14a1.7 1.7 0 0 1 3.4 0v3h13.2v-3a1.7 1.7 0 0 1 3.4 0v3a3 3 0 0 1-2 3v2h-3v-2H7v2H4v-2a3 3 0 0 1-2-3z',
   film: 'M2 6.5A2.5 2.5 0 0 1 4.5 4h10A2.5 2.5 0 0 1 17 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 2 17.5zM18 10l5-3.5v11L18 14z',
@@ -51,10 +52,14 @@ function rootElement() {
   root.hidden = true
   root.setAttribute('aria-label', '方达剧院')
   root.innerHTML = `
-    <nav id="cinema-bar" aria-label="观影操作">
-      <button id="watch" title="入座观影 (F)"></button>
-      <button id="chairs" aria-expanded="false" aria-controls="seat-map">${icon('chair')}</button>
-      <button id="present-media" aria-label="选择放映内容" title="上台放映 (P)" aria-expanded="false" aria-controls="film-list">${icon('rack')}</button>
+    <nav id="cinema-bar" aria-label="剧院视角">
+      <span id="wide-now" aria-current="true">${icon('wide')}全景</span>
+      <button id="watch"></button>
+      <button id="speaker-exit" title="返回全景 (Esc)" aria-label="返回全景" hidden>${icon('wide')}全景</button>
+      <button id="speaker-seat" title="从观众席预览，保留主持权" aria-label="观众席预览" hidden>${icon('chair')}观众席</button>
+      <button id="chairs" aria-expanded="false" aria-controls="seat-map"></button>
+      <span id="lectern-now" aria-current="true" hidden></span>
+      <button id="present-media" aria-expanded="false" aria-controls="film-list"></button>
     </nav>
     <section id="seat-map" aria-label="选座" class="cinema-panel" hidden>
       <header><strong>选择座位</strong><span id="seat-preview"></span><button class="dismiss" aria-label="关闭选座">${icon('close')}</button></header>
@@ -168,19 +173,20 @@ export function mountTheater(
     () => active && (consolePad.active ? canProject() : stage(false)),
   )
   let approaching = false, openSources = false
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let returnSeat: CinemaSeat | undefined
-  const consolePad = mountConsole(root, {
-    player, desk, icon, standby: cinema.standby, leave: overview,
-    seat: () => move(),
-  })
+  // Looking at the projected result does not move the host out of the
+  // audience's shot or give up the lectern, even before a source is chosen.
+  let previewSeat: CinemaSeat | undefined
+  const consolePad = mountConsole(root, { player, desk, icon, standby: cinema.standby })
   const wire = desktop?.projection?.sendStage
   const live = wire && liveTheater(root, cinema, player, signal, wire, redraw, {
     active: () => active && !signal.aborted,
     offer: () => beginStage(true),
     leave: () => {
-      if (approaching || consolePad.active) overview()
+      if (approaching || consolePad.active || previewSeat) overview()
       staff.life.leaveStage(returnSeat)
-      returnSeat = pending = undefined
+      returnSeat = previewSeat = pending = undefined
       input.value = ''
       desk?.reset()
       player.clear()
@@ -188,8 +194,8 @@ export function mountTheater(
       dismiss(false)
       redraw()
     },
-    locate: (id) => { staff.observeStage(id); redraw() },
-    message, icon,
+    locate: (id, walk) => { staff.observeStage(id, walk && !reduced.matches); redraw() },
+    message, icon, refresh: () => { if (active) renderMode() },
   })
   function canProject() { return active && (!live || live.allowed) }
   const occupied = (place: CinemaSeat) =>
@@ -252,7 +258,7 @@ export function mountTheater(
     cinema.highlight(next)
     redraw()
   }
-  const getSeat = () => auditorium.find((s) => s === me()?.place)
+  const getSeat = () => previewSeat ?? auditorium.find((s) => s === me()?.place)
   const cells = seats.map(({ seat }) => {
     const b = document.createElement('button')
     b.innerHTML = icon('chair')
@@ -306,13 +312,10 @@ export function mountTheater(
     })
   }
   function lowerDesk() {
-    const vacated = consolePad.active || approaching
     approaching = openSources = false
     if (consolePad.active) consolePad.show(false)
     live?.sync()
     canvas.removeAttribute('data-presenter')
-    mediaBtn.title = '上台放映 (P)'
-    if (vacated && !player.loaded && !player.video && find('project-opening')?.hidden) live?.release()
   }
   function overview() {
     lowerDesk()
@@ -323,7 +326,7 @@ export function mountTheater(
     renderMode()
   }
   function frameSeat(seat: CinemaSeat) {
-    const height = levelAt(seat.row) + (staff.eyeHeight ?? 1.36)
+    const height = levelAt(seat.row) + (staff.seatEyeHeight(seat) ?? 1.36)
     tour.visit.watch(seat.x, height, seat.z - 0.17)
     hint.hidden = status.hidden = true
     highlight()
@@ -351,9 +354,7 @@ export function mountTheater(
     const owner = me()
     const trip = owner?.journey
     if (!owner || !trip) return
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const settle = trip.to === presenter ? trip.arrival + 0.48 : 0.64
-    trip.time = Math.max(0, trip.duration - (reduce ? 0 : settle))
+    trip.time = Math.max(0, trip.duration - (reduced.matches ? 0 : 0.64))
     owner.pose = trip.sample()
   }
   async function stage(choose: boolean) {
@@ -374,7 +375,7 @@ export function mountTheater(
     if (owner?.journey) return false
     if (owner && !life.takeStage()) { message('暂时无法到达讲台。'); return false }
     if (owner?.place !== presenter) returnSeat = getSeat()
-    find('speaker-seat').hidden = !owner
+    previewSeat = undefined
     prepare()
     pending = undefined
     highlight()
@@ -382,37 +383,61 @@ export function mountTheater(
     hint.hidden = status.hidden = true
     approaching = true
     openSources = choose && !player.loaded
-    lastSteps()
-    tour.visit.atDesk(speakerEye, speakerLens)
+    approachDesk()
     renderMode()
     redraw()
     return true
   }
+  function approachDesk() {
+    const trip = me()?.journey
+    if (tour.visit.kind !== 'lectern') {
+      // In the wide shot let the owner turn, step out and start down the aisle
+      // before the camera overtakes them. From a seat we are already inside.
+      if (trip && !reduced.matches && !tour.visit.active &&
+          trip.time < Math.min(trip.duration * 0.45, trip.departure + 1.08)) return
+      tour.visit.atDesk(speakerEye, speakerLens)
+      renderMode()
+      redraw()
+    }
+    if (!trip) return
+    if (reduced.matches) trip.time = trip.duration
+    else if (tour.interior > 0.8) trip.rideToStage(0.64)
+  }
   function arrive() {
     const owner = me()
-    if (owner?.journey || tour.travelling) return
+    if (tour.visit.kind !== 'lectern' || owner?.journey || tour.travelling) return
     if (owner && owner.place !== presenter) { overview(); return }
     approaching = false
     canvas.setAttribute('data-presenter','')
     consolePad.show(true)
     live?.sync()
-    mediaBtn.title = '切换片源 (P)'
     renderMode()
     if (openSources || player.error) panel(filmPane)
     openSources = false
     redraw()
+  }
+  function nearestFree(preferred: CinemaSeat) {
+    if (!occupied(preferred)) return preferred
+    const distance = (s: CinemaSeat) => Math.abs(s.column - preferred.column) + Math.abs(s.row - preferred.row)
+    return auditorium.filter(s => !occupied(s)).sort((a,b) => distance(a) - distance(b))[0]
   }
   function move(next?: CinemaSeat) {
     const viewer = seatViewer()
     life = staff.life
     if (!viewer || viewer.journey) return
     const preferred = viewer.place === presenter && returnSeat ? returnSeat : centralSeat
-    const distance = (s: CinemaSeat) => Math.abs(s.column - preferred.column) + Math.abs(s.row - preferred.row)
-    const seat = next ?? getSeat() ?? (!occupied(preferred) ? preferred :
-      auditorium.filter(s => !occupied(s)).sort((a,b) => distance(a) - distance(b))[0])
+    const seat = next ?? getSeat() ?? nearestFree(preferred)
     if (!seat) return message('暂无空座。')
     if (occupied(seat)) return message('这个座位已有观众，请选空座。')
     prepare()
+    if (viewer.place === presenter) {
+      previewSeat = returnSeat = seat
+      lowerDesk()
+      dismiss()
+      frameSeat(seat)
+      renderMode()
+      return
+    }
     if (!staff.life.takeSeat(seat)) return message('暂时无法到达这个座位，请换一个。')
     const riding = tour.visit.active
     if (riding) lastSteps()
@@ -426,7 +451,8 @@ export function mountTheater(
     renderMode()
   }
   function toggleView() {
-    if (tour.visit.active || pending) overview()
+    if (consolePad.active) move()
+    else if (tour.visit.active || pending) overview()
     else move()
   }
   function renderMode() {
@@ -437,17 +463,42 @@ export function mountTheater(
     canvas.toggleAttribute('data-walking', !!walking)
     root.toggleAttribute('data-eye', eye)
     document.documentElement.toggleAttribute('data-auditorium-eye', eye)
-    const label = eye ? '返回全景' : walking ? '正在入座' : seat ? '观影' : '入座观影'
-    watch.innerHTML = icon(eye ? 'wide' : 'enter')
+    const atDesk = consolePad.active || approaching
+    const watching = root.dataset.live === 'audience'
+    const waitlisted = root.hasAttribute('data-waiting')
+    const returning = root.dataset.live === 'host' || me()?.place === presenter
+    const seated = eye && !atDesk
+    const sitting = !atDesk && !!walking
+    root.dataset.view = atDesk ? 'lectern' : seated ? 'seat' : 'overview'
+    root.toggleAttribute('data-approaching', approaching)
+    find('wide-now').hidden = eye || atDesk
+    watch.hidden = atDesk
     watch.disabled = !!walking
+    const label = seated ? '返回全景' : sitting ? '正在入座' : '入座观影'
+    watch.innerHTML = seated ? icon('wide') + '全景' : icon('chair') + (sitting ? '入座中' : '观众席')
     watch.setAttribute('aria-label', label)
     watch.title = label + ' (F)'
     chairBtn.disabled = !!walking
-    const name = walking && pending ? seatName(pending) : seat && !walking ? seatName(seat) + ' · 换座' : '选座'
-    chairBtn.title = name
-    mediaBtn.disabled = !!walking
-    root.toggleAttribute('data-approaching', approaching)
-    chairBtn.setAttribute('aria-label', walking ? '正在入座' : seat ? '换座，当前为' + seatName(seat) : '选座')
+    chairBtn.hidden = atDesk
+    chairBtn.innerHTML = (seated ? icon('chair') + (seat ? seatName(seat).replaceAll(' ', '') : '观众席') : '') + icon('down')
+    chairBtn.title = walking && pending ? seatName(pending) : seat ? seatName(seat) + ' · 换座' : '选座'
+    chairBtn.setAttribute('aria-label', sitting ? '正在入座' : seat ? '换座，当前为' + seatName(seat) : '选座')
+    if (seated) chairBtn.setAttribute('aria-current', 'true')
+    else chairBtn.removeAttribute('aria-current')
+    find('speaker-seat').hidden = !atDesk || !me()
+    find('speaker-exit').hidden = !atDesk
+    find('speaker-exit').disabled = find('speaker-seat').disabled = approaching
+    const stageLabel = find<HTMLElement>('lectern-now')
+    stageLabel.hidden = !atDesk
+    stageLabel.innerHTML = icon('podium') + (approaching ? returning && !walking ? '返回中' : '上台中' : '演讲台')
+    mediaBtn.hidden = approaching
+    mediaBtn.disabled = !!walking || waitlisted
+    mediaBtn.toggleAttribute('data-request', watching)
+    const action = consolePad.active ? '选择放映内容' : watching ? waitlisted ? '已申请' : '申请上台'
+      : returning ? '回讲台' : root.dataset.live === 'personal' || !live ? '上台放映' : '上台主持'
+    mediaBtn.innerHTML = consolePad.active ? icon('rack') + '材料' : icon(watching ? 'request' : 'podium') + action
+    mediaBtn.setAttribute('aria-label', action)
+    mediaBtn.title = action + (waitlisted ? '，等待主持人同意' : ' (P)')
     wake()
   }
   function updateButton(button: HTMLButtonElement, label: string, pic: keyof typeof paths) {
@@ -571,6 +622,8 @@ export function mountTheater(
   }
   mediaBtn.onclick = () => panel(filmPane)
   watch.onclick = toggleView
+  find('speaker-seat').onclick = () => move()
+  find('speaker-exit').onclick = overview
   function outside(e: Event) {
     if (active && !consolePad.active && !(e.target instanceof Node && root.contains(e.target))) {
       if (!seatPane.hidden || !filmPane.hidden) dismiss(false)
@@ -638,8 +691,8 @@ export function mountTheater(
   )
   window.addEventListener('odyssey:office-session', () => {
     live?.reset()
-    returnSeat = undefined
-    if (active && (approaching || consolePad.active)) overview()
+    previewSeat = returnSeat = undefined
+    if (active && (approaching || consolePad.active || tour.visit.kind === 'seat' && me()?.place === presenter)) overview()
     consolePad.clear()
     player.clear()
   }, {signal})
@@ -659,15 +712,25 @@ export function mountTheater(
   function step() {
     if (!active) return
     if (staff.life !== life) {
+      const previous = life
       life = staff.life
       staff.observeStage(live?.presenter)
-      returnSeat = undefined
-      if (tour.visit.active || pending) overview()
+      if (!life.continueView(previous)) {
+        previewSeat = returnSeat = undefined
+        if (tour.visit.active || pending || approaching) overview()
+      } else if (previewSeat && occupied(previewSeat)) {
+        previewSeat = returnSeat = nearestFree(previewSeat)
+        if (tour.visit.kind === 'seat') {
+          if (previewSeat) frameSeat(previewSeat)
+          else overview()
+        }
+      }
       renderMode()
       if (!seatPane.hidden) renderSeats()
     }
     // Begin the final, seated shot as the owner lowers into the chair.
     // Moving directly between seats never detours through the overview.
+    if (approaching) approachDesk()
     const trip = me()?.journey
     if (pending && trip && !tour.visit.active && trip.duration - trip.time < 0.82 &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) frameSeat(pending)

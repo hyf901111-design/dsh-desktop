@@ -151,7 +151,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       const owner = people.findIndex((p) => p.mine)
       // Only the bundled offline cast has a stand-in. Never borrow another
       // member's avatar when a signed-in account has no main agent.
-      floors.visible.enterTheater(owner < 0 && people[0] === standIns[0] ? 0 : owner)
+      const index = owner < 0 && people[0] === standIns[0] ? 0 : owner
+      floors.visible.enterTheater(index, people[index]?.id)
     }
   }
   function update(dt: number, time: number, yaw: number, eye?: { x: number; z: number }) {
@@ -242,8 +243,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   }
   return {
     assign,
-    observeStage(id?: string) {
-      floors.visible.observeStage(id ? figures.findIndex(figure => figure.person.id === id) : -1)
+    observeStage(id?: string, walk = false) {
+      floors.visible.observeStage(id ? figures.findIndex(figure => figure.person.id === id) : -1, walk)
     },
     get life() {
       return floors.visible
@@ -259,11 +260,11 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       const hip = T.MathUtils.lerp(.773 * h, p.place.seat + .093, p.seat)
       return {x: p.x, y: ground + hip + .766 * h, z: p.z}
     },
-    get eyeHeight() {
+    seatEyeHeight(place: { seat: number }) {
       const me = floors.visible.viewer
       if (!me) return
       const style = figures[me.index]?.style
-      return style && me.destination.seat + 0.093 + 0.766 * style.height + 0.012
+      return style && place.seat + 0.093 + 0.766 * style.height + 0.012
     },
     relocate,
     update,

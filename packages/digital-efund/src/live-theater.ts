@@ -17,7 +17,8 @@ type Hooks = {
   active: () => boolean
   offer: () => boolean
   leave: () => void
-  locate: (id?: string) => void
+  locate: (id?: string, walk?: boolean) => void
+  refresh: () => void
   message: (text: string) => void
   icon: (key: 'volume' | 'muted') => string
 }
@@ -37,7 +38,8 @@ export function liveTheater(
   ui.id = 'theater-live'
   ui.innerHTML = `<style>${style}</style>
     <div id="on-air" hidden>
-      <span id="on-air-name"></span>
+      <span id="on-air-name" tabindex="0" aria-live="polite" aria-describedby="on-air-help"></span>
+      <span id="on-air-help" role="tooltip"></span>
       <button id="live-volume" hidden></button>
       <button id="leave-lectern" hidden>结束主持</button>
       <button id="withdraw-request" hidden>撤回申请</button>
@@ -62,10 +64,8 @@ export function liveTheater(
     prompt = find<HTMLDialogElement>('request-lectern')
   const accept = find('grant-lectern'),
     decline = find('decline-lectern')
-  const media = root.querySelector<HTMLButtonElement>('#present-media')!
-  const pick = media.innerHTML
-  const hand =
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 12V5.5a1.5 1.5 0 1 1 3 0V11h1V3a1.5 1.5 0 1 1 3 0v8h1V4a1.5 1.5 0 1 1 3 0v7h1V7a1.5 1.5 0 1 1 3 0v7.5a8 8 0 0 1-8 8h-1a8 8 0 0 1-6.4-3.2l-4-5.4a1.75 1.75 0 0 1 2.7-2.2L6 13.3z"/></svg>'
+  let loaded = player.loaded
+  let reconnecting = false
   const screen = liveScreen(cinema, player, send, redraw, renderAudio, () =>
     hooks.message('当前画面无法同步，请换一份材料。'),
   )
@@ -89,34 +89,43 @@ export function liveTheater(
   }
   function render() {
     const guest = state?.requests[0]
-    root.dataset.live = personal
-      ? 'personal'
-      : state?.mine
-        ? 'host'
-        : state?.host
-          ? 'audience'
-          : state
-            ? 'ready'
-            : 'offline'
-    badge.hidden = !state?.host && !(personal && (player.loaded || root.hasAttribute('data-presenting')))
+    const mode = personal ? 'personal' : blocked ? 'blocked' : state?.mine ? 'host'
+      : state?.host ? 'audience' : state ? 'ready' : reconnecting ? 'offline' : 'connecting'
+    const roleChanged = root.dataset.live !== mode || root.hasAttribute('data-waiting') !== !!state?.waiting
+    root.dataset.live = mode
+    root.toggleAttribute('data-waiting', !!state?.waiting)
+    badge.hidden = false
     leave.hidden = !state?.mine
     leave.disabled = giving
     withdraw.hidden = !state?.waiting
-    label.textContent = personal
-      ? '仅本机放映'
-      : state?.mine
-        ? '正在主持' + (state.viewers ? ' · ' + state.viewers + ' 人观看' : '')
-        : state?.host
-          ? state.host.name + (state.waiting ? ' · 已申请上台' : ' 正在主持')
-          : ''
-    label.title = label.textContent
-    const watching = !!state?.host && !state.mine
-    if (media.hasAttribute('data-request') !== watching) {
-      media.toggleAttribute('data-request', watching)
-      media.title = watching ? '申请上台 (P)' : '上台放映 (P)'
-      media.setAttribute('aria-label', watching ? '申请上台' : '选择放映内容')
-      media.innerHTML = watching ? hand : pick
+    loaded = player.loaded
+    const n = state?.viewers ?? 0
+    const description = find<HTMLElement>('on-air-help')
+    let text: string, help: string
+    if (personal) {
+      text = '仅本机放映'
+      help = '当前未接入组织剧院，放映内容只有你能看到。'
+    } else if (blocked) {
+      text = '未连接'
+      help = '请确认账号已登录，并有权限进入本组织的剧院。'
+    } else if (!state) {
+      text = reconnecting ? '正在重连' : '连接中'
+      help = '正在连接剧院，尚未共享银幕。'
+    } else if (state.mine) {
+      text = loaded
+        ? '同步放映 · ' + (n ? n + ' 人观看' : '等待观众')
+        : '正在主持' + (n ? ' · ' + n + ' 位观众' : '')
+      help = '同场观众可看到银幕并听到影片声音。提词器和原文件仅你可见，切换视角不会中断放映。'
+    } else if (state.host) {
+      text = state.waiting ? '已申请上台' : state.host.name + ' 正在主持'
+      help = state.waiting ? '正在等待' + state.host.name + '同意交接。' : '已同步银幕。点击演讲台可向主持人申请上台。'
+    } else {
+      text = '已联机' + (n > 1 ? ' · ' + n + ' 人在场' : '')
+      help = '上台播放材料后，同组织进入这间剧院的成员会自动看到银幕并听到影片声音。'
     }
+    if (label.textContent !== text) label.textContent = text
+    if (description.textContent !== help) description.textContent = help
+    if (roleChanged) hooks.refresh()
     panel.hidden = !guest || !state?.mine
     if (guest) panel.querySelector('strong')!.textContent = guest.name + ' 申请上台主持'
     accept.disabled = decline.disabled = giving
@@ -169,7 +178,7 @@ export function liveTheater(
     const last = state
     const changed = last?.epoch !== next.epoch
     state = next
-    blocked = false
+    blocked = reconnecting = false
     if (changed) {
       close()
       giving = false
@@ -179,7 +188,7 @@ export function liveTheater(
         hooks.leave()
         if (next.host) hooks.message('已交给' + next.host.name + '主持。')
       }
-      hooks.locate(!next.mine ? next.host?.id : undefined)
+      hooks.locate(!next.mine ? next.host?.id : undefined, !!last)
     }
     if (next.mine) {
       if (changed) {
@@ -195,10 +204,12 @@ export function liveTheater(
     }
     render()
   }
-  function reset() {
+  function reset(disconnected = false, denied = false) {
     const occupied = state?.mine || personal
     state = undefined
-    personal = giving = blocked = false
+    personal = giving = false
+    reconnecting = disconnected
+    blocked = denied
     settle(false)
     close()
     screen.dispose()
@@ -220,8 +231,7 @@ export function liveTheater(
       render()
     } else if (data.type === 'offline') {
       const presenting = !!state?.host
-      reset()
-      blocked = !!data.ended
+      reset(true, !!data.ended)
       if (presenting) hooks.message(blocked ? '已离开放映。' : '放映连接已中断，正在重连。')
     } else if (data.type === 'notice') {
       if (data.reason === 'occupied' && state?.host)
@@ -262,7 +272,7 @@ export function liveTheater(
     },
     { signal },
   )
-  signal.addEventListener('abort', reset, { once: true })
+  signal.addEventListener('abort', () => reset(), { once: true })
   return {
     get allowed() {
       return personal || (!!state?.mine && !giving)
@@ -278,7 +288,7 @@ export function liveTheater(
     reset,
     sync() {
       if (state?.mine) screen.sync()
-      else if (personal) render()
+      if (loaded !== player.loaded || !root.dataset.live) render()
     },
   }
 }

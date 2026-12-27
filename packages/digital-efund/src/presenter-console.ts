@@ -8,12 +8,10 @@ import css from './presenter.css?raw'
 type Attachments = {
   player: Projector
   desk?: ReturnType<typeof mountProjectionDesk>
-  seat: () => void
-  leave: () => void
-  icon: (name:'wide'|'chair'|'film'|'close') => string
+  icon: (name:'film'|'close') => string
   standby: HTMLCanvasElement
 }
-export function mountConsole(root: HTMLElement, {player, desk, seat, leave, icon, standby}: Attachments) {
+export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: Attachments) {
   const get = <V extends HTMLElement = HTMLButtonElement>(id: string) => root.querySelector<V>('#' + id)!
   const style = document.createElement('style')
   style.textContent = css
@@ -35,8 +33,6 @@ export function mountConsole(root: HTMLElement, {player, desk, seat, leave, icon
           </svg>
           <span>提词器</span>
         </button>
-        <button id="speaker-seat" aria-label="回到观众席" title="回到观众席">${icon('chair')}</button>
-        <button id="speaker-exit" aria-label="返回全景" title="返回全景 (Esc)">${icon('wide')}</button>
       </div>
     </header>
     <div id="player-bay" role="group" aria-label="播放器">
@@ -79,8 +75,6 @@ export function mountConsole(root: HTMLElement, {player, desk, seat, leave, icon
     switchTo(true)
     if (!bounds?.compact) get('cue-text').focus({ preventScroll:true })
   }
-  get('speaker-seat').onclick = seat
-  get('speaker-exit').onclick = leave
   end.onclick = () => { desk?.end(); player.end() }
   monitor.onclick = () => {
     if (player.video) player.toggle()
