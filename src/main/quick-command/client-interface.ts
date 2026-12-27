@@ -21,7 +21,7 @@ import { asksPosition, positionedNames, readRowAttributes } from './interface-ro
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import {ResultContext,uncertainScope,noDependency} from './result-context'
-import { groundQuery, confirmedSearch, requireSearchWord } from './scene-query'
+import { groundQuery, confirmedSearch, requireSearchWord, repeatedFilterQuery } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
@@ -716,11 +716,13 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
-    const singleSearch = !batch && !program && steps.length===1 && steps[0] && 'field' in steps[0] &&
-      steps[0].field==='search' && steps[0].value && (view.surface==='scheduled' || view.surface==='integrations') &&
-      request.binding?.mode===view.surface && request.local && this.port ? [steps[0]] : undefined
-    if (singleSearch) {
-      view=await groundQuery(request,singleSearch,view,this.probe,signal,check,'literal')
+    const groundedSearch = !batch && !program && (view.surface==='scheduled' || view.surface==='integrations') &&
+      request.binding?.mode===view.surface && request.local && this.port
+      ? steps.length===1 && steps[0] && 'field' in steps[0] && steps[0].field==='search' && steps[0].value
+        ? [steps[0]] : repeatedFilterQuery(request,steps)
+      : undefined
+    if (groundedSearch) {
+      view=await groundQuery(request,groundedSearch,view,this.probe,signal,check,'literal')
       check()
       if (!sameBinding(request.binding,this.port?.current())) throw Error(blocked)
     } else if (!batch && request.confirmed?.field==='list.query') throw Error(rejected)
@@ -774,7 +776,7 @@ export class ClientInterface {
         !('field' in steps[0]) || steps[0].field!=='search' || steps[0].value!==request.searchWitness))
       throw Error(blocked)
     const applied=await this.applySteps(view,request,steps,facts,signal,check,{
-      program,batch:batch ?? singleSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      program,batch:batch ?? groundedSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
     })
     view=applied.view
     const {completed,beforeSearch}=applied

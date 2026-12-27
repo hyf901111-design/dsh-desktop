@@ -36,6 +36,29 @@ it('keeps a polite or urgent tag paired with the full choice, visible filter mod
  }
 })
 
+it('keeps literal 看 titles unless both readings say a conversational repeat before a separate term',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'qa',sessionId:'list',generation:'one'}
+  const read=async(word:string,names:string[],lead='再搜搜',local=lead,count=names.length,search='搜索框为空')=>{
+    const view:InterfaceSnapshot={...tasks,facts:{search},groups:{results:{names,count}}}
+    const steps:InterfaceChange[]=[{field:'search',value:word}]
+    await groundQuery({text:lead+word+'呗。',local:local+word+'呗',binding},steps,view,vi.fn(),new AbortController().signal,()=>{},'literal')
+    return steps[0]?.value
+  }
+  expect(await read('看门店月报',['季度结算'])).toBe('门店月报')
+  expect(await read('看台风预报',['天气'])).toBe('台风预报')
+  expect(await read('看近期展览',['展览'],'再搜一搜')).toBe('近期展览')
+  expect(await read('看北京周报',['看北京周报初稿','北京周报'])).toBe('看北京周报')
+  for(const prefix of ['搜索','再搜','搜索词改成','把检索词改成','就搜搜','搜一下','查找']){
+    expect(await read('看仓库排班',['仓库排班'],prefix)).toBe('看仓库排班')
+    expect(await read('看仓库排班',['仓库排班'],'再搜搜',prefix)).toBe('看仓库排班')
+  }
+  for(const term of ['看板体验','看房记录','看盘提醒','看图软件','看法研究','看书笔记','看涨期权','看电影','看直播','看一看','看涨行情','看电影指南','看电视推荐','看房计划','看盘助手','看图工具']){
+    expect(await read(term,[term.slice(1)])).toBe(term)
+  }
+  expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',2)).toBe('看杭州天气')
+  expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',1,'已过滤')).toBe('看杭州天气')
+})
+
 it('separates a short search verb from a supported title only on an empty complete list',async()=>{
   const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'list',generation:'one'}
   const read=async(word:string,names:string[],lead='再搜',local=lead,count=names.length,search='搜索框为空')=>{
