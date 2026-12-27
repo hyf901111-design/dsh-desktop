@@ -157,7 +157,7 @@ function framedDelta(raw:string) {
   const text=words.replace(/ /gu,'')
   // An interjection followed by an explicit imperative can carry the
   // same full address as a table preface. Preserve every name boundary.
-  const urgent=/^[哎诶哦嘿喂啊嗯],?(?:快点?|赶紧|[帮替给]我)[把将]/u.exec(text)?.[0]
+  const urgent=/^[哎唉诶哦嘿喂啊嗯],?(?:快点?|赶紧|[帮替给]我)[把将]/u.exec(text)?.[0]
   const lead=urgent??/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
   if (!lead) return
   const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加[上个]?|减[去掉个]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗嘛]?[。!]?$/u.exec(text.slice(lead.length))

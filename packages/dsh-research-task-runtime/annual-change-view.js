@@ -221,15 +221,13 @@ export const annualChangeStyle=`
 header:has(.end-tools) .switches .mode{padding-inline:5px}
 header:has(.end-tools) .switches .link{margin-inline-start:6px}
 @container reading (max-width:469px){
- header:has(.end-tools) .switches{flex-basis:100%;gap:2px 4px}
+ header:has(.end-tools) .switches{gap:2px 4px}
  header:has(.end-tools) .switches .link{margin-inline-start:auto}
  header:has(.end-tools) .switches .mode{padding-inline:4px}
 }
-@container reading (max-width:320px){
- /* Reserve three glyphs for 全期图 and 全期表. The selected range
-    must not move an adjacent tab underneath the pointer. */
- header:has(.end-tools) .switches .mode[data-key^="original"][data-short]{min-width:44px}
-}
+/* Keep original-graph and raw-table targets fixed when the selected
+   range changes. Both short labels can grow to three characters. */
+header[data-fit="brief"]:has(.end-tools) .mode[data-key^="original"][data-short]{min-width:46px}
 @container reading (max-width:300px){
  header:has(.end-tools) .switches{column-gap:2px}
  header:has(.end-tools) .switches .mode{padding-inline:3px}

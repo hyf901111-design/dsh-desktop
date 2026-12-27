@@ -503,6 +503,23 @@ body[data-chart-template]:not([data-reading-mounted]) .chart-context:has(.compar
   --sherlock-chart-1:var(--line-1);--sherlock-chart-2:var(--line-2);--sherlock-chart-3:var(--line-3);
   --sherlock-chart-4:var(--line-4);--sherlock-chart-5:var(--line-5)
 }
+/* Once a chart's modes live in the shared toolbar, the unit needs only
+   its own width. Let the legend consume the remaining space first. */
+body[data-reading-mounted] figure:has(>.chart-context:not(:empty)+.legend>button[data-chart-series]):not(:has(>.chart-dates,.chart-exceptions)){
+ grid-template-columns:fit-content(34%) minmax(0,1fr)!important;column-gap:10px!important
+}
+body[data-reading-mounted] figure:not(:has(>.chart-dates,.chart-exceptions))>.chart-context:not(:empty)+.legend:has(>button[data-chart-series]){
+ grid-column:2!important;justify-content:flex-end!important;gap:1px 9px!important
+}
+@media(max-width:359px){
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend:has(>button[data-chart-series]){
+  column-gap:6px!important
+ }
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend button[data-chart-series]{
+  gap:4px!important;padding-inline:2px!important;min-height:24px!important;height:auto!important
+ }
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend button[data-chart-series] i{width:9px!important}
+}
 /* A daily chart inside a multi-view component has one date selector
    in the common toolbar. Keep each visible series and its unit together
    as the legend changes, without a divider on the next line's left edge. */
@@ -616,6 +633,29 @@ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-categor
   flex-basis:78px
  }
 }
+/* Anchor the period across every row. The remaining labels and amounts
+   share a column edge, including wide counts and a missing period. */
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount){
+ display:grid;grid-template-columns:fit-content(28%) minmax(0,1fr);gap:0 9px;align-items:baseline
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount) .chart-readout-category{
+ grid-row:1/span var(--chart-series);max-width:none;padding:0;align-self:start
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount) .chart-readout-series{
+ grid-column:2;flex-direction:row;align-items:baseline;justify-content:space-between;text-align:start;
+ padding:1px 0 1px 8px;border-left:1px solid var(--sherlock-border)
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings] .chart-amount{
+ margin-inline-start:auto
+}
+/* Large counts share a single visible unit in narrow readouts. The
+   per-value suffix stays available in the accessible chart description. */
+@media(max-width:490px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category[data-shared-unit]::after{
+  content:attr(data-shared-unit);display:block;font-size:11px
+ }
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .shared-count-unit{display:none}
+}
 /* Let a dated, standalone chart put modes and the actual observation
    selector on one baseline. Composed charts own their own date control. */
 body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates){
@@ -714,11 +754,64 @@ body[data-reading-active][data-component-reading-tabs] details[data-component-na
   }
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/3!important}
 }
-@media(max-width:298px){
+@media(max-width:275px){
   body[data-chart-template]:not([data-reading-mounted]) .chart-dates{grid-area:2/1/3/-1}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)::before{grid-row:3}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.legend{grid-row:4!important}
   body[data-chart-template]:not([data-reading-mounted]) figure:has(>.chart-dates)>.chart-context{grid-column:1/-1!important}
+}
+/* Each key in a daily chart toggles a series and displays
+   its selected reading. Use the button's own space, not the viewport,
+   to put the amount beside the name or directly underneath it. */
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys]{
+  gap:0!important;padding-block:0;overflow:clip;align-items:stretch
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series]{
+  container:date-key / inline-size;flex:1 1 min(108px,100%);display:grid!important;
+  grid-template-columns:9px minmax(0,1fr) auto;align-items:center;column-gap:clamp(3px,1vw,6px)!important;row-gap:1px!important;
+  height:auto!important;min-height:28px!important;font-size:clamp(11px,3.12vw,12px)!important;line-height:17px!important;text-align:start;
+  padding:5px clamp(5px,1.35vw,10px)!important;outline-offset:-2px;position:relative;border-radius:0!important
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series] i{width:9px!important}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys] button[data-chart-series]:enabled:hover{
+  background:var(--sherlock-surface-muted)!important
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend[data-date-keys] button[data-chart-series]::before{
+  content:'';position:absolute;inset:-1px 0 0 -1px;
+  border-inline-start:1px solid var(--sherlock-border);border-top:1px solid var(--sherlock-border);pointer-events:none
+}
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend button[data-date-value]::after{
+  content:attr(data-date-value);font-variant-numeric:tabular-nums;
+  font-size:13px;font-weight:610;text-align:end;max-width:51cqi;overflow-wrap:anywhere
+}
+@container date-key (max-width:172px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) .legend button[data-date-value]::after{
+    grid-column:2/-1;grid-row:2;max-width:100%;text-align:start
+  }
+}
+/* Keep the existing live region, including the selected date for
+   assistive technology. It must no longer consume a second visual row. */
+body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys]~.chart-readout{
+  position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;
+  min-height:0!important;padding:0!important;margin:0!important;overflow:hidden;white-space:nowrap
+}
+@media(max-width:457px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys="4"] button[data-chart-series]{
+    flex-basis:50%
+  }
+}
+@media(max-width:348px){
+  body[data-chart-template]:is([data-reading-calendar],:not([data-reading-mounted])) figure>.legend[data-date-keys="3"] button[data-chart-series]{
+    flex-basis:100%;padding-inline:0!important
+  }
+}
+body[data-chart-template]:not([data-reading-mounted]) figure>.legend[data-date-keys]{grid-area:3/1/4/-1!important}
+body[data-reading-calendar] figure:not([data-comparison])>.chart-context[data-date-unit]{display:none!important}
+body[data-reading-calendar] figure:not([data-comparison])>.chart-context[data-date-unit]+.legend[data-date-keys]{
+  grid-column:1/-1!important;gap:0!important
+}
+@media(max-width:275px){
+  body[data-chart-template]:not([data-reading-mounted]) figure>.legend[data-date-keys]{grid-row:4!important}
 }
 /* This disclosure opens the sortable source table even when the chart
    already has a comparison matrix. Keep the full row clickable. */

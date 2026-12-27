@@ -122,7 +122,7 @@ function exactSharedSource(dataset,entries){
 export function materializeObservedWorkbenchRefresh(mapping,responses,now=new Date()){
  const projection=mapping.observedWorkbench
  if(projection.kind==='fund-close')return materializeFundClose(mapping,responses,now)
- if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses)
+ if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses,now)
  if(projection.kind==='kraken-comparison')return krakenComparison(mapping,responses.q)
  if(projection.kind==='journal')return journalArticles(mapping,responses.q)
  if(projection.kind==='measurements')return measurementRows(mapping,responses)

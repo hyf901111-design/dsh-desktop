@@ -739,8 +739,16 @@ export class ClientInterface {
       if (steps.some(step=>'field' in step && step.field !== 'search')) assertRetainedQuery(text,local,plan?.expectedQuery)
       if(view.surface==='scheduled'&&steps.length){
         const edits=steps.filter(step=>'field' in step)
-        assertTaskEdits(text,edits)
-        if(local)assertTaskEdits(local,edits)
+        // Check the complete spoken pair against the original spelling.
+        // Only a picked list alternative, revalidated by groundQuery,
+        // may differ. Apply and verify the selected spelling unchanged.
+        const picked=request.confirmed?.field==='list.query' ? request.confirmed : undefined
+        const heard=picked?.heard
+        const spokenEdits=heard ? edits.map(edit=>
+          edit.field==='search'&&edit.value===picked.term ? {...edit,value:heard} : edit
+        ) : edits
+        assertTaskEdits(text,spokenEdits)
+        if(local)assertTaskEdits(local,spokenEdits)
       }
       // Check the assembled plan after both exact-batch and corroborated
       // search paths. Neither can silently leave half the request behind.

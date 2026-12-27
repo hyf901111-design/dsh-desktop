@@ -1,3 +1,4 @@
+import {worldBankIndicatorUnit} from './workbench-world-bank.js'
 import {dailyReferenceRequest} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
@@ -145,6 +146,19 @@ export function firstAnnualTarget(panel,raw){
 // initial chart. A pairwise difference is not the full annual spread.
 export const widestAnnualSpread=text=>/差(?:异|距|值).{0,4}最(?:大|宽|悬殊)|最(?:大|宽|悬殊).{0,3}差(?:异|距|值)/u.test(text)
 
+// A cross-sectional ranking is about different subjects in the same
+// year, not the peak years of one series. Keep one common time cursor.
+export function annualRangeRanking(panel,text){
+ if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string'||panel.compose?.length)return false
+ let params
+ try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return false}
+ if(typeof params?.country!=='string'||params.country.split(';').length<3||!(params.start<params.end))return false
+ const q=text.normalize('NFKC').replace(/\s+/gu,'')
+ return /每一?年|逐年|各年|按年|切换年份/u.test(q)&&/最高|最大值/u.test(q)&&/最低|最小值/u.test(q)&&
+   /差距|相差|差额|高低差|差多少|差几/u.test(q)&&
+   !/同比|增幅|相对差|增长率最高|最高年份|最低年份|两两|倍数|最大差距|差距最大|差距变化|历年最高|历年最低|各自|各国的?最[高低]|峰值|谷值|哪一年|哪年|百分之|平均|超过|换位|首先|只看|别列|不用比|不要|不看|分开|散点|折线|热力|色阶|曲线/u.test(q)
+}
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
 export function annualEndpoints(panel,text){
@@ -154,11 +168,24 @@ export function annualEndpoints(panel,text){
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
  const raw=text.normalize('NFKC').replace(/\s+/gu,'')
- if(/同比|年均|复合|累计|增长率|回撤|转折|相对增|增幅|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|逐年(?:排|比较|对比)|年际|两两|净增加率|翻倍|倍数|相差百分之|比上年|峰值|谷值|最高年|最低年|(?:不看|不要|别|不必|不用|无需|不需要|排除).{0,8}(?:首尾|首末|两端|升幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
- const up=/(?:上升|升高|提高|增加|增长|提升|上涨|多了)(?:了|的|得)?(?:最多|最大|最高)|(?:上升|提高|增加|增长|提升)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
- const down=/(?:下降|减少|降低|下滑|下跌|回落)(?:了|的|得)?(?:最多|最大|最明显)/u.test(raw)
- if(up&&down||!up&&!down&&!/(?:首末|首尾|两端|起止|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初).{0,8}(?:差|增减|变化|变动)/u.test(raw))return
- if(!/(?:首末|首尾|两端|起止|期末|整个区间|这段时间|期间|相比|相较|净增|净减|百分[之点]|千分点)/u.test(raw))return
+ if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(raw))return
+ if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ // A fall in a rate can mean a relative percentage or a difference
+ // in points. Only the latter has the same scale as the observations.
+ if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
+ const pointUnit=/百分点/u.test(raw)?'%':/千分点/u.test(raw)?'‰':null
+ if(pointUnit&&pointUnit!==worldBankIndicatorUnit(params.indicator))return
+ if(!pointUnit&&/[涨跌降升增减]幅/u.test(raw))return
+ const up=/(?:上升|升高|提高|增加|增长|提升|上涨|多了|升幅|涨幅|增幅)(?:了|的|得)?(?:最多|最大|最高)|(?:上升|提高|增加|增长|提升)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
+ const down=/(?:下降|减少|降低|下滑|下跌|回落|降幅|跌幅|减幅|降得|少了)(?:了|的|得)?(?:最多|最大|最明显)|(?:下降|减少|降低|下滑|下跌|回落)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
+ const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
+ if(up&&down)return
+ if(!up&&!down){
+  if(!ends)return
+  const after=raw.slice(ends.index+ends[0].length)
+  if(!/^.{0,8}(?:差|增减|变化|变动)/u.test(after))return
+ }
+ if(!ends&&!pointUnit&&!/期末|整个区间|这段时间|期间|相比|相较|净增|净减/u.test(raw))return
  return down?'endpoints: down':'endpoints'
 }
 
@@ -488,8 +515,11 @@ function compositionPlan(panel,request,neighbors){
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
-    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
-  return {rows:['trace'],first:'composed',tabs:['trace','rank','fixings']}
+    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1)){
+  const ranked=/(?:按|依照)[^，。；;]{0,14}(?:涨幅|涨跌幅|涨得最多)[^，。；;]{0,8}(?:排序|从高到低|降序)/u.test(request)&&
+    !/从低到高|升序|先看(?:曲线|走势)|不(?:要|用|按|需要).{0,6}(?:按|排序|涨幅)/u.test(request)
+  return {rows:['trace'],first:'composed',tabs:ranked?['rank','trace','fixings']:['trace','rank','fixings']}
+ }
  if(temporal&&profile==='ecb-cny-comparison'&&quotePosition(request)&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}
@@ -515,6 +545,8 @@ function compositionPlan(panel,request,neighbors){
     return {rows:['gap'],first:'composed'}
   }
  }
+ if(temporal&&annualRangeRanking(panel,request)&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
+  return {rows:['lead | low','gap','rank: name spark value'],first:'composed'}
  const endpoints=temporal&&annualEndpoints(panel,request)
  if(endpoints&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[endpoints],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)

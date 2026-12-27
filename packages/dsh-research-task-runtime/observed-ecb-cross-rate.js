@@ -26,9 +26,10 @@ function commonDates(usd,cny,count){
  return dates
 }
 // Request enough publication days to cover weekends and short holidays.
-export const ECB_CNY_WINDOWS = Object.freeze({'7d':10,'14d':15,'30d':30,'1m':30,'60d':55,'2m':55})
+export const ECB_CNY_WINDOWS = Object.freeze({'7d':10,'14d':15,'30d':30,'1m':30,'60d':55,'2m':55,mtd:30})
 
 function referenceFloor(date,window) {
+ if(window==='mtd')return date.slice(0,7)+'-01'
  const start = new Date(date+'T00:00:00Z'), amount = Number(window.slice(0,-1))
  if (window.endsWith('m')) {
   const day = start.getUTCDate()
@@ -40,7 +41,7 @@ function referenceFloor(date,window) {
  return start.toISOString().slice(0,10)
 }
 
-function cnyComparison(mapping,responses) {
+function cnyComparison(mapping,responses,now) {
  const {window,view,count,amounts:plan} = mapping.observedWorkbench
  const published=window==='observations'
  const valid=published?Number.isInteger(count)&&count>=(view==='summary'?3:2)&&count<=100:
@@ -59,7 +60,15 @@ function cnyComparison(mapping,responses) {
  const asOf=dates.at(-1),floor=published?dates[0]:referenceFloor(asOf,window)
  if(dates[0]>floor)throw Error('欧洲央行历史数据未覆盖所需区间')
  const days=dates.filter(d=>d>=floor)
- if(days.length<(view==='summary'?3:2))throw Error('共同公布日不足，无法计算完整区间。')
+ const needed=view==='summary'?3:2
+ if(window==='mtd'){
+  // The previous month's fixings may still be the latest ones during
+  // a holiday. Do not relabel them as this month's observations.
+  const today=now.toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})
+  if(asOf>today||asOf.slice(0,7)!==today.slice(0,7)||days.length<needed)
+   throw Error('欧洲央行本月共同公布日不足 '+needed+' 天，最近公布日为 '+asOf+'，暂无法比较。')
+ }
+ if(days.length<needed)throw Error('共同公布日不足，无法计算完整区间。')
  const round=(value,digits=4)=>Number(value.toFixed(digits))
  const pairs=amounts.map(({currency,amount})=>{
   const prices=days.map(day=>amount*values.get('CNY').get(day)/(currency==='EUR'?1:values.get(currency).get(day)))
@@ -67,7 +76,7 @@ function cnyComparison(mapping,responses) {
   return {name,prices,label,amount,currency}
  })
  const series=pairs.map(({name,prices})=>({name,values:prices.map(p=>round((p/prices[0]-1)*100))}))
- const range=days[0]+' 至 '+asOf+' · '+days.length+' 个公布日'
+ const range=(window==='mtd'?'月初首个公布日 ':'')+days[0]+' 至 '+asOf+' · '+days.length+' 个公布日'
  const source='欧洲央行日参考汇率',url='https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html'
  const base={version:1,title:mapping.title,type:mapping.type,asOf}
  const basis=plan?'欧元按 EUR/CNY 直接换算，其他外币按同日 EUR/CNY ÷ EUR/该外币，再乘以外币金额。只计公布日，参考价不含兑换点差或手续费。':
@@ -108,10 +117,10 @@ function cnyComparison(mapping,responses) {
    '振幅 = 最高价 ÷ 最低价 − 1。日波动率为相邻公布日对数收益率的样本标准差，未年化。')}
 }
 
-export function materializeEcbCrossRate(mapping,responses){
+export function materializeEcbCrossRate(mapping,responses,now=new Date()){
  const {observedWorkbench:projection,title,type}=mapping
  const {count,columnNames,seriesNames,unit,digits,commentary,initialDate}=projection
- if(projection.view!==undefined)return cnyComparison(mapping,responses)
+ if(projection.view!==undefined)return cnyComparison(mapping,responses,now)
  if(!Number.isInteger(count)||count<1||count>100||!Number.isInteger(digits)||digits<0||digits>8||
     !['table','chart'].includes(type)||!Array.isArray(columnNames)||!columnNames.every(fieldFor))throw Error('参考汇率显示字段或窗口无效')
  const usd=rates(responses.usd,'USD'),cny=rates(responses.cny,'CNY')

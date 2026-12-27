@@ -840,7 +840,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                             thresholdDays: {type:'number',description:'仅 github-releases，填写 1 至 3650 的整数，突出距今天数严格超过该值的项目。'},
                             timeZone: {type:'string',enum:['UTC','Asia/Shanghai'],description:'仅 met-hourly、usgs-earthquakes、github-releases 和 github-release-activity。'},
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
-                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'ecb-cny 系列的日历区间，默认1m。日历天数包含休市日。指定公布日个数时省略此项。' },
+                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m','mtd'], description:'ecb-cny 系列的日历区间，默认1m（滚动一个月）。mtd 从本月首个公布日起算。日历天数包含休市日。指定公布日个数时省略此项。' },
                             observations: { type:'integer', description:'ecb-cny 系列最近几个有报价的公布日，2 至 100 个，波动率至少 3 个。与 window 互斥。' },
                             amounts: {type:'array',items:{type:'object',additionalProperties:false,properties:{
                                 currency:{type:'string',required:true,description:'外币 ISO 代码'},amount:{type:'integer',required:true,description:'正整数，最高 1000000'}

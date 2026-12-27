@@ -1,6 +1,9 @@
 export const fixingTableStyle=`
 .fix-order-caption{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-block:2px 7px}
 .fix-order-caption strong{font-size:14px}
+.fix-order-caption .fix-basis{margin-inline-start:auto;white-space:nowrap}
+.fix-order-caption .fix-gap{padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
+@container reading (max-width:534px){.fix-order-caption .fix-gap{display:none}}
 .fix-order-line{display:grid;align-items:center;grid-template-columns:minmax(104px,1.4fr) minmax(93px,1fr) minmax(93px,1fr) minmax(108px,2fr) minmax(76px,.8fr);
  width:100%;gap:5px 12px;border-radius:0;border-bottom:1px solid var(--rule);padding:8px 6px;line-height:18px;text-align:right}
 button.fix-order-line{padding-block:13px}
@@ -8,7 +11,7 @@ button.fix-order-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
 .fix-order-line>:first-child{text-align:left}
 .fix-name{display:flex;align-items:baseline;column-gap:7px;font-weight:570;overflow-wrap:normal}
 .fix-name>.hint{flex:none}
-.fix-name>.hint:first-child{min-width:1.2ch;text-align:center}
+.fix-name>.hint:first-child{padding-inline-end:5px;text-align:left;border-inline-end:1px solid var(--rule);line-height:13px}
 .fix-name>.hint:last-child{display:none}
 .fix-order-line .fix-start{color:var(--muted)}
 .fix-axis{text-align:center;font-variant-numeric:tabular-nums;container:fx-scale/inline-size;white-space:nowrap}
@@ -46,7 +49,7 @@ button.fix-order-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
  .fix-rail i{height:5px;top:2px}
  .fix-axis{display:none}
  .fix-relative{grid-row:1;grid-column:-2}
- .fix-name{column-gap:5px}
+ .fix-name{column-gap:6px}
  .fix-order-caption strong{font-size:13px}
 }
 @container reading (max-width:252px){
@@ -103,9 +106,18 @@ export function drawFixingOrder(parent,{el,btn,named,d,s,current,person,fixing,c
  const ranked=s.ranked
  const first=ranked[0],last=ranked.at(-1)
  const range=Math.abs(first.level-last.level)
- const gap=range===0?'与期初相比涨跌相同':'首尾相差 '+Number(range.toFixed(4))+' 个百分点'
- el(caption,'strong','',gap)
- el(caption,'span','hint','基准日 '+basis)
+ const top=ranked.filter(r=>r.level===first.level)
+ const name=top.length>1?top.length+' 种并列':items[first.i].currency
+ const title=index===0?'基准日，涨跌幅为零':!range?'各币种涨跌幅相同':
+   first.level<0?'全部下跌，'+name+' 跌幅最小':
+   first.level>0?name+' 涨幅最大':(top.length>1?top.length+' 种':name)+' 持平，其余下跌'
+ const heading=el(caption,'strong','',title)
+ if(range){
+  const gap='首尾相差 '+Number(range.toFixed(4))+' 个百分点'
+  el(caption,'span','hint fix-gap',gap)
+  heading.title=gap
+ }
+ el(caption,'span','hint fix-basis',(index===0?'':'基准日 ')+basis)
  const labels=el(chart,'div','fix-order-line hint')
  el(labels,'span','','外币金额')
  el(labels,'span','fix-start','期初（元）')
@@ -139,7 +151,7 @@ export function drawFixingOrder(parent,{el,btn,named,d,s,current,person,fixing,c
   b.setAttribute('aria-pressed',String(i===person))
   b.onkeydown=e=>navigate(e,i)
   const name=el(b,'span','fix-name')
-  el(name,'span','hint',rank)
+  el(name,'span','hint',String(rank).padStart(2,'0'))
   el(name,'span','',subject)
   if(names?.[currency])el(name,'span','hint',names[currency])
   el(b,'span','fix-start',before)

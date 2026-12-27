@@ -12,6 +12,33 @@ import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
+it('keeps the selector and a following imperative together until the two readings agree',()=>{
+  for(const field of ['type','status'] as const){
+    const noun=field==='status'?'任务状态':'任务类型'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const choice='把'+noun+'筛选成'+label
+      const spoken='你'+choice+'吧'
+      const local=spoken+'现在就做'
+      const hosted=spoken+'？现在就做。'
+      expect(pairedFilterRequest(local,hosted,'scheduled')).toBe(choice)
+      expect(pairedFilterRequest(local,hosted,'integrations')).toBeUndefined()
+      expect(pairedFilterRequest(local,hosted,'research')).toBeUndefined()
+      expect(pairedFilterRequest(choice+'啦',choice+'啦。','scheduled')).toBe(choice)
+      for(const other of [spoken,spoken+'？',hosted,spoken+'立刻执行',local+'？',local+'先等等',
+        local+'然后打开任务',local+'，查一查',local.replace(noun,field==='type'?'状态':'类型')]){
+        expect(pairedFilterRequest(other,hosted,'scheduled'),other).toBeUndefined()
+      }
+      for(const both of [choice+'了',choice+'了？','我说'+local,'我在问'+spoken,'别'+local,local+'再暂停任务']){
+        expect(pairedFilterRequest(both,both,'scheduled'),both).toBeUndefined()
+      }
+      const all='让我看所有的，'+noun+'这里切成'+label
+      const reading=pairedFilterRequest(all,all.replace('，',''),'scheduled')
+      if(id==='all')expect(reading).toBe(noun+'这里切成'+label)
+      else expect(reading).toBeUndefined()
+    }
+  }
+})
+
 it('keeps a polite or urgent tag paired with the full choice, visible filter mode and field verb',()=>{
  for(const [field,mode,verb] of [['category','integrations','改成'],['type','scheduled','切到'],['status','scheduled','筛选成']] as const){
   const noun={category:'分类',type:'任务类型',status:'任务状态'}[field]
@@ -84,6 +111,24 @@ it('keeps literal 看 titles unless both readings say a conversational repeat be
   }
   expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',2)).toBe('看杭州天气')
   expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',1,'已过滤')).toBe('看杭州天气')
+})
+
+it('asks about a changed polyphonic reading only for one complete, visibly different search spelling',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'qa',sessionId:'list',generation:'one'}
+  const check=async(word:string,names:string[],count=names.length)=>{
+    const view:InterfaceSnapshot={...tasks,groups:{results:{names,count}}}
+    const steps:InterfaceChange[]=[{field:'search',value:word}]
+    const text='在这里搜一下'+word
+    await groundQuery({text,local:text,binding},steps,view,vi.fn(),new AbortController().signal,()=>{},'literal')
+    return steps[0]?.value
+  }
+  await expect(check('调渡',['值班调度'])).rejects.toThrow(/调渡.*调度/u)
+  await expect(check('乐张',['第二乐章'])).rejects.toThrow(/乐张.*乐章/u)
+  await expect(check('调渡',['值班调度','调度表'])).rejects.toThrow(/调渡.*调度/u)
+  await expect(check('调渡',['值班调度','调渡'])).resolves.toBe('调渡')
+  await expect(check('调渡',['值班调度'],6)).resolves.toBe('调渡')
+  await expect(check('调渡',['医院调班'])).resolves.toBe('调渡')
+  await expect(check('调渡',['值班调','度假计划'])).resolves.toBe('调渡')
 })
 
 it('separates a short search verb from a supported title only on an empty complete list',async()=>{
@@ -731,6 +776,20 @@ it('keeps the requested list facet when a colloquial reset refers to the text of
   }
   for(const words of ['刚才搜的那几个字清了','刚才搜的那些字清了吗','她说把刚才搜的关键词清掉','把刚才搜的关键词清掉再点第一个','把刚才搜的那个词换成雨水','刚才搜的字还在吗'])
     expect(searchResetTarget(words)).toBeUndefined()
+})
+
+it('binds a collective panel request across a displaced question mark only before an explicit imperative',()=>{
+  const action='替我把右侧和左边的边栏一起收一下呗'
+  const whole=action+'现在就做'
+  const hosted=action+'？现在就做。'
+  expect(pairedPanel(hosted,whole)).toBe(whole)
+  for(const peer of [action,whole.replace('右侧和',''),whole.replace('收','展开'),whole.replace('一起',''),
+    whole+'吗',whole+'？','如果'+whole,whole+'别收',whole+'改天再做',hosted]){
+    expect(pairedPanel(hosted,peer),peer).toBeUndefined()
+  }
+  for (const tail of ['？','？现在就做吗？','。之前做了没有？','？等会就做','？现在就做然后打开笔记','？现在别做！']) {
+    expect(pairedPanel(action+tail,whole)).toBeUndefined()
+  }
 })
 
 it('keeps a complete directional request distinct from a state question, a goal or a withdrawal',()=>{

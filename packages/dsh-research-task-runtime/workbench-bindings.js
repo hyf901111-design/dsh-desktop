@@ -2,7 +2,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -93,6 +93,28 @@ function annualViews(text){
  return views
 }
 
+// Reference periods are mutually exclusive. A rolling month and
+// the start of a calendar month share neither dates nor a baseline.
+function ecbPeriod(text){
+ const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(有(?:公布值|报价|参考价|数据)的(?:日子|日期|工作日|天)|公布日|(?:有效)?报价日|发布日|自然日|交易日|工作日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
+ const q=text.replace(/\s+/gu,'')
+ if(/本月|这个月|月初|当月/u.test(q)){
+  if(span||/(?:去|今|上|下|前)年|上个?月|上周|本周|昨天|昨日|前一[天日]|[一二三四五六七八九十\d]月|月[一二三四五六七八九十\d]+[日号]|月末|月底|每月|每个?月初/u.test(q)||
+     /(?:不按|不要|不跟|不用|不比|别用|不以|并非|不是|不与|不看|不含).{0,5}(?:本月|这个月|月初)/u.test(q))return
+  if(/(?:本月|这个月)(?:以来|迄今|至今|初|到现在|的?首个公布日)|月初(?:至今|以来|到现在|迄今|到今天)|(?:相比|相对|较|比|跟|与|对比|以)(?:于)?(?:本|这个)?月初/u.test(q))
+   return {label:'本月首个公布日至最近公布日',period:{window:'mtd'}}
+  return
+ }
+ if(!span||/(?:近|过去|最近|last |past )\s*(?:\d+|[一二两三四五六七八九十])/iu.test(text.slice(span.index+span[0].length)))return
+ const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
+ const key=/^(月|month)/iu.test(span[2])?n+'m':/^(?:周|星期|week)/iu.test(span[2])?(7*n)+'d':
+  /^(自然日|天|日|day)/iu.test(span[2])?n+'d':''
+ const published=/^(?:有|公布|报价|发布)/u.test(span[2])
+ if(published?(!Number.isInteger(n)||n<2||n>100):!['1m','2m','7d','14d','30d','60d'].includes(key))return
+ const period=published?{observations:n}:{window:key}
+ return {label:span[0],period}
+}
+
 function ecbViews(text){
  // The series already uses the first published rate for the full
  // requested period. A drag must never silently rebase those percentages.
@@ -102,19 +124,14 @@ function ecbViews(text){
     /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周|上星期|现钞|手续费|现汇|银行卖出|点差|交叉盘|历史快照|基期|定基指数|基准日|(?:19|20)\d{2}\s*年/iu.test(text))return []
  const amounts=namedEcbAmounts(text)
  if(!amounts||amounts.length<2&&!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text))return []
- const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(有(?:公布值|报价|参考价|数据)的(?:日子|日期|工作日|天)|公布日|(?:有效)?报价日|发布日|自然日|交易日|工作日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
- if(!span||/(?:近|过去|最近|last |past )\s*(?:\d+|[一二两三四五六七八九十])/iu.test(text.slice(span.index+span[0].length)))return []
- const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
- const key=/^(月|month)/iu.test(span[2])?n+'m':/^(?:周|星期|week)/iu.test(span[2])?(7*n)+'d':
-  /^(自然日|天|日|day)/iu.test(span[2])?n+'d':''
- const published=/^(?:有|公布|报价|发布)/u.test(span[2])
- if(published?(!Number.isInteger(n)||n<2||n>100):!['1m','2m','7d','14d','30d','60d'].includes(key))return []
- const period=published?{observations:n}:{window:key}
+ const range=ecbPeriod(text)
+ if(!range)return []
+ const {period,label}=range
  const legacy=amounts.length===2&&amounts[0].currency==='EUR'&&amounts[1].currency==='USD'&&amounts.every(a=>a.amount===1)
- const note='欧洲央行 '+amounts.map(a=>a.amount+' '+ecbLabels[a.currency]).join('、')+'折合人民币，'+span[0]+'，按日公布 · '
+ const note='欧洲央行 '+amounts.map(a=>a.amount+' '+ecbLabels[a.currency]).join('、')+'折合人民币，'+label+'，按日公布 · '
  const config={...period,...(legacy&&!dailyReferenceRequest(text)?{}:{amounts})}
  const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
- if(published&&risk&&n<3)return []
+ if(risk&&period.observations!==undefined&&period.observations<3)return []
  const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
   sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{...period,amounts})
  return [hub,sourceView('ecb-cny-comparison',note+'相对期初涨跌幅和逐日换算明细，图中百分比以首个公布日为零',config)]
@@ -1064,6 +1081,10 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ if(trend&&annualRangeRanking(trend,raw)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
+    !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张|原始表格/u.test(text)){
+  return {views:[trend],note:'一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。可选年份，同屏核对当年最高、最低、两者之差和每个经济体的走势与排名，内含逐年原数。无需额外读取或分成三个面板。'}
+ }
  const ends=trend&&annualEndpoints(trend,raw)
  if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){

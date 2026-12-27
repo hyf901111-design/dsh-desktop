@@ -196,6 +196,7 @@ it('keeps the selected scope, count and result names in the short response, with
 it('keeps both exact alternatives visible when a keyword needs clarification', () => {
   const words='关键词有两种听法。1「晨报」 2「尘暴」。请说“用第一个”或“用第二个”，暂未修改'
   const say=(line:string,w:number)=>briefReply({line,client:true,error:true},w)
+  expect(say(words.replace('关键词有两种听法','列表里有相近的关键词'),440)).toMatch(/1「晨报」.*2「尘暴」/u)
   expect(say(words,560)).toMatch(/1「晨报」.*2「尘暴」.*用第一个.*用第二个/u)
   expect(say(words,300)).toMatch(/待选.*1「晨报」.*2「尘暴」/u)
   expect(say(words.replace('晨报','晨报'.repeat(10)),240)).not.toContain('1「')

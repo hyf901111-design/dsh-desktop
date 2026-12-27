@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { batchCandidate } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
@@ -118,6 +119,33 @@ it('requires literal agreement on a page lookup even with a repeated locative',a
   }
 })
 
+it('keeps a spoken public option on its own list and changes no task or row',async()=>{
+  const [request,id]=randomInt(2)?['技能','skills']:['应用','apps']
+  const [filter,status]=randomInt(2)?['已暂停','paused']:['已完成','completed']
+  for(const [surface,field,label,other,target,line] of [
+    ['plugin','category',request,'插件',id,'快，插件中心的分类直接给我点'+request+'。'],
+    ['knowledge','library','经验记忆','文件资料','memory','快，经验记忆那个标签帮我点开。'],
+    ['scheduled','status',filter,'已开启',status,'嘿，帮我把任务状态里'+filter+'那个给勾上呗。']
+  ] as const){
+    const {page,run,get,state,navigate}=await fixture(surface)
+    try{
+      const before=await get({})
+      const literal=line.replace(/[，。]/gu,'')
+      const wrong=field==='status'?literal.replace('任务状态','任务类型'):
+        field==='category'?literal.replace('插件中心','知识库'):literal.replace('标签','文件')
+      for(const peer of [literal.replace(label,other),wrong,literal+'，我说错了',literal+'然后点第一个',literal+'？','先别'+literal]){
+        await run(line,peer).catch(()=>{})
+        await run(peer,line).catch(()=>{})
+        expect(navigate,peer).not.toHaveBeenCalled()
+        expect((await get({})).selected,peer).toEqual(before.selected)
+      }
+      await run(line,literal)
+      expect((await get({})).selected?.[field],line).toBe(target)
+      expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    }finally{await page.close()}
+  }
+})
+
 it('distinguishes a public option request from actions on tasks and plugins',async()=>{
   const {page,run,get,navigate}=await fixture('plugin')
   try{
@@ -133,6 +161,53 @@ it('distinguishes a public option request from actions on tasks and plugins',asy
     await run('切换到知识库后，能顺便给我选上经验记忆吗？','切换到知识库后能顺便给我选上经验记忆吗')
     expect((await get({})).selected?.library).toBe('memory')
   }finally{await page.close()}
+})
+
+it('binds both spoken edits when a selector is followed by a list keyword assignment',async()=>{
+  for(const surface of ['plugin','scheduled']){
+    const {page,run,get,navigate}=await fixture(surface)
+    try{
+      const plugin=surface==='plugin'
+      const query=['季度纪要','周末排期','合同台账','会场安排'][randomInt(4)]!
+      const label=plugin?'技能':'已暂停'
+      const other=plugin?'应用':'已开启'
+      const first=plugin?'在分类里选'+label:'在状态里选'+label
+      const full=first+'，然后把检索词改成'+query+'。'
+      const literal=full.replace(/[，。]/gu,'')
+      expect(batchCandidate(full,plugin?'integrations':'scheduled')).toBe(true)
+      const old=await get({})
+      for(const peer of [first,literal.replace(query,''),literal.replace(query,'明日晨报'),
+          literal.replace(label,other),literal.replace('检索词','文件名'),literal.replace('改成','不要改成'),
+          literal+'再打开第一条',literal+'算了','别'+literal,literal.replace(query,query.slice(0,2)+' '+query.slice(2))]){
+        await run(full,peer).catch(()=>{})
+        await run(peer,full).catch(()=>{})
+        const after=await get({})
+        expect(after.selected,peer).toEqual(old.selected)
+        expect(after.facts,peer).toEqual(old.facts)
+      }
+      for(const tail of ['',query+'再删除',query+'先不改了',query+'这次不改',query+'先放着']){
+        await run(first+'，然后把检索词改成'+tail).catch(()=>{})
+        expect((await get({})).selected).toEqual(old.selected)
+      }
+      expect(navigate).not.toHaveBeenCalled()
+      await run(full,literal)
+      const active=await get({})
+      expect(plugin?active.selected?.category:active.selected?.status).toBe(plugin?'skills':'paused')
+      expect((await get({token:active.token,matchSearch:query})).searchMatches).toBe(true)
+      const next='你把'+(plugin?'分类':'任务状态')+'改成'+other+'，再把列表搜索词改成周一汇总吧'
+      await run(next,next.replace('，',''))
+      const changed=await get({})
+      expect(plugin?changed.selected?.category:changed.selected?.status).toBe(plugin?'apps':'enabled')
+      expect((await get({token:changed.token,matchSearch:'周一汇总'})).searchMatches).toBe(true)
+      if(plugin){
+        const phrase='哎，赶紧在分类里挑技能，然后把列表搜索改成年度预算。'
+        await run(phrase,phrase.replace(/[，。]/gu,''))
+        const final=await get({})
+        expect(final.selected?.category).toBe('skills')
+        expect((await get({token:final.token,matchSearch:'年度预算'})).searchMatches).toBe(true)
+      }
+    }finally{await page.close()}
+  }
 })
 
 it('requires an identical selector and keyword after a conversational address',async()=>{
@@ -1735,6 +1810,22 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('treats a named option with a courtesy tag as one current list filter only',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    const before=(await get({})).selected
+    const option='您帮我把任务类型调到全局任务那一项'
+    const request=option+'，行不？'
+    for(const peer of ['刚才'+request,'别'+request,option,option+'？',request.replace('类型','状态'),
+      request.replace('全局','组件'),request+'再搜一下',request+'等一下，算了',request+'然后启动它']){
+      await run(request,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(before)
+    }
+    await run(request,option+'行不')
+    expect((await get({})).selected).toEqual({...before,type:'global'})
+  }finally{await page.close()}
+})
+
 it('restores a spoken request tag only on a complete current task filter',async()=>{
   const {page,run,get}=await fixture()
   try{
@@ -4108,6 +4199,10 @@ it('applies urgency to both named sidebars only when both instructions are compl
     ['麻烦你立刻把右边栏打开，左侧边栏赶紧收起！','right',true,false],
     ['你快把左侧栏和右侧栏一并折叠一下。','left',false,false],
     ['请把右侧跟左边的栏都展开，马上做。','right',true,true],
+    ['请你把右边跟左边的面板一起收一下呗，马上做。','right',false,false],
+    ['麻烦，把左侧边栏和右侧边栏都展开一下嘛','left',true,true],
+    ['搭档，麻烦将两侧的边栏全收一收吧','left',false,false],
+    ['请搭档赶快把左边和右侧的栏一起给我展开出来','left',true,true],
     ['请帮我把右边与左侧的边栏一起收起来，现在就处理。','right',false,false],
     ['左侧和右侧的面板都折起来立即操作','left',false,false],
     ['帮我把左边栏和右边栏一并展开，赶紧办吧','left',true,true],

@@ -460,6 +460,43 @@ function measureBatch(first:NumericRequest, second:NumericRequest, names?:Names)
   return x[1]==='里'&&x[2]===row?first:y[1]==='里'&&y[2]===row?second:undefined
 }
 
+// A missing 一 in 我看一下表格 or the spelling of an initial sigh can
+// differ between readers. Compare everything else literally, then test
+// BOTH unmodified introductions against longer labels on the live grid.
+function equivalentLead(first: NumericRequest, second: NumericRequest) {
+  if (first.changes.length !== 1) return false
+  if (first.joined && second.joined) {
+    const short = (s:string) => s.replace(/^我看一下表格(?=[把将]$)/u,'我看下表格')
+    return short(first.joined.intro) === short(second.joined.intro) &&
+      isDeepStrictEqual(first, {...second,joined:{...second.joined,intro:first.joined.intro}})
+  }
+  if (first.addressedDelta && second.addressedDelta) {
+    const sigh = (s:string) => s.replace(/^唉(?=(?:快点?|赶紧|[帮替给]我)[把将]$)/u,'哎')
+    return sigh(first.addressedDelta.intro) === sigh(second.addressedDelta.intro) &&
+      isDeepStrictEqual(first, {...second,addressedDelta:{...second.addressedDelta,intro:first.addressedDelta.intro}})
+  }
+  return false
+}
+
+function addressedCell(first: NumericRequest, names: Names) {
+  if (!first.addressedDelta) return
+  const [row,metric] = first.changes[0]!.target.split('的')
+  const {intro,qualifier} = first.addressedDelta
+  if (!row || !metric || names.records.filter(n=>n===row).length !== 1 ||
+      names.measures.filter(n=>n===metric).length !== 1) return
+  const spoken = intro + row + qualifier
+  const {ending} = first.addressedDelta
+  if (ending !== undefined) {
+    const full = spoken+'的'+metric+ending+(first.changes[0]!.op==='add'?'加':'减')
+    if ([...names.records,...names.measures,names.category??''].some(n=>n && full.includes(n) && (
+        (n!==row && n.includes(row)) || (n!==metric && n.includes(metric)))) ||
+        names.records.includes(metric) || names.measures.includes(row)) return
+  }
+  if (names.records.some(n=>n!==row && n.includes(row) && spoken.includes(n)) ||
+      names.measures.some(n=>n!==metric && n.endsWith(metric) && (spoken+'的'+metric).endsWith(n))) return
+  return first
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
   if((first.kind==='numbers'&&first.joinedMeasure)||(second.kind==='numbers'&&second.joinedMeasure)){
     if(first.kind!=='numbers'||second.kind!=='numbers')return
@@ -508,28 +545,14 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     })||labels.includes(edit.target)||labels.includes(record+'的'+measure))return
     return {kind:'numbers',changes:[{...edit,target:record+'的'+measure}]}
   }
-  if ((first.kind === 'numbers' && first.joined) || (second.kind === 'numbers' && second.joined)) {
-    if (first.kind !== 'numbers' || !first.joined || !isDeepStrictEqual(first,second)) return
-    return names ? joinedCell(first,names) : first
-  }
-  if ((first.kind === 'numbers' && first.addressedDelta) || (second.kind === 'numbers' && second.addressedDelta)) {
-    if (first.kind !== 'numbers' || !first.addressedDelta || !isDeepStrictEqual(first,second)) return
-    if (!names) return first
-    const [row,metric] = first.changes[0]!.target.split('的')
-    const {intro,qualifier} = first.addressedDelta
-    if (!row || !metric || names.records.filter(n=>n===row).length !== 1 ||
-        names.measures.filter(n=>n===metric).length !== 1) return
-    const spoken = intro + row + qualifier
-    const {ending} = first.addressedDelta
-    if (ending !== undefined) {
-      const full = spoken+'的'+metric+ending+(first.changes[0]!.op==='add'?'加':'减')
-      if ([...names.records,...names.measures,names.category??''].some(n=>n && full.includes(n) && (
-          (n!==row && n.includes(row)) || (n!==metric && n.includes(metric)))) ||
-          names.records.includes(metric) || names.measures.includes(row)) return
+  if ((first.kind === 'numbers' && (first.joined || first.addressedDelta)) ||
+      (second.kind === 'numbers' && (second.joined || second.addressedDelta))) {
+    if (first.kind !== 'numbers' || second.kind !== 'numbers') return
+    const resolve = first.joined ? joinedCell : addressedCell
+    if (!isDeepStrictEqual(first,second)) {
+      if (!equivalentLead(first,second) || (names && !resolve(second,names))) return
     }
-    if (names.records.some(n=>n!==row && n.includes(row) && spoken.includes(n)) ||
-        names.measures.some(n=>n!==metric && n.endsWith(metric) && (spoken+'的'+metric).endsWith(n))) return
-    return first
+    return names ? resolve(first,names) : first
   }
   // Both recognizers must keep 给. It may instead be part of a literal
   // record name, so require an unambiguous intersection on the live grid.

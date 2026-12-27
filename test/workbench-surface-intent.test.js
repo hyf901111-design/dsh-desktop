@@ -193,6 +193,20 @@ it('offers a single navigable chart, an explicitly scoped detail, or a requested
  // Already saved valid bindings remain resolvable.
  expect(workbenchBindings(coins+'点开看近7天的走势').map(v=>v.id)).toContain('daily-BTC')
 })
+it('keeps a single annual ranking together only for the matching cross-section',()=>{
+ const q='世界银行的人均 GDP，中国、日本、韩国 2013–2024 年，每年谁最高、谁最低、差额多大，点击年份核对。'
+ const {views}=planningBindings(q)
+ expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+ const trend=views[0]
+ const expected=['lead | low','gap','rank: name spark value']
+ expect(panelComposition(trend,q)?.rows).toEqual(expected)
+ expect(panelComposition({...trend,compose:['heat']},q)?.rows).toEqual(['heat'])
+ for(const extra of ['，还要比较各自的最高年份','，想看两两差距','，按色阶展示','，给我画曲线','，不要看最高值','，哪年差距最大']){
+  expect(panelComposition(trend,q+extra)?.rows,extra).not.toEqual(expected)
+ }
+ expect(planningBindings(q+'，另加单独的原始表格').views.map(v=>v.id)).toContain('world-bank-table')
+})
+
 it('separates signed changes from cross-country gaps, year-over-year rates and absolute movements',()=>{
  const request='比较世界银行的 2005–2020 年英国、法国、德国失业率'
  const reading=suffix=>{
@@ -202,7 +216,13 @@ it('separates signed changes from cross-country gaps, year-over-year rates and a
  }
  expect(reading('，这段时间谁下降最多')).toEqual(['endpoints: down'])
  expect(reading('，两端相差几个百分点，谁增加最多')).toEqual(['endpoints'])
- for(const q of ['，两两对照差距','，每年谁增加最多','，期间谁变化幅度最大','，不要比较两端变动',
+ expect(reading('，第一年和最后一年相差几个百分点，哪个国家的降幅最大？')).toEqual(['endpoints: down'])
+ expect(reading('，自选区间看谁降得最多，按百分点比较')).toEqual(['endpoints: down'])
+ expect(reading('，比较首尾哪国升幅最大，用百分点表示')).toEqual(['endpoints'])
+ for(const q of ['，疫情后谁的相对降幅最大，按百分比算','，按整个区间的降幅排名',
+  '，首尾相差几个百分点，不要按降幅最大排名','，在各个区间按相对降幅最大排序，再看下降几个百分点',
+  '，第一年和最后一年相差百分之几，期末谁降低最多','，按年度看谁降幅最大，看相差几个百分点',
+  '，两两对照差距','，每年谁增加最多','，期间谁变化幅度最大','，不要比较两端变动',
   '，看看年均增长率','，先看走势，再查两端变化','，两端变动和同比增速']){
   expect(reading(q)?.some(r=>r.startsWith('endpoints'))??false,q).toBe(false)
  }

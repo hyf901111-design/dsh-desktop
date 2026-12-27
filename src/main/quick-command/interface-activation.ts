@@ -93,7 +93,15 @@ function selectorFirst(text: string, preview = false) {
   const category = head[2] === '分类' || head[2] === '类别'
   // Keep ordinary category assignments with the form planner, which
   // also handles combinations with an existing search or a readback.
-  if (category && !head[3]) return
+  if (category && !head[3]) {
+    // An explicit owner can replace 里 for a complete point/select
+    // command. Never let it switch pages, start a preview or swallow
+    // the remaining words of a filter assignment.
+    if (preview || head[1] !== '插件中心') return
+    const click = /^(?:给我|帮我|替我)?(?:点[击开]?|选[中择]?)(?:一下)?([\p{Script=Han}a-z]{2,4})(?:吧|呗|啊|哈)?$/u.exec(statement.slice(head[0].length))
+    if (!click) return
+    return [...choiceLabels].find(([id,title]) => id.startsWith('category.') && title.toLowerCase() === click[1])?.[0]
+  }
   const rest = statement.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
   const label = /^(?:点击|点开|点|选择|选中|选|挑选?|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
     ?? /^(?:把|将)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那](?:一?项|一个|个选项))?(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
@@ -129,6 +137,9 @@ function namedOption(text: string): ControlLookup | undefined {
   const after = /^(?:我要|我)?(?:选[择中]?|挑选?|点选)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}),?(标签页?|选项卡|页签|分类|类别|(?:任务)?状态)(?:里面?|中|内|[这那][里儿])的(?:[这那]个)?$/u.exec(subject)
   const change=/^(?:插件中心这(?:边|里|儿),?)?(分类|类别)(?:就)?选[择中]?([\p{Script=Han}a-z]{2,4}?),?(?:帮我|给我|替我)?切换?(?:一下|下)$/u.exec(subject)
   const named=/^(?:把|将)([\p{Script=Han}a-z]{2,4}?)(?:[那这]一?个?)?(分类|类别|标签页?|页签|选项卡|状态),?(?:给我|帮我|给)?(?:选上|点开|选中|点一下)$/u.exec(subject)
+    // Without 把/将 require an explicit addressee and a tab role.
+    // A bare title can also refer to a row or a report.
+    ?? /^([\p{Script=Han}a-z]{2,4}?)(?:[那这]一?个)?(标签页?|页签|选项卡),?[你您]?(?:帮我|给我|替我)(?:选上|点开|选中|点一下)$/u.exec(subject)
   // Selection by a named field belongs to the filter plan. Let it
   // compare both readings and preserve the other active filters.
   if(named&&literalFilter(subject)!==undefined)return

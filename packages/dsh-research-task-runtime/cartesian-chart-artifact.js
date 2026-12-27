@@ -15,12 +15,21 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const stacked = ['stackedArea','stackedBar','percentBar'].includes(kind);
   const percent = kind === 'percentBar';
   const minimumHeight = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50) : 160;
-  // Horizontal marks use one row per label. Avoid shrinking the entire
-  // plot, ticks and labels together inside a narrow column.
-  const w = Math.max(horizontal ? 208 : 280, width), h = Math.max(minimumHeight, Math.min(240, availableHeight));
   const glyphWidth=c=>/[MW@%]/u.test(c)?11:/[\x00-\x7f]/u.test(c)?6.8:11;
   const textWidth=text=>Array.from(text).reduce((width,c)=>width+glyphWidth(c),0);
   const right=16,top=16,bottom=30;
+  // Keep type at its measured size on narrow series. A long pair of
+  // endpoint captions still needs room for both labels, the right inset
+  // and the value axis (at most 38% of the plot width).
+  // A daily chart has a full date on the picker and in each tick's
+  // title. Within a single year keep month and day, instead of scaling
+  // every mark and label down to fit two repeated year prefixes.
+  const shortDays=width<262&&n>1&&['line','step'].includes(kind)&&
+    spec.labels.every(day=>/^(?:19|20|21)\d{2}-\d{2}-\d{2}$/u.test(day)&&day.slice(0,4)===spec.labels[0].slice(0,4));
+  const tickCaption=label=>shortDays?label.slice(5):label.length>10?label.slice(0,9)+'…':label;
+  const endpoints=textWidth(tickCaption(spec.labels[0]))+(n>1?10+textWidth(tickCaption(spec.labels[n-1])):0);
+  const minWidth=horizontal?208:Math.min(280,Math.max(184,Math.ceil((endpoints+right)/.62)));
+  const w=Math.max(minWidth,width), h=Math.max(minimumHeight,Math.min(240,availableHeight));
   const totals = percent ? spec.labels.map((_, i) => spec.series.reduce((sum,s,si) => sum + (visible[si]?s.values[i]:0), 0)) : [];
   const values = spec.series.map(s => s.values.map((v,i) => percent ? (totals[i] ? v / totals[i] * 100 : 0) : v));
   const positive = Array(n).fill(0), negative = Array(n).fill(0);
@@ -111,13 +120,13 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
     };
     return edge(chars).join('')+'…'+edge(chars.reverse()).reverse().join('');
   };
-  const lastLabel=spec.labels[n-1],lastShort=lastLabel.length>10?lastLabel.slice(0,9)+'…':lastLabel;
+  const lastShort=tickCaption(spec.labels[n-1]);
   const categoryLabelX=(i,width)=>Math.max(left+width/2,Math.min(w-right-width/2,cat(i)));
   const lastWidth=textWidth(lastShort);
   const lastStart=categoryLabelX(n-1,lastWidth)-lastWidth/2;
   let previousEnd=-Infinity;
   for (const i of indices) {
-    const label=spec.labels[i], short=horizontal?fitCategory(label):label.length>10?label.slice(0,9)+'…':label;
+    const label=spec.labels[i], short=horizontal?fitCategory(label):tickCaption(label);
     const size=textWidth(short),x=categoryLabelX(i,size);
     const start=x-size/2,end=start+size;
     const hidden=!horizontal&&i>0&&i<n-1&&(start<previousEnd+10||end>lastStart-10);
@@ -146,7 +155,12 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
         marks.push(node('circle',{'data-point':i,cx:pos(values[si][i]),cy:cat(i),r:4,fill:color(si)}));
       }
     } else {
-      const band=(horizontal?ph:pw)/n*.7, thickness=band/(stacked?1:count), offset=stacked?0:barIndex*thickness;
+      // Leave a larger gap between groups than within each group.
+      // A fixed two-pixel gutter can swallow an entire dense series.
+      const grouped=kind==='groupedBar';
+      const band=(horizontal?ph:pw)/n*(grouped ? .82 : .7), thickness=band/(stacked?1:count);
+      const gutter=grouped?Math.min(2,thickness*.15):2;
+      const offset=(stacked?0:barIndex*thickness)+(grouped?gutter/2:0);
       for(let i=0;i<n;i++) {
         if(ranges[si][i]===null)continue;
         const [a,b]=ranges[si][i], p=pos(a), q=pos(b), at=cat(i)-band/2+offset;
@@ -157,7 +171,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
           marks.push(node('circle',{'data-point':i,cx:q,cy:at+thickness/2,r:4,fill}));
         } else marks.push(node('rect',horizontal
           ? {'data-point':i,x:Math.min(p,q),y:at,width:Math.abs(q-p),height:Math.max(.5,thickness-2),fill,'data-grow-axis':'x','data-grow-origin':b<a?'right center':'left center'}
-          : {'data-point':i,x:at,y:Math.min(p,q),width:Math.max(.5,thickness-2),height:Math.abs(q-p),fill,'data-grow-origin':b<a?'center top':'center bottom'}));
+          : {'data-point':i,x:at,y:Math.min(p,q),width:grouped?thickness-gutter:Math.max(.5,thickness-2),height:Math.abs(q-p),fill,'data-grow-origin':b<a?'center top':'center bottom'}));
       }
       barIndex++;
     }
@@ -190,7 +204,25 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
       }
     }
   }
-  const elements=[...axes,...groups,cursor,...hits,...observations];
+  // Shade only runs for which *all* original series are missing.
+  // Hiding a series or observing a real zero never changes coverage.
+  const missing=[];
+  if(kind==='groupedBar'||kind==='bar'){
+    const empty=i=>spec.series.every(s=>s.values[i]===null);
+    for(let i=0;i<n;){
+      if(!empty(i)){i++;continue;}
+      const start=i;
+      while(i<n&&empty(i))i++;
+      const x=left+start*pw/n,span=(i-start)*pw/n;
+      const period=spec.labels[start]+(start===i-1?'':'–'+spec.labels[i-1]);
+      const title=period+' 无数据';
+      const label=span>=textWidth(title)+14?title:'无数据';
+      const band=[node('title',{},[title]),node('rect',{x,y:top,width:span,height:ph,fill:'var(--sherlock-muted)',opacity:.085})];
+      if(span>=textWidth(label)+4)band.push(node('text',{x:x+span/2,y:top+ph*.375+4,'text-anchor':'middle'},[label]));
+      missing.push(node('g',{class:'period-gap','pointer-events':'none'},band));
+    }
+  }
+  const elements=[...axes,...groups,cursor,...missing,...hits,...observations];
   return {markup:elements.map(serialize).join(''),elements,width:w,height:h,minimumHeight,horizontal,categoryStart:horizontal?top:left,categorySize:(horizontal?ph:pw)/n};
 }
 
@@ -383,12 +415,18 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   });
   const readoutContent=document.createElement('span');
   readoutContent.className='chart-readout-content';
+  // Decide once for the full series. Crossing a missing observation or
+  // hiding a country must not change how the remaining counts are grouped.
+  const largeCounts=spec.variant==='groupedBar'&&unit&&unit.length<=6&&
+    spec.series.every(s=>s.values.every(v=>v===null||Number.isSafeInteger(v)))&&
+    spec.series.some(s=>s.values.some(v=>v!==null&&Math.abs(v)>=1000000));
   readout.replaceChildren(readoutContent);
   const describe=()=>{
     calendar?.();
     const total=spec.variant==='percentBar'?spec.series.reduce((sum,s,i)=>sum+(visible[i]?s.values[selected]:0),0):0;
     const category=document.createElement('span');
     category.className='chart-readout-category';
+    if(largeCounts)category.dataset.sharedUnit=unit;
     // Allow a complete project or team name to break after its namespace.
     spec.labels[selected].split('/').forEach((part,i)=>{
       if(i)category.append('/',document.createElement('wbr'));
@@ -396,13 +434,21 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     });
     const fields=[category];
     for(const [i,series] of spec.series.entries()){
-      if(!visible[i])continue;
+      if(!visible[i]){
+        if(dated&&legend[i]){
+          delete legend[i].dataset.dateValue;
+          legend[i].removeAttribute('title');
+          legend[i].removeAttribute('aria-describedby');
+        }
+        continue;
+      }
       const field=document.createElement('span'),value=document.createElement('strong');
       const raw=series.values[selected];
       field.className='chart-readout-series';
       const literal=raw===null?'—':String(raw);
       // Keep the full precision available without forcing long rows to wrap.
-      value.textContent=Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
+      value.textContent=largeCounts&&raw!==null?raw.toLocaleString('en-US'):
+        Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
       if(value.textContent!==literal){value.title=literal;value.setAttribute('aria-label',literal)}
       const percent=spec.variant==='percentBar'?' ('+(total?raw/total*100:0).toFixed(1)+'%)':'';
       const suffix=(unit&&raw!==null?' '+unit:'')+percent;
@@ -412,7 +458,20 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       label.className='chart-name';
       label.textContent=seriesNames[i]+' ';
       amount.className='chart-amount';
-      amount.append(value,suffix);
+      if(largeCounts){
+        const shared=document.createElement('span');
+        shared.className='shared-count-unit';
+        shared.textContent=suffix;
+        amount.append(value,shared);
+      }else amount.append(value,suffix);
+      // Reuse the visible precision and unit. Keep the unrounded
+      // observation on hover and a live description for each toggle.
+      if(dated&&legend[i]){
+        amount.id='chart-date-value-'+i;
+        legend[i].dataset.dateValue=amount.textContent;
+        legend[i].title=spec.labels[selected]+' · '+seriesNames[i]+' '+literal+suffix;
+        legend[i].setAttribute('aria-describedby',amount.id);
+      }
       field.append(marker,label,amount);
       fields.push(field);
     }
@@ -502,6 +561,11 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   const draw=()=>{
     frame=0;lastWidth=svg.parentElement.clientWidth;lastHeight=window.innerHeight;
     if (showMatrix?.()) return;
+    // Reserve the category and one column for each visible amount. The
+    // measured width is stable during pointer movement and arrow navigation.
+    const count=visible.filter(Boolean).length;
+    readoutContent.toggleAttribute('data-row-readings',count>1&&lastWidth<60+count*(largeCounts?99:72));
+    readoutContent.style.setProperty('--chart-series',String(count));
     describe();
     const outerHeight=element=>{const style=getComputedStyle(element);return style.display==='none'?0:element.getBoundingClientRect().height+parseFloat(style.marginTop||0)+parseFloat(style.marginBottom||0);};
     const bodyStyle=getComputedStyle(document.body);
@@ -533,6 +597,13 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   const showMatrix=comparison?.(spec,svg,seriesNames,unit,select,()=>selected);
   if(dated){
     const figure=svg.parentElement;
+    const keys=figure.querySelector('.legend');
+    if(keys&&legend.length===spec.series.length){
+      keys.dataset.dateKeys=String(legend.length);
+      // When the parent supplies the tab strip, a unit on its own is
+      // already repeated next to each value. Never suppress a subtitle.
+      if(!spec.subtitle)figure.querySelector('.chart-context')?.setAttribute('data-date-unit','');
+    }
     const nav=document.createElement('div');
     nav.className='chart-dates';
     nav.style.display='none';

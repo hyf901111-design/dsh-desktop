@@ -1738,6 +1738,71 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_COVERAGE)('uses one observed range for all annual rank rows and keeps missing dates selectable',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COVERAGE,'utf8'))
+    const {panel,raw}=saved
+    expect(saved.fixedHistory).toBe(true)
+    expect(panel.publicData.profile).toBe('world-bank-trend')
+    const artifact=saved.cards[0].output
+    const {data}=readTemplateModel(artifact)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(JSON.stringify(artifact),panelComposition(panel,raw))
+    const {series,labels}=data
+    const count=labels.map((_,j)=>series.filter(r=>Number.isFinite(r.values[j])).length)
+    const first=count.findIndex(n=>n>0),last=count.findLastIndex(n=>n>0)
+    const gap=first>0?first-1:last+1
+    const comparable=count.map((n,j)=>n>=2?j:-1).filter(j=>j>=0)
+    const nearest=comparable.slice().sort((a,b)=>Math.abs(a-gap)-Math.abs(b-gap))[0]
+    expect(first).toBeGreaterThanOrEqual(0)
+    expect(last).toBeGreaterThan(first)
+    expect(count[gap]).toBe(0)
+    expect(comparable.length).toBeGreaterThan(1)
+    await verify({data,output},async(f,_data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=k=>host.locator('[data-key="'+k+'"]')
+      const date=key('date'),heading=host.locator('.trend-rows .labels .spark span')
+      const chart=key('row-rank-0').locator('svg.mini')
+      expect(await date.locator('option').count()).toBe(labels.length)
+      expect(await heading.allTextContents()).toEqual([labels[first],labels[last]])
+      expect(await date.inputValue()).toBe(String(comparable.at(-1)))
+      expect(await host.locator('.rank-coverage').textContent()).toContain(labels[gap])
+      if(data.unit==='%'&&series.every(r=>Number.isFinite(r.values[comparable.at(-1)]))){
+        const j=comparable.at(-1)
+        for(const [i,r] of series.entries()){
+          const cell=key('row-rank-'+i).locator('.value b')
+          expect(await cell.textContent()).toBe(r.values[j].toFixed(2))
+          expect(await cell.getAttribute('title')).toContain(String(r.values[j])+'%')
+        }
+      }
+      for(const size of [222,width,790]){
+        await page.setViewportSize({width:size,height:636})
+        await date.selectOption(String(gap))
+        expect(await date.inputValue()).toBe(String(gap))
+        expect(await host.locator('.summary').count()).toBe(0)
+        expect(await host.locator('.ordinal').count()).toBe(0)
+        expect(await host.locator('.rank-coverage').textContent()).toContain(labels[gap])
+        expect(await chart.locator('line[stroke-dasharray]').count()).toBe(0)
+        expect(await key('rank-nearest').textContent()).toContain(labels[nearest])
+        await key('rank-nearest').press('Enter')
+        expect(await date.inputValue()).toBe(String(nearest))
+        expect(await date.evaluate(e=>e.matches(':focus'))).toBe(true)
+        expect(await host.locator('.rank-totals .answer').count()).toBe(3)
+        for(const k of [last,first,Math.round((first+last)/2)]){
+          const box=await chart.boundingBox()
+          const x=k===first?1:k===last?box.width-1:box.width*(k-first)/(last-first)
+          await chart.hover({position:{x,y:box.height/2}})
+          expect(await key('row-rank-0').locator('.spark').getAttribute('title')).toContain(labels[k])
+          if(data.unit==='%'&&Number.isFinite(series[0].values[k]))
+            expect(await key('row-rank-0').locator('.spark').getAttribute('title')).toContain(String(series[0].values[k])+'%')
+          await chart.click({position:{x,y:box.height/2}})
+          expect(await date.inputValue()).toBe(String(k))
+        }
+        expect(await f.locator('body').evaluate(b=>b.scrollWidth<=innerWidth+1)).toBe(true)
+        expect(await host.locator('.rank-coverage').evaluate(b=>b.scrollWidth<=b.clientWidth+1)).toBe(true)
+      }
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_COMPARISON)('ties annual sparklines, dates and ranked extremes to the same observed rows',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COMPARISON,'utf8'))
     const {panels}=saved.plan
@@ -2477,6 +2542,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await date(days.at(-2))
       await f.locator('.comparison-switch button').first().click()
       await date(days.at(-2))
+      const amountOn=(i,day)=>String(model.series[i].values[model.labels.indexOf(day)])
+      const legend=f.locator('.legend button[data-chart-series]')
+      const readings=f.locator('.chart-readout')
+      for(const w of [222,260,282,298]){
+        await page.setViewportSize({width:w,height:493})
+        await expect.poll(()=>plot.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.viewBox.baseVal.width))).toBeLessThan(2)
+        await expect.poll(()=>readings.evaluate(el=>el.offsetHeight)).toBe(1)
+        const lines=await legend.evaluateAll(buttons=>buttons.map(b=>{
+          const r=b.getBoundingClientRect()
+          return [r.left,r.right,r.top,r.bottom,Math.max(b.scrollWidth-b.clientWidth,b.scrollHeight-b.clientHeight),getComputedStyle(b,'::after').content]
+        }))
+        expect(lines.length).toBe(3)
+        expect(lines.every(([l,r,t,b,x,value],i)=>l===lines[0][0]&&r===lines[0][1]&&
+          (!i||t>=lines[i-1][3]-1)&&b-t>=24&&x<=1&&value.includes(amountOn(i,days.at(-2))))).toBe(true)
+      }
+      await legend.nth(1).click()
+      expect(await legend.nth(1).getAttribute('aria-pressed')).toBe('false')
+      expect(await legend.nth(1).getAttribute('data-date-value')).toBeNull()
+      expect(await legend.nth(1).getAttribute('title')).toBeNull()
+      expect(await legend.nth(1).getAttribute('aria-describedby')).toBeNull()
+      await chooser.selectOption(days[2])
+      expect(await legend.first().getAttribute('data-date-value')).toContain(amountOn(0,days[2]))
+      await legend.nth(1).click()
+      await date(days[2])
+      expect(await legend.nth(1).getAttribute('data-date-value')).toContain(amountOn(1,days[2]))
+      expect(await legend.nth(1).getAttribute('title')).toContain(days[2])
+      expect(await legend.nth(1).evaluate(b=>document.getElementById(b.getAttribute('aria-describedby')).textContent)).toContain(amountOn(1,days[2]))
+      for(const w of [350,416,530,670,740,855]){
+        await page.setViewportSize({width:w,height:430})
+        await expect.poll(()=>plot.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.viewBox.baseVal.width))).toBeLessThan(2)
+        const row=await legend.evaluateAll(buttons=>buttons.map(b=>{
+          const r=b.getBoundingClientRect()
+          return [r.top,r.bottom,r.left,r.right,Math.max(b.scrollWidth-b.clientWidth,b.scrollHeight-b.clientHeight),getComputedStyle(b,'::after').content]
+        }))
+        expect(row.every(([t,b,l,r,x,value],i)=>t===row[0][0]&&b===row[0][1]&&
+          (!i||l>=row[i-1][3]-1)&&x<=1&&value.includes(amountOn(i,days[2])))).toBe(true)
+        expect(await readings.evaluate(el=>el.offsetHeight)).toBe(1)
+      }
+      expect(await f.locator('#sherlock-template-data').evaluate(s=>JSON.parse(s.textContent).data)).toEqual(original)
       await f.locator('.component-reading-toggle').click()
       expect(await f.locator('body>details tbody tr').first().locator('td').first().textContent()).toBe(model.labels[0])
     })
@@ -2798,6 +2902,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
     }
   },90000)
+
+  it.runIf(process.env.EWORK_VERIFY_MONTH_FIXINGS)('keeps the calendar month on replay and checks each dated amount against ECB fixings',async()=>{
+    const dir=process.env.EWORK_VERIFY_MONTH_FIXINGS
+    const board=JSON.parse(readFileSync(dir+'/execution.json','utf8'))
+    const published=JSON.parse(readFileSync(dir+'/published.json','utf8'))
+    const {mapping,requests,intervalMinutes}=board.recipe
+    const {amounts,window}=mapping.observedWorkbench
+    expect(window).toBe('mtd')
+    expect(intervalMinutes).toBe(1440)
+    const replies=Object.fromEntries(requests.map(({key,args})=>{
+      const archive=published[JSON.parse(args.parameters_json).currency]
+      expect(archive.args).toEqual(args)
+      expect(archive.result.sourceId).toBe('ecb-fx')
+      return [key,archive.result]
+    }))
+    const {materializeObservedWorkbenchRefresh}=await import('../packages/dsh-research-task-runtime/workbench-observed-refresh.js')
+    const data=materializeObservedWorkbenchRefresh(mapping,replies,new Date(board.receivedAt))
+    expect(data.detailRows).toEqual(readTemplateModel(board.cards[0].output).data.detailRows)
+    const month=data.asOf.slice(0,7)
+    const dates=published.CNY.result.records.map(r=>r.time).sort()
+    expect(dates[0].slice(0,7)<month).toBe(true)
+    expect(data.labels).toEqual(dates.filter(d=>d.startsWith(month)))
+    const price=(currency,date)=>published[currency].result.records.find(row=>row.time===date).value
+    const quoted=({currency,amount},day)=>amount*price('CNY',day)/(currency==='EUR'?1:price(currency,day))
+    for(const [index,date] of data.labels.entries()){
+      for(const [i,item] of amounts.entries()){
+        const value=quoted(item,date)
+        expect(data.detailRows[index][1+amounts.length+i]).toBeCloseTo(value,7)
+        expect(data.series[i].values[index]).toBeCloseTo((value/quoted(item,data.labels[0])-1)*100,3)
+      }
+    }
+    const reading=panelComposition(board.panel,board.raw)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const summary=host.locator('.fix-order-caption strong')
+      const baseline=host.locator('.fix-order-caption .fix-basis')
+      for(const [j] of data.labels.entries()){
+        await key('date').selectOption(String(j))
+        const rank=data.series.map((row,i)=>({i,value:row.values[j]})).sort((a,b)=>b.value-a.value)
+        const order=await host.locator('button.fix-order-line').evaluateAll(rows=>rows.map(r=>r.dataset.key))
+        expect(order).toEqual(rank.map(({i})=>'fix-order-'+i))
+        expect(await baseline.textContent()).toContain(data.labels[0])
+        const headline=await summary.textContent()
+        if(!j)expect(headline).toContain('基准日')
+        else if(rank[0].value<0)expect(headline).toContain('全部下跌')
+        else if(rank[0].value>0&&rank[0].value!==rank[1].value)expect(headline).toContain('涨幅最大')
+        if(rank[0].value!==rank[1].value&&rank[0].value)
+          expect(headline).toContain(amounts[rank[0].i].currency)
+      }
+      await key('angle-trace').click()
+      await key('angle-fixings').click()
+      expect(await host.locator('.fixing-report tbody tr').count()).toBe(data.labels.length)
+    })
+  },65000)
 
   it('sorts dated FX changes, reconciles all daily cross rates and follows keyboard selection through a brush',async()=>{
     const raw='经常出国，给我做个日常翻看的汇率看板。现在100美元、100日元、100欧元、100英镑各能折多少人民币？看看最近一个月哪种涨得最多，比较时以区间第一天为基准，点日期能看当天的实际汇率，附每日明细。按官方参考价更新就好。'
@@ -3929,6 +4090,54 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(snapshot)
     })
   },45000)
+
+  it.runIf(process.env.EWORK_VERIFY_YEARLY_CHART)('fits the unit, annual legend and selected readings without a stranded value',async()=>{
+    const {submitted,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_YEARLY_CHART,'utf8'))
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {panels}=validateWorkbench({...submitted,originalRequest:request})
+    const panel=panels.find(p=>p.type==='chart'&&p.artifact.variant==='groupedBar'&&p.artifact.series.length===3)
+    const data=panel.artifact
+    const original=acceptArtifactOutput(JSON.stringify(data))
+    const output=composeOutput(original,panelComposition(panel,request,panels))
+    await verify({data,output},async(f,_,w,page)=>{
+      await f.locator('[data-reading-composition] [data-key="original"]').click()
+      const plot=f.locator('svg.template-chart')
+      await plot.waitFor({state:'visible'})
+      const buttons=f.locator('.legend button[data-chart-series]')
+      const labels=f.locator('.chart-readout .chart-name')
+      const layout=()=>plot.evaluate(svg=>{
+        const bounds=e=>e.getBoundingClientRect()
+        const legend=Array.from(document.querySelectorAll('.legend button'),bounds)
+        const unit=bounds(document.querySelector('.chart-context'))
+        const rows=Array.from(document.querySelectorAll('.chart-readout-series'),bounds)
+        const ticks=Array.from(svg.querySelectorAll('text')).filter(e=>getComputedStyle(e).visibility==='visible')
+        const overlaps=(a,b)=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1&&Math.min(a.right,b.right)>Math.max(a.left,b.left)+1
+        return {
+          // Row/column readouts should not leave a single item under a pair.
+          rows:new Set(rows.map(t=>Math.round(t.y))).size,
+          lines:new Set(legend.map(t=>Math.round(t.y))).size,
+          collides:legend.some(t=>overlaps(unit,t))||ticks.some((t,i)=>ticks.slice(i+1).some(u=>overlaps(bounds(t),bounds(u)))),
+          scale:Math.abs(bounds(svg).width-svg.viewBox.baseVal.width)
+        }
+      })
+      for(const width of w>500?[368,416,522,740]:[222,248,289,334]){
+        await page.setViewportSize({width,height:450})
+        await expect.poll(()=>plot.evaluate(()=>innerWidth)).toBe(width)
+        await expect.poll(async()=>{
+          const {rows,lines,collides,scale}=await layout()
+          return !collides&&scale<2&&(width<305||lines===1)&&[1,3].includes(rows)
+        }).toBe(true)
+        const before=await labels.allTextContents()
+        expect(before).toHaveLength(3)
+        await buttons.nth(1).click()
+        await expect.poll(()=>labels.count()).toBe(2)
+        expect((await layout()).collides).toBe(false)
+        await buttons.nth(1).click()
+        await expect.poll(()=>labels.allTextContents()).toEqual(before)
+      }
+    })
+  })
 
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('ties both margin definitions, fixed peers and yearly gaps to real annual filings',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
@@ -5189,16 +5398,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await page.setViewportSize({width:w,height:580})
         await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
         expect(await items.count()).toBe(model.series.length)
-        const layout=await items.evaluateAll(els=>els.map(el=>{
-          const x=el.getBoundingClientRect(),a=el.querySelector('.chart-amount').getBoundingClientRect()
-          return {dx:document.documentElement.scrollWidth-innerWidth,over:Math.max(x.left-a.left,a.right-x.right),
-            height:x.height,top:x.top,y:a.top,rule:getComputedStyle(el,'::before').borderInlineStartWidth}
+        const layout=await legend.evaluateAll(els=>els.map(el=>{
+          const x=el.getBoundingClientRect(),a=getComputedStyle(el,'::after')
+          return {dx:document.documentElement.scrollWidth-innerWidth,over:Math.max(el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight),
+            text:a.content,height:x.height,top:x.top,bottom:x.bottom,left:x.left,right:x.right,
+            rule:getComputedStyle(el,'::before').borderInlineStartWidth}
         }))
-        for(const b of layout){
+        const values=await items.locator('.chart-amount').allTextContents()
+        expect(layout).toHaveLength(values.length)
+        for(const [i,b] of layout.entries()){
           expect(Math.max(b.dx,b.over)).toBeLessThanOrEqual(1)
           expect(b.rule).toBe('1px')
-          expect(layout.filter(c=>Math.abs(c.top-b.top)<1).every(c=>Math.abs(c.y-b.y)<1)).toBe(true)
+          expect(b.height).toBeGreaterThanOrEqual(24)
+          expect(b.text).toContain(values[i])
+          expect(layout.filter(c=>Math.abs(c.top-b.top)<1).every(c=>Math.abs(c.bottom-b.bottom)<1)).toBe(true)
+          expect(layout.slice(i+1).every(c=>c.top>=b.bottom-1||c.left>=b.right-1)).toBe(true)
         }
+        expect(await f.locator('.chart-readout').evaluate(el=>el.offsetHeight)).toBe(1)
         await legend.nth(1).click()
         expect(await items.count()).toBe(model.series.length-1)
         await legend.nth(1).click()
@@ -5614,8 +5830,140 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await key('date-clear').click()
       expect(await period()).toBe(data.labels[0])
       expect(await host.locator('.end-gap').count()).toBe(1)
+      // A leading run of absent records must keep its calendar width.
+      // The missing-period annotation is not a zero or an input blocker.
+      await key('original').click()
+      const svg=f.locator('svg.template-chart')
+      const gap=svg.locator('.period-gap')
+      const hits=svg.locator('.hit')
+      const header=f.locator('.chart-readout-category')
+      const values=f.locator('.chart-amount strong')
+      expect(data.series.every(s=>s.values.slice(0,a).every(v=>v===null))).toBe(true)
+      for(const w of [width,204,222,238,285,326,368,378,411,499]){
+        await page.setViewportSize({width:w,height:468})
+        await expect.poll(()=>svg.evaluate(()=>innerWidth)).toBe(w)
+        await gap.waitFor({state:'visible',timeout:2000})
+        expect(await gap.locator('title').textContent()).toContain(data.labels[0]+'–'+data.labels[a-1])
+        expect(await gap.locator('text').textContent()).toContain('无数据')
+        await expect.poll(()=>svg.evaluate((svg,index)=>{
+          const rect=e=>e.getBoundingClientRect()
+          const column=i=>rect(svg.querySelector('.hit[data-point="'+i+'"]'))
+          const area=rect(svg.querySelector('.period-gap rect')),label=rect(svg.querySelector('.period-gap text'))
+          const bars=[...svg.querySelectorAll('g[data-series] rect[data-point]')]
+          return Math.abs(area.left-column(0).left)<1&&Math.abs(area.right-column(index).left)<1&&
+            label.left>=area.left&&label.right<=area.right&&bars.length>0&&bars.every(el=>{
+              const group=column(Number(el.dataset.point)),bar=rect(el)
+              return bar.left>=group.left&&bar.right<=group.right&&bar.width>=group.width*.21
+            })
+        },a)).toBe(true)
+        await hits.nth(a-1).click()
+        expect(await header.innerText()).toBe(data.labels[a-1])
+        expect(await values.allTextContents()).toEqual(data.series.map(()=>'—'))
+        await hits.nth(a).click()
+        expect(await header.innerText()).toBe(data.labels[a])
+        expect(await values.allTextContents()).toEqual(data.series.map(s=>s.values[a].toLocaleString('en-US')))
+        expect(await values.evaluateAll(nodes=>nodes.every(n=>{
+          const row=n.closest('.chart-readout-series'),amount=n.parentElement,rect=n.getBoundingClientRect()
+          return rect.width>0&&row.scrollWidth<=row.clientWidth+1&&amount.scrollWidth<=amount.clientWidth+1&&
+            rect.height<parseFloat(getComputedStyle(n).lineHeight)*1.5
+        })),String(w)).toBe(true)
+      }
+      const hide=f.locator('.legend button[data-chart-series]').first()
+      await hide.click()
+      await expect.poll(()=>values.count()).toBe(data.series.length-1)
+      expect(await gap.count()).toBe(1)
+      await hits.nth(a-1).click()
+      expect(await values.allTextContents()).toEqual(data.series.slice(1).map(()=>'—'))
+      await hide.click()
+      await expect.poll(()=>values.count()).toBe(data.series.length)
+      expect(await header.innerText()).toBe(data.labels[a-1])
     })
   },35000)
+
+  it.runIf(process.env.EWORK_VERIFY_PER_CAPITA)('shows the high, low and same-year gap on one cursor for actual annual per-capita amounts',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PER_CAPITA,'utf8'))
+    const {data}=readTemplateModel(board.cards[0].output)
+    const {views}=planningBindings(board.raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(board.panel.publicData.requests)
+    expect(data.sources[0].url).toContain('NY.GDP.PCAP.CD')
+    const reading=panelComposition(board.panel,board.raw)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const summary=kind=>key('answer-'+kind)
+      for(const [j] of data.labels.entries()){
+        await key('date').selectOption(String(j))
+        const rank=data.series.filter(v=>Number.isFinite(v.values[j])).sort((a,b)=>b.values[j]-a.values[j])
+        const hi=rank[0],lo=rank.at(-1)
+        expect(await summary('lead').locator('.owner').textContent()).toBe(hi.name)
+        expect(await summary('low').locator('.owner').textContent()).toBe(lo.name)
+        const val=async kind=>Number.parseFloat((await summary(kind).locator('.big').textContent()).replaceAll(',',''))
+        expect(await val('lead')).toBeCloseTo(hi.values[j],2)
+        expect(await val('low')).toBeCloseTo(lo.values[j],2)
+        expect(await val('gap')).toBeCloseTo(hi.values[j]-lo.values[j],2)
+        await summary('low').click()
+        expect(await host.locator('.trend-facts>div').innerText()).toContain(lo.name)
+      }
+      for(const w of [width,832,564,430,304,266,222]){
+        await page.setViewportSize({width:w,height:550})
+        const bad=await host.locator('.analysis').evaluate(node=>{
+          const labels=[...node.querySelectorAll('.rank-totals .answer,.trend-facts>b,.trend-facts b')]
+          return labels.some(b=>b.scrollWidth>b.clientWidth+1||b.innerText.split('\n').some(line=>line.trim()==='人'))
+        })
+        expect(bad,'amounts at '+w).toBe(false)
+      }
+    })
+  },65000)
+
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_RATES)('orders reported annual rates by the requested point decrease and selected years',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_RATES,'utf8'))
+    const {data}=readTemplateModel(board.cards[0].output)
+    const {views}=planningBindings(board.raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(board.panel.publicData.requests)
+    expect(data.sources[0].url).toContain('SL.UEM.TOTL.ZS')
+    const reading=panelComposition(board.panel,board.raw)
+    expect(reading?.rows).toEqual(['endpoints: down'])
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const check=async(a,b)=>{
+        const deltas=data.series.map(r=>[r.name,r.values[b]-r.values[a]]).sort((l,r)=>l[1]-r[1])
+        expect(await key('end-from').locator('option:checked').textContent()).toBe(data.labels[a])
+        expect(await key('end-to').locator('option:checked').textContent()).toBe(data.labels[b])
+        expect(await host.locator('.end-name').allTextContents()).toEqual(deltas.map(([name])=>name))
+        expect(await host.locator('.end-result').innerText()).toContain(deltas[0][0]+'下降最多')
+        expect(await host.locator('.end-total').textContent()).toContain('个百分点')
+        const values=await host.locator('.end-row > b.end-num').allTextContents()
+        expect(values).toHaveLength(deltas.length)
+        values.forEach((v,i)=>expect(Number(v)).toBeCloseTo(deltas[i][1],2))
+      }
+      const start=data.labels.indexOf('2020'),last=data.labels.length-1
+      expect(start).toBeGreaterThan(0)
+      const placement=()=>host.locator('header').evaluate(bar=>{
+        const tabs=bar.querySelector('.switches').getBoundingClientRect()
+        const dates=bar.querySelector('.end-tools').getBoundingClientRect()
+        return {compact:tabs.right+8<=dates.left&&Math.abs(tabs.top-dates.top)<=1,
+          controls:[...bar.querySelectorAll('button,select')].map(b=>[b.offsetLeft,b.offsetTop,b.offsetWidth])}
+      })
+      for(const w of [width,383,416]){
+        await page.setViewportSize({width:w,height:416})
+        await check(0,last)
+        const before=await placement()
+        if(w>=416)expect(before.compact).toBe(true)
+        await key('end-from').selectOption({label:'2020'})
+        await check(start,last)
+        expect(await placement()).toEqual(before)
+        await key('date-clear').click()
+        await check(0,last)
+      }
+    })
+  },65000)
 
   it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
     const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'

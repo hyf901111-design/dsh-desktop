@@ -397,6 +397,33 @@ function sameSelector(field: string, from: string, to: string) {
   if ((field === '分类' || field === '类别') && after.page !== 'integrations') return
   return after
 }
+// A spoken replacement can carry the field before the objection and
+// a direction after a pause. Consume both clauses in full. No label
+// similarity, omitted second verb, suffix-only match or page change.
+const scopePrefix='(?:'+role+'(?:里|上|中)?)?'
+const declinedStart=new RegExp('^'+scopePrefix+'(?:先)?(?:别|不要|我?不(?:想)?)'+selectVerb+noun+tabSuffix+
+  '了?(?:我(?:临时)?改主意了)?','u')
+const mistakenStart=new RegExp('^'+scopePrefix+'(?:先)?'+selectVerb+noun+tabSuffix+
+  '(?:诶|呃|哎|哦|嗯)?我?(?:说[错反]了|口误了?)','u')
+const directedEnd=new RegExp('^(?:现在|马上|立即|立刻|直接|还是)?(?:请你?|给我|替我|帮我)?'+
+  '(?:'+selectVerb+'|切换?回|改选|改成)'+noun+
+  '(?:(?:[这那](?:一?个|一)?)?(分类|类别|标签页?|页签|选项卡|栏)|[这那]个)?(?:才对|就好|就行|吧|呗)?$','u')
+export function directedReselection(words:string){
+  if(words.length>64||!/(?:别|不|说[错反]了|口误)/u.test(words))return
+  const start=declinedStart.exec(words)??mistakenStart.exec(words)
+  if(!start)return
+  const next=directedEnd.exec(words.slice(start[0].length))
+  if(!next)return
+  const [,roleName,from]=start
+  const [,to,kind]=next
+  const after=sameSelector(roleName??'页签',from!,to!)
+  if(!after||kind&&!sameSelector(kind,from!,to!))return
+  // The old option can also carry a trailing field name in tabSuffix.
+  if(start[0].includes('分类')&&after.page!=='integrations')return
+  if(to==='全部'&&!roleName?.endsWith('状态')&&!kind)return
+  return {before:from!,after}
+}
+
 // This is an ordinary two-channel reading, not a local revision hold.
 // Both the name explicitly refused and the new imperative are required.
 // A role must describe the selector, not the name of a page to open.
@@ -517,6 +544,9 @@ export function replacementSelection(raw:string){
   if(raw.length>64||/[\r\n?？]/u.test(raw))return
   const text=raw.toLowerCase().replace(/ /gu,'').replace(/[。!！]$/u,'')
   const words=text.replace(/[，,]/gu,'').replace(/说。(?=[错反岔差]了)/u,'说')
+  const pair=directedReselection(words)
+  if(pair)return {page:pair.after.page,words:revisionWords(words),
+    before:'点击'+labels.get(pair.before)!.value+'标签',after:'点击'+pair.after.value+'标签'}
   const parts=refusal.exec(text)??correctedName.exec(words)??reselect.exec(words)
   if(!parts)return
   const [,from,to,role='']=parts
@@ -610,7 +640,7 @@ export function choiceRevision(text: string) {
   if (text.length > 64 || !/别|不|说[错反]了|口误/u.test(text)) return
   const words = revisionWords(text)
   const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先(?=点|选)){0,3}/u, '')
-  const field = fieldRevision(body)
+  const field = fieldRevision(body)??directedReselection(body)?.after
   if (field) return { words, page: field.page, request: '点击' + field.value + '标签' }
   const revised = replacement.exec(body)
   if (revised) {

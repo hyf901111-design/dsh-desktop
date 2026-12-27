@@ -124,7 +124,7 @@ function panelList(raw: string): Control[] | undefined {
     .replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
     .replace(immediate, '')
   const tail =
-    /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|折起来|收了|展开来?|打开)(?:一下|吧|呗|哈|[，,。!！])*$/u.exec(
+    /(?:都|全|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|折起来|收了|收一下|收一收|展开(?:出来|来)?|打开)(?:一下|吧|呗|哈|嘛|[，,。!！])*$/u.exec(
       text,
     )
   if (!tail) return
@@ -136,7 +136,7 @@ function panelList(raw: string): Control[] | undefined {
   // an unmentioned side, reorder the two changes, or accept a correction.
   const pair = /^([左右])(?:边|侧)(?:和|与|跟|以及|、)([左右])(?:边|侧)的?(?:侧边栏|侧栏|边栏|面板|栏)$/u.exec(subject)
   if (pair) {
-    if (pair[1] === pair[2] || !/^(?:都|一并|一起|同时|一块儿?)/u.test(text.slice(tail.index))) return
+    if (pair[1] === pair[2] || !/^(?:都|全|一并|一起|同时|一块儿?)/u.test(text.slice(tail.index))) return
     edges.push(pair[1] === '左' ? 'left' : 'right', pair[2] === '左' ? 'left' : 'right')
   } else if (/^(?:左右)?两[侧边](?:的)?(?:侧?边栏|栏|面板|侧栏)?$/u.test(subject)) edges.push('left', 'right')
   else {
@@ -213,7 +213,7 @@ function addressedSidebars(raw: string) {
   const body = text
     .replace(/^(?:嘿|喂|嗨|哎|诶|欸)[，,、]?/u,'')
     .replace(/^(?:请)?(?:搭档|小?助手)[，,、]?/u,'')
-    .replace(/^(?:(?:请你?|麻烦你?|劳驾|现在|顺手|你?(?:帮我|替我|给我|赶紧|快点?|马上|立刻))[，,]?){1,5}/u,'')
+    .replace(/^(?:(?:请你?|麻烦你?|劳驾|现在|顺手|你?(?:帮我|替我|给我|赶紧|赶快|快点?|马上|立刻))[，,]?){1,5}/u,'')
     .replace(/([左右](?:侧边?|边边?)栏)(?:马上|立刻|赶紧)(?=收起|折叠|展开|打开|显示|隐藏)/gu,'$1')
   if (body === text) return
   const controls = shellChanges(body) ?? panelList(body)
@@ -227,7 +227,7 @@ export function lostSidebarScope(a: string, b: string) {
   if (a === b || !/[左右两]/u.test(a+b)) return false
   const sides = (raw: string) => {
     const s = raw.replace(/[\s，,。!！]/gu,'')
-    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回|收进去|合起来|拉出来|拉开|收一下|收了/u.test(s)) return 0
+    if (!/收起|展开|折叠|合上|隐藏|显示|打开|关闭|关掉|收好|收回|收进去|合起来|拉出来|拉开|收一下|收一收|收了/u.test(s)) return 0
     if (/(?:左右|两)(?:侧|边|手边)(?:的|都|各|栏|面板|收起|展开|折叠)|左右都|(?:两|2)个(?:边栏|侧边栏|侧栏)/u.test(s)) return 3
     return (/左(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 1 : 0) |
       (/右(?:手边|边|侧|栏|屏|面板)/u.test(s) ? 2 : 0)
@@ -524,6 +524,15 @@ export function pairedPanel(cloud: string, local: string) {
     const fold=pairedFold(cloud,local)
     if(fold&&sidebarTarget(fold))return fold
     if(cloud===local)return
+    // A pause after the polite particle may be punctuated as a question.
+    // Require the following imperative, both literal edges and the same
+    // complete words in the uninterrupted reading. A final question stays a read.
+    if (/[吧呗][?？](?=(?:现在就|马上|立刻|立即)(?:做|办|执行|处理)[。!！]?$)/u.test(cloud) &&
+        !/[?？]/u.test(local)) {
+      const clean=(s:string)=>s.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
+      const words=clean(local)
+      if (words===clean(cloud.replace(/[?？]/u,'')) && fixedSidebars(words)) return words
+    }
     const list=sharedVisibility(cloud)
     if(list){
       const witness=sharedVisibility(local)
