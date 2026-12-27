@@ -1,3 +1,4 @@
+import {canvasCommitHeader} from './sidebar-session-recency.mjs'
 import {readFileSync} from 'node:fs'
 import {closeDrawdown,FinancialClosePlot,FinancialCloseWindow} from './financial-close-drawdown.mjs'
 import {FinancialDocumentPanel} from './financial-document-panel.mjs'
@@ -781,7 +782,8 @@ export function patchFinancialWidgetClient(source){
   if(artifacts.every((n,i)=>n===snapshot.artifacts[i]))return true;
   return commitUpdate({artifacts},true)!==false;
  });\nconst htmlFitStates = new Map();`)
- once('const commitUpdate = (patch, persist = true) => {','const commitUpdate = (patch, persist = true) => {\nif(patch.artifacts)patch={...patch,artifacts:synchronizeFinancialLinks(patch.artifacts)};')
+ const commitHeader=canvasCommitHeader(source)
+ once(commitHeader,commitHeader+'\nif(patch.artifacts)patch={...patch,artifacts:synchronizeFinancialLinks(patch.artifacts)};')
  const graph='(0,react_jsx_runtime.jsx)(FinancialConnections,{rootRef,workspace,sessionId,snapshot,readOnly:sharedReadOnly';source=source.replaceAll(graph+'}),','').replaceAll(graph+",surface:'research'}),",'')
  once('(0,react_jsx_runtime.jsx)(ResearchCanvasDotGrid,{viewport,canvasSize:snapshot.canvasSize})',graph+",surface:'research'}),"+'(0,react_jsx_runtime.jsx)(ResearchCanvasDotGrid,{viewport,canvasSize:snapshot.canvasSize})')
  once('createContainerDraft(placement = null, draftKind = "container") {',`createFinancialWidget(widget){

@@ -1,6 +1,8 @@
+import {canvasCommitHeader} from './sidebar-session-recency.mjs'
+
 const tag = '/* EWORK_KNOWLEDGE_SHARED_RESEARCH */'
 const end = '\t\texports.apply = apply;'
-const anchors = [
+const anchors = source => [
   ['if (internal !== null) {\n\t\t\t\tconst previous = existing.find',
     `if (internal !== null) {
                 const ticket=JSON.parse(transfer.getData(SHERLOCK_FILE_DRAG_TYPE)).knowledgeTicket;
@@ -28,8 +30,7 @@ const anchors = [
     'const sharedReadOnly = (typeof sessionId === "string" && sessionId.startsWith("knowledge-view:")) || (sherlockShared(sessionId) && boardView?.permissions.edit !== true);'],
   ['const publish = (next, persist = false, preserveStack = false) => {',
     'const publish = (next, persist = false, preserveStack = false) => {\n                if (knowledgeReadOnly && (next.files !== snapshot.files || next.artifacts !== snapshot.artifacts)) return false;'],
-  ['const commitUpdate = (patch, persist = true) => {',
-    'const commitUpdate = (patch, persist = true) => {if(knowledgeReadOnly)return false;'],
+  [canvasCommitHeader(source), canvasCommitHeader(source)+'if(knowledgeReadOnly)return false;'],
   ['applyWorkbenchCells(cells,persist=false,previewToken,automatic=false){if(!collaborationCanWrite()||workbenchPreview.get()&&previewToken!==researchPreviewArrangeToken)return false;',
     `applyWorkbenchCells(cells,persist=false,previewToken,automatic=false){
       const viewOnly=knowledgeReadOnly&&automatic&&responsiveArrange&&previewToken===researchPreviewArrangeToken;
@@ -48,7 +49,7 @@ export function stripKnowledgeSharedResearch(source) {
   if (start < 0) return source
   const stop = source.indexOf(end, start)
   if (stop < 0) throw Error('Shared research restore anchor missing')
-  return anchors.reduce((text, [before, after]) => text.replace(after, before), source.slice(0, start) + source.slice(stop))
+  return anchors(source).reduce((text, [before, after]) => text.replace(after, before), source.slice(0, start) + source.slice(stop))
 }
 
 export function patchKnowledgeSharedResearch(source) {
@@ -57,7 +58,7 @@ export function patchKnowledgeSharedResearch(source) {
     if (!source.includes(needle)) throw Error('Shared knowledge research anchor missing: ' + needle)
     source = source.replace(needle, value)
   }
-  for (const [before, after] of anchors) replace(before, after)
+  for (const [before, after] of anchors(source)) replace(before, after)
   replace(end, `${tag}
 if (typeof window !== 'undefined' && window.top === window) {
   let sharedKnowledgeBoard;

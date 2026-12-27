@@ -916,7 +916,7 @@ export function arrangeWorkbenchContents(root,workspace,measured,mode='standard'
     root.removeEventListener('pointerdown',finishOnTabChange,true);view.removeEventListener('keydown',finish,true)
     if(root.__eworkContentFit===task)delete root.__eworkContentFit
     view.dispatchEvent(new view.CustomEvent('ework:arrange-preview',{detail:{ids:arranged.map(n=>n.id),active:false}}))
-    const durable=save!==false&&unchanged()&&(responsive?workspace.saveWorkbenchResponsiveLayout():workspace.persist())
+    const durable=save!==false&&unchanged()&&(responsive?workspace.saveWorkbenchResponsiveLayout():workspace.persist({automaticLayout:options.automaticLayout===true}))
     options.onFinish?.(durable===true)
   }
   const refit=(native=false)=>{

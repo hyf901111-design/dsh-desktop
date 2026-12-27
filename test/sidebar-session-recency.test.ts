@@ -121,10 +121,67 @@ function installedCanvasFixture() {
  expect(patchCanvasSessionActivity(source)===source).toBe(true)
  const fake:any=new Proxy(function(){},{get:()=>fake,apply:()=>fake})
  ;(w as any).__ModuleLoader__={load:(value:any)=>descriptor=value}
- runInNewContext(source,{window:w,document:w.document,localStorage:w.localStorage,Event:w.Event,URL,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout})
+ const instrumented=source.replace('exports.ResearchCanvas = ResearchCanvas;',
+   'exports.__autoArrange=installWorkbenchAutoArrange;exports.__refreshToken=researchPreviewDataRefreshToken;exports.ResearchCanvas = ResearchCanvas;')
+ runInNewContext(instrumented,{window:w,document:w.document,localStorage:w.localStorage,Event:w.Event,CSS:w.CSS,crypto,structuredClone,URL,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout})
  const bundle=descriptor.factory(()=>fake),values=new Map(),storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);return true}}
  return {w,bundle,storage}
 }
+
+function savedDocument() {
+ return {id:'report',messageId:'report',kind:'generated-container',title:'文档',workbenchId:'plan',workbenchIndex:0,
+  x:200,y:240,width:500,height:280,sizeMode:'manual',generationStatus:'completed',containerPrompt:'文档',refreshMinutes:0,
+  containerSpec:{version:1,type:'markdown',title:'文档',content:'正文'},excerpt:'正文'}
+}
+
+it('keeps a pending first fit out of recency when a board is reopened, but records an explicit rearrangement',async()=>{
+ const {w,bundle,storage}=installedCanvasFixture()
+ const id='first-fit'
+ const saved=bundle.createResearchWorkspaceSession(storage,id)
+ saved.setArtifacts([savedDocument()])
+ storage.setItem('sherlock.workbench.auto-arrange.v1:'+id,JSON.stringify({pending:[{id:'plan',ids:['report']}],done:[]}))
+ const clock=()=>w.localStorage.getItem('sherlock.sidebar.content-activity.v1'), before=clock()
+ const workspace=bundle.createResearchWorkspaceSession(storage,id)
+ workspace.setWorkbenchWidth(610)
+ workspace.setCanvasSize({width:610,height:680})
+ expect(workspace.pendingWorkbenchArrange()).toEqual(['plan'])
+ const root=w.document.createElement('div')
+ w.document.body.append(root)
+ vi.spyOn(root,'getBoundingClientRect').mockReturnValue(new w.DOMRect(0,0,610,680))
+ const cells=workspace.getWorkbenchCells()
+ const stop=bundle.__autoArrange(root,workspace,false)
+ try{
+   await vi.waitFor(()=>expect(workspace.pendingWorkbenchArrange()).toEqual([]),{timeout:3000})
+   expect(workspace.getWorkbenchCells()).not.toEqual(cells)
+   const reopened=bundle.createResearchWorkspaceSession(storage,id)
+   reopened.setWorkbenchWidth(610)
+   expect(reopened.pendingWorkbenchArrange()).toEqual([])
+   expect(reopened.getWorkbenchCells()).toEqual(workspace.getWorkbenchCells())
+   expect(clock()).toBe(before)
+   expect(workspace.applyWorkbenchCells(cells,true)).toBe(true)
+   const afterMove=clock()
+   expect(afterMove).not.toBe(before)
+   expect(workspace.organizeCanvas(new Map(),'standard')).toBe(true)
+   expect(clock()).not.toBe(afterMove)
+ } finally {stop();await w.happyDOM.abort()}
+})
+
+it('persists a trusted data refresh without changing recent order, and counts an ordinary edit even if its receipt is silent',async()=>{
+ const {w,bundle,storage}=installedCanvasFixture()
+ const workspace=bundle.createResearchWorkspaceSession(storage,'refresh')
+ workspace.setArtifacts([savedDocument()])
+ const clock=()=>w.localStorage.getItem('sherlock.sidebar.content-activity.v1'), before=clock()
+ const spec=savedDocument().containerSpec
+ const replace=async(content:string,options:object)=>{
+   const {revision}=await workspace.canvasAction('inspect',{ids:['report']},options)
+   return workspace.canvasAction('apply',{revision,requestId:content,changes:[{op:'update',id:'report',fields:{containerSpec:{...spec,content}}}]},options)
+ }
+ await replace('已刷新',{silent:true,previewToken:bundle.__refreshToken})
+ expect(bundle.createResearchWorkspaceSession(storage,'refresh').getSnapshot().artifacts[0].containerSpec.content).toBe('已刷新')
+ expect(clock()).toBe(before)
+ await replace('用户编辑',{silent:true})
+ expect(clock()).not.toBe(before)
+})
 
 it('promotes actual canvas edits, while loading, reopening, selection and viewport persistence leave order unchanged',()=>{
  const {w,bundle,storage}=installedCanvasFixture()
