@@ -5,7 +5,7 @@ import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
 import { address, parseRange, type CellFormat } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
-import { satisfies, type Limit } from './table-constraints'
+import { headerScopes, satisfies, type Limit } from './table-constraints'
 import { categories,readMeasure,stripCategory } from './table-question'
 import type { TableRequest } from './table-request'
 import type { describeTable } from './workspace-tables'
@@ -320,11 +320,13 @@ export async function resolveTableRequest(
       if (ambiguous(item.name,[...allHeaders,...rows.map(r=>r.key)])) throw Error(missing)
       // A spoken classifier or a leading role may also be part of
       // another real title. Require one unambiguous boundary.
-      const prefix = key(request.prefix ?? '')
-      const full = prefix + item.name + key(request.qualifier ?? '')
+      const boundaries = headerScopes(key(request.prefix ?? '')).map(prefix => ({
+        prefix, full: prefix + item.name + key(request.qualifier ?? '')
+      }))
       // Both a table phrase and a classifier can border the same name.
       // Check all alternative boundaries that still span that name.
-      if ([...allHeaders, ...rows.map(r => r.key)].some(name => {
+      const competitors = [...allHeaders, ...rows.map(r => r.key)]
+      if (boundaries.some(({ prefix, full }) => competitors.some(name => {
         if (name.length <= item.name.length) return false
         // The final role syllable may be part of a longer literal
         // heading, even when the other recognizer spells it as 列名.
@@ -337,7 +339,7 @@ export async function resolveTableRequest(
         const start = Math.max(0, prefix.length + item.name.length - name.length)
         const at = full.indexOf(name, start)
         return at >= 0 && at <= prefix.length
-      })) throw Error(missing)
+      }))) throw Error(missing)
     }
     if (
       (request.axis && item.axis !== request.axis) ||

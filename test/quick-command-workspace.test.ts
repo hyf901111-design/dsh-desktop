@@ -8130,6 +8130,32 @@ it('keeps a table aside attached to the subsequent explicit header operation',as
   }
 })
 
+it('allows the contracted self preface only on the same literal axis rename, preserving both title boundaries',async()=>{
+  const grid=[['场所','到访量','退款量'],['西门',28,47],['新港',35,62]]
+  const a='我看下表格，把列名到访量改成周到访量。'
+  const b='我看一下表格把列名到访量改成周到访量'
+  for(const [cloud,device] of [[a,b],[b,a],[a.replace('下表格','下这张表'),b.replace('下表格','下这张表')]] as const){
+    const f=spokenMatrix(grid)
+    await f.say(cloud,device)
+    expect(f.cells('B1')[0]![0]!.value).toBe('周到访量')
+    expect(f.cells('B2')[0]![0]!.value).toBe(28)
+    expect(f.cells('C1')[0]![0]!.value).toBe('退款量')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['请帮'+b,b.replace('表格','这个表格'),b.replace('我看一下','看一下'),
+    b.replace('列名','行名'),b.replace('周','月'),b.replace('改成','换成'),b.replace('把','别把'),
+    b.replace('到访量','退款量'),b+'好不好',b+'再把退款量删掉',b.replace('我看一下表格','')]){
+    const f=spokenMatrix(grid),before=f.snapshot()
+    await f.say(a,other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for(const longer of ['我看一下表格把列名到访量','我看下表格把列名到访量','名到访量','到访量']){
+    const f=spokenMatrix(grid.map((row,i)=>[...row,i?40:longer])),before=f.snapshot()
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),longer).toEqual(before)
+  }
+})
+
 it('keeps the self preface or explicit new name instruction through both readings and sheet resolution',async()=>{
   const rows=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
   for (const phrase of [

@@ -228,7 +228,18 @@ export function spokenHeader(words:string) {
   if (!hurry && !urgent && first && !qualifier && !edit.includes('表') && !/[这那]/u.test(first[1]!) && !/叫|名字|名称/u.test(verb!)) return
   if (/^(?:把|将|请|麻烦|帮忙|给我|快点?|原来|原本)|询问|暂缓|再说|等等|能不能|请问|讨论|之前|以后|一会|下一步|确认|设为|行不行/u.test(old+value!) ||
       ((!urgent || !first || qualifier) && /计划/u.test(old+value!))) return
-  return axisTitle(words,old,value!,role.startsWith('行'),prefix.replace(/,/gu,''),qualifier,ending)
+  const cue=prefix.replace(/,/gu,'')
+  const [canonical]=headerScopes(cue)
+  const wording=cue===canonical ? words : words.replace(/^我看下/u,'我看一下')
+  return axisTitle(wording,old,value!,role.startsWith('行'),canonical,qualifier,ending)
+}
+
+// The pause before 把 can disappear along with the 一 in 我看一下.
+// Only the complete self preface is interchangeable. Keep both spellings
+// for the live sheet: either could be part of a longer literal heading.
+export function headerScopes(scope: string): [string, ...string[]] {
+  const match=/^我看一?下((?:这张?|这个)?表格?[把将](?:列名|行名|表头))$/u.exec(scope)
+  return match ? ['我看一下'+match[1], '我看下'+match[1]] : [scope]
 }
 export function introducedHeader(words:string) {
   const lead = headerLead.exec(words)
