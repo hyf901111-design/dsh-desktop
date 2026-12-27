@@ -4618,6 +4618,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_DAILY_FX)('keeps genuine ECB labels, amounts and codes together across the table breakpoints',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DAILY_FX,'utf8'))
+    const {output}=cards.find(c=>c.type==='chart'&&c.status==='completed')
+    const {data}=readTemplateModel(output)
+    expect(data.sources.some(s=>new URL(s.url).hostname.endsWith('ecb.europa.eu'))).toBe(true)
+    const columns=data.detailColumns.filter(name=>/^\d+ [A-Z]{3} 折合/u.test(name))
+    expect(columns.length).toBeGreaterThan(1)
+    await verify({data,output:JSON.stringify(output)},async(f,_,width,page)=>{
+      const trace=f.locator('[data-reading-composition] .trace-fixings')
+      await trace.locator('button').first().waitFor()
+      for(const w of width<400?[206,237,270,335,463,472]:[562,575,595,732]){
+        await page.setViewportSize({width:w,height:680})
+        const info=await trace.evaluate(async grid=>{
+          await document.fonts.ready
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+          const rows=[...grid.querySelectorAll('button')]
+          const label=row=>row.querySelector('.series-label')
+          const edges=row=>[...row.children].filter(n=>n.offsetWidth).map(n=>Math.round(n.getBoundingClientRect().right))
+          const oneLine=node=>{
+            const range=document.createRange()
+            range.selectNodeContents(node)
+            const boxes=[...range.getClientRects()]
+            return boxes.every(b=>Math.abs(b.top-boxes[0].top)<2)
+          }
+          return {
+            fits:grid.scrollWidth<=grid.clientWidth+1&&rows.every(r=>r.scrollWidth<=r.clientWidth+1&&
+              edges(r).join()===edges(grid.firstElementChild).join()&&label(r).scrollWidth<=label(r).clientWidth+1),
+            names:rows.map(r=>label(r).innerText.replace(/\s+/gu,' ')),
+            intact:rows.every(r=>[...label(r).querySelectorAll(':scope > span')].every(oneLine)),
+            heights:rows.map(r=>r.offsetHeight)
+          }
+        })
+        expect(info.fits,w+'px').toBe(true)
+        expect(info.intact,w+'px').toBe(true)
+        expect(Math.max(...info.heights)-Math.min(...info.heights)).toBeLessThanOrEqual(1)
+        for(const [i,name]of columns.entries())expect(info.names[i]).toContain(name.split(' 折合')[0])
+      }
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_FOCUS_RATES)('keeps the selected ECB amount and percentage with their dates and the cursor off the axis',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FOCUS_RATES,'utf8'))
     const card=cards.find(c=>c.status==='completed'&&c.type==='chart')

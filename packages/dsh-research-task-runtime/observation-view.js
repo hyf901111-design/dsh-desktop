@@ -224,7 +224,7 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-delta{display:none}
 }
 .trace-grid.trace-fixings{
- grid-template-columns:minmax(104px,1fr) minmax(96px,1.02fr) minmax(110px,1.1fr) minmax(98px,.97fr);
+ grid-template-columns:minmax(max-content,1.24fr) minmax(max-content,1fr) minmax(max-content,1.06fr) minmax(max-content,.94fr);
  border-top:1px solid var(--rule)
 }
 .trace-fixings .reading-label{border-radius:0;gap:8px;border-bottom:1px solid var(--rule);padding:7px 6px}
@@ -233,7 +233,7 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
 .trace-fixings .converted{font-weight:600}
 .trace-fixings .leg{color:var(--muted)}
 .trace-fixings .relative{font-variant-numeric:tabular-nums}
-.trace-fixings .series-label{font-weight:530;overflow-wrap:normal}
+.trace-fixings .series-label{font-weight:530;overflow-wrap:normal;white-space:nowrap}
 .trace-fixings .series-label .name-local{color:var(--muted);font-size:12px}
 .trace-fixing-note,.trace-basis{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
  gap:3px 10px;text-wrap:pretty}
@@ -247,7 +247,7 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-fixings .name-local{display:none}
 }
 @container (width<448px){
- .trace-grid.trace-fixings{grid-template-columns:minmax(0,1.06fr) minmax(0,1.12fr) minmax(0,1fr)}
+ .trace-grid.trace-fixings{grid-template-columns:minmax(max-content,1.06fr) minmax(max-content,1.12fr) minmax(max-content,1fr)}
  .trace-fixings .leg{display:none}
  .trace-fixings .reading-label{font-size:12px;gap:5px;padding-inline:4px}
  .trace-fixings .series-label{gap:4px}
@@ -263,10 +263,12 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-basis .legs span+span{padding-inline-start:0;border:none}
 }
 @container (width<252px){
- .trace-grid.trace-fixings{grid-template-columns:minmax(0,1fr) minmax(77px,1.23fr) minmax(54px,.86fr)}
+ .trace-grid.trace-fixings{grid-template-columns:minmax(max-content,1fr) minmax(max-content,1.15fr) minmax(max-content,.94fr)}
  .trace-fixings .reading-label{padding-inline:3px;column-gap:3px}
  .trace-fixings .series-label{column-gap:2px}
  .trace-fixings .series-label svg{width:9px}
+ .trace-fixings.long-amount .currency-code{display:block;color:var(--muted)}
+ .trace-fixings.long-amount .series-label{line-height:1.32}
 }
 .trace-labels:has(>.trace-reports){container:report / inline-size}
 .trace-grid.trace-reports{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) minmax(94px,1.08fr);border-top:1px solid var(--rule)}
@@ -948,6 +950,9 @@ export function drawObservation(p,part,ctx){
  const commonUnit=!filing&&!d.clock&&columns.length===1&&d.unit?.length>=3
  if(fx){
   table.classList.add('trace-fixings')
+  // Keep a consistent first column for mixed lots. Only the smallest
+  // view needs two lines, with the full number and ISO code intact.
+  if(fx.items.some(item=>item.amount>=1000))table.classList.add('long-amount')
   const top=el(table,'div','reading-label')
   el(top,'span','','外币金额')
   el(top,'span','leg','每单位（元）')
@@ -1003,7 +1008,8 @@ export function drawObservation(p,part,ctx){
    const unitText=perUnit.toFixed(perUnit<.1?8:6)
    const percent=(r.level>0?'+':'')+r.level.toFixed(4)+'%'
    row.style.setProperty('--plot-color',paint(r.i))
-   el(item,'span','',amount+' '+currency)
+   const lot=el(item,'span','denomination',amount+' ')
+   el(lot,'span','currency-code',currency)
    if(fx.names?.[currency])el(item,'span','name-local',fx.names[currency])
    el(row,'span','leg',unitText)
    el(row,'b','converted',amountText)
