@@ -1,5 +1,5 @@
 import { depth, place, plan, project } from './community'
-import { jet } from './fountain'
+import { fountainTitle, jet } from './fountain'
 import { fountainFlight, type MapView, type StreetFrame } from './town-camera'
 import { townCloseButton } from './town-board'
 
@@ -18,7 +18,7 @@ export function createTownFountain(
   const button = document.createElement('button')
   button.type = 'button'
   button.id = 'town-fountain'
-  button.setAttribute('aria-label', '吉祥物喷泉')
+  button.setAttribute('aria-label', fountainTitle)
   button.setAttribute('aria-haspopup', 'dialog')
   button.style.width = (6.48 / plan.width) * 100 + '%'
   button.style.zIndex = String(depth(project(x, z, 0.2).y))
@@ -32,7 +32,7 @@ export function createTownFountain(
   map.insertBefore(button, near)
   const modal = document.createElement('dialog')
   modal.id = 'town-fountain-view'
-  modal.setAttribute('aria-label', '吉祥物喷泉近景')
+  modal.setAttribute('aria-label', fountainTitle + '近景')
   const close = townCloseButton()
   modal.append(close)
   document.body.append(modal)

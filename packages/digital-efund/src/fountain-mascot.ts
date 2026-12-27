@@ -10,7 +10,10 @@ import { carvePedestal, baseY, baseZ } from './fountain-stone'
 const scale = 1 / 244
 const origin = new T.Vector3(0, baseY, baseZ)
 const point = (x: number, y: number, z: number) => new T.Vector3(x, 594 - y, z).multiplyScalar(scale).add(origin)
-export const spout = point(0, 532, 166)
+// The stream starts just inside the recessed lip, in the same frame as the hand.
+const outlet = new T.Vector3(0, 70, 159)
+export const spout = outlet.clone().multiplyScalar(scale).add(origin)
+export const spoutAxis = new T.Vector3(0, 0.57, 1).normalize()
 
 // Project aggregate along all three axes. Mipmaps average the mica and dark
 // mineral inclusions at map scale instead of producing crawling noise.
@@ -269,16 +272,25 @@ export function stoneMascot(night: boolean) {
       [201, 392, 36, 53, 55],
       [212, 423, 77, 51, 55],
       [197, 460, 112, 47, 49],
-      [152, 487, 143, 42, 44],
-      [96, 506, 159, 38, 42],
-      [51, 519, 165, 36, 39],
-      [25, 523, 164, 33, 35],
-      [5, 523, 165, 24, 25],
-      [-5, 523, 166, 0, 0],
+      [152, 487, 136, 42, 44],
+      [96, 512, 133, 38, 42],
+      [51, 530, 127, 36, 38],
+      [15, 536, 125, 33, 35],
+      [-7, 536, 124, 31, 32],
+      [-25, 536, 124, 26, 27],
+      [-36, 536, 124, 16, 17],
+      [-40, 536, 124, 0, 0],
     ],
     true,
   )
-  oval(58, 101, 187, 34, 20, 22, granite, 0.22)
+  oval(48, 76, 149, 34, 19, 21, granite, 0.22)
+  const direction = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), spoutAxis)
+  function collar(section: [number, number][], shade: number) {
+    const profile = section.map(([r, distance]) => new T.Vector2(r, distance))
+    add(new T.LatheGeometry(profile, 40).applyQuaternion(direction).translate(outlet.x, outlet.y, outlet.z), shade)
+  }
+  collar([[20, -24], [20, -5], [19, 0], [17, 3], [14, 4], [11, 4], [10, 3]], pale)
+  collar([[10, 3], [10, -3], [0, -3]], graphite)
   // One sweep over the visor, two small tufts behind it.
   for (const [x, y, z, w, h, roll] of [
     [-58, 490, -13, 41, 37, -0.64],
@@ -383,6 +395,6 @@ export function stoneMascot(night: boolean) {
   const geometry = mergeGeometries(parts)
   const figure = new T.Mesh(geometry, carvedStone())
   figure.castShadow = true
-  figure.name = '小镇喷泉 · 灰石吉祥物'
+  figure.name = '灰石雕像'
   return figure
 }
