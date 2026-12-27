@@ -5,7 +5,7 @@ import { horizon } from './community-sky.mjs'
 import { district } from './community-scene.mjs'
 import { facade, theaterCanopy } from './community-buildings.mjs'
 import { Kit } from '../src/kit'
-import { plaza, envelope, glazing } from '../src/theater-shell'
+import { plaza, envelope, glazing, tintEave } from '../src/theater-shell'
 import { theaterArt } from '../src/theater-art'
 import plan from '../assets/venues/community.json'
 import poster from '../assets/town-mascot.webp'
@@ -89,7 +89,7 @@ export function neighbourhood(surfaces, night) {
       name === 'theater'
         ? Kit.build('剧院外景', surfaces, (k) => {
             plaza(k)
-            envelope(k, theaterArt(), glazing())
+            envelope(k, theaterArt(), glazing(), tintEave(surfaces.metal.clone(), Number(night)))
             theaterCanopy(k, night)
           })
         : facade(name, surfaces, night).model

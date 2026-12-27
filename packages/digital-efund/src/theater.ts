@@ -6,16 +6,17 @@ import { ivory, standbyScreen, theaterArt } from './theater-art'
 import { aisleEdge, audience, bowl, presentationStand, stage } from './theater-hall'
 import { foyer } from './theater-foyer'
 import { theaterMarquee } from './theater-marquee'
-import { envelope, glazing, plaza, soffit, windowView } from './theater-shell'
+import { envelope, glazing, plaza, soffit, tintEave, windowView } from './theater-shell'
 import { lectern, levelAt, pavilion, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
 
 type View = { yaw: number; pitch?: number; height?: number; eye?: boolean }
 type PavilionLights = {
   curtain: T.MeshBasicMaterial
+  eaveMetal: T.MeshStandardMaterial
   outline: T.MeshBasicMaterial
   outside: ReturnType<typeof windowView>
 }
-function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, outline, outside }: PavilionLights) {
+function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, eaveMetal, outline, outside }: PavilionLights) {
   const spill = surfaces.halo.opacity
   const ambient = new T.HemisphereLight(0xfff7ea, 0xafa6a2, 1.27)
   const key = new T.DirectionalLight(0xfff5e7, 1.213)
@@ -55,6 +56,7 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, outline, out
     inside = 0
   function light(date: Date, eye = 0, scheme?: 'dark' | 'light') {
     const k = daylight(date, scheme)
+    tintEave(eaveMetal, k.night)
     daylightTone.copy(k.background)
     glassTint.setRGB(0.86, 1.11, 1.17).lerp(sunset, k.night)
     curtain.opacity = 0.825 - eye * 0.638
@@ -110,7 +112,8 @@ export function buildTheater(shared: Surfaces) {
   const curtain = glazing()
   const outside = windowView()
   scene.add(outside.vista)
-  const shell = layer('悬挑薄檐、玻璃门厅与木饰面', (k) => envelope(k, art, curtain))
+  const eaveMetal = surfaces.metal.clone()
+  const shell = layer('悬挑薄檐、玻璃门厅与木饰面', (k) => envelope(k, art, curtain, eaveMetal))
   // Section the near wall only where it would obscure the seats. Each
   // material belongs to this layer, so the cut never clips people or film.
   const outline = surfaces.light.clone()
@@ -118,8 +121,8 @@ export function buildTheater(shared: Surfaces) {
   const guard = new T.Plane(new T.Vector3(0, -1, 0), 0.76)
   for (const obj of shell.children) {
     if (!(obj instanceof T.Mesh)) continue
-    const finish =
-      obj.material === curtain ? curtain : obj.material === surfaces.light ? outline : obj.material.clone()
+    const finish = obj.material === curtain || obj.material === eaveMetal
+      ? obj.material : obj.material === surfaces.light ? outline : obj.material.clone()
     finish.clippingPlanes = [nearPlane, guard]
     finish.clipIntersection = true
     obj.material = finish
@@ -184,7 +187,7 @@ export function buildTheater(shared: Surfaces) {
     k.box(0, 1.34, 0.462, 1.081, 0.04, 0.066, ivory, surfaces.light, 2.115)
   })
   marker.visible = false
-  const lights = houseLights(scene, surfaces, { curtain, outline, outside })
+  const lights = houseLights(scene, surfaces, { curtain, eaveMetal, outline, outside })
   let showing = false
   // A viewer can override the automatic dimmer for this visit. A slide
   // change, seat change or a remote presentation must not undo their choice.

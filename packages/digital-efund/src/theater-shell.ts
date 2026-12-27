@@ -168,9 +168,17 @@ function exit(k: Kit, art: TheaterArt) {
   k.box(0, 3.97, 0.19, 2.64, 0.049, 0.146, ivory, s.light, 1.69)
 }
 
+// The exposed top of the eave sees the sky, not the auditorium lights.
+// Broaden its reflection at night so revealing the seats doesn't flash white.
+export function tintEave(material: T.MeshStandardMaterial, night: number) {
+  material.color.setRGB(1 - .76 * night, 1 - .71 * night, 1 - .62 * night)
+  material.roughness = .31 + .15 * night
+  return material
+}
+
 // Keep the knife edge on the glass drum. It silhouettes both the open
 // cutaway and the closed roof, so lifting the lid never moves the facade.
-export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
+export function envelope(k: Kit, art: TheaterArt, pane: Surface, eaveMetal: Surface = k.surfaces.metal) {
   const s = k.surfaces
   const a = k.at(x, 0, z)
   const roof = a.at(0, crown, 0, 0, 1, slope)
@@ -182,7 +190,7 @@ export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
   // A blended highlight across the whole reveal makes it look tubular.
   const edge = new T.LatheGeometry(lip.map(([r, h]) => new T.Vector2(r, h)), pavilion.panels * 4).toNonIndexed()
   edge.computeVertexNormals()
-  roof.shape(edge, new T.Matrix4(), 0x94a1ad, s.metal)
+  roof.shape(edge, new T.Matrix4(), 0x94a1ad, eaveMetal)
   band(roof, eave, .055, .016, .065, 0xdce0e2, s.paint)
   band(roof, glass + .084, .33, -.264, .14, 0x30363e, s.metal)
   band(roof, glass + .09, .085, -.354, .047, ivory, s.light, 1.36)

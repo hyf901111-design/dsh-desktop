@@ -463,13 +463,15 @@ export function theaterCanopy(k, night) {
   const map = paintTexture(768, 768, (ctx, w) => {
     // Two broad sky reflections read continuously across the carbon panels.
     const sky = ctx.createLinearGradient(.1 * w, 0, .9 * w, w)
-    sky.addColorStop(0, night ? '#344660' : '#aab8c4')
-    sky.addColorStop(.46, night ? '#637ca1' : '#e1e5e7')
-    sky.addColorStop(1, night ? '#213049' : '#8292a3')
+    // At night the roof reflects only the dim sky. Keep the brightest
+    // part of the building down in the illuminated glass lobby.
+    sky.addColorStop(0, night ? '#25344a' : '#aab8c4')
+    sky.addColorStop(.46, night ? '#394e69' : '#e1e5e7')
+    sky.addColorStop(1, night ? '#162337' : '#8292a3')
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, w, w)
     const glint = ctx.createRadialGradient(.69 * w, .31 * w, 0, .69 * w, .31 * w, w * .42)
-    glint.addColorStop(0, night ? '#dbeaff9c' : '#fffffff5')
+    glint.addColorStop(0, night ? '#8faaca46' : '#fffffff5')
     glint.addColorStop(1, '#f9fcff00')
     ctx.fillStyle = glint
     ctx.fillRect(0, 0, w, w)
