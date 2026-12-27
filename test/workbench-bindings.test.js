@@ -746,6 +746,55 @@ it('answers questions about individual annual extrema in one aligned view with t
 
 const depthEvidence=process.env.EWORK_VERIFY_EVENT_DEPTH
 const creationMenu=process.env.EWORK_VERIFY_EVENT_MENU
+it('recognizes the Chinese USGS name, map interactions and explicit snapshot or polling scope',async()=>{
+ const cases=[
+   "给我做个地震工作台，跟踪美国地质调查局最近 24 小时全球 4.5 级及以上的地震。点震中核对发生时间和深度，可以单独看浅源地震，每 15 分钟自动更新。",
+   "在研究里建个全球地震看板，用美国地质调查局（USGS）最近 24 小时震级不低于 4.5 的事件，点地图上的震中核对时间、震级和深度。只查这一次。",
+   "做个地震工作台，跟踪 USGS 最近 24 小时全球 4.5 级及以上的地震，地图上点震中核对发生时间和深度，能筛出浅源地震，每 15 分钟自动更新。",
+   "用美国地质调查局过去 24 小时全球 4.5 级及以上的记录做地震监测工作台，点地图上的震中核对时间和深度，能单独看深度小于 50 公里的事件，每 30 分钟更新。",
+   "建个 USGS 全球地震地图工作台，显示最近 24 小时 4.5 级及以上的地震，想看时间和深度，每 15 分钟更新。",
+   "用美国地质调查局过去 24 小时全球 4.5 级及以上的记录做地震看板，点震中核对发震时间和深度，按深度筛，固定快照，不要刷新。"
+ ]
+ for(const [i,interval] of [15,0,15,30,15,0].entries()){
+  const raw=cases[i]
+  const {views}=planningBindings(raw)
+  expect(views,raw).toHaveLength(1)
+  const view=views[0]
+  expect(view.publicData,raw).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:interval})
+  expect(JSON.parse(view.publicData.requests[0].parameters_json)).toEqual({limit:100,minMagnitude:4.5})
+  const reading=panelComposition(view,raw)
+  expect(reading,raw).toMatchObject({first:'composed',rows:['map']})
+  expect(!!reading.depthFilter).toBe([0,2,3,5].includes(i))
+  expect(reading.depthCeiling).toBe(i===3?50:undefined)
+  if(i===3)expect(reading.depthExclusive).toBe(true)
+ }
+ for(const raw of [
+   cases[0].replace('跟踪','不要用'),cases[0].replace('全球','日本附近'),
+   ...['不希望使用','不想接入','避免采用','别走','使用中国地震台网和'].map(word=>cases[0].replace('跟踪',word)),
+   cases[0].replace('最近 24 小时','上个月'),cases[0].replace('全球',''),
+   cases[0]+'只看半径 100 公里内的事件',cases[0]+'也要纳入世界银行的数据',
+   cases[0].replace('15 分钟','秒'),cases[0].replace('跟踪','只用另一家网站，参考'),
+   cases[3].replace('美国地质调查局','美国气象局')
+ ])expect(planningBindings(raw).views.some(v=>v.id==='usgs-earthquakes'),raw).toBe(false)
+})
+
+it.runIf(creationMenu)('limits the direct event map offer to displayed measures and the actual refresh choice',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const direct=raw=>initialObservationContext({},schemas,raw,planningBindings(raw).views)
+ const live='做个全球地震工作台，跟踪美国地质调查局最近 24 小时全球 4.5 级及以上的地震。点震中核对时间和深度，能单独看浅源地震，每 15 分钟自动更新。'
+ const once='用美国地质调查局（USGS）最近 24 小时全球 4.5 级以上的地震做看板，地图上点震中核对时间和震级，只查这一次。'
+ expect(direct(live)?.system).toContain('15 分钟')
+ expect(direct(live)?.system).toContain('浅源')
+ const strict=live.replace('浅源地震','深度小于 50 公里的事件')
+ expect(direct(strict)?.system).toContain('< 50 km')
+ expect(direct(live.replace('能单独看浅源地震，',''))?.system).toContain('点震中')
+ expect(direct(once)?.system).toContain('快照')
+ expect(direct(once)?.system).not.toContain('自动刷新')
+ for(const suffix of ['震级超过 6 级就推送通知。','请按国家汇总。','日本海沟附近。','还想知道哪些城市受影响。','再加一个散点图。','并给出解释。','用红点区分震级。','只看浅源事件。','每小时再刷新一次。','再看 6 级。','再看过去 48 小时。','不希望点震中。','别用地图。','再单独做一张图。'])
+  expect(direct(live+suffix),suffix).toBeUndefined()
+})
 it.runIf(depthEvidence&&creationMenu)('offers one linked event map only for the verified global scope and restores its numeric depth setting',async()=>{
  const {readFileSync}=await import('node:fs')
  const {request,rows}=JSON.parse(readFileSync(depthEvidence,'utf8'))

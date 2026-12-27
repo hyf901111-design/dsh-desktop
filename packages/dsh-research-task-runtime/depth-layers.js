@@ -1,10 +1,22 @@
+// Normalize only the provider name. Keep exclusions, time windows
+// and all geographic qualifiers available to the scope checks.
+export function eventSourceText(raw){
+ return typeof raw==='string'?raw.replace(/美国地质调查局(?:\s*[（(]\s*USGS\s*[）)])?|USGS\s*[（(]\s*美国地质调查局\s*[）)]/giu,'USGS'):raw
+}
+const pickEpicentre=/(?:点(?:击|选|开)?|选中)(?:一下)?(?:地图上的?)?(?:某个|一个)?震中/u
+
+const excludesEventMap=/(?:不要|无需|不想|不用|不必|不希望|不需要|(?<![分区辨])别|去掉|省略|禁止|取消).{0,8}(?:地图|地理|位置|震中)/u
+export const requestsEventMap=(text,includeLocations=false)=>!excludesEventMap.test(text)&&(
+ /地图|震中分布|地理分布/u.test(text)||pickEpicentre.test(text)||
+ includeLocations&&/震中(?:位置|坐标)|空间分布|(?:第一眼|优先|先看).{0,15}发生在哪|发生地点|经纬度|哪里(?:发生|和深度)/u.test(text))
+
 // A radius is geographic, a focal depth is an attribute of each
 // event. Keep the matched words so only this exact numeric clause
 // can be removed when checking for an unsupported geographic scope.
 export function mapDepthCeiling(raw){
  if(typeof raw!=='string'||raw.length>2000)return
  const text=raw.normalize('NFKC')
- if(!/地图|震中分布|地理分布/u.test(text)||!/(?:筛|过滤|切换|挑出|单独(?:查?看|显示))/u.test(text)||
+ if(!requestsEventMap(text)||!/(?:筛|过滤|切换|挑出|单独(?:查?看|显示))/u.test(text)||
     /(?:不想|不必|不要|不需要|不用|无需|不按|取消|去掉|(?<![区分辨])别).{0,10}(?:深度|筛|过滤|地图)|(?:分成|分为|分层|分组|或是|或者|也要|自定义|阈值|半径)/u.test(text))return
  // "以内" includes the boundary. Keep a strict operator explicit
  // through save, reload and redraw, including a threshold at a real event.

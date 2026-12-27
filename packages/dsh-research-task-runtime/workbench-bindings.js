@@ -1,3 +1,4 @@
+import {eventSourceText,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
 import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
@@ -1287,8 +1288,9 @@ const interactiveSources=new Set(['github-repositories','npm-downloads','usgs-ea
 const explicitCards=/(?:分开|分成|分别|各[做放给]|单独|独立|各自|左[边侧]|右[边侧]|分[栏页屏]).{0,10}(?:图|表|面板|卡|组件|视图|窗[格口])|(?:[两二三四五六七八九十2-9]\s*(?:张.{0,6}(?:卡|图|表)|个\s*(?:卡|图|表|组件|面板|视图)|块面板|幅图))|(?:分开|单独|独立)(?:看|放|展示|呈现)|\b(?:separate|distinct|individual)\s+(?:cards|panels|widgets)\b/iu
 // “这一组事件能单独看” describes a map filter. Keep explicit
 // additional views and extra delivery clauses in the card count.
-const requestedCards=raw=>typeof raw==='string'&&/USGS/iu.test(raw)&&/地图|震中分布|地理分布/u.test(raw)?
- raw.replace(/((?:千米|公里|km)\s*(?:以内|之内)?的(?:浅源)?(?:事件|地震)(?:能|可以))单独看(?=[,，。!！;；\s]|$)/giu,'$1筛选'):raw
+const requestedCards=raw=>typeof raw==='string'&&/USGS/iu.test(eventSourceText(raw))&&requestsEventMap(raw)?
+ raw.replace(/((?:千米|公里|km)\s*(?:以内|之内)?的(?:浅源)?(?:事件|地震)(?:能|可以))单独看(?=[,，。!！;；\s]|$)/giu,'$1筛选')
+  .replace(/(?:能|可以)单独看(?=(?:[深浅中]源|(?:震源)?深度\s*(?:小于|低于|<)\s*[\d.]+\s*(?:千米|公里|km)的)(?:地震|事件)(?:[,，。!！;；\s]|$))/giu,'能筛选'):raw
 const separateReadings=text=>typeof text==='string'&&requestedCards(text).split(/[。；，,;\n]/u).some(clause=>
  explicitCards.test(clause)&&!/(?:不[要用想必]|无需|不需要|禁止|别再?|避免|不用再).{0,10}(?:分别|分[开成]|单独|独立|[两二三四五六七八九十2-9]\s*[张个块幅栏组])/u.test(clause))
 // Only different operations on a user-requested set of separate panels
@@ -1871,23 +1873,37 @@ export function initialAnnualContext(request,tools,raw,views){
 function eventMapScope(raw,view){
  if(view?.id!=='usgs-earthquakes'||view.publicData?.requests?.length!==1)return
  const reading=panelComposition(view,raw)
- if(!reading?.depthCeiling||reading.first!=='composed'||reading.rows.length!==1||reading.rows[0]!=='map')return
- const text=raw.normalize('NFKC').replace(/\s+/gu,'')
+ if(reading?.first!=='composed'||reading.rows.length!==1||reading.rows[0]!=='map')return
+ const text=eventSourceText(raw).normalize('NFKC').replace(/\s+/gu,'')
+ // The default map can show all events and let the reader pick one.
+ // A requested depth constraint must also be implemented by this view.
+ if(!reading.depthCeiling&&/公里|千米|km|<|>(?!=)|≤|深度(?:不|大于|小于|超过|少于)/iu.test(text))return
+ if(!reading.depthFilter&&/浅源|深源|深浅|按深度|筛|过滤|单独/u.test(text))return
  // Preserve additional requests such as a city radius, a regional
  // breakdown, an alert or a custom map format.
- const residue=text
-  .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|真实记录|把震中标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
+ // Consume one window, threshold, limit and cadence. Extra numbers
+ // are often a second comparison even when all their words are known.
+ const residue=(mapDepthCeiling(text)?.rest??text)
+  .replace(/(?:最近|过去|滚动|近|前)(?:24小时|1天|一天)/u,'')
+  .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')
+  .replace(/\d+(?:条|起|个事件)/u,'')
+  .replace(/每隔?\d+(?:分钟|小时|天)/u,'')
+  .replace(/只查(?:这)?一次|仅此一次|仅手动刷新|只手动刷新|固定快照|不要(?:自动)?刷新|跟踪|发震时间|显示|不低于/gu,'')
+  .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|(?:真实)?记录|把震中标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
   .replace(/USGS|北京时间|UTC|全球|全世界|世界各地|地震目录|地震|震源深度|震中|震级|浅源|公里|千米|km|发生时间|发生时刻|时间|时刻|位置|经纬度|事件|来源|原始|链接|详情|地图|分布|深度/giu,'')
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
-  .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[0-9.,。、;!?]/gu,'')
+  .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[.,。、;!?]/gu,'')
  if(residue)return
- return '按 USGS 发布的全球事件画可刷新地图。内置陆地轮廓和时间轴。保留最近 24 小时内请求的震级和条数范围，打开默认看全部，能单独查看深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 的事件，点震中可核对震级、深度、发生时间和 USGS 事件链接。'
+ const depth=reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
+  reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
+ const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 24 小时的事件。'
+ return source+'用地图和时间轴展示全球震中，保留请求的震级和条数范围。'+depth+'点震中核对震级、深度、发生时间和 USGS 事件链接。'
 }
 // A known observation query still needs a coverage decision and good
 // titles. Offer a small creation schema alongside the ordinary escape to
 // the catalogue. Never issue a query or infer results from this offer.
 export function initialObservationContext(request,tools,raw,views){
- if(views.length!==1||views[0].separate||!eligibleText(raw,true)||raw.length>360||
+ if(views.length!==1||views[0].separate||!eligibleText(eventSourceText(raw),true)||raw.length>360||
     explicitCards.test(requestedCards(raw))||separateReadings(raw))return
  const map=eventMapScope(raw,views[0])
  // A second comparison using the same repository fields is already a

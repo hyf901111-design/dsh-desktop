@@ -2,7 +2,7 @@ import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,hourlyFieldsOf,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,mapDepthCeiling} from './depth-layers.js'
+import {depthLayers,mapDepthCeiling,eventSourceText,requestsEventMap} from './depth-layers.js'
 import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
 import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
@@ -359,6 +359,8 @@ function earthquakeScope(text){
  return text.replace(/(^|[。?!！？，,;；])\s*(?:请|能否|顺便|再|也|帮我|讲讲|说说|解释一下|解释下|说明一下){0,3}(?:在)?(?:海沟(?:附近|一带|周边)?|俯冲带(?:附近)?)(?:的|里|内|中)?\s*(?:深(?:源)?震(?:和|与|跟|、)浅(?:源)?震|浅(?:源)?震(?:和|与|跟|、)深(?:源)?震)(?:之间)?(?:有什么|有何|有啥|有多大|的)?(?:不同|区别|差异|差别)(?:吗|呢)?\s*(?=$|[。?!！？，,;；])/gu,'$1')
 }
 function earthquakes(raw){
+ // Never turn an excluded provider or another catalogue into USGS.
+ if(/(?:不(?:想|希望|许|能|允许|需要|要)?|别|避免|严禁|排除|除去?)\s*(?:再|采用|使用|用|从|走|按|把|访问|参考|依据|接入|获取|选择|依赖|读取|\s)*USGS|地震台网|气象厅|欧洲地中海地震中心|EMSC|CENC/iu.test(raw))return
  const scope=earthquakeScope(raw)
  const text=mapDepthCeiling(scope)?.rest??scope
  if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
@@ -515,6 +517,7 @@ function datedOffer(raw,eligible){
 
 export function measurementOffer(raw,eligible,observed){
  if(typeof raw!=='string'||raw.length>2000)return
+ raw=eventSourceText(raw)
  if(/美国财政部|U\.?S\.?\s+Treasury|稳定版|正式版|stable\s+releases?/iu.test(raw)){
   const dated=datedOffer(raw,eligible)
   if(dated)return offerPanel(dated.result,measurementInterval(dated.cadence))
@@ -554,7 +557,7 @@ export function measurementOffer(raw,eligible,observed){
  // A saved event map is a rolling window. A one-off look-up or
  // an explicit refresh preference still takes priority.
  const eventMap=result.profile==='usgs-earthquakes'&&/看板|工作台|仪表盘/u.test(text)&&
-  /地图|震中分布|地理分布/u.test(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
+  requestsEventMap(text)&&!/本次|这次|这一次|快照|定格|暂时|单次|仅查|仅看|只看一次/u.test(text)
  // "每天查看的工作台" describes revisiting a board, not a second
  // polling frequency. Preserve independent explicit update schedules.
  const mapTiming=eventMap?timingText.replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))/gu,'反复查看'):timingText
