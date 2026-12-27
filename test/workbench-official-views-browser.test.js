@@ -950,6 +950,64 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_SCATTER_GROUPS)('groups axis controls, selected point values and event details at the actual card width',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_SCATTER_GROUPS)){
+      const {plan,prompt,cards}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      expect(cards[0].status).toBe('completed')
+      const {data}=readTemplateModel(cards[0].output)
+      expect(data.rows.length).toBeGreaterThan(1)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[0],prompt,plan.panels))
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const button=key=>host.locator('[data-key="'+key+'"]')
+        await button('angle-scatter').click()
+        const event=await host.locator('.inspect-slot').isVisible()
+        const control=button(event?'select-record':'point-record')
+        await control.waitFor()
+        const measure=host.locator('.scatter-caption .x-measure')
+        expect(await measure.isVisible()).toBe(true)
+        for(const w of [width,222,416,620,621,862]){
+          await page.setViewportSize({width:w,height:584})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          const r=await host.evaluate(node=>{
+            const get=s=>node.shadowRoot.querySelector(s), box=e=>e.getBoundingClientRect()
+            const field=get('.scatter .field'),axes=get('.scatter-caption'),graph=get('.scatter-slot')
+            const card=get('.inspect-slot'),paired=get('.point-selection')
+            const edge=(el,axis)=>parseFloat(getComputedStyle(el)[axis])
+            const layout=card?(box(graph).right<=box(card).left?
+              edge(card,'borderLeftWidth')>0&&edge(card,'paddingLeft')>=10:
+              box(graph).bottom<=box(card).top&&edge(card,'borderTopWidth')>0&&edge(card,'paddingTop')>=6):
+              paired&&box(paired).top>=box(field).bottom&&edge(paired,'borderTopWidth')>0&&paired.contains(get('.stepper'))&&paired.contains(get('.point-details'))
+            const items=[...node.shadowRoot.querySelectorAll('.scatter-caption,.observations,.point-selection,.point-details,.stepper,.facts,.analysis')]
+            return {layout:!!layout,axes:box(axes).bottom<=box(field).top,overflow:items.some(e=>e.scrollWidth>e.clientWidth+1)}
+          })
+          expect(r).toEqual({layout:true,axes:true,overflow:false})
+        }
+        await control.selectOption('0')
+        await expect.poll(()=>control.inputValue()).toBe('0')
+        await button(event?'select-record-next':'point-record-next').press('Enter')
+        await expect.poll(()=>control.inputValue()).toBe('1')
+        const selected=event?'.record-heading strong':'.point-picker>span'
+        expect(await host.locator(selected).textContent()).toBe(String(data.rows[1][0]))
+        expect(await button('scatter-1').getAttribute('aria-pressed')).toBe('true')
+        if(event){
+          expect(await host.locator('a[slot]').first().getAttribute('href')).toBe(data.rowLinks[1])
+        }else{
+          expect(await host.locator('.point-details b').count()).toBe(2)
+          const axis=button('scatter-measure')
+          if(await axis.isVisible()){
+            const first=await axis.inputValue()
+            await axis.selectOption(first==='0'?'1':'0')
+            expect(await axis.inputValue()).not.toBe(first)
+            expect(await control.inputValue()).toBe('1')
+          }
+        }
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside live GitHub observations and switches between near-coincident records',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SPARSE_PLOTS)){

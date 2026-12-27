@@ -93,15 +93,63 @@ export const observationStyle=`
  pointer-events:none;position:absolute;height:1px;transform-origin:left center;
  background:color-mix(in srgb,var(--muted) 62%,transparent)
 }
-.scatter .x-measure{gap:5px}
-.scatter .point-details{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:7px}
-.scatter .point-details>span{display:inline-flex;gap:5px;align-items:baseline;flex-wrap:wrap}
-.scatter .point-details>span+span{border-left:1px solid var(--rule);padding-left:10px}
-.scatter .point-details b{font-size:13px}
-@container (max-width:358px){
- .scatter .point-details{display:grid;gap:4px}
- .scatter .point-details>span+span{border:0;padding:0}
- .scatter .point-details>span{display:flex;justify-content:space-between}
+/* Keep boundary markers inside the plot's hit area. Use the theme's
+   foreground to keep small dots legible on dark and light backdrops. */
+.scatter .plot-area{margin-inline-end:0;padding-inline-end:11px}
+.scatter .plot-dot:before{background:color-mix(in srgb,var(--ink) 78%,var(--sherlock-text));opacity:.9}
+.scatter .plot-dot[aria-pressed=true]{border-color:var(--action)}
+.scatter .plot-dot:is(:hover,[aria-pressed=true]):before{background:var(--action);opacity:1}
+.scatter-caption{gap:5px 12px;min-height:26px}
+.scatter-ordinate,.scatter .x-measure{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
+.scatter-ordinate{align-items:baseline}
+.scatter-ordinate>.hint:last-child{padding-inline-start:8px;border-inline-start:1px solid var(--rule)}
+.scatter .x-measure{margin-inline-start:auto;font-size:13px;font-weight:580;justify-content:flex-end}
+.scatter .x-measure select{field-sizing:content;min-width:min(58px,100%)}
+.scatter .x-measure select,.band:has(>.scatter-slot) .inspect select{
+ min-height:28px;font-size:13px;background-color:transparent;border-color:transparent;
+ font-weight:530;border-radius:4px;padding-inline:4px;cursor:pointer
+}
+.scatter .x-measure select:hover,.band:has(>.scatter-slot) .inspect select:hover{background-color:var(--wash)}
+.scatter .point-selection{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;border-top:1px solid var(--rule);padding-top:8px}
+.point-selection .stepper{flex:1 1 min(245px,100%);justify-content:flex-start}
+.point-picker{display:flex;align-items:center;position:relative;gap:7px;font-size:13px;font-weight:550;padding:4px 6px;min-height:28px;border-radius:4px}
+.point-picker>span{overflow-wrap:anywhere;text-wrap:pretty}
+.point-picker:after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-right:1px}
+.point-picker select{position:absolute;inset:0;min-width:100%;height:100%;opacity:0;cursor:pointer}
+.point-picker:hover{background:var(--wash)}
+.point-picker:has(:focus-visible){outline:2px solid var(--primary);outline-offset:-2px}
+.point-selection .point-details{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:baseline;flex:1 1 max-content;justify-content:flex-end}
+.point-details>span{display:flex;gap:1px 6px;align-items:baseline;flex-wrap:wrap}
+.point-details>span+span{padding-inline-start:14px;border-inline-start:1px solid var(--rule)}
+.point-details b{font-size:14px}
+.band:has(>.scatter-slot:first-child+.inspect-slot:last-child){
+ display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr);gap:12px 14px;align-items:stretch
+}
+.scatter-slot+.inspect-slot{padding-inline-start:14px;border-inline-start:1px solid var(--rule)}
+.scatter-slot+.inspect-slot .stepper{border-bottom:1px solid var(--rule);padding-bottom:6px}
+.scatter-slot+.inspect-slot .measures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr));gap:8px 12px}
+.scatter-slot+.inspect-slot .measures:has(>:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+.scatter-slot+.inspect-slot .measures:has(>:nth-child(2):last-child)>div{order:0}
+.scatter-slot+.inspect-slot .measures>div:nth-child(2):last-child{border-inline-start:1px solid var(--rule);padding-inline-start:12px}
+.scatter-slot+.inspect-slot dl.facts{border-top:1px solid var(--rule);padding-top:8px}
+.scatter-slot+.inspect-slot .event-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.scatter-slot+.inspect-slot .event-facts>div:first-child{grid-column:1/-1}
+@container reading (max-width:600px){
+ .band:has(>.scatter-slot:first-child+.inspect-slot:last-child){grid-template-columns:minmax(0,1fr)}
+ .scatter-slot+.inspect-slot{padding:8px 0 0;border-inline-start:0;border-block-start:1px solid var(--rule)}
+}
+@container (max-width:520px){
+ .point-selection .point-details{flex:1 1 100%;justify-content:space-between;gap:6px 10px}
+ .point-details>span{flex:1;justify-content:space-between;align-items:baseline}
+ .point-details>span+span{padding-inline-start:10px}
+ .point-selection .stepper{justify-content:space-between}
+}
+@container (max-width:360px){
+ .scatter-caption{align-items:start}
+ .scatter-ordinate{display:grid;grid-template-columns:auto 1fr;align-items:baseline}
+ .scatter-ordinate>.hint:last-child{grid-column:1/-1;padding:0;border:0}
+ .point-selection .point-details{display:grid;grid-template-columns:1fr 1fr}
+ .point-details>span{display:grid;gap:1px}
  .scatter .point-label{font-size:11px}
 }
 
@@ -111,7 +159,6 @@ export const observationStyle=`
 .plot-dot[aria-pressed=true]:before,.plot-dot:hover:before{opacity:1;inset:3px}
 .scatter.few .plot-dot[aria-pressed=true]{background:transparent}
 .scatter.few .plot-dot[aria-pressed=true]:before{inset:4px;box-shadow:0 0 0 1px var(--paper)}
-.x-measure{justify-content:center;font-size:12px}
 .trace-cursor,.trace-hover{position:absolute;height:100%;top:0;width:1px;pointer-events:none;left:0;border-left:1px solid var(--muted)}
 .trace-dot{position:absolute;left:-.5px;width:9px;height:9px;border-radius:50%;background:var(--plot-color);border:1.5px solid var(--paper);transform:translate(-50%,-50%)}
 .trace-dot.isolated{width:6px;height:6px}
@@ -285,7 +332,7 @@ export function drawObservation(p,part,ctx){
  const title=i=>name(i)+(event?' · '+data.rows[i][context.eventTime]:'')
  const set=(i,j=current)=>choose(i,j)
  const inspect=(i,keys)=>{
-  const list=el(group,'dl','facts')
+  const list=el(group,'dl',event?'facts event-facts':'facts')
   for(const k of keys){
    const part=el(list,'div')
    el(part,'dt','hint',data.columns[k])
@@ -298,13 +345,19 @@ export function drawObservation(p,part,ctx){
   const go=k=>{if(k>=0&&k<n)action(entries[k])}
   if(n===1){el(bar,'strong','',title(entries[0]));return}
   named(btn(bar,'square','‹',()=>go(index-1),key+'-prev'),'上一项').disabled=index<=0
-  if(ctx.groupAt && key==='select-record'){
+  if((ctx.groupAt||event) && key==='select-record'){
    // Keep all location names in the native menu. The selected event's
    // untruncated name and source are already in the adjacent detail.
    const menu=el(bar,'div','earth-pick')
    const summary=el(menu,'span','','事件 '+(index+1)+' / '+n)
    summary.setAttribute('aria-hidden','true')
    el(summary,'span','hint','切换 ▾')
+   pick(menu,entries.map(title),index,'查看记录',go,key)
+  }else if(key==='point-record'){
+   // The visible label can wrap in narrow cards. Keep the actual native
+   // selector for keyboard and assistive navigation.
+   const menu=el(bar,'div','point-picker')
+   el(menu,'span','',title(entries[index])).setAttribute('aria-hidden','true')
    pick(menu,entries.map(title),index,'查看记录',go,key)
   }else pick(bar,entries.map(title),index,'查看记录',go,key)
   named(btn(bar,'square','›',()=>go(index+1),key+'-next'),'下一项').disabled=index>=n-1
@@ -465,8 +518,16 @@ export function drawObservation(p,part,ctx){
   const x=measures[axis],y=d
   const points=s.people.filter(r=>finite(r.level)&&finite(value(r.i,x)))
   const head=el(group,'div','scatter-caption')
-  el(head,'strong','',units(d))
-  el(head,'span','hint',points.length+' / '+s.people.length+' 条可对照')
+  const verticalTitle=el(head,'div','scatter-ordinate')
+  el(verticalTitle,'span','hint','纵轴')
+  el(verticalTitle,'strong','',units(d))
+  el(verticalTitle,'span','hint',points.length+' / '+s.people.length+' 条可对照')
+  const axisMenu=el(head,'div','x-measure')
+  el(axisMenu,'span','hint','横轴')
+  if(measures.length>2){
+   const choices=measures.filter(m=>m!==d)
+   pick(axisMenu,choices.map(units),choices.indexOf(x),'横轴指标',j=>setAxis(measures.indexOf(choices[j])),'scatter-measure')
+  }else el(axisMenu,'span','',units(x))
   if(!points.length){el(group,'span','hint','两个指标没有共同的有效记录');return}
   // Use three evenly spaced major ticks. Keep a measured origin on
   // both axes for narrow ranges, and never round the observations.
@@ -581,15 +642,10 @@ export function drawObservation(p,part,ctx){
     }
    }
   })
-  const bottomBar=el(group,'div','x-measure')
-  el(bottomBar,'span','hint','横轴')
-  if(measures.length>2){
-   const choices=measures.filter(m=>m!==d)
-   pick(bottomBar,choices.map(units),choices.indexOf(x),'横轴指标',j=>setAxis(measures.indexOf(choices[j])),'scatter-measure')
-  }else el(bottomBar,'span','',units(x))
   if(!hasInspect){
-   chooseRecord(group,s.people.map(r=>r.i),person,i=>set(i),'point-record')
-   const detail=el(group,'div','point-details')
+   const selection=el(group,'div','point-selection')
+   chooseRecord(selection,s.people.map(r=>r.i),person,i=>set(i),'point-record')
+   const detail=el(selection,'div','point-details')
    for(const m of [x,d]){
     const read=el(detail,'span')
     el(read,'span','hint',m.name)
