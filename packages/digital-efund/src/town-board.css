@@ -55,6 +55,7 @@
   background:linear-gradient(180deg,#55595d 20%,#222933 26%,#101415);
 }
 .town-frame {
+  --tile:min(20cqw,24.4cqh);
   position:absolute;
   inset:4.5% 2% 14.5%;
   container-type:size;
@@ -62,14 +63,24 @@
   border:max(1px,1.23cqw) solid var(--ink);
   box-shadow:0 .72cqw .1cqw #070b10, 0 1.02cqw 1.1cqw #17191b45;
 }
+/* Keep circle, arc and triangle square. Only the ruled strip below them
+   absorbs the extra height when a side panel narrows the scene. */
 .town-print {
   position:absolute;
-  inset:0 auto 0 0;
-  width:min(17cqw,25cqh);
+  inset:2% auto 0 0;
+  width:var(--tile);
+  display:flex;
+  flex-direction:column;
   background:var(--ink);
   overflow:hidden;
 }
-.town-print svg { display:block; width:100%; height:100%; }
+.town-print svg { display:block; width:100%; height:auto; flex:none; }
+.town-print::after {
+  content:'';
+  flex:1;
+  margin-block:.85cqw;
+  background:linear-gradient(var(--ink) 60%,var(--paper) 60%) top/100% clamp(2.6cqw,14%,4.4cqw) no-repeat round;
+}
 .town-roof {
   position:absolute;
   inset:1.6% 0 auto;
@@ -87,7 +98,7 @@
 }
 .town-frieze, .town-sheet {
   position:absolute;
-  left:calc(min(17cqw,25cqh) + 4.6cqw);
+  left:calc(var(--tile) + 4.6cqw);
   right:4.2cqw;
 }
 .town-frieze {
@@ -306,8 +317,8 @@
   .town-byline { flex-direction:column; gap:.14em; }
 }
 @media(max-width:540px) and (max-aspect-ratio:4/5) {
-  #town-reader .town-print { bottom:auto; width:12cqw; top:1.8%; height:17.7%; display:grid; align-items:center; }
-  #town-reader .town-print svg { position:absolute; left:0; top:0; height:auto; }
-  #town-reader .town-frieze { left:16cqw; }
+  #town-reader .town-print { inset:2.2% auto auto 2cqw; width:min(12cqw,5.7cqh); aspect-ratio:1 / 3; }
+  #town-reader .town-print::after { display:none; }
+  #town-reader .town-frieze { left:17cqw; }
   #town-reader .town-sheet { left:5cqw; right:5cqw; top:21%; }
 }

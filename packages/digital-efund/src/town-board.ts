@@ -20,7 +20,7 @@ const frame = `<div class="town-fixture">
   <i class="town-post" aria-hidden="true"></i><i class="town-post" aria-hidden="true"></i>
   <div class="town-frame">
     <div class="town-print" aria-hidden="true">
-      <svg viewBox="0 0 100 400" preserveAspectRatio="none">
+      <svg viewBox="0 0 100 300">
         <path fill="#f6f1e4" d="M0 0h100v100H0z"/>
         <circle cx="50" cy="50" r="44" fill="#e8442b"/>
         <path fill="#1c4799" d="M0 100h100v100H0z"/>
@@ -28,8 +28,6 @@ const frame = `<div class="town-fixture">
         <path fill="#1c4799" d="M0 128a72 72 0 0 1 72 72H0z"/>
         <path fill="#f3bc24" d="M0 200h100v100H0z"/>
         <path fill="#202428" d="m0 300 100-100v100Z"/>
-        <path fill="#202428" d="M0 300h100v100H0z"/>
-        <path stroke="#f6f1e4" stroke-width="6" d="M0 315h100M0 330h100M0 345h100M0 360h100M0 375h100M0 390h100"/>
       </svg>
     </div>
     <div class="town-frieze"><b>公告栏</b></div>
