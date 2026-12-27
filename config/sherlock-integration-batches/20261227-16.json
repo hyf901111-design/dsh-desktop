@@ -208,6 +208,46 @@
           "窗外采用社区固定视点生成的日夜全景图。建筑和园区布局更改后需重新生成社区素材。"
         ],
         "generatedAt": "2026-12-27T07:09:42.401Z"
+      },
+      "merged": {
+        "mergeCommit": "56adb91ddc3914a1e1dd418458aa60032c8fea66",
+        "verificationCommit": "56adb91ddc3914a1e1dd418458aa60032c8fea66",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "56adb91ddc3914a1e1dd418458aa60032c8fea66",
+            "completedAt": "2026-12-27T07:10:27.070Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-community.test.ts test/digital-office-camera.test.js test/digital-office-venue-seating.test.ts test/digital-office-foyer.test.js test/digital-office-theater.test.ts test/digital-office-lectern.test.js",
+            "verifiedCommit": "56adb91ddc3914a1e1dd418458aa60032c8fea66",
+            "completedAt": "2026-12-27T07:10:27.070Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-12-27T07:10:27.070Z"
       }
     }
   ],
