@@ -2374,10 +2374,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const measure=host.locator('[data-key="measure"]')
         const count=(data.columns.length-1)/2
         expect([2,3]).toContain(count)
-        for(const w of [...new Set([width,222,287,356,451])]){
+        for(const w of [...new Set([width,222,287,331,356,451,476])]){
           await page.setViewportSize({width:w,height:572})
+          const timeBar=host.locator('.time-tools')
+          await head.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+          const before=await timeBar.boundingBox()
           await measure.selectOption(String(w%count))
           await head.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+          const after=await timeBar.boundingBox()
+          expect(Math.abs(after.y-before.y)).toBeLessThan(2)
+          expect(Math.abs(after.x-before.x)).toBeLessThan(2)
+          expect(Math.abs((await measure.boundingBox()).y-after.y),String(w)).toBeLessThan(3)
           const layout=await head.evaluate(node=>{
             const cells=[...node.children],values=[...node.nextElementSibling.children]
             const rect=n=>n.getBoundingClientRect()
