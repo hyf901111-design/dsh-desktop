@@ -31,7 +31,12 @@ export function openingMoveText(raw){
 // The price-move reader shows a signed amount alongside the percentage.
 // An extra display clause is covered, an amount as sort basis is not.
 export function priceRankingText(raw){
- const text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
+ let text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
+ // A switch in a separate clause does not change the initial denominator.
+ // Keep joint comparisons, different units, extra metrics and negations intact.
+ if(/(?:相对(?:于)?|较)(?:今开|今[日天]开盘价?|开盘价?|昨收(?:盘价?)?|昨[日天]收盘价?)的?(?:涨跌幅|变化率|变动率)/u.test(text))
+  text=text.replace(/([,。;])(?:也|还)?(?:要|能|可以|支持)?(?:切换到?|换成|改成)(?:按|看|用)?(?:相对(?:于)?)?(今开|今[日天]开盘价?|开盘价?|昨收(?:盘价?)?|昨[日天]收盘价?)(?:的?(?:涨跌幅|变化率|变动率)|为基准)?(?:比较|排序|排名)?(?=$|[,。;!?])/gu,
+   (_,sep,basis)=>sep+'切换'+(basis.includes('开')?'今开':'昨收'))
  if(!/涨跌幅(?:排(?:序|名)?|从高到低|从低到高)(?=$|[,。;])/u.test(text))return text
  return text.replace(/([,。;])(?:涨跌金?额(?:也|还)要(?:有|显示|列出)|(?:也|还|并|同时)(?:要)?(?:显示|列出|保留|带上)涨跌金?额)(?=$|[,。;])/gu,'$1')
   .replace(/涨跌幅排(?=$|[,。;])/gu,'涨跌幅排序')
@@ -40,7 +45,7 @@ export function priceReference(raw){
  if(typeof raw!=='string')return
  const text=priceRankingText(raw)
  if(!/最新价?|现价|当前价|报价|股价|价格|盘中(?:行情|表现)/u.test(text)||
-    /比值|倍数|百分位|振幅|开盘缺口|成交|估值|市值|市盈|市净|价差|差价|差额|涨跌额|金额|多少[元块钱]|绝对变化|绝对变动|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
+    /比值|倍数|百分位|振幅|开盘缺口|成交(?!时间|时刻)|估值|市值|市盈|市净|价差|差价|差额|涨跌额|金额|多少[元块钱]|绝对变化|绝对变动|算[术数]平均|单位换算|收益曲线|回测/u.test(text))return
  const relative=/相对(?:于)?(?:今开|昨收|开盘价|昨收盘价|当日最[高低]价)的?(?:变化|变动)(?![量值额]|[了为的]?[几\d])/u.test(text)
  if(!relative&&!/百分[比率]|涨幅|跌幅|涨跌|变化率|变动率|相对涨|高出|涨得|跌得|偏离率|回撤|反弹|%/u.test(text))return
  // Negated denominators and an inverted division must not silently

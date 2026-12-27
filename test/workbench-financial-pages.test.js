@@ -15,6 +15,17 @@ it('keeps the shared composition path usable by the sandboxed preload',async()=>
 
 // Remaining tests cover request language only. End-to-end checks use the user's
 // authorized sources and their original records, never generated quotes.
+it('keeps the initial price basis separate from an optional switch and an execution time',async()=>{
+ const {panelTimeScope}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+ const base='股票看板，交易时段看最新报价。先按最新价相对昨收的变化率排序，'
+ expect(panelTimeScope(base,'盘中行情')).toBe('tracking')
+ expect(panelTimeScope(base+'只看快照，不要自动刷新。','盘中行情')).toBe('fixed')
+ for(const tail of ['可以切换到相对开盘价的变化率。','换成按今日开盘价比较，附上原始报价。','能切换今开，点开看成交时间。'])
+  expect(priceReference(base+tail),tail).toMatchObject({column:4,ascending:false})
+ for(const tail of ['同时显示相对今开的变化率。','换成按今日开盘价差额比较。','另看成交额。','再做一张相对今开的排名。'])
+  expect(priceReference(base+tail),tail).toBeUndefined()
+})
+
 const both='做两个研究看板页签，第一个平时盯三家风电企业的盘中表现，金风科技、明阳智能、运达股份，想知道现价相对开盘价涨跌多少，点开能核对最高最低和最新行情时间。第二个只复盘这三家 2020 到 2024 年年报，看营业收入和归母净利率怎么变化，保留报表原值，历史复盘别自动更新。'
 
 it('binds an explicit two-page heading with short ordinals to two different time policies',()=>{

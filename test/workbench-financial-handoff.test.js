@@ -414,6 +414,46 @@ it.runIf(pending)('keeps one range per verified issuer across a split request an
 // A real standalone lookup can be interrupted before a create call.
 // The creation schema stays visible, but the binding cannot be used
 // until the original quote result has passed source checks.
+const quotedBatch=process.env.EWORK_VERIFY_QUOTE_CLOCK
+it.runIf(quotedBatch)('separates quoted and traded time on a real source batch without dropping the basis switch',async()=>{
+ const {priceDiscoveryContext,pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const {request,events,schemas}=JSON.parse(readFileSync(quotedBatch,'utf8'))
+ const reads=events.filter(e=>e.type==='tool/call')
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const original=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ expect(original).toHaveLength(1)
+ const offer=q=>pricePlanningOffer(q,reads,original)
+ const records=original[0].response.records
+ expect(records.length).toBeGreaterThan(1)
+ for(const q of [request,request.replace('成交时间','报价时间')]){
+  const missing=q===request
+  const discovery=priceDiscoveryContext({},schemas,q)
+  expect(discovery.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_create','research_workbench_source_catalog'])
+  const {suggestion,views}=offer(q)
+  expect(!!suggestion.complete).toBe(!missing)
+  expect(!!suggestion.quoteTimeOnly).toBe(missing)
+  const wire=bindingPlanningContext({},schemas,views,'',suggestion,true)
+  expect(wire.tools.map(t=>t.name)).toEqual(missing?['research_workbench_create','research_workbench_source_catalog']:['research_workbench_create'])
+  if(missing)expect(wire.system).toContain('未提供最后逐笔成交时间')
+  const [panel]=views
+  expect(panel.publicData.intervalMinutes).toBe(1)
+  expect(panelComposition(panel,q).rows).toEqual(['ratio: 2/4 change'])
+  const {data}=measurementProjection({...panel,title:suggestion.card},panel.publicData,[original[0].response])
+  expect(data.asOf).toContain('腾讯财经报价')
+  expect(data.note).toContain('未提供逐笔成交时间')
+  expect(data.rows.map(r=>r[7])).toEqual(records.map(r=>r.time))
+  expect(data.rows.map(r=>r.slice(1,7))).toEqual(records.map(r=>[r.code,r.price,r.open,r.previousClose,r.high,r.low]))
+ }
+ for(const ask of [request.replace('这六家','这五家'),request.replace('交易时段用','只在交易时段用'),
+   request.replace('成交时间','成交金额'),request.replace('成交时间','最后一笔成交时间'),request+'另列市值。',
+   request.replace('能换成','另做一张表'),request.replace('今日开盘价比较','今日开盘价与昨收的差额比较')]){
+  const choice=offer(ask)?.suggestion
+  expect(choice?.complete||choice?.quoteTimeOnly,ask).toBeFalsy()
+ }
+})
+
 const standalone=process.env.EWORK_VERIFY_PRICE_HANDOFF
 it.runIf(standalone)('retains the creation tool after discovery and projects exactly the verified live quote',async()=>{
  const {projectPriceResults}=await import('../packages/dsh-research-task-runtime/workbench-planning-receipts.js')

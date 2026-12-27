@@ -277,7 +277,11 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  const minutes=measurementInterval(text)
  if(minutes===null)return
  const intervalMinutes=minutes??1
- const hint='仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
+ // A quote timestamp may change after the close. Let the planner use
+ // the verified prices but keep other sources available for execution times.
+ const missingTradeTime=/成交(?:时间|时刻)/u.test(text)?
+  '腾讯的时间字段是最后报价，未提供最后逐笔成交时间。不得把报价时刻标为成交。需要成交记录时请继续查证有权限的数据源；没有可核实的成交时间时，明确说明缺口，已核验的价格仍可用绑定展示。':''
+ const hint=missingTradeTime+'仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
  const symbols=observedEquities(text,observed)
  if(!symbols||symbols.length<2||!coversPriceSubjects(text,symbols))return {hint,views:[]}
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
@@ -291,18 +295,27 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+basis+(reference.magnitude?'的变动幅度与原价':'的涨跌与原价')}
  // The full planner can still present a partial quote, but never close
  // over it as a verified ranking when a basis is zero or dates differ.
- if(coversCurrentPrices(text,symbols)){
+ if(missingTradeTime)suggestion.handoff=missingTradeTime
+ // Only offer this narrower handoff if *all* price work is supported and
+ // a missing execution timestamp is the sole remaining detail. Always keep
+ // the catalog reachable. This is never a verified full-coverage plan.
+ const listedTime=missingTradeTime&&/(?:、|和|与|及)成交(?:时间|时刻)(?=$|[，,。；;])/u.test(text)&&
+   coversCurrentPrices(text.replace(/成交(?:时间|时刻)/u,'报价时间'),symbols)
+ if(listedTime||!missingTradeTime&&coversCurrentPrices(text,symbols)){
   try{
    const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
    const {data}=measurementProjection({...view,title:suggestion.card},view.publicData,[batch.response])
    const extremes=reference.column>=5||/高低价|低高价|最高价|最低价|最高(?:和|与|、)?最低/u.test(text)
    if(data.rows.every(row=>row[reference.column]>0&&row[3]>0&&row[4]>0&&
       (!extremes||row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))){
-    suggestion.complete=true
+    if(listedTime){
+     suggestion.quoteTimeOnly=true
+     suggestion.card='最新价相对'+basis+'的涨跌 · 仅含报价时刻'
+    }else suggestion.complete=true
     const tabs=panelComposition(view,raw)?.tabs
     if(tabs?.length){
      const labels={raw:'原始报价',movement:'涨跌排行',matrix:'报价对照'}
-     suggestion.handoff='卡内页签已按这个顺序设置：'+tabs.map(k=>labels[k]).join('、')+'。宿主自动保留首屏、公司联动和报价时间，不设置工作台级 tabs，不写网页。'
+     suggestion.handoff=missingTradeTime+'卡内页签已按这个顺序设置：'+tabs.map(k=>labels[k]).join('、')+'。宿主自动保留首屏、公司联动和报价时间，不设置工作台级 tabs，不写网页。'
     }
    }
   }catch{/* leave source verification and alternative views available */}

@@ -170,7 +170,7 @@ export function coversCurrentPrices(raw,symbols){
  // A title can label a watch page for an explicit list. Keep an
  // unresolved company, a sector-wide screen or a schedule restriction
  // outside the direct creation path.
- text=text.replace(/(?:消费|白酒|医药|家电|汽车|科技|新能源|半导体|金融|银行)股(?=盯盘(?:看板|工作台))/gu,'')
+ text=text.replace(/(?:消费|白酒|医药|家电|汽车|科技|新能源|半导体|金融|银行)股(?=(?:研究|观察|盯盘)(?:看板|工作台))/gu,'')
   .replace(/(?:动力电池|电池|汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能)产业链(?=(?:跟踪|盯盘)(?:看板|工作台)[,。:;])/gu,'')
   .replace(/休市(?:期间|时)?(?:就|仍|也)?(?:保留|显示)(?:最后一笔|最近一笔|最后一次)报价(?=[。.,;!]|$)/gu,'')
  text=text.replace(/^(跟踪)?打开(?:时|后)?就(?=看)/u,'$1').replace(/今[天日](?=相对|相比)/gu,'')
@@ -182,6 +182,13 @@ export function coversCurrentPrices(raw,symbols){
  for(const s of [...symbols].sort((a,b)=>b.name.length-a.name.length)){
   text=text.replaceAll(s.name,' ').replace(new RegExp('(?<![0-9])'+s.code+'(?![0-9])','gu'),' ')
  }
+ // In a named list "这六家" is a check on the verified set, never
+ // permission to take six arbitrary members of a sector or omit a name.
+ text=text.replace(/这([两二三四五六七八九十]|[1-9]\d?)(?:家|只)(?=[,。;]|$)/gu,
+  (phrase,n)=>symbols.length===(n==='两'?2:Number(n)||'〇一二三四五六七八九十'.indexOf(n))?'':phrase)
+  .replace(/(^|[,。;])交易时段(?:用|看|显示)最新(?:的)?(?:行情|报价)(?=[,。;]|$)/gu,'$1盘中行情')
+  .replace(/先按(?=(?:最新价|现价)?相对)/gu,'按')
+  .replace(/(?:保留|附上|带上)?原始(?:报价|行情)(?=[,。;]|$)/gu,'原表')
  // A counted sector heading may describe the supplied list. Only
  // consume it when every named instrument was verified and the count fits.
  text=text.replace(/([两二三四234])家(?:汽车|消费电子|芯片|半导体|新能源|医药|光伏|风电|储能|家电|制造业|消费|白酒)(?:上市)?(?:公司|企业)(?=的?(?:盘中|股价|行情|现价|报价))/gu,
@@ -201,7 +208,7 @@ export function coversCurrentPrices(raw,symbols){
   /^(?:各自|本交易日|当天|当日|今天|日内|最高点|最低点|高点|低点|高低价|回落|回吐|回调|反弹|回升|下跌|上涨|跌下来|涨上来|最深|百分比|百分率|哪只|平时|排一下)/u,
   /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|幅度|绝对值|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
   /^(?:想知道|我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|追踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
-  /^(?:工作台|研究应用|看板|个股|沪深|A股|股票|腾讯|研究里?|生成|做|搭|建|一个|个)/u,
+  /^(?:工作台|研究应用|看板|个股(?!票)|沪深|A股|股票|腾讯|研究里?|生成|做|搭|建|一个|个)/u,
   // The binding validates the actual interval separately. Consume the
   // complete phrase only so a reference to an intraday series cannot fit.
   /^每隔?(?:\d+|[一二两三四五六七八九十]{1,3})分钟(?:自动)?(?:更新|刷新)/u,

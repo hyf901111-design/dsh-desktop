@@ -658,7 +658,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length){
         const planned=bindingPlanningContext(request,tools,prices.views,
-          '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true)
+          '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true||prices.suggestion.quoteTimeOnly===true)
         const result=projectPriceResults(planned,prices,offerReads,turnEvents,human.messageId)
         state.verifiedPrices=result!==planned
         return result

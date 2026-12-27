@@ -231,12 +231,12 @@ function priceRows({p,r}){
  const times=facts.map(a=>a.time).sort()
  check(unique(facts.map(a=>a.name))&&times[0].slice(0,10)===times.at(-1).slice(0,10),
   '报价交易日期未对齐或简称重复，本次不更新跨证券比较。')
- const asOf='腾讯财经 · '+times[0]+(times.at(-1)===times[0]?'':'–'+times.at(-1).slice(-8))+'（北京时间）'
+ const asOf='腾讯财经报价 · '+times[0]+(times.at(-1)===times[0]?'':'–'+times.at(-1).slice(-8))+'（北京时间）'
  const labels=['最新价','今开','昨收','最高价','最低价']
  return {asOf,sources:[{label:'腾讯财经 · 报价',url:r.sourceUrl}],
   columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）'],
   rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null]),
-  note:'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。',
+  note:'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。来源提供报价时刻，未提供逐笔成交时间。',
   exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%')],{
    identity:1,detail:[7],order:'high',quoteTime:7
   })}
