@@ -409,7 +409,7 @@ export function ComponentDataStatusBar({sessionId,node,workbench=false}){
   const id='component-source:'+sessionId+':'+node.id
   return mountedComponentSources.publish(id,{key:id,title,info:sourceInfo})
  },[sessionId,node.id,node.containerSpec?.type,title,sourceInfo])
- if(['iframe','youtube'].includes(node.containerSpec?.type))return null
+ if(['iframe','youtube'].includes(node.containerSpec?.type))return null;
  const files=sourceInfo.records.filter(row=>row.filename||row.path),sourceLabel=files.length?files.map(row=>row.filename||row.label).join(' / '):label
  return react_jsx_runtime.jsxs('div',{ref,className:'odyssey-data-stamp','data-component-data-status':rss?(rss.phase||'manual'):binding?.status||(ready||shared?'unbound':'pending'),'data-refresh-feedback':shared?undefined:view.phase||undefined,onPointerDown:e=>e.stopPropagation(),onDoubleClick:e=>e.stopPropagation(),children:[
   files.length?react_jsx_runtime.jsx('button',{type:'button',className:'ew-source-file',title:sourceLabel,'aria-label':'查看来源文件：'+sourceLabel,onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'files',e.currentTarget,sourceInfo)},children:sourceLabel}):react_jsx_runtime.jsxs('span',{className:'odyssey-data-frequency',role:'status','aria-live':'polite','aria-label':label,title:label,children:[

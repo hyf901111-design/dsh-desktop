@@ -4,6 +4,7 @@ import {describe,it,expect,vi} from 'vitest'
 import {createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentDataStatusDefinitions,createPersonalChartViewSink,readPersonalChartView,patchComponentDataStatus} from '../scripts/lib/component-data-status.mjs'
 import {workbenchContentRevision} from '../packages/dsh-research-task-runtime/workbench-refresh.js'
 import {readFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
 import vm from 'node:vm'
 import {Window} from 'happy-dom'
 import * as react from 'react'
@@ -137,6 +138,11 @@ describe('component refresh status',()=>{
   writable=false;expect(sink('a',revision,state)).toBe(false)
   expect(readPersonalChartView({...durable,containerSpec:{...durable.containerSpec,html:html+'edited'}})).toBeNull()
   expect(readPersonalChartView({...durable,containerSpec:{...durable.containerSpec,html:html.replace('market.charting','market.metrics')}})).toBeNull()
+ })
+ it('preserves the exact status footer guard consumed by the calendar installer',()=>{
+  // The build serializes the untransformed function, including the statement terminator.
+  const status=createRequire(import.meta.url)('../scripts/lib/component-data-status.mjs')
+  expect(status.componentDataStatusDefinitions().split("if(['iframe','youtube'].includes(node.containerSpec?.type))return null;")).toHaveLength(2)
  })
  it('installs the native personal view sink and preserves it through the actual canvas parser',()=>{
   const source=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),patched=patchComponentDataStatus(source)
