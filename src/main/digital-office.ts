@@ -60,7 +60,8 @@ function transport(account: Account, current: () => boolean): OfficeTransport {
           path === '/directory' ||
           path === '/assistant-sync/profile/athena%3Apersonal' ||
           /^\/history\?after=\d{1,16}$/.test(path)
-        const write = path === '/contacts/assistant-chat' || path === '/digital-office/messages' || path === '/digital-office/presence'
+        const write = path === '/contacts/assistant-chat' || path === '/digital-office/messages' ||
+          path === '/digital-office/presence' || path === '/digital-office/reply'
         if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
           return account.messagingRequest(path as MessagingCloudRoute, init, signal)
       }

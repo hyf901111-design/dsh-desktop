@@ -176,8 +176,9 @@ export function mountTheater(
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
   function follow() {
+    if (approaching) arrive()
     const pad = consolePad.update(tour.camera)
-    desk?.track(tour.camera, !!cinema.film, approaching ? [] : pad)
+    desk?.track(tour.camera, !!cinema.film, approaching || tour.travelling ? [] : pad)
   }
   function message(text: string) {
     clearTimeout(timeout)
@@ -293,20 +294,25 @@ export function mountTheater(
   function overview() {
     lowerDesk()
     pending = undefined
-    tour.go('all', true)
+    tour.back()
     highlight()
     dismiss()
     renderMode()
+  }
+  function frameSeat(seat: CinemaSeat) {
+    const height = levelAt(seat.row) + (staff.eyeHeight ?? 1.36)
+    tour.visit.watch(seat.x, height, seat.z - 0.17)
+    hint.hidden = status.hidden = true
+    highlight()
+    redraw()
   }
   function enter(seat: CinemaSeat) {
     const viewer = me()
     if (!viewer || viewer.journey || viewer.place !== seat) return
     pending = undefined
     highlight()
-    // Take the actual seated position and the owner's model height. Freeze
-    // sub-centimetre breathing motion for a steady projection.
-    tour.visit.watch(viewer.pose.x, levelAt(seat.row) + (staff.eyeHeight ?? 1.36), viewer.pose.z - 0.17)
-    hint.hidden = status.hidden = true
+    // A ride already in progress keeps its lens, including any user zoom.
+    if (tour.visit.kind !== 'seat') frameSeat(seat)
     renderMode()
     redraw()
   }
@@ -316,14 +322,15 @@ export function mountTheater(
     if (!viewer) message(reason ?? '请先登录并启用自己的主智能体。')
     return viewer
   }
-  // Cut to the last approach after the complete collision-checked route has
-  // been found. The actor takes the final steps and settles in real time.
+  // The full route has already been checked and reserved. During an interior
+  // move keep the local rig out of shot and finish its arrival with the lens.
   function lastSteps() {
     const owner = me()
     const trip = owner?.journey
     if (!owner || !trip) return
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-    trip.time = Math.max(0, trip.duration - (reduce ? 0 : trip.arrival + 0.48))
+    const settle = trip.to === presenter ? trip.arrival + 0.48 : 0.64
+    trip.time = Math.max(0, trip.duration - (reduce ? 0 : settle))
     owner.pose = trip.sample()
   }
   function stage(choose: boolean) {
@@ -352,14 +359,9 @@ export function mountTheater(
   }
   function arrive() {
     const owner = me()
-    if (owner?.journey) {
-      const {x,z} = owner.pose
-      tour.visit.atDesk({ ...speakerEye, x, z }, speakerLens)
-      return
-    }
+    if (owner?.journey || tour.travelling) return
     if (owner && owner.place !== presenter) { overview(); return }
     approaching = false
-    tour.visit.atDesk(speakerEye, speakerLens)
     canvas.setAttribute('data-presenter','')
     consolePad.show(true)
     mediaBtn.title = '切换片源 (P)'
@@ -380,13 +382,14 @@ export function mountTheater(
     if (occupied(seat)) return message('这个座位已有观众，请选空座。')
     prepare()
     if (!staff.life.takeSeat(seat)) return message('暂时无法到达这个座位，请换一个。')
-    if (viewer.place === presenter) lastSteps()
+    const riding = tour.visit.active
+    if (riding) lastSteps()
     lowerDesk()
     dismiss()
     if (viewer.place === seat) return enter(seat)
-    tour.go('all', true)
     pending = seat
-    highlight(seat)
+    if (riding) frameSeat(seat)
+    else highlight(seat)
     hint.hidden = status.hidden = true
     renderMode()
   }
@@ -628,7 +631,11 @@ export function mountTheater(
       renderMode()
       if (!seatPane.hidden) renderSeats()
     }
-    if (approaching) arrive()
+    // Begin the final, seated shot as the owner lowers into the chair.
+    // Moving directly between seats never detours through the overview.
+    const trip = me()?.journey
+    if (pending && trip && !tour.visit.active && trip.duration - trip.time < 0.82 &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches) frameSeat(pending)
     if (pending && !me()?.journey) {
       if (getSeat() === pending) enter(pending)
       else overview()
@@ -644,7 +651,7 @@ export function mountTheater(
     step,
     follow,
     suspend() {
-      if (approaching || consolePad.active) overview()
+      if (approaching || consolePad.active || pending) overview()
       consolePad.clear()
       desk?.reset()
       player.pause()
@@ -674,7 +681,7 @@ export function mountTheater(
       }
     },
     hit(x: number, y: number, click: boolean, persona: boolean) {
-      if (approaching || consolePad.active) return false
+      if (approaching || consolePad.active || tour.travelling) return false
       const spot = x < 0 || (persona && !tour.visit.active) ? undefined : target(tour, x, y)
       hint.hidden = true
       highlight(pending)

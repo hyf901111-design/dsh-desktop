@@ -136,7 +136,7 @@ export class AccountService {
         signal,
         this.sessionAbort.signal,
         AbortSignal.timeout((route.startsWith('/attachments/') || route.startsWith('/history/attachments/') ||
-          route.startsWith('/cloud-knowledge')) ? 90_000 : 15_000)
+          route.startsWith('/cloud-knowledge') || route === '/digital-office/reply') ? 90_000 : 15_000)
       ])
     })
     if (generation !== this.generation) {

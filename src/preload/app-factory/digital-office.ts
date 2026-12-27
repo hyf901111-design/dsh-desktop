@@ -116,7 +116,9 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         return
       }
       if (typeof data?.readingDesk === 'boolean' && data.revision === revision) {
-        window.dispatchEvent(new CustomEvent('odyssey:reading-desk', { detail: data.readingDesk }))
+        window.dispatchEvent(new CustomEvent('odyssey:reading-desk', {
+          detail: {open:data.readingDesk, turn:data.deskTurn, slot:data.shelfSlot},
+        }))
         return
       }
       if (!conversation && data?.officeVoice && data.revision === revision) {
@@ -190,6 +192,14 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.addEventListener('blur', unhover)
     window.addEventListener('wheel', unhover, { passive: true })
     window.addEventListener('odyssey:venue-home-opened', unhover)
+    window.addEventListener('odyssey:reading-ready', e => {
+      const deskReady = (e as CustomEvent).detail
+      if (Number.isSafeInteger(deskReady)) send({ deskReady, revision })
+    })
+    window.addEventListener('keydown', e => {
+      if (e.isTrusted && e.key === 'Escape' && document.documentElement.hasAttribute('data-reading-desk'))
+        send({ libraryHide:true, revision })
+    })
     window.addEventListener('pointerdown', event => {
       unhover()
       if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library') send({ libraryHide: true, revision })
@@ -525,6 +535,7 @@ export function mountDigitalOffice(
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
   let catalog: ReturnType<LibraryMount> | undefined
+  let deskTurn = 0
   const reading = () => active() && entered === 'library'
   function leaveLibrary() {
     catalog?.dispose()
@@ -597,7 +608,8 @@ export function mountDigitalOffice(
         entered = venue
         if (venue === 'library') {
           catalog ??= library?.(container, reading)
-          catalog?.onDesk(readingDesk => scene.port.postMessage({readingDesk, revision}))
+          catalog?.onDesk((readingDesk, shelfSlot) =>
+            scene.port.postMessage({readingDesk, shelfSlot, revision, deskTurn:++deskTurn}))
         }
         else leaveLibrary()
         publishHistory()
@@ -608,6 +620,10 @@ export function mountDigitalOffice(
     }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
+    if (data?.deskReady === deskTurn && reading()) {
+      catalog?.reveal()
       return
     }
     if (data?.libraryHover !== undefined) {

@@ -120,11 +120,11 @@ export function bind(
       }
       switch (key) {
         case 'f':
-          if (tour.visit.active) tour.go('all', true)
+          if (tour.visit.active) tour.back()
           else tour.see('welcome')
           break
         case '0':
-          tour.go('all', true)
+          tour.go('all')
           break
         case 'arrowleft':
           tour.orbit(-0.16, 0, 120)
@@ -149,8 +149,10 @@ export function bind(
         case ' ':
           if (!e.repeat) togglePause()
           break
-        case 'home':
         case 'escape':
+          tour.back()
+          break
+        case 'home':
           tour.go('all')
           break
         default:

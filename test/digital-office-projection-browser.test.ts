@@ -236,6 +236,9 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     const view = scene.locator('#view')
     await scene.locator('#view[data-projection=overview]').waitFor()
     const hint = scene.locator('#cinema-hint')
+    // Exiting restores the owner's crop. Reset to the full house before
+    // checking the absolute canvas coordinates from the floor plan.
+    await view.press('0')
     // These are actual canvas positions in the 970×762 overview.
     await view.click({ position: { x: 686, y: 573 } })
     expect(await scene.locator('#film-list').isVisible()).toBe(false)

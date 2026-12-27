@@ -2,9 +2,10 @@ import * as T from 'three'
 import type { VenueArrival } from './venue-home'
 import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
 import { libraryPlan } from './library-plan'
-import { theaterPlan } from './theater-plan'
+import { stageX, theaterPlan } from './theater-plan'
 import { TAU } from './kit'
 import { Visit, type OfficeCamera } from './visit'
+import { CameraTravel } from './camera-travel'
 
 export const areas = [
   'all',
@@ -77,6 +78,24 @@ export function easing(t: number) {
 }
 
 type Pose = { framing: number; x: number; y: number; z: number; yaw: number; pitch: number; height: number }
+type Anchor = Pick<Pose, 'x' | 'y' | 'z'>
+
+// Keep a little space towards the room, especially for a window seat.
+// The theatre needs headroom for the screen and the library for the book desk.
+function arrivalShot(owner: Anchor, plan: FloorPlan, aspect: number): Pose {
+  const hall = plan === theaterPlan, library = plan === libraryPlan, office = plan === officePlan
+  const width = hall ? 21.4 : library ? 17.6 : 12.6
+  const height = hall ? 20.4 : library ? 15.4 : office ? 11.4 : 12.3
+  return {
+    framing: 0,
+    x: lerp(owner.x, hall ? stageX : 0, hall ? .23 : .115),
+    y: owner.y + (hall ? 2.035 : .22),
+    z: lerp(owner.z, library ? 5.2 : hall ? -3 : 1.8, hall ? .22 : .14),
+    yaw: hall ? .187 : library ? .418 : office ? .618 : .478,
+    pitch: hall ? .411 : library ? .483 : office ? .482 : .462,
+    height: Math.max(height, width / aspect),
+  }
+}
 
 function floorSize(yaw: number, pitch: number, aspect: number, available = 0.86) {
   const c = Math.abs(Math.cos(yaw)),
@@ -139,7 +158,12 @@ function preset(area: Area, aspect: number, available = 0.86, plan = officePlan)
 export type Subject = 'meeting' | 'floor' | 'work'
 export class Tour {
   readonly visit = new Visit()
+  private readonly travel = new CameraTravel()
+  get travelling() { return this.travel.active }
+  get interior() { return this.travel.interior }
+  get speaking() { return this.travel.speaking }
   useFloor(plan: FloorPlan) {
+    this.travel.reset()
     this.visit.plan = plan
     if (this.saved)
       this.saved = {
@@ -151,7 +175,12 @@ export class Tour {
   }
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
   get camera(): OfficeCamera {
-    return this.visit.active ? this.visit.camera : this.overview
+    return this.travel.camera ?? (this.visit.active ? this.visit.camera : this.overview)
+  }
+  back() {
+    if (!this.visit.active) return this.go('all')
+    this.visit.leave()
+    this.draw()
   }
   see(station: string) {
     if (this.panel) return
@@ -169,6 +198,7 @@ export class Tour {
   private began = 0
   private duration = 0
   private manual = false
+  private landing?: Anchor
   private saved?: { end: Pose; manual: boolean; area: Area }
   private insetX = 0
   private insetY = 0
@@ -245,7 +275,7 @@ export class Tour {
     this.area = before.area
     this.saved = undefined
     this.panel = undefined
-    const dest = before.manual ? before.end : preset(before.area, this.aspect, this.available, this.visit.plan)
+    const dest = before.manual ? before.end : this.framing()
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
     this.move(dest, 650)
   }
@@ -254,6 +284,21 @@ export class Tour {
     private reduce: MediaQueryList,
   ) {}
 
+  // Snapshot only the local character. Once the card has opened, the orbit
+  // belongs to the user, even if their avatar walks away or the roster changes.
+  landAt(owner?: Anchor) {
+    this.travel.reset()
+    this.visit.leave()
+    this.area = 'all'
+    this.manual = false
+    this.landing = owner
+    this.move(this.framing(), 0)
+  }
+  private framing() {
+    return this.landing && !this.manual
+      ? arrivalShot(this.landing, this.visit.plan, this.aspect)
+      : preset(this.area, this.aspect, this.available, this.visit.plan)
+  }
   resize(w: number, h: number) {
     const aspect = w / h
     this.width = w
@@ -268,7 +313,8 @@ export class Tour {
       this.move(this.fitRoom(), 0)
     } else if (!this.manual || Math.abs(aspect - this.aspect) > 0.36) {
       this.aspect = aspect
-      const dest = preset(this.area, this.aspect, this.available, this.visit.plan)
+      if (this.manual) this.landing = undefined
+      const dest = this.framing()
       this.manual = false
       this.move(dest, 0)
     } else {
@@ -298,6 +344,7 @@ export class Tour {
   }
 
   go(area: Area, snap = false) {
+    this.landing = undefined
     this.visit.leave()
     const dest = this.panel ? this.fitRoom() : preset(area, this.aspect, this.available, this.visit.plan)
     dest.yaw = nearestAngle(this.view.yaw, dest.yaw)
@@ -307,6 +354,15 @@ export class Tour {
   }
 
   update(now: number, arrival?: VenueArrival) {
+    const view = this.destination(now, arrival)
+    const cam = this.visit.active ? this.visit.camera : this.overview
+    const flight = this.travel.update(now, cam, this.visit.kind, this.visit.target, focus, this.aspect,
+      this.reduce.matches || !!arrival)
+    if (!flight) return view
+    return { ...view, ...flight, closeUp: 0 }
+  }
+
+  private destination(now: number, arrival?: VenueArrival) {
     const station = this.visit.update(now, this.aspect)
     if (station) return station
     const t = this.duration ? clamp((now - this.began) / this.duration, 0, 1) : 1
@@ -326,17 +382,27 @@ export class Tour {
       const { rect, crop, progress } = arrival
       const f = easing(progress)
       const scale = crop.width / rect.width
+      const initial = scale * this.height
+      // A constant ratio of magnification per step gives a soft push in.
+      // Interpolate the subject in screen space so it cannot rush across
+      // the last few frames as the visible span shrinks.
+      const height = initial * (this.view.height / initial) ** f
+      const remaining = (1 - f) * height / initial
+      const yaw = lerp(nearestAngle(this.view.yaw, crop.yaw), this.view.yaw, f)
+      const pitch = lerp(crop.pitch, this.view.pitch, f)
+      const { x, y, z } = this.view
+      const right = (a: number) => x * Math.cos(a) - (z - 1.8) * Math.sin(a)
+      const up = (a: number, b: number) => (y - 3) * Math.cos(b) -
+        (x * Math.sin(a) + (z - 1.8) * Math.cos(a)) * Math.sin(b)
       pose = {
         framing: this.view.framing * f,
-        x: this.view.x * f,
-        y: lerp(3, this.view.y, f),
-        z: lerp(1.8, this.view.z, f),
-        yaw: lerp(nearestAngle(this.view.yaw, crop.yaw), this.view.yaw, f),
-        pitch: lerp(crop.pitch, this.view.pitch, f),
-        height: lerp(scale * this.height, this.view.height, f),
+        x: x * (1 - remaining), y: lerp(y, 3, remaining), z: lerp(z, 1.8, remaining),
+        yaw, pitch, height,
       }
-      shift = (crop.x + (this.width / 2 - rect.left - rect.width / 2) * scale) * (1 - f)
-      center = lerp((rect.top + rect.height / 2 + crop.y / scale) / this.height, this.center, f)
+      shift = (crop.x + (this.width / 2 - rect.left - rect.width / 2) * scale +
+        right(yaw) - right(crop.yaw)) * remaining
+      center = lerp((rect.top + rect.height / 2) / this.height +
+        (crop.y + up(yaw, pitch) - up(crop.yaw, crop.pitch)) / initial, this.center, f)
     }
     const { x, y, z, yaw, pitch, height } = pose
     const cam = this.overview
@@ -399,7 +465,7 @@ export class Tour {
   zoom(factor: number, x = this.width / 2, y = this.height * this.center, ms = 123) {
     if (this.visit.anchored) return
     if (this.visit.active) {
-      if (this.visit.plan !== theaterPlan && factor < 1 && this.visit.camera.fov > 78) this.go('all', true)
+      if (this.visit.plan !== theaterPlan && factor < 1 && this.visit.camera.fov > 78) this.back()
       else {
         this.visit.lens(factor)
         this.draw()

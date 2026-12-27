@@ -151,20 +151,20 @@ export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false,
   scene.background = background
   const warm = new T.Color(0xffd7ab)
   const base = lamps.map(({ light }) => light.color.clone())
-  return (date: Date, inside = false, scheme?: Scheme) => {
+  return (date: Date, inside = 0, scheme?: Scheme) => {
     const k = daylight(date, scheme)
     background.copy(k.background)
     sun.color.copy(k.sun)
     sun.position.set(k.x, k.y, -17 + rearOffset / 2)
-    sun.intensity = k.key * (inside ? 0.24 : 1)
+    sun.intensity = k.key * (1 - 0.76 * inside)
     hemi.color.copy(k.sky)
     hemi.groundColor.copy(k.ground)
-    hemi.intensity = k.ambient + (inside ? 0.416 : 0)
+    hemi.intensity = k.ambient + 0.416 * inside
     fill.color.copy(k.fill)
-    fill.intensity = k.bounce + (inside ? 0.253 : 0)
+    fill.intensity = k.bounce + 0.253 * inside
     lamps.forEach(({ light, strength }, i) => {
       light.color.copy(base[i]).lerp(warm, 0.48 * k.night)
-      light.intensity = strength * (inside ? Math.max(k.power * 0.77, 0.55) : k.power)
+      light.intensity = strength * T.MathUtils.lerp(k.power, Math.max(k.power * 0.77, 0.55), inside)
     })
     surfaces.light.color.setScalar(k.lamp)
     surfaces.setNight(k.night)

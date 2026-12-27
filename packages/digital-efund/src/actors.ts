@@ -168,7 +168,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       const p = w.pose
       // In walkthrough mode the camera can cross the same aisle as a
       // moving colleague. Avoid putting the viewer inside the head mesh.
-      rig.mesh.visible = shadow.visible = !eye || Math.hypot(eye.x - p.x, eye.z - p.z) > 0.83
+      rig.mesh.visible = shadow.visible = !eye || (w !== life.viewer && Math.hypot(eye.x - p.x, eye.z - p.z) > 0.83)
       const seat = seats.find((s) => s.place === p.place)
       if (seat) seat.mesh.rotation.y = p.chair
       const height = stage?.plan === theaterPlan ? floorHeight(p.x, p.z) : 0
@@ -245,11 +245,22 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     get life() {
       return floors.visible
     },
+    get ownerAnchor() {
+      // Mesh transforms may still be from the previous room on its first frame.
+      // Use the live pose on this floor, including the raised auditorium rows.
+      const i = figures.findIndex(figure => figure.person.mine)
+      const p = floors.visible.workers[i]?.pose
+      if (!p) return
+      const ground = stage?.plan === theaterPlan ? floorHeight(p.x, p.z) : 0
+      const h = figures[i].style.height
+      const hip = T.MathUtils.lerp(.773 * h, p.place.seat + .093, p.seat)
+      return {x: p.x, y: ground + hip + .766 * h, z: p.z}
+    },
     get eyeHeight() {
       const me = floors.visible.viewer
       if (!me) return
       const style = figures[me.index]?.style
-      return style && me.place.seat + 0.093 + 0.766 * style.height + 0.012
+      return style && me.destination.seat + 0.093 + 0.766 * style.height + 0.012
     },
     relocate,
     update,

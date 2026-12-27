@@ -13,7 +13,7 @@ const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
 const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
-function setup(follow = false) {
+function setup(follow = false, members = ['reader','u0','u1']) {
   const presence = {venue:'office' as VenueId, revision:0, allowed:venues}
   const root = mkdtempSync(join(tmpdir(), 'venue-history-'))
   const officeSession = newSession()
@@ -41,7 +41,7 @@ function setup(follow = false) {
       return Response.json({...await result.json(),digitalOffice:{
         id:'main',name:'主办公区',organizationId:'same',layout,
         ...(follow && {presence}),
-        seats:['reader','u0','u1'].map((userId,i)=>({userId,floor:1,deskId:seats[i]}))
+        seats:members.map((userId,i)=>({userId,floor:1,deskId:seats[i]}))
           .filter(s=>!follow || s.userId!=='reader' || presence.venue===venue),
       }})
     }
@@ -74,6 +74,98 @@ function setup(follow = false) {
     close(){ f.service.dispose(); db.close(); rmSync(root,{recursive:true,force:true}) },
   }
 }
+
+it('keeps a solo greeting in the library session after restart without ever dispatching it to a peer',async()=>{
+  const members = ['reader']
+  const l = setup(false,members)
+  try {
+    const state = await l.attach('library')
+    const text = '大家好'
+    const result = await l.ok({action:'post',version:state.version,fromVenue:'library',text})
+    expect(result.posted).toMatchObject({text})
+    expect(result.jobs).toMatchObject([{text,intent:'broadcast',parts:[],auto:false}])
+    expect(l.f.hosted).toEqual([])
+    expect(l.posts).toEqual([])
+    members.push('u0')
+    l.restart()
+    const again = await l.attach('library')
+    expect(again.jobs).toMatchObject([{text,intent:'broadcast',parts:[]}])
+    expect(again.rows).toMatchObject([{title:text}])
+    expect((await l.visit('office')).jobs).toEqual([])
+    expect(l.posts).toEqual([])
+    expect(l.f.hosted).toEqual([])
+  } finally { l.close() }
+})
+
+it('persists a random answer and a directed answer together, with only the explicit turn sent to chat',async()=>{
+  const l=setup(false,['reader','u0'])
+  try {
+    const {version} = await l.attach('office')
+    const post = (text:string) => l.ok({action:'post',version,text})
+    const jobs = async () => (await l.ok({action:'status'})).jobs
+    await post('有谁在这里？')
+    await expect.poll(jobs).toMatchObject([{intent:'broadcast',parts:[{answer:'会议反馈 u0 · 第1条'}]}])
+    expect(l.f.routes.some(path=>/history|assistant-chat|messages/.test(path))).toBe(false)
+    await post('继续说说')
+    await expect.poll(jobs).toMatchObject([{},{parts:[{status:'answered'}]}])
+    expect(l.f.sceneTurns.at(-1)?.text).toContain('会议反馈 u0 · 第1条')
+    await post('@小岚 继续说说')
+    await expect.poll(jobs,{timeout:6000}).toMatchObject([{},{},{intent:'mention',parts:[{status:'answered'}]}])
+    expect(l.posts.map(p=>p.text)).toEqual(['继续说说'])
+    expect(l.f.history).toHaveLength(1)
+    l.restart()
+    const reader = await l.attach('office')
+    expect(reader.jobs).toMatchObject([
+      {text:'有谁在这里？',parts:[{answer:'会议反馈 u0 · 第1条'}]},
+      {text:'继续说说',parts:[{answer:'会议反馈 u0 · 第2条'}]},
+      {text:'@小岚 继续说说',parts:[{answer:'会议反馈 u0 · 第3条'}]},
+    ])
+    expect(l.f.sceneTurns).toEqual([])
+    expect(l.posts).toHaveLength(1)
+  } finally { l.close() }
+},9000)
+
+it('keeps an interrupted scene turn on disk without sending it to chat, consuming history or replaying it',async()=>{
+  const l=setup(false,['reader','u1'])
+  try {
+    const {version} = await l.attach('library')
+    l.f.holdReplies()
+    await l.ok({action:'post',version,text:'午安'})
+    await expect.poll(()=>l.f.sceneTurns.length).toBe(1)
+    const original=l.f
+    l.restart()
+    original.releaseReplies()
+    const restored=await l.attach('library')
+    expect(restored.jobs).toMatchObject([{text:'午安',parts:[{status:'failed',error:expect.stringContaining('未自动重发')}]}])
+    expect(l.f.routes.some(path=>/history|assistant-chat|messages|reply/.test(path))).toBe(false)
+    expect(l.posts).toEqual([])
+  } finally { l.close() }
+})
+
+it('keeps regular speech local on legacy gateways and never falls back to chat after an inference error',async()=>{
+  const l=setup()
+  try {
+    const native=l.f.account.messagingRequest.bind(l.f.account)
+    let legacy=true
+    l.f.account.messagingRequest=async(path,init)=>{
+      if(path==='/digital-office/reply') return Response.json({error:{code:'OFFICE_SPEAKER_UNAVAILABLE'}},{status:403})
+      const response=await native(path,init)
+      if (path!=='/directory'||!legacy) return response
+      const {officeReplies:_,...old}=await response.json()
+      return Response.json(old)
+    }
+    const {version}=await l.attach('office')
+    const sent=await l.ok({action:'post',text:'大家好',version})
+    expect(sent.jobs).toMatchObject([{text:'大家好',parts:[]}])
+    legacy=false
+    const next=await l.visit('office')
+    await l.ok({action:'post',text:'下午好',version:next.version})
+    await expect.poll(async()=>(await l.ok({action:'status'})).jobs)
+      .toMatchObject([{},{text:'下午好',parts:[{status:'failed'}]}])
+    expect(l.f.routes.some(path=>/history|assistant-chat|messages/.test(path))).toBe(false)
+    expect(l.posts).toEqual([])
+  } finally { l.close() }
+})
 
 it('keeps group messages, titles, unsent drafts and confirmed recipients in their venue across switches and restarts',async()=>{
   const l=setup()

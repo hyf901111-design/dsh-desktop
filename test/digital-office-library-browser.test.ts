@@ -128,7 +128,10 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await view.evaluate(()=>(window as any).digitalOffice?.library?.(0))
     await capture('day-one')
     expect(loads).toBe(0)
-    // Probe geometry without granting catalog access. Only a real hover
+    // Include all four double-sided banks and the three arched wall bays.
+    await view.press('0')
+    await view.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+    // Probe geometry without granting catalog access. Only a real click
     // may resolve folder labels, and the labels stay outside the 3D frame.
     const spots = await view.evaluate((canvas:HTMLCanvasElement) => {
       const result: Record<string,{x:number;y:number}> = {}
@@ -136,26 +139,105 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
         canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:x,clientY:y,bubbles:true}))
         const slot = canvas.dataset.libraryShelf
         if (slot && !result[slot]) result[slot]={x,y}
-        if (result['0'] && result['-2'] && result['-1']) return result
+        if (Object.keys(result).length === 9) return result
       }
       return result
     })
     expect(loads).toBe(0)
-    expect(spots['0']).toBeDefined()
-    expect(spots['-2']).toBeDefined()
+    expect(Object.keys(spots).sort()).toEqual(['-1','-2','0','1','2','3','4','5','6'])
     const tip = tab.locator('.af-library-tip')
     await view.hover({position:spots['0']})
     await tip.waitFor()
-    const category = await tip.innerText()
-    expect(files.map(row=>row.category)).toContain(category)
-    expect(await view.evaluate((_: any, name:string)=>document.body.innerText.includes(name),category)).toBe(false)
+    expect(await tip.innerText()).toBe('浏览书架')
+    expect(loads).toBe(0)
     await capture('shelf')
+    const shelves = tab.getByRole('dialog',{name:'共享书架'})
+    const covers = shelves.getByRole('group',{name:'共享分类'}).getByRole('button')
+    const activeSlots = () => covers.evaluateAll((els:HTMLElement[])=>els.map(el=>el.getAttribute('aria-label')))
+    await tab.emulateMedia({reducedMotion:'no-preference'})
     await view.click({position:spots['0']})
+    await scene.locator('#view[data-projection=moving]').waitFor()
+    expect(await shelves.isVisible()).toBe(false)
+    await covers.first().waitFor()
+    expect(await view.getAttribute('data-projection')).toBe('inside')
+    expect(await scene.locator('html').getAttribute('data-reading-shelf')).toBe('0')
+    expect(await dialog.isVisible()).toBe(false)
+    expect(new Set(await activeSlots())).toEqual(new Set(files.map(row=>row.category)))
+    expect(await shelves.innerText()).not.toContain('业务流程')
+    await capture('case')
+    await shelves.getByRole('button',{name:'行业研究'}).click()
+    const reports = shelves.getByRole('group',{name:'按共享人分组'})
+    await reports.getByText('季度研究简报.pdf').waitFor()
+    expect(await reports.innerText()).not.toContain('信息设计与可视化')
+    const sharer = reports.getByRole('button',{name:/小岚/})
+    await sharer.click()
+    expect(await reports.getByText('季度研究简报.pdf').isVisible()).toBe(false)
+    await sharer.click()
+    await reports.getByText('季度研究简报.pdf').click()
+    await expect.poll(()=>tab.evaluate(()=>(window as any).selected)).toBe('knowledge-file:'+id)
+    await tab.locator('#odyssey-right-workspace-panel').click()
+    expect(await shelves.isVisible()).toBe(true)
+    expect(await view.evaluate(()=>document.body.innerText.includes('季度研究简报') || document.body.innerText.includes('行业研究'))).toBe(false)
+    await capture('folder')
+    await shelves.getByRole('button',{name:'返回书架'}).click()
+    await covers.first().waitFor()
+    await shelves.getByRole('button',{name:'离开书架'}).click()
+    await scene.locator('#view[data-projection=moving]').waitFor()
+    await scene.locator('#view[data-projection=overview]').waitFor()
+    await tab.emulateMedia({reducedMotion:'reduce'})
+    for (let slot=1;slot<=6;slot++) {
+      await view.click({position:spots[slot]})
+      await covers.first().waitFor()
+      expect(await scene.locator('html').getAttribute('data-reading-shelf')).toBe(String(slot))
+      expect(new Set(await activeSlots())).toEqual(new Set(files.map(row=>row.category)))
+      if (slot === 5) await capture('arch')
+      await shelves.getByRole('button',{name:'离开书架'}).click()
+      await scene.locator('#view[data-projection=overview]').waitFor()
+    }
+    // Reflow the shelf on a narrow split. Only the visible page is interactive
+    // and a revoked share disappears from the already open folder.
+    const beforeShelves = files
+    files = [...files, ...Array.from({length:9},(_,i)=>({
+      category:'档案'+i, name:'索引'+i+'.pdf', id:'shelf'+i, owner:'共享人'+i,
+    }))]
+    await view.click({position:spots['2']})
+    await covers.first().waitFor()
+    expect(await covers.count()).toBe(8)
+    await tab.setViewportSize({width:720,height:880})
+    await expect.poll(()=>covers.count()).toBe(4)
+    await capture('narrow-case')
+    const indexes = new Set<string>()
+    for (let i=0;i<4;i++) {
+      for (const name of await activeSlots()) indexes.add(name)
+      if (i<3) await shelves.getByRole('button',{name:'下一排'}).click()
+    }
+    expect(indexes).toEqual(new Set(files.map(row=>row.category)))
+    expect(await covers.count()).toBe(1)
+    await covers.first().click()
+    await reports.waitFor()
+    await tab.keyboard.press('Escape')
+    await covers.first().waitFor()
+    await covers.first().click()
+    await reports.waitFor()
+    files=[]
+    await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-shared-access-changed')))
+    await shelves.getByText('暂时没有他人共享的文件').waitFor()
+    expect(await reports.count()).toBe(0)
+    files=beforeShelves
+    await shelves.getByRole('button',{name:'刷新他人共享'}).click()
+    await covers.first().waitFor()
+    expect(new Set(await activeSlots())).toEqual(new Set(files.map(row=>row.category)))
+    await shelves.getByRole('button',{name:'离开书架'}).click()
+    await scene.locator('#view[data-projection=overview]').waitFor()
+    await tab.setViewportSize({width:1320,height:900})
+    await expect.poll(async()=>(await view.boundingBox()).width).toBe(980)
+    // The counter still opens the complete searchable ledger.
+    await view.click({position:spots['-1']})
     const choices=dialog.locator('.library-results button')
     await choices.first().waitFor()
-    expect(await dialog.getByRole('button',{name:category,exact:true}).getAttribute('aria-pressed')).toBe('true')
+    await dialog.getByRole('button',{name:'行业研究',exact:true}).click()
     expect(await choices.count()).toBe(1)
-    expect(await choices.first().innerText()).toContain(files.find(file=>file.category===category)!.name)
+    expect(await choices.first().innerText()).toContain('季度研究简报.pdf')
     const folders=dialog.getByRole('group',{name:'书架'}).getByRole('button')
     expect(new Set(await folders.allTextContents())).toEqual(new Set(['全部',...files.map(row=>row.category)]))
     await dialog.getByRole('button',{name:'全部',exact:true}).click()

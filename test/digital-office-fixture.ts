@@ -11,6 +11,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
     routes: string[] = [],
     hosted: string[] = []
   const history: { id: string; seq: number; message: object }[] = []
+  const sceneTurns: { id:string; ownerId:string; mode:string; venue:string; text:string }[] = []
   const inference: {role: string; content: string}[][] = []
   const pending: (() => void)[] = []
   let delay = false
@@ -50,6 +51,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
           ],
           assistantSync: true,
           officeThreads: true,
+          officeReplies: true,
           historySync: true,
           contacts: people,
           contactAssistants: agents,
@@ -61,6 +63,14 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
         return Response.json({ items: history.filter((h) => h.seq > after) })
       }
       const data = JSON.parse(String(init.body))
+      if (path === '/digital-office/reply') {
+        sceneTurns.push(data)
+        delivered.push(data.text)
+        const text = '会议反馈 ' + data.ownerId + ' · 第' + delivered.length + '条'
+        if (delay && (data.ownerId === 'u1' || (data.ownerId !== 'u3' && data.text.startsWith('【会后分工】'))))
+          await new Promise<void>(resolve => pending.push(resolve))
+        return Response.json({ id:data.id, text })
+      }
       if (path === '/contacts/assistant-chat') {
         const peer = agents.find((a) => a.ownerId === data.ownerId)!
         return Response.json({
@@ -117,6 +127,7 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
     inference,
     routes,
     history,
+    sceneTurns,
     service,
     holdReplies() {
       delay = true

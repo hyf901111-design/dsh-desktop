@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Kit, PI, random, sides } from './kit'
 import { stacks, shelfTones } from './library-plan'
+import { aisleShelf, wallShelf } from './library-shelf'
 import { plant, stack } from './props'
 
 export const walnut = 0x70402c, oak = 0xc5915e, maple = 0xe7bc85, bronze = 0xb48a4a
@@ -60,12 +61,12 @@ function arch(k: Kit, slot: number, width: number, height: number) {
     base.box(j * 0.822, 0.47, 0.432, 0.208, 0.026, 0.038, bronze, s.metal)
   }
   for (let j = 0; j < 9; j++) {
-    const y = 0.675 + j * 0.471
+    const y = wallShelf.base + j * wallShelf.step
     const dy = Math.max(0, y + 0.424 - spring)
     const span = 2 * Math.sqrt(radius * radius - dy * dy) - 0.092
     const shelf = k.at(0, y, 0.086)
     const length = 2 * Math.sqrt(radius ** 2 - Math.max(0, y - spring) ** 2)
-    shelf.box(0, 0, 0, length, 0.076, 0.672, 0xa36a3e, s.wood)
+    shelf.box(0, 0, 0, length, 0.076, 2 * (wallShelf.face - 0.086), 0xa36a3e, s.wood)
     if (j % 3 === 0) shelf.box(0, -0.042, 0.273, length * 0.983, 0.027, 0.08, 0xffcf8a, s.light, 1.63)
     const bays = j === 8 ? 1 : 3
     for (let b = 0; b < bays; b++) {
@@ -113,9 +114,9 @@ export function shelves(k: Kit) {
     for (const side of sides) {
       const row = bank.at(0, 0, 0, side === 1 ? 0 : PI)
       for (let j = 0; j < 4; j++) {
-        const y = 0.175 + j * 0.423
+        const y = aisleShelf.base + j * aisleShelf.step
         for (let b = 0; b < 4; b++)
-          volumes(row.at((b - 1.5) * 1.292, y + 0.025, 0.217), 1.25, 0.396, 1681 + j * 223 + b * 113 + side * 192 + slot, tone)
+          volumes(row.at((b - 1.5) * aisleShelf.bay, y + 0.025, 0.217), 1.25, 0.396, 1681 + j * 223 + b * 113 + side * 192 + slot, tone)
         row.box(0, y, 0.217, width, 0.051, depth / 2, oak, s.wood)
       }
       const cover = bank.at(side * (width / 2 - 0.054), 0, 0, side * PI / 2)
@@ -126,7 +127,7 @@ export function shelves(k: Kit) {
         cover.at(t * 0.114, 1.279, 0.086, 0, 1, 0, t > 0 ? 0.29 : 0).box(0, 0, 0, 0.055, 0.309, 0.024, 0xf3d693, s.metal)
       row.box(0, 1.802, depth * 0.456, width - 0.21, 0.03, 0.029, 0xffde99, s.light, 1.5)
     }
-    for (const b of [-1,0,1]) bank.box(b * 1.292, 0.964, 0, 0.057, 1.716, depth, oak, s.wood)
+    for (const b of [-1,0,1]) bank.box(b * aisleShelf.bay, 0.964, 0, 0.057, 1.716, depth, oak, s.wood)
     bank.slab(0, height - 0.02, 0, width + 0.071, 0.085, depth + 0.059, 0.057, maple, s.wood)
     plant(bank.at(-1.973, height + 0.022, 0, 0, 0.4), 83 + slot)
     stack(bank.at(1.898, height + 0.022, 0.016, slot * 0.46, 1.19), 3)

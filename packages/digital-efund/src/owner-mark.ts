@@ -17,7 +17,8 @@ export class OwnerMark {
     const el = this.element
     const index = this.index
     if (index >= 0 && camera instanceof OrthographicCamera &&
-        !document.documentElement.hasAttribute('data-venue-home') && staff.head(index, this.point, 0)) {
+        (!document.documentElement.hasAttribute('data-venue-home') ||
+          document.documentElement.hasAttribute('data-arriving')) && staff.head(index, this.point, 0)) {
       const point = this.point.project(camera)
       const scale = innerHeight * camera.projectionMatrix.elements[5] * 0.5
       const height = Math.round(Math.min(27, Math.max(18, 13 + scale * 0.2)))

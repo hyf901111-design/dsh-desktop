@@ -251,11 +251,14 @@ it('shares one conversation and group draft between the trusted composer and the
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
-    const enterScene = async () => {
+    const enterScene = async (wide = false) => {
       await scene.locator('#venue-home[open] #venue-strip img[data-selected]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
+      // The theme probes sample the studio outside the walls. A close arrival
+      // on the owner's desk can fill that corner with furniture.
+      if (wide) await scene.locator('#view').press('0')
     }
-    await enterScene()
+    await enterScene(true)
     await scene.locator('#view[data-ready][data-projection=overview]').waitFor()
     await scene.locator('#speaker-avatar svg[data-figure]').waitFor()
     expect(await scene.locator('#recipient, #who, #quick-picker, #quick-options').count()).toBe(0)
@@ -380,8 +383,8 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await history.count()).toBe(0)
     const venue = page.getByRole('button', { name: '返回大厅', exact: true })
     const toolbar = page.locator('[data-office-sessions]')
-    const changeVenue = async (next: 'office' | 'mcdonalds' | 'theater') => {
-      const label = next === 'office' ? '数字富凯' : next === 'theater' ? '方达剧院' : '餐厅'
+    const changeVenue = async (next: 'office' | 'mcdonalds' | 'theater' | 'library') => {
+      const label = {office:'数字富凯',theater:'方达剧院',mcdonalds:'餐厅',library:'图书馆'}[next]
       const before = await officeView.elementHandle()
       await venue.click()
       const home = scene.locator('#venue-home[open]')
@@ -394,7 +397,7 @@ it('shares one conversation and group draft between the trusted composer and the
       if (!(await home.getByRole('button', {name: label, exact: true}).count()))
         await home.getByRole('button', {name:'下一个场景'}).click()
       await home.getByRole('button', { name: label, exact: true }).click()
-      await enterScene()
+      await enterScene(next === 'office' || next === 'mcdonalds')
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()
       await marker.waitFor()
       await scene.locator('#speaker-avatar svg[data-figure]').waitFor()
@@ -670,10 +673,15 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => text.inputValue()).toBe('')
     await expect.poll(() => messages.allTextContents()).toContain(greeting)
     await expect.poll(() => groupText.inputValue()).toBe('')
-    await feed.getByText(/会议反馈 u0/).first().waitFor()
+    await feed.getByText(/会议反馈 u[013] · 第1条/).first().waitFor()
     expect(f.delivered).toHaveLength(1)
+    expect(f.sceneTurns).toHaveLength(1)
+    expect(f.history).toHaveLength(0)
+    expect(f.routes).not.toContain('/contacts/assistant-chat')
+    const selectedSpeaker = f.sceneTurns[0]!.ownerId
     await expect.poll(async () => (await spoken()).length,{timeout:15000}).toBe(2)
-    expect(await voices()).toEqual(['female-light','male-calm'])
+    const speakerVoice = {u0:'male-calm',u1:'female-steady',u3:'male-bright'}[selectedSpeaker]
+    expect(await voices()).toEqual(['female-light',speakerVoice])
     await scene.locator('#quick-at').click()
     await mentions.locator('[data-id="u1"]').click()
     await text.pressSequentially('请帮我看下第一段')
@@ -682,7 +690,9 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await ownPortrait.getAttribute('data-figure')).toBe(ownFace)
     await text.press('Enter')
     await expect.poll(() => messages.allTextContents()).toContain(direct)
-    await feed.getByText(/会议反馈 u1/).first().waitFor()
+    await feed.getByText('会议反馈 u1 · 第2条',{exact:true}).first().waitFor()
+    expect(f.sceneTurns).toHaveLength(1)
+    expect(f.history).toHaveLength(1)
     expect(await review.isVisible()).toBe(false)
     expect(f.delivered).toHaveLength(2)
     expect(await ownPortrait.getAttribute('data-figure')).toBe(ownFace)
@@ -692,7 +702,7 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => messages.allTextContents()).toContain(silent)
     expect(f.delivered).toHaveLength(2)
     expect(await messages.allTextContents()).toEqual([
-      assignment, '已收到，请继续。', greeting, '会议反馈 u0 · 第1条',
+      assignment, '已收到，请继续。', greeting, '会议反馈 ' + selectedSpeaker + ' · 第1条',
       direct, '会议反馈 u1 · 第2条', silent,
     ])
     await checkTranscript()
@@ -719,6 +729,8 @@ it('shares one conversation and group draft between the trusted composer and the
     await capture('meeting-start')
     await feed.getByText('本轮协作成果',{exact:true}).first().waitFor({timeout:45000})
     expect(f.delivered).toHaveLength(10)
+    expect(f.sceneTurns).toHaveLength(7)
+    expect(f.history).toHaveLength(3)
     expect(f.delivered.join('')).toContain('开会讨论演示议程')
     const answers = (await messages.allTextContents()).filter((s:string) => s.startsWith('会议反馈'))
     expect(answers.length).toBe(10)
@@ -839,7 +851,7 @@ it('shares one conversation and group draft between the trusted composer and the
     // should be replayed when resuming from the scene.
     await secondRow.click()
     await expect.poll(() => text.inputValue()).toBe('另一会话的草稿')
-    const interrupted = '开会讨论进度，分工并汇总。'
+    const interrupted = '@小岚 @翎风 @小晴 开会讨论进度，分工并汇总。'
     f.holdReplies()
     await postFromScene(interrupted)
     await expect.poll(() => f.delivered.length, {timeout:15000}).toBe(3)
@@ -861,6 +873,34 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(f.delivered.every(line=>line.startsWith('【会后分工】'))).toBe(true)
     expect(await feed.getByText(interrupted, {exact:true}).count()).toBe(1)
     await checkTranscript()
+    // Only the current avatar is in the library. Both composers publish a
+    // normal line once, including the owner's voice, without an AI turn.
+    const read = f.account.messagingRequest.bind(f.account)
+    f.account.messagingRequest = async (path,init) => {
+      const result = await read(path,init)
+      if (path !== '/directory' || new Headers(init.headers).get('x-ework-digital-venue') !== 'library') return result
+      return Response.json({...await result.json(),digitalOffice:{
+        id:'main',name:'图书馆',organizationId:'same',layout:'library-v1',
+        seats:[{userId:'reader',floor:1,deskId:'reading-a1'}],
+      }})
+    }
+    const initial = [f.hosted.length, f.delivered.length]
+    await changeVenue('library')
+    const solo = ['大家好','我先来看看书']
+    await postFromScene(solo[0]!)
+    await expect.poll(() => groupText.inputValue()).toBe('')
+    await expect.poll(() => spoken()).toContain(solo[0])
+    await groupText.fill(solo[1])
+    await groupSend.click()
+    await expect.poll(() => messages.allTextContents()).toEqual(solo)
+    await expect.poll(() => text.inputValue()).toBe('')
+    await expect.poll(() => groupText.inputValue()).toBe('')
+    // Each voice completes and leaves its bubble up before the next turn.
+    await expect.poll(async () => (await spoken()).slice(-2), {timeout:10000}).toEqual(solo)
+    await checkTranscript()
+    expect(await feed.innerText()).not.toMatch(/仅通知|无需回复|空闲的同事|等待回应/)
+    expect([f.hosted.length, f.delivered.length]).toEqual(initial)
+    await capture('solo-library')
     expect(errors).toEqual([])
   } catch (e) {
     await capture('error')

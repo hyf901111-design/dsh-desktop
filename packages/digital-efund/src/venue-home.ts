@@ -78,9 +78,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     frame = 0,
     busy = false,
     back = false
-  let commit: ((venue: Venue) => Promise<boolean>) | undefined
+  let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
   let pending = false
-  let entering: { key: Venue; began?: number } | undefined
+  let entering: { key: Venue; duration: number; began?: number } | undefined
   let drag: { id: number; x: number; y: number; start: number; time: number; moved: boolean } | undefined
   let lastWheel = 0,
     accumulated = 0,
@@ -191,18 +191,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   // after that frame, so shader compilation and roster loading cost no frames.
   function arrival(now: number): VenueArrival | undefined {
     if (!entering) return
-    const t = entering.began === undefined ? 0 : Math.max(0, (now - entering.began) / 520)
+    const t = entering.began === undefined ? 0 : Math.max(0, (now - entering.began) / entering.duration)
     if (t >= 1 || reduced.matches) {
       finishEntry()
       return
     }
-    const fade = Math.min(1, t / 0.23)
+    const fade = Math.min(1, t / 0.19)
     dialog.style.opacity = String(1 - fade * fade * (3 - 2 * fade))
-    if (t > 0.59) document.documentElement.toggleAttribute('data-arriving', true)
+    if (t > 0.72) document.documentElement.toggleAttribute('data-arriving', true)
     const rect = cards[index]!.image.getBoundingClientRect()
-    return { crop: framing[entering.key], rect, progress: Math.max(0, (t - 0.11) / 0.89) }
+    return { crop: framing[entering.key], rect, progress: Math.max(0, (t - 0.075) / 0.925) }
   }
-  async function accept(next = index) {
+  async function accept(next = index, resuming = false) {
     if (busy || drag || !dialog.open) return
     const key = venues[next]!
     const alignment = select(next, false, next === index)
@@ -226,10 +226,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       })
       if (signal.aborted || !dialog.open) return
     }
-    if (await commit(key)) {
+    if (await commit(key, resuming)) {
       if (signal.aborted || !dialog.open) return
       if (reduced.matches || document.hidden) return finishEntry()
-      entering = { key }
+      entering = { key, duration: resuming ? 620 : 1160 }
       dialog.setAttribute('data-entering', '')
     } else {
       busy = false
@@ -325,7 +325,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   function resume() {
     if (!dialog.open || busy || drag) return
     select(venues.indexOf(active), true)
-    void accept()
+    void accept(index, true)
   }
   signal.addEventListener(
     'abort',
