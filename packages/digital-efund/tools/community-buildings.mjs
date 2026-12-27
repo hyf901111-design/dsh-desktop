@@ -446,39 +446,54 @@ function libraryHall(k, face, night, wall, occupied) {
   lid.scale.set(1.086, 1, 1.204)
   return lid
 }
-// This is the only map-specific part of the theatre. Its eaves and
-// skylight sit directly on the frame used by the live scene.
+// A shallow lens, tangent at the centre, with an unbroken perimeter. Use
+// the same edge and subdivisions as the glazed shell in the live venue.
 export function theaterCanopy(k, night) {
-  const { x, z, eave, crown, slope, oculus } = pavilion
+  const { x, z, eave, crown, slope, panels, rise } = pavilion
   const a = k.at(x, crown, z, 0, 1, slope)
-  const s = k.surfaces
-  const r = eave - 0.965
-  // Tapered walnut boards follow the existing inclined eave. Leave a fine
-  // reveal over the dark backing and run the grain out from the skylight.
-  const count = pavilion.spokes * 4
-  const angle = 2 * PI / count
-  const inner = oculus + .19
-  const wood = new T.CylinderGeometry(inner, r, .72, 4, 1, true, angle * .018, angle * .964)
-  const uv = wood.attributes.uv
-  const grain = uv.clone()
-  a.cyl(0, .535, 0, r, .72, 0x533422, s.paint, inner / r, 160)
-  const variation = random(2027)
-  for (let i = 0; i < count; i++) {
-    const matrix = new T.Matrix4().makeRotationY(angle * i).setPosition(0, .558, 0)
-    // A different strip of the atlas for each board, with alternating cuts.
-    const start = variation() * .76
-    for (let j = 0; j < uv.count; j++)
-      uv.setXY(j, i % 2 ? grain.getY(j) : 1 - grain.getY(j), start + grain.getX(j) * .24)
-    const tint = .83 + variation() * .37
-    a.shape(wood, matrix, night ? 0xca854f : 0x995f3a, s.wood, tint)
-  }
-  a.cyl(0, 0.958, 0, oculus + 0.283, 0.201, 0x856044, s.metal, 1, 96)
-  a.cyl(0, 1.086, 0, oculus, 0.125, night ? 0xf1c07f : 0x538796, s.light, 1, 96, night ? 1.426 : 1)
-  for (let i = 0; i < pavilion.spokes / 2; i++)
-    a.at(0, 1.153, 0, (i * 2 * PI) / pavilion.spokes).box(0, 0, 0, oculus * 2, 0.092, 0.068, 0xc9d1ce)
-  a.ring(0, 1.153, 0, oculus, 0.098, 0xc6cfcf)
-  a.ring(0, 1.153, 0, oculus * pavilion.innerRing, 0.053, 0xc6cfcf)
-  a.cyl(0, 1.182, 0, 0.751, 0.218, 0xc9d1ce, s.metal, 1, 36)
+  const radius = eave - .19
+  const curve = Array.from({ length: 25 }, (_, i) => {
+    const t = 1 - i / 24
+    return new T.Vector2(t * radius, .087 + rise * (1 - t * t))
+  })
+  const skin = new T.LatheGeometry(curve, panels * 4)
+  const { position, uv } = skin.attributes
+  for (let i = 0; i < position.count; i++)
+    uv.setXY(i, .5 + position.getX(i) / (2 * radius), .5 - position.getZ(i) / (2 * radius))
+  const map = paintTexture(768, 768, (ctx, w) => {
+    // Two broad sky reflections read continuously across the carbon panels.
+    const sky = ctx.createLinearGradient(.1 * w, 0, .9 * w, w)
+    sky.addColorStop(0, night ? '#344660' : '#aab8c4')
+    sky.addColorStop(.46, night ? '#637ca1' : '#e1e5e7')
+    sky.addColorStop(1, night ? '#213049' : '#8292a3')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, w, w)
+    const glint = ctx.createRadialGradient(.69 * w, .31 * w, 0, .69 * w, .31 * w, w * .42)
+    glint.addColorStop(0, night ? '#dbeaff9c' : '#fffffff5')
+    glint.addColorStop(1, '#f9fcff00')
+    ctx.fillStyle = glint
+    ctx.fillRect(0, 0, w, w)
+    const cut = random(44)
+    ctx.translate(w / 2, w / 2)
+    const step = 2 * PI / panels
+    for (let i = 0; i < panels; i++) {
+      ctx.beginPath()
+      ctx.arc(0, 0, w * .51, 0, step)
+      ctx.arc(0, 0, w * .032, step, 0, true)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(30,47,65,' + cut() * .044 + ')'
+      ctx.fill()
+      ctx.fillStyle = 'rgba(36,49,62,.09)'
+      ctx.fillRect(w * .032, 0, w * .48, .75)
+      ctx.rotate(step)
+    }
+    ctx.beginPath()
+    ctx.arc(0, 0, w * .032, 0, 2 * PI)
+    ctx.fillStyle = 'rgba(17,30,41,.053)'
+    ctx.fill()
+  }, false)
+  const finish = new T.MeshBasicMaterial({ map, vertexColors: true })
+  a.shape(skin, new T.Matrix4(), 0xffffff, finish)
 }
 
 function restaurant(k, face, night, wall, occupied) {

@@ -296,7 +296,7 @@ function stageReturns(k: Kit) {
       bay.box(0.205 * side, y - 0.03, 0, 0.032, 0.048, span, ivory, s.light, 1.436)
     }
   }
-  // A sloped acoustic reflector closes the narrow gap to the rear wall.
+  // An acoustic reflector closes the narrow gap to the rear wall.
   const hood = new T.BoxGeometry(16.55, 0.13, 1, 48)
   const p = hood.attributes.position
   for (let i = 0; i < p.count; i++) {

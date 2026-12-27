@@ -12,11 +12,10 @@ import { lectern, levelAt, pavilion, screen, stageX, theaterPlan, type CinemaSea
 type View = { yaw: number; pitch?: number; height?: number; eye?: boolean }
 type PavilionLights = {
   curtain: T.MeshBasicMaterial
-  sky: T.MeshBasicMaterial
   outline: T.MeshBasicMaterial
   outside: ReturnType<typeof windowView>
 }
-function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline, outside }: PavilionLights) {
+function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, outline, outside }: PavilionLights) {
   const spill = surfaces.halo.opacity
   const ambient = new T.HemisphereLight(0xfff7ea, 0xafa6a2, 1.27)
   const key = new T.DirectionalLight(0xfff5e7, 1.213)
@@ -51,8 +50,6 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline
     scene.add(light)
   }
   const sunset = new T.Color(2.67, 1.17, 0.44)
-  const nightGlass = new T.Color(0xffcb84)
-  const glassTone = new T.Color()
   let ambientPower = 1, stripPower = 1,
     darkness = 0,
     inside = 0
@@ -60,7 +57,6 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline
     const k = daylight(date, scheme)
     daylightTone.copy(k.background)
     glassTint.setRGB(0.86, 1.11, 1.17).lerp(sunset, k.night)
-    glassTone.setHex(0xa4c0d4).lerp(nightGlass, k.night)
     curtain.opacity = 0.825 - eye * 0.638
     outside.theme(k.night >= 0.5)
     ambientPower = 1 - k.night * 0.336
@@ -76,7 +72,6 @@ function houseLights(scene: T.Scene, surfaces: Surfaces, { curtain, sky, outline
     outside.dim(darkness)
     background.copy(daylightTone).multiplyScalar(1 - darkness * 0.989)
     curtain.color.copy(glassTint).multiplyScalar(1 - darkness * 0.974)
-    sky.color.copy(glassTone).multiplyScalar(1.18 - darkness * 1.15)
     surfaces.light.color.setScalar(stripPower * (1 - dim * 0.939))
     surfaces.halo.opacity = spill * (1 - 0.957 * darkness)
     outline.color.setScalar(stripPower * (1 - darkness * 0.987))
@@ -115,7 +110,7 @@ export function buildTheater(shared: Surfaces) {
   const curtain = glazing()
   const outside = windowView()
   scene.add(outside.vista)
-  const shell = layer('倾斜圆檐、玻璃门厅与木饰面', (k) => envelope(k, art, curtain))
+  const shell = layer('悬挑薄檐、玻璃门厅与木饰面', (k) => envelope(k, art, curtain))
   // Section the near wall only where it would obscure the seats. Each
   // material belongs to this layer, so the cut never clips people or film.
   const outline = surfaces.light.clone()
@@ -130,8 +125,7 @@ export function buildTheater(shared: Surfaces) {
     obj.material = finish
     obj.castShadow = false
   }
-  const sky = new T.MeshBasicMaterial({ vertexColors: true })
-  const roof = layer('穹顶天窗与环形灯带', (k) => soffit(k, sky))
+  const roof = layer('同心嵌灯与吊顶', soffit)
   roof.traverse((o) => (o.castShadow = false))
   layer('环廊、花槽座椅与接待处', (k) => foyer(k, art))
   const marquee = theaterMarquee()
@@ -190,7 +184,7 @@ export function buildTheater(shared: Surfaces) {
     k.box(0, 1.34, 0.462, 1.081, 0.04, 0.066, ivory, surfaces.light, 2.115)
   })
   marker.visible = false
-  const lights = houseLights(scene, surfaces, { curtain, sky, outline, outside })
+  const lights = houseLights(scene, surfaces, { curtain, outline, outside })
   let showing = false
   // A viewer can override the automatic dimmer for this visit. A slide
   // change, seat change or a remote presentation must not undo their choice.

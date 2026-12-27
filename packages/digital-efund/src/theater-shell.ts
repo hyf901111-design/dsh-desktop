@@ -7,9 +7,8 @@ import { paintTexture } from './surfaces'
 import { aluminium, graphite, ivory, stone, type TheaterArt } from './theater-art'
 import { canopyAt, pavilion } from './theater-plan'
 
-const bronze = 0x9d7544,
-  ash = 0x49362c
-const { x, z, glass, base, eave, crown, slope, oculus } = pavilion
+const bronze = 0x9d7544
+const { x, z, glass, base, eave, crown, slope } = pavilion
 
 export function glazing() {
   const map = paintTexture(
@@ -144,8 +143,6 @@ function entry(k: Kit, pane: Surface) {
     const column = k.at(side * 2.844, 0, 0.181)
     column.box(0, 1.541, 0, 0.18, 3.1, 0.191, bronze, s.metal)
     column.box(0, 1.556, 0.113, 0.079, 2.917, 0.051, ivory, s.light, 2.75)
-    for (let n = 0; n < 12; n++)
-      k.box(side * (0.14 + n * 0.24), 4.455, -0.014, 0.125, 2.79, 0.342, 0xac7442, s.wood)
   }
   k.slab(0, 3.882, 0.826, w, 1.52, 0.282, 0.13, 0x44352c, s.wood)
   k.box(0, 3.886, 0.982, w - 0.126, 1.376, 0.044, 0x3c302d)
@@ -171,18 +168,21 @@ function exit(k: Kit, art: TheaterArt) {
   k.box(0, 3.97, 0.19, 2.64, 0.049, 0.146, ivory, s.light, 1.69)
 }
 
-// The canopy rises gently over the screen. Glass, mullions, oak and the
-// metallic rim meet the same inclined plane at every point around the circle.
+// Keep the knife edge on the glass drum. It silhouettes both the open
+// cutaway and the closed roof, so lifting the lid never moves the facade.
 export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
   const s = k.surfaces
   const a = k.at(x, 0, z)
   const roof = a.at(0, crown, 0, 0, 1, slope)
-  band(roof, eave - 0.066, 1.97, -0.441, 0.326, 0x292b2e, s.metal)
-  band(roof, eave - 0.021, 1.925, -0.221, 0.118, 0xffde9b, s.light, 2.36)
-  band(roof, eave, 1.79, 0.028, 0.366, 0xdbdfdd, s.paint)
-  band(roof, eave - 0.023, 1.826, 0.257, 0.172, 0xf7f7f3, s.paint)
-  band(roof, eave - 1.735, 0.197, 0.001, 0.511, 0xc5b495, s.metal)
-  band(roof, eave - 1.921, 0.058, -0.071, 0.079, ivory, s.light, 1.47)
+  const lip = [
+    [glass - .37, -.36], [glass + .13, -.36], [eave - .21, -.125], [eave, -.064],
+    [eave, .032], [eave - .08, .058], [glass - .37, .336], [glass - .37, -.36],
+  ]
+  const edge = new T.LatheGeometry(lip.map(([r, h]) => new T.Vector2(r, h)), pavilion.panels * 4)
+  roof.shape(edge, new T.Matrix4(), 0x485864, s.metal)
+  band(roof, eave, .055, .016, .065, 0xdce0e2, s.paint)
+  band(roof, glass + .084, .33, -.264, .14, 0x30363e, s.metal)
+  band(roof, glass + .09, .085, -.354, .047, ivory, s.light, 1.36)
   const n = 80,
     width = 2 * glass * Math.tan(PI / n)
   for (let i = 0; i < n; i++) {
@@ -191,15 +191,10 @@ export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
     const h = canopyAt(glass * Math.cos(angle)) - 0.104
     const bay = a.at(0, 0, 0, angle).at(0, 0, glass)
     // The entrance opens onto a continuous level promenade.
-    if (phi > 2) {
-      bay.face(0, h / 2, 0, width + 0.008, h, pane, i % 5 < 3 ? 0xa0bfd2 : 0x7c9faf)
-      bay.box(0, 0.123, 0, width + 0.011, 0.225, 0.217, aluminium, s.metal)
-      for (const y of [1.7, 3.1]) bay.box(0, y, 0, width, 0.052, 0.095, aluminium, s.metal)
-    } else {
-      bay.box(0, (h + 3.12) / 2, 0, width + 0.042, h - 3.11, 0.179, ash, s.wood)
-    }
-    bay.box(width / 2, h / 2, 0, 0.073, h, 0.199, 0x6a6b69, s.metal)
-    if (i % 4 === 0 && phi > 2) bay.box(-width / 2, h / 2, 0, 0.083, h, 0.346, bronze, s.metal)
+    const start = phi > 2 ? 0 : 3.12
+    bay.face(0, (h + start) / 2, 0, width + .008, h - start, pane, i % 5 < 3 ? 0xa0bfd2 : 0x7c9faf)
+    if (!start) bay.box(0, .123, 0, width + .011, .225, .217, aluminium, s.metal)
+    if (i % 2 === 1) bay.box(width / 2, (h + start) / 2, 0, .052, h - start, .097, 0x76838c, s.metal)
     if (phi >= 21) {
       // An absorptive felt backing, then full-height timber lamellae.
       // Leave a recess for the reception sign on the right.
@@ -230,27 +225,21 @@ export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
   for (const side of sides) exit(a.at(0, 0, 0, side * 1.833).at(0, 0, glass - 0.657, PI), art)
 }
 
-// A matching skylight and concentric lighting tracks, seen from any seat
-// and from the lectern. The outside lid is fitted to the same frame.
-export function soffit(k: Kit, sky: Surface) {
+// The reverse side of the disc has recessed, concentric lighting tracks.
+// It closes above the audience only when viewed from inside the pavilion.
+export function soffit(k: Kit) {
   const s = k.surfaces
   const a = k.at(x, crown, z, 0, 1, slope)
-  a.cyl(0, 0.241, 0, eave - 0.869, 0.214, graphite, s.paint, 1, 120)
-  band(a, eave - 0.61, 1.372, 0.05, 0.221, graphite, s.paint)
-  for (let i = 0; i < 5; i++) {
-    const r = oculus + 2.001 * (i + 1)
-    band(a, r, 1.754, 0.061, 0.227, i === 4 ? 0xc3a786 : 0xeee7db, s.paint)
-    for (let j = 0; j < 16 + 4 * i; j++) {
-      const spot = a.at(0, 0, 0, (TAU * j) / (16 + i * 4)).at(0, 0, r - 1.872)
-      spot.cyl(0, 0, 0, 0.109, 0.197, graphite, s.paint, 1, 12)
-      spot.cyl(0, -0.105, 0, 0.076, 0.027, ivory, s.light, 1, 12, 1.67)
+  a.cyl(0, .129, 0, glass, .19, graphite, s.paint, 1, 128)
+  const spacing = (glass - .37) / 5
+  for (let i = 1; i <= 5; i++) {
+    const r = i * spacing, count = pavilion.panels + (i - 5) * 8
+    if (i === 1) a.cyl(0, -.074, 0, r - .12, .156, 0xe5e3df, s.paint, 1, 96)
+    else band(a, r - .12, spacing - .24, -.074, .156, 0xe5e3df, s.paint)
+    for (let j = 0; j < count; j++) {
+      const spot = a.at(0, 0, 0, (TAU * j) / count).at(0, 0, r)
+      spot.cyl(0, -.018, 0, .095, .088, graphite, s.paint, 1, 12)
+      spot.cyl(0, -.07, 0, .068, .024, ivory, s.light, 1, 12, 1.67)
     }
   }
-  a.cyl(0, 0, 0, oculus, 0.112, 0xffffff, sky, 1, 96)
-  band(a, oculus + 0.06, 0.195, -0.12, 0.29, aluminium, s.metal)
-  band(a, oculus - 0.13, 0.039, -0.195, 0.099, ivory, s.light, 2.095)
-  band(a, oculus * pavilion.innerRing, 0.067, -0.135, 0.112, aluminium, s.metal)
-  for (let i = 0; i < pavilion.spokes / 2; i++)
-    a.at(0, 0, 0, (i * TAU) / pavilion.spokes).box(0, -0.099, 0, oculus * 2, 0.129, 0.057, aluminium, s.metal)
-  a.cyl(0, -0.16, 0, 0.751, 0.29, aluminium, s.metal, 1, 40)
 }

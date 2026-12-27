@@ -569,7 +569,8 @@ it('keeps the entire bulletin footing off the fountain square, paths and theater
     return Math.hypot(Math.max(0, Math.abs(u) - width / 2 - .15), Math.max(0, Math.abs(v) - .46))
   }
   expect(margin(.35, .92)).toBeGreaterThan(5.14 + .2)
-  expect(margin(theater.x, theater.z)).toBeGreaterThan(pavilion.base * theater.scale + .886 + .15)
+  const outer = Math.max(pavilion.base * theater.scale + pavilion.apron, pavilion.eave * theater.scale)
+  expect(margin(theater.x, theater.z)).toBeGreaterThan(outer + .15)
   for (const [points, span] of [[plan.paths.north, 3.15], [plan.paths.east, 3.62]]) {
     const path = new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
     const gap = Math.min(...path.getSpacedPoints(200).map(p => margin(p.x, p.z))) - span / 2

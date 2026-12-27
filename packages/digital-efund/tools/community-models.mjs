@@ -76,7 +76,7 @@ export async function models(venue) {
   // Use exactly the same room and street-facing shell as the live client.
   function attach(night) {
     const { model, roof } = world.cinema
-      ? { roof: Kit.build('胡桃木天窗屋面', surfaces, (k) => theaterCanopy(k, night)) }
+      ? { roof: Kit.build('悬浮碟形屋面', surfaces, (k) => theaterCanopy(k, night)) }
       : facade(venue, surfaces, night, true)
     const shell = model ?? roof
     room.add(shell)

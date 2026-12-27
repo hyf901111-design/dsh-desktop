@@ -473,15 +473,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           mass(square, 0, rise, 2.28 - center, 22.42, 6.94, 22.42)
         } else if (name === 'theater') {
           const { glass, eave, base, crown, slope } = pavilion
-          // Shear the glass up to the same inclined eave as the cutaway.
-          const shell = drum.clone()
-          const p = shell.attributes.position
-          for (let i = 0; i < p.count; i++)
-            if (p.getY(i) > 0) p.setY(i, 0.5 - (p.getZ(i) * glass * Math.tan(slope)) / crown)
           const floor = 0.214 + 0.51 * s
-          mass(shell, 0, floor / s + crown / 2, 0, glass, crown, glass)
-          mass(drum, 0, floor / s + crown, 0, eave, 0.69, eave, slope)
-          disk(0, 0.168, 0, base * s + 0.886, 0.075, 0xb6a991)
+          mass(drum, 0, floor / s + crown / 2, 0, glass, crown, glass)
+          mass(drum, 0, floor / s + crown, 0, eave, .16, eave, slope)
+          disk(0, 0.168, 0, base * s + pavilion.apron, 0.075, 0xb6a991)
           disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
           disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
           if (night) surface(0, base * s + .86, 9.2, 5.6, doorway, .22)
