@@ -2799,6 +2799,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },90000)
 
+  it.runIf(process.env.EWORK_VERIFY_MONTH_FIXINGS)('keeps the calendar month on replay and checks each dated amount against ECB fixings',async()=>{
+    const dir=process.env.EWORK_VERIFY_MONTH_FIXINGS
+    const board=JSON.parse(readFileSync(dir+'/execution.json','utf8'))
+    const published=JSON.parse(readFileSync(dir+'/published.json','utf8'))
+    const {mapping,requests,intervalMinutes}=board.recipe
+    const {amounts,window}=mapping.observedWorkbench
+    expect(window).toBe('mtd')
+    expect(intervalMinutes).toBe(1440)
+    const replies=Object.fromEntries(requests.map(({key,args})=>{
+      const archive=published[JSON.parse(args.parameters_json).currency]
+      expect(archive.args).toEqual(args)
+      expect(archive.result.sourceId).toBe('ecb-fx')
+      return [key,archive.result]
+    }))
+    const {materializeObservedWorkbenchRefresh}=await import('../packages/dsh-research-task-runtime/workbench-observed-refresh.js')
+    const data=materializeObservedWorkbenchRefresh(mapping,replies,new Date(board.receivedAt))
+    expect(data.detailRows).toEqual(readTemplateModel(board.cards[0].output).data.detailRows)
+    const month=data.asOf.slice(0,7)
+    const dates=published.CNY.result.records.map(r=>r.time).sort()
+    expect(dates[0].slice(0,7)<month).toBe(true)
+    expect(data.labels).toEqual(dates.filter(d=>d.startsWith(month)))
+    const price=(currency,date)=>published[currency].result.records.find(row=>row.time===date).value
+    const quoted=({currency,amount},day)=>amount*price('CNY',day)/(currency==='EUR'?1:price(currency,day))
+    for(const [index,date] of data.labels.entries()){
+      for(const [i,item] of amounts.entries()){
+        const value=quoted(item,date)
+        expect(data.detailRows[index][1+amounts.length+i]).toBeCloseTo(value,7)
+        expect(data.series[i].values[index]).toBeCloseTo((value/quoted(item,data.labels[0])-1)*100,3)
+      }
+    }
+    const reading=panelComposition(board.panel,board.raw)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const summary=host.locator('.fix-order-caption strong')
+      const baseline=host.locator('.fix-order-caption .fix-basis')
+      for(const [j] of data.labels.entries()){
+        await key('date').selectOption(String(j))
+        const rank=data.series.map((row,i)=>({i,value:row.values[j]})).sort((a,b)=>b.value-a.value)
+        const order=await host.locator('button.fix-order-line').evaluateAll(rows=>rows.map(r=>r.dataset.key))
+        expect(order).toEqual(rank.map(({i})=>'fix-order-'+i))
+        expect(await baseline.textContent()).toContain(data.labels[0])
+        const headline=await summary.textContent()
+        if(!j)expect(headline).toContain('基准日')
+        else if(rank[0].value<0)expect(headline).toContain('全部下跌')
+        else if(rank[0].value>0&&rank[0].value!==rank[1].value)expect(headline).toContain('涨幅最大')
+        if(rank[0].value!==rank[1].value&&rank[0].value)
+          expect(headline).toContain(amounts[rank[0].i].currency)
+      }
+      await key('angle-trace').click()
+      await key('angle-fixings').click()
+      expect(await host.locator('.fixing-report tbody tr').count()).toBe(data.labels.length)
+    })
+  },65000)
+
   it('sorts dated FX changes, reconciles all daily cross rates and follows keyboard selection through a brush',async()=>{
     const raw='经常出国，给我做个日常翻看的汇率看板。现在100美元、100日元、100欧元、100英镑各能折多少人民币？看看最近一个月哪种涨得最多，比较时以区间第一天为基准，点日期能看当天的实际汇率，附每日明细。按官方参考价更新就好。'
     const [view]=planningBindings(raw).views

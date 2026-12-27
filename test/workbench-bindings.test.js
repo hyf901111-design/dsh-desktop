@@ -619,6 +619,36 @@ it('uses one disclosed ECB reference series for dated conversions, rank and the 
  }
 })
 
+it('distinguishes the first fixing this month from a rolling month for daily ECB amounts',()=>{
+ const raw='做一个差旅汇率工作台，欧洲央行参考汇率每个公布日更新。看本月以来 1000 新加坡元、1000 马来西亚令吉和 100 欧元分别需要多少人民币，按较月初的涨幅从高到低排列。点日期查看每日明细。'
+ const tools=[{name:'research_workbench_create'},{name:'research_workbench_source_catalog'}]
+ const amounts=[{currency:'SGD',amount:1000},{currency:'MYR',amount:1000},{currency:'EUR',amount:100}]
+ for(const name of ['马来西亚林吉特','马来西亚令吉','林吉特','令吉','MYR']){
+  const q=raw.replace('马来西亚令吉',name)
+  const {views}=planningBindings(q)
+  expect(views.map(v=>v.id),q).toEqual(['ecb-cny-comparison'])
+  expect(views[0].publicData).toMatchObject({window:'mtd',amounts})
+  expect(initialReferenceContext({},tools,q,views)?.system).toContain('本月首个公布日')
+  const profile=validatePublicDataPanel(views[0].publicData,'chart')
+  expect(profile).toMatchObject({window:'mtd',amounts,intervalMinutes:1440})
+  expect(profile.requests.map(r=>JSON.parse(r.parameters_json).currency)).toEqual(['SGD','MYR','CNY'])
+  expect(panelComposition(views[0],q)?.tabs).toEqual(['rank','trace','fixings'])
+ }
+ for(const span of ['从月初到现在','本月迄今','这个月以来','从本月初至今','本月以来']){
+  const q=raw.replace('本月以来',span).replace('按较月初的涨幅从高到低排列','对比相对期初的涨跌幅')
+  const {views}=planningBindings(q)
+  expect(views[0]?.publicData,q).toMatchObject({window:'mtd',amounts})
+  expect(panelComposition(views[0],q)?.tabs).toEqual(['trace','rank','fixings'])
+ }
+ const rolling=raw.replace('本月以来','最近一个月').replace('较月初','较期初')
+ expect(planningBindings(rolling).views[0]?.publicData).toMatchObject({window:'1m',amounts})
+ for(const q of [raw.replace('本月以来','最近一个月'),raw.replace('本月以来','上月以来'),raw+'改用上个月的汇率。',
+  raw.replace('本月以来','最近七个公布日'),raw.replace('本月以来','从去年十二月初到现在'),raw+'不按月初比较。',
+  rolling+'改为本月以来',raw.replace('本月以来','本月15日以来'),raw.replace('本月以来','本周以来'),raw.replace('参考汇率','现汇卖出价')]){
+  expect(planningBindings(q).views.filter(v=>v.id.startsWith('ecb-cny-')),q).toEqual([])
+ }
+})
+
 it('keeps the amount, currency and natural-day period of ECB conversions explicit',()=>{
   const prompt='做个看板用欧洲央行日参考汇率跟踪 100 日元、50 英镑和 120 欧元折合多少人民币，最近两周涨跌了多少？'
   const menu=workbenchBindings(prompt)

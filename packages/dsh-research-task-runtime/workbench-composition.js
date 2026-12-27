@@ -502,8 +502,11 @@ function compositionPlan(panel,request,neighbors){
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
-    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
-  return {rows:['trace'],first:'composed',tabs:['trace','rank','fixings']}
+    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1)){
+  const ranked=/(?:按|依照)[^，。；;]{0,14}(?:涨幅|涨跌幅|涨得最多)[^，。；;]{0,8}(?:排序|从高到低|降序)/u.test(request)&&
+    !/从低到高|升序|先看(?:曲线|走势)|不(?:要|用|按|需要).{0,6}(?:按|排序|涨幅)/u.test(request)
+  return {rows:['trace'],first:'composed',tabs:ranked?['rank','trace','fixings']:['trace','rank','fixings']}
+ }
  if(temporal&&profile==='ecb-cny-comparison'&&quotePosition(request)&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}

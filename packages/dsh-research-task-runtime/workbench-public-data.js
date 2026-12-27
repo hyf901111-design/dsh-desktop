@@ -54,7 +54,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   const amounts=value.amounts===undefined?undefined:validatedEcbAmounts(value.amounts)
   if(profile.ecbView==='conversion'&&!amounts)throw Error('请保留原文中的换算币种和金额。')
   const currencies=amounts?ecbInputs(amounts):['USD','CNY']
-  if (profile.ecbView && observations===undefined && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
+  if (profile.ecbView && observations===undefined && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m、mtd')
   const intervalMinutes = value.intervalMinutes ?? (profile.archive ? 0 : ecb || profile.journal ? 1440 : 1)
   if (profile.journal && intervalMinutes > 0 && intervalMinutes < 60) throw Error('期刊元数据缓存一小时，请使用每日更新或至少间隔 60 分钟。')
   if (profile.archive && intervalMinutes!==0) throw Error('固定历史区间不自动刷新。滚动跟踪请另选可更新的来源，不要覆盖复盘快照。')
@@ -446,7 +446,7 @@ async function renderSourcePanel(panel, client, signal, now) {
       kind: 'ecb-cross-rate', count: JSON.parse(requests[0].args.parameters_json).limit, digits: 4,
       columnNames: ['日期', 'USD/CNY', 'EUR/USD', 'EUR/CNY'], seriesNames: ['USD/CNY'], unit: '人民币元/美元'
     } }
-    const data = materializeEcbCrossRate(mapping, Object.fromEntries(bindingRequests.map((r, i) => [r.key, responses[i]])))
+    const data = materializeEcbCrossRate(mapping, Object.fromEntries(bindingRequests.map((r, i) => [r.key, responses[i]])), now)
     const output = acceptArtifactOutput(JSON.stringify(data))
     if (!output) throw Error('欧洲央行参考汇率未通过组件校验')
     return { data, output, recipe: { requests: bindingRequests, mapping, intervalMinutes: publicData.intervalMinutes } }
