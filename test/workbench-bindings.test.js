@@ -348,6 +348,20 @@ it('plans requested weather measurements and applies a joint next-hour condition
  expect(chosen?.publicData.intervalMinutes).toBe(0)
 })
 
+it('honors an explicit one-off in tracking descriptions without silently adding background polling',()=>{
+ const single=raw=>workbenchBindings(raw)[0]?.publicData?.intervalMinutes
+ const map='跟踪 USGS 最近24小时全球4.5级及以上地震，做个地图看板。'
+ const forecast='跟踪 MET Norway 呼和浩特 (40.8426,111.7492) 和乌鲁木齐(43.8256,87.6168)未来8小时温度，北京时间。'
+ for(const base of [map,forecast]){
+  for(const stop of ['只查这一次。','只看这一次。','查一次就行。','固定快照。','本次快照。','只要一个快照。','把这张板做成固定快照。','只做一次性查询。','仅这次取数。','仅本次查询。'])
+   expect(single(base+stop),base+stop).toBe(0)
+  for(const conflict of ['每30分钟更新，固定快照。','只查这一次，每15分钟更新。','仅当我打开时才刷新。','每次打开只查一次。','每次打开看板时才刷新。','打开时更新。'])
+   expect(single(base+conflict),base+conflict).toBeUndefined()
+  for(const [cue,interval] of [['每15分钟查一次就行。',base===map?15:undefined],['每天只查一次。',1440],['每小时查一次。',60],['每2小时查一次就行。',120],['每两小时仅查一次。',120]])
+   expect(single(base+cue),base+cue).toBe(interval)
+ }
+})
+
 it('extracts named measurement requests without substituting the time window for refresh cadence',()=>{
  const single=text=>workbenchBindings(text)[0]?.publicData
  const repos='只用 GitHub 比较 vuejs/core、vitejs/vite 的 Star 和最近一次推送时间，每两小时看一下'

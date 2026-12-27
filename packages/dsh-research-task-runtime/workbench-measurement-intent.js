@@ -22,13 +22,18 @@ function intervalAmount(a) {
 }
 
 export function measurementInterval(text){
- const normal=text.replace(/每隔?\s*一刻钟/gu,'每15分钟')
+ // There is no "on open" timer. Leave this to the full planner
+ // instead of prescribing periodic background refresh.
+ const instruction=text.replace(/[“「][^”」]*[”」]/gu,'')
+ if(/(?:(?:仅|只)(?:当|在)?(?:我|用户)?(?:每次|再次|重新)?打开|每次打开|打开(?:这个|这张)?(?:看板|工作台|页面|卡片)?(?:时|的时候))[^,，。;；\n]{0,9}(?:刷新|更新|查(?:询|一次)|取数)/u.test(instruction))return null
+ const normal=instruction.replace(/每隔?\s*一刻钟/gu,'每15分钟')
   .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
    (_,sep,n,unit)=>sep+'每'+intervalAmount(n)+unit)
   .replace(/(?:每隔?|间隔)\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|分|日|天|秒)/gu,(_,n,unit)=>
    '每'+intervalAmount(n)+({分:'分钟',日:'天'}[unit]||unit))
+  .replace(/(每天|每日|每小时|每\d+(?:分钟|小时|天)|一天)(?:只|仅)(?:查[询看]?|看|获取|取)一次/gu,(_,period)=>(period==='一天'?'每天':period)+'刷新')
   .replace(/每日/gu,'每天').replace(/每个小时/gu,'每小时')
   .replace(/(?<!近|过去|最近|未来|前|后|[.0-9])(\d+)\s*(分钟|小时|秒|天)\s*(?=看一次|查一次|一次|一遍)/gu,'$1$2刷新')
   .replace(/(每\s*\d*\s*(?:分钟|小时|天)|\d+\s*分钟)\s*(?:自动)?(?:定时)?(?:查(?:看|询)?|看看?|去看|抓取|检查|拉取|获取|监控|监测|同步|巡检)(?:一次|一遍|一眼|一下)?/gu,'$1刷新')
@@ -40,9 +45,9 @@ export function measurementInterval(text){
  if(/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十几]+)?\s*(?:分钟|分|小时|天|秒|星期|周|个月|月)(?:自动|定期)?\s*(?:刷新|更新|检查|抓取)/u.test(normal)&&setting===undefined||
     /每\s*\d+\s*(?:分钟|小时|天|周|秒)/u.test(normal)&&setting===undefined||
     /毫秒|秒级|每秒|\d+\s*秒|每(?:隔|个)?\s*\d+(?:\.\d+)?\s*(?:小时|分钟|天|分)\s*(?:到|至|~|-)|每(?:个)?(?:星期|周|月)|每隔?\s*(?:几|[一二两三四五六七八九十百]+)\s*(?:个?小时|分|秒|日|天)|固定在|每天\s*(?:早上|凌晨|晚上|\d)/u.test(normal))return null
- const scope=panelTimeScope(text,'最新数据')
+ const scope=panelTimeScope(instruction,'最新数据')
  if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(normal))return null
- if(scope==='fixed'||/只[取查]一次|仅此一次|单次查询|手动刷新/u.test(normal))return setting>0?null:0
+ if(scope==='fixed'||/单次查询|手动刷新/u.test(normal))return setting>0?null:0
  if(setting!==undefined)return setting
  if(/(?:不要|不用|禁止|无需).{0,4}(?:更新|刷新)|定点|每\s*隔/u.test(normal))return null
  // A single comparison is useful as of now. Keep an on-demand refresh
