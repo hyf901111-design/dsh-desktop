@@ -67,14 +67,24 @@ async function calendarToolRequest(sessionId, nodeId, action) {
   return { events:calendars.get(nodeId), notices:[], shared:{canEdit:false,connected:true} }
 }
 
-function Component({ spec, index }) {
-  const node = react.useMemo(() => ({ id:'card-' + index, containerSpec:spec, readOnly:true }), [spec,index])
+function Component({ initial, slot }) {
+  // The original controls expect a spec sink for view choices (period,
+  // indicator, report, etc.). Keep those on this projection's card so
+  // scrolling past it and back works without writing to the source board.
+  const { index } = slot
+  const [spec,setSpec] = react.useState(slot.preview ?? initial)
+  const preview = (_, next) => {
+    slot.preview = next
+    setSpec(next)
+    return true
+  }
+  const node = react.useMemo(() => ({ id:'card-' + index, containerSpec:spec, readOnly:spec.type === 'calendar-tool' }), [spec,index])
   const provider = react.useMemo(() => ({ request: request => window.theater.request(index,request) }), [index])
   switch (spec.type) {
     case 'chart': return <ResearchContainerChart spec={spec}/>
     case 'table': return <ResearchInteractiveTable spec={spec}/>
-    case 'financial-widget': return <FinancialWidget node={node} visible surface="conversation" hostReadOnly dataProvider={provider}/>
-    case 'research-study': return <HomeWorkbenchStudy node={node} readOnly surface="conversation"/>
+    case 'financial-widget': return <FinancialWidget node={node} visible surface="conversation" onSpecChange={preview} dataProvider={provider}/>
+    case 'research-study': return <HomeWorkbenchStudy node={node} surface="conversation" onSpecChange={preview}/>
     case 'kpi': return <div className="metrics">{spec.items.map((item,i) =>
       <div key={i}><span>{item.label}</span><strong>{item.value}</strong>
         {item.change != null && <small>{item.change}</small>}</div>)}</div>
@@ -113,6 +123,37 @@ function noto() {
     return new Blob([bytes], {type:'font/woff2'})
   })
 }
+// A projected select owns wheel input only while its card is active. No
+// component text, identifiers or selected values cross the sandbox here.
+const nativePicker = createTheaterPicker()
+let activeFrame, pickerFrame
+let hoveredFrame, pointing = false
+document.addEventListener('pointermove', event => {
+  const target = event.composedPath()[0]
+  if (target instanceof HTMLIFrameElement) {
+    hoveredFrame = target
+    return
+  }
+  hoveredFrame = undefined
+  pointing = target instanceof Element && !target.closest(':disabled') &&
+    (!!target.closest('button,select,summary,[role=button],[role=tab]') || getComputedStyle(target).cursor === 'pointer')
+}, true)
+document.addEventListener('pointerleave', () => { pointing = false })
+function dismissPicker() {
+  nativePicker.close()
+  pickerFrame?.contentWindow?.[0]?.postMessage({type:'theater-picker',dismiss:true}, '*')
+  pickerFrame = activeFrame = undefined
+}
+document.addEventListener('pointerdown', event => {
+  if (event.target !== activeFrame && event.target !== nativePicker.host) dismissPicker()
+}, true)
+document.addEventListener('mousedown', event => {
+  const select = event.target
+  if (!(select instanceof HTMLSelectElement) || select.multiple || select.size > 1) return
+  event.preventDefault()
+  select.focus({preventScroll:true})
+  nativePicker.open(select)
+}, true)
 function htmlCard(slot, card, signal) {
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts')
@@ -121,14 +162,42 @@ function htmlCard(slot, card, signal) {
   frame.style.height = slot.height + 'px'
   const loaded = new Promise(done => frame.addEventListener('load', done, {once:true,signal}))
   const send = data => frame.contentWindow?.postMessage(data,'*')
+  let interacted = false
   const forward = event => {
     const box = frame.getBoundingClientRect()
+    if (event.type === 'click') {
+      activeFrame = frame
+      interacted = true
+    }
     frame.contentWindow?.[0]?.postMessage({type:'theater-pointer', click:event.type === 'click',
+      top:-box.top, bottom:innerHeight-box.top,
       x:(event.clientX-box.left)/box.width, y:(event.clientY-box.top)/box.height}, '*')
   }
   frame.addEventListener('pointermove', forward, { signal })
   frame.addEventListener('click', forward, { signal })
+  frame.addEventListener('pointerleave', () => {
+    if (hoveredFrame === frame) {
+      hoveredFrame = undefined
+      pointing = false
+    }
+    frame.contentWindow?.[0]?.postMessage({type:'theater-pointer', leave:true}, '*')
+  }, { signal })
+  signal.addEventListener('abort', () => {
+    if (activeFrame === frame) dismissPicker()
+    if (hoveredFrame === frame) {
+      hoveredFrame = undefined
+      pointing = false
+    }
+  }, { once:true })
   window.addEventListener('message', event => {
+    if (hoveredFrame === frame && event.source === frame.contentWindow?.[0] && event.data?.type === 'theater-hover') {
+      pointing = event.data.pointing === true
+      return
+    }
+    if (activeFrame === frame && event.source === frame.contentWindow?.[0] && event.data?.type === 'theater-picker') {
+      pickerFrame = event.data.open === true ? frame : undefined
+      return
+    }
     if (event.source !== frame.contentWindow) return
     const data = event.data
     switch (data?.type) {
@@ -140,6 +209,20 @@ function htmlCard(slot, card, signal) {
       case 'sherlock-interaction-ready':
         send({type:'sherlock-interaction-state',state:card.state,readOnly:false})
         break
+      case 'sherlock-workbench-ready':
+        if (!interacted && slot.view && slot.view.revision === data.revision) send(slot.view)
+        break
+      case 'sherlock-workbench-view': {
+        // The wrapper validates view messages. Reuse the board's restoration
+        // protocol after a distant card is recycled, without retaining its
+        // data cells or recording changes in the original session.
+        if (!interacted) break
+        const { values, controls, scroll } = data.state
+        const charts = values.filter(([key]) => key.startsWith('chart-view:') || key.startsWith('chart-view-key:'))
+        slot.view = {type:'sherlock-workbench-restore',revision:data.revision,animate:false,
+          state:{values:charts,controls,scroll}}
+        break
+      }
       case 'sherlock-component-send':
         if (data.message?.op === 'join')
           send({type:'sherlock-component-context', shared:false,online:true,readOnly:false,userId:'local'})
@@ -175,7 +258,7 @@ function mount(slot) {
     }
     const view = createRoot(slot.body)
     life.signal.addEventListener('abort', () => view.unmount(), {once:true})
-    view.render(<Guard><Component spec={card.spec} index={slot.index}/></Guard>)
+    view.render(<Guard><Component initial={card.spec} slot={slot}/></Guard>)
     await tick()
   }).catch(() => {
     if (!life.signal.aborted) slot.body.textContent = '组件暂时无法显示'
@@ -200,14 +283,21 @@ function paint() {
       slot.body.replaceChildren()
     }
   })
-  return {index, top:scrollY/total, fraction:height/total}
+  return {index, top:scrollY/total, fraction:height/total, pointing, menuOpen:!!(pickerFrame || nativePicker.host)}
 }
 
 async function position(move) {
-  if (move?.index != null) {
+  if (move?.dismiss) {
+    dismissPicker()
+  } else if (move?.index != null) {
+    dismissPicker()
     selected = move.index
     const el = cards[move.index].el
     scrollBy(0,el.getBoundingClientRect().top - 12)
+  } else if (move?.delta && nativePicker.host) {
+    nativePicker.scroll(move.delta*innerHeight)
+  } else if (move?.delta && pickerFrame) {
+    pickerFrame.contentWindow?.[0]?.postMessage({type:'theater-picker',delta:move.delta*innerHeight}, '*')
   } else if (move?.delta) {
     selected = undefined
     scrollBy(0, move.delta * innerHeight)

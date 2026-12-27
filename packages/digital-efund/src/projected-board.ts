@@ -82,20 +82,40 @@ export function projectedBoard(
     const step = event.deltaMode === 2 ? 1 : (event.deltaMode ? 30 : 1) / Math.max(300, height)
     scroll(event.deltaY * step)
   }, {signal, capture:true, passive:false})
-  function point(event: MouseEvent) {
-    const rect = reader.querySelector('img')?.getBoundingClientRect()
-    if (!rect || !rect.width || !rect.height) return
-    const w = Math.min(rect.width, rect.height * 16/9), h = w * 9/16
-    const x = (event.clientX - rect.left - (rect.width-w)/2) / w
-    const y = (event.clientY - rect.top - (rect.height-h)/2) / h
-    if (x >= 0 && y >= 0 && x <= 1 && y <= 1) send({type:event.type === 'click' ? 'click' : 'move', x, y})
+  let hovering = false
+  function leave() {
+    if (hovering) send({type:'leave'})
+    hovering = false
   }
-  reader.addEventListener('click', point, {signal})
-  reader.addEventListener('pointermove', point, {signal})
+  function point(event: MouseEvent, left: number, top: number, width: number, height: number) {
+    // Both previews use object-fit: contain, including the letterbox bars.
+    const w = Math.min(width, height * 16/9), h = w * 9/16
+    const x = (left - (width-w)/2) / w, y = (top - (height-h)/2) / h
+    if (!w || !h || x < 0 || y < 0 || x > 1 || y > 1) return leave()
+    hovering = true
+    send({type:event.type === 'click' ? 'click' : 'move', x, y})
+  }
+  function onReader(event: MouseEvent) {
+    const rect = reader.querySelector('img')?.getBoundingClientRect()
+    if (rect) point(event,event.clientX-rect.left,event.clientY-rect.top,rect.width,rect.height)
+  }
+  // A hover repaint can replace the image between press and release.
+  reader.addEventListener('pointerdown', e => reader.setPointerCapture(e.pointerId), {signal})
+  reader.addEventListener('click', onReader, {signal})
+  reader.addEventListener('pointermove', onReader, {signal})
+  reader.addEventListener('pointerleave', leave, {signal})
   schedule()
   return {
     jump: (index:number) => send({type:'jump',index}),
+    dismiss: () => send({type:'dismiss'}),
     scroll,
+    leave,
+    monitor(event: MouseEvent) {
+      // offsetX/Y are local to the glass, already inverse-transformed by
+      // Chromium. A screen-aligned bounding box would miss the upper rows.
+      const target = event.target as HTMLElement
+      point(event,event.offsetX,event.offsetY,target.clientWidth,target.clientHeight)
+    },
     close() {
       events.abort()
       window.clearTimeout(timer)

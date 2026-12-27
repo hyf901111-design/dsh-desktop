@@ -77,6 +77,7 @@ export function mountProjectionDesk(
     () => turning || !loading.hidden)
 
   function full(visible: boolean) {
+    if (book?.board?.menuOpen) board?.dismiss()
     reading.hidden = !visible
     root.toggleAttribute('data-reading', visible)
     reading.removeAttribute('data-zoom')
@@ -88,6 +89,7 @@ export function mountProjectionDesk(
     narrator.refresh()
     deck.hidden = !book
     root.toggleAttribute('data-research-board', !!book?.board)
+    root.toggleAttribute('data-board-pointing', !!book?.board?.pointing)
     if (!book) return
     const live = !!book.board
     back.setAttribute('aria-label', live ? '上一组件' : '上一页')
@@ -174,7 +176,8 @@ export function mountProjectionDesk(
       target.index = position.index
       if (!pendingJump) desired = position.index
       if (image) present(image, page)
-      else if (prev?.top !== position.top || prev.fraction !== position.fraction || prev.index !== position.index) refresh()
+      else if (prev?.top !== position.top || prev.fraction !== position.fraction || prev.index !== position.index ||
+          prev.pointing !== position.pointing) refresh()
     }, err => {
       if (book !== target) return
       end()
@@ -310,6 +313,10 @@ export function mountProjectionDesk(
       return true
     }
     if ((event.target as HTMLElement)?.closest('input, textarea, [contenteditable]')) return false
+    if (board && book.board?.menuOpen && event.key === 'Escape') {
+      board.dismiss()
+      return true
+    }
     if (board && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(event.key)) {
       const distance = event.key.startsWith('Page') ? .88 : .14
       board.scroll(event.key.endsWith('Up') ? -distance : distance)
@@ -394,6 +401,7 @@ export function mountProjectionDesk(
     picker,
     narrator,
     get current() { return book },
+    get board() { return board },
     end,
     key,
     track,

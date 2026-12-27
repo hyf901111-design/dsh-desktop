@@ -120,7 +120,7 @@ export function mountTheaterHost(
       }
       case 'board': {
         const view = books.get(command.book)
-        if (!view?.board || !['watch','jump','move','click','scroll'].includes(command.gesture?.type)) throw changed()
+        if (!view?.board || !['watch','jump','move','click','scroll','leave','dismiss'].includes(command.gesture?.type)) throw changed()
         const frame = await view.board.update(command.gesture)
         if (!live() || view !== books.get(command.book)) throw changed()
         return { kind:'board', ...frame }

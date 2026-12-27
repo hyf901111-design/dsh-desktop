@@ -5,11 +5,11 @@ export type ProjectionSource = 'sessions' | 'knowledge' | 'received' | 'cloud'
 export type ProjectionItem = { key: string; title: string; group: string; detail?: string; updatedAt: number }
 // Coordinates and scrolling are in units of the visible film, never desktop pixels.
 export type BoardGesture =
-  | { type: 'watch' }
+  | { type: 'watch' | 'leave' | 'dismiss' }
   | { type: 'jump'; index: number }
   | { type: 'scroll'; delta: number }
   | { type: 'move' | 'click'; x: number; y: number }
-export type BoardPosition = { index: number; top: number; fraction: number }
+export type BoardPosition = { index: number; top: number; fraction: number; pointing?: boolean; menuOpen?: boolean }
 export type ReadingState = 'idle' | 'loading' | 'playing' | 'paused' | 'finished'
 export type ReadingUpdate = { book: string; index: number; run: number; state: ReadingState; error?: string }
 export type ReadingAction = {
