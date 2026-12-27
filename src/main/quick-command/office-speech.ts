@@ -22,9 +22,10 @@ export function addressedAssignment(input: string) {
     // A doubled or misplaced counter on a named delta must not be
     // reinterpreted by the planner after the paired parser declines it.
     /[这那](?:一|1)?[行列]的?\p{Script=Han}{2,24}?[加减]个[零一二三四五六七八九十两百千\d]{1,9}/u.test(words) ||
-    // A row-first request may pause instead of saying 的. This looser
-    // boundary is a veto only. It never authorizes a change.
-    /[这那](?:一|1)?[行列],?[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到|换成)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u.test(words) ||
+    // Keep an unresolved spoken cell out of the write planner, even
+    // when 的 is missing or a count is disputed. This broader form can
+    // veto an edit only. It never authorizes a change.
+    /[这那](?:(?:一|1)?[行列]|[零一二两三四五六七八九十几多0-9]{0,3}(?:[项份]|条记录)),?[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到|换成)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u.test(words) ||
     /^\p{Script=Han}{2,24}的\p{Script=Han}{2,24}(?:[+−-]|加上?|减去?)[零一二三四五六七八九十两百千\d]{1,9}个?[。!]?$/u.test(words)
 }
 // Only a complete, singular assignment can qualify an introductory

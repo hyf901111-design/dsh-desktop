@@ -360,7 +360,7 @@ export async function resolveTableRequest(
       if (frame?.axis && !frame.axis.endsWith('块') &&
           !(column ? /[列栏]$/u : /行$/u).test(frame.axis)) throw Error(missing)
       const scoped = request.groupAxis === 'measure' && (!!frame || /^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
-      const recordCue = !request.groupAxis && request.locationCue && /(?:条(?:记录)?|项|[这那]边)$/u.test(request.locator)
+      const recordCue = !request.groupAxis && request.locationCue && /(?:条(?:记录)?|[项份]|[这那]边)$/u.test(request.locator)
       const fieldColumn = column && request.groupAxis==='measure' && request.locator.endsWith('栏')
       if (!scoped && !recordCue && !fieldColumn && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.
@@ -434,6 +434,15 @@ export async function resolveTableRequest(
           // A literal name can span BOTH seams, e.g. a prefix plus
           // the record and a row marker. Check the complete utterance.
           const heard = lead + address + ending + request.locationCue.verb
+          if (recordCue && /[项份]$/u.test(request.locator)) {
+            // A neutral counter gives no physical axis. A matching or
+            // longer literal on the other axis cannot be ruled out by it.
+            if (allHeaders.includes(record) || rows.some(r => r.key === measure) ||
+                ambiguous(record,allHeaders) || ambiguous(measure,rows.map(r=>r.key)) ||
+                allHeaders.some(h => h.length > record.length && h.includes(record) && heard.includes(h)) ||
+                rows.some(r => r.key.length > measure.length && r.key.includes(measure) && heard.includes(r.key)))
+              throw Error(missing)
+          }
           if (rows.some(r => r.key.length > record.length && r.key.includes(record) && heard.includes(r.key)) ||
               allHeaders.some(h => h.length > measure.length && h.includes(measure) && heard.includes(h)) ||
               (ending && [ending.slice(1),measure+ending,measure+ending.slice(1)].some(h=>allHeaders.includes(h))))

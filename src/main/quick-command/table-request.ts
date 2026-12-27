@@ -686,7 +686,7 @@ function directedCell(words: string): TableRequest | undefined {
   const command = /^(\p{Script=Han}{4,44}?)(改成|改到|改为|换成|设成|设为|调到|调整为|设置为|增加|加上?|减少|减[去掉]?)([零一二三四五六七八九十两百千\d]{1,9})([吧呀啊哈哦呗嘛]?)[!。]?$/u.exec(body.slice(Number(imperative)))
   if (!command) return
   const [, address, verb, value, particle] = command
-  const mark = /[这那](?:一|1)?(?:行|列|项|条(?:记录)?)/u.exec(address!)
+  const mark = /[这那](?:一|1)?(?:行|列|项|份|条(?:记录)?)/u.exec(address!)
   const unsafe = /[看查说想我你他她让把将哪谁吗呢没别勿不改加减给和或与各第再算]|(?<!阅)读|调(?![入拨出])|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u
   const target = mark ? address!.replace(mark[0], '的').replace('的的', '的') : address!
   const parts = target.split('的')
@@ -699,7 +699,12 @@ function directedCell(words: string): TableRequest | undefined {
   // reciprocal pronunciation checks and exact names containing 的).
   if (!imperative && (op === 'set' || !mark && verb!.length === 1)) return
   const extended = context || opening || speed || /帮忙|劳驾|请帮我/u.test(lead) || !imperative || /[呗嘛]/u.test(particle!)
-  if (!extended && !mark?.[0].includes('条') && !(op !== 'set' && (mark || parts.length === 1))) return
+  // “这份余量” and “那一项领用量” can omit 的. Only an explicit
+  // single-cell imperative may supply the link. Keep the whole marker
+  // and introduction in both readings for the live name check.
+  const item = mark && /[份项]$/u.test(mark[0]) && imperative && op === 'set'
+  if (mark?.[0].endsWith('份') && (!item || /文件|文档|表单|报表|资料|材料|记录|合同|附件|副本|全部|一起|所有|其余|[两多每]/u.test(target))) return
+  if (!extended && !item && !mark?.[0].includes('条') && !(op !== 'set' && (mark || parts.length === 1))) return
   if (mark && (mark.index < 2 || parts.length !== 2 || parts[0]!.length !== mark.index)) return
   const changes = [{target, op, amount, ...(verb === '增加' && { possibleSuffix: '增' as const })}] satisfies Change[]
   if (mark) {

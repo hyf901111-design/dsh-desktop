@@ -5109,6 +5109,46 @@ it.each([false,true])('keeps the edit preface and spoken record classifier throu
   await expect(double.say(marker)).rejects.toThrow()
 })
 
+it.each([false,true])('binds a spoken item or copy to just one live scalar and keeps the whole phrase, rotated %s',async rotated=>{
+  const rows=[['仓库','领用量','余量'],['石门',66,19],['西园',21,14]]
+  const f=spokenMatrix(rows,rotated)
+  const item='麻烦帮我把石门那一项领用量改成51吧。'
+  const copy='请把西园这份余量调到37。'
+  await f.say(item,item.replace('51','五十一').replace('。',''))
+  await f.say(copy,copy.replace('37','三十七'))
+  await f.say('将石门那一份的余量设为45。')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(51)
+  expect(f.cells('C3')[0]?.[0]?.value).toBe(37)
+  expect(f.cells(rotated?'B3':'C2')[0]?.[0]?.value).toBe(45)
+  const before=f.snapshot()
+  for(const local of [item.replace('石门','西园'),item.replace('领用量','余量'),item.replace('51','151'),
+    item.replace('那一项','这一项'),item.replace('那一项','那一份'),item+'先别动',item.replace('吧。','吗？')]){
+    await f.say(item,local).catch(()=>{})
+    expect(f.snapshot(),local).toEqual(before)
+  }
+  for(const text of ['不要'+copy,'我听说'+copy,copy+'取消',copy.replace('这份','这两份'),copy.replace('西园','全部')]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [alias,request] of [['石门那一项',item],['帮我把石门',item],['西园这份',copy],
+    ['西园',copy],['西元',copy],['把西园这份',copy]] as const){
+    const other=spokenMatrix([...rows,[alias,31,18]],rotated),old=other.snapshot()
+    await expect(other.say(request),alias).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  for(const alias of ['份余量','这份余量','西园这份余量','西园这份','西园','西元']){
+    const other=spokenMatrix(rows.map((r,i)=>[...r,i?32:alias]),rotated),old=other.snapshot()
+    await expect(other.say(copy),alias).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const text of ['看看'+copy,copy.replace('。','？'),copy.replace('调到','给我查一下')]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [prompt] of f.model.mock.calls)expect(prompt).toContain('"readOnly":true,"available":[]')
+})
+
 it.each([false,true])('checks conversational record markers against complete live names before writing, rotated %s',async rotated=>{
   const table=[['门店','销量','预订量'],['新街',16,9],['东城',22,18]]
   const f=spokenMatrix(table,rotated)
