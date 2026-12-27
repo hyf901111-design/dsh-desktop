@@ -218,8 +218,8 @@ describe('account-bound assistant sync', () => {
     for (const store of [first, second]) store.saveDirectory({self: {id:'portrait',name:'portrait'},
       organization: null, contacts: [], rooms: []})
     const cloud = new MessagingCloud((path, init, signal) => request(path, 'portrait', { ...init, signal }))
-    const sync = (store, appearance) => syncAccountAssistants({
-      owner: 'portrait', store, cloud, appearance, signal: new AbortController().signal, current() {}, changed() {}
+    const sync = (store, appearance, outfitCount = 10) => syncAccountAssistants({
+      owner: 'portrait', store, cloud, appearance, outfitCount, signal: new AbortController().signal, current() {}, changed() {}
     })
     const appearance = { v: 1, gender: 1, hair: 7, hairColor: 4, skin: 3, face: 1, eyes: 2, brows: 0,
       smile: 1, glasses: 2, build: 4, height: 1, outfit: 2, jacket: 5, trousers: 3,
@@ -252,6 +252,13 @@ describe('account-bound assistant sync', () => {
         await json(put(path, (await read()).revision, { ...profile, appearance: invalid }, 'portrait'), 400)
       expect((await read()).value.appearance).toEqual(updated)
       const signal = new AbortController().signal
+      const pending = { ...updated, outfit: 6 }
+      first.saveAthenaProfile({ ...profile, appearance: pending, persona: '仅同步设定' })
+      await sync(first, true, 6)
+      expect(first.athenaProfile().appearance).toEqual(pending)
+      expect((await read()).value).toMatchObject({ persona: '仅同步设定', appearance: updated })
+      await sync(first, true)
+      expect((await cloud.assistantSyncRead('profile', 'athena:personal', signal)).value.appearance).toEqual(pending)
       for (const [index, classic] of [2, 3, 2, 0].entries()) {
         const next = { ...updated, outfit: 6 + index }
         first.saveAthenaProfile({ ...profile, appearance: next })

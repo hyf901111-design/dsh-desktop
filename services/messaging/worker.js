@@ -650,6 +650,7 @@ export async function handleMessaging(request, env, ctx) {
         directory.rooms.forEach(classicRoom)
       }
       return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
+        ...(supportsOutfits(request) && { assistantOutfitCount: outfitCount }),
         ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
         ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     }

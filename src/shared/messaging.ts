@@ -63,6 +63,7 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantAppearance?: true
+  assistantOutfitCount?: number
   assistantVoice?: true
   assistantMemoryPages?: true
   assistantCloudSkills?: true

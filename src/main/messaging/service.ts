@@ -788,6 +788,7 @@ export class MessagingService {
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
       memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, voice: directory.assistantVoice,
+      outfitCount: directory.assistantOutfitCount,
       nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
