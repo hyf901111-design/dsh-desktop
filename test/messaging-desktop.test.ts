@@ -59,7 +59,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief' | 'twin'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'receivedAnnouncement' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief' | 'twin'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -113,13 +113,18 @@ describe('desktop messaging', () => {
     expect(first.directory).not.toHaveProperty('talks')
     expect(unreadChanged).toHaveBeenLastCalledWith(1)
     client.stop()
-    const reopened = setup(root, identity, transport, { unreadChanged })
+    const receivedAnnouncement = vi.fn()
+    const reopened = setup(root, identity, transport, { unreadChanged, receivedAnnouncement, foreground: () => false })
     await expect(reopened.request({ action: 'snapshot' })).resolves.toMatchObject({ talks, unread: 1 })
+    await reopened.request({ action: 'refresh' })
+    expect(receivedAnnouncement).not.toHaveBeenCalled()
     const read = (revision: number) => reopened.request({ action: 'read-talks', accountId, items: [{ id: 28, revision }] })
     const old = read(1)
     await vi.waitFor(() => expect(release).toBeDefined())
-    talks = [{ ...talks[0]!, kind: 'edit', revision: 2, startsAt: 1800000600 }]
+    talks = [{ ...talks[0]!, kind: 'edit', revision: 2, startsAt: 1800000600, updatedAt: Math.floor(Date.now() / 1000) }]
     await reopened.request({ action: 'refresh' })
+    await reopened.request({ action: 'refresh' })
+    expect(receivedAnnouncement).toHaveBeenCalledExactlyOnceWith(accountId, talks[0])
     release!()
     await expect(old).resolves.toMatchObject({ talks, unread: 1 })
     await expect(read(1)).resolves.toMatchObject({ talks, unread: 1 })

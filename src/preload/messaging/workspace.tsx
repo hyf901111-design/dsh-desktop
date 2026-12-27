@@ -2,6 +2,8 @@ import { isMessagingAssistant, messagingRoomAssistantPeople, MESSAGING_ATHENA } 
 import { athenaCharacter, DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createCommunityChat, type CommunityChat } from './community-chat'
+import { announcementsKey, unreadTalks, type TalkReceipt } from '../../shared/theater-talks'
+import { AnnouncementFeed, AnnouncementIcon, AnnouncementRow } from './announcements'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
@@ -57,11 +59,12 @@ const messagePageSize = 100
 const showInRecents = (item: MessagingConversation) => !isMessagingAssistant(item.id) || !!item.lastMessage
 const receptionKey = 'reception'
 const receptionBackKey = 'reception-back'
+type RecentRow = MessagingConversation | typeof receptionKey | typeof announcementsKey
 function groupRecents(snapshot: MessagingSnapshot) {
   const contactChats = new Map(snapshot.directory?.rooms.flatMap(room => room.contactAssistant
     ? [[messagingConversationId('group', room.id), room.contactAssistant] as const] : []))
   const reception: MessagingConversation[] = [], ordinary: MessagingConversation[] = []
-  const rows: (MessagingConversation | typeof receptionKey)[] = []
+  const rows: RecentRow[] = []
   let unread = 0
   for (const item of snapshot.conversations) {
     if (!showInRecents(item)) continue
@@ -75,7 +78,15 @@ function groupRecents(snapshot: MessagingSnapshot) {
       rows.push(item)
     }
   }
-  return { reception, ordinary, rows, unread, contactChats }
+  const latest = snapshot.talks?.[0]
+  if (latest) {
+    const index = rows.findIndex(row => {
+      const entry = row === receptionKey ? reception[0] : row
+      return entry && typeof entry !== 'string' && entry.updatedAt <= latest.updatedAt * 1000
+    })
+    rows.splice(index < 0 ? rows.length : index, 0, announcementsKey)
+  }
+  return { reception, ordinary, rows, unread, contactChats, announcements: unreadTalks(snapshot.talks) }
 }
 
 type QuickSessions = {
@@ -153,7 +164,9 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     recent = next
     listeners.forEach(listener => listener())
   }
-  const quickRow = (item: MessagingConversation | typeof receptionKey) => item === receptionKey
+  const quickRow = (item: RecentRow) => item === announcementsKey
+    ? { key: announcementsKey, sessionId: announcementsKey, title: '公告', unread: recent?.sections.announcements ?? 0 }
+    : item === receptionKey
     ? { key: receptionKey, sessionId: receptionKey, title: '智能体接待', unread: recent?.sections.unread ?? 0 }
     : { key: item.id, sessionId: item.id, title: item.title, unread: item.unread }
   const attachSidebar = () => {
@@ -192,7 +205,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
         },
         subscribe,
         async open(item) {
-          if (!recent?.snapshot.conversations.some(conversation => conversation.id === item.sessionId)) return
+          if (!recent || !(item.sessionId === announcementsKey ? recent.snapshot.talks?.length :
+            recent.snapshot.conversations.some(conversation => conversation.id === item.sessionId))) return
           show(false)
           if (host.current()?.surface === 'messaging') await recent.select(item.sessionId)
         }
@@ -243,6 +257,19 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     openCommunityChat: community.open,
     // Explore can use the existing account snapshot without opening a conversation.
     assistant: { request: bridge.request, getSnapshot: () => recent?.snapshot, subscribe },
+    announcements: {
+      getSnapshot: () => recent?.snapshot,
+      subscribe,
+      async read(accountId: string, items: TalkReceipt[]) {
+        await bridge.request({ action: 'read-talks', accountId, items })
+      },
+      open(accountId: string, talkId: number) {
+        if (recent?.snapshot.accountId !== accountId || !recent.snapshot.talks?.some(item => item.id === talkId)) return
+        show(true)
+        const detail: MessagingNotificationTarget = { conversationId: announcementsKey, accountId, talkId }
+        doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-open-conversation', { detail }))
+      }
+    },
     open() { show(true) },
     openConversation(_event: unknown, target: MessagingNotificationTarget) {
       show(true)
@@ -294,6 +321,7 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
   const searchOpen = contactQuery !== null
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
+  const [announcementTarget, setAnnouncementTarget] = useState<{ id?: number }>()
   const [thread, setThread] = useState(emptyThread(null))
   const recalls = useRecallDrafts(win, snapshot.accountId)
   const restoredDraft = useRef<MessagingDraft>()
@@ -523,10 +551,10 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
     const changed = () => { void refresh() }
     const showRecent = () => selectView('recent')
     const openConversation = (event: Event) => {
-      const { accountId, conversationId } = (event as CustomEvent<MessagingNotificationTarget>).detail
+      const { accountId, conversationId, talkId } = (event as CustomEvent<MessagingNotificationTarget>).detail
       if (!activeRef.current || (account.current && account.current !== accountId)) return
       selectView('recent')
-      void select(conversationId)
+      void select(conversationId, undefined, false, talkId)
     }
     const aiDraftReady = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
@@ -613,13 +641,27 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
     return () => doc.removeEventListener('pointerdown', onOutside, true)
   }, [doc, menu])
 
-  async function select(id: string, messageId?: string, openingDock = false) {
+  async function select(id: string, messageId?: string, openingDock = false, talkId?: number) {
     setSearchTarget(messageId ? { id: messageId, conversationId: id } : undefined)
     if (messageId) setSelectedMessages(undefined)
     const epoch = accountEpoch.current
     const alreadySelected = selected.current === id
     const reading = readingPositions.current.get(id)
     setMode('dialogue')
+    if (id === announcementsKey) {
+      // A system feed has no writable thread. Keep the previous draft, but
+      // never send the synthetic row id to message, draft or assistant APIs.
+      if (selected.current) void flush(selected.current).catch(() => {})
+      selected.current = null
+      historyRevision.current++
+      threadSerial.current++
+      publishThread(null)
+      setSelection(id); setMenu(undefined); setDialog(undefined); setSelectedMessages(undefined)
+      setLoadingThread(false); setLoadingEarlier(false); setExhausted(false)
+      applyThread(emptyThread(null))
+      setAnnouncementTarget({ id: Number.isSafeInteger(talkId) ? talkId : undefined })
+      return
+    }
     if (!alreadySelected) {
       if (selected.current) void flush(selected.current).catch(() => {})
       historyRevision.current++
@@ -1036,7 +1078,21 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
         bridge.request({ action: 'set-reaction', accountId, conversationId: id, messageId, emoji, active })
     }
   }, [accountId, bridge, current?.id])
-  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
+  const viewingAnnouncements = selection === announcementsKey && !!snapshot.talks?.length
+  useEffect(() => {
+    if (selection === announcementsKey && !snapshot.talks?.length) setSelection(null)
+  }, [selection, snapshot.talks])
+  async function readAnnouncements(items: TalkReceipt[]) {
+    if (!accountId || !activeRef.current) return
+    const epoch = accountEpoch.current
+    try {
+      await bridge.request({ action: 'read-talks', accountId, items })
+      if (epoch === accountEpoch.current) await refresh()
+    } catch {
+      if (epoch === accountEpoch.current) tell('公告已读状态未能同步')
+    }
+  }
+  const conversationTitle = viewingAnnouncements ? '公告' : current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
   const contactChat = current && contactChats.get(current.id)
   // Resolve the same contact-assistant room used by the IM contact shortcut.
   // A delayed reply from a previous click must not replace another visitor.
@@ -1315,6 +1371,7 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
   }
   return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {
+      if (key === announcementsKey) return createPortal(<AnnouncementRow talks={snapshot.talks ?? []} />, host, key)
       if (key === receptionKey) return createPortal(receptionContent, host, key)
       if (key === receptionBackKey) return createPortal(backContent, host, key)
       const item = quickConversations?.get(key)
@@ -1355,14 +1412,20 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
-        {sections.rows.map(item => item === receptionKey
+        {sections.rows.map(item => item === announcementsKey
+          ? <button key={item} type="button" className="im-session" aria-current={viewingAnnouncements ? 'true' : undefined}
+              aria-label={sections.announcements ? `公告，${sections.announcements} 条未读` : '公告'} title="公告"
+              onClick={() => void select(item)}>
+              <AnnouncementRow talks={snapshot.talks ?? []} />
+            </button>
+          : item === receptionKey
           ? <button key={receptionKey} type="button" className="im-session" ref={receptionEntry}
               aria-label={`智能体接待，${sections.reception.length} 个会话，${sections.unread} 条未读`}
               aria-current={participatingOwner ? 'true' : undefined} onClick={() => navigateReception(true)}>
               {receptionContent}
             </button>
           : sessionRow(item))}
-        {!recent.length && !sections.reception.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
+        {!sections.rows.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
         <div id={contactSearchId} className="im-contact-search" data-open={searchOpen} aria-hidden={!searchOpen}>
           <div>
@@ -1446,7 +1509,8 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
       <div className="im-conversation">
         {!visit && <header className="im-header workspace-app-topbar" ref={header}>
           <div className="workspace-app-title workspace-app-heading" title={conversationTitle}>
-            <MessagingIcon name={groupRoom || current?.kind === 'group' && !contactChat ? 'people' : 'chat'} /><span>{conversationTitle}</span>
+            {viewingAnnouncements ? <AnnouncementIcon /> :
+              <MessagingIcon name={groupRoom || current?.kind === 'group' && !contactChat ? 'people' : 'chat'} />}<span>{conversationTitle}</span>
           </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           {snapshot.recording && <button type="button" className="im-recording-stop"
@@ -1482,7 +1546,8 @@ function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searc
           {showDrop && <div className="im-drop-hint" aria-hidden="true">
             <MessagingIcon name="clip" />松开鼠标添加附件
           </div>}
-          {current && signedIn ? mode === 'dialogue' || contactChat ? <>
+          {viewingAnnouncements && signedIn ? active && <AnnouncementFeed key={accountId} talks={snapshot.talks!}
+            target={announcementTarget} onRead={readAnnouncements} /> : current && signedIn ? mode === 'dialogue' || contactChat ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group' && !contactChat} people={allPeople} directory={directory}
               searchTarget={searchTarget?.conversationId === current.id ? searchTarget : undefined}

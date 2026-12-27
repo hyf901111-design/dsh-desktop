@@ -217,7 +217,7 @@ export type MessagingThread = {
 }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
-export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export type MessagingNotificationTarget = { accountId: string; conversationId: string; talkId?: number }
 export type MessagingSearchCursor = { createdAt: number; id: string }
 export type MessagingSearchHit = {
   accountId: string

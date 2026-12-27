@@ -100,6 +100,7 @@ type Options = {
   changed(): void
   unreadChanged?(count: number): void
   received?(notice: MessagingIncomingNotice): void
+  receivedAnnouncement?(accountId: string, talk: TalkAnnouncement): void
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
@@ -252,6 +253,7 @@ function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
 }
 
 export class MessagingService {
+  private readonly startedAt = Math.floor(Date.now() / 1000)
   private session?: Session
   private timer?: NodeJS.Timeout
   private stopped = false
@@ -729,10 +731,21 @@ export class MessagingService {
     } while (revision !== session.directoryRevision)
     const { talks, ...directory } = response
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
-    const announcementsChanged = !!talks && !isDeepStrictEqual(talks, session.store.announcements())
+    const known = talks && session.store.announcements()
+    const announcementsChanged = !!talks && !isDeepStrictEqual(talks, known)
     if (announcementsChanged) {
       session.store.saveAnnouncements(talks)
       this.publishUnread(session)
+      // A batch received in the background needs at most one native banner.
+      // Don't replay old reservations on sign-in or on every directory poll.
+      if (this.options.receivedAnnouncement && !this.options.foreground()) {
+        const latest = talks.find(talk => talk.unread && talk.updatedAt >= this.startedAt &&
+          !known?.some(old => old.id === talk.id && old.revision >= talk.revision))
+        if (latest) {
+          try { this.options.receivedAnnouncement(session.accountId, latest) }
+          catch (error) { console.warn('[messaging] unable to show announcement', error) }
+        }
+      }
     }
     const previous = session.store.storedDirectory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)

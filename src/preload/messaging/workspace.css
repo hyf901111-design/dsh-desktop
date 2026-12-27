@@ -108,6 +108,63 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 #ework-messaging-session-switcher nav section > div:not([hidden]) { display: grid; gap: 4px; }
 .im-reception-icon { background: #7163c8; color: white; }
 .im-reception-icon .im-icon { width: 20px; height: 20px; }
+.im-avatar.im-announcement-icon {
+  background: linear-gradient(145deg, #359b9a, #226d82);
+  color: #fff;
+}
+.im-announcement-icon .im-icon { width: 19px; height: 19px; }
+.im-system-tag {
+  flex: none;
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--im-muted);
+  background: color-mix(in srgb, var(--im-muted) 15%, transparent);
+}
+.im-announcements {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  padding: 18px clamp(12px, 5%, 36px) 28px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.im-announcements article { width: min(100%, 460px); margin-inline: auto; }
+.im-announcements article + article { margin-top: 26px; }
+.im-announcements time {
+  display: block;
+  text-align: center;
+  color: var(--im-faint);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.im-talk { background: var(--im-bubble); padding: 17px 20px 14px; border-radius: 15px; overflow-wrap: anywhere; }
+.im-talk-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--im-muted);
+}
+.im-talk-source span:last-child { margin-left: auto; font-size: 12px; color: var(--im-accent); }
+.im-talk h3 { margin: 11px 0; font-size: 17px; font-weight: 600; line-height: 1.45; }
+.im-talk-time { font-size: 14px; font-variant-numeric: tabular-nums; }
+.im-talk-time span, .im-talk-org { color: var(--im-faint); font-size: 12px; white-space: normal; }
+.im-talk-speaker { color: var(--im-muted); font-size: 13px; margin-top: 5px; }
+.im-talk-org { border-top: 1px solid var(--im-line); padding-top: 10px; margin-top: 13px; }
+.im-announcements [data-cancelled=true] .im-talk-source span:last-child { color: var(--im-danger); }
+.im-announcements [data-cancelled=true] .im-talk-time { color: var(--im-muted); text-decoration: line-through; }
+@media (prefers-reduced-motion: no-preference) {
+  .im-announcements [data-target=true] .im-talk { animation: im-announcement-focus 1.45s ease-out; }
+}
+@keyframes im-announcement-focus {
+  from { box-shadow: 0 0 0 2px color-mix(in srgb, var(--im-accent) 65%, transparent); }
+  to { box-shadow: 0 0 0 2px transparent; }
+}
 .im-sidebar .im-reception-return { display: block; margin-bottom: 4px; }
 .im-sidebar .im-reception-return,
 #ework-messaging-session-switcher nav section > div > button[data-key="reception-back"] {

@@ -110,6 +110,7 @@ import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
 import { OPEN_NOTIFICATION_CENTER, type NotificationCenterTarget } from '../shared/research-boards'
 import { notificationBannerText } from './notification-center-banners'
+import { talkKey, talkLabels, talkTime } from '../shared/theater-talks'
 import {
   ResearchBoardsService,
   registerResearchBoardsHandlers
@@ -2376,6 +2377,11 @@ async function bootstrap(): Promise<void> {
       return readAttachment(path, document.name)
     },
     unreadChanged(count) { messageUnread = count; refreshMenuBarBadge() },
+    receivedAnnouncement(accountId, talk) {
+      const title = harnessLocale() === 'en' ? 'Fangda Theater' : '方达剧院 · ' + talkLabels[talk.kind]
+      const target = { accountId, notificationId: talkKey(talk) }
+      centerNotifications.show(title, talk.title + ' · ' + talkTime(talk) + ' (UTC+8)', () => openNotificationCenter(target))
+    },
     received: ({ accountId, count, title, message }) => {
       const english = harnessLocale() === 'en'
       const fallback = english ? 'New message' : '新消息'

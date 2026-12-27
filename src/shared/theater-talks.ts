@@ -25,6 +25,7 @@ export type TalkAnnouncement = Talk & {
 }
 export type TalkReceipt = Pick<Talk, 'id' | 'revision'>
 export const announcementsKey = 'system:announcements'
+export const talkKey = (talk: TalkReceipt) => `theater:${talk.id}:${talk.revision}`
 export const unreadTalks = (talks?: TalkAnnouncement[]) => talks?.filter((talk) => talk.unread).length ?? 0
 
 export function beijingInput(time: number) {
