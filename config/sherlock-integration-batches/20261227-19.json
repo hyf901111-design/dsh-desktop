@@ -9,95 +9,111 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易方达小镇路侧公告屏和夜景、地图及场景分身对话、方达剧院悬挑圆顶",
+        "featureName": "易方达小镇地图与场景交互、空会话回收、方达剧院看板投映与主持人观众名单",
         "branch": "codex/feat/theater-twin-20261227",
-        "baseCommit": "ec79d818be9bae173d006a724a87e35690c238e3",
-        "tipCommit": "2fd024821533bfe0b72463595b99ab8dab2f676e",
+        "baseCommit": "2fd024821533bfe0b72463595b99ab8dab2f676e",
+        "tipCommit": "23566c39b29aa4d911613dc48bf8e1bebd07076f",
         "commits": [
           {
-            "commit": "22ceefa9bc412bf9760e4b83c547be4c3a61ca8f",
+            "commit": "229f57ca94f9518e6777925cc1cf9490b0a2aa7c",
             "parents": [
-              "ec79d818be9bae173d006a724a87e35690c238e3"
+              "2fd024821533bfe0b72463595b99ab8dab2f676e"
             ],
-            "subject": "把小镇公告屏退入路边绿化带，固定近景关闭键并加强夜间灯光层次"
+            "subject": "修复小镇冷启动恢复旧会话后右栏自行展开，保留主动打开的选择"
           },
           {
-            "commit": "64b4d590d2e6a48f1d56d26a1002a7bdcdf16457",
+            "commit": "e4b5e1a5385dad047896257deab6bd6641791a5e",
             "parents": [
-              "22ceefa9bc412bf9760e4b83c547be4c3a61ca8f"
+              "229f57ca94f9518e6777925cc1cf9490b0a2aa7c"
             ],
-            "subject": "方达剧院换用环绕天窗的放射状胡桃木屋面，统一日夜与街景模型"
+            "subject": "调暗方达剧院夜间屋顶反光和揭顶金属檐口，同步夜景欢迎动画"
           },
           {
-            "commit": "646b7fb72b726768f41c07f19a93385e03314e82",
+            "commit": "9c089e8c8b13e466a3a62e1833ea8d9426afe8ce",
             "parents": [
-              "64b4d590d2e6a48f1d56d26a1002a7bdcdf16457"
+              "e4b5e1a5385dad047896257deab6bd6641791a5e"
             ],
-            "subject": "更新小镇欢迎短片和静态封面，展示新夜景、路边公告屏和木质剧院"
+            "subject": "用 Sketch 原版 EFUND TOWN 星标衔接小镇加载，地图和首帧就绪后淡出"
           },
           {
-            "commit": "96f309f5b52dea85762a17028ff17b69da3d3c53",
+            "commit": "599e8590204faf2e855ff23302b70bdcffade531",
             "parents": [
-              "646b7fb72b726768f41c07f19a93385e03314e82"
+              "9c089e8c8b13e466a3a62e1833ea8d9426afe8ce"
             ],
-            "subject": "参照乔布斯剧院重做方达剧院的银灰悬挑圆顶、玻璃门厅和环形嵌灯"
+            "subject": "将剧院夜景圆顶和外露檐口调整为无偏色的中性灰，保留玻璃暖光"
           },
           {
-            "commit": "8ac420835ce1c74f00fd29b25313b06b83cad03c",
+            "commit": "c94e801390f845ea1197fcb954413af0cd9c9444",
             "parents": [
-              "96f309f5b52dea85762a17028ff17b69da3d3c53"
+              "599e8590204faf2e855ff23302b70bdcffade531"
             ],
-            "subject": "将小镇欢迎短片与日夜封面同步为新圆顶剧院"
+            "subject": "移除小镇加载动画的背景色，仅显示居中的原版星标字样"
           },
           {
-            "commit": "6177c0fd60fe79cd0acd40eb069dd40e06cfccc4",
+            "commit": "7fad55131adc35c3fc0d3a7b5ec2bb7dd845da71",
             "parents": [
-              "8ac420835ce1c74f00fd29b25313b06b83cad03c"
+              "c94e801390f845ea1197fcb954413af0cd9c9444"
             ],
-            "subject": "收平剧院悬檐的金属高光，让开盖后的边缘保持薄切面"
+            "subject": "按参考图为导航页剧院圆顶切出五道同心凹槽并嵌入渐变暖光灯带"
           },
           {
-            "commit": "1121298d145f417180c03469ec0a67153eebc5e7",
+            "commit": "061e92818b5db38d5387fd0a136cf4b3092441e6",
             "parents": [
-              "6177c0fd60fe79cd0acd40eb069dd40e06cfccc4"
+              "7fad55131adc35c3fc0d3a7b5ec2bb7dd845da71"
             ],
-            "subject": "在公告屏阅读态实时为关闭键留出空间，避免侧栏缩放时短暂重叠"
+            "subject": "按吉祥物原图重塑小镇灰石喷泉，修正四芒星与脚掌并支持旋转近景"
           },
           {
-            "commit": "ae0f096cea16c2a75f653052b1d3a35dec367ab7",
+            "commit": "5bc8d374d10796143487bf6c2a05fd7ca4625545",
             "parents": [
-              "1121298d145f417180c03469ec0a67153eebc5e7"
+              "061e92818b5db38d5387fd0a136cf4b3092441e6"
             ],
-            "subject": "小镇默认收起右栏，点击地图和场景同事直达单聊并保留公共草稿"
+            "subject": "将方达剧院前台排期双屏改为蓝色渐变与窄边框，统一场次和预约界面"
           },
           {
-            "commit": "2fd024821533bfe0b72463595b99ab8dab2f676e",
+            "commit": "b67ffd06390a5d9e99df1cea9d96415743967465",
             "parents": [
-              "ae0f096cea16c2a75f653052b1d3a35dec367ab7"
+              "5bc8d374d10796143487bf6c2a05fd7ca4625545"
             ],
-            "subject": "同步小镇欢迎导览的剧院檐口与最终玻璃反光"
+            "subject": "用同心暖光剧院和灰石吉祥物喷泉更新小镇日夜欢迎导览"
+          },
+          {
+            "commit": "506b7f2a6de1143d439e2c1775fdaa45a9ee789d",
+            "parents": [
+              "b67ffd06390a5d9e99df1cea9d96415743967465"
+            ],
+            "subject": "恢复小镇地图和场景的三头像对话空白页，按可用操作显示提示"
+          },
+          {
+            "commit": "a42fbf80a4c681289278c78219c9b451d46f38e9",
+            "parents": [
+              "506b7f2a6de1143d439e2c1775fdaa45a9ee789d"
+            ],
+            "subject": "剧院主持视角显示实时去重观众数，点击展开磨砂名单并在交接时清除"
+          },
+          {
+            "commit": "b04d645644aa35fa84685bd4d1a0af1c1ce3dee4",
+            "parents": [
+              "a42fbf80a4c681289278c78219c9b451d46f38e9"
+            ],
+            "subject": "方达剧院按看板顺序放映原有组件，支持单列滚动和同步交互"
+          },
+          {
+            "commit": "23566c39b29aa4d911613dc48bf8e1bebd07076f",
+            "parents": [
+              "b04d645644aa35fa84685bd4d1a0af1c1ce3dee4"
+            ],
+            "subject": "切换会话后回收小镇新建空会话，保留跨场景记录和草稿"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "electron.vite.config.ts"
+          },
+          {
+            "status": "M",
             "path": "packages/digital-efund/assets/venues/community.json"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/framing.json"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/library-roof-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/mcdonalds-roof-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/office-roof-dark.webp"
           },
           {
             "status": "M",
@@ -121,14 +137,6 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-near-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-near-light.webp"
-          },
-          {
-            "status": "M",
             "path": "packages/digital-efund/assets/venues/theater-dark.webp"
           },
           {
@@ -145,23 +153,35 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/camera-travel.ts"
+            "path": "packages/digital-efund/src/chat-history.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/camera.ts"
+            "path": "packages/digital-efund/src/conversation.css"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/fountain-mascot.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/fountain-stone.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/fountain.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/chat.ts"
+            "path": "packages/digital-efund/src/live-screen.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/controls.ts"
+            "path": "packages/digital-efund/src/live-theater.css"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/desktop.ts"
+            "path": "packages/digital-efund/src/live-theater.ts"
           },
           {
             "status": "M",
@@ -173,11 +193,47 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/theater-hall.ts"
+            "path": "packages/digital-efund/src/presenter-console.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/projected-board.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/theater-plan.ts"
+            "path": "packages/digital-efund/src/projection-desk.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection-link.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projector.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/side.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/talk-display.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/talk-display.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-foyer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-marquee.ts"
           },
           {
             "status": "M",
@@ -200,8 +256,28 @@
             "path": "packages/digital-efund/src/town-camera.ts"
           },
           {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-fountain.ts"
+          },
+          {
             "status": "M",
             "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/bundle.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-background.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-background.mjs"
           },
           {
             "status": "M",
@@ -217,15 +293,111 @@
           },
           {
             "status": "M",
-            "path": "scripts/lib/knowledge-client.mjs"
+            "path": "packages/dsh-research-task-runtime/html-artifact.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/html-artifact.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-theater-board.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/calendar-tool-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/financial-widget-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/theater-board.css"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/theater-board.jsx"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-theater-live.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/theater/auditorium.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/theater-file.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/theater-board-window.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/theater-content.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/theater-research.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/theater-sessions.ts"
           },
           {
             "status": "M",
             "path": "src/preload/app-factory/digital-office.ts"
           },
           {
+            "status": "A",
+            "path": "src/preload/app-factory/efund-town.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-client.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-pages.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-render.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
+          },
+          {
             "status": "M",
             "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
           },
           {
             "status": "M",
@@ -245,6 +417,10 @@
           },
           {
             "status": "M",
+            "path": "src/shared/theater-sources.ts"
+          },
+          {
+            "status": "M",
             "path": "test/digital-office-browser.test.ts"
           },
           {
@@ -261,11 +437,43 @@
           },
           {
             "status": "M",
-            "path": "test/digital-office-foyer.test.js"
+            "path": "test/digital-office-live-theater-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "test/knowledge-composer.test.js"
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-projection-components-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-content.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-sources.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-storage.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-history.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
           }
         ],
         "checks": [
@@ -277,8 +485,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端和小镇类型检查通过",
-            "verifiedCommit": "2fd024821533bfe0b72463595b99ab8dab2f676e",
-            "completedAt": "2026-12-27T16:23:39.960Z",
+            "verifiedCommit": "23566c39b29aa4d911613dc48bf8e1bebd07076f",
+            "completedAt": "2026-12-27T18:27:28.399Z",
             "timeoutMs": 240000
           },
           {
@@ -298,72 +506,38 @@
               "test/digital-office-community.test.ts",
               "test/digital-office-foyer.test.js",
               "test/digital-office-venue-history.test.ts",
-              "test/digital-office-chat-history.test.ts"
+              "test/digital-office-chat-history.test.ts",
+              "test/resident-conversations.test.js",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-theater.test.ts"
             ],
             "outcome": "passed",
-            "summary": "小镇、侧栏、欢迎导览、会话与剧院 104 项聚焦检查通过",
-            "verifiedCommit": "2fd024821533bfe0b72463595b99ab8dab2f676e",
-            "completedAt": "2026-12-27T16:23:39.960Z",
-            "timeoutMs": 140000
+            "summary": "小镇、侧栏、欢迎导览、会话与剧院 187 项聚焦检查通过",
+            "verifiedCommit": "23566c39b29aa4d911613dc48bf8e1bebd07076f",
+            "completedAt": "2026-12-27T18:27:28.399Z",
+            "timeoutMs": 230000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在浏览器中实测地图收起右栏、从街道和办公室点击同事分身打开对应私聊、返回时的面板状态与草稿隔离。核对日夜屋顶、开盖、入场、主持和入座，以及欢迎动画、公告屏近景退出和历史浏览。"
+          "summary": "在浏览器中实测地图收起右栏、从街道和办公室点击同事分身打开对应私聊、返回时的面板状态与草稿隔离。核对日夜屋顶、开盖、入场、主持和入座，以及欢迎动画、公告屏近景退出、喷泉近景与日程屏。双端验证研究组件投映、滚动、观众名单与同步。"
         },
         "acceptanceCriteria": [
+          "小镇加载时透明背景展示标志，喷泉吉祥物有灰色石质台座，剧院日程双屏可读，对话空状态采用三枚无底色头像和提示。",
+          "新建的空白会话在切走后回收。其他场景消息、未发草稿、改名与进行中的任务受到保护。",
+          "剧院显示研究看板单列组件并可纵向浏览，联机观众同步观看，主持人可展开按账号去重的观众列表。",
           "路侧公告屏避开主路和喷泉，近景从右上角、背景或 Esc 返回，日夜灯光和行人遮挡自然。",
-          "剧院圆形玻璃立面、悬挑薄边、银灰浅弧屋面与开盖及入场视图使用同一基座，欢迎动画与地图一致。",
+          "剧院圆形玻璃立面、悬挑薄边、中性灰同心灯槽屋面与开盖及入场视图使用同一基座，欢迎动画与地图一致。",
           "小镇地图默认收起两侧面板，保留手动展开左栏的选择，点击同事分身后在右侧看到对应单聊，底部公共草稿保持原样，支持手动提及。"
         ],
         "risks": [
           "模拟联系人与本地聊天数据用于交互验证，未向实际用户发送测试消息。",
           "仅用于本地集成预览，不递增版本或发布桌面更新。"
         ],
-        "generatedAt": "2026-12-27T16:23:39.960Z"
-      },
-      "merged": {
-        "mergeCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
-        "verificationCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
-            "completedAt": "2026-12-27T16:24:13.369Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-lectern.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-dining.test.js",
-              "test/digital-office-talks.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
-            "verifiedCommit": "75d69a409e059ee031c0ec6727e6a016837301c2",
-            "completedAt": "2026-12-27T16:24:13.369Z",
-            "timeoutMs": 100000
-          }
-        ],
-        "recordedAt": "2026-12-27T16:24:13.369Z"
+        "generatedAt": "2026-12-27T18:27:28.399Z"
       }
     }
   ],
