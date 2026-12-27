@@ -161,3 +161,44 @@ live('finds the first return to a closing peak after the deepest loss in each ac
     }
   }
 },70000)
+
+live('binds recovery and daily close checks to the verified stock without swallowing another analysis',async()=>{
+  const raw='用腾讯行情做一下贵州茅台近60个交易日收盘价的最大回撤工作台，能看从峰值到谷底、最近一次是否修复，收盘后每天更新。'
+  const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sh600519']})}
+  const response=await createPublicDataClient().query(args)
+  const identity={tool:'public_data_query',args,response}
+  const reads=[{type:'tool/call',data:{name:identity.tool,arguments:args}}]
+  const offer=(text:string)=>pricePlanningOffer(text,reads,[identity])
+  for(const text of [raw,
+    '建个看板，贵州茅台最近 60 个交易日最大的收盘回撤，哪天首次修复？每天收盘后更新。',
+    '做一下贵州茅台近60个交易日的最大回撤工作台，按收盘价计算，是否回到前高？每个交易日收盘后刷新。']){
+    expect(pricePlanningOffer(text,[])?.hint,text).toContain('tencent-quotes')
+    const result=offer(text)
+    expect(result?.suggestion?.complete,text).toBe(true)
+    const view=result?.views?.[0]
+    if(!view)throw Error('未提供证券视图')
+    const plan=validateWorkbench(expandWorkbenchBindings({
+      title:'持仓观察',requestId:'recovery',originalRequest:text,
+      panels:[{type:view.type,title:'峰谷与修复',layout:'wide',binding:view.id}]
+    },text,[identity]))
+    const panel=plan.panels[0]
+    expect(panel?.title).toContain(response.records[0].name)
+    for(const title of ['近10个交易日回撤','000001 · 近60天','回撤'.repeat(39)]){
+      const retitled=validateWorkbench(expandWorkbenchBindings({
+        title:'个股复核',requestId:'name-check',originalRequest:text,panels:[{type:view.type,title,binding:view.id}]
+      },text,[identity])).panels[0]!.title
+      expect(retitled).toContain('贵州茅台')
+      expect(retitled).toContain('近60个交易日')
+      expect(retitled).not.toContain('000001')
+    }
+    expect(panel?.artifact).toMatchObject({period:'1d',study:'close-drawdown',visibleBars:60,
+      refreshEnabled:true,refreshMinutes:1440,adjustment:'none',symbols:[{code:'600519',market:'SH'}]})
+  }
+  for(const suffix of ['另外看招商银行','还看年化收益率','盘中修复','回本日期','修复需要多久','改成前复权',
+   '修复幅度','按最高价计算','再加一页新闻','每周刷新','看第二大回撤','收盘后 18:00 更新','换成新浪行情']){
+    expect(offer(raw+suffix)?.suggestion?.complete,suffix).not.toBe(true)
+  }
+  for(const phrase of ['什么时候回本','何时反弹','修复一下布局','修复速度','恢复到开盘价','什么时候会修复','不需要修复信息']){
+    expect(offer(raw.replace('最近一次是否修复',phrase))?.views.length??0,phrase).toBe(0)
+  }
+},70000)

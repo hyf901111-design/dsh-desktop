@@ -290,14 +290,14 @@ function eligibleText(raw,measurement=false){
 export function priceComparison(raw,observed,allowUnscoped=false){
  const range=closeWindow(eligibleText(raw))
  if(range&&panelTimeScope(raw,'最新行情')!=='fixed'){
-  const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
+  const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可查看谷底后首次收回前高的日期或离前高的差距，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
   if(!observed?.length)return {views:[],hint}
   const symbols=observedEquities(raw,observed)
   if(observed.length!==1||symbols?.length!==1||!coversPriceSubjects(raw,symbols))return
   const [{name,code}]=symbols
-  const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤。','quote',
+  const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤，标出首次收回前高的日期或仍未修复的差距。','quote',
    {symbols,period:'1d',adjustment:'none',indicators:['VOL'],visibleBars:range.bars,study:'close-drawdown',
-    dataSource:'default',refreshEnabled:true,refreshMinutes:60},{window:range.window})
+    dataSource:'default',refreshEnabled:true,refreshMinutes:range.afterClose?1440:60},{window:range.window})
   const suggestion={board:name+' · 日线观察',card:name+' · 收盘回撤与量价',complete:closeStudyOnly(raw,symbols[0]),
    handoff:'本轮已核实证券身份。日线和成交量由组件打开后直接取得，不在标题或回答中预填数值、回撤日期或样本到齐状态。'}
   return {views:[view],suggestion}
@@ -1535,6 +1535,19 @@ function projectTitle(label,requests){
 // Collapse only a contiguous, exact set of identifiers verified by the
 // binding. Never shorten a subset, an unknown name, or an arbitrary title.
 function groupTitle(label,item){
+ if(item.id==='equity-drawdown'){
+  const [symbol]=item.library.options.symbols
+  // The panel can be opened on its own. Keep the confirmed security
+  // visible even when the board title already identifies it.
+  const named=label.includes(symbol.name)||label.includes(symbol.code)?label:symbol.name+' · '+label
+  const horizon=windowPattern.exec(label)
+  const other=[...label.matchAll(/(?<!\d)\d{6}(?!\d)/gu)].some(m=>m[0]!==symbol.code)
+  if(other||named.length+(horizon?0:item.window.length+3)>80||
+     horizon&&(!/交易日|trading/iu.test(horizon[2])||Number(horizon[1])!==item.library.options.visibleBars))
+   return symbol.name+' · 收盘回撤与量价'
+  return named
+ }
+
  const repo=item.id==='github-repositories'
  if(label.length<=80||label.length>500)return label
  if(item.id==='repository-packages')return projectTitle(label,item.publicData.requests)
@@ -1612,7 +1625,9 @@ export function expandWorkbenchBindings(args,raw,observed,tool,referenceTime){
   // charts from an overlay. A model label cannot invent a different request.
   // A free-form restatement can contradict a confirmed denomination
   // or time window. The native comparison takes both from the receipt.
-  const text=[name,label!==display&&label,item.description,!fund&&prompt].filter(Boolean).join('\n')
+  // A corrected drawdown title must not reintroduce a conflicting
+  // ticker or horizon as a second requirement in the panel prompt.
+  const text=[name,item.id!=='equity-drawdown'&&label!==display&&label,item.description,!fund&&prompt].filter(Boolean).join('\n')
   if(item.artifact)return {...layout,title:name,prompt:text,type:item.type,artifact:{...item.artifact,title:name}}
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
