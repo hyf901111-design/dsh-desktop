@@ -784,6 +784,44 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it.each(['左边边栏','右侧栏'])('uses an earlier complete sidebar reading only with two exact final witnesses for %s',async noun=>{
+    const literal='展开'+noun,final='想开'+noun
+    for(const scenario of ['exact','no preview','truncated','wrong side','abandoned','remote only','no third','wrong third','changed view','question']){
+      let scene=8
+      const opposite=literal.replace(/[左右]/u,s=>s==='左'?'右':'左')
+      const {f,run,control,editor,reader}=pairedCapture(async pcm=>{
+        if(scenario==='no third')return
+        if(scenario==='wrong third')return opposite
+        if(scenario==='changed view')scene++
+        return pcm.length===6400?literal:undefined
+      },text=>text===literal?scene:undefined)
+      try{
+        startPhrase(f,scenario==='no preview'?final:'展开')
+        const t=f.turns[0]!
+        if(scenario==='wrong side')f.emit({type:'partial',text:opposite})
+        if(scenario==='abandoned')f.emit({type:'partial',text:literal+'等等不对'})
+        if(scenario!=='no preview')f.emit({type:'partial',text:scenario==='truncated'?literal.slice(0,-1):literal})
+        t.receive({type:'partial',text:literal.slice(0,-1)})
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:final})
+        await new Promise<void>(resolve=>setImmediate(resolve))
+        expect(run).not.toHaveBeenCalled()
+        t.receive({type:'final',text:scenario==='remote only'?opposite:literal+(scenario==='question'?'？':'。')})
+        if(scenario==='exact'){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+          expect(run.mock.calls[0]?.[0]).toMatchObject({text:literal,local:literal,readOnly:false})
+          expect(reader.decode).toHaveBeenCalledOnce()
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,24))
+          expect(run,scenario).not.toHaveBeenCalled()
+        }
+        expect(control).not.toHaveBeenCalled()
+        expect(editor).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('can read a complete public choice during sampled silence but waits for the local final and the same pause', async()=>{
     const text='点击已完成标签'
     const {f,reader,run,editor}=pairedCapture(async()=>text)

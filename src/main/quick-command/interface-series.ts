@@ -425,7 +425,7 @@ export function sidebarWords(raw:string) {
   return raw.trim().replace(/ /gu,'').replace(/[。.!！]$/u,'')
 }
 const sidebarVerb='(?:展开|收起|折叠|隐藏|显示)(?:一下|下)?'
-const sidebarObject='[左右](?:侧边?|边)栏'
+const sidebarObject='[左右](?:侧边?|边边?)栏'
 const explicitSidebar=new RegExp('^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:'+
   '(?:把|将)'+sidebarObject+sidebarVerb+'|'+sidebarVerb+sidebarObject+')(?:吧|呗)?$','u')
 
@@ -439,7 +439,15 @@ export function sidebarTarget(raw:string) {
 
 export function sidebarCandidate(raw:string) {
   const device=sidebarWords(raw)
-  if(!device||!/[左右]/u.test(device)||!/(?:收集|[侧边]来)/u.test(device))return
+  if(!device||!/[左右]/u.test(device))return
+  // A local recognizer may retract the first syllable only at final
+  // commit. 想开 is never a command or sufficient evidence by itself.
+  if(device.startsWith('想开')){
+    const prior='展开'+device.slice(2)
+    if(sidebarTarget(prior)&&!clientCommands(device,true)?.length)return prior
+    return
+  }
+  if(!/(?:收集|[侧边]来)/u.test(device))return
   // An uncertain noun must occur between a 把/将 and a literal verb.
   // Keep a final 来, extra syllables, titles and object phrases out.
   const literal=device.includes('收集')?device.replace('收集','收起'):

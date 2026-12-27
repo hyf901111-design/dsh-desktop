@@ -202,8 +202,11 @@ export class ChoiceAudio {
     const clipped=device.includes('收集一下')?device.replace('收集一下','收一'):''
     const consistent=()=>{
       const trace=this.sidebar
-      return !!trace&&trace.local.at(-1)===device&&(trace.remote.at(-1)?.length??0)>=2&&
-        trace.remote.every(s=>literal.startsWith(s))&&
+      if(!trace||(trace.remote.at(-1)?.length??0)<2||!trace.remote.every(s=>literal.startsWith(s)))return false
+      // Require the full literal local preview, before it was changed
+      // at commit. Both other readers independently supply that wording.
+      if(device.startsWith('想开'))return trace.local.at(-1)===literal&&trace.local.every(s=>literal.startsWith(s))
+      return (trace.local.at(-1)===device||trace.local.at(-1)===literal)&&
         trace.local.every(s=>device.startsWith(s)||literal.startsWith(s)||s===clipped)
     }
     if(!consistent())return false
