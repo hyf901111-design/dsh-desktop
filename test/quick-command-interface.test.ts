@@ -614,6 +614,45 @@ it('applies a fully heard polite tab and lookup or a single addressed field with
   }
 })
 
+it('keeps a spoken filter and its list search or clear together across both readings',async()=>{
+  for(const surface of ['scheduled','plugin']){
+    const {page,run,get,state,navigate}=await fixture(surface)
+    try{
+      await run('搜索明细')
+      const task=surface==='scheduled'
+      const field=task?'status':'category'
+      const pairs=task?[
+        ['请把任务状态筛成已完成，接着在这个列表里搜一下上周总结吧。','请把任务状态筛成已完成接着在这个列表里搜一下上周总结吧','completed','上周总结'],
+        ['帮我看下，把任务状态筛成。已暂停。顺便清掉搜索框里的字。','帮我看一下把任务状态筛成已暂停顺便清调搜索框里的字','paused',''],
+        ['状态还得筛已开启，帮我把搜索栏给清一下。','状态还得筛已开启帮我把搜索栏给清一下','enabled',''],
+      ] as const:[
+        ['嘿，搭档，赶紧把分类改成应用，然后在列表里搜图标资源吧！','嘿搭档赶紧把分类改成应用然后再列表里搜图标资源吧','apps','图标资源'],
+        ['分类选技能，接着在列表中搜一下音乐吧。','分类选技能接着在列表中搜一下音乐吧','skills','音乐吧'],
+        ['麻烦把类别切到插件，帮我把检索栏清空。','麻烦把类别切到插件帮我把检索栏清空','plugins',''],
+      ] as const
+      for(const [text,peer,value,term] of pairs){
+        if(!(await get({})).facts.search.includes('已输入'))await run('搜索明细')
+        const before=await get({})
+        const bad=[peer+'别动',peer+'吗',peer+'并且问一下同事','我在解释'+peer,
+          peer.replace(/应用|技能|插件|已暂停|已完成|已开启/u,'原样'),term?peer.replace(term,'另外一项'):peer.replace(/清(?:空|调|一下)/u,'打开')]
+        for(const other of bad){
+          await run(text,other).catch(()=>{})
+          const now=await get({})
+          expect(now.facts,other).toEqual(before.facts)
+          expect(now.selected,other).toEqual(before.selected)
+        }
+        await run(text,peer)
+        const now=await get({})
+        expect(now.selected?.[field],text).toBe(value)
+        if(term)expect((await get({token:now.token,matchSearch:term})).searchMatches,text).toBe(true)
+        else expect(now.facts.search,text).toBe('搜索框为空')
+      }
+      expect(navigate).not.toHaveBeenCalled()
+      expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+    }finally{await page.close()}
+  }
+})
+
 it('rechecks both readings of a spoken selector with a trailing instruction or a search boundary', async () => {
   for (const surface of ['scheduled', 'plugin']) {
     const { page, run, get, state, navigate } = await fixture(surface)

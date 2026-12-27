@@ -867,7 +867,7 @@ export function categoryKeyword(text: string) {
 }
 
 export function batchCandidate(text: string, surface: string) {
-  if(currentKeyword(text,surface))return true
+  if(currentKeyword(text,surface)||selectorAndBox(text,surface))return true
   if (surface==='scheduled' && (queryBeforeFilter(text) !== undefined || linkedTaskEdits(text)||taskFilterLookup(text)!==undefined)) return true
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true
@@ -1167,8 +1167,46 @@ function spokenListObject(raw:string) {
   return {cells,exact:verb?.[1]!=='收',words:text.replace(/[，,。]/gu,'').replace(/(列表(?:里(?:面)?|中|内))收/u,'$1搜')}
 }
 
+// Keep a named selector and the following edit to its search box together.
+// A tab switch resets its search, so the box belongs to the new tab. Parse
+// each hearing in full before allowing either change. Only closed control
+// words can absorb punctuation or a corroborated homophone.
+function selectorAndBox(raw:string,surface:string) {
+  if(raw.length>110||!/(?:状态|类型|分类|类别)/u.test(raw)||/[\r\n?？]/u.test(raw)||
+     !['integrations','scheduled'].includes(surface))return
+  const words=raw.normalize('NFKC').trim().replace(/[。!]$/u,'')
+    .replace(/^(?:嘿|嗨|喂)?,?(?:助手|搭档|搭子),?/u,'')
+    .replace(/^帮我看一?下[,。]?(?=[把将])/u,'')
+  const split=/^(.*?(?:分类|类别|状态|类型).{1,9}?(?:已开启|已暂停|已完成|全部类型|组件任务|全局任务|全部|技能|插件|应用|MCP))[,。 ]*(?:然后再?|接着再?|顺便|再|并且|同时)?[,。 ]*(?:帮我|给我|替我)?(.+)$/iu.exec(words)
+  if(!split)return
+  const lead=split[1]!.replace(/[,。 ]/gu,'').replace(/(状态|类型)还得筛(?=已|全|组)/u,'$1筛成')
+  const field=literalFilter(lead)
+  if(!field||(surface==='scheduled'?!['status','type'].includes(field.field):field.field!=='category'))return
+  const tail=split[2]!
+  const clearText=tail.replace(/[,。 ]/gu,'').replace(/[吧呗啊呀]$/u,'')
+  const corrected=clearText.replace(/^清调(?=搜索框|搜索栏|检索栏|检索框)/u,'清掉')
+  if(clear.test(corrected)||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
+    return {field,id:'',key:corrected,literal:corrected===clearText}
+  }
+  const query=/^([在再]?(?:这个|当前)?列表(?:里[面]?|中|内))(搜一搜|搜索|搜|检索|查找)(?:一下)?([\p{Script=Han}A-Za-z0-9_-]{2,35})$/u.exec(tail)
+  if(!query||/^(?:下|一下|框|词|栏)|现在就|谢谢|就行|就好|[啊呀啦]$/u.test(query[3]!))return
+  const term=spokenSearchEnd(query[3]!)
+  if(!plainListTerm(term)||!taskSearchCells(field,term))return
+  return {field,id:term,key:query[3]!,literal:!query[1]!.startsWith('再')}
+}
+
+function pairedSelectorAndBox(raw:string,peer:string,surface:string){
+  const a=selectorAndBox(raw,surface),b=selectorAndBox(peer,surface)
+  if(!a&&!b)return
+  if(!a||!b||!a.literal&&!b.literal||a.field.field!==b.field.field||a.field.id!==b.field.id||
+     a.id!==b.id||a.key!==b.key)throw Error(noScope)
+  return [a.field,{field:'search',id:a.id}]
+}
+
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const both=local&&pairedSelectorAndBox(raw,local,view.surface)
+  if(both)return batchPlan(both,view)
   const point=spokenListObject(raw),witness=local?spokenListObject(local):undefined
   if(point!==undefined||witness!==undefined){
     if(!point||!witness||point.words!==witness.words||(!point.exact&&!witness.exact)||
