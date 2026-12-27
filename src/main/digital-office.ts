@@ -22,6 +22,7 @@ const actions = new Set([
   'save-draft',
   'resume',
   'status',
+  'community',
   'refresh',
   'enter-venue',
   'set-presence',
@@ -204,6 +205,13 @@ export function createDigitalOffice(
         const loaded = typeof input.officeSession === 'string' && used.loaded.get(input.officeSession)
         if (db && ((!entering && (!loaded || !loaded.has(current))) || (action === 'enter-venue' && !loaded)))
           return failure(409,'请先打开对应的办公室会话。')
+        if (action === 'community') {
+          const visitors = await used.link.community(org)
+          if (used !== session || profile() !== owner || !account.authenticated || account.generation !== used.generation)
+            throw loggedOut()
+          if (current !== office.venue || org !== office.directory.orgId) return failure(409,'场景已切换。')
+          return { status: 200, body: { visitors } }
+        }
         if (action === 'enter-venue') await office.command(data)
         else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()

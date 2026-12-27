@@ -764,6 +764,16 @@ export function mountDigitalOffice(
     const { action, text, version, fromVenue } = data.data
     const scope = sessionId
     const attempt = revision
+    // A late map read is not a chat response or a sign-out. Do not let it
+    // rebind an editor, tear down a projection, or clear other rooms' drafts.
+    if (action === 'community') {
+      const available = () => active() && !entered && attempt === revision && scope === sessionId
+      const result = available()
+        ? await request({ action, officeSession: scope, fromVenue }).catch(() => unavailable)
+        : closed
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
     const drafts = currentDrafts()
     const needsGesture = ['post', 'feedback', 'advance', 'retry', 'summarize', 'stop', 'resume'].includes(action)
     const legacy = ['plan', 'send', 'whisper', 'suggest'].includes(action)

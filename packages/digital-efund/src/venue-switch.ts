@@ -21,7 +21,7 @@ export const placeName = () => (inTheater() ? '剧院' : inLibrary() ? '图书�
 export const venueNames: Record<Venue, string> = { mcdonalds: '餐厅', office: '数字富凯', theater: '方达剧院', library: '图书馆' }
 
 // The lobby is the only scene picker. The renderer confirms entry before we
-// remember the selection, so swiping through cards never changes a visit.
+// remember the selection. Browsing the map never changes a visit.
 export function mountVenueHome(doc: Document, bar: HTMLElement, openHome: () => void, floating = false) {
   const home = doc.createElement('button')
   home.type = 'button'

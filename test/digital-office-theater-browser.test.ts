@@ -83,32 +83,22 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#view[data-ready]').waitFor()
     const home = scene.locator('#venue-home[open]')
     const back = tab.getByRole('button', { name: '返回大厅' })
-    const enter = scene.locator('#venue-strip img[data-selected]')
+    const enter = home.getByRole('button', { name: '进入数字富凯', exact:true })
     const log = side.getByRole('log', { name:'聊天记录' })
     await log.waitFor()
     expect(await side.locator('input,textarea,select,button').count()).toBe(0)
     const chosen = () => home.getAttribute('data-selected')
-    const checkNames = async (left: string, center: string, right: string) => {
-      const row = await home.evaluate((el: HTMLElement) => {
-        const middle = (node: Element) => {
-          const rect = node.getBoundingClientRect()
-          return rect.x + rect.width / 2
-        }
-        const tabs = Array.from(el.querySelectorAll('#venue-options button:not([aria-hidden])'))
-          .sort((a, b) => middle(a) - middle(b))
-        const active = tabs[1]!
-        const preview = el.querySelector('[data-preview="' + active.getAttribute('data-venue') + '"]')!
-        return {
-          names: tabs.map((tab) => tab.textContent),
-          pressed: active.getAttribute('aria-pressed'),
-          offset: Math.abs(middle(active.querySelector('span')!) - middle(el)),
-          previewOffset: Math.abs(middle(preview) - middle(el)),
-        }
-      })
-      expect(row.names).toEqual([left, center, right])
-      expect(row.pressed).toBe('true')
-      expect(row.offset).toBeLessThan(1)
-      expect(row.previewOffset).toBeLessThan(1)
+    const checkBuilding = async (name:string) => {
+      const building = home.getByRole('button',{name:'进入' + name,exact:true})
+      await building.hover()
+      expect(await building.getAttribute('data-lit')).toBe('')
+      expect(await home.locator('#venue-pin').innerText()).toBe(name)
+      expect(await home.locator('button[data-lit]').count()).toBe(1)
+      const roofs = await home.locator('.venue-exterior').evaluateAll((images: HTMLImageElement[]) =>
+        images.map(img => [img.parentElement!.hasAttribute('data-lit'), getComputedStyle(img).opacity,
+          getComputedStyle(img.previousElementSibling!).opacity]))
+      expect(roofs.filter(([lit]:boolean[])=>lit)).toEqual([[true,'0','1']])
+      expect(roofs.filter(([lit]:boolean[])=>!lit)).toEqual(Array(3).fill([false,'1','0']))
     }
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
     const current = (title: string) =>
@@ -118,24 +108,18 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
     await current('数字易方达')
     expect(await chosen()).toBe('office')
-    await checkNames('餐厅', '数字富凯', '方达剧院')
-    expect(await home.locator('#enter-venue').count()).toBe(0)
-    expect(await home.locator('#venue-options').evaluate((el: Element) => getComputedStyle(el, '::after').content)).toBe('none')
-    await scene
-      .locator('#venue-strip img')
-      .evaluateAll(async (images: HTMLImageElement[]) => Promise.all(images.map((img) => img.decode())))
+    expect(await home.locator('button').count()).toBe(4)
+    expect(await home.locator('#venue-pin').isVisible()).toBe(false)
+    await home.locator('#community-map img').evaluateAll(async (images: HTMLImageElement[]) =>
+      Promise.all(images.map((img) => img.decode())))
     expect(await back.isVisible()).toBe(false)
     await shots('home')
-    await scene.getByRole('button', { name: '上一个场景' }).click()
-    expect(await chosen()).toBe('mcdonalds')
-    await checkNames('图书馆', '餐厅', '数字富凯')
-    await scene.getByRole('button', { name: '上一个场景' }).click()
-    expect(await chosen()).toBe('library')
-    await checkNames('方达剧院', '图书馆', '餐厅')
+    await checkBuilding('数字富凯')
+    await checkBuilding('餐厅')
+    await checkBuilding('图书馆')
     await shots('home-library')
-    await scene.getByRole('button', { name: '上一个场景' }).click()
-    expect(await chosen()).toBe('theater')
-    await checkNames('数字富凯', '方达剧院', '图书馆')
+    await checkBuilding('方达剧院')
+    expect(await chosen()).toBe('office')
     await shots('home-theater')
     // The selector uses the current client theme even before the first
     // visit. Neither a theme change nor a preview persists a selection.
@@ -152,7 +136,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       }, theme)
       await scene.locator('html[data-odyssey-theme="' + theme + '"]').waitFor()
       await side.locator('html[data-odyssey-theme="' + theme + '"]').waitFor()
-      expect(await chosen()).toBe('theater')
+      expect(await chosen()).toBe('office')
     }
     await setTheme('light')
     expect(await artSize()).not.toBe(dark)
@@ -162,7 +146,6 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await persisted()).toBeNull()
     expect(await view.getAttribute('data-venue')).toBe('office')
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
-    await scene.locator('#venue-options [data-venue=office]').click()
     await enter.click()
     await scene.locator('#venue-home[data-entering]').waitFor({state:'attached'})
     await home.waitFor({state:'hidden'})
@@ -183,10 +166,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const go = async (name: string, id: string) => {
       await back.click()
       await home.waitFor()
-      if (!(await home.getByRole('button',{name,exact:true}).count()))
-        await home.getByRole('button',{name:'下一个场景'}).click()
-      await home.getByRole('button',{name,exact:true}).click()
-      await enter.click()
+      await home.getByRole('button',{name:'进入' + name, exact:true}).click()
       await home.waitFor({state:'hidden'})
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       await current(name)
@@ -196,28 +176,33 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await draft.fill('离线验片草稿')
     await back.click()
     await current('数字易方达')
-    const box = await scene.locator('#venue-strip').boundingBox()
-    // Previewing other scenes leaves the adjacent transcript untouched.
+    const box = await home.boundingBox()
+    // Camera movement stays in the map, without changing drafts or focus.
+    const ground = home.locator('#community-map')
+    const footprint = await ground.boundingBox()
     await log.focus()
-    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await tab.mouse.wheel(180, 0)
-    await expect.poll(chosen).toBe('theater')
+    await tab.mouse.move(box.x + box.width/2,box.y + box.height/2)
+    await tab.mouse.wheel(0,-120)
+    await expect.poll(async ()=>(await ground.boundingBox()).width).toBeGreaterThan(footprint.width)
+    expect(await chosen()).toBe('office')
     expect(await log.evaluate((el: Element) => el === document.activeElement)).toBe(true)
-    await scene.locator('#venue-options [data-venue=office]').click()
-    const drag = async (from: number, to: number) => {
-      const y = box.y + box.height / 2
-      await tab.mouse.move(box.x + from * box.width, y)
+    await tab.mouse.wheel(0,120)
+    await expect.poll(async ()=>Math.abs((await ground.boundingBox()).width-footprint.width)).toBeLessThan(1)
+    const drag = async (from:number,to:number) => {
+      await tab.mouse.move(box.x + from*box.width,box.y+from*box.height)
       await tab.mouse.down()
-      await tab.mouse.move(box.x + to * box.width, y, { steps: 8 })
+      await tab.mouse.move(box.x + to*box.width,box.y+to*box.height,{steps:8})
       await tab.mouse.up()
     }
-    await drag(0.7, 0.3)
-    expect(await chosen()).toBe('theater')
-    await drag(0.3, 0.7)
+    await drag(.63,.4)
+    expect((await ground.boundingBox()).x).toBeLessThan(footprint.x-50)
+    expect((await ground.boundingBox()).y).toBeLessThan(footprint.y-50)
+    expect(await chosen()).toBe('office')
+    await drag(.4,.63)
     expect(await chosen()).toBe('office')
     await tab.keyboard.press('ArrowRight')
     expect(await chosen()).toBe('theater')
-    await checkNames('数字富凯', '方达剧院', '图书馆')
+    expect(await home.locator('#venue-pin').innerText()).toBe('方达剧院')
     expect(await persisted()).toBe('office')
     expect(await side.locator('#empty').innerText()).toBe('暂无聊天记录')
     await tab.keyboard.press('Enter')
@@ -388,7 +373,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await current('数字易方达')
     expect(await chosen()).toBe('theater')
     expect(await scene.locator('#cinema[data-playing]').count()).toBe(0)
-    await scene.locator('#venue-options [data-venue=library]').click()
+    await home.locator('button[data-venue=library]').focus()
     expect(await chosen()).toBe('library')
     await tab.keyboard.press('Escape')
     await current('方达剧院')
@@ -475,9 +460,8 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     // There is no second way to enter a room from the chat log.
     await log.focus()
     expect(await home.isVisible()).toBe(true)
-    // A visible side preview can be entered directly without a second click.
-    const strip = await home.locator('#venue-strip').boundingBox()
-    await tab.mouse.click(strip.x + 10, strip.y + strip.height / 2)
+    // Click any building directly, regardless of previous keyboard focus.
+    await enter.click()
     await home.waitFor({state:'hidden'})
     await current('数字富凯')
     expect(await persisted()).toBe('office')
