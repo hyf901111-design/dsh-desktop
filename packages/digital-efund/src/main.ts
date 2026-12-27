@@ -61,7 +61,7 @@ async function start() {
     cinema?: Cinema
     bookWall?: T.Group
     catalog?: T.Group
-    update?(t: number, presenting?: boolean): void
+    update?(t: number, presenting?: number): void
   }
   const cache = new Map<Venue, World>()
   async function load(venue: Venue): Promise<World> {
@@ -149,9 +149,11 @@ async function start() {
     theater.activate(true)
   }
   const shelf = desktop?.library && libraryPicker(desktop.library, canvas, signal)
-  const readAtDesk = (open: boolean) => {
+  let waitingForDesk: number | undefined
+  const readAtDesk = (open: boolean, turn?: number) => {
     const book = world.catalog
     if (!book || open === root.hasAttribute('data-reading-desk')) return
+    waitingForDesk = open ? turn : undefined
     root.toggleAttribute('data-reading-desk', open)
     if (open) {
       if (room.isOpen) room.close()
@@ -171,7 +173,8 @@ async function start() {
     request()
   }
   window.addEventListener('odyssey:reading-desk', event => {
-    if (!home.visible) readAtDesk((event as CustomEvent).detail === true)
+    const { open, turn } = (event as CustomEvent).detail
+    if (!home.visible) readAtDesk(open, turn)
   }, {signal})
   window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
   bind(
@@ -183,6 +186,7 @@ async function start() {
       request()
     },
     (x, y, select) => {
+      if (tour.travelling) return false
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
       if (tour.visit.anchored) return false
       if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
@@ -297,19 +301,19 @@ async function start() {
     redraw = false
     if (world.cinema) theater?.step()
     const view = tour.update(now, arrival)
-    const projection = view.eye ? 'inside' : 'overview'
+    const projection = tour.travelling ? 'moving' : view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
     const stamp = Math.floor(date.getTime() / 15000) + date.getTimezoneOffset() * 1e10
     const timeChanged = stamp !== clock || projection !== key.split('|')[0]
-    if (timeChanged) {
+    if (timeChanged || tour.travelling) {
       const root = document.documentElement
       const scheme = desktop && root.dataset.odysseyTheme
-      const night = world.light(date, view.eye, scheme === 'light' || scheme === 'dark' ? scheme : undefined)
+      const night = world.light(date, tour.interior, scheme === 'light' || scheme === 'dark' ? scheme : undefined)
       root.toggleAttribute('data-night', night)
       clock = stamp
     }
-    world.update?.(elapsed, !!world.cinema && tour.visit.anchored)
+    world.update?.(elapsed, tour.speaking)
     const walls = projection + '|' + world.cutaway(view)
     const progress = staff.update(steps, elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
@@ -325,6 +329,10 @@ async function start() {
     key = walls
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    if (waitingForDesk !== undefined && !tour.travelling && tour.visit.kind === 'catalog') {
+      window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
+      waitingForDesk = undefined
+    }
     if (arrival) {
       home.presented()
       request()
@@ -428,8 +436,12 @@ async function start() {
     else tour.go(areas.includes(area) ? area : 'all', true)
   }
   locate()
-  home.connect(async (next) => {
+  home.connect(async (next, resuming) => {
     if (!(await change(next))) return false
+    if (!resuming) {
+      chat.showOwner()
+      tour.landAt(staff.ownerAnchor)
+    }
     last = 0
     key = ''
     publishVenue()

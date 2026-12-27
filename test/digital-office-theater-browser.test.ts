@@ -167,6 +167,15 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await scene.locator('#venue-home[data-entering]').waitFor({state:'attached'})
     await home.waitFor({state:'hidden'})
     await current('数字富凯')
+    const owner = scene.locator('#owner-mark')
+    await owner.waitFor()
+    const framed = await owner.evaluate((el: HTMLElement) => {
+      const rect = el.getBoundingClientRect()
+      return { x:(rect.left+rect.width/2)/innerWidth, y:rect.bottom/innerHeight }
+    })
+    expect(Math.abs(framed.x-.5)).toBeLessThan(.15)
+    expect(Math.abs(framed.y-.45)).toBeLessThan(.16)
+    await shots('owner-arrival')
     await tab.emulateMedia({ reducedMotion: 'reduce' })
     expect(await scene.locator('main').getAttribute('inert')).toBeNull()
     await scene.locator('#speaker-avatar svg[data-figure]').waitFor()

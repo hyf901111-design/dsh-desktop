@@ -50,7 +50,7 @@ vec3 filmic(vec3 x) { return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.); }
 float zAt(vec2 p){
   float z=texture2D(depth,p/resolution).x;
   if (lens<.0001||z>=.99999994) return z*rangeZ;
-  return (rangeZ+lens)*lens/(lens+(1.-z)*rangeZ)-lens;
+  return z*rangeZ/(1.+(1.-z)*rangeZ/lens);
 }
 
 float occlusion(vec2 p,float z,float seed) {
@@ -89,7 +89,8 @@ void main(){
     float d=max(0.,min(min(length(max(off,0.)),length(max(wing,0.))),min(length(max(b,0.)),length(max(c,0.))))-.119);
     if (restaurant) d=length(max(abs(mid-vec2(0.,2.28))-vec2(10.88,10.86),vec2(0.)));
     if (theater) d=length(max(abs(mid-vec2(0.,1.6))-vec2(10.65,9.957),vec2(0.)));
-    float shade=lens>0. ? 1. : 1.-.32*exp(-5.5*d)-.27*exp(-1.36*d);
+    float strength=lens>0. ? smoothstep(38.,170.,lens) : 1.;
+    float shade=1.-strength*(.32*exp(-5.5*d)+.27*exp(-1.36*d));
     vec2 q=(vUv-.5)*vec2(.85,1.);
     float soft=1.046+.104*q.y-.19*dot(q,q);
     vec3 paper=pow(max(vec3(0.),col*soft*shade),vec3(1./2.2));
@@ -239,9 +240,9 @@ export function createRenderer(
       gl.shadowMap.needsUpdate = shadows
       gl.setRenderTarget(world)
       gl.render(scene, camera)
-      camera.getWorldDirection(forward)
       function project(x: number, y: number, out: T.Vector2) {
         v.set(x, y, 0).unproject(camera)
+        forward.set(x, y, -1).unproject(camera).sub(v)
         v.addScaledVector(forward, (-0.523 - v.y) / forward.y)
         return out.set(v.x, v.z)
       }
@@ -250,10 +251,12 @@ export function createRenderer(
         uniforms.unit.value = 2 / (camera.projectionMatrix.elements[5] * resolution.y)
       } else {
         uniforms.lens.value = 0
+        uniforms.unit.value = (camera.top - camera.bottom) / resolution.y
+      }
+      if (!uniforms.lens.value || camera.near > 38) {
         const origin = project(0, 0, uniforms.groundCentre.value)
         project(2, 0, uniforms.groundRight.value).sub(origin)
         project(0, 2, uniforms.groundUp.value).sub(origin)
-        uniforms.unit.value = (camera.top - camera.bottom) / resolution.y
       }
       uniforms.rangeZ.value = camera.far - camera.near
       uniforms.focus.value = focus - camera.near

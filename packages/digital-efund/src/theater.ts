@@ -38,8 +38,8 @@ function houseLights(scene: T.Scene, surfaces: Surfaces) {
   }
   let ambientPower = 1,
     darkness = 0,
-    inside = false
-  function light(date: Date, eye = false, scheme?: 'dark' | 'light') {
+    inside = 0
+  function light(date: Date, eye = 0, scheme?: 'dark' | 'light') {
     const k = daylight(date, scheme)
     background.copy(k.background)
     ambientPower = 1 - k.night * 0.336
@@ -47,16 +47,16 @@ function houseLights(scene: T.Scene, surfaces: Surfaces) {
     surfaces.light.color.setScalar(0.876 + k.night * 0.186)
     return k.night >= 0.5
   }
-  function update(showing: boolean, dt: number, speaking:boolean) {
+  function update(showing: boolean, dt: number, speaking: number) {
     darkness = T.MathUtils.damp(darkness, showing ? 1 : 0, 3.8, dt)
     // Keep the audience readable from behind the lectern. Use the existing
     // stage fill so watching from a seat retains the darker projection look.
-    const dim = darkness * (speaking ? 0.52 : 1)
+    const dim = darkness * (1 - 0.48 * speaking)
     const amount = ambientPower * (1 - 0.715 * dim)
-    ambient.intensity = (inside ? 1.129 : 1.514) * amount
-    key.intensity = (inside ? 0.48 : 1.804) * amount
-    reflection.intensity = speaking ? 1.13 : 0.548 + darkness * 0.129 + Number(inside) * 0.196
-    for (const light of wallLights) light.intensity = (inside ? 11.39 : 9.7) * (1 - dim * 0.873)
+    ambient.intensity = T.MathUtils.lerp(1.514, 1.129, inside) * amount
+    key.intensity = T.MathUtils.lerp(1.804, 0.48, inside) * amount
+    reflection.intensity = T.MathUtils.lerp(0.548 + darkness * 0.129 + inside * 0.196, 1.13, speaking)
+    for (const light of wallLights) light.intensity = T.MathUtils.lerp(9.7, 11.39, inside) * (1 - dim * 0.873)
   }
   return { light, update }
 }
@@ -185,7 +185,7 @@ export function buildTheater(surfaces: Surfaces) {
     light: lights.light,
     steam: [] as T.Vector3[],
     cinema,
-    update(time: number, speaking = false) {
+    update(time: number, speaking = 0) {
       lights.update(showing, Math.min(0.13, time - previous), speaking)
       previous = time
     },

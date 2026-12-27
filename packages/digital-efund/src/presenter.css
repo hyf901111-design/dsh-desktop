@@ -29,6 +29,10 @@
   isolation: isolate;
 }
 #lectern-panel[hidden], #lectern-panel [hidden] { display: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  #lectern-panel:not([hidden]) { animation: lectern-wake 155ms ease-out; }
+}
+@keyframes lectern-wake { from { opacity: 0; } }
 #lectern-panel * { box-sizing: border-box; }
 #lectern-panel #glass-keys {
   display: grid;

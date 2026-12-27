@@ -1,0 +1,182 @@
+import { expect, it } from 'vitest'
+import * as T from 'three'
+import { Tour } from '../packages/digital-efund/src/camera'
+import { auditorium, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
+import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
+import { libraryPlan } from '../packages/digital-efund/src/library-plan'
+import { ledger } from '../packages/digital-efund/src/library-targets'
+import { officePlan } from '../packages/digital-efund/src/layout'
+import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
+import framing from '../packages/digital-efund/assets/venues/framing.json'
+
+function setup(plan = theaterPlan, width = 920, height = 764) {
+  const preference = { matches: false }
+  const tour = new Tour(() => {}, preference)
+  tour.resize(width, height)
+  tour.useFloor(plan)
+  tour.update(100)
+  return { tour, preference }
+}
+function watch(tour, seat = centralSeat) {
+  tour.visit.watch(seat.x, levelAt(seat.row) + 1.36, seat.z - 0.17)
+}
+const project = (tour, { x, y, z } = screen) => new T.Vector3(x,y,z).project(tour.camera).setZ(0)
+const matrix = (tour) => new T.Matrix4().multiplyMatrices(tour.camera.projectionMatrix,tour.camera.matrixWorldInverse)
+
+it.each([
+  ['office', officePlan], ['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan],
+])('flies from the actual %s card down to the signed-in avatar and leaves the orbit free', (venue, plan) => {
+  const crop = framing[venue]
+  for (const [width,height] of [[440,780],[932,760],[1390,682]]) {
+    const {tour} = setup(plan,width,height)
+    const rect = {width:Math.min(width*0.73,height*0.72),height:height*0.72,top:height*0.11}
+    rect.left = width/2-rect.width/2
+    const desk = plan.homeDesks.at(-1)
+    const owner = {x:desk.x,y:1.37,z:desk.z}
+    tour.landAt(owner)
+    const first = tour.update(120,{rect,crop,progress:0})
+    expect(first.pitch).toBeCloseTo(crop.pitch)
+    expect(first.height).toBeCloseTo(crop.width*height/rect.width)
+    const start = project(tour,owner)
+    let previous = first
+    const sample = []
+    for (let step=1;step<=30;step++) {
+      const view = tour.update(120+step*33,{rect,crop,progress:step/30})
+      expect(view.pitch).toBeLessThan(previous.pitch)
+      expect(view.height).toBeLessThan(previous.height)
+      sample.push(project(tour,owner))
+      previous = view
+    }
+    const last = tour.update(1300)
+    const end = project(tour,owner)
+    expect(last.moving).toBe(false)
+    expect(Math.max(Math.abs(end.x),Math.abs(end.y))).toBeLessThan(0.32)
+    expect(last.pitch).toBeLessThan(crop.pitch-0.07)
+    expect(last.height).toBeLessThan(first.height*0.67)
+    expect(end.distanceTo(sample.at(-1))).toBeLessThan(1e-6)
+    expect(sample[14].distanceTo(start.clone().lerp(end,.5))).toBeLessThan(.055)
+    tour.resize(height,width)
+    tour.update(1320)
+    expect(project(tour,owner).length()).toBeLessThan(.39)
+    tour.orbit(.27)
+    expect(tour.update(1330).yaw).toBeCloseTo(last.yaw+.27)
+  }
+})
+
+it('drops a prior seat and never borrows another avatar when re-entering without a main agent', () => {
+  const {tour} = setup()
+  const all = matrix(tour)
+  tour.landAt({x:3,y:2.3,z:5})
+  tour.update(130)
+  watch(tour)
+  tour.update(170)
+  tour.update(2200)
+  tour.landAt(undefined)
+  expect(tour.update(2210).eye).toBe(false)
+  expect(matrix(tour).elements).toEqual(all.elements)
+})
+
+it('starts from the rendered crop, eases into the seat, and recovers the manually framed overview', () => {
+  const {tour} = setup()
+  tour.orbit(0.42, 0.09)
+  tour.zoom(1.4, 440, 411, 0)
+  tour.update(200)
+  const original = matrix(tour)
+  const old = project(tour)
+  watch(tour)
+  expect(tour.update(210).moving).toBe(true)
+  expect(project(tour).distanceTo(old)).toBeLessThan(0.0001)
+  tour.update(660)
+  const middle = project(tour)
+  expect(middle.distanceTo(old)).toBeGreaterThan(0.05)
+  expect(tour.update(2300).moving).toBe(false)
+  expect(tour.camera).toBe(tour.visit.camera)
+  expect(middle.distanceTo(project(tour))).toBeGreaterThan(0.02)
+  tour.back()
+  expect(tour.update(2350).moving).toBe(true)
+  tour.update(4700)
+  expect(matrix(tour).elements).toEqual(original.elements)
+})
+
+it('leaves the screen visible above the avatar on the theatre landing', () => {
+  const {tour} = setup()
+  tour.landAt({...landing, y:2.28})
+  tour.update(120)
+  for (const side of [-.5,.5]) {
+    const top = project(tour,{x:screen.x+screen.width*side,y:screen.y+screen.height/2,z:screen.z})
+    expect(Math.max(Math.abs(top.x),Math.abs(top.y))).toBeLessThan(.975)
+  }
+})
+
+it.each([[920,53],[420,8],[1480,45]])('keeps the screen in frame across the seats at width %i', (width,index) => {
+  const {tour} = setup(theaterPlan,width,764)
+  watch(tour, auditorium[0])
+  tour.update(101)
+  tour.update(2100)
+  watch(tour, auditorium[index])
+  let peak = 0, count = 0
+  for (let now = 2110; now <= 3950; now += 20) {
+    tour.update(now)
+    if (!tour.travelling) break
+    count++
+    const {x,y,z} = tour.camera.position
+    expect([x,y,z].every(Number.isFinite)).toBe(true)
+    peak = Math.max(y, peak)
+    for (const i of [-.5,.5]) for (const j of [-.5,.5]) {
+      const corner = project(tour,{ x:screen.x+i*screen.width, y:screen.y+j*screen.height, z:screen.z })
+      expect(Math.max(Math.abs(corner.x),Math.abs(corner.y))).toBeLessThan(0.99)
+    }
+  }
+  expect(count).toBeGreaterThan(23)
+  expect(peak).toBeGreaterThan(levelAt(auditorium[index].row) + 1.36)
+  expect(tour.camera).toBe(tour.visit.camera)
+})
+
+it('glides to the lectern without clipping the back wall, supports interrupted return and a stable final lens', () => {
+  const {tour} = setup()
+  tour.visit.atDesk(speakerEye,speakerLens)
+  tour.update(150)
+  tour.update(820)
+  const before = project(tour, speakerEye)
+  tour.back()
+  tour.update(830)
+  expect(project(tour, speakerEye).distanceTo(before)).toBeLessThan(0.0001)
+  tour.update(2430)
+  tour.visit.atDesk(speakerEye,speakerLens)
+  for (let now=2500;now<=4350;now+=16) {
+    const view = tour.update(now)
+    expect(tour.camera.projectionMatrixInverse.elements.every(Number.isFinite)).toBe(true)
+    if (view.eye) {
+      const {x,y,z} = tour.camera.position
+      expect(x).toBeGreaterThan(-10.1)
+      expect(z).toBeGreaterThan(-7)
+      expect(y).toBeLessThan(9.75)
+    }
+  }
+  expect(tour.camera).toBe(tour.visit.camera)
+  expect(tour.camera.position.distanceTo(new T.Vector3(speakerEye.x,speakerEye.y,speakerEye.z))).toBeLessThan(1e-6)
+})
+
+it('respects motion preferences, resize and venue resets, including a paused desk approach', () => {
+  const {tour, preference} = setup(libraryPlan)
+  const { x,y,z,pitch,distance } = ledger
+  tour.visit.atDesk({x,y:y+distance*Math.sin(pitch),z:z+distance*Math.cos(pitch),pitch,yaw:0},()=>44)
+  tour.update(200)
+  tour.resize(380,690)
+  expect(tour.update(440).moving).toBe(true)
+  preference.matches=true
+  expect(tour.update(450).moving).toBe(false)
+  expect(project(tour, ledger).length()).toBeLessThan(0.0001)
+  tour.visit.leave()
+  expect(tour.update(460).moving).toBe(false)
+  expect(tour.camera.isOrthographicCamera).toBe(true)
+  preference.matches=false
+  tour.useFloor(theaterPlan)
+  tour.update(470)
+  watch(tour)
+  tour.update(480)
+  expect(tour.travelling).toBe(true)
+  tour.useFloor(libraryPlan)
+  expect(tour.update(500).moving).toBe(false)
+  expect(tour.camera.isOrthographicCamera).toBe(true)
+})

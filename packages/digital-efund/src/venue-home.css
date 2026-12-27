@@ -38,7 +38,7 @@
 :root[data-venue-home]:not([data-arriving]) :is(#cinema, main > :not(#view), #dock) {
   visibility: hidden;
 }
-:root[data-arriving] :is(#cinema-bar, #transport, #dock, #quick-reply, #meeting-pin) {
+:root[data-arriving] :is(#owner-mark, #cinema-bar, #transport, #dock, #quick-reply, #meeting-pin) {
   animation: venue-appear 175ms ease-out;
 }
 @keyframes venue-appear {

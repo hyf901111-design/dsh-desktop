@@ -21,6 +21,11 @@
   transform: translate(-50%,-50%);
   container-type: size;
 }
+.af-library > div[inert] { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .af-library[data-expanded] > div:not([inert]) { animation: library-ink 145ms ease-out; }
+}
+@keyframes library-ink { from { opacity: 0; } }
 .af-library :is(button,input) {
   font: inherit;
   color: inherit;

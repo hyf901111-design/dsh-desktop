@@ -237,6 +237,9 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     if (visible !== (slot !== undefined)) {
       visible = slot !== undefined
       host.toggleAttribute('data-expanded', visible)
+      // Hold only the ink until Three.js has drawn the physical book at
+      // reading size. Start fetching immediately, even on a slow renderer.
+      portal.inert = visible && !win.matchMedia('(prefers-reduced-motion: reduce)').matches
       setDesk(visible)
     }
     const stamp = ++generation
@@ -284,6 +287,12 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   open()
   return {
     lookup: open, hover, hide, reset,
+    reveal() {
+      if (!visible || disposed || !portal.inert || !active()) return
+      portal.inert = false
+      if (doc.activeElement === doc.body || container.contains(doc.activeElement))
+        portal.querySelector<HTMLElement>('.library-query input, .library-choose')?.focus({preventScroll:true})
+    },
     onDesk(listener: typeof setDesk) { setDesk = listener },
     dispose() {
       observer.disconnect()

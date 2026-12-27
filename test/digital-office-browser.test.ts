@@ -251,11 +251,14 @@ it('shares one conversation and group draft between the trusted composer and the
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
-    const enterScene = async () => {
+    const enterScene = async (wide = false) => {
       await scene.locator('#venue-home[open] #venue-strip img[data-selected]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
+      // The theme probes sample the studio outside the walls. A close arrival
+      // on the owner's desk can fill that corner with furniture.
+      if (wide) await scene.locator('#view').press('0')
     }
-    await enterScene()
+    await enterScene(true)
     await scene.locator('#view[data-ready][data-projection=overview]').waitFor()
     await scene.locator('#speaker-avatar svg[data-figure]').waitFor()
     expect(await scene.locator('#recipient, #who, #quick-picker, #quick-options').count()).toBe(0)
@@ -394,7 +397,7 @@ it('shares one conversation and group draft between the trusted composer and the
       if (!(await home.getByRole('button', {name: label, exact: true}).count()))
         await home.getByRole('button', {name:'下一个场景'}).click()
       await home.getByRole('button', { name: label, exact: true }).click()
-      await enterScene()
+      await enterScene(next === 'office' || next === 'mcdonalds')
       await scene.locator('#view[data-venue="' + next + '"]').waitFor()
       await marker.waitFor()
       await scene.locator('#speaker-avatar svg[data-figure]').waitFor()
