@@ -5,6 +5,27 @@ import {conditionIntent} from '../packages/dsh-research-task-runtime/workbench-c
 const request='英国伦敦出差想挑个出门时间。建一个会更新的研究工作台，用 MET Norway 英国伦敦市中心未来 48 小时的预报，下一小时降水为 0 毫米且气温在 2 到 10 摄氏度之间，哪些整点连续符合？当地时间和北京时间都要有，温度范围能调。同一个组件里三个页签，依次看原数、逐时预报和匹配时段。'
 const config=text=>workbenchBindings(text).find(v=>v.id==='met-hourly')?.publicData
 
+it('uses the same hourly precipitation bound and clock for exactly two named cities',()=>{
+ const ask='做个出门前随时能打开看的看板，厦门和海口未来48小时分别累计降水量多少？两地同时每小时降水量都小于0.2毫米，最长连续时段有多久？按北京时间核对。'
+ const c=config(ask)
+ expect(c).toMatchObject({locations:['厦门','海口'],timeZone:'Asia/Shanghai',hourlyFields:['precipitation_1h']})
+ expect(c.requests.map(r=>JSON.parse(r.parameters_json).limit)).toEqual([48,48])
+ const criteria=q=>conditionIntent(config(q),q)?.rows.map(r=>[r.a,r.op,r.b])
+ expect(criteria(ask)).toEqual(['厦门','海口'].map(name=>[['下一小时降水量','mm',name],'lt',.2]))
+ const next=ask.replace('小于','不超过').replace('每小时','每个小时')
+ expect(criteria(next)).toEqual(['厦门','海口'].map(name=>[['下一小时降水量','mm',name],'lte',.2]))
+ expect(config(ask+'只看一次，保留静态快照。')?.intervalMinutes).toBe(0)
+ expect(config(ask+'每两小时刷新一次。')?.intervalMinutes).toBe(120)
+ for(const change of ['厦门和海口、三亚','厦门高崎机场和海口','厦门附近和海口','厦门或海口','厦门和海口全市']){
+  expect(config(ask.replace('厦门和海口',change)),change).toBeUndefined()
+ }
+ for(const edit of ['降水概率','过去3小时累计降水量','早上出发','仅工作日','改用当地时间','同时考虑风速','每30分钟刷新']){
+  expect(config(ask+edit+'。'),edit).toBeUndefined()
+ }
+ for(const next of [ask.replace('小于0.2毫米','大于5%'),ask.replace('都小于','都大于'),ask.replace('北京时间','UTC'),
+    ask.replace('两地同时','任一地点'),ask.replace('每小时','每六小时')])expect(config(next),next).toBeUndefined()
+})
+
 it('separates hourly departure times, view switches and refresh cadence',()=>{
  const c=config(request)
  expect(c).toMatchObject({locations:['英国伦敦'],intervalMinutes:60,hourlyFields:['precipitation_1h','air_temperature']})

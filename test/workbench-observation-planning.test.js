@@ -1,6 +1,8 @@
 import {readFileSync} from 'node:fs'
 import {it,expect} from 'vitest'
 import {planningBindings,bindingPlanningContext,initialObservationContext} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
+import {measurementProjection} from '../packages/dsh-research-task-runtime/workbench-measurements.js'
 import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 
@@ -32,4 +34,35 @@ it.runIf(process.env.EWORK_VERIFY_OBSERVATION_PLANS)('offers one short creation 
   }
  }
  expect(new Set(types)).toEqual(new Set(['met-hourly','github-repositories']))
+})
+
+// Use the saved request, exact public source responses and tool schemas
+// together. A metadata comparison must not become a claim about licensing
+// rights, commit history or current maintainership.
+it.runIf(process.env.EWORK_VERIFY_REPO_SOURCE_RECEIPT)('keeps project details and push order on the same refreshable source',()=>{
+ const {events,schemas,request:q}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_REPO_SOURCE_RECEIPT,'utf8'))
+ const {views}=planningBindings(q)
+ const [view]=views
+ const select=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ expect(views).toHaveLength(1)
+ const source=view.publicData
+ expect(source.profile).toBe('github-repositories')
+ expect(source.intervalMinutes).toBe(1440)
+ expect(select(q).tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ expect(panelComposition(view,q).rows).toEqual(['age','rank: name bar value context | inspect'])
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const receipts=captureWorkbenchObservedSources({session:{events},messageId,schemas}).filter(r=>r.args.source==='github-repo')
+ const replies=source.requests.map(r=>receipts.find(x=>x.args.parameters_json===r.parameters_json)?.response)
+ expect(replies).toHaveLength(4)
+ expect(replies.every(r=>r?.records?.length===1)).toBe(true)
+ const {data}=measurementProjection({...view,title:'项目维护线索'},source,replies)
+ expect(data.rows.map(row=>row.slice(0,8))).toEqual(replies.map(({records:[r]})=>[
+  r.name,r.stars,r.forks,r.pushedAt.replace('T',' '),r.license,r.language,r.openIssues,r.description
+ ]))
+ const refresh=text=>planningBindings(text).views[0].publicData.intervalMinutes
+ for(const clause of ['手动刷新。','只需快照。','不要更新。'])expect(refresh(q+clause),clause).toBe(0)
+ expect(refresh(q.replace('后续我还会经常打开看。',''))).toBe(0)
+ expect(refresh(q+'不要给我静态快照。')).toBe(1440)
+ for(const clause of ['还要比较各个许可证能否商用。','请给我最近十次提交。','按提交人列出改动。','也要说明许可证限制。'])
+  expect(select(q+clause),clause).toBeUndefined()
 })

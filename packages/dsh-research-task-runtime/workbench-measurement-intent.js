@@ -391,7 +391,10 @@ function hourly(raw,city){
   const scope=text.replace(period[0][0],'').replace(/\s+/gu,'')
   const total=/(?:累计|总|最大|最小|每日|全天|一日|全程)的?(?:雨量|降水量|降雨量)|(?:降水|降雨)总量/u
   const otherWindow=/(?:过去|之前|上|前)[一二两三四五六七八九十\d]*个?小时|(?:[2-9]|\d{2,}|[二两三四五六七八九十]+)个?小时(?:的)?(?:累计)?(?:降雨|降水|雨量)/u
-  if(total.test(scope)||otherWindow.test(scope)||!/(?:降水量|降雨量|雨量)/u.test(scope)||
+  // Only a two-city window with one shared rainfall ceiling also
+  // displays a sum of the full set of consecutive hourly amounts.
+  const totals=Array.isArray(city)&&city.length===2&&!/温度|气温|风速|逐日|按天|全天|每日|日累计|过去|此前|分时段|最大|最小|分日|每[两二三四五六七八九十\d]+小时降/u.test(scope)
+  if((total.test(scope)&&!totals)||otherWindow.test(scope)||!/(?:降水量|降雨量|雨量)/u.test(scope)||
      /雨强|强度|降雨分布|(?:不用|不要|排除|不看|无需|不想).{0,5}(?:降水|降雨|雨量)/u.test(scope))return
  }
  const fields=rain?Object.keys(forecastFields).map(key=>{

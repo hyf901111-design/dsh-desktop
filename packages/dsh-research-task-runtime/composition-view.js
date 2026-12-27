@@ -129,7 +129,7 @@ header{
 @container reading (width<226px){
  /* The complete day matters more than the native select arrow.
     Preserve the select itself, including keyboard and pointer access. */
- .time-tools:has(.period-toggle) .dates select.iso-date{
+ .time-tools:has(.period-toggle) .dates select:is(.iso-date,.hour-date){
   appearance:none;text-align:center;background:var(--wash);padding-inline:1px;min-height:26px
  }
 }
@@ -2572,6 +2572,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(clock&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d \d\d:00$/u.test(t))){
    // Hourly ranges can span New Year's Eve. Keep the date and hour
    // together, with the year and zone still explicit in the accessible text.
+   picker.classList.add('hour-date')
    const labels=d.ticks.map(t=>t.slice(5,13)+'时')
    let brief
    const fit=()=>{

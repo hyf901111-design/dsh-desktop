@@ -4279,6 +4279,111 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_CITY_RAIN)('keeps the common hourly limit, cumulative values and longest run on one live forecast',async()=>{
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const load=path=>JSON.parse(readFileSync(path,'utf8'))
+    const [turn,first,second]=JSON.parse(process.env.EWORK_VERIFY_CITY_RAIN)
+    const {request,schemas}=load(turn)
+    const scenarios=[
+      [request,first,.5,false],
+      ['厦门和海口未来48小时的逐小时预报，按北京时间看，两地每小时降水量都小于0.2毫米，最长连续时段从几点到几点，想随时能打开看。',second,.2,false],
+      ['做个日常看的看板，未来48小时厦门与海口分别累计降水量多少？按北京时间，两地每小时降水量均不超过0.2毫米，连续最长有多久？',second,.2,true]
+    ]
+    for(const [ask,paths,limit,inclusive] of scenarios){
+      const {views}=planningBindings(ask)
+      expect(views,ask).toHaveLength(1)
+      const [view]=views
+      const settings=view.publicData
+      expect(settings).toMatchObject({profile:'met-hourly',intervalMinutes:60,hourlyFields:['precipitation_1h']})
+      const tools=initialObservationContext({},schemas,ask,views)?.tools.map(t=>t.name)
+      expect(tools).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+      const sources=paths.map(load)
+      const {data}=measurementProjection({...view,title:'降水时段'},settings,sources)
+      expect(data.rows.length).toBe(JSON.parse(settings.requests[0].parameters_json).limit)
+      const groups=[]
+      for(const [i,row] of data.rows.entries()){
+        const values=sources.map(s=>s.records[i].precipitation_1h)
+        expect(row.slice(1)).toEqual(values)
+        if(!values.every(v=>Number.isFinite(v)&&(inclusive?v<=limit:v<limit)))continue
+        if(groups.at(-1)?.at(-1)!==i-1)groups.push([])
+        groups.at(-1).push(i)
+      }
+      const longest=groups.reduce((a,b)=>b.length>a.length?b:a,[])
+      expect(longest.length).toBeGreaterThan(0)
+      const sums=sources.map(s=>Number(s.records.reduce((sum,x)=>sum+x.precipitation_1h,0).toFixed(6))+' mm')
+      const reading=panelComposition(view,ask)
+      expect(reading.rules.rows.map(r=>r.op)).toEqual(Array(2).fill(inclusive?'lte':'lt'))
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        await host.locator('.rain-ledger').waitFor()
+        const total=host.locator('.rain-total b')
+        expect(await total.allTextContents()).toEqual(sums)
+        const button=host.locator('[data-key="hour-first"]')
+        expect(await button.innerText()).toContain(longest.length+' 小时')
+        await button.click()
+        expect(await host.locator('.hour-slots [data-run]').count()).toBe(longest.length)
+        expect(await host.locator('.rain-audit').evaluate(n=>n.open)).toBe(false)
+        await host.locator('.rain-audit summary').click()
+        const displayed=await host.locator('.rain-audit tbody tr').evaluateAll(list=>list.map(r=>
+          [...r.querySelectorAll('td')].map(cell=>cell.textContent)))
+        expect(displayed).toEqual(longest.map(i=>data.rows[i].slice(1).map(v=>v+' mm')))
+        await host.locator('.rain-audit summary').click()
+        await host.locator('.rain-ledger').press('End')
+        expect(await host.locator('.rain-main').allTextContents()).toEqual(data.rows.at(-1).slice(1).map(x=>x+' mm'))
+        expect(await total.allTextContents()).toEqual(sums)
+        for(const w of [width,416,285,205]){
+          await page.setViewportSize({width:w,height:582})
+          await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+          const facts=await host.locator('.rain-limits').evaluate(n=>{
+            const a=[...n.querySelectorAll('.rain-total b')].map(x=>x.getBoundingClientRect())
+            return {fits:![...n.querySelectorAll('div,b,span')].some(e=>e.scrollWidth>e.clientWidth+1),
+              aligned:Math.abs(a[0].top-a[1].top)<1||Math.abs(a[0].right-a[1].right)<1}
+          })
+          expect(facts).toEqual({fits:true,aligned:true})
+        }
+      })
+    }
+  },45000)
+
+  it.runIf(process.env.EWORK_VERIFY_DRY_FORECAST)('groups a dry forecast by city without unfolding repeated zeros',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DRY_FORECAST,'utf8'))
+    const {data,reading}=readTemplateModel(cards[0].output)
+    expect(data.sources.some(s=>s.label.startsWith('MET Norway'))).toBe(true)
+    expect(data.rows.length).toBeGreaterThan(8)
+    expect(data.rows.every(row=>row.length===3&&row[1]===0&&row[2]===0)).toBe(true)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]'),audit=host.locator('.rain-audit')
+      await audit.waitFor()
+      expect(await audit.evaluate(n=>n.open)).toBe(false)
+      expect(await host.locator('.rain-main').allTextContents()).toEqual(['0 mm','0 mm'])
+      for(const w of [832,416,205]){
+        await page.setViewportSize({width:w,height:582})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        const {aligned,across,down,joined}=await host.locator('.rain-places').evaluate(el=>{
+          const [a,b]=[...el.children].map(e=>e.getBoundingClientRect())
+          const second=getComputedStyle(el.children[1])
+          const hour=el.parentNode.querySelector('.hour-focus').getBoundingClientRect()
+          return {aligned:Math.abs(a.left-b.left)<1,across:second.borderLeftWidth,
+            down:second.borderTopWidth,joined:hour.right<=a.left}
+        })
+        expect(aligned).toBe(w===205)
+        expect(w===205?down:across).toBe('1px')
+        expect(joined).toBe(w===832)
+      }
+      await page.setViewportSize({width,height:582})
+      await audit.locator('summary').click()
+      expect(await audit.locator('tbody tr').count()).toBe(data.rows.length)
+      await audit.locator('tbody button').last().click()
+      expect(await audit.evaluate(n=>n.open)).toBe(true)
+      expect(await host.locator('.hour-focus b').textContent()).toContain(data.rows.at(-1)[0].slice(5))
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_RAIN_WINDOW)('retains the real rainfall scale and explains an empty overlap across locations',async()=>{
     const source=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RAIN_WINDOW,'utf8'))
     const archived=source.cards?.find(c=>c.status==='completed'&&c.output?.html?.includes('下一小时降水量'))?.output??source.output

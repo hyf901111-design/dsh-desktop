@@ -880,6 +880,18 @@ export function planningBindings(raw,observed){
  return {...result,note:[result.note,range].filter(Boolean).join('\n')}
 }
 
+// The same hourly upper bound must be applied independently to each
+// location. Retain the distinction between < and ≤ and the exact unit.
+function pairedRainLimit(source,rules){
+ const tests=rules?.rows
+ if(source?.profile!=='met-hourly'||source.hourlyFields?.length!==1||source.hourlyFields[0]!=='precipitation_1h'||
+    source.locations?.length!==2||rules?.join!=='all'||rules.weatherPair||tests?.length!==2)return
+ const [{op,b}]=tests
+ if(!['lt','lte'].includes(op)||!Number.isFinite(b)||b<0)return
+ if(tests.every((r,i)=>r.a[0]==='下一小时降水量'&&r.a[1]==='mm'&&r.a[2]===source.locations[i]&&r.op===op&&r.b===b))
+  return (op==='lt'?'小于':'不超过')+b+' mm'
+}
+
 // Match the grain of drawHourConditions. Instantaneous wind, temperature
 // and totals for the *following* hour do not represent the same interval.
 function hourlyAdvice(raw,view,rules){
@@ -912,6 +924,9 @@ function hourlyAdvice(raw,view,rules){
  if(!everyHour)return '逐时预报支持调整条件、查看命中时点、最长连续命中点和原值。风速、气温只代表对应时点，不能声称整小时持续满足。'
  const spans='可切换所有相邻命中时段，显示最长连续时段、起止和小时数。缺报不计入命中，不跨缺口拼接。'
  const cities=rows.map(r=>r.a[2])
+ const limit=pairedRainLimit(view.publicData,rules)
+ if(limit)return '两个地点逐小时降水量均'+limit+'。'+spans+
+  '按地点累计整个预报窗口内的降水量，原始值、连续时段和合计共用一次更新。按市区代表点解释，保留当前预报，不提供历次版本归档。'
  if((join!=='all'&&rows.length!==1)||!rows.every(r=>r.op==='eq'&&r.b===0)||
     new Set(cities).size!==cities.length)return spans
  const place=cities.join('、')
@@ -1834,7 +1849,11 @@ export function initialObservationContext(request,tools,raw,views){
  if(views.length!==1||views[0].separate||!eligibleText(raw,true)||raw.length>360||
     explicitCards.test(raw)||separateReadings(raw))return
  const map=eventMapScope(raw,views[0])
- if(!map&&(extraDelivery.test(raw)||/页签|标签页|独立|多[屏页图栏]|叠加|两[页栏]|上下[方排]|分组|分区|通知|地图|提醒|分布|报告|方案|摘要|建议|文字|公式|二次计算|推送给|对比图|雷达|占比|数量|批量|警报|预警|图片|视频|链接到|保存到|先查|先看|确认后|核对后|暂缓|等我|仅供/u.test(raw)))return
+ // A second comparison using the same repository fields is already a
+ // linked view. Keep separate charts, extra statistics and legal advice
+ // on the general planning path.
+ const intent=views[0].id==='github-repositories'?raw.replace(/顺便(?=(?:横向)?(?:比较|对比|对照)\s*(?:stars?|forks?|星标|开放项))/giu,''):raw
+ if(!map&&(extraDelivery.test(intent)||/页签|标签页|独立|多[屏页图栏]|叠加|两[页栏]|上下[方排]|分组|分区|通知|地图|提醒|分布|报告|方案|摘要|建议|文字|公式|二次计算|推送给|对比图|雷达|占比|数量|批量|警报|预警|图片|视频|链接到|保存到|先查|先看|确认后|核对后|暂缓|等我|仅供/u.test(raw)))return
  const [view]=views
  const source=view.publicData
  if(!source||view.type!=='market'||source.profile!==view.id||!source.requests?.length||
@@ -1849,29 +1868,31 @@ export function initialObservationContext(request,tools,raw,views){
      source.locations.length!==source.requests.length||source.requests.some(r=>r.source!=='met-weather')||
      !reading.rules||reading.rules.join!=='all'||requestsWindow(raw)||/[（(]/u.test(raw)||
      /最多|最少|平均|汇总|季节|温差|预测值|必须|极值|分段统计|按月|分位|[\d一二三四五六七八九十]+\s*(?:月|日|点钟)/u.test(raw))return
-  const {weatherPair,rows:tests}=reading.rules
-  if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
-     !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
-  const fields=new Set(tests.map(r=>r.a[0]))
-  if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
-     !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
-  if(fields.has('气温')){
-   const limits=tests.filter(r=>r.a[0]==='气温')
-   if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
-  }else if(fields.has('风速')){
-   if(tests.length!==2||!tests.some(r=>r.a[0]==='风速'&&['lt','lte'].includes(r.op)&&r.b>=0))return
-  }else if(tests.length!==1)return
+  if(!pairedRainLimit(source,reading.rules)){
+   const {weatherPair,rows:tests}=reading.rules
+   if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
+      !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
+   const fields=new Set(tests.map(r=>r.a[0]))
+   if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
+      !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
+   if(fields.has('气温')){
+    const limits=tests.filter(r=>r.a[0]==='气温')
+    if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
+   }else if(fields.has('风速')){
+    if(tests.length!==2||!tests.some(r=>r.a[0]==='风速'&&['lt','lte'].includes(r.op)&&r.b>=0))return
+   }else if(tests.length!==1)return
+  }
   scope=hourlyAdvice(raw,view,reading.rules)
  }else{
   if(source.requests.length<2||!['age','age: recent'].includes(rows[0])||
-     extendedProject.test(raw.replace(/提交推送/gu,'推送'))||/最新提交|频率|活跃度评分|通知|分支|作者|拉取请求|评论|更新次数|提交量|活跃天数|差异|风险|关注者|\b(?:prs?|spdx|watchers?)\b/iu.test(raw)||
+     extendedProject.test(raw.replace(/提交推送/gu,'推送').replace(/(?<=简介、|语言、|语言和|语言与|语言及|查看|列出|显示|核对)许可证(?:标识)?(?=[，。、,;；!?！？]|和原仓库|及原仓库|$)/gu,''))||/最新提交|频率|活跃度评分|法律|授权|商用|商业|合规|传染|条款|兼容|通知|分支|作者|拉取请求|评论|更新次数|提交量|活跃天数|差异|风险|关注者|\b(?:prs?|spdx|watchers?)\b/iu.test(raw)||
      /stars?|星标|关注度/iu.test(raw)&&!rows.some(r=>r.startsWith('rank:')))return
   try{
    const ids=source.requests.map(r=>r.source==='github-repo'&&JSON.parse(r.parameters_json).repo)
    if(new Set(ids).size!==ids.length||!ids.every(id=>id&&raw.includes(id))||
       (raw.match(/\//gu)?.length??0)!==ids.length)return
   }catch{return}
-  scope='按 GitHub 的 pushed_at 比较最近推送和相隔天数，核对仓库全名、Stars 和官方链接。不能据此推断提交次数、发布时间或活动频率。'
+  scope='按 GitHub 的 pushed_at 比较最近推送和相隔天数，核对仓库全名、官方链接、主要语言、简介和许可证标识。可切换 Stars、Forks、开放项（含 PR）比较。最后推送仅是近期活动线索，不能据此断定仍有人维护、提交次数、发布时间或活动频率。'
  }
  const choice=scope&&directBindingTools(tools,views)
  if(!choice)return
