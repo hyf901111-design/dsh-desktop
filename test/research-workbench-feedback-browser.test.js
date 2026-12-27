@@ -27,6 +27,10 @@ beforeAll(async()=>{
  if(flowStart<0||flowEnd<0)throw Error('Actual ChatView render flow missing')
  const flowRender=chat.slice(flowStart,flowEnd),execution=source.slice(end,source.indexOf('//#endregion',end)),receiptLookup=chat.match(/const workbenchReceiptAnchors=researchWorkbenchReceiptAnchors\([^;]+;/)?.[0]
  const nativeNames=['conversationNodeTurn','assistantStepText','substantialAssistantReplies','isExecutionDetailNode','compactConversationFlow','mergePendingSteeringFlow']
+ // The media patch adds a top-level helper to the running execution branch.
+ // It has a different closing indentation from the nested ChatView functions.
+ const turnText=source.match(/\bfunction generationTurnText\([^)]*\)\s*\{[\s\S]*?\n\}/)?.[0]
+ if(flowRender.includes('generationTurnText(')&&!turnText)throw Error('Actual ChatView generation request helper missing')
  const nativeFlow=nativeNames.map(name=>{const start=source.indexOf('function '+name+'('),end=source.indexOf('\n\t\t}',start);if(start<0||end<0)throw Error('Native flow function missing: '+name);return source.slice(start,end+4)}).join('\n')
  if(!receiptLookup)throw Error('Actual ChatView receipt anchors missing')
  const output=await build({stdin:{resolveDir:process.cwd(),contents:`import * as react from 'react';import * as react_jsx_runtime from 'react/jsx-runtime';import {createRoot} from 'react-dom/client';
@@ -35,6 +39,7 @@ ${source.slice(start,feedbackEnd)}
 ${planningResponseMetadata.toString()}
 ${researchPlanningRequest.toString()}
 ${nativeFlow}
+${turnText??''}
 const contentParts=()=>({text:''}),parseResearchPrompt=text=>({text});
 const ChatView_module_css_default=new Proxy({},{get:(_target,key)=>String(key)}),executionDetailGroups=()=>[],executionProgressSurface=()=>({detailGroups:[],showProgress:false,updates:[]}),executionSummaryStatus=()=> '执行结果',formatRunDuration=()=>'',ToolImageOutputs=()=>null,ImageGenerationOutputs=()=>null;
 const _deepseek_ai_dsh_client_ui_primitives={IconChevronRightOutline14:()=>null,IconThinkOutline14:()=>null};
