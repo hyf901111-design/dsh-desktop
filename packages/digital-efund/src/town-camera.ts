@@ -23,10 +23,9 @@ export function boardFlight(t: number, view: MapView, paperWidth: number, paperH
   const span = lerp(start * (paperWidth / start) ** approach, lerp(start, paperWidth, approach), .43)
   const pixels = span / width
   const left = (dx + unit * pin.x) * (1 - align)
-  // Leave room above the sign when the viewport's close control cannot
-  // fit beside it. Apply that offset to the whole shot, including the park.
-  const lift = -paperHeight * .026
-  const restingY = w - paperWidth < 116 ? Math.max(lift, 58 - (h - paperHeight) / 2) : lift
+  // Match the reader's CSS resting position, including the 58 px clearance
+  // below the close control, so reversing out of a resize stays continuous.
+  const restingY = Math.max(-paperHeight * .026, 58 - (h - paperHeight) / 2)
   const top = (dy + unit * pin.y) * (1 - align) + restingY * approach
   const focal = Math.max(w * .91, h, paperWidth * 1.15) / Math.max(.01, smootherstep(t, .24, .9))
   return {

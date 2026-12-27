@@ -130,7 +130,7 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     const originalSize = tab.viewportSize()
     await board.click()
     await reader.waitFor()
-    for (const [width, height] of [[550, 830], [360, 848], [610, 476], [1100, 648]]) {
+    for (const [width, height] of [[550, 830], [360, 848], [610, 476], [1100, 648], [414, 290], [1100, 840], [610, 476]]) {
       await tab.setViewportSize({ width, height })
       const layout = await reader.locator('.town-frame').evaluate((el: Element) => {
         const face = el.getBoundingClientRect()

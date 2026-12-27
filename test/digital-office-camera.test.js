@@ -538,6 +538,7 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     expect(path(0).zoom).toBeCloseTo(1, 9)
     expect(path(1)).toMatchObject({ pitch:0, yaw:turn, street:1, reading:1 })
     expect(path(1).left).toBeCloseTo(0, 9)
+    expect((h - fh) / 2 + path(1).top).toBeGreaterThanOrEqual(58)
     expect(path(1).scaleX).toBeCloseTo(1, 9)
     expect(path(1).scaleY).toBeCloseTo(1, 9)
     let previous = path(0)

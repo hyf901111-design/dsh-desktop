@@ -139,6 +139,8 @@
   width:min(91vw,115vh,896px,calc((100vh - 76px) * 5.1 / 3.58));
   height:auto;
   aspect-ratio:5.1/3.58;
+  /* Keep the top clear even before the map's ResizeObserver runs. */
+  transform:translateY(max(-2.6%, calc(50% - 50vh + 58px)));
 }
 #town-reader:not([data-ready]) .town-fixture { pointer-events:none; }
 #town-reader [hidden] { display:none!important; }

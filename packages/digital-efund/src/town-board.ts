@@ -293,7 +293,7 @@ export function createTownBoard(
     const { left, top, scaleX, scaleY, pitch, yaw, focal } = frame
     zoom(frame)
     fixture.style.transform = phase === 1
-      ? `translateY(${Math.round(top)}px)`
+      ? ''
       : `translate3d(${left}px,${top}px,0) perspective(${focal}px) ${tilt(pitch, yaw)} scale(${scaleX},${scaleY})`
     dialog.style.setProperty('--approach', String(frame.approach))
     dialog.style.setProperty('--reading', String(frame.reading))
