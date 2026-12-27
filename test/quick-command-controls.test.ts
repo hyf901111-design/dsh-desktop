@@ -12,6 +12,41 @@ import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
+it('accepts selector courtesies only around one offered field, value and complete operation',()=>{
+  for(const field of ['status','type','category'] as const) {
+    const noun={status:'任务状态',type:'任务类型',category:'分类'}[field]
+    const surface=field==='category'?'integrations':'scheduled'
+    for(const [id,label] of Object.entries(interfaceFields[field])) {
+      for(const words of [
+        '行，现在'+noun+'那一栏给我选'+label+'吧。',
+        '换个'+noun+'，就选'+label+'那个吧。',
+        label+'那栏帮我点下，在'+noun+'里面。',
+        '嘿，搭档，帮我把'+noun+'筛选成'+label+'吧，就这一个操作。',
+        '快，在'+noun+'里点'+label+'嘛，就这！',
+        '选'+noun+'这儿我要'+label+'啊。',
+      ]) {
+        expect(literalFilter(words),words).toEqual({field,id})
+        expect(interfaceCandidate(words,surface),words).toBe(true)
+        expect(viewForm(words,words.replace(/[，。！]/gu,''),surface)?.cells,words).toEqual([{field,id}])
+        for(const bad of ['我在说'+words,'别'+words,words+'先等等',words+'再打开第一行',words+'？',words.replace(label,'并不是'+label),
+          words.replace(noun,'订单号'),words.replace(label,label+'或其他')]) {
+          expect(literalFilter(bad),bad).toBeFalsy()
+        }
+      }
+    }
+  }
+  for(const field of ['category','library'] as const) {
+    for(const [id,label] of Object.entries(interfaceFields[field])) {
+      const click='嘿，助手，快帮我把'+label+'这个'+(field==='category'?'分类':'标签')+'给点开呗！'
+      expect(controlIntent(click),click).toEqual({names:[field+'.'+id],area:'center'})
+      for(const wrong of ['别'+click,'我说'+click,click+'然后发送',click+'？',click.replace(label,'第一个')])
+        expect(controlIntent(wrong),wrong).toBeUndefined()
+    }
+  }
+  for(const invalid of ['嘿搭档，点高亮','嘿搭档，点第一条','嘿搭档，点保存','嘿助手，点右边第二个就行'])
+    expect(controlIntent(invalid),invalid).toBeUndefined()
+})
+
 it('keeps the selector and a following imperative together until the two readings agree',()=>{
   for(const field of ['type','status'] as const){
     const noun=field==='status'?'任务状态':'任务类型'

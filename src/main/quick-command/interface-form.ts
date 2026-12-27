@@ -732,6 +732,15 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
   return a.change
 }
 
+// Only for a closed selector with a fully consumed label. Never strip
+// greetings or trailing speech from a row name, a query or a button.
+export function selectorSpeech(words: string) {
+  return words
+    .replace(/^(?:(?:嘿|嗨|喂),?)?(?:助手|搭档|搭子),?/u,'')
+    .replace(/^(?:啊对了|行|好[的了]),?(?=现在|快|你|请|帮|把|将|在|换|选|任务|分类)/u,'')
+    .replace(/(?:吧|呗|嘛|呀|啊|哈)?,?(?:就[这那](?:一(?:步|个(?:操作)?))?(?:,?快点儿?)?|就行|就好|马上执行)$/u,'')
+}
+
 export function literalFilter(raw: string): Cell | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw) || !/分类|类别|状态|类型/u.test(raw)) return
   const menu = typeMenuWords(raw)
@@ -739,10 +748,16 @@ export function literalFilter(raw: string): Cell | null | undefined {
     const id = Object.entries(interfaceFields.type).find(([,name])=>name===menu.value)?.[0]
     return id ? {field:'type',id} : null
   }
-  const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
-    .replace(/^(?:(?:哎|诶|嘿|嗯|来|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
+  const words = selectorSpeech(raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,''))
+    .replace(/^(?:(?:哎|诶|嘿|嗯|来|你(?=快|赶紧|帮我|请)|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|办|弄|改|切换?|切过去|换过去))[啊呀]?$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
+  const located = /^([a-zA-Z\p{Script=Han}]{2,5}?)[这那]一?栏,?(?:帮我|给我|替我)(?:点|选)(?:一下|下|中),?在(分类|类别|任务状态|任务类型)(?:里面?|中|内)$/u.exec(words)
+  if (located) {
+    const field = selectorField(located[2]!)
+    const option = filterLabels.find(v=>v.field===field && v.name.toLowerCase()===located[1]!.toLowerCase())
+    return option ? {field,id:option.id} : null
+  }
   const topic = frontedFilter(words)
   if (topic !== undefined) return topic
   // A speaker can announce a change of field before giving its value.
@@ -757,7 +772,12 @@ export function literalFilter(raw: string): Cell | null | undefined {
     ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)
     ?? /^(?:[这那]个)?(分类|类别),?(?:咱们?|我们|我)?(?:先|现在|直接|就)(?:用|选[中择]?|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
-    ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // A spoken location can precede the selection verb, or follow a
+    // specific column name. Bind both parts to this one field.
+    ?? /^(?:在)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|里面?|中|内|筛选[栏框]),?(?:请你?|帮我|给我|替我|就|直接)?(?:选[中择]?|点[击选]?|挑选?)(?:一?下)?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那]个)?$/u.exec(words)
+    ?? /^(?:选|切换?)(分类|类别|任务类型|任务状态)(?:这儿|这里|这边),?我(?:就)?(?:想要?|要)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(分类|类别|(?:任务)?状态)筛选(?:改[成为]|设[为成]|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那]个)?$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?项|个))?,?(?:麻烦你?|帮我|给我|请你?)?(?:改|换|调|切换?)(?:一下|下)(?:呀|啊|吧)?,?(?:我(?:这次|这回)?(?:要|用)|就?选[择中]?)([\p{Script=Han}a-zA-Z]{2,5})$/u.exec(words)
     ?? /^(?:改|换|切换?)(?:一?个|一下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?我(?:这次|这回)?(?:用|要|选)([\p{Script=Han}a-zA-Z]{2,5})$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就)?(?:点|选|切换?)成([\p{Script=Han}a-zA-Z]{2,5}?)(?:,?我(?:想|要)看[这那](?:一?块儿?|边|里))?$/u.exec(words)

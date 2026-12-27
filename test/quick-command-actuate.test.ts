@@ -176,6 +176,40 @@ it('leaves tab questions, arbitrary values, task switches and ambiguous all comm
   }
 })
 
+it.each([
+  ['integrations','category',[
+    ['嘿，搭档，快帮我把技能这个分类给点开呗！','skills'],
+    ['应用那栏帮我点下，在分类里面。','apps'],
+    ['选分类这儿我要MCP啊。','mcp'],
+    ['换个分类，就选插件那个吧。','plugins'],
+    ['快，在分类里点技能嘛，就这！','skills'],
+  ]],
+  ['scheduled','status',[
+    ['行，现在任务状态那一栏给我选已完成吧。','completed'],
+    ['嘿，助手，快把状态筛选改成已开启吧！','enabled'],
+    ['帮我把任务状态筛选成全部吧，就这一个操作。','all'],
+  ]],
+  ['knowledge','library',[
+    ['嘿，搭档，快把经验记忆这个标签给点开呗！','memory'],
+    ['嘿助手，快帮我把文件资料这个页签给点开呗！','files'],
+  ]],
+] as const)('binds addressed selectors to the active %s page without guessing other targets',async(surface,field,steps)=>{
+  const {run,probe,page,state}=await fixture(surface)
+  try {
+    for(const [words,id]of steps) {
+      await run(words,words.replace(/[，。！]/gu,''))
+      expect((await probe({})).selected?.[field],words).toBe(id)
+    }
+    const prior=(await probe({})).selected
+    const first=steps[0][0]
+    for(const other of [steps[1][0],first+'等一下',first+'改天吧',first+'再把第一项打开']) {
+      await run(first,other).catch(()=>undefined)
+      expect((await probe({})).selected,other).toEqual(prior)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a spoken tab role to one literal option only in its visible list',()=>{
   expect(visibleListSwitch('麻烦帮我切到技能那一栏','integrations')).toBe('category.skills')
   expect(visibleListSwitch('换到已完成那栏','scheduled')).toBe('status.completed')

@@ -4,7 +4,7 @@ import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../.
 import { clientCommands } from '../../shared/command-navigation'
 import { navigationPrefix } from '../../shared/spoken-navigation'
 import { sameLabel, syllables } from './interface-sounds'
-import { literalFilter, taskFilterPrefix, typeMenuPrefix } from './interface-form'
+import { literalFilter, selectorSpeech, taskFilterPrefix, typeMenuPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -155,12 +155,13 @@ function namedOption(text: string): ControlLookup | undefined {
 // “选” is not a general synonym for a click. It can select only a
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
-  const choice = selectorFirst(text)
+  const selector = selectorSpeech(text)
+  const choice = selectorFirst(selector)
   if (choice) return { names: [choice], area: 'center' }
   // This lead-in is valid only before the action on a closed tab name.
   // It must not grant access to a row, pointer or generic button.
   const body = text.replace(/^来吧,?(?=(?:切换?到|点|选))/u,'').replace(choiceIntro, '')
-  const direct=namedOption(text)
+  const direct=namedOption(selector)
   if(direct)return direct
   // “这里” qualifies the current surface. Do not navigate to another
   // page (and reset its search) in order to satisfy this instruction.
