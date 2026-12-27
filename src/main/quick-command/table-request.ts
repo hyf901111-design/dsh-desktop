@@ -22,7 +22,7 @@ export type TableRequest =
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
       measureFrame?: { intro: string; axis: string; link: string; connectors: string[] }
       locationCue?: {lead:string; link:string; ending:string; verb:string; alternate?:string}
-      addressedDelta?: {intro: string; qualifier: string; counter?: string; ending?:string}
+      addressedDelta?: {intro: string; qualifier: string; counter?: string; counterBefore?:true; ending?:string}
       observed?: {record:string; measure:string; verb:string; pause:boolean}
       joined?: {intro: string; verb: string} }
 
@@ -131,19 +131,19 @@ export function rankWitness(input: string) {
 // Keep the full introducer, both coordinates, any physical axis and
 // all qualifiers for independent comparison and live label checks.
 function framedDelta(raw:string) {
-  if (raw.length>92 || !/表|那就|快|赶紧/u.test(raw) || !/[加减+−＋－-]/u.test(raw)) return
+  if (raw.length>92 || !/表|那就|快|赶紧|[帮替给]我/u.test(raw) || !/[加减+−＋－-]/u.test(raw)) return
   const words=raw.normalize('NFKC')
   if (/[\r\n]|\d\s+\d/u.test(words) || interrupt.test(words)) return
   const text=words.replace(/ /gu,'')
   // An interjection followed by an explicit imperative can carry the
   // same full address as a table preface. Preserve every name boundary.
-  const urgent=/^[哎诶哦嘿喂啊嗯],?(?:快点?|赶紧)[把将]/u.exec(text)?.[0]
+  const urgent=/^[哎诶哦嘿喂啊嗯],?(?:快点?|赶紧|[帮替给]我)[把将]/u.exec(text)?.[0]
   const lead=urgent??/^(?:看(?:这张)?表格?,?[把将]|(?:在?这张?表格?[里中]|我(?:正|在)看(?:这张)?表格?呢),?[把将]?|那就[把将])/u.exec(text)?.[0]
   if (!lead) return
-  const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗嘛]?[。!]?$/u.exec(text.slice(lead.length))
+  const match=/^(\p{Script=Han}{2,16}?)([这那](?:一|1)?(?:行|列|条记录|条|项|块))?的(\p{Script=Han}{2,16}?)(再|直接|就)?(加[上个]?|减[去掉个]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧呀啊呗嘛]?[。!]?$/u.exec(text.slice(lead.length))
   if (!match) return
   const [,row,qualifier='',metric,ending='',verb,digits,counter,finish]=match
-  if (urgent && !qualifier && !ending) return
+  if ((urgent && !qualifier && !ending) || (verb!.endsWith('个') && (counter || !qualifier))) return
   // Without 把/将 an unaffirmed observation or an arithmetic expression
   // is not an instruction. A marker like 行 names a physical axis.
   if (!/[把将]$/u.test(lead) && !(!lead.startsWith('我') && ending && finish && /减掉|减去|加上/u.test(verb!))) return
@@ -157,7 +157,7 @@ function framedDelta(raw:string) {
   const intro=lead.replace(',','')
   const request:TableRequest={kind:'numbers',changes:[{target,amount,op}],
     ...(/[行列]$/u.test(qualifier)&&{locator:qualifier}),
-    addressedDelta:{intro,qualifier,ending,...(counter && {counter})}}
+    addressedDelta:{intro,qualifier,ending,...(verb!.endsWith('个') ? {counterBefore:true as const} : counter && {counter})}}
   return {request,sign}
 }
 
@@ -178,7 +178,7 @@ function recipientDelta(input: string, confirm = false) {
     ?? (confirm ? /^(?:麻烦你?|请你?)?(?:帮我|替我|给我)[把将]/u.exec(text)?.[0] : undefined)
   const given = /^(?:请你?|麻烦你?|帮我)?给/u.exec(text)?.[0]
   if (!intro && !given) return
-  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录|行|列))?的(\p{Script=Han}{2,18}?)(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧啊呀]?[。!]?$/u
+  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录|行|列))?的(\p{Script=Han}{2,18}?)(加上?|增|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)(就好|就行|即可)?[吧啊呀]?[。!]?$/u
     .exec(text.slice((intro ?? given)!.length))
   if (!match) return
   const [,row,qualifier = "",metric,op,digits,counter,ending] = match
@@ -186,6 +186,7 @@ function recipientDelta(input: string, confirm = false) {
   // sign. Ordinary wording keeps its existing path. Preserve the axis
   // and both label boundaries until the current sheet verifies them.
   const physical = /[行列]$/u.test(qualifier)
+  if (op === '增' && (!given || intro || qualifier || ending || counter || !/^\d+$/u.test(digits!))) return
   if ((physical || counter) && !(confirm && intro)) return
   if (intro ? !confirm && !qualifier && !/帮忙|赶紧|快|马上|立刻|^我.*表/u.test(intro) : qualifier || ending) return
   // 直接 modifies an explicit 给…加/减 request. Retain it in the
@@ -200,7 +201,8 @@ function recipientDelta(input: string, confirm = false) {
   if (sign && !(confirm && intro)) return { sign }
   const amount = officeQuantity(digits!)
   if (amount === undefined || amount <= 0) return
-  const change: Change = { target: row + '的' + metric, op: op === '+' || op!.startsWith('加') ? 'add' : 'subtract', amount }
+  const change: Change = { target: row + '的' + metric, op: op === '+' || op === '增' || op!.startsWith('加') ? 'add' : 'subtract', amount,
+    ...(op === '增' && {possibleSuffix:'增' as const}) }
   const scope = intro ? {
     ...(physical && { locator: qualifier }),
     addressedDelta: { intro, qualifier, ...(physical && {ending:''}), ...(counter && {counter}) },
@@ -599,7 +601,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // an explicit 把/将, a demonstrative and one named intersection.
   const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢|我正在?看表格?呢|我?(?:正在?|在)(?:改|修改|填|编辑)表格?呢?),?/u.exec(words)?.[0] ?? ''
   const request = words.slice(frame.length)
-  const command = /^(?:[嗯啊哎唉哦嘿喂],?)?(?:请(?:你|帮忙|帮我)?|帮我|帮忙|替我|给我|麻烦(?:你|帮忙|帮我)?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
+  const command = /^(?:[嗯啊哎唉哦嘿喂],?|[啊哦哎嗯]对[!,])?(?:请(?:你|帮忙|帮我)?|帮我|帮忙|替我|给我|麻烦(?:你|帮忙|帮我)?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
   const front = !command && /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:修改|改|调整)(?:一下|下)?/u.exec(request)
   const action = command || front || undefined
   if (frame && !command) return
@@ -622,6 +624,8 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // Keep the entire introduction and the second half of a split
   // verb until the resolver has ruled out a longer literal name.
   const direct = verb!.startsWith('直接')
+  const affirm = /^[啊哦哎嗯]对[!,]/u.test(request)
+  if (affirm && (!command || !/[行列]$/u.test(locator!) || frame)) return
   if (Boolean(front) !== (verb!.length === 1) || (direct || ending) && !action) return
   // Keep both sides of a conversational locator in the evidence.
   // The active sheet must exclude longer names on either boundary.
@@ -632,7 +636,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // even without 的. Let numericAddress preserve both possible labels
   // for comparison instead of attaching 里 to the column name.
   if (locator!.endsWith('条记录') && !link && /^[里中]/u.test(measure!)) return
-  const extended = spoken || frame || ending || direct || front || entry || determiner ||
+  const extended = affirm || spoken || frame || ending || direct || front || entry || determiner ||
     /^(?:喂|嘿)|帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // A generic record qualifier carries no physical orientation. Leave
   // plain possessives and possible literal names to their usual path.

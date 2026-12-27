@@ -1118,6 +1118,46 @@ it('requires a single recent write and both readings to roll back one changed re
   }
 })
 
+it.each([false,true])('requires a full address, agreement and matching orientation for conversational deltas, rotated %s',async rotated=>{
+  const initial=randomInt(52,80), amount=randomInt(3,9)
+  const table=[['车间','退料量','返工数'],['东湖',initial,42],['滨海',13,38]]
+  const f=spokenMatrix(table,rotated),axis=rotated?'列':'行'
+  const delta='哎，帮我把东湖那'+axis+'的退料量减个'+amount+'！'
+  const revise='哦对！把滨海这'+axis+'返工数直接改为93。'
+  const add='给东湖的退料量增'+amount+'。'
+  const undo='替我把这张表里刚才改的那一条撤销了。'
+  expect(await f.say(delta,delta.replace('，',''))).toContain(String(initial-amount))
+  expect(await f.say(add)).toContain(String(initial))
+  const before=f.snapshot().workbook
+  expect(await f.say(revise)).toContain('93')
+  await f.say(undo,undo.replace('。',''))
+  expect(f.snapshot().workbook).toEqual(before)
+  const saved=f.snapshot()
+  const other=rotated?'行':'列'
+  for(const [request,witness] of [[delta,delta.replace(axis,other)],[delta,delta.replace('减个','减')],
+    [delta,delta.replace('减个','加个')],[delta,delta.replace('东湖','滨海')],
+    [revise,revise.replace('93','92')],[revise,revise.replace('哦对','哦不对')],
+    [add,add.replace('增','减')],[add,add.replace('给','')],[add,add.replace(String(amount),String(amount+1))],
+    [undo,undo.replace('那一条','那两条')]] as const){
+    await f.say(request,witness).catch(()=>{})
+    expect(f.snapshot(),witness).toEqual(saved)
+  }
+  for(const veto of [delta.replace(axis,other),revise.replace(axis,other),'先别'+add,'如果'+revise,
+    add.replace('。','是多少？'),delta.replace('！','个！'),undo+'再撤一次']){
+    await f.say(veto).catch(()=>{})
+    expect(f.snapshot(),veto).toEqual(saved)
+  }
+  const conflict=spokenMatrix(table.map((row,i)=>[...row,i?6:'退料量增']),rotated)
+  const prior=conflict.snapshot()
+  await conflict.say(add).catch(()=>{})
+  expect(conflict.snapshot()).toEqual(prior)
+  expect(f.model).not.toHaveBeenCalled()
+  // A request to explain may consult the read-only resolver, with no tools to write.
+  await f.say('告诉我'+revise).catch(()=>{})
+  for(const [prompt] of f.model.mock.calls)expect(prompt).toContain('"readOnly":true,"available":[]')
+  expect(f.snapshot()).toEqual(saved)
+})
+
 it('keeps a single value undo bound to the table, change and two readings',async()=>{
   const initial=randomInt(11,71)
   const f=spokenMatrix([['区域','登记量'],['中山',initial],['临海',84]])

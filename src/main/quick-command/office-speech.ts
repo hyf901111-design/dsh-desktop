@@ -19,6 +19,9 @@ export function addressedAssignment(input: string) {
   // calculation, not an instruction to change it. If ordinary parsing
   // fails, do not let a planner guess. Explicit questions stay readable.
   return rowAssignment.test(words) ||
+    // A doubled or misplaced counter on a named delta must not be
+    // reinterpreted by the planner after the paired parser declines it.
+    /[这那](?:一|1)?[行列]的?\p{Script=Han}{2,24}?[加减]个[零一二三四五六七八九十两百千\d]{1,9}/u.test(words) ||
     // A row-first request may pause instead of saying 的. This looser
     // boundary is a veto only. It never authorizes a change.
     /[这那](?:一|1)?[行列],?[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到|换成)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u.test(words) ||
