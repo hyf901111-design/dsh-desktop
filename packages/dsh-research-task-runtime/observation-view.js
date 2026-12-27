@@ -120,6 +120,14 @@ export const observationStyle=`
 }
 .scatter .point-label[aria-pressed=true]{color:var(--action);font-weight:620}
 .scatter .point-label:hover{background:var(--wash);text-decoration:underline}
+.scatter .point-label.coincident{
+ display:flex;align-items:center;gap:3px;min-height:22px;line-height:19px;color:var(--action);
+ font-variant-numeric:tabular-nums;padding:0 3px;z-index:2
+}
+.scatter .point-label.coincident::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.scatter .point-label.coincident[aria-pressed=true]{background:var(--wash);box-shadow:inset 0 -2px var(--action)}
+.scatter .point-label.coincident[hidden]{display:none}
+.scatter .plot-dot.matched:before{opacity:1;background:var(--action)}
 .scatter .point-leader{
  pointer-events:none;position:absolute;height:1px;transform-origin:left center;
  background:color-mix(in srgb,var(--muted) 62%,transparent)
@@ -129,7 +137,7 @@ export const observationStyle=`
 .scatter .plot-area{margin-inline-end:0;padding-inline-end:11px}
 .scatter .plot-dot:before{background:color-mix(in srgb,var(--ink) 78%,var(--sherlock-text));opacity:.9}
 .scatter .plot-dot[aria-pressed=true]{border-color:var(--action)}
-.scatter .plot-dot:is(:hover,[aria-pressed=true]):before{background:var(--action);opacity:1}
+.scatter .plot-dot[aria-pressed=true]:before{background:var(--action);opacity:1}
 .scatter-caption{gap:5px 12px;min-height:26px}
 .scatter-ordinate,.scatter .x-measure{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px}
 .scatter-ordinate{align-items:baseline}
@@ -165,6 +173,12 @@ export const observationStyle=`
 .scatter-slot+.inspect-slot dl.facts{border-top:1px solid var(--rule);padding-top:8px}
 .scatter-slot+.inspect-slot .event-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .scatter-slot+.inspect-slot .event-facts>div:first-child{grid-column:1/-1}
+@container reading (min-width:600.01px){
+ .scatter-slot:has(+.inspect-slot) .scatter{min-height:100%;grid-template-rows:auto 1fr}
+ .scatter-slot:has(+.inspect-slot) .scatter-caption{min-height:35px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+ .scatter-slot:has(+.inspect-slot) .plot-area{grid-template-rows:1fr auto}
+ .scatter-slot:has(+.inspect-slot) .field{height:auto;min-height:clamp(135px,26cqi,192px)}
+}
 @container reading (max-width:600px){
  .band:has(>.scatter-slot:first-child+.inspect-slot:last-child){grid-template-columns:minmax(0,1fr)}
  .scatter-slot+.inspect-slot{padding:8px 0 0;border-inline-start:0;border-block-start:1px solid var(--rule)}
@@ -175,10 +189,12 @@ export const observationStyle=`
  .point-details>span+span{padding-inline-start:10px}
  .point-selection .stepper{justify-content:space-between}
 }
-@container (max-width:360px){
+@container (max-width:319px){
  .scatter-caption{align-items:start}
  .scatter-ordinate{display:grid;grid-template-columns:auto 1fr;align-items:baseline}
  .scatter-ordinate>.hint:last-child{grid-column:1/-1;padding:0;border:0}
+}
+@container (max-width:360px){
  .point-selection .point-details{display:grid;grid-template-columns:1fr 1fr}
  .point-details>span{display:grid;gap:1px}
  .scatter .point-label{font-size:11px}
@@ -682,27 +698,86 @@ export function drawObservation(p,part,ctx){
   for(const str of [tick(xl),tick(xl+(xh-xl)/2),tick(xh)])el(bottom,'span','',str)
   const few=!event&&points.length<=6,tags=[]
   group.classList.toggle('few',few)
-  for(const r of points){
-   const i=r.i,xx=scale(value(i,x),xl,xh),yy=1-scale(r.level,yl,yh)
-   const caption=title(i)+' · '+d.name+' '+label(i,d)+' · '+x.name+' '+label(i,x)
-   const point=btn(chart,'plot-dot','',()=>set(i),'scatter-'+i)
+  // Index the original measurements, never rounded coordinates or
+  // formatted captions. Independent events can occupy the same pixel.
+  const sites=new Map(),dots=[]
+  const reading=(i,m)=>event?ctx.exact(value(i,m))+(m.unit?' '+m.unit:''):label(i,m)
+  for(const {i,level} of points){
+   const key=value(i,x)+'|'+level
+   if(!sites.has(key))sites.set(key,{xx:scale(value(i,x),xl,xh),yy:1-scale(level,yl,yh),members:[]})
+   const site=sites.get(key)
+   const caption=title(i)+' · '+d.name+' '+reading(i,d)+' · '+x.name+' '+reading(i,x)
+   const dot={i,caption,site}
+   site.members.push(dot)
+   dots.push(dot)
+  }
+  // Two 17px hit regions may overlap. Resolve the closest position in
+  // screen coordinates, including when the entire board is zoomed.
+  const nearest=(e,site)=>{
+   const {left,top,width,height}=chart.getBoundingClientRect()
+   let best=Infinity
+   for(const candidate of sites.values()){
+    const dx=e.clientX-left-candidate.xx*width,dy=e.clientY-top-candidate.yy*height
+    const distance=dx*dx+dy*dy
+    if(distance<best){best=distance;site=candidate}
+   }
+   return site
+  }
+  const at=({members},advance=false)=>{
+   const selected=members.findIndex(m=>m.i===person)
+   return members[selected<0?0:(selected+(advance?1:0))%members.length]
+  }
+  let highlighted
+  const leave=()=>{highlighted?.classList.remove('matched');highlighted=null;hide()}
+  const show=(e,site)=>{
+   const here=nearest(e,site),member=at(here)
+   if(highlighted===member.button)return
+   leave()
+   highlighted=member.button
+   highlighted.classList.add('matched')
+   const suffix=here.members.length>1?' · 同点 '+here.members.length+' 条，点击切换':''
+   tip(member.caption+suffix,here.xx,here.yy)
+  }
+  for(const dot of dots){
+   const {i,caption,site}=dot,{xx,yy,members}=site
+   const point=btn(chart,'plot-dot','',e=>set(e.detail?at(nearest(e,site),true).i:i),'scatter-'+i)
+   dot.button=point
    point.setAttribute('aria-label',caption)
    point.setAttribute('aria-pressed',String(i===person))
    point.style.left=(xx*100)+'%'
    point.style.top=(yy*100)+'%'
-   if(few){
+   const shared=!few&&members.length>1&&members[0]===dot
+   if(few||shared){
     const line=el(chart,'i','point-leader')
-    const text=btn(chart,'point-label',name(i),()=>set(i),'point-label-'+i)
-    text.tabIndex=-1
-    text.setAttribute('aria-pressed',String(i===person))
-    text.title=caption
+    const text=shared?
+     btn(chart,'point-label coincident',members.length+'条',()=>set(at(site,true).i),'coincident-'+i):
+     btn(chart,'point-label',name(i),()=>set(i),'point-label-'+i)
+    if(shared){
+     named(text,'同一位置有 '+members.length+' 条，切换至 '+at(site,true).caption)
+    }else{
+     text.tabIndex=-1
+     text.title=caption
+    }
+    // A shortened repository name is useful only if it remains unique.
+    // Preserve the complete identifier for speech, focus and the tooltip.
+    if(few&&context?.link==='原仓库'&&name(i).includes('/')){
+     const slash=name(i).indexOf('/')+1,suffix=name(i).slice(slash)
+     if(suffix&&points.filter(r=>name(r.i).endsWith('/'+suffix)).length===1){
+      text.setAttribute('aria-label',name(i))
+      text.textContent=''
+      el(text,'span','',name(i).slice(0,slash))
+      text.append(suffix)
+     }
+    }
+    text.setAttribute('aria-pressed',String(shared?at(site).i===person:i===person))
     text.hidden=line.hidden=true
     tags.push({xx,yy,text,line})
    }
-   point.addEventListener('pointerenter',()=>tip(caption,xx,yy))
-   point.addEventListener('pointerleave',hide)
+   point.addEventListener('pointerenter',e=>show(e,site))
+   point.addEventListener('pointermove',e=>show(e,site))
+   point.addEventListener('pointerleave',leave)
    point.addEventListener('focusin',()=>{if(point.matches(':focus-visible'))tip(caption,xx,yy)})
-   point.addEventListener('blur',hide)
+   point.addEventListener('blur',leave)
   }
   // Small comparisons are much easier to read with direct labels.
   // Place them in the chart's own coordinates, excluding every mark
@@ -715,25 +790,61 @@ export function drawObservation(p,part,ctx){
    mid.hidden=false
    mid.hidden=ticks[0].offsetWidth+mid.offsetWidth/2+6>w/2||
     ticks[2].offsetWidth+mid.offsetWidth/2+6>w/2
-   const marks=tags.map(({xx,yy})=>[w*xx-11,h*yy-11,22,22])
-   const busy=[...marks]
+   const marks=Array.from(sites.values(),({xx,yy})=>[w*xx-11,h*yy-11,22,22])
+   const busy=[...marks],leaders=[]
+   // Test the two card axes and the normal of the segment. A label
+   // must neither cover an earlier leader nor send its own through text.
+   const cuts=([x,y,a,b],[sx,sy,dx,dy])=>Math.abs(x+a/2-sx-dx/2)*2<a+Math.abs(dx)&&
+    Math.abs(y+b/2-sy-dy/2)*2<b+Math.abs(dy)&&
+    Math.abs((x+a/2-sx)*dy-(y+b/2-sy)*dx)*2<a*Math.abs(dy)+b*Math.abs(dx)
    const vacant=(x,y,a,b)=>x>=0&&y>=1&&x+a<=w+.1&&y+b<=h&&
-    !busy.some(([l,t,width,height])=>x<l+width&&x+a>l&&y<t+height&&y+b>t)
-   for(const {xx,yy,text,line} of tags){
-    text.hidden=line.hidden=true
-    text.style.visibility='hidden'
-    text.hidden=false
+    !busy.some(([l,t,width,height])=>x<l+width&&x+a>l&&y<t+height&&y+b>t)&&
+    !leaders.some(path=>cuts([x,y,a,b],path))
+   // Place stacks top to bottom. Fit long names at the edges first
+   // and keep the keyboard order tied to the original records.
+   const ordered=tags.slice().sort((a,b)=>few?Math.abs(b.yy-.5)-Math.abs(a.yy-.5):a.yy-b.yy)
+   for(const {xx,yy,text,line} of ordered){
+    line.hidden=true
+    if(text.hidden){
+     text.style.visibility='hidden'
+     text.hidden=false
+    }
+    const owner=text.firstElementChild
+    if(owner){
+     owner.hidden=false
+     owner.hidden=text.scrollWidth>text.clientWidth+1
+    }
     const x=w*xx,y=h*yy,a=text.offsetWidth,b=text.offsetHeight
     const clampX=u=>Math.min(w-a,Math.max(0,u))
     const clampY=v=>Math.min(h-b,Math.max(1,v))
     const above=y-12-b,below=y+12,center=clampX(x-a/2)
     const adjacent=[[x+11,clampY(y-b/2)],[x-11-a,clampY(y-b/2)]]
-    const slots=[...(xx>.5?adjacent.reverse():adjacent),[center,above],[center,below]]
+    const slots=[...(xx>.5?adjacent.reverse():adjacent)]
+    for(const [u,v]of adjacent)for(const dy of [-6,6])slots.push([u,clampY(v+dy)])
+    slots.push([center,above],[center,below])
     for(const dist of [0,1,2]){
      for(const u of [x+9,x-a-9,center])for(const v of [above-dist*(b+3),below+dist*(b+3)])
       slots.push([clampX(u),v])
     }
-    let slot=slots.find(([u,v])=>vacant(u,v,a,b))
+    // The closest empty rectangle can have another dot between it
+    // and this mark. Check the actual visible leader segment, starting
+    // just outside the marker. Search a free side before moving farther.
+    const clear=(u,v)=>{
+     const dx=Math.max(u,Math.min(u+a,x))-x,dy=Math.max(v,Math.min(v+b,y))-y
+     const length=Math.hypot(dx,dy)
+     if(length<=18)return true
+     for(let j=marks.length;j<busy.length;j++)if(cuts(busy[j],[x,y,dx,dy]))return false
+     return !marks.some(([l,t])=>{
+      const sx=l+11-x,sy=t+11-y
+      const f=Math.max(8/length,Math.min(1,(sx*dx+sy*dy)/(length*length)))
+      return Math.hypot(sx-f*dx,sy-f*dy)<7
+     })
+    }
+    for(const offset of [13,16,18,24,32,44,56,72,96]){
+     for(const u of [x+offset,x-a-offset])for(const v of [y-b/2,above,below,above-10,below+10])
+      slots.push([clampX(u),clampY(v)])
+    }
+    let slot=slots.find(([u,v])=>vacant(u,v,a,b)&&clear(u,v))
     if(!slot){
      // Two close points can exhaust the same set of preferred slots.
      // Try the nearest free edge, using actual text and mark bounds.
@@ -743,7 +854,7 @@ export function drawObservation(p,part,ctx){
        for(const v of [clampY(t-b-1),clampY(t+height+1),clampY(y-b/2),1,h-b]){
         const dx=Math.max(u,Math.min(u+a,x))-x,dy=Math.max(v,Math.min(v+b,y))-y
         const cost=dx*dx+dy*dy
-        if(cost<best&&vacant(u,v,a,b)){best=cost;slot=[u,v]}
+        if(cost<best&&vacant(u,v,a,b)&&clear(u,v)){best=cost;slot=[u,v]}
        }
       }
      }
@@ -755,8 +866,9 @@ export function drawObservation(p,part,ctx){
     text.style.visibility=''
     const dx=Math.max(u,Math.min(u+a,x))-x,dy=Math.max(v,Math.min(v+b,y))-y
     const length=Math.hypot(dx,dy)
-    if(length>15){
+    if(length>18){
      line.hidden=false
+     leaders.push([x,y,dx,dy])
      line.style.left=x+8*dx/length+'px';line.style.top=y+8*dy/length+'px'
      line.style.width=length-8+'px'
      line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)'

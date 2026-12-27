@@ -1535,9 +1535,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
               box(graph).bottom<=box(card).top&&edge(card,'borderTopWidth')>0&&edge(card,'paddingTop')>=6):
               paired&&box(paired).top>=box(field).bottom&&edge(paired,'borderTopWidth')>0&&paired.contains(get('.stepper'))&&paired.contains(get('.point-details'))
             const items=[...node.shadowRoot.querySelectorAll('.scatter-caption,.observations,.point-selection,.point-details,.stepper,.facts,.analysis')]
-            return {layout:!!layout,axes:box(axes).bottom<=box(field).top,overflow:items.some(e=>e.scrollWidth>e.clientWidth+1)}
+            const aligned=!card||box(graph).right>box(card).left||
+              Math.abs(box(axes).bottom-box(card.querySelector('.stepper')).bottom)<1
+            return {layout:!!layout,aligned,axes:box(axes).bottom<=box(field).top,overflow:items.some(e=>e.scrollWidth>e.clientWidth+1)}
           })
-          expect(r).toEqual({layout:true,axes:true,overflow:false})
+          expect(r).toEqual({layout:true,aligned:true,axes:true,overflow:false})
         }
         await control.selectOption('0')
         await expect.poll(()=>control.inputValue()).toBe('0')
@@ -1547,7 +1549,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator(selected).textContent()).toBe(String(data.rows[1][0]))
         expect(await button('scatter-1').getAttribute('aria-pressed')).toBe('true')
         if(event){
-          expect(await host.locator('a[slot]').first().getAttribute('href')).toBe(data.rowLinks[1])
+          const source=host.locator('a[slot]').first()
+          expect(await source.getAttribute('href')).toBe(data.rowLinks[1])
+          // Only compare observed events. The same two values can identify
+          // different times, places and source URLs.
+          const byPosition=new Map()
+          data.rows.forEach((row,i)=>{
+            const xy=JSON.stringify([row[1],row[2]])
+            if(!byPosition.has(xy))byPosition.set(xy,[])
+            byPosition.get(xy).push(i)
+          })
+          for(const ids of byPosition.values()){
+            if(ids.length<2)continue
+            const group=button('coincident-'+ids[0])
+            await control.selectOption(String(ids[0]))
+            await expect.poll(()=>group.isVisible()).toBe(true)
+            expect(await group.textContent()).toContain(String(ids.length))
+            for(const i of ids.slice(1)){
+              await group.click()
+              expect(await control.inputValue()).toBe(String(i))
+              expect(await source.getAttribute('href')).toBe(data.rowLinks[i])
+              expect(await button('scatter-'+i).getAttribute('aria-pressed')).toBe('true')
+            }
+            await group.press('Enter')
+            expect(await source.getAttribute('href')).toBe(data.rowLinks[ids[0]])
+            await expect.poll(()=>group.evaluate(b=>b.matches(':focus'))).toBe(true)
+            await page.keyboard.press('Enter')
+            expect(await source.getAttribute('href')).toBe(data.rowLinks[ids[1]])
+          }
         }else{
           expect(await host.locator('.point-details b').count()).toBe(2)
           const axis=button('scatter-measure')
@@ -1562,7 +1591,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
-  it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside live GitHub observations and switches between near-coincident records',async()=>{
+  it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside real observations and switches between near-coincident records',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SPARSE_PLOTS)){
       const {plan,prompt,cards}=JSON.parse(readFileSync(file,'utf8'))
@@ -1597,7 +1626,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           await chip.click()
           expect(await chip.getAttribute('aria-pressed')).toBe('true')
           const readouts=await host.locator('.point-details b').allTextContents()
-          expect(readouts.map(s=>s.replaceAll(',',''))).toContain(String(row[1]))
+          if(data.columns[1]==='证券代码'){
+            expect(data.columns[2]).toBe('最新价（元）')
+            expect(data.columns[8]).toBe('相对昨收涨跌幅（%）')
+            expect(readouts).toEqual([row[2]+' 元',row[8]+'%'])
+          }else expect(readouts.map(s=>s.replaceAll(',',''))).toContain(String(row[1]))
         }
         await host.locator('[data-key="original"]').click()
         expect(await f.locator('.market-table-wrap tbody tr').count()).toBe(data.rows.length)
