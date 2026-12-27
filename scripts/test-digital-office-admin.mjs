@@ -1,6 +1,7 @@
 // Exercise both production handlers against one throwaway D1. Never use a
 // real credential, send messages, call a model or contact the live service.
 import assert from 'node:assert/strict'
+import { checkTalks } from './test-theater-talks.mjs'
 import {readFile, readdir} from 'node:fs/promises'
 import {build} from 'esbuild'
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare'
@@ -81,6 +82,7 @@ try {
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',1,121)"))
   await apply('0043_digital_office_library.sql')
   await apply('0044_digital_office_notices.sql')
+  await apply('0045_digital_office_talks.sql')
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
@@ -356,6 +358,7 @@ try {
   assert.deepEqual((await sceneRead('theater',viewers[1])).presence,{venue:'theater',revision:1,allowed:['theater']})
   assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed,['theater'])
   const cinema = await sceneRead('theater')
+  const theaterInbox = await checkTalks({mf,call,expect,tokens,area:cinema.id,db})
   assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),viewers)
   assert.ok(cinema.seats.some(s=>s.userId===viewers[0] && s.deskId==='cinema-5-8'))
   assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
@@ -399,6 +402,7 @@ try {
   await expect(save({...backup,id:created.id},8,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,[])
   assert.equal((await sceneRead('theater')).id,created.id)
+  assert.deepEqual(await theaterInbox(viewers[0]),[])
   await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   assert.equal((await sceneRead('theater')).name,'改名后')

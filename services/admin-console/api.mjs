@@ -1,5 +1,6 @@
 import { readOffice, saveOffice } from './digital-office.mjs'
 import { listTownNotices, saveTownNotice } from './town-notices.mjs'
+import { listTalks, saveTalk } from './theater-talks.mjs'
 import { AdminError } from './repository.mjs'
 import { AiQuotaError } from '../accounts/ai-quota.js'
 export const apiJson=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
@@ -23,6 +24,7 @@ export async function handleAdminApi(request,repo) {
     if(request.method==='GET'){
       if(path==='/api/digital-office')return apiJson(await readOffice(repo,params.get('organizationId')))
       if(path==='/api/digital-office/notices')return apiJson(await listTownNotices(repo,params))
+      if(path==='/api/digital-office/talks')return apiJson(await listTalks(repo,params))
       if(path==='/api/overview')return apiJson(await repo.overview())
       if(path==='/api/users')return apiJson(await repo.users(params))
       if (path === '/api/organizations') return apiJson(await repo.organizations(params))
@@ -57,6 +59,7 @@ export async function handleAdminApi(request,repo) {
       const input=await readAdminBody(request)
       if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input,params.get('organizationId')))
       if(path==='/api/digital-office/notices')return apiJson(await saveTownNotice(repo,input,params.get('organizationId')))
+      if(path==='/api/digital-office/talks')return apiJson(await saveTalk(repo,input,params))
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
       if(path==='/api/notifications/broadcast')return apiJson(await repo.broadcastNotification(input))
       if (path === '/api/organizations') return apiJson(await repo.createOrganization(input))

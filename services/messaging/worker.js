@@ -1,5 +1,6 @@
 import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices } from './digital-office.js'
 import { officeReply } from './office-reply.js'
+import { markTalks, schedule, talkInbox } from './theater-talks.js'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
@@ -574,6 +575,7 @@ export async function handleMessaging(request, env, ctx) {
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET',
+    '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -608,6 +610,18 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
+    if (path === '/digital-office/talks/read') {
+      await markTalks(db, user.id, await readJson(request, 8192), requireRequest)
+      return json({ ok: true })
+    }
+    if (path === '/digital-office/talks') {
+      if (method === 'POST' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: 'theater-booking:' + user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await schedule(db, request, user, method === 'GET' ? null : await readJson(request, 4096),
+        { requireRequest, json, authError, isId })
+    }
     if (path === '/digital-office/notices') {
       const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
       requireRequest(Number.isSafeInteger(before) && before > 0)
@@ -644,6 +658,12 @@ export async function handleMessaging(request, env, ctx) {
         }
         directory.officeThreads = true
         directory.officeReplies = !!env.HOSTED_GROUP_AI
+      } else if (request.headers.get('x-ework-talk-inbox') === '1') {
+        // Optional reminders must not interrupt contacts or ordinary chats.
+        directory.talks = await talkInbox(db, user.id).catch(() => {
+          console.warn('Theater inbox temporarily unavailable')
+          return []
+        })
       }
       if (!supportsOutfits(request)) {
         directory.contactAssistants?.forEach(classicLook)
