@@ -2,11 +2,13 @@ import * as T from 'three'
 import plan from '../assets/venues/community.json'
 import { baseZ, pool as basin } from './fountain-stone'
 import { random } from './kit'
-import { spout, stoneMascot } from './fountain-mascot'
+import { spout, spoutAxis, stoneMascot } from './fountain-mascot'
 
+export const fountainTitle = '猿力浇灌'
 export const surfaceY = basin.y,
   impactZ = 1.42
-const fall = 3.44
+// Match the tangent at the outlet while keeping the landing point in the pool.
+const fall = spout.y - surfaceY + (impactZ - spout.z) * (spoutAxis.y / spoutAxis.z)
 
 // One ballistic curve drives the stone nozzle, the stream and the little
 // glints on the map. Its last point is inside the pool, in front of the feet.
@@ -30,7 +32,7 @@ class WaterArc extends T.Curve<T.Vector3> {
 export function plazaFountain(night: boolean) {
   const group = new T.Group()
   const { x, z, turn } = plan.fountain
-  group.name = '广场 · 喷泉'
+  group.name = '广场 · ' + fountainTitle
   group.position.set(x, 0, z)
   group.rotation.y = turn
   group.add(stoneMascot(night))
