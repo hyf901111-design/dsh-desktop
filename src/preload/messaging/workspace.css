@@ -521,6 +521,23 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   padding: 0 4px 7px; color: var(--im-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
 }
 .im-office-composer .im-mentions { max-width: calc(100% - 10px); }
+.im-workspace.im-community-chat {
+  position: relative; grid-area: 1/1/-1/2; flex: 1 1 0; width: 100%; min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; background: transparent; border-radius: 0; z-index: 1;
+}
+.im-community-heading {
+  display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 13px 10px;
+  margin: 0 4px; border-bottom: 1px solid var(--im-line);
+}
+.im-community-heading strong {
+  min-width: 0; flex: 1; font-size: 14px; font-weight: 600;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.im-community-chat .im-layout { flex: 1; height: auto; min-height: 0; }
+.im-community-chat .im-conversation { background: transparent; border-radius: 0; }
+.im-community-chat .im-reading { width: calc(100% - 26px); }
+.im-community-chat .im-composer-wrap { padding-bottom: 14px; }
+.im-community-status { display: grid; justify-items: center; gap: 14px; margin: auto; padding: 15px; color: var(--im-muted); }
 .im-read-only { color: var(--im-muted); text-align: center; font-size: 12px; }
 .im-composer {
   position: relative; min-height: 46px; border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-control);

@@ -15,7 +15,7 @@ const matte = new T.MeshStandardMaterial({ roughness: 0.88, flatShading: true })
 const lamp = new T.MeshBasicMaterial()
 const turn = pi / 2
 
-export function district(night) {
+export function district(night, resolution = 4096) {
   let sequence = 397
   const rand = () => (sequence = (Math.imul(1664525, sequence) + 1013904223) >>> 0) / 4294967296
   const pick = (items) => items[Math.floor(rand() * items.length)]
@@ -34,7 +34,7 @@ export function district(night) {
   const sun = new T.DirectionalLight(night ? 0xb6d6ff : 0xffebd5, night ? 0.49 : 2.14)
   sun.position.set(81, 153, -54)
   sun.castShadow = true
-  sun.shadow.mapSize.set(4096, 4096)
+  sun.shadow.mapSize.setScalar(resolution)
   Object.assign(sun.shadow.camera, { left: -84, right: 84, bottom: -84, top: 84, near: 12, far: 334 })
   sun.shadow.bias = -0.00008
   sun.shadow.normalBias = 0.022
@@ -97,8 +97,10 @@ export function district(night) {
     fn()
     group = parent
   }
+  const plane = new T.PlaneGeometry(1, 1).rotateX(-turn)
   function surface(x, z, w, d, material, y = 0.17) {
-    const mesh = new T.Mesh(new T.PlaneGeometry(w, d).rotateX(-turn), material)
+    const mesh = new T.Mesh(plane, material)
+    mesh.scale.set(w, 1, d)
     mesh.position.set(x, y, z)
     mesh.receiveShadow = true
     group.add(mesh)
@@ -328,10 +330,10 @@ export function district(night) {
     // A single baked surface blends all forks and gentle bends in the paths.
     // The centre lines are also used by the live, animated visitors.
     const c = document.createElement('canvas')
-    c.width = c.height = 4096
+    c.width = c.height = resolution
     const ctx = c.getContext('2d')
-    ctx.translate(2048, 2048)
-    ctx.scale(16, 16)
+    ctx.translate(resolution / 2, resolution / 2)
+    ctx.scale(resolution / 256, resolution / 256)
     ctx.fillStyle = '#93b876'
     ctx.fillRect(-128, -128, 256, 256)
     function blob(x, z, w, d, color) {

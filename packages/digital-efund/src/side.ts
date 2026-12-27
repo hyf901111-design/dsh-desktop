@@ -56,6 +56,9 @@ function render({ self, lines }: ChatHistory, next: number) {
 }
 
 window.addEventListener('odyssey:office-history', event => {
-  const data = (event as CustomEvent<{ history: ChatHistory; revision: number }>).detail
+  const data = (event as CustomEvent<{ history: ChatHistory; revision: number; lobby?: boolean }>).detail
+  if (data.revision < revision) return
+  const hint = data.lobby ? '点击地图上的分身开始对话' : '暂无聊天记录'
+  if (empty.textContent !== hint) empty.textContent = hint
   render(data.history, data.revision)
 })

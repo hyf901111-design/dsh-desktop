@@ -38,7 +38,8 @@ void main(){
 
 const finalPass = `
 varying vec2 vUv;
-uniform sampler2D source, depth, glowA, glowB;
+uniform sampler2D source, depth, glowA, glowB, park;
+uniform float parkOpacity;
 uniform vec2 resolution, viewport, groundCentre, groundRight, groundUp;
 uniform float unit, rangeZ, focus, closeUp, lens;
 uniform bool restaurant;
@@ -79,7 +80,8 @@ void main(){
   vec2 uv=(pos+(f-clamp(f,-edge,edge))*scale)/resolution;
   vec3 col=texture2D(source,uv).rgb;
   float z=zAt(pos);
-  // A seamless studio surface with a soft shadow under the cutaway.
+  // Blend the neighbourhood only behind the cutaway. Leave its contact
+  // shadow intact and fade the distant layer as the eye enters the room.
   // With orthographic projection the ground position is affine in screen UV.
   if (z>=rangeZ-.01){
     vec2 mid=groundCentre+groundRight*(vUv.x-.5)+groundUp*(vUv.y-.5);
@@ -95,6 +97,14 @@ void main(){
     vec2 q=(vUv-.5)*vec2(.85,1.);
     float soft=1.046+.104*q.y-.19*dot(q,q);
     vec3 paper=pow(max(vec3(0.),col*soft*shade),vec3(1./2.2));
+    if (parkOpacity>0. && strength>0.) {
+      vec2 k=vec2(.76)/vec2(textureSize(park,0));
+      vec3 garden=(texture2D(park,vUv+k).rgb+texture2D(park,vUv-k).rgb+
+                   texture2D(park,vUv+vec2(k.x,-k.y)).rgb+texture2D(park,vUv+vec2(-k.x,k.y)).rgb)*.25;
+      garden=pow(garden*shade*soft,vec3(1./2.2));
+      float edgeFade=1.-.59*smoothstep(.37,.64,length(q));
+      paper=mix(paper,garden,parkOpacity*strength*edgeFade);
+    }
     gl_FragColor=vec4(paper+(hash12(gl_FragCoord.xy)-.5)*.006,1.);
     return;
   }
@@ -182,6 +192,8 @@ export function createRenderer(
     depth: { value: world.depthTexture },
     glowA: { value: a.texture },
     glowB: { value: c.texture },
+    park: { value: null as T.Texture | null },
+    parkOpacity: { value: 0 },
     resolution: { value: resolution },
     viewport: { value: viewport },
     unit: { value: 0.01 },
@@ -238,8 +250,11 @@ export function createRenderer(
       for (const t of [a, b]) t.setSize(resolution.x >> 1, resolution.y >> 1)
       for (const t of [c, d]) t.setSize(resolution.x >> 2, resolution.y >> 2)
     },
-    render(scene: T.Scene, camera: OfficeCamera, focus: number, closeUp: number, shadows: boolean) {
+    render(scene: T.Scene, camera: OfficeCamera, focus: number, closeUp: number, shadows: boolean,
+      backdrop?: { texture: T.Texture; opacity: number }) {
       gl.info.reset()
+      uniforms.park.value = backdrop?.texture ?? null
+      uniforms.parkOpacity.value = backdrop?.opacity ?? 0
       gl.shadowMap.needsUpdate = shadows
       gl.setRenderTarget(world)
       gl.render(scene, camera)

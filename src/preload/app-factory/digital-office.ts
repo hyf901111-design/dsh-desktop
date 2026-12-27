@@ -2,6 +2,7 @@ import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../..
 import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
+import type { CommunityChat } from '../messaging/community-chat'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
@@ -21,11 +22,11 @@ export type OfficeSettings = (
   saved: () => void,
   voice: HTMLElement,
 ) => { theme: (dark: boolean) => void; dispose: () => void }
-export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer }
+export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer; direct?: CommunityChat['open'] }
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -240,8 +241,22 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     },
     screen(points: number[]) { send({ screen: points, revision }) }
   } : undefined
+  // A map drag captures the pointer on the dialog. Use the original press
+  // to identify the visitor, never the element under the release position.
+  const handled = new WeakSet<Event>()
+  const openPeer = canChat ? (event: MouseEvent | KeyboardEvent) => {
+    if (!event.isTrusted || handled.has(event) || !(event.target instanceof Element)) return
+    if (event instanceof KeyboardEvent
+      ? event.type !== 'keydown' || event.isComposing || event.repeat || !['Enter', ' '].includes(event.key)
+      : !(event instanceof MouseEvent) || event.button !== 0 ||
+        (event.type !== 'pointerdown' && !(event.type === 'click' && !event.detail))) return
+    const peer = event.target.closest<HTMLElement>('#venue-home[open]:not([aria-busy]) [data-peer]')
+    if (!peer?.isConnected || !peer.dataset.peer) return
+    handled.add(event)
+    send({ chatWith: peer.dataset.peer, revision })
+  } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, showPane: () => send('show') }),
   })
 }
 
@@ -251,7 +266,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -264,7 +279,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -492,6 +507,21 @@ export function mountDigitalOffice(
   let panel: HTMLElement | undefined
   let right: ReturnType<typeof sandbox> | undefined
   let composer: ReturnType<typeof mountOfficeComposer> | undefined
+  let visitors: Identity[] = []
+  let direct: ReturnType<CommunityChat['open']> | undefined
+  let peerId: string | undefined
+  function closeDirect() {
+    direct?.dispose()
+    direct = undefined
+    peerId = undefined
+    panel?.removeAttribute('data-office-direct')
+  }
+  function syncDirect() {
+    if (!direct) return
+    panel?.setAttribute('data-office-direct', '')
+    direct.attach(panel, workspaceColorScheme(doc) === 'dark')
+  }
+  const tabSize = new win.ResizeObserver(syncDirect)
   let status: GroupStatus | undefined
   const style = doc.createElement('style')
   style.textContent = `
@@ -516,13 +546,17 @@ export function mountDigitalOffice(
     [data-office-conversation]:is(:has(.im-office-composer:hover),:has(.im-office-composer .im-popover),
         :not(:hover):has(.im-office-composer:focus-within))
       > iframe[data-digital-office=conversation] { pointer-events:none }
-    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer) {display:none!important}
+    [data-office-lobby] > .im-office-composer,
+    [data-office-direct] > :is(iframe[data-digital-office],.im-office-composer),
+    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat) {display:none!important}
   `
   function publishHistory() {
+    const lobby = !entered && !!settings?.direct
+    panel?.toggleAttribute('data-office-lobby', lobby)
     if (active() && right?.ready) {
       // Do not expose the preloaded or last visited room in the lobby.
       const visible = entered && lastSnapshot?.venue === entered
-      right.port.postMessage({ history:visible ? history : { lines:[] }, revision })
+      right.port.postMessage({ history:visible ? history : { lines:[] }, revision, lobby })
     }
     renderComposer()
   }
@@ -544,7 +578,7 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
-  const scene = sandbox(doc, pages.html, false, mountTab, !!theater, !!theater?.connect)
+  const scene = sandbox(doc, pages.html, false, mountTab, !!theater, !!theater?.connect, !!settings?.direct)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -631,6 +665,8 @@ export function mountDigitalOffice(
     if (owner && id !== owner) narrator?.stop()
     voice.bind(id)
     if (!settings || id === owner) return
+    closeDirect()
+    visitors = []
     twin?.dispose()
     owner = id
     const valid = () => owner === id && active()
@@ -644,6 +680,7 @@ export function mountDigitalOffice(
     const next = workspaceColorScheme(doc)
     scene.setTheme(next)
     right?.setTheme(next)
+    syncDirect()
     renderComposer()
     twin?.theme(next === 'dark')
   })
@@ -674,6 +711,8 @@ export function mountDigitalOffice(
     }
     if (data?.venueReady === 'office' || data?.venueReady === 'mcdonalds' || data?.venueReady === 'theater' || data?.venueReady === 'library') {
       if (active()) {
+        closeDirect()
+        visitors = []
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
@@ -693,6 +732,23 @@ export function mountDigitalOffice(
     }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
+    if (typeof data?.chatWith === 'string') {
+      if (!settings?.direct || !active() || entered || !owner || !lastSnapshot || data.chatWith === owner) return
+      const roster = lastSnapshot.venue === 'office' ? lastSnapshot.agents as Identity[] : visitors
+      const peer = roster.find(person => person.id === data.chatWith && !person.mine)
+      if (!peer) return
+      show()
+      if (peerId === peer.id && direct) {
+        syncDirect()
+        direct.focus()
+        return
+      }
+      closeDirect()
+      peerId = peer.id
+      direct = settings.direct(owner, peer, closeDirect)
+      syncDirect()
       return
     }
     if (data?.stageOut) {
@@ -771,6 +827,8 @@ export function mountDigitalOffice(
       const result = available()
         ? await request({ action, officeSession: scope, fromVenue }).catch(() => unavailable)
         : closed
+      if (available() && result.status === 200 && 'visitors' in result.body && Array.isArray(result.body.visitors))
+        visitors = result.body.visitors
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }
@@ -843,6 +901,8 @@ export function mountDigitalOffice(
 
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    closeDirect()
+    visitors = []
     disconnectStage()
     catalog?.reset()
     voice.clear()
@@ -859,11 +919,15 @@ export function mountDigitalOffice(
     show()
   }
   function detach() {
+    tabSize.disconnect()
+    direct?.attach(undefined, false)
     composer?.dispose()
     composer = undefined
     right?.dispose()
     right = undefined
     panel?.removeAttribute('data-office-conversation')
+    panel?.removeAttribute('data-office-direct')
+    panel?.removeAttribute('data-office-lobby')
     panel = undefined
   }
   function mountTab() {
@@ -877,14 +941,16 @@ export function mountDigitalOffice(
     if (tab !== panel || !right?.frame.isConnected) {
       detach()
       panel = tab
+      tabSize.observe(tab)
       right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
       // A tab replacement may clone stale DOM without its React bindings.
-      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office]').forEach(el => el.remove())
+      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat').forEach(el => el.remove())
       panel.append(right.frame)
       composer = settings?.composer?.(panel, editGroup)
-      renderComposer()
+      publishHistory()
     }
+    syncDirect()
   }
   function schedule() {
     if (!disposed && !frame) frame = win.requestAnimationFrame(mountTab)
@@ -920,6 +986,7 @@ export function mountDigitalOffice(
       observer.disconnect()
       themes.disconnect()
       win.cancelAnimationFrame(frame)
+      closeDirect()
       detach()
       bindSettings()
       home?.dispose()

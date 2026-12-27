@@ -8,7 +8,9 @@ import { libraryPicker } from './library-picker'
 import { ledger, ledgerSize, stacks } from './library-targets'
 import { shelfEye, shelfLayout } from './library-shelf'
 import { buildTheater, type Cinema } from './theater'
+import { landing } from './theater-plan'
 import { Surfaces } from './surfaces'
+import { createParkView } from './park-view'
 import { officePlan } from './layout'
 import { mountVenueHome, preferredVenue, toVenue, type Venue } from './venue-switch'
 import type { StageLayout } from './actors'
@@ -85,6 +87,7 @@ async function start() {
     world = await load(venue)
   }
   const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
+  const park = createParkView(renderer.gl, surfaces)
   home.attachWalkers(renderer.gl, surfaces)
   const display = new T.Group()
   world.north.add(display)
@@ -298,6 +301,7 @@ async function start() {
       renderer.gl.shadowMap.enabled = true
       renderer.gl.shadowMap.type = T.PCFSoftShadowMap
       renderer.gl.shadowMap.autoUpdate = false
+      park.invalidate()
       resize(true)
       resume()
     },
@@ -349,7 +353,8 @@ async function start() {
     const shadows = walls !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
     key = walls
-    renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows)
+    const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress)
+    renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
@@ -463,7 +468,8 @@ async function start() {
     if (!(await change(next))) return false
     if (!resuming) {
       chat.showOwner()
-      tour.landAt(staff.ownerAnchor)
+      // A visitor without a seated twin uses the same aisle, never another person's seat.
+      tour.landAt(staff.ownerAnchor ?? (world.cinema ? { x: landing.x, y: 2.28, z: landing.z } : undefined))
     }
     last = 0
     key = ''
@@ -505,6 +511,7 @@ async function start() {
         if ('map' in material && material.map instanceof T.Texture) material.map.dispose()
         material.dispose()
       }
+      park.dispose()
       renderer.dispose()
     },
     { signal },

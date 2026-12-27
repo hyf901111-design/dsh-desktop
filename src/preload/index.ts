@@ -413,7 +413,7 @@ function initializeUi(): void {
   }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost,
-    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant))
+    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())

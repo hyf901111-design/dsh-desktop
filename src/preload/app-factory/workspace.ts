@@ -1,5 +1,6 @@
 import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
 import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
+import { enterOfficeSidebar } from './office-sidebar'
 import { clientTheaterCollection } from './theater-client'
 import { ipcRenderer } from 'electron'
 import { mountLibraryCatalog } from './library-catalog'
@@ -130,6 +131,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   loadOfficeRows()
   let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
+  let leaveOfficeSidebar: (() => void) | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
   let dismiss: (() => void) | undefined
@@ -945,7 +947,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
   }
 
-  async function open(appId?: string, create = false) {
+  async function open(appId?: string, create = false, fromIcon = false) {
     stopDocumentCompareDemo()
     if (!appId && create && view === 'home' && project && current(project)) {
       setChatScope(false,true)
@@ -961,7 +963,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const draft = !appId && create ? blank(untitled()) : undefined
     if (draft) doc.body.dataset.appFactoryNewProject = draft.id
     else delete doc.body.dataset.appFactoryNewProject
+    const enteringOffice = fromIcon && appId === digitalEfundAppId && host.current()?.route !== appId
     host.open('app-factory',appId,appId?'visit':'switch')
+    if (enteringOffice && profile && host.current()?.route === digitalEfundAppId)
+      leaveOfficeSidebar = enterOfficeSidebar(doc, profile)
     if(appId && chatScope?.projectId!==appId)setChatScope()
     if(draft){startNewApp(draft);return}
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
@@ -1307,10 +1312,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const activate=(event:Event)=>{
     const request=(event as CustomEvent<{appId?: string; create?: boolean; manage?: boolean}>).detail
     if(request?.manage){try{openManagedProjects()}catch(error){report(error)};return}
-    void open(request?.appId,request?.create).catch(report)
+    void open(request?.appId,request?.create,true).catch(report)
   }
   const deactivate=(event:Event)=>{
     const location=host.current()
+    if (location?.surface !== 'app-factory' || location.route !== digitalEfundAppId) {
+      leaveOfficeSidebar?.()
+      leaveOfficeSidebar = undefined
+    }
     if(location?.surface==='app-factory'){
       if((event as CustomEvent<{back?:boolean}>).detail?.back){
         const saved=returnPages.get(location)
@@ -1390,6 +1399,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       listRequest++
       officeSessions.clear()
       stopDocumentCompareDemo()
+      leaveOfficeSidebar?.()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
       doc.removeEventListener('sherlock:app-factory-session-change',generationSessionChanged)

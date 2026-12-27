@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import * as T from 'three'
-import { arrivalTiming } from '../packages/digital-efund/src/community'
+import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
+import { parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
@@ -143,13 +144,22 @@ it('starts from the rendered crop, eases into the seat, and recovers the manuall
   expect(matrix(tour).elements).toEqual(original.elements)
 })
 
-it('leaves the screen visible above the avatar on the theatre landing', () => {
-  const {tour} = setup()
-  tour.landAt({...landing, y:2.28})
-  tour.update(120)
-  for (const side of [-.5,.5]) {
-    const top = project(tour,{x:screen.x+screen.width*side,y:screen.y+screen.height/2,z:screen.z})
-    expect(Math.max(Math.abs(top.x),Math.abs(top.y))).toBeLessThan(.975)
+it('arrives below the map view with a closer stage, leaving the screen and viewer clear of the controls', () => {
+  for (const [width,height] of [[386,779], [620,735], [920,764], [1500,690], [965,430]]) {
+    const {tour} = setup(theaterPlan,width,height)
+    const owner = {...landing, y:2.28}
+    tour.landAt(owner)
+    const view = tour.update(120)
+    expect(view.pitch).toBeLessThan(.41)
+    expect(view.height).toBeLessThan(Math.max(31.68,34.78*height/width)*.84)
+    for (const side of [-.5,.5]) {
+      const top = project(tour,{x:screen.x+screen.width*side,y:screen.y+screen.height/2,z:screen.z})
+      expect(Math.abs(top.x)).toBeLessThan(.95)
+      expect((1-top.y)*height/2).toBeGreaterThan(58)
+    }
+    expect(project(tour,owner).length()).toBeLessThan(.36)
+    tour.go('all', true)
+    expect(tour.update(160).pitch).toBeGreaterThan(.62)
   }
 })
 
@@ -300,4 +310,42 @@ it('keeps the stage, door and eave aligned to the moving map through the theatre
     }
   }
   expect(arrivalTiming('theater', 1).progress).toBe(1)
+})
+
+it('keeps the nearby streets registered to the cutaway as the map dissolves, rotates and pulls in', () => {
+  for (const [venue, site] of Object.entries(plan.sites)) {
+    const anchor = new T.Matrix4().makeRotationY(site.turn).scale(new T.Vector3().setScalar(site.scale))
+    anchor.setPosition(site.x, .214, site.z)
+    anchor.multiply(new T.Matrix4().makeTranslation(-(site.centerX ?? 0), .51, -site.center))
+    const { tour } = setup({ office: officePlan, theater: theaterPlan, mcdonalds: restaurantPlan, library: libraryPlan }[venue], 960, 780)
+    const plot = building(venue)
+    const rect = { left: 231, top: 173, width: 382, height: 341 }
+    const unit = rect.width / plot.width
+    tour.update(120, { rect, progress: 0, crop: framing[venue].entry })
+    const opening = parkLens(tour.camera, venue, anchor, 0)
+    for (const [x, z] of [[0, 0], [-11, 17], [19, -15]]) {
+      const expected = projectMap(x, z)
+      const street = new T.Vector3(x, 0, z).project(opening)
+      expect((1 + street.x) * 480).toBeCloseTo(rect.left + rect.width / 2 + (expected.x - plot.x) * unit, 4)
+      expect((1 - street.y) * 390).toBeCloseTo(rect.top + rect.height / 2 + (expected.y - plot.y) * unit, 4)
+    }
+    for (const source of [new T.OrthographicCamera(-11, 22, 16, -9, .1, 120), new T.PerspectiveCamera(18, .84, 108, 199)]) {
+      source.position.set(15, 29, 52)
+      source.lookAt(2, 2, -3)
+      source.updateMatrixWorld()
+      if (source.isPerspectiveCamera) {
+        source.projectionMatrix.elements[8] = .08
+        source.projectionMatrix.multiply(new T.Matrix4().makeTranslation(0, 0, -92))
+      }
+      const original = source.matrixWorld.clone()
+      const camera = parkLens(source, venue, anchor)
+      expect(source.matrixWorld.equals(original)).toBe(true)
+      for (const point of [[0, 0, 0], [-10, -0.51, -9], [9, 1, 5]]) {
+        const local = new T.Vector3(...point).project(source)
+        const street = new T.Vector3(...point).applyMatrix4(anchor).project(camera)
+        expect(street.x).toBeCloseTo(local.x, 8)
+        expect(street.y).toBeCloseTo(local.y, 8)
+      }
+    }
+  }
 })

@@ -478,16 +478,20 @@ function restaurant(k, face, night) {
   )
 }
 
-export function exterior(venue, surfaces, night) {
-  const scene = new T.Scene()
+export function facade(venue, surfaces, night) {
   const face = { amber: glass(17, night, true), blue: glass(23, night, false), phase: 1 }
   const build = { office: fukai, library: libraryHall, mcdonalds: restaurant }[venue]
   let top
-  scene.add(
-    Kit.build(venue + ' · 外立面', surfaces, (k) => {
-      top = build(k, face, night)
-    }),
-  )
+  const model = Kit.build(venue + ' · 外立面', surfaces, (k) => {
+    top = build(k, face, night)
+  })
+  return { model, ...top }
+}
+
+export function exterior(venue, surfaces, night) {
+  const { model, ...top } = facade(venue, surfaces, night)
+  const scene = new T.Scene()
+  scene.add(model)
   scene.background = new T.Color(night ? 0x27383c : 0xa8c487)
   scene.add(new T.HemisphereLight(night ? 0xb2c8fc : 0xfffce8, night ? 0x9990ad : 0xb6c8d9, night ? 0.97 : 2.03))
   const key = new T.DirectionalLight(night ? 0xb8d4ff : 0xffe4c4, night ? 0.82 : 2.44)

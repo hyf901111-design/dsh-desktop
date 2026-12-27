@@ -131,8 +131,16 @@ export function streetLife(
     node.hidden = true
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = tile
-    canvas.setAttribute('role', 'img')
-    canvas.setAttribute('aria-label', node.dataset.walker)
+    if (desktop?.openPeer && !person.mine) {
+      node.dataset.peer = person.id
+      node.tabIndex = 0
+      node.setAttribute('role', 'button')
+      node.setAttribute('aria-label', '和' + node.dataset.walker + '聊天')
+      canvas.setAttribute('aria-hidden', 'true')
+    } else {
+      canvas.setAttribute('role', 'img')
+      canvas.setAttribute('aria-label', node.dataset.walker)
+    }
     node.append(canvas)
     map.insertBefore(node, near)
     const ctx = canvas.getContext('2d')!
@@ -218,7 +226,7 @@ export function streetLife(
     const keep = figures.flatMap((p) => (unique.has(p.id) ? [unique.get(p.id)!] : []))
     const chosen = keep.concat(shuffle([...unique.values()].filter((p) => !keep.includes(p)))).slice(0, limit)
     const stamp = JSON.stringify(
-      chosen.map(({ id, owner, name, character, appearance }) => [id, owner, name, character, appearance]),
+      chosen.map(({ id, owner, name, character, appearance, mine }) => [id, owner, name, character, appearance, mine]),
     )
     if (stamp === version) return
     clearFigures()

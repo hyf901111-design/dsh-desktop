@@ -20,7 +20,7 @@ const html = `<!doctype html><html lang="zh"><head><style>
   html[data-odyssey-theme=dark] #odyssey-right-workspace-panel,
   html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] #odyssey-right-workspace-panel { background: #1f1f1f }
 </style></head><body style="margin:0">
-  <aside data-dsh-sidebar-root style="width:220px"><strong>EWork Odyssey</strong><small>工作区</small><nav></nav></aside>
+  <aside data-dsh-sidebar-root data-dsh-sidebar-wide="true" style="width:220px"><strong>EWork Odyssey</strong><small>工作区</small><button class="hHd-Xa_toggle" tabindex="-1">切换侧栏</button><nav></nav></aside>
   <main class="pI_x6G_centerCol" style="position:absolute;left:220px;right:400px;top:6px;height:888px">
     <article class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article>
   </main>
@@ -140,6 +140,8 @@ document.getElementById('tab').onclick = show
 document.getElementById('fold').onclick = () => container.hidden=true
 document.getElementById('other').onclick = () => { resident().dataset.researchActive='false';resident().inert=true }
 window.backHome=()=>host.close('app-factory')
+const rail = document.querySelector('[data-dsh-sidebar-root]')
+rail.querySelector('.hHd-Xa_toggle').onclick = () => rail.dataset.dshSidebarWide = String(rail.dataset.dshSidebarWide!=='true')
 window.openOffice = () => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:'${digitalEfundAppId}'}}))
 window.openOffice()
 `
@@ -259,12 +261,17 @@ it('shares one conversation and group draft between the trusted composer and the
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
+    const rail = page.locator('[data-dsh-sidebar-root]')
+    const expanded = () => rail.getAttribute('data-dsh-sidebar-wide')
+    await expect.poll(expanded).toBe('false')
+    await rail.locator('.hHd-Xa_toggle').click()
+    await expect.poll(expanded).toBe('true')
     const enterScene = async (wide = false, destination?: string) => {
       const home = scene.locator('#venue-home[open]')
       const key = destination ?? await home.getAttribute('data-selected')
       await home.locator('button[data-venue="' + key + '"]').click()
       await scene.locator('#venue-home').waitFor({ state: 'hidden' })
-      // The theme probes sample the studio outside the walls. A close arrival
+      // The theme probes sample the park outside the walls. A close arrival
       // on the owner's desk can fill that corner with furniture.
       if (wide) await scene.locator('#view').press('0')
     }
@@ -430,6 +437,7 @@ it('shares one conversation and group draft between the trusted composer and the
     await expect.poll(() => text.inputValue()).toBe('只在餐厅保留的草稿')
     expect((await brightness()).background).toBeLessThan(56)
     await capture('restaurant-night')
+    expect(await expanded()).toBe('true')
     await changeVenue('office')
     await expect.poll(()=>text.inputValue()).toBe('只验证主题切换时草稿保留')
     await expect.poll(()=>groupText.inputValue()).toBe('只验证主题切换时草稿保留')
@@ -835,8 +843,11 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await page.locator('#original').inputValue()).toBe('原来的草稿')
     expect(f.delivered).toHaveLength(16)
     restart()
+    await rail.locator('.hHd-Xa_toggle').click()
+    expect(await expanded()).toBe('false')
     await page.evaluate(() => (window as any).openOffice())
     await enterScene()
+    expect(await expanded()).toBe('true')
     await feed.getByText(direct,{exact:true}).waitFor()
     expect(await messages.allTextContents()).toEqual(final)
     await officeView.press('m')

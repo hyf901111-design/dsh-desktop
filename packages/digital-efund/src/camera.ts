@@ -84,15 +84,17 @@ type Anchor = Pick<Pose, 'x' | 'y' | 'z'>
 // The theatre needs headroom for the screen and the library for the book desk.
 function arrivalShot(owner: Anchor, plan: FloorPlan, aspect: number): Pose {
   const hall = plan === theaterPlan, library = plan === libraryPlan, office = plan === officePlan
-  const width = hall ? 34.78 : library ? 17.6 : 12.6
-  const height = hall ? 31.68 : library ? 15.4 : office ? 11.4 : 12.3
+  // The landing looks across the audience towards the stage. Reserve the
+  // higher, whole-pavilion composition for the explicit overview.
+  const width = hall ? 27.8 : library ? 17.6 : 12.6
+  const height = hall ? 25.2 : library ? 15.4 : office ? 11.4 : 12.3
   return {
     framing: 0,
-    x: lerp(owner.x, hall ? stageX : 0, hall ? .644 : .115),
-    y: owner.y + (hall ? 3.34 : .22),
+    x: lerp(owner.x, hall ? stageX : 0, hall ? .59 : .115),
+    y: owner.y + (hall ? 3.04 : .22),
     z: lerp(owner.z, library ? 5.2 : hall ? -3 : 1.8, hall ? .37 : .14),
     yaw: hall ? .224 : library ? .418 : office ? .618 : .478,
-    pitch: hall ? .524 : library ? .483 : office ? .482 : .462,
+    pitch: hall ? .382 : library ? .483 : office ? .482 : .462,
     height: Math.max(height, width / aspect),
   }
 }
