@@ -3,6 +3,7 @@ import type { VenueArrival } from './venue-home'
 import { halfX, halfZ, workEnd, rearOffset, officePlan, type FloorPlan } from './layout'
 import { libraryPlan } from './library-plan'
 import { pavilion, stageX, theaterPlan } from './theater-plan'
+import town from '../assets/venues/community.json'
 import { TAU } from './kit'
 import { Visit, type OfficeCamera } from './visit'
 import { CameraTravel } from './camera-travel'
@@ -96,12 +97,12 @@ function arrivalShot(owner: Anchor, plan: FloorPlan, aspect: number): Pose {
   const hall = plan === theaterPlan, library = plan === libraryPlan, office = plan === officePlan
   // The landing looks across the audience towards the stage. Reserve the
   // higher, whole-pavilion composition for the explicit overview.
-  const width = hall ? 27.8 : library ? 17.6 : 12.6
-  const height = hall ? 25.2 : library ? 15.4 : office ? 11.4 : 12.3
+  const width = hall ? 27.8 : library ? 17.6 : office ? 19.1 : 15.7
+  const height = hall ? 25.2 : library ? 15.4 : office ? 17.9 : 13.92
   return {
     framing: 0,
     x: lerp(owner.x, hall ? stageX : 0, hall ? .59 : .115),
-    y: owner.y + (hall ? 3.04 : .22),
+    y: owner.y + (hall ? 3.04 : office ? -1.08 : .22),
     z: lerp(owner.z, library ? 5.2 : hall ? -3 : 1.8, hall ? .37 : .14),
     yaw: hall ? .224 : library ? .418 : office ? .618 : .478,
     pitch: hall ? .382 : library ? .483 : office ? .482 : .462,
@@ -122,16 +123,22 @@ function theaterFrame(yaw: number, pitch: number, aspect: number, available: num
   return { framing: 0, x, y: (top + bottom) / 2 / c, z, yaw, pitch, height }
 }
 
-function floorSize(yaw: number, pitch: number, aspect: number, available = 0.86, plan = officePlan) {
-  if (plan === theaterPlan) return theaterFrame(yaw, pitch, aspect, available).height
-  const c = Math.abs(Math.cos(yaw)),
-    s = Math.abs(Math.sin(yaw))
-  const w = 2 * (halfX + 0.12),
-    d = halfZ + workEnd + 0.211
-  return Math.max(
-    (w * c + d * s) / (0.926 * aspect),
-    ((w * s + d * c) * Math.sin(pitch) + 4.17 * Math.cos(pitch)) / available,
+// Size the orbit to the whole building, including the plinth below the
+// occupied storey. Reuse its centre for zoom-out and orbit to avoid a jump.
+function buildingFrame(plan: FloorPlan, yaw: number, pitch: number, aspect: number, available: number) {
+  if (plan === theaterPlan) return theaterFrame(yaw, pitch, aspect, available)
+  const office = plan === officePlan, library = plan === libraryPlan
+  const site = office ? town.sites.office : library ? town.sites.library : town.sites.mcdonalds
+  const w = office ? 24.2 : library ? 24 : 24.7
+  const d = office ? 25.3 : library ? 25.9 : 22.8
+  const top = office ? 4.86 : library ? 8.61 : 7.2
+  const bottom = -0.52 - (office ? town.sites.office.rise : 0)
+  const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw))
+  const height = Math.max(
+    (w * c + d * s) / (0.942 * aspect),
+    ((w * s + d * c) * Math.sin(pitch) + (top - bottom) * Math.cos(pitch)) / available,
   )
+  return {framing:0,x:0,y:(top+bottom)/2,z:site.center,yaw,pitch,height}
 }
 
 function preset(area: Area, aspect: number, available = 0.86, plan = officePlan): Pose {
@@ -143,8 +150,7 @@ function preset(area: Area, aspect: number, available = 0.86, plan = officePlan)
   if (plan === libraryPlan && area === 'all') {
     const yaw = clamp(0.55 - 0.247 * (aspect - 1), 0.32, 0.694)
     const pitch = clamp(0.63 - 0.13 * (aspect - 1), 0.46, 0.716)
-    return { framing: 0, x: 0, y: 2.485, z: rearOffset / 2, yaw, pitch,
-      height: floorSize(yaw, pitch, aspect, available) + 0.707 }
+    return buildingFrame(plan, yaw, pitch, aspect, available)
   }
   const dining = plan !== officePlan
   if (area === 'all') {
@@ -153,15 +159,7 @@ function preset(area: Area, aspect: number, available = 0.86, plan = officePlan)
     const pitch = dining
       ? clamp(0.717 + (1.2 - aspect) * 0.177, 0.578, 0.84)
       : clamp(0.692 + (1.6 - aspect) * 0.173 + 0.089 * portrait, 0.51, 0.931)
-    return {
-      framing: 0,
-      x: 0,
-      y: 1.294,
-      z: rearOffset / 2,
-      yaw,
-      pitch,
-      height: floorSize(yaw, pitch, aspect, available),
-    }
+    return buildingFrame(plan, yaw, pitch, aspect, available)
   }
   const { x, y, z, yaw, pitch, width, height } = (dining && restaurantShots[area]) || shots[area]
   return {
@@ -300,7 +298,8 @@ export class Tour {
       // Include the rear desks, even beside a narrow conversation pane.
       const pitch = 0.757 + clamp(1 - w / h, 0, 0.55) * 0.26
       const yaw = nearestAngle(this.view.yaw, 0.139)
-      const height = (floorSize(yaw, pitch, w / h, 0.943) * this.height) / h
+      const height = Math.max((2*halfX+0.24)*this.height/(w*0.926),
+        ((halfZ+workEnd+0.21)*Math.sin(pitch)+4.17*Math.cos(pitch))*this.height/(h*0.943))
       return { framing: 1, x: 0, y: 1.294, z: rearOffset / 2, yaw, pitch, height }
     }
     const { x, y, z, width, height, yaw, pitch } =
@@ -413,7 +412,7 @@ export class Tour {
       p.height,
       Math.max(2.31, 2.19 / this.aspect),
       Math.max(
-        1.15 * floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan),
+        1.15 * buildingFrame(this.visit.plan, p.yaw, p.pitch, this.aspect, this.available).height,
         preset('all', this.aspect, this.available, this.visit.plan).height,
       ),
     )
@@ -546,12 +545,10 @@ export class Tour {
     }
     const p = { ...(ms ? this.end : this.view) }
     const follow =
-      !this.tracking && this.area === 'all' && p.height >= floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan) * 0.985
+      !this.tracking && this.area === 'all' && p.height >= buildingFrame(this.visit.plan, p.yaw, p.pitch, this.aspect, this.available).height * 0.985
     p.yaw += yaw
     p.pitch = clamp(p.pitch + pitch, 0.282, 1.305)
-    if (follow && this.visit.plan === theaterPlan)
-      Object.assign(p, theaterFrame(p.yaw, p.pitch, this.aspect, this.available))
-    else if (follow) p.height = floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan)
+    if (follow) Object.assign(p, buildingFrame(this.visit.plan, p.yaw, p.pitch, this.aspect, this.available))
     this.manual = true
     this.move(p, ms)
   }
@@ -567,10 +564,12 @@ export class Tour {
       return
     }
     const p = { ...(this.duration > 240 ? this.view : this.end) }
+    const anchor = buildingFrame(this.visit.plan, p.yaw, p.pitch, this.aspect, this.available)
+    const fit = anchor.height
     const h = clamp(
       p.height / factor,
       Math.max(2.31, 2.19 / this.aspect),
-      1.15 * floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan),
+      1.15 * fit,
     )
     const dx = (x - this.width * (0.5 - this.insetX * p.framing)) / this.height
     const v = (y / this.height - this.center - this.insetY * p.framing) / Math.sin(p.pitch)
@@ -578,13 +577,8 @@ export class Tour {
     p.z += (v * Math.cos(p.yaw) - dx * Math.sin(p.yaw)) * (p.height - h)
     p.height = h
     // Re-centre smoothly over the last part of a zoom-out.
-    const fit = floorSize(p.yaw, p.pitch, this.aspect, this.available, this.visit.plan)
     if (!this.tracking && !this.panel && factor < 1 && p.height > 0.72 * fit) {
       const k = clamp((fit - p.height) / Math.max(0.001, fit - this.view.height, 0.1), 0, 1)
-      const anchor =
-        this.visit.plan === theaterPlan
-          ? theaterFrame(p.yaw, p.pitch, this.aspect, this.available)
-          : { x: 0, y: 1.285, z: 0 }
       p.x = lerp(anchor.x, p.x, k)
       p.z = lerp(anchor.z, p.z, k)
       p.y = lerp(anchor.y, p.y, k)

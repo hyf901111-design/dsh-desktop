@@ -116,7 +116,6 @@ function windows(k: Kit, w: number, count: number, shade: boolean) {
     step = w / count
   k.box(0, 0.207, 0, w, 0.411, 0.14, dark)
   k.box(0, 2.966, 0, w, 0.206, 0.165, white)
-  k.face(0, 1.621, -0.068, w, 2.494, s.skyline)
   k.box(0, 0.781, 0, w, 0.075, 0.112, 0x424347, s.metal)
   for (let i = 0; i <= count; i++) {
     const x = (i - count / 2) * step

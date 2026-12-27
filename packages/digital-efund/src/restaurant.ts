@@ -8,7 +8,7 @@ import { burger } from './restaurant-food'
 import { booths, restaurantPlan } from './restaurant-plan'
 import { communityTable, dining, tableHeight, plateDistance } from './restaurant-dining'
 import { kitchen, gantry, ordering } from './restaurant-kitchen'
-import { avenue, glazing, stoop, streetFront } from './restaurant-street'
+import { glazing, stoop, streetFront } from './restaurant-street'
 
 type View = { yaw: number; x: number; z: number; height: number; pitch: number; meeting: boolean; eye?: boolean }
 const centre = (workEnd - halfZ) / 2
@@ -182,10 +182,7 @@ export function buildRestaurant(surfaces: Surfaces) {
   const cut = layer('橱窗窗台', (k) => streetFront(k, art, false))
   layer('入口与户外座位', (k) => stoop(k, art))
   const lamps = layer('餐区吊灯', lanterns)
-  const roof = layer('天花、格栅灯与沿街景色', (k) => {
-    ceiling(k)
-    avenue(k)
-  })
+  const roof = layer('天花与格栅灯', ceiling)
   roof.traverse((o) => (o.castShadow = false))
   // A burger rests on each home tray and moves with the diner's hands.
   // Keep the food attached to the table when the diner leaves for a meeting.

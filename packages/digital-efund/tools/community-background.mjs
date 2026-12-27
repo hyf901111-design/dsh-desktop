@@ -1,6 +1,7 @@
 // The map and the live cutaways share one district. Instantiate repeated
 // park furniture and foliage in small patches so the lens can cull whole groves.
 import * as T from 'three'
+import { horizon } from './community-sky.mjs'
 import { district } from './community-scene.mjs'
 import { facade, theaterCanopy } from './community-buildings.mjs'
 import { Kit } from '../src/kit'
@@ -78,7 +79,7 @@ export function neighbourhood(surfaces, night) {
   }
   batchGarden(scene)
   scene.add(bulletin)
-  scene.background = new T.Color(night ? 0x29374a : 0xafcbb7)
+  horizon(scene, night)
   const buildings = {}
   for (const [name, site] of Object.entries(plan.sites)) {
     const model =
@@ -93,7 +94,7 @@ export function neighbourhood(surfaces, night) {
     const plot = new T.Group()
     plot.position.y = 0.214
     plot.scale.setScalar(site.scale)
-    model.position.set(-(site.centerX ?? 0), 0.51, -site.center)
+    model.position.set(-(site.centerX ?? 0), 0.51 + (site.rise ?? 0), -site.center)
     plot.add(model)
     lot.add(plot)
     scene.add(lot)

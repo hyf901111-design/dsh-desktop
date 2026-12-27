@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { neighbourhood } from '../tools/community-background.mjs'
-import framing from '../assets/venues/framing.json'
 import { easing } from './camera'
 import { plan } from './community'
 import { pavilion } from './theater-plan'
@@ -10,24 +9,16 @@ import type { OfficeCamera } from './visit'
 
 // Carry the room lens across the map's site transform. Preserve off-centre
 // framing during the map dissolve and the custom projection of a moving eye.
-export function parkLens(source: OfficeCamera, venue: Venue, anchor: T.Matrix4, progress = 1) {
+export function parkLens(source: OfficeCamera, venue: Venue, anchor: T.Matrix4) {
   const camera = source.clone()
   const site = plan.sites[venue]
   camera.position.applyMatrix4(anchor)
   camera.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), site.turn))
   if (camera instanceof T.OrthographicCamera) {
-    // The map was cropped around the facade, but the room opens on the
-    // occupied floor. Start the streets at the facade crop, then join the room.
-    const frame = framing[venue]
-    const ratio = frame.width / frame.entry.width
-    const remaining = 1 - easing(progress)
-    const scale = site.scale * T.MathUtils.lerp(1, ratio, remaining)
-    const dx = site.scale * (frame.x - ratio * frame.entry.x) * remaining
-    const dy = site.scale * (frame.y - ratio * frame.entry.y) * remaining
-    camera.left = camera.left * scale + dx
-    camera.right = camera.right * scale + dx
-    camera.top = camera.top * scale + dy
-    camera.bottom = camera.bottom * scale + dy
+    camera.left *= site.scale
+    camera.right *= site.scale
+    camera.top *= site.scale
+    camera.bottom *= site.scale
     camera.near = -180
     camera.far = 310
     camera.updateProjectionMatrix()
@@ -45,7 +36,8 @@ export function parkLens(source: OfficeCamera, venue: Venue, anchor: T.Matrix4, 
 function span(key: Venue, yaw: number) {
   const { turn, scale } = plan.sites[key]
   if (key === 'theater') return pavilion.eave * scale + 0.6
-  return (10.9 * scale + 0.68) * (Math.abs(Math.cos(yaw - turn)) + Math.abs(Math.sin(yaw - turn)))
+  const radius = key === 'office' ? 12.4 : key === 'library' ? 12.71 : 10.9
+  return (radius * scale + 0.68) * (Math.abs(Math.cos(yaw - turn)) + Math.abs(Math.sin(yaw - turn)))
 }
 
 export function neighbourVisibility(venue: Venue, key: Venue, eye: T.Camera, height: number, progress = 1) {
@@ -124,8 +116,12 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
       shadows = true
     },
     draw(camera: OfficeCamera, venue: Venue, night: boolean, width: number, height: number, progress = 1) {
-      if (camera instanceof T.PerspectiveCamera && camera.near <= 38) return undefined
-      const ratio = Math.min(0.55, Math.sqrt(330000 / (width * height)))
+      // The theatre already wraps the audience in the baked curved panorama.
+      // Flat glazing in the other buildings looks out on the live park.
+      const inside = camera instanceof T.PerspectiveCamera && camera.near <= 38
+      if (inside && venue === 'theater') return undefined
+      const ratio = inside ? Math.min(0.85, Math.sqrt(680000 / (width * height))) :
+        Math.min(0.55, Math.sqrt(330000 / (width * height)))
       const w = Math.max(1, Math.round(width * ratio)),
         h = Math.max(1, Math.round(height * ratio))
       const park = district(night)
@@ -138,11 +134,11 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
         !pose.equals(camera.matrixWorld) ||
         !lens.equals(camera.projectionMatrix)
       ) {
-        const eye = parkLens(camera, venue, park.buildings[venue].model.matrixWorld, progress)
+        const eye = parkLens(camera, venue, park.buildings[venue].model.matrixWorld)
         for (const key of Object.keys(park.buildings) as Venue[]) {
           const { lot, model, height, coverage } = park.buildings[key]
           model.visible = key !== venue
-          coverage.value = key === venue ? 1 : neighbourVisibility(venue, key, eye, height, progress)
+          coverage.value = key === venue || inside ? 1 : neighbourVisibility(venue, key, eye, height, progress)
           lot.visible = coverage.value > 0
         }
         target.setSize(w, h)

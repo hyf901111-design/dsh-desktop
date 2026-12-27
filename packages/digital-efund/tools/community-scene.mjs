@@ -440,8 +440,9 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
   function foundations() {
     const shadowOnly = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
     for (const [name, { x, z, scale: s, turn: a }] of Object.entries(plan.sites)) {
-      const w = 21.8 * s,
-        d = 21.76 * s
+      const office = name === 'office', library = name === 'library'
+      const w = (office ? 24 : library ? 23.82 : 21.8) * s,
+        d = (office ? 24.8 : library ? 25.43 : 21.76) * s
       at(x, z, a, () => {
         lots[name] = group
         // Cast each mass into the common garden light without burying the
@@ -455,8 +456,9 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
           group.add(block)
         }
         if (name === 'office') {
-          mass(square, 0, 2.1, -1.85, 20.1, 4.2, 17.1)
-          mass(square, -0.53, 7.36, -3.27, 18.6, 6.5, 13.5)
+          const { rise, center } = plan.sites.office
+          mass(square, 0, 2.1, 3.45 - center, 23.6, 4.2, 23.6)
+          mass(square, 0, rise, 2.28 - center, 22.42, 6.94, 22.42)
         } else if (name === 'theater') {
           const { glass, eave, base, crown, slope } = pavilion
           // Shear the glass up to the same inclined eave as the cutaway.
@@ -471,24 +473,20 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
           disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
           disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
           return
-        } else if (name === 'library') mass(square, 0, 3.2, -1.23, 20, 6.4, 17.7)
+        } else if (name === 'library') mass(square, 0, 3.2, 2.28 - plan.sites.library.center, 22.62, 6.4, 22.62)
         else mass(square, 0, 2.1, -2.3, 21.6, 4.2, 17.3)
         const color = name === 'library' ? 0xd3c4a0 : 0xe3d8c1
         rounded(0, 0.172, 0, w + 1.36, 0.062, d + 1.38, 0.92, 0xb2a98f)
         rounded(0, 0.195, 0, w + 1.14, 0.038, d + 1.16, 0.85, color)
-        // Contact shadow follows the cutaway. Leave the office forecourt open.
-        function pad(l, t, r, b) {
-          box((l + r) / 2, 0.268, (t + b) / 2, r - l, 0.11, b - t, 0x716b60)
+        // One plinth below the street-level footprint, including the part
+        // underneath the office terrace. Keep the walk to the lobby free.
+        box(0, 0.255, 0, w - 0.22, 0.098, d - 0.22, 0x716b60)
+        if (office) {
+          hedge(-w / 2 + 0.38, d/2 + 0.32, Math.PI/2, 4.75, true)
+          bench(-w / 2 + 5.56, d/2 + 0.24, Math.PI/2)
+          tree(-w / 2 + 2.08, d/2 + 0.21, 3.46)
+          lilacs(-w / 2 + 2.86, d/2 + 0.11)
         }
-        if (name === 'office') {
-          pad(-w / 2, -d / 2, w / 2, 3.316 * s)
-          pad(-5.945 * s, 3.316 * s, w / 2, 7.77 * s)
-          pad(-0.825 * s, 7.77 * s, w / 2, d / 2)
-          hedge(-w / 2 + 0.52, 7.34, 0, 5.86, true)
-          bench(-w / 2 + 1.68, 6.58, 0)
-          tree(-w / 2 + 1.39, 9.58, 3.47)
-          lilacs(-w / 2 + 2.12, 9.15)
-        } else pad(-w / 2, -d / 2, w / 2, d / 2)
         for (let n = -w / 2; n < w / 2; n += 1.34) {
           box(n, 0.216, d / 2 + 0.31, 0.03, 0.006, 0.52, 0xbdb498)
         }
@@ -796,7 +794,7 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
       const u = dx * Math.cos(a) - dz * Math.sin(a),
         v = dx * Math.sin(a) + dz * Math.cos(a)
       if (name === 'theater') return Math.hypot(dx, dz) < site.scale * pavilion.eave + r + 0.8
-      const w = site.scale * 10.9, d = site.scale * 10.88
+      const w = site.scale * (name === 'mcdonalds' ? 10.9 : 12), d = site.scale * (name === 'mcdonalds' ? 10.88 : 12.65)
       return Math.abs(u) < w + r + 0.76 && Math.abs(v) < d + r + 0.76
     })
   }

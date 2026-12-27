@@ -1,6 +1,7 @@
 import type { OfficeCamera } from './visit'
 import * as T from 'three'
-import { workEnd, returnWall, halfX, halfZ, serviceEnd } from './layout'
+import plan from '../assets/venues/community.json'
+import type { Venue } from './venue-switch'
 import { air } from './air'
 import { pavilion } from './theater-plan'
 
@@ -42,7 +43,7 @@ uniform sampler2D source, depth, glowA, glowB, park;
 uniform float parkOpacity;
 uniform vec2 resolution, viewport, groundCentre, groundRight, groundUp;
 uniform float unit, rangeZ, focus, closeUp, lens;
-uniform bool restaurant;
+uniform bool office;
 uniform bool theater;
 float bayer2(vec2 a){ a=floor(a); return fract(a.x*.5+a.y*a.y*.75); }
 float bayer4(vec2 a){ return bayer2(.5*a)*.25+bayer2(a); }
@@ -85,30 +86,32 @@ void main(){
   // With orthographic projection the ground position is affine in screen UV.
   if (z>=rangeZ-.01){
     vec2 mid=groundCentre+groundRight*(vUv.x-.5)+groundUp*(vUv.y-.5);
-    vec2 off=abs(mid-vec2(.0,-1.508))-vec2(10.79,7.004);
-    vec2 b=abs(mid-vec2(2.477,6.71))-vec2(8.313,1.791);
-    vec2 c=abs(mid-vec2(${((returnWall - 5.945) / 2).toFixed(3)},${((halfZ + serviceEnd) / 2).toFixed(3)}))-vec2(2.47,.71);
-    vec2 wing=abs(mid-vec2(${((returnWall + halfX) / 2).toFixed(3)},${((halfZ + workEnd) / 2).toFixed(3)}))-vec2(${((halfX - returnWall) / 2 - 0.1).toFixed(3)},${((workEnd - halfZ) / 2 - 0.023).toFixed(3)});
-    float d=max(0.,min(min(length(max(off,0.)),length(max(wing,0.))),min(length(max(b,0.)),length(max(c,0.))))-.119);
-    if (restaurant) d=length(max(abs(mid-vec2(0.,2.28))-vec2(10.88,10.86),vec2(0.)));
+    vec2 centre=office ? vec2(0.,3.45) : vec2(0.,2.28);
+    vec2 extent=office ? vec2(12.,12.18) : vec2(10.9,10.88);
+    float d=length(max(abs(mid-centre)-extent,vec2(0.)));
     if (theater) d=max(0.,length(mid-vec2(${pavilion.x},${pavilion.z}))-${pavilion.base});
     float strength=lens>0. ? smoothstep(38.,170.,lens) : 1.;
     float shade=1.-strength*(.32*exp(-5.5*d)+.27*exp(-1.36*d));
     vec2 q=(vUv-.5)*vec2(.85,1.);
     float soft=1.046+.104*q.y-.19*dot(q,q);
     vec3 paper=pow(max(vec3(0.),col*soft*shade),vec3(1./2.2));
-    if (parkOpacity>0. && strength>0.) {
+    if (parkOpacity>0.) {
       vec2 k=vec2(.76)/vec2(textureSize(park,0));
       vec3 garden=(texture2D(park,vUv+k).rgb+texture2D(park,vUv-k).rgb+
                    texture2D(park,vUv+vec2(k.x,-k.y)).rgb+texture2D(park,vUv+vec2(-k.x,k.y)).rgb)*.25;
       garden=pow(garden*shade*soft,vec3(1./2.2));
       float edgeFade=1.-.59*smoothstep(.37,.64,length(q));
       // Soften truncated tree crowns and lamps at the camera-facing lip.
-      vec2 centre=theater ? vec2(${pavilion.x},${pavilion.z}) : vec2(0.,2.28);
-      float front=smoothstep(0.,5.,dot(centre-mid,normalize(groundUp)));
-      float pitch=length(groundRight)*viewport.y/(length(groundUp)*viewport.x);
-      float rim=mix(1.,smoothstep(.12,2.65,d*clamp(pitch,.32,1.)),front);
-      paper=mix(paper,garden,parkOpacity*strength*edgeFade*rim);
+      if (theater) centre=vec2(${pavilion.x},${pavilion.z});
+      float blend=parkOpacity;
+      if (strength>0.) {
+        float front=smoothstep(0.,5.,dot(centre-mid,normalize(groundUp)));
+        float pitch=length(groundRight)*viewport.y/(length(groundUp)*viewport.x);
+        float rim=mix(1.,smoothstep(.12,2.65,d*clamp(pitch,.32,1.)),front);
+        blend*=edgeFade*rim;
+      }
+      // Through the glazing, the actual street replaces the distant matte.
+      paper=mix(paper,garden,mix(theater ? 0. : .91,blend,strength));
     }
     gl_FragColor=vec4(paper+(hash12(gl_FragCoord.xy)-.5)*.006,1.);
     return;
@@ -149,8 +152,7 @@ void main(){
 export function createRenderer(
   canvas: HTMLCanvasElement,
   sources: T.Vector3[],
-  restaurant = false,
-  theater = false,
+  venue: Venue,
 ) {
   const gl = new T.WebGLRenderer({
     canvas,
@@ -159,7 +161,7 @@ export function createRenderer(
     stencil: false,
     powerPreference: 'high-performance',
   })
-  gl.localClippingEnabled = theater
+  gl.localClippingEnabled = true
   gl.shadowMap.enabled = true
   gl.shadowMap.type = T.PCFSoftShadowMap
   gl.shadowMap.autoUpdate = false
@@ -189,8 +191,8 @@ export function createRenderer(
   const source = { value: world.texture }
   const uniforms = {
     source,
-    restaurant: { value: restaurant },
-    theater: { value: theater },
+    office: { value: venue === 'office' },
+    theater: { value: venue === 'theater' },
     groundCentre: { value: new T.Vector2() },
     groundRight: { value: new T.Vector2() },
     groundUp: { value: new T.Vector2() },
@@ -235,13 +237,12 @@ export function createRenderer(
     v = new T.Vector3()
   return {
     gl,
-    changeFloor(sources: T.Vector3[], restaurant: boolean, theater = false) {
+    changeFloor(sources: T.Vector3[], venue: Venue) {
       ambient.dispose()
       ambient = air(viewport, world.depthTexture!, sources)
       ambient.plate.setSize(viewport.x, viewport.y)
-      uniforms.restaurant.value = restaurant
-      gl.localClippingEnabled = theater
-      uniforms.theater.value = theater
+      uniforms.office.value = venue === 'office'
+      uniforms.theater.value = venue === 'theater'
     },
     resize(w: number, h: number) {
       const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4200000 / (w * h)))
@@ -266,7 +267,8 @@ export function createRenderer(
       function project(x: number, y: number, out: T.Vector2) {
         v.set(x, y, 0).unproject(camera)
         forward.set(x, y, -1).unproject(camera).sub(v)
-        v.addScaledVector(forward, (-0.523 - v.y) / forward.y)
+        const rise = uniforms.office.value ? plan.sites.office.rise : 0
+        v.addScaledVector(forward, (-0.523 - rise - v.y) / forward.y)
         return out.set(v.x, v.z)
       }
       if (camera instanceof T.PerspectiveCamera) {

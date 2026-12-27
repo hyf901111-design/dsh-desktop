@@ -167,11 +167,6 @@ export function lighting(scene: T.Scene, surfaces: Surfaces, restaurant = false,
       light.intensity = strength * T.MathUtils.lerp(k.power, Math.max(k.power * 0.77, 0.55), inside)
     })
     surfaces.light.color.setScalar(k.lamp)
-    surfaces.setNight(k.night)
-    surfaces.skyline.color
-      .copy(k.sky)
-      .multiplyScalar(1.63 * (1.36 - k.power))
-      .lerp(new T.Color(0xffffff), k.night)
     return k.night >= 0.5
   }
 }
