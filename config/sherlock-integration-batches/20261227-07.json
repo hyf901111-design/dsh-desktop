@@ -3,7 +3,7 @@
   "batchId": "20261227-07",
   "branch": "codex/integration/20261227-07",
   "baseMainCommit": "0e474c30040314b1ea7f9ae24e1bd7a1589cc095",
-  "expectedMainCommit": "0e474c30040314b1ea7f9ae24e1bd7a1589cc095",
+  "expectedMainCommit": "8111ce457eed6a18f13b10971d267baa30875448",
   "createdAt": "2026-12-27T00:46:41.118Z",
   "features": [
     {
@@ -373,5 +373,62 @@
       "timeoutMs": 82000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "0e474c30040314b1ea7f9ae24e1bd7a1589cc095",
+      "mainCommit": "8111ce457eed6a18f13b10971d267baa30875448",
+      "mergeCommit": "24753f2cbe6ff1b7368088c3776b8101c9065f00",
+      "verificationCommit": "24753f2cbe6ff1b7368088c3776b8101c9065f00",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "24753f2cbe6ff1b7368088c3776b8101c9065f00",
+          "completedAt": "2026-12-27T00:54:03.990Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "test/digital-office-camera.test.js",
+            "test/digital-office-library.test.ts",
+            "test/digital-office-library-ipc.test.js",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-voice.test.js",
+            "test/digital-office-chat-history.test.ts",
+            "test/digital-office-venue-history.test.ts",
+            "test/digital-office-theater.test.ts",
+            "test/digital-office-lectern.test.js",
+            "test/digital-office-venue-seating.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test test/digital-office-camera.test.js test/digital-office-library.test.ts test/digital-office-library-ipc.test.js test/digital-office-routing.test.js test/digital-office-voice.test.js test/digital-office-chat-history.test.ts test/digital-office-venue-history.test.ts test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/digital-office-venue-seating.test.ts",
+          "verifiedCommit": "24753f2cbe6ff1b7368088c3776b8101c9065f00",
+          "completedAt": "2026-12-27T00:54:03.990Z",
+          "timeoutMs": 190000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-digital-office-replies.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-digital-office-replies.mjs",
+          "verifiedCommit": "24753f2cbe6ff1b7368088c3776b8101c9065f00",
+          "completedAt": "2026-12-27T00:54:03.990Z",
+          "timeoutMs": 82000
+        }
+      ],
+      "recordedAt": "2026-12-27T00:54:03.990Z"
+    }
+  ]
 }
