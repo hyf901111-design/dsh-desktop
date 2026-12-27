@@ -259,7 +259,7 @@ function pageLookup(raw: string): Sequence | null | undefined {
   // A looser fallback must not act on a quoted or deferred fragment.
   const scoped = /(?:插件中心|定时任务|计划任务|任务中心)(?:.{0,25}(?:状态|分类|类别|任务类型|[这那]?一栏)|的(?:MCP|技能|插件|应用))/iu.test(prefix)
   const action = prefix.replace(/^(?:(?:你|您|我想(?!要?看到)要?|(?:能不能|可不可以|能否)(?=帮我|给我|替我)|请你?|劳驾|麻烦你?|替我|帮我|给我|现在|先|赶紧|快点?|立刻|马上|直接)[，,]?){0,5}/u,'')
-  const owner = /^(?:(?:去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=(?:的|里面?|中|内)?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
+  const owner = /^(?:(?:带我去|去|到|打开|进入?|前往|转到|返回|回到|切换?到|(?:我(?:现在)?(?:想要?|要))看到|看一下|看下|看看|在|从)(插件中心|定时任务|计划任务|任务中心)(?:页面|页|那边|那儿)?|去?[把将](插件中心|定时任务|计划任务|任务中心)(?:页面|页)?(?:打开|(?=(?:的|里面?|中|内)?(?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到))))(.*)$/u.exec(action)
   if (!owner) return scoped ? null : undefined
   const page = owner[1] ?? owner[2]!
   if (page === '插件中心' && words.includes(page) && !slot) {
@@ -270,7 +270,8 @@ function pageLookup(raw: string): Sequence | null | undefined {
     if(lookup)return checkedPageQuery({go:'plugin', change:lookup.change},lookup.query,true)
   }
   const body = owner[3]!.replace(/^(?:[啊呀嘛]|[，,。]|的|里(?:面)?|在|那(?=状态|分类|类型)){0,4}/u,'')
-  const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:里面?|中|内)?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|[这那]?一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
+    .replace(/^((?:MCP|应用|插件|技能)(?:分类|类别))(?:底下|下面|里头)(?=[，,]?[把将]?$)/iu,'$1里')
+  const match = /^(?:[把将]?(?:任务)?(状态|分类|类别|类型)(?:筛选)?(?:里面?|中|内)?[，,]?(?:是|为|改[成为]|换成|切到|选中?|设(?:置)?[成为]|调到|点到))?(MCP|技能|插件|应用|已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)((?:的|分类|类别|那边|这边|[这那]?一栏|栏|里面?|中|内|那里){0,3})(.*)$/iu.exec(body)
   if (!match) return
   const [, role, label, place] = match
   if (!label || place === undefined) return
@@ -312,6 +313,26 @@ function namesAssignedSearch(raw: string) {
   if (raw.length > 240 || !/(?:检索词|搜索词|关键[词字])/u.test(raw) ||
       !/(?:状态|类型|分类|类别|换成|改[成为]|设(?:置)?[成为])/u.test(raw)) return false
   return /(?:(?:去|到|打开|进入|前往)(?:定时任务|计划任务|任务中心|插件中心)|[把将](?:定时任务|计划任务|任务中心|插件中心)(?:调出来|打开))/u.test(raw.replace(/ /gu,''))
+}
+
+// In a named search assignment, “吧，现在就搜” is a separate
+// timing request only when both readings preserve it and one marks
+// the pause. Never drop part of an explicit name such as 贴吧.
+function immediateLookup(raw:string){
+  if(raw.length>150||!namesAssignedSearch(raw))return
+  const suffix=/([吧呗])([，,]?)((?:现在就|立刻|马上)(?:做|搜(?:索)?|查(?:找)?))[。！!]?$/u.exec(raw.trim())
+  if(!suffix){
+    // Without punctuation a second action can look like a long term.
+    if(/[吧呗][，,]?(?:现在|立刻|马上|即刻|过会|等会|以后|明天|待会|先别|别|删|发给)/u.test(raw))return null
+    return
+  }
+  const body=raw.trim().slice(0,suffix.index)
+  if(!/(?:搜索词|检索词|关键[词字])(?:换成|改[成为]|设(?:置)?[成为])[\p{L}\d_.-]{2,32}$/u.test(body))return null
+  const route=pageLookup(body)
+  if(!route?.go||!route.query||!body.endsWith(route.query)||
+     (suffix[3]!.endsWith('做')&&route.go!=='plugin')||
+     spokenSearchEnd(route.query+suffix[1])!==route.query)return null
+  return {route,pause:!!suffix[2],suffix:suffix[1]!+suffix[3]}
 }
 
 function destinationQuery(raw: string): Sequence | null | undefined {
@@ -712,6 +733,14 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
        lookup.change.field!==peerLookup.change.field||lookup.change.value!==peerLookup.change.value||lookup.query!==peerLookup.query)
       throw Error('没有同时确认搜索词和后面的列表筛选条件，未操作')
     return {go:lookup.go,change:lookup.change,query:lookup.query}
+  }
+  const urgent=immediateLookup(text),secondUrgent=local?immediateLookup(local):undefined
+  if(urgent!==undefined || secondUrgent!==undefined){
+    if(!urgent||!secondUrgent||!urgent.pause&&!secondUrgent.pause||urgent.suffix!==secondUrgent.suffix||
+       urgent.route.go!==secondUrgent.route.go||urgent.route.change.field!==secondUrgent.route.change.field||
+       urgent.route.change.value!==secondUrgent.route.change.value||urgent.route.query!==secondUrgent.route.query)
+      throw Error('没有确认搜索词的结束位置和时间要求，未操作')
+    return urgent.route
   }
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
   // Only one recognizer can substitute 再 for 在 at the start of a named

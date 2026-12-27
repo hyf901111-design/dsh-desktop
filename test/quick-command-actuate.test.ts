@@ -2099,6 +2099,37 @@ it('binds a list search before a trailing selector including a pause after the r
   }finally{await page.close()}
 })
 
+it('distinguishes a named category, a search assignment and an immediate spoken ending',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('knowledge')
+  const phrase='麻烦带我去插件中心，在技能分类底下把搜索词改成翻译吧，现在就做。'
+  const peer=phrase.replace(/[，。]/gu,'')
+  try{
+    for(const other of [
+      peer.replace('技能','应用'),peer.replace('翻译','校对'),peer.replace('翻译','翻，译'),
+      peer.replace('现在就做','过会再做'),peer.replace('现在就做','现在别做'),peer+'等会儿',peer+'然后打开',
+      peer.replace('去','别去'),peer.replace('翻译',''),peer.replace('插件中心','定时任务'),
+      peer.replace('现在就做',''),peer.replace('吧',''),peer.replace('现在就做','立刻执行'),peer+'吗？'
+    ])await expect(run(phrase,other),other).rejects.toThrow()
+    for(const s of [peer,'听说'+phrase,'如果可以'+phrase,phrase.replace('搜索词','文档名称'),
+      peer.replace('现在就做','马上删掉'),peer.replace('现在就做','等会再说'),peer.replace('现在就做','立刻执行'),
+      phrase.replace('翻译吧','“翻译吧”'),phrase.replace('翻译吧','百度贴吧'),phrase.replace('分类','状态'),
+      phrase.replace('吧，','吧，然后发给人，'),phrase.replace('现在就做','明天就做'),phrase+'别去了'])
+      await expect(run(s,s),s).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(phrase,peer)
+    const input=page.locator('.ig-search input[name=query]')
+    expect(await input.inputValue()).toBe('翻译')
+    expect((await probe({})).selected).toMatchObject({category:'skills'})
+    await run('去插件中心，分类，改成应用，搜档案。','去插件中心分类改成应用搜档案')
+    expect(await input.inputValue()).toBe('档案')
+    expect((await probe({})).selected).toMatchObject({category:'apps'})
+    await run('带我去定时任务，状态选已完成，把检索词换成巡检呗，马上搜。','带我去定时任务状态选已完成把检索词换成巡检呗马上搜')
+    expect(await page.locator('.st-search input').inputValue()).toBe('巡检')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps the named destination, selector and literal query in one navigation request', async () => {
   const {page,run,probe,navigate,state} = await fixture('knowledge')
   try {
