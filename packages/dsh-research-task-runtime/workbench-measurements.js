@@ -9,6 +9,7 @@ const specs={
  'github-release-activity':{source:['github-repo','github-releases'],max:12,minMinutes:60,standard:1440},
  'github-releases':{source:'github-releases',max:6,minMinutes:60,standard:1440},
  'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
+ 'npm-daily':{source:'npm-downloads',max:6,minMinutes:60,standard:1440},
  'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
  'equity-prices':{source:'tencent-quotes',max:1,minMinutes:1,standard:1},
  'repository-packages':{source:['github-repo','npm-downloads'],max:16,minMinutes:60,standard:1440},
@@ -82,11 +83,14 @@ export function measurementPanel(config){
    if(activity&&i%2===1)check(JSON.parse(config.requests[i-1].parameters_json).repo===p.repo,'每组查询的仓库名称必须相同。')
    else identities.push('git:'+p.repo.toLowerCase())
   }else if(source==='npm-downloads'){
-   check(only(p,['package','period'])&&clean(p.package,214)&&/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(p.package)&&
-    !['.','..'].includes(p.package)&&typeof p.period==='string'&&Object.hasOwn(periodDays,p.period),'请指定 npm 包和 last-day、last-week 或 last-month。')
-   args={package:p.package,period:p.period}
+   const daily=profile==='npm-daily'
+   check(only(p,daily?['package','period','dailyDays']:['package','period'])&&clean(p.package,214)&&/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(p.package)&&
+    p.package.replace(/^@/u,'').split('/').every(s=>s!=='.'&&s!=='..')&&typeof p.period==='string'&&Object.hasOwn(periodDays,p.period),'请指定 npm 包和 last-day、last-week 或 last-month。')
+   if(daily)check(p.period==='last-month'&&positive(p.dailyDays)&&p.dailyDays>=7&&p.dailyDays<=30,
+    '逐日下载统计使用 last-month 和 7 到 30 的整数天数。')
+   args={package:p.package,period:p.period,...(daily?{dailyDays:p.dailyDays}:{})}
    identities.push('npm:'+p.package)
-   ranges.add(p.period)
+   ranges.add(daily?p.dailyDays:p.period)
   }else if(source==='tencent-quotes'){
    check(only(p,['symbols'])&&Array.isArray(p.symbols)&&p.symbols.length>=2&&p.symbols.length<=12&&unique(p.symbols)&&
     p.symbols.every(s=>typeof s==='string'&&/^(?:sh6|sz[03])\d{5}$/u.test(s)),'请提供已核实的 2 至 12 只沪深 A 股代码。')
@@ -137,6 +141,34 @@ function repositories(samples,ids,stamp){
   exploration:axis([column(1,'Stars'),column(2,'Forks'),column(6,'开放项（含 PR）')],{
    identity:9,detail:[3,4,5],description:7,link:'原仓库',order:'high'
   })}
+}
+
+function packageDays(samples){
+ const sources=[],labels=[],rows=[]
+ let total=0
+ for(const {p,r} of samples){
+  const {records,sourceUrl,dataTime}=r
+  check(sourceUrl==='https://api.npmjs.org/downloads/range/last-month/'+encodeURIComponent(p.package)&&
+   records.length===p.dailyDays&&isoDate(dataTime)&&dataTime===records.at(-1)?.day&&dataTime<=r.receivedAt.slice(0,10),
+   'npm 的实际查询窗口或统计截止日与请求不符，已停止整组计算。')
+  const end=seconds(dataTime)
+  for(const [i,item] of records.entries()){
+   check(item?.package===p.package&&validCount(item.downloads)&&isoDate(item.day)&&
+    seconds(item.day)===end-(records.length-1-i)*86400000,'npm 缺少连续的逐日记录，已停止整组计算。')
+   if(!labels.length)rows.push([item.day])
+   check(rows[i][0]===item.day,'各包的 npm 统计截止日尚未对齐，请稍后刷新。')
+   rows[i].push(item.downloads)
+   total+=item.downloads
+  }
+  sources.push({label:'npm · '+p.package,url:sourceUrl})
+  labels.push(p.package)
+ }
+ check(Number.isSafeInteger(total),'下载量合计超出安全整数范围。')
+ const through=rows.at(-1)[0]
+ return {sources,rows,columns:['日期（UTC）',...labels],asOf:rows[0][0]+' 至 '+through+' · UTC',
+  note:'npm 最近 '+rows.length+' 个已公布统计日。'+(labels.length>1?'占比按所选 '+labels.length+' 个包在同一区间的下载总次数计算。':'')+
+   '统计含自动化下载，无法推断独立用户数。',
+  exploration:axis([{name:'每日下载量',unit:'次',fields:labels.map((_,i)=>i+1)}],{calendar:0,labels,through})}
 }
 
 function packages(samples){
@@ -325,6 +357,7 @@ export function measurementRows(mapping,results){
   profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):
   profile==='equity-prices'?priceRows(samples[0]):
+  profile==='npm-daily'?packageDays(samples):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))
  return {version:1,type:'market',variant:'table',title:mapping.title,...view}

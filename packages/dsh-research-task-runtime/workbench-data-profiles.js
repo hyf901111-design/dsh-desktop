@@ -6,6 +6,7 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'treasury-curve': { type:'market', variant:'table', sources:['treasury-curve'], measurement:true },
   'github-repositories': { type:'market', variant:'table', sources:['github-repo'], measurement:true },
   'npm-downloads': { type:'market', variant:'table', sources:['npm-downloads'], measurement:true },
+  'npm-daily': { type:'market', variant:'table', sources:['npm-downloads'], measurement:true },
   'repository-packages': { type:'market', variant:'table', sources:['github-repo','npm-downloads'], measurement:true },
   'equity-prices': { type:'market', variant:'table', sources:['tencent-quotes'], measurement:true },
   'usgs-earthquakes': { type:'market', variant:'table', sources:['usgs-earthquakes'], measurement:true },
