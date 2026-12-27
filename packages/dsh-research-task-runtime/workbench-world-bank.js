@@ -54,6 +54,8 @@ const indicators = Object.freeze({
 })
 const regionNames = new Intl.DisplayNames(['zh-CN'], {type:'region', fallback:'none'})
 
+export const worldBankIndicatorUnit=code=>Object.hasOwn(indicators,code)?indicators[code][2]:undefined
+
 export function worldBankWindow(parameters, view) {
   const {country,indicator,start,end} = parameters
   if (Object.keys(parameters).some(k=>!['country','indicator','start','end'].includes(k)) ||

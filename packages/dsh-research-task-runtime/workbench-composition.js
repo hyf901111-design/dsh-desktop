@@ -1,3 +1,4 @@
+import {worldBankIndicatorUnit} from './workbench-world-bank.js'
 import {dailyReferenceRequest} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
@@ -154,11 +155,24 @@ export function annualEndpoints(panel,text){
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
  const raw=text.normalize('NFKC').replace(/\s+/gu,'')
- if(/同比|年均|复合|累计|增长率|回撤|转折|相对增|增幅|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|逐年(?:排|比较|对比)|年际|两两|净增加率|翻倍|倍数|相差百分之|比上年|峰值|谷值|最高年|最低年|(?:不看|不要|别|不必|不用|无需|不需要|排除).{0,8}(?:首尾|首末|两端|升幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
- const up=/(?:上升|升高|提高|增加|增长|提升|上涨|多了)(?:了|的|得)?(?:最多|最大|最高)|(?:上升|提高|增加|增长|提升)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
- const down=/(?:下降|减少|降低|下滑|下跌|回落)(?:了|的|得)?(?:最多|最大|最明显)/u.test(raw)
- if(up&&down||!up&&!down&&!/(?:首末|首尾|两端|起止|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初).{0,8}(?:差|增减|变化|变动)/u.test(raw))return
- if(!/(?:首末|首尾|两端|起止|期末|整个区间|这段时间|期间|相比|相较|净增|净减|百分[之点]|千分点)/u.test(raw))return
+ if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(raw))return
+ if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ // A fall in a rate can mean a relative percentage or a difference
+ // in points. Only the latter has the same scale as the observations.
+ if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
+ const pointUnit=/百分点/u.test(raw)?'%':/千分点/u.test(raw)?'‰':null
+ if(pointUnit&&pointUnit!==worldBankIndicatorUnit(params.indicator))return
+ if(!pointUnit&&/[涨跌降升增减]幅/u.test(raw))return
+ const up=/(?:上升|升高|提高|增加|增长|提升|上涨|多了|升幅|涨幅|增幅)(?:了|的|得)?(?:最多|最大|最高)|(?:上升|提高|增加|增长|提升)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
+ const down=/(?:下降|减少|降低|下滑|下跌|回落|降幅|跌幅|减幅|降得|少了)(?:了|的|得)?(?:最多|最大|最明显)|(?:下降|减少|降低|下滑|下跌|回落)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
+ const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
+ if(up&&down)return
+ if(!up&&!down){
+  if(!ends)return
+  const after=raw.slice(ends.index+ends[0].length)
+  if(!/^.{0,8}(?:差|增减|变化|变动)/u.test(after))return
+ }
+ if(!ends&&!pointUnit&&!/期末|整个区间|这段时间|期间|相比|相较|净增|净减/u.test(raw))return
  return down?'endpoints: down':'endpoints'
 }
 

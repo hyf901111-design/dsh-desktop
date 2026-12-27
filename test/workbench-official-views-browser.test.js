@@ -5712,6 +5712,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },35000)
 
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_RATES)('orders reported annual rates by the requested point decrease and selected years',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_RATES,'utf8'))
+    const {data}=readTemplateModel(board.cards[0].output)
+    const {views}=planningBindings(board.raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(board.panel.publicData.requests)
+    expect(data.sources[0].url).toContain('SL.UEM.TOTL.ZS')
+    const reading=panelComposition(board.panel,board.raw)
+    expect(reading?.rows).toEqual(['endpoints: down'])
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const check=async(a,b)=>{
+        const deltas=data.series.map(r=>[r.name,r.values[b]-r.values[a]]).sort((l,r)=>l[1]-r[1])
+        expect(await key('end-from').locator('option:checked').textContent()).toBe(data.labels[a])
+        expect(await key('end-to').locator('option:checked').textContent()).toBe(data.labels[b])
+        expect(await host.locator('.end-name').allTextContents()).toEqual(deltas.map(([name])=>name))
+        expect(await host.locator('.end-result').innerText()).toContain(deltas[0][0]+'下降最多')
+        expect(await host.locator('.end-total').textContent()).toContain('个百分点')
+        const values=await host.locator('.end-row > b.end-num').allTextContents()
+        expect(values).toHaveLength(deltas.length)
+        values.forEach((v,i)=>expect(Number(v)).toBeCloseTo(deltas[i][1],2))
+      }
+      const start=data.labels.indexOf('2020'),last=data.labels.length-1
+      expect(start).toBeGreaterThan(0)
+      const placement=()=>host.locator('header').evaluate(bar=>{
+        const tabs=bar.querySelector('.switches').getBoundingClientRect()
+        const dates=bar.querySelector('.end-tools').getBoundingClientRect()
+        return {compact:tabs.right+8<=dates.left&&Math.abs(tabs.top-dates.top)<=1,
+          controls:[...bar.querySelectorAll('button,select')].map(b=>[b.offsetLeft,b.offsetTop,b.offsetWidth])}
+      })
+      for(const w of [width,383,416]){
+        await page.setViewportSize({width:w,height:416})
+        await check(0,last)
+        const before=await placement()
+        if(w>=416)expect(before.compact).toBe(true)
+        await key('end-from').selectOption({label:'2020'})
+        await check(start,last)
+        expect(await placement()).toEqual(before)
+        await key('date-clear').click()
+        await check(0,last)
+      }
+    })
+  },65000)
+
   it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
     const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'
     const {views}=planningBindings(text)
