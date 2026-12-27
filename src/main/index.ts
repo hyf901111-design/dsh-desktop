@@ -197,7 +197,7 @@ import {
 } from '../shared/desktop-menu'
 import { developerModeArgument } from '../shared/developer-mode'
 import { appVersionArgument } from '../shared/app-info'
-import { POST_UPDATE_INTRO_CLAIM_CHANNEL } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intro'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
 import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
@@ -1603,6 +1603,8 @@ async function bootstrap(): Promise<void> {
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
     () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData')))
+  registerTrustedMainWindowHandler(ipcMain, TOWN_PREVIEW_CHANNEL, () => mainWindow,
+    (_event, theme: unknown) => readFile(join(__dirname, theme === 'dark' ? 'town-dark.webm' : 'town-light.webm')))
   setUpdateRestartPreparation(() => prepareUpdateRestart(mainWindow, ipcMain, async () => {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()

@@ -23,6 +23,11 @@ export default defineConfig({
         const office = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
         this.emitFile({ type: 'asset', fileName: 'digital-efund.html', source: office.html })
         this.emitFile({ type: 'asset', fileName: 'digital-efund-conversation.html', source: office.conversation })
+        // Keep the silent tours out of the preload parsed by every desktop window.
+        for (const theme of ['light', 'dark']) {
+          const fileName = 'town-' + theme + '.webm'
+          this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./src/preload/post-update-intro-assets/' + fileName, import.meta.url)) })
+        }
         this.emitFile({ type: 'asset', fileName: 'odyssey-troy.html', source: renderTroy() })
         this.emitFile({ type: 'asset', fileName: 'document-compare.html', source: await renderDocumentCompare() })
         for (const side of ['old', 'new']) {
