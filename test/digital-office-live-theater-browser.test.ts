@@ -1,0 +1,476 @@
+import { expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import WebSocket from 'ws'
+import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
+import { venuePlans, type VenueId } from '../packages/digital-efund/tools/seating.mjs'
+import { theaterFixture } from '../scripts/lib/theater-fixture.mjs'
+import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
+import { relayTheater } from '../src/main/theater-relay'
+import { officeFixture } from './digital-office-fixture'
+
+const html = `<!doctype html><html data-odyssey-theme="dark"><head><style>
+body{margin:0;background:#222;color:#eee;font:15px system-ui}
+header{display:flex;height:42px;align-items:center;color-scheme:dark;--af-muted:#d0d0d0}
+main{width:calc(100vw - 180px);height:722px;display:flex}
+aside{width:160px;position:fixed;right:0;top:48px;height:500px}
+.knowledge-panel-name{display:flex;padding:12px;border:0;border-radius:10px;background:#333;color:#ddd;font:inherit}
+.knowledge-pointer-drag-preview{position:fixed;left:0;top:0;pointer-events:none;z-index:2692}
+</style></head>
+<body><header></header><main></main><aside id="odyssey-right-workspace-panel">
+<section data-research-conversation-panel data-research-active="false" hidden></section>
+<section data-knowledge-panel-host><h3>知识库</h3>
+<div id="material" data-knowledge-file-id="e002215c-c038-4d08-9089-a319e1dd9074" draggable="true">
+<button class="knowledge-panel-name"><span title="新材料.pdf">新材料.pdf</span></button></div></section></aside></body></html>`
+
+// Exercise the two actual sandbox documents and preload. Only the IPC edges,
+// directory and materials are synthetic. The Worker, SQL grants, native relay,
+// projector, role decisions and scene are the same ones used in the client.
+const boot = `
+import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
+import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
+mountKnowledgePointerDrag(document)
+const row = document.getElementById('material')
+row.ondragstart=e=>e.dataTransfer.setData('application/x-ework-knowledge-file',JSON.stringify({id:row.dataset.knowledgeFileId,label:'新材料.pdf'}))
+window.reads = []
+window.attach = ({pages,id})=>{
+document.body.dataset.appFactoryChatSession=id
+document.querySelector('[data-knowledge-panel-host]').dataset.knowledgePanelSession=id
+const collection={
+  async list(){return {items:[{id:'slides',title:'沿途的风景',kind:'presentation',group:'演示',updatedAt:1}]}},
+  async read({id}){window.reads.push(id);return {}}
+}
+const open=async()=>({count:2,close(){},cue:()=> '只给讲者看的备注',
+  async render(index) {
+    const page=document.createElement('canvas')
+    page.width=1440;page.height=810
+    const g=page.getContext('2d')
+    g.fillStyle=index?'#542644':'#073852'
+    g.fillRect(0,0,1440,810)
+    g.fillStyle=index?'#ffbb69':'#d6f6d6'
+    g.beginPath(); g.arc(1020,320,169,0,2*Math.PI); g.fill()
+    for(let i=0;i<4;i++) {
+      g.fillStyle=(index?['#e38a64','#bd5361','#7a354e','#462039']:['#80c7b9','#4d9296','#225c70','#0c3449'])[i]
+      g.beginPath();g.moveTo(0,810)
+      for(let x=0;x<=1440;x+=5) g.lineTo(x,460+i*98+Math.sin(x/183+i)*70+Math.sin(x/79+i)*12)
+      g.lineTo(1440,810);g.fill()
+    }
+    g.fillStyle='#fff';g.font='600 88px sans-serif'
+    g.fillText(index?'日落时分':'山间晨雾',115,277)
+    g.font='34px sans-serif'; g.fillText('沿途的风景    /    0'+(index+1),119,360)
+    return new Promise(resolve=>page.toBlob(resolve))
+  }
+})
+const connect=(session)=>{
+  const {port1,port2}=new MessageChannel()
+  const key=crypto.randomUUID()
+  window.fromMain=(target,value)=>{
+    if (key!==target) return
+    port2.postMessage(typeof value==='string'?Uint8Array.from(atob(value),x=>x.charCodeAt(0)).buffer:value)
+  }
+  port2.onmessage=({data})=>{
+    if(data instanceof ArrayBuffer) {
+      let s=''
+      for(let i=0;i<data.byteLength;i+=8192)
+        s+=String.fromCharCode(...new Uint8Array(data,i,Math.min(8192,data.byteLength-i)))
+      window.toMain(key,btoa(s))
+    } else window.toMain(key,data)
+  }
+  port2.onclose=()=>window.disconnected(key)
+  window.connect(session,key)
+  return {postMessage(packet,transfer){
+    // Native Electron cannot decode transferred (detached) buffers.
+    port1.postMessage(transfer?.length ? null : packet)
+  },set onmessage(handler){port1.onmessage=handler},close(){port1.close()}}
+}
+window.app=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
+ topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
+},{collection:()=>collection,open,connect})
+}
+`
+
+const users = [
+  { id: 'u0', name: '小岚' },
+  { id: 'u1', name: '翎风' },
+] as const
+function profile(user: (typeof users)[number]) {
+  const dir = mkdtempSync(resolve(tmpdir(), 'stage-test-'))
+  const db = new FactoryProjectStore(dir)
+  const session = 'session-' + randomUUID()
+  db.request('bindConversation', 'fixture', digitalEfundAppId, { sessionId: session, scope: 'published' })
+  const f = officeFixture([], undefined, () => db.office)
+  f.account.accountId = user.id
+  const request = f.account.messagingRequest.bind(f.account)
+  f.account.messagingRequest = async (path, init) => {
+    const result = await request(path, init)
+    if (path !== '/directory') return result
+    const venue = (new Headers(init.headers).get('x-ework-digital-venue') ?? 'office') as VenueId
+    const plan = venuePlans[venue]
+    return Response.json({
+      ...(await result.json()),
+      self: user,
+      organizations: [{ id: 'hall', name: '易方达' }],
+      contacts: users.map((p) => ({ ...p, organizationIds: ['hall'] })),
+      digitalOffice: {
+        id: 'main',
+        name: '主办公区',
+        organizationId: 'hall',
+        layout: plan.layout,
+        presence: { venue: 'theater', allowed: ['theater'], revision: 1 },
+        seats:
+          venue === 'theater' ? users.map((u, i) => ({ userId: u.id, floor: 1, deskId: plan.automaticDesks[i] })) : [],
+      },
+    })
+  }
+  return {
+    f,
+    session,
+    close() {
+      f.service.dispose()
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+// An in-memory test pattern and test tone. No microphone, network or file access.
+async function videoPattern() {
+  const c = document.createElement('canvas')
+  c.width = 424
+  c.height = 240
+  const pen = c.getContext('2d')!
+  const audio = new AudioContext()
+  await audio.resume()
+  const tone = audio.createOscillator(),
+    gain = audio.createGain(),
+    out = audio.createMediaStreamDestination()
+  gain.gain.value = 0.04
+  tone.connect(gain).connect(out)
+  tone.start()
+  const stream = c.captureStream(15)
+  stream.addTrack(out.stream.getAudioTracks()[0]!)
+  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8,opus' })
+  const chunks: Blob[] = []
+  recorder.ondataavailable = (e) => chunks.push(e.data)
+  const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+  recorder.start()
+  for (let i = 0; i < 60; i++) {
+    pen.fillStyle = i < 30 ? '#289f65' : '#ec9435'
+    pen.fillRect(0, 0, 424, 240)
+    pen.fillStyle = '#fff'
+    pen.fillRect(12 + i * 6, 44, 32, 152)
+    await new Promise((r) => setTimeout(r, 82))
+  }
+  recorder.stop()
+  await stopped
+  for (const track of stream.getTracks()) track.stop()
+  tone.stop()
+  await audio.close()
+  return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))
+}
+
+async function picture(src: string) {
+  const photo = new Image()
+  photo.src = src
+  await photo.decode()
+  const { width, height } = photo
+  const c = document.createElement('canvas')
+  c.width = width
+  c.height = height
+  const ink = c.getContext('2d')!
+  ink.drawImage(photo, 0, 0)
+  const { data } = ink.getImageData(0, 0, width, height)
+  let cyan = 0,
+    pink = 0,
+    green = 0,
+    orange = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]!,
+      g = data[i + 1]!,
+      b = data[i + 2]!
+    if (r < 52 && g > 40 && b - r > 56 && b - g > 10) cyan++
+    if (r > 60 && r - g > 35 && b > g + 18 && b < r) pink++
+    if (g > 120 && g - r > 70 && g - b > 28) green++
+    if (r > 175 && r - g > 60 && g - b > 60) orange++
+  }
+  return { cyan, pink, green, orange, width, height }
+}
+it('shares only the screen with late arrivals and hands off the live lectern by consent', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: boot, resolveDir: process.cwd() },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    minify: true,
+    target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
+  })
+  const local = await theaterFixture()
+  const cleanup: (() => void)[] = []
+  const capture = process.env.OFFICE_LIVE_VIDEO
+  const recordings: (() => Promise<void>)[] = []
+  const viewport = { width: 1120, height: capture ? 880 : 764 }
+  const began = Date.now()
+  const mark = (name: string) => {
+    if (capture) console.log('capture', name, Date.now() - began)
+  }
+  const errors: string[] = []
+  async function start(user: (typeof users)[number]) {
+    const { f, session, close } = profile(user)
+    cleanup.push(close)
+    const tab = await browser.newPage({
+      viewport,
+      reducedMotion: 'reduce',
+      ...(capture && { recordVideo: { dir: capture, size: viewport } }),
+    })
+    mark('boot-' + user.id)
+    if (capture)
+      recordings.push(async () => {
+        const video = tab.video()
+        await tab.context().close()
+        await video.saveAs(resolve(capture, user.id + '.webm'))
+      })
+    const scene = tab.frameLocator('[data-digital-office="scene"]')
+    tab.setDefaultTimeout(15000)
+    tab.on('pageerror', (err: Error) => errors.push(err.message))
+    tab.on('console', (m: any) => {
+      if (m.type() === 'error') errors.push(m.text().slice(0, 170))
+    })
+    await tab.route('**/*', (r: any) =>
+      r.request().url() === 'http://localhost/'
+        ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
+        : r.abort(),
+    )
+    const links = new Map<string, EventEmitter>()
+    const stats = { still: 0, movie: 0, sound: 0, peak: 0, controls: [] as string[] }
+    await tab.exposeFunction('officeRequest', async (data: object) => {
+      const result = await f.request(data)
+      if (result.status !== 200) errors.push(result.status + ' ' + result.body.error)
+      return result
+    })
+    await tab.exposeFunction('connect', (id: string, key: string) => {
+      expect(id).toBe(session)
+      const port = Object.assign(new EventEmitter(), {
+        close: () => links.delete(key),
+        start() {},
+        postMessage(packet: any) {
+          if (!links.has(key)) return
+          const value = packet instanceof ArrayBuffer ? Buffer.from(packet).toString('base64') : packet
+          void tab.evaluate(([k, v]: [string, any]) => (window as any).fromMain(k, v), [key, value]).catch(() => {})
+        },
+      })
+      links.set(key, port)
+      const scope = () => f.service.theaterScope('fixture', id)
+      expect(scope()).toEqual({ org: 'hall', area: 'main', generation: 3 })
+      expect(f.service.theaterScope('fixture', 'missing')).toBeUndefined()
+      expect(f.service.theaterScope('other', id)).toBeUndefined()
+      const stop = relayTheater(
+        port as any,
+        scope,
+        ({ org, area }) =>
+          new WebSocket(local.endpoint, {
+            headers: local.headers(user.id, org, area),
+          }),
+        (listener) => f.account.subscribeSessionChanged(listener),
+      )
+      cleanup.push(stop)
+    })
+    await tab.exposeFunction('disconnected', (key: string) => links.get(key)?.emit('close'))
+    await tab.exposeFunction('toMain', (key: string, packet: any) => {
+      let data = packet
+      if (typeof packet === 'string') {
+        const bytes = Buffer.from(packet, 'base64')
+        if (bytes[0] === 1) stats.still++
+        if (bytes[0] === 2) stats.movie++
+        if (bytes[0] === 3) {
+          stats.sound++
+          for (let i = 5; i + 1 < bytes.length; i += 2)
+            stats.peak = Math.max(stats.peak, Math.abs(bytes.readInt16LE(i)))
+        }
+        data = Uint8Array.from(bytes).buffer
+      } else stats.controls.push(packet.op)
+      links.get(key)?.emit('message', { data })
+    })
+    await tab.goto('http://localhost/')
+    if (capture)
+      await tab.evaluate((name: string) => {
+        const text = document.createElement('span')
+        text.style.cssText = 'padding:0 22px 0 18px;color:#eee;font:550 16px system-ui'
+        text.textContent = name + '的视角'
+        document.querySelector('header')!.append(text)
+      }, user.name)
+    await tab.evaluate(() => localStorage.setItem('ework.digital-efund.venue', 'theater'))
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((o: object) => (window as any).attach(o), { pages, id: session })
+    await scene.locator('#view[data-ready]').waitFor({ timeout: 40000 })
+    await scene.locator('#venue-strip img[data-selected]').click()
+    await scene.locator('#cinema[data-live]').waitFor()
+    const shot = async (name?: string) => {
+      if (name) mark(name)
+      const bytes = await tab.screenshot({
+        clip: { x: 0, y: 42, width: 940, height: 722 },
+        ...(name && process.env.OFFICE_SHOTS
+          ? { path: resolve(process.env.OFFICE_SHOTS, user.id + '-' + name + '.png') }
+          : {}),
+      })
+      return tab.evaluate(picture, 'data:image/png;base64,' + bytes.toString('base64'))
+    }
+    const role = (name: string) => scene.locator('#cinema[data-live=' + name + ']').waitFor()
+    const page = (index: number) => scene.locator('#cinema[data-page="' + index + '"]').waitFor()
+    const deck = () => scene.locator('.projection-item').filter({ hasText: '沿途的风景' }).first().click()
+    const media = scene.locator('#present-media')
+    const pick = async () => {
+      await deck()
+      await page(1)
+    }
+    const back = () => tab.getByRole('button', { name: '返回大厅' }).click()
+    const reads = () => tab.evaluate(() => (window as any).reads)
+    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats }
+  }
+  try {
+    const a = await start(users[0])
+    await a.role('ready')
+    await a.media.click()
+    await a.role('host')
+    await a.pick()
+    await a.shot('host')
+    expect(a.stats.still).toBe(0)
+    const b = await start(users[1])
+    await b.role('audience')
+    await expect.poll(() => a.stats.still, { timeout: 10000 }).toBeGreaterThan(0)
+    await expect.poll(async () => (await b.shot()).cyan, { timeout: 12000 }).toBeGreaterThan(3500)
+    const first = await b.shot('late')
+    expect(await b.scene.locator('#on-air-name').textContent()).toContain('小岚')
+    await a.scene.locator('#page-next').click()
+    await a.page(2)
+    await expect.poll(async () => (await b.shot()).pink, { timeout: 12000 }).toBeGreaterThan(first.pink + 3500)
+    await b.shot('second')
+    expect(await b.reads()).toEqual([])
+    expect(await b.scene.locator('#cue-text').inputValue()).toBe('')
+    expect(await b.scene.locator('#transport').isVisible()).toBe(false)
+
+    const box = await b.tab.locator('#material').boundingBox()
+    await b.tab.mouse.move(box.x + 45, box.y + 17)
+    await b.tab.mouse.down()
+    await b.tab.mouse.move(box.x + 16, box.y + 25, { steps: 5 })
+    const target = await b.tab.locator('[data-theater-drop] span').boundingBox()
+    expect(await b.tab.locator('[data-theater-drop] span').textContent()).toBe('请先申请上台')
+    await b.tab.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 })
+    await b.tab.mouse.up()
+    await b.scene.locator('#cinema-status').filter({ hasText: '申请上台' }).waitFor()
+    expect(await b.reads()).toEqual([])
+    expect(await b.scene.locator('#view[data-presenter]').count()).toBe(0)
+    expect((await b.shot('blocked')).pink).toBeGreaterThan(first.pink + 3500)
+    // Exercise the actual ray-target on the stand, including the host avatar
+    // behind it. No control button or synthetic event may substitute for it.
+    const view = await b.scene.locator('#view').boundingBox()
+    const lectern = { x: view.x + view.width * 0.211, y: view.y + view.height * 0.45 }
+    await b.tab.mouse.move(lectern.x, lectern.y)
+    await b.scene.locator('#cinema-hint').filter({ hasText: '申请上台' }).waitFor()
+    await b.tab.mouse.click(lectern.x, lectern.y)
+    await b.scene.locator('#request-lectern[open]').waitFor()
+    await b.shot('request')
+    await b.scene.locator('#ask-lectern').click()
+    await a.scene.locator('#lectern-offer').waitFor()
+    await a.shot('offer')
+    await a.scene.locator('#decline-lectern').click()
+    await b.scene.locator('#cinema-status').filter({ hasText: '暂时没有交接' }).waitFor()
+    await b.role('audience')
+    expect(await b.scene.locator('#view[data-presenter]').count()).toBe(0)
+    await b.scene.locator('#watch').click()
+    await b.scene
+      .locator('#view[data-projection=inside][data-seat^=cinema-]:not([data-walking])')
+      .waitFor({ timeout: 45000 })
+    const seated = await b.shot('seat')
+    expect(seated.pink).toBeGreaterThan(first.pink + 3500)
+    await b.scene.locator('#view').click()
+    expect(await b.scene.locator('#film-list').isVisible()).toBe(false)
+    await b.scene.locator('#watch').click()
+    await b.scene.locator('#view[data-projection=overview]').waitFor()
+    const clip = await a.tab.evaluate(videoPattern)
+    await a.scene
+      .locator('#film-input')
+      .setInputFiles({ name: '测试图案.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) })
+    await a.scene.locator('#cinema[data-playing][data-loaded]').waitFor()
+    await b.scene.locator('#live-volume').waitFor()
+    const film = await b.shot('film')
+    expect(film.orange + film.green).toBeGreaterThan(9000)
+    await b.scene.locator('#live-volume').click()
+    expect(await b.scene.locator('#live-volume').getAttribute('aria-label')).toBe('打开影片声音')
+    await expect.poll(() => a.stats.movie, { timeout: 8000 }).toBeGreaterThan(3)
+    expect(a.stats.peak).toBeGreaterThan(0)
+    expect(b.stats.controls.filter((x) => x === 'ack').length).toBeGreaterThan(0)
+    if (await a.scene.locator('#cinema[data-playing]').count()) await a.scene.locator('#film-play').click()
+    await a.scene.locator('#film-seek').focus()
+    await a.tab.keyboard.press('Home')
+    await expect.poll(async () => (await b.shot()).green, { timeout: 10000 }).toBeGreaterThan(9000)
+    await a.tab.keyboard.press('End')
+    await expect.poll(async () => (await b.shot()).orange, { timeout: 10000 }).toBeGreaterThan(9000)
+    await b.shot('seek')
+    await a.scene.locator('#film-end').click()
+    await b.scene.locator('#live-volume').waitFor({ state: 'hidden' })
+    await b.scene.locator('#view').focus()
+    await b.tab.keyboard.press('p')
+    await b.scene.locator('#ask-lectern').click()
+    await a.scene.locator('#grant-lectern').click()
+    await a.role('audience')
+    await b.role('host')
+    await b.pick()
+    await expect.poll(async () => (await a.shot()).cyan, { timeout: 12000 }).toBeGreaterThan(3500)
+    await a.shot('transferred')
+    await b.shot('new-host')
+    expect(await a.scene.locator('#cue-text').inputValue()).toBe('')
+    expect(await a.scene.locator('#view[data-presenter]').count()).toBe(0)
+    expect(await a.scene.locator('#on-air-name').textContent()).toContain('翎风')
+    await a.media.click()
+    await a.scene.locator('#cancel-lectern').click()
+    await b.role('host')
+    await b.scene.locator('#leave-lectern').click()
+    await a.role('ready')
+    await b.role('ready')
+    await expect.poll(async () => (await a.shot()).cyan, { timeout: 12000 }).toBeLessThan(3500)
+    await a.media.click()
+    await a.role('host')
+    mark('exit')
+    await a.back()
+    await b.role('ready')
+    expect(a.f.delivered).toEqual([])
+    expect(b.f.delivered).toEqual([])
+    expect(errors).toEqual([])
+    console.log('Two isolated clients', JSON.stringify([a.stats, b.stats].map(({ controls, ...stats }) => stats)))
+  } catch (err) {
+    console.log('Browser diagnostics', errors.slice(-5))
+    const tabs = browser.contexts().flatMap((ctx: any) => ctx.pages())
+    for (const [i, tab] of tabs.entries()) {
+      const scene = tab.frameLocator('[data-digital-office="scene"]')
+      console.log(
+        i,
+        await scene
+          .locator('#cinema')
+          .evaluate((el: HTMLElement) => [el.dataset, el.innerText.slice(0, 130)])
+          .catch(() => null),
+      )
+      if (process.env.OFFICE_SHOTS)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_SHOTS, 'error-' + i + '.png') }).catch(() => {})
+    }
+    throw err
+  } finally {
+    cleanup.reverse().forEach((fn) => fn())
+    await Promise.all(recordings.map((save) => save()))
+    await browser.close()
+    await local.close()
+  }
+}, 180000)

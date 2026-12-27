@@ -158,7 +158,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     signal.count = 0
     floors.advance(dt)
     const life = floors.visible
-    const onStage = life.viewer?.place === presenter && !life.viewer.journey ? life.viewer : undefined
+    const onStage = stage?.plan === theaterPlan ? life.workers.find(w => w.place === presenter && !w.journey) : undefined
     const speaker = voiceIndex >= 0 ? life.workers[voiceIndex] : life.speaker()
     selected.visible = false
     if (!stage) for (const { place, mesh } of seats) mesh.rotation.y = place.yaw
@@ -242,6 +242,9 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   }
   return {
     assign,
+    observeStage(id?: string) {
+      floors.visible.observeStage(id ? figures.findIndex(figure => figure.person.id === id) : -1)
+    },
     get life() {
       return floors.visible
     },

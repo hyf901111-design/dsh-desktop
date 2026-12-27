@@ -6,6 +6,7 @@ import { desktop } from './desktop'
 import { mountConsole } from './presenter-console'
 import { speakerEye, speakerLens } from './presenter-view'
 import { mountProjectionDesk } from './projection-desk'
+import { liveTheater } from './live-theater'
 import { mediaTypes, Projector, timeCode } from './projector'
 import {
   auditorium,
@@ -164,7 +165,7 @@ export function mountTheater(
   const player = new Projector(cinema, sync)
   const desk = desktop?.projection && mountProjectionDesk(
     root, desktop.projection, player, canvas, signal, dismiss, message, redraw,
-    () => active && (consolePad.active || stage(false)),
+    () => active && (consolePad.active ? canProject() : stage(false)),
   )
   let approaching = false, openSources = false
   let returnSeat: CinemaSeat | undefined
@@ -172,6 +173,25 @@ export function mountTheater(
     player, desk, icon, standby: cinema.standby, leave: overview,
     seat: () => move(),
   })
+  const wire = desktop?.projection?.sendStage
+  const live = wire && liveTheater(root, cinema, player, signal, wire, redraw, {
+    active: () => active && !signal.aborted,
+    offer: () => beginStage(true),
+    leave: () => {
+      if (approaching || consolePad.active) overview()
+      staff.life.leaveStage(returnSeat)
+      returnSeat = pending = undefined
+      input.value = ''
+      desk?.reset()
+      player.clear()
+      consolePad.clear()
+      dismiss(false)
+      redraw()
+    },
+    locate: (id) => { staff.observeStage(id); redraw() },
+    message, icon,
+  })
+  function canProject() { return active && (!live || live.allowed) }
   const occupied = (place: CinemaSeat) =>
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
@@ -204,7 +224,7 @@ export function mountTheater(
   }
   function panel(next: HTMLElement) {
     if (next === filmPane && !consolePad.active) {
-      stage(true)
+      void stage(true)
       return
     }
     const show = next.hidden || (next === filmPane && consolePad.onlyNotes)
@@ -286,10 +306,13 @@ export function mountTheater(
     })
   }
   function lowerDesk() {
+    const vacated = consolePad.active || approaching
     approaching = openSources = false
     if (consolePad.active) consolePad.show(false)
+    live?.sync()
     canvas.removeAttribute('data-presenter')
     mediaBtn.title = '上台放映 (P)'
+    if (vacated && !player.loaded && !player.video && find('project-opening')?.hidden) live?.release()
   }
   function overview() {
     lowerDesk()
@@ -333,7 +356,15 @@ export function mountTheater(
     trip.time = Math.max(0, trip.duration - (reduce ? 0 : settle))
     owner.pose = trip.sample()
   }
-  function stage(choose: boolean) {
+  async function stage(choose: boolean) {
+    if (!active || approaching || me()?.journey) return false
+    if (live && !live.allowed && !(await live.claim(!choose))) return false
+    if (!canProject()) return false
+    if (beginStage(choose)) return true
+    live?.release()
+    return false
+  }
+  function beginStage(choose: boolean) {
     if (!active || approaching) return false
     // A personal screening is still available with no assigned avatar.
     // It must never borrow a colleague, claim a seat or change presence.
@@ -364,6 +395,7 @@ export function mountTheater(
     approaching = false
     canvas.setAttribute('data-presenter','')
     consolePad.show(true)
+    live?.sync()
     mediaBtn.title = '切换片源 (P)'
     renderMode()
     if (openSources || player.error) panel(filmPane)
@@ -429,6 +461,7 @@ export function mountTheater(
     selection = -2,
     count = -1
   function sync() {
+    live?.sync()
     consolePad.sync()
     const { video, files, selected, muted, loaded } = player
     const playing = !!video && !video.paused && !video.ended
@@ -509,7 +542,7 @@ export function mountTheater(
   seek.onpointerup = volume.onpointerup = () => canvas.focus({ preventScroll: true })
   select.onclick = () => input.click()
   function add(files: FileList | null) {
-    if (!files?.length) return
+    if (!files?.length || !canProject()) return
     dismiss()
     desk?.end()
     player.add(files)
@@ -604,6 +637,7 @@ export function mountTheater(
     { signal },
   )
   window.addEventListener('odyssey:office-session', () => {
+    live?.reset()
     returnSeat = undefined
     if (active && (approaching || consolePad.active)) overview()
     consolePad.clear()
@@ -626,6 +660,7 @@ export function mountTheater(
     if (!active) return
     if (staff.life !== life) {
       life = staff.life
+      staff.observeStage(live?.presenter)
       returnSeat = undefined
       if (tour.visit.active || pending) overview()
       renderMode()
@@ -651,6 +686,7 @@ export function mountTheater(
     step,
     follow,
     suspend() {
+      live?.reset()
       if (approaching || consolePad.active || pending) overview()
       consolePad.clear()
       desk?.reset()
@@ -664,6 +700,7 @@ export function mountTheater(
       root.hidden = !visible
       life = staff.life
       if (!visible) {
+        live?.reset()
         lowerDesk()
         consolePad.clear()
         desk?.reset()
@@ -682,16 +719,20 @@ export function mountTheater(
     },
     hit(x: number, y: number, click: boolean, persona: boolean) {
       if (approaching || consolePad.active || tour.travelling) return false
-      const spot = x < 0 || (persona && !tour.visit.active) ? undefined : target(tour, x, y)
+      const aimed = x < 0 ? undefined : target(tour, x, y)
+      const spot = persona && !tour.visit.active && aimed !== 'lectern' ? undefined : aimed
       hint.hidden = true
       highlight(pending)
       if (!spot) return false
       const seat = typeof spot === 'object' ? spot : undefined
       if (seat && (occupied(seat) || !!me()?.journey)) return false
       if (click) {
-        if (spot === 'lectern') stage(true)
+        if (spot === 'lectern') void stage(true)
         else if (spot === 'screen') {
-          if (player.video) player.toggle()
+          if (live?.watching) {
+            if (!tour.visit.active) move()
+          }
+          else if (player.video) player.toggle()
           else if (tour.visit.active) {
             if (!desk?.read()) panel(filmPane)
           }
@@ -699,7 +740,7 @@ export function mountTheater(
         } else move(spot)
       } else if (spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat ? seatName(seat) + ' · 入座' : '演讲台'
+        hint.textContent = seat ? seatName(seat) + ' · 入座' : live?.watching ? '申请上台' : '演讲台'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

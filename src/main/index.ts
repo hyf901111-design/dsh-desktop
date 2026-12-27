@@ -217,6 +217,7 @@ import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migrat
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
 import { createDigitalOffice } from './digital-office'
+import { relayTheater } from './theater-relay'
 import { audioUpdate, type TwinSpeech, type TwinSpeechResult } from '../shared/twin-voice'
 import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
@@ -1010,6 +1011,18 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }, null)
   const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore)
   app.once('will-quit', () => digitalOffice?.dispose())
+  ipcMain.removeAllListeners('digital-office:theater')
+  ipcMain.on('digital-office:theater', (event, value:{owner?:unknown;session?:unknown}) => {
+    const [port] = event.ports
+    try {
+      assertTrustedMainWindowEvent(event, mainWindow)
+      const account = accountService
+      if (!port || event.ports.length!==1 || !digitalOffice || !account) return port?.close()
+      relayTheater(port, () => digitalOffice.theaterScope(value?.owner,value?.session),
+        scope => account.connectTheater(scope), fn => account.subscribeSessionChanged(fn),
+        signal => account.theaterAvailable(signal))
+    } catch { port?.close() }
+  })
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
     const [html, conversation] = await Promise.all([
       readFile(join(__dirname, 'digital-efund.html'), 'utf8'),

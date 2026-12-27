@@ -12,6 +12,7 @@ import { knowledgeFormat, knowledgeFormats } from '../../shared/knowledge-librar
 export type TheaterService = {
   collection: (session: string) => TheaterCollection
   open: typeof openTheaterBook
+  connect?: (session:string) => MessagePort
 }
 
 export function mountTheaterHost(
@@ -20,6 +21,8 @@ export function mountTheaterHost(
   active: () => boolean,
   session: () => string,
   onDrop: (item: ProjectionItem) => void,
+  audience: () => boolean,
+  occupied: () => void,
 ) {
   const items = new Map<string, TheaterItem>()
   // The old book must remain usable while the scene decodes the replacement.
@@ -36,6 +39,7 @@ export function mountTheaterHost(
     return { key, title, group, detail, updatedAt }
   }
   const drop = mountScreenDrop(frame, active, (file) => {
+    if (audience()) return occupied()
     onDrop(
       register({
         id: file.id,
@@ -45,7 +49,7 @@ export function mountTheaterHost(
         updatedAt: 0,
       }),
     )
-  })
+  }, audience)
   function release(id: string) {
     books.get(id)?.close()
     books.delete(id)

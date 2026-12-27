@@ -400,6 +400,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
           officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
             collection: session => clientTheaterCollection(doc, p.owner, session),
+            connect(session) {
+              const {port1,port2} = new MessageChannel()
+              ipcRenderer.postMessage('digital-office:theater', {owner:p.owner, session}, [port2])
+              return port1
+            },
             open: openTheaterBook
           }, (host, active) => mountLibraryCatalog(host, active, {
             received: refresh => ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh }),

@@ -23,7 +23,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -109,6 +109,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         try {
           window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
         } finally { gesture = undefined }
+        return
+      }
+      if (liveStage && data?.stageIn && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:theater-live', {detail:data.stageIn}))
         return
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
@@ -219,6 +223,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     }
   }
   const projection = canProject ? {
+    sendStage: liveStage ? (stageOut:object) => {
+      if (host && document.documentElement.dataset.odysseyVenue === 'theater')
+        host.postMessage({stageOut,revision},stageOut instanceof ArrayBuffer ? [stageOut] : [])
+    } : undefined,
     async project(command: object) {
       const { status, body } = await request({ action: 'theater', command })
       if (status !== 200) throw Error(String(body.error || '放映内容暂不可用。'))
@@ -237,7 +245,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -250,7 +258,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -530,7 +538,7 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
-  const scene = sandbox(doc, pages.html, false, mountTab, !!theater)
+  const scene = sandbox(doc, pages.html, false, mountTab, !!theater, !!theater?.connect)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -541,9 +549,49 @@ export function mountDigitalOffice(
     catalog?.dispose()
     catalog = undefined
   }
+  let canProject = !theater?.connect, audience = false
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
-    projectDrop => scene.port.postMessage({projectDrop, revision}))
+    projectDrop => scene.port.postMessage({projectDrop, revision}),
+    () => audience,
+    () => scene.port.postMessage({stageIn:{type:'notice',reason:'occupied'},revision}))
+  let stage: MessagePort | undefined
+  let rejected: {version: unknown} | undefined
+  let stageWatch: number | undefined
+  function disconnectStage() {
+    rejected=undefined
+    if (stage && canProject) projection?.reset()
+    canProject=!theater?.connect
+    audience=false
+    win.clearInterval(stageWatch)
+    stageWatch=undefined
+    stage?.postMessage({op:'exit'})
+    stage?.close()
+    stage=undefined
+  }
+  function connectStage() {
+    if (!theater?.connect || stage || !active() || entered!=='theater' || lastSnapshot?.venue!=='theater') return
+    if (rejected && rejected.version===lastSnapshot.version) return
+    const link = stage = theater.connect(sessionId)
+    stageWatch=win.setInterval(()=>{
+      if (!active() || entered!=='theater') disconnectStage()
+      else link.postMessage({op:'present'})
+    },5000)
+    link.onmessage = ({data}) => {
+      if (!active() || stage!==link || entered!=='theater') return
+      if (data?.type==='stage' || data?.type==='personal' || data?.type==='offline') {
+        const allowed = data.type==='personal' || data.type==='stage' && data.mine===true
+        if (canProject && !allowed) projection?.reset()
+        canProject=allowed
+        audience=data.type==='stage' && !!data.host && !data.mine
+      }
+      scene.port.postMessage({stageIn:data,revision},data instanceof ArrayBuffer ? [data] : [])
+      if (data?.type==='offline' && data.ended) {
+        disconnectStage()
+        rejected={version:lastSnapshot?.version}
+      }
+    }
+  }
   const home = settings && mountVenueHome(doc, settings.topbar, () => {
     if (!active() || !entered) return
     scene.frame.focus({ preventScroll: true })
@@ -591,6 +639,7 @@ export function mountDigitalOffice(
     if (data === 'show') return show()
     if (data?.venueHome === true) {
       if (active()) {
+        disconnectStage()
         leaveLibrary()
         projection?.reset()
         entered = undefined
@@ -606,6 +655,8 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        if (venue==='theater') connectStage()
+        else disconnectStage()
         if (venue === 'library') {
           catalog ??= library?.(container, reading)
           catalog?.onDesk((readingDesk, shelfSlot) =>
@@ -620,6 +671,14 @@ export function mountDigitalOffice(
     }
     if (data?.revision !== revision) {
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
+      return
+    }
+    if (data?.stageOut) {
+      if (active() && entered==='theater') {
+        // MessagePortMain receives null for an ArrayBuffer in the transfer
+        // list. Clone once at the Electron boundary. Pure DOM ports transfer.
+        stage?.postMessage(data.stageOut)
+      }
       return
     }
     if (data?.deskReady === deskTurn && reading()) {
@@ -668,7 +727,7 @@ export function mountDigitalOffice(
     if (data.data.action === 'theater') {
       const rev = revision
       let result: OfficeReply = closed
-      if (projection && entered === 'theater' && active()) {
+      if (projection && entered === 'theater' && active() && (canProject || data.data.command?.op==='close')) {
         try {
           result = { status: 200, body: { projection: await projection.request(data.data.command) } }
         } catch (err) {
@@ -706,6 +765,7 @@ export function mountDigitalOffice(
     }
     if (active()) {
       if (result.status === 401 || result.body.expired) {
+        disconnectStage()
         lastSnapshot = undefined
         status = undefined
         history = { lines: [] }
@@ -732,6 +792,8 @@ export function mountDigitalOffice(
           // A delayed poll must not undo a newer roster after a move.
           if (!lastSnapshot || data.data.action === 'attach' ||
               Number(result.body.changed) >= Number(lastSnapshot.changed)) lastSnapshot = snapshot
+          if (lastSnapshot?.venue==='theater') connectStage()
+          else disconnectStage()
           result = { ...result, body: sessions.project(lastSnapshot, sessionId, attached) }
           const self = (result.body.agents as Identity[]).find(agent => agent.mine === true)
           const cached = history.self?.id === result.body.selfId ? history.self : undefined
@@ -748,6 +810,7 @@ export function mountDigitalOffice(
 
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    disconnectStage()
     catalog?.reset()
     voice.clear()
     projection?.reset()
@@ -829,6 +892,7 @@ export function mountDigitalOffice(
       home?.dispose()
       leaveLibrary()
       voice.dispose()
+      disconnectStage()
       projection?.dispose()
       scene.dispose()
       style.remove()

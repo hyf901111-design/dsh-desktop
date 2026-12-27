@@ -128,6 +128,23 @@ export function createDigitalOffice(
     return value
   }
   return {
+    theaterScope(owner: unknown, id: unknown) {
+      const office = session?.office
+      if (
+        !session || disposed || !office || office.expired || owner !== session.owner ||
+        account.generation !== session.generation || !account.authenticated || profile() !== owner ||
+        typeof id !== 'string' || !session.loaded.get(id)?.has('theater') || office.venue !== 'theater'
+      ) return
+      const { orgId, area, presence, accountId } = office.directory
+      if (!accountId || accountId !== account.accountId) return
+      // A legacy directory or a local-only visit has no shared auditorium.
+      // The relay handles this scope offline, without probing or joining a server.
+      if (!presence?.allowed.includes('theater') || orgId.startsWith('private:')) {
+        return { org: 'private:' + accountId, area: 'private', generation: session.generation }
+      }
+      if (presence.venue !== 'theater' || !area?.id) return
+      return { org: orgId, area: area.id, generation: session.generation }
+    },
     dispose() {
       disposed = true
       unsubscribe()
