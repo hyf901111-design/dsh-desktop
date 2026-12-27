@@ -104,6 +104,12 @@ export class Visit {
     this.pose = { x, y, z, yaw: seatLens({x, y, z}, 1).yaw, pitch: 0, fov: 65 }
   }
   private seated = false
+  suspendWalk() {
+    if (!this.pose || this.seated || this.fixedLens) return
+    const pose = this.pose
+    this.leave()
+    return () => { this.pose = pose }
+  }
   enter(station: string) {
     if (this.plan === theaterPlan || !Object.hasOwn(stations, station)) return false
     this.leave()

@@ -248,13 +248,28 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await scene.locator('#speaker-avatar svg').getAttribute('data-figure')).toBe(face)
     await marker.waitFor({ state: 'hidden' })
     expect(await scene.getByRole('button', { name: '入座', exact: true }).innerText()).toBe('入座')
+    // The composer always belongs to the account, even while viewing
+    // someone else's floor. Follow returns to that owner's floor only.
+    const follow = scene.getByRole('button', { name: '跟随我的分身' })
+    await follow.click()
+    await marker.waitFor()
+    expect(await level.innerText()).toContain('3F')
+    expect(await follow.getAttribute('aria-pressed')).toBe('true')
+    await expect.poll(async () => marker.evaluate((el: HTMLElement) => {
+      const rect = el.getBoundingClientRect()
+      return Math.abs((rect.left + rect.width / 2) / el.ownerDocument.defaultView!.innerWidth - .5)
+    })).toBeLessThan(.06)
+    await shots('owner-follow')
     await scene.locator('#chairs').click()
     await marker.waitFor()
     expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
     expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
+    expect(await follow.getAttribute('aria-pressed')).toBe('true')
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
+    expect(await scene.locator('#speaker-avatar').getAttribute('aria-pressed')).toBe('false')
+    expect(await draft.inputValue()).toBe('只在剧院保留的草稿')
     expect(await marker.isVisible()).toBe(false)
     expect(await scene.locator('#dock').isVisible()).toBe(false)
     // Compare the projected mark against the client sidebar asset, including

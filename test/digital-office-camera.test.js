@@ -109,6 +109,66 @@ it.each([
   }
 })
 
+it.each([['office', officePlan], ['restaurant', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan]])(
+  'pushes in smoothly, follows a moving owner and restores the prior %s framing', (_, plan) => {
+    const { tour } = setup(plan)
+    const owner = { id: 'mine', x: 3, y: 1.54, z: 3.7 }
+    tour.landAt(owner)
+    tour.update(performance.now())
+    tour.orbit(.4, .12)
+    const original = tour.update(performance.now())
+    const before = matrix(tour)
+    const start = performance.now()
+    const frame = ms => tour.update(start + ms, undefined, owner)
+    tour.follow(owner)
+    expect(frame(0).height).toBeCloseTo(original.height)
+    const halfway = frame(350)
+    expect(halfway.height).toBeLessThan(original.height)
+    expect(halfway.height).toBeGreaterThan(frame(800).height)
+    for (let tick = 1; tick <= 90; tick++) {
+      owner.x -= .044
+      owner.z += .014
+      if (tick === 16) owner.y += .46
+      if (tick === 38) tour.orbit(.42, -.16)
+      if (tick === 48) tour.zoom(1.2, 42, 610, 0)
+      const view = frame(800 + tick * 33)
+      expect(Math.abs(view.x - owner.x)).toBeLessThan(.13)
+      expect(Math.abs(project(tour, owner).x)).toBeLessThan(.08)
+      if (tick === 16) expect(view.y).toBeLessThan(owner.y - .45)
+    }
+    expect(frame(4700).height).toBeLessThan(5.1)
+    expect(tour.following).toBe(true)
+    tour.endFollow()
+    frame(5700)
+    expect(tour.following).toBe(false)
+    expect(matrix(tour).elements).toEqual(before.elements)
+  },
+)
+
+it('keeps owner framing across resizes and yields immediately to panning, a new view or a missing owner', () => {
+  const { tour, preference } = setup()
+  preference.matches = true
+  const actor = { id: 'owner', x: -2, y: 1.54, z: 3 }
+  tour.follow(actor)
+  tour.update(100, undefined, actor)
+  expect(project(tour, actor).x).toBeCloseTo(0)
+  tour.resize(425, 748)
+  tour.update(200, undefined, actor)
+  expect(project(tour, actor).x).toBeCloseTo(0)
+  tour.pan(50, -30)
+  tour.update(250, undefined, actor)
+  expect(tour.following).toBe(false)
+  expect(Math.abs(project(tour, actor).x)).toBeGreaterThan(.1)
+  tour.follow(actor)
+  tour.update(300, undefined, { ...actor, id: 'someone-else' })
+  expect(tour.following).toBe(false)
+  tour.follow(actor)
+  watch(tour)
+  tour.update(350, undefined, actor)
+  expect(tour.following).toBe(false)
+  expect(tour.visit.kind).toBe('seat')
+})
+
 it('drops a prior seat and never borrows another avatar when re-entering without a main agent', () => {
   const {tour} = setup()
   const all = matrix(tour)

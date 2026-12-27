@@ -524,8 +524,14 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await speaker.evaluate((el: HTMLElement) => {
       const css=getComputedStyle(el)
       return [el.tabIndex, css.pointerEvents, css.backgroundColor, css.borderRadius, css.boxShadow]
-    })).toEqual([-1,'none','rgba(0, 0, 0, 0)','0px','none'])
+    })).toEqual([0,'auto','rgba(0, 0, 0, 0)','0px','none'])
+    expect(await speaker.getAttribute('type')).toBe('button')
+    expect(await speaker.getAttribute('aria-pressed')).toBe('false')
     await page.mouse.click(who.x+who.width/2,who.y+who.height/2)
+    await expect.poll(() => speaker.getAttribute('aria-pressed')).toBe('true')
+    await capture('following')
+    await speaker.press('Enter')
+    await expect.poll(() => speaker.getAttribute('aria-pressed')).toBe('false')
     expect(await scene.locator('#quick-picker, #quick-mentions:not([hidden])').count()).toBe(0)
     expect(await text.inputValue()).toBe('只验证主题切换时草稿保留')
     expect(body.height).toBe(46)

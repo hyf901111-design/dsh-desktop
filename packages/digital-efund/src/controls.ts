@@ -46,7 +46,7 @@ export function bind(
         const other = [...fingers.values()].find((v) => v !== next)!
         const before = Math.hypot(last.x - other.x, last.y - other.y),
           now = Math.hypot(next.x - other.x, next.y - other.y)
-        tour.pan(dx * 0.5, dy * 0.5)
+        if (!tour.following) tour.pan(dx * 0.5, dy * 0.5)
         if (Math.min(before, now) > 22) {
           const angle =
             Math.atan2(next.y - other.y, next.x - other.x) - Math.atan2(last.y - other.y, last.x - other.x)
