@@ -1022,6 +1022,64 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_REPO_COLUMNS)('keeps the settings target beside the tabs and sizes rows for the visible columns',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {plan,cards,prompt}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_REPO_COLUMNS,'utf8'))
+    expect(plan.dataMode).not.toBe('simulated')
+    const {data}=readTemplateModel(cards[0].output)
+    expect(data.sources.some(s=>/github\.com$/u.test(new URL(s.url).hostname))).toBe(true)
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[0],prompt,plan.panels))
+    await verify({data,output},async(f,model,width,page)=>{
+      const host=f.locator('[data-reading-composition]'),buttons=host.locator('header .switches>.mode')
+      const first=host.locator('header .switches>.link')
+      const steady=()=>host.evaluate(async()=>{
+        await document.fonts.ready
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+      })
+      const table=f.locator('.market-table-wrap:visible')
+      const heights=()=>table.locator('tbody tr:visible').evaluateAll(rows=>rows.map(r=>r.offsetHeight))
+      for(const w of [784,416,872]){
+        await page.setViewportSize({width:w,height:630})
+        const positions=[]
+        expect(await buttons.count()).toBeGreaterThan(2)
+        for(let i=0;i<await buttons.count();i++){
+          await buttons.nth(i).click()
+          await steady()
+          positions.push((await first.boundingBox()).x)
+        }
+        expect(Math.max(...positions)-Math.min(...positions)).toBeLessThan(w===416?30:3)
+        await expect.poll(async()=>new Set(await heights()).size).toBe(1)
+        const before=await heights()
+        expect(before).toHaveLength(model.rows.length)
+        expect(before[0]).toBeLessThan(35)
+        const details=f.locator('[data-row-reader]')
+        if(!await details.evaluate(d=>d.open))await details.locator('summary').click()
+        const clocks=details.locator('[data-reading-time] dd')
+        await expect.poll(()=>clocks.count()).toBe(2)
+        const ticks=await clocks.evaluateAll(values=>values.map(v=>[v.getBoundingClientRect().top,v.textContent]))
+        expect(ticks[0][0]).toBeCloseTo(ticks[1][0],0)
+        expect(model.rows.some(r=>ticks.every(([,t])=>r.includes(t)))).toBe(true)
+        const prose=table.locator('[data-reading-clip]').first()
+        const original=await prose.textContent()
+        // The description may be in a middle group on a narrow viewport.
+        const next=f.getByRole('button',{name:'查看右侧列',exact:true})
+        for(let page=0;page<data.columns.length;page++){
+          if(!await table.evaluate(el=>el.hasAttribute('data-reader-offpage')))break
+          await next.click()
+          await steady()
+        }
+        await expect.poll(()=>prose.evaluate(p=>{
+          const bounds=p.closest('.market-table-wrap').getBoundingClientRect(),rect=p.getBoundingClientRect()
+          return rect.left>=bounds.left&&rect.right<=bounds.right+1
+        })).toBe(true)
+        await expect.poll(async()=>Math.max(...await heights())).toBeGreaterThan(before[0])
+        expect(await prose.textContent()).toBe(original)
+        await table.evaluate(el=>el.scrollLeft=0)
+        await expect.poll(heights).toEqual(before)
+      }
+    })
+  },50000)
+
   it.runIf(process.env.EWORK_VERIFY_TOOLBAR_SPACE)('uses spare tab space without moving the time group or wrapping the settings action',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const [file,index] of JSON.parse(process.env.EWORK_VERIFY_TOOLBAR_SPACE)){

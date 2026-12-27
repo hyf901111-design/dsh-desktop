@@ -175,7 +175,7 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
    Keep the full hit area and spacing between adjacent tabs. */
 header .switches>.mode:first-child{padding-inline-start:0!important}
 header .switches>.mode:first-child[aria-pressed=true]::after{inset-inline-start:0}
-.switches .link{display:inline-flex;justify-content:center;min-height:28px;min-width:28px;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:auto;border-radius:5px}
+.switches .link{display:inline-flex;justify-content:center;min-height:28px;min-width:28px;align-items:center;gap:4px;color:var(--sherlock-text);margin-inline-start:0;border-radius:5px}
 .switches .link[aria-expanded=true]{background:var(--wash)}
 .switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
 .switches .link[aria-expanded=true] svg{color:var(--action)}
@@ -193,20 +193,18 @@ header .switches>.mode:first-child[aria-pressed=true]::after{inset-inline-start:
 }
 /* Prefer complete tab names. Remove the settings caption before
    abbreviating, and leave an unbroken group of dates at the right. */
-header[data-fit] .switches .link{margin-inline-start:auto;padding-inline:4px}
+header[data-fit] .switches .link{margin-inline-start:0;padding-inline:4px}
 header[data-fit] .switches .link span,
 header[data-fit] .switches .link::before{display:none}
 header[data-fit]{column-gap:10px}
 header[data-fit=compact]:has(.ledger-years){column-gap:8px}
 header[data-fit] .switches{column-gap:2px}
 header[data-fit="compact"] .switches .mode{font-size:12px}
-header[data-stacked] .switches .link{margin-inline-start:auto!important}
 header[data-stacked] .switches .link::before{display:none}
 header[data-fit] .switches .mode:not(:has(.scope-name)){padding-inline:3px}
 header[data-fit] .ledger-years button{padding-inline:3px}
 @container reading (min-width:346px){
  header[data-fit="brief"] .switches .mode:not(:has(.scope-name)){padding-inline:5px}
- header[data-fit="brief"] .switches .link{margin-inline-start:auto}
 }
 @container reading (width<240px){
  header[data-fit="brief"] .switches:has(.mode:nth-child(5)){column-gap:1px}
@@ -228,8 +226,10 @@ header[data-fit="brief"] .switches .mode[data-brief]::before{content:attr(data-b
 }
 .dates .square:last-child::before{transform:translateX(-1px) rotate(45deg)}
 @container reading (min-width:549px){
- header:not([data-fit],[data-stacked]) .switches:has(+.controls:not([hidden])) .link{margin-inline-start:6px}
- header:not([data-fit],[data-stacked]) .switches:has(+.controls:not([hidden])) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
+ /* Settings belong to the tab group. A view without filters should not
+    send the same button to the opposite edge of the card. */
+ header:not([data-fit],[data-stacked]) .switches:has(.mode) .link{margin-inline-start:6px}
+ header:not([data-fit],[data-stacked]) .switches:has(.mode) .link::before{content:'';height:13px;width:1px;margin-inline-end:7px;background:var(--rule)}
  .switches .mode{font-size:13px}
 }
 @container reading (max-width:548px){
@@ -2385,7 +2385,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const goal=16-2*padding,current=parseFloat(getComputedStyle(toggles).columnGap)
    if(goal<=current)return
    const width=Array.from(toggles.children).reduce((sum,b)=>sum+b.getBoundingClientRect().width,0)
-   const reserve=top.dataset.fit?0:8
+   const reserve=Math.ceil(parseFloat(getComputedStyle(last).marginInlineStart)||0)
    const gap=Math.min(goal,Math.floor((toggles.getBoundingClientRect().width-width-reserve)/names.length))
    if(gap>current)toggles.style.columnGap=gap+'px'
   }

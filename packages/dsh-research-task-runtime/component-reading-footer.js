@@ -590,6 +590,7 @@ export function refineComponentReadingFooter(html){
   // when the field itself is outside the visible column group. Bound
   // the preview, never the text used by search, sorting or the inspector.
   const records=table.tBodies[0]?.rows
+  const proseColumns=[]
   let narratives=false
   if(records?.length>=1&&records.length<=2000&&!table.querySelector('colgroup')&&
      !table.hasAttribute('data-forecast-table')){
@@ -614,6 +615,7 @@ export function refineComponentReadingFooter(html){
     if((all.length<4&&!summaryField.test(headings[i]))||!prose.test(headings[i])||cells.some(c=>c.childElementCount||c.dataset.numeric==='true'))continue
     if(cells.filter(c=>c.textContent.replace(/[^\x00-\x7f]/gu,'xx').length>38).length<Math.min(summaryField.test(headings[i])?1:2,all.length))continue
     narratives=true
+    proseColumns.push(i)
     fields[i].setAttribute('data-reading-prose','')
     for(const cell of cells){
      if(!cell.textContent.trim())continue
@@ -785,6 +787,16 @@ export function refineComponentReadingFooter(html){
   details.dataset.rowReader=''
   const updateControls=()=>{
    const selected=slices.find(s=>s.end>pane.scrollLeft+(s.end-s.start)/2)??slices.at(-1)
+   // A summary on another horizontal page should not set the heights of
+   // unrelated rows. Keep the original text for search and the inspector.
+   if(narratives){
+    const outside=!!selected&&!proseColumns.some(i=>i>=selected.from&&i<=selected.to)
+    if(outside!==pane.hasAttribute('data-reader-offpage')){
+     pane.toggleAttribute('data-reader-offpage',outside)
+     rowGeometry=''
+     resize()
+    }
+   }
    const period=periodColumn()
    if(hasSymbols||period>0){
     const visible=i=>i>=selected.from&&i<=selected.to
@@ -983,6 +995,12 @@ export function refineComponentReadingFooter(html){
     if(cells[i].querySelector('[data-reading-clip],[data-reading-link]'))pair.setAttribute('data-reading-wide','')
     if(pair.hasAttribute('data-reading-wide')&&/(?:简介|摘要|描述|abstract|description)$/iu.test(heading))pair.dataset.readingSummary=''
     const value=child(pair,'dd',cells[i].textContent)
+    if(!pair.hasAttribute('data-reading-wide')){
+     if(/(?:[（(](?:UTC|北京时间)[)）]|时间|时刻)$/iu.test(heading)&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/u.test(value.textContent))
+      pair.dataset.readingTime=''
+     else if(cells[i].dataset.numeric==='true'&&!/(?:编码|编号|代码|标识|ID)$/iu.test(heading))
+      pair.dataset.readingMeasure=''
+    }
     // Repeat only the visual thousands grouping, not markup or handlers
     // from the source cell. Selection still copies the exact number.
     if(cells[i].querySelector('.filing-triad')){
@@ -995,6 +1013,14 @@ export function refineComponentReadingFooter(html){
    // A prose block in the middle would strand fields on both sides.
    const small=grid.querySelectorAll(':scope>div:not([data-reading-wide])').length
    grid.dataset.fields=String(small)
+   // Keep intertwined counts and timestamps together in the inspector
+   // without reordering the source or losing any of its fields on copy.
+   const paired=small===8&&grid.querySelectorAll(':scope>[data-reading-time]').length===2
+   grid.toggleAttribute('data-reading-paired',paired)
+   if(paired){
+    const group=p=>p.hasAttribute('data-reading-wide')?3:p.hasAttribute('data-reading-time')?2:p.hasAttribute('data-reading-measure')?0:1
+    grid.append(...Array.from(grid.children).sort((a,b)=>group(a)-group(b)))
+   }
    grid.scrollTop=0
    resize()
   }
@@ -1328,6 +1354,7 @@ export function refineComponentReadingFooter(html){
      overflow-wrap:anywhere!important;line-height:17px!important;cursor:pointer
     }
     body .market-table-wrap[data-reader-sets] td>[data-reading-clip]{max-inline-size:none}
+    body .market-table-wrap[data-reader-offpage] td>[data-reading-clip]{-webkit-line-clamp:1}
     body .market-table-wrap td>a[data-reading-link]{
      display:inline-flex!important;align-items:center;overflow:hidden!important;
      font-size:0!important;max-width:none!important;white-space:nowrap!important
@@ -1339,6 +1366,16 @@ export function refineComponentReadingFooter(html){
     }
     @media(min-width:778px){
      body .table-reading-row:is([data-fields="5"],[data-fields="10"]){grid-template-columns:repeat(5,minmax(0,1fr))}
+    }
+    /* Leave room for complete timestamps. Six short fields fit in
+       two rows of three here, followed by a row of two longer values. */
+    @media(min-width:356px) and (max-width:734px){
+     body .table-reading-row[data-reading-paired]{grid-template-columns:repeat(6,minmax(0,1fr))}
+     body .table-reading-row[data-reading-paired]>div:not([data-reading-wide]){grid-column:span 2}
+     body .table-reading-row[data-reading-paired]>div[data-reading-time]{grid-column:span 3}
+    }
+    @media(max-width:355px){
+     body .table-reading-row[data-reading-paired]>div[data-reading-time]{grid-column:1/-1}
     }
     body .table-reading-row>div[data-reading-wide]{grid-column:1/-1}
     body .table-reading-row>div[data-reading-wide] dd{font-weight:450;overflow-wrap:anywhere;text-wrap:wrap}
