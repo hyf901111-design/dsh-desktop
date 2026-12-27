@@ -222,6 +222,58 @@ export function refineComponentReadingFooter(html){
   // Round only genuine numeric cells in the retained typed table. Text in
   // the original cell stays exact for sorting, search and row inspection.
   // Leave different values distinguishable or keep the whole column exact.
+  // One time axis, potentially several cities. Keep labels, values and
+  // date keys intact. Split the city and its measurement only when both
+  // the saved schema and all the rendered columns agree.
+  function hourHeadings(data,records){
+   const q=data.exploration
+   if(q?.clock!==0||q.locationClock||!['北京时间','UTC'].includes(q.zone)||
+      !Array.isArray(q.labels)||!Array.isArray(q.fields)||!q.fields.length||
+      table.hasAttribute('data-forecast-table')||table.querySelector('colgroup')||
+      data.columns[0]!=='预报有效时间（'+q.zone+'）'||data.columns.length!==1+q.fields.length*q.labels.length)return
+   const titles=[],units={气温:'°C',风速:'m/s',下一小时降水量:'mm'}
+   for(const field of q.fields){
+    if(!field||!Object.hasOwn(units,field.name)||units[field.name]!==field.unit||
+      !Array.isArray(field.fields)||field.fields.length!==q.labels.length)return
+    for(const [k,i] of field.fields.entries()){
+     const place=q.labels[k]
+     if(!Number.isInteger(i)||i<=0||i>=fields.length||titles[i]||!place||
+       data.columns[i]!==place+' '+field.name+'（'+field.unit+'）')return
+     titles[i]=[place,(field.name==='下一小时降水量'?'下小时降水':field.name)+' '+field.unit]
+    }
+   }
+   const years=new Set()
+   for(const row of records){
+    const date=row.cells[0]
+    if(!date||date.childElementCount||!/^\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(date.textContent))return
+    years.add(date.textContent.slice(0,4))
+   }
+   const common=years.size===1
+   titles[0]=[q.zone,common?[...years][0]+' 年':'日期与时刻']
+   const buttons=fields.map(h=>h.querySelector('button[data-column]'))
+   if(!buttons.every((b,i)=>b&&!b.childElementCount&&b.textContent===data.columns[i]))return
+   for(const [i,b] of buttons.entries()){
+    const label=b.textContent
+    b.replaceChildren()
+    child(b,'span',label).className='hour-label'
+    b.title=label
+    if(!b.hasAttribute('aria-label'))b.setAttribute('aria-label',label)
+    const brief=child(b,'span')
+    brief.className='hour-mark'
+    brief.dataset.place=titles[i][0]
+    brief.dataset.field=titles[i][1]
+    brief.setAttribute('aria-hidden','true')
+   }
+   for(const row of records){
+    const cell=row.cells[0],date=cell.textContent
+    cell.title=date
+    cell.replaceChildren()
+    if(common)child(cell,'span',date.slice(0,5)).className='hour-year'
+    child(cell,'span',date.slice(common?5:0,10)).className='hour-day'
+    child(cell,'span',date.slice(10)).className='hour-time'
+   }
+   table.setAttribute('data-hour-cities','')
+  }
   function precision(){
    const script=document.getElementById('sherlock-template-data')
    let data
@@ -230,6 +282,7 @@ export function refineComponentReadingFooter(html){
       !Array.isArray(data.columns)||data.columns.length!==fields.length)return
    const records=[...table.querySelectorAll('tbody tr')]
    if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
+   hourHeadings(data,records)
    fitBars=annualBars(data,records)
    const changes=[]
    for(let i=1;i<fields.length;i++){
@@ -291,7 +344,7 @@ export function refineComponentReadingFooter(html){
   // Allow a timestamp to break at its space. Truncating seconds makes
   // distinct quotes in the same minute look like the same observation.
   for(const cell of table.querySelectorAll('tbody td:not(:first-child)')){
-   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?$/u.test(cell.textContent))continue
+   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?Z?$/u.test(cell.textContent))continue
    cell.setAttribute('data-reading-time','')
    fields[cell.cellIndex]?.toggleAttribute('data-reading-time',true)
   }
@@ -305,12 +358,35 @@ export function refineComponentReadingFooter(html){
   // each row to the height of an offscreen abstract.
   const filter=toolbar.querySelector('input[data-market-search]')
   const defaultLabel=filter?.placeholder
+  // A package name or metric can be longer than all its values. Let
+  // the header wrap without compressing even the longest signed figure.
+  // Count separators rendered by the reader, including hidden pages.
+  const numericFits=(i,room)=>{
+   const list=Array.from(table.tBodies[0]?.rows??[],r=>r.cells[i])
+   if(!list.length||list.length>2000||list.some(c=>!c))return false
+   const td=list.find(c=>!c.parentElement.hidden)??list[0]
+   const style=getComputedStyle(td)
+   const space=parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+4
+   const context=document.createElement('canvas').getContext('2d')
+   if(!context||!Number.isFinite(space)||room<64)return false
+   context.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily
+   const seen=new Set()
+   for(const cell of list){
+    const raw=cell.textContent.trim()
+    if(!/^(?:[+−-]?[\d,]+(?:\.\d+)?%?|—|缺测|未披露)$/u.test(raw))return false
+    const label=(cell.querySelector('.filing-triad')?raw.replace(/\B(?=(\d{3})+(?!\d))/gu,','):raw)+(cell.dataset.filingPad||'')
+    const size=label.replace(/\d/gu,'8')
+    if(!seen.has(size)&&context.measureText(size).width+space>room)return false
+    seen.add(size)
+   }
+   return true
+  }
   let slices=[],fittedWidth=-1,fits=false
   const fitColumns=()=>{
    const width=pane.clientWidth
    // Sorting affordances and font metrics can arrive after a width
    // change. Recheck an unpaged table if it no longer fits the pane.
-   if(!width||width===fittedWidth&&(!fits||table.scrollWidth<=width+2))return
+   if(!width||width===fittedWidth&&(!fits||table.scrollWidth<=width+1))return
    fits=false
    const old=slices.find(s=>s.start<=pane.scrollLeft+1&&s.end>pane.scrollLeft+1)
    fittedWidth=width
@@ -318,6 +394,7 @@ export function refineComponentReadingFooter(html){
    pane.removeAttribute('data-reader-sets')
    pane.removeAttribute('data-reader-dual')
    pane.removeAttribute('data-reader-compact')
+   pane.removeAttribute('data-reader-hours')
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
       table.querySelector('colgroup'))return
@@ -336,10 +413,14 @@ export function refineComponentReadingFooter(html){
      h.style.setProperty('--workbench-column-padding-right',insets[i][1])
     })
    }
-   if(table.scrollWidth<=width+2){fits=true;return}
+   if(table.scrollWidth<=width+1){fits=true;return}
+   if(table.hasAttribute('data-hour-cities')){
+    pane.setAttribute('data-reader-hours','')
+    if(table.scrollWidth<=width+1)return
+   }
    if(!forecast&&(hasSymbols||table.scrollWidth-width<=fields.length*6)){
     pane.setAttribute('data-reader-compact','')
-    if(table.scrollWidth<=width+2)return
+    if(table.scrollWidth<=width+1)return
    }
    pane.toggleAttribute('data-reader-frozen',fields[0].offsetWidth<width*.42)
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
@@ -354,7 +435,7 @@ export function refineComponentReadingFooter(html){
    const room=width-fixed
    for(let i=1;i<fields.length;i++){
     if(widths[i]<=room)continue
-    if(fields[i].dataset.columnAlign==='right'&&widths[i]>room)return
+    if(fields[i].dataset.columnAlign==='right'&&!numericFits(i,room))return
     widths[i]=room
    }
    if(narratives){
@@ -394,7 +475,10 @@ export function refineComponentReadingFooter(html){
     const start=room*slices.length
     slices.push({start,end:start+room,from,to:i-1})
    }
-   if(slices.length<2){slices=[];return}
+   // After shortening a narrative or wrapping a long numeric header a
+   // single page may now fit. Apply its widths as well. Dropping the
+   // only slice here would restore the overflowing, unpaged table.
+   if(!slices.length)return
    fields.forEach((el,i)=>{
     el.style.setProperty('--reader-field-width',sizes[i]+'px')
     el.toggleAttribute('data-reader-stop',slices.some(s=>s.from===i))
@@ -405,6 +489,7 @@ export function refineComponentReadingFooter(html){
    pane.style.setProperty('--reader-first-width',fixed+'px')
    pane.style.setProperty('--reader-table-width',(fixed+room*slices.length)+'px')
    pane.setAttribute('data-reader-sets','')
+   if(slices.length===1)slices=[]
    if(old)pane.scrollLeft=slices.find(s=>s.from<=old.from&&old.from<=s.to)?.start??0
   }
   const navigate=direction=>{
@@ -456,10 +541,11 @@ export function refineComponentReadingFooter(html){
   // the preview, never the text used by search, sorting or the inspector.
   const records=table.tBodies[0]?.rows
   let narratives=false
-  if(records?.length>=4&&records.length<=2000&&!table.querySelector('colgroup')&&
+  if(records?.length>=1&&records.length<=2000&&!table.querySelector('colgroup')&&
      !table.hasAttribute('data-forecast-table')){
    const all=Array.from(records)
-   const prose=/^(?:(?:文章|论文|研究|报道|新闻|文献|报告|公告|项目)?(?:标题|题名|摘要|描述)|(?:本批上线)?论文|发表载体|期刊名称|(?:同论文)?合作者|合作作者|abstract|(?:paper |article )?title|description|co.?authors?|journal|venue)$/iu
+   const summaryField=/(?:简介|摘要|描述|abstract|description)$/iu
+   const prose=/^(?:(?:文章|论文|研究|报道|新闻|文献|报告|公告|项目)?(?:标题|题名|摘要|描述|简介)|(?:本批上线)?论文|发表载体|期刊名称|(?:同论文)?合作者|合作作者|abstract|(?:paper |article )?title|description|co.?authors?|journal|venue)$/iu
    for(let i=1;i<headings.length;i++){
     const cells=all.map(row=>row.cells[i])
     if(cells.some(c=>!c))continue
@@ -475,8 +561,8 @@ export function refineComponentReadingFooter(html){
      }
      continue
     }
-    if(!prose.test(headings[i])||cells.some(c=>c.childElementCount||c.dataset.numeric==='true'))continue
-    if(cells.filter(c=>c.textContent.replace(/[^\x00-\x7f]/gu,'xx').length>38).length<Math.min(2,all.length))continue
+    if((all.length<4&&!summaryField.test(headings[i]))||!prose.test(headings[i])||cells.some(c=>c.childElementCount||c.dataset.numeric==='true'))continue
+    if(cells.filter(c=>c.textContent.replace(/[^\x00-\x7f]/gu,'xx').length>38).length<Math.min(summaryField.test(headings[i])?1:2,all.length))continue
     narratives=true
     fields[i].setAttribute('data-reading-prose','')
     for(const cell of cells){
@@ -683,7 +769,7 @@ export function refineComponentReadingFooter(html){
    const natural=rows[0].offsetHeight
    // A narrow forecast stacks day and local time. These are still
    // uniform rows, even though they need two lines plus padding.
-   if(!natural||natural>(table.hasAttribute('data-forecast-table')||pane.hasAttribute('data-reader-context')?44:34))return
+   if(!natural||natural>(table.hasAttribute('data-forecast-table')||pane.hasAttribute('data-reader-hours')||pane.hasAttribute('data-reader-context')?44:34))return
    // Use surplus height for comfortable row spacing on a complete
    // page. Keep manual widths and short ledgers at their natural size.
    const room=available-heading
@@ -801,6 +887,7 @@ export function refineComponentReadingFooter(html){
     const title=child(pair,'dt',unit?unit[1]:heading)
     if(unit)child(title,'span',unit[2])
     if(cells[i].querySelector('[data-reading-clip],[data-reading-link]'))pair.setAttribute('data-reading-wide','')
+    if(pair.hasAttribute('data-reading-wide')&&/(?:简介|摘要|描述|abstract|description)$/iu.test(heading))pair.dataset.readingSummary=''
     const value=child(pair,'dd',cells[i].textContent)
     // Repeat only the visual thousands grouping, not markup or handlers
     // from the source cell. Selection still copies the exact number.
@@ -810,6 +897,10 @@ export function refineComponentReadingFooter(html){
      for(const piece of pieces)child(value,'span',piece).className='filing-triad'
     }
    }
+   // Short fields share a grid, followed by any full-width summary.
+   // A prose block in the middle would strand fields on both sides.
+   const small=grid.querySelectorAll(':scope>div:not([data-reading-wide])').length
+   grid.dataset.fields=String(small)
    grid.scrollTop=0
    resize()
   }
@@ -934,6 +1025,33 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-year]::after{content:attr(data-reading-year)}
     body .market-table-wrap[data-reader-sets][data-reader-context] td[data-reading-code]::after{content:attr(data-reading-code)}
     body .market-table-wrap[data-reader-sets][data-reader-context] :is(td[data-reading-code],td[data-reading-year])::after{display:block;font-weight:500;color:var(--sherlock-muted);font-variant-numeric:tabular-nums}
+    /* Match the page boundary to the same single pinned column as the
+       reader. A saved audit table may have its own sticky code column. */
+    body .market-table-wrap[data-reader-sets]:not([data-reader-dual]) .market-audit-identity:not(:first-child){
+     left:auto!important;box-shadow:none!important
+    }
+    body .market-table-wrap .hour-mark{display:none}
+    body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){
+     padding-inline:5px!important
+    }
+    body .market-table-wrap[data-reader-hours] table .hour-label,
+    body .market-table-wrap[data-reader-hours] table .hour-year{display:none!important}
+    body .market-table-wrap[data-reader-hours] th>button[data-column]{display:inline-flex!important;align-items:center;line-height:16px!important}
+    body .market-table-wrap[data-reader-hours] table .hour-mark{display:block;min-width:0;max-width:100%}
+    body .market-table-wrap[data-reader-hours] table .hour-mark::before{content:attr(data-place);display:block;overflow-wrap:anywhere}
+    body .market-table-wrap[data-reader-hours] table .hour-mark::after{content:attr(data-field);display:block;font-size:11px;font-weight:480;color:var(--sherlock-muted)}
+    body .market-table-wrap[data-reader-hours] :is(.hour-day,.hour-time){white-space:nowrap!important}
+    body .market-table-wrap[data-reader-hours] .hour-time{font-weight:570}
+    @media(max-width:359px){
+     body .market-table-wrap[data-reader-hours] .hour-day{display:block;font-size:11px;line-height:15px;color:var(--sherlock-muted)}
+     body .market-table-wrap[data-reader-hours] .hour-time{display:block;line-height:16px}
+     body .market-table-wrap[data-reader-hours] table[data-hour-cities] tbody td{padding-block:3px!important}
+     body .market-table-wrap[data-reader-hours] th>button[data-column]::after{margin-inline:1px!important;width:9px!important}
+     body .market-table-wrap[data-reader-hours] th .hour-mark{font-size:11px}
+    }
+    @media(max-width:305px){
+     body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){padding-inline:3px!important}
+    }
     body .market-table-wrap[data-reader-sets]{scroll-padding-left:var(--reader-first-width);scroll-snap-type:x mandatory}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}
@@ -1073,6 +1191,11 @@ export function refineComponentReadingFooter(html){
     @media(max-width:350px){body .table-reading-row{--reader-column:clamp(86px,40vw,128px);column-gap:10px}}
     @media(max-width:305px){body .table-reading-row dd{font-size:12px;line-height:18px}}
     @media(max-width:233px){body .table-reading-row{padding-inline:4px;column-gap:8px}}
+    /* Adjacent titles, venues and names have similar line lengths.
+       Continue the header boundary through each pair of prose cells. */
+    body .market-table-wrap tbody td:has(>[data-reading-clip])+td:has(>[data-reading-clip],[data-reading-link]){
+      box-shadow:inset 1px 0 color-mix(in srgb,var(--sherlock-border) 70%,transparent)
+    }
     body .market-table-wrap td>[data-reading-clip]{
      display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;
      max-inline-size:34ch;overflow:hidden!important;white-space:normal!important;
@@ -1084,6 +1207,13 @@ export function refineComponentReadingFooter(html){
      font-size:0!important;max-width:none!important;white-space:nowrap!important
     }
     body .market-table-wrap td>a[data-reading-link]::before{content:attr(data-reading-link) " ↗";font-size:12px;line-height:20px}
+    body .table-reading-row>div[data-reading-summary]{order:1}
+    body .table-reading-row:is([data-fields="3"],[data-fields="6"],[data-fields="9"]){
+     grid-template-columns:repeat(auto-fit,minmax(min(max(var(--reader-column),calc(33.33% - 8px)),100%),1fr))
+    }
+    @media(min-width:778px){
+     body .table-reading-row:is([data-fields="5"],[data-fields="10"]){grid-template-columns:repeat(5,minmax(0,1fr))}
+    }
     body .table-reading-row>div[data-reading-wide]{grid-column:1/-1}
     body .table-reading-row>div[data-reading-wide] dd{font-weight:450;overflow-wrap:anywhere;text-wrap:wrap}
     body .table-reading-row:has(.filing-triad){--reader-column:132px}

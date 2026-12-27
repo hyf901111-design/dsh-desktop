@@ -1653,6 +1653,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(board.plan.panels[0],board.prompt,board.plan.panels))
     await verify({data,output},async(f,model,width,page)=>{
       const pane=f.locator('.market-table-wrap')
+      // A board may open on matching time slots instead of its raw rows.
+      if(!await pane.isVisible())await f.locator('[data-reading-composition] [data-key="original"]').click()
+      await pane.waitFor({state:'visible'})
       const inspect=()=>pane.evaluate(async el=>{
         await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))
         const top=el.getBoundingClientRect().top+el.querySelector('thead').offsetHeight
@@ -1995,6 +1998,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await check(3+levels.indexOf(Math.max(...levels)),3,19,true)
       expect(await source.textContent()).toBe(before)
     })
+  },90000)
+
+  it.runIf(process.env.EWORK_VERIFY_COLUMN_PAGES)('keeps the date and whole metric columns visible across real original table pages',async()=>{
+    const samples=JSON.parse(readFileSync(process.env.EWORK_VERIFY_COLUMN_PAGES,'utf8'))
+    expect(samples.length).toBeGreaterThan(1)
+    for(const sample of samples){
+      await verify(sample,async(f,data,width,page)=>{
+        const source=f.locator('#sherlock-template-data')
+        const original=await source.textContent()
+        const table=f.locator('.market-table-wrap')
+        const toggle=f.locator('button:visible').filter({hasText:/^(?:原表|原始表|逐日明细)$/u}).first()
+        if(!await table.isVisible()&&await toggle.isVisible())await toggle.click()
+        await table.waitFor({state:'visible'})
+        for(const w of width<500?[316,375,282,284]:[1040,915,675]){
+          await page.setViewportSize({width:w,height:548})
+          const state=await table.evaluate(async pane=>{
+            const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+            await document.fonts.ready
+            await wait()
+            pane.scrollLeft=0
+            await wait()
+            const headings=[...pane.querySelectorAll('thead th')]
+            const cells=[...pane.querySelectorAll('thead th button,td[data-column-align="right"]')]
+            const labels=new Set(),partial=[]
+            const next=document.querySelector('.table-move button:last-of-type')
+            for(let page=0;page<headings.length;page++){
+              const l=pane.getBoundingClientRect().left+pane.clientLeft,r=l+pane.clientWidth
+              let edge=l
+              for(const [i,h] of headings.entries()){
+                const rect=h.getBoundingClientRect()
+                if(!rect.width)continue
+                const width=Math.min(r,rect.right)-Math.max(edge,rect.left)
+                if(width>1.5&&rect.width-width>1.5)partial.push(h.textContent)
+                if(width>=rect.width-1.5)labels.add(i)
+                if(getComputedStyle(h).left!=='auto')edge=Math.max(edge,rect.right)
+              }
+              if(!next?.offsetWidth||next.disabled)break
+              next.click()
+              await wait()
+            }
+            return {partial,columns:labels.size,
+              over:cells.filter(c=>c.clientWidth&&c.scrollWidth>c.clientWidth+1).map(c=>c.textContent),
+              title:headings.map(n=>n.textContent.trim())}
+          })
+          expect(state,data.title+' · '+w).toEqual({partial:[],columns:data.columns.length,over:[],title:data.columns})
+        }
+        expect(await source.textContent()).toBe(original)
+      })
+    }
   },90000)
 
   // Check the delivered toolbar against the actual source-specific fields.
