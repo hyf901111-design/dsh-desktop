@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, RevisionTrace, type RevisionHold, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
+import { choiceRevision, RevisionTrace, type RevisionHold, revisedPageLead, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
@@ -117,6 +117,7 @@ export class ChoiceAudio {
   private blocked = false
   private retry?: 'pending' | 'restored' | 'correction'
   private repeatedControl = false
+  private revisedPage = false
   private roleEcho = false
   private get needsLiteralPreview() {
     return this.repeatedControl || this.roleEcho
@@ -326,6 +327,17 @@ export class ChoiceAudio {
       }
     }
     if (!part.startsWith(this[source])) {
+      // A retracted 页签 can become 页面 before any destination is
+      // named. No second revision is allowed. The fast path then needs
+      // the entire public page command in all three readings.
+      if(source==='local'&&!this.pendingLabel&&!this.requestStem&&!this.roleEcho&&
+          (!this.retry||this.retry==='pending')&&revisedPageLead(this.local,part,!!this.retry)){
+        this.cancelEarly()
+        this.revisedPage=this.repeatedControl=true
+        this.retry='restored'
+        this.local=part
+        return
+      }
       // A later preview must restore the entire suffix verbatim.
       if (source === 'local' && !this.retry && droppedPublicSuffix(this.local,part)) {
         this.retry = 'pending'
@@ -457,6 +469,7 @@ export class ChoiceAudio {
 
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal,
                 visibleLabel?: (remote: string) => boolean, late = false) {
+    if(this.revisedPage&&typeof fixedNavigation(final)?.target!=='string')return false
     const expected = words(final)
     const preview = prefixWords(final)
     if (this.early && this.early.phrase !== expected) this.cancelEarly()
@@ -515,7 +528,7 @@ export class ChoiceAudio {
     // hosted prefix *inside* a short literal can be checked only to
     // abstain. Neither the partial nor the decoder may supply a value.
     if (a === b) {
-      if (!this.blocked || !this.remote || a.startsWith(this.remote)) return
+      if (!(this.blocked||this.revisedPage) || !this.remote || a.startsWith(this.remote)) return
       const terms = pairedListTerms(device, hosted)
       if (!terms || terms.device.length > 4 || this.remote.length <= a.length - terms.device.length ||
           this.remote.length > a.length) return

@@ -1,5 +1,5 @@
 import { interfaceFields } from '../../shared/command-interface'
-import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
+import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
 import { literalFilter } from './interface-form'
 import { controlIntent } from './interface-activation'
 
@@ -65,6 +65,21 @@ const repeatPattern = new RegExp([...repeatedControl.keys()].sort((a,b)=>b.lengt
 function withoutRepeat(prefix: string) {
   return prefix.replace(repeatPattern, part => repeatedControl.get(part)!)
 }
+// A device revision *before* the page name is sometimes local to
+// the object marker. Keep the whole corrected prefix as a constraint.
+// An already named page may not change, disappear or gain a suffix.
+const pageIntro = '^(?:嘿|喂|哎|嗯)?(?:你|请你?|帮我|给我|替我|麻烦你?|现在|立刻|马上|赶紧|快点?){0,4}'
+const pageRole = new RegExp(pageIntro+'(?:把|将)(?:当前)?页签$', 'u')
+const pageObject = new RegExp(pageIntro+'去吧(?:'+publicPageName+')?$', 'u')
+const pageLead = new RegExp(pageIntro+'把$', 'u')
+export function revisedPageLead(previous:string,next:string,pending:boolean){
+  if(previous.length>32||next.length>64)return false
+  if(pageRole.test(previous))return next.startsWith(previous.slice(0,-1)+'面')
+  if(pending)return false
+  if(pageObject.test(previous))return next===previous.replace('去吧','去把')
+  return pageLead.test(previous)&&next===previous.slice(0,-1)+'去把'
+}
+
 export function controlOverlap(previous: string, next: string) {
   if (!previous || previous.length > 64 || next.length > 64) return
   // Keep an already observed state in full even when the last syllable
