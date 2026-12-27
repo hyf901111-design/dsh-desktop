@@ -8,6 +8,7 @@ export function mountScreenDrop(
   frame: HTMLIFrameElement,
   active: () => boolean,
   deliver: (file: KnowledgeDragFile) => void,
+  audience: () => boolean = () => false,
 ) {
   const doc = frame.ownerDocument,
     win = doc.defaultView!
@@ -99,18 +100,19 @@ export function mountScreenDrop(
     area.dataset.theaterDrop = ''
     area.setAttribute('role', 'status')
     const label = doc.createElement('span')
-    label.textContent = '拖到银幕放映'
+    const hint = (over: boolean) => audience() ? '请先申请上台' : over ? '松开放映' : '拖到银幕放映'
+    label.textContent = hint(false)
     area.append(label)
     area.ondragover = (e) => {
       if (!e.dataTransfer || !current()) return
       e.preventDefault()
       e.dataTransfer.dropEffect = 'copy'
       area.dataset.over = ''
-      label.textContent = '松开放映'
+      label.textContent = hint(true)
     }
     area.ondragleave = () => {
       delete area.dataset.over
-      label.textContent = '拖到银幕放映'
+      label.textContent = hint(false)
     }
     area.ondrop = (e) => {
       const received = readKnowledgeDrag(e.dataTransfer)

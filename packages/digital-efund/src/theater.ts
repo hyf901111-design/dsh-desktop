@@ -5,7 +5,7 @@ import type { Surfaces } from './surfaces'
 import { ivory, standbyScreen, theaterArt } from './theater-art'
 import { aisleEdge, audience, bowl, ceiling, presentationStand, sideWall, stage } from './theater-hall'
 import { foyer } from './theater-foyer'
-import { levelAt, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
+import { lectern, levelAt, screen, stageX, theaterPlan, type CinemaSeat } from './theater-plan'
 
 type View = { yaw: number; eye?: boolean }
 function houseLights(scene: T.Scene, surfaces: Surfaces) {
@@ -23,6 +23,9 @@ function houseLights(scene: T.Scene, surfaces: Surfaces) {
   scene.add(ambient, key, reflection)
   const background = new T.Color()
   scene.background = background
+  const podium = new T.PointLight(0xffe6ce, 6.6, 4.5)
+  podium.position.set(lectern.x + 0.62, lectern.y + 2.88, lectern.z + 0.72)
+  scene.add(podium)
   const wallLights: T.PointLight[] = []
   for (const side of sides)
     for (let j = 0; j < 3; j++) {
@@ -84,7 +87,7 @@ export function buildTheater(surfaces: Surfaces) {
   const roof = layer('弧形吸音吊顶与轨道灯', (k) => ceiling(k.at(stageX, 0, 0)))
   roof.traverse((o) => (o.castShadow = false))
   const lobby = layer('通廊、花槽座椅与接待处', (k) => foyer(k, art))
-  layer('演讲台', (k) => presentationStand(k))
+  const stand = layer('演讲台', (k) => presentationStand(k))
   // Keep the office minutes display attached to an invisible anchor; in the
   // cinema the discussion remains in chat and never replaces the feature.
   const north = new T.Group()
@@ -186,6 +189,10 @@ export function buildTheater(surfaces: Surfaces) {
     steam: [] as T.Vector3[],
     cinema,
     update(time: number, speaking = 0) {
+      // Lower the desk from the audience side to keep the speaker visible.
+      // Restore the real glass plane continuously as the camera moves in.
+      stand.scale.y = T.MathUtils.lerp(0.75, 1, speaking)
+      stand.position.y = lectern.y * (1 - stand.scale.y)
       lights.update(showing, Math.min(0.13, time - previous), speaking)
       previous = time
     },

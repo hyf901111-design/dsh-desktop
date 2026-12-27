@@ -17,4 +17,5 @@ export type ProjectionReply =
 export type ProjectionLink = {
   project(command: ProjectionCommand): Promise<ProjectionReply>
   screen(points: number[]): void
+  sendStage?: (packet:object) => void
 }

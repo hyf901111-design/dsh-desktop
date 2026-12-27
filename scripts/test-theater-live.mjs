@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+import WebSocket from 'ws'
+import { theaterFixture } from './lib/theater-fixture.mjs'
+
+const local = await theaterFixture()
+const sockets = []
+async function waitFor(check, message) {
+  for (let i = 0; i < 180; i++) {
+    if (check()) return
+    await delay(15)
+  }
+  assert.fail(message)
+}
+async function enter(id, { org, area, expected = 101 } = {}) {
+  const socket = new WebSocket(local.endpoint, { headers: local.headers(id, org, area) })
+  sockets.push(socket)
+  const state = {
+    frames: [],
+    notices: [],
+    socket,
+    send(op, extra = {}) {
+      socket.send(JSON.stringify({ op, epoch: state.epoch, ...extra }))
+    },
+    show(kind = 1, tag = 9, epoch = state.epoch, height = 1) {
+      // Minimal frame header for transport checks. The browser test sends
+      // full images and matches their decoded colors on the viewer screen.
+      const frame = Buffer.from([
+        kind,
+        0,
+        0,
+        0,
+        0,
+        255,
+        216,
+        255,
+        224,
+        0,
+        3,
+        tag,
+        255,
+        192,
+        0,
+        11,
+        8,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        17,
+        0,
+        255,
+        217,
+      ])
+      frame.writeUInt32BE(epoch, 1)
+      frame.writeUInt16BE(height, 17)
+      socket.send(frame)
+    },
+  }
+  socket.on('message', (data, isBinary) => {
+    if (isBinary) {
+      state.frames.push(data[11])
+      return
+    }
+    const msg = JSON.parse(data.toString())
+    if (msg.type === 'stage') Object.assign(state, msg)
+    else state.notices.push(msg)
+  })
+  socket.on('error', () => {})
+  socket.on('close', (code) => (state.closed = code))
+  if (expected !== 101) {
+    const [, res] = await once(socket, 'unexpected-response')
+    assert.equal(res.statusCode, expected, id)
+    res.resume()
+    socket.terminate()
+    return
+  }
+  await once(socket, 'open')
+  await waitFor(() => state.epoch, 'missing initial state')
+  return state
+}
+try {
+  const url = local.endpoint.replace(/^ws:/, 'http:')
+  const probe = await fetch(url, { method: 'HEAD' })
+  assert.equal(probe.status, 204)
+  assert.equal(probe.headers.get('x-ework-theater'), '1')
+  assert.equal((await fetch(url)).status, 401)
+  assert.equal((await fetch(url + '?other=1')).status, 404)
+  await enter('missing', { expected: 401 })
+  await enter('u6', { expected: 401 })
+  for (const id of ['u3', 'u4', 'u5']) await enter(id, { expected: 403 })
+  await enter('u0', { area: 'other', expected: 403 })
+  const a = await enter('u0'),
+    b = await enter('u1'),
+    other = await enter('u3', { org: 'annex' })
+  assert.equal(a.host, null)
+  a.send('take')
+  b.send('take')
+  await waitFor(() => a.host && b.host, 'could not elect host')
+  assert.notEqual(a.mine, b.mine)
+  assert.equal(a.host.id, b.host.id)
+  const [host, guest] = a.mine ? [a, b] : [b, a]
+  const epoch = host.epoch
+  host.show()
+  await waitFor(() => guest.frames.length === 1, 'first page missing')
+  const late = await enter('u2')
+  await waitFor(() => late.frames[0] === 9, 'late arrival missed the current screen')
+  assert.equal(other.host, null)
+  assert.equal(other.frames.length, 0)
+  guest.send('clear')
+  guest.send('release')
+  guest.send('grant', { id: 'wrong' })
+  host.show(1, 10)
+  await waitFor(() => late.frames.at(-1) === 10, 'page turn missing')
+  assert.equal(host.mine, true)
+  assert.equal(guest.requests.length, 0)
+  const second = await enter(host.host.id)
+  assert.equal(second.mine, false)
+  second.show(1, 200)
+  await waitFor(() => second.closed === 4003, 'a second window replaced the live screen')
+  assert.equal(late.frames.includes(200), false)
+  const withdrawing = await enter(guest.host.id)
+  withdrawing.send('ask')
+  await waitFor(() => host.requests.length === 1, 'no pending request')
+  const retired = host.requests[0].id
+  withdrawing.send('cancel')
+  await waitFor(() => !withdrawing.waiting && !host.requests.length, 'request not withdrawn')
+  host.send('grant', { id: retired })
+  withdrawing.socket.close()
+  console.log(
+    'exclusive lectern, simultaneous claims, synchronized page turns, late joins and tenant separation passed',
+  )
+  guest.send('ask')
+  await waitFor(() => guest.waiting && host.requests.length === 1, 'missing request')
+  assert.equal(late.requests.length, 0)
+  const request = host.requests[0].id
+  late.send('grant', { id: request })
+  host.send('decline', { id: request })
+  await waitFor(() => guest.notices.some((m) => m.reason === 'declined') && !guest.waiting, 'missing refusal')
+  assert.equal(host.mine, true)
+  late.send('ask')
+  await waitFor(() => host.requests.length === 1, 'second request missing')
+  const chosen = host.requests[0].id
+  host.send('grant', { id: request })
+  host.send('grant', { id: chosen })
+  await waitFor(() => late.mine && !host.mine, 'could not pass lectern')
+  assert.notEqual(late.epoch, epoch)
+  assert.equal(guest.host.id, 'u2')
+  const newcomer = await enter(guest.host.id)
+  assert.deepEqual(newcomer.frames, [])
+  late.show(1, 51, epoch)
+  late.show(2, 52)
+  await waitFor(() => newcomer.frames.at(-1) === 52, 'video not following new host')
+  assert.deepEqual(newcomer.frames, [52])
+  host.show(1, 53)
+  await waitFor(() => host.closed === 4003, 'former host still controls stage')
+  assert.equal(newcomer.frames.includes(53), false)
+  late.send('clear')
+  await waitFor(() => guest.notices.some((m) => m.type === 'clear'), 'clear not visible')
+  console.log('private request, decline, approval, stale actions and previous-host exclusion passed')
+  await local.run("UPDATE digital_office_presence SET venue='library', revision=2 WHERE user_id='u2'")
+  late.send('ping')
+  await waitFor(() => late.closed === 4003 && !guest.host, 'host retained rights in another venue')
+  newcomer.send('ping')
+  await waitFor(() => newcomer.closed === 4003, 'disconnected user still receiving')
+  guest.send('take')
+  await waitFor(() => guest.mine, 'did not unlock after logout')
+  const duplicate = await enter(guest.host.id)
+  guest.socket.close()
+  await waitFor(() => !duplicate.host, 'left a ghost lock after disconnect')
+  const testHost = await enter(guest.host.id)
+  testHost.send('take')
+  await waitFor(() => testHost.mine && duplicate.host, 'no host for frame validation')
+  testHost.show(1, 129, testHost.epoch, 65000)
+  await waitFor(() => testHost.closed === 4003 && !duplicate.host, 'invalid image was accepted')
+  assert.equal(duplicate.frames.includes(129), false)
+  await local.run(
+    "INSERT INTO digital_office_settings VALUES('hall',1,'main',?,unixepoch())",
+    JSON.stringify([
+      {
+        id: 'main',
+        name: '主办公区',
+        mode: 'all',
+        members: [],
+        seats: [],
+        scenes: { theater: { mode: 'selected', members: [], seats: [] } },
+      },
+    ]),
+  )
+  duplicate.send('ping')
+  await waitFor(() => duplicate.closed === 4003, 'revoked membership ignored')
+  await enter('u1', { expected: 403 })
+  const { n } = await local.db.prepare('SELECT COUNT(*) AS n FROM yigoutong_account_history').first()
+  assert.equal(n, 0)
+  console.log('presence and allowlist revocation, disconnect and zero chat writes passed')
+} finally {
+  sockets.forEach((s) => s.terminate())
+  await local.close()
+}

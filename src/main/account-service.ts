@@ -24,6 +24,7 @@ import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
 import { connectHostedComposerVoice, type HandshakeRejection, VoiceConnectionBackoff } from './hosted-composer-voice'
 import { readFactoryAiStream } from './app-factory-ai-stream'
 import type { MessagingCloudRoute } from './messaging/cloud'
+import WebSocket from 'ws'
 
 type AccountProfile = { id: string; username: string; createdAt: number; displayName?: string }
 type AccountIdentity = { id: string; profile?: AccountProfile }
@@ -122,6 +123,26 @@ export class AccountService {
     return () => {
       this.listeners.delete(listener)
     }
+  }
+  async theaterAvailable(signal:AbortSignal) {
+    // Older update hosts serve a generic 404 on this path. Discover support
+    // without sending any login or organization data to that handler.
+    const reply=await (this.collaborationOptions.fetch ?? fetch)(`${this.origin}/v1/theater/live`,{
+      method:'HEAD',credentials:'omit',redirect:'error',cache:'no-store',
+      signal:AbortSignal.any([signal,this.sessionAbort.signal,AbortSignal.timeout(5000)]),
+    })
+    if (reply.status===404) return false
+    if (reply.status!==204 || reply.headers.get('x-ework-theater')!=='1') throw Error('剧院服务暂时不可用。')
+    return true
+  }
+  connectTheater({org,area,generation}:{org:string;area:string;generation:number}) {
+    if (!this.authenticated || this.generation!==generation) throw Error('请先登录 EWork。')
+    const url = new URL('/v1/theater/live',this.origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    return new WebSocket(url, {
+      headers: {authorization:`Bearer ${this.token}`, 'x-ework-organization':org,'x-ework-area':area},
+      handshakeTimeout:10_000, followRedirects:false, perMessageDeflate:false, maxPayload:2_097_152,
+    })
   }
   async messagingRequest(route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal): Promise<Response> {
     if (!this.authenticated) throw Error('请先登录 EWork。')

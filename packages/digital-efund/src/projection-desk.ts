@@ -26,7 +26,7 @@ export function mountProjectionDesk(
   dismiss: () => void,
   message: (text: string) => void,
   redraw: () => void,
-  onDrop: () => boolean,
+  onDrop: () => boolean | Promise<boolean>,
 ) {
   const style = document.createElement('style')
   style.textContent = css
@@ -296,7 +296,10 @@ export function mountProjectionDesk(
   }
   window.addEventListener(
     'odyssey:screen-drop',
-    (event) => { if (onDrop()) void open((event as CustomEvent<ProjectionItem>).detail) },
+    async (event) => {
+      const item = (event as CustomEvent<ProjectionItem>).detail
+      if (await onDrop() && !signal.aborted) void open(item)
+    },
     { signal },
   )
   window.addEventListener('odyssey:office-session', reset, { signal })

@@ -17,6 +17,27 @@ import {
 import { findPath } from '../packages/digital-efund/src/routes'
 
 const seeds = Array.from({ length: 17 }, (_, i) => i * 3467)
+it('shows the assigned speaker at the stand, protects the audience seat and returns the stand on handoff',()=>{
+  const life=new OfficeLife(seeds,theaterPlan)
+  life.enterTheater(1)
+  const seated=life.workers[0]!.place
+  life.observeStage(0)
+  expect(life.workers[0]!.place).toBe(presenter)
+  expect(life.viewer?.place).toBe(landing)
+  expect(life.takeSeat(seated)).toBe(true)
+  advance(life,()=>!life.viewer?.journey)
+  life.observeStage(2)
+  expect(life.workers[0]!.place).not.toBe(seated)
+  expect(life.workers[2]!.place).toBe(presenter)
+  expect(life.viewer?.place).toBe(seated)
+  expect(new Set(life.workers.map(w=>w.place)).size).toBe(seeds.length)
+  life.observeStage(-1)
+  expect(life.takeStage()).toBe(true)
+  advance(life,()=>!life.viewer?.journey)
+  life.leaveStage(seated)
+  expect(life.viewer?.place).toBe(seated)
+  expect(life.workers.some(w=>w.place===presenter)).toBe(false)
+})
 function advance(life: OfficeLife, done: () => boolean) {
   for (let i = 0; i < 1550 && !done(); i++) life.advance(0.1)
   expect(done()).toBe(true)

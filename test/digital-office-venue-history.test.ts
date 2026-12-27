@@ -13,8 +13,8 @@ const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
 const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
-function setup(follow = false, members = ['reader','u0','u1']) {
-  const presence = {venue:'office' as VenueId, revision:0, allowed:venues}
+function setup(follow = false, members = ['reader','u0','u1'], allowed = venues) {
+  const presence = {venue:'office' as VenueId, revision:0, allowed}
   const root = mkdtempSync(join(tmpdir(), 'venue-history-'))
   const officeSession = newSession()
   let db = new FactoryProjectStore(root)
@@ -74,6 +74,35 @@ function setup(follow = false, members = ['reader','u0','u1']) {
     close(){ f.service.dispose(); db.close(); rmSync(root,{recursive:true,force:true}) },
   }
 }
+
+it('opens a shared theater only for the active profile and mounted theater session', async () => {
+  const l = setup(true)
+  const scope = () => l.f.service.theaterScope('fixture', l.officeSession)
+  try {
+    await l.attach('office')
+    expect(scope()).toBeUndefined()
+    await l.ok({action:'enter-venue', venue:'theater'})
+    expect(scope()).toMatchObject({org:'same', area:'main'})
+    expect(l.f.service.theaterScope('other', l.officeSession)).toBeUndefined()
+    expect(l.f.service.theaterScope('fixture', newSession())).toBeUndefined()
+    await l.ok({action:'enter-venue', venue:'library'})
+    expect(scope()).toBeUndefined()
+    await l.ok({action:'enter-venue', venue:'theater'})
+    expect(scope()).toMatchObject({org:'same', area:'main'})
+    l.restart()
+    expect(scope()).toBeUndefined()
+  } finally { l.close() }
+})
+
+it.each([false,true])('keeps the local player without shared admission (presence supported: %s)', async (managed) => {
+  const l = setup(managed, ['reader'], ['office'])
+  try {
+    await l.attach('office')
+    await l.ok({action:'enter-venue', venue:'theater'})
+    expect(l.f.service.theaterScope('fixture', l.officeSession)).toMatchObject({org:'private:reader', area:'private'})
+    expect(l.posts).toEqual([])
+  } finally { l.close() }
+})
 
 it('keeps a solo greeting in the library session after restart without ever dispatching it to a peer',async()=>{
   const members = ['reader']

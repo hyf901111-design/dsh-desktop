@@ -1,0 +1,44 @@
+#theater-live {
+  position:absolute; inset:0;
+  pointer-events:none;
+  z-index:14;
+}
+#theater-live :is(#on-air,#lectern-offer,#request-lectern) {
+  pointer-events:auto; position:absolute;
+  background:var(--glass); color:var(--glass-text);
+  box-shadow:0 1px 3px var(--glass-border),0 6px 17px #1113;
+  border:1px solid var(--glass-rim); border-radius:12px;
+  backdrop-filter:blur(24px) saturate(1.12);
+  font:inherit;
+}
+#on-air:not([hidden]) {
+  display:flex; top:11px; left:13px; gap:6px; align-items:center;
+  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 155px);
+}
+#on-air::before {
+  content:''; flex:none; width:7px; height:7px; border-radius:50%;
+  background:var(--chair-mine); margin-right:2px;
+}
+#on-air-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:5px; }
+#cinema #on-air button { padding:0 8px; background:var(--compose-hover); font-size:12px; }
+#cinema #on-air button:hover { color:var(--chair-mine); }
+#cinema #live-volume { width:30px; padding:0; }
+#lectern-offer { top:57px; left:13px; width:min(276px,90%); padding:14px; }
+#lectern-offer strong, #request-lectern strong {
+  display:block; font-weight:600; font-size:14px; line-height:1.5; overflow-wrap:anywhere;
+}
+#theater-live :is(#lectern-offer,#request-lectern) > div {
+  margin-top:14px; display:flex; justify-content:flex-end; gap:7px;
+}
+#cinema :is(#grant-lectern,#ask-lectern) {
+  background:var(--glass-text); color:var(--panel,white); font-weight:600;
+}
+#cinema #theater-live :is(#grant-lectern,#ask-lectern):hover { background:var(--glass-text); opacity:.82 }
+[data-night] #cinema :is(#grant-lectern,#ask-lectern) { color:#1c1e21; }
+#cinema #request-lectern { position:fixed; margin:auto; padding:18px; width:min(310px,90%); }
+#request-lectern::backdrop { background:#070b123d; }
+#request-lectern p { color:var(--glass-muted); margin:6px 0 18px; }
+#cinema[data-reading] #on-air { max-width:50%; }
+@media (max-width:390px) {
+  #theater-live #on-air { gap:3px; margin:0; padding-left:7px; }
+}

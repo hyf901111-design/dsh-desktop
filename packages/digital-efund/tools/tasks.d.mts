@@ -17,10 +17,11 @@ export class Office {
   constructor(link: EWork, directory: object, budget?: DeliveryWindow)
   expired?: boolean
   readonly directory: {
+    accountId: string
     orgId: string
     organizationIds: string[]
     agents: unknown[]
-    area?: {venue?: import('./seating.mjs').VenueId}
+    area?: {id:string; venue?: import('./seating.mjs').VenueId}
     presence?: { venue: import('./seating.mjs').VenueId; revision: number; allowed: import('./seating.mjs').VenueId[] }
   }
   readonly venue: VenueId

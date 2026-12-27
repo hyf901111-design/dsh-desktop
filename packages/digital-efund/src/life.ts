@@ -195,6 +195,32 @@ export class OfficeLife {
     if (!owner || owner.journey || this.plan !== theaterPlan) return false
     return owner.place === presenter || this.tryTo(owner, presenter)
   }
+  // The stage is shared, but seat choice is local to each watcher. An arriving
+  // spectator sees the current speaker at the lectern without replaying a walk
+  // from their original seat. Never move an unrelated member in their place.
+  observeStage(index: number) {
+    if (this.plan !== theaterPlan) return
+    const actor = this.workers[index]
+    for (const w of this.workers) {
+      if (w !== actor && w !== this.viewer && w.destination === presenter) {
+        const free = (place: Place) => !this.workers.some(other => other !== w && other.destination === place)
+        const seat = free(w.desk) ? w.desk : this.plan.places.find(free)
+        if (seat) this.settleAt(w, seat)
+      }
+    }
+    if (actor && actor !== this.viewer && actor.destination !== presenter) this.settleAt(actor, presenter)
+  }
+  leaveStage(seat?: Place) {
+    const owner = this.viewer
+    if (this.plan !== theaterPlan || !owner || owner.destination !== presenter) return
+    const free = seat && !this.workers.some(w => w !== owner && w.destination === seat)
+    this.settleAt(owner, free ? seat : landing)
+  }
+  private settleAt(actor: Worker, place: Place) {
+    actor.journey = undefined
+    actor.place = place
+    actor.pose = settle(place, 1, place.yaw)
+  }
   takeSeat(seat: Place) {
     const owner = this.viewer
     if (!owner || owner.journey || this.plan.byId.get(seat.id) !== seat || !seat.seat) return false
