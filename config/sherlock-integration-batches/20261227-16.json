@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-16",
+  "branch": "codex/integration/20261227-16",
+  "baseMainCommit": "6737e02417635e9e4eefc076540fdc59d31f57ed",
+  "expectedMainCommit": "6737e02417635e9e4eefc076540fdc59d31f57ed",
+  "createdAt": "2026-12-27T07:09:55.568Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "方达剧院让社区预览与场景共用圆形剧场，贯通玻璃门厅、观众席与讲台",
+        "branch": "codex/feat/round-theater-20261227",
+        "baseCommit": "37478efefd2d4b83ae6991da07f7e948a619930c",
+        "tipCommit": "5c5babd9276aefe99256b79340c92f63cfb998fd",
+        "commits": [
+          {
+            "commit": "5c5babd9276aefe99256b79340c92f63cfb998fd",
+            "parents": [
+              "37478efefd2d4b83ae6991da07f7e948a619930c"
+            ],
+            "subject": "方达剧院从社区开盖到落座共用圆形建筑，衔接玻璃环廊、舞台和天窗"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/community.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/framing.json"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/outlook-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/outlook-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-near-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/park-near-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-roof-dark.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera-travel.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/community.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/render.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-foyer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-hall.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-plan.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/theater-shell.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-buildings.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-models.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-scene.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/render-community.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/theater-outlook.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-community.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-foyer.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-live-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-theater-point.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-theater-point.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端和剧院场景 TypeScript 检查通过",
+            "verifiedCommit": "5c5babd9276aefe99256b79340c92f63cfb998fd",
+            "completedAt": "2026-12-27T07:09:42.401Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "地图、进场、通道、座位视线、镜头和讲台共 36 项检查通过",
+            "verifiedCommit": "5c5babd9276aefe99256b79340c92f63cfb998fd",
+            "completedAt": "2026-12-27T07:09:42.401Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本地双端检查晚到同步、投放保护与讲台交接。实测四栋建筑在日夜主题下开合外墙固定，逐帧检查从社区到剧场的镜头衔接，复测座位、知识库拖入、演示与讲稿。"
+        },
+        "acceptanceCriteria": [
+          "剧院预览从实际三维场景生成。屋顶透明度改变时入口和外立面保持原位，进场淡出阶段两层画面对应。",
+          "保留 54 个座位、舞台及讲台坐标。顺着圆形建筑布置门厅、走廊和楼梯，切到第一人称后天窗位置与屋顶对应。",
+          "观众可以切换座位或申请主持，主持人可以演示、切换材料和翻页。"
+        ],
+        "risks": [
+          "窗外采用社区固定视点生成的日夜全景图。建筑和园区布局更改后需重新生成社区素材。"
+        ],
+        "generatedAt": "2026-12-27T07:09:42.401Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-foyer.test.js",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-lectern.test.js"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": []
+}
