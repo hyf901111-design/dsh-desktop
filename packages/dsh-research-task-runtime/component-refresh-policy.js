@@ -9,6 +9,11 @@ const prose = text => typeof text === 'string'
 const instructions = text => prose(text).replace(/[“「][^”」]*[”」]/gu, '');
 const manualDirective = '宿主刷新设置：仅手动刷新（intervalMinutes=0）；首次取数正常执行，之后由用户手动触发。';
 
+// A standalone choice applies to one card. Mentions in a question,
+// descriptions of a refresh button or a retained copy are not a schedule.
+const snapshotChoice = request => !/[?？]/u.test(request) &&
+  /(?:^|[，,。；;！!\n])\s*(?:请|就)?(?:只|仅)?(?:用|采用|使用)?(?:固定快照|静态快照|手动刷新)(?:即可|就好|吧)?\s*(?=$|[，,。；;！!\n])/u.test(request);
+
 export function requestedComponentRefreshInterval(text) {
   const request = instructions(text);
   if (request.includes(manualDirective)) return 0;
@@ -18,7 +23,9 @@ export function requestedComponentRefreshInterval(text) {
   const manual = /(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动(?:刷新|更新)?|(?:不要|不用|不需要|关闭|禁用)\s*自动(?:刷新|更新)|(?:暂停|停用)\s*(?:自动|定时)?(?:刷新|更新)|\b(?:manual[- ]only|manual refresh only|no automatic refresh|pause(?:d)? (?:automatic )?(?:refresh|updates?))\b/iu.test(request);
   const matches = [...request.matchAll(/(?<![\d.])(?:(?:每|间隔)\s*)?(\d{1,6})\s*(秒|分钟|分|小时|天)\s*(?:自动)?(?:刷新|更新)|每\s*(分钟|小时|天)\s*(?:自动)?(?:刷新|更新)/gu)]
     .filter(match => !/(?:不要|不用|不需要|不必|无需|禁止|避免|取消)\s*$/u.test(request.slice(Math.max(0,match.index-12),match.index)));
-  if (manual) {
+  const snapshot = snapshotChoice(request);
+  if (snapshot && /(?:每(?:隔)?\s*(?:\d+|[半一二两三四五六七八九十]+)?\s*个?(?:分钟|小时|天|日|周|月)|半个?小时|定期|定时)\s*(?:都)?(?:要|需要)?(?:自动|定时)?(?:刷新|更新|抓取|检查)/u.test(request)) return undefined;
+  if (manual || snapshot) {
     const otherAutomatic = /每\s*\d+\s*(?:分(?:钟)?|小时|天)[^。；\n]*?(?:刷新|更新)|\bevery\s+\d+\s+(?:minutes?|hours?)\b/iu.test(request);
     return matches.length || otherAutomatic ? undefined : 0;
   }
@@ -71,11 +78,15 @@ export function preserveWorkbenchRefreshPreference(args, humanText) {
     const local=requestedComponentRefreshInterval(request.slice(end,named[i+1]?.start));
     if(local!==undefined)settings.set(index,local);
   });
-  if((scoped||interval===undefined)&&!settings.size)return args;
+  // A local snapshot and an unrelated live panel can coexist. Do not
+  // apply the same implicit choice to every panel in the workbench.
+  const localSnapshot = args.panels.length > 1 && interval === 0 && snapshotChoice(instructions(global)) &&
+    !/(?:全部|所有|每张|每个|整个工作台|所有组件|两张|两幅|两个)(?:组件|卡片|图表?|看板)?[，,。；;\s]*(?:请|就)?(?:只|仅)?(?:用|采用|使用)?(?:固定快照|静态快照|手动刷新)/u.test(global);
+  if((scoped||localSnapshot||interval===undefined)&&!settings.size)return args;
   return {...args,panels:args.panels.map((panel,index)=>{
     // A board-wide cadence must not turn a closed period into a rolling feed.
     if(fixedPublicHistory(panel)&&!settings.has(index))return panel;
-    const setting=settings.get(index)??(scoped?undefined:interval);
+    const setting=settings.get(index)??(scoped||localSnapshot?undefined:interval);
     return setting===undefined?panel:configureRefresh(panel,setting);
   })};
 }
