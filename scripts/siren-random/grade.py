@@ -301,7 +301,7 @@ def spoken_text(s):
 
 def recognition_steps(record, task):
     """Non-scoring, per-playback diagnostics. No raw recognition text in exports."""
-    if record["product"] != "siren":
+    if record["product"] not in ("siren", "pcm"):
         return []
     steps = []
     for i, clip in enumerate(record["audio"]):

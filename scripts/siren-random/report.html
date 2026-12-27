@@ -95,6 +95,15 @@ section p{color:var(--ink);font-size:14px;margin:6px 0;word-break:break-word}
 .recording p{font-weight:560}
 audio{display:block;width:100%;height:35px;margin:9px 0}
 #origin{margin:14px 0 9px;word-break:break-word}
+#tabs[hidden]{display:none}
+.initial{display:grid;margin:7px 0;border-block:1px solid var(--line);font-size:13px;line-height:1.45;color:var(--ink)}
+.initial span{padding:5px;text-align:end;border-bottom:1px solid #eef2f4}
+.initial span.header{text-align:start;background:#f6f8fa;color:var(--muted)}
+.initial span.highlight{background:#dff4ec;color:#095c4b;font-weight:600}
+.initial.cards{grid-template-columns:1fr 1fr}
+.initial.cards span{text-align:start;padding:6px 8px}
+.initial.cards span:nth-child(even){border-left:1px solid var(--line)}
+.initial.cards small{display:block;font-weight:400}
 @media(max-width:850px){
   .stat{width:50%;padding:10px 12px}
   .stat:nth-child(odd){border:none;padding-left:0}
@@ -165,7 +174,7 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
     <p>各轮独立生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。版本汇总只合并双方版本、监听程序、观察方式、播放设备和时限一致且录音不重复的轮次。每项任务等权，结论限于这些场景的实际配比。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
     <p>中位数和 P90 只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
     <p>限时完成率以全部正例为分母，要求整个任务成功，且每一句都在指定时限内达到该步目标。上行允许提前完成。下行另要求每句听完再做，且改口过程没有点错或不明点击。调整时限不会改变原始结果。多句任务的中间步骤最多观察到下一句话开始。</p>
-    <p>隔离工作区使用模拟数据、真实列表控件及画布和表格操作协议。导航、面板和部分页面由测试界面承接，未启用通用模型规划或外部桌面动作。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
+    <p id="method">隔离工作区使用模拟数据、真实列表控件及画布和表格操作协议。导航、面板和部分页面由测试界面承接，未启用通用模型规划或外部桌面动作。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
     <p id="proof"></p>
   </details>
 </article>
@@ -204,7 +213,11 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const {rounds,comparisons,values}=JSON.parse($("data").textContent);
+const {rounds,comparisons,values,diagnostic}=JSON.parse($("data").textContent);
+if(diagnostic){
+ document.title="Siren · 随机指令文件输入复核";
+ $("method").textContent="隔离的语音测试工作区使用专门的操作目标和真实的画布、表格操作协议。导航和部分页面由测试界面承接。音频从文件按原速送入，未测物理麦克风、其他应用或研究看板生成。";
+}
 const scene={panel:"侧栏",both:"双侧栏",filters:"组合筛选",follow:"连续指令",nav:"切换页面",cross:"跨页选择",rescope:"选项与搜索",tab:"切换选项",type:"任务类型",correct:"当场改口",clear:"清除搜索",refine:"缩小范围",search:"搜索",compound:"跨页多步",negative:"不应执行",journey:"连续三句",rename:"卡片改名",size:"修改宽高",dimension:"调整尺寸",resize:"调整尺寸",undo:"修改再撤销",untouched:"不应编辑"};
 const labels={page:"页面",type:"类型",status:"状态",category:"分类",library:"知识库",query:"搜索",left:"左侧栏",right:"右侧栏",draft:"草稿",modal:"弹窗",violations:"违规写入",selected:"选中卡片",title:"标题",height:"高",width:"宽"};
 Object.assign(scene,{value:"改表格数值",heading:"更改列名",adjust:"增减数量",several:"修改多项",restore:"表格改动再撤销",noedit:"不应写表"});
@@ -295,7 +308,7 @@ function activate(i){
  const pos=cases.filter(c=>!c.negative),neg=cases.filter(c=>c.negative),paired=pos.filter(c=>diff(c)!=null);
  const passes=k=>pos.filter(c=>ok(c[k])).length, wrong=k=>neg.filter(c=>c[k].status==="误操作").length;
  const a=passes("a"),b=passes("b");
- $("scope").textContent=desk.some(name=>name.startsWith("Skydive "))?"同场实测 · 使用相同语音和初始状态":"当前仅对照 Siren 版本，未测到 Skydive";
+ $("scope").textContent=diagnostic?"Siren 文件输入诊断 · 未测麦克风或 Skydive":desk.some(name=>name.startsWith("Skydive "))?"同场实测 · 使用相同语音和初始状态":"当前仅对照 Siren 版本，未测到 Skydive";
  $("versions").replaceChildren();
  desk.forEach((s,j)=>{const span=add($("versions"),"b",null,j?"b":"a");add(span,"i",null,"tag");span.append((j?"B":"A")+"  "+s)});
  $("summary").textContent=cases.length+" 个任务 · "+cases.reduce((n,r)=>n+r.audio.length,0)+" 段录音";
@@ -360,9 +373,40 @@ function activate(i){
  topMs=Math.max(1,...cases.flatMap(c=>[c.a.ms||0,c.b.ms||0]));
  show();
 }
+function startingState(r){
+ const root=$("origin"),s=r.start;
+ const keys=Object.keys(s),cells=keys.filter(k=>/^[A-Z]\d+$/.test(k));
+ const matrix=s.grid&&cells.length&&cells.every(k=>k.length===2);
+ const cards=s.board&&Object.keys(card).every(k=>s[k+"_title"]!=null);
+ const other=keys.filter(k=>!(matrix&&cells.includes(k))&&!(cards&&/^[a-d]_/.test(k)));
+ root.textContent="起点　"+describe(Object.fromEntries(other.map(k=>[k,s[k]])),{},true);
+ if(!matrix&&!cards)return;
+ const grid=add(root,"div",null,"initial"+(cards?" cards":""));
+ const targets=new Set(r.goals.flatMap(g=>Object.keys(g)));
+ if(cards){
+   for(const [id,pos] of Object.entries(card)){
+     const box=add(grid,"span",pos+"　"+s[id+"_title"],Array.from(targets).some(k=>k.startsWith(id+"_"))?"highlight":"");
+     add(box,"small",s[id+"_width"]+" × "+s[id+"_height"]);
+   }
+ }else{
+   const cols=[...new Set(cells.map(k=>k[0]))].sort();
+   const rows=[...new Set(cells.map(k=>k[1]))].sort();
+   grid.style.gridTemplateColumns="repeat("+cols.length+", minmax(0, 1fr))";
+   for(const n of rows)for(const c of cols){
+     const key=c+n;
+     const cell=add(grid,"span",s[key]??"",targets.has(key)?"highlight":n==="1"||c==="A"?"header":"");
+     cell.title=key;
+   }
+ }
+}
+function missedGoal(r,s){
+ const index=s.steps?.length||0, goal=r.goals[index];
+ if(!goal||r.negative||!s.reason.includes("应为"))return s.reason;
+ return (r.goals.length>1?"第 "+(index+1)+" 步未达标":"未达标")+"　目标 "+describe(goal);
+}
 function detail(r){
  $("detailTitle").textContent=r.id+" · "+(scene[r.kind]||r.kind);
- $("origin").textContent="起点　"+describe(r.start,{},true);
+ startingState(r);
  if(r.pauseIntent)add($("origin"),"p","停顿场景　"+({quote:"仅转述",cancel:"临时撤回",do:"停顿后发出指令",correct:"明确改口",filters:"两个筛选条件",size:"两个卡片尺寸"})[r.pauseIntent]);
  add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声"));
  $("audio").replaceChildren();$("results").replaceChildren();
@@ -389,7 +433,7 @@ function detail(r){
   if(s.wrongChoice)add(section,"p","改口时曾选中其他选项","bad");
   if(s.unresolvedClicks)add(section,"p","部分点击缺少可核对的标签，未计入附加统计");
   if(s.gaps.length)add(section,"p","实际句间隔　"+s.gaps.map(v=>wait(v)).join(" / "));
-  if(s.reason)add(section,"p",s.reason,"bad");
+  if(s.reason)add(section,"p",missedGoal(r,s),"bad");
   add(section,"p","实际结果　"+describe(s.final,r.start));
   for(const [i,step] of (s.recognitionSteps||[]).entries()){
     const info=v=>v.count===0?"无结果":(v.count>1?v.count+" 次":v.match?"逐字一致":"有差异")+" · "+wait(v.ms);
@@ -445,7 +489,7 @@ function chooseBatch(index){
    const note=parts.map(r=>r.round+" "+r.cases.length+" 项").join("、")+"。每项任务等权，点击上方轮次可看分类结果。";
    views.unshift({...summary,parts,desk:parts[0].desk,cases,note});
  }
- $("tabs").replaceChildren();
+ $("tabs").replaceChildren();$("tabs").hidden=views.length<2;
  views.forEach((r,i)=>{
    const name=r.parts?"汇总 · "+parts.length+" 轮":r.round+" · "+r.source;
    const btn=add($("tabs"),"button",name);btn.onclick=()=>activate(i);
