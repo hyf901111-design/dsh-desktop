@@ -6312,6 +6312,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const observed=values.slice(left,right+1).filter(Number.isFinite)
         expect(observed.length).toBeGreaterThan(1)
         const box=await host.locator('.extreme-field').boundingBox()
+        const scale=await host.locator('.with-extremes').evaluate(panel=>{
+          const labels=[...panel.querySelectorAll('.range span')].filter(l=>l.getClientRects().length)
+          const lines=[...panel.querySelectorAll('svg.trace line[x1="0"]')].map(l=>l.getBoundingClientRect().top)
+          const bounds=labels.map(l=>{
+            const selection=document.createRange()
+            selection.selectNodeContents(l)
+            return selection.getBoundingClientRect()
+          }).sort((a,b)=>a.top-b.top)
+          return {
+            aligned:bounds.every(b=>lines.some(y=>Math.abs((b.top+b.bottom)/2-y)<1.6)),
+            separate:bounds.every((b,i)=>!i||b.top-bounds[i-1].bottom>=3),
+            ticks:labels.map(l=>l.textContent),rules:lines.length,
+            grouped:!!panel.querySelector('.focal .focus-sample .hint+b')
+          }
+        })
+        expect(scale).toMatchObject({aligned:true,separate:true,grouped:true})
+        expect(scale.rules).toBeGreaterThanOrEqual(3)
+        if(scale.ticks.length){
+          expect(new Set(scale.ticks).size).toBe(scale.ticks.length)
+          expect(scale.ticks.every(label=>label.endsWith('%'))).toBe(true)
+          expect(scale.ticks.length).toBeGreaterThanOrEqual(3)
+        }
         for(const name of ['low','high']){
           const v=(name==='low'?Math.min:Math.max)(...observed)
           const year=values.findIndex((n,i)=>i>=left&&i<=right&&n===v)

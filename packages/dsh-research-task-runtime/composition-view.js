@@ -424,9 +424,9 @@ ${editorStyle}
 .focus-dates span{position:absolute;left:var(--at);transform:translateX(-50%)}
 .focus-dates span:first-child{transform:none;left:0}
 .focus-dates span:last-child:not(:first-child){transform:none;left:auto;right:0}
-.focus:not(.with-extremes) .range{position:relative;padding:0;align-self:stretch;margin-bottom:21px;gap:0;justify-content:flex-start}
-.focus:not(.with-extremes) .range span{position:relative;line-height:1;height:0;transform:translateY(-.5em)}
-.focus:not(.with-extremes) .range .middle{position:absolute;right:0}
+.focus .range{position:relative;padding:0;align-self:stretch;gap:0;justify-content:flex-start;font-variant-numeric:tabular-nums}
+.focus:not(.with-extremes) .range{margin-bottom:21px}
+.focus .range span{position:relative;line-height:1;height:0;transform:translateY(-.5em)}
 @container focus-area (max-width:441px){
  .focus-sample:has(.focus-rate){flex:1 0 100%;justify-content:space-between;column-gap:7px}
  .focus-at,.focus-sample .focus-rate{gap:1px 5px}
@@ -446,15 +446,16 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .extremes{display:flex;flex-wrap:wrap;gap:8px}
 .turn>select,.turn>strong{display:block;margin:0 0 6px}
 .turnpoint{display:grid;gap:2px;flex:1 1 106px;padding:6px 8px;border:1px solid var(--rule)}
-.with-extremes .focal{gap:6px 14px}
+.with-extremes .focal{gap:2px 12px;align-items:baseline}
+.with-extremes .focus-sample{gap:1px 8px;max-width:100%}
 .with-extremes .focal .hint{margin-left:auto}
 .with-extremes .focal b{font-size:17px}
 .with-extremes .axis{font-size:12px;color:var(--muted);justify-content:space-between}
 .with-extremes .plot{margin:44px 8px 42px}
 .with-extremes .plot:has(.peak-date){margin-bottom:68px}
-.peak-date,.peak-zero{position:absolute;color:var(--muted);font-size:12px;white-space:nowrap}
-.peak-date{top:calc(100% + 44px);left:var(--at);transform:translateX(calc(-1 * var(--at)))}
-.peak-zero{right:calc(100% + 6px);transform:translateY(-50%)}
+.peak-date{position:absolute;color:var(--muted);font-size:12px;white-space:nowrap;
+ top:calc(100% + 44px);left:var(--at);transform:translateX(calc(-1 * var(--at)))}
+.peak-date.center,.peak-date.between{transform:translateX(-50%)}
 @container (max-width:346px){.peak-date.between{display:none}}
 .extreme-field{position:relative;width:100%;height:clamp(116px,27cqi,177px);align-self:center}
 .extreme-field svg.trace{width:100%;height:100%;overflow:visible}
@@ -483,8 +484,10 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
  .peak-note b{font-size:13px}
  .with-extremes .plot{margin-inline:1px}
  .with-extremes .range{display:none}
- .with-extremes .peak-zero{right:auto;left:0}
  .extreme-field{height:111px}
+}
+@container (min-width:248px) and (max-width:322px){
+ .with-extremes .range.compact-axis{display:flex}
 }
 .details{border-inline-start:3px solid var(--ink);padding-left:9px;gap:4px 12px;align-items:baseline;font-size:13px}
 .details.package-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 0;align-items:stretch;padding:0}
@@ -1309,7 +1312,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }))
   // Mark sparse annual observations, keeping the active date distinct
   // and leaving gaps where a source has no reading.
-  if(comparison&&n<=12&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+  if((large&&n<=18||comparison&&n<=12)&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
    r.values.forEach((v,j)=>{
     if(j!==current&&finite(v)&&!singles.includes(j))
      dot(j,v,3.5,ink).classList.add('mini-point')
@@ -1820,10 +1823,6 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     }
    }
   }
-  if(r.low<0&&r.high>0&&ordinate(0)>19&&ordinate(0)<81){
-   const zero=el(p,'span','peak-zero','0')
-   zero.style.top=ordinate(0)+'%'
-  }
   const constant=r.high===r.low
   const fits=[]
   for(const [prop,name] of [['high','最高'],['low','最低']]){
@@ -1883,10 +1882,41 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   })
   graph.addEventListener('pointerleave',()=>{guide.hidden=true})
  }
+ // Place labels and rules on the trace's actual numeric scale, including
+ // its padding. Choose interior round numbers without changing the domain
+ // or drawing points at unobserved dates. Keep a crossing at zero distinct.
+ function traceScale(range,r,geometry,tick){
+  const {graph,ordinate}=geometry
+  const {width:w,height:h}=graph.viewBox.baseVal
+  const seen=new Set(),positions=[]
+  const add=value=>{
+   if(!finite(value)||value<r.low||value>r.high)return
+   const top=ordinate(value),text=tick(value)
+   if(seen.has(text)||positions.some(y=>Math.abs(top-y)<20))return
+   seen.add(text)
+   positions.push(top)
+   el(range,'span','',text).style.top=top+'%'
+   // mini already draws the continuous baseline for a zero crossing.
+   if(value===0&&r.low<0&&r.high>0)return
+   const y=top*h/100
+   graph.prepend(vec(graph,'line',{x1:0,x2:w,y1:y,y2:y,stroke:'var(--rule)','stroke-width':1,
+    'vector-effect':'non-scaling-stroke','stroke-dasharray':'2 4','pointer-events':'none'}))
+  }
+  add(r.high)
+  if(r.high===r.low)return
+  add(r.low)
+  if(r.low<0&&r.high>0)add(0)
+  const span=r.high-r.low,unit=10**Math.floor(Math.log10(span/4))
+  const step=[1,2,2.5,5,10].map(v=>v*unit).find(n=>n>=span/4)
+  if(!finite(step)||step<=0)return
+  const first=Math.ceil(r.low/step)
+  // Bound the loop even when adjacent floating point values are large.
+  for(let i=0;i<4;i++)add((first+i)*step)
+ }
  // Put dates underneath the actual trace, after the variable-width
  // numeric scale. Use source indices, even when weekends are absent.
- function inspectSeries(field,range,r,d,s,geometry,quote){
-  const {graph,at,ordinate}=geometry
+ function inspectSeries(field,r,d,s,geometry,quote){
+  const {graph,at}=geometry
   const n=d.ticks.length
   const dates=el(field,'div','focus-dates')
   const daily=n>1&&d.ticks.every(t=>/^\d{4}-\d\d-\d\d$/u.test(t)&&t.slice(0,4)===d.ticks[0].slice(0,4))
@@ -1931,14 +1961,6 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   fit()
   onResize(field,fit)
-  // The same scale produces the line, the guides and the y labels.
-  for(const [i,span] of [...range.children].entries()){
-   const pos=ordinate(i?r.low:r.high)
-   span.style.top=pos+'%'
-   grid(0,w,pos*h/100,pos*h/100)
-  }
-  if(r.low<0&&r.high>0&&ordinate(0)>21&&ordinate(0)<79)
-   el(range,'span','middle',s.unit==='%'?'0%':'0').style.top=ordinate(0)+'%'
   hoverReading(field,d,geometry,j=>withUnit(r.values[j],s.unit,!!quote)+(quote?' · '+quote(j):''),r)
  }
 
@@ -1966,7 +1988,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(names.length===1)el(caption,'strong','',names[0])
     else pick(caption,names,person,'查看币种和金额',j=>choose(j,current),'subject')
    }else subject(caption,s)
-   const sample=peaks?caption:el(caption,'div','focus-sample')
+   const sample=el(caption,'div','focus-sample')
    const at=rates?el(sample,'span','focus-at'):sample
    el(at,'span','hint',s.at)
    if(rates){
@@ -1980,12 +2002,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const plot=el(panel,'div','plot')
   const range=el(plot,'div','range')
   if(finite(r.low)){
-   const tick=n=>fixing?fixing.money(n,false):fmt(n)+(!peaks&&s.unit==='%'?'%':'')
-   el(range,'span','',tick(r.high))
-   if(r.low!==r.high)el(range,'span','',tick(r.low))
+   const tick=n=>fixing?fixing.money(n,false):fmt(n)+(s.unit==='%'?'%':'')
+   const field=el(plot,'div',peaks?'extreme-field':'focus-field')
+   const geometry=mini(field,r,d,true)
+   traceScale(range,r,geometry,tick)
    if(peaks){
-    const field=el(plot,'div','extreme-field')
-    const geometry=mini(field,r,d,true)
+    if([...range.children].every(t=>t.textContent.length<=6))range.classList.add('compact-axis')
     labelExtremes(field,r,d,s,geometry,fixing?.money)
     const slider=geometry.graph
     slider.removeAttribute('aria-hidden')
@@ -1999,8 +2021,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     slider.dataset.key='inspect'
     slider.addEventListener('keydown',navigate)
    }else{
-    const field=el(plot,'div','focus-field')
-    inspectSeries(field,range,r,d,s,mini(field,r,d,true),quote)
+    inspectSeries(field,r,d,s,geometry,quote)
     if(temporal){
      plot.setAttribute('role','slider')
      plot.setAttribute('aria-valuemin','1')
