@@ -30,6 +30,14 @@ function sourceView(id,description,config={}){
  return {id,type,description,publicData:{profile:id,...config}}
 }
 
+// Consume the denominator with the share it belongs to. A separate
+// total elsewhere in the request is a second series, not this measure.
+const populationShare='(?:占总人口的?(?:比重|比例|百分比|份额)?|在总人口中(?:所占)?的?(?:比重|比例|占比)|占比|比重|比例)'
+const olderShare=new RegExp('(?:(?<![0-9])(?:65|六十五)(?:周?岁(?:及|或|和)?以上|\\+)人口的?'+populationShare+
+ '|population ages 65 and above *\\(% of total population\\)|\\bSP\\.POP\\.65UP\\.TO\\.ZS\\b)','iu')
+const urbanShare=new RegExp('(?:城[市镇]化率|城[市镇]人口的?'+populationShare+
+ '|urban population *\\(% of total population\\)|\\bSP\\.URB\\.TOTL\\.IN\\.ZS\\b)','iu')
+
 const macroConcepts=[
  ['NY.GDP.MKTP.KD.ZG','实际 GDP 年增速',/(?:实际|不变价)?\s*(?:GDP|国内生产总值)\s*(?:年度?|的)?\s*(?:增速|增长率|增长速度|增长|growth)/iu],
  ['NY.GDP.MKTP.CD','名义 GDP（美元）',/(?:名义|当年价|现价|nominal)\s*(?:GDP|国内生产总值)/iu],
@@ -42,7 +50,9 @@ const macroConcepts=[
  ['IS.AIR.PSGR','航空载客量（按承运人注册地，人次）',/航空(?:运输)?(?:载客量|客运量)|air transport,?\s*passengers carried|\bIS\.AIR\.PSGR\b/iu],
  ['IS.AIR.GOOD.MT.K1','航空货运周转量（百万吨公里）',/航空货(?:物运输|运)周转量|\bIS\.AIR\.GOOD\.MT\.K1\b/iu],
  ['IS.RRS.TOTL.KM','铁路运营线路长度（公里）',/铁路(?:营业|运营)里程|铁路(?:运营)?线路长度|rail lines.{0,10}route-km|\bIS\.RRS\.TOTL\.KM\b/iu],
- ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population/iu]
+ ['SP.POP.65UP.TO.ZS','65 岁及以上人口占比（%）',olderShare],
+ ['SP.URB.TOTL.IN.ZS','城镇人口占比（%）',urbanShare],
+ ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population|\bSP\.POP\.TOTL\b/iu]
 ]
 function annualViews(text){
  if(!/世界银行|世行|world bank|WDI\b/iu.test(text) ||
@@ -65,10 +75,19 @@ function annualViews(text){
  // Weight and weight × distance describe different series. Resolve a
  // colloquial freight label only when its own unit identifies the latter.
  text=text.replace(/航空(?:货物运输|货运)量\s*(?=\(\s*(?:单位\s*[:为]?\s*)?百万吨[·⋅・]?\s*公里\s*\)|[,、]?\s*单位(?:是|为|[:])?\s*百万吨[·⋅・]?\s*公里(?![每/]))/gu,'航空货运周转量')
- const concepts=macroConcepts.filter(([, ,re])=>re.test(text))
+ const metricText=text.replace(/(?<=[\d\p{Script=Han}＋+])\s+(?=[\p{Script=Han}＋+])/gu,'')
+ const remainder=metricText.replace(new RegExp(olderShare,'giu'),'').replace(new RegExp(urbanShare,'giu'),'')
+ const concepts=macroConcepts.filter(([code, ,re])=>{
+   if(re===olderShare||re===urbanShare)return re.test(metricText)
+   return re.test(code==='SP.POP.TOTL'?remainder:text)
+ })
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ // An age band, fraction or subgroup without a known WDI series must
+ // not turn into a successful-looking chart of the full population.
+ if((indicator.startsWith('SP.POP.')||indicator==='SP.URB.TOTL.IN.ZS')&&
+    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(remainder))return []
  // Never silently replace an explicitly different WDI series, a
  // national subcategory, a flow on a route, or a derived quantity.
  if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []

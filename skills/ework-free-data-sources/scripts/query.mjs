@@ -86,6 +86,8 @@ function ecbSeries(days, currency, limit) {
 // Transport measures follow WDI indicator metadata (source 2).
 // TEU counts 20-foot equivalents; air freight measures distance × mass.
 const WB_UNITS = {
+  'SP.POP.65UP.TO.ZS': '% of total population',
+  'SP.URB.TOTL.IN.ZS': '% of total population',
   'EG.ELC.RNEW.ZS': '% of total electricity output',
   'IS.SHP.GOOD.TU': 'TEU',
   'IS.AIR.PSGR': 'passengers',

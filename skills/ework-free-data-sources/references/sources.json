@@ -10,7 +10,7 @@
       "coverage": "全球国家宏观年度指标",
       "parameters": {
         "country": "大写三字国家代码或WLD，同指标可用英文分号分隔最多12国，如CHN;USA;JPN。国家数乘年度数不超过100，coverage.missing列出缺值或缺行的国家和年份",
-        "indicator": "指标代码，如NY.GDP.MKTP.CD/SP.POP.TOTL/FP.CPI.TOTL.ZG",
+        "indicator": "指标代码，如 NY.GDP.MKTP.CD、FP.CPI.TOTL.ZG。总人口 SP.POP.TOTL 为人数，65 岁及以上人口占比 SP.POP.65UP.TO.ZS 与城镇人口占比 SP.URB.TOTL.IN.ZS 为百分数。",
         "start": "起始年，1900–当前年",
         "end": "结束年，最长30年"
       },

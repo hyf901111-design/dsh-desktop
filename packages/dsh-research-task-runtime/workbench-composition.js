@@ -168,8 +168,12 @@ export function annualEndpoints(panel,text){
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
  const raw=text.normalize('NFKC').replace(/\s+/gu,'')
- if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(raw))return
- if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ // For rates, an explicit signed difference in points belongs to
+ // the selected dates. A cumulative return or growth rate does not.
+ const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少|几个)?(?:百分|千分)点/u.test(raw)
+ const changeText=pointsChange?raw.replace(/累计(?=变化|变动|增加|减少|上升|下降|提高|降低)/u,''):raw
+ if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(changeText))return
+ if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|变动|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
  // A fall in a rate can mean a relative percentage or a difference
  // in points. Only the latter has the same scale as the observations.
  if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
@@ -180,6 +184,17 @@ export function annualEndpoints(panel,text){
  const down=/(?:下降|减少|降低|下滑|下跌|回落|降幅|跌幅|减幅|降得|少了)(?:了|的|得)?(?:最多|最大|最明显)|(?:下降|减少|降低|下滑|下跌|回落)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
  const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
  if(up&&down)return
+ if(pointUnit&&pointsChange){
+  const span=raw.replace(/(?:逐年|每年)(?:的)?(?:数据|原值|原数|明细|读数)/gu,'')
+  if(/(?:逐|每|各|当|去)年|每隔?[两一二三四五六七八九十\d]+年|近年|环比/u.test(span))return
+  const period=/(?:^|[^\d一二三四五六七八九十])(\d{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[两一二三四五六七八九])年(?:内|间|来)?的?(?:累计)?(?:变化|变动|增加|减少|上升|下降|提高|降低)/u.exec(span)
+  if(period){
+   const n=period[1].replace('两','二'),at=n.indexOf('十'),digit=c=>'零一二三四五六七八九'.indexOf(c??'零')
+   const years=/^\d+$/u.test(n)?Number(n):at<0?digit(n):(at?digit(n[0]):1)*10+digit(n[at+1])
+   if(years!==params.end-params.start)return
+  }
+  if(period||/期末|期初|首末|首尾|累计|整个区间/u.test(raw))return down?'endpoints: down':'endpoints'
+ }
  if(!up&&!down){
   if(!ends)return
   const after=raw.slice(ends.index+ends[0].length)
