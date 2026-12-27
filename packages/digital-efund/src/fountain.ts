@@ -2,16 +2,17 @@ import * as T from 'three'
 import plan from '../assets/venues/community.json'
 import { baseZ, pool as basin } from './fountain-stone'
 import { random } from './kit'
-import { spout, spoutAxis, stoneMascot } from './fountain-mascot'
+import { spout, stoneMascot } from './fountain-mascot'
 
 export const fountainTitle = '猿力浇灌'
 export const surfaceY = basin.y,
   impactZ = 1.42
-// Match the tangent at the outlet while keeping the landing point in the pool.
-const fall = spout.y - surfaceY + (impactZ - spout.z) * (spoutAxis.y / spoutAxis.z)
+// The first part of the arc is buried in the carving. The flat map has no
+// depth buffer, so its glints begin only once the water clears the stone.
+export const emergence = 0.1
+const fall = spout.y - surfaceY + (impactZ - spout.z) * 0.34
 
-// One ballistic curve drives the stone nozzle, the stream and the little
-// glints on the map. Its last point is inside the pool, in front of the feet.
+// The stream and map glints share one curve ending inside the pool.
 export function jet(t: number, target = new T.Vector3()) {
   return target.set(
     0,

@@ -4,9 +4,9 @@ import { arrivalTiming, building, plan, project as projectMap, walkingLanes, lan
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
-import { plazaFountain, jet } from '../packages/digital-efund/src/fountain'
-import { pool } from '../packages/digital-efund/src/fountain-stone'
-import { spout, spoutAxis } from '../packages/digital-efund/src/fountain-mascot'
+import { emergence, plazaFountain, jet } from '../packages/digital-efund/src/fountain'
+import { baseY, pool } from '../packages/digital-efund/src/fountain-stone'
+import { spout } from '../packages/digital-efund/src/fountain-mascot'
 import { district } from '../packages/digital-efund/tools/community-scene.mjs'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
@@ -570,7 +570,6 @@ it('keeps the mascot and shell basin in frame and the water anchored while orbit
   expect(group.position.toArray()).toEqual([x, 0, z])
   expect(group.rotation.y).toBe(turn)
   expect(jet(0)).toEqual(spout)
-  expect(jet(.0001).sub(spout).normalize().dot(spoutAxis)).toBeGreaterThan(.99999)
   const end = jet(1)
   expect(end.y).toBeCloseTo(pool.y, 6)
   expect((end.x / pool.x) ** 2 + ((end.z - pool.z) / pool.depth) ** 2).toBeLessThan(0.7)
@@ -579,19 +578,38 @@ it('keeps the mascot and shell basin in frame and the water anchored while orbit
   step(.42)
   expect(Array.from(spray.instanceMatrix.array)).not.toEqual(still)
   const stone = group.children.find(part => part.castShadow)
-  // Probe the actual carving along the jet. Its centre is recessed and both
-  // sides of the rim extend just past the first section of the water.
-  const depthAt = x => {
-    const start = spout.clone().addScaledVector(spoutAxis, .15)
-    start.x += x
-    const ray = new T.Raycaster(group.localToWorld(start), spoutAxis.clone().negate().transformDirection(group.matrixWorld))
-    return ray.intersectObject(stone)[0]?.distance
+  const forward = new T.Vector3(0, 0, -1).transformDirection(group.matrixWorld)
+  const frontAt = (x, y) => {
+    const ray = new T.Raycaster(group.localToWorld(new T.Vector3(x, y, 1)), forward)
+    return group.worldToLocal(ray.intersectObject(stone)[0].point).z
   }
-  expect(depthAt(0)).toBeGreaterThan(.15)
-  expect(depthAt(0)).toBeLessThan(.18)
-  for (const offset of [-.055, .055]) expect(depthAt(offset)).toBeLessThan(.15)
+  // The tube starts inside the stone. The map highlights meet its visible edge.
+  expect(frontAt(0, spout.y) - spout.z).toBeGreaterThan(.04)
+  const visible = jet(emergence)
+  const gap = visible.z - frontAt(0, visible.y)
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThan(.05)
   const vertices = stone.geometry.getAttribute('position')
   const point = new T.Vector3()
+  // Beyond the torso and feet, and below the ears, only the arms remain.
+  // Compare both hands to the original model's reach and to the level plinth.
+  const arms = [new T.Box3(), new T.Box3()]
+  for (let i = 0; i < vertices.count; i++) {
+    point.fromBufferAttribute(vertices, i)
+    const height = point.y - Math.fround(baseY)
+    if (height > 0 && height < 1.21 && Math.abs(point.x) > .84) {
+      arms[Number(point.x > 0)].expandByPoint(point)
+    }
+  }
+  for (const arm of arms) {
+    expect(arm.min.y - baseY).toBeCloseTo(.29, 2)
+    expect(arm.max.y - arm.min.y).toBeCloseTo(.78, 1)
+  }
+  expect(arms[0].min.x).toBeCloseTo(-arms[1].max.x, 2)
+  for (const x of [.3, .46, .74, .89]) {
+    const y = spout.y + .09
+    expect(Math.abs(frontAt(x, y) - frontAt(-x, y))).toBeLessThan(.025)
+  }
   for (const [w, h] of [[340, 720], [950, 790], [1620, 640]]) {
     const view = { w, h, unit: 12, dx: -78, dy: 123 }
     expect(fountainFlight(0, view)).toMatchObject({ mapX: view.dx, mapY: view.dy, zoom: 1, street: 0 })
