@@ -5,7 +5,7 @@ import type { TheaterItem, TheaterKind, TheaterMaterial, TheaterRef } from '../s
 import type { DigitalOfficeStore } from './digital-office-store'
 import type { NotesStore } from './notes/store'
 import type { SpreadsheetStore } from './spreadsheet/store'
-import type { PresentationStore, Deck } from './presentation/store'
+import { presentationSpeakerNotes, type PresentationStore, type Deck } from './presentation/store'
 import type { OfficeSessionAccess } from './state/office-session-access'
 import type { ImageFactoryCanvases } from './state/image-factory-canvases'
 import type { Rpc } from './scheduled/task-runner'
@@ -109,7 +109,7 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
       case 'presentation': {
         const deck = access.decks.read(key).deck
         if (!deck?.slides.length) throw Error('此会话尚未保存幻灯片。')
-        return { kind: 'pdf', name: deck.title, bytes: await access.pdf(deck) }
+        return { kind: 'pdf', name: deck.title, bytes: await access.pdf(deck), notes: presentationSpeakerNotes(deck) }
       }
       case 'notes': {
         const note = access.notes.load(owner, id).saved

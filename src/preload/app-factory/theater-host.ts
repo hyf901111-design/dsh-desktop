@@ -7,6 +7,7 @@ import type { TheaterItem, TheaterCollection } from '../../shared/theater-source
 import type { openTheaterBook } from './theater-render'
 import type { TheaterBook } from './theater-pages'
 import { mountScreenDrop } from './theater-drop'
+import type { theaterNarration } from './theater-narration'
 import { knowledgeFormat, knowledgeFormats } from '../../shared/knowledge-library'
 
 export type TheaterService = {
@@ -23,7 +24,9 @@ export function mountTheaterHost(
   onDrop: (item: ProjectionItem) => void,
   audience: () => boolean,
   occupied: () => void,
+  narration?: ReturnType<typeof theaterNarration>,
 ) {
+  let onScreen: { book: string; index: number } | undefined
   const items = new Map<string, TheaterItem>()
   // The old book must remain usable while the scene decodes the replacement.
   // At most the live book and one pending first page can be retained.
@@ -51,10 +54,14 @@ export function mountTheaterHost(
     )
   }, audience)
   function release(id: string) {
+    narration?.release(id)
+    if (onScreen?.book === id) onScreen = undefined
     books.get(id)?.close()
     books.delete(id)
   }
   function reset() {
+    narration?.stop()
+    onScreen = undefined
     epoch++
     items.clear()
     drop.clear()
@@ -66,6 +73,13 @@ export function mountTheaterHost(
     if (!live() || !command) throw changed()
     const client = service.collection(session())
     switch (command.op) {
+      case 'narrate': {
+        const view = books.get(command.book)
+        if (!narration || !view || !onScreen || onScreen.book !== command.book || onScreen.index !== command.index)
+          throw changed()
+        narration.request(command, view.cue?.(command.index))
+        return { kind: 'narration' }
+      }
       case 'list': {
         if (!['sessions', 'knowledge', 'received', 'cloud'].includes(command.source)) throw changed()
         const turn = ++catalog
@@ -77,6 +91,7 @@ export function mountTheaterHost(
       case 'open': {
         const item = items.get(command.key)
         if (!item) throw Error('列表已变化，请重新选择。')
+        narration?.stop()
         const turn = ++opening
         for (const id of books.keys()) if (id !== command.keep) release(id)
         const current = () => live() && opening === turn
@@ -93,6 +108,7 @@ export function mountTheaterHost(
           if (!current()) throw changed()
           const id = crypto.randomUUID()
           books.set(id, result)
+          onScreen = {book:id, index:0}
           return { kind: 'book', id, count: result.count, title: item.title, page, cue: result.cue?.(0) }
         } catch (err) {
           result.close()
@@ -103,8 +119,10 @@ export function mountTheaterHost(
         const view = books.get(command.book)
         if (!view || !Number.isSafeInteger(command.index) || command.index < 0 || command.index >= view.count)
           throw changed()
+        narration?.stop()
         const page = await view.render(command.index)
         if (view !== books.get(command.book) || !live()) throw changed()
+        onScreen = {book:command.book, index:command.index}
         return { kind: 'page', page, cue: view.cue?.(command.index) }
       }
       case 'close':

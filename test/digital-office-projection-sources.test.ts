@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { Document, Packer, Paragraph } from 'docx'
 import ExcelJS from 'exceljs'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { fixture } from './fixtures/pptx'
 import { KnowledgeContent } from '../src/main/knowledge/content'
 import { theaterFile } from '../src/main/knowledge/theater-file'
 import { theaterSessions } from '../src/main/theater-sessions'
@@ -57,6 +59,29 @@ it('keeps original PDF and media bytes and extracts only visible document conten
     ).toMatchObject({ kind: 'pdf', bytes: Buffer.from('pages') })
     expect(print).toHaveBeenCalledWith(slides)
   }
+})
+
+it('matches authored PPTX notes by relationship in slide order, without slide text, numbers or footers', async () => {
+  const files = unzipSync(fixture())
+  const hidden = 'ppt/slides/slide1.xml'
+  files[hidden] = strToU8(strFromU8(files[hidden]!).replace('<p:sld ', '<p:sld show="0" '))
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide'
+  const link = (target: string, attrs = '') => strToU8(
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+       <Relationship Id="notes" Type="${rel}" Target="../notesSlides/${target}.xml" ${attrs}/>
+     </Relationships>`)
+  files['ppt/slides/_rels/slide2.xml.rels'] = link('notesSlide7')
+  files['ppt/slides/_rels/slide1.xml.rels'] = link('notesSlide7', 'TargetMode="External"')
+  const shape = (type: string, text: string) => `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr>
+    <p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`
+  files['ppt/notesSlides/notesSlide7.xml'] = strToU8(
+    `<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+       xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+       <p:cSld><p:spTree>${shape('sldNum', '2')}${shape('body', '手写开场白')}${shape('ftr', '页脚')}</p:spTree></p:cSld>
+     </p:notes>`)
+  const notes = await fromLibrary('会议.pptx', Buffer.from(zipSync(files)))
+  expect(notes).toMatchObject({ kind: 'pdf', notes: ['手写开场白', ''], visibleNotes: ['手写开场白'] })
+  expect(await fromLibrary('空讲稿.pptx', fixture())).toMatchObject({ notes: ['', ''] })
 })
 
 it('uses real workbook data, preserves zero and does not project hidden sheets', async () => {
@@ -148,7 +173,16 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     notes: { hasRecord: (_: string, s: string) => [4, 5, 6].some((n) => id(n) === s), load: notes },
     images: { hasSavedCanvas: (s: string) => s === id(7) },
     sheets: { hasRecord: ({ sessionId: s }: any) => s === id(9) },
-    decks: { hasRecord: ({ sessionId: s }: any) => s === id(10), activeTitle: () => '演示稿' },
+    decks: {
+      hasRecord: ({ sessionId: s }: any) => s === id(10),
+      activeTitle: () => '演示稿',
+      read: () => ({ deck: { title: '演示稿', slides: [
+        { remark: '<p>先介绍<strong>主题</strong></p><p>然后提问</p>', elements: [{ content: '页内标题' }] },
+        { elements: [{ content: '正文不能用作讲稿' }] },
+        { remark: '<p><br></p>' },
+      ] } }),
+    },
+    pdf: async () => Buffer.from('pages'),
   } as unknown as Parameters<typeof theaterSessions>[0]
   const check = vi.fn()
   const store = theaterSessions(access, { profile: 'profile', owner: 'tenant', active: id(8), check })
@@ -171,6 +205,9 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
     blocks: [{ text: '周三加场' }],
   })
   expect(notes).toHaveBeenCalledWith('tenant', id(6))
+  expect(await store.read({ kind: 'presentation', id: id(10) })).toMatchObject({
+    kind: 'pdf', name: '演示稿', notes: ['先介绍主题\n然后提问', '', ''],
+  })
   expect(await store.read({ kind: 'conversation', id: id(0) })).toMatchObject({
     kind: 'document',
     blocks: [{ text: '分享片单' }],

@@ -80,6 +80,20 @@
 #source-keys, #speaker-keys { justify-content: flex-start; min-width:0; }
 #playing-title { margin-right:auto; font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #cinema #prompt-key { margin-right:auto; }
+#cinema #lectern-panel #cue-narrate, #cinema #page-deck #cue-narrate {
+  flex: 0 0 auto;
+  font-weight: 550;
+  padding: 0 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+#cinema #lectern-panel #cue-narrate:not(:disabled) { color: var(--signal); }
+#cinema #cue-narrate[aria-pressed=true] { background: #67ddb01c; }
+#cinema #page-deck #cue-narrate { margin-right: 4px; }
+@media (max-width: 390px) {
+  #cinema #page-deck #cue-narrate span { display: none; }
+  #cinema #lectern-panel #cue-narrate svg { display: none; }
+}
 #cinema #lectern-panel:not([data-compact]) #monitor-key { display:none; }
 #cinema #lectern-panel:not([data-compact]) #present-media { order:-1; }
 #cinema #lectern-panel #monitor-preview {

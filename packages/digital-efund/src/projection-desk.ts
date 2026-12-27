@@ -2,6 +2,7 @@ import * as T from 'three'
 import { focusControl } from './desktop'
 import type { ProjectionItem, ProjectionLink } from './projection-link'
 import { mountPicker } from './projection-picker'
+import { lecternReading } from './lectern-reading'
 import type { Projector } from './projector'
 import { screen } from './theater-plan'
 import css from './projection.css?raw'
@@ -69,6 +70,9 @@ export function mountProjectionDesk(
     operation = 0,
     turning = false
   let photo: HTMLImageElement | undefined
+  const narrator = lecternReading(link, deck, signal, message, () => book,
+    async () => { if (book && !turning) await turn(book.index + 1, true) },
+    () => turning || !loading.hidden)
 
   function full(visible: boolean) {
     reading.hidden = !visible
@@ -79,6 +83,7 @@ export function mountProjectionDesk(
     redraw()
   }
   function refresh() {
+    narrator.refresh()
     deck.hidden = !book
     if (!book) return
     find('book-title').textContent = find('book-title').title = book.title
@@ -98,6 +103,7 @@ export function mountProjectionDesk(
     reading.replaceChildren()
   }
   function cancel() {
+    narrator.stop()
     operation++
     if (!loading.hidden) void link.project({ op: 'close', book: '' }).catch(() => {})
     loading.hidden = true
@@ -182,13 +188,15 @@ export function mountProjectionDesk(
   }
   // Keep the previous page lit until its replacement decodes. When the user
   // holds an arrow, skip superseded requests instead of racing them.
-  async function turn(to: number) {
+  async function turn(to: number, auto = false) {
     const target = book
     if (!target || !loading.hidden) return
     desired = Math.min(target.count - 1, Math.max(0, to))
+    if (!auto && desired !== target.index) narrator.stop()
     refresh()
     if (turning) return
     turning = true
+    narrator.refresh()
     try {
       while (book === target && desired !== target.index) {
         const index = desired
@@ -212,6 +220,7 @@ export function mountProjectionDesk(
       }
     } finally {
       if (book === target) turning = false
+      narrator.refresh()
     }
   }
   const focus = () => focusControl(canvas)
@@ -335,6 +344,7 @@ export function mountProjectionDesk(
   }
   return {
     picker,
+    narrator,
     get current() { return book },
     end,
     key,

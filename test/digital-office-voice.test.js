@@ -1,5 +1,6 @@
 import { it, afterEach, expect, vi } from 'vitest'
 import { speechChunks, OfficeVoice } from '../src/preload/app-factory/digital-office-voice'
+import { theaterNarration } from '../src/preload/app-factory/theater-narration'
 import { officeFixture } from './digital-office-fixture'
 import { readVoice } from '../packages/digital-efund/tools/appearance.mjs'
 import { setTwinSpeechPlayer, resolvedTwinVoice, hostedTwinPlayer, playTwinSpeech } from '../src/preload/twin-speech'
@@ -35,6 +36,63 @@ function setup(available=true){
   return {voice,spoken,lines,button,cancel,doc,events}
 }
 afterEach(()=>{ setTwinSpeechPlayer(); vi.useRealTimers(); vi.unstubAllGlobals() })
+it('uses only the signed-in main twin for the lectern, independent of automatic chat speech',()=>{
+  const {voice,doc,button}=setup()
+  expect(voice.speaker([peer])).toBeUndefined()
+  expect(voice.speaker([{...peer,mine:true}])).toBeUndefined()
+  expect(voice.speaker(state.agents)).toEqual({owner:actor.id,voice:female})
+  saveVoice(actor.id,'female-light',doc.defaultView)
+  button.click()
+  expect(voice.speaker(state.agents)).toEqual({owner:actor.id,voice:'female-light'})
+  voice.bind('')
+  expect(voice.speaker(state.agents)).toBeUndefined()
+})
+it('requires a host, a signed-in twin and an actual script before synthesizing any theater audio',async()=>{
+  const {voice,doc}=setup()
+  const changed=vi.fn(), speaking=vi.fn(), send=vi.fn()
+  const synthesize=vi.fn(async()=>({error:'limit'}))
+  setTwinSpeechPlayer(hostedTwinPlayer(synthesize,vi.fn()))
+  const start={op:'narrate',book:'deck',index:0,run:1,action:'start'}
+  let allowed=false
+  const reader=theaterNarration(doc,{active:()=>allowed,speaker:()=>voice.speaker(state.agents),changed,speaking,send})
+  expect(()=>reader.request(start,'本页备注')).toThrow('讲台')
+  allowed=true
+  expect(()=>reader.request(start)).toThrow('讲稿')
+  expect(()=>reader.request({...start,draft:''},'已手动清空')).toThrow('讲稿')
+  voice.bind('')
+  expect(()=>reader.request(start,'本页备注')).toThrow('登录')
+  expect(synthesize).not.toHaveBeenCalled()
+  voice.bind(actor.id)
+  reader.request(start,'本页备注')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({state:'idle',error:expect.stringContaining('上限')}))
+  expect(speaking).toHaveBeenLastCalledWith(false)
+  expect(send).not.toHaveBeenCalled()
+  reader.dispose()
+})
+it('cancels pending synthesis on a handoff and discards queued sentences and late audio',async()=>{
+  const {voice,doc}=setup()
+  const changed=vi.fn(), cancel=vi.fn(), send=vi.fn()
+  let resolve
+  const synthesize=vi.fn(()=>new Promise(done=>{resolve=done}))
+  setTwinSpeechPlayer(hostedTwinPlayer(synthesize,cancel))
+  const reader=theaterNarration(doc,{
+    active:()=>true,speaker:()=>voice.speaker(state.agents),changed,speaking:vi.fn(),send,
+  })
+  reader.request({op:'narrate',book:'one',index:0,run:1,action:'start'},'欢迎大家。我们开始。')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(synthesize).toHaveBeenCalledTimes(1)
+  reader.release('unrelated')
+  expect(cancel).not.toHaveBeenCalled()
+  reader.release('one')
+  expect(cancel).toHaveBeenCalledWith(synthesize.mock.calls[0][0])
+  resolve({audio:new Uint8Array([1,2])})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(synthesize).toHaveBeenCalledTimes(1)
+  expect(changed.mock.calls.map(([update])=>update.state)).toEqual(['loading','idle'])
+  expect(send).not.toHaveBeenCalled()
+  reader.dispose()
+})
 it('rejects unconnected speech and resolves the speaker without using a system voice',()=>{
   const done=vi.fn()
   playTwinSpeech({owner:'self',text:'你好',voice:male,preview:true},new AbortController().signal,done)

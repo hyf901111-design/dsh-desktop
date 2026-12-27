@@ -35,6 +35,29 @@ aside{width:160px;position:fixed;right:0;top:48px;height:500px}
 const boot = `
 import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
 import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
+import { hostedTwinPlayer, setTwinSpeechPlayer } from './src/preload/twin-speech'
+import { setTwinVoiceStorage } from './src/preload/twin-voice'
+// Replace only the remote synthesizer. The real voice selector, segmented
+// reader, browser decoder and stage audio relay run in each isolated client.
+window.voices = []
+setTwinVoiceStorage(() => ({voice:'female-steady',readAloud:false}))
+let speaking = false
+setTwinSpeechPlayer(hostedTwinPlayer(async (id,request) => {
+  // The authenticated desktop channel permits one in-flight request.
+  if(speaking) return {error:'unavailable'}
+  speaking=true
+  window.voices.push(request)
+  await new Promise(resolve => setTimeout(resolve,60))
+  speaking=false
+  const count=38400, audio=new Uint8Array(44+count*2), v=new DataView(audio.buffer)
+  const text=(i,s)=>audio.set(new TextEncoder().encode(s),i)
+  text(0,'RIFF');v.setUint32(4,36+count*2,true);text(8,'WAVEfmt ')
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true)
+  v.setUint32(24,24000,true);v.setUint32(28,48000,true);v.setUint16(32,2,true);v.setUint16(34,16,true)
+  text(36,'data');v.setUint32(40,count*2,true)
+  for(let i=0;i<count;i++)v.setInt16(44+i*2,Math.sin(i/9)*960,true)
+  return {audio}
+},()=>{}))
 mountKnowledgePointerDrag(document)
 const row = document.getElementById('material')
 row.ondragstart=e=>e.dataTransfer.setData('application/x-ework-knowledge-file',JSON.stringify({id:row.dataset.knowledgeFileId,label:'新材料.pdf'}))
@@ -46,7 +69,7 @@ const collection={
   async list(){return {items:[{id:'slides',title:'沿途的风景',kind:'presentation',group:'演示',updatedAt:1}]}},
   async read({id}){window.reads.push(id);return {}}
 }
-const open=async()=>({count:2,close(){},cue:()=> '只给讲者看的备注',
+const open=async()=>({count:2,close(){},cue:index=>index?'第二页的讲稿':'第一页的讲稿',
   async render(index) {
     const page=document.createElement('canvas')
     page.width=1440;page.height=810
@@ -375,8 +398,26 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     expect(await b.scene.locator('#on-air-name').textContent()).toContain('小岚')
     expect(await b.media.innerText()).toBe('申请上台')
     expect(await a.scene.locator('#on-air-name').innerText()).toBe('同步放映 · 1 人观看')
-    await a.scene.locator('#page-next').click()
+    const reading = a.scene.locator('#cue-narrate')
+    const voices = (tab:any) => tab.evaluate(() => (window as any).voices)
+    expect(await voices(a.tab)).toEqual([])
+    expect(await reading.innerText()).toBe('朗读')
+    await reading.click()
+    await a.scene.locator('#cue-narrate[data-state=playing]').waitFor()
+    await b.scene.locator('#live-volume').waitFor()
+    await expect.poll(() => a.stats.peak).toBeGreaterThan(100)
+    await reading.click()
+    await a.scene.locator('#cue-narrate[data-state=paused]').waitFor()
+    await a.shot('paused')
+    expect(await voices(a.tab)).toEqual([{owner:'u0',voice:'female-steady',preview:false,text:'第一页的讲稿'}])
+    await a.page(1)
+    await reading.click()
     await a.page(2)
+    await a.scene.locator('#cue-narrate[data-state=playing]').waitFor()
+    await a.shot('speaking')
+    await a.scene.locator('#cue-narrate[data-state=idle]').waitFor()
+    expect(await voices(a.tab)).toEqual(['第一页的讲稿','第二页的讲稿'].map(text=>({owner:'u0',voice:'female-steady',preview:false,text})))
+    expect(await voices(b.tab)).toEqual([])
     await expect.poll(async () => (await b.shot()).pink, { timeout: 12000 }).toBeGreaterThan(first.pink + 3500)
     await b.shot('second')
     await a.scene.locator('#speaker-seat').click()
@@ -406,6 +447,34 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     expect(await b.reads()).toEqual([])
     expect(await b.scene.locator('#cue-text').inputValue()).toBe('')
     expect(await b.scene.locator('#transport').isVisible()).toBe(false)
+    expect(await b.scene.locator('#cue-narrate').isVisible()).toBe(false)
+    // Clearing an authored note is intentional. Do not read the original
+    // note (or page text) as a fallback on the next automatic page turn.
+    const script = a.scene.locator('#cue-text')
+    await script.fill('')
+    expect(await reading.isDisabled()).toBe(true)
+    await a.scene.locator('#page-prev').click()
+    await a.page(1)
+    await script.fill('请大家入座。我们现在开始。')
+    await reading.click()
+    await a.scene.locator('#cue-narrate[data-state=playing]').waitFor()
+    await a.page(2)
+    await a.scene.locator('#cue-narrate[data-state=idle]').waitFor()
+    expect(await script.inputValue()).toBe('')
+    expect(await reading.isDisabled()).toBe(true)
+    expect((await voices(a.tab)).map((v:any) => v.text)).toEqual([
+      '第一页的讲稿', '第二页的讲稿', '请大家入座。', '我们现在开始。',
+    ])
+    expect(await voices(b.tab)).toEqual([])
+    await a.shot('blank-notes')
+    // Editing the script cancels a reading and cannot cause a later page turn.
+    await script.fill('暂停后修改本页讲稿。')
+    await reading.click()
+    await a.scene.locator('#cue-narrate[data-state=playing]').waitFor()
+    await script.fill('修改完成。')
+    await a.scene.locator('#cue-narrate[data-state=idle]').waitFor()
+    await a.page(2)
+    await expect.poll(async () => (await b.shot()).pink).toBeGreaterThan(first.pink + 3500)
 
     const box = await b.tab.locator('#material').boundingBox()
     await b.tab.mouse.move(box.x + 45, box.y + 17)
@@ -445,6 +514,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     expect(await b.scene.locator('#film-list').isVisible()).toBe(false)
     await b.scene.locator('#watch').click()
     await b.scene.locator('#view[data-projection=overview]').waitFor()
+    const narrationPackets = a.stats.sound
     const clip = await a.tab.evaluate(videoPattern)
     await a.scene
       .locator('#film-input')
@@ -454,8 +524,9 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     const film = await b.shot('film')
     expect(film.orange + film.green).toBeGreaterThan(9000)
     await b.scene.locator('#live-volume').click()
-    expect(await b.scene.locator('#live-volume').getAttribute('aria-label')).toBe('打开影片声音')
+    expect(await b.scene.locator('#live-volume').getAttribute('aria-label')).toBe('打开放映声音')
     await expect.poll(() => a.stats.movie, { timeout: 8000 }).toBeGreaterThan(3)
+    await expect.poll(() => a.stats.sound, { timeout: 8000 }).toBeGreaterThan(narrationPackets)
     expect(a.stats.peak).toBeGreaterThan(0)
     expect(b.stats.controls.filter((x) => x === 'ack').length).toBeGreaterThan(0)
     if (await a.scene.locator('#cinema[data-playing]').count()) await a.scene.locator('#film-play').click()

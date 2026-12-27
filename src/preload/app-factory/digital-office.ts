@@ -3,6 +3,8 @@ import { chatHistory, type ChatHistory } from '../../../packages/digital-efund/s
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import { OfficeVoice } from './digital-office-voice'
+import { theaterNarration } from './theater-narration'
+import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
 import { mountTheaterHost, type TheaterService } from './theater-host'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
@@ -109,6 +111,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         try {
           window.dispatchEvent(new CustomEvent('odyssey:office-edit', { detail: data.groupEdit }))
         } finally { gesture = undefined }
+        return
+      }
+      if (canProject && !conversation && data?.reading && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:lectern-reading', {detail:data.reading}))
         return
       }
       if (liveStage && data?.stageIn && data.revision === revision) {
@@ -550,15 +556,29 @@ export function mountDigitalOffice(
     catalog = undefined
   }
   let canProject = !theater?.connect, audience = false
+  let soundEpoch = 0
+  const narrator = theater && theaterNarration(doc, {
+    active: () => active() && entered === 'theater' && canProject,
+    speaker: () => voice.speaker(lastSnapshot?.agents),
+    speaking: on => voice.setReading(on),
+    changed: reading => {
+      if (active() && entered === 'theater') scene.port.postMessage({reading, revision})
+    },
+    send: samples => {
+      if (stage && soundEpoch && canProject) stage.postMessage(theaterAudio(soundEpoch, samples))
+    },
+  })
   const projection = theater && mountTheaterHost(scene.frame, theater,
     () => active() && entered === 'theater', () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}),
     () => audience,
-    () => scene.port.postMessage({stageIn:{type:'notice',reason:'occupied'},revision}))
+    () => scene.port.postMessage({stageIn:{type:'notice',reason:'occupied'},revision}), narrator)
   let stage: MessagePort | undefined
   let rejected: {version: unknown} | undefined
   let stageWatch: number | undefined
   function disconnectStage() {
+    soundEpoch = 0
+    narrator?.stop()
     rejected=undefined
     if (stage && canProject) projection?.reset()
     canProject=!theater?.connect
@@ -581,6 +601,7 @@ export function mountDigitalOffice(
       if (!active() || stage!==link || entered!=='theater') return
       if (data?.type==='stage' || data?.type==='personal' || data?.type==='offline') {
         const allowed = data.type==='personal' || data.type==='stage' && data.mine===true
+        soundEpoch = data.type==='stage' && allowed && data.viewers > 0 ? data.epoch : 0
         if (canProject && !allowed) projection?.reset()
         canProject=allowed
         audience=data.type==='stage' && !!data.host && !data.mine
@@ -607,6 +628,7 @@ export function mountDigitalOffice(
   let owner: string | undefined
   // Use the authenticated office roster, never a peer ID supplied by a frame.
   const bindSettings = (id?: string) => {
+    if (owner && id !== owner) narrator?.stop()
     voice.bind(id)
     if (!settings || id === owner) return
     twin?.dispose()
@@ -675,6 +697,7 @@ export function mountDigitalOffice(
     }
     if (data?.stageOut) {
       if (active() && entered==='theater') {
+        if (data.stageOut.op === 'release' || data.stageOut.op === 'grant') narrator?.stop()
         // MessagePortMain receives null for an ArrayBuffer in the transfer
         // list. Clone once at the Electron boundary. Pure DOM ports transfer.
         stage?.postMessage(data.stageOut)
@@ -891,6 +914,7 @@ export function mountDigitalOffice(
       bindSettings()
       home?.dispose()
       leaveLibrary()
+      narrator?.dispose()
       voice.dispose()
       disconnectStage()
       projection?.dispose()
