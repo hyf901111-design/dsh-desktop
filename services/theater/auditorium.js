@@ -68,11 +68,21 @@ export class Auditorium {
   state(seat) {
     const host = this.host
     const mine = host === seat
+    // Frames still go to every receiving socket, including a presenter's
+    // second display. Only the current presenter gets the distinct audience.
+    const audience = mine ? new Map() : null
+    if (audience) {
+      const now = Date.now()
+      for (const viewer of this.seats) {
+        if (viewer.id !== seat.id && viewer.until >= now) audience.set(viewer.id, viewer.name)
+      }
+    }
     this.send(seat, {
       type: 'stage',
       epoch: this.epoch,
       mine,
       viewers: this.size - (host ? 1 : 0),
+      audience: audience ? [...audience.values()] : null,
       host: host ? { id: host.id, name: host.name } : null,
       waiting: !!seat.request,
       requests: mine
