@@ -112,11 +112,11 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     expect(await reader.locator('.town-body').textContent()).toBe('<img src=x> 欢迎参加')
     expect(await reader.locator('img').count()).toBe(0)
     await reader.getByRole('button', { name: '往期公告' }).click()
+    expect(await reader.getByRole('heading', { name: '往期公告' }).count()).toBe(1)
     await reader.getByRole('button', { name: '下一页' }).click()
     await reader.getByText('共读书房', { exact: true }).click()
     expect(await reader.locator('article').innerText()).toContain('旧公告正文')
-    // The decorative red marker fades over this spot. A normal pointer
-    // click must still reach the centre of the close button.
+    expect(await reader.getByRole('heading', { name: '公告栏', exact: true }).count()).toBe(1)
     await reader.getByRole('button', { name: '返回小镇' }).click()
     await tab.locator('#town-reader').waitFor({ state: 'hidden' })
     expect(await transform()).toBe(camera)
@@ -126,20 +126,25 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.keyboard.press('Escape')
     await tab.locator('#town-reader').waitFor({ state: 'hidden' })
     expect(await transform()).toBe(camera)
-    // A split pane must not stretch the circular tile or clip the last
-    // triangle when the motif moves into the header on a narrow screen.
+    // Leave the full face for the notice, even in a narrow split pane.
     const originalSize = tab.viewportSize()
     await board.click()
     await reader.waitFor()
     for (const [width, height] of [[550, 830], [360, 848], [1100, 648]]) {
       await tab.setViewportSize({ width, height })
-      const mark = await reader.locator('.town-print').evaluate((el: Element) => {
-        const circle = el.querySelector('circle')!.getBoundingClientRect()
-        const svg = el.querySelector('svg')!.getBoundingClientRect()
-        return { stretch: Math.abs(circle.width - circle.height), clip: svg.bottom - el.getBoundingClientRect().bottom }
+      const layout = await reader.locator('.town-frame').evaluate((el: Element) => {
+        const face = el.getBoundingClientRect()
+        const sheet = el.querySelector('.town-sheet')!.getBoundingClientRect()
+        const article = el.querySelector('article')!
+        return {
+          marginDifference: Math.abs(sheet.left - face.left - (face.right - sheet.right)),
+          fraction: sheet.width / face.width,
+          overflow: article.scrollWidth - article.clientWidth,
+        }
       })
-      expect(mark.stretch).toBeLessThan(1)
-      expect(mark.clip).toBeLessThan(1)
+      expect(layout.marginDifference).toBeLessThan(1)
+      expect(layout.fraction).toBeGreaterThan(0.8)
+      expect(layout.overflow).toBe(0)
     }
     await tab.setViewportSize(originalSize)
     await reader.getByRole('button', { name: '返回小镇' }).click()

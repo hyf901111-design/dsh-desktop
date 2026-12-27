@@ -14,29 +14,19 @@ const localTime = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 })
 const date = (stamp: number) => localTime.format(stamp * 1000).replaceAll('/', '.')
-// Shared by the map and the reader. All copy from the service goes through
-// textContent in noticeReader, never into the SVG or HTML templates.
+// The map and close-up use the same fixture. Only the reader loads notice text.
 const frame = `<div class="town-fixture">
   <i class="town-post" aria-hidden="true"></i><i class="town-post" aria-hidden="true"></i>
   <div class="town-frame">
-    <div class="town-print" aria-hidden="true">
-      <svg viewBox="0 0 100 300">
-        <path fill="#f6f1e4" d="M0 0h100v100H0z"/>
-        <circle cx="50" cy="50" r="44" fill="#e8442b"/>
-        <path fill="#1c4799" d="M0 100h100v100H0z"/>
-        <path fill="#f6f1e4" d="M0 100a100 100 0 0 1 100 100H0z"/>
-        <path fill="#1c4799" d="M0 128a72 72 0 0 1 72 72H0z"/>
-        <path fill="#f3bc24" d="M0 200h100v100H0z"/>
-        <path fill="#202428" d="m0 300 100-100v100Z"/>
-      </svg>
-    </div>
-    <div class="town-frieze"><b>公告栏</b></div>
+    <div class="town-frieze"></div>
     <div class="town-sheet"><div class="town-lines" aria-hidden="true"></div></div>
   </div>
   <div class="town-roof" aria-hidden="true"></div>
 </div>`
 
 function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
+  const heading = document.createElement('h2')
+  dialog.querySelector('.town-frieze')!.prepend(heading)
   const sheet = dialog.querySelector<HTMLElement>('.town-sheet')!
   sheet.insertAdjacentHTML(
     'beforeend',
@@ -44,11 +34,12 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
     <div class="town-paper">
       <div class="town-state" role="status"><span></span><button type="button" hidden>重试</button></div>
       <article tabindex="0" aria-labelledby="town-title" hidden>
+        <h3 id="town-title"></h3>
         <div class="town-byline"><span></span><time></time></div>
-        <h2 id="town-title"></h2><div class="town-body"></div>
+        <div class="town-body"></div>
       </article>
       <section aria-label="往期公告" hidden>
-        <h2>往期公告</h2><div class="town-list"></div>
+        <div class="town-list"></div>
       </section>
       <footer hidden>
         <button type="button" data-history></button>
@@ -77,6 +68,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
   let loadedAt = 0,
     reading = false
   function status(text: string, failed = false) {
+    heading.textContent = '公告栏'
     index.hidden = article.hidden = footer.hidden = true
     state.hidden = false
     find('.town-state span').textContent = text
@@ -85,6 +77,7 @@ function noticeReader(dialog: HTMLDialogElement, signal: AbortSignal) {
   function present(moveFocus = false) {
     const items = current?.items
     if (!items?.length && !cursors.length) return status('暂无公告')
+    heading.textContent = history ? '往期公告' : '公告栏'
     state.hidden = true
     index.hidden = !history
     article.hidden = history
