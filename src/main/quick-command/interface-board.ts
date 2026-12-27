@@ -137,25 +137,28 @@ function pairedCurrentAddress(view:Board,a:string,b:string){
   const paused=pausedSelection(view,a,b)
   if(paused)return paused
   const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
-  const x=short.exec(a),y=short.exec(b)
+  const greeting=/^(小?助手|搭档)[，,。]?(?=[把将])/u
+  const first=greeting.exec(a),second=greeting.exec(b)
+  const x=short.exec(a.slice(first?.[0].length??0)),y=short.exec(b.slice(second?.[0].length??0))
   let heads:string[],phrases:string[]
   if(x?.[4]==='卡'||y?.[4]==='卡'){
     if(!x||!y||x[2]!==y[2]||x[3]&&y[3]&&x[3]!==y[3]||x[5]!==y[5])throw Error(unique)
-    heads=[x[1]!,y[1]!]
-    phrases=[x[0],y[0]]
+    if(first?.[1]!==second?.[1])throw Error(unique)
+    heads=[(first?.[0]??'')+x[1]!, (second?.[0]??'')+y[1]!]
+    phrases=[(first?.[0]??'')+x[0], (second?.[0]??'')+y[0]]
     // Resolve both spellings against the same live board before
     // canonicalizing them. A title matching either form must win a veto.
-    for(const h of heads)if(!candidates(view,h,true).selection)throw Error(unique)
+    for(const h of heads)if(!candidates(view,h.replace(greeting,''),true).selection)throw Error(unique)
   }else{
     // 来把 and 来吧 can meet at the pause before the noun. Keep
     // the explicit imperative on one reading and all quantities on both.
     const lead=/^((来[，,]?把|来吧[，,])当前卡片的)(?=[宽高]度?(?:直接)?改[成为到])/u
     const left=lead.exec(a),right=lead.exec(b)
-    if(!left||!right||left[2]!.includes('把')===right[2]!.includes('把'))return
+    if(!left||!right||(!left[2]!.includes('把')&&!right[2]!.includes('把')))return
     heads=[left[1]!,right[1]!]
     phrases=heads
   }
-  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,]/gu,'').replace('1','一')])
+  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,。]/gu,'').replace('1','一')])
   if(view.nodes.some(n=>{
     const title=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
     return title&&title.length>=2&&aliases.some(v=>v.includes(title))
@@ -204,6 +207,28 @@ function pairedIntroduction(view:Board, a:string, b:string) {
   }
   return [hit[0],hit[0]] as const
 }
+// A full stop can split a spatial address syllable by syllable. One
+// reading must have an intact address and an unambiguous greeting.
+// Keep both literal measurements, including order and units. The caller
+// has already rejected punctuation inside a number.
+function splitCornerSize(view: Board, a: string, b: string, x: string, y: string) {
+  if (!a.slice(0,-1).includes('。') && !b.slice(0,-1).includes('。') &&
+      !x.startsWith('黑') && !y.startsWith('黑')) return
+  const greeting = (s:string) => s.replace(/^黑/u,'嘿')
+  if (greeting(x)!==greeting(y)) return
+  const corner = /^((?:嘿|黑|哎|喂|嗯)(?:请你?|赶紧|马上|帮我|快点?)?[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件)的?)([宽高])度?(?:改|设置?|调整?)[成为到][1-9]\d{1,3}(?:像素|px)?([宽高])度?(?:改|设置?|调整?)[成为到][1-9]\d{1,3}(?:像素|px)?(?:吧|呗)?$/u
+  const left = corner.exec(x), right = corner.exec(y)
+  if (!left || !right || left[2]===left[3]) return
+  const clear = (s:string) => !s.trimStart().startsWith('黑') && !s.trimEnd().replace(/[。！!]$/u,'').includes('。')
+  if (!clear(a) && !clear(b)) throw Error(unique)
+  const addresses = [left[1]!,right[1]!]
+  if (view.nodes.some(node=>{
+    const title = node.title && normal(node.title).replace(/[.。,]/gu,'')
+    return title && title.length>=2 && addresses.some(h=>h.includes(title))
+  })) throw Error(unique)
+  return [greeting(x),greeting(y)] as const
+}
+
 // A recognizer may segment a title into short sentences. Only reconcile
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.
@@ -214,6 +239,8 @@ function pairedSizeAddress(view: Board, a: string, b: string) {
   if(a.length<=128&&b.length<=128&&!/[\r\n]|[0-9０-９][\s，,。]+[0-9０-９]/u.test(a+';'+b)){
     const compact=(s:string)=>s.replace(/[\s，,。]/gu,'').replace(/[!！]$/u,'')
     const x=compact(a),y=compact(b)
+    const paired = splitCornerSize(view,a,b,x,y)
+    if (paired) return paired
     const particle=/(?:宽|高)度?(?:改|设置?|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u
     if(particle.test(x)&&y===x.slice(0,-1)+'北')b=b.replace(/北(?=[。！!\s]*$)/u,'呗')
     if(particle.test(y)&&x===y.slice(0,-1)+'北')a=a.replace(/北(?=[。！!\s]*$)/u,'呗')
