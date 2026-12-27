@@ -106,6 +106,7 @@
 }
 .town-frieze::after {
   content:'';
+  pointer-events:none;
   margin-left:auto;
   width:10%;
   height:23%;

@@ -115,10 +115,17 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await reader.getByRole('button', { name: '下一页' }).click()
     await reader.getByText('共读书房', { exact: true }).click()
     expect(await reader.locator('article').innerText()).toContain('旧公告正文')
-    await tab.keyboard.press('Escape')
+    // The decorative red marker fades over this spot. A normal pointer
+    // click must still reach the centre of the close button.
+    await reader.getByRole('button', { name: '返回小镇' }).click()
     await tab.locator('#town-reader').waitFor({ state: 'hidden' })
     expect(await transform()).toBe(camera)
     expect(await tab.evaluate(() => (window as any).requests.filter((a: string) => a === 'notices'))).toHaveLength(2)
+    await board.click()
+    await tab.locator('#town-reader[open]').waitFor()
+    await tab.keyboard.press('Escape')
+    await tab.locator('#town-reader').waitFor({ state: 'hidden' })
+    expect(await transform()).toBe(camera)
     await tab.mouse.move(10, 10)
     const names = await map
       .locator('[data-walker]')
