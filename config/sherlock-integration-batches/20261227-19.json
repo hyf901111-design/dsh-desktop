@@ -3,7 +3,7 @@
   "batchId": "20261227-19",
   "branch": "codex/integration/20261227-19",
   "baseMainCommit": "5a9aafd5664c38ad7c5d2039af833539da001508",
-  "expectedMainCommit": "f2df309741d312a51f31a310681c1deb42208569",
+  "expectedMainCommit": "08e4857e2859ad0a235814571418919a0eafbbd2",
   "createdAt": "2026-12-27T12:34:17.928Z",
   "features": [
     {
@@ -302,6 +302,51 @@
         }
       ],
       "recordedAt": "2026-12-27T18:27:54.899Z"
+    },
+    {
+      "previousMainCommit": "f2df309741d312a51f31a310681c1deb42208569",
+      "mainCommit": "08e4857e2859ad0a235814571418919a0eafbbd2",
+      "mergeCommit": "4d9ba255b1351e1386a3b4ba4633c0a8eaf4a577",
+      "verificationCommit": "4d9ba255b1351e1386a3b4ba4633c0a8eaf4a577",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "4d9ba255b1351e1386a3b4ba4633c0a8eaf4a577",
+          "completedAt": "2026-12-27T20:03:15.493Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/digital-office-camera.test.js",
+            "test/digital-office-foyer.test.js",
+            "test/digital-office-lectern.test.js",
+            "test/digital-office-theater.test.ts",
+            "test/digital-office-community.test.ts",
+            "test/digital-office-venue-seating.test.ts",
+            "test/digital-office-library.test.ts",
+            "test/digital-office-dining.test.js",
+            "test/digital-office-talks.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
+          "verifiedCommit": "4d9ba255b1351e1386a3b4ba4633c0a8eaf4a577",
+          "completedAt": "2026-12-27T20:03:15.493Z",
+          "timeoutMs": 100000
+        }
+      ],
+      "recordedAt": "2026-12-27T20:03:15.493Z"
     }
   ]
 }
