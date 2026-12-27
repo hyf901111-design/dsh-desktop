@@ -3,7 +3,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
@@ -1110,7 +1110,8 @@ function planningOptions(raw,observed){
  const ends=trend&&annualEndpoints(trend,raw)
  if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){
-  return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，按有符号差值排序，百分比之差用百分点。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
+  const order=ends==='endpoints: last'?'按期末人口降序排列，可查看净增减人数':'按有符号差值排序，百分比之差用百分点'
+  return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，'+order+'。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
  }
  const peak=trend&&annualExtremes(trend,raw)
  if(peak&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))){
@@ -1873,13 +1874,17 @@ function knownAnnualScope(raw,views){
  return {country,indicator,start,end,metric,ids}
 }
 
-// This view answers a signed *difference* over one fixed interval.
-// The full planner still owns additional metrics, dates and comparisons.
-function initialPointChange(request,tools,raw,views){
- if(!/百分点/u.test(raw)||(raw.match(/(?:19|20)\d{2}/gu)?.length??0)!==2||
-    annualEndpoints(views[0],raw)!=='endpoints'||pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
- const scope=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
-   .replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
+// Two observations per series over one fixed interval. Preserve a
+// repeated reference to the starting year when ranking the final count.
+function initialAnnualComparison(request,tools,raw,views){
+ const order=annualEndpoints(views[0],raw)
+ const finalCount=order==='endpoints: last'
+ const years=raw.match(/(?:19|20)\d{2}/gu)??[]
+ if(finalCount?new Set(years).size!==2:order!=='endpoints'||!/百分点/u.test(raw)||years.length!==2)return
+ if(pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const intent=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
+ const scope=finalCount?intent.replace(/\s+/gu,'').replace(endLevelOrder,''):
+   intent.replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
  // Don't specialize a refresh, a different ordering, an extra view
  // or a statistic that cannot be read from the selected endpoints.
  if(extraDelivery.test(scope)||
@@ -1898,7 +1903,7 @@ function initialPointChange(request,tools,raw,views){
  const panels=[{binding:views[0].id,type:views[0].type,layout:'wide',title}]
  return {...request,tools:choice,system:[request.system,
    '世界银行 '+indicator+' · '+ids.map(economyLabel).join('、')+'（'+country+'）· '+period+'，固定历史。',
-   '同一视图可调整起止年份，首屏对照两端原值，按末值减初值的百分点变化降序排列，缺值不推算。年度趋势、逐年原数与原始来源均可查看。',
+   '同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。',
    '先核对国家、指标、时间、顺序和额外要求。完全符合则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数值或宣称成功。如有遗漏或需要自定义，调用 research_workbench_source_catalog 继续规划。',
    JSON.stringify({title,panels})].filter(Boolean).join('\n')}
 }
@@ -1908,7 +1913,7 @@ function initialPointChange(request,tools,raw,views){
 // The model can reopen planning if a requested detail is missing.
 export function initialAnnualContext(request,tools,raw,views){
  if(typeof raw!=='string'||raw.length>360||!Array.isArray(views))return
- if(views.length===1&&views[0].id==='world-bank-trend')return initialPointChange(request,tools,raw,views)
+ if(views.length===1&&views[0].id==='world-bank-trend')return initialAnnualComparison(request,tools,raw,views)
  if(views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
    !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次|从高到低|由高到低|降序/u.test(raw)||
    /(?:[从由]低到高|升序|倒数|不要排名|不排[名序])/u.test(raw)||

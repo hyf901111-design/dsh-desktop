@@ -1,16 +1,18 @@
-// Rank signed differences only when both requested observations exist.
-// The date inspected in the detail strip is independent of the two endpoints.
-export function drawAnnualChange(parent,ui,decline,change){
- const {d,s,el,btn,named,vec,choose,navigate,person,current,pick,fmt,withUnit,pigment}=ui
+// A missing year blocks the difference but not a comparison of the
+// other year. The detail cursor is independent of both endpoints.
+export function drawAnnualChange(parent,ui,sorting,change){
+ const {field,ascending,order,sort}=sorting
+ const decline=field==='change'&&ascending
+ const {d,s,el,btn,named,vec,choose,navigate,person,current,pick,fmt,withUnit,plotTone}=ui
  const finite=Number.isFinite,{ticks,unit}=d,last=ticks.length-1
  const series=s.people.map(r=>{
   const a=r.values[0],b=r.values[last]
   const delta=finite(a)&&finite(b)&&finite(b-a)?b-a:null
   return {...r,a,b,delta}
  })
- const known=series.filter(r=>finite(r.delta)).sort((a,b)=>(decline?1:-1)*(a.delta-b.delta))
- const rest=series.filter(r=>!finite(r.delta))
- const rows=[...known,...rest],all=!rest.length
+ const rows=order.map(r=>series[r.i])
+ const known=rows.filter(r=>finite(r.delta))
+ const rest=rows.filter(r=>!finite(r.delta)),all=!rest.length
  // Without a comparable pair, show observation coverage instead of a
  // column of empty deltas. Keep BOTH requested endpoints in place.
  const coverage=!known.length
@@ -19,7 +21,8 @@ export function drawAnnualChange(parent,ui,decline,change){
  const observations=coverage?rows.map(r=>r.values.flatMap((v,j)=>finite(v)?[j]:[])):[]
  const refs=observations.map(indices=>indices.at(firstOnly?0:-1))
  const shared=refs[0]!=null&&refs.every(j=>j===refs[0])
- const winner=known[0]?.delta,best=known.filter(r=>r.delta===winner)
+ const winner=order[0]?.[field],best=order.filter(r=>r[field]===winner)
+ const leader=best.length>1?best.length+' 项并列':order[0]?.name
  const unitText=s.differenceUnit
  // A single magnitude for every row and its difference. Keep the detail,
  // accessible name, full matrix and the calculations in the source units.
@@ -29,19 +32,32 @@ export function drawAnnualChange(parent,ui,decline,change){
  const num=(v,sign=false)=>{
   if(!finite(v))return '—'
   const n=v/factor
-  if((unit==='%'||unit==='‰'||large)&&(!n||Math.abs(n)>=.01))
+  if((unit==='%'||unit==='‰'||unit==='万人'||large)&&(!n||Math.abs(n)>=.01))
    return (sign&&n>0?'+':'')+n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
   return fmt(n,sign)
  }
  const level=v=>large&&finite(v)?num(v)+' 万'+unit:withUnit(v,unit)
  const difference=v=>large&&finite(v)?num(v,true)+' 万'+unit:withUnit(v,unitText==='百分点'?'个百分点':unitText==='千分点'?'个千分点':unitText,true)
+ // WDI population is plotted in 万人. Keep the selected net count
+ // exact using the source columns, including after a range change.
+ const counts=r=>{
+  if(unit!=='万人'||!finite(r.delta))return
+  const col=ui.data.detailColumns?.indexOf(r.name+'（人）')
+  if(!(col>0)||!Array.isArray(ui.data.detailRows))return
+  const read=j=>ui.data.detailRows.find(row=>row[0]===ticks[j])?.[col]
+  const a=read(0),b=read(last)
+  if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a/1e4===r.a&&b/1e4===r.b)
+   return a===b?'人数持平':(b>a?'净增 ':'净减 ')+Math.abs(b-a).toLocaleString('zh-CN')+' 人'
+ }
  const panel=el(parent,'section','annual-change')
  const headline=el(panel,'div','end-result')
  const status=el(headline,'strong')
  status.setAttribute('role','status')
  if(!all){
   const incomplete=[0,last].filter(j=>rest.some(r=>!finite(r.values[j]))).map(j=>ticks[j]).join('、')
-  status.textContent=incomplete+' 年缺测'+(coverage?'，无法计算变化':known.length>1?'，仅比较有值的 '+known.length+' 项':'，暂不排名')
+  const missing=coverage?'无法计算变化':known.length>1?'仅 '+known.length+' 项可计算变化':'可比项不足，暂不排名'
+  status.textContent=incomplete+' 年缺测，'+(field!=='change'&&finite(winner)?
+   '按 '+ticks[field==='base'?0:last]+' 年有值项'+(ascending?'升序':'降序'):missing)
   // Offer the widest fully comparable pair within the reader's range.
   // Never clip it silently, substitute another end year or fill a missing cell.
   const common=ticks.flatMap((t,j)=>series.every(r=>finite(r.values[j]))?[j]:[])
@@ -50,22 +66,33 @@ export function drawAnnualChange(parent,ui,decline,change){
    const alternative=btn(headline,'link','改用 '+ticks[before]+'–'+ticks[after],()=>change(before,after),'end-common')
    named(alternative,'改用全部对象都有数值的年份 '+ticks[before]+' 至 '+ticks[after])
   }
+ }else if(field!=='change'){
+  status.textContent=ticks[field==='base'?0:last]+' 年 · '+leader+(ascending?'最低':'最高')
+  el(headline,'b','end-total',level(winner))
  }else if(!finite(winner)||(decline?winner>=0:winner<=0)){
   status.textContent=known.every(r=>!r.delta)?'首末数值均持平':decline?'没有下降的项目':'没有上升的项目'
  }else{
-  const leader=best.length>1?best.length+' 项并列':known[0].name
   status.textContent=leader+(decline?'下降最多':'上升最多')
   el(headline,'b','end-total',difference(winner))
  }
  const grid=el(panel,'div',coverage?'end-grid unranked':'end-grid')
  const labels=el(grid,'div','end-fields')
- const column=(title,suffix)=>{
-  const cell=el(labels,'span','',title)
+ const column=(title,suffix,key)=>{
+  const enabled=key&&order.filter(r=>finite(r[key])).length>1
+  const active=key===field
+  const cell=enabled?btn(labels,'end-sort','',()=>sort(key),'end-sort-'+key):el(labels,'span')
+  const label=el(cell,'span','end-label',title)
+  if(enabled){
+   cell.setAttribute('aria-pressed',String(active))
+   const direction=active?(ascending?'升序':'降序'):''
+   label.dataset.arrow=active?(ascending?'↑':'↓'):'↕'
+   named(cell,'按'+title+(key==='change'?'':'年数值')+'排序，'+(active?'当前'+direction+'，':'')+'切换为'+(active&&!ascending?'升序':'降序'))
+  }
   if(!common&&suffix)el(cell,'small','end-unit',suffix)
  }
  el(labels,'span','',common?(large?'万':'')+unit:/世界银行/u.test(ui.data.sources?.[0]?.label)?'经济体':'对象')
- column(ticks[0],unit)
- column(ticks[last],unit)
+ column(ticks[0],unit,'base')
+ column(ticks[last],unit,'level')
  const axis=el(labels,'span','end-axis')
  axis.setAttribute('aria-hidden','true')
  // Put zero at the edge for one-sided changes. Mixed signs share
@@ -79,7 +106,7 @@ export function drawAnnualChange(parent,ui,decline,change){
   for(const sign of signs)el(axis,'span','',sign)
  }
  if(coverage)column(shared?'参考 '+ticks[refs[0]]:reference,unit)
- else column('变化',unitText)
+ else column('变化',unitText,'change')
  const bound=Math.max(0,...known.map(r=>Math.abs(r.delta)))
  if(common)grid.setAttribute('aria-label','单位 '+(large?'万':'')+unit)
  for(const [pos,r] of rows.entries()){
@@ -87,11 +114,11 @@ export function drawAnnualChange(parent,ui,decline,change){
   const valid=observations[pos],observed=refs[pos]
   const extra=coverage?'有值 '+valid.length+' 年，共 '+ticks.length+' 年'+
    (observed==null?'':'，'+reference+' '+ticks[observed]+' 年 '+withUnit(r.values[observed],unit)):
-   '变化 '+(large?withUnit(r.delta,unit,true):difference(r.delta))
+   counts(r)??('变化 '+(large?withUnit(r.delta,unit,true):difference(r.delta)))
   const label=r.name+'，'+ticks[0]+' 年 '+withUnit(r.a,unit)+'，'+ticks[last]+' 年 '+withUnit(r.b,unit)+'，'+extra
   named(hit,label)
   hit.setAttribute('aria-pressed',String(person===r.i))
-  hit.style.setProperty('--tone',pigment(r.i))
+  hit.style.setProperty('--tone',plotTone(r.i))
   hit.addEventListener('keydown',event=>{
    if(event.key==='ArrowUp'||event.key==='ArrowDown'){
     event.preventDefault()
@@ -156,9 +183,11 @@ export function drawAnnualChange(parent,ui,decline,change){
   named(jump,'查看'+row.name+' '+ticks[nearby]+' 年观测值，保留首末年份')
  }
  const picker=pick(title,ticks,current,'核对 '+row.name+' 的年份',j=>choose(undefined,j),'end-at')
+ const net=counts(row)
+ if(net)el(detail,'div','end-net',ticks[0]+'–'+ticks[last]+' · '+net)
  const line=btn(detail,'end-strip','',e=>{if(e.detail)choose(undefined,index(e));else picker.focus()},'end-point')
  named(line,row.name+' 年度走势，左右键逐年查看，'+ticks[current]+' 年 '+caption.textContent)
- line.style.setProperty('--tone',pigment(row.i))
+ line.style.setProperty('--tone',plotTone(row.i))
  line.addEventListener('keydown',navigate)
  const plot=el(line,'span','end-plot')
  // Retain the whole requested time axis. A gap covers the same
@@ -239,6 +268,13 @@ header[data-fit="brief"]:has(.end-tools) .mode[data-key^="original"][data-short]
 .end-fields,.end-row{width:100%;display:grid;grid-template-columns:var(--cols);align-items:center;gap:8px;text-align:right;padding:6px 8px;font-size:13px;overflow-wrap:anywhere}
 .end-fields{font-weight:400;color:var(--muted);font-size:12px;border-bottom:1px solid var(--rule)}
 .end-fields>span:first-child,.end-name{text-align:left}
+.end-fields:has(.end-sort){padding-block:2px}
+.end-sort{min-height:28px;text-align:right;padding:0;color:inherit;font:inherit;border:0;background:none;border-radius:3px}
+.end-label{white-space:nowrap}
+.end-sort>.end-label::before{content:attr(data-arrow);font-size:11px;margin-right:2px}
+.end-sort:hover,.end-sort:focus-visible{color:var(--sherlock-text);background:var(--wash)}
+.end-sort[aria-pressed=true]{color:var(--action);font-weight:600;background:none}
+.end-sort[aria-pressed=true]:hover{background:var(--wash)}
 .end-unit{font:inherit;white-space:nowrap}
 .end-unit::before{content:" · "}
 @container reading (max-width:268px){
@@ -295,6 +331,7 @@ header[data-fit="brief"]:has(.end-tools) .mode[data-key^="original"][data-short]
 .end-title .link+select{margin-inline-start:0}
 .end-title{justify-content:flex-start;margin-bottom:4px}
 .end-title strong{overflow-wrap:anywhere}
+.end-net{font-size:12px;color:var(--muted);margin-bottom:6px}
 .end-title select{margin-inline-start:auto;font-size:12px}
 button.end-strip{display:block;width:100%;height:clamp(40px,12cqi,82px);padding:0;position:relative;cursor:crosshair;border-radius:0}
 button.end-strip:enabled:hover{background:transparent}

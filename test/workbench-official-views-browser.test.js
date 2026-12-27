@@ -6007,6 +6007,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('sorts published population endpoints independently from the inspected country and restores both choices',async()=>{
+    const raw='做个研究工作台，用世界银行数据对比中国、美国、日本、印度 2019–2024 年人口总数。按末年排名，再看比 2019 年增长多少人。固定历史区间。'
+    const {views}=planningBindings(raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={...views[0],title:'总人口'}
+    const reading=panelComposition(panel,raw,[panel])
+    expect(reading?.rows).toEqual(['endpoints: last'])
+    const result=await preparePublicDataPanel({...panel,reading},client,AbortSignal.timeout(45000))
+    expect(result.fixedHistory).toBeTruthy()
+    const {data}=result
+    expect(data.sources[0].url).toContain('SP.POP.TOTL')
+    expect(data.labels).toHaveLength(6)
+    expect(data.series).toHaveLength(4)
+    const people=(name,j)=>data.detailRows.at(j)[data.detailColumns.indexOf(name+'（人）')]
+    const names=data.series.map(s=>s.name)
+    const ranked=fn=>[...names].sort((a,b)=>fn(b)-fn(a))
+    await verify(result,async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="end-'+id+'"]')
+      const order=()=>host.locator('.end-name').allTextContents()
+      const active=()=>host.locator('.end-row[aria-pressed=true] .end-name').textContent()
+      expect(await order()).toEqual(ranked(n=>people(n,-1)))
+      await key('sort-base').press('Enter')
+      expect(await order()).toEqual(ranked(n=>people(n,0)))
+      expect(await active()).toBe((await order())[0])
+      await host.locator('.end-row').nth(1).click()
+      const pinned=await active()
+      await key('sort-change').click()
+      await key('from').selectOption({index:1})
+      const net=n=>people(n,-1)-people(n,1)
+      expect(await order()).toEqual(ranked(net))
+      expect(await active()).toBe(pinned)
+      expect(await host.locator('.end-net').innerText()).toContain(Math.abs(net(pinned)).toLocaleString('zh-CN')+' 人')
+      await key('sort-change').press('Space')
+      const state=await host.evaluate(node=>JSON.parse(node.dataset.workbenchChartView))
+      await key('sort-level').click()
+      await host.evaluate((node,detail)=>node.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+      expect(await order()).toEqual(ranked(net).reverse())
+      expect(await active()).toBe(pinned)
+      expect(await key('from').locator('option:checked').textContent()).toBe(data.labels[1])
+      for(const w of [width,265,319,460,461,530]){
+        await page.setViewportSize({width:w,height:570})
+        await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+        expect(await host.locator('.end-num,.end-sort,.end-grid,.end-result').evaluateAll(nodes=>
+          nodes.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)),String(w)).toEqual([])
+      }
+    })
+  },70000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_RATES)('orders reported annual rates by the requested point decrease and selected years',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_RATES,'utf8'))
     const {data}=readTemplateModel(board.cards[0].output)

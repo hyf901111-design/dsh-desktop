@@ -102,6 +102,31 @@ it.runIf(annual)('offers one fixed change view only when it covers the countries
  }
 })
 
+it.runIf(annual)('keeps the end level separate from a signed change, another reference year and an extra view',()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ const start='做个研究工作台，用世界银行数据对比中国、美国、日本、印度 2019–2024 年人口总数。'
+ const order='按末年排名，再看比 2019 年增长多少人。'
+ for(const clause of [order,'按期末值降序排序，比较首尾增减人数。','按最后一年人口总数从高到低排名，再看相比期初减少多少人。']){
+  const text=start+clause
+  const ctx=offer(text)
+  expect(ctx?.tools.map(t=>t.name),clause).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const plan=JSON.parse(ctx.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...plan,requestId:submitted.requestId},text,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:text})
+  expect(panels).toHaveLength(1)
+  expect(panels[0].publicData.intervalMinutes).toBe(0)
+  expect(JSON.parse(panels[0].publicData.requests[0].parameters_json)).toEqual({
+   country:'CHN;USA;JPN;IND',start:2019,end:2024,indicator:'SP.POP.TOTL'})
+  expect(panelComposition(panels[0],text,panels)?.rows).toEqual(['endpoints: last'])
+ }
+ for(const clause of [order.replace('2019','2022'),order.replace('2019','2024'),order.replace('增长多少人','增长率'),
+   order.replace('按末年','不要按末年'),order.replace('排名','升序排名'),order+'平均每年增加多少人？',
+   order+'按减少人数再排名。',order+'按月自动刷新。',order+'再分成两个组件。',order+'加上世界平均值。',order+'补一张两两差距表。']){
+  expect(offer(start+clause),clause).toBeUndefined()
+ }
+})
+
 const prices=process.env.EWORK_VERIFY_INFLATION_HISTORY
 it.runIf(prices)('keeps complete observed CPI series with the widest spread, annual order and source table in a single submission',()=>{
  const {request,schemas,observed,reader,submitted}=readReceipt(prices)

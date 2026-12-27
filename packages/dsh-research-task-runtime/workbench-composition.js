@@ -159,6 +159,8 @@ export function annualRangeRanking(panel,text){
    !/同比|增幅|相对差|增长率最高|最高年份|最低年份|两两|倍数|最大差距|差距最大|差距变化|历年最高|历年最低|各自|各国的?最[高低]|峰值|谷值|哪一年|哪年|百分之|平均|超过|换位|首先|只看|别列|不用比|不要|不看|分开|散点|折线|热力|色阶|曲线/u.test(q)
 }
 
+export const endLevelOrder=/(?:按|依|根据)(?:期末|末年|最后一年|结束年)的?(?:值|总人口|人口总数|人数|水平)?(?:降序|从高到低|由高到低)?(?:排名|排序|排行)/u
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
 export function annualEndpoints(panel,text){
@@ -168,6 +170,22 @@ export function annualEndpoints(panel,text){
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
  const raw=text.normalize('NFKC').replace(/\s+/gu,'')
+ // Ranking a population level and reading a change is different
+ // from ranking changes. Do not convert a growth rate, a different
+ // reference year, or a second ranking into this two-date view.
+ if(params.indicator==='SP.POP.TOTL'&&/(?:按|依|根据)(?:期末|末年|最后一年|结束年)/u.test(raw)){
+  const match=endLevelOrder.exec(raw)
+  const request=raw.replace(/(?:不用|不要)自动(?:更新|刷新)/gu,'')
+  if(!match||/不要|不按|不需要排|不看|别按|无需排|增长率|变化率|增减率|百分|%|年均|复合|平均|每一?年|逐年(?:增长|排名|排序)|同比|环比|增幅|速度|增速|相对|对数|预测|插值|倍数|翻倍|两两|差距|名次|最高|最低|波动|第[一二三四五六七八九十\d]|升序|从低到高|由低到高|倒数/u.test(request))return
+  const rest=raw.replace(match[0],'')
+  if(/排序|排名|排行|降序|增量最多|第几|谁最多|谁最少|前[一二三四五六七八九十\d]/u.test(rest))return
+  const years=raw.match(/(?:19|20)\d{2}/gu)??[]
+  if(years.some(y=>Number(y)!==params.start&&Number(y)!==params.end))return
+  const base=/(?:相比于?|比|相较于?|对比)(期初|首年|起始年|(?:19|20)\d{2}年?)(?:的?总人口)?(?:增长|增加|减少|净增|净减|变动|多|少)(?:了)?(?:多少人|人数|几人)/u.exec(rest)
+  if(base&&(!/^\d/u.test(base[1])||parseInt(base[1],10)===params.start))return 'endpoints: last'
+  if(/(?:首末|首尾|起止|两端|期末(?:减去?|比)期初)(?:的)?(?:净增减|增减|变化|净增)(?:了)?(?:人数|量|多少人)/u.test(rest))return 'endpoints: last'
+  return
+ }
  // For rates, an explicit signed difference in points belongs to
  // the selected dates. A cumulative return or growth rate does not.
  const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少|几个)?(?:百分|千分)点/u.test(raw)
@@ -236,7 +254,7 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='down'))row.push(fields.length?'endpoints: down':'endpoints')
+   if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
    else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
    else if(kind==='threshold'){
     if(fields.length!==2||!['lt','lte','gt','gte'].includes(fields[0])||

@@ -1120,13 +1120,30 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
  }
  let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
- // Follow the leading change until the reader explicitly inspects a row.
- // The inspected year does not change the end used for ranking.
+ // The detail cursor never determines either ranked year. Follow
+ // the first reported row until the reader explicitly pins a series.
  let followEndpoint=primary==='endpoints'
+ const defaultEnd=defaults[0]==='endpoints: last'?'level':'change'
+ const defaultAsc=defaults[0]==='endpoints: down'
+ let endField=defaultEnd,endAsc=defaultAsc
+ function orderedEnds(d){
+  const people=stats(d,d.ticks.length-1).people
+  return people.sort((a,b)=>{
+   const x=a[endField],y=b[endField]
+   if(!finite(x)||!finite(y))return Number(finite(y))-Number(finite(x))
+   return (endAsc?1:-1)*(x-y)
+  })
+ }
  function focusEndpoint(d){
-  const direction=rows[0]==='endpoints: down'?1:-1
-  const ranked=stats(d,d.ticks.length-1).people.filter(r=>finite(r.change)).sort((a,b)=>direction*(a.change-b.change))
-  if(ranked.length){person=ranked[0].i;peer=person?0:1}
+  const lead=orderedEnds(d)[0]
+  if(lead&&finite(lead[endField])){person=lead.i;peer=person?0:1}
+ }
+ function orderEnds(field){
+  endAsc=field===endField&&!endAsc
+  endField=field
+  if(followEndpoint)focusEndpoint(selected())
+  paint()
+  record()
  }
  let moved=''
  const defaultRecent=defaults.some(r=>r.split(' | ').includes('age: recent'))
@@ -1308,6 +1325,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if((available.includes('pair')||d.ledger)&&d.series[peer])state.p=identity(d.series[peer])
   if(compareFilings&&d.ledger&&d.series.length>2)state.compareFilings=true
   if(follow||followEndpoint||followPush)state.follow=true
+  if(available.includes('endpoints')&&(endField!==defaultEnd||endAsc!==defaultAsc))state.endSort=[endField,endAsc]
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
   if(downloads&&downloadOrder==='level')state.dailyOrder=true
@@ -3199,7 +3217,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        choose(m.ranked[(m.cutoff??1)-1].i)
       },coverage)
      }
-     else if(part==='endpoints')drawChange(slot,observation,recipe==='endpoints: down',(a,b)=>changeWindow(from+a,from+b))
+     else if(part==='endpoints')drawChange(slot,observation,{field:endField,ascending:endAsc,order:orderedEnds(d),sort:orderEnds},
+      (a,b)=>changeWindow(from+a,from+b))
      else if(part==='slope')slope(slot,s)
      else if(part==='pair'&&angle==='angle-spread'&&allYears&&layout===defaults){
       drawSpans(slot,observation,spans(d),(parent,values,label,format)=>differencePlot(parent,s,values,label,false,format),(a,b)=>{
@@ -3309,6 +3328,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(current<0)current=tickDefault(d)
   follow=stream&&state.follow===true
   followEndpoint=primary==='endpoints'&&state.follow===true
+  const sorted=state.endSort
+  const savedOrder=Array.isArray(sorted)&&['base','level','change'].includes(sorted[0])&&typeof sorted[1]==='boolean'
+  endField=savedOrder?sorted[0]:defaultEnd
+  endAsc=savedOrder?sorted[1]:defaultAsc
   pacific=state.pacific!==false
   person=d.series.findIndex(r=>identity(r)===state.s)
   recent=typeof state.recent==='boolean'?state.recent:defaultRecent
@@ -3337,6 +3360,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
   }
   if(follow||person<0)person=d.record?(stats(d,current).ranked[0]?.i??0):0
+  if(followEndpoint)focusEndpoint(d)
   if(layers){
    const group=layers.find(g=>g.id===state.depthBand)
    depthBand=group?.indices.length?group:layers[0]
