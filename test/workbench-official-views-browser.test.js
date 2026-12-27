@@ -3930,6 +3930,54 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_YEARLY_CHART)('fits the unit, annual legend and selected readings without a stranded value',async()=>{
+    const {submitted,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_YEARLY_CHART,'utf8'))
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {panels}=validateWorkbench({...submitted,originalRequest:request})
+    const panel=panels.find(p=>p.type==='chart'&&p.artifact.variant==='groupedBar'&&p.artifact.series.length===3)
+    const data=panel.artifact
+    const original=acceptArtifactOutput(JSON.stringify(data))
+    const output=composeOutput(original,panelComposition(panel,request,panels))
+    await verify({data,output},async(f,_,w,page)=>{
+      await f.locator('[data-reading-composition] [data-key="original"]').click()
+      const plot=f.locator('svg.template-chart')
+      await plot.waitFor({state:'visible'})
+      const buttons=f.locator('.legend button[data-chart-series]')
+      const labels=f.locator('.chart-readout .chart-name')
+      const layout=()=>plot.evaluate(svg=>{
+        const bounds=e=>e.getBoundingClientRect()
+        const legend=Array.from(document.querySelectorAll('.legend button'),bounds)
+        const unit=bounds(document.querySelector('.chart-context'))
+        const rows=Array.from(document.querySelectorAll('.chart-readout-series'),bounds)
+        const ticks=Array.from(svg.querySelectorAll('text')).filter(e=>getComputedStyle(e).visibility==='visible')
+        const overlaps=(a,b)=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1&&Math.min(a.right,b.right)>Math.max(a.left,b.left)+1
+        return {
+          // Row/column readouts should not leave a single item under a pair.
+          rows:new Set(rows.map(t=>Math.round(t.y))).size,
+          lines:new Set(legend.map(t=>Math.round(t.y))).size,
+          collides:legend.some(t=>overlaps(unit,t))||ticks.some((t,i)=>ticks.slice(i+1).some(u=>overlaps(bounds(t),bounds(u)))),
+          scale:Math.abs(bounds(svg).width-svg.viewBox.baseVal.width)
+        }
+      })
+      for(const width of w>500?[368,416,522,740]:[222,248,289,334]){
+        await page.setViewportSize({width,height:450})
+        await expect.poll(()=>plot.evaluate(()=>innerWidth)).toBe(width)
+        await expect.poll(async()=>{
+          const {rows,lines,collides,scale}=await layout()
+          return !collides&&scale<2&&(width<305||lines===1)&&[1,3].includes(rows)
+        }).toBe(true)
+        const before=await labels.allTextContents()
+        expect(before).toHaveLength(3)
+        await buttons.nth(1).click()
+        await expect.poll(()=>labels.count()).toBe(2)
+        expect((await layout()).collides).toBe(false)
+        await buttons.nth(1).click()
+        await expect.poll(()=>labels.allTextContents()).toEqual(before)
+      }
+    })
+  })
+
   it.runIf(process.env.EWORK_VERIFY_INCOME_RECEIPT)('ties both margin definitions, fixed peers and yearly gaps to real annual filings',async()=>{
     const {events,request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_INCOME_RECEIPT,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')

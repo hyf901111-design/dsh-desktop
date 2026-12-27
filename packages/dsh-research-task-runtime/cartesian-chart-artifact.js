@@ -15,12 +15,16 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const stacked = ['stackedArea','stackedBar','percentBar'].includes(kind);
   const percent = kind === 'percentBar';
   const minimumHeight = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50) : 160;
-  // Horizontal marks use one row per label. Avoid shrinking the entire
-  // plot, ticks and labels together inside a narrow column.
-  const w = Math.max(horizontal ? 208 : 280, width), h = Math.max(minimumHeight, Math.min(240, availableHeight));
   const glyphWidth=c=>/[MW@%]/u.test(c)?11:/[\x00-\x7f]/u.test(c)?6.8:11;
   const textWidth=text=>Array.from(text).reduce((width,c)=>width+glyphWidth(c),0);
   const right=16,top=16,bottom=30;
+  // Keep type at its measured size on narrow series. A long pair of
+  // endpoint captions still needs room for both labels, the right inset
+  // and the value axis (at most 38% of the plot width).
+  const tickCaption=label=>label.length>10?label.slice(0,9)+'…':label;
+  const endpoints=textWidth(tickCaption(spec.labels[0]))+(n>1?10+textWidth(tickCaption(spec.labels[n-1])):0);
+  const minWidth=horizontal?208:Math.min(280,Math.max(184,Math.ceil((endpoints+right)/.62)));
+  const w=Math.max(minWidth,width), h=Math.max(minimumHeight,Math.min(240,availableHeight));
   const totals = percent ? spec.labels.map((_, i) => spec.series.reduce((sum,s,si) => sum + (visible[si]?s.values[i]:0), 0)) : [];
   const values = spec.series.map(s => s.values.map((v,i) => percent ? (totals[i] ? v / totals[i] * 100 : 0) : v));
   const positive = Array(n).fill(0), negative = Array(n).fill(0);
@@ -111,13 +115,13 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
     };
     return edge(chars).join('')+'…'+edge(chars.reverse()).reverse().join('');
   };
-  const lastLabel=spec.labels[n-1],lastShort=lastLabel.length>10?lastLabel.slice(0,9)+'…':lastLabel;
+  const lastShort=tickCaption(spec.labels[n-1]);
   const categoryLabelX=(i,width)=>Math.max(left+width/2,Math.min(w-right-width/2,cat(i)));
   const lastWidth=textWidth(lastShort);
   const lastStart=categoryLabelX(n-1,lastWidth)-lastWidth/2;
   let previousEnd=-Infinity;
   for (const i of indices) {
-    const label=spec.labels[i], short=horizontal?fitCategory(label):label.length>10?label.slice(0,9)+'…':label;
+    const label=spec.labels[i], short=horizontal?fitCategory(label):tickCaption(label);
     const size=textWidth(short),x=categoryLabelX(i,size);
     const start=x-size/2,end=start+size;
     const hidden=!horizontal&&i>0&&i<n-1&&(start<previousEnd+10||end>lastStart-10);

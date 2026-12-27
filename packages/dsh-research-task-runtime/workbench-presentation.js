@@ -503,6 +503,23 @@ body[data-chart-template]:not([data-reading-mounted]) .chart-context:has(.compar
   --sherlock-chart-1:var(--line-1);--sherlock-chart-2:var(--line-2);--sherlock-chart-3:var(--line-3);
   --sherlock-chart-4:var(--line-4);--sherlock-chart-5:var(--line-5)
 }
+/* Once a chart's modes live in the shared toolbar, the unit needs only
+   its own width. Let the legend consume the remaining space first. */
+body[data-reading-mounted] figure:has(>.chart-context:not(:empty)+.legend>button[data-chart-series]):not(:has(>.chart-dates,.chart-exceptions)){
+ grid-template-columns:fit-content(34%) minmax(0,1fr)!important;column-gap:10px!important
+}
+body[data-reading-mounted] figure:not(:has(>.chart-dates,.chart-exceptions))>.chart-context:not(:empty)+.legend:has(>button[data-chart-series]){
+ grid-column:2!important;justify-content:flex-end!important;gap:1px 9px!important
+}
+@media(max-width:359px){
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend:has(>button[data-chart-series]){
+  column-gap:6px!important
+ }
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend button[data-chart-series]{
+  gap:4px!important;padding-inline:2px!important;min-height:24px!important;height:auto!important
+ }
+ body[data-reading-mounted] figure:not(:has(>.chart-dates))>.legend button[data-chart-series] i{width:9px!important}
+}
 /* A daily chart inside a multi-view component has one date selector
    in the common toolbar. Keep each visible series and its unit together
    as the legend changes, without a divider on the next line's left edge. */
@@ -615,6 +632,27 @@ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-categor
  body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
   flex-basis:78px
  }
+}
+/* A selected category belongs to the whole set. In a very narrow
+   plot align each name with its value rather than wrapping a single
+   value onto a second row with a stray vertical rule. */
+@media(282px < width <= 335px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-category+.chart-readout-series{
+  border-left:0
+ }
+}
+@media(max-width:282px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series):has(.chart-amount){
+  display:grid;grid-template-columns:fit-content(28%) minmax(0,1fr);gap:0 9px;align-items:baseline
+ }
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-category{
+  max-width:none;padding:0;align-self:baseline
+ }
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
+  grid-column:2;flex-direction:row;align-items:baseline;justify-content:space-between;text-align:start;
+  padding:1px 0 1px 8px;border-left:1px solid var(--sherlock-border)
+ }
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content .chart-amount{margin-inline-start:auto}
 }
 /* Let a dated, standalone chart put modes and the actual observation
    selector on one baseline. Composed charts own their own date control. */
