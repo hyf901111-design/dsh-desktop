@@ -1510,12 +1510,34 @@ body:has(#panel:not([hidden])) #speech-balloon {
   display:flex; align-items:center; gap:2px; transition:opacity .19s;
 }
 #cinema-bar { top:11px; right:13px; padding:3px; }
+#cinema #cinema-bar > :not([hidden]) {
+  display:inline-flex; align-items:center; justify-content:center;
+  padding:0 9px; height:30px; gap:5px; border-radius:8px;
+  font:500 13px/1 var(--ui-font); white-space:nowrap;
+}
+#cinema #cinema-bar > [aria-current] {
+  color:var(--chair-mine); background:color-mix(in srgb,var(--chair-mine) 12%,transparent);
+  font-weight:600;
+}
+#cinema-bar svg { height:16px; width:16px; }
+#cinema #cinema-bar #chairs svg:last-child {
+  width:13px; height:13px; opacity:.82; transition:transform .15s;
+}
+#cinema #cinema-bar #chairs[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+#cinema:not([data-eye]) #cinema-bar #watch { padding-right:4px; }
+#cinema:not([data-eye]) #cinema-bar #chairs { padding:0 4px; margin-left:-3px; }
+#cinema #cinema-bar #chairs[aria-current] { padding-right:6px; }
+#cinema #cinema-bar button:disabled { opacity:.56; }
+#cinema #cinema-bar button:focus-visible { outline-offset:-1px; }
+#cinema-bar button { transition:background-color .16s; }
 body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--pad); }
 #cinema[data-eye] :is(#cinema-bar,#transport) {
   --compose-hover: #ffffff1f;
   background:#171720be; border:1px solid #ffffff2b; color:#f7f7fa;
 }
-#cinema[data-quiet] :is(#cinema-bar,#transport):not(:hover,:focus-within) { opacity:0; }
+#cinema[data-eye] #cinema-bar { --chair-mine:#93e6cb; }
+#cinema[data-quiet] #transport:not(:hover,:focus-within) { opacity:0; }
+#cinema[data-quiet] #cinema-bar:not(:hover,:focus-within) { opacity:.76; }
 #cinema-hint,#cinema-status {
   padding:6px 11px; border-radius:9px; background:var(--reply-bg); font-size:12px;
 }
@@ -1578,10 +1600,13 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 [data-reading-desk] :is(#dock,#quick-reply,#owner-mark,#quick-notice) {display:none!important}
 @media(max-width:565px) {
   #cinema-bar { right:8px; }
-  #cinema-bar button { padding:0 6px; font-size:12px; }
-  #cinema-bar button:not(#watch) span { display:none; }
-  #cinema-bar button:not(#watch) { width:32px; }
+  #cinema #cinema-bar > :not([hidden]) { padding:0 6px; gap:4px; font-size:12px; }
   #film-volume { display:none; }
+}
+@media(max-width:350px) {
+  #cinema-bar { right:5px; }
+  #cinema #cinema-bar > :not([hidden]) { padding:0 5px; gap:3px; }
+  #cinema-bar svg { height:14px; width:14px; }
 }
 @media(prefers-reduced-motion:reduce) {
   #cinema-bar,#transport { transition:none; }

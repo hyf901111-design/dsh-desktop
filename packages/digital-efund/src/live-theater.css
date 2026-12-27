@@ -13,13 +13,27 @@
 }
 #on-air:not([hidden]) {
   display:flex; top:11px; left:13px; gap:6px; align-items:center;
-  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 155px);
+  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 310px);
 }
 #on-air::before {
   content:''; flex:none; width:7px; height:7px; border-radius:50%;
   background:var(--chair-mine); margin-right:2px;
 }
 #on-air-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:5px; }
+#on-air-name:focus-visible { outline:2px solid #6e9ada; outline-offset:2px; border-radius:4px; }
+#cinema:not([data-live=host],[data-live=ready],[data-live=audience]) #on-air::before {
+  background:var(--glass-muted);
+}
+#cinema:is([data-live=blocked],[data-live=offline]) #on-air::before { background:#de954b; }
+#on-air-help {
+  visibility:hidden; position:absolute; top:calc(100% + 6px); left:0;
+  width:min(250px, calc(100vw - 28px)); padding:9px 12px; line-height:1.6;
+  font-size:12px; background:var(--reply-bg); border:1px solid var(--glass-border);
+  box-shadow:0 4px 14px #1112; border-radius:10px; pointer-events:none;
+}
+#theater-live:not(:has(#lectern-offer:not([hidden]))) #on-air-name:is(:hover,:focus-visible) + #on-air-help {
+  visibility:visible;
+}
 #cinema #on-air button { padding:0 8px; background:var(--compose-hover); font-size:12px; }
 #cinema #on-air button:hover { color:var(--chair-mine); }
 #cinema #live-volume { width:30px; padding:0; }
@@ -38,7 +52,18 @@
 #cinema #request-lectern { position:fixed; margin:auto; padding:18px; width:min(310px,90%); }
 #request-lectern::backdrop { background:#070b123d; }
 #request-lectern p { color:var(--glass-muted); margin:6px 0 18px; }
-#cinema[data-reading] #on-air { max-width:50%; }
-@media (max-width:390px) {
-  #theater-live #on-air { gap:3px; margin:0; padding-left:7px; }
+#cinema[data-reading] #on-air { max-width:calc(100% - 26px); }
+/* The office's floor switcher also occupies the top left in a full house. */
+body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
+  left:13px; top:56px;
+}
+body:has(#cinema:not([hidden]) #lectern-offer:not([hidden])) #scene-floors,
+body:has(#cinema:not([hidden]) #on-air-name:is(:hover,:focus-visible)) #scene-floors { visibility:hidden; }
+@media (max-width:560px) {
+  #theater-live #on-air { top:55px; left:8px; max-width:calc(100% - 16px); gap:4px; padding-left:9px; font-size:12px; }
+  #cinema[data-reading] #on-air { top:11px; }
+  #cinema:not([data-reading]) #lectern-offer { top:100px; left:8px; }
+  #cinema:has(#seat-map:not([hidden])) #on-air { visibility:hidden; }
+  #cinema:not([data-reading]) #cinema-status { top:100px; }
+  body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors { top:100px; left:8px; }
 }

@@ -308,7 +308,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     }
     await expectStandby()
     await shots('watch')
-    await scene.getByRole('button', {name:'选择放映内容'}).click()
+    await scene.getByRole('button', {name:'上台放映'}).click()
     const upload = tab.waitForEvent('filechooser')
     await scene.locator('#add-film').click()
     const chooser = await upload
@@ -458,7 +458,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await shots('overview-frame')
     expect(coverage).toBeGreaterThan(0.995)
     await tab.setViewportSize({ width: 1320, height: 922 })
-    await scene.getByRole('button', {name:'选择放映内容'}).click()
+    await scene.getByRole('button', {name:'回讲台'}).click()
     await scene.locator('#view[data-presenter]').waitFor()
     if (!(await scene.locator('#film-list').isVisible())) await scene.locator('#present-media').click()
     await scene.locator('#clear-films').click()

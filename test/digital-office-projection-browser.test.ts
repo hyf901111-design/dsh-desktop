@@ -173,7 +173,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await tab.mouse.up()
     expect(await reads()).toEqual([])
     await scene.locator('#venue-strip img[data-selected]').click()
-    await media.waitFor()
+    await scene.getByRole('button', { name: '上台放映', exact: true }).waitFor()
     // The idle screen must accept files before any camera movement, picker
     // or reading mode has caused the renderer to send a second set of bounds.
     await tab.locator('[data-digital-office="scene"][title$="方达剧院"]').waitFor()

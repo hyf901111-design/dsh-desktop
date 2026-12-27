@@ -1,8 +1,6 @@
 /* The cabinet, glass lip and mics are drawn in the scene. These luminous
    controls occupy the projected face of the glass, never the viewport. */
-#cinema:is([data-approaching],[data-presenting]) #cinema-bar,
 #cinema[data-reading] #lectern-panel { display: none; }
-#cinema-bar button { width:31px; padding:0; }
 #lectern-panel {
   --compose-hover: #ffffff1a;
   --compose-fg: #f1f4f5;
@@ -84,7 +82,6 @@
 #cinema #prompt-key { margin-right:auto; }
 #cinema #lectern-panel:not([data-compact]) #monitor-key { display:none; }
 #cinema #lectern-panel:not([data-compact]) #present-media { order:-1; }
-#cinema #lectern-panel:not([data-compact]) #present-media::after { content:"片源"; }
 #cinema #lectern-panel #monitor-preview {
   width: 100%;
   height: 100%;

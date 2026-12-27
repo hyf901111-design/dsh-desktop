@@ -42,6 +42,60 @@ function advance(life: OfficeLife, done: () => boolean) {
   for (let i = 0; i < 1550 && !done(); i++) life.advance(0.1)
   expect(done()).toBe(true)
 }
+it('keeps the same speaker walking through a roster change and eases the hidden part of their journey', () => {
+  const initial = new OfficeLife([32, 15], theaterPlan)
+  initial.enterTheater(0, 'speaker')
+  expect(initial.takeStage()).toBe(true)
+  const trip = initial.viewer!.journey!
+  const before = initial.viewer!.pose
+  for (let i = 0; i < 30; i++) initial.advance(1 / 30)
+  const pose = initial.viewer!.pose
+  expect(Math.hypot(pose.x - before.x, pose.z - before.z)).toBeGreaterThan(0.1)
+  const joined = new OfficeLife([15, 20, 32], theaterPlan)
+  joined.enterTheater(2, 'speaker')
+  expect(joined.continueView(initial)).toBe(true)
+  expect(joined.viewer!.pose).toEqual(pose)
+  expect(initial.viewer!.journey).toBeUndefined()
+  const elapsed = trip.time
+  initial.advance(0.1)
+  expect(trip.time).toBe(elapsed)
+  for (let i = 0; i < 32; i++) {
+    const last = trip.time
+    trip.rideToStage(0.64)
+    expect(trip.time).toBe(last)
+    joined.advance(0.02)
+    expect(trip.time).toBeGreaterThan(last)
+    if (i === 0 || i === 31) expect(trip.time - last).toBeLessThan(0.035)
+  }
+  expect(trip.time).toBeCloseTo(trip.duration)
+  joined.advance(0.03)
+  expect(joined.viewer!.place).toBe(presenter)
+  const other = new OfficeLife([5, 6], theaterPlan)
+  other.enterTheater(1, 'different')
+  expect(other.continueView(joined)).toBe(false)
+  expect(other.viewer!.place).toBe(landing)
+  const back = new OfficeLife([32], theaterPlan)
+  back.enterTheater(0, 'speaker')
+  expect(back.continueView(joined)).toBe(true)
+  expect(back.viewer!.place).toBe(presenter)
+  expect(back.viewer!.journey).toBeUndefined()
+})
+it('walks a new host to the lectern for current spectators but starts late arrivals at the live position', () => {
+  const life = new OfficeLife(seeds, theaterPlan)
+  life.enterTheater(1)
+  const speaker = life.workers[0]!
+  life.observeStage(0, true)
+  expect(speaker.place).not.toBe(presenter)
+  expect(speaker.journey?.to).toBe(presenter)
+  life.advance(0.1)
+  life.observeStage(0)
+  expect(speaker.journey?.time).toBeCloseTo(0.1)
+  advance(life, () => !speaker.journey)
+  expect(speaker.place).toBe(presenter)
+  life.observeStage(2)
+  expect(life.workers[2]!.place).toBe(presenter)
+  expect(life.viewer!.place).toBe(landing)
+})
 it('assigns the requested owner, routes them to vacant seats and keeps everyone else seated', () => {
   const life = new OfficeLife(seeds, theaterPlan)
   expect(life.takeSeat(centralSeat)).toBe(false)
