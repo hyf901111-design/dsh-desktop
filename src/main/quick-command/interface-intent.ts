@@ -3,7 +3,7 @@ import { beforeReadback, listNoun, sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
-import { batchCandidate, categoryKeyword } from './interface-batch'
+import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
 import { taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
@@ -13,13 +13,13 @@ import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
 import { routedChoice } from './interface-activation'
 import { listAction,opensListForCount } from './interface-list-action'
-import { extractQuery, spokenQuery } from './interface-query'
+import { explicitListQuery, extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
 import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
-import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, viewDirective } from './interface-speech'
+import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
@@ -58,7 +58,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
     if(mode==='integrations'&&(categorySwitch(raw)||toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
-    if (politeBoxReading(raw)) return true
+    if (politeBoxReading(raw)||explicitListQuery(raw)) return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
@@ -225,9 +225,13 @@ export function checkListReset(raw:string) {
   for (const match of body.matchAll(erase)) {
     const before=body.slice(0,match.index)
     const after=body.slice(match.index+match[0].length)
+    // In a tab switch followed by a new lookup, 插件 is the tab.
+    // The batch parser still has to verify the switch and both terms.
+    const tabLookup=/插件$/u.test(before)&&/^,?(?:再)?搜(?!索?(?:历史|记录|结果))/u.test(after)&&
+      (/(?:切换?|换|转)(?:回|到)插件$/u.test(before)||sameLabel(before.slice(-4),'切回插件'))
     if (afterErase.test(after) || mixedHistory ||
         /(?:永久|彻底)$/u.test(before) && /筛选|搜索|任务|插件|文件|记录|结果/u.test(after) ||
-        beforeErase.test(before) && !/^(?:当前|全部|所有)?(?:筛选|过滤|条件|搜索|检索|类型|状态|关键[词字]|排序|来源)/u.test(after))
+        beforeErase.test(before) && !tabLookup && !/^(?:当前|全部|所有)?(?:筛选|过滤|条件|搜索|检索|类型|状态|关键[词字]|排序|来源)/u.test(after))
       throw Error('未删除记录或结果，列表保持原样。如需清空输入，请说「清空搜索框」')
   }
 }
@@ -429,6 +433,13 @@ export function rejectedSelection(text:string){
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   checkListReset(text)
   if(rejectedSelection(text)||interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const lookup=explicitListQuery(text)
+  if(lookup && (view.surface==='scheduled'||view.surface==='integrations')){
+    const term=extractQuery(spokenQuery(lookup))
+    if(!view.fields.search||!term||!plainListTerm(term)||/点开|清空|删除|重新|改[成为]|查找|检索|取消|打开|密码|算了|暂停一下/u.test(term))
+      throw Error('未确认完整的搜索词，已保留当前列表')
+    return {steps:[{field:'search',value:term}],facts:['filters','count']}
+  }
   // A generic list envelope can hide the only field of a literal reset.
   const resetTarget = searchResetTarget(text)
   if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')

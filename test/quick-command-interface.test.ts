@@ -1117,6 +1117,7 @@ it('never substitutes a filter reset for clearing search history or the records 
       '把任务状态筛选清空，然后把搜到的任务都清掉','帮我把筛选出的那些任务清除',
       '把已完成任务全部去掉并清空筛选','清掉任务列表里刚才筛出来的全部任务',
       '把搜索框中的记录清掉','清除筛选再去掉搜索记录','清空搜索框以及查询记录',
+      '把所有插件清空，再搜年度报告','把筛选出的插件清空，搜搜日历','切回插件清空搜索历史',
     ]){
       expect(()=>interfacePlan(text,before),text).toThrow(/未删除|没有删除/)
       for(const peer of [text,'清空搜索框','清空所有筛选']){
@@ -1845,6 +1846,45 @@ it('removes a spoken list location only after a lookup verb and checks both filt
     expect((await get({})).selected).toMatchObject({status:'paused'})
     expect(await input.inputValue()).toBe('列表里的校对')
     expect(await state()).toMatchObject({focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('keeps the literal term across spoken count endings and a repeated list lookup',async()=>{
+  const {page,run,get,state,navigate}=await fixture('scheduled')
+  try{
+    const focus=await state()
+    for(const surface of ['scheduled','integrations'] as const){
+      if(surface==='integrations')await navigate(surface)
+      const input=page.locator(surface==='scheduled'?'.st-search input':'.ig-search input')
+      const before=(await get({})).selected
+      for(const [first,second,term] of [
+        ['搜一下核验这俩字就行啦。','搜一下核验这两个字就行啦','核验'],
+        ['搜索成就这两个字就好呀','搜索成就这俩字就好呀','成就'],
+        ['搜一下东南区，这三个字就行了','搜一下东南区这三个字就行了','东南区'],
+        ['再帮我查一下，列表里面搜清点。','再帮我查一下列表里面搜清点','清点'],
+        ['帮我查一下，在这个列表里搜一下年报。','帮我查一下在这个列表里搜一下年报','年报'],
+        ['列表里帮我检索一下展厅两个字。','列表里帮我检索一下展厅这俩字','展厅'],
+        ['搜一下“年度这俩字就行啦”','搜一下“年度这俩字就行啦”','年度这俩字就行啦'],
+        ['搜索“列表里面搜报表”','搜索“列表里面搜报表”','列表里面搜报表'],
+      ] as const){
+        await run(first,second)
+        expect(await input.inputValue(),first).toBe(term)
+        expect((await get({})).selected,first).toEqual(before)
+      }
+      for(const text of [
+        '搜一下北区这三个字就行啦','搜一下北区这俩字就行啦然后点开','查一下东区，列表里面搜北区',
+        '查一下列表里面搜北区再点开','别帮我查一下列表里搜北区','列表里帮我检索一下展厅这三个字',
+        '搜一下北区这俩字就行啦算了','搜一下北区这俩字就行啦？',
+      ]){
+        await run(text,text).catch(()=>{})
+        expect(await input.inputValue(),text).toBe('列表里面搜报表')
+      }
+      for(const one of ['搜一下展厅这俩字就好啦','再帮我查一下列表里面搜展厅']){
+        await run(one,one.replace('展厅','展会')).catch(()=>{})
+        expect(await input.inputValue(),one).toBe('列表里面搜报表')
+      }
+    }
+    expect(await state()).toMatchObject({text:focus.text,violations:[]})
   }finally{await page.close()}
 })
 

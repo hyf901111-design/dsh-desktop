@@ -6,7 +6,7 @@ import { explicitSearch, searchTail, spokenSearchEnd } from './interface-clauses
 function countedQuery(text:string) {
   // Treat an explicitly dictated number of characters as a checksum.
   // Match the UI prefix phonetically but extract the literal verbatim.
-  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)(?:[，,]就这|这)?(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
+  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)(?:[，,](?:就?这)?|这)?(?:([一二三四五六七八九两1-9])个?|([俩]))字$/u.exec(text)
   if(!match)return
   const count=match[2]?(Number(match[2])||'〇一二三四五六七八九'.indexOf(match[2].replace('两','二'))):2
   // With no comma, 就 may belong to the keyword itself (e.g. 成就).
@@ -37,7 +37,10 @@ export function extractQuery(text:string){
   }
   // Discard a discourse particle only after an explicit literal delimiter.
   text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
-  if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)
+  // Once a length was spoken, a failed count must never fall through
+  // to an unbounded search that includes the spoken instructions.
+  const count=/((?:[一二三四五六七八九两1-9]个?|俩)字)儿?[，,]?(?:就行了?|就好|即可)?[吧呗哈呀啊啦哦]?[。!！]*$/u
+  if(count.test(text))return countedQuery(text.replace(count,'$1'))
   // 出来 completes the verb. An unscoped fragment must not overwrite
   // the search field. Quoted words and explicit counts remain literal.
   if (/(?:搜(?:索|一搜)?|查找)出来(?:吧|呗|一下|就好|就行)?[。!！]?$/u.test(text) &&
@@ -70,6 +73,17 @@ export function extractQuery(text:string){
     if(Array.from(literal[1]!).length===length)value=literal[1]!
   }
   if(value&&safeInterfaceQuery(value)&&!/[?？,，。!;；]|然后|接着|再把|并且|顺便|同时|点击|打开|关掉|发给|替换|筛选|结果|框里|多少|几个|有几|剩几|名称|什么|哪些|叫啥/u.test(value))return value
+}
+
+// In “查一下，列表里搜…” the first verb only introduces the search.
+// Match the complete lead, never a location inside a quoted/assigned term
+// or after another object. A bare 检索 is not enough to choose this list.
+export function explicitListQuery(raw:string) {
+  if(raw.length>140)return
+  const lead=/^(?:在(?:本页|当前页)[，,]?)?(?:请你?|麻烦你?|帮我|替我|给我|先|再|现在){0,4}(查一下[，,。]?)?在?(?:当前|这个|本)?列表(?:里面?|中|内)(?:帮我|给我|替我)?(检索一下|搜索|搜一搜|搜)(?=.+)/u.exec(raw)
+  if(!lead||!lead[1]&&lead[2]!=='检索一下')return
+  const verb=lead[2]==='检索一下'?'搜一下':lead[2]!
+  return verb+raw.slice(lead[0].length)
 }
 
 // A search can carry its own explicit length and a request to retain
