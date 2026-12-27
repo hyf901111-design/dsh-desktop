@@ -691,10 +691,12 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // for comparison instead of attaching 里 to the column name.
   if (locator!.endsWith('条记录') && !link && /^[里中]/u.test(measure!)) return
   // A colloquial place marker is allowed only inside a single,
-  // explicitly directed row/field assignment. A following 的 can also
-  // complete a literal record name and stays with the ordinary resolver.
+  // explicitly directed row/field assignment. Keep a framed possessive
+  // in the cue so the workbook checks both the lead and the full name.
+  // Plain possessives still use the ordinary literal name resolver.
   const place = locator!.endsWith('边')
-  if (place && (!action || link || pause || frame || /这|那|边$|附近|地区|同事|大家|部门|所有/u.test(record!))) return
+  if (place && (!action || pause || (frame ? link!=='的' : !!link) ||
+      /这|那|边$|附近|地区|同事|大家|部门|所有/u.test(record!))) return
   const extended = place || affirm || spoken || frame || ending || direct || front || entry || determiner ||
     /^(?:喂|嘿)|帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // A generic record qualifier carries no physical orientation. Leave

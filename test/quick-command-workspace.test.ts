@@ -7947,6 +7947,40 @@ it('keeps a trailing preserve-field qualifier out of the destination, even witho
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('binds one framed place and one paused record to exact visible cells, rotated %s',async rotated=>{
+  const rows=[['区域','余量','发货量'],['青山',12,52],['南桥',32,78]]
+  const f=spokenMatrix(rows,rotated)
+  const amount=randomInt(131,348)
+  const frame='我看着表呢，把青山那边的余量改成'+amount
+  await f.say(frame,frame.replace('，',''))
+  expect(await f.say('青山的余量是多少')).toContain(String(amount))
+  const next=randomInt(362,584)
+  const full='啊赶紧把南桥那条的发货量改成'+next+'啊'
+  const split=full.replace('啊赶紧','啊，赶紧').replace('条的','条。的')+'。'
+  const pair=(a:string,b:string)=>rotated?f.say(a,b):f.say(b,a)
+  await pair(full,split)
+  expect(await f.say('南桥的发货量是多少')).toContain(String(next))
+  expect(await f.say('南桥的余量是多少')).toContain('32')
+  expect(await f.say('青山的发货量是多少')).toContain('52')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[split,split],[frame,frame.replace('我看着表呢，','')],[frame,frame.replace('那边','这边')],
+    [full,split.replace(String(next),String(next+1))],[full,split.replace('发货量','余量')],
+    [full,split.replace('南桥','青山')],[full,split.replace('条。的','条的。')],[full,split+'先别动'],
+    [full,split.replace(String(next),String(next).slice(0,1)+'。'+String(next).slice(1))]] as const){
+    const g=spokenMatrix(rows,rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [long,a,b] of [['青山那边',frame,frame],['把青山',frame,frame],
+    ['南桥那条',full,split],['赶紧把南桥',full,split]] as const){
+    const g=spokenMatrix([...rows,[long,24,53]],rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),long).toEqual(before)
+  }
+})
+
 it.each([false,true])('resolves a spoken place cue at exactly one record and measure, rotated %s',async rotated=>{
   const rows=[['城市','销量','到货量'],['滨江',41,8],['朝阳',70,11]]
   const f=spokenMatrix(rows,rotated)

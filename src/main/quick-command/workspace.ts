@@ -200,6 +200,20 @@ function pairedAssignment({text,local,readOnly,opening,following}:WorkRequest) {
       return [plan,plan] as const
     return
   }
+  // One recognizer may stop between the row locator and 的. Keep an
+  // unbroken witness of the entire imperative. Do not join names,
+  // amounts, distinct verbs or two independently broken readings.
+  if(a.includes('。') || b.includes('。')){
+    const [split,whole]=a.includes('。')?[a,b]:[b,a]
+    const opening=(s:string)=>s.replace(/^([啊哎诶嘿哦嗯]),/u,'$1')
+    if(!/^[^。!?]*[这那](?:一|1)?(?:行|列|项|条(?:记录)?)。的[^。!?]+$/u.test(split) ||
+       opening(split.replace('。',''))!==opening(whole))return
+    const plan=tableRequest(whole)
+    if(plan?.kind==='numbers' && plan.locator && plan.locationCue?.link==='的' &&
+       /[把将]$/u.test(plan.locationCue.lead) && plan.changes.length===1 && plan.changes[0]?.op==='set')
+      return [plan,plan] as const
+    return
+  }
   const lead=/^[啊哎诶嘿哦嗯],?(?=(?:快点?|赶紧|马上|立刻)[把将])/u
   const [long,short]=lead.test(a)?[a,b]:[b,a]
   if(!lead.test(long)||!/(?:改[成到为]|设[成为])\d{1,9}[啊呀]?$/u.test(long)||
