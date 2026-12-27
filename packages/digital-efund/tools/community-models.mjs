@@ -8,7 +8,7 @@ import { lighting } from '../src/lighting'
 import { createRenderer } from '../src/render'
 import { makeStaff } from '../src/actors'
 import { Kit } from '../src/kit'
-import { acousticShell, exterior } from './community-buildings.mjs'
+import { theaterCanopy, exterior } from './community-buildings.mjs'
 import plan from '../assets/venues/community.json'
 
 // Project the room's normal camera target (0, 3, 1.8) into the opening.
@@ -26,7 +26,13 @@ function roomCrop({ opening, fit }, center, lens) {
   const { yaw, pitch } = lens
   const right = target.x * Math.cos(yaw) - target.z * Math.sin(yaw)
   const up = target.y * Math.cos(pitch) - (target.x * Math.sin(yaw) + target.z * Math.cos(yaw)) * Math.sin(pitch)
-  return { yaw: yaw - turn, pitch, x: (lens.x - right) / scale, y: (lens.y - up) / scale, width: lens.width / scale }
+  return {
+    yaw: yaw - turn,
+    pitch,
+    x: (lens.x - right) / scale,
+    y: (lens.y - up) / scale,
+    width: lens.width / scale,
+  }
 }
 
 // Render the permanent building, including the interior, and just the removable
@@ -68,7 +74,9 @@ export async function models(venue) {
   const mask = new T.WebGLRenderTarget(1, 1, { samples: 4 })
   // Depth-test the roof and aperture against the actual signboards,
   // gables and parapets. Red marks the exposed part, alpha the silhouette.
-  const body = new T.MeshBasicMaterial({ color: 0x000000 })
+  // Count both faces of the curved gallery glass, including the tangent
+  // bays. The roof must remain entirely inside the base alpha silhouette.
+  const body = new T.MeshBasicMaterial({ color: 0x000000, side: world.cinema ? T.DoubleSide : T.FrontSide })
   const lid = new T.MeshBasicMaterial({ color: 0xff0000 })
   function matte({ scene, opening, roof }, width, height) {
     const previous = scene.background
@@ -90,7 +98,15 @@ export async function models(venue) {
     materials.forEach((material, mesh) => (mesh.material = material))
     return pixels
   }
-  const outer = exterior(venue, surfaces, false)
+  // The live pavilion itself is the permanent layer. Even the seating
+  // and the entrance sign are rendered on the same depth buffer as its rim.
+  function pavilion(night) {
+    const roof = Kit.build('银色天窗屋面', surfaces, (k) => theaterCanopy(k, night))
+    room.add(roof)
+    return { scene: room, roof }
+  }
+  if (world.cinema) world.cutaway({ eye: false, yaw, pitch })
+  const outer = world.cinema ? pavilion(false) : exterior(venue, surfaces, false)
   aim({ yaw, x: 0, y: 0, width: 48 }, 1)
   const n = 768
   let x0 = n,
@@ -114,10 +130,8 @@ export async function models(venue) {
     y: ((y0 + y1 + 1 - n) * 24) / n,
     width: (Math.max(x1 - x0 + 7, (y1 - y0 + 7) * aspect) * 48) / n,
   }
-  const entry = roomCrop(outer, center, lens)
-  if (world.cinema) room.add(Kit.build('圆厅声学墙', surfaces, (k) => acousticShell(k, entry.yaw)))
-  // The theater's curved gallery replaces the straight side walls on the map.
-  world.cutaway({ x: 0, z: 1.8, height: 32, yaw: world.cinema ? 0 : entry.yaw, pitch, meeting: false, eye: false })
+  const entry = world.cinema ? lens : roomCrop(outer, center, lens)
+  world.cutaway({ x: 0, z: 1.8, height: 40, yaw: entry.yaw, pitch, meeting: false, eye: false })
   const width = 1200,
     height = 1000
   live.resize(width, height)
@@ -153,9 +167,9 @@ export async function models(venue) {
     world.update?.(1)
     staff.update(0, 0, entry.yaw)
     aim(entry)
-    const inside = render(room).data
+    const inside = world.cinema ? null : render(room).data
     aim(lens)
-    const building = theme === 'light' ? outer : exterior(venue, surfaces, true)
+    const building = theme === 'light' ? outer : world.cinema ? pavilion(true) : exterior(venue, surfaces, true)
     for (const closed of [false, true]) {
       building.roof.visible = closed
       const image = render(building.scene)
@@ -171,7 +185,7 @@ export async function models(venue) {
             rgba[i + 3] = cover[m]
           } else {
             rgba[i + 3] = base[m + 3]
-            if (!base[m]) continue
+            if (!inside || !base[m]) continue
             const a = base[m] / 255
             const ambient = transmission(m)
             for (let c = 0; c < 3; c++) rgba[i + c] += (inside[i + c] * ambient - rgba[i + c]) * a
@@ -182,6 +196,7 @@ export async function models(venue) {
       const name = venue + (closed ? '-roof-' : '-') + theme
       frames.push([name, art.toDataURL('image/webp', 0.91).split(',')[1]])
     }
+    if (world.cinema) room.remove(building.roof)
   }
   body.dispose()
   lid.dispose()

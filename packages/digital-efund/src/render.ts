@@ -2,6 +2,7 @@ import type { OfficeCamera } from './visit'
 import * as T from 'three'
 import { workEnd, returnWall, halfX, halfZ, serviceEnd } from './layout'
 import { air } from './air'
+import { pavilion } from './theater-plan'
 
 // Film curve, two-scale bloom and ordered colour quantisation adapted from the
 // Troy / Cinderwatch renderer. Orthographic depth is linear, so the occlusion
@@ -88,7 +89,7 @@ void main(){
     vec2 wing=abs(mid-vec2(${((returnWall + halfX) / 2).toFixed(3)},${((halfZ + workEnd) / 2).toFixed(3)}))-vec2(${((halfX - returnWall) / 2 - 0.1).toFixed(3)},${((workEnd - halfZ) / 2 - 0.023).toFixed(3)});
     float d=max(0.,min(min(length(max(off,0.)),length(max(wing,0.))),min(length(max(b,0.)),length(max(c,0.))))-.119);
     if (restaurant) d=length(max(abs(mid-vec2(0.,2.28))-vec2(10.88,10.86),vec2(0.)));
-    if (theater) d=length(max(abs(mid-vec2(0.,1.6))-vec2(10.65,9.957),vec2(0.)));
+    if (theater) d=max(0.,length(mid-vec2(${pavilion.x},${pavilion.z}))-${pavilion.base});
     float strength=lens>0. ? smoothstep(38.,170.,lens) : 1.;
     float shade=1.-strength*(.32*exp(-5.5*d)+.27*exp(-1.36*d));
     vec2 q=(vUv-.5)*vec2(.85,1.);
@@ -143,6 +144,7 @@ export function createRenderer(
     stencil: false,
     powerPreference: 'high-performance',
   })
+  gl.localClippingEnabled = theater
   gl.shadowMap.enabled = true
   gl.shadowMap.type = T.PCFSoftShadowMap
   gl.shadowMap.autoUpdate = false
@@ -221,6 +223,7 @@ export function createRenderer(
       ambient = air(viewport, world.depthTexture!, sources)
       ambient.plate.setSize(viewport.x, viewport.y)
       uniforms.restaurant.value = restaurant
+      gl.localClippingEnabled = theater
       uniforms.theater.value = theater
     },
     resize(w: number, h: number) {

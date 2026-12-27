@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import WebSocket from 'ws'
+import { podiumPoint } from './digital-office-theater-point'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { venuePlans, type VenueId } from '../packages/digital-efund/tools/seating.mjs'
 import { theaterFixture } from '../scripts/lib/theater-fixture.mjs'
@@ -514,11 +515,12 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     expect((await b.shot('blocked')).pink).toBeGreaterThan(first.pink + 3500)
     // Exercise the actual ray-target on the stand, including the host avatar
     // behind it. No control button or synthetic event may substitute for it.
-    const view = await b.scene.locator('#view').boundingBox()
-    const lectern = { x: view.x + view.width * 0.211, y: view.y + view.height * 0.45 }
-    await b.tab.mouse.move(lectern.x, lectern.y)
+    const view = b.scene.locator('#view')
+    await view.press('0')
+    const podium = { position: podiumPoint(await view.boundingBox()) }
+    await view.hover(podium)
     await b.scene.locator('#cinema-hint').filter({ hasText: '申请上台' }).waitFor()
-    await b.tab.mouse.click(lectern.x, lectern.y)
+    await view.click(podium)
     await b.scene.locator('#request-lectern[open]').waitFor()
     await b.shot('request')
     await b.scene.locator('#ask-lectern').click()

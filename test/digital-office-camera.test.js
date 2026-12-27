@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import * as T from 'three'
+import { arrivalTiming } from '../packages/digital-efund/src/community'
 import { Tour } from '../packages/digital-efund/src/camera'
-import { auditorium, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
+import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
 import { ledger, stacks } from '../packages/digital-efund/src/library-targets'
@@ -223,4 +224,80 @@ it('respects motion preferences, resize and venue resets, including a paused des
   tour.useFloor(libraryPlan)
   expect(tour.update(500).moving).toBe(false)
   expect(tour.camera.isOrthographicCamera).toBe(true)
+})
+
+it('keeps the inclined theatre eave and the circular base in frame when orbiting the overview', () => {
+  const { x, z, base, eave, slope, crown } = pavilion
+  const frame = new T.Matrix4().makeRotationX(slope).setPosition(x, crown, z)
+  const rim = []
+  for (let i = 0; i < 96; i++) {
+    const a = i * Math.PI / 48
+    rim.push(new T.Vector3(x + base * Math.sin(a), -0.51, z + base * Math.cos(a)))
+    rim.push(new T.Vector3(eave * Math.sin(a), 0.345, eave * Math.cos(a)).applyMatrix4(frame))
+  }
+  for (const [width, height] of [[380, 775], [980, 750], [1520, 680]]) {
+    const { tour } = setup(theaterPlan, width, height)
+    for (const pitch of [.3, .68, 1.25]) {
+      const pose = tour.update(120)
+      tour.orbit(0, pitch - pose.pitch)
+      for (let i = 0; i < 12; i++) {
+        tour.orbit(Math.PI / 6)
+        tour.update(160)
+        const edge = Math.max(...rim.map(p => {
+          const q = project(tour, p)
+          return Math.max(Math.abs(q.x), Math.abs(q.y))
+        }))
+        expect(edge).toBeLessThan(1)
+      }
+    }
+  }
+})
+
+it('keeps the skylight open until the camera clears the sloped ceiling on entry and return', () => {
+  for (const [width, height] of [[392, 870], [1120, 828], [1446, 664]]) {
+    for (const seat of auditorium) {
+      const { tour } = setup(theaterPlan, width, height)
+      watch(tour, seat)
+      let clearance = Infinity
+      for (const start of [200, 1800]) {
+        if (start === 1800) tour.back()
+        for (let frame = start; frame <= start + 1400; frame += 16) {
+          if (tour.update(frame).eye) {
+            const { y, z } = tour.camera.position
+            clearance = Math.min(clearance, canopyAt(z - pavilion.z) - y)
+          }
+        }
+      }
+      expect(clearance).toBeGreaterThan(0.5)
+      expect(clearance).toBeLessThan(Infinity)
+    }
+  }
+})
+
+it('keeps the stage, door and eave aligned to the moving map through the theatre dissolve', () => {
+  const crop = framing.theater.entry
+  const targets = [
+    screen,
+    { x: pavilion.x, y: 3, z: pavilion.z + pavilion.glass },
+    { x: pavilion.x + pavilion.eave, y: pavilion.crown, z: pavilion.z },
+  ]
+  const { tour } = setup(theaterPlan, 960, 780)
+  tour.landAt({ x: 1.39, y: 2.28, z: 1.74 })
+  for (let frame = 0; frame <= 100; frame++) {
+    const { travel, opacity, progress } = arrivalTiming('theater', frame / 100)
+    if (!opacity) continue
+    const width = 312 * (1 + travel * 0.61)
+    const rect = { width, height: width / 1.2, left: 589 - 370 * travel, top: 96 + 82 * travel }
+    tour.update(200 + frame, { rect, crop, progress })
+    for (const target of targets) {
+      const point = project(tour, target)
+      const { x, y, z } = target
+      const depth = x * Math.sin(crop.yaw) + (z - 1.8) * Math.cos(crop.yaw)
+      const right = x * Math.cos(crop.yaw) - (z - 1.8) * Math.sin(crop.yaw)
+      const up = (y - 3) * Math.cos(crop.pitch) - depth * Math.sin(crop.pitch)
+      expect((1 + point.x) * 480).toBeCloseTo(rect.left + width / 2 + (right - crop.x) * width / crop.width, 3)
+      expect((1 - point.y) * 390).toBeCloseTo(rect.top + rect.height / 2 + (crop.y - up) * width / crop.width, 3)
+    }
+  }
+  expect(arrivalTiming('theater', 1).progress).toBe(1)
 })

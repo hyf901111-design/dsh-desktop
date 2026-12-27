@@ -19,6 +19,8 @@ const { outputFiles } = await build({
     contents: `
     import {bake} from './tools/community-scene.mjs'
     import {models} from './tools/community-models.mjs'
+    import {outlook} from './tools/theater-outlook.mjs'
+    window.outlook=outlook
     window.models=models
     window.ground=bake`,
     resolveDir: root,
@@ -26,7 +28,7 @@ const { outputFiles } = await build({
   bundle: true,
   write: false,
   format: 'iife',
-  loader: { '.png': 'dataurl', '.svg': 'text' },
+  loader: { '.png': 'dataurl', '.svg': 'text', '.webp': 'dataurl' },
 })
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
@@ -47,6 +49,15 @@ async function stage() {
 const framing = {}
 try {
   for (const venue of (process.env.BAKES || 'office library theater mcdonalds ground').split(' ')) {
+    if (venue === 'panorama' || venue === 'ground') {
+      for (const theme of ['light', 'dark']) {
+        const page = await stage()
+        const layer = await page.evaluate((dark) => window.outlook(dark), theme === 'dark')
+        await save('outlook-' + theme, layer)
+        await page.close()
+      }
+    }
+    if (venue === 'panorama') continue
     if (venue === 'ground') {
       for (const theme of ['light', 'dark']) {
         const page = await stage()

@@ -3,6 +3,22 @@ import { obstacleDistance, type Block, type FloorPlan, type Place } from './layo
 // The auditorium faces -Z. Each row has a level cross aisle in front of
 // its seats. Only the two longitudinal aisles climb between those landings.
 export const stageX = -2.34
+// One pavilion in theatre metres. The map, roof, walkways, overview camera
+// and ground shadow all use this centre through the screen's middle seat.
+export const pavilion = {
+  x: stageX,
+  z: 1.6,
+  base: 16.58,
+  glass: 15.67,
+  eave: 17.15,
+  crown: 8.74,
+  slope: 0.165,
+  oculus: 5.15,
+  spokes: 20,
+  innerRing: 0.631,
+  viewArc: 4.04,
+} as const
+export const canopyAt = (depth: number) => pavilion.crown - depth * Math.tan(pavilion.slope)
 export const screen = { x: stageX, z: -7.25, width: 12.32, height: 6.93, y: 5.54 }
 // Audience left, on the top step. The controls and their ray target share
 // this transform in the overview and from every seat.
@@ -75,6 +91,9 @@ for (let row = 0; row < rows; row++) {
   ] as const)
     blocks.push([stageX + x + offset, z, width, 0.466])
 }
+// The last row continues into the upper concourse without a step.
+export const bowlEdge = 8.11
+export const rearAisle = 11.74
 export const centralSeat = auditorium[2 * columns + 4]!
 export const landing: Place = {
   id: 'cinema-entry',

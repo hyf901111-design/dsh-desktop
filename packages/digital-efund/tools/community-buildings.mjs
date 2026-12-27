@@ -2,7 +2,7 @@
 // roof share a lens, materials, lighting and a single ground anchor.
 import * as T from 'three'
 import { Kit, PI, random, sides } from '../src/kit'
-import { stageX } from '../src/theater-plan'
+import { pavilion } from '../src/theater-plan'
 import { paintTexture } from '../src/surfaces'
 import { goldEmblem } from '../src/props'
 import { arches, RestaurantArt } from '../src/restaurant-art'
@@ -382,107 +382,27 @@ function libraryHall(k, face, night) {
   )
 }
 
-// A column-free glass drum with a cantilevered aluminium canopy and
-// skylight. The golden mark faces the same approach as the foyer.
-function theaterHall(k, face, night) {
-  const s = k.surfaces,
-    ink = 0x1d2e37,
-    aluminium = 0xc9d1ce
-  const deck = k.at(0, 0, 1.6)
-  deck.slab(0, -0.249, 0, 21.32, 0.523, 19.9, 0.54, 0xc1b9ad)
-  for (const sign of sides) {
-    for (const x of [-1, 1]) {
-      const garden = deck.at(x * 8.67, 0.023, sign * 8.05, x * sign * (-PI / 4))
-      pot(garden, 3.18, 1.11, 7, x > 0 && sign < 0)
-      lights(garden, 0, 0.28, 0.588, 2.96, night)
-    }
-  }
-  const hall = deck.at(-0.74, 0, -0.68)
-  for (let i = 0; i < 3; i++) hall.cyl(0, 0.148 + i * 0.218, 0, 9.81 - i * 0.41, 0.228, pearl, s.stone, 1, 96)
-  hall.cyl(0, 3.369, 0, 7.87, 5.51, ink, s.paint, 1, 96)
-  const count = 46
-  for (let i = 0; i < count; i++) {
-    const angle = ((i + 3) * 2 * PI) / count
-    const bay = hall.at(0, 0.676, 0, angle).at(0, 0, 8.041)
-    bay.face(0, 2.71, 0, 1.14, 5.46, i % 10 < 7 ? face.amber : face.blue, 0xffffff, night ? 1.32 : 1)
-    bay.box(0.548, 2.69, 0.037, 0.072, 5.36, 0.18, 0x3e4c4d, s.metal)
-    bay.box(0, 0.118, 0.031, 1.115, 0.17, 0.103, aluminium)
-    if (i < 4 || i > count - 4) {
-      bay.box(0, 3.84, 0.193, 1.132, 2.55, 0.207, copper, s.wood)
-      for (const j of [-0.43, -0.157, 0.131, 0.406]) bay.box(j, 3.84, 0.318, 0.102, 2.55, 0.13, 0xce975f, s.wood)
-    } else {
-      bay.box(0, 1.71, 0.035, 1.06, 0.056, 0.063, 0xe7d9ba)
-      bay.box(0, 3.76, 0.031, 1.064, 0.065, 0.073, 0xd1d5cd)
-      if (i % 3 === 2) bay.box(0, 2.73, 0.087, 0.081, 5.34, 0.18, brass)
-    }
-  }
-  const entranceAngle = 0.433
-  const entry = hall.at(0, 0.68, 0, entranceAngle).at(0, 0, 8.23)
-  entrance(entry, { ...face, lit: true }, night, 4.37, 2.78)
-  entry.slab(0, 3.672, 1.45, 5.12, 1.183, 0.43, 0.09, 0x594337, s.wood)
-  goldEmblem(entry.at(0, 3.69, 1.69, 0, 1.42))
-  for (let i = 0; i < 3; i++) entry.box(0, -0.136 - i * 0.21, 1 + i * 0.34, 5.439 + 0.67 * i, 0.26, 0.53, 0xd8d2c5)
-  for (const a of [-0.368, 1.3, 1.908, -1.11]) {
-    const bed = hall.at(0, 0.37, 0, a).at(0, 0, 9.18)
-    pot(bed, 3.84, 0.91, 8)
-  }
-  // The thin shadow gap under the lens keeps the canopy visually light.
-  hall.cyl(0, 6.119, 0, 10.67, 0.22, ink, s.paint, 1, 100)
-  hall.cyl(0, 6.294, 0, 10.78, 0.128, 0xffd69c, s.light, 1, 100, night ? 3.25 : 1.22)
-  hall.cyl(0, 6.55, 0, 10.806, 0.41, 0xdfe4e5, s.paint, 1, 100)
-  // The round fascia, outer silver band and warm soffit are structural.
-  hall.cyl(0, 6.839, 0, 10.807, 0.19, 0xeeeeea, s.paint, 0.89, 100)
-  return topFloor(
-    hall,
-    { scale: 0.691, floor: 3.27, x: stageX, z: 0, turn: entranceAngle },
-    (k) => k.cyl(0, 6.955, 0, 9.86, 0.031, 0xdfe4e5, s.paint, 1, 100),
-    (hall) => {
-      hall.cyl(0, 7.096, 0, 9.922, 0.291, 0xeeeeea, s.paint, 0.773, 100)
-      hall.cyl(0, 7.451, 0, 7.681, 0.489, pearl, s.paint, 0.49, 100)
-      for (let i = 0; i < 52; i++) {
-        const joint = hall.at(0, 0, 0, (2 * PI * i) / 52)
-        joint.rod([0, 7.69, 3.751], [0, 7.258, 7.674], 0.015, 0xa8b0ab)
-        joint.rod([0, 7.259, 7.672], [0, 6.969, 9.889], 0.019, 0xa8b3ad)
-      }
-      hall.cyl(0, 7.741, 0, 3.849, 0.23, 0x718188, s.metal, 1, 76)
-      hall.cyl(0, 7.872, 0, 3.66, 0.11, night ? 0xfac186 : 0x528698, s.light, 1, 72, night ? 1.35 : 1)
-      hall.ring(0, 7.973, 0, 3.589, 0.078, 0xcdd9db)
-      for (let i = 0; i < 10; i++) hall.at(0, 7.955, 0, (PI * i) / 10).box(0, 0, 0, 7.228, 0.067, 0.052, aluminium)
-      hall.cyl(0, 8, 0, 0.586, 0.231, aluminium)
-      hall.ring(0, 7.97, 0, 2.271, 0.043, aluminium)
-    },
-  )
-}
-
-// Continue the oak acoustic fins around the circular gallery behind the
-// auditorium. This surround is only visible from above the open drum.
-export function acousticShell(k, yaw) {
+// This is the only map-specific part of the theatre. Its eaves and
+// skylight sit directly on the frame used by the live scene.
+export function theaterCanopy(k, night) {
+  const { x, z, eave, crown, slope, oculus } = pavilion
+  const a = k.at(x, crown, z, 0, 1, slope)
   const s = k.surfaces
-  const hall = k.at(stageX, 0, 0)
-  hall.cyl(0, -0.31, 0, 27, 0.49, 0x292d32, s.paint, 1, 96)
-  // Flush exit and an illuminated curved aisle along the left gallery.
-  const exit = hall.at(0, 0, 0, 1.24).at(0, 0, -13.48)
-  exit.box(0, 1.868, 0, 2.65, 3.84, 0.39, 0x292627)
-  for (const side of sides) {
-    exit.box(side * 0.61, 1.839, 0.222, 1.161, 3.561, 0.108, 0x443431, s.wood)
-    exit.box(side * 0.59, 1.498, 0.324, 0.884, 0.101, 0.097, brass)
+  const r = eave - 0.965
+  a.cyl(0, 0.322, 0, r, 0.258, 0xf0f2ef, s.paint, 0.768, 128)
+  a.cyl(0, 0.673, 0, r * 0.768, 0.455, pearl, s.paint, 0.51, 128)
+  for (let i = 0; i < 60; i++) {
+    const beam = a.at(0, 0, 0, (2 * PI * i) / 60)
+    beam.rod([0, 0.911, oculus], [0, 0.463, r * 0.768], 0.022, 0xb5b9b7, s.metal)
+    beam.rod([0, 0.463, r * 0.768], [0, 0.21, r - 0.191], 0.022, 0xb5b9b7, s.metal)
   }
-  exit.box(0, 3.914, 0.13, 1.361, 0.191, 0.18, 0xffcf90, s.light, 2.21)
-  const count = 128
-  for (let i = 0; i < count; i++) {
-    const theta = (i * 2 * PI) / count
-    if (theta > 0.693 && theta < 2.38) {
-      const aisle = hall.at(0, 0, 0, theta).at(0, 0, -11.94)
-      aisle.box(0, 0.006, 0, 0.633, 0.039, 1.99, 0x51463f, s.fabric)
-      for (const side of sides) aisle.box(0, 0.039, side * 1.02, 0.646, 0.048, 0.077, brass)
-      if (i % 3 === 0) aisle.box(0, 0.062, 0.956, 0.414, 0.044, 0.097, 0xffda93, s.light, 1.93)
-    }
-    if (Math.cos(theta - yaw) < -0.08) continue
-    const rib = hall.at(0, 0, 0, theta).at(0, 0, -13.97)
-    rib.box(0, 6, 0, 0.698, 12.5, 0.246, 0x523827, s.wood)
-    for (const x of [-0.145, 0.145]) rib.box(x, 6, 0.13, 0.215, 12.5, 0.104, i % 3 ? 0xb88152 : 0xd59860, s.wood)
-    for (const y of [0.23, 5.09, 9.86]) rib.box(0, y, 0.193, 0.697, 0.067, 0.104, 0xfee2b2, s.light, 1.32)
-  }
+  a.cyl(0, 0.958, 0, oculus + 0.283, 0.201, 0x718188, s.metal, 1, 96)
+  a.cyl(0, 1.086, 0, oculus, 0.125, night ? 0xf1c07f : 0x538796, s.light, 1, 96, night ? 1.426 : 1)
+  for (let i = 0; i < pavilion.spokes / 2; i++)
+    a.at(0, 1.153, 0, (i * 2 * PI) / pavilion.spokes).box(0, 0, 0, oculus * 2, 0.092, 0.068, 0xc9d1ce)
+  a.ring(0, 1.153, 0, oculus, 0.098, 0xc6cfcf)
+  a.ring(0, 1.153, 0, oculus * pavilion.innerRing, 0.053, 0xc6cfcf)
+  a.cyl(0, 1.182, 0, 0.751, 0.218, 0xc9d1ce, s.metal, 1, 36)
 }
 
 function restaurant(k, face, night) {
@@ -561,7 +481,7 @@ function restaurant(k, face, night) {
 export function exterior(venue, surfaces, night) {
   const scene = new T.Scene()
   const face = { amber: glass(17, night, true), blue: glass(23, night, false), phase: 1 }
-  const build = { office: fukai, library: libraryHall, mcdonalds: restaurant, theater: theaterHall }[venue]
+  const build = { office: fukai, library: libraryHall, mcdonalds: restaurant }[venue]
   let top
   scene.add(
     Kit.build(venue + ' · 外立面', surfaces, (k) => {

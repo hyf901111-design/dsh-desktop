@@ -1,6 +1,9 @@
 import { it, expect } from 'vitest'
 import * as T from 'three'
 import { Kit } from '../packages/digital-efund/src/kit'
+import { auditorium, levelAt, screen } from '../packages/digital-efund/src/theater-plan'
+import { envelope, plaza, soffit } from '../packages/digital-efund/src/theater-shell'
+import { aisleEdge, bowl, stage } from '../packages/digital-efund/src/theater-hall'
 import { foyer } from '../packages/digital-efund/src/theater-foyer'
 
 it('leaves a continuous 3.4 m passage to the stairs and mounts the E Fund mark above reception', () => {
@@ -26,4 +29,35 @@ it('leaves a continuous 3.4 m passage to the stairs and mounts the E Fund mark a
   expect(sign.min.y).toBeGreaterThan(2)
   expect(sign.max.z).toBeLessThan(-7.57)
   expect(sign.max.x - sign.min.x).toBeGreaterThan(2.8)
+})
+
+it('keeps the screen in sight from all 54 seats with the skylight, railings and foyer in place', () => {
+  const finish = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  const surfaces = new Proxy({}, { get: () => finish })
+  const art = { row: Array(6).fill(finish), console: finish, exit: finish }
+  const hall = Kit.build('完整剧院', surfaces, k => {
+    plaza(k)
+    envelope(k, art, finish)
+    soffit(k, finish)
+    foyer(k, art)
+    bowl(k, art)
+    const front = k.at(screen.x, 0, 0)
+    stage(front)
+    for (const side of [-1, 1]) aisleEdge(front, side)
+  })
+  hall.updateMatrixWorld(true)
+  const ray = new T.Raycaster()
+  const hits = []
+  expect(auditorium).toHaveLength(54)
+  for (const seat of auditorium) {
+    const eye = new T.Vector3(seat.x, levelAt(seat.row) + 1.36, seat.z - 0.17)
+    for (const [u, v] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const target = new T.Vector3(screen.x + u * screen.width / 2, screen.y + v * screen.height / 2, screen.z)
+      ray.far = target.distanceTo(eye) - 0.002
+      ray.set(eye, target.sub(eye).normalize())
+      const [hit] = ray.intersectObject(hall)
+      if (hit) hits.push({ seat: seat.id, u, v, point: hit.point })
+    }
+  }
+  expect(hits).toEqual([])
 })
