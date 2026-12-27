@@ -15,7 +15,9 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const stacked = ['stackedArea','stackedBar','percentBar'].includes(kind);
   const percent = kind === 'percentBar';
   const minimumHeight = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50) : 160;
-  const w = Math.max(280, width), h = Math.max(minimumHeight, Math.min(240, availableHeight));
+  // Horizontal marks use one row per label. Avoid shrinking the entire
+  // plot, ticks and labels together inside a narrow column.
+  const w = Math.max(horizontal ? 208 : 280, width), h = Math.max(minimumHeight, Math.min(240, availableHeight));
   const glyphWidth=c=>/[MW@%]/u.test(c)?11:/[\x00-\x7f]/u.test(c)?6.8:11;
   const textWidth=text=>Array.from(text).reduce((width,c)=>width+glyphWidth(c),0);
   const right=16,top=16,bottom=30;
@@ -74,7 +76,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
     return Math.abs(raw)<(high-low)*1e-12?0:raw;
   });
   const tickLabels=ticks.map(tickText),widest=Math.max(...tickLabels.map(textWidth));
-  const left=horizontal?Math.min(w*.36,180,Math.max(40,...spec.labels.map(label=>textWidth(label)+14))):
+  const left=horizontal?Math.min(Math.max(w*.36,Math.min(100,w*.43)),180,Math.max(40,...spec.labels.map(label=>textWidth(label)+14))):
     Math.min(w*.38,Math.max(48,Math.ceil(widest+12)));
   const pw = w-left-right, ph = h-top-bottom;
   const pos = value => horizontal ? left+(value-low)/(high-low)*pw : top+(high-value)/(high-low)*ph;
@@ -386,7 +388,12 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     calendar?.();
     const total=spec.variant==='percentBar'?spec.series.reduce((sum,s,i)=>sum+(visible[i]?s.values[selected]:0),0):0;
     const category=document.createElement('span');
-    category.className='chart-readout-category';category.textContent=spec.labels[selected];
+    category.className='chart-readout-category';
+    // Allow a complete project or team name to break after its namespace.
+    spec.labels[selected].split('/').forEach((part,i)=>{
+      if(i)category.append('/',document.createElement('wbr'));
+      category.append(part);
+    });
     const fields=[category];
     for(const [i,series] of spec.series.entries()){
       if(!visible[i])continue;
@@ -420,6 +427,46 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     const el=document.createElementNS('http://www.w3.org/2000/svg',part.tag);
     for(const [key,value] of Object.entries(part.attributes))el.setAttribute(key,String(value));
     el.append(...part.children.map(mount));return el;
+  };
+  // Preserve the title, order, hit targets and scale. Use the category
+  // gutter's second line for a whole name when it fits at a word boundary.
+  const wrapCategories=()=>{
+    if(!size.horizontal||size.categorySize<24)return;
+    const labels=[...svg.querySelectorAll('text[text-anchor="end"]')].filter(t=>t.firstElementChild?.localName==='title'&&t.lastChild.nodeType===3&&t.lastChild.data.includes('…'));
+    if(!labels.length)return;
+    const face=getComputedStyle(labels[0]);
+    const fontSize=parseFloat(face.fontSize);
+    const ctx=document.createElement('canvas').getContext('2d');
+    if(!ctx||!fontSize)return;
+    ctx.font=face.fontWeight+' '+face.fontSize+' '+face.fontFamily;
+    const advance=s=>ctx.measureText(s).width;
+    for(const label of labels){
+      const full=label.firstElementChild.textContent;
+      const x=Number(label.getAttribute('x')),y=Number(label.getAttribute('y'));
+      const limit=x-4,step=Math.ceil(fontSize)+1;
+      const width=advance(full);
+      if(width<=limit){label.lastChild.data=full;continue;}
+      if(2*step>size.categorySize||width>2*limit+advance(' '))continue;
+      let parts,weight=Infinity;
+      const chars=Array.from(full);
+      for(let i=1;i<chars.length;i++){
+        if(!/[\s/·–—-]/u.test(chars[i-1])&&!/\p{Script=Han}/u.test(chars[i-1]+chars[i]))continue;
+        const a=chars.slice(0,i).join('').trimEnd(),b=chars.slice(i).join('').trimStart();
+        if(!a||!b||/^[、。，）]/u.test(b)||/[（(]$/u.test(a))continue;
+        const aw=advance(a),bw=advance(b);
+        if(Math.max(aw,bw)>limit)continue;
+        const score=Math.abs(aw-bw)+(/[\s/]/u.test(chars[i-1])?0:step);
+        if(score<weight){parts=[a,b];weight=score;}
+      }
+      if(!parts)continue;
+      label.lastChild.remove();
+      parts.forEach((text,i)=>{
+        const line=document.createElementNS(svg.namespaceURI,'tspan');
+        line.setAttribute('x',String(x));line.setAttribute('y',String(y+(i-.5)*step));
+        line.textContent=text;
+        label.append(line);
+      });
+    }
   };
   // Append passive labels after the existing hit targets. Their routes and
   // the source order stay stable for saved keyboard and pointer selections.
@@ -474,7 +521,7 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     const expanded=document.body.dataset.componentReadingTabs==='expanded'||!tabBar&&document.querySelector('body>details[open]');
     size=geometry(spec,lastWidth,visible,expanded?240:lastHeight-chrome);svg.setAttribute('viewBox',`0 0 ${size.width} ${size.height}`);svg.style.height=size.height+'px';svg.replaceChildren(...size.elements.map(mount));
     if(size.horizontal)svg.setAttribute('data-minimum-plot-height',String(size.minimumHeight));
-    labelComparison();describe();
+    wrapCategories();labelComparison();describe();
   };
   const select=i=>{
     const next=Math.max(0,Math.min(spec.labels.length-1,i));

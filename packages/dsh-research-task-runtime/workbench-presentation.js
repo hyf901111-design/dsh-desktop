@@ -349,14 +349,14 @@ body[data-chart-template]:not([data-reading-mounted]) .chart-context:has(.compar
 
 /* A thin stroke requires more contrast than a filled area. Only
    scale the light series inks, equally in the trace and its legend. */
-:root[data-workbench-style="light"] body:is([data-chart-template="line"],[data-chart-template="step"]){
+:root:is([data-workbench-style="light"],:not([data-workbench-style],[data-sherlock-theme="dark"])) body:is([data-chart-template="line"],[data-chart-template="step"]){
   --line-1:color-mix(in srgb,var(--sherlock-chart-1) 90%,black);
   --line-2:color-mix(in srgb,var(--sherlock-chart-2) 76%,black);
   --line-3:color-mix(in srgb,var(--sherlock-chart-3) 94%,black);
   --line-4:color-mix(in srgb,var(--sherlock-chart-4) 62%,black);
   --line-5:color-mix(in srgb,var(--sherlock-chart-5) 78%,black)
 }
-:root[data-workbench-style="light"] body:is([data-chart-template="line"],[data-chart-template="step"])>figure{
+:root:is([data-workbench-style="light"],:not([data-workbench-style],[data-sherlock-theme="dark"])) body:is([data-chart-template="line"],[data-chart-template="step"])>figure{
   --sherlock-chart-1:var(--line-1);--sherlock-chart-2:var(--line-2);--sherlock-chart-3:var(--line-3);
   --sherlock-chart-4:var(--line-4);--sherlock-chart-5:var(--line-5)
 }
@@ -440,6 +440,26 @@ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-series:
 body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-name{font-size:11px;color:var(--sherlock-muted)}
 body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-amount{font-variant-numeric:tabular-nums;text-wrap:balance}
 body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-amount strong{font-size:13px}
+/* A single measure needs one baseline for its unit and legend. Keep
+   the selected category and its value together below the plot. */
+body[data-chart-template] figure:not(:has(>.chart-dates,.comparison-switch,.chart-exceptions)):has(>.chart-context:not(:empty)+.legend>button[data-chart-series]:only-child){
+ grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important
+}
+body[data-chart-template] figure:not(:has(>.chart-dates,.comparison-switch,.chart-exceptions))>.chart-context:not(:empty)+.legend:has(>button[data-chart-series]:only-child){
+ grid-column:2!important;justify-content:flex-end!important
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(>.chart-readout-category+.chart-readout-series:last-child .chart-amount){
+ display:grid;grid-template-columns:fit-content(56%) minmax(0,1fr)
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category:has(+.chart-readout-series:last-child .chart-amount){
+ max-width:none;text-wrap:balance;word-break:normal
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category+.chart-readout-series:last-child{
+ align-content:center
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category+.chart-readout-series:last-child .chart-amount{
+ margin-left:auto;text-align:end
+}
 @media(max-width:548px){
  body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
   flex-direction:column;align-items:center;text-align:center;justify-content:flex-start;padding-inline:4px

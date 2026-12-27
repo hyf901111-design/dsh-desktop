@@ -160,3 +160,42 @@ it.runIf(seismic&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps coincident USGS e
     },regeneration)
   }
 },42000)
+
+const repositoryChart=process.env.EWORK_VERIFY_PROJECT_BARS
+it.runIf(repositoryChart&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps repository labels, selected values and the legend readable on a narrow saved chart',async()=>{
+  await withPlot(repositoryChart,'horizontal',async({page,f,data,fit})=>{
+    const svg=f.locator('svg.template-chart')
+    const selected=f.locator('.chart-readout-category')
+    expect(data.labels.every(v=>v.includes('/'))).toBe(true)
+    const labels=async()=>svg.evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      const titles=[...el.querySelectorAll('text > title')].map(t=>t.parentElement)
+      const field=el.parentElement
+      const rect=s=>field.querySelector(s).getBoundingClientRect()
+      const unit=rect('.chart-context'),legend=rect('.legend')
+      const name=rect('.chart-readout-category'),value=rect('.chart-readout-series')
+      return {
+        text:titles.map(t=>[...t.childNodes].slice(1).map(n=>n.textContent).join('')),
+        spill:titles.some(t=>t.getBoundingClientRect().left<box.left-1),
+        scale:Math.abs(box.width-el.viewBox.baseVal.width),
+        top:Math.abs(unit.top+unit.height/2-legend.top-legend.height/2),
+        row:Math.min(name.bottom,value.bottom)-Math.max(name.top,value.top)
+      }
+    })
+    for(const width of [228,320,582]){
+      await page.setViewportSize({width,height:730})
+      await fit()
+      const layout=await labels()
+      expect(layout.text).toEqual(data.labels)
+      expect(layout.scale).toBeLessThan(2)
+      expect(layout.spill).toBe(false)
+      expect(layout.top).toBeLessThan(3)
+      expect(layout.row).toBeGreaterThan(5)
+      for(const [index,label] of data.labels.entries()){
+        await svg.press(index?'ArrowDown':'Home')
+        expect(await selected.textContent()).toBe(label)
+        expect(await f.locator('.chart-amount strong').textContent()).toBe(String(data.series[0].values[index]))
+      }
+    }
+  })
+},30000)
