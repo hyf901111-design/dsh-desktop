@@ -191,6 +191,47 @@
           "双向私聊发送验证使用隔离账户及本地测试数据，不向真实同事发送消息。"
         ],
         "generatedAt": "2026-12-27T08:57:05.628Z"
+      },
+      "merged": {
+        "mergeCommit": "176da836fee345b4236e14e73e6aa38fc92b1d1e",
+        "verificationCommit": "176da836fee345b4236e14e73e6aa38fc92b1d1e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "176da836fee345b4236e14e73e6aa38fc92b1d1e",
+            "completedAt": "2026-12-27T08:57:38.806Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/workspace-sidebars.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-community.test.ts test/digital-office-camera.test.js test/digital-office-venue-seating.test.ts test/digital-office-foyer.test.js test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/workspace-sidebars.test.ts",
+            "verifiedCommit": "176da836fee345b4236e14e73e6aa38fc92b1d1e",
+            "completedAt": "2026-12-27T08:57:38.806Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-12-27T08:57:38.806Z"
       }
     }
   ],
