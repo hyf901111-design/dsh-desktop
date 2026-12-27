@@ -959,7 +959,7 @@ body[data-sherlock-market="price-volume"] .price-volume-legend span:last-child::
 export function applyWorkbenchPresentation(html) {
   if (typeof html !== 'string') return html
   const page = html.replace(/<style>\/\* ODYSSEY_TERMINAL_20260926 \*\/[\s\S]*?<\/style>/g, '')
-  const variant = page.match(/<body\b[^>]*\bdata-sherlock-market="(breadth)"[^>]*\bdata-sherlock-design=/)?.[1]
+  const variant = page.match(/<body\b[^>]*\bdata-sherlock-market="(breadth|ticker-information)"[^>]*\bdata-sherlock-design=/)?.[1]
   if (!variant || page.includes('<style data-market-reading=')) return page
   return page.replace('</head>',()=>`<style data-market-reading="${variant}">${MARKET_READING_CSS[variant]}</style></head>`)
 }

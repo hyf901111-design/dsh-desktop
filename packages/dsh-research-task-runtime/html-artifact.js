@@ -768,8 +768,8 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       // Market distribution and heatmap panels size themselves by width.
       // Report the layout box, including its last inset, when the key moves
       // below the plot or is collapsed. Ignore offscreen rows in the key.
-      if (workbench && ['heatmap','breadth'].includes(document.body.dataset.sherlockMarket)) {
-        const layout = document.body.querySelector(':scope > .market-heat-layout, :scope > .market-breadth');
+      if (workbench && ['heatmap','breadth','ticker-information'].includes(document.body.dataset.sherlockMarket)) {
+        const layout = document.body.querySelector(':scope > .market-heat-layout, :scope > .market-breadth, :scope > .financial-profile:has(.ticker-summary)');
         if (visible(layout)) {
           const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
           bottom = Math.max(bottom, layout.getBoundingClientRect().bottom + window.scrollY + padding);

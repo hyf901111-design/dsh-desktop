@@ -17,6 +17,7 @@ import {advancedChartView} from './advanced-chart-view.js';
 import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
 import {FINANCIAL_PERFORMANCE_RUNTIME} from './financial-series.js';
+import {TICKER_RUNTIME} from './market-ticker.js';
 import {HEATMAP_CSS,HEATMAP_RUNTIME} from './market-heatmap.js';
 import {PRICE_HISTORY_CSS} from './price-history-presentation.js';
 import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.js';
@@ -160,6 +161,11 @@ export function refineStoredTemplateHtml(html){
    return item&&Object.hasOwn(item,'value')?open+escape(displayKpiValue(item.value,item.label,item.unit,item.minimumFractionDigits))+(item.value!==null&&item.unit?' ':''):full;
   });
   return html+`<style data-kpi-value-fit="v5">${KPI_VALUE_FIT_CSS}</style>`;
+ }
+ if(model.templateId==='market.ticker-information'&&model.version==='21m-20260923-v1'&&model.data.type==='market'&&model.data.variant==='ticker-information'&&html.includes('data-ticker-spark')){
+  // Keep the saved date and price arrays, including any missing samples.
+  if(html.includes(TICKER_RUNTIME))return html;
+  return html.replace(/<script>\(function tickerRuntime\(labels,values\)\s*\{[^]*?\}\)\(\[/,()=>`<script>(${TICKER_RUNTIME})([`);
  }
  if(model.templateId==='market.heatmap'&&model.version==='21m-20260923-v1'&&model.data.type==='market'&&model.data.variant==='heatmap'&&html.includes('class="market-heatmap"')){
   const script=/<script>\(function heatmapRuntime\(\)\s*\{[^]*?<\/script>/;

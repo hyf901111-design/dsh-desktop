@@ -1136,6 +1136,67 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },38000)
 
+  it.runIf(process.env.EWORK_VERIFY_TICKER)('tracks each actual ticker price at the rendered point and keeps the current quote visible above history',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_TICKER,'utf8'))
+    expect(data.variant).toBe('ticker-information')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {labels,values}=data.sparkline
+    const history=labels.map((date,i)=>[date,values[i]])
+    const known=history.filter(([,value])=>value!==null)
+    const outputs=[acceptArtifactOutput(JSON.stringify(data))]
+    if(process.env.EWORK_VERIFY_SAVED_TICKER)outputs.push(readFileSync(process.env.EWORK_VERIFY_SAVED_TICKER,'utf8'))
+    for(const output of outputs){
+      const old=JSON.parse(output)
+      const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+      const html=refineStoredTemplateHtml(old.html)
+      expect(refineStoredTemplateHtml(html)).toBe(html)
+      expect(readTemplateModel({...old,html}).data).toEqual(data)
+      await verify({data,output},async(f,_,width,page)=>{
+        const chart=f.locator('[data-ticker-spark]'),rows=f.locator('.ticker-history tbody tr')
+        const latest=f.locator('.ticker-quotes')
+        const quote=await latest.textContent()
+        expect(await rows.count()).toBe(labels.length)
+        for(const w of [width,198,268,308,416,620,740]){
+          await page.setViewportSize({width:w,height:420})
+          const observed=await chart.evaluate(async svg=>{
+            await document.fonts.ready
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+            const readout=document.querySelector('[data-ticker-readout]')
+            const dots=[...svg.querySelectorAll('circle')]
+            return dots.map(point=>{
+              const {x,y,width,height}=point.getBoundingClientRect()
+              svg.dispatchEvent(new PointerEvent('pointermove',{clientX:x+width/2,clientY:y+height/2,bubbles:true}))
+              return readout.textContent
+            })
+          })
+          expect(observed).toEqual(known.map(([date,value])=>date+' · '+value+' '+data.priceUnit))
+          const shown=await f.locator('.ticker-summary').evaluate(s=>{
+            const rect=sel=>s.querySelector(sel).getBoundingClientRect()
+            const intact=[...s.querySelectorAll('.ticker-quotes dd')].every(d=>
+              d.scrollWidth<=d.clientWidth+1&&d.clientHeight<=parseFloat(getComputedStyle(d).lineHeight)*2.1)
+            return intact&&rect('.ticker-quotes').top<70&&rect('.ticker-info').bottom<=rect('.ticker-history').top&&
+              document.body.scrollWidth<=innerWidth+1
+          })
+          expect(shown).toBe(true)
+        }
+        const check=async index=>{
+          expect(await f.locator('[data-ticker-readout]').textContent()).toContain(labels[index])
+          expect(await rows.nth(index).getAttribute('aria-current')).toBe('true')
+          expect(await latest.textContent()).toBe(quote)
+        }
+        await chart.press('Home')
+        await check(0)
+        await chart.press('ArrowRight')
+        await check(1)
+        if(!await rows.first().isVisible())await f.locator('.ticker-history summary').click()
+        await rows.last().click()
+        await check(labels.length-1)
+        await rows.last().press('ArrowUp')
+        await check(labels.length-2)
+      })
+    }
+  },42000)
+
   // Exercise the exact provider receipts through the host preview. Retain
   // both the date window and axis limits until the user picks a new range.
   for(const [profile,source,params,layoutProfile] of [
