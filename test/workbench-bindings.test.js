@@ -852,6 +852,18 @@ it.runIf(creationMenu)('limits the direct event map offer to displayed measures 
  expect(direct(live.replace('能单独看浅源地震，',''))?.system).toContain('点震中')
  expect(direct(once)?.system).toContain('快照')
  expect(direct(once)?.system).not.toContain('自动刷新')
+ const fixed='做个工作台，最近一周全球 4.5 级及以上地震分布，USGS，标在地图上，能点震中看详情。用固定快照。'
+ const manual='做个工作台，USGS 近 7 天全球 4.5 级及以上地震，地图筛选震源深度小于 70 公里，手动刷新。'
+ for(const prompt of [fixed,manual]){
+  expect(direct(prompt)?.system,prompt).toContain('快照')
+  expect(planningBindings(prompt).views[0]?.publicData.intervalMinutes).toBe(0)
+  for(const poll of ['每30分钟更新一次','每天都要更新','半小时更新一次'])
+   expect(planningBindings(prompt+poll).views,poll).toEqual([])
+  for(const extra of ['标在东京附近的地图上。','每30分钟更新一次。','再做一张图。','只看日本。','并显示 7 天前的对照地图。']){
+   expect(direct(prompt+extra),extra).toBeUndefined()
+  }
+ }
+ expect(direct(manual)?.system).toContain('< 70 km')
  for(const suffix of ['震级超过 6 级就推送通知。','请按国家汇总。','日本海沟附近。','还想知道哪些城市受影响。','再加一个散点图。','并给出解释。','用红点区分震级。','只看浅源事件。','每小时再刷新一次。','再看 6 级。','再看过去 48 小时。','不希望点震中。','别用地图。','再单独做一张图。'])
   expect(direct(live+suffix),suffix).toBeUndefined()
 })

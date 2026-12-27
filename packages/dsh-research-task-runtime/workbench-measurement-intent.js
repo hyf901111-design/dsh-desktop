@@ -41,6 +41,11 @@ export function measurementInterval(text){
   .replace(/(每\s*\d+\s*(?:分钟|小时|天))\s*(?=(?:从|用|去|访问|按))/gu,'$1刷新')
   .replace(/(每\s*\d*\s*(?:分钟|小时|天))\s*一[回次]/gu,'$1刷新')
  const setting=requestedComponentRefreshInterval(normal)
+ // A single observation must not collapse a frozen copy and a
+ // scheduled feed into one polling card. The full planner can preserve
+ // both scopes. Quoted examples have already been removed above.
+ if(/(?:固定快照|静态快照|手动刷新|单次查询|只查(?:这)?一次|仅此一次)/u.test(normal)&&
+    (setting>0||/每(?:天|小时|分钟|\d+(?:分钟|小时|天))\s*(?:都)?(?:要|需要)?(?:自动|定时)?(?:更新|刷新|检查|抓取)/u.test(normal)))return null
  if(/每(?:天|小时|分钟|\d+\s*(?:小时|天|分钟))\s*(?:和|、|或|以及|或者)\s*每/u.test(normal))return null
  if(/(?:不想|不要|不用|无需|拒绝|不必)\s*每/u.test(normal))return null
  if(/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十几]+)?\s*(?:分钟|分|小时|天|秒|星期|周|个月|月)(?:自动|定期)?\s*(?:刷新|更新|检查|抓取)/u.test(normal)&&setting===undefined||
