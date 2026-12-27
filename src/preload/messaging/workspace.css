@@ -1443,15 +1443,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   box-shadow: inset 0 0 0 1px transparent;
   transition: color var(--im-motion),background-color var(--im-motion),box-shadow var(--im-motion);
 }
-.im-dialog.im-figure-editor .im-figure-grid button[aria-pressed=false]:hover:enabled {
+.im-dialog.im-figure-editor :where(.im-figure-group:not([data-field=color])) .im-figure-grid button[aria-pressed=false]:hover:enabled {
   background: var(--figure-hover); box-shadow: inset 0 0 0 1px var(--figure-edge);
 }
-.im-dialog.im-figure-editor .im-figure-grid button[aria-pressed=true] {
+.im-dialog.im-figure-editor :where(.im-figure-group:not([data-field=color])) .im-figure-grid button[aria-pressed=true] {
   color: var(--im-accent); font-weight: 550; background: var(--figure-wash);
   box-shadow: inset 0 0 0 1.5px var(--im-accent);
 }
-.im-dialog.im-figure-editor .im-figure-grid button:focus-visible { outline: 2px solid var(--im-accent); outline-offset: 1px; }
-.im-dialog.im-figure-editor .im-figure-grid button:active:enabled { background: var(--im-active); }
+.im-dialog.im-figure-editor :where(.im-figure-group:not([data-field=color])) .im-figure-grid button:focus-visible { outline: 2px solid var(--im-accent); outline-offset: 1px; }
+.im-dialog.im-figure-editor :where(.im-figure-group:not([data-field=color])) .im-figure-grid button:active:enabled { background: var(--im-active); }
 .im-figure-group:not([data-field=color]) .im-figure-grid button[aria-pressed=true]::after {
   content: ''; width: 14px; height: 14px; border-radius: 50%; position: absolute; top: 4px; right: 4px;
   pointer-events: none; background: var(--figure-check) center / 10px 10px no-repeat
@@ -1471,7 +1471,10 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-figure-group[data-field=outfit] .im-figure-image { height: 70%; }
 .im-figure-group[data-field=color] .im-figure-grid { column-gap: 1px; row-gap: 4px; }
 .im-dialog.im-figure-editor [data-field=color] .im-figure-grid button {
-  height: clamp(28px,7.4cqh,32px); width: 100%; background: transparent; box-shadow: none; border-radius: 8px;
+  height: clamp(28px,7.4cqh,32px); width: 100%; background: transparent; box-shadow: none; outline: 0;
+}
+.im-dialog.im-figure-editor [data-field=color] button:focus-visible span {
+  outline: 2px solid var(--im-ink); outline-offset: 3px;
 }
 .im-figure-group[data-field=color] button span {
   width: min(calc(100% - 9px),25px); max-height: 25px; border-radius: 50%; aspect-ratio: 1;

@@ -279,6 +279,17 @@ it('edits the primary office model in four steps, saves the portable look and ke
     await button('针织衫').click()
     await pick('上装颜色', '松石').click()
     await pick('下装颜色', '米白').click()
+    for (const swatch of [pick('下装颜色', '藏蓝'), pick('上装颜色', '松石')]) {
+      await swatch.hover()
+      await page.waitForTimeout(230)
+      const shell = await swatch.evaluate((el: HTMLElement) => {
+        const style = getComputedStyle(el)
+        return [style.backgroundColor, style.boxShadow, style.outlineStyle, getComputedStyle(el.querySelector('span')!).borderRadius]
+      })
+      expect(shell).toEqual(['rgba(0, 0, 0, 0)', 'none', 'none', '50%'])
+    }
+    await pick('下装颜色', '藏蓝').hover()
+    await shot('swatch-hover')
     await shot('clothes')
     expect(await tiles('outfit').locator('[data-render=model]').count()).toBe(6)
     await button('还原').click()
