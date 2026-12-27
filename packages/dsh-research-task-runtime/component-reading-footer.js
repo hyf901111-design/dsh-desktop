@@ -158,9 +158,9 @@ export function refineComponentReadingFooter(html){
     footer.setAttribute('data-method-grouped','')
    }
   }
-  // Data bars share a zero and a pixel scale. Only compare the known
-  // year-by-economy structure for a single WDI indicator. A gap, code or
-  // unrelated numeric column is never assigned a value by the renderer.
+  // Compare the same measure across countries (WDI) or places (hourly
+  // forecasts). Use the typed source and verify the rendered values.
+  // Never infer measurements from a numeric-looking cell alone.
   let fitBars
   function annualBars(data,records){
    if(data.columns[0]!=='年份'||fields.length<3||fields.length>13||records.length<2||
@@ -180,6 +180,69 @@ export function refineComponentReadingFooter(html){
      cells.push({td,value})
     }
    }
+   return valueBars(cells,false)
+  }
+  function hourBars(data,records,q){
+   if(q.fields.length!==1||q.labels.length>8||records.length<2||records.length>192)return
+   const field=q.fields[0],cells=[]
+   for(const [j,r] of records.entries()){
+    const row=data.rows[j]
+    if(!Array.isArray(row)||row.length!==fields.length||r.cells[0]?.textContent!==row[0])return
+    for(const i of field.fields){
+     const value=row[i],td=r.cells[i]
+     if(!Number.isFinite(value)||!td||td.childElementCount||td.textContent!==String(value))return
+     cells.push({td,value})
+    }
+   }
+   if(!cells.length||field.name!=='气温'&&cells.some(c=>c.value<0))return
+   if(fields.length===3)table.setAttribute('data-paired-hours','')
+   if(cells.every(c=>c.value===cells[0].value)){
+    const name=field.name==='下一小时降水量'?'降水':field.name
+    const label=child(toolbar,'span','全表'+name+'均为 '+cells[0].value+' '+field.unit)
+    label.className='table-uniform'
+    label.hidden=true
+    return ()=>{label.hidden=pane.clientWidth<296||pane.scrollWidth>pane.clientWidth+2}
+   }
+   const sizes=valueBars(cells,true)
+   if(field.name!=='下一小时降水量')return sizes
+   // Use the actual rendered records. Sort and paging can move them.
+   const wet=new Set(cells.filter(c=>c.value>0).map(c=>c.td.parentElement))
+   if(!wet.size||wet.size>records.length/2)return sizes
+   const jump=child(toolbar,'button','降水 > 0 · '+wet.size+' 行')
+   toolbar.querySelector('[data-market-count]')?.after(jump)
+   jump.className='table-wet'
+   jump.type='button'
+   jump.hidden=true
+   jump.title='至少一个地点下一小时降水量大于 0 mm，按当前排序定位下一条'
+   jump.setAttribute('aria-label',jump.textContent+'，定位下一个有降水的时段')
+   jump.addEventListener('click',()=>{
+    if(filter?.value.trim())return
+    const rows=Array.from(table.tBodies[0].rows)
+    const current=rows.findIndex(r=>r.getAttribute('aria-selected')==='true')
+    const target=rows.find((r,i)=>i>current&&wet.has(r))??rows.find(r=>wet.has(r))
+    if(!target)return
+    if(target.hidden){
+     const pager=pane.nextElementSibling
+     const [size,page]=pager?.matches('.terminal-table-pagination')?pager.querySelectorAll('select'):[]
+     if(!size||!page)return
+     const next=String(Math.floor(rows.indexOf(target)/Number(size.value)))
+     if(![...page.options].some(o=>o.value===next))return
+     page.value=next
+     page.dispatchEvent(new Event('change',{bubbles:true}))
+     if(target.hidden)return
+    }
+    target.click()
+    const top=target.getBoundingClientRect().top-pane.getBoundingClientRect().top
+    const head=table.tHead.offsetHeight
+    if(top<head||top+target.offsetHeight>pane.clientHeight)
+     pane.scrollTop+=top-head-Math.floor((pane.clientHeight-head-target.offsetHeight)/2)
+   })
+   return ()=>{
+    sizes?.()
+    jump.hidden=!!filter?.value.trim()||pane.clientWidth<284||pane.scrollWidth>pane.clientWidth+2
+   }
+  }
+  function valueBars(cells,hourly){
    const values=cells.map(c=>c.value)
    const low=Math.min(0,...values),high=Math.max(0,...values),range=high-low
    if(new Set(values).size<2||!Number.isFinite(range)||range<=0)return
@@ -188,12 +251,12 @@ export function refineComponentReadingFooter(html){
    table.style.setProperty('--bar-origin',pos(0))
    for(const {td,value} of cells){
     td.style.setProperty('--bar-end',pos(value))
-    td.dataset.wdiValue=value<0?'negative':'positive'
+    if(!hourly||value!==0||low<0)td.dataset[hourly?'hourValue':'wdiValue']=value<0?'negative':'positive'
    }
    const toggle=child(toolbar,'button')
    toggle.className='data-bars'
    toggle.type='button'
-   toggle.title='各国共用零点与刻度，按全部年份的原数绘制，筛选不改变刻度'
+   toggle.title=hourly?'同一指标共用零点与刻度，按所有时刻绘制，筛选不改变刻度':'各国共用零点与刻度，按全部年份的原数绘制，筛选不改变刻度'
    toggle.hidden=true
    let enabled=true
    const display=()=>{
@@ -209,8 +272,8 @@ export function refineComponentReadingFooter(html){
     const reserve=Math.ceil(font*.67*digits)+19
     // Empty cell space only. Never squeeze the digits, change the table's
     // column widths or add a bar to a page of horizontally scrolled fields.
-    const size=Math.min(184,width-reserve-19)
-    const show=pane.clientWidth>=490&&size>=48&&pane.scrollWidth<=pane.clientWidth+2&&
+    const size=Math.min(hourly?302:184,width-reserve-19)
+    const show=pane.clientWidth>=(hourly?360:490)&&size>=48&&pane.scrollWidth<=pane.clientWidth+2&&
      !pane.hasAttribute('data-reader-sets')
     if(show){
      table.style.setProperty('--bar-width',size+'px')
@@ -285,6 +348,7 @@ export function refineComponentReadingFooter(html){
     if(i===1||titles[i][0]!==titles[i-1][0])boundary(i,'measure')
    }
    table.setAttribute('data-hour-cities','')
+   return hourBars(data,records,q)
   }
   // Round only genuine numeric cells in the retained typed table. Text in
   // the original cell stays exact for sorting, search and row inspection.
@@ -297,9 +361,8 @@ export function refineComponentReadingFooter(html){
       !Array.isArray(data.columns)||data.columns.length!==fields.length)return
    const records=[...table.querySelectorAll('tbody tr')]
    if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
-   hourHeadings(data,records)
    if(table.hasAttribute('data-forecast-table'))boundary(2,'measure')
-   fitBars=annualBars(data,records)
+   fitBars=hourHeadings(data,records)??annualBars(data,records)
    const changes=[]
    for(let i=1;i<fields.length;i++){
     if(/代码|编号|序号|排名|日期|^id$/iu.test(data.columns[i]))continue
@@ -918,6 +981,7 @@ export function refineComponentReadingFooter(html){
    scheduled=false
    fitColumns()
    fitBars?.()
+   if(table.hasAttribute('data-hour-cities'))table.toggleAttribute('data-roomy-clock',fields[0].offsetWidth>=178)
    const overflow=pane.scrollWidth>pane.clientWidth+2
    controls.hidden=!overflow
    if(defaultLabel==='搜索表格内容'){
@@ -1105,9 +1169,9 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"]:not([data-reading-active],[data-period-view],[data-layout-profile])>.market-footer:not(:empty){
       order:3;margin-top:6px!important;padding-top:6px;border-top:1px solid var(--sherlock-border)
     }
-    body .terminal-table-toolbar :is(.table-precision,.data-bars){flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
-    body .terminal-table-toolbar :is(.table-precision,.data-bars):hover{text-decoration:underline}
-    body .terminal-table-toolbar :is(.table-precision,.data-bars):focus-visible{outline:1px solid currentColor;outline-offset:1px}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars,.table-wet){flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars,.table-wet):hover{text-decoration:underline}
+    body .terminal-table-toolbar :is(.table-precision,.data-bars,.table-wet):focus-visible{outline:1px solid currentColor;outline-offset:1px}
     body .market-table-wrap table[data-table-rounded] td[data-short-number]>.table-exact{display:none!important}
     body .market-table-wrap table[data-table-rounded] td[data-short-number]::after{content:attr(data-short-number);font-variant-numeric:tabular-nums}
     body .terminal-table-toolbar .data-bars[hidden]{display:none!important}
@@ -1119,7 +1183,12 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap table[data-show-bars][data-bar-two-sides]{
       --baseline:var(--sherlock-muted)
     }
-    body .market-table-wrap table[data-show-bars] td[data-wdi-value]::before{
+    body .terminal-table-toolbar .table-uniform{border-inline-start:1px solid var(--sherlock-border);margin-inline-start:4px;padding-inline-start:10px;color:var(--sherlock-muted);font-size:11px;white-space:nowrap}
+    body .terminal-table-toolbar button.table-wet{border-radius:3px!important}
+    body .terminal-table-toolbar button.table-wet::after{content:'';display:inline-block;width:5px;height:5px;transform:rotate(45deg);border:solid currentColor;border-width:1.25px 1.25px 0 0;margin-inline-start:5px;vertical-align:2px}
+    body .terminal-table-toolbar button.table-wet:hover{background:var(--sherlock-surface-muted)!important}
+    body .terminal-table-toolbar :is(.table-wet,.table-uniform)[hidden]{display:none!important}
+    body .market-table-wrap table[data-show-bars] td:is([data-wdi-value],[data-hour-value])::before{
       --start:min(var(--bar-origin),var(--bar-end));--stop:max(var(--bar-origin),var(--bar-end));
       --tint:color-mix(in srgb,var(--sherlock-chart-1) 80%,transparent);
       content:'';pointer-events:none;position:absolute;inset-inline-end:var(--bar-space);
@@ -1129,7 +1198,7 @@ export function refineComponentReadingFooter(html){
         linear-gradient(to right,transparent var(--start),var(--tint) 0 var(--stop),transparent 0) center / 100% 6px no-repeat,
         linear-gradient(color-mix(in srgb,var(--sherlock-text) 8%,transparent) 0 0) center / 100% 2px no-repeat
     }
-    body .market-table-wrap table[data-show-bars] td[data-wdi-value=negative]::before{
+    body .market-table-wrap table[data-show-bars] td:is([data-wdi-value=negative],[data-hour-value=negative])::before{
       --tint:color-mix(in srgb,var(--sherlock-chart-2) 75%,transparent)
     }
     body .table-move{flex:none;align-items:center;gap:3px}
@@ -1162,6 +1231,11 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap tbody tr[data-reading-break] td:first-child :is(.hour-day,.hour-year,.fc-day),
     body .market-table-wrap td[data-local-break] .fc-day{font-weight:650;color:inherit}
     body .market-table-wrap .hour-mark{display:none}
+    body .market-table-wrap [data-roomy-clock] .hour-time{float:inline-end;padding-inline-end:6px}
+    @media(min-width:330px) and (max-width:379px){
+     body .market-table-wrap[data-reader-hours] table[data-paired-hours]:not(:has(colgroup)) tbody td:first-child :is(.hour-day,.hour-time){display:inline;font-size:inherit;line-height:inherit}
+     body .market-table-wrap[data-reader-hours] table[data-paired-hours]:not(:has(colgroup)) tbody td:first-child{white-space:nowrap!important}
+    }
     body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){
      padding-inline:5px!important
     }

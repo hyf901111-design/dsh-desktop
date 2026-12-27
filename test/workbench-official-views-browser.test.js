@@ -4493,6 +4493,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           })
           expect(facts).toEqual({fits:true,aligned:true})
         }
+        // The raw table navigates the same records, including hours
+        // on a later page. Neither sort order nor filters change the scale.
+        await page.setViewportSize({width:416,height:582})
+        await host.locator('[data-key="original"]').click()
+        const table=f.locator('.market-table-wrap table')
+        const totals=data.rows.flatMap(row=>row.slice(1))
+        const wet=data.rows.filter(r=>r.slice(1).some(v=>v>0))
+        if(!wet.length){
+          expect(await f.locator('.table-uniform').innerText()).toContain('降水均为 0 mm')
+          expect(await table.locator('td[data-hour-value]').count()).toBe(0)
+        }else if(wet.length<=data.rows.length/2){
+          const jump=f.locator('.table-wet')
+          await jump.waitFor()
+          expect(await jump.innerText()).toContain(wet.length+' 行')
+          const check=async()=>{
+            const expected=await table.evaluate(t=>{
+              const rows=Array.from(t.tBodies[0].rows)
+              const here=rows.findIndex(r=>r.getAttribute('aria-selected')==='true')
+              const hit=r=>[...r.cells].slice(1).some(td=>Number(td.textContent)>0)
+              return (rows.find((r,i)=>i>here&&hit(r))??rows.find(hit)).cells[0].textContent
+            })
+            await jump.click()
+            const tr=table.locator('tr[aria-selected=true]:visible')
+            expect(await tr.locator('td').first().textContent()).toBe(expected)
+          }
+          await check()
+          await table.locator('th button[data-column]').nth(1).click()
+          await check()
+          const endpoints=await table.locator('td[data-hour-value]').evaluateAll(nodes=>nodes.map(td=>
+            [+td.textContent,parseFloat(td.style.getPropertyValue('--bar-end'))]))
+          expect(endpoints).toHaveLength(totals.filter(v=>v>0).length)
+          for(const [value,end] of endpoints)expect(end).toBeCloseTo(value*100/Math.max(...totals),4)
+          await f.locator('[data-market-search]').fill(wet[0][0])
+          await expect.poll(()=>jump.isVisible()).toBe(false)
+          await f.locator('[data-market-search]').clear()
+          await check()
+        }
+        await page.setViewportSize({width:354,height:582})
+        await expect.poll(()=>table.locator('tr:visible .hour-time').first().evaluate(n=>
+          Math.abs(n.getBoundingClientRect().top-n.previousElementSibling.getBoundingClientRect().top))).toBeLessThan(2)
       })
     }
   },45000)
