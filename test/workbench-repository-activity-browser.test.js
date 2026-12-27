@@ -221,6 +221,80 @@ run('keeps values whole between fixed controls and navigates measured column gro
   })
 },45000)
 
+// Two different records layouts captured from GitHub, one with manually
+// ordered priorities and local clock values, the other with UTC instants.
+const records=process.env.EWORK_VERIFY_REPOSITORY_RECORDS
+it.runIf(records&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('groups repository units and timestamps, retaining each source and the original signed cells',async()=>{
+  await withBrowser(async({page,open})=>{
+    for(const file of JSON.parse(records)){
+      const output=read(file).find(o=>o.html?.includes('data-view-sort="stars"')&&o.html.includes('class="dv-records"'))
+      const original=output.html.match(/<script id="dataset-view-source"[^>]*>([^<]+)/u)[1]
+      const {dataset,view}=JSON.parse(original)
+      const rows=dataset.records
+      const stamp=dataset.fields.find(f=>/^最后推送/u.test(f.label)).key
+      const f=await open(output,view.reorder?'light':'dark')
+      const table=f.locator('.dv-records'),search=f.locator('.dv-search:enabled')
+      await search.waitFor()
+      expect(await table.locator('[data-record-stamp]').count()).toBe(rows.length)
+      const header=table.locator('[data-view-sort="openIssues"]')
+      expect(await header.innerText()).toMatch(/含\s*PR/u)
+      const snapshot=async()=>table.evaluate(t=>[...t.tBodies[0].rows].map(row=>{
+        const link=row.querySelector('[data-record-source]')
+        const time=row.querySelector('time[data-record-stamp]')
+        return {id:row.dataset.recordId,href:link?.getAttribute('href'),original:link?.textContent,
+          title:link?.title,time:time?.textContent,raw:time?.getAttribute('datetime'),
+          units:[...row.querySelectorAll('[data-record-unit]')].map(x=>x.textContent.trim())}
+      }))
+      const check=async()=>{
+        const rendered=await snapshot()
+        expect(rendered).toHaveLength(rows.length)
+        for(const s of rendered){
+          const row=rows.find(r=>r.id===s.id)
+          expect([s.href,s.original,s.title]).toEqual([row.url,row.url,row.url])
+          expect([s.time,s.raw]).toEqual([row[stamp],row[stamp]])
+          for(const key of ['stars','forks','openIssues'])
+            expect(s.units).toContain(dataset.fields.find(f=>f.key===key).unit)
+        }
+      }
+      await check()
+      if(!view.reorder){
+        expect(await f.locator('[data-record-tools] [data-view-search]').count()).toBe(1)
+        expect(await f.locator('.dv-meta').first().innerText()).toContain('UTC')
+      }
+      for(const width of [832,416,296,205,190]){
+        await page.setViewportSize({width,height:760})
+        await expect.poll(()=>page.evaluate(()=>window.latestSize?.width)).toBe(width)
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+        const metrics=await table.evaluate(t=>{
+          const controls=[...document.querySelectorAll('.dv-shell :is(input,button,output,select)')].filter(e=>e.offsetWidth&&!e.closest('table'))
+          return {wide:document.documentElement.scrollWidth>innerWidth+1,
+            control:controls.some(el=>el.getBoundingClientRect().right>innerWidth+1),
+            cells:[...t.rows].some(r=>[...r.cells].some(c=>c.scrollWidth>c.clientWidth+1)),
+            brokenTime:[...t.querySelectorAll('[data-record-stamp]')].some(el=>el.offsetHeight>36)}
+        })
+        expect(metrics,String(width)).toEqual({wide:false,control:false,cells:false,brokenTime:false})
+      }
+      await page.setViewportSize({width:832,height:760})
+      await search.fill(rows[0].name)
+      await expect.poll(()=>table.locator('tbody tr').count()).toBe(1)
+      await search.fill('')
+      await expect.poll(()=>table.locator('tbody tr').count()).toBe(rows.length)
+      await table.locator('[data-view-sort="stars"]').click()
+      await check()
+      const link=table.locator('[data-record-source]').first()
+      await link.focus()
+      const href=await link.getAttribute('href')
+      await page.evaluate(()=>addEventListener('message',e=>{
+        if(e.source===document.querySelector('iframe').contentWindow&&e.data?.type==='sherlock-source-request')window.sourceRequest=e.data.url
+      }))
+      await link.press('Enter')
+      await expect.poll(()=>page.evaluate(()=>window.sourceRequest)).toBe(href)
+      expect(await table.locator('tr[aria-selected=true]').count()).toBe(0)
+      expect(await f.locator('#dataset-view-source').textContent()).toBe(original)
+    }
+  })
+},45000)
+
 const plain=process.env.EWORK_VERIFY_ANNUAL_COLUMNS
 it.runIf(plain&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('paginates a non-reorderable annual table by whole fields and regroups the current rows',async()=>{
   const output=read(plain).find(o=>o.html?.includes('class="dv-records"')&&o.html.includes('data-view-filter="reportYear"'))

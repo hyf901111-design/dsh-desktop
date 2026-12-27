@@ -32,6 +32,53 @@ export function installWorkbenchTableColumns(root, options = {}) {
   // Only promote a unit declared on a numeric field of the complete source
   // dataset. Keep the original text in the cell for copy, hover and export.
   const recordUnits = new Map()
+  // Keep literal timestamps and URLs for copying. In records with an
+  // explicitly named repository, a compact link may stand in for the full
+  // address only if it matches that row's owner and project exactly.
+  const stamp = /^\d{4}-\d\d-\d\d[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?Z?$/u
+  const recordCells = (headers,labels,rows) => {
+    const project=labels.findIndex(s=>/^(?:仓库(?:名|名称)?|项目名|repository|repo)$/iu.test(s))
+    for(const [i,header] of headers.entries()){
+      if(header.matches('.dv-identity,.dv-actions,.dv-rank,.dv-number'))continue
+      const clock=/时间|日期|时刻|推送|发布|更新|披露|\b(?:pushed|time|timestamp|date|updated)\b/iu.test(labels[i])
+      const link=project>=0&&/^(?:(?:GitHub\s*)?(?:链接|网址|仓库链接)|原仓库|官方仓库|URL|link)$/iu.test(labels[i])
+      if(!clock&&!link)continue
+      for(const row of rows){
+        const cell=row.cells[i],raw=cell.textContent
+        if(clock&&!cell.childElementCount&&stamp.test(raw)&&Number.isFinite(Date.parse(raw))){
+          const time=doc.createElement('time'),sep=doc.createElement('i'),value=doc.createElement('span')
+          time.setAttribute('data-record-stamp','')
+          time.dateTime=raw
+          time.title=raw
+          sep.textContent=raw[10]
+          value.textContent=raw.slice(11)
+          time.append(raw.slice(0,10),sep,value)
+          cell.replaceChildren(time)
+        }else if(link&&/^https:\/\/github\.com\/[a-z\d][\w-]{0,62}\/[\w-][\w.-]{0,127}\/?$/iu.test(raw)){
+          const name=row.cells[project].textContent.trim()
+          if(!name||raw.replace(/\/$/u,'')!=='https://github.com/'+name)continue
+          let anchor=cell.querySelector('a[href]')
+          if(anchor?anchor.childElementCount||anchor.getAttribute('href')!==raw:cell.childElementCount)continue
+          if(!anchor){
+            anchor=doc.createElement('a')
+            anchor.href=raw
+            anchor.target='_blank'
+            anchor.rel='noopener noreferrer'
+            cell.replaceChildren(anchor)
+          }
+          anchor.setAttribute('data-record-source','')
+          anchor.setAttribute('aria-label','在 GitHub 查看 '+name)
+          anchor.title=raw
+          const full=doc.createElement('span')
+          full.textContent=raw
+          anchor.replaceChildren(full)
+          // The outer preview handles the trusted link in capture phase.
+          // Opening it must not also toggle selection of the source row.
+          anchor.addEventListener('click',event=>event.stopPropagation())
+        }
+      }
+    }
+  }
   const showColumnUnits = (headers, rows) => {
     if (!headers.some(h=>h.matches('.dv-identity'))) return
     headers.forEach((header,i)=>{
@@ -44,7 +91,11 @@ export function installWorkbenchTableColumns(root, options = {}) {
         subject.setAttribute('data-record-subject','')
         subject.textContent=parts?.[1]??label
         suffix.setAttribute('data-record-measure','')
-        suffix.textContent=(parts?.[2]??'')+(!unit||label.toLowerCase()===unit.toLowerCase()||label.endsWith(unit+'）')||label.endsWith(unit+')')||label.endsWith('，'+unit+'）')?'':'（'+unit+'）')
+        const includesPR=unit&&/^[项个条][（(]含\s*PRs?[)）]$/iu.test(unit)
+        const redundant=!unit||label.toLowerCase()===unit.toLowerCase()||label===unit+'数'||
+          label.endsWith(unit+'）')||label.endsWith(unit+')')||label.endsWith('，'+unit+'）')||
+          unit==='个'&&/含\s*PRs?/iu.test(label)
+        suffix.textContent=(parts?.[2]??'')+(redundant?'':includesPR&&label.includes(unit[0])?'（含 PR）':'（'+unit+'）')
         sort.replaceChildren(subject,suffix)
       }
       if(!unit)return
@@ -70,7 +121,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     if (!headers[id]?.matches('.dv-identity') || ordered !== headers.at(-1)?.matches('.dv-actions') ||
         headers.length < (ordered ? 4 : 2)) return
     const width = table.parentElement.clientWidth
-    if (width < 188 || !rows.length) return
+    if (width < 168 || !rows.length) return
     const textWidth = value => Array.from(value.slice(0,100)).reduce((w,c) =>
       w + (/[^\u0000-\u007f]/u.test(c) ? 13 : /[iIl.,: /-]/.test(c) ? 4 : /[MW@]/.test(c) ? 12 : 8),0)
     const last = headers.length - (ordered ? 1 : 0)
@@ -90,12 +141,19 @@ export function installWorkbenchTableColumns(root, options = {}) {
         text.replaceChildren(owner+'/',doc.createElement('wbr'),leaf)
       }
     }
+    const stamps=headers.map((_,i)=>rows.some(row=>row.cells[i].querySelector('[data-record-stamp]')))
+    const links=headers.map((_,i)=>rows.every(row=>row.cells[i].querySelector('[data-record-source]')))
     const widths = headers.map((header,i) => {
       if (ordered && i === 0) return 46
       if (i === last) return 68
-      const base = Math.max(54, textWidth(header.textContent.trim()||labels[i]) + 30)
+      const isLink=links[i]
+      const subject=header.querySelector('[data-record-subject]'),measure=header.querySelector('[data-record-measure]')
+      const content=subject&&measure?Math.max(textWidth(subject.textContent),textWidth(measure.textContent)):textWidth(header.textContent.trim()||labels[i])
+      const base = Math.max(54, (isLink?Math.min(content,65):content)+30)
       return Math.max(base,...rows.map(row => {
         const cell = row.cells[i]
+        if(cell.querySelector('[data-record-source]'))return 84
+        if(cell.querySelector('[data-record-stamp]'))return 96
         return Math.min(cell.querySelector('a') ? 180 : 520,textWidth(cell.querySelector('[data-record-unit]') ? cell.firstChild.textContent : cell.textContent.trim()) + 18)
       }))
     })
@@ -106,14 +164,18 @@ export function installWorkbenchTableColumns(root, options = {}) {
     // A record-only table has neither a leading priority nor action buttons.
     // Pin its identity when a value still fits. A folded year alone cannot
     // distinguish issuers, so keep the adjacent company with it when possible.
-    const stack = ordered && keyIndex+1<last && width>=244 && width-widths[last]-widths[0]-widths[keyIndex]<104
+    const stack = ordered && keyIndex+1<last && width-widths[last]-widths[0]-widths[keyIndex]<104
     if (stack) {
       widths[last]=38
-      widths[keyIndex]=Math.min(widths[keyIndex], Math.max(76,width-176))
+      widths[keyIndex]=Math.min(widths[keyIndex], width<244?width-84:Math.max(76,width-176))
     }
     const space = width - (ordered ? widths[last] : 0)
+    // A repository path can break at the slash, leaving a complete
+    // amount alongside the project even in a very narrow card.
+    if(!ordered&&folded&&keyIndex+1<last&&links.some(Boolean)&&space>=184)
+      widths[keyIndex]=Math.min(widths[keyIndex],Math.max(88,space-104))
     const pinnedWidth = (ordered ? widths[0] : 0)+widths[keyIndex]
-    const pinned = keyIndex+1<last && (stack || space-pinnedWidth >= 104)
+    const pinned = keyIndex+1<last && (stack&&width>=244 || space-pinnedWidth >= (folded&&links.some(Boolean)?96:104))
     const pair = !ordered && pinned && folded && keyIndex+2<last &&
       space-pinnedWidth-widths[keyIndex+1]>=112 &&
       new Set(rows.map(r=>r.cells[keyIndex].textContent)).size<rows.length &&
@@ -125,7 +187,8 @@ export function installWorkbenchTableColumns(root, options = {}) {
       // Values prefer a single line. Descriptive labels may wrap, and
       // an oversized field still gets a full page at the narrowest widths.
       const unit = headers[i].querySelector('[data-record-measure]')?.textContent
-      const min = Math.min(room, widths[i], i <= id ? widths[i] :
+      const compact=widths[i]<=128&&unit&&headers[i].querySelector('[data-record-subject]')?.textContent.length>=6
+      const min = Math.min(room, widths[i], i <= id || compact || stamps[i] ? widths[i] :
         headers[i].matches('.dv-number') ? Math.max(82,unit ? Math.min(148,32+11*unit.length) : 0,Math.ceil(widths[i]*.67)) : Math.max(90,Math.ceil(widths[i]*.57)))
       let page = pages.at(-1)
       if (!page || page.min + min > room) {
@@ -321,6 +384,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         // A new entity starts a section only in grouped data. Recompute the
         // boundaries from the rows actually mounted after sorting or filtering.
         if (table.classList.contains('dv-records')) {
+          recordCells(headers,labels,bodyRows)
           showColumnUnits(headers,bodyRows)
           const first = headers.findIndex(header => !header.matches('.dv-identity,.dv-rank,.dv-actions'))
           // A company block can start with its years. Group by the actual
@@ -466,7 +530,8 @@ export function installWorkbenchTableColumns(root, options = {}) {
         const key=hit[1]
         if (key && (!labels.has(key)||labels.get(key)===key||key==='id'||
             hit[0].startsWith('/')&&!/见[^，。；()（）]{1,60}$/u.test(raw.slice(0,hit.index)))) continue
-        result.append(raw.slice(start,hit.index))
+        const prefix=raw.slice(start,hit.index)
+        result.append(!key&&hit[0].endsWith('Z')?prefix.replace(/\breceivedAt\s*$/u,'接收于 '):prefix)
         if (key) {
           const field=doc.createElement('span')
           field.title=key
@@ -477,7 +542,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
         } else {
           const date=doc.createElement('time')
           date.dateTime=hit[0]
-          date.textContent=hit[0]
+          date.textContent=hit[0].replace(/T(\d{2}:\d{2}(?::\d{2})?)Z$/u,' $1 UTC')
           result.append(date)
         }
         start=hit.index+hit[0].length
@@ -518,7 +583,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
     if(view?.sections?.length&&Array.isArray(dataset?.fields)&&Array.isArray(dataset.records)&&dataset.records.length&&dataset.records.length<=2000){
       describeRecords(dataset)
       for(const field of dataset.fields){
-        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|stars|forks|TEU|km)$/u
+        const units=/^(?:[千百十万亿]{0,2}元|美元|港元|欧元|CNY|USD|HKD|EUR|百分点|次|个|条|点|小时|天|星标|[项个条][（(]含\s*PRs?[)）]|stars|forks|TEU|km)$/u
         const stated=/[（(，,]([^，,（）()]+)[）)]$/u.exec(String(field?.label))?.[1]
         if(typeof field?.key==='string'&&typeof field.unit==='string'&&units.test(field.unit)&&
            (!stated||!units.test(stated)||stated===field.unit)&&
@@ -570,6 +635,33 @@ export function installWorkbenchTableColumns(root, options = {}) {
     title.append(button)
     return () => { button.remove(); table.removeAttribute('data-fold-record-key') }
   }
+  // A single untitled table already has an accessible label and count.
+  // Its original search, key toggle and page picker fit on one toolbar.
+  const joinSearch = () => {
+    if (root !== doc.documentElement || doc.body?.dataset?.researchKind !== 'view') return
+    const shell=root.querySelector('main.dv-shell:not([data-records-first])')
+    const bar=shell?.querySelector(':scope > .dv-toolbar')
+    const title=shell?.querySelector('.dv-sections[data-navigation="flow"] > .dv-section:only-child[data-section-kind="records"] > h3')
+    const label=title?.firstChild
+    if(!bar||!title||label?.nodeType!==3||label.textContent!=='记录'||bar.childElementCount!==2||
+       !bar.firstElementChild.matches('input[data-view-search]')||!bar.lastElementChild.matches('output[data-view-count]'))return
+    const controls=[...bar.children]
+    const hint=controls[0].placeholder
+    controls[0].placeholder='搜索记录'
+    title.setAttribute('data-record-tools','')
+    title.setAttribute('role','group')
+    title.setAttribute('aria-label','记录检索和显示选项')
+    label.replaceWith(...controls)
+    bar.hidden=true
+    return ()=>{
+      controls[0].placeholder=hint
+      bar.append(...controls)
+      bar.hidden=false
+      title.prepend(label)
+      for(const name of ['data-record-tools','role','aria-label'])title.removeAttribute(name)
+    }
+  }
+  const releaseSearch=joinSearch()
   const releaseRecordKey = compactRecordKey()
   const scan = () => {
     queued = false
@@ -591,7 +683,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
   }) : null
   resizeObserver?.observe(root)
   observer.observe(root, { childList: true, characterData: true, attributes:true, attributeFilter:['aria-label'], subtree: true }); scan()
-  return () => { disposed = true; observer.disconnect(); releaseRecordKey?.(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
+  return () => { disposed = true; observer.disconnect(); releaseSearch?.(); releaseRecordKey?.(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }
 }
 
 export function createWorkbenchTableColumnState(storage, sessionId) {
