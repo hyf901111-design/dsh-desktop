@@ -357,9 +357,13 @@ function listReplacement(raw: string) {
   // agreement key and require a separate, immediate instruction to act.
   const plan = /^我(?:得|需要)(?=[把将])/u.exec(text)?.[0]
   if (plan && !/现在就[改做办弄]$/u.test(text)) return
-  const request = plan ? text.slice(plan.length) : text
+  // A first-person request must explicitly address the current list,
+  // its search field and the new value. Keep the original words for
+  // comparison, including the first-person clause.
+  const wish = /^我想要?(?=在(?:这个|当前)列表(?:里面?|中|内)[，,]?[把将])/u.exec(text)?.[0]
+  const request = text.slice(plan?.length ?? wish?.length ?? 0)
   const match = listHead.exec(request)
-  if (!match) return plan ? undefined : objectLookup(text)
+  if (!match) return plan || wish ? undefined : objectLookup(text)
   const lead = match[1]!
   const asking = /^(?:能|可以|可不可以)/u.test(lead)
   const addressed = /帮我|替我|给我|帮忙|麻烦|请/u.test(lead) || /^(?:能否|能不能|可不可以)/u.test(lead)
@@ -371,8 +375,9 @@ function listReplacement(raw: string) {
   const term = rest.slice(0,end.index)
   if (/这次就?[查找搜]/u.test(term)) return false
   if (end[0].endsWith('执行') && (asking || plan || /[不没别再先或和并]|然后|接着|马上|运行|执行|任务|取消|如果|看看|试试|等下/u.test(term))) return false
-  if (plan && (!end[0].includes('现在就') ||
-      /[我你您他她没不别先但再说问等还让]|自己|刚才|以后|之前|一会|稍后|立刻|马上/u.test(term))) return false
+  if (plan && !end[0].includes('现在就')) return false
+  if ((plan || wish) && /[我你您他她没不别先但再说问等还让]|自己|刚才|以后|之前|一会|稍后|立刻|马上/u.test(term)) return false
+  if (wish && /还是|打开|运行|现在|的时候|的话|如何|可否|确认|检查|之后|打算|计划要|是否/u.test(term)) return false
   // “改成月报了吗” checks a previous operation. A bare question
   // particle needs an explicit modal request as well as an addressee.
   if ((asking || /[吗呢]/u.test(end[0])) && !addressed) return false
@@ -1185,6 +1190,18 @@ function immediateSelector(raw:string){
   if(choice?.literal)return {value:choice.cell,words}
 }
 
+// An occupied search box can be described before the request to erase
+// its text. Bind the named page, the previous entry and an addressed
+// imperative. Never infer permission to erase rows or search history.
+function describedClear(words:string) {
+  const box = /^(?:好[啦了的]|行了)?(?:(当前列表|这个列表|插件中心|任务列表|定时任务)的?)?(?:搜索|检索)[框栏](?:里面?|中|内)还(?:有|留着|剩下?)/u.exec(words)
+  if (!box) return
+  const content = words.slice(box[0].length)
+  if (!/^(?:我?(?:刚才|刚刚|之前)(?:(?:输入|填入|打)的)?|我刚(?:输入|填入|打)的)(?:[这那](?:些|几个))?(?:文字|字|关键[字词]|搜索词|检索词)(?:赶紧|快|现在)?(?:帮我|给我|替我|请你?)(?:都|全部)?(?:清[了掉除空]|清干净|抹[了掉]|擦掉)(?:吧|呗)?$/u.test(content)) return
+  return box[1]==='插件中心' ? 'integrations' :
+    box[1]==='任务列表'||box[1]==='定时任务' ? 'scheduled' : 'current'
+}
+
 // Explicitly addressed text in a search box. One recognizer can hear
 // the fixed noun 字 as 自 before 清. Never repair a literal query or the
 // clearing verb. A report of completion and an inquiry are not commands.
@@ -1192,11 +1209,13 @@ function addressedClear(raw:string){
   if(raw.length>62||/[\r\n]/u.test(raw))return
   const question=/[?？]$/u.test(raw.trim())
   const words=raw.trim().replace(/[。!！?？]$/u,'').replace(/[，, ]/gu,'')
+  const scope=describedClear(words)
+  if(scope) return {key:words,question,literal:true,scope}
   if(!/行了|好了|[这那]个|[这那]几个字|现在可以/u.test(words))return
   const key=words.replace(/的自(?=清)/u,'的字')
   const match=/^(?:好了|行了)?(?:帮我|给我|替我|请你?)?[把将]?(?:[这那]个|当前的?)?(?:搜索|检索)[框栏](?:里面?|中|内)的?(?:[这那](?:些|几个))?(?:文字|字|内容|关键[字词])(?:现在可以|现在就|直接|都|全部)?(?:清干净|清[空掉除]|去掉)(?:[吧呗]|[了啦])$/u.test(key)
   if(!match||(/[了啦]$/u.test(key)&&!key.includes('现在可以')))return
-  return {key,question,literal:key===words}
+  return {key,question,literal:key===words,scope:undefined}
 }
 
 // Resolve an introduction followed by a second search verb before the
@@ -1363,6 +1382,7 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   const a=addressedClear(raw),b=local&&addressedClear(local)
   if(a||b){
     if(!a||!b||a.key!==b.key||(!a.literal&&!b.literal)||(a.question&&b.question)||
+       (a.scope && ((a.scope!=='current' && a.scope!==view.surface) || a.question || b.question))||
        view.busy||!view.fields.search||view.facts.search!=='已输入搜索词')throw Error(noScope)
     return {steps:[{field:'search',value:''} as InterfaceChange],expectedQuery:undefined}
   }

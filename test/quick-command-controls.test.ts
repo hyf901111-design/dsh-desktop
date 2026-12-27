@@ -1094,6 +1094,31 @@ it('keeps spoken list references and emphatic tails out of search data, with ful
   }
 })
 
+it('requires two complete readings of the current list, search field and previous text',()=>{
+  const live={...tasks,facts:{search:'已输入搜索词'}}
+  for (const name of ['搜索词','检索词','关键字','关键词','查询词']) {
+    const phrase='我想在当前列表里把'+name+'换成现场演示'
+    expect(interfaceCandidate(phrase,'scheduled')).toBe(true)
+    expect(listBatch(phrase,phrase+'。',tasks)?.steps).toEqual([{field:'search',value:'现场演示'}])
+    for(const other of [undefined,phrase.replace('演示','演出'),phrase.replace('列表','文稿'),phrase+'稍后再改',
+      phrase+'再点第一条',phrase+'吗',phrase+'取消',phrase+'的时候',phrase+'以后',phrase+'好吗？']) {
+      expect(()=>listBatch(phrase,other,tasks),other).toThrow()
+      if(other && !other.endsWith('演出')) {
+        let plan
+        try {plan=listBatch(other,other,tasks)}catch{}
+        expect(plan,other).toBeFalsy()
+      }
+    }
+  }
+  const erase='定时任务的搜索框里还有刚才那几个字请清掉'
+  expect(interfaceCandidate(erase,'scheduled')).toBe(true)
+  expect(listBatch(erase,erase,live)?.steps).toEqual([{field:'search',value:''}])
+  for(const view of [tasks,{...live,busy:true},{...live,fields:{...tasks.fields,search:undefined}}])
+    expect(()=>listBatch(erase,erase,view)).toThrow()
+  for(const other of [undefined,erase+'？',erase+'不要',erase.replace('字','任务'),erase.replace('定时任务','插件中心')])
+    expect(()=>listBatch(erase,other,live)).toThrow()
+})
+
 it('distinguishes an explicit request to change the query now from a plan or a reference to a missing term',()=>{
   const base={folderId:'keep',query:'发货',savedOnly:true}
   const visible={...tasks,facts:{search:'已输入搜索词'}}

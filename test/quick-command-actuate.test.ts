@@ -877,6 +877,39 @@ it('changes just the named search field on the current list after two complete r
   } finally { await tasks.page.close() }
 })
 
+it.each(['integrations','scheduled'])('keeps a spoken query and an addressed erasure in the same %s list',async surface=>{
+  const {run,page,probe,state,navigate}=await fixture(surface)
+  try {
+    const name = surface==='scheduled' ? '任务列表' : '插件中心'
+    const other = surface==='scheduled' ? '插件中心' : '定时任务'
+    const input=page.locator(surface==='scheduled'?'.st-search input':'.ig-search input[name=query]')
+    const before=(await probe({})).selected
+    const assign='我想要在当前列表里把检索词改成窗口服务'
+    for(const peer of [assign+'先不改',assign.replace('服务','客服'),assign.replace('列表','表格')]) {
+      await run(assign,peer).catch(()=>undefined)
+      expect(await input.inputValue()).not.toBe('窗口服务')
+    }
+    await run(assign+'。',assign)
+    expect(await input.inputValue()).toBe('窗口服务')
+    const clear=name+'的搜索框里还有我刚才那几个字，快帮我抹了'
+    for (const [a,b=a] of [[clear,clear.replace(name,other)],[clear.replace(name,other)],
+      [clear,clear+'再选第一项'],[clear,clear+'等会'],[clear+'吗？'],[clear.replace('快帮我','我刚才')],
+      [clear.replace('几个字','几个任务')],[clear.replace('抹了','先别抹了')],['听见他说'+clear]]) {
+      await run(a!,b).catch(()=>undefined)
+      expect(await input.inputValue(),a).toBe('窗口服务')
+    }
+    await run('好啦，'+clear+'。','好啦'+clear.replace('，',''))
+    expect(await input.inputValue()).toBe('')
+    await run('我想在这个列表中把关键词换成春季讲座')
+    expect(await input.inputValue()).toBe('春季讲座')
+    await run('当前列表的检索栏里面还留着刚刚输入的文字，替我擦掉吧。')
+    expect(await input.inputValue()).toBe('')
+    expect((await probe({})).selected).toEqual(before)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it.each(['integrations','scheduled'])('replaces only the current %s list query after a whole spoken request',async surface=>{
   const {run,page,probe,state,ui}=await fixture(surface)
   try {
