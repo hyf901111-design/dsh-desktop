@@ -2504,6 +2504,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const date=data.columns.findIndex(s=>/^交易日(?:期)?$/u.test(s)),day=data.rows[0]?.[date]
    if(date>=0&&/^\d{4}-\d\d-\d\d$/u.test(day)&&data.rows.every(r=>r[date]===day)){
     if(!period)el(controls,'span','source-period',day)
+   }else if(d.record?.quote&&visibleColumns().every(({m})=>m.unit==='元')){
+    el(controls,'span','hint price-unit','单位 元')
    }else el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='growth'){
    dateTools(d,true)
@@ -2808,9 +2810,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        expanded=!inspect&&(i!==person||!expanded)
        choose(i)
        if(expanded)root.querySelector('.field-receipt')?.scrollIntoView?.({block:'nearest',inline:'nearest',container:'nearest'})
-       if(root.querySelector('.quote-columns'))window.dispatchEvent(new Event('sherlock-presentation-change'))
+       if(root.querySelector('.quote-columns,.session-prices'))window.dispatchEvent(new Event('sherlock-presentation-change'))
       }
-      drawMatrix(slot,visibleColumns(),{el,btn,named,scale,onResize,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
+      drawMatrix(slot,visibleColumns(),{priceUnit:!!controls.querySelector('.price-unit'),el,btn,named,scale,onResize,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
        sortBy(m,up)
        if(follow)person=stats(m,current).ranked[0]?.i??0
        paint()

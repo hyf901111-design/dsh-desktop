@@ -138,6 +138,70 @@ export const columnStyle=`
  .column-view.quote-columns .field-receipt{--fields:minmax(0,.89fr) minmax(0,1.11fr);--inset:5px}
 }
 
+
+/* One unit, one header. Pair a security with its code, and keep all
+   prices in the same columns even when the name needs its own line. */
+.column-view.session-prices .column-scroll:not(:has(.field-row:nth-of-type(4))){max-height:none}
+.column-view.session-prices .field-object>.hint{display:block;margin-inline-start:13px;font-size:11px;font-weight:450;line-height:1.45}
+.column-view.session-prices .field-value b{font-variant-numeric:tabular-nums}
+.column-view.session-prices[data-layout]{
+ --price-grid:minmax(var(--name-width),1.25fr) repeat(var(--count),minmax(0,1fr));
+ .field-head,.field-row{display:grid;grid-template-columns:var(--price-grid);align-items:stretch;gap:0;padding:0}
+ .field-head>span{display:flex}
+ .field-head button,.field-head>span,.field-row>span{padding:5px 6px;line-height:1.45}
+ .field-head button{align-items:flex-end;min-height:32px;white-space:nowrap}
+ .field-head small,.field-short{display:none}
+ .field-object{grid-column:auto}
+ .field-row .field-value{text-align:right;align-items:stretch;gap:2px}
+ .field-row .field-value b{align-self:flex-end}
+ .field-row .field-value:nth-child(2) b{font-weight:640}
+ .field-row .field-meter{margin:5px 3px 2px}
+ .field-row .field-value:nth-child(3)::before{
+   content:'';position:absolute;inset:7px auto 7px 3px;border-inline-start:1px solid var(--rule)
+ }
+}
+.column-view.session-prices[data-layout=split]{
+ --price-grid:repeat(var(--count),minmax(0,1fr));
+ .field-head>span{display:none}
+ .field-row .field-object{display:flex;grid-column:1/-1;align-items:baseline;flex-direction:row;justify-content:start;padding-bottom:0}
+ .field-object>.hint{margin-inline-start:6px}
+ .field-row .field-value{padding-top:2px}
+}
+@container (max-width:531px){
+ .column-view.session-prices[data-layout] :is(.field-row>span,.field-head button,.field-head>span){font-size:12px;padding-inline:4px}
+}
+
+.column-view.session-prices[data-layout=paired]{
+ .field-head{display:flex;gap:0;justify-content:space-between;flex-wrap:wrap}
+ .field-head>span{display:none}
+ .field-head button{align-items:center;min-width:28px;padding-inline:2px}
+ .field-row{grid-template-columns:repeat(2,minmax(0,1fr));padding:5px 0;gap:1px 8px}
+ .field-row .field-object{align-self:center;grid-column:auto;padding:0 0 0 2px;line-height:1.4}
+ .field-row .field-object>.hint{margin-inline-start:11px}
+ .field-row[aria-expanded] .field-object::before{margin-right:4px}
+ .field-row .field-value{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:0 3px;padding:2px 3px;line-height:1.45}
+ .field-value .field-short{display:block;text-align:left;font-size:11px;white-space:nowrap}
+ .field-value b{white-space:nowrap}
+ .field-row .field-value:nth-child(3)::before{display:none}
+ .field-row .field-value:nth-child(2){align-self:center;padding-block:5px}
+ .field-row .field-meter{grid-column:1/-1;margin:4px 3px 1px}
+ .field-head button span{font-size:0;line-height:0}
+ .field-head button span::after{content:attr(data-label);font-size:12px;line-height:1.45}
+}
+@container (max-width:230px){
+ .column-view.session-prices[data-layout=paired] .field-row{column-gap:8px}
+ .column-view.session-prices[data-layout=paired] .field-row .field-value{padding-inline:2px}
+ .column-view.session-prices[data-layout=paired] .field-head button{padding-inline:1px}
+}
+.column-view.session-prices .field-receipt{display:flex;flex-wrap:wrap;gap:0 12px;padding:6px;background:var(--soft)}
+.column-view.session-prices .field-receipt>div{flex:1 1 max(22%,112px);min-width:0;padding-block:4px;border-bottom:1px solid var(--rule)}
+@container (max-width:244px){
+ .column-view.session-prices .field-receipt>div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1px 6px}
+ .column-view.session-prices .field-receipt dd{margin-inline-start:auto}
+}
+.column-view.session-prices .field-receipt :is(dt,dd){font-size:12px;line-height:1.5}
+.column-view.session-prices .field-receipt dd{font-variant-numeric:tabular-nums}
+.controls .price-unit{white-space:nowrap}
 `
 
 // Keep original column ordinals across a change of sort order. A text
@@ -210,7 +274,7 @@ export function editColumns(p,all,visible,replace,{el,btn,pick,named}){
  }
 }
 
-export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,person,active,sort,ascending,data,inspect,expanded}){
+export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,choose,person,active,sort,ascending,data,inspect,expanded}){
  const group=el(slot,'div','column-view'+(shown.length===2?' two':shown.length>3?' many':''))
  group.style.setProperty('--count',String(shown.length))
  group.style.setProperty('--mobile',shown.length===4?'2':'3')
@@ -230,9 +294,20 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
   /成交[额金]/u.test(shown[0].m.name)&&shown[0].m.unit==='亿元'&&
   shown[1].m.unit==='%'&&/涨跌幅/u.test(shown[1].m.name)&&/收盘价|最新价/u.test(shown[2].m.name)&&
   shown.slice(1).every(c=>c.kind==='value')&&data.rows.every(r=>/^\d{6}\.(?:SH|SZ)$/u.test(r[symbol]))
+ // A quote group can use a single unit and a common precision. Custom
+ // units, formatted text and more precise source data keep their labels.
+ const oneUnit=priceUnit&&symbol>0&&shown.length>=3&&
+  shown.every(({m})=>m.unit==='元'&&/^(?:最新价|收盘价|开盘价|今开|昨收|最高价|最低价)$/u.test(m.name))&&
+  data.rows.every(r=>/^\d{5,6}(?:\.(?:SH|SZ|BJ|HK))?$/u.test(r[symbol]))
+ const decimals=oneUnit?[2,3,4].find(p=>shown.every(({m})=>data.rows.every((r,i)=>{
+  const n=value(m,i)
+  return !Number.isFinite(n)||typeof r[m.column]==='number'&&Number(n.toFixed(p))===n
+ }))):undefined
+ const session=decimals!==undefined
  const format=(m,i)=>{
   const raw=data.rows[i][m.column],n=value(m,i)
   if(!Number.isFinite(n))return '—'
+  if(session)return n.toFixed(decimals)
   if(prices){
    if(m.unit==='%')return (n>0?'+':'')+(n&&Math.abs(n)<.005?String(n):n.toFixed(2))+'%'
    if(m.unit==='亿元')return n&&Math.abs(n)<.005?String(n):n.toFixed(2)
@@ -247,6 +322,7 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
   const digits=Math.max(...data.rows.map((_,i)=>format(shown[0].m,i).length))
   group.style.setProperty('--number-width',(digits+1)+'ch')
  }
+ if(session)group.classList.add('session-prices')
  const scroll=el(group,'div','column-scroll')
  const head=el(scroll,'div','field-head')
  el(head,'span','hint',data.columns[subject])
@@ -256,7 +332,8 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
   const {m,kind,low,high}=c,by=selected===c
   const toggle=btn(head,'','',()=>sort(m,by&&!ascending),'sort-'+m.column)
   const mark=by?(ascending?' ↑':' ↓'):''
-  el(toggle,'span','',m.name+mark)
+  const label=el(toggle,'span','',m.name+mark)
+  if(session)label.dataset.label=m.name.slice(0,2)+mark.trim()
   if(m.unit&&m.unit!=='%')el(toggle,'small','',m.unit)
   toggle.setAttribute('aria-pressed',String(by))
   const range=title(m)+'，'+colors[kind]+(kind==='value'?'':'。最低 '+plain(low,m)+'，最高 '+plain(high,m))
@@ -280,12 +357,12 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
    el(name,'span','',r.name.slice(owner+1))
   }else{
    const name=el(row,'span','field-object',r.name)
-   if(prices)el(name,'span','hint',data.rows[i][symbol])
+   if(prices||session)el(name,'span','hint',data.rows[i][symbol])
   }
   row.setAttribute('aria-pressed',String(i===person))
   const open=expanded&&i===person
   if(!inspect)row.setAttribute('aria-expanded',String(open))
-  const readings=prices?[r.name,data.rows[i][symbol]]:[r.name]
+  const readings=prices||session?[r.name,data.rows[i][symbol]]:[r.name]
   for(const {m,kind,low,high} of shown){
    const n=value(m,i)
    const label=m.name+' '+plain(n,m)
@@ -293,7 +370,7 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
    const cell=el(row,'span','field-value '+kind)
    cell.title=label
    if(prices&&m.unit==='%'&&finite(n)&&n)cell.classList.add(n>0?'change-up':'change-down')
-   el(cell,'span','hint field-short',title(m))
+   el(cell,'span','hint field-short',session?m.name.slice(0,2):title(m))
    el(cell,'b','field-raw',format(m,i))
    if(!finite(n)||kind==='value'||low===high||!finite(high-low))continue
    const position=scale(n,low,high)
@@ -330,6 +407,41 @@ export function drawColumns(slot,shown,{el,btn,named,scale,onResize,choose,perso
     el(line,'dd','',value??'—')
    })
   }
+ }
+ if(session){
+  // Reserve the real formatted widths, including the sort arrow. Move
+  // the identifier above the values before falling back to named cells.
+  const length=Math.max(...shown.map(({m})=>Math.max(...data.rows.map((_,i)=>format(m,i).length))))
+  const fit=()=>{
+   if(!scroll.isConnected||!scroll.clientWidth)return
+   const wide=scroll.clientWidth>531
+   const width=wide?98:82
+   const price=Math.max(wide?64:58,(wide?8:7.3)*length+(wide?12:8))
+   const usable=scroll.clientWidth-price*shown.length
+   group.style.setProperty('--name-width',width+'px')
+   if(usable>=width)group.dataset.layout='aligned'
+   else if(usable>=0)group.dataset.layout='split'
+   else if(shown.length===5&&length*7.3+34<=scroll.clientWidth/2-3)group.dataset.layout='paired'
+   else delete group.dataset.layout
+   // Keep the selected quote joined to its source fields. A sticky
+   // heading can otherwise expose half of a neighbouring code. Include
+   // only complete rows, accounting for wrapped company names.
+   const items=Array.from(scroll.querySelectorAll('.field-row'))
+   if(items.length<=3)return
+   const receipt=scroll.querySelector('.field-receipt')
+   const anchor=receipt?items.indexOf(receipt.previousElementSibling):0
+   const ceiling=Math.max(280,innerHeight*.6)
+   const height=node=>node.getBoundingClientRect().height
+   let room=height(head)+height(items[anchor])+(receipt?height(receipt):0)
+   let start=anchor
+   while(start>0&&room+height(items[start-1])<=ceiling)room+=height(items[--start])
+   for(let j=anchor+1;j<items.length&&room+height(items[j])<=ceiling;j++)room+=height(items[j])
+   scroll.style.maxHeight=room+'px'
+   if(receipt)scroll.scrollTop+=Math.round(items[start].getBoundingClientRect().top-scroll.getBoundingClientRect().top-height(head))
+  }
+  onResize(group,fit)
+  fit()
+  requestAnimationFrame(fit)
  }
  if(prices){
   // Keep the tabs and sort controls on screen. Scroll only the body and

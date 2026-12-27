@@ -1044,6 +1044,81 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_MATRIX)('compares prices in aligned columns and keeps the selected quote and source fields together',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_QUOTE_MATRIX)){
+      const {plan,cards,prompt}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      expect(cards[0].status).toBe('completed')
+      const {data}=readTemplateModel(cards[0].output)
+      expect(data.rows.length).toBeGreaterThanOrEqual(3)
+      expect(data.columns).toContain('最后报价（北京时间）')
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[0],prompt,plan.panels))
+      await verify({data,output},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=key=>host.locator('[data-key="'+key+'"]')
+        await control('angle-matrix').click()
+        const grid=host.locator('.column-view.session-prices')
+        expect(await grid.count()).toBe(1)
+        const buttons=grid.locator('.field-head button')
+        const ids=await buttons.evaluateAll(bs=>bs.map(b=>Number(b.dataset.key.slice(5))))
+        expect(ids.length).toBe(5)
+        const list=grid.locator('.field-row')
+        const prices=await list.evaluateAll(rs=>rs.map(r=>[Number(r.dataset.key.slice(5)),
+          r.querySelector('.field-object .hint')?.textContent,...Array.from(r.querySelectorAll('.field-raw'),m=>m.textContent)]))
+        for(const [i,code,...display] of prices){
+          expect(code).toBe(model.rows[i][1])
+          expect(display).toEqual(ids.map(j=>Number(model.rows[i][j]).toFixed(2)))
+        }
+        for(const w of [416,205,315,354,548,832,width]){
+          await page.setViewportSize({width:w,height:438})
+          const geometry=()=>grid.evaluate(async el=>{
+            await document.fonts.ready
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+            const rect=n=>n.getBoundingClientRect(),q=s=>el.querySelector(s),all=s=>Array.from(el.querySelectorAll(s))
+            const heading=rect(q('.field-head')),viewport=rect(q('.column-scroll')),rows=all('.field-row')
+            const buttons=all('.field-head button')
+            const raw=q('.field-receipt')
+            const paired=el.dataset.layout==='paired'
+            return {
+              room:!all('.field-head,.field-row,.field-row b,.field-object,.field-value,.field-receipt dd')
+                .some(c=>c.scrollWidth>c.clientWidth+1),
+              complete:!rows.some(row=>{
+                const r=rect(row)
+                return [heading.bottom,viewport.bottom].some(edge=>r.top<edge-1&&r.bottom>edge+1)
+              }),
+              visible:rows.length>3||q('.column-scroll').scrollHeight<=q('.column-scroll').clientHeight+1,
+              aligned:paired||rows.every(row=>[...row.querySelectorAll('.field-value')]
+                .every((c,i)=>Math.abs(rect(c).right-rect(buttons[i]).right)<=1)),
+              linked:!raw||rect(raw).bottom<=viewport.bottom+1&&
+                rect(raw.previousElementSibling).top>=heading.bottom-1&&
+                Math.abs(rect(raw.previousElementSibling).bottom-rect(raw).top)<=1,
+              grouped:!raw||innerWidth<740||new Set([...raw.children].map(c=>Math.round(rect(c).top))).size===2&&
+                [...raw.children].filter(c=>rect(c).top===rect(raw.firstElementChild).top).length===4
+            }
+          })
+          const check=()=>expect.poll(geometry,{timeout:2300,message:'width '+w}).toEqual({
+            room:true,complete:true,visible:true,aligned:true,linked:true,grouped:true
+          })
+          await check()
+          const target=list.nth(2)
+          const key=Number((await target.getAttribute('data-key')).slice(5))
+          await target.click()
+          expect(await grid.locator('.field-receipt dd').allTextContents()).toEqual(model.rows[key].slice(1).map(String))
+          await check()
+          await target.click()
+          await buttons.nth(1).click()
+          const ordered=await list.evaluateAll(rs=>rs.map(r=>Number(r.dataset.key.slice(5))))
+          const column=ids[1]
+          const levels=model.rows.map(row=>Number(row[column]))
+          const expected=[...levels].sort((a,b)=>b-a)
+          if((await buttons.nth(1).getAttribute('aria-label')).includes('当前升序'))expected.reverse()
+          expect(ordered.map(i=>levels[i])).toEqual(expected)
+        }
+      })
+    }
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_SCATTER_GROUPS)('groups axis controls, selected point values and event details at the actual card width',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SCATTER_GROUPS)){
