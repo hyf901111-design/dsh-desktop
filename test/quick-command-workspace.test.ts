@@ -1181,7 +1181,8 @@ it('keeps a single value undo bound to the table, change and two readings',async
 it('requires the live single-cell receipt even with a conversational table step',async()=>{
   const start=()=>spokenMatrix([['中心','登记量'],['北城',56],['杨浦',48]])
   const change='把杨浦的登记量改成73'
-  for(const words of ['刚才那次改表撤掉啊！','麻烦你把刚才对表格的修改撤销一下。','啊，赶紧把刚才改表那一步撤销了！',
+  for(const words of ['先把刚才表里那条修改撤销一下。','撤掉刚刚在这张表上那一步编辑呗。',
+    '将刚才表格中的这一处改动给我撤回去','把刚刚改表那一步给我撤销掉哈。','刚才那次改表撤掉啊！','麻烦你把刚才对表格的修改撤销一下。','啊，赶紧把刚才改表那一步撤销了！',
     '帮我撤回方才改表格的这一步吧','哦，方才表格那次修改给我撤了吧。','最后在表格中改的那一下替我撤掉。',
     '我后悔了，刚刚在这张表上改的这一下给我撤了吧。','这张表格里刚刚那一下帮我撤回去。']){
     const f=start()
@@ -1192,7 +1193,9 @@ it('requires the live single-cell receipt even with a conversational table step'
     await expect(f.say(words)).rejects.toThrow()
     expect(f.model).not.toHaveBeenCalled()
   }
-  for(const report of ['撤销了刚才那次改表','刚才改表那一步撤销了','方才对表格的更改撤了','刚才那次改表撤掉了吗？',
+  for(const report of ['先把刚才表里那两条修改撤销一下','先把刚才表里那条修改撤销一下吗？',
+    '刚才表里这条修改撤销了','请把上张表里那笔编辑撤掉','不要把刚才表格里那处修改撤销掉',
+    '撤销了刚才那次改表','刚才改表那一步撤销了','方才对表格的更改撤了','刚才那次改表撤掉了吗？',
     '听说刚才改表那一步撤销了','刚才改表那一步撤掉再改标题','刚才那两次改表撤回','刚才那一步改表没撤回']){
     const f=start()
     await f.say(change)

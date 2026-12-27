@@ -58,7 +58,12 @@ const revertWrite = '(?:撤销掉?|撤回(?:来|去)?|撤掉)(?:一下)?'
 const oneTableStep = new RegExp('^[嗯哦啊诶]?(?:请你?|麻烦你?|帮我|给我|替我|赶紧){0,3}(?:' +
   revertWrite + oneTableWrite + '|[把将]?' + oneTableWrite + '(?:帮我|给我|替我)?' +
   '(?:' + revertWrite + '|撤销?了(?=吧|啊|就好|就行))|(?:赶紧|请你?|帮我|给我|替我)[把将]' + oneTableWrite + '撤销?了' +
-  ')(?:吧|啊|就好|就行|麻烦了)?$', 'u')
+  ')(?:吧|啊|哈|呗|就好|就行|麻烦了)?$', 'u')
+// "刚才表里的那条修改" is one edit, not a request to remove
+// a record. Keep the locative phrase, verb and count for both finals.
+const changedInSheet = just+'(?:在)?(?:这张)?表格?[里中上]的?[那这][一1]?(?:条|步|处)(?:修改|改动|编辑|更改)'
+const tableEditObject = new RegExp('^(?:先)?'+politeness+'(?:[把将]'+changedInSheet+'(?:帮我|给我|替我)?'+revertWrite+
+  '|'+revertWrite+changedInSheet+')(?:吧|啊|哈|呗|就好|就行)?$','u')
 // Verb-first "撤销刚才表格里那一处修改" describes one recent
 // change, never a whole sheet. Only the locative particle is optional
 // between recognizers; retain the verb, count, time and all qualifiers.
@@ -84,7 +89,7 @@ export function sheetContentUndo(raw:string) {
   const recent = /^((?:请你?|麻烦你?|帮我|给我|替我){1,3})去?((?:撤销|撤回|撤掉)(?:一下)?刚(?:才|刚)?对(?:这张)?表格的)(?:[那这]一?处)?(修改|更改|改动)(吧|啊|就好|就行)?$/u.exec(text)
   if(recent)return recent[1]!+recent[2]!+recent[3]!+(recent[4]??'')
   if(singleTablePoint.test(text))return text.replace('1','一').replace(/表格[里中上的](?=[那这]一)/u,'表格')
-  if (tableStep.test(text) || oneTableStep.test(text) || lastTableStep.test(text))return text.replace('1','一')
+  if (tableStep.test(text) || oneTableStep.test(text) || lastTableStep.test(text) || tableEditObject.test(text))return text.replace('1','一')
   const spoken=text.replace(/^[哦嗯啊诶哎]/u,'')
   if(spokenSingle.test(spoken))return spoken.replace('1','一')
   if(spokenChange.test(spoken))return spoken.replace('1','一').replace(/([这那])一[下项]/u,'$1一下')
@@ -153,8 +158,8 @@ const deicticCardEdit = new RegExp('^[嗯诶哎嘿哦]?' + politeness + '(?:' +
 // A trailing “我再看看” leaves verification to the speaker. Do not
 // extend this to requests to perform a second action or a named edit.
 const returnStep = new RegExp('^(?:[嗯诶哎嘿哦啊](?:对[了啦]?)?)?' + politeness +
-  '[把将](?:刚才|刚刚|刚)(?:改|调整|修改)(?:过)?的[这那][一1]?步' +
-  listener+'?(?:撤回[去来]?|撤销掉?|撤掉|撤了(?=吧|就好|就行)|退回来)(?:一下)?(?:吧|就好|就行)?(?:我再看看)?$', 'u')
+  '[把将]我?(?:刚才|刚刚|刚)(?:改|调整|修改)(?:过)?的[这那][一1]?步' +
+  '(?:'+listener+'|给)?(?:撤回[去来]?|撤销掉?|撤掉|撤了(?=吧|就好|就行)|退回[来去])(?:一下)?(?:吧|就好|就行)?(?:我再看看)?$', 'u')
 // Reconsidering the last edit still needs a singular reference and an
 // explicit undo. Never strip a negative or an open-ended request such as
 // “刚才那个好”. These forms share the one-field receipt guard.
