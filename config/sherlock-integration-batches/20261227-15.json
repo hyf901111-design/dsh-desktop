@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-15",
+  "branch": "codex/integration/20261227-15",
+  "baseMainCommit": "34e494a6fb795e1f81315e99c3ce478cf5181093",
+  "expectedMainCommit": "34e494a6fb795e1f81315e99c3ce478cf5181093",
+  "createdAt": "2026-12-27T06:30:13.390Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "社区地图保留建筑外立面与内部房间，仅在原位渐隐屋顶",
+        "branch": "codex/feat/community-roofs-20261227",
+        "baseCommit": "3da8e7bb0b12cf3b4552b90d09b471af27b3d5f6",
+        "tipCommit": "016aac9050d11e1b2100ba9f54ef357946eb79b0",
+        "commits": [
+          {
+            "commit": "927fa60fb3f43298ae8b3e59859356c7a5f09f60",
+            "parents": [
+              "3da8e7bb0b12cf3b4552b90d09b471af27b3d5f6"
+            ],
+            "subject": "数字易方达四栋建筑保留原位外立面，悬停只淡出屋顶并对齐进场镜头"
+          },
+          {
+            "commit": "016aac9050d11e1b2100ba9f54ef357946eb79b0",
+            "parents": [
+              "927fa60fb3f43298ae8b3e59859356c7a5f09f60"
+            ],
+            "subject": "返回社区地图后继续同步任务，避免重复读取已离开的场景名单"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/framing.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/library-exterior-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/library-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-roof-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-exterior-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-roof-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/office-exterior-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/office-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/office-roof-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/office-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/theater-exterior-dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "packages/digital-efund/assets/venues/theater-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/theater-roof-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/theater-roof-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-buildings.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-models.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-community-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端与 Three.js 场景类型检查通过",
+            "verifiedCommit": "016aac9050d11e1b2100ba9f54ef357946eb79b0",
+            "completedAt": "2026-12-27T06:30:11.073Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "地图布局、进场镜头和座位切换共 21 项聚焦检查通过",
+            "verifiedCommit": "016aac9050d11e1b2100ba9f54ef357946eb79b0",
+            "completedAt": "2026-12-27T06:30:11.073Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在隔离浏览器检查深浅主题、四栋建筑的图层和命中范围、快速反向开合、键盘选择、拖动地图、进出场景与剧院座位视角。返回地图时离开的场景不再被定时重新加载。"
+        },
+        "acceptanceCriteria": [
+          "深浅主题下四栋建筑外墙和基座在悬停、移出和反向过渡时均保持位置、比例和方向，只有屋顶改变透明度。",
+          "悬停不移动分身或切换场景，点击后镜头向当前屋顶内的房间过渡，剧院仍可切换座位。",
+          "回到社区后继续同步任务，进入场景时重新校验目标场景名单，避免地图刷新旧场景。"
+        ],
+        "risks": [
+          "地图为 Three.js 离线渲染的缩略图，场景装修改动后需同步生成建筑和屋面素材。"
+        ],
+        "generatedAt": "2026-12-27T06:30:11.073Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-seating.test.ts"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": []
+}
