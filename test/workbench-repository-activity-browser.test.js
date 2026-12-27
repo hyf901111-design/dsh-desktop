@@ -5,6 +5,9 @@ import {buildResearchHtmlPreview} from '../packages/dsh-research-task-runtime/ht
 import {renderTimelineArtifact} from '../packages/dsh-research-task-runtime/timeline-artifact.js'
 import {refineStoredTemplateHtml} from '../packages/dsh-research-task-runtime/stored-template-refinements.js'
 import {timelineOrder} from '../packages/dsh-research-task-runtime/timeline-template-contract.js'
+import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
+import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
+import {composeOutput,panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Saved GitHub API snapshots with local wall times and UTC instants.
 const local=process.env.EWORK_VERIFY_REPOSITORY_ACTIVITY
@@ -32,7 +35,7 @@ async function withBrowser(check){
         frame.srcdoc=html
       },preview)
       const f=page.frameLocator('iframe').frameLocator('iframe')
-      await f.locator('body[data-research-kind]').waitFor()
+      await f.locator('body[data-research-kind],body[data-sherlock-market]').waitFor()
       await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
         type:'sherlock-component-context',shared:false,online:true,readOnly:false,userId:'local'
       },'*'))
@@ -41,6 +44,84 @@ async function withBrowser(check){
     await check({page,open})
   }finally{await browser.close()}
 }
+
+// Opt in with a completed GitHub workbench asking for latest pushes and
+// Stars, Forks and open items side by side. Retain all rows and links.
+const recent=process.env.EWORK_VERIFY_REPOSITORY_RECENCY
+it.runIf(recent&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps the newest push and aligned sortable repository counts linked to the same selection',async()=>{
+ const {prompt,plan}=JSON.parse(readFileSync(recent,'utf8'))
+ const [saved]=read(recent)
+ const {data}=readTemplateModel(saved)
+ const reading=panelComposition(plan.panels[0],prompt,plan.panels)
+ expect(reading.rows).toEqual(['age: recent','matrix: 1=bar 2=dot 6=value | inspect'])
+ const output=JSON.parse(composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading))
+ expect(readTemplateModel(output).data).toEqual(data)
+ const {rows,rowLinks}=data
+ const latest=rows.map((_,i)=>i).sort((a,b)=>Date.parse(rows[b][3])-Date.parse(rows[a][3]))
+ await withBrowser(async({page,open})=>{
+  for(const theme of ['light','dark']){
+   const f=await open(output,theme)
+   page.setDefaultTimeout(4400)
+   // Initialize the client interaction channel in addition to the shared
+   // component channel. Until this arrives the preview is read-only.
+   await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
+    type:'sherlock-interaction-state',state:{events:{}},readOnly:false
+   },'*'))
+   const host=f.locator('[data-reading-composition]')
+   const key=id=>host.locator('[data-key="'+id+'"]')
+   const ids=selector=>host.locator(selector).evaluateAll(ns=>ns.map(n=>n.dataset.key))
+   await key('age-recent').waitFor({timeout:5000})
+   expect(await key('age-recent').getAttribute('aria-pressed')).toBe('true')
+   expect(await ids('.activity-line')).toEqual(latest.map(i=>'push-'+i))
+   await key('push-'+latest[1]).click()
+   await key('angle-matrix').click()
+   await key('item-'+latest[1]).waitFor()
+   const chosen=async i=>{
+    expect(await key('item-'+i).getAttribute('aria-pressed')).toBe('true')
+    expect(await host.locator('.point-picker>span').textContent()).toBe(rows[i][0])
+    expect(await host.locator('a[slot]').getAttribute('href')).toBe(rowLinks[i])
+   }
+   await chosen(latest[1])
+   for(const width of [832,704,612,416,374,320,254,205]){
+    await page.setViewportSize({width,height:790})
+    const issues=await host.locator('.project-columns').evaluate(async group=>{
+     for(let i=0;i<3;i++)await new Promise(requestAnimationFrame)
+     const bad=[]
+     const rect=e=>e.getBoundingClientRect()
+     const headers=Array.from(group.querySelectorAll('.field-head button'),e=>rect(e.firstElementChild))
+     if(group.scrollWidth>group.clientWidth+1)bad.push('overflow')
+     for(const row of group.querySelectorAll('button.field-row')){
+      if(row.scrollWidth>row.clientWidth+1)bad.push('wide row')
+      for(const [i,cell] of Array.from(row.querySelectorAll('.field-value')).entries()){
+       const number=rect(cell.querySelector('b'))
+       const meter=cell.querySelector('.field-meter')
+       if(meter&&number.bottom>rect(meter).top-(cell.classList.contains('dot')?2:0))bad.push('covered value')
+       if(Math.abs(headers[i].right-number.right)>1)bad.push('column '+i)
+       if(rect(cell.querySelector('.field-short')).height>0)bad.push('repeated label')
+      }
+     }
+     const detail=group.closest('.band').querySelector('.inspect-slot')
+     const css=getComputedStyle(detail)
+     if(rect(detail).left>rect(group).right?parseFloat(css.borderLeftWidth)<1:parseFloat(css.borderTopWidth)<1)bad.push('separator')
+     return bad
+    })
+    expect(issues,theme+' '+width).toEqual([])
+   }
+   for(const col of [2,6,1]){
+    for(const direction of [-1,1]){
+     await key('sort-'+col).click()
+     const order=rows.map((_,i)=>i).sort((a,b)=>direction*(rows[a][col]-rows[b][col]))
+     expect(await ids('.field-row')).toEqual(order.map(i=>'item-'+i))
+     await key('item-'+order[0]).click()
+     await key('select-record-next').click()
+     await chosen(order[1])
+     await key('select-record-prev').click()
+     await chosen(order[0])
+    }
+   }
+  }
+ })
+},60000)
 
 run('restores source times and measures the separated event rail, details and notes',async()=>{
   await withBrowser(async({page,open})=>{

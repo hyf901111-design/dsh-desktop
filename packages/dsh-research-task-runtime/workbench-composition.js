@@ -264,21 +264,36 @@ function projectReadings(text,authored){
  const push=/(?:推送|push(?:ed)?)/iu
  const refused=/(?:不要|不是|别|不必|无须|无需|不关心|不用|不看|不需要).{0,10}(?:推送|push)/iu.test(text)
  const when=/(?:上(?:一)?次|最后(?:一)?次|最近(?:的一|一)?次|最近|最新).{0,5}(?:推送|push(?:ed)?).{0,8}(?:什么时候|几点|几[点号]|哪天|何时|哪一?日|多少时间)|(?:上次|最后|最近).{0,5}(?:什么时候|何时|哪天).{0,6}(?:推送|push(?:ed)?)/iu.test(text)
- const age=!refused&&push.test(text)&&(when||
-  /(?:推送|push(?:ed)?).{0,11}(?:最久|多久|最早|距(?:离)?(?:现在|今天|今)|几天|多少天|过去了|从(?:旧到新|早到晚|新到旧|晚到早)|先后|排序|远近)/iu.test(text)||
-  /(?:最久|多久|最早|最晚|最迟|最先|最远|按.{0,6}(?:距今|最近一次)|多久没).{0,9}(?:推送|push)/iu.test(text))
- const descending=when&&!/(?:最久|最早|从旧到新|从早到晚|由远到近)/u.test(text)||/(?:从新到旧|从晚到早|最近的排前|最近优先|由近到远|最新的?推送|最晚.{0,4}(?:推送|push))/iu.test(text)
+ // A more recent timestamp is a shorter elapsed duration. Keep explicit
+ // oldest-first wording ahead of the noun phrase “最近一次推送”.
+ const oldest=/(?:最久|最早|从旧到新|从早到晚|由远到近|最远|最先).{0,9}(?:推送|push)|(?:推送|push(?:ed)?).{0,10}(?:最早|最久|从旧到新|从早到晚|由远到近|升序|旧的?在前)/iu.test(text)
+ const newest=/(?:按|以).{0,4}(?:最近|最新)(?:的一次|一次|的)?(?:推送|push(?:ed)?).{0,6}(?:为序|先后|顺序|排|看)|(?:最新|最晚|最近).{0,3}(?:推送|push(?:ed)?).{0,5}(?:在前|第一|放前|优先|排前)|(?:哪[家个项]|谁).{0,5}(?:最近|最新).{0,4}(?:推送|push)/iu.test(text)
+ const reverse=/(?:推送|push(?:ed)?).{0,8}(?:降序|倒序|从新到旧|从晚到早|由近到远|最新的?在前)|(?:从新到旧|从晚到早|由近到远|最晚).{0,8}(?:推送|push)/iu.test(text)
+ const age=!refused&&push.test(text)&&(when||newest||oldest||reverse||
+  /(?:推送|push(?:ed)?).{0,11}(?:多久|距(?:离)?(?:现在|今天|今)|几天|多少天|过去了|先后|排序|远近)/iu.test(text)||
+  /(?:多久|最迟|按.{0,6}(?:距今|最近一次)).{0,9}(?:推送|push)/iu.test(text))
+ const descending=!oldest&&(newest||reverse||when||/(?:最近的排前|最近优先|最新的?推送)/iu.test(text))
  const order=/(?:stars?|星标)/iu.test(text)&&/forks?/iu.test(text)&&
   /(?:顺序|次序|排序|排名|名次).{0,8}(?:反|一致|一样|相同|相近|对得上|差|互换)|(?:反序|倒挂|逆序|排名变化|例外|反例)|[多少高低].{0,9}(?:也|越|一定|是不是|是否).{0,9}[多少高低]/u.test(text)&&
   !/(?:别|不要|无需|不必|不想|不用).{0,8}(?:排名|排序|名次|对比|比较|次序|顺序)/u.test(text)
  if(!age&&!order)return
  const asks=age?[descending?'age: recent':'age']:[]
  if(order)asks.push('order')
- if(age&&!order&&/(?:关注度|人气|星标|stars?)/iu.test(text)&&!/不要|不看|仅看|只看/u.test(text))asks.push('rank: name bar value context | inspect')
  const same=authored?.flatMap(line=>line.split(' | '))??[]
+ const compare=age&&(sideBySide.test(text)||encodedColumns.test(text))&&
+  !/(?:无需|不要|不必|不需要|不用|别|不想).{0,6}(?:并排|比较|对比|横向|多列|同时看)/u.test(text)
+ const columns=[[/stars?|星标/iu,'1=bar'],[/forks?/iu,'2=dot'],[/开放项|未关闭/iu,'6=value']]
+  .filter(([match])=>match.test(text)).map(([,col])=>col)
+ const matrix=compare&&columns.length>1
+ if(matrix){
+  const recipe=same.find(col=>col.startsWith('matrix'))??'matrix: '+columns.join(' ')
+  asks.push(recipe+' | inspect')
+ }
+ if(age&&!order&&!matrix&&/(?:关注度|人气|星标|stars?)/iu.test(text)&&!/不要|不看|仅看|只看/u.test(text))asks.push('rank: name bar value context | inspect')
  // Keep requested scatter and table encodings accessible without
  // requiring four panels or stacking complete views below one another.
  for(const col of same){
+  if(matrix&&col.startsWith('matrix'))continue
   if(/^(?:matrix|scatter|bins|offset)\b/u.test(col)&&asks.length<4)asks.push(col)
  }
  return asks
@@ -339,7 +354,7 @@ function measurementReading(panel,request){
   return {rows,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
  }
  if(project&&panel.publicData.requests?.length>1){
-  const requested=projectReadings(text,authored)
+  const requested=projectReadings(intent,authored)
   if(requested)return {rows:requested,...(requested[0].startsWith('age')?pushDateReading(requestedPushClock(intent)):{}),first:onlyTable?'original':'composed',...(metric?{metric}:{})}
  }
  let rows=authored

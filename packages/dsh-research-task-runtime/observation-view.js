@@ -330,6 +330,15 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  display:grid;grid-template-columns:minmax(0,1.5fr) minmax(266px,1fr);align-items:stretch;gap:12px 16px
 }
 .rank-slot:has(>.repository-list)+.inspect-slot{border-inline-start:1px solid var(--rule);padding-inline-start:16px}
+.band:has(>.matrix-slot:first-child+.inspect-slot:last-child>.repository-detail){
+ display:grid;grid-template-columns:minmax(0,1.6fr) minmax(278px,1fr);align-items:start;gap:12px 16px
+}
+.matrix-slot+.inspect-slot:has(>.repository-detail){border-inline-start:1px solid var(--rule);padding-inline-start:16px}
+@container (max-width:657px){
+ .band:has(>.matrix-slot:first-child+.inspect-slot:last-child>.repository-detail){grid-template-columns:minmax(0,1fr);gap:9px}
+ .matrix-slot+.inspect-slot:has(>.repository-detail){padding:6px 0 0;border-inline-start:0;border-top:1px solid var(--rule)}
+ .matrix-slot:has(.field-row:last-child):not(:has(.column-guide))+.inspect-slot:has(>.repository-detail){border-top:0;padding-top:0}
+}
 .repository-detail .stepper{justify-content:space-between}
 .repository-detail .point-picker{justify-content:center;text-align:center}
 .repository-detail .measures{display:flex;flex-wrap:wrap;gap:7px 12px;align-items:baseline}

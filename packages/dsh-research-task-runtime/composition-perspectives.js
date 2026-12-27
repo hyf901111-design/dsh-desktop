@@ -170,6 +170,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   add('angle-rank',[rows[1]],'指标排名')
   return choices
  }
+ if(projects&&included[0]==='age'&&rows.length===2&&rows[1].startsWith('matrix')&&rows[1].endsWith(' | inspect')){
+  add('angle-matrix',[rows[1]],'仓库对照')
+  return choices
+ }
  // Reuse the planner's own column order and encodings on a separated view.
  for(const col of cols){
   const op=kind(col)

@@ -2795,6 +2795,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    for(const line of visible){
     const band=el(body,'div',compactRank&&line===visible[0]?'band rank-totals':'band')
+    let matrixOrder
     for(const recipe of line.split(' | ')){
      const part=kind(recipe),slot=el(band,'div','slot '+part+'-slot')
      if(['lead','low','gap','shift'].includes(part))summary(slot,part,s,compactRank)
@@ -2814,7 +2815,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        if(expanded)root.querySelector('.field-receipt')?.scrollIntoView?.({block:'nearest',inline:'nearest',container:'nearest'})
        if(root.querySelector('.quote-columns,.session-prices'))window.dispatchEvent(new Event('sherlock-presentation-change'))
       }
-      drawMatrix(slot,visibleColumns(),{priceUnit:!!controls.querySelector('.price-unit'),el,btn,named,scale,onResize,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
+      matrixOrder=drawMatrix(slot,visibleColumns(),{priceUnit:!!controls.querySelector('.price-unit'),el,btn,named,scale,onResize,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
        sortBy(m,up)
        if(follow)person=stats(m,current).ranked[0]?.i??0
        paint()
@@ -2853,7 +2854,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       choose(person,current)
      }})
      else if(part==='age'||part==='order')drawOrdering(slot,part,observation,agreement,{
-      recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')),
+      recent,other,showStars:model.reading.rows?.some(line=>line.startsWith('rank:')||/^matrix(?::[^|]*\s1=| \|)/u.test(line)),
       sort:r=>{
        recent=r
        if(followPush)person=firstPush()
@@ -2936,8 +2937,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        choose(i)
       }})
      }
-     else if(part==='inspect'&&repoRank&&line===repoRank+' | inspect'){
-      draw(slot,part,{...observation,repositoryName,subset:rankedRows(s).map(r=>r.i)})
+     else if(part==='inspect'&&repoRank&&(line===repoRank+' | inspect'||matrixOrder&&line.startsWith('matrix')&&line.endsWith(' | inspect'))){
+      // Arrow keys and the selector follow the visible column order,
+      // including ascending sorts and ties. The maximum stays absolute.
+      draw(slot,part,{...observation,repositoryName,subset:matrixOrder??rankedRows(s).map(r=>r.i)})
      }else draw(slot,part,observation)
     }
    }

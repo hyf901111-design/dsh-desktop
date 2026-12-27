@@ -10,6 +10,11 @@ export const orderingStyle=`
 .chosen-observation{justify-content:start;align-items:center;overflow-wrap:anywhere;gap:3px 10px}
 .chosen-observation b{font-weight:620;font-size:14px}
 .chosen-observation slot{margin-left:auto}
+.activity .chosen-observation slot{display:block}
+.activity .chosen-observation+.hint{margin-top:-4px}
+@container ordering (min-width:361px){
+ .activity .chosen-observation>span{border-inline-start:1px solid var(--rule);padding-inline-start:10px}
+}
 .chosen-observation span{color:var(--muted)}
 .chosen-observation[role=status]{min-height:23px}
 @container ordering (max-width:360px){
@@ -70,7 +75,6 @@ export const orderingStyle=`
  .push-columns>span:nth-child(n+4){text-align:right}
  .push-columns .push-scale{display:flex;justify-content:space-between;gap:4px;font-size:11px}
  .activity .chosen-observation>b{font-size:13px}
- .activity .chosen-observation>span{border-inline-start:1px solid var(--rule);padding-inline-start:10px}
 }
 .order-question{justify-content:start;gap:4px 13px}
 .catalogue{gap:6px}

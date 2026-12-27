@@ -70,6 +70,38 @@ export const columnStyle=`
  .field-head button,.field-object,.field-value,.field-head>span{padding-inline:3px;font-size:12px}
  .column-view:not(.two) .field-row{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.project-columns .field-row[aria-pressed=true]{box-shadow:inset 2px 0 var(--action)}
+.project-columns .field-object.repository>span{display:block}
+.column-view.project-columns:is([data-layout=aligned],[data-layout=split]){
+ .field-head,.field-row{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(var(--count),minmax(0,1fr));align-items:stretch;gap:0;padding:0}
+ .field-head>span{display:flex}
+ .field-head button,.field-value,.field-object{padding:6px 5px;gap:3px}
+ .field-head button,.field-value{text-align:right;align-items:flex-end}
+ .field-head button{min-height:31px}
+ .field-object{grid-column:auto}
+ .field-short{display:none}
+ .field-value{justify-content:center;padding-bottom:12px}
+ .field-value b{align-self:flex-end}
+ .field-row{min-height:46px}
+ .field-value .field-meter{position:absolute;inset:auto 5px 7px}
+ .field-value.dot .field-meter{bottom:8px}
+}
+.column-view.project-columns[data-layout=split]{
+ .field-head,.field-row{grid-template-columns:repeat(var(--count),minmax(0,1fr))}
+ .field-head>span{display:none}
+ .field-object.repository{grid-column:1/-1;padding-bottom:0}
+ .field-object.repository>span{display:inline-block}
+ .field-head button{white-space:nowrap}
+ .field-object{font-weight:570}
+ .field-value{padding-block:3px 14px}
+ @container (max-width:280px){
+  .field-value,.field-head button{padding-inline:3px;font-size:12px}
+ }
+}
+.project-columns .field-value .field-meter{margin:0 3px}
+.project-columns .field-value .spot{background:var(--action)}
+.project-columns .column-notes{display:flex;flex-wrap:wrap;gap:3px 9px;align-items:baseline;justify-content:space-between}
+.project-columns .column-notes>.hint{margin-inline-start:auto}
 .column-view.quote-columns .field-object>.hint{display:block;padding-inline-start:13px;font-size:11px;font-weight:400}
 .column-view.quote-columns .field-row,.column-view.quote-columns .field-head{
  grid-template-columns:minmax(167px,1.45fr) minmax(92px,1.85fr) repeat(2,minmax(66px,1fr))
@@ -323,7 +355,23 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
   group.style.setProperty('--number-width',(digits+1)+'ch')
  }
  if(session)group.classList.add('session-prices')
+ const project=inspect&&active.record?.push&&data.columns[0]==='仓库'&&shown.length<=3
  const scroll=el(group,'div','column-scroll')
+ if(project){
+  group.classList.add('project-columns')
+  // Reserve equal numeric tracks for the longest count. If the name
+  // moves above the row, keep the column headings over the same values.
+  const digits=Math.max(...shown.map(({m})=>Math.max(...data.rows.map((_,i)=>format(m,i).length))))
+  const fit=()=>{
+   if(!scroll.clientWidth)return
+   const track=Math.max(60,Math.ceil(scroll.clientWidth<=280?digits*7.6+6:digits*8+10))
+   const room=scroll.clientWidth-shown.length*track
+   group.dataset.layout=room<0?'compact':room<144?'split':'aligned'
+  }
+  onResize(group,fit)
+  fit()
+  requestAnimationFrame(fit)
+ }
  const head=el(scroll,'div','field-head')
  el(head,'span','hint',data.columns[subject])
  const colors={bar:'长度从零开始',dot:'点标出本列区间位置',tint:'底色随数值增大而加深',value:'数值'}
@@ -332,7 +380,9 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
   const {m,kind,low,high}=c,by=selected===c
   const toggle=btn(head,'','',()=>sort(m,by&&!ascending),'sort-'+m.column)
   const mark=by?(ascending?' ↑':' ↓'):''
-  const label=el(toggle,'span','',m.name+mark)
+  const heading=project&&m.name==='开放项（含 PR）'?'开放项':m.name
+  const label=el(toggle,'span','',heading+mark)
+  if(heading!==m.name)toggle.title=m.name
   if(session)label.dataset.label=m.name.slice(0,2)+mark.trim()
   if(m.unit&&m.unit!=='%')el(toggle,'small','',m.unit)
   toggle.setAttribute('aria-pressed',String(by))
@@ -473,9 +523,13 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
   onResize(group,fit)
   requestAnimationFrame(fit)
  }
+ const clarify=project&&shown.some(({m})=>m.name==='开放项（含 PR）')
+ const notes=clarify?el(group,'div','column-notes'):group
  if(axes.length&&(!prices||axes.length>1)){
-  const guide=el(group,'details','column-guide')
+  const guide=el(notes,'details','column-guide')
   el(guide,'summary','','各列独立刻度')
   for(const line of axes)el(guide,'p','',line)
  }
+ if(clarify)el(notes,'span','hint','开放项含 PR')
+ return order
 }
