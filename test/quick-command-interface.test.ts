@@ -348,6 +348,17 @@ it('keeps a requested task subset and replacement search together across both re
     await run('搜索排班')
     const command='我想看到已开启状态的条目，把检索词换成展厅'
     const plain=command.replace('，','')
+    const repeated='我想看到已开启状态下的西区任务，直接把检索词改成西区'
+    const invalidTopics=[repeated.replace('西区任务','东区任务'),repeated.replace('改成西区','改成东区'),
+      repeated+'吗',repeated+'算了',repeated.replace('改成西区','换成'),repeated+'再执行任务']
+    for(const alt of [...invalidTopics,repeated.replaceAll('西区','南区'),
+      repeated.replace('开启','完成'),repeated.split('，')[0]!]){
+      await run(repeated,alt).catch(()=>{})
+      await run(alt,repeated).catch(()=>{})
+      if(invalidTopics.includes(alt))await run(alt,alt).catch(()=>{})
+      expect((await get({})).selected,alt).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),alt).toBe('排班')
+    }
     for (const invalid of ['搜索词展厅','把检索词换','检索词改成','把关键词改成展厅先停','把关键词改成照旧']){
       await run('只看已完成的任务列表，'+invalid).catch(()=>{})
       expect((await get({})).selected,invalid).toMatchObject({status:'paused',type:'component'})
@@ -361,6 +372,9 @@ it('keeps a requested task subset and replacement search together across both re
       expect(await field.inputValue(),alt).toBe('排班')
     }
     for(const [request,status,word] of [
+      [repeated,'enabled','西区'],
+      ['只看已暂停的江南预算任务，将关键词换成江南预算','paused','江南预算'],
+      ['我要看已完成状态下的任务列表，再把检索词改为东郊','completed','东郊'],
       [command,'enabled','展厅'],
       ['切到已完成的任务，接着把搜索词改成验收','completed','验收'],
       ['我要看到全部的任务，把关键词设为下季度','all','下季度'],

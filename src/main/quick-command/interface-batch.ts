@@ -589,7 +589,7 @@ function politeAssignments(text:string) {
 // second clause must not fall back to selecting the first status or
 // including the assignment verb in the search. Accept only literal
 // statuses on the current task list, with an explicit second action.
-const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|只显示|仅显示|切换?到|选中)(已开启|已完成|已暂停|全部)(?:状态)?的?(?:定时任务|任务(?:列表)?|条目|记录)/u
+const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|只显示|仅显示|切换?到|选中)(已开启|已完成|已暂停|全部)(?:状态下?)?的?(?:定时任务|任务(?:列表)?|条目|记录|(?!(?:组件|全局)任务)([\p{Script=Han}a-zA-Z0-9_-]{2,35}?)任务(?:列表)?)/u
 const filteredTasks = /^(?:当前|这个)?(?:任务)?列表筛选?[成为](已开启|已完成|已暂停|全部)(?:状态)?的?(?:任务|条目|记录)?/u
 const taskStatuses = Object.keys(interfaceFields.status) as (keyof typeof interfaceFields.status)[]
 export function taskLookup(raw: string) {
@@ -609,10 +609,16 @@ export function taskLookup(raw: string) {
   const listing = filteredTasks.exec(words) ?? /^(?:[你您]?在(?:任务)?状态(?:那儿|那里|里面?|中)|(?:任务)?状态|(?=筛))(?:筛选?|选中)(?:一下|下)?(已开启|已完成|已暂停|全部)的?(?=[，,]?(?:然后|接着|再))/u.exec(words)
   const head = listing ?? wantedTasks.exec(words)
   if (!head) return
-  const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|帮我|给我|替我){0,5}/u,'')
+  const topic = listing ? undefined : head[2]
+  const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|直接|帮我|给我|替我){0,5}/u,'')
   const write = /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?:改[成为]|换成|设(?:置)?[成为])(.*)$/u.exec(action)
   if (!write && /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?!保持|不变|照旧)/u.test(action)) return false
   const find = listing && /^(?:搜索|搜一搜|搜(?!索)|查找|检索)(?:一下)?(.*)$/u.exec(action)
+  // A named subset (e.g. “南区任务”) and a box assignment must refer
+  // to the same literal. Never treat an unmatched task description as
+  // permission to switch the status on its own.
+  if (topic && (!write || topic !== write[1] ||
+      /状态|已开启|已暂停|已完成|改[变掉]|关于|有关|之类|相关|包含|的$|作废|执行|有几|有多少|要不要/u.test(topic))) return false
   if (!write && !find) return
   const term = write ? write[1]! : lookupObject(spokenSearchEnd(find![1]!))
   const status = taskStatuses.find(id => interfaceFields.status[id] === head[1])
