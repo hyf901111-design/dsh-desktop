@@ -23,6 +23,7 @@ import { ledger } from './ledger'
 import { CommandVoice } from '../../../src/main/state/command-voice'
 import { ChoiceAudio } from '../../../src/main/state/choice-audio'
 import { FileClock, unchangedFileViewport } from './pcm-clock'
+import { StreamTrace } from './stream-trace'
 declare const __PCM_LAB__: boolean
 const fileMode = typeof __PCM_LAB__ !== 'undefined' && __PCM_LAB__
 const commandModel = fileMode && app.commandLine.hasSwitch('siren-command-model')
@@ -367,8 +368,10 @@ async function begin() {
       commandSession: () => accounts.commandVoiceSession,
       openComposerCloud: async (signal, receive) => {
         const started = timestamp()
+        const trace = new StreamTrace(() => events, (data) => event('cloud.transport', data))
         const s = await accounts.openComposerVoice(signal, (e) => {
-          if (e.type === 'partial' || e.type === 'final') event('cloud.' + e.type, e.text)
+          if (trace.receive(e.type) && (e.type === 'partial' || e.type === 'final'))
+            event('cloud.' + e.type, e.text)
           receive(e)
         })
         if (!s) {
@@ -388,11 +391,25 @@ async function begin() {
               }, first)
             }
             sent = true
-            return s.writeFrame(b)
+            trace.begin(b.byteLength)
+            try {
+              await s.writeFrame(b)
+              trace.sent(b.byteLength)
+            } catch (error) {
+              trace.end('write-error')
+              throw error
+            }
           },
           finish: () => {
             event('finish')
-            s.finish()
+            trace.finishing()
+            try {
+              s.finish()
+              trace.finished()
+            } catch (error) {
+              trace.end('finish-error')
+              throw error
+            }
           },
         }
       },
@@ -743,7 +760,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         deck,
         geometry: layout,
         sceneVersion: 2,
-        traceVersion: 1,
+        traceVersion: 2,
         ...(fileMode ? { commandModel } : {}),
         initial,
         final,

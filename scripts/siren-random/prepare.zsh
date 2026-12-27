@@ -21,7 +21,7 @@ git diff --quiet HEAD -- src packages scripts/macos test/fixtures package.json |
   exit 1
 }
 mkdir -p "$T"/{bench,runs,tools}
-cp "$h"/lab/{main.ts,page.ts,page.html,board.ts,grid.ts,ledger.ts,pre.cjs,build.sh,qa-build.sh,package.cjs,package.json,pcm-clock.ts} "$T/bench"
+cp "$h"/lab/{main.ts,page.ts,page.html,board.ts,grid.ts,ledger.ts,pre.cjs,build.sh,qa-build.sh,package.cjs,package.json,pcm-clock.ts,stream-trace.ts} "$T/bench"
 if [[ "$fileMode" == true ]]; then
   mkdir "$T/diagnostics"
   touch "$T/bench/pcm.flag"

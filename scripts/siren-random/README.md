@@ -100,6 +100,8 @@ python3 scripts/siren-random/grade.py trial-01 first-a-siren,first-b-siren secon
 
 ### 识别耗时诊断
 
+从 `traceVersion=2` 起，`cloud.transport` 记录开始写入音频的连接的第一个终态。`phase` 区分写入、调用结束方法和等待结果，`outcome` 区分写入异常、结束异常、接收异常、取消、提前返回和正常返回。`attemptedBytes` 是尝试写入的字节数，`completedBytes` 只累计本地 WebSocket 成功发送回调，不能证明服务端已接收。取消也可能由本机主动结束或超时引起。预热时没写过音频的连接、上一条指令的迟到事件不计入当前指令。未观测到终态时保持未知，不能据此判定识别或执行成功。该事件不记录音频、错误消息、请求头或响应内容。配对两侧须使用同版观察器。
+
 隔离客户端从 `traceVersion=1` 起单独记录进入主进程指令识别器的 `device.prefix`。输入框的设备字幕可能已被实时云端字幕替换，分析识别回退时用前者，并保留原始时钟。老数据缺少这个字段时，只能从显示日志估算。场景版本和配对验收规则不变。
 
 同一段内，`device.onset` 代表第一次收到通过语音检测的音频帧。`audio.quiet` 记录连续静音的样本标记，恢复发声时置空。`choice.precompute` 和 `hearing.precomputed` 分别记录本机提前复核的状态变化与收尾时的状态。这些事件用于诊断，不能当作执行成功或替代最终画面时间。观察器只在合成语音测试实例启用。
