@@ -387,6 +387,35 @@ function groupPlace(a:NumericRequest,b:NumericRequest,names?:Names):NumericReque
   return a
 }
 
+// In a repeated address, one reader may attach the physical axis
+// to the next record (e.g. 乙站行的 versus 乙站那行的). Keep both 行/列
+// tokens and every operand. The short form might itself be a name.
+function repeatedAxis(full:NumericRequest,short:NumericRequest,names?:Names):NumericRequest|undefined {
+  if(full.groupAxis!=='record'||short.groupAxis!=='record'||!full.references||!short.references||
+     full.references.length!==full.changes.length-1||full.changes.length<2||full.changes.length>6)return
+  const j=full.references.findIndex((v,i)=>v!==short.references![i])
+  if(j<0)return
+  const suffix=full.references[j]!
+  const marker=/^[这那]一?([行列])(的?)$/u.exec(suffix)
+  const item=full.changes[j+1]!
+  const [row,field]=item.target.split('的')
+  if(!marker||!full.locator?.endsWith(marker[1]!)||short.references[j]!==marker[2]||
+     !row||!field||row.length<2||field.length<2||/[行列]$/u.test(row))return
+  const literal=row+marker[1]
+  const changes=full.changes.slice(),references=full.references.slice()
+  changes[j+1]={...item,target:literal+'的'+field}
+  references[j]=marker[2]!
+  if(!isDeepStrictEqual({...full,changes,references},short))return
+  if(!names)return full
+  const labels=[...names.records,...names.measures,names.category??''].filter(Boolean)
+  if(labels.length>512||!names.records.includes(row)||!names.measures.includes(field))return
+  const alternatives=[row,literal,row+suffix,literal+marker[2],row+suffix.replace(/的$/u,'')]
+  const sounds=new Set(alternatives.map(recordKey))
+  if(sounds.has(undefined)||labels.filter(s=>s===row||sounds.has(recordKey(s))).length!==1||
+     labels.some(s=>s!==row&&s.length>row.length&&alternatives.some(form=>form.startsWith(s))))return
+  return full
+}
+
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
   if(first.kind==='numbers'&&second.kind==='numbers'&&
      [first,second].some(q=>q.groupAxis==='record'&&q.locationCue?.lead.endsWith('李')))
@@ -463,7 +492,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // Never infer a separator and repair a spelling or missing qualifier in
   // the same edit. The sheet resolver checks both axes and longer labels.
   if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator)) {
-    if (!isDeepStrictEqual(first,second)) return
+    if (!isDeepStrictEqual(first,second)) return first.kind==='numbers'&&second.kind==='numbers'
+      ? repeatedAxis(first,second,names)??repeatedAxis(second,first,names) : undefined
     return first.kind==='numbers'&&names ? intersectGroup(first,names) : first
   }
   if ([first,second].some(q => q.kind === 'numbers' && q.changes.length === 1 &&

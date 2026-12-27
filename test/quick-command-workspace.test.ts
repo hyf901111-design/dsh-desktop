@@ -4548,6 +4548,34 @@ it.each([false,true])('accepts repeated and elided row locators only under the s
   }
 })
 
+it.each([false,true])('requires a unique literal name before rejoining a repeated physical axis, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const data=[['园区','退货量','入库量'],['北桥',20,17],['临河',47,61],['枫林',66,52]]
+  const a=randomInt(115,158),b=randomInt(74,92)
+  const full='把北桥这一'+axis+'的入库量改成'+a+'，临河那'+axis+'的改成'+b+'。'
+  const peer=full.replace('那','').replace(/[，。]/gu,'')
+  for(const [x,y] of [[full,peer],[peer,full]] as const){
+    const f=spokenMatrix(data,rotated)
+    await f.say(x,y)
+    expect(await f.say('北桥的入库量是多少')).toContain(String(a))
+    expect(await f.say('临河的入库量是多少')).toContain(String(b))
+    expect(await f.say('临河的退货量是多少')).toContain('47')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [word,extra] of [
+    [peer,'临河'+axis],[peer,'临河那'+axis],[peer,'林河'],
+    [peer.replace('临河'+axis,'临河'),null],[peer.replace('临河','枫林'),null],
+    [peer.replace('临河'+axis,'临河'+(rotated?'行':'列')),null],
+    [peer.replace(String(b),String(b+1)),null],[peer+'先别改',null],['',null]
+  ] as const){
+    const f=spokenMatrix(extra?[...data,[extra,81,99]]:data,rotated)
+    const before=f.snapshot()
+    await f.say(full,word).catch(()=>undefined)
+    expect(f.snapshot(),word).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it.each([false,true])('keeps the locative and verifies spoken digits on both sides of a batch, rotated %s',async rotated=>{
   const axis=rotated?'行':'列'
   const rows=[['网点','收件量','工时'],['云桥',18,32],['南口',25,11],['新田',37,19]]
