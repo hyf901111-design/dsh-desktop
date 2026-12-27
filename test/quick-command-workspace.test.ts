@@ -4282,6 +4282,50 @@ function spokenMatrix(rows: (number | string)[][], transpose = false) {
     f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
   return { ...f, say, snapshot }
 }
+it.each([false,true])('checks the entire addressed assignment before accepting a single courtesy punctuation difference, rotated %s',async rotated=>{
+  const rows=[['仓库','配货量','出口量'],['湖东',12,14],['东湖',37,5]]
+  const axis=rotated?'列':'行'
+  const command='麻烦帮我把东湖这一'+axis+'的配货量改成241吧'
+  const hurry='快把湖东那'+axis+'的出口量改成15'
+  for(const [text,local,value] of [
+    [command+'？',command,'241'], [command,command+'?','241'],
+    [command+'？',command+'。','241'],
+    ['啊，'+hurry+'啊。',hurry,'15'], [hurry+'。','啊'+hurry+'啊','15'],
+  ] as const){
+    const f=spokenMatrix(rows,rotated),before=f.snapshot().revision
+    expect(await f.say(text,local),text).toContain(value)
+    expect(f.snapshot().revision,text).not.toBe(before)
+    expect(await f.say('东湖的配货量是多少')).toContain(value==='241'?'241':'37')
+    expect(await f.say('湖东的出口量是多少')).toContain(value==='15'?'15':'14')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const one=command+'？'
+  for(const [x,y] of [
+    [one,one],[one,command+'?'],[one,command.replace('麻烦帮我','帮我')],[one,command.replace('东湖','冬湖')],
+    [one,command.slice(0,-1)],[one,command.replace('241','248')],
+    [one,command.replace('东湖','湖东')],[one,command.replace('配货','出口')],
+    [one,command.replace('改成','减少')],[one,command.replace('这一','那一')],
+    [one,command.replace(axis,rotated?'行':'列')],[one,command+'算了'],
+    [command.slice(0,-1)+'吗？',command],[command.slice(0,-1)+'？',command],
+    [command.replace('吧','吧，可以吗？'),command],[command+'？还有别的',command],['请问'+one,command],['刚才说'+one,command],[one,command.replace('241','24 1')],
+    [hurry+'？',hurry],['啊'+hurry+'吗？',hurry],['啊'+hurry+'啊',hurry+'0'],
+    ['啊'+hurry+'啊',hurry.replace('湖东','东湖')],['啊'+hurry+'啊',hurry.replace('快','请')],
+  ] as const){
+    const f=spokenMatrix(rows,rotated),before=f.snapshot()
+    await f.say(x,y).catch(()=>{})
+    expect(f.snapshot(),x+' vs '+y).toEqual(before)
+  }
+  for(const collision of ['啊快把湖东','快把湖东','湖东那'+axis]){
+    const f=spokenMatrix([...rows,[collision,57,86]],rotated),before=f.snapshot()
+    await f.say('啊，'+hurry+'啊。',hurry).catch(()=>{})
+    expect(f.snapshot(),collision).toEqual(before)
+  }
+  const f=spokenMatrix(rows,rotated),before=f.snapshot()
+  await f.runner.run({text:one,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>{})
+  await f.runner.run({text:one,local:command,binding:f.runner.current(),readOnly:true},f.abort.signal,vi.fn()).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+})
+
 it.each([false, true])(
   'uses dimension words and shared record endings only from the active matrix, transpose %s',
   async (transpose) => {

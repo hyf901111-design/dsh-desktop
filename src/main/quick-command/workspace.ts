@@ -179,6 +179,39 @@ const simpleSheetUndo=(s:string)=>directUndo.test(s.replace(/\s/gu,''))||
   /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|撤回|还原|退回)(?:一下)?(?:刚才|刚刚|上一步|上一次|最后一步)的?(?:操作|修改|更改)?(?:吧)?[。.!！]*$/u.test(s.trim())||
   /^(?:please )?undo(?: (?:the )?(?:last|previous) (?:edit|change|action))?[.!]*$/iu.test(s.trim())
 export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
+// A single recognizer can punctuate a polite imperative as a question,
+// or omit the interjection before an urgent command. Check the entire
+// sentence and both coordinates before considering the ordinary resolver.
+function pairedAssignment({text,local,readOnly,opening,following}:WorkRequest) {
+  if(!local||readOnly||opening||following||Math.max(text.length,local.length)>96||
+     !/[这那]/u.test(text)||!/[把将]/u.test(text))return
+  const first=text.normalize('NFKC'),second=local.normalize('NFKC')
+  if([first,second].some(s=>/[\r\n]|\d\s+\d/u.test(s)))return
+  const clean=(s:string)=>s.replace(/ /gu,'').replace(/[。!]$/u,'')
+  const a=clean(first),b=clean(second)
+  if(a===b)return
+  const question=a.endsWith('?')?a:b.endsWith('?')?b:undefined
+  if(question){
+    const phrase=question.slice(0,-1)
+    if(phrase!==(a===question?b:a)||
+       !/^(?:请你?|麻烦你?)(?:帮我|替我|给我|帮忙)?[把将]\p{Script=Han}{4,48}(?:改[成到为]|设[成为])\d{1,9}吧$/u.test(phrase))return
+    const plan=tableRequest(phrase)
+    if(plan?.kind==='numbers'&&plan.locationCue&&plan.locator&&plan.changes.length===1&&plan.changes[0]?.op==='set')
+      return [plan,plan] as const
+    return
+  }
+  const lead=/^[啊哎诶嘿哦嗯],?(?=(?:快点?|赶紧|马上|立刻)[把将])/u
+  const [long,short]=lead.test(a)?[a,b]:[b,a]
+  if(!lead.test(long)||!/(?:改[成到为]|设[成为])\d{1,9}[啊呀]?$/u.test(long)||
+     long.replace(lead,'').replace(/[啊呀]$/u,'')!==short.replace(/[啊呀]$/u,''))return
+  const full=tableRequest(long),peer=tableRequest(short)
+  if(full?.kind!=='numbers'||peer?.kind!=='numbers'||!full.locationCue||!peer.locationCue||
+     full.changes.length!==1||full.changes[0]?.op!=='set'||!full.locator||
+     !isDeepStrictEqual(full,{...peer,locationCue:{...peer.locationCue,lead:full.locationCue.lead}}))return
+  // Retain the longer prefix for the live workbook's name collision check.
+  return [full,full] as const
+}
+
 export class WorkspaceRunner {
   private last?: LastEdit
   private subset?: {binding:WorkBinding; position:EditorPosition; expires:number; value:ReadSet}
@@ -330,7 +363,7 @@ export class WorkspaceRunner {
           return { ...scope, tableRequest: pair.hosted, tableWitness: pair.device }
         return
       }
-      const pair = signedAdjustment(request.text, request.local) ?? digitSequencePair(request.text, request.local)
+      const pair = signedAdjustment(request.text, request.local) ?? digitSequencePair(request.text, request.local) ?? pairedAssignment(request)
       const cloud = pair?.[0] ?? tableRequest(request.text)
       const witnessPlan = pair?.[1] ?? (request.local ? tableRequest(request.local) : undefined)
       const candidate = cloud ?? (request.local ? measureWitness(request.text, request.local, witnessPlan) : undefined) ??
