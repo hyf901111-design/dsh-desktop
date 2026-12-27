@@ -23,6 +23,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
+import { singleBoardUndo } from './recent-edit'
 import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, undoSearchChange, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
@@ -482,11 +483,16 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   if(!binding||binding.mode!==view.surface||!sameBinding(command.binding,binding))throw Error(changed)
   if(view.surface==='messaging'&&view.busy)throw Error('聊天输入框正在编辑，请先完成手动输入')
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
+  // An objection by itself cancels a request. Only when both complete
+  // readings name the same single reversal may BoardControls check the
+  // still-current field receipt. Leave all other cautions in force.
+  const reversal=binding.mode==='research' && text.includes('不对') && singleBoardUndo(text)
+  const confirmed=reversal && local && reversal===singleBoardUndo(local)
   for (const words of [text,local]) {
     if (!words) continue
     if (binding.mode==='research'&&canvasIntent(words)) continue
     const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRename(words)??boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?constrainedFiles(words)??knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
-    if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
+    if (concern.test(confirmed?checked.replace('不对',''):checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }
   const lease=await port.acquire(binding,text,randomUUID(),signal)

@@ -8235,6 +8235,34 @@ it.each([false,true])('keeps the full column command after an urgent preface, ro
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('requires the same spoken correction and one fresh value when the table name is elided',async()=>{
+  const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const make=()=>spokenMatrix([['门店','客流'],['新城',18],['湖滨',27]])
+  const set='把湖滨的客流改成'+randomInt(40,79)
+  const undo='嗯，还是撤销刚改的那一笔'
+  for(const text of [undo,'撤销一下刚刚调整的那一下嘛','刚才在表格里改的那格不对，请你给我撤回一下',
+      '哎哟，刚刚这次改表，麻烦你撤销掉吧']){
+    const f=make()
+    expect(sheetUndoKind(text),text).toBe('singleCell')
+    await f.say(set)
+    expect(await f.say(text,text.replace(/[，]/gu,'')+'。')).toContain('已撤销')
+    expect(await f.say('湖滨的客流是多少')).toContain('27')
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const peer of ['batch','expired','',undo+'？',undo+'再改表',undo.replace('撤销','不撤销'),
+    undo.replace('一笔','两笔'),undo.replace('一笔','一下'),undo.replace('改','签'),undo.replace('刚改','上周改')]){
+    const f=make()
+    await f.say(peer==='batch'?'把新城和湖滨的客流各加五':set)
+    const before=f.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await f.say(undo,clock||peer==='batch'?undo:peer).catch(()=>undefined)}
+    finally{clock?.mockRestore()}
+    expect(f.snapshot(),peer).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('accepts an elided recent table change or an explicit last cell only for a single live write',async()=>{
   const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
   const make=()=>spokenMatrix([['网点','销量'],['北辰',17],['金山',24]])

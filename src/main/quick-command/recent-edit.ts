@@ -109,10 +109,34 @@ const rollbackCell=scopedRollback('(?:这张?)?表格?',
 const rollbackCard=scopedRollback('(?:当前)?(?:画布|看板|卡片|组件)','(?:刚才|刚刚)的(?:编辑|修改|调整)')
 const restorePrior=/^[把将](?:刚才|刚刚)的?(?:编辑|修改|调整)撤销?了直接恢复原状$/u
 
+// A negative appraisal is part of the object only when the speaker
+// names one very recent edit and then explicitly asks to undo it.
+// Retain the entire wording for agreement. Never strip negation from
+// a free-form utterance or let a bare “撤了” imply a command.
+const recentlyEdited = just+'(?:改|调整|修改)(?:过)?的[那这][一1](?:下|步|笔|处)'
+const oneLocation = '(?:'+just+sheetPlace+'|'+sheetPlace+just+')' +
+  '(?:动|改|修改|调整)(?:过)?的[那这][一1]?格'
+const editFeedback = '(?:改得?不太?合适|改完不太?好看|改错了)'
+const oneUndo = '(?:'+reverseCell+'|撤销[一1]步)'
+const addressedUndo = '(?:帮我|给我|替我|请你?|麻烦你?){1,2}(?:给?'+oneUndo+'|给撤了|撤了(?=吧|就行|就好))'
+const directiveEnd = '(?:'+addressedUndo+'|'+oneUndo+'|撤销?了(?=吧|就好|就行))'
+const undoLead = '^(?:哎[呀哟]?|哦|嗯|啊|诶)?'
+const undoTail = '(?:吧|嘛|啊|呗|就好|就行)?$'
+const revisedCell = new RegExp(undoLead+'(?:'+
+  '(?:还是)?'+politeness+oneUndo+recentlyEdited+
+  '|[把将]?(?:'+oneLocation+'|'+oneTableWrite+')(?:不对|'+editFeedback+')'+directiveEnd+
+  '|[把将]?'+oneTableWrite+addressedUndo+
+  ')'+undoTail,'u')
+const thisChange = '(?:这[一1](?:下|步|次)|'+just+'[那这][一1]?(?:下|步|次))'
+const revisedCard = new RegExp(undoLead+'(?:'+
+  thisChange+editFeedback+directiveEnd+
+  '|不对'+thisChange+addressedUndo+
+  ')'+undoTail,'u')
+
 export function spokenCellRollback(raw:string){
-  if(raw.length>52||!raw.includes('表')||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
+  if(raw.length>52||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
   const words=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
-  if(rollbackCell.test(words))return words.replace('1','一')
+  if(revisedCell.test(words) || rollbackCell.test(words))return words.replace('1','一')
 }
 
 export function sheetContentUndo(raw:string) {
@@ -264,7 +288,7 @@ export function singleBoardUndo(raw: string) {
   // Both the earlier state and a literal single undo must be present.
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
-  if (rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
+  if (revisedCard.test(text) || rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
   if (recentCardAction.test(text) || recentStep.test(text)) return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }

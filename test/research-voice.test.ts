@@ -4908,7 +4908,8 @@ it('holds an explicit recent edit reversal until both final readings match the n
   const text='刚才那次修改帮我撤回来'
   const keep='请把刚刚的看板操作撤掉，其他都不动'
   const precise='把方才那一次调整撤掉吧，别的都留着'
-  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise]] as const){
+  const correction='哎不对，这一下帮我给撤了'
+  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise],[correction,correction]] as const){
     const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
     const run=vi.fn(async (_:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
     const editor=vi.fn()

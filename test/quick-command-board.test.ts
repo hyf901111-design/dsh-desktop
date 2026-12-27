@@ -1374,6 +1374,29 @@ it('accepts different classifiers for one just-completed board edit only with ma
   expect(board.state.artifacts).toEqual(before)
   expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
 })
+it('checks the one-field receipt and both readings after a spoken objection',async()=>{
+  const resize='把右下卡片的高度改成'+randomInt(196,254)+'像素'
+  const main='这一步改得不太合适，麻烦你撤销一步吧'
+  for(const text of [main,'刚才那下改完不好看，撤了吧','哎不对，这一次帮我给撤了']){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(resize)
+    expect(interfaceCandidate(text,'research'),text).toBe(true)
+    expect(await run(text,text.replace('，','')+'。')).toContain('撤销')
+    expect(board.state.artifacts).toEqual(before)
+    await expect(run(text)).rejects.toThrow()
+    expect(model).not.toHaveBeenCalled()
+  }
+  for(const peer of ['batch','别'+main,'有人说'+main,main+'吗？',main+'再改一次',main.replace('撤销','别撤销'),
+    main.replace('一步','两步'),main.replace('这一步','上次'),main.replace('不太','不'),main+'稍等']){
+    const {board,run}=setup()
+    await run(peer==='batch'?'把当前卡片的宽度设为325像素，高度改成215像素':resize)
+    const before=structuredClone(board.state.artifacts)
+    await expect(run(main,peer==='batch'?main:peer)).rejects.toThrow()
+    expect(board.state.artifacts).toEqual(before)
+    expect(board.calls.some(c=>c.method==='undo')).toBe(false)
+  }
+})
 it('uses a single fresh board edit for a spoken action with a trailing reference to the last step',async()=>{
   const resize='把右下卡片的高度改为'+randomInt(198,228)+'像素'
   for(const words of ['刚刚对卡片做的最后那一步，给我撤销了吧。',
