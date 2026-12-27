@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-13",
+  "branch": "codex/integration/20261227-13",
+  "baseMainCommit": "b8ebc614afb6517d7e67f5afc740fb259848cef3",
+  "expectedMainCommit": "b8ebc614afb6517d7e67f5afc740fb259848cef3",
+  "createdAt": "2026-12-27T04:57:34.861Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达四个场景共用社区地图，建筑悬停揭顶、分身沿步道散步",
+        "branch": "codex/feat/community-map-20261227",
+        "baseCommit": "cd3b283d98f52b651efbb8823ead49ca6df11196",
+        "tipCommit": "ff96b358822828b49ac0c560818c67b3d32748fd",
+        "commits": [
+          {
+            "commit": "ff96b358822828b49ac0c560818c67b3d32748fd",
+            "parents": [
+              "cd3b283d98f52b651efbb8823ead49ca6df11196"
+            ],
+            "subject": "数字易方达四个场景汇入可拖动社区地图，悬停揭开屋顶并查看散步分身"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/community.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/framing.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-exterior-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/library-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/library-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-exterior-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/mcdonalds-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/office-exterior-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/office-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/office-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/park-near-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/park-near-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/theater-exterior-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/theater-exterior-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/theater-light.webp"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/community-walkers.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/community.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-switch.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-buildings.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-models.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/community-scene.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/render-community.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-community-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-community.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-live-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面和 Three.js 场景类型检查通过",
+            "verifiedCommit": "ff96b358822828b49ac0c560818c67b3d32748fd",
+            "completedAt": "2026-12-27T04:55:05.758Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-voice.test.js",
+              "test/presentation-narration.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "社区构图、成员权限、剧院、放映来源、分身声音和演示朗读等共 115 项聚焦检查通过",
+            "verifiedCommit": "ff96b358822828b49ac0c560818c67b3d32748fd",
+            "completedAt": "2026-12-27T04:55:05.758Z",
+            "timeoutMs": 175000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-theater-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "同场主持权、晚进场、申请、断线和撤权验证通过。无聊天写入",
+            "verifiedCommit": "ff96b358822828b49ac0c560818c67b3d32748fd",
+            "completedAt": "2026-12-27T04:55:05.758Z",
+            "timeoutMs": 82000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "7 项浏览器场景验证。社区拖动、缩放、昼夜外立面与揭顶，散步分身、四个房间切换与镜头过渡，聊天、草稿、会议、图书馆和剧院联机。另验 Electron 双沙箱传输。"
+        },
+        "acceptanceCriteria": [
+          "餐厅、数字富凯、方达剧院和图书馆在同一张可拖动缩放的步行地图上，路网自然且不放汽车，四周草地覆盖视口。",
+          "四个场景具有不同体量的建筑、屋顶和夜景，悬停显示名称、突出建筑并渐显室内，移开恢复，点击才进房间。",
+          "从有权查看的分身中抽样并沿步道散步，悬停展示身份。浏览时不改排座、场景会话或草稿。"
+        ],
+        "risks": [
+          "社区建筑使用同坐标的离线 Three.js 渲染图层。步行分身、进入房间后的视角与操作使用实时 3D。浏览器验证使用隔离账号及测试音频。"
+        ],
+        "generatedAt": "2026-12-27T04:55:05.758Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-community.test.ts",
+        "test/digital-office.test.ts",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-theater-relay.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-history.test.ts",
+        "test/digital-office-projection-content.test.ts",
+        "test/digital-office-projection-sources.test.ts",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-presence.test.js",
+        "test/digital-office-voice.test.js",
+        "test/presentation-narration.test.js"
+      ],
+      "timeoutMs": 175000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-theater-live.mjs"
+      ],
+      "timeoutMs": 82000
+    }
+  ],
+  "mainSynchronizations": []
+}
