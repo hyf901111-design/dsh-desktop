@@ -76,7 +76,7 @@ export async function models(venue) {
   // Use exactly the same room and street-facing shell as the live client.
   function attach(night) {
     const { model, roof } = world.cinema
-      ? { roof: Kit.build('银色天窗屋面', surfaces, (k) => theaterCanopy(k, night)) }
+      ? { roof: Kit.build('胡桃木天窗屋面', surfaces, (k) => theaterCanopy(k, night)) }
       : facade(venue, surfaces, night, true)
     const shell = model ?? roof
     room.add(shell)
@@ -141,8 +141,8 @@ export async function models(venue) {
         const moon = new T.Color(0x93b8ff)
         room.traverse(light => {
           if (!light.isHemisphereLight && !light.isDirectionalLight) return
-          light.intensity *= world.cinema ? .24 : .5
-          light.color.lerp(moon, world.cinema ? .91 : .52)
+          light.intensity *= world.cinema ? .4 : .5
+          light.color.lerp(moon, world.cinema ? .22 : .52)
         })
       }
       const image = render(building.scene)

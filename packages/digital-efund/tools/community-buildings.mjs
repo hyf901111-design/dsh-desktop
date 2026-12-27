@@ -453,14 +453,26 @@ export function theaterCanopy(k, night) {
   const a = k.at(x, crown, z, 0, 1, slope)
   const s = k.surfaces
   const r = eave - 0.965
-  a.cyl(0, 0.322, 0, r, 0.258, 0xf0f2ef, s.paint, 0.768, 128)
-  a.cyl(0, 0.673, 0, r * 0.768, 0.455, pearl, s.paint, 0.51, 128)
-  for (let i = 0; i < 60; i++) {
-    const beam = a.at(0, 0, 0, (2 * PI * i) / 60)
-    beam.rod([0, 0.911, oculus], [0, 0.463, r * 0.768], 0.022, 0xb5b9b7, s.metal)
-    beam.rod([0, 0.463, r * 0.768], [0, 0.21, r - 0.191], 0.022, 0xb5b9b7, s.metal)
+  // Tapered walnut boards follow the existing inclined eave. Leave a fine
+  // reveal over the dark backing and run the grain out from the skylight.
+  const count = pavilion.spokes * 4
+  const angle = 2 * PI / count
+  const inner = oculus + .19
+  const wood = new T.CylinderGeometry(inner, r, .72, 4, 1, true, angle * .018, angle * .964)
+  const uv = wood.attributes.uv
+  const grain = uv.clone()
+  a.cyl(0, .535, 0, r, .72, 0x533422, s.paint, inner / r, 160)
+  const variation = random(2027)
+  for (let i = 0; i < count; i++) {
+    const matrix = new T.Matrix4().makeRotationY(angle * i).setPosition(0, .558, 0)
+    // A different strip of the atlas for each board, with alternating cuts.
+    const start = variation() * .76
+    for (let j = 0; j < uv.count; j++)
+      uv.setXY(j, i % 2 ? grain.getY(j) : 1 - grain.getY(j), start + grain.getX(j) * .24)
+    const tint = .83 + variation() * .37
+    a.shape(wood, matrix, night ? 0xca854f : 0x995f3a, s.wood, tint)
   }
-  a.cyl(0, 0.958, 0, oculus + 0.283, 0.201, 0x718188, s.metal, 1, 96)
+  a.cyl(0, 0.958, 0, oculus + 0.283, 0.201, 0x856044, s.metal, 1, 96)
   a.cyl(0, 1.086, 0, oculus, 0.125, night ? 0xf1c07f : 0x538796, s.light, 1, 96, night ? 1.426 : 1)
   for (let i = 0; i < pavilion.spokes / 2; i++)
     a.at(0, 1.153, 0, (i * 2 * PI) / pavilion.spokes).box(0, 0, 0, oculus * 2, 0.092, 0.068, 0xc9d1ce)
