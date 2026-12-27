@@ -193,6 +193,20 @@ it('offers a single navigable chart, an explicitly scoped detail, or a requested
  // Already saved valid bindings remain resolvable.
  expect(workbenchBindings(coins+'点开看近7天的走势').map(v=>v.id)).toContain('daily-BTC')
 })
+it('keeps a single annual ranking together only for the matching cross-section',()=>{
+ const q='世界银行的人均 GDP，中国、日本、韩国 2013–2024 年，每年谁最高、谁最低、差额多大，点击年份核对。'
+ const {views}=planningBindings(q)
+ expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+ const trend=views[0]
+ const expected=['lead | low','gap','rank: name spark value']
+ expect(panelComposition(trend,q)?.rows).toEqual(expected)
+ expect(panelComposition({...trend,compose:['heat']},q)?.rows).toEqual(['heat'])
+ for(const extra of ['，还要比较各自的最高年份','，想看两两差距','，按色阶展示','，给我画曲线','，不要看最高值','，哪年差距最大']){
+  expect(panelComposition(trend,q+extra)?.rows,extra).not.toEqual(expected)
+ }
+ expect(planningBindings(q+'，另加单独的原始表格').views.map(v=>v.id)).toContain('world-bank-table')
+})
+
 it('separates signed changes from cross-country gaps, year-over-year rates and absolute movements',()=>{
  const request='比较世界银行的 2005–2020 年英国、法国、德国失业率'
  const reading=suffix=>{

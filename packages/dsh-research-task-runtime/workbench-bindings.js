@@ -2,7 +2,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -1081,6 +1081,10 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ if(trend&&annualRangeRanking(trend,raw)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
+    !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张|原始表格/u.test(text)){
+  return {views:[trend],note:'一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。可选年份，同屏核对当年最高、最低、两者之差和每个经济体的走势与排名，内含逐年原数。无需额外读取或分成三个面板。'}
+ }
  const ends=trend&&annualEndpoints(trend,raw)
  if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){

@@ -329,6 +329,10 @@ ${editorStyle}
 @container reading (max-width:354px){
  .trend-facts>.inline{display:grid;gap:1px}
 }
+@container reading (max-width:295px){
+ .details.trend-facts.wide-readings{grid-template-columns:minmax(0,1fr)}
+ .trend-facts.wide-readings>.inline{display:flex;gap:2px 6px;border-inline-start:0;border-top:1px solid var(--rule)}
+}
 .analysis>.band:first-child .record-list:has(>.row:last-child:nth-child(-n+4)) .mini{height:clamp(40px,10cqi,66px)}
 @container (max-width:390px){
  .record-list{display:block}
@@ -376,6 +380,38 @@ ${editorStyle}
  .rank-totals .answer{padding-inline:3px}
  .rank-totals .owner{font-size:12px}
  .rank-totals .unit{font-size:11px}
+}
+.rank-extremes .rank-totals .answer{grid-template-columns:auto minmax(0,1fr);gap:2px 5px;padding-inline:5px}
+.rank-extremes .rank-totals .hint{grid-column:1;grid-row:1}
+.rank-extremes .rank-totals .unit{grid-column:2;grid-row:1;color:var(--muted);margin-inline-start:0;font-size:12px;line-height:1.4}
+.rank-extremes .rank-totals :is(.big,.owner){grid-column:1/-1}
+.rank-extremes .rank-totals .big{font-size:clamp(17px,13cqi,24px);font-variant-numeric:tabular-nums}
+.rank-extremes .rank-totals .owner{font-weight:550}
+@container reading (min-width:796px){
+ .rank-extremes .rank-totals{gap:6px}
+ .rank-extremes .rank-totals .slot+.slot{padding-top:6px}
+ .rank-extremes .rank-totals .answer{align-items:baseline}
+ .rank-extremes .rank-totals .owner{grid-column:2;grid-row:1;justify-self:end;text-align:right}
+ .rank-extremes .rank-totals .big{grid-column:1;grid-row:2;font-size:18px}
+ .rank-extremes .rank-totals .unit{grid-column:2;grid-row:2}
+}
+@container reading (max-width:400px){
+ .rank-extremes .rank-totals .slot+.slot{padding-left:5px}
+ .rank-extremes .rank-totals .unit{font-size:11px}
+}
+@container reading (max-width:335px){
+ .rank-extremes .rank-totals{grid-auto-flow:row;grid-template-columns:minmax(0,1fr)}
+ .rank-extremes .rank-totals .slot+.slot{padding:0;border:0;border-top:1px solid var(--rule)}
+ .rank-extremes .rank-totals .answer{grid-template-columns:38px minmax(0,1fr) auto auto;align-items:center;gap:5px;padding:6px 4px}
+ .rank-extremes .rank-totals .owner{grid-column:2;grid-row:1}
+ .rank-extremes .rank-totals .big{grid-column:3;grid-row:1;font-size:14px;letter-spacing:0}
+ .rank-extremes .rank-totals .unit{grid-column:4;grid-row:1}
+ .rank-extremes .rank-totals .gap-slot .owner{display:none}
+}
+@container reading (max-width:236px){
+ .rank-extremes .rank-totals .answer{grid-template-columns:36px minmax(0,1fr) auto auto;gap:3px;padding-inline:2px}
+ .rank-extremes .rank-totals .unit{font-size:11px}
+ .rank-extremes .rank-totals .big{font-size:13px}
 }
 .guide,.axis,.periods,.range{display:flex;align-items:center;gap:6px;justify-content:space-between}
 .guide{justify-content:flex-start;font-size:12px;margin:0 0 7px}
@@ -1361,6 +1397,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function rankScale(d,s){
   if(temporal&&s.unit==='%'&&s.people.every(p=>p.values.every(v=>!finite(v)||Number(v.toFixed(4))===v)))
    s.formatValue=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4}).format
+  if(temporal&&s.unit==='美元/人'){
+   const currency=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+   s.formatValue=n=>n&&Math.abs(n)<.01?fmt(n):currency.format(n)
+  }
   if(temporal||!/(?:价|净值|开盘|收盘|现值|\b(?:price|close|nav)\b)/iu.test(d.name))return
   const currency=/^(元|人民币|港元|美元|港币|CNY|USD|HKD)(?:[，,、] *(?:收盘价?|昨收价?|最新价|开盘价?|现价|盘后))?$/u.exec(s.unit)
   if(!currency)return
@@ -1372,7 +1412,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  const valueText=(s,n)=>s.formatValue&&finite(n)?s.formatValue(Object.is(n,-0)?0:n):fmt(n)
  const valueLabel=(s,n,unit=s.unit)=>s.formatValue&&finite(n)?valueText(s,n)+(unit==='%'?'':' ')+unit:withUnit(n,unit)
- function summary(p,key,s,compact){
+ function summary(p,key,s,compact,extremes){
   const d=selected()
   const variable=key==='shift',interval=key==='gap'
   const row=variable?s.changes[0]:key==='low'?s.ranked.at(-1):s.ranked[0]
@@ -1387,9 +1427,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const title=variable?(s.people.length===1?'较期初':mixed?'较期初变动幅度最大':'较期初变化最大'):interval?'最高与最低之差':key==='low'?'最低':'最高'
   const label=interval?(val===0?'各项相同':s.ranked[0].name+' − '+s.ranked.at(-1).name):tied.length>1?tied.length+' 项并列':row.name
   const button=btn(group,'answer','',()=>choose(row.i,current),'answer-'+key)
-  el(button,'span','hint',title+(missing?' · 有缺测':''))
+  el(button,'span','hint',(extremes&&interval?'高低差':title)+(missing?' · 有缺测':''))
   const number=el(button,'span','big',variable?fmt(val,!mixed):valueText(s,val))
-  if(unit)el(number,'small','unit',unit)
+  if(unit)el(extremes?button:number,'small','unit',unit)
   if(compact&&!temporal&&interval&&val!==0){
    button.title=label
    el(button,'span','owner',valueText(s,s.ranked.at(-1).level)+' 至 '+valueText(s,s.ranked[0].level))
@@ -2136,6 +2176,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // on touch screens where a title alone is not discoverable.
   if(temporal&&(chart||d.downloads)&&body.querySelector('.trend-rows,.year-bars')){
    box.classList.add('trend-facts')
+   if([r.level,r.low,r.high].some(v=>finite(v)&&valueLabel(s,v).replace(/[^\x00-\xff]/gu,'00').length>14))
+    box.classList.add('wide-readings')
    const fact=(parent,name,index,n)=>{
     const title=el(parent,'span','',name)
     if(finite(n))el(title,'span','when',d.ticks[index])
@@ -2821,7 +2863,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(depthMapAlone()&&!depthBand.indices.includes(person))depthBand=layers[0]
   toolbar(d)
   settings.hidden=!editing
-  body.classList.remove('rank-board','quote-rank')
+  body.classList.remove('rank-board','quote-rank','rank-extremes')
   body.hidden=original
   controls.hidden=!controls.childElementCount
   fitToolbar()
@@ -2919,9 +2961,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    }
    // Keep the headline and its ranking together. On wide cards they
    // can share a row. Do not restructure the reader's custom layout.
+   // Keep three independently editable readings in the saved layout.
+   // A default annual ranking can line them up above the same cursor.
+   const extremes=temporal&&!editing&&layout===defaults&&model.reading.together!==true&&
+    visible.length===3&&visible[0]==='lead | low'&&visible[1]==='gap'&&
+    visible[2]==='rank: name spark value'&&s.ranked.length>=2
+   if(extremes){
+    visible=['lead | low | gap',visible[2]]
+    body.classList.add('rank-extremes')
+   }
    const rankLayout=temporal?visible[0]?.endsWith(' | gap')&&visible[1]==='rank: name spark value'&&s.people.length>=3:
     /^rank: (?:name bar value|name value bar)$/u.test(visible[1])
-   const compactRank=rankLayout&&!editing&&model.reading.together!==true&&layout===defaults&&
+   const compactRank=extremes||rankLayout&&!editing&&model.reading.together!==true&&layout===defaults&&
     visible.length===2&&/^(?:lead|low)(?: \| gap)?$/u.test(visible[0])&&s.ranked.length>=2
    if(compactRank){
     body.classList.add('rank-board')
@@ -2942,7 +2993,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     let matrixOrder
     for(const recipe of line.split(' | ')){
      const part=kind(recipe),slot=el(band,'div','slot '+part+'-slot')
-     if(['lead','low','gap','shift'].includes(part))summary(slot,part,s,compactRank)
+     if(['lead','low','gap','shift'].includes(part))summary(slot,part,s,compactRank,extremes)
      else if(fixingOrder&&part==='rank')drawFixingOrder(slot,observation)
      else if(daily)drawDays(slot,observation,downloadOrder,field=>{
        if(downloadOrder===field)return

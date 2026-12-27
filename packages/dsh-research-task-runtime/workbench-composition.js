@@ -146,6 +146,19 @@ export function firstAnnualTarget(panel,raw){
 // initial chart. A pairwise difference is not the full annual spread.
 export const widestAnnualSpread=text=>/差(?:异|距|值).{0,4}最(?:大|宽|悬殊)|最(?:大|宽|悬殊).{0,3}差(?:异|距|值)/u.test(text)
 
+// A cross-sectional ranking is about different subjects in the same
+// year, not the peak years of one series. Keep one common time cursor.
+export function annualRangeRanking(panel,text){
+ if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string'||panel.compose?.length)return false
+ let params
+ try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return false}
+ if(typeof params?.country!=='string'||params.country.split(';').length<3||!(params.start<params.end))return false
+ const q=text.normalize('NFKC').replace(/\s+/gu,'')
+ return /每一?年|逐年|各年|按年|切换年份/u.test(q)&&/最高|最大值/u.test(q)&&/最低|最小值/u.test(q)&&
+   /差距|相差|差额|高低差|差多少|差几/u.test(q)&&
+   !/同比|增幅|相对差|增长率最高|最高年份|最低年份|两两|倍数|最大差距|差距最大|差距变化|历年最高|历年最低|各自|各国的?最[高低]|峰值|谷值|哪一年|哪年|百分之|平均|超过|换位|首先|只看|别列|不用比|不要|不看|分开|散点|折线|热力|色阶|曲线/u.test(q)
+}
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
 export function annualEndpoints(panel,text){
@@ -532,6 +545,8 @@ function compositionPlan(panel,request,neighbors){
     return {rows:['gap'],first:'composed'}
   }
  }
+ if(temporal&&annualRangeRanking(panel,request)&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
+  return {rows:['lead | low','gap','rank: name spark value'],first:'composed'}
  const endpoints=temporal&&annualEndpoints(panel,request)
  if(endpoints&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))return {rows:[endpoints],first:'composed'}
  const peak=temporal&&annualExtremes(panel,request)

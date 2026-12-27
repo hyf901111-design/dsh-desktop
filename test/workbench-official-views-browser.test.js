@@ -5769,6 +5769,44 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },35000)
 
+  it.runIf(process.env.EWORK_VERIFY_PER_CAPITA)('shows the high, low and same-year gap on one cursor for actual annual per-capita amounts',async()=>{
+    const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PER_CAPITA,'utf8'))
+    const {data}=readTemplateModel(board.cards[0].output)
+    const {views}=planningBindings(board.raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(board.panel.publicData.requests)
+    expect(data.sources[0].url).toContain('NY.GDP.PCAP.CD')
+    const reading=panelComposition(board.panel,board.raw)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const summary=kind=>key('answer-'+kind)
+      for(const [j] of data.labels.entries()){
+        await key('date').selectOption(String(j))
+        const rank=data.series.filter(v=>Number.isFinite(v.values[j])).sort((a,b)=>b.values[j]-a.values[j])
+        const hi=rank[0],lo=rank.at(-1)
+        expect(await summary('lead').locator('.owner').textContent()).toBe(hi.name)
+        expect(await summary('low').locator('.owner').textContent()).toBe(lo.name)
+        const val=async kind=>Number.parseFloat((await summary(kind).locator('.big').textContent()).replaceAll(',',''))
+        expect(await val('lead')).toBeCloseTo(hi.values[j],2)
+        expect(await val('low')).toBeCloseTo(lo.values[j],2)
+        expect(await val('gap')).toBeCloseTo(hi.values[j]-lo.values[j],2)
+        await summary('low').click()
+        expect(await host.locator('.trend-facts>div').innerText()).toContain(lo.name)
+      }
+      for(const w of [width,832,564,430,304,266,222]){
+        await page.setViewportSize({width:w,height:550})
+        const bad=await host.locator('.analysis').evaluate(node=>{
+          const labels=[...node.querySelectorAll('.rank-totals .answer,.trend-facts>b,.trend-facts b')]
+          return labels.some(b=>b.scrollWidth>b.clientWidth+1||b.innerText.split('\n').some(line=>line.trim()==='人'))
+        })
+        expect(bad,'amounts at '+w).toBe(false)
+      }
+    })
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_RATES)('orders reported annual rates by the requested point decrease and selected years',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_RATES,'utf8'))
     const {data}=readTemplateModel(board.cards[0].output)
