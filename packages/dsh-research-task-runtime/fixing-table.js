@@ -11,12 +11,29 @@ button.fix-order-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
 .fix-name>.hint:first-child{min-width:1.2ch;text-align:center}
 .fix-name>.hint:last-child{display:none}
 .fix-order-line .fix-start{color:var(--muted)}
-.fix-axis{text-align:center}
-.fix-rail{position:relative;height:100%;isolation:isolate}
+.fix-axis{text-align:center;font-variant-numeric:tabular-nums;container:fx-scale/inline-size;white-space:nowrap}
+.fix-axis .fix-ends{display:flex;align-items:baseline;justify-content:space-between}
+.fix-axis .fix-small{display:none}
+@container fx-scale (max-width:144px){
+ .fix-axis .fix-ends.mixed{display:none}
+ .fix-axis:has(.mixed) .fix-small{display:inline}
+}
+@container fx-scale (max-width:87px){
+ .fix-axis .fix-ends{display:none}
+ .fix-axis .fix-small{display:inline}
+}
+.fix-rail{position:relative;align-self:center;height:18px;isolation:isolate}
+@container reading (min-width:387px){.fix-rail,.fix-axis{margin-inline:4px}}
 .fix-rail::after{content:'';position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--rule);z-index:-1}
-.fix-rail::before{content:'';position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--muted)}
-.fix-rail i{position:absolute;left:50%;top:calc(50% - 4px);height:8px;background:color-mix(in srgb,var(--ink) var(--native-mark,78%),var(--sherlock-text));border-radius:0 2px 2px 0}
-.fix-rail i.loss{left:auto;right:50%;background:color-mix(in srgb,var(--sherlock-chart-2) var(--native-mark,64%),var(--sherlock-text));border-radius:2px 0 0 2px}
+.fix-rail::before{content:'';position:absolute;top:0;bottom:0;left:min(var(--fix-zero),100% - 1px);width:1px;background:var(--muted)}
+.fix-rail i{position:absolute;left:var(--fix-zero);top:calc(50% - 4px);height:8px;background:color-mix(in srgb,var(--ink) var(--native-mark,78%),var(--sherlock-text));border-radius:0 2px 2px 0}
+.fix-rail i.loss{left:auto;right:calc(100% - var(--fix-zero));background:color-mix(in srgb,var(--sherlock-chart-2) var(--native-mark,64%),var(--sherlock-text));border-radius:2px 0 0 2px}
+@container reading (min-width:387px) and (max-width:789px){
+ button.fix-order-line:has(.fix-name>:nth-child(3)){padding-block:6px}
+ .fix-name:has(>:nth-child(3)){display:grid;grid-template-columns:max-content 1fr;align-items:center}
+ .fix-name>.hint:first-child{grid-row:1/3}
+ .fix-name>.hint:last-child{display:inline;grid-column:2;line-height:15px;font-weight:450;font-size:11px}
+}
 @container reading (min-width:790px){.fix-name>.hint:last-child{display:inline}}
 @container reading (max-width:581px){
  .fix-order-line{grid-template-columns:minmax(98px,1fr) minmax(90px,1fr) minmax(70px,1.6fr) minmax(70px,.9fr);column-gap:8px}
@@ -93,11 +110,23 @@ export function drawFixingOrder(parent,{el,btn,named,d,s,current,person,fixing,c
  el(labels,'span','','外币金额')
  el(labels,'span','fix-start','期初（元）')
  el(labels,'span','fix-now','当日（元）')
- const axis=el(labels,'span','fix-axis','涨跌幅')
+ const axis=el(labels,'span','fix-axis')
  el(labels,'span','fix-relative','较期初')
  const extent=Math.max(Math.abs(first.level),Math.abs(last.level))
  const price=p=>p.display.toFixed(p.display<.1?8:4)
- if(extent)axis.textContent='涨跌 ±'+extent+'%'
+ // Keep a common zero for every currency on this date. Center it
+ // only when both signs occur or all currencies are unchanged.
+ const mixed=first.level>0&&last.level<0
+ const zero=mixed||!extent ? 50 : first.level>0 ? 0 : 100
+ chart.style.setProperty('--fix-zero',zero+'%')
+ if(extent){
+  const end=extent+'%'
+  const ticks=el(axis,'span',mixed?'fix-ends mixed':'fix-ends')
+  if(zero>0)el(ticks,'span','','−'+end)
+  el(ticks,'span','','0')
+  if(zero<100)el(ticks,'span','','+'+end)
+  el(axis,'span','fix-small',(mixed?'±':zero===0?'+':'−')+end)
+ }else axis.textContent='0%'
  for(const row of ranked){
   const i=row.i
   const {amount,currency,prices}=items[i]
@@ -105,7 +134,7 @@ export function drawFixingOrder(parent,{el,btn,named,d,s,current,person,fixing,c
   const rank=ranked.findIndex(r=>r.level===row.level)+1
   const rate=withUnit(row.level,'%',true)
   const subject=amount+' '+currency
-  const label=subject+'，第 '+rank+' 名，期初折合 '+before+' 元，'+d.ticks[current]+' 折合 '+now+' 元，较期初 '+rate
+  const label=subject+(names?.[currency]?' '+names[currency]:'')+'，第 '+rank+' 名，期初折合 '+before+' 元，'+d.ticks[current]+' 折合 '+now+' 元，较期初 '+rate
   const b=named(btn(chart,'fix-order-line','',()=>choose(i,current),'fix-order-'+i),label)
   b.setAttribute('aria-pressed',String(i===person))
   b.onkeydown=e=>navigate(e,i)
@@ -118,7 +147,7 @@ export function drawFixingOrder(parent,{el,btn,named,d,s,current,person,fixing,c
   const rail=el(b,'span','fix-rail')
   rail.setAttribute('aria-hidden','true')
   const bar=el(rail,'i',row.level<0?'loss':'')
-  bar.style.width=(extent?Math.abs(row.level)/extent*50:0)+'%'
+  bar.style.width=(extent?Math.abs(row.level)/extent*(mixed?50:100):0)+'%'
   el(b,'b','fix-relative',rate)
  }
  const selected=items[person]

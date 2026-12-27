@@ -2838,9 +2838,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const expected=series.map((v,i)=>['fix-order-'+i,series.filter(w=>w.values[j]>v.values[j]).length+1,v.values[j],
           Number(detailRows[j][detailColumns.indexOf('100 '+v.name.split('/')[0]+' 折合（元）')].toFixed(4))])
         expect(info).toEqual(expected.sort((a,b)=>b[2]-a[2]))
+        const bars=await host.locator('button.fix-order-line .fix-rail').evaluateAll(rails=>rails.map(el=>{
+          const line=el.getBoundingClientRect(),bar=el.querySelector('i').getBoundingClientRect()
+          return {left:bar.left-line.left,right:bar.right-line.left,width:bar.width,span:line.width}
+        }))
+        const low=Math.min(...series.map(s=>s.values[j])),high=Math.max(...series.map(s=>s.values[j]))
+        const limit=Math.max(Math.abs(low),Math.abs(high))
+        const twoSided=low<0&&high>0
+        for(const [i,bar] of bars.entries()){
+          const value=info[i][2],zero=twoSided||!limit ? .5 : high>0 ? 0 : 1
+          const length=limit?Math.abs(value)/limit*(twoSided ? .5 : 1):0
+          expect(Math.abs(bar.width-bar.span*length)).toBeLessThan(.1)
+          expect(Math.abs((value<0?bar.right:bar.left)-bar.span*zero)).toBeLessThan(.1)
+        }
       }
       await checkRank(last-2)
-      for(const j of [0,4,last]){
+      for(const j of labels.keys()){
         await action('date').selectOption(String(j))
         await checkRank(j)
       }
