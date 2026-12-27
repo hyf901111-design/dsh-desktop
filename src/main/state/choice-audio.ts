@@ -5,7 +5,7 @@ import { choiceRevision, RevisionTrace, type RevisionHold, revisedPageLead, cont
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
-import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
+import { boxDictation, disputedListSearch, pairedListTerms, reviewListEnding } from '../quick-command/interface-search'
 import { searchResetTarget, visibleListSwitch } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
 import { fixedSidebars, sidebarCandidate, sidebarWords } from '../quick-command/interface-series'
@@ -524,18 +524,21 @@ export class ChoiceAudio {
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
     const a = words(device), b = words(hosted)
     if (!reader.ready || signal.aborted || !this.frames.length || words(final) !== a) return
-    // Identical finals normally have no extra cost. A rolled-back
-    // hosted prefix *inside* a short literal can be checked only to
-    // abstain. Neither the partial nor the decoder may supply a value.
+    // An extra reading of matching finals can only veto. Never derive a
+    // new query from a partial, a shortened spelling or a third reader.
     if (a === b) {
-      if (!(this.blocked||this.revisedPage) || !this.remote || a.startsWith(this.remote)) return
-      const terms = pairedListTerms(device, hosted)
-      if (!terms || terms.device.length > 4 || this.remote.length <= a.length - terms.device.length ||
-          this.remote.length > a.length) return
+      const ending = reviewListEnding(device, hosted)
+      const terms = (this.blocked || this.revisedPage) && this.remote && !a.startsWith(this.remote)
+        ? pairedListTerms(device, hosted) : undefined
+      const rollback = terms && terms.device.length <= 4 && this.remote.length > a.length - terms.device.length &&
+        this.remote.length <= a.length
+      if (!ending && !rollback) return
       const pcm = Buffer.concat(this.frames)
       this.frames = []
       const other = await reader.decode(pcm, signal)
-      if (other && !signal.aborted && words(other).startsWith(this.remote) && disputedListSearch(device, other))
+      if (!other || signal.aborted) return
+      if (ending && words(other) === a.slice(0, -1) + '呗') return 'conflict' as const
+      if (rollback && words(other).startsWith(this.remote) && disputedListSearch(device, other))
         return 'conflict' as const
       return
     }

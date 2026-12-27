@@ -1494,6 +1494,40 @@ describe('Siren choice corroboration', () => {
   })
 
   it.each([
+    ['然后在列表里搜合同清单杯', '然后在列表里搜合同清单呗。', true, 1],
+    ['在当前列表里搜海边课程倍', '在当前列表里搜海边课程呗', true, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会杯。', false, 1],
+    ['在列表里搜世界杯', '在列表里搜世界杯。', false, 1],
+    ['帮我搜保温杯', '帮我搜保温杯', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜展览会呗', false, 1],
+    ['在列表里搜博览会杯', '搜博览会呗', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会呗然后点第一个', false, 1],
+    ['在列表里搜博览会杯', '', false, 1],
+    ['在列表里搜博览会', '在列表里搜博览会呗', false, 0],
+    ['在列表里搜清单', '在列表里搜清单', false, 0],
+  ] as const)('checks a disputed final particle without supplying a shorter query %s / %s',
+    async (text, other, veto, calls) => {
+      const {f,say,reader,run,editor,control}=pairedCapture(async()=>other)
+      try {
+        const first=say(text,[text.slice(0,-1),text])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:text+'。'})
+        if (veto) {
+          await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('关键词'))
+          expect(run).not.toHaveBeenCalled()
+        } else {
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          const command=run.mock.lastCall![0]
+          expect(command.text).toContain(text)
+          expect(command.searchWitness).toBeUndefined()
+        }
+        expect(reader.decode).toHaveBeenCalledTimes(calls)
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    })
+
+  it.each([
     ['帮我搜何', '帮我搜何验', true, 1],
     ['帮我搜何', '帮我搜河岸', false, 1],
     ['帮我搜荷页', '帮我搜荷页', true, 1],

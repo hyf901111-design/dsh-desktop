@@ -443,6 +443,19 @@ export function disputedSearchVerb(device:string,hosted:string) {
     return {term:a.term,canonical:a.exact?'device' as const:'hosted' as const}
 }
 
+// A final neutral-tone 呗 may have been written as a literal noun or
+// multiplier by both readers. Admit only one unquoted list search for
+// a conflict check. This does not authorize removing any character.
+export function reviewListEnding(device: string, hosted: string) {
+  if (device.length > 48 || hosted.length > 48) return false
+  const compact = (raw: string) => raw.replace(/ /gu,'').replace(/[。.]$/u,'')
+  const text = compact(device)
+  if (!/[杯倍]$/u.test(text) || compact(hosted) !== text || !/搜|查找/u.test(text)) return false
+  const lookup = lookupWords(text)
+  const term = lookup?.verb.startsWith('搜') ? lookup.term : listSearchReading(text)?.term
+  return !!term && /^\p{Script=Han}{3,12}$/u.test(term)
+}
+
 // A late third reading can break a tie on one *literal* in a list.
 // It cannot add an action, change the field or select a result row.
 export function pairedListTerms(device: string, hosted: string) {
