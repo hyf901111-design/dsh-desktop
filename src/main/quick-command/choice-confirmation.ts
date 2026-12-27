@@ -58,8 +58,10 @@ export function fixedCategory(raw:string) {
 // speaker repeats the instruction. Only a fixed center selector can
 // use this, with a second, wholly unambiguous on-device transcript.
 export function repeatedDecision(text: string) {
+  // Device punctuation may have a space on either side. Only the
+  // boundary before an explicit second instruction is optional.
   if (text.length > 64 || /[\r\n?？]/u.test(text) ||
-      !/吧[，,]?(?:(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去)|就[这那]一个)[。.!！]?$/u.test(text)) return false
+      !/吧 *[，,]? *(?:(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去)|就[这那]一个)[。.!！]?$/u.test(text)) return false
   if (literalFilter(text)) return true
   const click = controlIntent(text)
   return !!click && 'names' in click && click.names.length === 1 && click.area === 'center' &&
@@ -67,7 +69,7 @@ export function repeatedDecision(text: string) {
 }
 
 export function matchingDecision(local: string, hosted: string) {
-  if (hosted.length > 80 || !/吧[?？]/u.test(hosted) || !repeatedDecision(local)) return false
+  if (hosted.length > 80 || !/吧 *[?？]/u.test(hosted) || !repeatedDecision(local)) return false
   const words = (s: string) => s.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   return words(hosted).replace(/吧[?？]/u,'吧') === words(local)
 }

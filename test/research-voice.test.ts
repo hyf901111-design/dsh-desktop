@@ -1404,6 +1404,8 @@ describe('Siren choice corroboration', () => {
   it('checks a mid-command question mark against a complete repeated decision on the unchanged selector',async()=>{
     for(const [mode,device,hosted] of [
       ['integrations','帮我把分类改成技能吧现在就做','帮我把分类改成技能吧？现在就做。'],
+      ['integrations','帮我把分类改成技能吧 ，现在就做','帮我把分类改成技能吧？现在就做。'],
+      ['scheduled','把任务状态改成已暂停吧， 现在就切','把任务状态改成已暂停吧 ？现在就切。'],
       ['integrations','帮我把分类里那个MCP点开吧就这一个','帮我把分类里那个 MCP 点开吧？就这一个。'],
       ['scheduled','把任务状态改成已暂停吧现在就切','把任务状态改成已暂停吧？现在就切。'],
       ['knowledge','把标签切到经验记忆吧就这一个','把标签切到经验记忆吧？就这一个。']
