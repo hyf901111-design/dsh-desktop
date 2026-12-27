@@ -297,6 +297,27 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     /(?:能|可以|支持|想|可|让我)(?:自由|自己)?按.{1,18}(?:筛|过滤|分组|切换)/u.test(request)&&
     /(?:点|选中|点击).{1,24}(?:打开|查看|找回|回到|跳转|返回).{0,24}(?:详情|明细|原文|来源|链接)/u.test(request)&&
     !/(?:[吗呢]|告诉我|不能|无法|打不开|不想|不会|报错|不能用|用不了|有问题|是不是|请问|可否|能否|怎样|只回答|取消)/u.test(request)
+  // A map linked to records, a scoped grouping and a schedule together
+  // describe a new display. Requiring affirmative *whole* clauses keeps
+  // unrelated follow-ups (edit, explain, send, etc.) on their normal path.
+  function linkedMapMonitor(){
+    if(!pageRequest||/(?:[?？\t]|是否|是不是|可否|原来|上次|既有|现成|正在|已经|失败|这个|这张|这块|老的|上面|上边|现在的|取消|不要|不用|无需|不必|不需要|先不|禁止|暂不|别再|不用动|不想|不做|先别|别做|不能|不允许|无法|只要|仅需|只需|仍然|改成|建议|方案|说明|解读|比如|演示|问一下|说过|文字|模板|截图|示意|设计稿|需求|帮我查|只查|只回答)/u.test(request)||componentObject.test(request))return false
+    const [subject,...instructions]=authoredClauses.filter(Boolean)
+    if(!/^(?:我?想|我要|我需要|请帮我|帮我)(?:看|监测|跟踪|观察|追踪).{2,110}$/u.test(subject??''))return false
+    const group=/^(?:请|帮我)?(?:把|将)(?:最近|近|过去)\s*(?:[一二两三四五六七八九十半]+|\d+)\s*个?(?:小时|日|天|周|月).{0,30}按[^不别]{1,22}分组$/u
+    const link=/^(?:让|需要)?地图(?:和|与)(?:(?:事件|记录|数据|明细)?列表|明细)(?:双向)?联动$/u
+    const refresh=/^(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]+|\d+)?\s*(?:分钟|小时|天|日)(?:自动|定时)?(?:刷新|更新)(?:一次)?|半个?小时(?:自动)?(?:刷新|更新)一次)$/u
+    const highlight=/^(?:重点|特别)?(?:标出|标注|突出显示).{1,30}$/u
+    const remaining=new Set([group,link,refresh])
+    for(const item of instructions){
+      if(highlight.test(item))continue
+      const rule=[...remaining].find(pattern=>pattern.test(item))
+      if(!rule)return false
+      remaining.delete(rule)
+    }
+    return remaining.size===0
+  }
+  const mapMonitor=linkedMapMonitor()
   let addsToCurrentBoard = false
   const text = deliveryClauses(request).filter(clause => {
     // Past creation describes an existing object; it is not a new action.
@@ -319,7 +340,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // identifies the destination, while the human still authorizes the object.
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
-    const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard)&&request.trimStart().startsWith(clause.trimStart())
+    const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard||mapMonitor)&&request.trimStart().startsWith(clause.trimStart())
     const feed=scheduledReading&&/^(?:(?:请|帮我|给我|替我|我想|想|希望|需要|我要|麻烦)\s*)+在研究(?:应用|模式|区|页|看板|工作台)?[里内中上]\s*(?:帮我|给我|替我)?(?:持续|长期|定期)?(?:跟踪|追踪|监测).{2,}/u.test(action.trim())
     // On the research surface a counted comparison table is itself a
     // card. Do not try to inspect a canvas to discover one to edit.
