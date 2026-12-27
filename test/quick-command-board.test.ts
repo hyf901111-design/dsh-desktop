@@ -1314,6 +1314,26 @@ it('accepts different classifiers for one just-completed board edit only with ma
   expect(board.state.artifacts).toEqual(before)
   expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
 })
+it('uses a single fresh board edit for a spoken action with a trailing reference to the last step',async()=>{
+  const resize='把右下卡片的高度改为'+randomInt(198,228)+'像素'
+  for(const words of ['刚刚对卡片做的最后那一步，给我撤销了吧。',
+    '帮我撤回刚才对组件做的那一次调整','将刚才的编辑撤了，直接恢复原状。','请把刚刚在画布里改的那一下撤掉']){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    expect(interfaceCandidate(words,'research'),words).toBe(true)
+    await expect(run(words)).rejects.toThrow()
+    await run(resize)
+    expect(await run(words,words.replace(/[，。]/gu,''))).toContain('撤销')
+    expect(board.state.artifacts).toEqual(before)
+    await expect(run(words)).rejects.toThrow()
+    await run(resize)
+    board.state.selection.selectedNodeIds=['a']
+    await expect(run(words)).rejects.toThrow()
+    expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
 it('never undoes an ambiguous, reported, mismatched or expired recent edit',async()=>{
   const {board,run}=setup()
   const stamp=vi.spyOn(Date,'now')

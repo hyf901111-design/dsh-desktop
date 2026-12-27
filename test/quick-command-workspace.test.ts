@@ -15,7 +15,7 @@ import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { parseScope, WorkspaceRunner, type EditorPosition, type WorkPort } from '../src/main/quick-command/workspace'
 import { orderedThemes, requestedSlideCount } from '../src/main/quick-command/workspace-presentation'
 import { confirmsSeries,metricContext,planSeries,summarizeMetric,verifyHeader } from '../src/main/quick-command/workspace-metrics'
-import { describeTable } from '../src/main/quick-command/workspace-tables'
+import { describeTable, sheetUndoKind } from '../src/main/quick-command/workspace-tables'
 import { inquiryOnly, workAdmission, type WorkRequest } from '../src/main/quick-command/workspace-intent'
 
 vi.mock('electron', () => ({ dialog: {}, nativeImage: {} }))
@@ -1178,6 +1178,40 @@ it('keeps a single value undo bound to the table, change and two readings',async
   }
 })
 
+it('binds a recent spoken sheet action to one verified numeric edit regardless of word order',async()=>{
+  const start=()=>spokenMatrix([['门店','库存'],['北区',44],['西区',17]])
+  const edit='把西区的库存改成'+randomInt(115,430)
+  const actions=[
+    '赶紧撤销刚才在这张表格里改的那一下！','哎，刚刚在表里动的那一处，你帮我撤回去。',
+    '麻烦你把刚才对表格做的那次修改撤销掉','你把刚才填表那一下给我撤了吧。',
+    '刚刚动过的表格那一下，麻烦撤销一下。','嗯，撤销刚对这张表做的那下，快点。',
+    '撤掉刚才对表格的这一条修改，我看看原先的。','表格最后那一步赶快给我撤回去！',
+    '这张表刚改的那一下麻烦你撤销掉','哎呀刚才表里那一步帮我撤掉。'
+  ]
+  for(const text of actions){
+    const x=start()
+    await x.say(edit)
+    expect(workAdmission(text,'spreadsheet'),text).toBe(true)
+    expect(sheetUndoKind(text),text).toBe('singleCell')
+    expect(await x.say(text,text.replace(/[，。！]/gu,'').replace('一处','1处')),text).toContain('已撤销')
+    expect(await x.say('西区的库存是多少')).toContain('17')
+    await expect(x.say(text)).rejects.toThrow()
+    expect(x.model).not.toHaveBeenCalled()
+  }
+  for(const words of ['把刚刚对表格的那条给我撤掉','撤销对表格的最后一列','表格第一步撤回去',
+    '撤掉刚才对这张表做的那几次修改','别撤掉刚才对这张表做的那下','他刚才在这张表格里改的那一下撤销掉'])
+    expect(sheetUndoKind(words),words).toBeUndefined()
+  const q=actions[2]!
+  for(const peer of ['他说'+q,'先别'+q,q+'吗？',q+'再改一列',q.replace('那次','所有'),q.replace('表格','上张表格'),
+      q.replace('那次','那两次'),q.replace('刚才','上周'),q.replace('做的','已经撤销过的'),actions[0]!,
+      '刚才填表那一下撤了','刚才对表格做的修改撤销了','刚刚表里最后那步全部撤掉']){
+    const x=start()
+    await x.say(edit)
+    const before=x.snapshot()
+    await x.say(q,peer).catch(()=>{})
+    expect(x.snapshot(),peer).toEqual(before)
+  }
+})
 it('requires the live single-cell receipt even with a conversational table step',async()=>{
   const start=()=>spokenMatrix([['中心','登记量'],['北城',56],['杨浦',48]])
   const change='把杨浦的登记量改成73'
