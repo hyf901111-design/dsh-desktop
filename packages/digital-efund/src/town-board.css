@@ -1,7 +1,7 @@
 /* Same timber-and-enamel fixture at map scale and at reading distance. */
 #community-map #town-board {
-  --building: inset(0 0 2%);
-  min-width: 34px;
+  --building: polygon(1% 1%, 99% 18%, 99% 99%, 1% 81%);
+  min-width: min(30px, 3.25%);
   filter: drop-shadow(-1px 2px 1px #44371744);
 }
 #community-map #town-board[data-lit] {

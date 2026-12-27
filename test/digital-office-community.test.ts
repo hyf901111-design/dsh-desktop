@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { CatmullRomCurve3, Vector3 } from 'three'
 import { bounded, building, plan, project, viewLimits } from '../packages/digital-efund/src/community'
 import framing from '../packages/digital-efund/assets/venues/framing.json'
 import { pavilion } from '../packages/digital-efund/src/theater-plan'
@@ -26,6 +27,25 @@ it('places the four shells and interiors on one camera axis and keeps their entr
       expect(Math.abs(box.x) * fit).toBeLessThan(width / 2)
       expect(Math.abs(box.y + 3.52) * fit).toBeLessThan(height / 2)
     }
+  }
+})
+
+it('keeps the bulletin and passing avatars independently reachable on every street', () => {
+  const { x, z, width, height } = plan.bulletin
+  const board = project(x, z, 0.19 + height / 2)
+  const base = project(x, z, 0.19)
+  for (const [name, points] of Object.entries(plan.paths)) {
+    const path = new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)))
+    const clear = path.getSpacedPoints(150).every(({ x, z }) => {
+      const person = project(x, z, 0.165 + 0.91 * 1.31)
+      const dx = person.x - board.x, dy = person.y - board.y
+      // Nearer walkers must miss the sign's centre. Farther ones must
+      // clear its entire hit area, even at the small-screen minimum size.
+      if (project(x, z, 0.165).y > base.y) return Math.hypot(dx, dy) > 1.8
+      const w = Math.max(width, plan.width * 0.0325)
+      return Math.abs(dx) > w / 2 || Math.abs(dy) > (height * w) / width / 2
+    })
+    expect(clear, name).toBe(true)
   }
 })
 
