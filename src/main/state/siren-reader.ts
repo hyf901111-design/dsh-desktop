@@ -8,6 +8,7 @@ import { fork, type ChildProcess } from 'node:child_process'
 export type CommandReader = {
   readonly ready: boolean
   readonly loadingModel?: boolean
+  readonly model?: 'sensevoice' | 'x-asr'
   prepare(): void
   decode(pcm: Uint8Array, signal: AbortSignal): Promise<string | undefined>
   dispose(): void

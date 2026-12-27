@@ -3326,17 +3326,19 @@ describe('Siren choice corroboration', () => {
     expect(reader.dispose).toHaveBeenCalled()
   })
 
-  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready'])('waits for the hosted reading on %s', async reason => {
+  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready','still decoding'])('waits for the hosted reading on %s', async reason => {
     const text = '点击已完成标签'
     const {f, reader, run, editor, say} = pairedCapture(async () => {
       if (reason === 'decoder failed') throw Error('unavailable')
       return reason === 'different' ? '点击已暂停标签' : text
     })
     if (reason === 'not ready') reader.ready = false
+    if (reason === 'still decoding') Object.assign(reader,{ready:false,model:'x-asr'})
     const partials = reason === 'empty' ? [] : reason === 'remote withdrawal' ? [text+'算了'] :
       reason === 'remote rewrite' ? ['点击已暂停', text] : [text]
     const first = say(text,partials,reason === 'too long' ? 256000 : 3200)
     await vi.waitFor(()=>expect(first.finished).toBe(true))
+    if (reason === 'still decoding') expect(reader.decode).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     expect(first.signal.aborted).toBe(false)
     first.receive({type:'final',text})
@@ -3364,13 +3366,15 @@ describe('Siren choice corroboration', () => {
     expect(f.run).not.toHaveBeenCalled()
   })
 
-  it('uses the full recording if the model warms up during speech', async()=>{
+  it.each(['warming','x-asr','sensevoice'])('uses only the new full recording when the reader becomes free during speech (%s)', async state=>{
     const text='点击已完成标签'
     const {f,reader,run}=pairedCapture(async()=>text)
-    Object.assign(reader,{ready:false,loadingModel:true})
+    Object.assign(reader,state==='warming'?{ready:false,loadingModel:true}:{ready:false,model:state})
     startPhrase(f,text)
+    expect(reader.decode).not.toHaveBeenCalled()
     const first=f.turns[0]!
     first.receive({type:'partial',text})
+    expect(reader.decode).not.toHaveBeenCalled()
     Object.assign(reader,{ready:true,loadingModel:false})
     f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
     f.emit({type:'state',state:'transcribing'})
