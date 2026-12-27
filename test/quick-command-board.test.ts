@@ -23,6 +23,65 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client,binding}
 }
+it('binds an abbreviated current card only to the single selected object and keeps both proposals literal',async()=>{
+  for(const reverse of [true,false]){
+    const {board,run,model}=setup()
+    const name='补货跟踪'+randomInt(120,980)
+    const w=randomInt(315,361)
+    const rename='帮我把现在这个卡的标题改成'+name+'呗'
+    const peer='帮我把现在这卡的标题改成'+name+'呗。'
+    const pair=(x:string,y:string)=>reverse?run(y,x):run(x,y)
+    await pair(rename,peer)
+    expect(board.state.artifacts.find(n=>n.id==='b')!.title).toBe(name)
+    await pair('把当前这张卡的宽度改成'+w+'像素','把当前这张卡片的宽度改成'+w+'像素。')
+    expect(board.state.artifacts.find(n=>n.id==='b')!.width).toBe(w)
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
+it('requires the imperative and exact dimensions across a clipped opening before 当前卡片',async()=>{
+  const {board,run,model}=setup()
+  const h=randomInt(221,278)
+  const clear='来把当前卡片的高度直接改成'+h+'吧'
+  const second='来吧，当前卡片的高度直接改成'+h+'吧！'
+  for(const other of [second.replace(String(h),'195'),second.replace('高度','宽度'),second.replace('当前','右侧'),
+      second.replace('当前','刚才的'),second.replace('吧！','吗？'),second+'等等','他说'+second,
+      second.replace('直接','不要'),second+'再把标题改掉'])await run(clear,other).catch(()=>undefined)
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  await run(second,clear)
+  expect(board.state.artifacts.find(n=>n.id==='b')!.height).toBe(h)
+  board.state.artifacts[0]!.title='来吧当前卡片'
+  await run(clear,second).catch(()=>undefined)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('rejects a conflicting short card name, object or changed value without writing',async()=>{
+  const request='请把现在这张卡的名称改成近月销量'
+  const peer=request.replace('这张卡','这卡')
+  for(const label of ['这卡','现在这张卡','现在','当前卡片','请把现在这张']){
+    const {board,run}=setup()
+    board.state.artifacts[0]!.title=label
+    await run(request,peer).catch(()=>undefined)
+    expect(board.calls.some(c=>c.method==='apply'),label).toBe(false)
+  }
+  const {board,run}=setup()
+  for(const other of [peer.replace('这卡','那卡'),peer.replace('近月','年度'),peer.replace('这卡','右上卡'),
+    '不要'+peer,peer+'等一下',peer+'然后关闭',peer.replace('现在','刚才'),'他说'+peer,peer+'吗？'])
+    await run(request,other).catch(()=>undefined)
+  for(const tail of ['，但先别改','然后关掉页面','，等一下','不对','，再把右边的也改了']){
+    const f=setup()
+    await f.run(request+tail,peer+tail).catch(()=>undefined)
+    expect(f.board.calls.some(c=>c.method==='apply'),tail).toBe(false)
+  }
+  for(const selection of [[],['a','b']]){
+    board.state.selection.selectedNodeIds=selection
+    await run(request,peer).catch(()=>undefined)
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it('matches a disputed card introduction only against a literal full name and unchanged assignment',async()=>{
   for(const swap of [false,true]){
     const {board,run,model}=setup()
