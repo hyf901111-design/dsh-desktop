@@ -23,8 +23,23 @@ it('publishes once to 17 local seats, requests one other speaker, prefers contin
   expect(decide('开会讨论').agents).toHaveLength(3)
   expect(decide('分工检查').agents).toEqual(roster.slice(1,4))
   expect(decide('无需回复').agents).toEqual([])
-  expect(()=>decide('你好',{roster:roster.slice(0,1)})).toThrow(/空闲/)
   expect(decide('仅通知',{roster:roster.slice(0,1)}).agents).toHaveLength(0)
+})
+
+it('posts ordinary speech with no reply work when alone or when everyone else is busy',()=>{
+  const solo = roster.slice(0,1)
+  for (const text of ['大家好','开会讨论下周安排','一起整理资料']) {
+    const message = decide(text,{roster:solo})
+    expect(message).toMatchObject({intent:'broadcast',mode:'same',agents:[],audience:['p0'],body:text})
+    expect(chatTurn({...message,parts:[]})).toBe(true)
+  }
+  const pair = roster.slice(0,2)
+  const busy = {roster:pair,jobs:[{parts:[{agent:pair[1],status:'waiting'}]}]}
+  expect(decide('在吗？',busy)).toMatchObject({intent:'broadcast',agents:[],audience:['p0','p1']})
+  expect(decide('@同事1 在吗？',busy).agents).toEqual([pair[1]])
+  expect(decide('@自己 帮我想一想',{roster:solo}).agents).toEqual(solo)
+  expect(()=>decide('@同事1 在吗？',{roster:solo})).toThrow(/成员/)
+  expect(()=>decide('大家好',{roster:[]})).toThrow(/你的数字分身/)
 })
 
 it('resolves only exact roster addresses, including duplicate names, IME punctuation and mixed email',()=>{

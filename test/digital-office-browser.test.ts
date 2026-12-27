@@ -380,8 +380,8 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await history.count()).toBe(0)
     const venue = page.getByRole('button', { name: '返回大厅', exact: true })
     const toolbar = page.locator('[data-office-sessions]')
-    const changeVenue = async (next: 'office' | 'mcdonalds' | 'theater') => {
-      const label = next === 'office' ? '数字富凯' : next === 'theater' ? '方达剧院' : '餐厅'
+    const changeVenue = async (next: 'office' | 'mcdonalds' | 'theater' | 'library') => {
+      const label = {office:'数字富凯',theater:'方达剧院',mcdonalds:'餐厅',library:'图书馆'}[next]
       const before = await officeView.elementHandle()
       await venue.click()
       const home = scene.locator('#venue-home[open]')
@@ -861,6 +861,34 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(f.delivered.every(line=>line.startsWith('【会后分工】'))).toBe(true)
     expect(await feed.getByText(interrupted, {exact:true}).count()).toBe(1)
     await checkTranscript()
+    // Only the current avatar is in the library. Both composers publish a
+    // normal line once, including the owner's voice, without an AI turn.
+    const read = f.account.messagingRequest.bind(f.account)
+    f.account.messagingRequest = async (path,init) => {
+      const result = await read(path,init)
+      if (path !== '/directory' || new Headers(init.headers).get('x-ework-digital-venue') !== 'library') return result
+      return Response.json({...await result.json(),digitalOffice:{
+        id:'main',name:'图书馆',organizationId:'same',layout:'library-v1',
+        seats:[{userId:'reader',floor:1,deskId:'reading-a1'}],
+      }})
+    }
+    const initial = [f.hosted.length, f.delivered.length]
+    await changeVenue('library')
+    const solo = ['大家好','我先来看看书']
+    await postFromScene(solo[0]!)
+    await expect.poll(() => groupText.inputValue()).toBe('')
+    await expect.poll(() => spoken()).toContain(solo[0])
+    await groupText.fill(solo[1])
+    await groupSend.click()
+    await expect.poll(() => messages.allTextContents()).toEqual(solo)
+    await expect.poll(() => text.inputValue()).toBe('')
+    await expect.poll(() => groupText.inputValue()).toBe('')
+    // Each voice completes and leaves its bubble up before the next turn.
+    await expect.poll(async () => (await spoken()).slice(-2), {timeout:10000}).toEqual(solo)
+    await checkTranscript()
+    expect(await feed.innerText()).not.toMatch(/仅通知|无需回复|空闲的同事|等待回应/)
+    expect([f.hosted.length, f.delivered.length]).toEqual(initial)
+    await capture('solo-library')
     expect(errors).toEqual([])
   } catch (e) {
     await capture('error')

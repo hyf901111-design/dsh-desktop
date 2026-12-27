@@ -90,7 +90,7 @@ function replyHtml(part: Reply, task: Task) {
 }
 function meetingRow(task: Task) {
   const count = task.parts.filter(part => part.answer).length
-  const progress = task.intent === 'notice' ? '已发布' : task.paused ? '已暂停' : task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
+  const progress = !task.parts.length ? '已发布' : task.paused ? '已暂停' : task.stopped ? '已停止' : noDiscussion(task) ? '未分工' : task.writing ? '汇总中'
     : task.summary ? '已有成果' : task.round === 'minutes' ? '整理要点' : inDebate(task) ? '讨论中'
     : done(task) ? count ? '已结束' : '暂无答复' : task.mode === 'same' ? '等待回复' : '分工中'
   const mode = task.intent === 'notice' ? '通知' : task.intent === 'delegate' ? '委派' :

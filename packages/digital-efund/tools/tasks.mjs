@@ -402,7 +402,8 @@ export class Office {
     ensure(this.directory.officeThreads !== false || agents.every(a => a.mine),
       '消息服务尚未支持场景隔离，暂时无法联系同事分身。', 409)
     ensure(!selected || agents.length === selected.size, '成员已变化，请重新选择。', 409)
-    ensure(agents.length || routing?.intent === 'notice', '没有可以接收消息的主智能体。')
+    ensure(agents.length || routing?.intent === 'notice' || routing?.intent === 'broadcast',
+      '没有可以接收消息的主智能体。')
     const split = team && agents.length > 1 && (mode === 'split' || mode === 'meeting'),
       meeting = split && mode === 'meeting'
     ensure(!meeting || text.trim().length <= 7000, '会议任务最多 7000 字，请缩短任务或选择直接分工。')

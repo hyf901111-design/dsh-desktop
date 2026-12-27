@@ -13,7 +13,7 @@ const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
 const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
-function setup(follow = false) {
+function setup(follow = false, members = ['reader','u0','u1']) {
   const presence = {venue:'office' as VenueId, revision:0, allowed:venues}
   const root = mkdtempSync(join(tmpdir(), 'venue-history-'))
   const officeSession = newSession()
@@ -41,7 +41,7 @@ function setup(follow = false) {
       return Response.json({...await result.json(),digitalOffice:{
         id:'main',name:'主办公区',organizationId:'same',layout,
         ...(follow && {presence}),
-        seats:['reader','u0','u1'].map((userId,i)=>({userId,floor:1,deskId:seats[i]}))
+        seats:members.map((userId,i)=>({userId,floor:1,deskId:seats[i]}))
           .filter(s=>!follow || s.userId!=='reader' || presence.venue===venue),
       }})
     }
@@ -74,6 +74,28 @@ function setup(follow = false) {
     close(){ f.service.dispose(); db.close(); rmSync(root,{recursive:true,force:true}) },
   }
 }
+
+it('keeps a solo greeting in the library session after restart without ever dispatching it to a peer',async()=>{
+  const members = ['reader']
+  const l = setup(false,members)
+  try {
+    const state = await l.attach('library')
+    const text = '大家好'
+    const result = await l.ok({action:'post',version:state.version,fromVenue:'library',text})
+    expect(result.posted).toMatchObject({text})
+    expect(result.jobs).toMatchObject([{text,intent:'broadcast',parts:[],auto:false}])
+    expect(l.f.hosted).toEqual([])
+    expect(l.posts).toEqual([])
+    members.push('u0')
+    l.restart()
+    const again = await l.attach('library')
+    expect(again.jobs).toMatchObject([{text,intent:'broadcast',parts:[]}])
+    expect(again.rows).toMatchObject([{title:text}])
+    expect((await l.visit('office')).jobs).toEqual([])
+    expect(l.posts).toEqual([])
+    expect(l.f.hosted).toEqual([])
+  } finally { l.close() }
+})
 
 it('keeps group messages, titles, unsent drafts and confirmed recipients in their venue across switches and restarts',async()=>{
   const l=setup()

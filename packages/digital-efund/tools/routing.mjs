@@ -59,8 +59,9 @@ export function route({roster, jobs, text, mode, source, officeSession, members,
     : mode
   ensure(['same','meeting','split'].includes(requested) || silent,'请重新选择发言方式。')
   const limit = requested === 'same' ? 1 : 3
+  // A post belongs to the room even when nobody is free to answer it.
+  // An empty speaker list is final. Never queue a reply for future arrivals.
   const agents = publicPost ? (silent ? [] : available.slice(0,limit)) : targeted
-  ensure(silent || agents.length, '暂时没有空闲的同事可回应。请稍后再发，或写「无需回复」只发通知。',409)
   const modeUsed = !silent && agents.length < 2 ? 'same' : requested
   // Context is confined to a prior public message in the same room, never
   // private instructions, consultations, replies or meeting amendments.
