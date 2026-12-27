@@ -665,11 +665,22 @@ function confirmedTaskSelector(device:string,hosted:string) {
     if(command)return command
   }
   if(device!==hosted)return
-  const all=/^(?:现在|先)?(?:帮我看|给我看|我想看|我要看|让我看)(?:所有|全部)的?(?=任务(?:状态|类型))/u
+  const all=/^(?:现在|先)?(?:(?:帮我看|给我看|我想看|我要看|让我看)(?:所有|全部)的?|我(?:想要?|要)(?:全看看|全看一看|看全))(?:[把将])?(?=任务(?:状态|类型))/u
+  // A spoken menu can be followed by a restatement of the one value.
+  // Require two literal readings and a field-specific option. Never
+  // infer a second selector or clear the user's query.
+  const display=/^((?:任务)?(?:状态|类型))(?:给我?|帮我)?筛选?一?下(?:吧|呗|嘛)?我(?:现在|这次)?只(?:想|要)看(\p{Script=Han}{2,4})$/u.exec(device)
+  const imperative=/^我(?:想要?|要)在((?:任务)?(?:状态|类型))筛选(?:里|中)(?:选|选择|选中)(\p{Script=Han}{2,4})你(?:直接|现在就|马上)?(?:帮我|给我)(?:做|切过去|换过去)吧?$/u.exec(device)
+  const stated=display??imperative
+  if(stated){
+    const command=stated[1]+'选'+stated[2]
+    if(literalTaskAssignments(command)?.length===1)return command
+    return
+  }
   const target=device.replace(all,'')
   const body=target.replace(/[啦呀]$/u,'')
-  if(device===body)return
   const command=body.replace(selectorLead,'')
+  if(device===command)return
   const cells=literalTaskAssignments(command)
   if(cells?.length===1&&(target===device||cells[0]!.id==='all'))return command
 }
@@ -926,8 +937,8 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
 // 筛选 is part of the control in “类型筛选改成…”, but is itself
 // the verb in “类型筛选成…”. Keep the role even on failed parses so
 // that a status label cannot silently redirect a type assignment.
-const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项])|筛选[栏框]|筛选(?=(?:就|先|直接|帮我|给我|替我)?[切改换调设选]))?/u
-const taskVerb = /(?:就|先|直接|帮我|给我|替我)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+const taskRole = /(状态|类型)(?:[这那](?:[里儿边]|一?[栏项])|筛选[栏框]|筛选(?=(?:就|先|直接|[你您]?(?:帮我|给我|替我))?[切改换调设选]))?/u
+const taskVerb = /(?:就|先|直接|[你您]?(?:帮我|给我|替我))?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择中]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 // Use the same verb and menu as the completed assignment. Before a
 // value exists, require an explicit preposition and a complete verb.
@@ -955,6 +966,7 @@ function spokenTaskAssignment(raw:string, strict = false) {
     .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看)?(?=把|将|任务|类型|状态)/u,'')
     .replace(/(?:就行|就好|即可|(?:行不|行吗|好吗|好不好|可以吗)[?？]?)$/u,'')
   text = text.replace(/^来?(?:在?(?:定时)?任务列表(?:里面|里|中|上))?/u,'').replace(/[吧呗]$/u,'')
+  if(strict)text=text.replace(/^(?:(?:快点?|立刻|马上|赶紧|直接)[你您]?|[你您])(?=[把将])/u,'')
   const cells:Cell[]=[]
   let complete=true
   while(text && cells.length<2){

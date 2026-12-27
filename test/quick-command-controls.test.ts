@@ -47,6 +47,44 @@ it('accepts selector courtesies only around one offered field, value and complet
     expect(controlIntent(invalid),invalid).toBeUndefined()
 })
 
+it('keeps attention words, a location and an explicit restatement on one named task selector',()=>{
+  for(const field of ['status','type'] as const){
+    const noun=field==='type'?'任务类型':'任务状态'
+    const labels=Object.values(interfaceFields[field])
+    const other=field==='type'?'状态':'类型'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const command=noun+'选'+label
+      const phrases=[
+        noun+'给筛一下，我现在只想看'+label,
+        '我想要在'+noun+'筛选里选'+label+'，你直接帮我做吧'
+      ]
+      for(const phrase of phrases){
+        const local=phrase.replace(/，/gu,'')
+        const hosted=phrase+'。'
+        expect(pairedFilterRequest(local,hosted,'scheduled'),phrase).toBe(command)
+        expect(pairedFilterRequest(local,hosted,'integrations')).toBeUndefined()
+        for(const x of [local+'？',local+'再搜东区','别'+local,local+'撤了',local.replace(noun,other),
+          '我说'+local,local+'再选其他的',local.replace(label,labels.find(s=>s!==label)!)]){
+          expect(pairedFilterRequest(x,hosted,'scheduled'),x).toBeUndefined()
+          if(!labels.some(s=>local.replace(label,s)===x))
+            expect(pairedFilterRequest(x,x,'scheduled'),x).toBeUndefined()
+        }
+      }
+      for(const where of ['这里','那边','这栏']){
+        const value=noun+where+'你给我调成'+label
+        const all='我想全看一看，'+value
+        expect(pairedFilterRequest(all,all.replace('，',''),'scheduled')).toBe(id==='all'?value:undefined)
+        expect(viewForm(value,value,'scheduled')?.cells).toEqual([{field,id}])
+      }
+      for(const lead of ['你','马上','赶紧','立刻']){
+        const request=lead+'把'+noun+'筛选直接改成'+label+'吧'
+        expect(viewForm(request,request,'scheduled')?.cells,request).toEqual([{field,id}])
+        expect(()=>viewForm(request,request.replace(label,labels.find(s=>s!==label)!),'scheduled')).toThrow()
+      }
+    }
+  }
+})
+
 it('keeps the selector and a following imperative together until the two readings agree',()=>{
   for(const field of ['type','status'] as const){
     const noun=field==='status'?'任务状态':'任务类型'
