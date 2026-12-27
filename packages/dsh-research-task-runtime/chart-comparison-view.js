@@ -101,11 +101,13 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
     if(!move)return
     const rect=cell.getBoundingClientRect(),clip=map.getBoundingClientRect()
     const left=grid.rows[row+1].cells[0].getBoundingClientRect().right
-    const top=grid.rows[0].getBoundingClientRect().bottom
+    // Only the header cells stick. The row itself scrolls away.
+    const top=grid.rows[0].cells[0].getBoundingClientRect().bottom
+    const bottom=clip.top+map.clientTop+map.clientHeight
     if(rect.left<left)map.scrollLeft+=rect.left-left-1
     else if(rect.right>clip.right)map.scrollLeft+=rect.right-clip.right+2
-    if(rect.top<top)map.scrollTop+=rect.top-top-1
-    else if(rect.bottom>clip.bottom)map.scrollTop+=rect.bottom-clip.bottom+2
+    if(rect.top<top)map.scrollTop+=rect.top-top
+    else if(rect.bottom>bottom)map.scrollTop+=rect.bottom-bottom
   }
   // The human-readable series headings can be shortened. Cross the chart
   // boundary only by the original, unique name and only on explicit input.
@@ -213,7 +215,23 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
       space=window.innerHeight-document.body.getBoundingClientRect().height+map.clientHeight
       if(getComputedStyle(map).boxSizing==='border-box')edges=rect.height-map.clientHeight
     }
-    const size=Math.max(158,Math.min(320,space))+edges+'px'
+    // Use complete source rows for both the host's preferred size and the
+    // available space. A wrapped header or category can change the stride.
+    const grid=map.firstElementChild
+    const head=grid.rows[0].getBoundingClientRect()
+    const available=Math.max(158,Math.min(320,space))
+    let full=0,fit=0
+    for(const row of grid.tBodies[0].rows){
+      const bottom=Math.round(row.getBoundingClientRect().bottom-head.top)
+      if(bottom>320)break
+      full=bottom
+      if(bottom<=available+.5)fit=bottom
+    }
+    const headSize=Math.round(head.height)+'px'
+    if(map.style.getPropertyValue('--map-head')!==headSize)map.style.setProperty('--map-head',headSize)
+    const height=String(full||320)
+    if(map.dataset.rowsHeight!==height)map.dataset.rowsHeight=height
+    const size=(fit||available)+edges+'px'
     if(map.style.maxHeight!==size){
       map.style.maxHeight=size
       position(currentRow(),column,true)

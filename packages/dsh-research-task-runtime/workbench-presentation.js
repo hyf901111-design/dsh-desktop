@@ -284,6 +284,23 @@ body:not([data-sherlock-market]) table{table-layout:auto!important}
 body :is(th,td){height:26px!important;box-sizing:border-box!important;padding:4px 8px!important;border:0!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;font-size:12px!important;line-height:18px!important}
 /* Keep full source values on one line; wider data scrolls horizontally. */
 body .financial-profile :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important}
+/* The map encodes values in the background. Separate observations with
+   thin inset rules that leave the scale, cell widths and row stride intact. */
+body[data-chart-template] .comparison-map{
+ --map-line:color-mix(in srgb,var(--sherlock-border) 74%,transparent);
+ scroll-padding-block:var(--map-head,26px) 0;scroll-snap-type:y proximity
+}
+body[data-chart-template] .comparison-map tbody tr{scroll-snap-align:start}
+body[data-chart-template] .comparison-map td{
+ box-shadow:inset 0 -1px var(--map-line),inset -1px 0 var(--sherlock-surface)
+}
+body[data-chart-template] .comparison-map td:hover{box-shadow:inset 0 0 0 1px var(--sherlock-muted)}
+body[data-chart-template] .comparison-map tbody th{box-shadow:inset 0 -1px var(--map-line),1px 0 var(--sherlock-border)}
+body[data-chart-template] .comparison-map thead th{box-shadow:inset 0 -1px var(--sherlock-border)}
+body[data-chart-template] .comparison-map :is(th[data-active],tr:has([aria-selected=true]) th){
+ background:color-mix(in srgb,var(--sherlock-chart-1) 10%,var(--sherlock-surface))!important;
+ color:var(--sherlock-text)!important;font-weight:650!important
+}
 body[data-chart-template] figure:has(svg.template-chart){--workbench-fit-chart:1}
 /* Give source scatter plots a single axis/condition row, then a live
    readout, the plot and its own interpretation key. */

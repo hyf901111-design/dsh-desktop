@@ -742,7 +742,9 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
             bottom=document.body.getBoundingClientRect().height+plotHeight-measured;
             intrinsicMetrics=true;
           }else if(grid&&visible(grid)){
-            bottom=document.body.getBoundingClientRect().height+Math.min(320,grid.scrollHeight)-grid.clientHeight;
+            const measured=Number(grid.dataset.rowsHeight);
+            const target=measured>0&&measured<=320?measured:320;
+            bottom=document.body.getBoundingClientRect().height+Math.min(target,grid.scrollHeight)-grid.clientHeight;
             intrinsicMetrics=true;
           }
         }

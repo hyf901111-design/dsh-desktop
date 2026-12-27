@@ -12,7 +12,7 @@ const withPlot=async(file,variant,check,regenerate=null)=>{
   expect(plan.dataMode).not.toBe('simulated')
   const {html,title}=cards.find(c=>c.status==='completed'&&c.output?.html?.includes('data-chart-template="'+variant+'"')).output
   const {data}=JSON.parse(html.match(/<script id="sherlock-template-data" type="application\/json">([^<]+)<\/script>/)[1])
-  const content=regenerate?JSON.parse(acceptArtifactOutput(JSON.stringify({...data,highlight:regenerate}))).html:html
+  const content=regenerate?JSON.parse(acceptArtifactOutput(JSON.stringify(regenerate==='source'?data:{...data,highlight:regenerate}))).html:html
   const preview=buildResearchHtmlPreview(content,title,regenerate?'dark':'light',{workbench:true,notoFont:'runtime'})
   const {chromium}=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT).href)
   const browser=await chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM})
@@ -58,6 +58,43 @@ const withPlot=async(file,variant,check,regenerate=null)=>{
     expect(errors).toEqual([])
   }finally{await browser.close()}
 }
+
+const matrixSeries=process.env.EWORK_VERIFY_LONG_MATRIX
+it.runIf(matrixSeries&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps whole observations below the sticky matrix header on Home, End and resize',async()=>{
+  await withPlot(matrixSeries,'line',async({page,f,fit,data})=>{
+    const map=f.locator('.comparison-map')
+    const table=map.locator('[role=grid]')
+    await f.locator('.comparison-switch button').last().click()
+    const geometry=()=>map.evaluate(el=>{
+      const tab=el.querySelector('table')
+      const head=tab.tHead.rows[0].cells[0].getBoundingClientRect()
+      const box=el.getBoundingClientRect()
+      const bottom=box.top+el.clientTop+el.clientHeight
+      const cell=tab.querySelector('td[aria-selected=true]')
+      const active=cell.getBoundingClientRect()
+      const straddles=y=>[...tab.tBodies[0].rows].some(tr=>{
+        const r=tr.getBoundingClientRect()
+        return r.top<y-.5&&r.bottom>y+.5
+      })
+      return {
+        partial:straddles(head.bottom)||straddles(bottom),
+        index:cell.parentNode.sectionRowIndex,
+        visible:active.top>=head.bottom-.5&&active.bottom<=bottom+.5&&active.left>=head.right-.5,
+        separated:getComputedStyle(tab.tBodies[0].rows[0].cells[1]).boxShadow!=='none',
+        scroll:el.scrollHeight>el.clientHeight
+      }
+    })
+    for(const width of [832,320,480]){
+      await page.setViewportSize({width,height:850})
+      await fit()
+      const last=data.labels.length-1
+      for(const [key,index] of [['End',last],['Home',0],['ArrowDown',1],['End',last],['ArrowUp',last-1]]){
+        await table.press(key)
+        await expect.poll(geometry).toMatchObject({index,visible:true,scroll:true,partial:false,separated:true})
+      }
+    }
+  },'source')
+},30000)
 
 it.runIf(annual&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('fits the same saved annual series as a chart, matrix and expanded table',async()=>{
   await withPlot(annual,'groupedBar',async({page,f,data,fit})=>{
