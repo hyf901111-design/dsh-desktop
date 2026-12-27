@@ -255,6 +255,38 @@ it('keeps the entire public selector or role across one local rollback and requi
   }
 })
 
+it('holds a middle syllable restored inside a known page or tab until three complete readings agree',async()=>{
+  const final='请打开插件中心'
+  for(const [parts,remote,second,accepted] of [
+    [['请打开插','请打开插中','请打开插件中',final],final,final,true],
+    [['请打开插中',final],final,final,true],
+    [['请打开插中','请打开插件中'],final,final,false],
+    [['请打开插中','请打开插件中',final],'请打开插件中',final,false],
+    [['请打开插中',final],final,'请打开插件中心吗',false],
+    [['请打开插中',final],'请打开定时任务',final,false],
+    [['请打开插件','请打开插中',final],final,final,false],
+    [['请打开插中','请打开插',final],final,final,false],
+    [['请打开插中','请打开插件中','请打开插件中心别',final],final,final,false],
+    [['请打开插别',final],final,final,false],
+    [['请打插件中心',final],final,final,false],
+    [['请打开插中',final,'请打开插件',final],final,final,false]
+  ] as const){
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(8400),8400)
+    for(const text of parts)turn.observe('local',text)
+    turn.observe('remote',remote)
+    const reader={ready:true,decode:vi.fn(async()=>second),prepare:vi.fn(),dispose:vi.fn()}
+    expect(await turn.confirm(reader,final,final,AbortSignal.timeout(120),()=>true),parts.join('/')).toBe(accepted)
+  }
+  const turn=new ChoiceAudio()
+  turn.push(Buffer.alloc(8400),8400)
+  const tab='快文件资料那个标签帮我点开'
+  for(const t of ['快文','快文资','快文件资料资','快文件资料那',tab])turn.observe('local',t)
+  turn.observe('remote',tab)
+  const reader={ready:true,decode:vi.fn(async()=>tab),prepare:vi.fn(),dispose:vi.fn()}
+  expect(await turn.confirm(reader,tab,tab,live)).toBe(true)
+})
+
 it('requires a restored device preview and complete hosted preview after one repeated control syllable', async () => {
   const request = '帮我切到插件中心'
   for (const [partials, hosted, result, accept] of [
