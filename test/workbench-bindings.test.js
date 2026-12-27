@@ -199,12 +199,19 @@ it('distinguishes push recency from total popularity and checks the ordering of 
  expect(recipe(start,stack)).toEqual(['age','order','scatter','matrix: 1=bar 2=dot 6=value'])
  expect(recipe(setup+'哪家最久没有推送了？')[0]).toBe('age')
  expect(recipe(setup+'按最后推送时间从新到旧排列。')[0]).toBe('age: recent')
+ const names='做个 GitHub 看板，对比 starixs/StarDive 和 saadkamal/opensky，按最后推送时间从新到旧排列。'
+ const viewForNames=planningBindings(names).views[0]
+ expect(panelComposition(viewForNames,names).rows).toEqual(['age: recent'])
+ expect(panelComposition(viewForNames,names+'同时显示 Forks 与开放项。').rows).toEqual(['age: recent','matrix: 2=dot 6=value | inspect'])
  for(const query of ['按最近推送先后看','谁最近 push 了？','最新推送排前面','按上次 push 倒序'])
   expect(recipe(setup+query)[0],query).toBe('age: recent')
  for(const query of ['最近一次推送距今最久的','按最近一次推送从旧到新排序','推送时间升序'])
   expect(recipe(setup+query)[0],query).toBe('age')
  const view=setup+'按最近推送先后看，横向比较 Stars、Forks、开放项，能查看原仓库'
  expect(recipe(view)).toEqual(['age: recent','matrix: 1=bar 2=dot 6=value | inspect'])
+ expect(recipe(setup+'按最后推送时间从新到旧排，同时展示 Stars、Forks、未关闭事项和仓库链接。')).toEqual(recipe(view))
+ expect(recipe(setup+'按上次推送倒序，同一行列出 Forks 与开放事项。')).toEqual(['age: recent','matrix: 2=dot 6=value | inspect'])
+ expect(recipe(setup+'按最近推送先后看，不需要同时展示 Stars 和 Forks。').join(' ')).not.toContain('matrix')
  expect(recipe(view,['matrix: 6=tint 1=bar 2=value'])).toEqual(['age: recent','matrix: 6=tint 1=bar 2=value | inspect'])
  expect(recipe(setup+'看哪家最久没推送，并排看 Forks 和开放项')).toEqual(['age','matrix: 2=dot 6=value | inspect'])
  expect(recipe(setup+'按最近推送先后看，不用横向比较 Stars 和 Forks。').join(' ')).not.toContain('matrix')
@@ -818,6 +825,18 @@ it('recognizes the Chinese USGS name, map interactions and explicit snapshot or 
  ])expect(planningBindings(raw).views.some(v=>v.id==='usgs-earthquakes'),raw).toBe(false)
 })
 
+it.runIf(creationMenu)('offers the linked push and count view for explicit names only when its columns cover the request',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const direct=raw=>initialObservationContext({},schemas,raw,planningBindings(raw).views)
+ const base='做个 GitHub 工作台，对比 saadkamal/opensky、Steelman-Labs/open-skydive、ThinkFlowLab/openSkydive、elreco/opendive，按最近推送时间从新到旧排，同时展示 Stars、Forks、未关闭事项和仓库链接，每天更新。'
+ expect(direct(base)?.system).toContain('开放项（含 PR）')
+ expect(direct(base)?.system).toContain('并排')
+ for(const suffix of ['给个法律意见。','更新频率有多高？','还要计算每周的增量。','顺便对比分支。','PR 除外。','再加个语音识别项目。']){
+  expect(direct(base+suffix),suffix).toBeUndefined()
+ }
+})
 it.runIf(creationMenu)('limits the direct event map offer to displayed measures and the actual refresh choice',async()=>{
  const {readFileSync}=await import('node:fs')
  const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))

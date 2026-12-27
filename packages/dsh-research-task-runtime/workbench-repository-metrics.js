@@ -21,6 +21,14 @@ export function separateRepositoryMetrics(text){
  })
 }
 
+// Project names such as StarDive can contain a metric word. Keep
+// paired metric expressions, but mask owner/project before inferring
+// which counts should be shown alongside the timestamps.
+export function repositoryWords(text){
+ return text.replace(/https?:\/\/[^\s，。；、]+|[\w.-]+\/[\w.-]+/giu,
+  token=>/^(?:stars?|forks?)\/(?:stars?|forks?)$/iu.test(token)?token:' ')
+}
+
 const column=s=>/^fork/iu.test(s)?2:/^(?:开放|未关闭)/u.test(s)?6:1
 const metric='('+count+')\\s*(?:数(?:量)?)?'
 const per=new RegExp('每\\s*(百|千|万|一百|一千|一万|1|100|1000|10000)\\s*(?:个|次)?\\s*'+metric+
@@ -28,8 +36,7 @@ const per=new RegExp('每\\s*(百|千|万|一百|一千|一万|1|100|1000|10000)
 const fraction=new RegExp(metric+'\\s*(?:与|和|跟|比上|除以|相对(?:于)?|占|[÷/])\\s*'+metric,'giu')
 export function repositoryRatio(raw){
  if(typeof raw!=='string'||raw.length>2400||excludesPullRequests(raw))return
- const text=raw.normalize('NFKC').replace(/https?:\/\/[^\s，。；、]+|[\w.-]+\/[\w.-]+/giu,
-  token=>/^(?:stars?|forks?)\/(?:stars?|forks?)$/iu.test(token)?token:' ')
+ const text=repositoryWords(raw.normalize('NFKC'))
  const scaled=per.exec(text)
  const choices=[]
  for(const hit of scaled?[scaled]:text.matchAll(fraction)){

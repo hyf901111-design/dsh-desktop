@@ -73,6 +73,31 @@ it.runIf(recent&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps the newest push an
    await key('age-recent').waitFor({timeout:5000})
    expect(await key('age-recent').getAttribute('aria-pressed')).toBe('true')
    expect(await ids('.activity-line')).toEqual(latest.map(i=>'push-'+i))
+   for(const width of [832,680,677,538,478,461,382,354,270,205]){
+    await page.setViewportSize({width,height:790})
+    const lines=await host.locator('.activity-rows').evaluate(async group=>{
+     for(let i=0;i<3;i++)await new Promise(requestAnimationFrame)
+     const rect=e=>e.getBoundingClientRect()
+     return Array.from(group.querySelectorAll('button.activity-line'),row=>{
+      const stats=row.querySelector('.push-counts')
+      const cells=Array.from(stats.children)
+      const cols=group.querySelector('.push-columns .push-counts')
+      const time=row.querySelector('time')
+      return {
+       timestamp:time.dateTime,values:cells.map(c=>c.lastChild.data),labels:cells.map(c=>c.title),
+       fits:[group,row,stats,...cells].every(n=>n.scrollWidth<=n.clientWidth+1),
+       aligned:cols.offsetWidth?cells.every((c,i)=>Math.abs(rect(c).right-rect(cols.children[i]).right)<1):
+        rect(stats).top>=rect(time).bottom&&cells.every(c=>c.firstChild.offsetHeight>0)
+      }
+     })
+    })
+    expect(lines,theme+' '+width).toEqual(latest.map(i=>({
+     timestamp:rows[i][3].replace(' ','T'),fits:true,aligned:true,
+     values:[1,2,6].map(field=>rows[i][field].toLocaleString('en-US')),
+     labels:[1,2,6].map(field=>data.columns[field])
+    })))
+   }
+   await page.setViewportSize({width:740,height:790})
    await key('push-'+latest[1]).click()
    await key('angle-matrix').click()
    await key('item-'+latest[1]).waitFor()
