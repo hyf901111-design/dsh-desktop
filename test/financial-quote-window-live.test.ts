@@ -106,3 +106,44 @@ live('links a verified single name with its rolling daily closes and an ordered 
   expect(closeDrawdown(sample.concat(sample.slice(-1)),60)).toBeUndefined()
   expect(closeDrawdown(sample.slice(2),60)?.shortfall).toBe(2)
 },70000)
+
+live('finds the first return to a closing peak after the deepest loss in each actual daily window',async()=>{
+  const reader=createPublicDataClient()
+  const client=createPublicFinancialWidgetData({identity:()=>null})
+  for(const [ticker,name] of [['sh600519','贵州茅台'],['sz300750','宁德时代']] as const){
+    const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:[ticker]})}
+    const response=await reader.query(args)
+    const raw='给我做一个'+name+'最近六十个交易日最大收盘回撤工作台，点选收盘价看峰值和谷底。'
+    const identity={tool:'public_data_query',args,response}
+    const offer=pricePlanningOffer(raw,[{type:'tool/call',data:{name:identity.tool,arguments:args}}],[identity])
+    const view=offer?.views[0]
+    if(!view)throw Error('没有与真实行情匹配的回撤视图')
+    const plan=validateWorkbench(expandWorkbenchBindings({
+      title:name+' · 最大回撤',requestId:'drawdown-'+ticker,originalRequest:raw,
+      panels:[{type:view.type,title:'峰谷与修复',layout:'wide',binding:view.id}]
+    },raw,[identity]))
+    const spec=financialWidgetSpec(plan.panels[0]?.artifact)
+    if(spec?.study!=='close-drawdown')throw Error('未保留回撤分析')
+    const {symbols}=spec
+    expect(symbols[0]?.name).toBe(name)
+    const history=await client.query({action:'history',source:'default',period:'1d',adjustment:'none',symbols})
+    expect(history.source).toBe('腾讯财经')
+    expect(history.bars.length).toBeGreaterThanOrEqual(60)
+    for(const count of [2,10,20,30,60,90,120,240,320]){
+      const rows=history.bars.slice(-count)
+      const result=closeDrawdown(rows,count)
+      if(!result)throw Error('缺少可复核的收盘价')
+      let high=0,low=0,maxLoss=0
+      for(let j=1;j<rows.length;j++)for(let i=0;i<j;i++){
+        const loss=1-rows[j].close/rows[i].close
+        if(loss>maxLoss){high=i;low=j;maxLoss=loss}
+      }
+      let day=-1
+      if(maxLoss)for(let i=low+1;i<rows.length;i++){
+        if(rows[i].close>=rows[high].close){day=i;break}
+      }
+      expect(result).toMatchObject({high,low,recovery:day})
+      expect(result.loss).toBeCloseTo(-maxLoss*100,10)
+    }
+  }
+},70000)

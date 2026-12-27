@@ -14,13 +14,16 @@ export function closeDrawdown(bars,count){
   if(rate<loss){loss=rate;high=peak;low=i}
   return {rate,peak}
  })
- return {days,high,low,loss,declines,shortfall:count-days.length}
+ // Only subsequent closes qualify. Intraday highs and earlier
+ // returns to the same level do not resolve this drawdown.
+ const recovery=loss<0?days.findIndex((d,i)=>i>low&&d.close>=days[high].close):-1
+ return {days,high,low,loss,recovery,declines,shortfall:count-days.length}
 }
 
 // One horizontal cell per actual trading day. Both panels share its center,
 // including when several quotes fit within one physical pixel.
 export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSelect,onStep}){
- const h=react.createElement,{days,high,low,declines,loss}=analysis
+ const h=react.createElement,{days,high,low,declines,loss,recovery}=analysis
  const box=react.useRef(null),[size,resize]=react.useState(null)
  react.useLayoutEffect(()=>{
   const measure=()=>{
@@ -39,7 +42,12 @@ export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSele
  const {w,h:height}=size,n=days.length,text=v=>v.toFixed(2)
  const finite=Number.isFinite,values=days.flatMap(d=>candles?[d.low,d.high,d.close].filter(finite):[d.close])
  const hi=Math.max(...values),lo=Math.min(...values),vmax=Math.max(0,...days.map(d=>finite(d.volume)?d.volume:0))
- const left=Math.max(48,7*text(hi).length+5),right=w-5,top=26,bottom=height-24
+ const volumeLabel=vmax>=10000?Number((vmax/10000).toFixed(1))+'万':Number(vmax.toFixed(1))+''
+ const lossLabel=loss.toFixed(2)+'%'
+ // Reserve space for the sign and the wide suffixes in both tabs.
+ // The close alone can be shorter than the lower scale by several glyphs.
+ const left=Math.max(48,7*text(hi).length+9,7*lossLabel.length+10,7*volumeLabel.length+11)
+ const right=w-8,top=26,bottom=height-24
  const base=top+(bottom-top-34)*.68,split=base+34
  const dx=(right-left)/n,x=i=>left+(i+.5)*dx
  const y=p=>hi===lo?(base+top)/2:top+(hi-p)/(hi-lo)*(base-top)
@@ -56,7 +64,6 @@ export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSele
  const drawPath=days.map((_,i)=>(i?'L':'M')+x(i)+' '+z(i)).join('')
  const breadth=Math.max(.8,Math.min(17,dx*.68)),band=(i,j,fill,opacity)=>h('rect',{x:x(i)-dx/2,y:top,width:dx*(j-i+1),height:bottom-top,fill,opacity})
  const day=i=>days[i].date.slice(5)
- const volumeLabel=vmax>=10000?Number((vmax/10000).toFixed(1))+'万':Number(vmax.toFixed(1))+''
  const over=event=>{if(event.pointerType==='mouse'&&!event.buttons)onInspect(point(event))}
  return h('div',{...slider,onPointerMove:over,onClick:e=>{if(e.detail>0)onSelect(point(e))}},
   h('svg',{width:w,height,viewBox:'0 0 '+w+' '+height,'aria-hidden':true},
@@ -67,7 +74,7 @@ export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSele
    axis(left-6,y(hi)+4,text(hi),'end'),hi!==lo&&axis(left-6,base+4,text(lo),'end'),
    base-top>=82&&hi-lo>.02&&h('g',null,rule((base+top)/2),axis(left-6,(base+top)/2+4,text((lo+hi)/2),'end')),
    axis(left-6,split+4,candles?vmax?volumeLabel:'—':'0%','end'),
-   (candles||loss<0)&&axis(left-6,bottom+3,candles?'0':loss.toFixed(2)+'%','end'),
+   (candles||loss<0)&&axis(left-6,bottom+3,candles?'0':lossLabel,'end'),
    axis(left,height-4,day(0)),axis(right,height-4,day(n-1),'end'),
    right-left>256&&n>=5&&axis(x(Math.floor(n/2)),height-4,day(Math.floor(n/2)),'middle'),
    candles?days.map((d,i)=>{
@@ -79,9 +86,11 @@ export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSele
       h('circle',{cx:x(i),cy:y(d.close),r:1.6,fill:quote}),
      finite(d.volume)&&d.volume>0&&h('rect',{x:x(i)-breadth/2,y:z(i),width:breadth,height:bottom-z(i),fill:ink,opacity:.75}))
    }):h('g',null,
+    loss<0&&line(x(high),y(days[high].close),x(recovery<0?n-1:recovery),y(days[high].close),risk,1,'4 4'),
     h('path',{d:closePath,fill:'none',stroke:quote,strokeWidth:1.85,strokeLinejoin:'round'}),
     h('path',{d:drawPath+'L'+x(n-1)+' '+split+'L'+x(0)+' '+split+'Z',fill:risk,fillOpacity:.14}),
     h('path',{d:drawPath,fill:'none',stroke:risk,strokeWidth:1.55}),
+    recovery>=0&&h('circle',{cx:x(recovery),cy:y(days[recovery].close),r:index===recovery?6:4,fill:'var(--fw-card)',stroke:quote,strokeWidth:2}),
     loss<0&&[high,low].map(i=>h('circle',{key:i,cx:x(i),cy:y(days[i].close),r:3.7,fill:'var(--fw-card)',stroke:risk,strokeWidth:2}))),
    line(x(index),top,x(index),bottom,'var(--fw-text)',1,'3 3'),
    h('circle',{cx:x(index),cy:y(days[index].close),r:4,fill:quote,stroke:'var(--fw-card)',strokeWidth:1.35}),
@@ -91,7 +100,7 @@ export function FinancialClosePlot({analysis,index,candles,unit,onInspect,onSele
 // A user-selected date is stable across tabs and refreshes. The most recent
 // day follows new observations. Pointer previews never change that choice.
 export function FinancialCloseWindow({analysis,count,volumeUnit,basis}){
- const h=react.createElement,{days,declines,loss,high,low,shortfall}=analysis,last=days.length-1
+ const h=react.createElement,{days,declines,loss,high,low,recovery,shortfall}=analysis,last=days.length-1
  const [view,change]=react.useState(0),[chosen,pin]=react.useState(null),[preview,inspect]=react.useState(null)
  const [ascending,sort]=react.useState(false),table=react.useRef(null),tabId=react.useId()
  const found=chosen?days.findIndex(d=>d.date===chosen):last,selected=found<0?last:found
@@ -129,13 +138,28 @@ export function FinancialCloseWindow({analysis,count,volumeUnit,basis}){
    h('select',{'aria-label':'交易日',value:days[selected].date,onChange:e=>select(days.findIndex(d=>d.date===e.target.value))},
     days.map(d=>h('option',{key:d.date,value:d.date},d.date)).reverse()),
    h('button',{type:'button',disabled:selected===last,'aria-label':'下一交易日',onClick:()=>select(selected+1)},'›')))
- const marker=(i,label)=>h('button',{type:'button',className:'ew-cw-marker',onClick:()=>select(i),title:'定位到 '+days[i].date,
-   'aria-label':'定位'+label+' '+days[i].date+' 收盘 '+price(days[i].close)+' 元','aria-pressed':i===selected},
-   h('span',null,label+' '+days[i].date.slice(5)),h('strong',null,'¥'+price(days[i].close)))
+ // The recovery belongs to this decline, even if a later day
+ // set a new peak and started a different drawdown.
+ const marker=(i,label,hint='')=>{
+  const date=days[i].date,amount='¥'+price(days[i].close)
+  const detail=label+' '+date+' 收盘 '+amount+(hint?'，'+hint:'')
+  return h('button',{type:'button',className:'ew-cw-marker',onClick:()=>select(i),title:detail,
+    'aria-label':'定位'+detail,'aria-pressed':i===selected},
+    h('span',null,label+' '+date.slice(5)),h('strong',null,amount))
+ }
+ const result=()=>{
+  if(recovery>=0)return marker(recovery,'修复','谷底后第 '+(recovery-low)+' 个交易日首次收盘不低于峰值')
+  const gap=lossText((1-days[last].close/days[high].close)*100)
+  const hint=days[last].date+' 收盘仍较峰值低 '+gap+'，尚差 '+price(days[high].close-days[last].close)+' 元'
+  return h('button',{type:'button',className:'ew-cw-marker',onClick:()=>select(last),title:hint,
+    'aria-label':'定位末日 '+hint,'aria-pressed':last===selected},
+    h('span',null,'尚未修复'),h('strong',null,'低 '+gap))
+ }
  const summary=h('div',{className:'ew-cw-summary'},
   h('div',{className:'ew-cw-stat',title:'按区间内每个交易日相对之前最高收盘价的跌幅计算，取最大值'},
    h('span',null,'最大收盘回撤'),h('strong',null,lossText(loss))),
-  loss<0?h('div',{className:'ew-cw-range'},marker(high,'峰值'),h('span',{'aria-hidden':true},'→'),marker(low,'谷底')):
+  loss<0?h('div',{className:'ew-cw-range',role:'group','aria-label':'最大回撤的峰谷与首次修复'},
+   marker(high,'峰值'),marker(low,'谷底'),result()):
    h('span',null,'区间内收盘价未从前高回落'))
  const details=h('div',{className:'ew-cw-details'},
   h('div',{className:'ew-cw-context'},h('strong',null,current.date),h('span',null,previewing?'预览 · 点击选日':selected===last?'最新交易日':'已选交易日'),
