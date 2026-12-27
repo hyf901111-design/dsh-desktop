@@ -375,6 +375,21 @@ it('pairs the reset with the named filter and clears only a spoken search input'
   expect(()=>read(empty,empty,{...tasks,busy:true})).toThrow()
 })
 
+it('parses the end of a search after a list location without trimming an explicit or lexical ending',()=>{
+  const read=(a:string,b=a)=>checkedSearch(a,b,tasks,()=>undefined)
+  const search=(term:string)=>[{field:'search',value:term}]
+  for(const lead of ['再搜一下列表里的','查找当前列表中的','搜一搜这份列表内的','搜索这个列表里面的']){
+    for(const [spoken,expected] of [
+      ['项目回顾呗','项目回顾'], ['周末数据吧','周末数据'], ['支付宝花呗','支付宝花呗'],
+      ['借呗','借呗'], ['还呗','还呗'], ['邻里酒吧','邻里酒吧'], ['百度贴吧呗','百度贴吧'],
+      ['“周末数据吧”','周末数据吧'], ['「试试看呗」','试试看呗'],
+    ] as const) expect(read(lead+spoken+'！',lead+spoken),lead+spoken).toEqual(search(expected))
+    expect(()=>read(lead+'海边画展呗',lead+'海洋画展呗')).toThrow()
+    expect(()=>read(lead+'任务呗')).toThrow()
+  }
+  expect(read('就搜列表里的季度安排呗')).toEqual(search('季度安排呗'))
+})
+
 it('keeps list search closings outside the keyword only after a complete agreeing filter',()=>{
   const a='你把状态改成已暂停，再在列表里搜一下东区就行'
   const b=a.replace('，','')

@@ -1,6 +1,6 @@
 import { plainListTerm, replacementTerm } from './interface-batch'
 import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
-import { resultComplement, searchLiteral, splitReadback, spokenSearchEnd } from './interface-clauses'
+import { explicitSearch, resultComplement, searchLiteral, splitReadback, spokenSearchEnd } from './interface-clauses'
 import { syllables } from './interface-sounds'
 
 type Scope = 'scheduled' | 'integrations' | 'knowledge'
@@ -71,7 +71,9 @@ export function scopedSearch(raw: string): Search | undefined {
   // A location inside quotes or a typed keyword is part of the data.
   const inList=/^(?:搜索|搜一搜|搜搜|搜|查找|检索)(?:一?下)?(?:当前|这个|这份)?列表(?:里面?|中|内)的(.+)$/u.exec(text)
   if(inList){
-    const word=inList[1]!
+    // The location belongs to the verb. Apply the same end-of-query
+    // rule as a direct search, before rejecting generic objects like 任务.
+    const word=explicitSearch.test(raw)?inList[1]!:spokenSearchEnd(inList[1]!)
     if(!quoted.test(word)&&(!plainListTerm(word)||/^(?:内容|项目|文件|任务|条目|东西)$|^(?:第[一二三四五六七八九十0-9]|那[个些]|这[个些])|选中|点开|还是|然后|算了|别动|不对|等等/u.test(word)))throw Error(invalid)
     return {literal:literal(word),reset:[],exact:true}
   }
