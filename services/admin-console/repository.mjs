@@ -247,14 +247,14 @@ export class AdminRepository {
       id, userId, membershipId)
     await this.mutateOrganization(input, 'remove-organization-member', id, label, statement, '该成员的组织关系已更新，请刷新后重试')
   }
-  async mutateOrganization(input, action, id, label, statement, conflictMessage, effects = []) {
+  async mutateOrganization(input, action, id, label, statement, conflictMessage) {
     const audit = this.auditStatement(input, action, id, label, true)
     const alreadyApplied = () => this.first('SELECT id FROM admin_audit WHERE id=?', input.operationId)
     const repeated = () => new AdminError('该操作已完成，请刷新查看', 409)
     if (await alreadyApplied()) throw repeated()
     try {
       // Record an audit entry only when the preceding statement changed a row in this transaction.
-      const [, auditResult] = await this.db.batch([statement, audit, ...effects])
+      const [, auditResult] = await this.db.batch([statement, audit])
       if (auditResult.meta.changes === 1) return
     } catch (error) {
       if (await alreadyApplied()) throw repeated()

@@ -28,7 +28,12 @@ export async function checkTalks({ mf, call, expect, tokens, area, db }) {
     startsAt: startsAt + offset * 1800,
     endsAt: startsAt + (offset + 1) * 1800,
   })
-  const book = (offset = 0) => ({ action: 'reserve', operationId: crypto.randomUUID(), ...slot(offset) })
+  const book = (offset = 0) => ({
+    action: 'reserve',
+    operationId: crypto.randomUUID(),
+    recipients: [],
+    ...slot(offset),
+  })
   const admin = (patch = {}) => ({
     organizationId: 'ef',
     areaId: area,
@@ -50,15 +55,22 @@ export async function checkTalks({ mf, call, expect, tokens, area, db }) {
   await expect(call(endpoint, admin(), 'wrong'), 403)
   await expect(call(endpoint, admin({ areaId: 'other' })), 409)
   await expect(call(endpoint, admin({ title: '  ' })), 400)
-  const booking = book()
+  const choose = '/digital-office/talks/members'
+  assert.deepEqual((await expect(api('u18', undefined, choose))).members, [{ id: 'u19', name: '用户19' }])
+  await expect(api('u0', undefined, choose), 403)
+  for (const who of ['u23', 'u0', 'u20']) await expect(api('u18', { ...book(), recipients: [who] }), 409)
+  for (const ids of [['u18'], ['u19', 'u19']]) await expect(api('u18', { ...book(), recipients: ids }), 400)
+  const booking = { ...book(), recipients: ['u19'] }
   await expect(api('u18', booking), 201)
   await expect(api('u18', booking))
+  await expect(api('u18', { ...booking, recipients: [] }), 409)
   await expect(api('u19', book()), 409)
   await expect(call(endpoint, admin({ startsAt: startsAt + 60, endsAt: startsAt + 2100 })), 409)
   const first = (await screen()).items[0]
   assert.equal(first.mine, true)
   assert.equal(first.speaker, '用户18')
   assert.equal((await screen('u19')).items[0].mine, false)
+  assert.equal('recipients' in first, false)
   assert.equal((await expect(call(endpoint))).items[0].reserved, 1)
   assert.equal((await expect(api('u18', undefined, '/directory'))).talks, undefined)
   for (const id of ['u0', 'u23', 'u20']) assert.deepEqual(await inbox(id), [])
@@ -101,9 +113,17 @@ export async function checkTalks({ mf, call, expect, tokens, area, db }) {
   assert.equal(last.after, null)
   const receipt = (await inbox('u19')).find((i) => i.id === first.id)
   assert.equal(receipt.kind, 'restore')
-  assert.equal((await inbox('u19')).length, 6)
+  const before = await inbox('u19')
+  await expect(api('u18', book(6)), 201)
+  assert.deepEqual(await inbox('u19'), before)
+  assert.ok((await inbox('u18')).some((item) => item.startsAt === slot(6).startsAt))
+  assert.ok(
+    (await expect(api('u19', undefined, '/digital-office/talks', { 'x-ework-after': String(page.after) }))).items.some(
+      (item) => item.startsAt === slot(6).startsAt,
+    ),
+  )
   const counts = await db.prepare('SELECT count(*) AS total FROM digital_office_talk_inbox').first()
-  assert.equal(counts.total, 12)
+  assert.equal(counts.total, results[2].status === 200 ? 3 : 4)
   console.log('隔离剧场排期通过 · 会员预约、身份与名单、冲突并发、后台管理、双端提醒、回执、分页')
   return inbox
 }

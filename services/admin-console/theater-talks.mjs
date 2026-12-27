@@ -1,7 +1,6 @@
 import { AdminError } from './repository.mjs'
 import { readOffice } from './digital-office.mjs'
-import { areaForVenue, withOfficeMembers } from '../../packages/digital-efund/tools/seating.mjs'
-import { deliverTalk, samePlan, vacant, validTalk } from '../messaging/theater-talks.js'
+import { samePlan, vacant, validTalk } from '../messaging/theater-talks.js'
 
 const pageSize = 10
 const stale = '排期或剧院设置已变化，请刷新后重试。'
@@ -13,13 +12,11 @@ async function context(repo, params) {
   const { areas, revision, organization } = await readOffice(repo, org)
   const office = areas.find((item) => item.id === area)
   if (!office) throw new AdminError(stale, 409)
-  const theater = withOfficeMembers(areaForVenue(office, 'theater'), office)
   return {
     org,
     area,
     revision,
     label: organization.name + ' · ' + office.name,
-    members: theater.mode === 'all' ? null : theater.members,
   }
 }
 
@@ -49,7 +46,7 @@ export async function listTalks(repo, params) {
   return { page, pageSize, total: count.results[0].total, items: rows.results }
 }
 export async function saveTalk(repo, input, params) {
-  const { org, area, revision: planRevision, label, members } = await context(repo, params)
+  const { org, area, revision: planRevision, label } = await context(repo, params)
   if (input.organizationId !== org || input.areaId !== area) throw new AdminError(stale, 409)
   const { action, id, revision, startsAt, endsAt } = input
   const creating = action === 'publish'
@@ -129,7 +126,6 @@ export async function saveTalk(repo, input, params) {
     label + ' · ' + title,
     statement,
     action === 'withdraw' ? stale : conflict,
-    creating ? [deliverTalk(repo.db, change, members)] : [],
   )
   return { ok: true }
 }

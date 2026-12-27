@@ -576,6 +576,7 @@ export async function handleMessaging(request, env, ctx) {
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
+    '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -614,13 +615,13 @@ export async function handleMessaging(request, env, ctx) {
       await markTalks(db, user.id, await readJson(request, 8192), requireRequest)
       return json({ ok: true })
     }
-    if (path === '/digital-office/talks') {
+    if (path === '/digital-office/talks' || path === '/digital-office/talks/members') {
       if (method === 'POST' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: 'theater-booking:' + user.id })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      return await schedule(db, request, user, method === 'GET' ? null : await readJson(request, 4096),
-        { requireRequest, json, authError, isId })
+      return await schedule(db, request, user, method === 'GET' ? null : await readJson(request),
+        { requireRequest, json, authError, isId, members: path.endsWith('/members') })
     }
     if (path === '/digital-office/notices') {
       const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
