@@ -288,7 +288,42 @@ function projectComparison(text){
   description:pairs.map(([a,b])=>a+' ↔ '+b).join('、')+' · GitHub Stars 与 npm '+period+' 下载量分别排名，连接同一项，点选反序对、核对各自原数和原站。'}
 }
 
+// A published UTC range is different from a point count and from the
+// requested checking interval. Do not downsample four weeks to last-week.
+function dailyDownloads(text){
+ if(!/下载|downloads/iu.test(text)||!/(?:逐日|按天|按日|每天(?:的|各)|每日(?!\s*(?:自动)?(?:更新|刷新|检查|抓取))|趋势|走势|日明细|日度|日线)/u.test(text))return
+ if(/环比|同比|增幅|涨幅|增速|增长率|版本|[上本]周|本月|每周|逐周|按周|逐月|按月|依赖|安装|人数|活跃|用户|独立|私有|内部|全站|全市场|行业占比|市场占有|市场份额|所有包|全网|北京|当地|时区|本地时间|当地时间|小时(?:级|分布|数据)|分时|日均|中位|平均|预测|缺失补|周平均|工作日|剔除|去掉|除了|排除|暂不|不要|不含|不看|无需看|别看|其他包|更多|等等|等包|忽略|别用|不用看|周前|天前|日前|按版本/u.test(text))return
+ const windows=[...text.matchAll(/(?:最近|过去|近)\s*(?:的)?\s*([一二两三四五六七八九十]+|\d{1,2})\s*(周|星期|天|日|个月)/gu)]
+ if(windows.length!==1)return
+ const [[span,count,unit]]=windows
+ const n=Number(intervalAmount(count))
+ if(!Number.isInteger(n)||unit==='个月'&&n!==1)return
+ const dailyDays=n*({周:7,星期:7,个月:30}[unit]??1)
+ if(dailyDays<7||dailyDays>30)return
+ const scope=text.replace(span,' ').replace(/(?:每隔?|间隔)\s*\d+\s*(?:分钟|小时|天)/gu,' ')
+ if(/(?:[零一二三四五六七八九十两\d]+)\s*(?:个?月|年|季|周|星期|天|日)|\d+\s*[.%％]|前几|至少|累计占比|集中度|榜单|排名前|最高的?[一二两三四五六七八九十\d]+个/u.test(scope))return
+ // Match complete package names first so a hyphenated name, scope or
+ // ".js" suffix never turns into an extra query on refresh.
+ const names=[]
+ const residue=scope.replace(/(?<![\w.@/-])([1-9]\d?)\s*个(?:软件|工具)?包/gu,' ').replace(/(?:@[a-z\d_.-]+\/)?[a-z\d_-][a-z\d_.-]*/giu,m=>{
+  const item=m.replace(/\.$/u,'')
+  if(!/^(?:npm|and|vs|downloads?|packages?|UTC)$/iu.test(item))names.push(item)
+  return ' '
+ })
+ if(!names.length||names.length>6||names.some(name=>!/[a-z]/u.test(name)||/[A-Z]/u.test(name))||
+   /[@/+=#%~*]/u.test(residue)||/[\w.]@[0-9]/u.test(scope))return
+ for(const [,size] of scope.matchAll(/(?<![\w.@/-])([一二两三四五六七八九十]|\d+)\s*个(?:软件|工具)?包/gu)){
+  if(Number(intervalAmount(size))!==names.length)return
+ }
+ return {profile:'npm-daily',requests:names.map(pkg=>query('npm-downloads',{package:pkg,period:'last-month',dailyDays})),
+  description:names.join('、')+' · npm 最近 '+dailyDays+' 个已公布 UTC 统计日，逐日原值、同区间合计和趋势'+
+   (names.length>1?'，占比仅以本组选定包的合计为分母。':'。')}
+}
+
 function downloads(text){
+ const daily=dailyDownloads(text)
+ if(daily)return daily
+ if(/逐日|按天|按日|每日(?:的|各)|下载走势|日明细|日度|日线/u.test(text))return
  const window=downloadWindow(text)
  if(!window)return
  const period=window[0]
@@ -500,7 +535,9 @@ export function measurementOffer(raw,eligible,observed){
  if(!result)return
  // A speed is not a request to poll every second. Keep independent
  // timing instructions intact, including an explicit 每秒刷新.
- const timingText=result.profile==='met-hourly'?windUnits(Array.isArray(city)?
+ const timingText=result.profile==='npm-daily'?text
+  .replace(/(?:每天|每日)(?!\s*(?:自动|定期)?(?:刷新|更新|检查|抓取|打开|看|查看|查|监测|同步|拉取|采集|获取|一[次遍]|早上|凌晨|晚上|\d))/gu,'逐日'):
+  result.profile==='met-hourly'?windUnits(Array.isArray(city)?
   text.replace(/周末的?整点(?=\s*(?:$|[,。?!;]|符合|满足|适合))/u,'休息日时点').replace('周末','休息日'):text)
   .replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s')
   // Departure choices are forecast instants. A request to refresh at

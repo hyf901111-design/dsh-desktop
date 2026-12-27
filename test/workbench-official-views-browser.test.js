@@ -1928,6 +1928,75 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   }
 
+  it('keeps rolling daily npm totals, shares and source selection aligned in the same card',async()=>{
+    const raw='做一页工作台。比较 echarts、d3、highcharts、plotly.js 在 npm 最近四周的下载趋势和总量，显示各自占这四个包下载量的比例，点开看按天的真实记录。希望每天自动刷新。'
+    const [view]=planningBindings(raw).views
+    const panel={...view,title:'技术选型 · npm'}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,raw)},client)
+    expect(result.recipe.intervalMinutes).toBe(1440)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const source=f.locator('#sherlock-template-data')
+      const before=await source.textContent()
+      const chart=host.locator('.download-entry')
+      const rows=data.rows,labels=data.columns.slice(1)
+      const check=async(j,a=0,b=27,daily=false)=>{
+        const totals=labels.map((_,i)=>rows.slice(a,b+1).reduce((sum,row)=>sum+row[i+1],0))
+        const all=totals.reduce((a,b)=>a+b,0)
+        const entries=await chart.evaluateAll(nodes=>nodes.map(el=>{
+          const read=sel=>el.querySelector(sel).textContent
+          return [read('.pkg-name strong'),Number(read('.pkg-level b').replaceAll(',','')),
+           Number(read('.pkg-total b').replaceAll(',','')),read('.pkg-share b'),el.querySelector('.is-day').dataset.day]
+        }))
+        expect(entries).toEqual(labels.map((name,i)=>[name,rows[j][i+1],totals[i],(100*totals[i]/all).toFixed(2)+'%',String(j-a)])
+          .sort((x,y)=>y[daily?1:2]-x[daily?1:2]))
+        expect(await host.locator('.window-total b').textContent()).toBe(all.toLocaleString('zh-CN')+' 次')
+        expect(await control('date').inputValue()).toBe(String(j-a))
+      }
+      await check(27)
+      for(const w of width>700?[1076,776,698,581,515]:[441,368,318,283]){
+        await page.setViewportSize({width:w,height:620})
+        await headerGroup(host,'.time-tools')
+        const bad=await host.locator('.downloads').evaluate(el=>{
+          const edges=node=>['level','total','share'].map(key=>node.querySelector('.pkg-'+key).getBoundingClientRect().right)
+          const base=edges(el.querySelector('.download-labels'))
+          return [...el.querySelectorAll('.download-entry')].some(row=>edges(row).some((x,i)=>Math.abs(x-base[i])>1))||
+           [el,...el.querySelectorAll('b,strong,button')].some(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+1)
+        })
+        expect(bad,'width '+w).toBe(false)
+      }
+      await page.setViewportSize({width,height:620})
+      await control('pkg-1').locator('[data-day="9"]').click()
+      await check(9)
+      await control('pkg-1').press('ArrowLeft')
+      await check(8)
+      await control('downloads-level').click()
+      await control('date-range').click()
+      await control('date-from').selectOption('3')
+      await control('date-to').selectOption('19')
+      await check(8,3,19,true)
+      await control('date-range').click()
+      const saved=await state()
+      await control('angle-trace').click()
+      expect((await state()).s).toBe(labels[1])
+      await control('original').click()
+      const selected=f.locator('tbody tr[aria-selected="true"]')
+      expect(await selected.locator('td').first().textContent()).toBe(rows[8][0])
+      await control('date').selectOption('1')
+      expect(await selected.locator('td').first().textContent()).toBe(rows[4][0])
+      await control('analysis').click()
+      await check(4,3,19,true)
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      await check(8,3,19,true)
+      await control('max').click()
+      const levels=rows.slice(3,20).map(row=>row[2])
+      await check(3+levels.indexOf(Math.max(...levels)),3,19,true)
+      expect(await source.textContent()).toBe(before)
+    })
+  },90000)
+
   // Check the delivered toolbar against the actual source-specific fields.
   // A narrow card can wrap the controls without reversing their order.
   async function headerGroup(host,selector){

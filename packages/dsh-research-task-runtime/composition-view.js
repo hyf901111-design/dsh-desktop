@@ -3,6 +3,7 @@ import { compositionData, compositionStats, pairDifference, observationBins } fr
 import { drawObservation, observationStyle } from './observation-view.js'
 import { rankAgreement, drawOrdering, orderingStyle } from './ordering-view.js'
 import { countCoverage } from './count-coverage.js'
+import { drawPackageDays, packageDayStyle } from './package-days-view.js'
 import { drawCountShare, coverageStyle } from './coverage-view.js'
 import { drawAnnualChange, annualChangeStyle } from './annual-change-view.js'
 import { drawAnnualExtremes, annualStyle } from './annual-extremes-view.js'
@@ -688,7 +689,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -783,6 +784,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   data.columns[0]==='包名'&&data.columns[1]==='下载量（次）'&&data.columns[2]==='统计开始'&&data.columns[3]==='统计结束'&&
   data.rows?.length>1&&data.rows.every(r=>Number.isSafeInteger(r[1])&&r[1]>=0&&
    data.asOf===r[2]+' 至 '+r[3]+' · UTC')
+ const downloads=initial.downloads&&!!drawDays
+ let downloadOrder='total'
  const packageCount=packageWindow?data.rows.reduce((sum,r)=>sum+r[1],0):0
  const packageShare=n=>{
   const rate=100*n/packageCount
@@ -835,6 +838,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key==='matrix')return allColumns.length>1
   if(key==='scatter')return multi&&(paired||!temporal&&measures.length>1)
   if(['offset','bins'].includes(key))return multi
+  if(key==='rank'&&downloads)return true
   if(['lead','low','gap','rank'].includes(key))return multi
   if(key==='pair')return temporal&&multi
   if(key==='slope')return temporal&&multi&&d.series.length<=10
@@ -1010,7 +1014,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const list=times.flatMap((t,i)=>finite(t)?[i]:[])
   return list.sort((a,b)=>recent?times[b]-times[a]:times[a]-times[b])[0]
  }
- if(primary==='age')person=firstPush()
+ if(downloads){
+  const sums=initial.series.map(r=>r.values.reduce((a,b)=>a+b,0))
+  person=sums.indexOf(Math.max(...sums))
+  peer=person?0:1
+ }
+ else if(primary==='age')person=firstPush()
  else if(primary==='order'&&initial.record?.registry){
   const values=i=>measures[i].series.map(s=>s.values[0])
   const {a,opposite}=agreement(values(active),values(axis))
@@ -1060,6 +1069,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
  if(initial.ledger&&filingCss&&initial.series.length>2)el(root,'style','',filingCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
+ if(downloads)el(root,'style','',dayCss)
  if(countFields.length)el(root,'style','',shareCss)
  if(fractions)el(root,'style','',ratioCss)
  if(initial.record?.quote&&moveCss)el(root,'style','',moveCss)
@@ -1170,6 +1180,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(follow||followEndpoint||followPush)state.follow=true
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
+  if(downloads&&downloadOrder==='level')state.dailyOrder=true
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
   if(hasAge&&pushClock!==defaultPush)state.pushClock=pushClock
@@ -1947,7 +1958,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Keep the selected reading and both extremes together. The date
   // is useful before the user follows a minimum or maximum, especially
   // on touch screens where a title alone is not discoverable.
-  if(temporal&&chart&&body.querySelector('.trend-rows,.year-bars')){
+  if(temporal&&(chart||d.downloads)&&body.querySelector('.trend-rows,.year-bars')){
    box.classList.add('trend-facts')
    const fact=(parent,name,index,n)=>{
     const title=el(parent,'span','',name)
@@ -2162,14 +2173,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   initial.series.length===data.rows?.length&&initial.series.every((r,i)=>
     r.name===data.rows[i][matrixKey]&&r.name.trim()===r.name)&&
   new Set(initial.series.map(r=>r.name)).size===initial.series.length
- const table=(initial.record||clock||initial.ledger||sharedMatrix)&&document.querySelector('.market-table-wrap table')
+ const table=(initial.record||clock||downloads||initial.ledger||sharedMatrix)&&document.querySelector('.market-table-wrap table')
  const sharedLedger=table&&initial.ledger
- if(sharedLedger&&table.tBodies[0]){
+ if((sharedLedger||downloads&&table)&&table.tBodies[0]){
   // Add visual punctuation only. Text, clipboard values, search
   // filters, selection keys and sort values stay at source precision.
   const records=[...table.querySelectorAll('tbody tr')]
   for(let i=1;i<data.columns.length;i++){
-   if(!/[（(]元[）)]$/u.test(data.columns[i]))continue
+   if(!downloads&&!/[（(]元[）)]$/u.test(data.columns[i]))continue
    const values=records.map(r=>r.cells[i]).filter(c=>c&&!c.childElementCount&&/^-?\d+(?:\.\d{1,2})?$/u.test(c.textContent))
    if(!values.some(c=>/\d{5}/u.test(c.textContent)))continue
    const digits=Math.max(...values.map(c=>c.textContent.split('.')[1]?.length||0))
@@ -2190,9 +2201,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   // Only the source ledger knows which field is the reporting period.
   // The table reader also handles plain tables with a leading date.
-  table.dataset.readingPeriod=String(sharedLedger.when)
+  if(sharedLedger)table.dataset.readingPeriod=String(sharedLedger.when)
  }
- const sharedClock=table&&clock&&data.exploration?.clock===0&&stamps.length===data.rows?.length&&
+ const sharedClock=table&&(clock&&data.exploration?.clock===0||downloads)&&stamps.length===data.rows?.length&&
    stamps.every((t,i)=>t===data.rows[i][0])
  const field=sharedClock?0:sharedMatrix?matrixKey:data.exploration?.identity
  const sourceIndex=sharedLedger?sharedLedger.members:sharedClock?new Map(stamps.map((t,i)=>[t,i])):
@@ -2479,7 +2490,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
-  }else if(!period&&showMetric&&d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
+  }else if(!period&&showMetric&&d.name&&!downloads&&(!temporal||!chart))el(controls,'strong','metric',d.name)
   if(endpointMode()){
    const group=el(controls,'div','end-tools')
    group.setAttribute('role','group')
@@ -2531,11 +2542,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // Keep the date picker fixed while stepping away from the default.
   if(!(rows.length===1&&kind(rows[0])==='peaks')&&d.ticks.length>1){
    const atDefault=current===tickDefault(d)
-   reset=btn(timing,'link',clock?'首时刻':'末期',()=>{
+   const resetLabel=clock?'首时刻':downloads?sliced()?'末尾':'最新':'末期'
+   reset=btn(timing,'link',resetLabel,()=>{
     if(current!==tickDefault(d))choose(person,tickDefault(d))
    },'latest')
    if(clock)reset.classList.add('start-label')
-   named(reset,(clock?'首时刻':'末期')+' · '+d.ticks[tickDefault(d)])
+   named(reset,resetLabel+' · '+d.ticks[tickDefault(d)])
    if(atDefault){reset.setAttribute('aria-disabled','true');reset.tabIndex=-1}
   }
   if(dailySource&&sourceOnly)syncSourceCalendar=()=>{
@@ -2634,6 +2646,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     visible=rows.filter(line=>(line==='pair')===pairFirst)
    }
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
+   const daily=downloads&&layout===defaults&&visible.length===1&&visible[0]==='rank: name spark value'
    if(d.rate&&!kinds.some(k=>k==='ledger'||k==='pair'||k==='growth'||k==='trends'))
     el(body,'div','rate-basis',d.name+' = '+d.rate.profit+' ÷ '+d.rate.label+' × 100%')
    const peaks=!editing&&model.reading.together!==true&&layout===defaults&&!clock&&kinds.length===2&&kinds.includes('focus')&&kinds.includes('turn')
@@ -2731,7 +2744,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     for(const recipe of line.split(' | ')){
      const part=kind(recipe),slot=el(band,'div','slot '+part+'-slot')
      if(['lead','low','gap','shift'].includes(part))summary(slot,part,s,compactRank)
-     else if(part==='series'||part==='rank')rowList(slot,recipe,s)
+     else if(daily)drawDays(slot,{...observation,plotTone},downloadOrder,field=>{
+       if(downloadOrder===field)return
+       downloadOrder=field
+       paint()
+       record()
+      })
+      else if(part==='series'||part==='rank')rowList(slot,recipe,s)
      else if(part==='matrix'){
       const inspect=kinds.includes('inspect')
       const select=i=>{
@@ -2864,7 +2883,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else draw(slot,part,observation)
     }
    }
-   if(!rankedDates&&!kinds.some(k=>['position','threshold','peaks','endpoints','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','growth','trends','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!daily&&!rankedDates&&!kinds.some(k=>['position','threshold','peaks','endpoints','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','growth','trends','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
    const audit=root.querySelector('.predicate-guide')
    if(audit&&auditOpen!==undefined)audit.open=auditOpen
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
@@ -2906,6 +2925,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   rows=choice?.rows||layout
   filter.rules=cleanRules(state.q)??defaultsFilter
   filter.draft=undefined
+  downloadOrder=state.dailyOrder===true?'level':'total'
   ascending=state.asc===true
   adjustSort()
   const d=selected()
@@ -3037,6 +3057,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels),',',focusConversion.toString()].join(''),
+ packages:[',',drawPackageDays.toString(),',',JSON.stringify(packageDayStyle)].join(''),
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
  moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
@@ -3063,9 +3084,10 @@ export function enhanceComposition(html) {
     (tag.includes('"columns":["公司"')&&tag.includes('"growth"')?COMPOSITION_RUNTIME.growth:',undefined,undefined,undefined')+
     (tag.includes('"columns":["公司"')&&(tag.includes('"trends"')||
       tag.includes('"rows":["ledger"]')&&tag.includes('"年报"')&&tag.includes('"归母净利率（%）"'))?COMPOSITION_RUNTIME.trends:',undefined,undefined,undefined')+
-    (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
+    (!tag.includes('"calendar":0')&&tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined')+
-    (/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
+    (tag.includes('"calendar":0')?COMPOSITION_RUNTIME.packages:',undefined,undefined')+
+    (!tag.includes('"calendar":0')&&/下载[量数]|次数|件数|笔数|交易数|条数|篇数|引用数|论文数|文章数|开放项|Stars?|Forks?|downloads?|"share/iu.test(tag)?COMPOSITION_RUNTIME.coverage:',undefined,undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')&&/Stars?|Forks?|最新价|最高价|最低价|收盘价|今开|次数|件数|引用数|文章数|"ratio/iu.test(tag)?COMPOSITION_RUNTIME.ratio:',undefined,undefined,undefined')+
     (tag.includes('"series":[')&&/"labels":\["\d{4}"/u.test(tag)?COMPOSITION_RUNTIME.annual:',undefined,undefined,undefined,undefined,undefined')+
     (tag.includes('"endpoints')?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+

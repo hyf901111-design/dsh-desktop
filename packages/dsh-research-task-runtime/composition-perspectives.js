@@ -23,6 +23,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
+ if(d.downloads){
+  names.rank=multi?'下载对比':'下载概况'
+  names.trace='每日走势'
+ }
  // A bar for one selected period does not show a time path.
  if(temporal&&cols.some(c=>c.startsWith('series: ')&&c.includes(' bar'))&&
     !cols.some(c=>c.startsWith('series: ')&&c.includes(' spark')))names.series=year?'年度对照':'同期对照'
@@ -168,6 +172,10 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   const op=kind(col)
   if(consolidated&&['rank','lead','focus'].includes(op))continue
   if(!included.includes(op))suggest(op,op==='scatter'||op==='matrix'?col+common:col)
+ }
+ if(d.downloads&&included.length===1&&included[0]==='rank'){
+  if(multi)suggest('trace')
+  return choices
  }
  if(included.includes('threshold')){suggest('trace');return choices}
  if(included.includes('position')){suggest('trace');return choices}
