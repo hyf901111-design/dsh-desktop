@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bindingPlanningContext, checkProjectComparison, priceComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { initialReferenceContext, bindingPlanningContext, checkProjectComparison, priceComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench-condition-intent.js'
 import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
@@ -561,6 +561,39 @@ it('only considers a closed, unambiguous annual income request and never binds u
   for(const other of [text.replace('至','和'),text.replace('年报','半年报'),text.replace('营业收入','营业总收入'),
    text+'附盈利预测',text+'按重述后的口径',text+'每年自动更新',text+'含扣非口径',text+'请用美元表示'])
    expect(incomeWindow(other)).toBeUndefined()
+})
+
+it('uses one disclosed ECB reference series for dated conversions, rank and the daily record',()=>{
+ const raw='经常出国，给我做个日常翻看的汇率看板。现在100美元、100日元、100欧元、100英镑各能折多少人民币？看看最近一个月哪种涨得最多，比较时以区间第一天为基准，点日期能看当天的实际汇率，附每日明细。按官方参考价更新就好。'
+ const currencies=['USD','JPY','EUR','GBP']
+ const {views}=planningBindings(raw)
+ expect(views.map(v=>v.id)).toEqual(['ecb-cny-comparison'])
+ const [view]=views
+ expect(view.description).toContain('欧洲央行')
+ expect(view.publicData).toMatchObject({window:'1m',amounts:currencies.map(currency=>({currency,amount:100}))})
+ const tools=[{name:'research_workbench_create'},{name:'research_workbench_source_catalog'}]
+ const ask=initialReferenceContext({},tools,raw,views)
+ expect(ask.system).toContain('ecb-cny-comparison')
+ expect(ask.system).toContain('欧洲央行')
+ const args={requestId:'fx-ref',title:'旅行换汇',panels:[{type:'chart',binding:view.id,title:'汇率与换算',layout:'wide'}],originalRequest:raw}
+ const [panel]=validateWorkbench(expandWorkbenchBindings(args,raw)).panels
+ expect(panel.publicData.intervalMinutes).toBe(1440)
+ expect(panel.publicData.requests.map(r=>JSON.parse(r.parameters_json).currency)).toEqual(['USD','JPY','GBP','CNY'])
+ expect(panelComposition(panel,raw)).toMatchObject({first:'composed',rows:['trace'],tabs:['trace','rank','fixings']})
+ const similar='做一个换算工作台，用欧洲央行参考汇率看最近两周 80 美元、1000 日元和 20 欧元相当于多少人民币，较首日的涨跌幅排名，能看每天明细。每天更新。'
+ expect(planningBindings(similar).views.map(v=>v.id)).toEqual([view.id])
+ for(const tail of ['手续费','银行现汇卖出价','中国央行中间价','以海关的牌价为准','中国官方参考价','中行折算价','离岸人民币',
+  '按实时汇率','必须用银行的报价','每小时刷新','只查一次，不要更新','不要欧洲央行','按美国财政部公布的汇率','美联储的汇率']){
+  expect(workbenchBindings(raw+tail),tail).toEqual([])
+ }
+ for(const phrase of [raw.replace('100欧元','欧元'),raw.replace('100日元','1.5日元'),raw.replace('人民币','港币'),
+   raw.replace('官方参考价','其他报价'),raw.replace('最近一个月','去年12月')]){
+  expect(workbenchBindings(phrase),phrase).toEqual([])
+ }
+ for(const extra of ['分开两张卡看。','另加一张明细表。','加上相对美元的波动率。','而且要做汇率预测。','帮我算旅游开销的预算。','写一份出行建议。']){
+  const text=raw+extra
+  expect(initialReferenceContext({},tools,text,planningBindings(text).views),extra).toBeUndefined()
+ }
 })
 
 it('keeps the amount, currency and natural-day period of ECB conversions explicit',()=>{

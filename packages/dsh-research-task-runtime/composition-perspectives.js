@@ -56,12 +56,15 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    }
    let block=cols.find(v=>kind(v)===op)??op
    if(op==='rank')block=key==='annual'?'rank: name bar value spark':'rank: name bar value'
-   const label=key==='movement'?'涨跌排行':key==='windows'?'匹配时段':
+   const fx=layout.fixing&&tabs.includes('fixings')
+   const label=fx&&op==='trace'?'汇率走势':fx&&op==='rank'?'涨跌排名':key==='fixings'?'逐日明细':
+    key==='movement'?'涨跌排行':key==='windows'?'匹配时段':
     key==='matrix'&&d.record?.quote?'报价对照':key==='trace'&&tabs.includes('windows')?'逐时预报':
     key==='annual'?'年度对比':key==='share'?'累计份额':key==='rank'&&!temporal?
     /下载/u.test(d.name)?'下载排序':'排名':key==='trace'?'走势':names[op]
    if(!label||requested.some(v=>v.label===label)){supported=false;break}
    requested.push({id:requested.length?'angle-'+key:'analysis',rows:[block],label,place:i})
+   if(fx&&op==='rank')requested.at(-1).fixingOrder=true
   }
   if(supported&&requested.length)return requested
  }

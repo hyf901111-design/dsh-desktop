@@ -41,6 +41,7 @@ function componentTabs(before,after) {
 // Keep only a complete, ordered list of distinct supported operations.
 // Ambiguous lists retain normal composition and all inspection options.
 const selection=[
+ ['fixings',/^(?:逐日|每日|按日)(?:汇率|折算|换算)(?:详情|明细|记录)?$/u],
  ['annual',/^(?:年度|同年|当年|分年|逐年|各年|每年|按年)(?:比较|对比|对照|横评)$/u],
  ['movement',/^(?:盘中|价格)?(?:涨跌(?:幅)?(?:排行|排名|排序|变化|榜|对比)?|相对变动)$/u],
  ['windows',/^(?:出发|适宜|可出发|符合|匹配|符合条件的?|满足条件的?|连续)时段$/u],

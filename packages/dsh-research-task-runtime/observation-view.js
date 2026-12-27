@@ -186,7 +186,7 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
 .trace-fixings .converted{font-weight:600}
 .trace-fixings .leg{color:var(--muted)}
 .trace-fixings .relative{font-variant-numeric:tabular-nums}
-.trace-fixings .series-label{font-weight:530}
+.trace-fixings .series-label{font-weight:530;overflow-wrap:normal}
 .trace-fixings .series-label .name-local{color:var(--muted);font-size:12px}
 .trace-fixing-note,.trace-basis{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
  gap:3px 10px;text-wrap:pretty}
@@ -215,8 +215,11 @@ div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px so
  .trace-basis .legs{gap:2px 8px}
  .trace-basis .legs span+span{padding-inline-start:0;border:none}
 }
-@container (width<230px){
- .trace-fixings .series-label span:not(.name-local){max-inline-size:5ch}
+@container (width<252px){
+ .trace-grid.trace-fixings{grid-template-columns:minmax(0,1fr) minmax(77px,1.23fr) minmax(54px,.86fr)}
+ .trace-fixings .reading-label{padding-inline:3px;column-gap:3px}
+ .trace-fixings .series-label{column-gap:2px}
+ .trace-fixings .series-label svg{width:9px}
 }
 .trace-labels:has(>.trace-reports){container:report / inline-size}
 .trace-grid.trace-reports{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) minmax(94px,1.08fr);border-top:1px solid var(--rule)}
@@ -661,7 +664,7 @@ export function drawObservation(p,part,ctx){
   toggle.setAttribute('aria-expanded',String(!begin))
   named(toggle,begin?'展开全期走势，包含缺测年份':jump?'选中首个有数据的年份 '+d.ticks[first]:'从 '+d.ticks[first]+' 年开始绘图')
  }
- const paint=i=>pigment(i)
+ const paint=ctx.plotTone??pigment
  const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
  // Keep compact units on the numeric scale itself. Longer names still
  // appear in the aligned readout and tooltip, without squeezing the plot.
@@ -730,7 +733,7 @@ export function drawObservation(p,part,ctx){
    }
   }
   if(path)vec(tracks,'path',{d:path,'vector-effect':'non-scaling-stroke',stroke:color,fill:'none',
-   'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':selected?2.5:1.9,'stroke-dasharray':style(row.i)||'none',opacity:selected?1:.85})
+   'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':selected?2.5:1.9,'stroke-dasharray':style(row.i)||'none',opacity:1})
  }
  const strip=el(chart,'div','trace-cursor')
  strip.style.left=horizontal(current)*100+'%'
@@ -858,7 +861,7 @@ export function drawObservation(p,part,ctx){
    const {currency,amount,prices}=fx.items[r.i]
    const {display,numerator,denominator}=prices[fx.index]
    const perUnit=numerator/denominator
-   const amountText=display.toFixed(display<.1?6:4)
+   const amountText=display.toFixed(display<.1?8:4)
    const unitText=perUnit.toFixed(perUnit<.1?8:6)
    const percent=(r.level>0?'+':'')+r.level.toFixed(4)+'%'
    row.style.setProperty('--plot-color',paint(r.i))

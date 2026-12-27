@@ -1,3 +1,4 @@
+import {dailyReferenceRequest} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {annualLevels} from './workbench-income-scope.js'
@@ -231,7 +232,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','position','pair','trace','bins','map','scatter','inspect','offset','where','ledger','growth','trends','age','order'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','peaks','position','fixings','pair','trace','bins','map','scatter','inspect','offset','where','ledger','growth','trends','age','order'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -460,6 +461,10 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
+    dailyReferenceRequest(request)&&!panel.compose?.length&&
+    (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
+  return {rows:['trace'],first:'composed',tabs:['trace','rank','fixings']}
  if(temporal&&profile==='ecb-cny-comparison'&&quotePosition(request)&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1))
   return {rows:['position'],first:'composed'}

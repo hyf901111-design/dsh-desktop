@@ -2049,6 +2049,101 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },90000)
 
+  it('sorts dated FX changes, reconciles all daily cross rates and follows keyboard selection through a brush',async()=>{
+    const raw='经常出国，给我做个日常翻看的汇率看板。现在100美元、100日元、100欧元、100英镑各能折多少人民币？看看最近一个月哪种涨得最多，比较时以区间第一天为基准，点日期能看当天的实际汇率，附每日明细。按官方参考价更新就好。'
+    const [view]=planningBindings(raw).views
+    const panel={...view,title:'旅行 · 官方参考价换算'}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,raw)},client)
+    expect(result.recipe.intervalMinutes).toBe(1440)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const {labels,detailRows,detailColumns,series}=data
+      const last=labels.length-1
+      const source=f.locator('#sherlock-template-data')
+      const before=await source.textContent()
+      expect(last).toBeGreaterThan(7)
+      await headerGroup(host,'.time-tools')
+      expect(await host.locator('.switches button[aria-pressed]').allTextContents()).toEqual(['汇率走势','涨跌排名','逐日明细'])
+      await action('trace-2').click()
+      await action('angle-fixings').click()
+      expect(await action('fx-currency').inputValue()).toBe('2')
+      const current=host.locator('.fixing-scroll tr[aria-current]')
+      const rows=host.locator('.fixing-scroll tbody tr')
+      for(const [i,{currency,amount}] of panel.publicData.amounts.entries()){
+        await action('fx-currency').selectOption(String(i))
+        const values=await rows.evaluateAll(list=>list.map(row=>[...row.cells].map(el=>el.textContent)).reverse())
+        expect(values).toHaveLength(labels.length)
+        const field=(j,name)=>detailRows[j][detailColumns.indexOf(name)]
+        const unit=j=>field(j,'EUR/CNY')/(currency==='EUR'?1:field(j,'EUR/'+currency))
+        for(const [j,cells] of values.entries()){
+          expect(cells[0]).toBe(labels[j])
+          expect(Number(cells.at(-3))).toBeCloseTo(unit(j),5)
+          expect(Number(cells.at(-2))).toBeCloseTo(amount*unit(j),3)
+          expect(Number.parseFloat(cells.at(-1))).toBeCloseTo((unit(j)/unit(0)-1)*100,3)
+        }
+      }
+      await action('fx-currency').selectOption('1')
+      await action('date').selectOption('0')
+      const visible=()=>current.evaluate(row=>{
+        const pane=row.closest('.fixing-scroll')
+        const y=row.getBoundingClientRect()
+        return y.top>=pane.querySelector('thead').getBoundingClientRect().bottom-1&&y.bottom<=pane.getBoundingClientRect().bottom+1
+      })
+      await expect.poll(visible).toBe(true)
+      await action('fix-date-0').press('ArrowUp')
+      expect(await action('date').inputValue()).toBe('1')
+      expect(await current.locator('button').evaluate(el=>el.getRootNode().activeElement===el)).toBe(true)
+      await action('fix-date-1').press('Home')
+      await expect.poll(visible).toBe(true)
+      expect(await action('date').inputValue()).toBe(String(last))
+      await rows.nth(2).locator('.fix-amount').click()
+      expect(await action('date').inputValue()).toBe(String(last-2))
+      await action('angle-rank').click()
+      const checkRank=async j=>{
+        const info=await host.locator('button.fix-order-line').evaluateAll(list=>list.map(el=>[
+          el.dataset.key,Number(el.querySelector('.fix-name .hint').textContent),
+          Number.parseFloat(el.querySelector('.fix-relative').textContent),Number(el.querySelector('.fix-now').textContent)]))
+        const expected=series.map((v,i)=>['fix-order-'+i,series.filter(w=>w.values[j]>v.values[j]).length+1,v.values[j],
+          Number(detailRows[j][detailColumns.indexOf('100 '+v.name.split('/')[0]+' 折合（元）')].toFixed(4))])
+        expect(info).toEqual(expected.sort((a,b)=>b[2]-a[2]))
+      }
+      await checkRank(last-2)
+      for(const j of [0,4,last]){
+        await action('date').selectOption(String(j))
+        await checkRank(j)
+      }
+      for(const tab of ['angle-rank','angle-fixings']){
+        await action(tab).click()
+        for(const w of width>700?[1060,668,620,573,461]:[430,395,328,285,256,228]){
+          await page.setViewportSize({width:w,height:624})
+          await headerGroup(host,'.time-tools')
+          const bad=await host.locator('.analysis').evaluate(el=>[el,...el.querySelectorAll('button,th,td,.fixing-scroll,.fix-relative,.fix-name,.fix-now')]
+            .some(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+1))
+          expect(bad,tab+' at '+w).toBe(false)
+        }
+        await page.setViewportSize({width,height:568})
+      }
+      await action('date-range').click()
+      await action('date-from').selectOption('3')
+      await action('date-range').click()
+      await action('date').selectOption('1')
+      expect(await rows.count()).toBe(labels.length-3)
+      expect(await current.locator('.fix-date').textContent()).toBe(labels[4])
+      expect(await host.locator('.fixing-options .hint').textContent()).toContain(labels[0])
+      const saved=JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      await action('angle-rank').click()
+      await checkRank(4)
+      await action('fix-order-3').click()
+      await action('analysis').click()
+      expect(await action('trace-3').getAttribute('aria-pressed')).toBe('true')
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      expect(await action('fx-currency').inputValue()).toBe('1')
+      expect(await current.locator('.fix-date').textContent()).toBe(labels[4])
+      expect(await source.textContent()).toBe(before)
+    })
+  },90000)
+
   // Check the delivered toolbar against the actual source-specific fields.
   // A narrow card can wrap the controls without reversing their order.
   async function headerGroup(host,selector){

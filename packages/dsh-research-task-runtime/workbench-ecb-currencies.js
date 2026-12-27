@@ -25,6 +25,25 @@ export function validatedEcbAmounts(amounts){
 }
 export const ecbInputs=amounts=>[...amounts.map(a=>a.currency).filter(c=>c!=='EUR'),'CNY']
 
+// A reference rate is suitable for a comparison over published dates,
+// never for a bank quote or a trade. Require an explicit reference basis
+// and a dated comparison before offering ECB as a source by default.
+export function dailyReferenceRequest(text){
+ if(typeof text!=='string')return false
+ const q=text.normalize('NFKC').replace(/\s+/gu,'')
+ return /官方(?:公布的?|的)?参考(?:价|汇率)|欧洲(?:央行|中央银行)|ECB/iu.test(q)&&
+  /(?:相对|较|比)(?:于)?(?:区间)?(?:期初|起点|第一天|首日|首个公布日)|以(?:所选)?(?:区间)?(?:首日|第一天|期初|首个公布日)(?:作为|为|当作)(?:基准|基点|起点)/u.test(q)&&
+  /涨跌|涨幅|涨[得的了]|升值|变动幅度|变化率/u.test(q)&&
+  /(?:每天|每日|逐日|每个公布日|按日|各日).{0,5}(?:明细|记录|换算|折算|汇率|参考价)/u.test(q)&&
+  !/实时|即期|现[钞汇]|盘中|牌价|中间价|离岸|点差|差价|交易价|成交价|买入|卖出|手续费|换汇费|每[个隔]?小时|时刻|每周|每月|每隔|分钟|不(?:需|必|用|要|再)?更新|快照|固定日期|仅这次|仅一次|手动/u.test(q)
+}
+export function allowEcbReference(text){
+ if(/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text))return true
+ if(!dailyReferenceRequest(text)||
+    /银行|中行|央行|海关|财政|人行|外管|外汇局|美联储|中国|国内|我国|大陆|CFETS|美国|按.{0,12}国家|各国|指定|财联社|路透|财经|来源于|以.{1,12}为准|来自|网站|官网|抓取|[A-Za-z]{4,}/iu.test(text))return false
+ return /更新|日常|持续|滚动|每天(?:看|查|翻)|跟踪/u.test(text)
+}
+
 // Do not infer an amount for "100日元、英镑和欧元" or reverse a CNY budget.
 // The general planner can handle free-form amounts or explicit cross pairs.
 export function namedEcbAmounts(text){

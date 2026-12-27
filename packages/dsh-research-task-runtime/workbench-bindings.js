@@ -11,7 +11,7 @@ import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
-import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
+import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
 import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
@@ -98,10 +98,10 @@ function ecbViews(text){
  // requested period. A drag must never silently rebase those percentages.
  if(requestsWindow(text)&&/相对(?:于)?(?:期初|起点|首日|首个公布日)|较期初/u.test(text))
   text=text.replace(/(?:^|[，,。；;])\s*(?:原始|初始)?基准日(?:不要|不能|不得|不应|不)(?:跟)?随(?:着)?(?:区间|时间段|拖[动选拽]|选区)(?:的)?(?:改变|变化|变动|移动|重设)\s*(?=$|[，,。；;])/gu,'，')
- if(!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text) ||
+ if(!allowEcbReference(text)||
     /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周|上星期|现钞|手续费|现汇|银行卖出|点差|交叉盘|历史快照|基期|定基指数|基准日|(?:19|20)\d{2}\s*年/iu.test(text))return []
  const amounts=namedEcbAmounts(text)
- if(!amounts)return []
+ if(!amounts||amounts.length<2&&!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text))return []
  const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(有(?:公布值|报价|参考价|数据)的(?:日子|日期|工作日|天)|公布日|(?:有效)?报价日|发布日|自然日|交易日|工作日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
  if(!span||/(?:近|过去|最近|last |past )\s*(?:\d+|[一二两三四五六七八九十])/iu.test(text.slice(span.index+span[0].length)))return []
  const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
@@ -112,7 +112,7 @@ function ecbViews(text){
  const period=published?{observations:n}:{window:key}
  const legacy=amounts.length===2&&amounts[0].currency==='EUR'&&amounts[1].currency==='USD'&&amounts.every(a=>a.amount===1)
  const note='欧洲央行 '+amounts.map(a=>a.amount+' '+ecbLabels[a.currency]).join('、')+'折合人民币，'+span[0]+'，按日公布 · '
- const config={...period,...(legacy?{}:{amounts})}
+ const config={...period,...(legacy&&!dailyReferenceRequest(text)?{}:{amounts})}
  const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
  if(published&&risk&&n<3)return []
  const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
@@ -1288,6 +1288,8 @@ function bindingRows(lines){
 function comparisonOnly(text,menu){
  const view=menu.find(v=>v.id==='ecb-cny-comparison')
  if(!view||!menu.some(v=>v.id==='ecb-cny-conversion')||separateReadings(text))return
+ if(view.publicData.amounts?.length>1&&dailyReferenceRequest(text)&&!explicitCards.test(text)&&
+    !/另[加开列放做]|并排|独立|分开|单独|双屏|[分页]签|成本|价差|汇差|手续费|风险|波动|转换器|换算器|金额输入/u.test(text))return view
  // A dated audit is part of this chart. Keep a separate latest-value
  // card when the user asks for it or a distinct reading or export.
  if(view.publicData.amounts?.length>1&&
@@ -1884,6 +1886,19 @@ export function initialObservationContext(request,tools,raw,views){
 // The host owns one grouped comparison and the period boundaries. An
 // explicit coverage target must fit the resolved set. Keep a path back
 // to the full catalog for any additional metric or presentation.
+export function initialReferenceContext(request,tools,raw,views){
+ if(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
+    !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
+    explicitCards.test(raw)||separateReadings(raw)||extraDelivery.test(raw)||
+    /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))return
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ return {...request,tools:choice,system:[request.system,views[0].description,
+  '匹配时直接调用 research_workbench_create，提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。按欧洲央行公布日更新，折算人民币、以首个公布日为基准的涨跌排名与逐日明细共用日期，已内置切换和原表核验，无需额外脚本或静态表。',
+  '明确标注来源为欧洲央行参考汇率。没有当日公布值时只标实际最近公布日，不得称作实时成交价或银行报价。提交前不要猜数。口径或任务不符时调用 research_workbench_source_catalog 继续完整规划。'
+ ].join('\n')}
+}
+
 export function initialDownloadContext(request,tools,raw,views){
  if(views.length===1&&views[0].id==='npm-daily'&&typeof raw==='string'&&raw.length<=360&&
     !views[0].separate&&!separateReadings(raw)&&!explicitCards.test(raw)){
