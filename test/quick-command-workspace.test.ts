@@ -2920,6 +2920,32 @@ it('changes just the named label when a classifier is followed by an explicit na
   expect(rows.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(rows.model).not.toHaveBeenCalled()
 })
+it('keeps the spoken courtesy ending outside the new title only in a corroborated, addressed rename',async()=>{
+  const q='麻烦你把表格里计划量这一列改名叫每周计划量，好吗？'
+  const same=q.replace(/[，？]/gu,'')
+  const f=shipmentTable(), before=f.cells('A2:D3')
+  expect(workAdmission(q,'spreadsheet')).toBe(true)
+  for(const peer of [
+    same.replace('好吗',''),same.replace('好吗','可以吗'),same.replace('麻烦你','请帮我'),same.replace('每周','每日'),
+    same.replace('计划量','交付量'),same.replace('这一列','这一行'),same.replace('改名叫','改成'),
+  ])await expect(f.say(q,peer),peer).rejects.toThrow()
+  for(const text of [same.replace('麻烦你','你觉得'),same.replace('麻烦你','如果'),
+    same.replace('麻烦你','他说麻烦你'),same.replace('改名叫','改成'),same.replace('好吗','好不好'),
+    same.replace('好吗','合适吗'),q.replace('好吗','先等等好吗'),q.replace('好吗','你觉得好吗'),same.replace('好吗','然后关掉好吗'),same+'算了先别动',
+    q.replace('每周计划量','返工量'),same.replace('每周计划量','每周计划量吧')]){
+    await expect(f.say(text),text).rejects.toThrow()
+  }
+  await expect(f.say(same,same)).rejects.toThrow()
+  await expect(f.say(q,same,true)).rejects.toThrow()
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('计划量')
+  await f.say(q,same)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+  expect(f.cells('A2:D3')).toEqual(before)
+  const other=shipmentTable()
+  await other.say('请帮我把交付量那列重命名为实际交付量，可以吗？','请帮我把交付量那列重命名为实际交付量可以吗')
+  expect(other.cells('D1')[0]?.[0]?.value).toBe('实际交付量')
+  expect(other.model).not.toHaveBeenCalled()
+})
 it('requires both literal titles and an explicit 把 to pair a split request for help',async()=>{
   const lead='麻烦帮忙',suffix='表格里计划量这一列改名叫每周计划量吧'
   const clean=lead+'把'+suffix,split=lead+'吧，'+suffix+'。'

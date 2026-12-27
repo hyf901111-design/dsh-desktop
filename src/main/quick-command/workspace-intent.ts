@@ -166,6 +166,17 @@ export function inquiryOnly(request:WorkRequest) {
       !isDeepStrictEqual(a.plan,b.plan) ||
       !!request.readOnly || !!request.opening || !!request.following
   }
+  // An addressed naming request may close with a separate 好吗.
+  // Do not strip it from arbitrary questions or from a new literal title.
+  // One reading must have a pause and both must contain the same suffix.
+  if (request.binding?.mode==='spreadsheet' && /(?:改名叫|改名为|重命名为|更名为).{2,32}(?:好吗|可以吗)[？?。!！]?$/u.test(request.text)) {
+    const a=tableRequest(request.text)
+    if(a?.kind==='label'&&a.qualifier&&a.wording&&/(?:好吗|可以吗)$/u.test(a.wording)){
+      return !!request.readOnly||!!request.opening||!!request.following||!request.local||
+        ![request.text,request.local].some(t=>/[，,]\s*(?:好吗|可以吗)[？?。!！]?$/u.test(t))||
+        !isDeepStrictEqual(a,tableRequest(request.local))
+    }
+  }
   // A separate spoken aside can introduce a complete header rename.
   // Require a pause before 把/将 in at least one reading. Strip it only
   // for the question check, never for the live name/boundary resolver.
