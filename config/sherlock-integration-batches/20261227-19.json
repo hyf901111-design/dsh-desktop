@@ -9,20 +9,128 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "简化小镇公告栏和往期公告的版式",
+        "featureName": "小镇街边电子屏与挥手烟花短片、探索工卡播放键、欢迎导览、会话标题、角色遮挡和剧院灯光",
         "branch": "codex/feat/theater-twin-20261227",
-        "baseCommit": "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4",
-        "tipCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
+        "baseCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
+        "tipCommit": "ec79d818be9bae173d006a724a87e35690c238e3",
         "commits": [
           {
-            "commit": "92e980be0261ffab127f3e88fbf455de1558a851",
+            "commit": "698dec7073fae68804cc64e0bd3a5a732845531f",
             "parents": [
-              "299d6ee7c3c1f4a394fb4ced26c2d9266b7f6fa4"
+              "92e980be0261ffab127f3e88fbf455de1558a851"
             ],
-            "subject": "简化小镇公告栏，移除几何装饰并统一正文与往期公告的排版"
+            "subject": "将易方达小镇默认排在聊天之后并记住用户手动调整的侧栏位置"
+          },
+          {
+            "commit": "523cc229231c3cd995f22e6ca8ef1a1343d40ba0",
+            "parents": [
+              "698dec7073fae68804cc64e0bd3a5a732845531f"
+            ],
+            "subject": "修复小镇切换场景和重启时侧栏标题回退为新会话，保留各场景记录隔离"
+          },
+          {
+            "commit": "189cabe210ecc4d8f56643aabbd08a1cd713db22",
+            "parents": [
+              "523cc229231c3cd995f22e6ca8ef1a1343d40ba0"
+            ],
+            "subject": "为小镇电子屏增加私有图文视频轮播、顺序设置和按组织回看"
+          },
+          {
+            "commit": "a3a340b6a3f7b7288a99045b95809e7ddb52be45",
+            "parents": [
+              "189cabe210ecc4d8f56643aabbd08a1cd713db22"
+            ],
+            "subject": "方达剧院增加独立开关灯与渐暗观影效果，统一蓝色选中态"
+          },
+          {
+            "commit": "2a3d61ea01311dbb56389fe46ac10156f9b8c358",
+            "parents": [
+              "a3a340b6a3f7b7288a99045b95809e7ddb52be45"
+            ],
+            "subject": "校正小镇行走路线与树木和路灯的逐像素遮挡，分离交叉路口"
+          },
+          {
+            "commit": "18c71569e83d169356a8c8b00def367f3d000d10",
+            "parents": [
+              "2a3d61ea01311dbb56389fe46ac10156f9b8c358"
+            ],
+            "subject": "新增升级后首次启动的小镇欢迎弹窗和深浅主题地图至富凯办公区循环导览"
+          },
+          {
+            "commit": "1cf5108a8932b0633068d5904f7c7304f59e45db",
+            "parents": [
+              "18c71569e83d169356a8c8b00def367f3d000d10"
+            ],
+            "subject": "小镇接入横向夜光电子屏、私有图像视频轮播和即梦新年吉祥物循环短片"
+          },
+          {
+            "commit": "6a2428225278eebc937001b1cae683f03e0eee09",
+            "parents": [
+              "1cf5108a8932b0633068d5904f7c7304f59e45db"
+            ],
+            "subject": "将探索页分身工卡的播放键对齐右下镭射圆标，去掉底圈和描边"
+          },
+          {
+            "commit": "ec79d818be9bae173d006a724a87e35690c238e3",
+            "parents": [
+              "6a2428225278eebc937001b1cae683f03e0eee09"
+            ],
+            "subject": "小镇新年电子屏改为蓝色手掌挥手问好，烟花在标题上方依次绽放"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "electron.vite.config.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/town-mascot.webm"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/town-mascot.webp"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/assets/venues/community.json"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/venues/park-heights.png"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/community-walkers.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/community.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/live-theater.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-shell.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater.ts"
+          },
           {
             "status": "M",
             "path": "packages/digital-efund/src/town-board.css"
@@ -33,7 +141,267 @@
           },
           {
             "status": "M",
-            "path": "test/digital-office-community-browser.test.ts"
+            "path": "packages/digital-efund/src/town-camera.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-display.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/bundle.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-background.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/community-scene.mjs"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/notice-media.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/tools/notice-media.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/render-community.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-updates-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-digital-office-admin.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0046_town_notice_media.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/api.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/cloudflare.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/notice-files.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/server.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/town-notices.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/NoticeCarousel.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/TownNotices.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/api.js"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/office.css"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/wrangler.jsonc"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/digital-office.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/wrangler.jsonc"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/navigation-shortcut-preferences.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-twin/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-app-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/town-dark.webm"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/town-dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/town-light.webm"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/town-light.webp"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-multiapp-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-unpublish.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-billboard-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-camera.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-community.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-history.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-twin-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-entry-spacing.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-app-pagination-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/navigation-shortcuts.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-app-order-browser.test.ts"
           }
         ],
         "checks": [
@@ -44,9 +412,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "客户端与小镇独立类型检查通过",
-            "verifiedCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
-            "completedAt": "2026-12-27T13:38:59.637Z",
+            "summary": "客户端和小镇类型检查通过",
+            "verifiedCommit": "ec79d818be9bae173d006a724a87e35690c238e3",
+            "completedAt": "2026-12-27T15:26:42.808Z",
             "timeoutMs": 240000
           },
           {
@@ -57,78 +425,42 @@
               "--dir",
               "test",
               "--no-file-parallelism",
+              "test/navigation-shortcuts.test.ts",
+              "test/app-factory-unpublish.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/digital-office.test.ts",
               "test/digital-office-camera.test.js",
               "test/digital-office-foyer.test.js",
               "test/digital-office-lectern.test.js",
               "test/digital-office-theater.test.ts",
               "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-dining.test.js",
-              "test/digital-office-talks.test.ts"
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-venue-history.test.ts"
             ],
             "outcome": "passed",
-            "summary": "小镇 56 项定向检查通过，含公告栏运镜、街区与场景交互",
-            "verifiedCommit": "92e980be0261ffab127f3e88fbf455de1558a851",
-            "completedAt": "2026-12-27T13:38:59.637Z",
-            "timeoutMs": 100000
+            "summary": "小镇、侧栏、欢迎导览和剧院等 127 项聚焦检查通过",
+            "verifiedCommit": "ec79d818be9bae173d006a724a87e35690c238e3",
+            "completedAt": "2026-12-27T15:26:42.808Z",
+            "timeoutMs": 140000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器核验八组日夜窗口尺寸的正文、长文、无内容和历史列表，确认文字居中排布区域左右等宽、无横向滚动且能关闭回到街区。"
+          "summary": "实测探索页工卡右下角无描边的播放键、停止和翻转。浏览器核对了小镇吉祥物蓝色手掌挥手、烟花与循环播放、近景反向运镜、夜间反光、媒体失效后显示公告正文及历史回看。另核对管理端媒体排序与预览、深浅色欢迎导览播放、导航位置记忆、街道行人遮挡和剧院开关灯。"
         },
         "acceptanceCriteria": [
-          "街边公告栏与阅读界面不再显示红黄蓝图案、条纹和装饰插画。",
-          "正文与往期公告采用相同的留白，切换标题无重复，保留回看、返回和镜头过渡。"
+          "探索页工卡右下角镭射标直接显示播放或停止图标，无底圈描边，不干扰拖动与翻面。",
+          "小镇默认紧邻聊天，支持改动顺序，升级后有一次欢迎介绍，在关于页可重看。",
+          "切换场景与重启不丢失已有的小镇会话名，空白会话仍称新会话。",
+          "行人在树木与路灯后方正确遮挡，剧院可以开关灯，选中效果为蓝色。",
+          "吉祥物向观众挥手，中段蓝色背景放烟花，蓝白 Happy New Year 2027 短片在小镇电子屏循环，点开放大与缩回保持播放进度。",
+          "按组织权限读取后台设置的图片与视频，支持正文及往期公告。"
         ],
         "risks": [
-          "离线示例仅用于验证，未向用户发布公告。"
+          "新版升级弹窗的首次触发按 2.0.7 门槛模拟验证，本地测试保持原版本。",
+          "已验证线上管理台及消息服务权限，不向真实用户发布测试公告。"
         ],
-        "generatedAt": "2026-12-27T13:38:59.637Z"
-      },
-      "merged": {
-        "mergeCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
-        "verificationCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
-            "completedAt": "2026-12-27T13:39:42.375Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-foyer.test.js",
-              "test/digital-office-lectern.test.js",
-              "test/digital-office-theater.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-dining.test.js",
-              "test/digital-office-talks.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
-            "verifiedCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
-            "completedAt": "2026-12-27T13:39:42.375Z",
-            "timeoutMs": 100000
-          }
-        ],
-        "recordedAt": "2026-12-27T13:39:42.375Z"
+        "generatedAt": "2026-12-27T15:26:42.808Z"
       }
     }
   ],
