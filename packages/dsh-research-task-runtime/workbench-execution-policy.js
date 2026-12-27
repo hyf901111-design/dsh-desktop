@@ -367,6 +367,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     return decision
   })
   const disposeEvents = ctx.on('session/event', (session, event) => {
+    // A delta cannot change the owning request or confirm a tool result.
+    // Revalidating the whole turn for every byte of a large panel otherwise
+    // makes streaming quadratic. Keep ownership checks on real events.
+    if (event.type === 'assistant/chunk') return
     for (const state of activeScopes) {
       if (state.session !== session) continue
       if (event.type === 'turn/end') {
