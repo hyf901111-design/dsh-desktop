@@ -23,6 +23,7 @@ const actions = new Set([
   'resume',
   'status',
   'community',
+  'notices',
   'refresh',
   'enter-venue',
   'set-presence',
@@ -39,6 +40,35 @@ const actions = new Set([
 ])
 const loggedOut = () => new Notice('请在客户端登录 EWork 后重新打开易方达小镇。', 401)
 const failure = (status: number, error: string): OfficeReply => ({ status, body: { error } })
+
+// Reading the square's bulletin must not enter a room or open a chat. The
+// service derives membership from the account, not from the map or its seats.
+async function readTownNotices(account: Account, before: unknown, current: () => boolean): Promise<OfficeReply> {
+  if (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1))
+    return failure(400, '无效的公告页码。')
+  const path: MessagingCloudRoute = before === undefined ? '/digital-office/notices' : `/digital-office/notices?before=${before}`
+  const response = await account.messagingRequest(path, { method: 'GET', cache: 'no-store' }, AbortSignal.timeout(15_000))
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    if (response.status === 401 || !current()) throw loggedOut()
+    return failure(response.status, '暂时无法读取公告。')
+  }
+  const page = await response.json()
+  if (!current()) throw loggedOut()
+  const invalid = new Notice('暂时无法读取公告。', 502)
+  if (!Array.isArray(page?.items) || page.items.length > 8) throw invalid
+  let cursor = before ?? Number.MAX_SAFE_INTEGER
+  const items = page.items.map((row: Record<string, unknown>) => {
+    const { id, title, body, organization, publishedAt, updatedAt } = row ?? {}
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id >= cursor ||
+        typeof title !== 'string' || typeof body !== 'string' || typeof organization !== 'string' ||
+        !Number.isSafeInteger(publishedAt) || !Number.isSafeInteger(updatedAt)) throw invalid
+    cursor = id
+    return { id, title, body, organization, publishedAt, updatedAt }
+  })
+  if (page.before !== null && (!items.length || page.before !== cursor)) throw invalid
+  return { status: 200, body: { items, before: page.before } }
+}
 
 // Only the local collaboration engine selects a route. Credentials, private
 // profiles, account history and hosted-model streams stay in the main process.
@@ -172,6 +202,11 @@ export function createDigitalOffice(
           (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
         )
           close()
+        if (action === 'notices') {
+          const generation = account.generation
+          return await readTownNotices(account, (data as { before?: unknown }).before, () =>
+            !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
+        }
         if (action === 'sidebar') {
           const venue = (data as {venue?:unknown}).venue ?? session?.office?.venue ?? 'office'
           if (!isVenue(venue)) return failure(400,'场景无效。')

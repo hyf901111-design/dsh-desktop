@@ -822,12 +822,14 @@ export function mountDigitalOffice(
     const attempt = revision
     // A late map read is not a chat response or a sign-out. Do not let it
     // rebind an editor, tear down a projection, or clear other rooms' drafts.
-    if (action === 'community') {
+    if (action === 'community' || action === 'notices') {
       const available = () => active() && !entered && attempt === revision && scope === sessionId
+      const query = action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
       const result = available()
-        ? await request({ action, officeSession: scope, fromVenue }).catch(() => unavailable)
+        ? await request(query).catch(() => unavailable)
         : closed
-      if (available() && result.status === 200 && 'visitors' in result.body && Array.isArray(result.body.visitors))
+      if (action === 'community' && available() && result.status === 200 &&
+          'visitors' in result.body && Array.isArray(result.body.visitors))
         visitors = result.body.visitors
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
