@@ -627,6 +627,36 @@ it('clears a named keyword on the current list only, keeping separate filters an
   }finally{await page.close()}
 })
 
+it('does not let a type reset discard an unresolved status or vice versa',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('只看已完成的全局任务')
+    await run('搜索巡查')
+    const before=await get({})
+    const pending='任务状态悬疑暂停，类型那儿我得看全部类型'
+    for(const [a,b=a]of [
+      [pending,'任务状态悬。疑暂停。类型，那我的看全部类型'],
+      ['状态已暂停，类型给我看全部类型'],
+      ['任务状态悬疑开启，任务类型显示全部'],
+      ['类型组件任务，状态那边显示全部状态'],
+      ['类型是全局，状态这里看全部'],
+      ['状态不确定，类型我想看全部类型'],
+      ['把任务类型改成全部类型，状态调到已开启',pending],
+    ]){
+      await run(a!,b!).catch(()=>{})
+      const after=await get({})
+      expect(after.selected,a).toEqual(before.selected)
+      expect(after.facts,a).toEqual(before.facts)
+    }
+    await run('请把任务类型筛选栏改成全部类型，状态筛选框换到已暂停。')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
+    await run('把类型和状态都清空')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('never spreads a search reset to another named assignment when the spoken pause is missing',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{
