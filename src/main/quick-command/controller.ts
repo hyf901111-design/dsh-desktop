@@ -14,6 +14,7 @@ import { alignTableNames } from './table-agreement'
 import { creationBrief } from './spoken-deck-brief'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { tableRequest } from './table-request'
+import { needsRowReview } from './table-row-review'
 import { clearQuestion, independentWork, UnansweredRead, UnappliedField, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
@@ -641,7 +642,12 @@ export class CommandController {
           return await confirmChoiceFirst(transcribe,local,reading,stopped,scene !== undefined ? accepts : undefined)
         }
         const transcript = transcribe(reading)
-        const check = transcribe.amountConflict && !inspection && !initial?.following &&
+        // A “看表格，把…” prefix keeps the read-only timeout. For a
+        // complete row assignment on the same sheet, also gather the
+        // independent numeric reading. Late results stay read-only.
+        const reviewRow = inspection && !topicRead && !observed?.office &&
+          binding?.mode === 'spreadsheet' && needsRowReview(local)
+        const check = transcribe.amountConflict && (!inspection || reviewRow) && !initial?.following &&
           (binding?.mode === 'research' || binding?.mode === 'spreadsheet') &&
           observed && sameBinding(binding, observed.binding) && !this.game.active && this.execution.clientFocused?.()
           ? transcribe.amountConflict(reading).catch(() => false) : undefined

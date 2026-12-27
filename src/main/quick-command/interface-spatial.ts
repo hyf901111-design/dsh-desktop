@@ -192,9 +192,26 @@ export function validateProposed(view: CanvasInspection, updates: GeometryChange
 // size verb additionally requires an independent imperative in both.
 // Polyphonic verbs only at a confirmed imperative boundary. Both
 // transcripts must independently agree on every label, axis and number.
+// A closing request to do both changes together refers to the two
+// measured axes, never a second card. Keep this out of title parsing.
+function twoDimensions(raw:string) {
+  if(raw.length>100||splitMeasure.test(raw)||doubtful.test(raw)||unsafe.test(raw))return
+  const text=raw.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
+  const tail=/(?:这[俩两]|这?两[项个])一起(?:调|调整|改|设置)(?:一下)?[啊吧呀]?$/u.exec(text)
+  if(!tail)return
+  const body=text.slice(0,tail.index)
+  const pair=linkedSize.exec(body)
+  if(!pair||pair[1]===pair[2])return
+  return body
+}
+
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
+  if(a.includes('一起')&&b.includes('一起')){
+    const pair=twoDimensions(a)
+    if(pair&&pair===twoDimensions(b))return pair
+  }
   // 掉到 alone can describe a measurement. Require the literal verb
   // on the other channel, an independent command for the other axis
   // and the exact same two values and address. Never repair data.
@@ -326,7 +343,7 @@ export function pairedCurrentSize(view: CanvasInspection, a: string, b: string):
   const part = (raw:string) => {
     if (raw.length > 120 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) || /[\r\n?？]/u.test(raw)) return
     const text = raw.normalize('NFKC').replace(/\s+/gu,'')
-    const m = /^((?:(?:那个|哎呀|[哎嗯哦诶好嘿喂唉]),?)?(?:麻烦(?:你|帮忙)?|请你?|给我|帮我|替我|快点?|立刻|马上|现在就|赶快|赶紧|直接){0,3}[把将])((?:我?(?:(?:现在|目前|当前)(?:正在|在)?|正(?:在)?)看着?的|(?:当前|目前|现在)(?:的)?|(?:我|当前|我现在|已)?选中的?)?(?:这(?:一|1)?(?:张|个|块))?)(卡片|卡块|组件)(的?)([宽高]度?(?:设置?|改|调整?)(?:为|成|到|至).+)$/u.exec(text)
+    const m = /^((?:(?:那个|哎呀|[哎嗯哦诶好嗨嘿喂唉]),?)?(?:麻烦(?:你|帮忙)?|请你?|给我|帮我|替我|快点?|立刻|马上|现在就|赶快|赶紧|直接){0,3}[把将])((?:我?(?:(?:现在|目前|当前)(?:正在|在)?|正(?:在)?)看着?的|(?:当前|目前|现在)(?:的)?|(?:我|当前|我现在|已)?选中的?)?(?:这(?:一|1)?(?:张|个|块))?)(卡片|卡块|组件)(的?)([宽高]度?(?:设置?|改|调整?)(?:为|成|到|至).+)$/u.exec(text)
     if (!m || !m[2] || (m[2] === '现在' || m[2] === '现在的') && !m[4]) return
     const role = m[2]!.replace('1','一') + m[3]
     const address = m[1]!.replace(',','') + role
@@ -433,7 +450,7 @@ export const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把
 
 // Share the address grammar with the pause guard. This recognizes
 // syntax only. Uniqueness and longer literal titles need a live board.
-export const propertyLead = /^(?:(?:hey|[嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu
+export const propertyLead = /^(?:(?:劳驾|有劳|烦请|麻烦一下)[，,。]?|(?:hey|[嗨嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu
 export function literalSizeTarget(address:string){
   const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那](?:一?[张块个])?)?(?:卡片|组件))的?$/u.exec(address)
   if (!subject) return

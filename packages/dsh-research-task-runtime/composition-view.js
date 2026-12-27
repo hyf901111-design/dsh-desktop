@@ -3097,6 +3097,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key){
    const target=key.startsWith('fix-date-')?'fix-date-'+current:key.startsWith('fx-pick-')?'fx-pick-'+person:key.startsWith('year-')?'year-'+current:key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
+   // Scatter captions start hidden until their new positions have been
+   // measured. A keyboard step must return to its visible control now.
+   if(next?.hidden&&next.classList.contains('point-label'))layouts.get(next.closest('.field'))?.()
    if(next)next.focus({preventScroll:true})
    else if(['prev','next','latest'].includes(key)&&controls.querySelector('.dates select'))controls.querySelector('.dates select').focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.querySelector('[aria-pressed=true]'):controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})

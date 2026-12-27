@@ -69,7 +69,15 @@ export function cancelledControl(text: string, partial = false) {
 // Keep the speaker and the optional time / recipient as one attribution.
 // Used on partials as well as final transcripts. Do not match a person's
 // name or a quotation embedded in a dictated message.
-export const reportedSpeaker = /^(?:领导|上司|老板|同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:在(?:群|群聊|消息|会上|会议|电话|微信|邮件)(?:里|中|上)?|私下)?想?(?:(?:跟|对)[我你他她]们?)?(?:希望[你他她]|说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
+// The time may precede the speaker. 在 can introduce the reporting
+// verb itself (还在说), a recipient (正在跟我讲) or a location (在群里).
+const reportTime = '(?:刚才|刚刚?|方才|之前|当时|那时候|那会儿?|今天|昨天|上午|下午|上次|曾经|原来)'
+const speaker = '(?:(?:我们?的?)?(?:领导|上司|老板|同事|朋友)|有人|别人|对方|[他她]们?)'
+export const reportedSpeaker = new RegExp(
+  '^(?:' + reportTime + speaker + '|' + speaker + reportTime + '?)' +
+  '(?:也|还|又|特意|一直)?正?(?:在(?:(?:群聊?|消息|会上|会议|电话|微信|邮件)(?:里|中|上)?)?|私下)?' +
+  '想?(?:(?:跟|对)[我你他她]们?)?(?:希望[你他她]|说|讲|问|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?', 'u',
+)
 // A no-action lead can end as a separate utterance. The next clause
 // must describe the speaker's own mention. Plain “说说” can itself be
 // a request for information. Never scan a search term for this prefix.

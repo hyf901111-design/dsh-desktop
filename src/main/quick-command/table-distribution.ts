@@ -66,6 +66,10 @@ const unsafeName = (name: string) => unsafe.test(name) ||
 // each record. Keep the full wording around the label and each locator:
 // contractions and a repeated “那行” can also be part of a literal name.
 const topicWithAxis = /^((?:[啊哎嗯]?(?:对了)?|请你?|麻烦你?|帮我)),?(\p{Script=Han}{2,18}?)([这那](?:1|一)?[行列栏块])?([啊呀呢]?),?((?:请你?|麻烦你?|帮我|给我|赶紧|马上|快点?|先){0,2}[把将])(?=\p{Script=Han})/u
+// 外销量这一列里的甲地 introduces the field, then the first
+// record. Keep 里的/中的 as part of the frame: a longer row or header
+// spanning this boundary must still veto the entire edit on the sheet.
+const locatedTopic = /^((?:请你?|麻烦你?|帮我|给我|替我)?[把将])(\p{Script=Han}{2,18}?)([这那](?:一|1)?[行列栏])(里面?的|中的)(?=\p{Script=Han})/u
 const directTopic = /^((?:请你?|麻烦你?|帮我)?(?:改一下|修改一下|调整一下|修改下|改下))((?:\p{Script=Han}{1,17}?(?:量|数|额|率|价|值|费|款|时长)|库存))(?=,?\p{Script=Han})/u
 function measureFrame(input: string) {
   if (input.length > 132 || !/(?:改[成为到]|设[为成]|调到).{1,48}(?:改[成为到]|设[为成]|调到)/u.test(input)) return
@@ -73,7 +77,7 @@ function measureFrame(input: string) {
   // A bare measure can also prefix a physical row/column. Keep the
   // spoken axis when the remaining utterance has full assignments.
   if (direct && /^[行列]/u.test(input.slice(direct[0].length)) && shortAxis(input)) return
-  const m = direct ?? topicWithAxis.exec(input)
+  const m = direct ?? locatedTopic.exec(input) ?? topicWithAxis.exec(input)
   if (!m || (!direct && !m[3] && !m[4]) || unsafeName(m[2]!) || unsafeTopic.test(m[2]!)) return
   const intro = m[1]!
   const axis = (m[3] ?? '').replace('1','一')
@@ -91,7 +95,7 @@ export function groupedValues(words: string, repeatedAxis=false) {
   // A trailing acknowledgement follows the final amount, outside the
   // address. Every clause must still contain a verb, a full amount and
   // a unique record. Never consume a question or the start of a unit.
-  const sentence = trimmed.replace(/(?:就好|就行|即可)$/u,'')
+  const sentence = trimmed.replace(/(?:就好|就行|即可|,?就现在)$/u,'')
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
   // A table introducer remains part of the address until the sheet has

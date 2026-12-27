@@ -4773,6 +4773,42 @@ it('supports a named 栏 and an interjection only before a complete batch assign
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('keeps the spoken locative before the first of several row assignments, rotated %s',async rotated=>{
+  const rows=[['地区','库存','损耗'],['东湖',80,3],['西湖',93,6],['南湖',78,5]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'行':'列',other=rotated?'列':'行'
+  for(const link of ['里的','中的','里面的']){
+    const a=randomInt(162,219),b=randomInt(250,292)
+    const first='把库存那一'+axis+link
+    const phrase=first+'东湖改为'+a+'，西湖改成'+b
+    expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+    await f.say(phrase+'，就现在。',phrase.replace('，',''))
+    expect(await f.say('东湖的库存是多少')).toContain(String(a))
+    expect(await f.say('西湖的库存是多少')).toContain(String(b))
+    expect(await f.say('南湖的库存是多少')).toContain('78')
+    expect(await f.say('东湖的损耗是多少')).toContain('3')
+    const next=phrase.replace(String(a),'48').replace(String(b),'59')
+    const saved=f.snapshot()
+    for(const second of [next.replace('西湖','南湖'),next.replace(axis,other),next.replace('59','95'),
+        next.replace(link,'里'),next.replace('库存','损耗'),next+'，算了',next+'，就现在吗',next+'，就现在先不做',next+'吗']){
+      await f.say(next,second).catch(()=>{})
+      expect(f.snapshot(),second).toEqual(saved)
+    }
+    for(const bad of [next.replace(axis,other),next.replace('西湖','东湖'),'同事提到'+next,
+        next+'还是别改',next.replace('48','4 8'),next.replace('东湖','北海'),next+'，南湖改成']){
+      await f.say(bad).catch(()=>{})
+      expect(f.snapshot(),bad).toEqual(saved)
+    }
+    for(const title of [link+'东湖','库存那一'+axis+link,'库存那一'+axis,axis+link+'东湖','东湖']){
+      const conflict=spokenMatrix([...rows,[title,75,7]],rotated)
+      const before=conflict.snapshot()
+      await expect(conflict.say(next)).rejects.toThrow()
+      expect(conflict.snapshot()).toEqual(before)
+    }
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
   const column=rotated?'行':'列'
   const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]
@@ -7878,6 +7914,39 @@ it.each([false,true])('keeps a pointed record and an observation tied to unambig
   await expect(multi.say('把银湖的访问量改成90，再把石门的访问量改成32')).rejects.toThrow()
   expect(multi.snapshot()).toEqual(original)
   expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('requires an audio review and a named intersection after the table preface, rotated %s',async rotated=>{
+ const base=[['站点','调拨量','发货量'],['兰溪',23,6],['长桥',48,31]]
+ const axis=rotated?'列':'行'
+ const device='看表格把长桥那'+axis+'的调拨量改成207'
+ const hosted=device.replace('表格','表格，').replace('207','二百零七')+'。'
+ const run=(f:ReturnType<typeof spokenMatrix>,local=device,text=hosted,extra:Partial<WorkRequest>={})=>
+   f.runner.run({text,local,reviewedRow:true,binding:f.runner.current(),...extra},f.abort.signal,vi.fn())
+ const f=spokenMatrix(base,rotated),before=f.snapshot()
+ for(const extra of [{reviewedRow:undefined},{readOnly:true},{local:undefined}]){
+   await expect(run(f,device,hosted,extra)).rejects.toThrow()
+ }
+ for(const other of [device.replace('长桥','兰溪'),device.replace('调拨量','发货量'),device.replace('207','270'),
+      device.replace('改成','改为'),device.replace('那','这'),device.replace(axis,rotated?'行':'列'),'帮我'+device,
+      '同事说'+device,device+'等一下',device+'吗',device+'再改另一个',device.replace('格','')]){
+   await expect(run(f,other),other).rejects.toThrow()
+ }
+ for(const no of ['检查表格','看看表格','先看表格','我在看表格','只看表格','看表','读一下表格','转述他说看表格']){
+   await run(f,device.replace('看表格',no),hosted.replace('看表格',no)).catch(()=>{})
+ }
+ await run(f,device,device).catch(()=>{})
+ expect(f.snapshot()).toEqual(before)
+ await run(f)
+ expect(await f.say('长桥的调拨量是多少')).toContain('207')
+ expect(await f.say('兰溪的调拨量是多少')).toContain('23')
+ expect(await f.say('长桥的发货量是多少')).toContain('31')
+ expect(f.model).not.toHaveBeenCalled()
+ for(const name of ['把长桥','长桥那'+axis,'长桥那'+axis+'的','长桥','看表格把长桥','常桥']){
+   const other=spokenMatrix([...base,[name,37,41]],rotated),saved=other.snapshot()
+   await expect(run(other),name).rejects.toThrow()
+   expect(other.snapshot()).toEqual(saved)
+ }
 })
 
 it('requires an independently corroborated row marker and rejects longer live labels before a scalar edit',async()=>{

@@ -270,8 +270,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
           const pairs=Array.from(grid.querySelectorAll('.quote-pair')).filter(p=>p.clientWidth)
           const range=grid.nextElementSibling.querySelector('.day-values')
+          const bars=Array.from(grid.querySelectorAll('.move-item .move-track')).filter(t=>t.clientWidth)
+          const contained=bars.length && bars.every(t=>{
+            const row=t.closest('.move-item').getBoundingClientRect()
+            return [t,...t.querySelectorAll('i')].every(el=>{
+              const {top,bottom,height}=el.getBoundingClientRect()
+              return height>0&&top>=row.top-1&&bottom<=row.bottom+1
+            })
+          })
           return grid.clientWidth>=innerWidth-32&&grid.scrollWidth<=grid.clientWidth+1&&
-            pairs.every(p=>p.scrollWidth<=p.clientWidth+1&&p.scrollHeight<=p.clientHeight+1&&
+            contained&&pairs.every(p=>p.scrollWidth<=p.clientWidth+1&&p.scrollHeight<=p.clientHeight+1&&
              p.getBoundingClientRect().bottom<=p.parentElement.getBoundingClientRect().bottom+1)&&
             (!range?.clientWidth||range.clientHeight<24)
         })).toBe(true)
@@ -1535,9 +1543,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
               box(graph).bottom<=box(card).top&&edge(card,'borderTopWidth')>0&&edge(card,'paddingTop')>=6):
               paired&&box(paired).top>=box(field).bottom&&edge(paired,'borderTopWidth')>0&&paired.contains(get('.stepper'))&&paired.contains(get('.point-details'))
             const items=[...node.shadowRoot.querySelectorAll('.scatter-caption,.observations,.point-selection,.point-details,.stepper,.facts,.analysis')]
-            return {layout:!!layout,axes:box(axes).bottom<=box(field).top,overflow:items.some(e=>e.scrollWidth>e.clientWidth+1)}
+            const aligned=!card||box(graph).right>box(card).left||
+              Math.abs(box(axes).bottom-box(card.querySelector('.stepper')).bottom)<1
+            return {layout:!!layout,aligned,axes:box(axes).bottom<=box(field).top,overflow:items.some(e=>e.scrollWidth>e.clientWidth+1)}
           })
-          expect(r).toEqual({layout:true,axes:true,overflow:false})
+          expect(r).toEqual({layout:true,aligned:true,axes:true,overflow:false})
         }
         await control.selectOption('0')
         await expect.poll(()=>control.inputValue()).toBe('0')
@@ -1547,7 +1557,34 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator(selected).textContent()).toBe(String(data.rows[1][0]))
         expect(await button('scatter-1').getAttribute('aria-pressed')).toBe('true')
         if(event){
-          expect(await host.locator('a[slot]').first().getAttribute('href')).toBe(data.rowLinks[1])
+          const source=host.locator('a[slot]').first()
+          expect(await source.getAttribute('href')).toBe(data.rowLinks[1])
+          // Only compare observed events. The same two values can identify
+          // different times, places and source URLs.
+          const byPosition=new Map()
+          data.rows.forEach((row,i)=>{
+            const xy=JSON.stringify([row[1],row[2]])
+            if(!byPosition.has(xy))byPosition.set(xy,[])
+            byPosition.get(xy).push(i)
+          })
+          for(const ids of byPosition.values()){
+            if(ids.length<2)continue
+            const group=button('coincident-'+ids[0])
+            await control.selectOption(String(ids[0]))
+            await expect.poll(()=>group.isVisible()).toBe(true)
+            expect(await group.textContent()).toContain(String(ids.length))
+            for(const i of ids.slice(1)){
+              await group.click()
+              expect(await control.inputValue()).toBe(String(i))
+              expect(await source.getAttribute('href')).toBe(data.rowLinks[i])
+              expect(await button('scatter-'+i).getAttribute('aria-pressed')).toBe('true')
+            }
+            await group.press('Enter')
+            expect(await source.getAttribute('href')).toBe(data.rowLinks[ids[0]])
+            await expect.poll(()=>group.evaluate(b=>b.matches(':focus'))).toBe(true)
+            await page.keyboard.press('Enter')
+            expect(await source.getAttribute('href')).toBe(data.rowLinks[ids[1]])
+          }
         }else{
           expect(await host.locator('.point-details b').count()).toBe(2)
           const axis=button('scatter-measure')
@@ -1562,7 +1599,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
-  it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside live GitHub observations and switches between near-coincident records',async()=>{
+  it.runIf(process.env.EWORK_VERIFY_SPARSE_PLOTS)('keeps sparse scatter labels beside real observations and switches between near-coincident records',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_SPARSE_PLOTS)){
       const {plan,prompt,cards}=JSON.parse(readFileSync(file,'utf8'))
@@ -1597,7 +1634,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           await chip.click()
           expect(await chip.getAttribute('aria-pressed')).toBe('true')
           const readouts=await host.locator('.point-details b').allTextContents()
-          expect(readouts.map(s=>s.replaceAll(',',''))).toContain(String(row[1]))
+          if(data.columns[1]==='证券代码'){
+            expect(data.columns[2]).toBe('最新价（元）')
+            expect(data.columns[8]).toBe('相对昨收涨跌幅（%）')
+            expect(readouts).toEqual([row[2]+' 元',row[8]+'%'])
+          }else expect(readouts.map(s=>s.replaceAll(',',''))).toContain(String(row[1]))
         }
         await host.locator('[data-key="original"]').click()
         expect(await f.locator('.market-table-wrap tbody tr').count()).toBe(data.rows.length)
@@ -6105,6 +6146,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       const hits=await check(0,years.length-1)
       const saved=await state()
+      // Even at minimum card width the plot has its own horizontal
+      // scale. Neither endpoint should read as part of the next heading.
+      for(const w of [222,270,315,416,510,width]){
+        await page.setViewportSize({width:w,height:620})
+        const sizes=await host.evaluate(async node=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const d=node.shadowRoot,rect=q=>d.querySelector(q).getBoundingClientRect()
+          const plot=rect('.ex-axis'),a=rect('.ex-ends>:first-child'),b=rect('.ex-ends>:last-child')
+          const when=rect('.ex-label>:nth-child(3)'),v=rect('.ex-value'),stamp=rect('.ex-year')
+          return {plot:plot.width,offset:[Math.abs(a.left-plot.left),Math.abs(b.right-plot.right)],
+            height:Math.max(a.height,b.height),gap:when.width?when.left-b.right:null,
+            crowded:!!stamp.width&&Math.min(v.bottom,stamp.bottom)>Math.max(v.top,stamp.top)&&v.left-stamp.right<5,
+            overflow:document.documentElement.scrollWidth-innerWidth}
+        })
+        expect(sizes.plot,w).toBeGreaterThan(72)
+        expect(Math.max(...sizes.offset),w).toBeLessThan(1)
+        expect(sizes.height,w).toBeLessThan(23)
+        if(sizes.gap!==null)expect(sizes.gap,w).toBeGreaterThanOrEqual(10)
+        expect(sizes.crowded,w).toBe(false)
+        expect(sizes.overflow,w).toBeLessThanOrEqual(1)
+      }
+      expect(await state()).toEqual(saved)
       const axis=control('ext-row-1').locator('.ex-axis')
       const box=await axis.boundingBox()
       await page.mouse.move(box.x+box.width*8/(years.length-1),box.y+box.height*.5)
@@ -6131,6 +6194,33 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await host.evaluate((e,detail)=>e.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),current)
       expect(await state()).toEqual(current)
       await check(1,18,true)
+      // Both handles cover more than one tick on a short timeline.
+      // A press off-centre must neither jump a date nor grab its neighbour.
+      for(const w of [222,354]){
+        await page.setViewportSize({width:w,height:660})
+        const start=control('date-from'),end=control('date-to')
+        const track=host.locator('.period-scrub')
+        const drag=async(a,b,x=0)=>{
+          const box=await track.boundingBox()
+          const point=j=>box.x+box.width*j/(years.length-1)+x
+          const y=box.y+box.height/2
+          await page.mouse.move(point(a),y)
+          await page.mouse.down()
+          if(b!==a)await page.mouse.move(point(b),y,{steps:4})
+          await page.mouse.up()
+        }
+        await control('date-clear').click()
+        await start.selectOption('11')
+        await end.selectOption('12')
+        await drag(11,5)
+        expect(await start.inputValue()).toBe('5')
+        expect(await end.inputValue()).toBe('12')
+        await drag(5,5,4)
+        expect(await start.inputValue()).toBe('5')
+        await drag(12,19,-4)
+        expect(await end.inputValue()).toBe('19')
+        expect((await track.boundingBox()).width).toBeGreaterThan(110)
+      }
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
     })
   },90000)
