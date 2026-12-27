@@ -82,6 +82,9 @@ function selectorFirst(text: string, preview = false) {
   const label = /^(?:点击|点开|点|选择|选中|选|挑选?|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
     ?? /^(?:把|将)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:[这那](?:一?项|一个|个选项))?(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
     ?? (head[3] ? /^(?:叫|名叫)([\p{Script=Han}a-z]{2,4})的[这那]个(?:点选中?|选中|点开|点一下)$/u.exec(rest)?.[1] : undefined)
+    // A deictic noun after a category may end in “这一类”. Require
+    // the complete action and a closed category name, never a readback.
+    ?? (category && head[3] ? /^(?:我(?:想要?|要)(?:看看?|看一?下)|切换?到|选[择中]?|点[击开]?)([\p{Script=Han}a-z]{2,4}?)[这那]一?(?:类|分类|类别)$/u.exec(rest)?.[1] : undefined)
   if (!label) return
   const field = head[1] && ownerFields.get(head[1])
   const matches = [...choiceLabels].filter(([name, title]) =>
@@ -439,6 +442,13 @@ function choiceLead(literal: string, heard: string) {
 export function pairedControl(local: string, cloud: string) {
   if (local === cloud || local.length > 160 || cloud.length > 160) return
   if (politeChoice(local) || politeChoice(cloud)) return
+  // Hosted punctuation after an imperative particle may differ. Keep
+  // this confined to a named selector, with every word present twice.
+  if (/[吧呗][?？]$/u.test(cloud) && !/[\r\n?？]/u.test(local)) {
+    const words=local.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'').toLowerCase()
+    if (words===cloud.normalize('NFKC').replace(/ /gu,'').slice(0,-1).toLowerCase() &&
+        /(?:点开|选中|点一下)[吧呗]$/u.test(words) && selectorFirst(words)) return local
+  }
   const lead = choiceLead(local,cloud) ?? choiceLead(cloud,local)
   if (lead) return lead
   const column = columnRole(local,cloud) ?? columnRole(cloud,local)

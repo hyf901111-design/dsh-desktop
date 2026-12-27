@@ -146,9 +146,16 @@ export function fixedNavigation(text: string): FixedNavigation | undefined {
 // may use them and the other must independently parse as the complete
 // request, with the same prefix, page name and no additional steps.
 const pageSound = new RegExp('^((?:(?:麻烦你?|请你?|帮我|替我|给我|带我)[，,]?){0,3})(取|静)(一下' + publicPageName + '(?:[这那]一?页|页面)?)$', 'u')
+const objectSound = new RegExp('^((?:你|您)?(?:马上|赶紧|快点?|立刻)?去)吧(' + publicPageName +
+  '(?:这个页面|页面)?(?:给我|帮我)?(?:打开|点开|调出来)(?:吧|呗|啊)?)$', 'u')
 export function pageVerbReview(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
-  const match = pageSound.exec(text.replace(/ /gu, '').replace(/[。.!！]$/u, ''))
+  const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '')
+  // 吧 in this position is not an object marker on its own. The other
+  // complete reading must supply 把 and parse as a single built-in page.
+  const marker = objectSound.exec(words)
+  if (marker) return marker[1]! + '把' + marker[2]!
+  const match = pageSound.exec(words)
   if (match) return match[1]! + (match[2] === '取' ? '去' : '进') + match[3]!
 }
 

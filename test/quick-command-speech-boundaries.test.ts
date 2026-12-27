@@ -57,3 +57,40 @@ it('requires literal old and new names and an explicit column rename in an indep
     heard.replace('到货','到获'),heard.replace('的名字',''),heard.replace('改成','改为'),'别'+heard])
     expect(headerWitness(other,parsed),other).toBeUndefined()
 })
+
+it('requires the whole object marker, public page and matching imperative on independent readings',()=>{
+  for(const [page,target] of [['插件中心','plugin'],['知识库','knowledge'],['研究看板','research']] as const){
+    const literal='你赶紧去把'+page+'给我打开吧'
+    const other=literal.replace('去把','去吧')
+    expect(pageReview(other)).toBe(true)
+    expect(samePageRequest(literal,other+'。')?.route.target).toBe(target)
+    expect(samePageRequest(other,literal)?.exact).toBe(literal)
+    for(const text of [other,other+'？',literal+'吗','他说'+literal,'暂时不要'+literal,literal+'然后打开笔记',
+        literal.replace(page,'首页'),literal.replace('赶紧',''),literal.replace('打开','重命名')])
+      expect(samePageRequest(text,other),text).toBeUndefined()
+  }
+})
+
+it('binds a spoken category to its own list and requires duplicate words for disputed punctuation',async()=>{
+  const {pairedControl,controlIntent}=await import('../src/main/quick-command/interface-activation')
+  const {publicTabPair}=await import('../src/main/quick-command/choice-sequence')
+  for(const [label,value] of [['技能','skills'],['应用','apps']] as const){
+    const tab='帮我把分类里那个'+label+'点开吧'
+    const request='快，分类那里我要看'+label+'这一类'
+    const step='我这会儿就去插件中心，然后点'+label+'那类'
+    expect(controlIntent(request)).toEqual({names:['category.'+value],area:'center'})
+    expect(pairedControl(tab,tab+'？')).toBe(tab)
+    expect(publicTabPair(step)).toEqual({go:'plugin',change:{field:'category',value}})
+    for(const suffix of ['有多少个','行不行','，算了','但别点','还是别开了']){
+      expect(controlIntent(request+suffix)).toBeUndefined()
+      expect(publicTabPair(step+suffix)).toBeFalsy()
+      expect(pairedControl(tab,tab+suffix+'？')).toBeUndefined()
+    }
+    for(const other of [tab.replace(label,'插件'),tab.replace('分类','文件夹'),'别'+tab,'他说'+tab,tab+'？'])
+      expect(pairedControl(other,tab+'？')).toBeUndefined()
+    for(const denied of ['我等会儿就去','如果我现在就去','他说我现在就去','我刚才去过'])
+      expect(publicTabPair(step.replace('我这会儿就去',denied))).toBeFalsy()
+    expect(publicTabPair(step.replace('插件中心','定时任务'))).toBeFalsy()
+    expect(controlIntent(request.replace('分类','知识库分类'))).toBeUndefined()
+  }
+})

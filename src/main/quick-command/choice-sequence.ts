@@ -115,7 +115,10 @@ const switchTab = '(?:把|将)(标签页?|页签|选项卡|分类|类别)(?:换�
 const assignedPair = new RegExp(pairHead + switchTab, 'u')
 const unknownPair = new RegExp(pairStart + '.{2,36}?(?:' + selectRole + '|' + switchTab + ')', 'u')
 function pageOption(words:string) {
-  const m = explicitPair.exec(words.replace(/[呗吧呀哈]$/u,'')) ?? subpagePair.exec(words)
+  // Immediate first-person navigation must also name the next click.
+  // Leave standalone narrations, delayed intentions and questions alone.
+  const direct=words.replace(/^我(?:这会儿?|现在)就(?=去[^,，]{2,9}[，,]?(?:然后|再|接着)(?:点|选|切))/u,'')
+  const m = explicitPair.exec(direct.replace(/[呗吧呀哈]$/u,'')) ?? subpagePair.exec(words)
   if (m) return tabSelection(m[1]!,m[2]!,m[3])
   const named = roleFirst.exec(words) ?? assignedPair.exec(words)
   if (named) return tabSelection(named[1]!,named[3]!,named[2])
