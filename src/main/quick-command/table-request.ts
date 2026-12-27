@@ -298,18 +298,21 @@ export function addressedAccountingMetric(input: string) {
   return /[预结]算/u.test(input) && !!recipientDelta(spokenAmount(input) ?? input)
 }
 
-// “看…那行，…直接加…” needs a separate clause and two readings.
+// “看…那行，…加…” needs a separate clause and two readings.
 // Other forms need a possessive plus an instruction, not just arithmetic.
 // Keep both label seams so that a longer name can veto a change.
 function rowDelta(raw: string) {
-  if (raw.length > 84 || !raw.includes('直接') || !/[行列]/u.test(raw)) return
+  if (raw.length > 84 || (!raw.includes('直接') && !raw.startsWith('看')) || !/[行列]/u.test(raw)) return
   const normalized = raw.normalize('NFKC')
   if (/\d\s+\d|[\r\n]/u.test(normalized)) return
   const text = normalized.replace(/ /gu, '')
-  const hit = /^(?:[诶哎嗯啊哦],?)?(看(?:下|一下)?|请你?|给我|帮我|替我)?(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(,?)(的?)(\p{Script=Han}{2,16}?)直接(加|减|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)([吧呀啊呗]?)[。!]?$/u.exec(text)
+  const hit = /^(?:[诶哎嗯啊哦],?)?(看(?:下|一下)?|请你?|给我|帮我|替我)?(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(,?)(的?)(\p{Script=Han}{2,16}?)(直接)?(加|减|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(个?)([吧呀啊呗]?)[。!]?$/u.exec(text)
   if (!hit || interrupt.test(text)) return
-  const [, lead = '', record, locator, pause, link, measure, word, quantity, unit, end] = hit
+  const [, lead = '', record, locator, pause, link, measure, emphasis = '', word, quantity, unit, end] = hit
   const topic = lead.startsWith('看')
+  // Without 直接 only the exact topic + field + verb + amount is eligible.
+  // inquiryOnly still requires a pause and matching plans on both channels.
+  if (!emphasis && (lead !== '看' || unit || end)) return
   if (topic ? !!link : !link || (!lead && end !== '吧' && end !== '呗')) return
   const labels = record! + measure!, target = record + '的' + measure
   if (reject.test(labels) || layoutTarget(target) ||
@@ -320,7 +323,7 @@ function rowDelta(raw: string) {
   const op = word === '+' || word === '加' ? 'add' : 'subtract'
   const plan: TableRequest = {
     kind: 'numbers', locator: locator!, changes: [{ target, op, amount }],
-    locationCue: { lead, link: link!, ending: '直接', verb: (op === 'add' ? '加' : '减') + unit },
+    locationCue: { lead, link: link!, ending: emphasis, verb: (op === 'add' ? '加' : '减') + unit },
   }
   return { plan, pause: !!pause, topic, sign }
 }
@@ -338,8 +341,9 @@ export function deltaWitness(input: string, trusted?: TableRequest) {
       trusted.unit || trusted.protect !== undefined || trusted.distribution) return
   const change = trusted.changes[0]!
   const sign = directSign(input)
+  const rowTopic = trusted.locationCue?.lead === '看' && trusted.locator && rowDelta(input)?.topic
   if (!sign || change.op !== (sign === '+' ? 'add' : 'subtract') || change.limit ||
-      (!trusted.recipient && !trusted.addressedDelta && !change.target.endsWith('直接') && trusted.locationCue?.ending !== '直接')) return
+      (!rowTopic && !trusted.recipient && !trusted.addressedDelta && !change.target.endsWith('直接') && trusted.locationCue?.ending !== '直接')) return
   const candidate = tableRequest(input.normalize('NFKC').replace(sign,sign === '+' ? '加' : '减'))
   if (candidate?.kind !== 'numbers' || candidate.recipient !== trusted.recipient || candidate.changes.length !== 1 ||
       candidate.addressedDelta?.intro !== trusted.addressedDelta?.intro ||
@@ -467,7 +471,7 @@ export function topicAssignment(raw: string) {
 }
 
 function topicSet(raw: string) {
-  if (raw.length > 84 || !raw.includes('看') || !/(?:行|列|格子)/u.test(raw) ||
+  if (raw.length > 84 || !raw.includes('看') || (!/(?:行|列|格子)/u.test(raw) && !raw.startsWith('我看一下')) ||
       /[\r\n]|\d\s+\d/u.test(raw.normalize('NFKC'))) return
   const s = raw.normalize('NFKC').replace(/\s+/gu, '').replace(/[。!]$/u, '')
   if (interrupt.test(s)) return
@@ -495,6 +499,14 @@ function topicSet(raw: string) {
   const start = s.slice(0,end.index)
   const safe = (label: string) => !reject.test(label) &&
     !/[看查读说想我你他她让把将哪谁吗呢没别勿不的这那改加减调给和或与各第再]|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u.test(label)
+  // When 的 is swallowed after the name, preserve the whole address.
+  // Only joinedCell can split it against the current row and column labels.
+  const joined = /^(我看一下)(\p{Script=Han}{4,28})(,?)$/u.exec(start)
+  if (joined && safe(joined[2]!) && !/行|列|宽|高|上次|刚才|原来|前面|好像|究竟|到底|真的|预计|计划|核对|核实|后面/u.test(joined[2]!)) {
+    const plan: TableRequest = {kind:'numbers',joined:{intro:joined[1]!,verb},
+      changes:[{target:joined[2]!,op:'set',amount}]}
+    return {plan,pause:!!joined[3]}
+  }
   const row = /^((?:我)?看(?:看|下|一下)?(?:(?:这张)?表格?[里中])?)(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(,?)((?:请你?|麻烦你?|给我|帮我|替我)?[把将])(\p{Script=Han}{2,16})$/u.exec(start)
   if (row) {
     const [,lead,record,locator,pause,link,measure] = row

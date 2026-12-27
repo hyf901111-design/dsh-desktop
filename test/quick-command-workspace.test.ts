@@ -5630,6 +5630,75 @@ it.each([false,true])('pairs a table preface with one explicit delta without pro
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('keeps a spoken pause and both exact labels for a joined first-person cell edit, rotated %s',async rotated=>{
+  const rows=[['网点','进货量','库存'],['松岭',63,110],['滨江',78,102]]
+  const request='我看一下松岭进货量，改成323。'
+  const local='我看一下松岭进货量改成 323'
+  const f=spokenMatrix(rows,rotated)
+  await f.say(request,local)
+  expect(await f.say('松岭的进货量是多少')).toContain('323')
+  await f.say('我看一下滨江库存改成九十','我看一下滨江库存，改成90。')
+  expect(await f.say('滨江的库存是多少')).toContain('90')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const [a,b] of [[local,local],[request,local.replace('松岭','松林')],[request,local.replace('323','322')],
+    [request,local.replace('改成','改为')],[request,local.replace('进货量','库存')],[request,local+'先别改'],
+    [request,'他说'+local],[request,local.replace('我看一下','')],[request,local.replace('我看一下','帮我看一下')]]) {
+    await f.say(a!,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(old)
+  }
+  for(const p of [request+'怎么改？',request.replace('我看一下','帮我看看'),request.replace('改成','是不是改成'),
+    request.replace('，改','？改'),request.replace('323','3 23'),request.replace('松岭','如果松岭'),request.replace('我看一下','只看')]){
+    await f.say(p).catch(()=>{})
+    expect(f.snapshot(),p).toEqual(old)
+  }
+  await expect(f.runner.run({text:request,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(old)
+  for(const extra of ['松岭进货量','进货量改成','货量','松领']){
+    const g=spokenMatrix(rows.map((r,i)=>[...r,i?6:extra]),rotated),before=g.snapshot()
+    await g.say(request,local).catch(()=>{})
+    expect(g.snapshot(),extra).toEqual(before)
+  }
+})
+
+it.each([false,true])('checks the named row pause before a short spoken delta with a signed peer, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const rows=[['区域','销量','进货量'],['西城',126,64],['西港',101,76]]
+  const f=spokenMatrix(rows,rotated)
+  const lead='看西城那'+axis,request=lead+'，销量减十八。',symbol=lead+'销量-18'
+  await f.say(request,symbol)
+  expect(await f.say('西城的销量是多少')).toContain('108')
+  await f.say(lead+'进货量+16',lead+'，进货量加十六')
+  expect(await f.say('西城的进货量是多少')).toContain('80')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const [a,b] of [[symbol,symbol],[lead+'，销量-18',symbol],[request,symbol.replace('18','19')],
+    [request,symbol.replace('-18','+18')],[request,symbol.replace('西城','西港')],
+    [request,symbol.replace(axis,rotated?'行':'列')],[request,symbol.replace('销量','销量直接')],
+    [request,lead+'销量-1 8'],[request,symbol+'行吗'],[request,symbol+'是多少'],[request,'只'+symbol],
+    [request.replace('，',''),symbol],[request,request+'先不要改'],[request+'？',symbol]]){
+    await f.say(a!,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(old)
+  }
+  for(const raw of ['西城销量-18','西城销量减十八',request.replace('看','查看'),request.replace('看','我想看'),request+'是否正确']){
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(old)
+  }
+  for(const other of [[...rows,['西城那'+axis,5,8]],rows.map((r,i)=>[...r,i?7:'销量减']),rows.map((r,i)=>[...r,i?6:'西城那'+axis+'销量'])]){
+    const g=spokenMatrix(other,rotated),before=g.snapshot()
+    await g.say(request,symbol).catch(()=>{})
+    expect(g.snapshot(),JSON.stringify(other)).toEqual(before)
+  }
+  // A compound heading without 那行/那列 does not match the explicit row.
+  // With the marker dropped from either reading, decline the edit.
+  const c=spokenMatrix(rows.map((r,i)=>[...r,i?6:'西城销量']),rotated)
+  const saved=c.snapshot()
+  await c.say(request,'看西城销量-18').catch(()=>{})
+  expect(c.snapshot()).toEqual(saved)
+  await c.say(request,symbol)
+  expect(await c.say('西城的销量是多少')).toContain('108')
+})
+
 it.each([false,true])('requires a spoken delta and an unambiguous named axis before an arithmetic sign, rotated %s',async rotated=>{
   const axis=rotated?'列':'行'
   const rows=[['区域','进货量','签收量'],['东港',310,420],['北苑',148,165]]
