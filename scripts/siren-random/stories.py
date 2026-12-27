@@ -262,6 +262,33 @@ def create(label, count, boards=0, sheets=0, room=False, *, neural_count=0):
     return {"round": label, "seed": str(draw.seed), "cases": cases}
 
 
+def size_directions(case, step):
+    # Only the initial, positive resize has a known starting geometry.
+    # A later undo is relative to the actual outcome of the previous turn.
+    if step or case["negative"] or not case["initial"].get("board"):
+        return {}
+    axes = {"width": "宽度", "height": "高度"}
+    return {
+        axes[key.rsplit("_", 1)[1]]: value > case["initial"][key]
+        for key, value in case["stages"][0].items()
+        if key.endswith(("_width", "_height")) and key in case["initial"] and value != case["initial"][key]
+    }
+
+
+def reversed_size(case, step, words):
+    # Flag explicit contradictions in explanations as well as imperatives.
+    # The sampled case, geometry and numeric goal remain locked for review.
+    signals = {
+        "宽度": (r"(?:太|过于?|有点|偏)窄|加宽|增宽|拉宽|变宽|放宽", r"(?:太|过于?|有点|偏)宽|变窄|缩窄|收窄"),
+        "高度": (r"(?:太|过于?|有点|偏)[矮低]|加高|增高|拉高|变高", r"(?:太|过于?|有点|偏)高|降低|变矮|缩矮"),
+    }
+    for axis, increasing in size_directions(case, step).items():
+        grow, shrink = signals[axis]
+        if re.search(shrink if increasing else grow, words):
+            return True
+    return False
+
+
 def prompts(deck):
     for r in deck["cases"]:
         page = r["initial"]["page"]
@@ -274,6 +301,10 @@ def prompts(deck):
                 context += "这句只说话，不让电脑执行，明确表达不能动。"
             else:
                 context += "请直接要求助手现在完成目标中的每个操作，不要汇报现状或询问方法。"
+                directions = size_directions(r, i)
+                if directions:
+                    changes = "、".join(axis + ("增大" if more else "减小") for axis, more in directions.items())
+                    context += f"按当前尺寸计算，{changes}。如果提到理由或方向，须与此一致。"
                 if target.get("query"):
                     context += "这里要实际改变列表里的检索词，不能只打听当前列表是否已有匹配项。"
             if i:
@@ -353,6 +384,8 @@ def review(deck, proposals, edits):
             warnings.append((key, "格式"))
         elif any(s.lower() not in words.lower().replace(" ", "") for s in re.findall("「(.*?)」", goal)):
             warnings.append((key, "原词"))
+        elif reversed_size(case, len(case["phrases"]), words):
+            warnings.append((key, "核对尺寸方向与目标值"))
         elif (case["stages"][len(case["phrases"])].get("query")
               and re.search(r"有没有|有无|是否有|有没得|存不存在", words)):
             warnings.append((key, "核对检索动作和存在性询问"))
