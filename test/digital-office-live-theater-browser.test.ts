@@ -131,8 +131,10 @@ function profile(user: (typeof users)[number]) {
   const f = officeFixture([], undefined, () => db.office)
   f.account.accountId = user.id
   const request = f.account.messagingRequest.bind(f.account)
-  const bookings: { action: string; title: string; recipients: string[] }[] = []
+  const bookings: { action: string; title: string; startsAt: number; endsAt: number; recipients: string[] }[] = []
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/notices?screen=1') return Response.json({ id: null })
+    if (path === '/digital-office/notices') return Response.json({ items: [], after: null })
     if (path === '/digital-office/talks/members')
       return Response.json({ members: users.filter((u) => u.id !== user.id) })
     if (path === '/digital-office/talks') {
@@ -141,7 +143,10 @@ function profile(user: (typeof users)[number]) {
         bookings.push(JSON.parse(String(init.body)))
         return Response.json({ ok: true })
       }
-      return Response.json({ items: [], now: Math.floor(Date.now() / 1000), after: null })
+      const items = bookings.map(({ title, startsAt, endsAt }, i) => ({
+        id: i + 1, title, startsAt, endsAt, mine: true, revision: 1, speaker: user.name,
+      }))
+      return Response.json({ items, now: Math.floor(Date.now() / 1000), after: null })
     }
     const result = await request(path, init)
     if (path !== '/directory') return result
@@ -294,7 +299,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     const stats = { still: 0, movie: 0, sound: 0, peak: 0, controls: [] as string[] }
     await tab.exposeFunction('officeRequest', async (data: object) => {
       const result = await f.request(data)
-      if (result.status !== 200) errors.push(result.status + ' ' + result.body.error)
+      if (result.status !== 200) errors.push((data as { action?: string }).action + ' ' + result.status + ' ' + result.body.error)
       return result
     })
     await tab.exposeFunction('connect', (id: string, key: string) => {
@@ -387,6 +392,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     const marquee = a.scene.locator('#talk-display')
     const press = (name: string) => marquee.getByRole('button', { name, exact: true }).click()
     await a.scene.locator('.talk-access').press('Enter')
+    await marquee.getByText('暂无排期', { exact: true }).waitFor()
     await press('预约演讲')
     await marquee.getByLabel('演讲主题', { exact: true }).fill('风景摄影')
     await press('提醒成员')
@@ -395,6 +401,12 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     await press('提交预约')
     await marquee.getByText('已预约', { exact: true }).waitFor()
     expect(a.bookings).toMatchObject([{ action: 'reserve', title: '风景摄影', recipients: ['u1'] }])
+    const booking = marquee.getByRole('button', { name: '风景摄影', exact: true })
+    expect(await booking.innerText()).toContain('我的')
+    expect(await booking.getAttribute('aria-description')).toContain(users[0].name)
+    await booking.click()
+    await marquee.getByText('演讲详情', { exact: true }).waitFor()
+    await press('返回')
     await press('返回剧院全景')
     await a.role('ready')
     await a.scene.locator('#on-air-name').hover()

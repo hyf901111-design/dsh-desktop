@@ -15,7 +15,6 @@ import { signSize } from './theater-marquee'
 import css from './talk-display.css?raw'
 
 const icons = {
-  board: 'M1 9h3v7H1zm5-4h3v15H6zm5 2h3v10h-3zm5-4h3v18h-3zm5 5h2v9h-2z',
   close: 'M6.4 4.8 12 10.4l5.6-5.6 1.6 1.6-5.6 5.6 5.6 5.6-1.6 1.6-5.6-5.6-5.6 5.6-1.6-1.6 5.6-5.6-5.6-5.6z',
   back: 'M14.5 5 7.5 12l7 7 1.7-1.7-5.3-5.3 5.3-5.3z',
   next: 'M9.5 5 16.5 12l-7 7-1.7-1.7 5.3-5.3-5.3-5.3z',
@@ -129,7 +128,7 @@ export function mountTalkDisplay(
     if (!openNow) return
     const first = !index && page
     reset()
-    if (first) cinema.marquee.display(first,'暂无排期')
+    if (first) cinema.marquee.display(first)
     focusControl(canvas)
     exit()
   }
@@ -206,12 +205,12 @@ export function mountTalkDisplay(
       index = target
       cursors = cursors.slice(0, index + 1)
       if (page.after !== null) cursors.push(page.after)
-      cinema.marquee.display(page, '暂无排期')
+      cinema.marquee.display(page)
     } catch (error) {
       if (request !== version) return
       failure = error instanceof Error ? error.message : '排期暂不可用'
       page = undefined
-      cinema.marquee.display(undefined, '查看排期')
+      cinema.marquee.display()
     } finally {
       if (request === version) {
         busy = false
@@ -236,9 +235,9 @@ export function mountTalkDisplay(
     focusControl(display)
   }
   function pageTitle(title: string) {
-    const mark = mode === 'list' ? glyph('board') : control('返回', back, 'icon', 'back')
     const closeButton = control('返回剧院全景', close, 'icon', 'close')
-    head.replaceChildren(mark, el('strong', '', title), el('small', '', '北京时间'), closeButton)
+    head.replaceChildren(el('strong', '', title), el('small', '', '北京时间'), closeButton)
+    if (mode !== 'list') head.prepend(control('返回', back, 'icon', 'back'))
   }
   function list() {
     pageTitle('演讲排期')
@@ -264,18 +263,13 @@ export function mountTalkDisplay(
       const today = beijingInput(now()).slice(0, 10) === start.slice(0, 10)
       const date = el('time', '', today ? '今天' : start.slice(5, 10).replace('-', '/'))
       const time = el('b', '', start.slice(11))
-      time.append(
-        el(
-          'small',
-          '',
-          ' – ' +
-            (start.slice(0, 10) === end.slice(0, 10) ? '' : end.slice(5, 10).replace('-', '/') + ' ') +
-            end.slice(11),
-        ),
-      )
+      const nextDay = start.slice(0, 10) === end.slice(0, 10) ? '' : end.slice(5, 10).replace('-', '/') + ' '
+      time.append(el('small', '', '– ' + nextDay + end.slice(11)))
       const info = el('span', 'slot-info')
       info.append(el('strong', '', talk.title), el('small', '', talk.speaker))
-      row.replaceChildren(date, time, info)
+      row.replaceChildren(time, date, info)
+      row.title = talk.title + ' · ' + talk.speaker
+      row.setAttribute('aria-description', talkTime(talk) + ' · ' + talk.speaker)
       if (live || talk.mine) row.append(el('span', live ? 'slot-live' : 'slot-mine', live ? '进行中' : '我的'))
       row.append(glyph('next'))
       body.append(row)
