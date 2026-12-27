@@ -3822,6 +3822,7 @@ it('retains a quote across an incomplete native introduction even without stream
 it('keeps a chain of quotation introductions local, including re-punctuated or repeated fragments',async()=>{
   for(const lead of ['只是举个例子，我只是在读这句话，','下面是别人说的，','先别真动，我就是照着念，',
     '他当时说，','他们那时候还跟我说，','她昨天对我讲，','朋友原来提到，',
+    '他刚才在说，','她刚刚还在跟我讲，','刚才同事在群里说，','朋友正在对我说，',
     '嗯，我举一个例子，下面这条只是转述，','我先读一遍原话，','只是举个。例子。我。只是。再读。这句话。']){
     const run=vi.fn()
     const f=commandCapture({ui:{run}})
@@ -3843,6 +3844,7 @@ it('keeps a chain of quotation introductions local, including re-punctuated or r
 
 it.each(['别动，我只是在念这句话。','我就举个例子：','同事刚才说要','假如我说','下面这条指令只是示例',
   '他当时说','朋友那时候跟我说','他们昨天还提到',
+  '他刚才在说','他们当时还在讲','刚刚有人在问','她还正在跟我说要',
   '只是举个例子，我只是在读这句话','先别动，我就是照着念','先别动，我就是照着练',
   '不用操作，下面是别人说的','不要执行，我现在读个例子','不用操作，我愿意上原画',
   '先别动，我照着练一遍原话'])(

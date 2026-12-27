@@ -452,6 +452,25 @@ it('removes only a spoken client address before a real request and preserves dic
   expect(gate.accept('奥德赛，帮我核对选中的卡片，算了',1000,undefined,true,undefined,true,()=>true)).toBeUndefined()
 })
 
+it('rejects a third-party progressive report even when a pause drops the following objection', () => {
+  const pages=['图像工厂','插件中心','知识库','笔记','定时任务']
+  for (const intro of ['他刚才在说', '她。刚才，在，讲', '之前有人正在说', '同事刚刚还在对我讲',
+    '刚才他们还在问', '她今天在会上说', '我的同事刚才还在说', '我们领导一直在讲', '朋友昨天在群里跟我提到', '刚才他在说']) {
+    const target=pages[randomInt(pages.length)]!
+    const quoted=intro+'打开'+target+'来着'
+    expect(withdrawnRequest(quoted),intro).toBe(true)
+    expect(interfaceVeto(quoted),intro).toBe(true)
+    const intent=new VoiceIntent()
+    for(let j=0;j<8;j++)intent.level(.8)
+    expect(intent.accept(quoted,1000,undefined,true,undefined,true,()=>true),intro).toBeUndefined()
+    expect(withdrawnRequest('在输入框里输入'+quoted)).toBe(false)
+    expect(withdrawnRequest('查找'+quoted)).toBe(false)
+  }
+  for (const request of ['打开插件中心','我现在想打开笔记']) {
+    expect(withdrawnRequest(request)).toBe(false)
+  }
+})
+
 it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
   for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {
     for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点','，这回咱不操作哈','，当 我 没 说','我反悔了','，不。执 行这一步','，现在取消了，不弄了','我就不发操作指令了哈','我没有下达任何控制命令']) {
