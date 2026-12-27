@@ -7,6 +7,23 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('recognizes a softened request for a new board while leaving inspection and discussion alone',()=>{
+ const prompt='用腾讯行情做一下贵州茅台近60个交易日收盘价的最大回撤工作台，能看从峰值到谷底、最近一次是否修复，收盘后每天更新。'
+ const create=[prompt,'麻烦帮我搭一下外汇风险仪表盘。','做一下港口吞吐量对比看板，按年度对比。','根据世界银行的数据帮我做一下六国人口变化工作台。','请用欧洲央行参考汇率搭一下旅行换算工作台吧。']
+ for(const fn of [classify,renderer]){
+  for(const text of create)expect(fn(text,'research'),text).toMatchObject({kind:'workbench',request:text})
+  for(const text of [
+   '先不要做一下销售看板','请用汇率数据先别搭一下换汇看板','之前做一下报价工作台就失败了',
+   '用腾讯行情做一下行情看板要多久？','帮我做一下现有指标看板的检查','麻烦做一下这个看板的截图',
+   '如果做一下基金看板会怎样','如何做一下收益工作台','做一下现有工作台','做一下上一版看板',
+   '能不能帮我做一下行情看板？','同事说“做一下持仓工作台”','帮我翻译“做一下宏观工作台”',
+   '做一下收益工作台，只给我步骤。','做一下持仓看板，先别建。','做一下收益工作台，不用生成。','做一下收入工作台的演示文稿',
+   '做一下已有工作台的布局优化','做一下看板的生成率统计','做一下工作台生成速度分析','做一下生成成功率统计，别动工作台',
+   '做一下换汇看板吗？','帮我做一下清理当前看板'
+  ]) expect(fn(text,'research'),text).toBeNull()
+ }
+})
+
 it('routes a new comparison table in Research without assuming an existing card',()=>{
  const brief='我想在研究里做一张能看盘的白酒股对比表，贵州茅台、五粮液、山西汾酒、洋河股份、泸州老窖和古井贡酒这六家，开市后请用最新行情。默认按相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。点开一行要能核对最新价、开盘、昨收、最高、最低和报价时间，原始报价也留着。'
  const requests=[brief,
