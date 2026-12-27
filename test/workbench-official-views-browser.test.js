@@ -6138,6 +6138,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       const hits=await check(0,years.length-1)
       const saved=await state()
+      // Even at minimum card width the plot has its own horizontal
+      // scale. Neither endpoint should read as part of the next heading.
+      for(const w of [222,270,315,416,510,width]){
+        await page.setViewportSize({width:w,height:620})
+        const sizes=await host.evaluate(async node=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const d=node.shadowRoot,rect=q=>d.querySelector(q).getBoundingClientRect()
+          const plot=rect('.ex-axis'),a=rect('.ex-ends>:first-child'),b=rect('.ex-ends>:last-child')
+          const when=rect('.ex-label>:nth-child(3)'),v=rect('.ex-value'),stamp=rect('.ex-year')
+          return {plot:plot.width,offset:[Math.abs(a.left-plot.left),Math.abs(b.right-plot.right)],
+            height:Math.max(a.height,b.height),gap:when.width?when.left-b.right:null,
+            crowded:!!stamp.width&&Math.min(v.bottom,stamp.bottom)>Math.max(v.top,stamp.top)&&v.left-stamp.right<5,
+            overflow:document.documentElement.scrollWidth-innerWidth}
+        })
+        expect(sizes.plot,w).toBeGreaterThan(72)
+        expect(Math.max(...sizes.offset),w).toBeLessThan(1)
+        expect(sizes.height,w).toBeLessThan(23)
+        if(sizes.gap!==null)expect(sizes.gap,w).toBeGreaterThanOrEqual(10)
+        expect(sizes.crowded,w).toBe(false)
+        expect(sizes.overflow,w).toBeLessThanOrEqual(1)
+      }
+      expect(await state()).toEqual(saved)
       const axis=control('ext-row-1').locator('.ex-axis')
       const box=await axis.boundingBox()
       await page.mouse.move(box.x+box.width*8/(years.length-1),box.y+box.height*.5)

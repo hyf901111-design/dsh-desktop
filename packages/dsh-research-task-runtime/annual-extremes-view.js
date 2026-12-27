@@ -110,6 +110,7 @@ export function drawAnnualExtremes(slot,ui,low,change){
   if(Number.isFinite(r.values[current]))dots(current,'ex-current')
   const label=valid?ticks[r.start]+(r.hits.length>1?' 等':''):'—'
   const stamp=el(row,'span','ex-year',label)
+  stamp.dataset.label=subject
   const value=el(row,'strong','ex-value',amount(r.level))
   const dot=el(axis,'span','ex-dot ex-cursor')
   dot.hidden=true
@@ -176,16 +177,18 @@ header[data-fit="brief"] .switches .mode[data-short]::before{content:attr(data-s
 .ex-title{justify-content:space-between;margin-bottom:7px}
 .ex-result{align-items:baseline;column-gap:8px}
 .ex-result strong{font-size:clamp(20px,4cqi,28px);line-height:1.2;letter-spacing:-.03em}
-.ex-modes{padding:2px;border-radius:6px;gap:1px;background:var(--soft)}
-.ex-modes button{font-size:12px;padding:4px 10px;color:var(--muted)}
-.ex-modes button[aria-pressed=true]{background:var(--paper);color:var(--text);box-shadow:0 1px 3px #0001;font-weight:610}
+.ex-modes{flex-wrap:nowrap;gap:2px;margin-left:auto}
+.ex-modes button{font-size:12px;min-height:28px;padding:4px 9px;color:var(--muted);border-radius:4px}
+.ex-modes button[aria-pressed=true]{background:var(--wash);color:var(--action);font-weight:620;box-shadow:none}
 .ex-line{display:grid;grid-template-columns:clamp(66px,16%,164px) minmax(0,1fr) 66px minmax(72px,16%);align-items:center;gap:10px;
  text-align:right;padding:5px 7px;width:100%;border-radius:0;border-top:1px solid var(--rule);min-height:44px}
 .ex-line[aria-pressed=true]{box-shadow:inset 2px 0 var(--ink)}
 .ex-line:hover .ex-name{text-decoration:underline;text-underline-offset:3px}
 .ex-line>:first-child{text-align:left}
 .ex-label{font-size:12px;color:var(--muted);min-height:0;border:0;padding-block:0 4px}
-.ex-ends{display:flex;justify-content:space-between;gap:4px;margin:0 5px}
+.ex-ends{display:flex;justify-content:space-between;gap:4px;margin:0 5px;white-space:nowrap}
+.ex-label>:nth-child(3),.ex-year{position:relative}
+.ex-label>:nth-child(3)::before,.ex-year::before{content:'';position:absolute;top:0;bottom:0;left:-3px;border-left:1px solid var(--rule)}
 .ex-axis{display:block;cursor:crosshair;height:34px;position:relative;margin:0 5px;color:color-mix(in srgb,var(--ink) 72%,var(--muted))}
 .ex-axis svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ex-dot{position:absolute;transform:translate(-50%,-50%);width:5px;height:5px;border-radius:50%;background:currentColor}
@@ -200,10 +203,12 @@ header[data-fit="brief"] .switches .mode[data-short]::before{content:attr(data-s
 .ex-line[aria-pressed=true] .ex-axis{color:var(--ink)}
 .ex-value{font-size:15px}
 .ex-name{overflow-wrap:anywhere}
-.ex-reading{margin-top:2px;border-top:1px solid var(--rule);padding:7px 3px;gap:3px 8px}
+.ex-reading{border-top:1px solid var(--rule);padding:6px 0 0;gap:3px 8px}
 .ex-chosen{padding-inline:3px;overflow-wrap:anywhere}
-.ex-jump,.ex-other{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;color:var(--muted);font-size:12px}
+.ex-jump,.ex-other{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 6px;color:var(--muted);font-size:12px}
 .ex-jump b{color:var(--text);font-size:14px;white-space:pre}
+.ex-jump{min-height:28px;border-radius:4px;padding:4px 7px}
+.ex-jump span:first-child{white-space:nowrap}
 .ex-jump::before{content:'';width:8px;height:8px;border-radius:100%;background:var(--top-mark);flex-shrink:0}
 .ex-after::before{background:var(--ink);border-radius:2px}
 .ex-change{color:var(--text)}
@@ -211,25 +216,44 @@ header[data-fit="brief"] .switches .mode[data-short]::before{content:attr(data-s
 .ex-arrow{color:var(--muted)}
 .ex-other{margin-left:auto}
 @container(max-width:490px){
- .ex-line{grid-template-columns:minmax(54px,20%) minmax(0,1fr) 48px minmax(56px,19%);column-gap:5px;padding-inline:5px}
+ .ex-line{grid-template-columns:clamp(46px,17%,74px) minmax(0,1fr) 51px minmax(56px,19%);column-gap:10px;padding-inline:5px}
  .ex-window,.ex-arrow{display:none}
- .ex-ends{margin:0}
  .ex-title,.ex-result{gap:3px 6px}
  .ex-modes button{padding-inline:7px}
  .ex-result,.ex-year{font-size:12px}
  .ex-result strong{font-size:18px}
  .ex-value,.ex-jump b{font-size:13px}
- .ex-reading{display:grid;grid-template-columns:auto 1fr;gap:0 3px}
- .ex-jump{grid-column:2}
+ .ex-reading{display:grid;grid-template-columns:fit-content(20%) minmax(0,1fr);gap:0 5px}
+ .ex-jump,.ex-reading>.hint,.ex-other{grid-column:2}
+ .ex-jump span:first-child{min-width:4em;text-align:left}
  .ex-chosen{grid-row:1 / span 2}
- .ex-other{grid-column:2;justify-self:start;margin:3px 0 0 7px}
+ .ex-other{justify-self:start;margin:3px 0 0 7px}
+ .ex-change{margin-left:auto}
 }
-@container(max-width:295px){
- .ex-ends{font-size:10px}
- .ex-title{gap:3px}
- .ex-modes button{padding-inline:5px}
- .ex-result{column-gap:4px}
- .ex-reading{grid-template-columns:1fr}
- .ex-chosen,.ex-jump,.ex-other{grid-column:1;grid-row:auto}
+/* On a very narrow card the scale and each plot have full rows.
+   Keep the matched year next to its value, away from the range. */
+@container(max-width:302px){
+ .ex-title{display:grid;grid-template-columns:1fr auto;gap:2px 6px}
+ .ex-result{display:contents}
+ .ex-result span{grid-column:1/-1;grid-row:2}
+ .ex-modes{grid-column:2;grid-row:1}
+ .ex-modes button{padding-inline:6px}
+ .ex-label>:not(.ex-ends){display:none}
+ .ex-line{grid-template-columns:minmax(0,1fr) auto minmax(54px,max-content);gap:3px 9px}
+ .ex-ends,.ex-axis{grid-column:1/-1;grid-row:1}
+ .ex-window{display:inline}
+ .ex-axis{height:30px}
+ .ex-ends{font-size:11px}
+ .ex-name,.ex-value,.ex-year{grid-row:2}
+ .ex-year{color:var(--muted)}
+ .ex-year::before{position:static;content:attr(data-label);margin-right:4px;border:0}
+ .annual-points[data-scan] .ex-year::before{content:'对照'}
+ .ex-reading{grid-template-columns:1fr;row-gap:2px}
+ .ex-chosen,.ex-jump,.ex-other,.ex-reading>.hint{grid-column:1;grid-row:auto}
+ .ex-jump{justify-content:flex-start}
+ .ex-change{margin-left:0}
+}
+@container(max-width:255px){
+ .ex-change{flex-basis:100%;text-align:left;padding-left:68px}
 }
 `
