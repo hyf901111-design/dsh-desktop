@@ -4016,6 +4016,42 @@ it('rejects incomplete panel clauses, conflicting edges and a discussion about w
   expect(interfaceVeto('搜索'+both+'，这样说对吗')).toBe(false)
 })
 
+it('binds a shared leading sidebar noun to two complete directions before acting', async()=>{
+  const actions=[{go:{kind:'panel',panel:'right',open:true}},{go:{kind:'panel',panel:'left',open:false}}]
+  const words='把边栏改成右边展开，左边收起，现在做。'
+  for(const s of [words,'请帮我将左右侧栏设为右侧展开，左边收起来','侧边栏设置成右边打开左侧折叠吧',
+    '快把两侧的边栏调成右手边显示、左手边隐藏。']){
+    expect(fixedSidebars(s),s).toBe(true)
+    expect(interfacePlan(s,snapshot()).steps,s).toEqual(actions)
+  }
+  const navigate=vi.fn()
+  const ui=new ClientInterface(async()=>({...snapshot(),shell:{left:true,right:false}}),navigate,()=>true)
+  const run=(text:string,local:string)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  for(const invalid of [
+    '把边栏改成右边展开','把边栏改成左侧关闭，左侧展开','把边栏改成左边收起，右边',
+    '把边栏改成右边展开，左边收起后打开文件','把边栏改成右边展开，左边的标题也展开',
+    '把边栏改成右边展开，左边别收','他说'+words,'如果'+words,words+'吗',words+'我不改了'
+  ]) {
+    expect(fixedSidebars(invalid),invalid).toBe(false)
+    await run(words,invalid).catch(()=>{})
+    await run(invalid,words).catch(()=>{})
+    expect(navigate,invalid).not.toHaveBeenCalled()
+  }
+  for(const different of [words.replace('展开','折叠'),words.replace('收起','展开')]){
+    await run(different,words).catch(()=>{})
+    expect(navigate).not.toHaveBeenCalled()
+  }
+})
+
+it('permits a single echoed syllable only inside two witnessed sidebar actions',()=>{
+  const plain='把右边栏展开一下左侧边栏收起来呗'
+  const echo=plain.replace('展开','展开开')
+  expect(pairedPanel(plain,echo)).toBe(plain)
+  expect(pairedPanel(echo,plain)).toBe(plain)
+  for(const s of [echo.replace('右','左'),echo.replace('收起来','展开'),echo.replace('左侧边栏',''),echo+'吗',echo+'等等',echo+'然后打开应用',
+    echo.replace('开开','开开开'),echo.replace('开开','开别开')])expect(pairedPanel(plain,s),s).toBeUndefined()
+})
+
 it('checks both opposite panel assignments even with an elided noun or urgent modifier',async()=>{
   const s = '把左边的收起来，右边的赶紧展开。'
   expect(lostSidebarScope(s,'把左边的收起来')).toBe(true)

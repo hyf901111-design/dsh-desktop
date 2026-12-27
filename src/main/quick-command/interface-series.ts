@@ -172,7 +172,11 @@ function opposingPanels(raw: string): Control[] | undefined {
   let words = raw.normalize('NFKC').replace(/[\s,。!]/gu,'')
     .replace(/^(?:你好|那个|哎呀|[嘿喂嗨哎诶欸好嗯啊唉])?(?:搭档|小?助手)?/u,'')
     .replace(/^(?:(?:你?(?:赶紧|赶快|快点?|马上|立即|立刻|现在就|尽快|直接|帮我|替我|给我)|请你?|麻烦(?:你|帮忙)?|劳驾|现在|先|你(?=[把将]))){0,4}/u,'')
+    .replace(/现在做$/u,'现在就做')
     .replace(immediate,'')
+    // A fronted role applies only to the pair. Never turn an incomplete
+    // instruction or just one edge into a single visibility toggle.
+    .replace(/^[把将]?(?:(?:左右|两侧)的?)?(?:侧边栏|边栏|侧栏)(?:改|调|设置?)[成为]/u,'')
     // Bind “把它展开” to the immediately preceding, explicitly named
     // sidebar. “收了” on its own would be an observation, not a request.
     .replace(/^我(?:想|得|要)看([左右](?:边|侧|侧边)栏)把它(?:展开|打开)(?:吧|呗)?(?=[左右])/u,'$1展开')
@@ -183,7 +187,7 @@ function opposingPanels(raw: string): Control[] | undefined {
     .replace(/(?:一下|吧|呗|哈|啊|呀|就好|就行|就现在|谢谢|麻烦了){0,2}$/u,'')
   const targets: Control[] = []
   for (let index=0; index<2; index++) {
-    if (index) words = words.replace(/^(?:一下)?(?:然后|接着|接下来|同时|并且|还有|另外|并)?(?:再|也)?(?:顺手|顺便)?/u,'')
+    if (index) words = words.replace(/^(?:一下)?、?(?:然后|接着|接下来|同时|并且|还有|另外|并)?(?:再|也)?(?:顺手|顺便)?/u,'')
     const first = sideBefore.exec(words)
     const part = first ?? sideAfter.exec(words)
     if (!part || (!first && part[0].endsWith('的'))) return
@@ -500,15 +504,18 @@ const namedPane = '([左右])(?:手边|边|侧)的?(?:[这那]一?(?:个|条|块
 const politeFold = new RegExp('^能(?:帮我|给我|替我)?[把将]' + namedPane +
   '(?:先|帮我|给我)?(?:收|收起|折叠|合上)了不$','u')
 const directedFold = new RegExp('^(?:我?(?:要|想|得)(?:看全|看完整个)(?:主界面|画布|中间的?内容|工作区))?' +
-  '(?:请你?|帮我|替我|给我|麻烦你?|先|现在|赶紧){0,3}[把将]?' + namedPane +
+  '(?:请你?|帮忙|帮我|替我|给我|麻烦你?|先|现在|赶紧){0,3}[把将]?' + namedPane +
   '(?:先|请|现在|帮我|给我|替我|直接|赶紧){0,2}(?:折回去|折起来|缩起来|合起来|收回去|收起来)' +
   '(?:吧|呗|就好|就行)?(?:(?:现在|立即|立刻|马上)就?(?:收|做|执行))?$','u')
 function pairedFold(cloud:string,local:string){
   if(!/[左右]/u.test(cloud)||!/缩|折|合|收/u.test(cloud))return
   const body=(s:string)=>s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!.?]$/u,'')
-  const words=body(cloud)
+  // The hosted recognizer may punctuate 呗 before a second imperative.
+  // Keep a terminal question or an objection on either side as a veto.
+  const reading=cloud.replace(/呗[?？](?=(?:现在|马上|立刻|立即)就?(?:做|执行)[。！!]?$)/u,'呗')
+  const words=body(reading)
   if(words!==body(local))return
-  const match=politeFold.exec(words)??(!/[?？]/u.test(cloud+local)&&directedFold.exec(words))
+  const match=politeFold.exec(words)??(!/[?？]/u.test(reading+local)&&directedFold.exec(words))
   if(match)return '收起'+match[1]+'侧边栏'
 }
 
@@ -536,6 +543,13 @@ export function pairedPanel(cloud: string, local: string) {
   const a = clean(cloud).replace(/^来(?=[把巴将])/u, ''),
     b = clean(local).replace(/^来(?=[把巴将])/u, '')
   if (a === b) return
+  // The second reading must supply both intact gestures. Only an
+  // echoed final syllable of one verb before 一下 may differ.
+  const [plain,echo] = a.length < b.length ? [a,b] : [b,a]
+  if (echo.length === plain.length+1 && /栏|面板|侧屏/u.test(plain) &&
+      echo.replace(/(展开|打开|收起|折叠)([开起叠])(?=一下)/u,
+        (word,verb:string,syllable:string)=>verb.endsWith(syllable) ? verb : word) === plain &&
+      opposingPanels(plain)) return plain
   // A disagreement confined to the salutation is immaterial only
   // with two identical explicit panel assignments after that address.
   if (/^请搭档(?:帮我|替我|给我)/u.test(a) && b==='请大胆'+a.slice(3) && fixedSidebars(a)) return a

@@ -676,6 +676,7 @@ it('keeps a complete directional request distinct from a state question, a goal 
     ['我想看完整个画布，左侧栏给我收起来吧。','左'],
     ['右手边的侧边栏替我折起来吧','右'],
     ['左侧栏折回去，现在就收','左'],
+    ['麻烦帮我把右边的侧栏合起来呗？马上做。','右'],
   ] as const){
     const peer=words.replace(/[，。？]/gu,'')
     const expected='收起'+side+'侧边栏'
@@ -692,7 +693,8 @@ it('keeps a complete directional request distinct from a state question, a goal 
   }
   for(const s of ['把左边栏收了不？','我能把左边栏收了不','能把那条收了不？','右边的抽屉折回去吧',
     '给我收起左侧栏里的这个文件','要看全主界面','左手边那个侧栏收了','能把左边栏收了吗',
-    '右面那条侧栏合起来以后','右手边那条侧栏先缩起来吧？','能把左边栏收了不，算了不动']){
+    '右面那条侧栏合起来以后','右手边那条侧栏先缩起来吧？','能把左边栏收了不，算了不动',
+    '把左边侧栏收起来呗？','帮忙把右边栏收起来呗？现在做吗？','帮忙把右边栏收起来吗？现在就做']){
     expect(pairedPanel(s,s),s).toBeUndefined()
   }
 })

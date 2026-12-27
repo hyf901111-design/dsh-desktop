@@ -1756,6 +1756,7 @@ it('closes exactly the requested side after two complete colloquial readings',as
       ['要看全主界面，右手边那条侧栏先缩起来吧。','right'],
       ['左边那一条侧栏给我折回去，现在就收。','left'],
       ['帮我把右侧的面板先合起来，马上就做','right'],
+      ['帮忙把左侧边栏收起来呗？现在就做。','left'],
     ] as const){
       shell.left=shell.right=true
       change.mockClear()
@@ -1766,6 +1767,25 @@ it('closes exactly the requested side after two complete colloquial readings',as
     }
     expect(t.run).not.toHaveBeenCalled()
   }finally{t.c.dispose()}
+})
+
+it('opens and closes separate sidebars once when both directions have complete witnesses',async()=>{
+  for(const [heard,spoken] of [
+    ['把边栏改成右边展开左边收起现在做','把边栏改成右边，展开，左边收起，现在做。'],
+    ['把右边栏展开开一下左侧边栏收起来呗','把右边栏展开一下，左侧边栏收起来呗。'],
+  ] as const){
+    const shell={left:true,right:false}
+    const snapshot=async()=>({token:'current',surface:'integrations',shell:{...shell},fields:{},
+      facts:{left:shell.left?'左侧展开':'左侧收起',right:shell.right?'右侧展开':'右侧收起'}})
+    const change=vi.fn(async(target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+    const t=control(new ClientInterface(snapshot,change,()=>true))
+    try{
+      t.speak(heard,async()=>spoken)
+      await vi.waitFor(()=>expect(shell,heard).toEqual({left:false,right:true}))
+      expect(change).toHaveBeenCalledTimes(2)
+      expect(t.run).not.toHaveBeenCalled()
+    }finally{t.c.dispose()}
+  }
 })
 
 it('keeps a closing request for speed outside a collective sidebar command',async()=>{
