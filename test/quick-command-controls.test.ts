@@ -86,6 +86,24 @@ it('keeps literal 看 titles unless both readings say a conversational repeat be
   expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',1,'已过滤')).toBe('看杭州天气')
 })
 
+it('asks about a changed polyphonic reading only for one complete, visibly different search spelling',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'qa',sessionId:'list',generation:'one'}
+  const check=async(word:string,names:string[],count=names.length)=>{
+    const view:InterfaceSnapshot={...tasks,groups:{results:{names,count}}}
+    const steps:InterfaceChange[]=[{field:'search',value:word}]
+    const text='在这里搜一下'+word
+    await groundQuery({text,local:text,binding},steps,view,vi.fn(),new AbortController().signal,()=>{},'literal')
+    return steps[0]?.value
+  }
+  await expect(check('调渡',['值班调度'])).rejects.toThrow(/调渡.*调度/u)
+  await expect(check('乐张',['第二乐章'])).rejects.toThrow(/乐张.*乐章/u)
+  await expect(check('调渡',['值班调度','调度表'])).rejects.toThrow(/调渡.*调度/u)
+  await expect(check('调渡',['值班调度','调渡'])).resolves.toBe('调渡')
+  await expect(check('调渡',['值班调度'],6)).resolves.toBe('调渡')
+  await expect(check('调渡',['医院调班'])).resolves.toBe('调渡')
+  await expect(check('调渡',['值班调','度假计划'])).resolves.toBe('调渡')
+})
+
 it('separates a short search verb from a supported title only on an empty complete list',async()=>{
   const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'list',generation:'one'}
   const read=async(word:string,names:string[],lead='再搜',local=lead,count=names.length,search='搜索框为空')=>{

@@ -2380,6 +2380,27 @@ it('resolves literal searches only against the requested scope and preserves exp
   } finally {await page.close()}
 })
 
+it('asks about a contextual reading on the requested task list before changing either field',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture('scheduled')
+  try {
+    const binding={mode:'scheduled',ownerAccountId:'QA',sessionId:'pending',generation:'one'}
+    const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+    const original=await state()
+    const field=page.locator('.st-search input')
+    await expect(run('先把状态改成已开启，再搜一下校队。','先把状态改成已开启再搜一下校队')).rejects.toThrow(/列表里有相近的关键词.*1「校队」.*2「校对」/u)
+    expect((await state()).filter).toBe(original.filter)
+    expect(await field.inputValue()).toBe('')
+    expect(navigate).not.toHaveBeenCalled()
+    await run('用第二个')
+    expect((await state()).filter).toBe('enabled')
+    expect(await field.inputValue()).toBe('校对')
+    await run('搜索“校队”')
+    expect(await field.inputValue()).toBe('校队')
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('checks a repeated list search against the unique final word of the visible task title', async()=>{
   const {page,probe,navigate,interpret,state}=await fixture('scheduled')
   const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'B',generation:'G'}

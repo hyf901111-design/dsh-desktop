@@ -18,8 +18,10 @@ export class LiteralQuestion extends Error {
   ) {
     super(
       (target.field === 'list.query' && target.arrived ? '已打开目标页，筛选和搜索未修改。' : '') +
-      (target.field === 'canvas.title' ? '标题' : '关键词') +
-        '有两种听法。1「' +
+      (target.field === 'list.query' && !sameLabel(words[0],words[1])
+        ? '列表里有相近的关键词'
+        : (target.field === 'canvas.title' ? '标题' : '关键词') + '有两种听法') +
+        '。1「' +
         words[0] +
         '」 2「' +
         words[1] +

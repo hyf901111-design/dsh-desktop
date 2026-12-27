@@ -87,7 +87,7 @@ function compactSelection(text: string, units: number) {
 }
 
 function compactAlternatives(text: string, units: number) {
-  const pair = /^关键词有两种听法。(1「[^「」。]+」 2「[^「」。]+」)。请说“用第一个”或“用第二个”，暂未修改$/u.exec(text)
+  const pair = /^(?:关键词有两种听法|列表里有相近的关键词)。(1「[^「」。]+」 2「[^「」。]+」)。请说“用第一个”或“用第二个”，暂未修改$/u.exec(text)
   if (!pair) return
   const options = '待选 ' + pair[1]
   const instruction = options + ' · 请说“用第一个”或“用第二个”'

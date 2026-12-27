@@ -37,18 +37,31 @@ export function requireSearchWord(word: string, { text, local }: InterfaceComman
 // pronunciation may propose a spelling but never authorizes filling it.
 function alternative(word: string, names: string[]) {
   if (!/^\p{Script=Han}{2,10}$/u.test(word)) return
-  const sound = syllables(word)
+  const sound = syllables(word).split('.')
+  if (sound.length !== word.length) return
   const choices = new Set<string>()
   for (const row of names) {
     if (!safeInterfaceQuery(row)) continue
     // Iterate by token boundaries rather than combining text from rows.
     for (const run of row.match(/\p{Script=Han}+/gu) ?? []) {
-      const phones = '.' + syllables(run) + '.'
-      const needle = '.' + sound + '.'
-      for (let start = phones.indexOf(needle); start >= 0; start = phones.indexOf(needle, start + 1)) {
-        const i = phones.slice(0, start).split('.').length - 1
+      const phones = syllables(run).split('.')
+      if (phones.length !== run.length) continue
+      for (let i = 0; i + word.length <= run.length; i++) {
+        const contextual = !sound.every((phone,j) => phone === phones[i+j])
+        if (contextual && !sound.every((phone,j) => phone === phones[i+j] || word[j] === run[i+j])) continue
         const candidate = run.slice(i, i + word.length)
-        if (candidate.length !== word.length || !LiteralQuestion.literals(word, candidate)) continue
+        if (candidate === word) continue
+        if (!contextual) {
+          if (!LiteralQuestion.literals(word, candidate)) continue
+        } else {
+          // A new neighbour can change how the same character is read.
+          // Ask only for a single same-sounding substitution spanning
+          // complete words. Never apply this rule to titles or controls.
+          if (sound.filter((_,j)=>word[j]!==candidate[j]).length !== 1) continue
+          const parts = new Intl.Segmenter('zh',{granularity:'word'}).segment(run)
+          if (parts.containing(i)?.index !== i ||
+              i + word.length < run.length && parts.containing(i+word.length)?.index !== i+word.length) continue
+        }
         choices.add(candidate)
         if (choices.size > 1) throw Error(uncertain)
       }
@@ -251,7 +264,8 @@ export async function groundQuery(
   const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && /^[下看]/u.test(word)
   const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb, scoped,
     scoped || brief || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
-  if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
+  if (answer && (!other || ![term, other].includes(answer.term) ||
+      answer.heard && (answer.heard !== term || answer.term !== other))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)
     throw new LiteralQuestion(
