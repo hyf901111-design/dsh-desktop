@@ -357,10 +357,14 @@ export function refineComponentReadingFooter(html){
     link.insertBefore(document.createElement('wbr'),project)
    }
   }
-  // Allow a timestamp to break at its space. Truncating seconds makes
-  // distinct quotes in the same minute look like the same observation.
+  // Keep seconds and fractional seconds in the raw data and search
+  // value. A markup-only break lets an ISO timestamp use two lines.
   for(const cell of table.querySelectorAll('tbody td:not(:first-child)')){
-   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?Z?$/u.test(cell.textContent))continue
+   if(!/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?Z?$/u.test(cell.textContent))continue
+   if(cell.textContent[10]==='T'&&cell.childNodes.length===1&&cell.firstChild.nodeType===3){
+    const tail=cell.firstChild.splitText(11)
+    cell.insertBefore(document.createElement('wbr'),tail)
+   }
    cell.setAttribute('data-reading-time','')
    fields[cell.cellIndex]?.toggleAttribute('data-reading-time',true)
   }
@@ -411,6 +415,7 @@ export function refineComponentReadingFooter(html){
    pane.removeAttribute('data-reader-dual')
    pane.removeAttribute('data-reader-compact')
    pane.removeAttribute('data-reader-hours')
+   pane.removeAttribute('data-reader-places')
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
       table.querySelector('colgroup'))return
@@ -442,7 +447,30 @@ export function refineComponentReadingFooter(html){
    const scale=pane.getBoundingClientRect().width/pane.offsetWidth||1
    const widths=fields.map(el=>Math.ceil(el.getBoundingClientRect().width/scale))
    if(widths.some(w=>!w))return
-   const key=Math.min(widths[0],Math.round(width*.4))
+   let key=Math.min(widths[0],Math.round(width*.4))
+   // Reserve a pair of coordinates on one page. When a place name
+   // wraps, a date and time can use those same two lines.
+   const latitude=headings.findIndex(h=>/^纬度|^latitude\b/iu.test(h))
+   const coordinates=latitude>0&&/^(?:经度|longitude\b)/iu.test(headings[latitude+1])
+   const places=coordinates&&latitude>2&&!!first?.cells[0]?.querySelector('a')
+   pane.toggleAttribute('data-reader-places',places)
+   if(places&&widths[0]>key){
+    // Grow the label into unused space without displacing a pair that
+    // already fits, or obscuring the identifier beside a wrapped time.
+    const pairs=[widths[1]+widths[2],widths[latitude]+widths[latitude+1]]
+    const raw=fields.findIndex((field,i)=>i>latitude+2&&field.hasAttribute('data-reading-time'))
+    if(raw>0)pairs.push(widths[raw-1]+110)
+    const keep=Math.max(Math.min(118,width-key),...pairs.filter(n=>n<=width-key))
+    const budget=Math.min(widths[0],Math.floor(width*.54),width-keep)
+    if(budget>key){
+     key=budget
+     // A fully visible single-line time is preferable whenever possible.
+     if(width-key<widths[latitude-1]+widths[latitude]||width-key<widths.at(-1)+widths.at(-2))
+      for(let i=1;i<fields.length;i++){
+       if(fields[i].hasAttribute('data-reading-time'))widths[i]=Math.min(widths[i],i<latitude?104:110)
+      }
+    }
+   }
    // A reporting year distinguishes the same company across filings.
    // Keep the real sortable year column when every other field can
    // still fit in full. Narrow cards repeat the year below the name.
@@ -466,6 +494,8 @@ export function refineComponentReadingFooter(html){
    // Arrange contiguous groups in source order. Minimize turns first,
    // then share spare width across pages so that a final value does
    // not expand to fill an otherwise empty card.
+   const keepPair=coordinates&&widths[latitude]+widths[latitude+1]<=room
+   const firstPair=places&&widths.slice(1,latitude+2).reduce((a,b)=>a+b,0)<=room
    const last=fields.length
    const best=Array(last+1)
    best[last]={pages:0,cost:0}
@@ -474,7 +504,11 @@ export function refineComponentReadingFooter(html){
     for(let end=from+1;end<=last;end++){
      used+=widths[end-1]
      if(used>room)break
-     const pages=1+best[end].pages,cost=(room-used)**2+best[end].cost
+     if(keepPair&&end===latitude+1)continue
+     // With the same number of turns, prefer the coordinates on the
+     // first page if both can follow the event time.
+     const split=firstPair&&from===1&&end<=latitude
+     const pages=1+best[end].pages,cost=(room-used)**2+best[end].cost+(split?room**2:0)
      if(!best[from]||pages<best[from].pages||pages===best[from].pages&&cost<best[from].cost)
       best[from]={pages,cost,end}
     }
@@ -779,6 +813,31 @@ export function refineComponentReadingFooter(html){
   // records. Keep natural heights for wrapping, short or custom tables.
   // The initial reveal may precede this reader. Preserve the row index
   // on resize without snapping trackpad scrolling or changing columns.
+  // Some source labels wrap to several lines. When revealing a selected
+  // observation, keep the sticky header and a whole group of rows. Do
+  // not snap individual wheel events or interfere with column widths.
+  const fitWrapped=(rows,before,heading,room)=>{
+   const heights=Array.from(rows,row=>row.offsetHeight)
+   if(!heights.length||heights.some(n=>n<18||n>112)||room<130)return
+   const offsets=[0]
+   for(const h of heights)offsets.push(offsets.at(-1)+h)
+   if(offsets.at(-1)<=room)return
+   const selected=Array.prototype.findIndex.call(rows,r=>r.getAttribute('aria-selected')==='true')
+   const last=rows.length
+   let start=0
+   while(start+1<last&&offsets[start]+heights[start]/2<=before)start++
+   if(selected>=0){
+    start=Math.min(start,selected)
+    while(start<selected&&offsets[selected+1]-offsets[start]>room)start++
+   }
+   let end=start
+   while(end<last&&offsets[end+1]-offsets[start]<=room)end++
+   while(start>0&&offsets[end]-offsets[start-1]<=room)start--
+   if(end-start<2)return
+   pane.style.setProperty('--reader-page-height',heading+offsets[end]-offsets[start]+'px')
+   pane.setAttribute('data-reader-page','')
+   pane.scrollTop=offsets[start]
+  }
   let rowGeometry='',rowPitch=0
   const fitRows=available=>{
    const heading=table.tHead?.offsetHeight||0
@@ -786,14 +845,21 @@ export function refineComponentReadingFooter(html){
    if(area<=0||!pane.clientWidth)return
    const rows=table.querySelectorAll('tbody tr:not([hidden])')
    const custom=!!table.querySelector('colgroup')
-   const geometry=[pane.clientWidth,area,available,rows.length,custom,pane.hasAttribute('data-reader-context')].join('/')
+   const places=pane.hasAttribute('data-reader-places')&&!custom&&rows.length<=500
+   // A re-sort can leave the same selection and total height but move
+   // a taller place to an edge of the viewport.
+   const pattern=places?Array.from(rows,r=>r.offsetHeight).join(','):''
+   const geometry=[pane.clientWidth,places?pattern:area,available,rows.length,custom,pane.hasAttribute('data-reader-context'),
+    places?table.querySelector('tr[aria-selected=true]')?.rowIndex:-1].join('/')
    if(geometry===rowGeometry)return
    rowGeometry=geometry
    const before=pane.scrollTop,previous=rowPitch
    rowPitch=0
    pane.style.removeProperty('--reader-row-height')
+   pane.removeAttribute('data-reader-page')
    delete pane.dataset.readerNatural
    if(custom||rows.length<5||rows.length>500)return
+   if(places)return fitWrapped(rows,before,heading,Math.min(available,pane.clientHeight)-heading)
    const natural=rows[0].offsetHeight
    // A narrow forecast stacks day and local time. These are still
    // uniform rows, even though they need two lines plus padding.
@@ -846,7 +912,7 @@ export function refineComponentReadingFooter(html){
     const label=filter.clientWidth<104?'搜索':defaultLabel
     if(filter.placeholder!==label)filter.placeholder=label
    }
-   pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
+   pane.toggleAttribute('data-reader-frozen',overflow&&(pane.hasAttribute('data-reader-sets')||fields[0].offsetWidth<pane.clientWidth*.42))
    updateControls()
    // Keep the selected record next to a short table. With a narrative
    // below the row, the footer groups the two without an auto margin.
@@ -1091,6 +1157,17 @@ export function refineComponentReadingFooter(html){
     @media(max-width:305px){
      body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){padding-inline:3px!important}
     }
+    body .market-table-wrap[data-reader-page]{max-height:var(--reader-page-height)!important}
+    body .market-table-wrap[data-reader-places] td:first-child>a{
+     color:color-mix(in srgb,var(--sherlock-control-primary) 67%,var(--sherlock-text))!important;
+     text-decoration-line:none!important;font-weight:500
+    }
+    body .market-table-wrap[data-reader-places] td:first-child>a:is(:hover,:focus-visible){text-decoration-line:underline!important;text-underline-offset:2px}
+    body .market-table-wrap[data-reader-places] th[data-reading-time]>button[data-column]{
+     display:flex!important;align-items:center;min-width:0!important
+    }
+    body .market-table-wrap[data-reader-places] th[data-reading-time]>button[data-column]::after{flex-shrink:0}
+    body .market-table-wrap[data-reader-places] td[data-reading-time]{box-shadow:inset 1px 0 var(--sherlock-border)}
     body .market-table-wrap[data-reader-sets]{scroll-padding-left:var(--reader-first-width);scroll-snap-type:x mandatory}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)){width:var(--reader-table-width)!important;min-width:0!important;table-layout:fixed!important}
     body .market-table-wrap[data-reader-sets] table:not(:has(colgroup)) th{width:var(--reader-field-width)!important;box-sizing:border-box!important}

@@ -3991,6 +3991,77 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },30000)
 
+  // Use a saved USGS execution with long names and millisecond timestamps.
+  const quakeFile=process.env.EWORK_VERIFY_LOCATION_TABLE
+  it.runIf(quakeFile)('fits complete linked location rows and keeps geographic pairs and timestamps legible across pages',async()=>{
+    const {plan,cards}=JSON.parse(readFileSync(quakeFile,'utf8'))
+    expect(plan.dataMode).not.toBe('simulated')
+    const saved=cards.find(c=>c.status==='completed'&&readTemplateModel(c.output)?.data?.columns?.includes('位置')).output
+    const {data,reading}=readTemplateModel(saved)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      await host.locator('[data-key="original"]').click()
+      const pane=f.locator('.market-table-wrap')
+      const next=f.locator('.table-move button').last()
+      const rows=pane.locator('tbody tr:not([hidden])')
+      const table=pane.locator('table')
+      const inspect=()=>pane.evaluate(el=>{
+        const rect=e=>e.getBoundingClientRect(),box=rect(el)
+        const t=el.querySelector('table'),head=t.tHead
+        const keys=Array.from(head.rows[0].cells,rect),edge=keys[0].right
+        const top=box.top+el.clientTop+head.offsetHeight,end=box.top+el.clientTop+el.clientHeight
+        const cuts=[...t.querySelectorAll('tbody tr:not([hidden])')].filter(r=>{
+          const b=rect(r)
+          return [top,end].some(y=>b.top<y-.75&&b.bottom>y+.75)
+        })
+        const current=t.querySelector('tr[aria-selected=true]:not([hidden])')
+        const shown=keys.flatMap((r,i)=>r.left>=edge-1&&r.right<=box.right+1?[i]:[])
+        return {
+          shown,x:Math.round(keys[0].left-box.left),cut:cuts.length,
+          overflow:[...t.querySelectorAll('tbody tr:not([hidden]) td')].some(cell=>cell.scrollWidth>cell.clientWidth+1),
+          visible:!!current&&rect(current).top>=top-1&&rect(current).bottom<=end+1,
+        }
+      })
+      const aligned={x:0,cut:0,overflow:false,visible:true}
+      for(const w of width>400?[832,416,205]:[354,328,255]){
+        await page.setViewportSize({width:w,height:726})
+        await pane.evaluate(el=>{el.scrollLeft=0})
+        await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+        await expect.poll(inspect).toMatchObject({...aligned,shown:expect.arrayContaining([1])})
+        const pages=[]
+        for(let i=0;i<data.columns.length;i++){
+          const result=await inspect()
+          expect(result,'width '+w+' page '+i).toMatchObject(aligned)
+          pages.push(result.shown)
+          if(await next.isDisabled())break
+          await next.click()
+          await expect.poll(async()=>(await inspect()).shown).not.toEqual(result.shown)
+        }
+        expect(pages.flat()).toEqual(data.columns.slice(1).map((_,i)=>i+1))
+        if(w>=328)expect(pages.some(ids=>ids.includes(4)&&ids.includes(5))).toBe(true)
+        await pane.evaluate(el=>{el.scrollLeft=0})
+      }
+      await page.setViewportSize({width:416,height:530})
+      await table.locator('th button[data-column]').nth(1).click()
+      await expect.poll(inspect).toMatchObject(aligned)
+      const last=rows.last()
+      await last.locator('td').nth(1).click()
+      await expect.poll(inspect).toMatchObject(aligned)
+      await f.locator('[data-row-reader]>summary').click()
+      await expect.poll(inspect).toMatchObject(aligned)
+      const search=f.locator('input[data-market-search]')
+      await search.fill(data.rows[0][6])
+      await expect.poll(()=>rows.count()).toBe(1)
+      expect(await rows.locator('td').last().textContent()).toBe(data.rows[0].at(-1))
+      expect(await rows.locator('td a').first().getAttribute('href')).toBe(data.rowLinks[0])
+      await search.fill('')
+      await expect.poll(()=>rows.count()).toBe(data.rows.length)
+      await expect.poll(inspect).toMatchObject(aligned)
+    })
+  },50000)
+
   it('separates the short source label from the full list of verified USGS references on shared charts',async()=>{
     const result=await client.query({operation:'query',source:'usgs-earthquakes',parameters_json:JSON.stringify({minMagnitude:1,limit:12})})
     expect(result.quality).toBe('source-response')
