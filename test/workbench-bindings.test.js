@@ -82,6 +82,9 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   ['Stars 除以 Forks 的倍数','ratio: 1/2 1'],
   ['先看 Stars 和 Forks，再算 Forks / Stars 并按比值排序。','ratio: 2/1 1'],
   ['开放项和星标的比值','ratio: 6/1 1'],
+  ['未关闭事项与 Forks 的比例，保留仓库链接','ratio: 6/2 %'],
+  ['每百个 Star 对应多少未关闭的事项','ratio: 6/1 100'],
+  ['Forks/开放事项 的比值','ratio: 2/6 1'],
   ['比较 Fork 数占 Star 数的百分比','ratio: 2/1 %'],
   ['按 Stars 的累计占比达到 80% 要几个。不要算 Forks/Stars。','share: 80%'],
   ['先看 Stars 和 Forks 各自占比，关注累计贡献。','share'],
@@ -95,11 +98,14 @@ it('distinguishes a ratio within each repository from a share of the group or a 
   expect(planningBindings(text).note).toContain('已支持 '+recipe)
   expect(cleanComposition(reading.rows)).toEqual(reading.rows)
  }
- for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','分别看项目，别算 Stars/Forks 是几倍','不用算 Forks/Stars 的比值，只看排名']){
+ for(const phrase of ['Stars 和 Forks 排名相同吗','看 Stars 与 Forks 的名次差','分别看项目，别算 Stars/Forks 是几倍','不用算 Forks/Stars 的比值，只看排名','不要算未关闭事项和 Forks 的比例']){
   const text=base+phrase
   const [panel]=planningBindings(text).views
   expect(panel.publicData.requests).toHaveLength(3)
   expect(panelComposition(panel,text).rows.join(' ')).not.toContain('ratio')
+ }
+ for(const phrase of ['未关闭事项与 Forks 的比例，不包含 PR','开放项与 Forks 的比例，PR 除外']){
+  expect(planningBindings(base+phrase).views.some(v=>v.id==='github-repositories')).toBe(false)
  }
  for(const invalid of ['ratio: 1/1','ratio: 0/1','ratio: 4/6 200','ratio: 6/2 100 %','ratio: 2/1*100','ratio: 2/1 | ratio: 1/2'])
   expect(cleanComposition([invalid])).toBeUndefined()

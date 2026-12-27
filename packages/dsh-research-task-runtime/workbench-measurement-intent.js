@@ -3,7 +3,7 @@ import {forecastFields,measurementPanel,repoName} from './workbench-measurements
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers,mapDepthCeiling,eventSourceText,requestsEventMap} from './depth-layers.js'
-import {separateRepositoryMetrics} from './workbench-repository-metrics.js'
+import {excludesPullRequests,separateRepositoryMetrics} from './workbench-repository-metrics.js'
 import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
@@ -241,6 +241,7 @@ export function projectLookup(text,search,requests,observed){
 }
 
 function repositories(text){
+ if(excludesPullRequests(text))return
  // Avoid a partial offer if a repeated provider introduces another
  // short name that could not yet be resolved.
  if(/(?:和|及|与|还有|、|加上)\s*GitHub\s*上?的?\s*[a-z][\w.-]*(?![\w./-])/iu.test(text))return
