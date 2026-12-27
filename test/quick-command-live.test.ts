@@ -1743,6 +1743,26 @@ it('requires the same unique library tab before and after evaluating the remote 
   } finally {controller.dispose()}
 })
 
+it('leaves the command queue free after a pause between a page goal and a panel request',async()=>{
+  const shell={left:true,right:true}
+  const snapshot=async()=>({token:'current',surface:'scheduled',shell:{...shell},fields:{},
+    facts:{page:'定时任务',left:'左侧展开',right:shell.right?'右侧展开':'右侧收起'}})
+  const change=vi.fn(async(target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+  const read=vi.fn(async()=> '[]')
+  const ui=new ClientInterface(snapshot,change,()=>true,read)
+  const entered=vi.spyOn(ui,'run')
+  const t=control(ui)
+  try{
+    t.speak('要看到主界面',async()=>'要看到主界面。')
+    await vi.waitFor(()=>expect(entered).toHaveBeenCalledTimes(1))
+    t.speak('能把右手边那个侧栏收了不',async()=>'能把右手边那个侧栏收了不？')
+    await vi.waitFor(()=>expect(change).toHaveBeenCalledTimes(1))
+    expect(shell).toEqual({left:true,right:false})
+    expect(read).not.toHaveBeenCalled()
+    expect(t.run).not.toHaveBeenCalled()
+  }finally{t.c.dispose()}
+})
+
 it('closes exactly the requested side after two complete colloquial readings',async()=>{
   const shell={left:true,right:true}
   const snapshot=async()=>({token:'current',surface:'scheduled',shell:{...shell},fields:{},

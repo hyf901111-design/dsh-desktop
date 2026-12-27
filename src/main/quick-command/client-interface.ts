@@ -1,5 +1,6 @@
 import { choiceSequence, disputedTabSearch, publicTabPair, retryChoiceHint } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
+import { publicPageName } from '../../shared/spoken-navigation'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
 import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
@@ -127,8 +128,14 @@ function details(step:InterfaceStep):InterfaceFact[]{
 // The model maps unfamiliar language to *available fact IDs* only. No DOM,
 // document, search terms, result labels or generated answer leaves this
 // channel. It has no permission to synthesize a write or invoke another tool.
+// A pause may split “I want to see the main view” from the next
+// command. A destination alone has no field for the read planner to
+// resolve. Keep actual questions and requests for page details intact.
+const barePageGoal=new RegExp('^(?:(?:我|咱们?)?(?:现在|就|还)?(?:想要?|要)(?:看[看到]?|看一下))?'+
+  '(?:(?:主|当前|这个|本)(?:界面|页面)|'+publicPageName+'(?:界面|页面)?)[吧呀啊]?[。.!！]?$','u')
 async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpret|undefined,signal:AbortSignal){
   if(!interpret||!/[?？]|哪|看|几|什么|啥|读|念|查|列|数|报|问|确认|告诉|吗|了解|知道|剩/u.test(text))return []
+  if(barePageGoal.test(text.replace(/ /gu,'')))return []
   const ids=(Object.keys(view.facts) as InterfaceFact[]).filter(id=>id!=='names'||/名字|名称|叫|哪些|哪几|列出|念|读/u.test(text))
   const options=ids.map(id=>({id,meaning:interfaceFacts[id]}))
   if(!options.length)return []
