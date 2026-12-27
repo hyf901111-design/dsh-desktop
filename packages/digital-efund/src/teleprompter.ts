@@ -1,7 +1,6 @@
 const glyphs = {
   reset: 'M12 3a9 9 0 1 1-8.6 12h2.7A6.5 6.5 0 1 0 7 7.8L10 11H2V3l3.2 3.1A9 9 0 0 1 12 3z',
-  play: 'M5 4.5Q5 2 7.3 3.4L20 11q1.7 1 0 2L7.3 20.6Q5 22 5 19.5Z',
-  pause: 'M5 4h5v16H5zm9 0h5v16h-5z',
+  scroll: 'M2 5h9v2.5H2zm0 5.75h9v2.5H2zm0 5.75h7V19H2zM17.6 3l5.8 6-1.8 1.7-2.75-2.9V21h-2.5V7.8l-2.75 2.9L11.8 9z',
   slower: 'M4 11h16v2H4z',
   faster: 'M4 11h7V4h2v7h7v2h-7v7h-2v-7H4z',
 }
@@ -19,7 +18,7 @@ export function teleprompter(panel: HTMLElement) {
     </div>
     <div class="hardware-strip" role="group" aria-label="提词控制">
       <button id="cue-reset" title="回到开头" aria-label="回到开头">${glyph("reset")}</button>
-      <button id="cue-play"></button>
+      <button id="cue-play">${glyph('scroll')}<span></span></button>
       <button id="cue-slower" title="减慢滚动" aria-label="减慢滚动">${glyph("slower")}</button>
       <output id="cue-speed" aria-label="提词速度"></output>
       <button id="cue-faster" title="加快滚动" aria-label="加快滚动">${glyph("faster")}</button>
@@ -27,6 +26,7 @@ export function teleprompter(panel: HTMLElement) {
   const find = <T extends HTMLElement = HTMLButtonElement>(id: string) => panel.querySelector<T>('#cue-' + id)!
   const editor = find<HTMLTextAreaElement>('text')
   const start = find('play')
+  const scrollLabel = start.querySelector('span')!
   const faster = find('faster')
   const slower = find('slower')
   const speed = find<HTMLOutputElement>('speed')
@@ -41,10 +41,10 @@ export function teleprompter(panel: HTMLElement) {
   }
   function running(on: boolean) {
     last = on ? performance.now() : 0
-    start.title = on ? '暂停提词' : '滚动提词'
+    start.title = on ? '暂停滚动' : '自动滚动讲稿'
     start.setAttribute('aria-label', start.title)
     start.setAttribute('aria-pressed', String(on))
-    start.innerHTML = glyph(on ? 'pause' : 'play')
+    scrollLabel.textContent = on ? '暂停滚动' : '滚动'
   }
   function pause() {
     if (last) running(false)
