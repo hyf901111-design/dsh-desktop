@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Kit, PI, sides } from './kit'
 import { galleryRail } from './theater-hall'
+import { programSign } from './theater-plan'
 import { fronds, goldEmblem } from './props'
 import { aluminium, graphite, ivory, maple, oak, stone, type TheaterArt } from './theater-art'
 import { bow, bowlEdge, levelAt, rows, pavilion, rearAisle, stageX } from './theater-plan'
@@ -72,7 +73,7 @@ function landingDeck(a: Kit, left: number, landing: number, height: number) {
 
 export function foyer(k: Kit, art: TheaterArt) {
   const s = k.surfaces
-  const axis = 8.27
+  const axis = programSign.x
   const a = k.at(axis, 0, 0)
   const width = 4.48,
     landing = 5.75,
@@ -87,7 +88,13 @@ export function foyer(k: Kit, art: TheaterArt) {
   foyer.box(0, 4.379, 0.081, 3.96, 0.091, 0.62, graphite)
   foyer.box(0, 4.312, 0.38, 3.73, 0.049, 0.056, ivory, s.light, 1.84)
   for (const x of [-1.21, 0, 1.21]) foyer.face(x, 2.91, 0.249, 2.04, 2.599, s.halo, 0xfff3db, 1.16)
-  goldEmblem(foyer.at(0, 2.653, 0.251, 0, 1.025))
+  goldEmblem(foyer.at(0, 3.835, 0.251))
+  const { width: sw, height: sh, y: sy, z: sz } = programSign
+  const sign = k.at(axis, sy, sz)
+  sign.round(0, 0, -0.105, sw + 0.19, sh + 0.19, 0.123, 0.058, 0x564638, s.metal)
+  sign.round(0, 0, -0.056, sw + 0.16, sh + 0.16, 0.083, 0.04, 0xe2bb78, s.metal)
+  sign.box(0, 0, -0.029, sw + 0.101, sh + 0.101, 0.046, 0x161c1d)
+  sign.box(0, -sh / 2 - 0.061, 0, 0.128, 0.013, 0.01, 0xffdead, s.light, 1.25)
   const counter = foyer.at(0, 0.046, 1.516)
   counter.slab(0, 0.491, 0, 3.134, 0.941, 0.862, 0.369, oak, s.wood)
   counter.slab(0, 0.947, 0, 3.267, 0.095, 0.958, 0.442, stone, s.stone)

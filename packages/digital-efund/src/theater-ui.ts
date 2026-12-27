@@ -4,6 +4,7 @@ import type { Tour } from './camera'
 import type { Cinema } from './theater'
 import { desktop } from './desktop'
 import { mountConsole } from './presenter-console'
+import { mountTalkDisplay } from './talk-display'
 import { speakerEye, speakerLens } from './presenter-view'
 import { mountProjectionDesk } from './projection-desk'
 import { liveTheater } from './live-theater'
@@ -15,6 +16,7 @@ import {
   lectern,
   levelAt,
   presenter,
+  programSign,
   rows,
   screen,
   seatName,
@@ -109,6 +111,13 @@ const picture = new T.Box3().setFromCenterAndSize(
 // Use the same local frame as each chair, including the turn at the
 // ends of the arc. Rigid transforms preserve distances between ray hits.
 const localRay = new T.Ray()
+const marqueeBox = new T.Box3().setFromCenterAndSize(
+  new T.Vector3(programSign.x, programSign.y, programSign.z),
+  new T.Vector3(programSign.width + 0.2, programSign.height + 0.3, 0.27),
+)
+const receptionBox = new T.Box3().setFromCenterAndSize(
+  new T.Vector3(programSign.x, 0.69, -6.424), new T.Vector3(3.3, 1.35, 1.01),
+)
 const chairBox = new T.Box3(new T.Vector3(-0.572, 0.156, -0.468), new T.Vector3(0.572, 1.326, 0.402))
 const seats = auditorium.map((seat) => ({
   seat,
@@ -116,7 +125,7 @@ const seats = auditorium.map((seat) => ({
 }))
 function target(tour: Tour, x: number, y: number) {
   ray.setFromCamera(ndc.set((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), tour.camera)
-  let best: 'screen' | 'lectern' | CinemaSeat | undefined,
+  let best: 'screen' | 'lectern' | 'program' | CinemaSeat | undefined,
     distance = Infinity
   const test = (box: T.Box3, value: typeof best, probe = ray.ray) => {
     if (!probe.intersectBox(box, hit)) return
@@ -129,6 +138,8 @@ function target(tour: Tour, x: number, y: number) {
   test(lecternBox, 'lectern', localRay.copy(ray.ray).applyMatrix4(toLectern))
   if (ray.ray.direction.z < 0) test(picture, 'screen')
   if (tour.visit.active) return best
+  if (ray.ray.direction.z < 0) test(marqueeBox, 'program')
+  test(receptionBox, 'program')
   for (const { seat, worldToSeat } of seats)
     test(chairBox, seat, localRay.copy(ray.ray).applyMatrix4(worldToSeat))
   return best
@@ -201,7 +212,15 @@ export function mountTheater(
   const occupied = (place: CinemaSeat) =>
     staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
   const me = () => staff.life.viewer
+  const program = mountTalkDisplay(root,cinema,tour,canvas,signal,redraw,()=>{
+    prepare()
+    dismiss(false)
+    pending = undefined
+    highlight()
+    hint.hidden = true
+  },overview)
   function follow() {
+    program.follow()
     if (approaching) arrive()
     const pad = consolePad.update(tour.camera)
     desk?.track(tour.camera, !!cinema.film, approaching || tour.travelling ? [] : pad)
@@ -318,6 +337,7 @@ export function mountTheater(
     canvas.removeAttribute('data-presenter')
   }
   function overview() {
+    if (program.active) program.reset()
     lowerDesk()
     pending = undefined
     tour.back()
@@ -469,7 +489,7 @@ export function mountTheater(
     const returning = root.dataset.live === 'host' || me()?.place === presenter
     const seated = eye && !atDesk
     const sitting = !atDesk && !!walking
-    root.dataset.view = atDesk ? 'lectern' : seated ? 'seat' : 'overview'
+    root.dataset.view = program.active ? 'program' : atDesk ? 'lectern' : seated ? 'seat' : 'overview'
     root.toggleAttribute('data-approaching', approaching)
     find('wide-now').hidden = eye || atDesk
     watch.hidden = atDesk
@@ -651,6 +671,7 @@ export function mountTheater(
         document.querySelector('dialog[open]')
       )
         return
+      if (program.active) return
       if (desk?.key(e)) {
         e.preventDefault()
         return
@@ -690,6 +711,8 @@ export function mountTheater(
     { signal },
   )
   window.addEventListener('odyssey:office-session', () => {
+    if (program.active) overview()
+    program.reset()
     live?.reset()
     previewSeat = returnSeat = undefined
     if (active && (approaching || consolePad.active || tour.visit.kind === 'seat' && me()?.place === presenter)) overview()
@@ -717,7 +740,7 @@ export function mountTheater(
       staff.observeStage(live?.presenter)
       if (!life.continueView(previous)) {
         previewSeat = returnSeat = undefined
-        if (tour.visit.active || pending || approaching) overview()
+        if ((tour.visit.active && !program.active) || pending || approaching) overview()
       } else if (previewSeat && occupied(previewSeat)) {
         previewSeat = returnSeat = nearestFree(previewSeat)
         if (tour.visit.kind === 'seat') {
@@ -749,6 +772,7 @@ export function mountTheater(
     step,
     follow,
     suspend() {
+      program.reset()
       live?.reset()
       if (approaching || consolePad.active || pending) overview()
       consolePad.clear()
@@ -763,6 +787,7 @@ export function mountTheater(
       root.hidden = !visible
       life = staff.life
       if (!visible) {
+        program.reset()
         live?.reset()
         lowerDesk()
         consolePad.clear()
@@ -781,7 +806,8 @@ export function mountTheater(
       }
     },
     hit(x: number, y: number, click: boolean, persona: boolean) {
-      if (approaching || consolePad.active || tour.travelling) return false
+      cinema.marquee.light(false)
+      if (approaching || consolePad.active || tour.travelling || program.active) return false
       const aimed = x < 0 ? undefined : target(tour, x, y)
       const spot = persona && !tour.visit.active && aimed !== 'lectern' ? undefined : aimed
       hint.hidden = true
@@ -790,7 +816,8 @@ export function mountTheater(
       const seat = typeof spot === 'object' ? spot : undefined
       if (seat && (occupied(seat) || !!me()?.journey)) return false
       if (click) {
-        if (spot === 'lectern') void stage(true)
+        if (spot === 'program') program.open()
+        else if (spot === 'lectern') void stage(true)
         else if (spot === 'screen') {
           if (live?.watching) {
             if (!tour.visit.active) move()
@@ -803,7 +830,8 @@ export function mountTheater(
         } else move(spot)
       } else if (spot !== 'screen') {
         if (seat) highlight(seat)
-        hint.textContent = seat ? seatName(seat) + ' · 入座' : live?.watching ? '申请上台' : '演讲台'
+        if (spot === 'program') cinema.marquee.light(true)
+        hint.textContent = spot === 'program' ? '演讲排期' : seat ? seatName(seat) + ' · 入座' : live?.watching ? '申请上台' : '演讲台'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'

@@ -5,7 +5,7 @@ import { canopyAt, pavilion, screen } from './theater-plan'
 import { seatLens } from './seat-lens'
 import type { OfficeCamera } from './visit'
 
-export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog' | 'shelf'
+export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog' | 'shelf' | 'program'
 type Frame = {
   kind: Viewpoint
   aim: T.Vector3

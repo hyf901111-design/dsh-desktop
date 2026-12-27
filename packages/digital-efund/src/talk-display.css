@@ -1,0 +1,123 @@
+/* Face of the brass-rimmed LED board. Its pixel bounds follow the lens. */
+#cinema[data-program] > :not(#talk-display), :root:has(#cinema[data-program]) :is(#dock,#quick-reply,#owner-mark,#quick-notice) { display:none!important }
+#cinema .talk-access {
+  position:absolute; top:0;left:0;opacity:0;pointer-events:none;
+  background:#12272d;color:#ffe0ad;box-shadow:0 0 0 1px #f9c272;
+}
+#cinema .talk-access:focus-visible {opacity:1}
+#talk-display {
+  position:absolute;
+  left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  color:#f1f4ef;
+  color-scheme:dark;
+  background:radial-gradient(ellipse at top left,#193537,transparent 78%),#0d1e26;
+  font:500 14px/1.45 var(--ui-font);
+  font-variant-numeric:tabular-nums;
+  pointer-events:auto;
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  align-items:stretch;
+  overflow:hidden;
+  outline:none!important;
+  animation:program-in 170ms ease-out;
+  isolation:isolate;
+}
+#talk-display[hidden]{display:none}
+#talk-display::before {
+  content:"";position:absolute;z-index:-1;inset:0;
+  background:repeating-radial-gradient(circle at 100% -32%,transparent 0 14px,#ecc18015 14px 15px);
+  mask-image:linear-gradient(235deg,black,transparent 42%);
+  pointer-events:none;
+}
+#talk-display > * {
+  box-sizing:border-box;width:min(100% - 6.4%,100vw - 30px);margin-inline:auto;min-width:0;
+}
+#talk-display :is(header,footer) {
+  display:flex;align-items:center;gap:12px;min-height:clamp(49px,9.5vh,71px);
+}
+#talk-display svg {height:18px;width:18px;fill:currentColor;flex:none}
+#talk-display header {color:#f4d296;border-bottom:1px solid #d5b175a1}
+#talk-display header strong {letter-spacing:.055em;font-size:clamp(16px,2.6vh,23px);font-weight:650}
+#talk-display header > svg {width:24px;height:24px}
+#talk-display header small {margin-left:auto;color:#b5c6c4;font-size:12px}
+#talk-display footer {border-top:1px solid #adc7bd38;min-height:clamp(50px,9.6vh,70px)}
+#talk-display .program-body {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#61878966 transparent}
+#talk-display button {
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+  gap:8px;flex:none;min-width:32px;height:34px;padding:0 12px;border:0;
+  border-radius:7px;font:600 14px/1.3 var(--ui-font);cursor:pointer;
+  color:inherit;background:transparent;transition:background-color .15s,color .15s;
+}
+#talk-display button.icon {padding:0;width:34px;color:#e3ede7}
+#talk-display button:disabled {opacity:.4;cursor:default}
+#talk-display button:enabled:hover {background:#edf7ed13}
+#talk-display button.primary {
+  background:#f3d197;color:#202826;margin-left:auto;min-width:95px;padding-inline:16px;
+}
+#talk-display button.primary:enabled:hover {background:#ffe4b4}
+#talk-display button.subtle {color:#f8d198;background:#ffdfaf11}
+#talk-display button.danger {color:#ffab94;background:#d0695f19}
+#talk-display :is(button,input):focus-visible {outline:2px solid #ffcf82;outline-offset:-1px}
+#talk-display .program-status {font-size:13px;color:#9de1c2;min-width:0}
+#talk-display .program-status.problem {color:#ffbc9f}
+#talk-display .pager {display:flex;align-items:center;gap:4px;color:#aac4c6}
+#talk-display .pager:empty {display:none}
+#talk-display .program-empty, #talk-display .talk-detail {
+  min-height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;
+  color:#bdcdcc;font-weight:450;text-align:center;gap:13px;padding:16px;box-sizing:border-box;
+}
+#talk-display .program-empty svg {width:42px;height:42px;color:#e9c485}
+#talk-display .program-empty strong {font-size:16px;font-weight:500}
+#talk-display .talk-detail {gap:18px;overflow-wrap:anywhere}
+#talk-display .talk-detail strong {font-size:clamp(18px,3vh,25px);color:white}
+#talk-display .talk-detail time {color:#f6d190;font-size:15px}
+#talk-display button.slot {
+  width:100%;display:flex;text-align:left;border-radius:0;padding:1px 6px;gap:clamp(11px,2.4vw,25px);
+  height:25%;min-height:56px;border-bottom:1px solid #accac427;
+}
+#talk-display button.slot:last-child {border:0}
+#talk-display .slot time {font:500 13px var(--ui-font);color:#b3c4c3;width:39px}
+#talk-display .slot b {color:#f1ce92;font:650 clamp(16px,2.6vh,21px) var(--ui-font);width:70px}
+#talk-display .slot b small {display:block;font-size:12px;font-weight:500;color:#d4bb93}
+#talk-display .slot-info {display:grid;gap:3px;flex:1;min-width:0}
+#talk-display .slot-info > * {overflow:hidden;text-overflow:ellipsis}
+#talk-display .slot-info strong {font-weight:570;font-size:clamp(14px,2.1vh,17px)}
+#talk-display .slot-info small {font-size:13px;color:#b0c5c2;font-weight:400}
+#talk-display .slot > svg {color:#94abaa}
+#talk-display :is(.slot-live,.slot-mine) {padding:4px 8px;border-radius:4px;color:#94e8bd;background:#68cea21a;font-size:12px}
+#talk-display .slot-mine {color:#eed0a0;background:#ffe2b310}
+#talk-display .booking-fields {
+  display:grid;align-content:center;min-height:100%;box-sizing:border-box;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(10px,1.85vh,17px);padding:12px 1px;
+}
+#talk-display .booking-fields label {display:grid;gap:5px;font-size:13px;color:#b4c9c8}
+#talk-display input,#talk-display .recipients,#talk-display .guest {
+  box-sizing:border-box;min-width:0;width:100%;height:clamp(36px,5.6vh,46px);
+  border-radius:7px;padding:0 12px;border:1px solid #cfe6dc26;
+  color:#eef4ed;background:#d9ffff0d;font:500 14px/1.2 var(--ui-font);
+}
+#talk-display .booking-fields label:first-child,#talk-display .recipients {grid-column:1/-1}
+#talk-display .recipients span {margin-left:auto;color:#bbcfce;overflow:hidden;text-overflow:ellipsis}
+#talk-display input::placeholder {color:#96a9a9}
+#talk-display input[type=search] {margin:12px 0}
+#talk-display .talk-guests {display:grid;grid-template-columns:repeat(auto-fill,minmax(144px,1fr));gap:8px;padding-bottom:12px}
+#talk-display .talk-guests > span {grid-column:1/-1;text-align:center;padding:24px;color:#b5c6c4}
+#talk-display .guest {justify-content:space-between;white-space:normal;overflow-wrap:anywhere;min-height:39px;height:auto;text-align:left;padding:7px 12px}
+#talk-display .guest[aria-pressed=false] svg {visibility:hidden}
+#talk-display .guest[aria-pressed=true] {color:#ffdfac;background:#ffd2a219;border-color:#e0b36d8c}
+@media(max-width:580px) {
+  #talk-display .booking-fields {grid-template-columns:1fr;gap:8px}
+  #talk-display .booking-fields input,#talk-display .recipients {height:36px}
+  #talk-display :is(header,footer) {min-height:48px;gap:6px}
+  #talk-display button.slot {gap:9px;padding-inline:0}
+  #talk-display .slot b {width:50px}
+  #talk-display .slot time {width:33px;font-size:11px}
+  #talk-display .slot b small {font-size:11px}
+  #talk-display .slot > svg {display:none}
+  #talk-display button.primary {padding-inline:12px;min-width:0}
+  #talk-display .program-status {font-size:12px}
+  #talk-display .slot-info small {font-size:12px}
+}
+@keyframes program-in {from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#talk-display{animation:none}}

@@ -85,12 +85,12 @@ export class Visit {
   // A reader or presenter has a fixed physical viewpoint. Keep the glass or
   // page in frame as the client split resizes without altering the seat lens.
   private fixedLens?: (aspect: number) => number
-  private fixedKind: 'shelf' | 'lectern' | 'catalog' = 'catalog'
+  private fixedKind: 'shelf' | 'lectern' | 'catalog' | 'program' = 'catalog'
   get anchored() {
     return !!this.fixedLens
   }
   atDesk(pose: Omit<Stop, 'fov'>, lens: (aspect: number) => number,
-    kind: 'shelf' | 'lectern' | 'catalog' = this.plan === theaterPlan ? 'lectern' : 'catalog') {
+    kind: 'shelf' | 'lectern' | 'catalog' | 'program' = this.plan === theaterPlan ? 'lectern' : 'catalog') {
     this.leave()
     this.pose = { ...pose, fov: 60 }
     this.fixedLens = lens
