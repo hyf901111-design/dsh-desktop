@@ -755,7 +755,7 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
       [0.18, 16.21],
       [3.56, 20.06],
       [0.12, 25.97],
-      [5.27, 0.41],
+      [4.92, 4.86],
       [9.51, -5.88],
       [16.01, -0.99],
       [21.1, -5.86],
@@ -834,6 +834,13 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
       if (used.some(([u, v, s]) => (u - x) ** 2 + (v - z) ** 2 < (r + s) ** 2)) return
       if (plots.some(([u, v, , w, d]) => Math.abs(x - u) < w / 2 + 0.61 && Math.abs(z - v) < d / 2 + 0.61)) return
       used.push([x, z, r])
+      // Leave a low garden along the reader's approach. Prune in place so
+      // the seed, shadows and planting positions still match the map.
+      const sign = plan.bulletin
+      const dx = x - sign.x, dz = z - sign.z
+      const forward = dx * Math.sin(sign.turn) + dz * Math.cos(sign.turn)
+      const across = dx * Math.cos(sign.turn) - dz * Math.sin(sign.turn)
+      if (forward > 0 && forward < 13 && Math.abs(across) < sign.width / 2 + r) h = Math.min(h, 1.05)
       front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
         if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
         else

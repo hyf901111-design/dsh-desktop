@@ -1,9 +1,10 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { boardCamera, boardFlight } from '../packages/digital-efund/src/town-camera'
+import { district } from '../packages/digital-efund/tools/community-scene.mjs'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
@@ -531,6 +532,31 @@ it('centres the sign in one reversible shot while descending from a panned or zo
     }
     expect(path(.001).scaleX - path(0).scaleX).toBeLessThan(.00001)
     expect(path(1).scaleX - path(.999).scaleX).toBeLessThan(.00001)
+  }
+})
+
+it('keeps trees and street lamps clear of the descending camera in front of the notice board', () => {
+  // Use the actual seeded park. Only the painted grass and glow textures
+  // need a stand-in canvas when there is no browser.
+  const pen = new Proxy({}, { get: () => () => ({ addColorStop() {} }) })
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen }) })
+  try {
+    const { low, high, lots } = district(false, 32)
+    for (const lot of Object.values(lots)) lot.removeFromParent()
+    const { x, z, turn, width } = plan.bulletin
+    const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
+    const obstacles = []
+    for (const garden of [low, high]) {
+      garden.updateMatrixWorld(true)
+      garden.traverse((mesh) => {
+        if (!mesh.isMesh) return
+        const p = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(local)
+        if (p.y > 1.55 && Math.abs(p.x) < width / 2 && p.z > 0 && p.z < 13) obstacles.push(p.toArray())
+      })
+    }
+    expect(obstacles).toEqual([])
+  } finally {
+    vi.unstubAllGlobals()
   }
 })
 
