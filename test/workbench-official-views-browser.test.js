@@ -270,8 +270,16 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await expect.poll(()=>host.locator('.move-grid').evaluate(grid=>{
           const pairs=Array.from(grid.querySelectorAll('.quote-pair')).filter(p=>p.clientWidth)
           const range=grid.nextElementSibling.querySelector('.day-values')
+          const bars=Array.from(grid.querySelectorAll('.move-item .move-track')).filter(t=>t.clientWidth)
+          const contained=bars.length && bars.every(t=>{
+            const row=t.closest('.move-item').getBoundingClientRect()
+            return [t,...t.querySelectorAll('i')].every(el=>{
+              const {top,bottom,height}=el.getBoundingClientRect()
+              return height>0&&top>=row.top-1&&bottom<=row.bottom+1
+            })
+          })
           return grid.clientWidth>=innerWidth-32&&grid.scrollWidth<=grid.clientWidth+1&&
-            pairs.every(p=>p.scrollWidth<=p.clientWidth+1&&p.scrollHeight<=p.clientHeight+1&&
+            contained&&pairs.every(p=>p.scrollWidth<=p.clientWidth+1&&p.scrollHeight<=p.clientHeight+1&&
              p.getBoundingClientRect().bottom<=p.parentElement.getBoundingClientRect().bottom+1)&&
             (!range?.clientWidth||range.clientHeight<24)
         })).toBe(true)

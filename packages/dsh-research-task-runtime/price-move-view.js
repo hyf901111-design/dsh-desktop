@@ -234,7 +234,9 @@ export const priceMoveStyle=`
    side of zero. Give it its own measured row when the price pair and
    percentage would consume almost the whole width. */
 @container prices (max-width:258px){
- .move-grid{grid-template-columns:minmax(0,1fr) auto}
+ /* The third line is a real part of the row. Under a height cap,
+    scroll the list instead of squeezing the bar into the next item. */
+ .move-grid{grid-template-columns:minmax(0,1fr) auto;grid-auto-rows:max-content;align-content:start}
  .move-line{column-gap:6px;padding-inline:4px}
  .move-line .move-pct{grid-column:2;grid-row:1}
  .move-heading .quote-pair,.move-item .stock{grid-column:1;grid-row:1}
