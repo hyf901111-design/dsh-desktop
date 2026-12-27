@@ -493,8 +493,30 @@ function showMeSidebar(raw:string) {
   if(match)return '展开'+match[1]+'侧边栏'
 }
 
+// A single gesture needs a named pane, including after a counter such
+// as 那条. A goal by itself supplies neither the side nor the gesture.
+// Preserve the modal and final 不 together: “收了不” alone asks for state.
+const namedPane = '([左右])(?:手边|边|侧)的?(?:[这那]一?(?:个|条|块)?)?(?:侧边栏|边栏|侧栏|栏|面板|侧屏)'
+const politeFold = new RegExp('^能(?:帮我|给我|替我)?[把将]' + namedPane +
+  '(?:先|帮我|给我)?(?:收|收起|折叠|合上)了不$','u')
+const directedFold = new RegExp('^(?:我?(?:要|想|得)(?:看全|看完整个)(?:主界面|画布|中间的?内容|工作区))?' +
+  '(?:请你?|帮我|替我|给我|麻烦你?|先|现在|赶紧){0,3}[把将]?' + namedPane +
+  '(?:先|请|现在|帮我|给我|替我|直接|赶紧){0,2}(?:折回去|折起来|缩起来|合起来|收回去|收起来)' +
+  '(?:吧|呗|就好|就行)?(?:(?:现在|立即|立刻|马上)就?(?:收|做|执行))?$','u')
+function pairedFold(cloud:string,local:string){
+  if(!/[左右]/u.test(cloud)||!/缩|折|合|收/u.test(cloud))return
+  const body=(s:string)=>s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!.?]$/u,'')
+  const words=body(cloud)
+  if(words!==body(local))return
+  const match=politeFold.exec(words)??(!/[?？]/u.test(cloud+local)&&directedFold.exec(words))
+  if(match)return '收起'+match[1]+'侧边栏'
+}
+
 export function pairedPanel(cloud: string, local: string) {
-  if (cloud !== local && cloud.length <= 66 && local.length <= 66 && !/[\n\r]/u.test(local+cloud)) {
+  if (cloud.length <= 66 && local.length <= 66 && !/[\n\r]/u.test(local+cloud)) {
+    const fold=pairedFold(cloud,local)
+    if(fold&&sidebarTarget(fold))return fold
+    if(cloud===local)return
     const list=sharedVisibility(cloud)
     if(list){
       const witness=sharedVisibility(local)

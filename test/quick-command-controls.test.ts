@@ -668,6 +668,35 @@ it('keeps the requested list facet when a colloquial reset refers to the text of
     expect(searchResetTarget(words)).toBeUndefined()
 })
 
+it('keeps a complete directional request distinct from a state question, a goal or a withdrawal',()=>{
+  for(const [words,side] of [
+    ['能把左手边那个侧栏收了不？','左'],
+    ['能帮我将右边的这个侧边栏收了不','右'],
+    ['请把右边那块面板缩起来吧','右'],
+    ['我想看完整个画布，左侧栏给我收起来吧。','左'],
+    ['右手边的侧边栏替我折起来吧','右'],
+    ['左侧栏折回去，现在就收','左'],
+  ] as const){
+    const peer=words.replace(/[，。？]/gu,'')
+    const expected='收起'+side+'侧边栏'
+    expect(pairedPanel(words,peer),words).toBe(expected)
+    expect(pairedPanel(peer,peer),words).toBe(expected)
+    const opposite=peer.replace(side,side==='左'?'右':'左')
+    expect(pairedPanel(words,opposite)).toBeUndefined()
+    expect(pairedPanel(opposite,words)).toBeUndefined()
+    for(const other of [peer+'，先不收了',peer+'再开右侧栏',
+      '如果'+peer,peer+'吗','我刚才说'+peer,peer+'对不对',peer+'取消',peer+'再点应用',peer+'？现在收吗']){
+      expect(pairedPanel(words,other),other).toBeUndefined()
+      expect(pairedPanel(other,other),other).toBeUndefined()
+    }
+  }
+  for(const s of ['把左边栏收了不？','我能把左边栏收了不','能把那条收了不？','右边的抽屉折回去吧',
+    '给我收起左侧栏里的这个文件','要看全主界面','左手边那个侧栏收了','能把左边栏收了吗',
+    '右面那条侧栏合起来以后','右手边那条侧栏先缩起来吧？','能把左边栏收了不，算了不动']){
+    expect(pairedPanel(s,s),s).toBeUndefined()
+  }
+})
+
 it('requires an imperative and a fully resolved direction before treating a past ending as a collapse',()=>{
   for(const [key,label] of [['left','左边栏'],['right','右侧边栏'],['bottom','底部面板']] as const){
     const s='赶紧把'+label+'收了'

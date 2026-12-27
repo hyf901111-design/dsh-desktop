@@ -1726,6 +1726,31 @@ it('requires the same unique library tab before and after evaluating the remote 
   } finally {controller.dispose()}
 })
 
+it('closes exactly the requested side after two complete colloquial readings',async()=>{
+  const shell={left:true,right:true}
+  const snapshot=async()=>({token:'current',surface:'scheduled',shell:{...shell},fields:{},
+    facts:{left:shell.left?'左侧展开':'左侧收起',right:shell.right?'右侧展开':'右侧收起'}})
+  const change=vi.fn(async(target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+  const ui=new ClientInterface(snapshot,change,()=>true)
+  const t=control(ui)
+  try{
+    for(const [phrase,edge] of [
+      ['能把左手边那个侧栏收了不？','left'],
+      ['要看全主界面，右手边那条侧栏先缩起来吧。','right'],
+      ['左边那一条侧栏给我折回去，现在就收。','left'],
+      ['帮我把右侧的面板先合起来，马上就做','right'],
+    ] as const){
+      shell.left=shell.right=true
+      change.mockClear()
+      t.speak(phrase.replace(/[，。？]/gu,''),async()=>phrase)
+      await vi.waitFor(()=>expect(shell[edge],phrase).toBe(false))
+      expect(shell[edge==='left'?'right':'left']).toBe(true)
+      expect(change).toHaveBeenCalledTimes(1)
+    }
+    expect(t.run).not.toHaveBeenCalled()
+  }finally{t.c.dispose()}
+})
+
 it('keeps a closing request for speed outside a collective sidebar command',async()=>{
   const binding={mode:'scheduled',ownerAccountId:'a',sessionId:'s',generation:'g'}
   const shell={left:true,right:true}
