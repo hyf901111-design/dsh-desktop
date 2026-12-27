@@ -155,7 +155,16 @@ export function ComponentSourceDetailsTab({tab,scope,coordinator}){
  const current=live?.key===key?live:null
  const info=current?.info||tab.meta.sourceInfo||{records:[],notes:[]}
  const stamp=/^(发布（(?:北京时间|UTC)）) · (.+)$/u.exec(info.asOf||'')
- const times=[[stamp?.[1]||'数据时点',stamp?.[2]||info.asOf],['数据范围',info.range]].filter(([,v])=>v)
+ // Locations may publish separately. Keep each name alongside its
+ // own clock, even when two reports use different forecast runs.
+ const releases=stamp?.[2].split('；').map(s=>/^(.{1,64}) (\d{4}-\d\d-\d\d \d\d:\d\d)$/u.exec(s))
+ const issued=releases?.length>1&&releases.every(Boolean)?
+  jsx('div',{className:'ew-source-issues',children:releases.map(([,name,at],i)=>
+   jsxs('div',{children:[
+    jsx('span',{children:name+' '}),jsx('time',{children:at}),
+    i<releases.length-1&&jsx('span',{hidden:true,children:'；'})
+   ]},i))}):stamp?.[2]||info.asOf
+ const times=[[stamp?.[1]||'数据时点',issued],['数据范围',info.range]].filter(([,v])=>v)
  if(info.forecast){
   const {start,end,zone}=info.forecast
   times.push(['预报时刻（'+zone+'）',jsxs(react.Fragment,{children:[
@@ -259,7 +268,15 @@ export const componentSourceCss=`
  overflow-wrap:anywhere;font-variant-numeric:tabular-nums
 }
 .ew-component-source-details h3{font-size:15px;margin:0 0 10px;text-wrap:balance}
-.ew-component-source-details time{display:block;width:fit-content}
+.ew-component-source-details time{display:block;width:fit-content;max-width:100%}
+.ew-source-issues{display:grid;gap:3px 8px;grid-template-columns:auto minmax(8.5em,1fr);align-items:baseline}
+.ew-source-issues>div{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline}
+.ew-source-issues time{font-variant-numeric:tabular-nums}
+@container source-rail (max-width:208px){
+ .ew-source-issues{grid-template-columns:minmax(0,1fr);gap:4px}
+ .ew-source-issues>div{gap:0}
+ .ew-source-issues time{color:var(--source-muted)}
+}
 .ew-source-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px;margin:8px 0 4px;font-size:12px;color:var(--source-muted)}
 .ew-source-heading button{font:inherit;color:inherit;border:0;padding:4px 0;cursor:pointer;background:transparent}
 .ew-source-heading button:hover,.ew-source-heading button:focus-visible{text-decoration:underline;color:var(--dsw-alias-label-primary)}

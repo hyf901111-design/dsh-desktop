@@ -55,13 +55,21 @@ it.runIf(changes)('tracks refreshed readings in an open source panel without rep
   await page.getByRole('button',{name:'查看来源信息',exact:true}).click()
   await expect.poll(()=>panel.innerText()).toContain(old.asOf.split(' · ').at(-1))
   await apply(after)
-  await expect.poll(()=>panel.innerText()).toContain(fresh.asOf.split(' · ').at(-1))
-  expect(await panel.innerText()).not.toContain(old.asOf.split(' · ').at(-1))
+  const issued=panel.locator('dl dd').first()
+  const dates=fresh.asOf.split(' · ').at(-1).split('；')
+  // A city can keep the earlier release while a second one advances.
+  await expect.poll(()=>issued.textContent()).toBe(dates.join('；'))
+  expect(await issued.textContent()).not.toBe(old.asOf.split(' · ').at(-1))
+  if(dates.length>1){
+   expect(await issued.locator('time').allTextContents()).toEqual(dates.map(t=>t.slice(-16)))
+   const rows=await issued.locator('time').evaluateAll(ts=>ts.map(t=>t.getBoundingClientRect().y))
+   expect(new Set(rows).size).toBe(dates.length)
+  }
   expect(await panel.locator('pre').allTextContents()).toEqual(fresh.notes)
   const urls=fresh.records.filter(r=>r.url).map(r=>r.url)
   expect(await panel.locator('a').evaluateAll(a=>a.map(link=>link.href))).toEqual(urls)
   expect(await panel.locator('a').allTextContents()).toEqual(urls.map(url=>new URL(url).host+' ↗'))
-  expect(await panel.locator('time').count()).toBe(2)
+  expect(await panel.locator('dd').last().locator('time').count()).toBe(2)
   await panel.getByRole('button',{name:'显示完整网址'}).click()
   expect(await panel.locator('a').allTextContents()).toEqual(urls)
   const cells=await panel.locator('dl dd').allTextContents()
@@ -72,13 +80,13 @@ it.runIf(changes)('tracks refreshed readings in an open source panel without rep
   for(const width of [216,284,332,412]){
    const defects=await panel.evaluate((root,width)=>{
     root.style.width=width+'px'
-    return [root,...root.querySelectorAll('dl,h3,section,h4,a,pre')].filter(t=>t.clientWidth&&t.scrollWidth>t.clientWidth+1).map(t=>t.tagName)
+    return [root,...root.querySelectorAll('dl,dd,h3,section,h4,a,pre,time')].filter(t=>t.clientWidth&&t.scrollWidth>t.clientWidth+1).map(t=>t.tagName)
    },width)
    expect(defects).toEqual([])
   }
   await apply(other)
   await expect.poll(()=>page.locator('#main [data-research-node-id]').getAttribute('data-research-node-id')).toBe(other.node.id)
-  expect(await panel.innerText()).toContain(cells[0])
+  expect(await issued.textContent()).toBe(cells[0])
   expect(await panel.innerText()).not.toContain(other.node.title)
   expect(errors).toEqual([])
  }finally{await page.close()}
