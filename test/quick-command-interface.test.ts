@@ -1065,6 +1065,24 @@ it('treats model output only as a selection of visible facts, never instructions
   expect(navigate).not.toHaveBeenCalled()
   expect(probe.mock.calls.every(([v])=>!v.change)).toBe(true)
 })
+it('rejects a page change when either transcript keeps the current page, including a missing comma',async()=>{
+  const probe=vi.fn(async(_request:InterfaceRequest)=>({...snapshot(),surface:'integrations' as const})),navigate=vi.fn()
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const lead='我想要看到知识库'
+  for(const suffix of ['，坚决不切换页面。','不切换页面','不过我不跳转了','绝对不换这个页面','不离开当前界面','不，切换页面了','不跳转到别的页面啊',
+    '但页面先不换','还是不切换','不切换页面，在这里就好','绝对不打开新页面']){
+    const spoken=lead+suffix
+    expect(interfaceVeto(spoken),spoken).toBe(true)
+    for(const [text,local] of [[spoken,spoken],[lead,spoken],[spoken,lead]] as const){
+      await expect(ui.run({text,local},new AbortController().signal,vi.fn())).rejects.toThrow()
+    }
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  for(const ok of ['打开知识库','进入知识库并切换页面','搜索“不切换页面”','在搜索框里输入不切换页面','查找不离开当前界面的原因']){
+    expect(interfaceVeto(ok),ok).toBe(false)
+  }
+})
+
 it('rejects conflicting speech, withdrawn clauses and unknown targets before any write',async()=>{
   const probe=vi.fn(async(_request:InterfaceRequest)=>snapshot()),navigate=vi.fn()
   const ui=new ClientInterface(probe,navigate,()=>true)

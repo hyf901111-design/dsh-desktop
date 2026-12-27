@@ -17,6 +17,16 @@ const keepState = '(?:(?:(?:保持|维持)(?:原样|现状|不变|现在这样|�
 const hesitation = '(?:再|先)?(?:等一?会儿?|等一?等|等一下|稍等)'
 const reversalOnly = new RegExp('^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉|嗳){0,2}(?:但是?|不过|可是|还是)?(?:爱?' + hesitation + ')?' + reversal + keepState + '$','u')
 const reversalTail = new RegExp('(?:但是?|不过|可是|还是|哎呀?|诶|欸|唉|' + hesitation + ')' + reversal + keepState + '$','u')
+// A refusal can name the operation instead of its destination. Keep
+// a trailing page constraint on a full request. For a separate final,
+// require a whole objection so a search, title or report cannot stop it.
+const pageNoun = '(?:当前的?|现在的?|这[个一]?|别的|其他)?(?:页面?|界面|窗口)'
+const refuse = '(?:不[要用]?|别)(?:再|真的?)?'
+const stayOnPage = '(?:' + refuse + '(?:(?:切换?|换|跳转(?:到)?|离开)' + pageNoun +
+  '|切换|切走|跳转|翻页|打开新(?:页面?|窗口))|' + pageNoun + '(?:先|暂时|就)?' + refuse +
+  '(?:切换?|换|跳转|动))了?[吧啊呀哦哈]?(?:(?:就|还)?[留待]?在这(?:儿|里)?就[好行]|' + keepState + ')$'
+const pageConstraint = new RegExp(stayOnPage,'u')
+const stayHere = new RegExp('^(?:哎呀?|嗯|啊|诶|那个|但是?|不过|还是|可是|我|先|现在|就|坚决|绝对|暂时|请你?){0,5}' + stayOnPage,'u')
 const leaveUnchanged = /^(?:先|还是)?取消(?:保持|维持)原样[吧啊呀]?$/u
 const stopDoing = /^(?:哎呀?|嗯|啊|呃|喂){0,2}(?:请你?|麻烦你?)?(?:暂时|先|还是)?不[要用]再?[动做改点弄](了)?[吧啊呀]?$/u
 // Require a first-person reversal after the stop. A possible vocative on
@@ -25,6 +35,7 @@ const directReversal = /^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉|嗳|爱(?=[你�
 export function retractedAction(text: string, final = false) {
   if (text.length > 32) return false
   const words = text.replace(/[\s，,。.!！、]/gu,'')
+  if (final && stayHere.test(words)) return true
   // “不对，取消” may still turn into “不对，取消筛选”. Never
   // strip the prefix and execute the rest as a new command.
   if (final && /^(?:哎呀?|嗯|啊|呃|喂|诶|欸|唉){0,2}(?:(?:请|麻烦)?[你您])?(?:不对){1,3}(?:算了|先?取消(?:先?别(?:动|做|点|改|执行|操作)了?)?|先?别(?:动|做|点|改|执行|操作)了?)?[吧啊呀]?$/u.test(words)) return true
@@ -109,6 +120,7 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  if (pageConstraint.test(compact)) return true
   // “右侧栏就收了” describes a side effect. Reject it before the
   // navigation and layout planners strip aspect markers or split clauses.
   if (!/搜|找|查|检索/u.test(compact) &&

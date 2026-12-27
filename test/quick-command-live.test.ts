@@ -212,6 +212,22 @@ it.each(['不要动','先不用改','不要再点','不要动刚改的表格','�
   },
 )
 
+it('honours a separate stay-on-page request without cancelling on a literal, a question or a status',async()=>{
+  for (const veto of ['坚决不切换页面','不换这个页面了','我不跳转了','别离开当前界面啊','不，切换页面']){
+    const t=control()
+    try {
+      t.speak('打开研究看板')
+      await vi.waitFor(()=>expect(t.running()?.aborted).toBe(false))
+      const task=t.running()
+      for(const text of ['他说不切换页面','在搜索栏输入不换页','打开不跳转页面这个文档','不切换页面吗','知识库不跳转了怎么办','不换页的设置','搜索不跳转页面']){
+        expect(retractedAction(text,true),text).toBe(false)
+      }
+      t.speak(veto)
+      expect(task?.aborted,veto).toBe(true)
+    } finally { t.c.dispose() }
+  }
+})
+
 it('does not open a catalog item when both readers withheld a search on another page', async () => {
   const ui = { anticipate:vi.fn(), run:vi.fn(async () => 'unexpected') }
   const t=control(ui)
