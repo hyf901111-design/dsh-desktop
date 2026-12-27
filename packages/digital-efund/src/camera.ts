@@ -184,8 +184,9 @@ export class Tour {
     this.go('all', true)
   }
   private readonly overview = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 120)
+  private mapFrame = false
   get camera(): OfficeCamera {
-    return this.travel.camera ?? (this.visit.active ? this.visit.camera : this.overview)
+    return this.travel.camera ?? (this.visit.active && !this.mapFrame ? this.visit.camera : this.overview)
   }
   back() {
     if (!this.visit.active) return this.go('all')
@@ -364,16 +365,21 @@ export class Tour {
   }
 
   update(now: number, arrival?: VenueArrival) {
+    // Keep a seated visit intact for Escape. The last rendered eye flies up
+    // into the moving map crop before the roof closes over the room.
+    this.mapFrame = !!arrival && (!!arrival.returning || arrival.progress === 0)
     const view = this.destination(now, arrival)
-    const cam = this.visit.active ? this.visit.camera : this.overview
-    const flight = this.travel.update(now, cam, this.visit.kind, this.visit.target, focus, this.aspect,
-      this.reduce.matches || !!arrival)
+    const inside = this.visit.active && !this.mapFrame
+    const cam = inside ? this.visit.camera : this.overview
+    const phase = arrival?.returning ? 1 - arrival.progress : inside ? arrival?.progress : undefined
+    const flight = this.travel.update(now, cam, inside ? this.visit.kind : 'overview',
+      inside ? this.visit.target : undefined, focus, this.aspect, this.reduce.matches || (!!arrival && phase === undefined), phase)
     if (!flight) return view
     return { ...view, ...flight, closeUp: 0 }
   }
 
   private destination(now: number, arrival?: VenueArrival) {
-    const station = this.visit.update(now, this.aspect)
+    const station = this.mapFrame ? undefined : this.visit.update(now, this.aspect)
     if (station) return station
     const t = this.duration ? clamp((now - this.began) / this.duration, 0, 1) : 1
     if (t >= 1) {

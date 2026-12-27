@@ -312,6 +312,34 @@ it('keeps the stage, door and eave aligned to the moving map through the theatre
   expect(arrivalTiming('theater', 1).progress).toBe(1)
 })
 
+it('pulls a seated eye back into the map crop and resumes the same seat without a camera jump', () => {
+  const { tour } = setup()
+  const crop = framing.theater.entry
+  const rect = { left: 531, top: 74, width: 324, height: 270 }
+  watch(tour, auditorium[27])
+  tour.update(180)
+  tour.update(2300)
+  const start = project(tour)
+  const eye = tour.visit.target
+  const frame = (progress, returning) => ({ rect, crop, progress, returning })
+  tour.update(2400, frame(1, true))
+  expect(project(tour).distanceTo(start)).toBeLessThan(.0001)
+  tour.update(2750, frame(.5, true))
+  expect(tour.travelling).toBe(true)
+  expect(tour.interior).toBeCloseTo(.5)
+  tour.update(3110, frame(0, true))
+  expect(tour.camera).toBeInstanceOf(T.OrthographicCamera)
+  expect(tour.visit.target).toBe(eye)
+  const map = matrix(tour)
+  tour.update(4400, frame(0, false))
+  expect(matrix(tour).elements).toEqual(map.elements)
+  tour.update(4570, frame(.4, false))
+  expect(tour.travelling).toBe(true)
+  tour.update(5100)
+  expect(tour.camera).toBe(tour.visit.camera)
+  expect(project(tour).distanceTo(start)).toBeLessThan(.0001)
+})
+
 it('clears approaching roofs as a whole without losing distant buildings or popping during an orbit', () => {
   const eye = new T.OrthographicCamera()
   for (const [venue, site] of Object.entries(plan.sites)) {

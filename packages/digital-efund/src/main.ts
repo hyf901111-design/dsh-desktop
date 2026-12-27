@@ -447,6 +447,7 @@ async function start() {
     // Release the room before the map can request its read-only figures.
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
     home.show(venue, true)
+    request()
   }
   const menu = desktop ? undefined : mountVenueHome(document, document.body, openHome, true)
   window.addEventListener('odyssey:venue-home', openHome, { signal })

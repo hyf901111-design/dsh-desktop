@@ -90,6 +90,9 @@
 #community-map .venue-roof {
   transition: opacity 260ms ease-out;
 }
+#venue-home[data-returning] [data-opening] .venue-roof {
+  transition: none;
+}
 #community-map button:is([data-lit], [data-opening]) .venue-roof {
   opacity: 0;
   transition: opacity 325ms 35ms ease-in-out;

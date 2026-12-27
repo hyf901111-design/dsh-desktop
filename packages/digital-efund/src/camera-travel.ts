@@ -111,7 +111,7 @@ export class CameraTravel {
   private readonly correction = new T.Matrix4()
   private last?: Frame
   private target?: object
-  private path?: { from: Frame; start: number; ms: number }
+  private path?: { from: Frame; start: number; ms: number; map: boolean }
   get active() { return !!this.path }
   get camera() { return this.path && this.lens }
   get interior() { return this.last?.inside ?? 0 }
@@ -120,21 +120,22 @@ export class CameraTravel {
     this.path = this.last = this.target = undefined
   }
   update(now: number, destination: OfficeCamera, kind: Viewpoint, target: object | undefined,
-    focus: number, aspect: number, snap: boolean) {
+    focus: number, aspect: number, snap: boolean, mapProgress?: number) {
     const end = read(destination, kind, focus)
+    const map = mapProgress !== undefined
     if (snap) this.path = undefined
-    else if (this.last && this.target !== target) {
+    else if (this.last && (this.target !== target || (map && this.path && !this.path.map))) {
       const from = this.last
-      this.path = { from, start: now, ms: duration(from, end) }
+      this.path = { from, start: now, ms: duration(from, end), map }
     }
     this.target = target
     const path = this.path
-    if (!path || now >= path.start + path.ms) {
+    const t = mapProgress ?? (path && !path.map ? clamp((now - path.start) / path.ms, 0, 1) : 1)
+    if (!path || t >= 1) {
       this.last = end
       this.path = undefined
       return
     }
-    const t = clamp((now - path.start) / path.ms, 0, 1)
     const u = t * t * (3 - 2 * t)
     const f = this.last = between(path.from, end, u, aspect)
     const cam = this.lens
