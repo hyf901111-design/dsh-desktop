@@ -348,6 +348,26 @@ it('plans requested weather measurements and applies a joint next-hour condition
  expect(chosen?.publicData.intervalMinutes).toBe(0)
 })
 
+it('limits the hourly comparison to requested series, including a single temperature or wind reading',()=>{
+ const base='用 MET Norway 做个天气看板，跟踪呼和浩特(40.8426,111.7492)和乌鲁木齐(43.8256,87.6168)未来8小时的'
+ const plan=phrase=>planningBindings(base+phrase+'，北京时间，每小时查一次。').views[0]
+ const t='air_temperature',w='wind_speed',r='precipitation_1h'
+ for(const [phrase,expected] of [
+  ['温度',[t]],['逐小时气温',[t]],['分别查看气温',[t]],['风速',[w]],['风速和气温',[w,t]],['气温、风速',[t,w]],['温度、降水量和风速',[t,r,w]],
+  ['温度，不用看风速',[t]],['风速，不看气温',[w]],['温度，风速不需要',[t]],['气温和降水量，风速不需要',[t,r]],
+  ['风速，标出风速不超过5米每秒的时刻',[w]]
+ ]){
+  const v=plan(phrase)
+  expect(v?.publicData?.hourlyFields,phrase).toEqual(expected)
+  expect(v.publicData.intervalMinutes).toBe(60)
+  expect(v.publicData.requests.map(q=>JSON.parse(q.parameters_json).limit)).toEqual([8,8])
+  if(!expected.includes(w))expect(v.description).not.toContain('风速')
+  if(!expected.includes(t))expect(v.description).not.toContain('气温')
+ }
+ for(const phrase of ['温度和风力','风速和阵风','风速和气温，别显示风速','体感温度','风速，不要风速','风速和降水概率'])
+  expect(plan(phrase),phrase).toBeUndefined()
+})
+
 it('honors an explicit one-off in tracking descriptions without silently adding background polling',()=>{
  const single=raw=>workbenchBindings(raw)[0]?.publicData?.intervalMinutes
  const map='跟踪 USGS 最近24小时全球4.5级及以上地震，做个地图看板。'

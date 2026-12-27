@@ -1,5 +1,5 @@
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
-import {forecastFields,hourlyFieldsOf,measurementPanel,repoName} from './workbench-measurements.js'
+import {forecastFields,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers,mapDepthCeiling,eventSourceText,requestsEventMap} from './depth-layers.js'
@@ -384,6 +384,19 @@ function earthquakes(raw){
   description:'USGS 最近 24 小时全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
 }
 
+// A forecast response may carry several observations at the same hour.
+// Include only measurements named in this request, in reading order.
+// Keep negative limits such as "风速不超过 5" available to the rule parser.
+function forecastSelection(text){
+ const excluded=new Set()
+ const term=word=>word==='风速'?'wind_speed':/温度|气温/u.test(word)?'air_temperature':'precipitation_1h'
+ const wanted=text.replace(/(^|[，。,;；])\s*(?:(?:不要|不想|不必|无需|不用|不需要|别|不)(?:看|显示|展示|列出|保留)?(气温|温度|风速)|(气温|温度|风速)(?:不用|不需要|不要)(?:显示|展示|列出|保留)?)(?=\s*(?:$|[，。,;；！!？?]))/gu,
+  (_,sep,before,after)=>{excluded.add(term(before??after));return sep})
+ if(/(?:不用|不要|排除|不看|无需|不想|不需要|(?<![区分辨个])别再?).{0,5}(?:气温|温度|风速)/u.test(wanted))return
+ const fields=[...new Set((wanted.match(/气温|温度|风速|降水量|降雨量|雨量/gu)??[]).map(term))]
+ if(fields.length&&!fields.some(k=>excluded.has(k)))return fields
+}
+
 function hourly(raw,city){
  const text=forecastWords(raw)
  const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
@@ -391,7 +404,7 @@ function hourly(raw,city){
  const zone=timeZone(city?clocks+' 北京时间':text)
  const rain=/(?:降水|降雨|雨量)/u.test(text)
  if(!zone||period.length!==1||!rain&&!/温度|气温|风速/u.test(text)||
-    /湿度|概率|几率|可能性|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
+    /湿度|概率|几率|可能性|风向|风力|阵风|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
  // The provider reports a quantity for the *following* hour, not a
  // probability, a last-hour observation or a multi-hour accumulation.
  if(rain){
@@ -404,20 +417,18 @@ function hourly(raw,city){
   if((total.test(scope)&&!totals)||otherWindow.test(scope)||!/(?:降水量|降雨量|雨量)/u.test(scope)||
      /雨强|强度|降雨分布|(?:不用|不要|排除|不看|无需|不想).{0,5}(?:降水|降雨|雨量)/u.test(scope))return
  }
- const fields=rain?Object.keys(forecastFields).map(key=>{
-  const re=key==='air_temperature'?/温度|气温/u:key==='wind_speed'?/风速/u:/降水|降雨|雨量/u
-  return {key,index:text.search(re)}
- }).filter(x=>x.index>=0).sort((a,b)=>a.index-b.index).map(x=>x.key):undefined
+ const fields=forecastSelection(text)
+ if(!fields)return
+ const metrics=fields.map(k=>forecastFields[k].name).join('、')
  const limit=Number(period[0][1])
  if(city){
   const towns=Array.isArray(city)?city:[city]
-  const keys=fields??hourlyFieldsOf({})
   const locations=towns.map(t=>t.name)
   const points=towns.map(t=>t.name+'市区代表点 ('+t.lat+', '+t.lon+')')
   return {profile:'met-hourly',timeZone:zone,locations,
-   requests:towns.map(({lat,lon})=>query('met-weather',{lat,lon,limit})),hourlyFields:keys,
+   requests:towns.map(({lat,lon})=>query('met-weather',{lat,lon,limit})),hourlyFields:fields,
    description:points.join('、')+' · MET Norway 未来 '+limit+' 个逐小时预报（'+(city.clock?city.name+'当地时间与':'')+'北京时间），'+
-    keys.map(k=>forecastFields[k].name).join('、')+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
+    metrics+'。城市坐标来自 Natural Earth，代表单点预报，不覆盖具体路线或全市。'}
  }
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
  if(!pairs.length||pairs.length>6||text.match(/\d\.\d+\s*,\s*[-+]?\d+\.\d+/gu)?.length>pairs.length)return
@@ -448,8 +459,7 @@ function hourly(raw,city){
  // more resolution. Never silently plot just the recognized subset.
  if(/^\s*(?:和|与|以及|还有|及|、|及其)\s*[\p{L}]|^\s*[,，]\s*\p{Script=Han}{2,12}\s*(?:未来|接下来)/u.test(text.slice(at))||
     /[（(]\s*[-+]?\d+(?:\.\d+)?\s*[,]?\s*[-+]?\d/u.test(text.slice(at)))return
- const metrics=(fields??hourlyFieldsOf({})).map(k=>forecastFields[k].name).join('、')
- return {profile:'met-hourly',timeZone:zone,locations,requests,...(fields?{hourlyFields:fields}:{}),
+ return {profile:'met-hourly',timeZone:zone,locations,requests,hourlyFields:fields,
   description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐'+metrics+'，非实测。'}
 }
 
