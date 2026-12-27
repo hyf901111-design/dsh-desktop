@@ -37,6 +37,11 @@ function shortAxis(input:string) {
 
 export function distributiveEdit(input: string) {
   if (shortAxis(input) || measureFrame(input)) return true
+  // A fronted measure may fuse with the first record in speech.
+  // Without the other reading's explicit axis, a planner would have
+  // to guess the split. This guard alone cannot supply a header.
+  if (input.length<=132 && /[把将]\p{Script=Han}{4,38}?(?:改[成为到]|设[为成]|调到)[负零一二三四五六七八九十两百千点\d.-]{1,17}[,、]?\p{Script=Han}{2,20}?(?:改[成为到]|设[为成]|调到)/u
+    .test(input.normalize('NFKC').replace(/\s+/gu,'')))return true
   if(input.length<=132&&announcedField(input)&&/(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input))return true
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
     /(?:[这那](?:一|1)?[行列栏]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)

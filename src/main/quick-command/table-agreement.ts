@@ -163,14 +163,18 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   if (!input.joined || !change || input.changes.length !== 1) return
   if (change.op !== 'set' && (!/(?:[把将]|^帮我)$/u.test(input.joined.intro) ||
       !(change.op === 'add' ? /^(?:增加|加上?)$/u : /^(?:减少|减[去掉]?)$/u).test(input.joined.verb))) return
-  const address = change.target
+  const pair=jointLabels(change.target,input.joined.intro,input.joined.verb,names)
+  if(pair)return {...input,changes:[{...change,target:pair[0]+'的'+pair[1]}]}
+}
+
+function jointLabels(address:string,intro:string,verb:string,names:Names) {
   const rows = names.records.filter(name=>name.length >= 2 && address.startsWith(name))
   const fields = names.measures.filter(name=>name.length >= 2 && address.endsWith(name))
   const join = address.includes('的') ? '的' : ''
   if (rows.length !== 1 || fields.length !== 1 || rows[0]! + join + fields[0]! !== address) return
   const row = rows[0]!, field = fields[0]!
   const labels = [...names.records,...names.measures,names.category ?? ''].filter(Boolean)
-  const heard = input.joined.intro + address + input.joined.verb
+  const heard = intro + address + verb
   const rowKey = recordKey(row), fieldKey = recordKey(field)
   if (!rowKey || !fieldKey || labels.length > 512) return
   const sound = join ? recordKey(address) : rowKey + ' ' + fieldKey
@@ -183,7 +187,7 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   if (rowKey === fieldKey || labels.filter(w=>w === row || w === field).length !== 2) return
   if (labels.some(w=>w !== row && w !== field && w.length >= 2 &&
       (address.includes(w) || (heard.includes(w) && (w.includes(row) || w.includes(field)))))) return
-  return {...input,changes:[{...change,target:row+'的'+field}]}
+  return [row,field] as const
 }
 
 const repeatedMarker=/(?:[这那](?:一|1)?项的?|的(?:那(?:一|1)?个)?)$/u
@@ -417,6 +421,18 @@ function repeatedAxis(full:NumericRequest,short:NumericRequest,names?:Names):Num
 }
 
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
+  if((first.kind==='numbers'&&first.joinedMeasure)||(second.kind==='numbers'&&second.joinedMeasure)){
+    if(first.kind!=='numbers'||second.kind!=='numbers')return
+    const short=first.joinedMeasure?first:second,full=first.joinedMeasure?second:first
+    const {joinedMeasure,...base}=short
+    if(!joinedMeasure||!isDeepStrictEqual(full,base)||!full.measureLead||full.groupAxis!=='measure')return
+    if(!names)return full
+    const labels=jointLabels(joinedMeasure.address,full.measureLead,joinedMeasure.verb,
+      {...names,records:names.measures,measures:names.records})
+    const [place,field]=full.changes[0]!.target.split('的')
+    if(!labels||labels[0]!==field||labels[1]!==place?.replace(/^(?:里面?|中)/u,''))return
+    return full
+  }
   if(first.kind==='numbers'&&second.kind==='numbers'&&
      [first,second].some(q=>q.groupAxis==='record'&&q.locationCue?.lead.endsWith('李')))
     return groupPlace(first,second,names)??groupPlace(second,first,names)

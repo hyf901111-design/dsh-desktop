@@ -20,6 +20,7 @@ export type TableRequest =
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
+      joinedMeasure?: {address:string; verb:string}
       measureFrame?: { intro: string; axis: string; link: string; connectors: string[] }
       locationCue?: {lead:string; link:string; ending:string; verb:string; alternate?:string}
       addressedDelta?: {intro: string; qualifier: string; counter?: string; counterBefore?:true; ending?:string}
@@ -260,6 +261,28 @@ export function digitSequencePair(text: string, local?: string): readonly [Table
   const ordinary = tableRequest(other)
   if (ordinary?.kind !== 'numbers' || ordinary.groupAxis !== 'measure' || !ordinary.locator) return
   return first ? [spelled.plan,ordinary] : [ordinary,spelled.plan]
+}
+
+// The long reading still has to pass the ordinary group resolver.
+// The other reader can corroborate a full list of assignments with
+// just the measure and first record joined. Retain the exact boundary
+// for a second check against the active sheet; never infer an operand.
+export function measureWitness(short:string,full:string,plan?:TableRequest): TableRequest | undefined {
+  if(plan?.kind!=='numbers'||plan.groupAxis!=='measure'||!plan.measureLead||!/[把将]$/u.test(plan.measureLead)||
+     !plan.locator||!/^[行列]$/u.test(plan.locator)||plan.changes.length<2||
+     Math.max(short.length,full.length)>132||/[\r\n？?]|\d\s+\d/u.test(short+full))return
+  const [place,field]=plan.changes[0]!.target.split('的')
+  const match=place&&/^(里面?|中)(\p{Script=Han}{2,18})$/u.exec(place)
+  if(!match||!field||!match[2]||/^[里中面]|[行列]/u.test(match[2]))return
+  const joint=field+match[2]
+  const lead=plan.measureLead+field+plan.locator+place
+  const plain=(s:string)=>compactDigits(s).replace(/[,、](?=\p{Script=Han})/gu,'')
+  const words=plain(full)
+  if(!words.startsWith(lead))return
+  const assignments=words.slice(lead.length)
+  const verb=/^(?:改[成为到]|设[为成]|调到)/u.exec(assignments)?.[0]
+  if(!verb||plain(short)!==plan.measureLead+joint+assignments)return
+  return {...plan,joinedMeasure:{address:joint,verb}}
 }
 
 export function addressedAccountingMetric(input: string) {

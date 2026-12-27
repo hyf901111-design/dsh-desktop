@@ -4576,6 +4576,39 @@ it.each([false,true])('requires a unique literal name before rejoining a repeate
   }
 })
 
+it.each([false,true])('checks a measure joined to the first record against both axes, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列', separator=axis+'里'
+  const data=[['区域','入库量','周转量'],['东城',23,62],['新街',32,37],['南山',21,14]]
+  const a=randomInt(121,159),b=randomInt(62,83)
+  const rich='麻烦帮忙把入库量'+separator+'东城改成'+a+'，新街改成'+b+'。'
+  const short=rich.replace(separator,'').replace(/[，。]/gu,'')
+  for(const [text,other] of [[rich,short],[short,rich]] as const){
+    const f=spokenMatrix(data,rotated)
+    await f.say(text,other)
+    expect(await f.say('东城的入库量是多少')).toContain(String(a))
+    expect(await f.say('新街的入库量是多少')).toContain(String(b))
+    expect(await f.say('东城的周转量是多少')).toContain('62')
+    expect(await f.say('南山的入库量是多少')).toContain('21')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const reject=async(first:string,peer:string,extra?:string)=>{
+    const g=spokenMatrix(extra?[...data,[extra,94,51]]:data,rotated)
+    const before=g.snapshot()
+    await g.say(first,peer).catch(()=>undefined)
+    expect(g.snapshot(),first+' / '+peer+' / '+extra).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+  for(const other of [short.replace('东城','东成'),short.replace('新街','南山'),short.replace(String(a),String(a+1)),
+     short.replace(String(b),String(b+1)),short.replace('改成','减去'),short.replace('量','量里'),
+     short.replace('量','量'+(rotated?'列':'行')),short+'别改','先别'+short,short+'吗？','']){
+    await reject(rich,other)
+  }
+  await reject(rich.replace(separator,(rotated?'列':'行')+'里'),short)
+  await reject(short,short)
+  for(const extra of ['东成','里东城','入库量东城','入库量','量东城','入库量'+separator+'东城'])
+    await reject(rich,short,extra)
+})
+
 it.each([false,true])('keeps the locative and verifies spoken digits on both sides of a batch, rotated %s',async rotated=>{
   const axis=rotated?'行':'列'
   const rows=[['网点','收件量','工时'],['云桥',18,32],['南口',25,11],['新田',37,19]]
