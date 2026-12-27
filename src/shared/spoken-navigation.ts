@@ -585,7 +585,7 @@ const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|�
 // explicit imperative without a second object or an arbitrary title.
 const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + publicPageName + ')' +
   '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就|立刻){0,2}' +
-  '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|(?:执行)?跳转(?:过去|操作)?)$','u')
+  '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|前往|(?:执行)?跳转(?:过去|操作)?)$','u')
 // The speaker may name a tool first, then ask to switch there. Only
 // consume the time adverb with an immediate instruction back to that
 // same built-in page. A statement of intent or a named file is not one.
@@ -599,7 +599,14 @@ const repeatDisplay = new RegExp('^去[把将](' + publicPageName + ')(?:[这那
 // A location followed by “看看” is an explicit request to enter the
 // page. Do not accept a bare document name or an action after the visit.
 const visitPage = new RegExp('^(?:去|进|进入|到)(' + publicPageName +
-  ')(?:里面?|[这那]边)(?:去)?(?:看看|看一下|看一眼)[吧呀啊呗]?[，,]?(?:现在就|立刻|马上)(?:做|弄|进去)$','u')
+  ')(?:里面?|[这那]边)(?:去)?(?:看看|看一下|看一眼)[吧呀啊呗]?[，,]?(?:现在就|立刻|马上就?)(?:做|办|弄|进去)$','u')
+// After an explicit switch, the speaker may add how soon or who will
+// look. Keep the complete page and the entire tail in the same match:
+// an extra object, operation or a different subject cannot disappear.
+const switchNow = new RegExp('^[把将](?:当前)?(?:界面|页面)切换?[到去](' + publicPageName + ')' +
+  '[吧呀啊呗]?[，,]?(?:现在就|马上就?|立刻)(?:去?做|切过去)$','u')
+const selfVisit = new RegExp('^(?:去|进入|前往|转到|切换?到|回到)(' + publicPageName + ')' + pagePlace +
+  '[吧呀啊呗]?[，,]?我(?:(?:自己|来|自己来)(?:看看|看一下|看一眼|瞧一眼)|还?有点?事要(?:办|处理))$','u')
 // The speaker, not the assistant, is collecting their own thoughts.
 // An attachment, a name or something to edit stays in the full request.
 const openForWork = new RegExp('^去?[把将](' + publicPageName + ')(?:页面|应用)?(?:给我)?(?:打开|调出来)(?:一下)?[，,]?' +
@@ -617,7 +624,7 @@ function navigationBody(words: string) {
   // invitation before a complete, fixed page or pane instruction.
   return words.replace(/^来(?:吧[，,]?|[，,]|(?=带我|帮我|请|麻烦|给我|直接))/u,'')
     .replace(/^好(?:的[，,]?|[，,]|(?=切换?[到去]|帮我|带我|请|给我))/u,'')
-    .replace(/^(?:(?:嗯|哎|诶|欸|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?|你)?现在就?|接下来|然后|接着|你?(?:马上|赶紧|赶快|立刻|立马|快点?|直接))[，,]?){0,4}/u, '')
+    .replace(/^(?:(?:嗯|哎|诶|欸|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|你?帮忙|带我|我想要?|我要|先|再|(?:咱们?|你)?现在就?|接下来|然后|接着|你?(?:马上|赶紧|赶快|立刻|立马|快点?|直接))[，,]?){0,4}/u, '')
 }
 
 // A scheduling hint for a second local acoustic read, never a route.
@@ -663,7 +670,8 @@ export function fixedNavigationPhrase(text: string) {
     centerPage.exec(instruction) ?? wantedPage.exec(words) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
-    showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body)
+    showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body) ??
+    switchNow.exec(body) ?? selfVisit.exec(body)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   // A direction and a literal sidebar noun must both be present.

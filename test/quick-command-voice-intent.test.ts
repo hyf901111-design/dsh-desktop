@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
 import { randomInt } from 'node:crypto'
 import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
-import { workAdmission } from '../src/main/quick-command/workspace-intent'
+import { workAdmission, workCandidate } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
@@ -17,6 +17,35 @@ it('opens the named application page without enabling a plugin or touching an in
   for(const text of ['把插件给开起来','去把插件中心里第一个给开起来','去把任务给开起来','我得看笔记了，麻烦现在打开收入表',
     '我得看笔记了，麻烦现在打开吗？','先别把插件中心开起来','他想去把插件中心开起来','把插件中心的服务开起来'])
     expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
+it('keeps a complete page switch separate from a first-person aside or an immediate request',()=>{
+  for(const name of ['工作首页','研究看板','插件中心','笔记','演示文稿','表格','图像工厂']){
+    const ask='请帮我切换到'+name+'那边吧'
+    for(const text of [
+      ask+'，我自己看看。', '去'+name+'我来瞧一眼', '现在就去'+name+'吧，我还有点事要办。',
+      '快带我去'+name+'我有事要处理', '你赶紧把当前页面切到'+name+'吧，现在就去做。',
+      '麻烦把界面切换到'+name+'立刻做', '去'+name+'里看看，马上就办！',
+      '我要看到'+name+'，现在就前往。'
+    ]){
+      const local=text.replace(/[，。！]/gu,'')
+      for(const phrase of [local,text]){
+        expect(fixedNavigationPhrase(phrase),phrase).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(phrase,false,true),phrase).toBe(true)
+        expect(workCandidate(phrase,'spreadsheet'),phrase).toBe(false)
+        expect(workCandidate(phrase,'presentation'),phrase).toBe(false)
+      }
+      expect(confirmedTranscript(local,text,true),text).toBeTruthy()
+    }
+    for(const words of [
+      ask+'我来看看预算',ask+'我来看看你说的那一份',ask+'我自己看看吗',ask+'我自己看看？',
+      ask+'我有点事要发给你',ask+'我自己看看然后切回去',ask+'你来看看',ask+'我只是说说',
+      '他说'+ask+'我自己看看','别'+ask+'我自己看看','我有事要办'+name,'我正在看'+name+'我有事要处理',
+      '把当前页面切到'+name+'等下再做','把当前页面切到'+name+'我自己现在就做',
+      '去'+name+'里看看能不能马上办','听见他说去'+name+'我来看看','我想看到'+name+'，以后再去',
+      '在输入框里写去'+name+'我来看看','打开'+name+'第一个文件，我来看看'
+    ])expect(fixedNavigationPhrase(words),words).toBeUndefined()
+  }
 })
 
 it('accepts an immediate return only to a complete built-in page and keeps a trailing courtesy outside the label',()=>{

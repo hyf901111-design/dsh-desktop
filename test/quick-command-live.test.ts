@@ -226,6 +226,23 @@ it('does not open a catalog item when both readers withheld a search on another 
   } finally { t.c.dispose() }
 })
 
+it('carries a complete page switch through two readings with a first-person aside',async()=>{
+  const ui={anticipate:vi.fn(),run:vi.fn(async()=>'已核实')}
+  for(const [local,spoken] of [
+    ['帮我去演示文稿那边吧我来看看','帮我去演示文稿那边吧，我来看看。'],
+    ['你帮忙把当前页面切换到知识库现在就做','你帮忙把当前页面切换到知识库，现在就做。'],
+    ['马上去图像工厂我有事要办','马上去图像工厂，我有事要办。']
+  ] as const){
+    const t=control(ui)
+    try{
+      t.speak(local,async()=>spoken)
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(t.run,t.state()?.message ?? spoken).toHaveBeenCalledTimes(1)
+      expect(ui.run).not.toHaveBeenCalled()
+    } finally { t.c.dispose() }
+  }
+})
+
 it('keeps a pending navigation cancellable through a clause break and a late objection',async()=>{
   const t=control()
   let done!:(s:string)=>void
