@@ -286,7 +286,7 @@ try {
   await error(request('/inbox', 'unassigned'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   assert.deepEqual(await getDirectory('unassigned'), {
     self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: [],
-    historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true
+    historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true
   })
   const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
@@ -378,7 +378,7 @@ try {
   assert.deepEqual(await getDirectory('outsider'), {
     self: { id: 'outsider', name: 'outsider' }, organization: { id: 'B', name: '其他组织' },
     contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }],
-    rooms: [], historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true
+    rooms: [], historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true
   })
   assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),

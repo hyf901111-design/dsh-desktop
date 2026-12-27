@@ -202,7 +202,17 @@ function collectRooms(rows, assistants, joins = []) {
     if (!room) continue
     // Older clients always label joinNotices as joins. Keep departures separate on the wire.
     if (reason) (room.assistantDepartures ??= []).push({ ...event, people: JSON.parse(people), reason })
-    else (room.joinNotices ??= []).push({ ...event, people: JSON.parse(people) })
+    else {
+      // Older clients sent a character name on invite. Use the same primary
+      // identity as the roster, scoped to this room and this exact seat.
+      const joined = JSON.parse(people)
+      for (const person of joined) {
+        if (!person.assistantCharacter) continue
+        const seat = room.assistants?.find(item => item.id === person.id && item.profileId === primaryAssistant)
+        if (seat) person.name = seat.name
+      }
+      (room.joinNotices ??= []).push({ ...event, people: joined })
+    }
   }
   return Array.from(roomById.values())
 }

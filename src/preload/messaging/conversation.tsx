@@ -557,7 +557,10 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
 
   function renderMemberNotice(noticeId: string, joined: MessagingPerson[], reason?: MessagingGroupMemberNotice['reason']) {
     return <p key={noticeId} className="im-message-empty">
-      {joined.map((person, index) => {
+      {joined.map((entry, index) => {
+        // Saved join events can predate the primary twin's derived name.
+        const current = !reason && entry.assistantCharacter ? groupAssistants.get(entry.id) : undefined
+        const person = current?.assistantOwnerId ? current : entry
         const open = !!activeProfile && 'noticeId' in activeProfile && activeProfile.noticeId === noticeId &&
           activeProfile.person.id === person.id
         return <Fragment key={person.id}>

@@ -584,7 +584,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
         { id: 'deleted', createdAt: now + 35, people: [{ id: 'assistant-98765432-1111-4111-8111-0123456789ac', name: '周宁的助手', assistantCharacter: 'athena' }], reason: 'deleted' })
       app.changed()
     }
-    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
+    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact,
+      { id: twin.id, name: '周宁的Athena', assistantCharacter: twin.character }] })
     app.open()
   ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -603,7 +604,7 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.getByRole('button', { name: '已有群聊', exact: true }).click()
     const history = page.getByRole('region', { name: '消息记录' })
     const timeline = history.locator('.im-message-empty, .im-bubble')
-    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '分身回复'])
+    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁、周宁的数字分身 加入群聊', '分身回复'])
     const unframed = async (selector: string) => {
       const face = page.locator(selector + ' .im-digital-avatar')
       await face.waitFor()
@@ -646,7 +647,7 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await unframed('.im-mentions')
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '分身回复', '林远、我的Apollo 加入群聊',
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁、周宁的数字分身 加入群聊', '分身回复', '林远、我的Apollo 加入群聊',
       '我的Apollo 已被移出群聊', '邀请后的消息', '周宁的助手 已被删除，退出群聊'
     ])
   } finally { await browser.close() }
