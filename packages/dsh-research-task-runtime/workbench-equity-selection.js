@@ -70,15 +70,23 @@ export function observedEquities(text,observed){
  try{requested=JSON.parse(args.parameters_json).symbols}catch{return}
  if(!Array.isArray(requested)||!requested.length||requested.length>12||requested.length!==response.records.length||
     new Set(requested).size!==requested.length)return
- const symbols=[],compact=text.replace(/\s/gu,'')
+ const symbols=[],compact=text.normalize('NFKC').replace(/\s/gu,'')
  for(const symbol of requested){
   if(typeof symbol!=='string'||!/^(?:sh6|sz[03])\d{5}$/u.test(symbol))return
   const row=response.records.find(item=>item?.symbol===symbol)
   if(!row||row.code!==symbol.slice(2)||row.currency!=='CNY'||!Number.isFinite(row.price)||row.price<=0||
-     typeof row.name!=='string'||!/^[\p{Script=Han}A-Za-z\d* -]{2,24}$/u.test(row.name))return
-  const name=row.name.replace(/\s/gu,'')
+     typeof row.name!=='string'||!/^[\p{Script=Han}A-Za-zＡ-Ｚａ-ｚ０-９\d* -]{2,24}$/u.test(row.name))return
+  const name=row.name.replace(/[Ａ-Ｚａ-ｚ０-９]/gu,c=>c.normalize('NFKC')).replace(/\s/gu,'')
   if(name.length<2||!compact.includes(name)&&!new RegExp('(?<![0-9])'+row.code+'(?![0-9])').test(text))return
   symbols.push({market:symbol.slice(0,2).toUpperCase(),code:row.code,name})
+ }
+ // Parenthesized identifiers must agree with the adjacent issuer, even
+ // if the two names and both codes appear elsewhere in the same list.
+ const byName=[...symbols].sort((a,b)=>b.name.length-a.name.length)
+ for(const m of compact.matchAll(/\(([036]\d{5})\)/gu)){
+  const prefix=compact.slice(0,m.index)
+  const issuer=byName.find(s=>prefix.endsWith(s.name))
+  if(issuer&&issuer.code!==m[1])return
  }
  // A ticker explicitly supplied by the user must not disappear from the pair.
  if([...text.matchAll(/(?<!\d)([036]\d{5})(?!\d)/gu)].some(m=>!symbols.some(s=>s.code===m[1])))return
@@ -86,7 +94,8 @@ export function observedEquities(text,observed){
  // a successful subset into a complete list. A normal source lookup can
  // still confirm abbreviations, renames and mixed markets.
  let unverified=compact
- for(const {name,code} of symbols)unverified=unverified.replaceAll(name,'\u0001').replaceAll(code,'\u0001')
+ for(const {name,code} of byName)unverified=unverified.replaceAll(name+'('+code+')',name)
+ for(const {name,code} of byName)unverified=unverified.replaceAll(name,'\u0001').replaceAll(code,'\u0001')
  if(/(?:\u0001[、和及与/][^\u0001]|[^\u0001][、和及与/]\u0001)/u.test(unverified))return
  return symbols
 }

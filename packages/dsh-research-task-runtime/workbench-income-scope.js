@@ -7,7 +7,7 @@ import {revenueGrowthStudy} from './annual-growth-scope.js'
 // about how both evolved is distinct from a request for growth rates.
 export function annualLevels(raw,review=false){
  if(typeof raw!=='string'||/不看|排除|不比较|不要(?:再)?(?:看|比较)|同比|环比|增速|增幅|复合|增长|变化率|增长率|变化量|变化额|变化幅度|变化百分比|分别画|只要原表/u.test(raw))return
- const pattern=/(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?:的)?(?:逐年|历年|年度)?(?:怎么|如何|有何|有哪些)?(?:变化|变动)(?:情况)?(?=$|[，。！？,;；!?、\s]|并|再)/gu
+ const pattern=/(营业收入|营收|归母净利(?:润)?率)(?:和|与|及|、)(营业收入|营收|归母净利(?:润)?率)(?:的)?(?:逐年|历年|年度)?(?:怎么|如何|有何|有哪些)?(?:变化|变动|走势)(?:情况)?(?=$|[，。！？,;；!?、\s]|并|再)/gu
  const plain=raw.normalize('NFKC').replace(/[ \t]/gu,'')
  const found=[...plain.matchAll(pattern)]
  // Presentation only. An explicit multi-year review may ask for

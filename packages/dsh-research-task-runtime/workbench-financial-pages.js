@@ -111,10 +111,34 @@ function nextPage(text){
  return scopedSections(text,prices,statements,0)
 }
 
+// A watchlist in the heading can apply to a named price page and a
+// following annual review. Keep every identifier in the price request.
+// Defer issuer matching to the current quote receipt, including name/code
+// pairs. A bare count is meaningful only immediately before a report range.
+function namedPages(text){
+ const sections=text.split(/[,。;:\n]\s*(?:另(?:外)?一(?:个)?页(?:面|签)?|(?:年报|财报)页(?:面|签)?)\s*[:、]?\s*/u)
+ if(sections.length!==2||/组件[内里]|卡片[内里]|第\s*[一二三四五\d]\s*页|再加|另加|还有一页/u.test(text))return
+ const parts=sections[0].split(/[,。;:\n]\s*(?:盘中)?(?:行情|股价|报价)页(?:面|签)?\s*[:、]?\s*/u)
+ if(parts.length!==2)return
+ const head=parts[0].replace(/\s/gu,'')
+ const subjects=head.replace(/^(?:请|给我|帮我|我想|想要)?(?:建|做|搭|创建|新建|生成)一?个?(?:(?:汽车|消费电子|电子|半导体|家电|芯片|新能源|光伏|消费|制造|医药)(?:行业|产业链|供应链)?)?(?:研究)?(?:工作台|看板)[,。;:](?:关注|跟踪|放一起看|一起看|看|观察)?/u,'')
+ if(subjects===head)return
+ const names=subjects.split('、')
+ if(names.length<2||names.length>4||new Set(names).size!==names.length||
+    names.some(s=>!/^[\p{Script=Han}A-Za-z\d]{2,12}(?:\([036]\d{5}\))?$/u.test(s)||
+     /排除|别看|等|其他|全部|还有|不要|只看|剔除/u.test(s)))return
+ const statements=sections[1].replace(/^单独(?=复盘|回顾|比较|看)/u,'')
+  .replace(/^(复盘|回顾|比较|看)([两二三四234]家)(?=\s*(?:公司|企业)?\s*(?:19|20)\d{2})/u,'$1这$2')
+ if(reportGroupSize(statements)!==names.length||!incomeWindow(statements)?.compare)return
+ const prices=subjects+'。行情'+parts[1]
+ const scoped=scopedSections(text,prices,statements,0)
+ if(scoped)return {...scoped,sharedCount:names.length}
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
  const text=raw.normalize('NFKC')
- const common=commonWatchlist(text)
+ const common=commonWatchlist(text)??namedPages(text)
  if(common)return common
  const labels=boardPages(text)
  if(!labels)return nextPage(text)??stackedSections(text)
@@ -164,6 +188,7 @@ export function coversCurrentPrices(raw,symbols){
   (phrase,n)=>symbols.length===(({两:2,二:2,三:3,四:4})[n]??Number(n))?'':phrase)
   .replace(/比(?=今[天日]?开盘|今开|昨收)/gu,'相对')
   .replace(/(现价|最新价|当前价|股价)较(?=今[天日]?开盘|今开|开盘价|昨收)/gu,'$1相对')
+  .replace(/点进去(?=核对|查看|查|看)/gu,'点开').replace(/具体(?=报价时间|行情时间)/gu,'')
   .replace(/随时(?=(?:能|可以)?(?:查看|核对|查|看))/gu,'')
   .replace(/(?:排好|排个序)(?=$|[,。;])/gu,'排序')
   .replace(/日内高低(?=和|与|及|[,。;:]|$)/gu,'高低价')
@@ -175,7 +200,7 @@ export function coversCurrentPrices(raw,symbols){
   /^(?:盘中行情|盘中|行情|现价|最新价|当前价|今开|昨收盘价|昨收|报价|股价|价格|原价|原数|原表|开盘以来|开盘价|日高|日低|开盘|最低价|最高价)/u,
   /^(?:各自|本交易日|当天|当日|今天|日内|最高点|最低点|高点|低点|高低价|回落|回吐|回调|反弹|回升|下跌|上涨|跌下来|涨上来|最深|百分比|百分率|哪只|平时|排一下)/u,
   /^(?:相对于|相对|相比|比较|对比|变化率|变化|变动率|变动|幅度|绝对值|涨跌幅|涨跌|涨幅|跌幅|跌得|涨得|最多|最大|最少|最小|谁|多少|哪家|名次|排名|排序|(?:从高到低|从低到高)(?:排[序名]?)?)/u,
-  /^(?:想知道|我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
+  /^(?:想知道|我关注|一眼看出|一眼看到|希望|自动|自行|自己|刷新|更新|盯盘|盯住|盯|跟踪|追踪|关注|时间|时刻|核对|显示|查看|查|公司名|公司|点击|点一下|点开|点|切换|可选|选择)/u,
   /^(?:工作台|研究应用|看板|个股|沪深|A股|股票|腾讯|研究里?|生成|做|搭|建|一个|个)/u,
   // The binding validates the actual interval separately. Consume the
   // complete phrase only so a reference to an intraday series cannot fit.
