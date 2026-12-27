@@ -167,7 +167,7 @@ export const priceMoveStyle=`
  .move-name{min-height:20px}
  .move-detail{gap:2px;line-height:1.4}
  .move-facts{margin-top:1px}
- .move-grid{grid-template-columns:minmax(112px,1.3fr) minmax(54px,1fr) 69px}
+ .move-grid{grid-template-columns:clamp(118px,37%,144px) minmax(54px,1fr) 69px}
  .move-line{column-gap:11px;padding-inline:5px}
  .move-line .quote-pair{grid-column:1;text-align:left}
  .move-heading .stock,.move-item .ticker{display:none}
@@ -212,7 +212,7 @@ export const priceMoveStyle=`
  .move-line{column-gap:7px;padding-inline:4px}
  .move-heading .quote-pair{font-size:11px}
  .move-line .quote-pair{word-spacing:-.25em}
- .move-grid{grid-template-columns:minmax(min(125px,55%),1.5fr) minmax(24px,1fr) 60px}
+ .move-grid{grid-template-columns:minmax(115px,max-content) minmax(54px,1fr) 60px}
  .move-formula{font-size:12px}
 }
 @container prices (max-width:231px){
@@ -229,6 +229,27 @@ export const priceMoveStyle=`
  .move-amount{font-size:12px}
  .move-change{gap:4px}
  .move-change b{font-size:13px;padding-inline-start:4px}
+}
+/* A side-by-side plot needs enough room for a short move on either
+   side of zero. Give it its own measured row when the price pair and
+   percentage would consume almost the whole width. */
+@container prices (max-width:258px){
+ .move-grid{grid-template-columns:minmax(0,1fr) auto}
+ .move-line{column-gap:6px;padding-inline:4px}
+ .move-line .move-pct{grid-column:2;grid-row:1}
+ .move-heading .quote-pair,.move-item .stock{grid-column:1;grid-row:1}
+ .move-item{padding-block:3px 5px}
+ .move-item .quote-pair{grid-column:1/-1;grid-row:2;word-spacing:normal}
+ .move-heading .move-ruler{grid-column:1/-1;grid-row:2;height:15px;margin-bottom:1px}
+ .move-item .move-track{
+  grid-column:1/-1;grid-row:3;min-height:6px;margin-block:3px 0;
+  background:color-mix(in srgb,var(--muted) 9%,transparent)
+ }
+ .move-item .move-track::before{top:-2px;height:10px}
+ .move-track i:not(.even){top:0;height:6px}
+}
+@container price-axis (min-width:147px){
+ .move-ruler[data-spread] span:not(:nth-child(2)){visibility:visible;font-size:10px}
 }
 `
 
@@ -308,6 +329,7 @@ export function drawPriceMove(slot,ui,view,set){
  el(head,'span','quote-basis',b.name+'（'+unit+'）')
  el(head,'span','quote-now',a.name+'（'+unit+'）')
  const axis=el(head,'span','move-ruler')
+ if(zero>=33&&zero<=67&&pct(-minus*step).length<=7&&pct(plus*step).length<=7)axis.dataset.spread=''
  const oneSide=extent>0&&(!minus||!plus)
  if(oneSide)axis.dataset.middle=pct((plus-minus)*step/2)
  el(axis,'span','',minus?pct(-minus*step):'')

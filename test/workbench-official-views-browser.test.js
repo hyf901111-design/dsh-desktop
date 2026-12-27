@@ -5681,17 +5681,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const bar=track.getBoundingClientRect()
           const origin=parseFloat(getComputedStyle(track,'::before').left)
           const ticks=[...grid.querySelectorAll('.move-ruler span')].map(e=>e.getBoundingClientRect())
+          const gridBox=grid.getBoundingClientRect()
+          const visible=ticks.filter(t=>t.width>0)
+          const inside=visible.every(t=>t.left>=gridBox.left-1&&t.right<=gridBox.right+1)
+          const apart=visible.every((t,i)=>i===0||t.left>=visible[i-1].right+2)
           const bars=[...grid.querySelectorAll('.move-track i')].map(e=>e.getBoundingClientRect())
           const price=[...grid.querySelectorAll('.move-heading .quote-now,.move-heading .quote-pair')]
             .find(el=>el.getClientRects().length)
           const text=document.createRange()
           text.selectNodeContents(price)
           const rects=[...text.getClientRects()]
-          return {priceLines:rects.length,spacing:bar.left-rects[0].right,
+          return {priceLines:rects.length,spacing:bar.left-rects[0].right,inside,apart,
+            ownLine:bar.top>=grid.querySelector('.move-item .stock').getBoundingClientRect().bottom,
             fraction:origin/bar.width,origin:origin+bar.left,label:ticks[1].x+ticks[1].width/2,
             left:bar.left,right:bar.right,bars:bars.map(b=>[b.left,b.right]),peak:Math.max(...bars.map(b=>b.width))/bar.width}
         })
-        for (const w of (width>700?[width,611,488]:[width,313])){
+        for (const w of (width>700?[width,611,488]:[width,355,313,280,276,206])){
           await page.setViewportSize({width:w,height:416})
           let first
           for (const base of [3,4]){
@@ -5699,6 +5704,14 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             const s=await range()
             expect(s.priceLines).toBe(1)
             if(w>=480)expect(s.spacing).toBeGreaterThanOrEqual(17)
+            expect(s.inside&&s.apart).toBe(true)
+            if(w<=276){
+              expect(s.ownLine).toBe(true)
+              expect(s.right-s.left).toBeGreaterThanOrEqual(w-32)
+            }else{
+              expect(s.ownLine).toBe(false)
+              expect(s.right-s.left).toBeGreaterThanOrEqual(54)
+            }
             expect(Math.abs(s.origin-s.label)).toBeLessThan(1)
             expect(s.fraction).toBeCloseTo(first?.fraction??s.fraction,3)
             if(edge!==null)expect(s.fraction).toBeCloseTo(edge,3)

@@ -435,6 +435,7 @@ it.runIf(quotedBatch)('separates quoted and traded time on a real source batch w
   const {suggestion,views}=offer(q)
   expect(!!suggestion.complete).toBe(!missing)
   expect(!!suggestion.quoteTimeOnly).toBe(missing)
+  expect(suggestion.card).toBe('最新价与涨跌幅（默认较昨收）'+(missing?' · 仅含报价时刻':''))
   const wire=bindingPlanningContext({},schemas,views,'',suggestion,true)
   expect(wire.tools.map(t=>t.name)).toEqual(missing?['research_workbench_create','research_workbench_source_catalog']:['research_workbench_create'])
   if(missing)expect(wire.system).toContain('未提供最后逐笔成交时间')

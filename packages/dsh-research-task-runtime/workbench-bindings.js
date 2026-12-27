@@ -292,7 +292,9 @@ export function priceComparison(raw,observed,allowUnscoped=false){
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })
  const basis=reference.column===5?'日内最高价':reference.column===6?'日内最低价':reference.label
- const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:'最新价相对'+basis+(reference.magnitude?'的变动幅度与原价':'的涨跌与原价')}
+ // The card title persists when a reader changes the active comparison.
+ const title='最新价与'+(reference.magnitude?'变动幅度':'涨跌幅')+'（默认较'+basis+'）'
+ const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:title}
  // The full planner can still present a partial quote, but never close
  // over it as a verified ranking when a basis is zero or dates differ.
  if(missingTradeTime)suggestion.handoff=missingTradeTime
@@ -310,7 +312,7 @@ export function priceComparison(raw,observed,allowUnscoped=false){
       (!extremes||row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))){
     if(listedTime){
      suggestion.quoteTimeOnly=true
-     suggestion.card='最新价相对'+basis+'的涨跌 · 仅含报价时刻'
+     suggestion.card=title+' · 仅含报价时刻'
     }else suggestion.complete=true
     const tabs=panelComposition(view,raw)?.tabs
     if(tabs?.length){
