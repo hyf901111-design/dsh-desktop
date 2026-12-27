@@ -18,28 +18,28 @@ import hallDay from '../assets/venues/theater-light.webp'
 import hallNight from '../assets/venues/theater-dark.webp'
 import libraryDay from '../assets/venues/library-light.webp'
 import libraryNight from '../assets/venues/library-dark.webp'
-import officeExteriorDay from '../assets/venues/office-exterior-light.webp'
-import officeExteriorNight from '../assets/venues/office-exterior-dark.webp'
-import dinerExteriorDay from '../assets/venues/mcdonalds-exterior-light.webp'
-import dinerExteriorNight from '../assets/venues/mcdonalds-exterior-dark.webp'
-import hallExteriorDay from '../assets/venues/theater-exterior-light.webp'
-import hallExteriorNight from '../assets/venues/theater-exterior-dark.webp'
-import libraryExteriorDay from '../assets/venues/library-exterior-light.webp'
-import libraryExteriorNight from '../assets/venues/library-exterior-dark.webp'
+import officeRoofDay from '../assets/venues/office-roof-light.webp'
+import officeRoofNight from '../assets/venues/office-roof-dark.webp'
+import dinerRoofDay from '../assets/venues/mcdonalds-roof-light.webp'
+import dinerRoofNight from '../assets/venues/mcdonalds-roof-dark.webp'
+import hallRoofDay from '../assets/venues/theater-roof-light.webp'
+import hallRoofNight from '../assets/venues/theater-roof-dark.webp'
+import libraryRoofDay from '../assets/venues/library-roof-light.webp'
+import libraryRoofNight from '../assets/venues/library-roof-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
-export type VenueArrival = { crop: (typeof framing)[Venue]; rect: DOMRect; progress: number }
-const art = {
+export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number }
+const buildings = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
   theater: [hallDay, hallNight],
   library: [libraryDay, libraryNight],
 }
-const exteriors = {
-  office: [officeExteriorDay, officeExteriorNight],
-  mcdonalds: [dinerExteriorDay, dinerExteriorNight],
-  theater: [hallExteriorDay, hallExteriorNight],
-  library: [libraryExteriorDay, libraryExteriorNight],
+const roofs = {
+  office: [officeRoofDay, officeRoofNight],
+  mcdonalds: [dinerRoofDay, dinerRoofNight],
+  theater: [hallRoofDay, hallRoofNight],
+  library: [libraryRoofDay, libraryRoofNight],
 }
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 const ease = (n: number) => n * n * (3 - 2 * n)
@@ -110,14 +110,15 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       image.alt = ''
       image.draggable = false
       image.dataset.preview = key
-      const exterior = new Image()
-      exterior.alt = ''
-      exterior.draggable = false
-      exterior.className = 'venue-exterior'
-      exterior.onload = () => {
-        if (!button.style.getPropertyValue('--building')) silhouette(exterior, button)
+      const roof = new Image()
+      roof.alt = ''
+      roof.draggable = false
+      roof.className = 'venue-roof'
+      // The permanent facade defines the hit area, including when the roof is transparent.
+      image.onload = () => {
+        if (!button.style.getPropertyValue('--building')) silhouette(image, button)
       }
-      button.append(image, exterior)
+      button.append(image, roof)
       map.insertBefore(button, near)
       button.onclick = (e) => {
         if (!e.detail) void accept(key)
@@ -133,7 +134,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       button.onblur = () => {
         if (lit === button) highlight()
       }
-      return [key, { button, image, exterior, box }] as const
+      return [key, { button, image, roof, box }] as const
     }),
   )
   let active: Venue = 'office',
@@ -163,9 +164,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     life?.theme(dark)
     ground.src = dark ? fieldNight : fieldDay
     near.src = dark ? nearNight : nearDay
-    for (const [key, { image, exterior }] of cards) {
-      exterior.src = exteriors[key][dark ? 1 : 0]
-      image.src = art[key][dark ? 1 : 0]
+    for (const [key, { image, roof }] of cards) {
+      image.src = buildings[key][dark ? 1 : 0]
+      roof.src = roofs[key][dark ? 1 : 0]
     }
   }
   const theme = new MutationObserver(updateTheme)
@@ -248,13 +249,16 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const card = cards.get(entering.key)!
     const travel = ease(Math.min(1, t / 0.49))
     const scale = 1 + travel * 0.61
-    const x = dx - travel * (dx + unit * card.box.x * scale)
-    const y = dy - travel * (dy + unit * card.box.y * scale)
+    // Ease toward the opening on the upper floor, not the centre of the facade.
+    const crop = framing[entering.key].entry
+    const ratio = card.box.width / crop.width
+    const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
+    const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
     dialog.style.opacity = String(1 - ease(clamp((t - 0.138) / 0.26, 0, 1)))
     if (t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
     return {
-      crop: framing[entering.key],
+      crop,
       rect: card.image.getBoundingClientRect(),
       progress: Math.max(0, (t - 0.172) / 0.828),
     }

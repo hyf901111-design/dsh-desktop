@@ -1,7 +1,8 @@
-// Offline-only architecture. Each building uses the same coordinates, crop,
-// materials and lighting pipeline as its interactive cutaway.
+// Offline Three.js architecture. Each fixed facade and its detachable
+// roof share a lens, materials, lighting and a single ground anchor.
 import * as T from 'three'
 import { Kit, PI, random, sides } from '../src/kit'
+import { stageX } from '../src/theater-plan'
 import { paintTexture } from '../src/surfaces'
 import { goldEmblem } from '../src/props'
 import { arches, RestaurantArt } from '../src/restaurant-art'
@@ -126,6 +127,19 @@ function entrance(k, face, night, w = 4.4, h = 3.1) {
   lights(k, 0, h + 0.04, 1.873, w + 1.2, night)
   for (let i = 0; i < 4; i++) k.box(0, h + 0.311, -0.18 + i * 0.543, w + 0.56, 0.044, 0.461, slate)
 }
+// Keep the eaves, signs and gable ends on the building. The horizontal
+// deck is a depth-tested opening: any fixed detail in front of it still
+// occludes the room. Only the roof above that opening is detachable.
+// In fit, (x, z) is the room point directly under the centre of the
+// opening. floor gives its elevation relative to the local roof frame.
+function topFloor(frame, fit, aperture, covering) {
+  const opening = Kit.build('楼板开口', frame.surfaces, aperture)
+  const roof = Kit.build('活动屋面', frame.surfaces, covering)
+  frame.mount(opening)
+  frame.mount(roof)
+  return { opening, roof, fit }
+}
+
 function fukai(k, face, night) {
   const s = k.surfaces
   // The corner is recessed for the actual entrance next to reception.
@@ -187,23 +201,34 @@ function fukai(k, face, night) {
     roof.box(0, 0.541, side * 7.15, 19.41, 0.57, 0.18, cream)
     roof.box(side * 9.61, 0.541, 0, 0.18, 0.57, 14.38, cream)
   }
-  // Small roof garden, reflecting clerestory and a screened service core.
-  roof.box(-3, 0.418, 1.72, 11.45, 0.093, 8.13, 0x809357)
-  roof.box(-2.67, 0.477, 1.55, 8.66, 0.058, 4.99, 0xbb865a, s.wood)
-  for (let i = 0; i < 13; i++) roof.box(-2.72, 0.512, -0.74 + 0.384 * i, 8.48, 0.021, 0.029, 0x895c39)
-  for (const i of [-1, 1]) pot(roof.at(-2.93, 0.47, 1.7 + 3.48 * i), 11, 0.9, i + 4, true)
-  for (const x of [-6.43, 0.386]) for (const z of [-0.52, 3.53]) roof.box(x, 1.78, z, 0.141, 2.57, 0.15, 0x714936)
-  for (let i = 0; i < 10; i++) roof.box(-6.72 + i * 0.835, 3.04, 1.47, 0.316, 0.194, 5.03, 0xc58f54)
-  for (const z of [0.19, 2.96]) roof.box(-3.1, 0.884, z, 5.72, 0.64, 0.66, 0xe2d7b8)
-  roof.box(1.69, 1.23, -4.48, 9.37, 1.64, 3.37, 0xaca99f)
-  roof.slab(1.69, 2.11, -4.48, 9.78, 0.21, 3.74, 0.125, cream)
-  for (let i = 0; i < 11; i++) roof.box(-2.51 + i * 0.842, 1.33, -2.77, 0.496, 0.73, 0.075, 0x778587)
-  louvers(roof.at(6.27, 0.41, 5.28), 4.37, 1.4)
-  for (let row = 0; row < 3; row++) {
-    const panel = roof.at(6.23, 0.85, -1.44 + row * 2.13, 0, 1, 0.261)
-    panel.box(0, 0, 0, 5.28, 0.16, 1.93, pearl)
-    for (let j = 0; j < 4; j++) panel.box(-1.954 + j * 1.304, 0.099, 0, 1.249, 0.081, 1.789, 0x35516a, s.metal)
-  }
+  // The parapet and trees remain on the perimeter of the top floor.
+  pot(roof.at(-3.02, 0.42, -6.37), 11.32, 0.83, 3, true)
+  pot(roof.at(-3.02, 0.42, 6.51), 11.32, 0.71, 5)
+  pot(roof.at(-8.41, 0.42, 4.91, half), 1.92, 0.92, 5, true)
+  return topFloor(
+    roof,
+    { scale: 0.844, floor: -2.34, x: 0, z: 2.1 },
+    (k) => k.slab(0, 0.411, 0, 18.34, 0.025, 13.34, 0.24, 0xcfc6b1),
+    (roof) => {
+      // Small roof garden, reflecting clerestory and a screened service core.
+      roof.box(-3, 0.418, 1.72, 11.45, 0.093, 8.13, 0x809357)
+      roof.box(-2.67, 0.477, 1.55, 8.66, 0.058, 4.99, 0xbb865a, s.wood)
+      for (let i = 0; i < 13; i++) roof.box(-2.72, 0.512, -0.74 + 0.384 * i, 8.48, 0.021, 0.029, 0x895c39)
+      pot(roof.at(-2.52, 0.47, 4.94), 9.41, 0.9, 5, true)
+      for (const x of [-6.43, 0.386]) for (const z of [-0.52, 3.53]) roof.box(x, 1.78, z, 0.141, 2.57, 0.15, 0x714936)
+      for (let i = 0; i < 10; i++) roof.box(-6.72 + i * 0.835, 3.04, 1.47, 0.316, 0.194, 5.03, 0xc58f54)
+      for (const z of [0.19, 2.96]) roof.box(-3.1, 0.884, z, 5.72, 0.64, 0.66, 0xe2d7b8)
+      roof.box(1.69, 0.923, -4.01, 8.58, 1.04, 3.055, 0xaca99f)
+      roof.slab(1.69, 1.52, -4.01, 8.89, 0.181, 3.306, 0.125, cream)
+      for (let i = 0; i < 11; i++) roof.box(-2.08 + i * 0.752, 0.957, -2.451, 0.483, 0.618, 0.085, 0x778587)
+      louvers(roof.at(6.27, 0.41, 5.28), 4.37, 1.4)
+      for (let row = 0; row < 3; row++) {
+        const panel = roof.at(6.23, 0.85, -1.44 + row * 2.13, 0, 1, 0.261)
+        panel.box(0, 0, 0, 5.28, 0.16, 1.93, pearl)
+        for (let j = 0; j < 4; j++) panel.box(-1.954 + j * 1.304, 0.099, 0, 1.249, 0.081, 1.789, 0x35516a, s.metal)
+      }
+    },
+  )
 }
 // Cedar ribs and arched windows echo the actual reading room bookcases.
 function libraryHall(k, face, night) {
@@ -300,43 +325,61 @@ function libraryHall(k, face, night) {
   // Two shallow standing seam roofs with narrow bands of skylights.
   const roof = hall.at(0, 6.22, 0)
   roof.slab(0, 0.01, 0, 21.34, 0.33, 18.48, 0.135, 0x74442f)
-  for (const offset of [-5.23, 5.23]) {
+  const ridges = [-5.23, 5.23]
+  for (const offset of ridges) {
     const ridge = roof.at(offset, 0.16, 0)
     for (const side of sides) {
-      const slope = ridge.at(side * 2.615, 1.061, 0, 0, 1, 0, -side * 0.372)
-      slope.box(0, 0, 0, 5.71, 0.28, 19.19, green)
-      for (let j = 0; j <= 19; j++) slope.box(0, 0.147, j - 0.5 * 19, 5.7, 0.091, 0.066, 0x649494)
-      slope.box(0, -0.041, 9.607, 5.84, 0.327, 0.235, 0x29585b)
-      slope.box(0, -0.233, 9.564, 5.77, 0.101, 0.32, cream)
-      if (side === 1) {
-        slope.box(-0.27, 0.28, -0.35, 2.966, 0.29, 12.37, charcoal)
-        for (let i = 0; i < 6; i++) {
-          slope.box(
-            -0.27,
-            0.449,
-            -5.374 + i * 2.01,
-            2.686,
-            0.095,
-            1.824,
-            night ? 0xefbc79 : 0x76a5af,
-            s.light,
-            night ? 1.03 : 0.94,
-          )
-          slope.box(-0.27, 0.494, -5.374 + i * 2.01, 0.065, 0.097, 1.806, 0x32515e)
-        }
+      const verge = ridge.at(side * 2.615, 1.061, 0, 0, 1, 0, -side * 0.372)
+      for (const end of sides) {
+        verge.box(0, -0.041, end * 9.607, 5.84, 0.466, 0.311, 0x29585b)
+        verge.box(0, -0.233, end * 9.564, 5.77, 0.101, 0.32, cream)
       }
     }
+    for (const end of sides) ridge.box(0, 2.207, end * 9.628, 0.413, 0.309, 0.449, 0x427477)
     const gable = new T.Shape()
     gable.moveTo(-5.29, 0)
     gable.lineTo(0, 2.091)
     gable.lineTo(5.29, 0)
-    const infill = new T.ExtrudeGeometry(gable, { depth: 0.145, bevelEnabled: false })
-    ridge.shape(infill, new T.Matrix4().setPosition(0, -0.017, 8.96), oak, s.wood)
+    const infill = new T.ExtrudeGeometry(gable, { depth: 0.701, bevelEnabled: false })
+    for (const z of [-9.52, 8.884]) ridge.shape(infill, new T.Matrix4().setPosition(0, -0.017, z), oak, s.wood)
     infill.dispose()
     for (let t = -7; t <= 7; t++)
-      ridge.box(t * 0.58, 0.16 + (7 - Math.abs(t)) * 0.11, 9.22, 0.113, 0.38 + (7 - Math.abs(t)) * 0.225, 0.173, bark)
-    ridge.box(0, 2.23, 0, 0.32, 0.173, 19.46, 0x639695)
+      ridge.box(t * 0.58, 0.16 + (7 - Math.abs(t)) * 0.11, 9.61, 0.113, 0.38 + (7 - Math.abs(t)) * 0.225, 0.173, bark)
   }
+  for (const side of sides) roof.box(10.45 * side, 0.232, 0, 0.62, 0.355, 19.31, green)
+  return topFloor(
+    roof,
+    { scale: 0.937, floor: -3.91, x: 0, z: 1.34 },
+    (k) => k.slab(0, 0.201, 0, 20.17, 0.035, 17.66, 0.08, bark),
+    (roof) => {
+      for (const offset of ridges) {
+        const ridge = roof.at(offset, 0.16, 0)
+        for (const side of sides) {
+          const slope = ridge.at(side * 2.615, 1.061, 0, 0, 1, 0, -side * 0.372)
+          slope.box(0, 0, 0, 5.71, 0.28, 19.19, green)
+          for (let j = 0; j <= 19; j++) slope.box(0, 0.147, j - 0.5 * 19, 5.7, 0.091, 0.066, 0x649494)
+          if (side === 1) {
+            slope.box(-0.27, 0.28, -0.35, 2.966, 0.29, 12.37, charcoal)
+            for (let i = 0; i < 6; i++) {
+              slope.box(
+                -0.27,
+                0.449,
+                -5.374 + i * 2.01,
+                2.686,
+                0.095,
+                1.824,
+                night ? 0xefbc79 : 0x76a5af,
+                s.light,
+                night ? 1.03 : 0.94,
+              )
+              slope.box(-0.27, 0.494, -5.374 + i * 2.01, 0.065, 0.097, 1.806, 0x32515e)
+            }
+          }
+        }
+        ridge.box(0, 2.23, 0, 0.32, 0.173, 19.46, 0x639695)
+      }
+    },
+  )
 }
 
 // A column-free glass drum with a cantilevered aluminium canopy and
@@ -373,7 +416,8 @@ function theaterHall(k, face, night) {
       if (i % 3 === 2) bay.box(0, 2.73, 0.087, 0.081, 5.34, 0.18, brass)
     }
   }
-  const entry = hall.at(0, 0.68, 0, 0.433).at(0, 0, 8.23)
+  const entranceAngle = 0.433
+  const entry = hall.at(0, 0.68, 0, entranceAngle).at(0, 0, 8.23)
   entrance(entry, { ...face, lit: true }, night, 4.37, 2.78)
   entry.slab(0, 3.672, 1.45, 5.12, 1.183, 0.43, 0.09, 0x594337, s.wood)
   goldEmblem(entry.at(0, 3.69, 1.69, 0, 1.42))
@@ -386,19 +430,59 @@ function theaterHall(k, face, night) {
   hall.cyl(0, 6.119, 0, 10.67, 0.22, ink, s.paint, 1, 100)
   hall.cyl(0, 6.294, 0, 10.78, 0.128, 0xffd69c, s.light, 1, 100, night ? 3.25 : 1.22)
   hall.cyl(0, 6.55, 0, 10.806, 0.41, 0xdfe4e5, s.paint, 1, 100)
-  hall.cyl(0, 6.991, 0, 10.807, 0.5, 0xeeeeea, s.paint, 0.71, 100)
-  hall.cyl(0, 7.451, 0, 7.681, 0.489, pearl, s.paint, 0.49, 100)
-  for (let i = 0; i < 52; i++) {
-    const joint = hall.at(0, 0, 0, (2 * PI * i) / 52)
-    joint.rod([0, 7.69, 3.751], [0, 7.258, 7.674], 0.015, 0xa8b0ab)
-    joint.rod([0, 7.259, 7.672], [0, 6.759, 10.707], 0.019, 0xa8b3ad)
+  // The round fascia, outer silver band and warm soffit are structural.
+  hall.cyl(0, 6.839, 0, 10.807, 0.19, 0xeeeeea, s.paint, 0.89, 100)
+  return topFloor(
+    hall,
+    { scale: 0.691, floor: 3.27, x: stageX, z: 0, turn: entranceAngle },
+    (k) => k.cyl(0, 6.955, 0, 9.86, 0.031, 0xdfe4e5, s.paint, 1, 100),
+    (hall) => {
+      hall.cyl(0, 7.096, 0, 9.922, 0.291, 0xeeeeea, s.paint, 0.773, 100)
+      hall.cyl(0, 7.451, 0, 7.681, 0.489, pearl, s.paint, 0.49, 100)
+      for (let i = 0; i < 52; i++) {
+        const joint = hall.at(0, 0, 0, (2 * PI * i) / 52)
+        joint.rod([0, 7.69, 3.751], [0, 7.258, 7.674], 0.015, 0xa8b0ab)
+        joint.rod([0, 7.259, 7.672], [0, 6.969, 9.889], 0.019, 0xa8b3ad)
+      }
+      hall.cyl(0, 7.741, 0, 3.849, 0.23, 0x718188, s.metal, 1, 76)
+      hall.cyl(0, 7.872, 0, 3.66, 0.11, night ? 0xfac186 : 0x528698, s.light, 1, 72, night ? 1.35 : 1)
+      hall.ring(0, 7.973, 0, 3.589, 0.078, 0xcdd9db)
+      for (let i = 0; i < 10; i++) hall.at(0, 7.955, 0, (PI * i) / 10).box(0, 0, 0, 7.228, 0.067, 0.052, aluminium)
+      hall.cyl(0, 8, 0, 0.586, 0.231, aluminium)
+      hall.ring(0, 7.97, 0, 2.271, 0.043, aluminium)
+    },
+  )
+}
+
+// Continue the oak acoustic fins around the circular gallery behind the
+// auditorium. This surround is only visible from above the open drum.
+export function acousticShell(k, yaw) {
+  const s = k.surfaces
+  const hall = k.at(stageX, 0, 0)
+  hall.cyl(0, -0.31, 0, 27, 0.49, 0x292d32, s.paint, 1, 96)
+  // Flush exit and an illuminated curved aisle along the left gallery.
+  const exit = hall.at(0, 0, 0, 1.24).at(0, 0, -13.48)
+  exit.box(0, 1.868, 0, 2.65, 3.84, 0.39, 0x292627)
+  for (const side of sides) {
+    exit.box(side * 0.61, 1.839, 0.222, 1.161, 3.561, 0.108, 0x443431, s.wood)
+    exit.box(side * 0.59, 1.498, 0.324, 0.884, 0.101, 0.097, brass)
   }
-  hall.cyl(0, 7.741, 0, 3.849, 0.23, 0x718188, s.metal, 1, 76)
-  hall.cyl(0, 7.872, 0, 3.66, 0.11, night ? 0xfac186 : 0x528698, s.light, 1, 72, night ? 1.35 : 1)
-  hall.ring(0, 7.973, 0, 3.589, 0.078, 0xcdd9db)
-  for (let i = 0; i < 10; i++) hall.at(0, 7.955, 0, (PI * i) / 10).box(0, 0, 0, 7.228, 0.067, 0.052, aluminium)
-  hall.cyl(0, 8, 0, 0.586, 0.231, aluminium)
-  hall.ring(0, 7.97, 0, 2.271, 0.043, aluminium)
+  exit.box(0, 3.914, 0.13, 1.361, 0.191, 0.18, 0xffcf90, s.light, 2.21)
+  const count = 128
+  for (let i = 0; i < count; i++) {
+    const theta = (i * 2 * PI) / count
+    if (theta > 0.693 && theta < 2.38) {
+      const aisle = hall.at(0, 0, 0, theta).at(0, 0, -11.94)
+      aisle.box(0, 0.006, 0, 0.633, 0.039, 1.99, 0x51463f, s.fabric)
+      for (const side of sides) aisle.box(0, 0.039, side * 1.02, 0.646, 0.048, 0.077, brass)
+      if (i % 3 === 0) aisle.box(0, 0.062, 0.956, 0.414, 0.044, 0.097, 0xffda93, s.light, 1.93)
+    }
+    if (Math.cos(theta - yaw) < -0.08) continue
+    const rib = hall.at(0, 0, 0, theta).at(0, 0, -13.97)
+    rib.box(0, 6, 0, 0.698, 12.5, 0.246, 0x523827, s.wood)
+    for (const x of [-0.145, 0.145]) rib.box(x, 6, 0.13, 0.215, 12.5, 0.104, i % 3 ? 0xb88152 : 0xd59860, s.wood)
+    for (const y of [0.23, 5.09, 9.86]) rib.box(0, y, 0.193, 0.697, 0.067, 0.104, 0xfee2b2, s.light, 1.32)
+  }
 }
 
 function restaurant(k, face, night) {
@@ -425,11 +509,7 @@ function restaurant(k, face, night) {
   roof.slab(0, 0, 0, 22.76, 0.35, 18.447, 0.26, 0x382b28)
   roof.slab(0, 0.189, 0, 22.912, 0.146, 18.563, 0.27, 0xffc63e, s.light, night ? 1.99 : 1.17)
   roof.slab(0, 0.492, 0, 22.971, 0.481, 18.61, 0.29, 0xc5262d)
-  // Shallow red standing seam roof, with a charcoal service skylight.
   for (const side of sides) {
-    const slope = roof.at(0, 1.85, side * 4.63, 0, 1, side * 0.258)
-    slope.box(0, 0, 0, 22.84, 0.292, 9.652, 0xb6332d)
-    for (let j = 0; j < 29; j++) slope.box(-11.2 + j * 0.8, 0.125, 0, 0.099, 0.134, 9.54, 0xd44c32)
     const gable = roof.at(11.4 * side, 0, 0, side * half)
     const front = new T.Shape()
     front.moveTo(-9.236, 0.631)
@@ -439,35 +519,54 @@ function restaurant(k, face, night) {
     gable.shape(end, new T.Matrix4(), 0xd42726)
     end.dispose()
     gable.box(0, 0.787, 0.108, 18.34, 0.182, 0.189, 0xe6482b)
+    for (const end of sides) {
+      const trim = roof.at(11.39 * side, 1.85, end * 4.63, 0, 1, end * 0.258)
+      trim.box(0, 0.067, 0, 0.367, 0.421, 9.74, 0xd4372e)
+    }
   }
-  roof.box(0, 3.17, 0, 23.07, 0.278, 0.34, 0xbe2823)
   const blade = roof.at(11.72, 0.41, 2.4, half)
   blade.slab(0, 0.69, 0.17, 4.593, 4.78, 0.41, 0.193, 0xac1b20)
   arches(blade, 0, -0.761, 0.418, 3.424, 0.221)
-  // The terrace sign and the golden arches on the gable face different paths.
-  // A pair of little kitchen vents breaks up the ridge.
-  for (const x of [-6.8, -3.83]) {
-    roof.round(x, 3.01, -0.08, 2.14, 1.06, 1.95, 0.086, 0x594844)
-    roof.box(x, 3.54, -0.08, 2.25, 0.115, 2.04, 0xddc9b3)
-    roof.cyl(x, 3.99, -0.08, 0.479, 0.81, 0x889598)
-    roof.cyl(x, 4.37, -0.08, 0.674, 0.314, 0xdad6c9)
-    roof.cyl(x, 4.581, -0.08, 0.501, 0.137, 0x626b70)
-  }
-  for (let i = 0; i < 3; i++) {
-    const bay = roof.at(4.6 + i * 1.83, 2.42, 3.37, 0, 1, 0.258)
-    bay.box(0, 0, 0, 1.78, 0.197, 3.484, 0xb68061)
-    bay.box(0, 0.136, 0, 1.53, 0.101, 3.258, night ? 0xf4b963 : 0x56818e, s.light, night ? 1.12 : 0.93)
-    bay.box(0, 0.204, 0, 1.511, 0.046, 0.101, charcoal)
-  }
+  for (const side of sides) roof.box(0, 0.763, 9.255 * side, 22.96, 0.26, 0.41, 0xd4372e)
+  return topFloor(
+    roof,
+    { scale: 1, floor: -2.76, x: 0, z: 0 },
+    (k) => k.slab(0, 0.764, 0, 21.64, 0.035, 17.16, 0.14, 0xc5262d),
+    (roof) => {
+      // Shallow red standing seam roof, with a charcoal service skylight.
+      for (const side of sides) {
+        const slope = roof.at(0, 1.85, side * 4.63, 0, 1, side * 0.258)
+        slope.box(0, 0, 0, 22.84, 0.292, 9.652, 0xb6332d)
+        for (let j = 0; j < 29; j++) slope.box(-11.2 + j * 0.8, 0.125, 0, 0.099, 0.134, 9.54, 0xd44c32)
+      }
+      roof.box(0, 3.17, 0, 23.07, 0.278, 0.34, 0xbe2823)
+      // A pair of little kitchen vents breaks up the ridge.
+      for (const x of [-6.8, -3.83]) {
+        roof.round(x, 3.01, -0.08, 2.14, 1.06, 1.95, 0.086, 0x594844)
+        roof.box(x, 3.54, -0.08, 2.25, 0.115, 2.04, 0xddc9b3)
+        roof.cyl(x, 3.99, -0.08, 0.479, 0.81, 0x889598)
+        roof.cyl(x, 4.37, -0.08, 0.674, 0.314, 0xdad6c9)
+        roof.cyl(x, 4.581, -0.08, 0.501, 0.137, 0x626b70)
+      }
+      for (let i = 0; i < 3; i++) {
+        const bay = roof.at(4.6 + i * 1.83, 2.42, 3.37, 0, 1, 0.258)
+        bay.box(0, 0, 0, 1.78, 0.197, 3.484, 0xb68061)
+        bay.box(0, 0.136, 0, 1.53, 0.101, 3.258, night ? 0xf4b963 : 0x56818e, s.light, night ? 1.12 : 0.93)
+        bay.box(0, 0.204, 0, 1.511, 0.046, 0.101, charcoal)
+      }
+    },
+  )
 }
 
 export function exterior(venue, surfaces, night) {
   const scene = new T.Scene()
   const face = { amber: glass(17, night, true), blue: glass(23, night, false), phase: 1 }
+  const build = { office: fukai, library: libraryHall, mcdonalds: restaurant, theater: theaterHall }[venue]
+  let top
   scene.add(
-    Kit.build(venue + ' · 外立面', surfaces, (k) =>
-      ({ office: fukai, library: libraryHall, mcdonalds: restaurant, theater: theaterHall })[venue](k, face, night),
-    ),
+    Kit.build(venue + ' · 外立面', surfaces, (k) => {
+      top = build(k, face, night)
+    }),
   )
   scene.background = new T.Color(night ? 0x27383c : 0xa8c487)
   scene.add(new T.HemisphereLight(night ? 0xb2c8fc : 0xfffce8, night ? 0x9990ad : 0xb6c8d9, night ? 0.97 : 2.03))
@@ -480,5 +579,5 @@ export function exterior(venue, surfaces, night) {
   key.shadow.bias = -0.00014
   key.shadow.normalBias = 0.015
   scene.add(key)
-  return scene
+  return { scene, ...top }
 }

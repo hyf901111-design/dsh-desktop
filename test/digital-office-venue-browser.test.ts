@@ -140,6 +140,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
       await home.locator('[data-walker="小岚的数字分身"] canvas').waitFor()
       const names = await home.locator('[data-walker]').evaluateAll((els: HTMLElement[]) => els.map(el=>el.dataset.walker))
       expect(names.every((name: string) => ['小岚的数字分身','演练用户的数字分身'].includes(name))).toBe(true)
+      // Refocusing the map must not refresh the departed room's directory
+      // between the public Fukai lookup and the next enter-venue request.
+      await home.evaluate((el: HTMLElement) => el.ownerDocument.dispatchEvent(new Event('visibilitychange')))
       expect(moves).toEqual(before)
       await enter(id)
     }

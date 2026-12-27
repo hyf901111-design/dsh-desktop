@@ -41,10 +41,57 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.setContent(html.replace('<head>', () => '<head><script>' + hook + '</script>'))
     const home = tab.locator('#venue-home[open]')
     const map = home.locator('#community-map')
-    const roof = map.locator('[data-venue=office] .venue-exterior')
+    const roof = map.locator('[data-venue=office] .venue-roof')
     const opacity = () => roof.evaluate((el: Element) => getComputedStyle(el).opacity)
     await home.waitFor()
-    await map.locator('img').evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((i) => i.decode())))
+    // Verify the shipped WebPs, not just the identical CSS boxes around them.
+    // Even the last pixel of a pitched roof must fall on the permanent layer.
+    const checkLayers = async () => {
+      const layers = await map.locator('button[data-venue]').evaluateAll(async (buttons: HTMLButtonElement[]) => {
+        const canvas = document.createElement('canvas')
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+        const result = []
+        for (const button of buttons) {
+          const shell = button.querySelector<HTMLImageElement>('[data-preview]')!
+          const roof = button.querySelector<HTMLImageElement>('.venue-roof')!
+          await Promise.all([shell.decode(), roof.decode()])
+          const width = (canvas.width = shell.naturalWidth)
+          const height = (canvas.height = shell.naturalHeight)
+          function pixels(image: HTMLImageElement) {
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(image, 0, 0)
+            return ctx.getImageData(0, 0, width, height).data
+          }
+          const wall = pixels(shell),
+            lid = pixels(roof)
+          let lowerFacade = 0,
+            overhang = 0,
+            area = 0
+          for (let i = 3; i < lid.length; i += 4) {
+            if (!lid[i]) continue
+            if (wall[i] !== 255) overhang++
+            if (i >= 4 * width * height * 0.8) lowerFacade++
+            area++
+          }
+          result.push({
+            venue: button.dataset.venue,
+            registered: width === roof.naturalWidth && height === roof.naturalHeight,
+            overhang,
+            lowerFacade,
+            area,
+          })
+        }
+        return result
+      })
+      expect(layers).toHaveLength(4)
+      for (const layer of layers) {
+        expect(layer.registered, layer.venue).toBe(true)
+        expect(layer.overhang, layer.venue).toBe(0)
+        expect(layer.lowerFacade, layer.venue).toBe(0)
+        expect(layer.area, layer.venue).toBeGreaterThan(0)
+      }
+    }
+    await checkLayers()
     await map.locator('[data-walker] canvas').first().waitFor()
     const names = await map
       .locator('[data-walker]')
@@ -58,12 +105,22 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       })
     })
     const office = map.getByRole('button', { name: '进入数字富凯', exact: true })
+    const fixed = office.locator('[data-preview]')
+    const bounds = await fixed.boundingBox()
     await office.hover()
     await expect.poll(opacity).toBe('0')
+    expect(await fixed.evaluate((el: Element) => getComputedStyle(el).opacity)).toBe('1')
+    expect(await fixed.boundingBox()).toEqual(bounds)
+    expect(await roof.evaluate((el: Element) => getComputedStyle(el).transform)).toBe('none')
     expect(await roof.getAttribute('data-fade')).toBe('true')
     expect(await home.locator('#venue-pin').innerText()).toBe('数字富凯')
     await tab.mouse.move(15, 15)
     await expect.poll(opacity).toBe('1')
+    expect(await fixed.boundingBox()).toEqual(bounds)
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'dark'
+    })
+    await checkLayers()
     const walker = map.locator('[data-walker]').first()
     const position = () => walker.boundingBox()
     const hasPixels = await walker.locator('canvas').evaluate((c: HTMLCanvasElement) => {

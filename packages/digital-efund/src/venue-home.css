@@ -85,26 +85,14 @@
   position: absolute;
   inset: 0;
 }
-#community-map [data-preview] {
+/* Walls, interior and entrance share a permanent layer. Fade the roof in
+   place so even a reversal halfway through the transition stays aligned. */
+#community-map .venue-roof {
+  transition: opacity 260ms ease-out;
+}
+#community-map button:is([data-lit], [data-opening]) .venue-roof {
   opacity: 0;
-  transition: opacity 190ms 100ms ease-in;
-}
-#community-map button:is([data-lit], [data-opening]) [data-preview] {
-  opacity: 1;
-  transition: opacity 155ms ease-out;
-}
-#community-map .venue-exterior {
-  opacity: 1;
-  transition:
-    opacity 265ms ease-out,
-    transform 310ms ease-out;
-}
-#community-map button:is([data-lit], [data-opening]) .venue-exterior {
-  opacity: 0;
-  transform: translateY(-3%);
-  transition:
-    opacity 320ms 45ms ease-in-out,
-    transform 365ms ease-out;
+  transition: opacity 325ms 35ms ease-in-out;
 }
 #community-map button::before {
   content: '';
@@ -114,7 +102,10 @@
   cursor: pointer;
   pointer-events: auto;
 }
-#community-map [data-lit] {
+#community-map button[data-lit] {
+  filter: drop-shadow(-3px 5px 3px #20271c33) drop-shadow(0 0 2px #fff2af) drop-shadow(0 0 9px #ffce648c);
+}
+.community-walker[data-lit] {
   filter: brightness(1.13) saturate(1.08) drop-shadow(0 1px 1px #fffbc2) drop-shadow(0 0 2px #fff2af)
     drop-shadow(0 0 9px #ffce648c);
 }
