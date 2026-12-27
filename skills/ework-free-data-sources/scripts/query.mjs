@@ -427,8 +427,27 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     endpoint = `https://api.github.com/repos/${repo}`;
     normalize = d => { if (typeof d.full_name !== 'string') throw Error('invalid repository'); return ({ records: [{ name: d.full_name, description: clean(d.description), stars: num(d.stargazers_count), forks: num(d.forks_count), openIssues: num(d.open_issues_count), language: d.language, url: d.html_url, time: d.updated_at, pushedAt: d.pushed_at, license: d.license?.spdx_id ?? null }], units: { stars: 'stars', forks: 'forks', openIssues: 'issues (包含PR)' }, dataTime: d.updated_at ?? null, timeMeaning: '仓库更新时间，不是计数的实测时间；计数为本次快照' }); };
   } else if (sourceId === 'npm-downloads') {
-    const name = token(p, 'package', /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]{1,100}$/), period = token(p, 'period', /^last-(?:day|week|month)$/, 'last-week'); endpoint = `https://api.npmjs.org/downloads/point/${period}/${encodeURIComponent(name)}`;
-    normalize = d => { if (num(d.downloads) === null) throw Error('missing downloads'); return { records: [{ package: d.package, downloads: num(d.downloads), start: d.start, end: d.end }], units: { downloads: 'download requests' }, dataTime: d.end }; };
+    const name = token(p, 'package', /^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/);
+    if (name.replace(/^@/u,'').split('/').some(s=>s==='.'||s==='..')) fail('npm 包名无效');
+    const period = token(p, 'period', /^last-(?:day|week|month)$/, 'last-week');
+    const days = Object.hasOwn(p,'dailyDays') ? integer(p,'dailyDays',7,30) : undefined;
+    if (days && period !== 'last-month') fail('逐日统计使用 last-month，按 dailyDays 取最近 7 至 30 个已公布日期。');
+    endpoint = `https://api.npmjs.org/downloads/${days ? 'range' : 'point'}/${period}/${encodeURIComponent(name)}`;
+    if (days) normalize = (d,received=Date.now()) => {
+      // Check the full response before trimming. A gap or absent count is
+      // unknown, never a zero that can contribute to a sum or a share.
+      const start=Date.parse(d.start);
+      if (d.package!==name || !Array.isArray(d.downloads) || d.downloads.length!==30 ||
+          !Number.isFinite(start) || d.start!==d.downloads[0]?.day || d.end!==d.downloads.at(-1)?.day ||
+          d.end>new Date(received).toISOString().slice(0,10)) throw Error('unexpected npm window');
+      const records=d.downloads.map(({day,downloads},i)=>{
+        if (day!==new Date(start+i*86400000).toISOString().slice(0,10) ||
+            !Number.isSafeInteger(downloads) || downloads<0) throw Error('missing npm day');
+        return {package:name,day,downloads};
+      }).slice(-days);
+      return {records,units:{downloads:'download requests'},dataTime:d.end,timeMeaning:'UTC 统计日，取最近 '+days+' 个已公布日期，含首尾日'};
+    };
+    else normalize = d => { if (num(d.downloads) === null) throw Error('missing downloads'); return { records: [{ package: d.package, downloads: num(d.downloads), start: d.start, end: d.end }], units: { downloads: 'download requests' }, dataTime: d.end }; };
   } else if (sourceId === 'gdelt-news') {
     endpoint = url('https://api.gdeltproject.org/api/v2/doc/doc', { query: text(p, 'query', 2), mode: 'artlist', format: 'json', maxrecords: limit, timespan: '1day', sort: 'datedesc' });
     normalize = d => { if (!Array.isArray(d.articles)) throw Error('invalid news'); return ({ records: d.articles.map(a => ({ title: clean(a.title), url: a.url, firstSeenAt: a.seendate, domain: a.domain, language: a.language, country: a.sourcecountry })), units: {}, dataTime: null, timeMeaning: 'firstSeenAt为GDELT索引首次发现时间，不是原文发布时间' }); };

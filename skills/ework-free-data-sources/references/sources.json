@@ -309,7 +309,8 @@
       "coverage": "公开软件包下载次数",
       "parameters": {
         "package": "包名，可带@scope",
-        "period": "last-day/last-week/last-month"
+        "period": "last-day/last-week/last-month",
+        "dailyDays": "可选整数 7–30，仅 last-month。逐日取最近指定个数的已公布 UTC 统计日，省略时取整个窗口合计。"
       },
       "example": {
         "package": "react",
@@ -318,7 +319,7 @@
       "cacheSeconds": 3600,
       "access": "official-open",
       "authentication": "none",
-      "limitations": "下载次数不是独立用户；统计覆盖区间见start/end",
+      "limitations": "下载可能包含自动化请求。总量见 start/end，逐日记录按 day（UTC）统计。",
       "rights": "按官方条款署名；第三方资料另核许可",
       "queryable": true,
       "defaultEligible": true,
