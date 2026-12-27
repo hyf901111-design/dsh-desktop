@@ -9,7 +9,7 @@ import {
 } from '../../../src/shared/theater-talks'
 import type { Tour } from './camera'
 import { desktop, focusControl } from './desktop'
-import { programSign } from './theater-plan'
+import { programScreens, programSign, type ProgramScreen } from './theater-plan'
 import type { Cinema } from './theater'
 import { signSize } from './theater-marquee'
 import css from './talk-display.css?raw'
@@ -76,7 +76,8 @@ export function mountTalkDisplay(
   const status = el('span', 'program-status')
   status.setAttribute('role', 'status')
   display.append(head, body, foot)
-  const entry = control('查看演讲排期', open, 'talk-access')
+  let accessiblePanel: ProgramScreen = programScreens[0]
+  const entry = control('查看演讲排期', () => open(accessiblePanel), 'talk-access')
   entry.title = '演讲排期'
   entry.hidden = true
   root.append(entry, display)
@@ -113,7 +114,7 @@ export function mountTalkDisplay(
     display.hidden = entry.hidden = true
     body.replaceChildren()
     delete root.dataset.program
-    cinema.marquee.light(false)
+    cinema.marquee.light()
     cinema.marquee.display()
   }
   signal.addEventListener(
@@ -132,16 +133,16 @@ export function mountTalkDisplay(
     focusControl(canvas)
     exit()
   }
-  function open() {
+  function open(panel: ProgramScreen) {
     if (!shown() || openNow || tour.visit.active || tour.travelling) return
     enter()
     openNow = true
     entry.hidden = true
     root.dataset.program = ''
-    cinema.marquee.light(false)
-    const { x, y, z, distance } = programSign
+    cinema.marquee.light()
+    const { y, z, distance } = programSign
     tour.visit.atDesk(
-      { x, y, z: z + distance, pitch: 0, yaw: 0 },
+      { x: panel.x, y, z: z + distance, pitch: 0, yaw: 0 },
       () => signSize(innerWidth, innerHeight).fov,
       'program',
     )
@@ -152,6 +153,7 @@ export function mountTalkDisplay(
   function follow() {
     if (!shown()) return
     if (openNow && !active()) reset()
+    if (!openNow) cinema.marquee.syncClock(now())
     if (!document.hidden && !busy && (!openNow || mode === 'list') && performance.now() >= nextRefresh) void load(index)
     if (active() && !tour.travelling) {
       const { width, height } = signSize(innerWidth, innerHeight)
@@ -165,15 +167,21 @@ export function mountTalkDisplay(
         display.style.height = height + 'px'
       }
     }
-    entry.hidden = tour.visit.active || tour.travelling
-    if (!entry.hidden) {
-      point.set(programSign.x, programSign.y, programSign.z).project(tour.camera)
-      const x = ((1 + point.x) * innerWidth) / 2,
-        y = ((1 - point.y) * innerHeight) / 2
-      entry.hidden = x < 0 || y < 0 || x > innerWidth || y > innerHeight || tour.camera.position.z < programSign.z
-      if (!entry.hidden)
-        entry.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-50%)'
+    // There is a single keyboard action for the same schedule, even when
+    // both screens are in view. When zoomed in use the one still on screen.
+    if (!tour.visit.active && !tour.travelling && tour.camera.position.z > programSign.z) {
+      for (const panel of programScreens) {
+        point.set(panel.x, programSign.y, programSign.z).project(tour.camera)
+        if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) continue
+        accessiblePanel = panel
+        const x = Math.round(((1 + point.x) * innerWidth) / 2)
+        const y = Math.round(((1 - point.y) * innerHeight) / 2)
+        entry.hidden = false
+        entry.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%,-50%)'
+        return
+      }
     }
+    entry.hidden = true
   }
   function note(text: string, problem = false) {
     status.textContent = text

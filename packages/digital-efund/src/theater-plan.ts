@@ -3,8 +3,15 @@ import { obstacleDistance, type Block, type FloorPlan, type Place } from './layo
 // The auditorium faces -Z. Each row has a level cross aisle in front of
 // its seats. Only the two longitudinal aisles climb between those landings.
 export const stageX = -2.34
-// The frame, glass, hit test and close-up camera use one physical surface.
-export const programSign = { x: 8.27, y: 2.31, z: -7.548, width: 3.48, height: 2.03, distance: 3.26 } as const
+// The desk stays against the wall. Its two displays hang in front of it.
+// Frames, pick targets and the reading lens all share the same glass centres.
+export const receptionX = 8.27
+export const programSign = { y: 5.72, z: -5.63, width: 2.244, height: 1.309, distance: 2.1 } as const
+export const programScreens = [
+  { kind: 'program', x: receptionX - 1.24, name: '演讲排期' },
+  { kind: 'program', x: receptionX + 1.24, name: '演讲预告' },
+] as const
+export type ProgramScreen = (typeof programScreens)[number]
 // One pavilion in theatre metres. The map, roof, walkways, overview camera
 // and ground shadow all use this centre through the screen's middle seat.
 export const pavilion = {

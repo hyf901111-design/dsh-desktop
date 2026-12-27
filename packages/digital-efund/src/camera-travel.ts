@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { ledger } from './library-targets'
 import { shelfDistance } from './library-shelf'
-import { canopyAt, pavilion, screen } from './theater-plan'
+import { canopyAt, pavilion, programSign, screen } from './theater-plan'
 import { seatLens } from './seat-lens'
 import type { OfficeCamera } from './visit'
 
@@ -34,6 +34,7 @@ function read(camera: OfficeCamera, kind: Viewpoint, focus: number): Frame {
       (screen.x - camera.position.x) * forward.x)
     else if (kind === 'catalog') distance = ledger.distance
     else if (kind === 'shelf') distance = shelfDistance
+    else if (kind === 'program') distance = programSign.distance
     else distance = kind === 'lectern' ? 2.08 : 3.26
   }
   return {

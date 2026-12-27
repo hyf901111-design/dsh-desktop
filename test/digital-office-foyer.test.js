@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import * as T from 'three'
 import { Kit } from '../packages/digital-efund/src/kit'
-import { auditorium, levelAt, screen } from '../packages/digital-efund/src/theater-plan'
+import { auditorium, canopyAt, levelAt, pavilion, programScreens, programSign, screen } from '../packages/digital-efund/src/theater-plan'
 import { envelope, plaza, soffit } from '../packages/digital-efund/src/theater-shell'
 import { aisleEdge, bowl, stage } from '../packages/digital-efund/src/theater-hall'
 import { foyer } from '../packages/digital-efund/src/theater-foyer'
@@ -29,6 +29,22 @@ it('leaves a continuous 3.4 m passage to the stairs and mounts the E Fund mark a
   expect(sign.min.y).toBeGreaterThan(2)
   expect(sign.max.z).toBeLessThan(-7.57)
   expect(sign.max.x - sign.min.x).toBeGreaterThan(2.8)
+  const { width, height, y, z } = programSign
+  const [left, right] = programScreens
+  expect(right.x - left.x).toBeGreaterThan(width + 0.129)
+  expect((left.x + right.x) / 2).toBeCloseTo(sign.getCenter(new T.Vector3()).x, 1)
+  expect(y - height / 2).toBeGreaterThan(sign.max.y + 1)
+  expect(z).toBeGreaterThan(sign.max.z + 1.5)
+  expect(y + height / 2).toBeLessThan(canopyAt(z - pavilion.z) - .4)
+  // The panels hang in front of the desk. Both faces, down to their lower
+  // corners, must be unobstructed by the gold sign, mounts and corridor walls.
+  for (const panel of programScreens) {
+    for (const x of [panel.x - width * .49, panel.x, panel.x + width * .49])
+      for (const row of [y - height * .49, y, y + height * .49]) {
+        const ray = new T.Raycaster(new T.Vector3(x, row, z + 3), new T.Vector3(0, 0, -1), 0, 2.999)
+        expect(ray.intersectObject(hall)).toHaveLength(0)
+      }
+  }
 })
 
 it('keeps the screen in sight from all 54 seats with the skylight, railings and foyer in place', () => {

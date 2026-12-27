@@ -16,7 +16,10 @@ import {
   lectern,
   levelAt,
   presenter,
+  programScreens,
   programSign,
+  receptionX,
+  type ProgramScreen,
   rows,
   screen,
   seatName,
@@ -111,12 +114,15 @@ const picture = new T.Box3().setFromCenterAndSize(
 // Use the same local frame as each chair, including the turn at the
 // ends of the arc. Rigid transforms preserve distances between ray hits.
 const localRay = new T.Ray()
-const marqueeBox = new T.Box3().setFromCenterAndSize(
-  new T.Vector3(programSign.x, programSign.y, programSign.z),
-  new T.Vector3(programSign.width + 0.2, programSign.height + 0.3, 0.27),
-)
+const marqueeBoxes = programScreens.map((panel) => ({
+  panel,
+  box: new T.Box3().setFromCenterAndSize(
+    new T.Vector3(panel.x, programSign.y, programSign.z - 0.065),
+    new T.Vector3(programSign.width + 0.17, programSign.height + 0.19, 0.18),
+  ),
+}))
 const receptionBox = new T.Box3().setFromCenterAndSize(
-  new T.Vector3(programSign.x, 0.69, -6.424), new T.Vector3(3.3, 1.35, 1.01),
+  new T.Vector3(receptionX, 0.69, -6.424), new T.Vector3(3.3, 1.35, 1.01),
 )
 const chairBox = new T.Box3(new T.Vector3(-0.572, 0.156, -0.468), new T.Vector3(0.572, 1.326, 0.402))
 const seats = auditorium.map((seat) => ({
@@ -125,7 +131,7 @@ const seats = auditorium.map((seat) => ({
 }))
 function target(tour: Tour, x: number, y: number) {
   ray.setFromCamera(ndc.set((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), tour.camera)
-  let best: 'screen' | 'lectern' | 'program' | CinemaSeat | undefined,
+  let best: 'screen' | 'lectern' | ProgramScreen | CinemaSeat | undefined,
     distance = Infinity
   const test = (box: T.Box3, value: typeof best, probe = ray.ray) => {
     if (!probe.intersectBox(box, hit)) return
@@ -138,8 +144,8 @@ function target(tour: Tour, x: number, y: number) {
   test(lecternBox, 'lectern', localRay.copy(ray.ray).applyMatrix4(toLectern))
   if (ray.ray.direction.z < 0) test(picture, 'screen')
   if (tour.visit.active) return best
-  if (ray.ray.direction.z < 0) test(marqueeBox, 'program')
-  test(receptionBox, 'program')
+  if (ray.ray.direction.z < 0) for (const { box, panel } of marqueeBoxes) test(box, panel)
+  test(receptionBox, programScreens[0])
   for (const { seat, worldToSeat } of seats)
     test(chairBox, seat, localRay.copy(ray.ray).applyMatrix4(worldToSeat))
   return best
@@ -806,17 +812,18 @@ export function mountTheater(
       }
     },
     hit(x: number, y: number, click: boolean, persona: boolean) {
-      cinema.marquee.light(false)
+      cinema.marquee.light()
       if (approaching || consolePad.active || tour.travelling || program.active) return false
       const aimed = x < 0 ? undefined : target(tour, x, y)
       const spot = persona && !tour.visit.active && aimed !== 'lectern' ? undefined : aimed
       hint.hidden = true
       highlight(pending)
       if (!spot) return false
-      const seat = typeof spot === 'object' ? spot : undefined
+      const marquee = typeof spot === 'object' && spot.kind === 'program' ? spot : undefined
+      const seat = typeof spot === 'object' && spot.kind !== 'program' ? spot : undefined
       if (seat && (occupied(seat) || !!me()?.journey)) return false
       if (click) {
-        if (spot === 'program') program.open()
+        if (marquee) program.open(marquee)
         else if (spot === 'lectern') void stage(true)
         else if (spot === 'screen') {
           if (live?.watching) {
@@ -827,11 +834,11 @@ export function mountTheater(
             if (!desk?.read()) panel(filmPane)
           }
           else move()
-        } else move(spot)
+        } else if (seat) move(seat)
       } else if (spot !== 'screen') {
         if (seat) highlight(seat)
-        if (spot === 'program') cinema.marquee.light(true)
-        hint.textContent = spot === 'program' ? '演讲排期' : seat ? seatName(seat) + ' · 入座' : live?.watching ? '申请上台' : '演讲台'
+        if (marquee) cinema.marquee.light(marquee)
+        hint.textContent = marquee ? '演讲排期' : seat ? seatName(seat) + ' · 入座' : live?.watching ? '申请上台' : '演讲台'
         hint.hidden = false
         hint.style.left = Math.max(6, Math.min(innerWidth - hint.offsetWidth - 6, x + 14)) + 'px'
         hint.style.top = Math.max(6, y - 41) + 'px'
