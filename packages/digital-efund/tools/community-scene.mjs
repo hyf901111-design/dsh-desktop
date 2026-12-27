@@ -15,7 +15,7 @@ const matte = new T.MeshStandardMaterial({ roughness: 0.88, flatShading: true })
 const lamp = new T.MeshBasicMaterial()
 const turn = pi / 2
 
-export function district(night, resolution = 4096) {
+export function district(night, resolution = 4096, { bakingMap = false } = {}) {
   let sequence = 397
   const rand = () => (sequence = (Math.imul(1664525, sequence) + 1013904223) >>> 0) / 4294967296
   const pick = (items) => items[Math.floor(rand() * items.length)]
@@ -864,16 +864,38 @@ export function district(night, resolution = 4096) {
       plant(x, z, h, 0.29 * h, rand())
     }
   }
+  // The interactive version sits over the map tiles. Keep a matching prop
+  // in the real park that surrounds the rooms and is visible through windows.
+  function bulletin() {
+    const { x, z, turn, width: w, height: h } = plan.bulletin
+    at(x, z, turn, () => {
+      for (const sign of [-1, 1]) {
+        box(sign * w * 0.4, h * 0.48, 0, 0.24, h * 0.94, 0.24, wood)
+        box(sign * w * 0.4, 0.35, 0, 0.34, 0.45, 0.35, 0x2c5348)
+      }
+      box(0, h * 0.54, 0, w * 0.91, h * 0.77, 0.22, wood)
+      box(0, h * 0.54, 0.12, w * 0.84, h * 0.7, 0.06, 0x27584c)
+      box(0, h * 0.94, 0, w, 0.19, 0.94, 0x28594c)
+      box(0, h * 0.91, 0.42, w, 0.06, 0.1, 0xffd291, night)
+      for (const [u, y, height, paper] of [
+        [-0.19, 0.51, 0.42, 0xfff6db], [0.18, 0.64, 0.18, 0xffdc8e], [0.18, 0.39, 0.2, 0xfff6db],
+      ]) {
+        box(w * u, h * y, 0.16, w * 0.28, h * height, 0.04, paper, 0, night)
+        box(w * u, h * (y + height * 0.43), 0.2, 0.16, 0.14, 0.08, 0xa34027)
+      }
+    })
+  }
   landscape()
   foundations()
   waterside()
   park()
   gardens()
+  if (!bakingMap) bulletin()
   return { scene, camera, low, high, lots }
 }
 
 export function bake(night, width = 3560) {
-  const { scene, camera, low, high } = district(night)
+  const { scene, camera, low, high } = district(night, 4096, { bakingMap: true })
   const gl = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
   gl.setSize(width, Math.round((width * plan.height) / plan.width))
   gl.shadowMap.enabled = true

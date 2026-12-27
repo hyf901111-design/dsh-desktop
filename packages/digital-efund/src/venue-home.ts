@@ -2,6 +2,7 @@ import type { WebGLRenderer } from 'three'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
+import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
@@ -153,6 +154,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   let limits = viewLimits(0, 0)
   let lastTheme: boolean | undefined
   let life: ReturnType<typeof streetLife> | undefined
+  const board = createTownBoard(map, near, reduced, signal, (t, point) => {
+    const scale = 1 + t * 1.72
+    const x = dx - t * (dx + unit * point.x * scale)
+    const y = dy - t * (dy + unit * point.y * scale)
+    map.style.transform = `translate3d(${x}px,${y}px,0)` + (t ? ` scale(${scale})` : '')
+  })
+  function readNotices() {
+    if (busy || drag || !dialog.open || board.active) return
+    highlight()
+    error.hidden = true
+    board.open()
+  }
+  board.button.onclick = (e) => { if (!e.detail) readNotices() }
 
   function updateTheme() {
     if (!dialog.open) return
@@ -186,7 +200,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     target.setAttribute('data-lit', '')
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
-    pin.textContent = person || venueNames[target.dataset.venue as Venue]
+    pin.textContent = target === board.button ? '公告栏' : person || venueNames[target.dataset.venue as Venue]
     pin.hidden = false
     const rect = target.getBoundingClientRect()
     const pad = 10 + pin.offsetWidth / 2
@@ -214,6 +228,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const scale = clamp(limits.fit * zoom, limits.min, limits.max)
     const ratio = unit ? scale / unit : 1
     draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
+    board.pose()
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
@@ -229,6 +244,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dialog.removeAttribute('data-returning')
   }
   function close() {
+    board.reset()
     life?.hide()
     finishJourney()
     dialog.close()
@@ -276,7 +292,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     }
   }
   async function accept(key: Venue, resuming = false) {
-    if (busy || drag || !dialog.open || signal.aborted) return
+    if (busy || drag || board.active || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
     select(key)
@@ -311,7 +327,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!dialog.open || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+      if (!dialog.open || board.active || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
       if (busy || drag) return
       const direction: Record<string, Venue> = {
@@ -330,7 +346,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         if (e.repeat) return
-        if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+        if (targetAt(e.target) === board.button) readNotices()
+        else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
         else void accept(selected)
       } else if (e.key === 'Escape' && back) {
         e.preventDefault()
@@ -341,18 +358,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker]') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
     const node = targetAt(e.target)
-    if (busy || drag || !node?.dataset.peer) return
+    if (busy || drag || (!node?.dataset.peer && node !== board.button)) return
     const rect = node.getBoundingClientRect()
     if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
-  map.addEventListener('focusout', e => { if (lit?.dataset.peer && lit === e.target) highlight() }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || lit === board.button) && lit === e.target) highlight() }, { signal })
   map.onclick = e => {
     if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
   }
@@ -389,7 +406,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (e.type !== 'pointerup' || moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) >= 5) return
     const target = targetAt(press.target)
     if (!target?.isConnected) return
-    if (target.dataset.peer) desktop?.openPeer?.(press)
+    if (target === board.button) readNotices()
+    else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }
   dialog.onpointerup = dialog.onpointercancel = dialog.onlostpointercapture = finish
