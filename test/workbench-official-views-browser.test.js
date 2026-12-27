@@ -2361,6 +2361,45 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },40000)
 
+  it.runIf(process.env.EWORK_VERIFY_FORECAST_FIELDS)('aligns forecast headings, units and place values for real time series in different orders',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_FORECAST_FIELDS)){
+      const {cards}=JSON.parse(readFileSync(file,'utf8'))
+      const {data}=readTemplateModel(cards[0].output)
+      expect(data.sources.some(s=>new URL(s.url).hostname==='api.met.no')).toBe(true)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),{rows:['trace'],first:'composed'})
+      await verify({data,output},async(f,model,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const head=host.locator('.trace-grid div.reading-label')
+        const measure=host.locator('[data-key="measure"]')
+        const count=(data.columns.length-1)/2
+        expect([2,3]).toContain(count)
+        for(const w of [...new Set([width,222,287,356,451])]){
+          await page.setViewportSize({width:w,height:572})
+          await measure.selectOption(String(w%count))
+          await head.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+          const layout=await head.evaluate(node=>{
+            const cells=[...node.children],values=[...node.nextElementSibling.children]
+            const rect=n=>n.getBoundingClientRect()
+            return {height:rect(node).height,aligned:cells.every((e,i)=>!i||Math.abs(rect(e).right-rect(values[i]).right)<=1),
+              wide:cells.concat(values).some(e=>e.scrollWidth-e.clientWidth>1),
+              strong:values.findIndex(e=>e.tagName==='B')-1,
+              lines:cells.map(e=>e.innerText.split('\n'))}
+          })
+          expect(layout.height,String(w)).toBeLessThan(44)
+          expect(layout.wide,String(w)).toBe(false)
+          expect(layout.aligned,String(w)).toBe(true)
+          expect(layout.strong).toBe(w%count)
+          if(w<300){
+            expect(layout.lines.every(h=>h.length===2)).toBe(true)
+            expect(layout.lines[0][1]).toMatch(/^(?:北京时间|UTC)$/u)
+            expect(layout.lines.slice(1).map(h=>h[1])).toEqual(data.columns.slice(1,1+count).map(k=>k.match(/（(.+)）$/u)[1]))
+          }
+        }
+      })
+    }
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_HOURLY_CITIES)('groups a shared forecast issue date and keeps a single metric out of time controls',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_HOURLY_CITIES,'utf8'))
     const {data}=readTemplateModel(cards[0].output)

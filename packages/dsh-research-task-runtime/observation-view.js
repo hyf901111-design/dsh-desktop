@@ -254,6 +254,21 @@ export const observationStyle=`
 .reading-label{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:6px 7px;gap:6px}
 div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px solid var(--rule);padding-block:2px 6px}
 .reading-label>:not(:first-child){text-align:right}
+.trace-grid.hourly-values{grid-template-columns:minmax(0,1.65fr) var(--hour-columns)}
+.hourly-values .hour-unit{font-variant-numeric:tabular-nums}
+@container reading (max-width:475px){
+ .hourly-values div.reading-label{align-items:start;padding:4px 5px;line-height:1.32}
+ .hourly-values button.reading-label{padding-inline:5px}
+ .hourly-values .hour-unit{display:block;white-space:nowrap;font-weight:420;color:var(--muted)}
+ .hourly-values .hour-separator{display:none}
+}
+@container reading (max-width:300px){
+ .hourly-values .reading-label{font-size:12px}
+ .hourly-values :is(div,button).reading-label{gap:3px;padding-inline:2px}
+ .hourly-values div.reading-label,.hourly-values div.reading-label .hint{font-size:11px}
+ .hourly-values .series-label{gap:3px}
+ .hourly-values .series-label svg{width:11px}
+}
 .trace-grid.context-lines{grid-template-columns:minmax(0,1fr) minmax(78px,1.12fr) minmax(0,1fr) minmax(0,1.05fr)}
 .context-lines .reading-label{gap:12px}
 .context-lines .reading-label+.reading-label+button{border-top:1px solid var(--rule);border-radius:0}
@@ -1134,11 +1149,25 @@ export function drawObservation(p,part,ctx){
  table.style.setProperty('--measures',String(columns.length))
  if(d.clock){
   if(columns.length===1)table.classList.add('hour-only')
+  else{
+   // Keep the wider rainfall label above its values in any request order.
+   table.classList.add('hourly-values')
+   table.style.setProperty('--hour-columns',columns.map(m=>m.name==='下一小时降水量'?
+    'minmax(min(60px,31%),1.32fr)':'minmax(0,1fr)').join(' '))
+  }
   const top=el(table,'div','reading-label')
-  el(top,'span','hint',s.at.slice(11)+' · '+d.zone)
+  const caption=(name,unit,hint,join=' · ')=>{
+   const label=el(top,'span',hint?'hint':'',name)
+   if(unit){
+    el(label,'span','hour-separator',join)
+    el(label,'span','hour-unit',unit)
+   }
+   return label
+  }
+  caption(s.at.slice(11),d.zone,true)
   for(const m of columns){
-   const label=m.name==='下一小时降水量'&&m.unit==='mm'?'下小时雨量 mm':units(m)
-   el(top,'span',m===d?'':'hint',label).title=units(m)
+   const rain=m.name==='下一小时降水量'&&m.unit==='mm'
+   caption(rain?'下小时雨量':m.name,m.unit,m!==d,rain?' ':' · ').title=units(m)
   }
  }
  for(const r of s.people){
