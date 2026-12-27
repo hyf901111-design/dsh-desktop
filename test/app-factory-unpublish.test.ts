@@ -12,6 +12,7 @@ import { mountHomeAppShortcuts } from '../src/preload/home-app-shortcuts'
 import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
 import { sessionWorkspaceViews } from '../src/preload/workspace-view-shortcuts'
 import { normalizeNavigationShortcuts } from '../src/shared/navigation-shortcuts'
+import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 
 it('atomically stores release metadata and shelf status with both pins, across failures, restarts and accounts', async () => {
   const directory = mkdtempSync(join(tmpdir(),'factory-unpublish-'))
@@ -41,14 +42,16 @@ it('atomically stores release metadata and shelf status with both pins, across f
   const edited = { ...published, name: '我的排班表', description: '团队排班', icon: icon.replace('M1', 'M2') }
   const catalogDir=join(directory,'app-factory-catalog'), shortcutsDir=join(directory,'navigation-shortcuts')
   const morePins = ['note','spreadsheet','browser','research','plugin','scheduled','knowledge']
-  const pins=normalizeNavigationShortcuts({side:[other,id,...morePins],messagingIndex:3,top:[id,'note',other]})
-  const cleanPins=normalizeNavigationShortcuts({side:[other,...morePins],messagingIndex:2,top:['note',other]})
+  const legacyPins=normalizeNavigationShortcuts({side:[other,id,...morePins],messagingIndex:3,top:[id,'note',other]})
+  const afterUpgrade=['note',digitalEfundAppId,...morePins.slice(1)]
+  const pins=normalizeNavigationShortcuts({...legacyPins,side:[other,id,...afterUpgrade]})
+  const cleanPins=normalizeNavigationShortcuts({side:[other,...afterUpgrade],messagingIndex:2,top:['note',other]})
   // Both the earliest separate files and the v2 combined file stored only listed apps.
   for(const dir of [catalogDir,shortcutsDir])mkdirSync(dir)
   const oldApps = [published, { ...published, id: other, name: '保留应用' }]
   writeFileSync(join(catalogDir,alpha+'.json'), JSON.stringify(oldApps))
-  writeFileSync(join(shortcutsDir,alpha+'.json'), JSON.stringify(pins))
-  writeFileSync(join(catalogDir,beta+'.json'), JSON.stringify({ version: 2, apps: oldApps, shortcuts: pins }))
+  writeFileSync(join(shortcutsDir,alpha+'.json'), JSON.stringify(legacyPins))
+  writeFileSync(join(catalogDir,beta+'.json'), JSON.stringify({ version: 2, apps: oldApps, shortcuts: legacyPins }))
   const config=()=> (request('navigation-shortcuts:get') as {config:typeof pins}).config
   setFactoryCatalogStorage({
     read:key=>request('app-factory:catalog-read',{key}),

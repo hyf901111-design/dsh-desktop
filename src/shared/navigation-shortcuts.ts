@@ -1,3 +1,5 @@
+import { digitalEfundAppId } from './builtin-workspace-apps'
+
 export const navigationApps = ['browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation'] as const
 export type FactoryAppId = `factory-app-${string}`
 export function isFactoryAppId(value: unknown): value is FactoryAppId {
@@ -34,7 +36,7 @@ export type NavigationShortcuts = {
 
 export const defaultNavigationShortcuts: NavigationShortcuts = {
   top: ['research', 'note', 'spreadsheet', null],
-  side: ['research', 'spreadsheet', 'browser', 'note', 'knowledge', 'image-factory']
+  side: [digitalEfundAppId, 'research', 'spreadsheet', 'browser', 'note', 'knowledge', 'image-factory']
 }
 
 export function isNavigationApp(value: unknown): value is NavigationApp {

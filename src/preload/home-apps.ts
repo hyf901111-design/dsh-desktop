@@ -1,4 +1,5 @@
 import { homeAppLabels } from '../shared/home-app-labels'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import { icons } from './scheduled/icons'
 import noteIcon from '../../build/brand/odyssey-app-note.svg?inline'
 import researchIcon from '../../build/brand/odyssey-app-research.svg?inline'
@@ -46,7 +47,8 @@ export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
 
 export function listHomeApps(): HomeApp[] {
   // Panel-only launchers belong to Home and Explore, never the editable shortcuts.
-  return [...navigationApps, ...panelGames, ...listWorkspaceApps().map(app => app.id)]
+  const rest = listWorkspaceApps().map(app => app.id).filter(id => id !== digitalEfundAppId)
+  return ['messaging', digitalEfundAppId, ...navigationApps, ...panelGames, ...rest]
 }
 
 export function homeAppLabel(app: HomeApp, english: boolean) {

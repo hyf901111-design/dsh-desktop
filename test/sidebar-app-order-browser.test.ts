@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
+import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 
 it('drags pins and Chat in both orientations and restores hidden pins in order', async () => {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH
@@ -106,6 +107,16 @@ it('drags pins and Chat in both orientations and restores hidden pins in order',
     await page.setViewportSize({ width: 900, height: 800 })
     await expect.poll(visible).toEqual(order)
     await app('messaging').click()
+    expect(await page.evaluate(() => (window as any).opened)).toEqual(['messaging'])
+    await page.evaluate(() => {
+      const w = window as any
+      w.saved = undefined
+      w.manager.reload()
+    })
+    await expect.poll(async () => (await visible()).slice(0, 3)).toEqual(['messaging', digitalEfundAppId, 'research'])
+    await drag(digitalEfundAppId, 'research')
+    await page.evaluate(() => (window as any).manager.reload())
+    await expect.poll(async () => (await visible()).slice(0, 3)).toEqual(['messaging', 'research', digitalEfundAppId])
     expect(await page.evaluate(() => (window as any).opened)).toEqual(['messaging'])
     expect(errors).toEqual([])
   } finally { await browser.close() }
