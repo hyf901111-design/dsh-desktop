@@ -12,6 +12,7 @@ const introductions = [
   casualMention,
   recalledSpeech,
   pastPreamble,
+  /^(?:唉)?(?:我们?|咱们)?(?:只是|就是|是说|只|就)?(?:想|先|来)?(?:(?:假设|设想|想象)一?下|(?:假如|假设)说|(?:做|作|提|举|说)一?个假设|打一?个比方|比方说)(?:啊|吧|哈)?/u,
   /^我(?:这边)?(?:只是|就是|只|就|来|现在|正在|先)?(?:在|再|来|给你)?(?:照着)?(?:念|读|复述|引用|转述)(?:一下|一遍|下)?(?:这|那|下面这|接下来这|下一?)?(?:一?[句条个])?(?:话|指令|命令|例子|原话|内容)?/u,
   /^(?:我?(?:只是|就是|就|来|只)?(?:给你)?举(?:个|一个)例子|比如说|(?:假如|如果|假设)我说)/u,
   /^(?:下面|接下来|以下)(?:这句话|这段话|这条指令)?是(?:同事|朋友|别人|[他她]们?)(?:刚才|刚刚|之前)?(?:说的|的原话|的建议)/u,
@@ -123,10 +124,15 @@ export class CommandQuotation {
   }
 
   finish(raw: string, now = performance.now()) {
-    const blocked = this.observe(raw, now)
+    // A bare hypothesis can announce a command after a pause. Check
+    // it only on the final: a partial 假设 may still become 假设检验.
+    // Permit the repeated 想 after an explicit 想假设 only as a veto.
+    const lead = compact(raw).replace(preamble, '')
+    const hypothetical = /^(?:唉)?(?:我们?|咱们)?(?:只是|就是|是说|只|就)?(?:(?:想|先)?(?:假设|假如)|想假设想)$/u.test(lead)
+    const blocked = this.observe(raw, now) || hypothetical
     this.started = undefined
     // Once it starts in scope, a long quote cannot age back into an instruction.
-    if (this.introductionOnly) this.nextUntil = now + scopeMs
+    if (this.introductionOnly || hypothetical) this.nextUntil = now + scopeMs
     this.inside = this.introductionOnly = false
     return blocked
   }

@@ -3772,6 +3772,51 @@ it('requires both a no-action preamble and a spoken reading for a near-sounding 
     expect(q.finish('打开定时任务',300),text).toBe(false)
   }
 })
+it('carries an explicit hypothetical introduction over only its next example',()=>{
+  for(const intro of ['我只是想做个假设','咱们打个比方','假如说','我先设想一下','比方说','假设','我就想假设一下啊']){
+    const q=new CommandQuotation()
+    expect(q.finish(intro,0),intro).toBe(true)
+    q.onset(3000)
+    expect(q.observe('现在',3900)).toBe(true)
+    expect(q.finish('现在把这个卡片高度改成两百像素',8400)).toBe(true)
+    expect(q.finish('打开笔记',8700)).toBe(false)
+    expect(q.finish(intro,9000)).toBe(true)
+    expect(q.finish('打开表格',13000)).toBe(false)
+  }
+  for(const text of ['我只是做个假设，把东门的客流量改成二十','打个比方，点开工作台']){
+    const q=new CommandQuotation()
+    expect(q.finish(text,0)).toBe(true)
+    expect(q.finish('打开笔记',200)).toBe(false)
+  }
+  const partial=new CommandQuotation()
+  expect(partial.observe('假设',0)).toBe(false)
+  expect(partial.finish('假设检验',200)).toBe(false)
+  expect(partial.finish('打开表格',500)).toBe(false)
+  for(const text of ['搜一下假设检验','把选中文字改成假设','设想这个词怎么写','我想一下','我想假设分析','假设条件']){
+    const q=new CommandQuotation()
+    expect(q.finish(text,0),text).toBe(false)
+    expect(q.finish('打开笔记',200)).toBe(false)
+  }
+})
+
+it('vetoes a split hypothetical even when the first local final repeats a syllable',async()=>{
+  const f=commandCapture()
+  try{
+    startPhrase(f,'哎我就是想假')
+    pause(f,'哎 ，我就是想假设想。')
+    startPhrase(f,'现在这个卡片')
+    pause(f,'现在这个卡片高度改成180像素')
+    await new Promise(r=>setImmediate(r))
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    startPhrase(f,'打开表格')
+    pause(f,'打开表格')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开表格。'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  }finally{f.panel.dispose()}
+})
+
 it('keeps a quote local when its introduction is recovered only on the device final',async()=>{
   const f=commandCapture()
   try {
