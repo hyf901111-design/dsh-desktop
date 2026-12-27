@@ -601,7 +601,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // an explicit 把/将, a demonstrative and one named intersection.
   const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢|我正在?看表格?呢|我?(?:正在?|在)(?:改|修改|填|编辑)表格?呢?),?/u.exec(words)?.[0] ?? ''
   const request = words.slice(frame.length)
-  const command = /^(?:[嗯啊哎唉哦嘿喂],?|[啊哦哎嗯]对[!,])?(?:请(?:你|帮忙|帮我)?|帮我|帮忙|替我|给我|麻烦(?:你|帮忙|帮我)?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
+  const command = /^(?:[嗯啊哎唉哦嘿喂],?|[啊哦哎嗯]对[!,]?)?(?:请(?:你|帮忙|帮我)?|帮我|帮忙|替我|给我|麻烦(?:你|帮忙|帮我)?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
   const front = !command && /^(?:请你?|麻烦你?|帮我|给我|替我)?(?:修改|改|调整)(?:一下|下)?/u.exec(request)
   const action = command || front || undefined
   if (frame && !command) return
@@ -609,7 +609,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // same construction in both readings. Never strip a conversational
   // prefix to invent a record or interpret a bare statement as an edit.
   const body = request.slice(action?.[0].length ?? 0)
-  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?(?:[个行列项]|条(?:记录)?)|的[这那](?:一|1)?个)(,?)(条目(?:(?:里面?|中)的?|的)|的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接|我想要?|我要|请你|帮我|给我)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?(?:[个行列项]|条(?:记录)?)|的[这那](?:一|1)?个|[这那]边)(,?)(条目(?:(?:里面?|中)的?|的)|的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?((?:直接|我想要?|我要|请你|帮我|给我)?(?:改[成为到]|设[成为]|调到|换成)|[为成到])([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
   const [,record,locator,pause,link,measure,ending='',verb,value] = match
   // “西区那行，库存我想改成…” has an explicit request at the
@@ -624,7 +624,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // Keep the entire introduction and the second half of a split
   // verb until the resolver has ruled out a longer literal name.
   const direct = verb!.startsWith('直接')
-  const affirm = /^[啊哦哎嗯]对[!,]/u.test(request)
+  const affirm = /^[啊哦哎嗯]对/u.test(request)
   if (affirm && (!command || !/[行列]$/u.test(locator!) || frame)) return
   if (Boolean(front) !== (verb!.length === 1) || (direct || ending) && !action) return
   // Keep both sides of a conversational locator in the evidence.
@@ -636,7 +636,12 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // even without 的. Let numericAddress preserve both possible labels
   // for comparison instead of attaching 里 to the column name.
   if (locator!.endsWith('条记录') && !link && /^[里中]/u.test(measure!)) return
-  const extended = affirm || spoken || frame || ending || direct || front || entry || determiner ||
+  // A colloquial place marker is allowed only inside a single,
+  // explicitly directed row/field assignment. A following 的 can also
+  // complete a literal record name and stays with the ordinary resolver.
+  const place = locator!.endsWith('边')
+  if (place && (!action || link || pause || frame || /这|那|边$|附近|地区|同事|大家|部门|所有/u.test(record!))) return
+  const extended = place || affirm || spoken || frame || ending || direct || front || entry || determiner ||
     /^(?:喂|嘿)|帮忙|请帮我|麻烦帮我/u.test(action?.[0] ?? '')
   // A generic record qualifier carries no physical orientation. Leave
   // plain possessives and possible literal names to their usual path.
@@ -655,7 +660,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   const amount = officeQuantity(value!)
   if (amount === undefined) return
   const locationCue = spoken || (action && extended)
-    ? {lead:(frame + (action?.[0] ?? '')).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
+    ? {lead:(frame + (action?.[0] ?? '')).replace(/[!,]/gu,''),link:link!,ending,verb:verb!} : undefined
   return {kind:'numbers',locator,...(locationCue && {locationCue}),...(!action && {recordFirst:true as const}),
     changes:[{target:record+'的'+measure,op:'set',amount}]}
 }
