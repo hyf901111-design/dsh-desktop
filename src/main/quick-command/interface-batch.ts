@@ -9,7 +9,7 @@ import { splitConstraint,politeStart } from './scene-constraints'
 import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { echoedTaskField, formFilter, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -786,7 +786,7 @@ export function spokenTaskRequest(raw:string) {
   const lead=/^(?:(?:嗨|诶|嘿|哎呀?|嗯|喂|好|搭档|搭子|助手|那个|咱们?|现在就?|快点?|速速|赶紧|赶快|马上|立刻|直接|先|请你?|给我|帮忙|帮我|劳驾|麻烦你?|替我|[你您])[，,、 ]*){0,7}(?=[把将](?:任务)?(?:状态|类型))/u.exec(words)
   // Preserve an already complete assignment verbatim. Paired readings
   // compare the full utterance, including any accepted polite prefix.
-  if(!lead||literalTaskAssignments(raw))return raw
+  if(!lead||literalTaskAssignments(raw)||urgentTaskChoice(raw))return raw
   const body=words.slice(lead[0].length)
   if(taskFilterLookup(body))return body
   // An unqualified “执行” may mean running a task. Only a named

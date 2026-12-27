@@ -1735,6 +1735,22 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('treats a named option with a courtesy tag as one current list filter only',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    const before=(await get({})).selected
+    const option='您帮我把任务类型调到全局任务那一项'
+    const request=option+'，行不？'
+    for(const peer of ['刚才'+request,'别'+request,option,option+'？',request.replace('类型','状态'),
+      request.replace('全局','组件'),request+'再搜一下',request+'等一下，算了',request+'然后启动它']){
+      await run(request,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(before)
+    }
+    await run(request,option+'行不')
+    expect((await get({})).selected).toEqual({...before,type:'global'})
+  }finally{await page.close()}
+})
+
 it('restores a spoken request tag only on a complete current task filter',async()=>{
   const {page,run,get}=await fixture()
   try{

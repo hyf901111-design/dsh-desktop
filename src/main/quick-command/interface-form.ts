@@ -647,6 +647,33 @@ function frontedFilter(words: string): Cell | null | undefined {
   return {field,id:option.id}
 }
 
+// Two readings may punctuate a particle followed by an immediate
+// imperative differently. Keep both sides of that boundary until they
+// have been compared. A final question, a task action or another
+// selector is not part of this single-field request.
+const urgentChoice=/([吧呗])(?:现在就|马上就?|立刻|立即)(?:做|办|切换?|切过去|换过去)$/u
+const selectorLead=/^[你您](?=[把将]|帮我|给我|替我)/u
+export function urgentTaskChoice(raw:string) {
+  const text=raw.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
+  if(!urgentChoice.test(text))return
+  const command=text.replace(urgentChoice,'').replace(selectorLead,'')
+  if(literalTaskAssignments(command)?.length===1)return command
+}
+function confirmedTaskSelector(device:string,hosted:string) {
+  if(!/[?？]/u.test(device)&&device===hosted.replace(/([吧呗])\?/u,'$1')){
+    const command=urgentTaskChoice(device)
+    if(command)return command
+  }
+  if(device!==hosted)return
+  const all=/^(?:现在|先)?(?:帮我看|给我看|我想看|我要看|让我看)(?:所有|全部)的?(?=任务(?:状态|类型))/u
+  const target=device.replace(all,'')
+  const body=target.replace(/[啦呀]$/u,'')
+  if(device===body)return
+  const command=body.replace(selectorLead,'')
+  const cells=literalTaskAssignments(command)
+  if(cells?.length===1&&(target===device||cells[0]!.id==='all'))return command
+}
+
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.
@@ -672,6 +699,8 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
   // A repeated request for the full list is unambiguous only with
   // both role names and both explicit values. Do not clear a search.
   if(mode==='scheduled'){
+    const single=confirmedTaskSelector(aForm,bForm)
+    if(single)return single
     const both=/^我(?:想|要)看到?(?:所有|全部)任务状态选(?:成|为)?全部类型也?选(?:成|为)?全部类型吧?$/u
     if(both.test(aForm)&&aForm===bForm.replace(/(?<=吧)\?$/u,''))
       return '状态选全部，类型选全部类型'
@@ -1022,6 +1051,7 @@ function taskRequestText(raw:string){
 function addressedFilter(text:string){
   if(!/^(?:[你您]|请你?|劳驾|帮我|替我|给我|麻烦你?){0,3}[把将](?:任务)?(?:状态|类型)/u.test(text))return
   const body=text.replace(/^[你您]/u,'').replace(taskCourtesy,'').replace(/(?:就好|就行)$/u,'')
+    .replace(/[这那](?:一?项|个选项)$/u,'')
   const cells=literalTaskAssignments(body)
   if(cells?.length===1)return cells[0]
 }

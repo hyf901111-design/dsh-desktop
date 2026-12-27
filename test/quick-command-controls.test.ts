@@ -12,6 +12,33 @@ import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
+it('keeps the selector and a following imperative together until the two readings agree',()=>{
+  for(const field of ['type','status'] as const){
+    const noun=field==='status'?'任务状态':'任务类型'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const choice='把'+noun+'筛选成'+label
+      const spoken='你'+choice+'吧'
+      const local=spoken+'现在就做'
+      const hosted=spoken+'？现在就做。'
+      expect(pairedFilterRequest(local,hosted,'scheduled')).toBe(choice)
+      expect(pairedFilterRequest(local,hosted,'integrations')).toBeUndefined()
+      expect(pairedFilterRequest(local,hosted,'research')).toBeUndefined()
+      expect(pairedFilterRequest(choice+'啦',choice+'啦。','scheduled')).toBe(choice)
+      for(const other of [spoken,spoken+'？',hosted,spoken+'立刻执行',local+'？',local+'先等等',
+        local+'然后打开任务',local+'，查一查',local.replace(noun,field==='type'?'状态':'类型')]){
+        expect(pairedFilterRequest(other,hosted,'scheduled'),other).toBeUndefined()
+      }
+      for(const both of [choice+'了',choice+'了？','我说'+local,'我在问'+spoken,'别'+local,local+'再暂停任务']){
+        expect(pairedFilterRequest(both,both,'scheduled'),both).toBeUndefined()
+      }
+      const all='让我看所有的，'+noun+'这里切成'+label
+      const reading=pairedFilterRequest(all,all.replace('，',''),'scheduled')
+      if(id==='all')expect(reading).toBe(noun+'这里切成'+label)
+      else expect(reading).toBeUndefined()
+    }
+  }
+})
+
 it('keeps a polite or urgent tag paired with the full choice, visible filter mode and field verb',()=>{
  for(const [field,mode,verb] of [['category','integrations','改成'],['type','scheduled','切到'],['status','scheduled','筛选成']] as const){
   const noun={category:'分类',type:'任务类型',status:'任务状态'}[field]
