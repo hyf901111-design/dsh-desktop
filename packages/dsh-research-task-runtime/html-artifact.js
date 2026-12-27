@@ -765,6 +765,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           intrinsicTable = true;
         } else if (document.querySelector('[data-view-page-size]')) intrinsicTable = true;
       }
+      // The heatmap sizes its cells by area and caps its own detail rows.
+      // Report the layout box, including its last inset, when the key moves
+      // below the plot or is collapsed. Ignore offscreen rows in the key.
+      if (workbench && document.body.dataset.sherlockMarket === 'heatmap') {
+        const layout = document.body.querySelector(':scope > .market-heat-layout');
+        if (visible(layout)) {
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = Math.max(bottom, layout.getBoundingClientRect().bottom + window.scrollY + padding);
+          intrinsicMetrics = true;
+        }
+      }
       // The event rail itself scrolls above 480px. Include header, notes and
       // expanded details up to that limit, independent of the prior card.
       if (workbench && document.body.matches('body[data-sherlock-template="timeline"]') &&

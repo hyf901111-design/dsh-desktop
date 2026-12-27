@@ -1049,12 +1049,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           })
         }
         expect(Math.abs(await size(278)-await size(624))).toBeLessThan(1)
+        // The host must be able to shrink the card as well as grow it.
+        const actualHeight=()=>f.locator('.market-heat-layout').evaluate(e=>
+          Math.ceil(e.getBoundingClientRect().bottom+scrollY+parseFloat(getComputedStyle(document.body).paddingBottom)))
+        const reported=()=>page.evaluate(()=>window.latestReadingSize?.intrinsicMetrics&&
+          window.latestReadingSize.width===innerWidth?window.latestReadingSize.height:null)
         const summary=f.locator('.market-heat-data summary')
         if(!await rows.first().isVisible())await summary.click()
+        const expanded=await actualHeight()
+        await expect.poll(reported).toBe(expanded)
         await summary.click()
         expect(await rows.first().isVisible()).toBe(false)
+        const compact=await actualHeight()
+        expect(compact).toBeLessThan(expanded)
+        await expect.poll(reported).toBe(compact)
         await summary.click()
         expect(await rows.first().isVisible()).toBe(true)
+        await expect.poll(reported).toBe(expanded)
         const colors=async()=>(await inspect()).cells.map(c=>c.color)
         const before=await colors()
         await tiles.first().press('End')
