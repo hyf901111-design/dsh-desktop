@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
 import { venuePlans, type VenueId } from '../packages/digital-efund/tools/seating.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { OfficeSessions } from '../src/preload/app-factory/digital-office'
+import { projectDigitalOfficeSessions } from '../scripts/lib/digital-office-sidebar.mjs'
 import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 import { officeFixture } from './digital-office-fixture'
 
@@ -194,6 +196,47 @@ it('keeps regular speech local on legacy gateways and never falls back to chat a
     expect(l.f.routes.some(path=>/history|assistant-chat|messages/.test(path))).toBe(false)
     expect(l.posts).toEqual([])
   } finally { l.close() }
+})
+
+it('keeps one native title through empty venues, delayed sidebar loads and restarts, without sharing messages', async () => {
+  const l=setup()
+  const first=l.officeSession, second=newSession(), blank=newSession()
+  const snapshots:string[][]=[]
+  const sessions=new OfficeSessions(()=>snapshots.push(JSON.parse(sessions.sidebarSnapshot).map((r:{title:string})=>r.title)))
+  try {
+    l.bind(second)
+    l.bind(blank)
+    const initial=await l.attach('office')
+    await l.say(initial.version,'仅通知，第一次讨论')
+    const next=await l.attach('office',second)
+    await l.ok({action:'post',version:next.version,text:'仅通知，第二次讨论',officeSession:second})
+    await l.attach('office',blank)
+    const attach=(venue:VenueId,officeSession=first)=>l.ok({action:'attach',venue,officeSession,nativeSidebar:true})
+    const expected={ [first]:'仅通知，第一次讨论',[second]:'仅通知，第二次讨论',[blank]:'新会话' }
+    const check=()=>{
+      const rows=JSON.parse(sessions.sidebarSnapshot)
+      expect(Object.fromEntries(rows.map((r:{id:string;title:string})=>[r.id,r.title]))).toEqual(expected)
+      const native={byId:{[first]:{id:first,blank:true,title:'自定义标题'},[second]:{id:second,blank:true,title:'新会话'}}}
+      expect(projectDigitalOfficeSessions(native,rows).byId[second]?.title).toBe(expected[second])
+      expect(projectDigitalOfficeSessions(native,rows).byId[first]?.title).toBe('自定义标题')
+    }
+    for(const venue of ['theater','library','mcdonalds','office'] as const){
+      const rows=(await l.ok({action:'sidebar',venue,nativeSidebar:true})).rows
+      sessions.list(rows as Parameters<OfficeSessions['list']>[0],venue)
+      check()
+      const state=sessions.project(await attach(venue),first,true)
+      expect(state).not.toHaveProperty('rows')
+      if(venue!=='office')expect(JSON.stringify(state)).not.toMatch(/第一次讨论|第二次讨论/)
+      sessions.list([],venue)
+      check()
+    }
+    expect(snapshots.every(rows=>rows.length===3 && rows.filter(t=>t==='新会话').length===1)).toBe(true)
+    l.restart()
+    const restored=new OfficeSessions()
+    restored.project(await attach('theater',second),second,true)
+    expect(restored.label(second)?.title).toBe(expected[second])
+    expect(restored.label(first)?.title).toBe(expected[first])
+  } finally {l.close()}
 })
 
 it('keeps group messages, titles, unsent drafts and confirmed recipients in their venue across switches and restarts',async()=>{

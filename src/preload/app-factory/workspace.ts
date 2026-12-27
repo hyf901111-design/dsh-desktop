@@ -124,7 +124,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const owner = profile, ticket = ++listRequest
     if (!owner) return
     const venue = preferredVenue(win)
-    void projects.office(owner, {action:'sidebar',venue}).then(({body}) => {
+    void projects.office(owner, {action:'sidebar',venue,nativeSidebar:true}).then(({body}) => {
       if (ticket === listRequest && owner === profile && owner === getFactoryProfile() && Array.isArray(body.rows))
         officeSessions.list(body.rows,venue)
     }).catch(() => { /* A verified attach also supplies this account's row metadata. */ })

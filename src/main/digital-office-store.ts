@@ -58,6 +58,26 @@ export class DigitalOfficeStore {
     const row = this.db.prepare('SELECT org FROM digital_office_sessions WHERE owner=? AND sessionId=?').get(owner, sessionId)
     if (typeof row?.org === 'string') return row.org
   }
+  // A native conversation spans the town. Pick the first room that actually
+  // received a message, never the most recently visited (possibly empty) room.
+  // Only the host consumes this index. The projector still uses list() below.
+  sidebar(owner: string, org: string | undefined, venue: VenueId): DigitalOfficeRow[] {
+    const rows = this.db.prepare(`SELECT s.sessionId AS id,
+      COALESCE((SELECT t.title FROM digital_office_venue_sessions t
+        WHERE t.sessionId=s.sessionId AND trim(t.title)<>''
+        ORDER BY (SELECT min(j.rowid) FROM digital_office_venue_jobs j
+          WHERE j.sessionId=t.sessionId AND j.venue=t.venue) ASC NULLS LAST, t.venue LIMIT 1),'新会话') AS title,
+      max(CASE WHEN v.title IS NOT NULL OR v.draft IS NOT NULL THEN v.updatedAt ELSE s.updatedAt END) AS updatedAt,
+      CASE WHEN EXISTS(SELECT 1 FROM digital_office_venue_jobs j WHERE j.sessionId=s.sessionId AND j.venue=? AND j.active=1)
+        THEN '可继续' WHEN max(v.venue=? AND v.draft IS NOT NULL) THEN '草稿' END AS status
+      FROM digital_office_sessions s JOIN project_conversations c USING(owner,sessionId)
+      JOIN digital_office_venue_sessions v USING(sessionId)
+      WHERE s.owner=? AND (? IS NULL OR s.org=?) AND c.id=? AND c.publishedActiveAt IS NOT NULL
+      GROUP BY s.sessionId ORDER BY updatedAt DESC,s.sessionId`)
+      .all(venue,venue,owner,org ?? null,org ?? null,digitalEfundAppId)
+    return rows.map(row => ({id:String(row.id), title:String(row.title), updatedAt:Number(row.updatedAt),
+      ...(row.status && {status:String(row.status)})}))
+  }
   list(owner: string, org: string | undefined, venue: VenueId, groupOnly = false): DigitalOfficeRow[] {
     const rows = this.db.prepare(`SELECT s.sessionId AS id, COALESCE(v.title,'新会话') AS title, v.updatedAt,
       CASE WHEN EXISTS(SELECT 1 FROM digital_office_venue_jobs WHERE sessionId=s.sessionId AND venue=v.venue AND active=1)

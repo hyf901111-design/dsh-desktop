@@ -221,13 +221,18 @@ export function createDigitalOffice(
         if (action === 'sidebar') {
           const venue = (data as {venue?:unknown}).venue ?? session?.office?.venue ?? 'office'
           if (!isVenue(venue)) return failure(400,'场景无效。')
-          return { status:200, body:{ rows:storage?.().list(owner,undefined,venue) ?? [], venue } }
+          const db = storage?.()
+          const org = session?.office?.directory.orgId
+          const rows = (data as {nativeSidebar?:unknown}).nativeSidebar === true
+            ? db?.sidebar(owner,org,venue) : db?.list(owner,org,venue)
+          return { status:200, body:{ rows:rows ?? [], venue } }
         }
         if (!session && action !== 'attach') throw loggedOut()
         // Reopening a resident office must not remount a former member
         // from the cached session. Concurrent first loads share one request.
         const input = data as {
           officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
+          nativeSidebar?:unknown
         }
         const venue = input.venue === undefined
           ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
@@ -281,7 +286,8 @@ export function createDigitalOffice(
         if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
         const body = opening || changedVenue ? {
           ...office.snapshot(), session:'client',
-          ...(db && scope && { rows:db.list(owner,org,current), savedDraft:db.draft(owner,org,scope,current),
+          ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,current) : db.list(owner,org,current),
+            savedDraft:db.draft(owner,org,scope,current),
             hasLegacy:db.hasLegacy(owner,org) })
         } : action === 'refresh' ? office.snapshot() : await office.command(data)
         if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
