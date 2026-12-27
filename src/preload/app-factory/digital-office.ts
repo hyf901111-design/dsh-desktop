@@ -46,6 +46,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     if (host) host.postMessage(data)
     else queued.push(data)
   }
+  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
@@ -732,6 +733,10 @@ export function mountDigitalOffice(
     schedule()
   }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.townPresented === true) {
+      if (active()) revealTown()
+      return
+    }
     if (data === 'show') {
       closeDirect()
       return show()
@@ -1034,6 +1039,20 @@ export function mountDigitalOffice(
     attributeFilter: ['data-research-active', 'hidden', 'aria-hidden', 'inert'],
   })
   doc.head.append(style)
+  let opening = container.querySelector<HTMLElement>(':scope > [data-town-opening]')
+  let revealTimeout = 0
+  function revealTown() {
+    const layer = opening
+    if (!layer) return
+    opening = null
+    win.clearTimeout(revealTimeout)
+    layer.style.pointerEvents = 'none'
+    if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
+      duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
+    })
+    exit.onfinish = exit.oncancel = () => layer.remove()
+  }
   // The client lays out the center surface after activating it. Mount the
   // WebGL document only once that surface can receive both drawing and input.
   let mounted = false
@@ -1043,7 +1062,11 @@ export function mountDigitalOffice(
     mounted = true
     initial.disconnect()
     hidePane()
-    container.replaceChildren(scene.frame)
+    if (opening) {
+      container.prepend(scene.frame)
+      // A failed document must not hide its own error behind the wordmark.
+      revealTimeout = win.setTimeout(revealTown, 15000)
+    } else container.replaceChildren(scene.frame)
   }
   initial.observe(container)
   mountScene()
@@ -1054,6 +1077,8 @@ export function mountDigitalOffice(
     dispose() {
       if (disposed) return
       disposed = true
+      win.clearTimeout(revealTimeout)
+      opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
       doc.removeEventListener('click', panelToggle, true)
       initial.disconnect()

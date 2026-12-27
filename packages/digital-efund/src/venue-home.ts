@@ -455,6 +455,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return dialog.open
     },
     refreshBoard: board.pose,
+    async decodeMap() {
+      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
+      await Promise.allSettled(layers.map(image => image.decode()))
+    },
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderBoard: NonNullable<typeof street>) {
       street = renderBoard
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())

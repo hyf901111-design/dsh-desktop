@@ -231,6 +231,8 @@ it('shares one conversation and group draft between the trusted composer and the
   )
   const review = scene.locator('#panel')
   const feed = pane.getByRole('log', { name: '聊天记录' })
+  let releaseTown!: () => void
+  const firstRead = new Promise<void>(resolve => { releaseTown = resolve })
   try {
     await page.route('**/*', (r: any) =>
       r.request().url() === 'http://localhost/'
@@ -239,7 +241,7 @@ it('shares one conversation and group draft between the trusted composer and the
     )
     await page.exposeFunction('saveAppearance', (value: unknown) => { appearance = value })
     await page.exposeFunction('native', (channel: string, args: unknown[]) => {
-      if (channel === 'app-factory:digital-office') return pages
+      if (channel === 'app-factory:digital-office') return firstRead.then(() => pages)
       if (channel === 'app-factory:digital-office-request') {
         const data = args[1] as { action: string; officeSession: string }
         if (data.action === 'attach')
@@ -261,6 +263,23 @@ it('shares one conversation and group draft between the trusted composer and the
     const spoken = ():Promise<string[]> => page.evaluate(()=>(window as any).spoken)
     const voices = ():Promise<string[]> => page.evaluate(()=>(window as any).voices)
     await page.addScriptTag({ content: client.outputFiles[0]!.text })
+    const opening = page.getByRole('status', { name: '正在加载易方达小镇' })
+    await opening.waitFor({ timeout: 3000 })
+    expect(await opening.locator('svg path').count()).toBe(10)
+    expect(await page.locator('[data-factory-opening]').count()).toBe(0)
+    await capture('town-loading')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await opening.evaluate((el: Element) => el.getAnimations({subtree:true}).length)).toBe(0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const loader = await opening.elementHandle()
+    releaseTown()
+    await page.locator('iframe[data-digital-office=scene]').waitFor()
+    await opening.waitFor({state:'detached'})
+    expect(await loader.evaluate((el: Element) => el.isConnected)).toBe(false)
+    expect(await scene.locator('#view[data-ready]').count()).toBe(1)
+    expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
+      images.length >= 10 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
+    await capture('town-ready')
     const rail = page.locator('[data-dsh-sidebar-root]')
     const expanded = () => rail.getAttribute('data-dsh-sidebar-wide')
     await expect.poll(expanded).toBe('false')

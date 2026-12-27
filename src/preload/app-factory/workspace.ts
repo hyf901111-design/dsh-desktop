@@ -50,6 +50,7 @@ import historyIcon from '../browser/assets/history.svg?inline'
 import { configureFactoryMenuButton, factoryMenuItem, showFactoryEditorMenu, type FactoryEditorMenuOptions } from './editor-menu'
 import editorMenuStyles from './editor-menu.css?raw'
 import workspaceSettingsIcon from '../browser/assets/settings.svg?inline'
+import townLogo from './efund-town.svg?raw'
 import styles from './workspace.css?raw'
 
 type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
@@ -192,7 +193,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return done
   }
   function closeDialog() { const hide = dismiss; dismiss = undefined; hide?.() }
-  function clearWorkspace() {
+  function clearWorkspace(keepTownOpening = false) {
     directory = undefined
     projectList = undefined
     win.clearTimeout(projectRefresh)
@@ -207,7 +208,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     root.setAttribute('aria-label',createAppLabel)
     delete header.dataset.officeSessions
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header','af-directory-topbar'); delete header.dataset.workspaceAppView
-    content.replaceChildren(); status.textContent = ''
+    if (!keepTownOpening) content.replaceChildren()
+    status.textContent = ''
   }
   const conversationScope=():FactoryConversationScope=>view==='run'?'published':'draft'
   function rememberConversationView() {
@@ -388,16 +390,32 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   // built-in can obtain this capability, never an edited draft or import.
   const installedOffices = new WeakMap<ProjectDraft, OfficePages>()
   const builtInTroy=new WeakMap<ProjectDraft,string>()
+  function showOpening(host: HTMLElement, town: boolean) {
+    // Keep one running animation across the local snapshot read and the frame mount.
+    if (town) {
+      const existing = host.querySelector<HTMLElement>(':scope > [data-town-opening]:only-child')
+      if (existing) return existing
+      const opening = el('div', 'af-town-opening')
+      opening.dataset.townOpening = ''
+      opening.setAttribute('role', 'status')
+      opening.setAttribute('aria-label', '正在加载易方达小镇')
+      opening.innerHTML = townLogo
+      host.replaceChildren(opening)
+      return opening
+    }
+    const opening = appFactoryOpening(doc)
+    host.replaceChildren(opening)
+    return opening
+  }
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
     const stage=markButton?el('div','af-preview-stage'):undefined
     const frameHost=stage?el('div','af-preview-frame'):pane
-    const opening=appFactoryOpening(doc)
-    frameHost.replaceChildren(opening)
+    const office = scope === 'published' && p.id === digitalEfundAppId ? installedOffices.get(p) : undefined
+    const opening = showOpening(frameHost, !!office)
     if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
     pendingPreview=storageQueue.then(async()=>{
-      const office = installedOffices.get(p)
-      if (office && p.id === digitalEfundAppId && scope === 'published' && p.html === office.html) {
+      if (office && p.html === office.html) {
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
         if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
           officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
@@ -552,7 +570,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (documentCompareDemo && p !== documentCompareDemo.draft) stopDocumentCompareDemo()
     if(project!==p || view!==next)rememberConversationView()
     if(p && next!=='run')p=residentDraft(p.id)?.draft??p
-    epoch++; clearWorkspace(); project=p; view=next
+    epoch++; clearWorkspace(next === 'run' && !!p && installedOffices.has(p)); project=p; view=next
     if (next !== 'run') doc.body.dataset.appFactoryEntry =
       host.current()?.route === manageAppsRoute ? manageAppsRoute : 'app-factory'
     rememberPage()
@@ -972,8 +990,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(appId !== digitalEfundAppId) doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
-    const opening=appFactoryOpening(doc)
-    content.replaceChildren(opening)
+    const opening = showOpening(content, appId === digitalEfundAppId)
     try {
       await queue
       const snapshot=await loadPublished(profile,appId,getFactoryApp(appId))
@@ -985,7 +1002,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       // while it loads, but keep a way out when the snapshot cannot open.
       if(mark===epoch && active())mountRunBack()
       throw error
-    } finally { opening.remove() }
+    } finally { if (mark === epoch) opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
     if (id === digitalEfundAppId) {
