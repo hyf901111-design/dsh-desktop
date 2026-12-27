@@ -587,6 +587,43 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     mark('exit')
     await a.back()
     await b.role('ready')
+    await b.back()
+
+    // Re-enter with the scene still available, but with a stale membership or an expired
+    // login at the live service. Neither response may start a private presentation.
+    const area = {
+      id: 'main',
+      name: '主办公区',
+      mode: 'all',
+      members: [],
+      seats: [],
+      scenes: { theater: { mode: 'selected', members: [], seats: [] } },
+    }
+    await local.run("INSERT INTO digital_office_settings VALUES('hall',1,'main',?,unixepoch())", JSON.stringify([area]))
+    await local.run("UPDATE sessions SET expires_at=unixepoch()-1 WHERE user_id='u1'")
+    for (const [client, label, hint] of [
+      [a, '暂无联机权限', '核对剧院名单'],
+      [b, '登录已失效', '重新登录'],
+    ] as const) {
+      await client.scene.locator('#community-map button[data-venue=theater]').click()
+      await client.role('blocked')
+      expect(await client.scene.locator('#on-air-name').innerText()).toBe(label)
+      await client.scene.locator('#on-air-name').hover()
+      await client.scene.locator('#on-air-help').filter({ hasText: hint }).waitFor()
+      await client.media.click()
+      await client.scene.locator('#cinema-status').filter({ hasText: hint }).waitFor()
+      expect(await client.scene.locator('#view[data-presenter]').count()).toBe(0)
+      await client.shot('blocked-entry')
+      await client.back()
+    }
+    area.scenes.theater.mode = 'inherit'
+    await local.run(
+      "UPDATE digital_office_settings SET revision=2, areas=? WHERE organization_id='hall'",
+      JSON.stringify([area]),
+    )
+    await a.scene.locator('#community-map button[data-venue=theater]').click()
+    await a.role('ready')
+    expect(await a.scene.locator('#on-air-name').innerText()).toBe('已联机')
     expect(a.f.delivered).toEqual([])
     expect(b.f.delivered).toEqual([])
     expect(errors).toEqual([])

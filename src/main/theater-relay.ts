@@ -38,8 +38,11 @@ export function relayTheater(
     if (Date.now() - last > 16000) current.terminate()
     else current.send('{"op":"ping"}')
   }, 5000)
-  const unsubscribe = unsubscribeOnChange(close)
   function close() {
+    finish()
+  }
+  const unsubscribe = unsubscribeOnChange(close)
+  function finish(reason?: 'login' | 'access') {
     if (stopped) return
     stopped = true
     lifetime.abort()
@@ -49,7 +52,7 @@ export function relayTheater(
     current?.terminate()
     current = undefined
     try {
-      port.postMessage({ type: 'offline', ended: true })
+      port.postMessage({ type: 'offline', ended: true, ...(reason && { reason }) })
     } catch {
       /* detached */
     }
@@ -97,8 +100,9 @@ export function relayTheater(
     })
     socket.on('unexpected-response', (_request, response) => {
       response.resume()
+      if (stopped || current !== socket) return
       const code = response.statusCode
-      if (code === 401 || code === 403) close()
+      if (code === 401 || code === 403) finish(code === 401 ? 'login' : 'access')
       else socket.terminate()
     })
     socket.on('message', (raw, binary) => {

@@ -152,7 +152,10 @@ it.each([401, 403, 404, 503])('keeps denied or failed joins distinct from an abs
   vi.advanceTimersByTime(820)
   const retry = code === 503 || code === 404
   expect(a.sockets.length).toBe(retry ? 2 : 1)
-  expect(a.port.postMessage).toHaveBeenLastCalledWith(retry ? { type: 'offline' } : { type: 'offline', ended: true })
+  expect(a.port.postMessage).toHaveBeenLastCalledWith(
+    retry ? { type: 'offline' } : { type: 'offline', ended: true, reason: code === 401 ? 'login' : 'access' },
+  )
+  expect(a.port.close).toHaveBeenCalledTimes(retry ? 0 : 1)
   a.close()
 })
 
