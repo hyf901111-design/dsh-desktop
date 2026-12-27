@@ -5736,6 +5736,39 @@ it.each([false,true])('pairs a table introduction with one scoped adjustment and
   }
 })
 
+it.each([false,true])('agrees only on equivalent table prefaces and checks the complete address in both readings, transposed %s', async rotated=>{
+  const base=[['站点','签收量','入库量'],['南湖',92,31],['云山',37,64]]
+  const f=spokenMatrix(base,rotated)
+  const axis=rotated?'列':'行'
+  const set='我看下表格，把南湖的签收量改成六十八。'
+  const long='我看一下表格把南湖的签收量改成68'
+  const edit='哎，赶紧把云山那'+axis+'的入库量减九吧。'
+  const other='唉赶紧把云山那'+axis+'的入库量-9吧'
+  const before=f.snapshot()
+  for(const [a,b] of [
+    [set,long.replace('68','86')],[set,long.replace('南湖','云山')],[set,long.replace('签收','入库')],
+    [set,long.replace('改成','加上')],[set,long.replace('把','')],[set,long+'了吗'],[set,'别动'+long],
+    [edit,other.replace('-','+')],[edit,other.replace('9','7')],[edit,other.replace('云山','南湖')],
+    [edit,other.replace('入库量','签收量')],[edit,other.replace(axis,rotated?'行':'列')],
+    [edit,other.replace('唉','')],[edit,other.replace('赶紧','快点')],[edit,other+'别改'],
+    [other,other.replace('唉','哎')]
+  ] as const){
+    await f.say(a,b).catch(()=>undefined)
+    expect(f.snapshot(),b).toEqual(before)
+  }
+  for(const name of ['我看一下表格把南湖','我看下表格把南湖','哎赶紧把云山','唉赶紧把云山']){
+    const g=spokenMatrix([...base,[name,25,19]],rotated)
+    const saved=g.snapshot()
+    await (name.endsWith('南湖')?g.say(set,long):g.say(edit,other)).catch(()=>undefined)
+    expect(g.snapshot(),name).toEqual(saved)
+  }
+  await f.say(set,long)
+  expect(await f.say('南湖的签收量是多少')).toContain('68')
+  await f.say(edit,other)
+  expect(await f.say('云山的入库量是多少')).toContain('55')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('pairs a table preface with one explicit delta without promoting signs or narration, transposed %s',async rotated=>{
   const base=[['站点','到货量','发货量'],['湖东',56,32],['新南',51,13]]
   const f=spokenMatrix(base,rotated)
