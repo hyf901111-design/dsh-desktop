@@ -858,6 +858,26 @@ it('keeps a complete directional request distinct from a state question, a goal 
   }
 })
 
+it('requires complete agreement on a past ending followed by an immediate panel request',()=>{
+  for(const side of ['左','右']){
+    for(const [verb,action] of [['展开','展开'],['打开','展开'],['隐藏','收起'],['收起','收起'],['折叠','收起']] as const){
+      const head='请搭档赶紧把'+side+'侧边栏给'+verb+'了吧'
+      const words=head+'现在就办'
+      const speech=head+'？现在就办。'
+      const target=action+side+'侧边栏'
+      expect(pairedPanel(speech,words),words).toBe(target)
+      expect(pairedPanel(head+'，现在就办！',words)).toBe(target)
+      expect(pairedPanel(speech,words.replace(verb,action==='展开'?'收起':'展开'))).toBeUndefined()
+      expect(pairedPanel(speech,words.replace(side,side==='左'?'右':'左'))).toBeUndefined()
+      for(const other of [head,head+'？',words+'？',speech,head+'现在再说',words+'先不办了','你说'+words,
+        '如果'+words,'别'+words,words+'然后打开文件']){
+        expect(pairedPanel(speech,other),other).toBeUndefined()
+        expect(pairedPanel(other,other),other).toBeUndefined()
+      }
+    }
+  }
+})
+
 it('requires an imperative and a fully resolved direction before treating a past ending as a collapse',()=>{
   for(const [key,label] of [['left','左边栏'],['right','右侧边栏'],['bottom','底部面板']] as const){
     const s='赶紧把'+label+'收了'

@@ -507,22 +507,30 @@ const directedFold = new RegExp('^(?:我?(?:要|想|得)(?:看全|看完整个)(
   '(?:请你?|帮忙|帮我|替我|给我|麻烦你?|先|现在|赶紧){0,3}[把将]?' + namedPane +
   '(?:先|请|现在|帮我|给我|替我|直接|赶紧){0,2}(?:折回去|折起来|缩起来|合起来|收回去|收起来)' +
   '(?:吧|呗|就好|就行)?(?:(?:现在|立即|立刻|马上)就?(?:收|做|执行))?$','u')
-function pairedFold(cloud:string,local:string){
-  if(!/[左右]/u.test(cloud)||!/缩|折|合|收/u.test(cloud))return
+// With a final 了, require a second, immediate imperative after
+// the particle. A past event or a question alone supplies no action.
+const immediatePane = new RegExp('^(?:请(?:搭档|助手|搭子|你)?|麻烦你?|帮我|给我|替我)?' +
+  '(?:赶紧|快点儿?|马上|立刻|现在)?[把将]' + namedPane +
+  '(?:给我?|帮我|替我)?(展开|打开|收起|折叠|隐藏)了(?:吧|呗)(?:现在就|马上|立刻|立即)(?:做|办|执行|处理)$','u')
+function pairedDirection(cloud:string,local:string){
+  if(!/[左右]/u.test(cloud)||!/缩|折|合|收|展开|打开|隐藏/u.test(cloud))return
   const body=(s:string)=>s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!.?]$/u,'')
-  // The hosted recognizer may punctuate 呗 before a second imperative.
+  // The hosted recognizer may punctuate 吧 or 呗 before a second imperative.
   // Keep a terminal question or an objection on either side as a veto.
-  const reading=cloud.replace(/呗[?？](?=(?:现在|马上|立刻|立即)就?(?:做|执行)[。！!]?$)/u,'呗')
+  const reading=cloud.replace(/([吧呗])[?？](?=(?:现在|马上|立刻|立即)就?(?:做|办|执行|处理)[。！!]?$)/u,'$1')
   const words=body(reading)
   if(words!==body(local))return
-  const match=politeFold.exec(words)??(!/[?？]/u.test(reading+local)&&directedFold.exec(words))
+  const clear=!/[?？]/u.test(reading+local)
+  const immediate=clear&&immediatePane.exec(words)
+  if(immediate)return (/^(展开|打开)$/u.test(immediate[2]!)?'展开':'收起')+immediate[1]+'侧边栏'
+  const match=politeFold.exec(words)??(clear&&directedFold.exec(words))
   if(match)return '收起'+match[1]+'侧边栏'
 }
 
 export function pairedPanel(cloud: string, local: string) {
   if (cloud.length <= 66 && local.length <= 66 && !/[\n\r]/u.test(local+cloud)) {
-    const fold=pairedFold(cloud,local)
-    if(fold&&sidebarTarget(fold))return fold
+    const direction=pairedDirection(cloud,local)
+    if(direction&&sidebarTarget(direction))return direction
     if(cloud===local)return
     // A pause after the polite particle may be punctuated as a question.
     // Require the following imperative, both literal edges and the same
